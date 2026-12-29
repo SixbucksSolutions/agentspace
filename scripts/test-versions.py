@@ -17,6 +17,7 @@ with one part taken out, each with the test that MUST fail on it: a test that pa
 
 import contextlib
 import datetime
+import importlib.machinery
 import io
 import json
 import pathlib
@@ -59,6 +60,9 @@ def load(source=SOURCE) -> Any:
     """The program, from its text, with the kept answers and the clock of the tests."""
     module: Any = types.ModuleType("versions_under_test")
     module.__file__ = str(HERE / "versions.py")
+    # A traceback asks for these.
+    loader = importlib.machinery.SourceFileLoader(module.__name__, module.__file__)
+    module.__spec__ = importlib.machinery.ModuleSpec(module.__name__, loader)
     sys.modules[module.__name__] = module
     exec(compile(source, "versions.py", "exec"), module.__dict__)  # noqa: S102  # Our own program, some part taken out
     module.asked = []

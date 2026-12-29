@@ -4782,6 +4782,8 @@ if __name__ == "__main__":
     sys.exit(runner.main(sys.argv[1:], sys.modules["__main__"]))
 """
     DIES = "    def test_dies(self):\n        os._exit(3)\n"
+    # Its pipe is closed for a while before it ends, as Windows does at times for a worker that dies.
+    DIES_SLOWLY = "    def test_dies(self):\n        os.close(1)\n        time.sleep(0.5)\n        os._exit(3)\n"
     MISSING = "    if '--worker' not in sys.argv:\n        def test_not_in_a_worker(self):\n            pass\n"
     # A process that stays in a folder of the runner's until it is told to end.
     STAYS = (
@@ -4858,8 +4860,8 @@ if __name__ == "__main__":
         self.assertIn("Planted words", out)
         self.assertRegex(out, r"\nRan 4 tests in \d+s\s+FAILED: SmallTests\.test_bad\s*$")
 
-    def dies(self, loosened=None):
-        code, out = self.small(self.DIES, loosened)
+    def dies(self, loosened=None, more=DIES):
+        code, out = self.small(more, loosened)
         self.assertIn("\nRan 4 tests", out)
         return code == 1 and "FAILED: SmallTests.test_dies" in out and "exit code 3" in out
 
@@ -4870,6 +4872,7 @@ if __name__ == "__main__":
 
     def test_a_worker_that_dies(self):
         self.assertTrue(self.dies())
+        self.assertTrue(self.dies(more=self.DIES_SLOWLY))
 
     def test_a_test_with_no_result(self):
         self.assertTrue(self.missing())
@@ -4894,6 +4897,7 @@ if __name__ == "__main__":
 
     def test_a_loosened_runner_fails_these(self):
         self.assertFalse(self.dies(('"bad": [[name, words] for name in unit]', '"bad": []')))
+        self.assertFalse(self.dies(("process.wait(5)", "process.kill()"), self.DIES_SLOWLY))
         self.assertFalse(self.missing(("in sorted(asked - ended - named)]", "in ()]")))
 
     def test_beside_others(self):
@@ -5026,7 +5030,11 @@ def side_by_side(module, jobs, verbose):
             process.stdin.flush()
             answer = json.loads(process.stdout.readline())
         except OSError, ValueError:
-            process.kill()
+            # Its pipe closes a little before it has ended, and a kill in between would hide its own exit code.
+            try:
+                process.wait(5)
+            except subprocess.TimeoutExpired:
+                process.kill()
             words = "The worker ended with exit code {} and no result".format(process.wait())
             answer = {"ended": [], "bad": [[name, words] for name in unit], "said": ""}
         finally:
