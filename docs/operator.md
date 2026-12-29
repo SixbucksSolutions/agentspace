@@ -11268,9 +11268,9 @@ and runs its `install.sh` as root from that folder. The install:
     `systemctl` and `sysctl` are not bounded, and each takes under a second on ext4. A host
     already as pinned starts only `systemctl is-enabled` and `sysctl -n`, and changes nothing.
   - **`agentspace-idle-check` and the guard read nothing about memory or swap**, so a host with
-    swap on reads idle as before (D78; D127): the idle check counts busy CPU from `/proc/stat`,
-    sessions from `ss` and `pgrep`, and the patch run from `systemctl is-active`, and the guard
-    reads nothing on the host.
+    swap on reads idle as before (D78; D127): the idle check counts
+    sessions from `ss` and `pgrep`, the patch run from the unit's `ActiveState`, and the proof of life
+    from files, and the guard reads nothing on the host.
 
 - **Last, starts this boot's patch run when it has not finished** (D61's change, #0163), after
   every other change and check has succeeded, the CloudWatch agent's step and the swap step
@@ -11609,7 +11609,7 @@ failed login, and MUST NOT run it for any other host.
     be sent once more; a second failure goes to Terry.
   - `agentspace-sshd-restore: the kept set is not whole; what it holds is in place and ssh.service reloaded`, after a
     line for each file that it says nothing of, `agentspace-sshd-restore: <name> is neither kept nor named in absent, so
-    it stays as it is`: the kept set was cut off or changed by hand. The files that it holds are applied, so one ssh MAY
+    it stays as it is`: the kept set was cut off, as by a power cut that left a copy empty, or changed by hand. The files that it holds are applied, so one ssh MAY
     be tried as in step 4. It goes to Terry with the names.
   - `agentspace-sshd-restore: run it as root, through Run Command or sudo`: it was not run as
     root, which Run Command always is, so it was not run through Run Command.

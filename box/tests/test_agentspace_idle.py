@@ -2424,6 +2424,15 @@ class AReadThatFailsIsNoGuess(IdleCheckBase):
         self.fail_when("pgrep", " -P ")
         self.assertHeld("a Session Manager worker's programs could not be listed")
 
+    def test_a_stat_that_fails_on_the_proof_file_counts_as_proof_now(self):
+        self.stale()
+        self.set_alive(0)
+        self.break_program("stat")
+        code, out = self.run_check()
+        self.assertEqual((code, self.poweroffs()), (0, []), out)
+        self.assertLine(out, "Proof unreadable: the time of %s could not be read" % self.alive)
+        self.assertLine(out, "Proof of life 0 min ago")
+
     def set_unit_state(self, state):
         with open(os.path.join(self.stubs, "unit-state"), "w") as fh:
             fh.write(state)

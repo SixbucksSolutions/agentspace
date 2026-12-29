@@ -58,7 +58,10 @@
 # connection to this host's sshd, or runs a shell of its own (D78): a worker
 # whose sshd end is gone, as sshd drops a dead client, is not a session.
 #
-# Each run prints one line: "Active: Patching", the horizon's line, "No proof of life for <n> min
+# A patch unit whose state cannot be read holds both stops off as a patch run does: the check prints
+# "Patch run unreadable: the patch unit could not be read" on stderr, nothing on stdout, and exits 0.
+#
+# Every other run prints one line: "Active: Patching", the horizon's line, "No proof of life for <n> min
 # (limit 60); powering off" or "Proof of life <n> min ago (limit 60)". On stderr, a check that reads
 # the proof also prints "Codex's rollout files are behind its thread history" when the history is more
 # than 10 minutes newer than the newest rollout line (D197 L3): the sign that a release of Codex
@@ -186,10 +189,22 @@ take_proof() {
   if [ "$1" -gt "$proof" ]; then proof=$1; fi
 }
 
-# Sets file_time to a file's modification time, or to 0 when it gives no proof. A time more than 5
+# Prints the reason on stderr and counts as proof now, for a read that cannot be trusted. unreadable
+# counts them.
+unreadable=0
+proof_unreadable() {
+  echo "Proof unreadable: $1" >&2
+  proof=$now
+  unreadable=$((unreadable + 1))
+}
+
+# Sets file_time to a file's modification time, or to 0 when it gives no proof. A file that is there and whose time cannot
+# be read counts as proof now, and one that has gone meanwhile as none. A time more than 5
 # minutes after now is not proof; one up to 5 minutes after counts as now.
 read_file_time() {
-  file_time=$(stat -c %Y -- "$1" 2>/dev/null || true)
+  if ! file_time=$(stat -c %Y -- "$1" 2>/dev/null) && [ -e "$1" ]; then
+    proof_unreadable "the time of $1 could not be read"
+  fi
   if ! [[ "$file_time" =~ ^[0-9]{1,15}$ ]]; then file_time=0; fi
   file_time=$((10#$file_time))
   if [ "$file_time" -gt "$ahead_limit" ]; then file_time=0; fi
@@ -201,15 +216,6 @@ if [ -f "$alive_file" ]; then
   read_file_time "$alive_file"
   take_proof "$file_time"
 fi
-
-# Prints the reason on stderr and counts as proof now, for a read that cannot be trusted. unreadable
-# counts them.
-unreadable=0
-proof_unreadable() {
-  echo "Proof unreadable: $1" >&2
-  proof=$now
-  unreadable=$((unreadable + 1))
-}
 
 # Reads the newest transcript line under a folder: Claude Code's transcripts and Codex's rollout files
 # are both *.jsonl with the same "timestamp" form. Sets newest_line to its time, or to 0 with none.

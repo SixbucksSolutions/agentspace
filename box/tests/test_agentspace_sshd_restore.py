@@ -273,6 +273,13 @@ class RestoreKept(RestoreBase):
                          (1, "", [says_nothing_of(PUB), says_nothing_of(LOGINS), NOT_WHOLE]))
         self.assertIsNone(self.files()[CA])
 
+    def test_a_kept_file_that_is_empty_is_named_and_not_put_back(self):
+        # As a power cut soon after an install can leave it: the live CA's key MUST NOT be emptied.
+        self.put_kept({PUB: b"", CA: b"", LOGINS: b""}, absent=[])
+        code, out, err = self.run_program()
+        self.assertEqual((code, out, err.splitlines()), (1, "", [says_nothing_of(n) for n in NAMES] + [NOT_WHOLE]))
+        self.assertEqual({n: d for n, (d, _) in self.files().items()}, self.current)
+
     def test_a_set_that_is_not_whole_and_fails_the_test_puts_everything_back(self):
         self.put_kept({}, absent=[])
         self.stub_file("sshd-t-exit", "1\n")

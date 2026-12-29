@@ -44,4 +44,5 @@ runuser -l ubuntu -c /usr/local/bin/agentspace-tools || echo "Tool update failed
 
 touch "$state/patched"
 # shellcheck disable=SC2312  # Both only fill the last message.
+# shellcheck disable=SC1091,SC2154  # Every Linux host has the file, and Windows, which checks this too, has not.
 echo "Patched: $(. /etc/os-release; echo "$PRETTY_NAME"), kernel $(uname -r)"

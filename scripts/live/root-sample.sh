@@ -152,6 +152,7 @@ report() {
   echo "root-sample report 1"
   echo "report_epoch=$EPOCHSECONDS"
   echo "arch=$(uname -m)"
+  # shellcheck disable=SC1091,SC2154  # Every Linux host has the file, and Windows, which checks this too, has not.
   echo "os=$(. /etc/os-release && echo "$PRETTY_NAME")"
   echo "kernel=$(uname -r)"
   cat "$dir/start" 2>/dev/null

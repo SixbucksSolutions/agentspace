@@ -10,7 +10,7 @@
 #   "yamllint==1.38.0",
 # ]
 # ///
-"""Runs every linter, formatter and type checker of agentspace, side by side (#0670, D250 K5). Process tool, not product.
+"""Runs agentspace's linters, formatters and type checkers, side by side (#0670, D250 K5). Process tool, not product.
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -21,7 +21,8 @@ RFC 2119 keywords; the capitals are load-bearing.
     uv run check.py --root <folder>     the files of another folder, with this folder's settings, Tombi's apart: Tombi takes
                                         the tombi.toml of the folder that it reads
 
-It MUST be run whole before every push: --changed MUST NOT stand for that. It changes no file.
+It MUST be run whole before every push, with nothing left to commit, since it reads the folder and not the commit:
+--changed MUST NOT stand for that. It changes no file.
 
 How a check is added: one entry in CHECKS, and its tool in one of two places.
 - A tool that PyPI has: one line in this file's header, with its exact version, then `uv lock --script check.py`, which
@@ -44,6 +45,7 @@ Exit 0: clean. 1: a check found something. 2: a check could not run, or there wa
 """
 
 import argparse
+import collections
 import concurrent.futures
 import dataclasses
 import fnmatch
@@ -130,9 +132,12 @@ def json_lint(root: pathlib.Path, files: list[str]) -> list[str]:
             raise ValueError(f"Twice in one object: {', '.join(sorted({n for n in names if names.count(n) > 1}))}")
         return found
 
+    def no_number(word: str) -> None:
+        raise ValueError(f"{word} is no JSON")
+
     for name in files:
         try:
-            read[name] = json.loads((root / name).read_bytes().decode(), object_pairs_hook=once)
+            read[name] = json.loads((root / name).read_bytes().decode(), object_pairs_hook=once, parse_constant=no_number)
         except ValueError as error:
             said.append(f"{name}: {error}")
     # The draft's own schema lets a word pass that it does not know, such as `propertis`. This one refuses it at any depth.
@@ -177,7 +182,7 @@ def markdown_shown(root: pathlib.Path, files: list[str]) -> list[str]:
         for block in reader.parse((root / name).read_text(encoding="utf-8")):
             for part in [block] if block.type == "html_block" else block.children or []:
                 line = (block.map or [0])[0] + 1
-                if part.type in {"html_block", "html_inline"} and not re.match(r"<!--|<a id=|</a>", part.content):
+                if part.type in {"html_block", "html_inline"} and not re.match(r"(?s)<!--.*-->|<a id=|</a>", part.content):
                     said.append(f"{name}:{line}: Not shown, since it reads as HTML: {part.content.strip()[:80]}")
                 if part.type == "text" and "**" in part.content:
                     said.append(f"{name}:{line}: `**` with no partner: {part.content[:80]}")
@@ -196,9 +201,9 @@ def unit_lint(root: pathlib.Path, files: list[str]) -> list[str]:
                     pathlib.Path(folder, program).chmod(0o755)  # As install.sh makes it. It is not run.
             text = re.sub(r"/usr/local/s?bin/", f"{folder}/", text)
             pathlib.Path(folder, pathlib.PurePath(name).name).write_text(text, encoding="utf-8")
-        # Without --recursive-errors=no a warning, such as a setting that it does not know, ends with 0.
+        # Without --recursive-errors a warning, such as a setting that it does not know, ends with 0.
         names = " ".join(f"./{pathlib.PurePath(name).name}" for name in files)
-        return run_command(pathlib.Path(folder), f"systemd-analyze verify --recursive-errors=no {names}", [])
+        return run_command(pathlib.Path(folder), f"systemd-analyze verify --recursive-errors=one {names}", [])
 
 
 def old_names(root: pathlib.Path, files: list[str]) -> list[str]:
@@ -248,6 +253,20 @@ FETCHED: Mapping[str, Fetched] = {
 }
 
 OLD_TEMPLATES = {"crates/agentspace-sync/tests/fixtures/*": "Templates as they were at a commit, which a test compares with"}
+# The files under box/ that shfmt would lay out anew. The other nine are read.
+AS_THEY_ARE = dict.fromkeys(
+    (
+        "box/bootstrap.sh",
+        "box/system/agentspace-codex-rules",
+        "box/system/agentspace-codex-settings",
+        "box/system/agentspace-idle-check",
+        "box/system/agentspace-patch",
+        "box/system/git",
+        "box/system/install.sh",
+        "box/windows/agentspace-desktop",
+    ),
+    "It goes to hosts and changes for a mistake alone, and 16 plants are cut from bootstrap.sh and install.sh (D250 K6)",
+)
 # Offline and without its cache, Tombi has the schemas that are built into it, on every machine the same.
 TOMBI = "{tombi}/tombi %s --offline --no-cache --error-on-warnings {files}"
 
@@ -257,7 +276,7 @@ CHECKS: tuple[Check, ...] = (
         "shell format",
         "shell",
         "shfmt --indent 2 --case-indent --diff {files}",
-        {"box/*": "They go to hosts and change for a mistake alone, and 16 plants are cut from two of them (D250 K6)"},
+        AS_THEY_ARE,
     ),
     Check("yaml lint", "yaml", "yamllint --strict --config-file {home}/.yamllint.yaml {files}", OLD_TEMPLATES),
     Check(
@@ -275,14 +294,7 @@ CHECKS: tuple[Check, ...] = (
         "rumdl check --no-cache --deny-config-warnings --config {home}/.rumdl.toml {files}",
         whole=True,
     ),
-    Check(
-        "markdown shown",
-        "markdown",
-        markdown_shown,
-        {
-            "docs/decisions.md": "The architect's to mend: `<project>` in D181 and `<m>` in D193's X3 are not shown. Then this goes"
-        },
-    ),
+    Check("markdown shown", "markdown", markdown_shown),
     Check("markdown links", "markdown", "cargo xtask anchors", whole=True),
     Check("unit lint", "unit", unit_lint, only="linux", whole=True),
     # Not `cargo fmt --all`, whose one command is too long for Windows in a deep folder (#0288).
@@ -488,8 +500,8 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="say the checks and run none")
     parser.add_argument("--root", type=pathlib.Path, default=HOME, help="the folder whose files are read (default: this file's)")
     asked = parser.parse_args()
-    if isinstance(sys.stdout, io.TextIOWrapper):  # On Windows it may not take a letter that a tool prints.
-        sys.stdout.reconfigure(encoding="utf-8")
+    if isinstance(sys.stdout, io.TextIOWrapper):  # The same on Windows, which has other line ends and fewer letters.
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     checks = [c for c in CHECKS if not asked.names or any(c.name.startswith(n) for n in asked.names)]
     unknown = [n for n in asked.names if not any(c.name.startswith(n) for c in CHECKS)]
     if unknown:
@@ -511,6 +523,11 @@ def main() -> int:
             print(f"{check.name}: {len(kinds.get(check.kind, []))} {check.kind} files{alone}")
             for pattern, why in check.skip.items():
                 print(f"    Without {pattern}: {why}")
+        read = {c.kind for c in CHECKS}
+        unread = [name for kind, names in kinds.items() if kind not in read for name in names]
+        ends = collections.Counter(pathlib.PurePosixPath(name).suffix or "no suffix" for name in unread)
+        print(f"\n{len(unread)} files are of no language that a check reads: ", end="")
+        print(", ".join(f"{count} {end}" for end, count in ends.most_common()))
         return 0
     began = time.monotonic()
     results = []

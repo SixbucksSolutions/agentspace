@@ -18,8 +18,8 @@
 #   sshd -t. When the test fails, every file is put back as it was before this run, and it exits 1
 #   without reloading. When it passes, `systemctl reload-or-restart ssh.service` applies the files
 #   (a start, for an sshd that a failed restart left stopped), and it prints its `Restored:` line.
-# - A file of the three that is neither kept nor named in `absent`, as in a kept set that was cut
-#   off, stays as it is. Each is named on stderr, the others are put back, tested and applied as
+# - A file of the three that is neither kept nor named in `absent`, or whose kept copy is empty, as
+#   after a power cut, stays as it is. Each is named on stderr, the others are put back, tested and applied as
 #   above, and it exits 1 without the `Restored:` line, since the set is not whole.
 # - The kept set is left as it is, so a second run does the same again. Nothing else is read or
 #   written, and no file's content is printed.
@@ -72,17 +72,18 @@ restore() {
     name=$(basename "$f")
     if grep -qxF -- "$name" "$kept/absent"; then
       rm -f "$f" || return 1
-    elif [ -e "$kept/$name" ]; then
+    elif [ -s "$kept/$name" ]; then
       cp -p "$kept/$name" "$f" || return 1
     fi
   done
 }
 
-# A file that the kept set says nothing about cannot be put back, and MUST be named.
+# A file that the kept set does not hold, or holds empty, cannot be put back, and MUST be named. None of the three is ever
+# empty.
 lost=0
 for f in "${files[@]}"; do
   name=$(basename "$f")
-  if [ ! -e "$kept/$name" ] && ! grep -qxF -- "$name" "$kept/absent"; then
+  if [ ! -s "$kept/$name" ] && ! grep -qxF -- "$name" "$kept/absent"; then
     echo "agentspace-sshd-restore: $name is neither kept nor named in absent, so it stays as it is" >&2
     lost=1
   fi

@@ -97,6 +97,7 @@ PLANTS = {
     "json lint": [
         ({"a.json": '{"a": 1, "b": 2}'}, "a.json", '{"a": 1, "b": 2', "a.json: Expecting"),
         ({"a.json": '{"a": 1, "b": 2}'}, "a.json", '{"a": 1, "a": 2}', "Twice in one object: a"),
+        ({"a.json": '{"a": 1, "b": 2}'}, "a.json", '{"a": NaN, "b": 2}', "NaN is no JSON"),
         ({"a.schema.json": SCHEMA}, "a.schema.json", SCHEMA.replace("required", "requird"), "'requird' was unexpected"),
         (
             {"docs/plans/one.json": '{"a": 1}', "schemas/plan.input.schema.json": SCHEMA},
@@ -134,6 +135,12 @@ PLANTS = {
             "Written as <date>, for you.\n",
             "Not shown, since it reads as HTML: <date>",
         ),
+        (
+            {"a.md": "Seen.\n\n<!-- A note -->\n\nSeen too.\n"},
+            "a.md",
+            "Seen.\n\n<!-- A note\n\nNot seen any more.\n",
+            "Not shown, since it reads as HTML: <!-- A note",
+        ),
         ({"a.md": "**One.** Two.\n"}, "a.md", "**One. Two.\n", "`**` with no partner"),
     ],
     "unit lint": [
@@ -142,6 +149,12 @@ PLANTS = {
             "one.service",
             UNIT.replace("TimeoutStartSec", "TimeoutStrtSec"),
             "TimeoutStrtSec",
+        ),
+        (
+            {"one.service": UNIT, "one": "#!/bin/sh\n"},
+            "one.service",
+            UNIT.replace("[Unit]", "[Unit]\nRequires=nowhere.service"),
+            "nowhere.service",
         ),
         ({"one.service": UNIT, "one": "#!/bin/sh\n"}, "one.service", UNIT.replace("bin/one", "bin/two"), "two is not executable"),
     ],
@@ -259,7 +272,7 @@ class PlantTests(Base):
         """An entry without one would never have been seen to fail."""
         code, said = self.changed("print(*[c.name for c in check.CHECKS], sep='\\n'); sys.exit(0)")
         self.assertEqual(code, 0, said)
-        self.assertEqual(sorted(said.split("\n")[:-1]), sorted([*PLANTS, *WHOLE]))
+        self.assertEqual(sorted(said.splitlines()), sorted([*PLANTS, *WHOLE]))
 
     def finds(self, entry: str) -> None:
         """Each plant of an entry."""
