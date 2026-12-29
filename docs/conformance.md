@@ -794,6 +794,10 @@ that holds the plant's file, its exact text and its replacement.
   `Compiling` line for the planted crate MUST be void. **The one exception:** plants MAY
   follow one another in one source folder and its target folder when each patch is applied and taken out again in place,
   since that gives the file a new time. The rule on the `Compiling` line binds there too.
+- **A Rust plant MUST be built with `CARGO_BUILD_WARNINGS=allow`**, its tests too, and nothing else MUST be. A compiler's
+  warning stops our builds (D250 K4), and a plant often leaves one, such as a constant that nothing reads any more. A
+  build that stopped so shows nothing of the plant, and MUST NOT be taken for a plant that a check caught.
+  `windows-fleet-host.py` sets it by itself for a tree made with `--patch`.
 
 ### Running the suite against a build's output folder
 
