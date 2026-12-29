@@ -2285,10 +2285,7 @@ mod run {
         let sent = format!("{TOKEN}\n{URL}\n{GITHUB}\n");
         let output = push(&dir, &format!("{sent}LOCALSWIM_EXTRA=never-read\n"));
         assert_accepted("a fourth line", &output, &sent);
-        assert_eq!(
-            std::fs::read(credential(&dir)).unwrap(),
-            format!("{TOKEN}\n{URL}\n").as_bytes()
-        );
+        assert!(std::fs::read(credential(&dir)).unwrap() == format!("{TOKEN}\n{URL}\n").as_bytes());
     }
 
     /// What the host does, step 2: the three lines are counted before the empty ones are dropped.
@@ -2309,7 +2306,7 @@ mod run {
         let dir = scratch("push-github");
         let sent = format!("{URL}\n{TOKEN}\n{GITHUB}\n");
         assert_accepted("three lines", &push(&dir, &sent), &sent);
-        assert_eq!(std::fs::read(sign_in(&dir)).unwrap(), sign_in_for(GITHUB));
+        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB));
         assert!(
             std::fs::read(credential(&dir)).unwrap() == format!("{URL}\n{TOKEN}\n").as_bytes(),
             "bot.env holds the two lines alone"
@@ -2323,10 +2320,7 @@ mod run {
         // A changed token replaces it, and nothing else is left in either folder.
         let sent = format!("{URL}\n{TOKEN}\n{GITHUB_NEW}\n");
         assert_accepted("a changed token", &push(&dir, &sent), &sent);
-        assert_eq!(
-            std::fs::read(sign_in(&dir)).unwrap(),
-            sign_in_for(GITHUB_NEW)
-        );
+        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB_NEW));
         assert_eq!(access(&dir, &sign_in(&dir), true), THREE_RULES);
         assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml", "pushed"]);
         assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
@@ -2340,7 +2334,7 @@ mod run {
         plant_sign_in(&dir, b"github.com:\n    user: someone\n");
         let sent = format!("{URL}\n{TOKEN}\n{GITHUB}\n");
         assert_accepted("over gh's own", &push(&dir, &sent), &sent);
-        assert_eq!(std::fs::read(sign_in(&dir)).unwrap(), sign_in_for(GITHUB));
+        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB));
         assert_eq!(access(&dir, &sign_in(&dir), true), THREE_RULES);
     }
 
@@ -2378,10 +2372,7 @@ mod run {
         std::fs::write(sign_in(&dir), own.replace("https", "ssh")).unwrap();
         let sent = format!("{URL}\n{TOKEN}\n{GITHUB_NEW}\n");
         assert_accepted("a changed token", &push(&dir, &sent), &sent);
-        assert_eq!(
-            std::fs::read(sign_in(&dir)).unwrap(),
-            sign_in_for(GITHUB_NEW)
-        );
+        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB_NEW));
         assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml", "pushed"]);
     }
 
@@ -2393,7 +2384,7 @@ mod run {
         for content in ["github.com:\n    user: someone\n", ""] {
             plant_sign_in(&dir, content.as_bytes());
             assert_accepted("by hand", &push(&dir, &two), &two);
-            assert_eq!(std::fs::read(sign_in(&dir)).unwrap(), content.as_bytes());
+            assert!(std::fs::read(sign_in(&dir)).unwrap() == content.as_bytes());
             assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml"]);
         }
     }
@@ -2405,7 +2396,7 @@ mod run {
         let three = format!("{URL}\n{TOKEN}\n{GITHUB}\n");
         assert_accepted("three lines", &push(&dir, &three), &three);
         let marker = sign_in(&dir).with_file_name("pushed");
-        assert_eq!(std::fs::read(&marker).unwrap(), b"agentspace");
+        assert!(std::fs::read(&marker).unwrap() == b"agentspace");
         assert_eq!(access(&dir, &marker, true), THREE_RULES);
     }
 
@@ -2466,7 +2457,7 @@ mod run {
         std::fs::set_permissions(sign_in(&dir), rules).unwrap();
         assert_eq!(code(&output), Some(1));
         assert!(output.stdout.is_empty(), "something on stdout");
-        assert_eq!(std::fs::read(credential(&dir)).unwrap(), before);
+        assert!(std::fs::read(credential(&dir)).unwrap() == before);
         assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
     }
 
@@ -2490,11 +2481,8 @@ mod run {
         std::fs::set_permissions(credential(&dir), rules).unwrap();
         assert_eq!(code(&output), Some(1));
         assert!(output.stdout.is_empty(), "something on stdout");
-        assert_eq!(std::fs::read(credential(&dir)).unwrap(), before);
-        assert_eq!(
-            std::fs::read(sign_in(&dir)).unwrap(),
-            sign_in_for(GITHUB_NEW)
-        );
+        assert!(std::fs::read(credential(&dir)).unwrap() == before);
+        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB_NEW));
         assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
         assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml", "pushed"]);
     }

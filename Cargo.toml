@@ -99,6 +99,10 @@ let_underscore_untyped = "allow"
 # Our messages are the fixed ones of our specs, and leave out what the system said, since it can
 # hold a path.
 map_err_ignore = "allow"
+# A test compares with `assert!(a == b)`, or leaves an error's text out, where a failure MUST NOT print the value: an
+# ID, a token, a path (AGENTS.md, Terry's real files in a review). What these ask for prints it.
+manual_assert_eq = "allow"
+match_wild_err_arm = "allow"
 # Each "anything else" is a refusal or a general message, right for a variant that comes later
 # too.
 wildcard_enum_match_arm = "allow"

@@ -325,8 +325,8 @@ mod tests {
                 .collect()
         };
         assert_eq!(log.lines().count(), 2 * EACH, "No line is lost or broken");
-        assert_eq!(of("lease=a-lease "), want("lease=a-lease ", "stop asked"));
-        assert_eq!(of("host=swim "), want("host=swim ", "stop accepted"));
+        assert!(of("lease=a-lease ") == want("lease=a-lease ", "stop asked"));
+        assert!(of("host=swim ") == want("host=swim ", "stop accepted"));
     }
 
     #[test]
