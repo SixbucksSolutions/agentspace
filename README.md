@@ -1525,6 +1525,47 @@ current at every boot, all but Rust. Run the bootstrap again at any time:
 ssh host-001.<project>.project.agentspace "bash -s" < box\bootstrap.sh
 ```
 
+### Language servers for work on agentspace
+
+RFC 2119 keywords; the capitals are load-bearing. **This is for a developer of agentspace, on Linux.** A project's
+host does not get it.
+
+A Claude Code session in this repository sees a mistake shortly after the edit that made it, and can go to a definition
+and find every use of a name, in Rust, PowerShell, Python, shell, YAML, JSON, TOML and Markdown. The plugin in
+`.claude/skills/language-servers` does it, and a session loads it by itself. Get the servers' programs once per host,
+at pinned versions, and again after a change of `install.py`, `package-lock.json` or `rust-toolchain.toml`:
+
+```bash
+uv run .claude/skills/language-servers/install.py
+```
+
+- **It needs** uv, Node, `pwsh` and rustup, which `box/bootstrap.sh` and the host's own setup give. It takes about 430
+  MiB in `~/.local/share/agentspace-dev-tools`, or in the folder that `AGENTSPACE_DEV_TOOLS` names, which MUST then be
+  set for the sessions too. A link in its place to a folder on a larger disk needs no setting. About 125 MiB more go
+  into rustup's toolchain. With `--check` it only says what is missing.
+- **A fresh clone needs one thing more:** the folder MUST be trusted in Claude Code, by its question at the first
+  session there. In a folder that is not trusted the plugin is left out without a word.
+- **With a program missing,** a session is told so once for each language, with the command above, and not again.
+- **A worktree has servers of its own.** Claude Code keeps a plugin's server in the folder where the session began, so
+  the plugin's `router.py` starts one for each language and checkout, at the first edit of a file or question there. An
+  answer waits until the server has read the checkout, and has what is on disk at that moment.
+- **Rust's mistakes come from `cargo check` of the crate,** 4 to 16 seconds after the edit, in `target/rust-analyzer` of
+  the checkout, so a build of yours does not wait for it. The folder takes about 220 MiB for one crate and 860 MiB for
+  them all, and goes with the worktree. With `CARGO_TARGET_DIR` set for the session it is in there instead. Code for
+  Windows alone is not checked, nor another crate that the edit breaks. The other
+  languages take 4 seconds at most, but for a second PowerShell file edited at the same moment, which can take 10.
+- **A subagent** is shown the mistakes by the plugin's hooks, since Claude Code shows them to the main session alone:
+  what has come so far at each edit, and what still stands when it ends, for which it waits 10 seconds at most. A
+  mistake on a line that the last commit has too may have been there before. It is shown once, and named as such.
+- **A file that only a shell command has changed** is not reported on, to either. Answers do have its new text.
+- **What it costs:** a session that uses all eight languages takes about 2.9 GiB, of which Rust has 1.9, and four such
+  sessions at once took 8.7 GiB on an `xl` host. A server that nobody has used for 10 minutes is ended. One session has
+  servers for two checkouts of a language, and more only while they are at work. A session that neither edits nor asks
+  starts none.
+- **To see what happens,** set `AGENTSPACE_LSP_LOG` to a file for the session. The tests are
+  `uv run .claude/skills/language-servers/test_router.py`, about a minute. Those with the real servers are skipped while
+  one is missing.
+
 ### Signing the tools in
 
 RFC 2119 keywords; the capitals are load-bearing.
