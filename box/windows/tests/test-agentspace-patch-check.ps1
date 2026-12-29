@@ -119,8 +119,8 @@ try {
   Test-WtCase 'Failed: A last run started this boot with a result that is not 0 answers failed' {
     Assert-WtAnswer -Case (New-WtCheck -TaskState ready -LastRun ($bootUnix + 120) -LastResult 1) -Word 'failed'
   }
-  Test-WtCase 'Failed: A last run started this boot with a large result (a Task Scheduler code) answers failed' {
-    Assert-WtAnswer -Case (New-WtCheck -TaskState ready -LastRun ($bootUnix + 120) -LastResult 267009) -Word 'failed'
+  Test-WtCase 'Failed: A last run started this boot with a large result (0x80070002, a program that is not there) answers failed' {
+    Assert-WtAnswer -Case (New-WtCheck -TaskState ready -LastRun ($bootUnix + 120) -LastResult 2147942402) -Word 'failed'
   }
   Test-WtCase 'Failed: A last run that started exactly at this boot''s start with a result not 0 answers failed' {
     Assert-WtAnswer -Case (New-WtCheck -TaskState ready -LastRun $bootUnix -LastResult 2) -Word 'failed'
