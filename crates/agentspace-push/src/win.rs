@@ -182,6 +182,18 @@ fn created_at(handle: HANDLE) -> Option<u64> {
     (ok != 0).then(|| ticks(created))
 }
 
+/// Whether the process, which may not be ended, is known to be older than `created`, and so no child of
+/// the process that has its parent's ID now.
+fn is_older(pid: u32, created: u64) -> bool {
+    // SAFETY: a plain call that returns a handle, or NULL.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return false;
+    }
+    let held = Held { created: 0, handle };
+    created_at(held.handle).is_some_and(|at| at < created)
+}
+
 /// Every process's ID and its parent's ID, as one snapshot of the system gives them.
 fn snapshot() -> Option<Vec<(u32, u32)>> {
     // SAFETY: a plain call that returns a snapshot handle, or `INVALID_HANDLE_VALUE`.
@@ -259,7 +271,8 @@ impl Tree {
                 if handle.is_null() {
                     // A process that has ended since the snapshot is an ID that names none.
                     // SAFETY: reads this thread's last error.
-                    self.unseen |= unsafe { GetLastError() } != ERROR_INVALID_PARAMETER;
+                    let there = unsafe { GetLastError() } != ERROR_INVALID_PARAMETER;
+                    self.unseen |= there && !is_older(pid, parent_created);
                     continue;
                 }
                 let held = Held {
@@ -267,6 +280,7 @@ impl Tree {
                     handle,
                 };
                 if held.created == 0 || held.created < parent_created {
+                    self.unseen |= held.created == 0;
                     continue;
                 }
                 // It was not known before, as the first lines of this loop ask.
@@ -369,7 +383,7 @@ mod tests {
         PSECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR, SetKernelObjectSecurity,
         SetSecurityDescriptorDacl,
     };
-    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+    use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, QueryFullProcessImageNameW};
 
     /// `WRITE_DAC`.
     const WRITE_DAC: u32 = 0x0004_0000;
@@ -388,29 +402,48 @@ mod tests {
             .unwrap()
     }
 
-    /// The process ID of the ping that `parent` starts.
-    fn ping_of(parent: &Child) -> u32 {
+    /// The ping that `parent` starts, opened with `access` besides what tells it from any other process
+    /// with that parent's ID: its program, and a start no earlier than its parent's.
+    fn ping_of(parent: &Child, access: u32) -> Held {
+        let born = created_at(parent.as_raw_handle() as HANDLE).expect("The parent's start");
         let until = Instant::now() + Duration::from_secs(20);
         loop {
-            let found = snapshot().unwrap_or_default();
-            if let Some(&(pid, _)) = found.iter().find(|(_, up)| *up == parent.id()) {
-                return pid;
+            for (pid, up) in snapshot().unwrap_or_default() {
+                if up != parent.id() {
+                    continue;
+                }
+                let access = access | PROCESS_QUERY_LIMITED_INFORMATION;
+                // SAFETY: a plain call that returns a handle, or NULL.
+                let handle = unsafe { OpenProcess(access, 0, pid) };
+                if handle.is_null() {
+                    continue;
+                }
+                let created = created_at(handle).unwrap_or(0);
+                let held = Held { created, handle };
+                if held.created >= born && program_of(&held).ends_with("\\ping.exe") {
+                    return held;
+                }
             }
             assert!(Instant::now() < until, "The ping did not start");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
 
+    /// The path of the process's program, in lowercase.
+    fn program_of(process: &Held) -> String {
+        let mut path = [0u16; 1024];
+        let mut length = 1024;
+        // SAFETY: the buffer is ours, and its length is given.
+        let ok = unsafe {
+            QueryFullProcessImageNameW(process.handle, 0, path.as_mut_ptr(), &mut length)
+        };
+        assert_ne!(ok, 0);
+        String::from_utf16_lossy(&path[..length as usize]).to_lowercase()
+    }
+
     fn system32(program: &str) -> std::path::PathBuf {
         let root = std::env::var_os("SystemRoot").expect("SystemRoot");
         std::path::Path::new(&root).join("System32").join(program)
-    }
-
-    fn open(pid: u32, access: u32) -> Held {
-        // SAFETY: a plain call that returns a handle, or NULL.
-        let handle = unsafe { OpenProcess(access, 0, pid) };
-        assert!(!handle.is_null(), "The ping can be opened");
-        Held { created: 0, handle }
     }
 
     /// Leaves nobody a right on the process: an access list with no entry.
@@ -438,8 +471,7 @@ mod tests {
     #[test]
     fn a_tree_that_ends_whole_is_said_to_have_ended() {
         let mut parent = family();
-        let pid = ping_of(&parent);
-        let ping = open(pid, PROCESS_SYNCHRONIZE);
+        let ping = ping_of(&parent, PROCESS_SYNCHRONIZE);
         assert!(terminate_tree(&mut parent));
         assert!(has_ended(&ping, 5000));
     }
@@ -447,9 +479,9 @@ mod tests {
     #[test]
     fn a_process_that_windows_refuses_to_end_is_not_said_to_have_ended() {
         let mut parent = family();
-        let pid = ping_of(&parent);
         // Opened before nobody may, so that the test can end it.
-        let ping = open(pid, PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | WRITE_DAC);
+        let access = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | WRITE_DAC;
+        let ping = ping_of(&parent, access);
         shut(&ping);
         let all = terminate_tree(&mut parent);
         let runs = !has_ended(&ping, 0);

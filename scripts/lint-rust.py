@@ -61,6 +61,10 @@ PROGRAMS = {
     "clippy::clone_on_ref_ptr": "`Arc::clone(&x)` shows that no data is copied",
     "clippy::allow_attributes": "`expect` tells when an exemption is needed no more. A test file that several test programs "
     "share needs `allow`: what one of them does not use, the next one does",
+    "clippy::maybe_infinite_iter": "A program that never ends says nothing",
+    "clippy::float_arithmetic": "Sizes, times and money are whole numbers here, which a float rounds without a word",
+    "clippy::cast_precision_loss": "The same",
+    "dead_code_pub_in_binary": "Code that nothing uses is not kept. A test program is told of what only its fellows use",
     "unsafe_code": "Each module that calls Windows says so once, and no other has any",
 }
 

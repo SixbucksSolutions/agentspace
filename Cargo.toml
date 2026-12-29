@@ -58,7 +58,7 @@ unused_lifetimes = "warn"
 unused_macro_rules = "warn"
 variant_size_differences = "warn"
 # On, by `#![warn(unused_results)]`, in the files that call Windows: there an answer that nobody looks at
-# hides a failure. Elsewhere its finds are builders and `insert`.
+# hides a failure. Elsewhere its finds are builders, `insert`, threads and values that a `?` has checked.
 unused_results = "allow"
 # `let _ =` says already that somebody chose it: a clean-up, a stream whose reader has gone.
 let_underscore_drop = "allow"
@@ -69,15 +69,15 @@ unused_qualifications = "allow"
 # For a library that strangers use. Ours are used by us alone.
 missing_copy_implementations = "allow"
 missing_docs = "allow"
-# They ask for Debug on types that hold a key or a token, which MUST NOT be printed.
+# Its finds are the seams and the settings that hold one, whose parts have no Debug. A type that holds a key
+# or a token has its own, which hides it.
 missing_debug_implementations = "allow"
 # Mended in a copy, 190 lines, it brought no dead code to light.
 unreachable_pub = "allow"
-# No dependency is unused on both systems, and each test program is told of what only its
-# fellows use.
-dead_code_pub_in_binary = "allow"
+# No dependency is unused on both systems.
 unused_crate_dependencies = "allow"
 # For the programs alone, since in a test they are right: scripts/lint-rust.py turns them on there.
+dead_code_pub_in_binary = "allow"
 unsafe_code = "allow"
 
 # Our documentation is always built with its private items (`cargo doc --document-private-items`), where such a link leads
@@ -90,7 +90,8 @@ private_intra_doc_links = "allow"
 pedantic = { level = "warn", priority = -1 }
 cargo = { level = "warn", priority = -1 }
 restriction = { level = "warn", priority = -1 }
-# Each of 308 comes after a check of the length, or has its index from `find` or `position`.
+# Each of 308 comes after a check of the length, has its index from `find` or `position`, or cannot be out of
+# range: a member of a JSON value, a fixed place, a masked one.
 indexing_slicing = "allow"
 # Each of 85 asks first whether the text is ASCII, or where a letter begins.
 string_slice = "allow"
@@ -108,16 +109,15 @@ map_err_ignore = "allow"
 # ID, a token, a path (AGENTS.md, Terry's real files in a review). What these ask for prints it.
 manual_assert_eq = "allow"
 match_wild_err_arm = "allow"
-# Each "anything else" is a refusal or a general message, right for a variant that comes later
-# too.
+# Each "anything else" is a refusal, a general message or nothing done, right for a variant that comes
+# later too. An arm that acts MUST name what it is for.
 wildcard_enum_match_arm = "allow"
-# A number's sign or size is read otherwise on purpose: HRESULT, NTSTATUS, seconds.
+# A value is read otherwise on purpose: a handle, an address, a struct's size, a character, an HRESULT, the
+# order of a number's bytes. None of 126 in the programs loses anything.
 as_conversions = "allow"
 big_endian_bytes = "allow"
 cast_possible_wrap = "allow"
-cast_precision_loss = "allow"
 cast_sign_loss = "allow"
-float_arithmetic = "allow"
 host_endian_bytes = "allow"
 little_endian_bytes = "allow"
 # Taste, or how Rust is written.
@@ -187,17 +187,14 @@ unreadable_literal = "allow"
 unseparated_literal_suffix = "allow"
 unused_trait_names = "allow"
 # For a library that strangers use. Ours are used by us alone.
-doc_markdown = "allow"
-doc_paragraphs_missing_punctuation = "allow"
 exhaustive_enums = "allow"
 exhaustive_structs = "allow"
 implicit_hasher = "allow"
 missing_docs_in_private_items = "allow"
 missing_errors_doc = "allow"
 missing_inline_in_public_items = "allow"
-missing_trait_methods = "allow"
 must_use_candidate = "allow"
-# They ask for Debug on types that hold a key or a token, which MUST NOT be printed.
+# Its one find leaves out on purpose what says nothing to a reader.
 missing_fields_in_debug = "allow"
 # Whole-number division is meant, in calendars and units.
 integer_division = "allow"
@@ -206,18 +203,18 @@ modulo_arithmetic = "allow"
 # A measure of size. The finds are command lines, tables and stand-ins that read better whole.
 cognitive_complexity = "allow"
 large_include_file = "allow"
-multiple_unsafe_ops_per_block = "allow"
 struct_excessive_bools = "allow"
 too_many_lines = "allow"
 # `&mut x` is the out-parameter of a Windows call.
 borrow_as_ptr = "allow"
-# Meant: a folder that MUST be new, a file opened with a share mode, a link that is no file, a
+# Meant: a folder whose parent MUST be there, a file opened with a share mode, a link that is no file, a
 # suffix that is lowercase already.
 case_sensitive_file_extension_comparisons = "allow"
 create_dir = "allow"
 filetype_is_file = "allow"
 verbose_file_reads = "allow"
-# The other half, on the other system, does need it, or a trait or a stand-in asks for the form.
+# The other half, on the other system, does need it, a trait or a stand-in asks for the form, or it is one of
+# three that keep the form of their fellows.
 unnecessary_wraps = "allow"
 unused_self = "allow"
 # A value is taken on purpose, or shared with a thread.
@@ -227,24 +224,32 @@ rc_buffer = "allow"
 iter_over_hash_type = "allow"
 # Of tests alone, and right there.
 assert_is_empty = "allow"
-maybe_infinite_iter = "allow"
-missing_assert_message = "allow"
-missing_asserts_for_indexing = "allow"
 tests_outside_test_module = "allow"
-# Half of the finds are `is_err()`, which has nothing to show. An `is_ok()` that fails costs a
-# second run and no wrong answer.
+# Its form prints the value or the error, which a test leaves out on purpose, as `manual_assert_eq`'s does.
 assertions_on_result_states = "allow"
 # Our dependencies choose two versions of `getrandom` and the like.
 multiple_crate_versions = "allow"
 # It forbids what is done here: a whole group on, and each rule that is off by its name.
 blanket_clippy_restriction_lints = "allow"
+# Taste: backticks and full stops in our own comments, and a trait's defaults written out.
+doc_markdown = "allow"
+doc_paragraphs_missing_punctuation = "allow"
+missing_trait_methods = "allow"
+# The code has the check that they ask for, or says in its test's name what went wrong. One is about speed.
+missing_assert_message = "allow"
+missing_asserts_for_indexing = "allow"
+# One reason for a block that makes one call with its two or three parts is enough.
+multiple_unsafe_ops_per_block = "allow"
 # For the programs alone, since in a test they are right: scripts/lint-rust.py turns them on there.
 allow_attributes = "allow"
 cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
 cast_ptr_alignment = "allow"
 clone_on_ref_ptr = "allow"
 exit = "allow"
 expect_used = "allow"
+float_arithmetic = "allow"
+maybe_infinite_iter = "allow"
 panic = "allow"
 panic_in_result_fn = "allow"
 print_stderr = "allow"

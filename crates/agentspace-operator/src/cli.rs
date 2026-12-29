@@ -806,7 +806,16 @@ pub fn parse(args: &[String]) -> Parsed {
                     Param::Remove => remove_disk = Some(value.clone()),
                     // Any argument, with no form of its own to check (operator.md, Command line).
                     Param::Confirm => confirm = Some(value.clone()),
-                    _ => alias = Some(value.clone()),
+                    Param::Alias => alias = Some(value.clone()),
+                    // None of these takes a value.
+                    Param::Quiet
+                    | Param::All
+                    | Param::Unleased
+                    | Param::DiscardWork
+                    | Param::Iops
+                    | Param::Mbps
+                    | Param::Join
+                    | Param::Check => {}
                 }
             }
         } else if arg.starts_with('-') {

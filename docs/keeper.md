@@ -1433,7 +1433,8 @@ order; the first that fails is reported.
      the launcher exits 0 when it answered or rightly started nothing, 1 when it could not write
      the result, and 2 when its argument names no `board-holder-launch.<hex>.json`; and a holder
      the launcher created suspended whose start time cannot be read is terminated before it runs,
-     the launcher answering `The holder's start time could not be read.`
+     the launcher answering `The holder's start time could not be read.`, with what step 4 adds when
+     Windows refuses to end it.
 8. **The pass removes the request, then the claim, then the result**, whatever happened. The
    request goes before its claim, so a launcher that claims the request after the claim is gone
    finds no request, and starts nothing. A pass killed during a start leaves its files behind, and
@@ -3684,7 +3685,9 @@ keeper's process MUST still be stopped by its PID, checked as step 3 of a real i
 **A task that Task Scheduler refuses to end is unregistered all the same**, and the installer says
 so on stderr, with exit 0: `Warning: The task could not be ended, so its program may still run:
 <error>`, then `Get-Process agentspace-keeper, agentspace-keeper-task shows whether it does.`
-(#0672). A task that was not running is no such failure.
+(#0672). `<error>` is Task Scheduler's own, or `Task Scheduler says that it runs` when it gave none:
+the task's state decides, read for up to 5 seconds after the task was asked to end, so a task that was
+not running is no such failure.
 
 **A removal of the prototype's launcher can fail on a launcher still exiting (unobserved).** The
 installer removes it right after it ends the task, without waiting for the launcher's process to

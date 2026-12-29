@@ -369,6 +369,7 @@ impl Drop for Suspended {
 mod tests {
     use super::*;
     use crate::testing::Scratch;
+    use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::{DuplicateHandle, ERROR_INVALID_HANDLE};
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
@@ -436,7 +437,7 @@ mod tests {
     /// This test program, created suspended, as `Suspended` has it. `rights` are those of the
     /// process handle it is given; the child is returned too, whose own handle can always end it.
     fn a_suspended_one(rights: u32) -> (std::process::Child, Suspended) {
-        use std::os::windows::{io::AsRawHandle, process::CommandExt};
+        use std::os::windows::process::CommandExt;
         let child = std::process::Command::new(std::env::current_exe().unwrap())
             .arg("--list")
             .creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW)
@@ -475,7 +476,11 @@ mod tests {
         let (mut child, holder) = a_suspended_one(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE);
         let why = holder.resume().expect_err("It has no thread to let run.");
         assert_eq!(why, error_text(ERROR_INVALID_HANDLE));
-        assert_eq!(child.wait().unwrap().code(), Some(1), "It was ended.");
+        // SAFETY: the child's handle is open. No longer than 10 seconds, since one that was not ended
+        // stays for good.
+        let ended = unsafe { WaitForSingleObject(child.as_raw_handle(), 10_000) } == WAIT_OBJECT_0;
+        child.kill().unwrap();
+        assert!(ended, "It was not ended.");
     }
 
     #[test]
@@ -500,6 +505,7 @@ mod tests {
     fn a_holder_that_has_ended_by_itself_is_not_named_as_left() {
         let (mut child, holder) = a_suspended_one(PROCESS_SYNCHRONIZE);
         child.kill().unwrap();
+        let _ = child.wait().unwrap();
         assert_eq!(holder.end(TIME_ERROR.to_string()), TIME_ERROR);
     }
 

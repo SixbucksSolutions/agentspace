@@ -732,8 +732,10 @@ fn connect(
     }
     if code.is_none() {
         // This ssh has nothing more to give. It is this function's own child, and is ended by it alone.
-        let _ = child.kill();
-        let _ = child.wait();
+        // One that the system refuses to end is not waited for, since that wait has no end.
+        if child.kill().is_ok() {
+            let _ = child.wait();
+        }
     }
     Ok(match last {
         Some(Last::Finished) => End::Finished,

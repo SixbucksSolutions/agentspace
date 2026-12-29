@@ -1716,7 +1716,7 @@ MUST be tested on Windows.
 | ua1 | `agentspace-launch/src/win/spawn.rs` | A suspended holder that Windows refused to end is not named | `a_holder_that_windows_refuses_to_end_is_named_as_left` |
 | ua2 | The same | The create never asks to leave the launcher's job | `the_holder_leaves_the_launchers_job_where_windows_allows` |
 | ua3 | The same | A create refused the leave is not made again without it | The same |
-| ua4 | `agentspace-keeper-install/src/scheduler.rs` | A refused end of the task is taken for a task that was not running, and the other way round | `a_task_that_windows_refuses_to_end_is_told_and_one_that_does_not_run_is_not` |
+| ua4 | `agentspace-keeper-install/src/scheduler.rs` | A task that still runs after an answer that counts as a success is not told | `a_task_that_still_runs_is_told_whatever_task_scheduler_answered` |
 | ua5 | `agentspace-keeper-install/src/flow.rs` | `-Uninstall` prints no warning for it | `uninstall_says_that_the_program_may_still_run_when_the_task_could_not_be_ended` |
 | ua6 | `agentspace-ssh-proxy/src/win.rs` | A standard handle that Windows did not set is no error | `a_standard_handle_that_windows_does_not_set_is_an_error` |
 | ua7 | `agentspace-push/src/win.rs` | A process of the ssh's that cannot be opened is passed over | `a_process_that_windows_refuses_to_end_is_not_said_to_have_ended` |

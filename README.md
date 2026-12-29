@@ -1211,7 +1211,8 @@ wrapper (`box/system/localswim`, installed to `/usr/local/bin`) around the real 
   when one was sent, in its own file, and sends back the SHA-256 of what it was sent, which `up`
   compares with what it meant to write. A failed, unconfirmed or interrupted send leaves the old
   `bot.env` in place, records nothing, and is tried again at the next connection. The send's ssh
-  is stopped after 20 seconds, so a hang delays a connection by at most that.
+  is stopped after 20 seconds, so a hang delays a connection by at most that, or 1 second more when
+  Windows refuses to end the ssh.
   `conformance\operator\test-unmet-push.ps1` checks this without the box
   ([docs/conformance.md, Running the suite](docs/conformance.md#running-the-suite)).
 - **The same push sets the box's time zone to the laptop's**

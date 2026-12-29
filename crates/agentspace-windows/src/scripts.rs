@@ -253,7 +253,8 @@ pub fn disk(step: DiskStep<'_>) -> Option<String> {
     }
     let arguments = match step {
         DiskStep::SetUp { gib, .. } => format!("-SetUp -Volume {volume} -Letter {name} -GiB {gib}"),
-        _ => format!("-Release -Volume {volume}"),
+        DiskStep::Release { .. } => format!("-Release -Volume {volume}"),
+        DiskStep::Check { .. } | DiskStep::Rename { .. } => return None,
     };
     let header = plain_errors("Starting the disk step");
     Some(format!(

@@ -277,13 +277,13 @@ fn new_job() -> Result<Job, IdleRunError> {
 }
 
 /// Puts the child, created suspended, in its job and lets it run. On an error the child, which never
-/// ran, is killed and reaped, and the run cannot start.
+/// ran, is killed and reaped, and the run cannot start. The kill's waits are bounded: a child that
+/// Windows refuses to end stays suspended, and a wait for its end would hold the check for good.
 fn join_job(job: &Job, child: &mut Child) -> Result<(), IdleRunError> {
     #[cfg(windows)]
     {
         if let Err(e) = job.adopt_suspended(child) {
-            let _ = child.kill();
-            let _ = child.wait();
+            kill_tree(job, child);
             return Err(IdleRunError::CannotStart(windows_error(&e)));
         }
         Ok(())
@@ -338,12 +338,15 @@ fn read_whole(stream: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<
                 .name("agentspace-keeper-idle-read".to_string())
                 .spawn(move || {
                     let mut buf = Vec::new();
+                    // What was read before a failed read is the answer, and each reader of one checks
+                    // that it is whole.
                     let _ = s.read_to_end(&mut buf);
                     let _ = tx.send(buf);
                 });
             if spawned.is_err() {
                 // No thread, no reader: the stream reads as empty. Its sender went with the
-                // closure, so a new one answers.
+                // closure, so a new one answers. Each reader of an answer takes an empty one for a
+                // failure.
                 let (tx, rx) = mpsc::channel();
                 let _ = tx.send(Vec::new());
                 return rx;
@@ -1181,6 +1184,7 @@ struct Check<'a> {
 
 impl Check<'_> {
     fn failed(&self, step: Step, host: Option<&str>, reason: &str) {
+        // A line that cannot be written is dropped (keeper.md, The idle backstop).
         let _ = write_line(
             &self.setup.state_dir,
             self.clock,
@@ -1352,6 +1356,7 @@ impl Check<'_> {
             }
             released += 1;
         }
+        // A line that cannot be written is dropped (keeper.md, The idle backstop).
         let _ = write_line(
             &self.setup.state_dir,
             self.clock,

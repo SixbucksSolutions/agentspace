@@ -18,6 +18,7 @@ struct Token(HANDLE);
 impl Drop for Token {
     fn drop(&mut self) {
         // SAFETY: the handle is ours, and is closed once.
+        // One that Windows does not close goes with this process.
         let _ = unsafe { CloseHandle(self.0) };
     }
 }
@@ -28,6 +29,7 @@ struct Block(*mut core::ffi::c_void);
 impl Drop for Block {
     fn drop(&mut self) {
         // SAFETY: the block came from CreateEnvironmentBlock, and is destroyed once.
+        // One that Windows does not free goes with this process.
         let _ = unsafe { DestroyEnvironmentBlock(self.0) };
     }
 }
