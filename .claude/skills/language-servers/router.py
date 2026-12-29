@@ -37,6 +37,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from typing import Any, cast
 
 import hook
 import servers
@@ -61,9 +62,11 @@ OFFERS = {
     "workspace/symbol": "workspaceSymbolProvider",
 }
 
+Message = dict[str, Any]  # A message, or a part of one, as it was read
+
 # What each server is told that its client can do. Nothing here lets it register a thing later or wait to be asked for
 # its diagnostics.
-CAPABILITIES = {
+CAPABILITIES: Message = {
     "workspace": {
         "configuration": True,
         "workspaceFolders": True,
@@ -86,26 +89,30 @@ CAPABILITIES = {
 }
 
 
+Number = int | str  # What the client gives its question
+Place = tuple[str, str | None]  # A language's name and a checkout
+
+
 class Refused(Exception):
     """Why a question cannot be answered, in words for the reader."""
 
-    def __init__(self, words, code=ERROR):
+    def __init__(self, words: str, code: int = ERROR) -> None:
         super().__init__(words)
         self.code = code
 
 
-def log(line):
+def log(line: str) -> None:
     if name := os.environ.get("AGENTSPACE_LSP_LOG"):
         with open(name, "a", encoding="utf-8") as file:
             file.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {line}\n")
 
 
-def frame(message):
+def frame(message: Message) -> bytes:
     body = json.dumps({"jsonrpc": "2.0", **message}).encode()
     return b"Content-Length: %d\r\n\r\n" % len(body) + body
 
 
-def length_of(line, length):
+def length_of(line: bytes, length: int) -> int:
     name, _, value = line.partition(b":")
     return int(value) if name.strip().lower() == b"content-length" else length
 
@@ -113,7 +120,7 @@ def length_of(line, length):
 # Files
 
 
-def to_path(uri):
+def to_path(uri: str) -> str | None:
     """The path of a file's URI, or None for another kind of URI."""
     parts = urllib.parse.urlsplit(uri)
     if parts.scheme != "file":
@@ -121,18 +128,18 @@ def to_path(uri):
     return os.path.normpath(urllib.parse.unquote(parts.path))
 
 
-def to_uri(path):
+def to_uri(path: str) -> str:
     return pathlib.Path(path).as_uri()
 
 
-def read(path):
+def read(path: str) -> str | None:
     try:
         return pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
         return None
 
 
-def committed(path, root):
+def committed(path: str, root: str | None) -> set[str]:
     """The lines of a file as the last commit of its checkout has it."""
     shown = subprocess.run(
         ["git", "-C", root or HERE, "show", f"HEAD:{os.path.relpath(path, root)}"],
@@ -143,9 +150,9 @@ def committed(path, root):
     return {line.strip() for line in shown.stdout.decode("utf-8-sig", errors="replace").splitlines()}
 
 
-def snapshot(root, endings):
+def snapshot(root: str, endings: tuple[str, ...]) -> dict[str, tuple[int, int]]:
     """The time and size of each file of a checkout with one of these endings, but for the checkouts inside it."""
-    found = {}
+    found: dict[str, tuple[int, int]] = {}
     for folder, folders, files in os.walk(root):
         folders[:] = [
             one for one in folders if one not in SKIPPED and not os.path.exists(os.path.join(folder, one, ".git"))
@@ -157,12 +164,12 @@ def snapshot(root, endings):
     return found
 
 
-def adopt():
+def adopt() -> None:
     """Makes each process that a server leaves behind a child of the router."""
     ctypes.CDLL(None).prctl(36, 1)  # PR_SET_CHILD_SUBREAPER
 
 
-def end_orphans(known):
+def end_orphans(known: set[int]) -> None:
     """Kills and reaps each child of the router that is not one of these servers, and so what they leave in turn.
 
     Each is a child that the router has not reaped, so its number is still its own when the handle is got."""
@@ -181,34 +188,38 @@ def end_orphans(known):
 class Server:
     """One real server: a language in a checkout, or for the files in none."""
 
-    def __init__(self, router, language, root):
+    def __init__(self, router: "Router", language: servers.Language, root: str | None) -> None:
         self.router, self.language, self.root = router, language, root
         self.name = f"{language.name} in {root or 'no checkout'}"
         self.began = self.used = time.monotonic()
-        self.process = None
-        self.offers = {}
-        self.problem = None  # Why it cannot answer, as it says itself
-        self.waiting = {}  # The future of each question that it has, by its number
-        self.questions = set()  # The tasks of the client's questions to it
-        self.texts, self.versions = {}, collections.Counter()  # By path: what it has open, and in which version
+        self.process: asyncio.subprocess.Process | None = None
+        self.offers: Message = {}
+        self.problem: str | None = None  # Why it cannot answer, as it says itself
+        self.waiting: dict[int, asyncio.Future[Any]] = {}  # The future of each question that it has, by its number
+        self.questions: set[asyncio.Task[None]] = set()  # The tasks of the client's questions to it
+        # By path: what it has open, and in which version
+        self.texts: dict[str, str] = {}
+        self.versions: collections.Counter[str] = collections.Counter()
         self.files = snapshot(root, language.watched) if root and language.watched else {}
-        self.saved = None  # The file last saved
-        self.unreported = {}  # Edited files that it has not reported on since it was told: when that was, how often
-        self.working = set()  # What it says that it is at work on
+        self.saved: str | None = None  # The file last saved
+        # Edited files that it has not reported on since it was told: when that was, how often
+        self.unreported: dict[str, tuple[float, int]] = {}
+        self.working: set[Number] = set()  # What it says that it is at work on
         self.loaded = asyncio.Event()
         self.spawned = asyncio.Event()
         self.closing = False
         self.life = asyncio.create_task(self.live())
 
-    def send(self, message):
-        if not self.process.stdin.is_closing():
-            self.process.stdin.write(frame(message))
+    def send(self, message: Message) -> None:
+        stream = self.process and self.process.stdin
+        if stream and not stream.is_closing():
+            stream.write(frame(message))
 
-    def in_use(self):
+    def in_use(self) -> bool:
         loading = not self.loaded.is_set() and time.monotonic() - self.began < self.router.limits["answer"]
         return bool(self.questions or loading or self.working or self.unreported)
 
-    async def ask(self, method, params):
+    async def ask(self, method: str, params: Any) -> Any:
         if self.closing and method != "shutdown":
             raise Refused("Its server ended", MODIFIED)
         number = next(self.router.numbers)
@@ -219,15 +230,15 @@ class Server:
         finally:
             del self.waiting[number]
 
-    async def live(self):
+    async def live(self) -> None:
         """Starts it and reads what it says, until it ends."""
         log(f"{self.name}: started")
         try:
-            with open(os.environ.get("AGENTSPACE_LSP_LOG") or os.devnull, "ab") as errors:
+            with open(os.environ.get("AGENTSPACE_LSP_LOG") or os.devnull, "ab") as errors:  # noqa: ASYNC230  # A local file
                 self.process = await asyncio.create_subprocess_exec(
                     *self.language.command(),
                     cwd=self.root or HERE,
-                    env=os.environ | self.language.environment | {"TMPDIR": self.router.scratch},
+                    env=os.environ | self.language.environment | {"TMPDIR": self.router.scratch or ""},
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     stderr=errors,
@@ -235,14 +246,14 @@ class Server:
             self.spawned.set()
             starting = asyncio.create_task(self.start())
             output, length = self.process.stdout, 0
-            while line := await output.readline():
+            while output and (line := await output.readline()):
                 if line.strip():
                     length = length_of(line, length)
                 else:
                     message = await output.readexactly(length)
                     try:
                         self.heard(json.loads(message))
-                    except Exception as problem:  # One that cannot be read costs no other
+                    except Exception as problem:  # noqa: BLE001  # One that cannot be read costs no other
                         log(f"{self.name}: passed over a message: {type(problem).__name__}")
             starting.cancel()
         except (OSError, ValueError, asyncio.IncompleteReadError) as problem:
@@ -250,13 +261,13 @@ class Server:
         self.spawned.set()
         self.failed("ended by itself")
 
-    def failed(self, how):
+    def failed(self, how: str) -> None:
         if not self.closing:
             log(f"{self.name}: {how}")
             self.router.failures[self.language.name, self.root] += 1
             self.router.end(self)
 
-    async def start(self):
+    async def start(self) -> None:
         folders = [{"uri": to_uri(self.root), "name": os.path.basename(self.root)}] if self.root else None
         try:
             answer = await self.ask(
@@ -279,7 +290,7 @@ class Server:
         if not self.language.loaded_when or not self.root:
             self.now_loaded()
 
-    def now_loaded(self):
+    def now_loaded(self) -> None:
         """Also after it has loaded again, for a changed Cargo.toml, which drops the check that was under way."""
         if self.loaded.is_set():
             return
@@ -289,10 +300,11 @@ class Server:
         self.loaded.set()
         self.sync()
 
-    def heard(self, message):
-        method, params, number = message.get("method"), message.get("params") or {}, message.get("id")
+    def heard(self, message: Message) -> None:
+        method, number = message.get("method"), message.get("id")
+        params: Message = message.get("params") or {}
         if method is None:
-            future = self.waiting.get(number)
+            future = self.waiting.get(number) if isinstance(number, int) else None
             if future and not future.done():
                 if error := message.get("error"):
                     future.set_exception(Refused(error.get("message"), error.get("code")))
@@ -331,17 +343,19 @@ class Server:
         if words and method in ("window/logMessage", "$/progress") and words in json.dumps(params):
             self.now_loaded()
 
-    def sync(self, now=False):
+    def sync(self, *, now: bool = False) -> bool:
         """Tells it what has changed on disk. False when that was so much that a new server takes its place.
 
         A file that the client has not edited is opened quietly. `now` is for a question, which needs all told."""
         key = (self.language.name, self.root)
-        files, quiet, changes = self.router.documents[key], self.router.quiet, []
+        files, quiet = self.router.documents[key], self.router.quiet
+        before: dict[str, tuple[int, int]] = {}
+        changes: list[str] = []
         if self.root and self.language.watched:
             before, self.files = self.files, snapshot(self.root, self.language.watched)
             changes = [path for path in before.keys() | self.files.keys() if before.get(path) != self.files.get(path)]
             # A server that settles never forgets a file, so one that has gone needs a new server too.
-            if len(changes) > MANY or self.language.settles and any(path not in self.files for path in changes):
+            if len(changes) > MANY or (self.language.settles and any(path not in self.files for path in changes)):
                 log(f"{self.name}: {len(changes)} files changed")
                 self.router.end(self, again=True)
                 if any(files.values()):
@@ -352,8 +366,8 @@ class Server:
                     files[path] = False
                     quiet.setdefault(path, None)
                     self.router.uris.setdefault(path, to_uri(path))
-        texts = {path: read(path) for path in files}
-        for path in [one for one in files if texts[one] is None]:
+        texts = {path: text for path in files if (text := read(path)) is not None}
+        for path in files.keys() - texts.keys():
             del files[path]
         for path in self.texts.keys() - files.keys():
             del self.texts[path]
@@ -367,7 +381,7 @@ class Server:
                 continue  # Its turn comes with the report on the one before
             if changed:
                 self.tell(path, texts[path])
-            if files[path] or self.language.checks and path not in quiet:
+            if files[path] or (self.language.checks and path not in quiet):
                 self.send(
                     {"method": "textDocument/didSave", "params": {"textDocument": {"uri": self.router.uris[path]}}}
                 )
@@ -386,7 +400,7 @@ class Server:
             )
         return True
 
-    def tell(self, path, text, times=1):
+    def tell(self, path: str, text: str, times: int = 1) -> None:
         self.versions[path] += 1
         document = {"uri": self.router.uris[path], "version": self.versions[path]}
         if path in self.texts:
@@ -404,10 +418,10 @@ class Server:
                 }
             )
         self.texts[path] = text
-        if self.language.settles or not self.language.checks and path not in self.router.quiet:
+        if self.language.settles or (not self.language.checks and path not in self.router.quiet):
             self.unreported[path] = (time.monotonic(), times)
 
-    def look_after(self):
+    def look_after(self) -> None:
         """Each second: tells it again of a file that it has not reported on, and of what a shell command mended."""
         now = time.monotonic()
         late = [path for path, (since, _) in self.unreported.items() if now - since > REPORT]
@@ -422,14 +436,14 @@ class Server:
         if self.loaded.is_set() and (holds or any(self.router.documents[self.language.name, self.root].values())):
             self.sync()
 
-    async def settled(self):
+    async def settled(self) -> None:
         """Waits a while until it has reported on all that it was told, which some do before they can answer."""
         with contextlib.suppress(TimeoutError):
             async with asyncio.timeout(3):
-                while self.unreported and self.language.settles:
+                while self.unreported and self.language.settles:  # noqa: ASYNC110  # Several places change it
                     await asyncio.sleep(0.02)
 
-    async def close(self):
+    async def close(self) -> None:
         """Ends it, politely first, and then what it has left behind."""
         await self.spawned.wait()
         if self.process:
@@ -437,7 +451,8 @@ class Server:
                 async with asyncio.timeout(3):
                     await self.ask("shutdown", None)
                     self.send({"method": "exit"})
-                    self.process.stdin.close()
+                    if self.process.stdin:
+                        self.process.stdin.close()
                     await self.process.wait()
             if self.process.returncode is None:
                 self.process.kill()
@@ -450,36 +465,40 @@ class Server:
 
 
 class Router:
-    def __init__(self):
+    def __init__(self) -> None:
         self.languages, self.limits = servers.table()
         self.numbers = itertools.count(1)
-        self.servers = {}  # By language and checkout
-        self.all = set()  # Those and the ones that are being ended
-        self.last = None  # The one last used, for a question that names no file
-        self.failures = collections.Counter()
-        self.documents = collections.defaultdict(dict)  # By the same: each file in use, and whether its edit is untold
-        self.uris = {}  # Each such file's URI as the client spells it
-        self.tasks = {}  # The client's open questions, by its own number
-        self.said = set()
-        self.closing = set()  # The tasks that end a server
+        self.servers: dict[Place, Server] = {}  # By language and checkout
+        self.all: set[Server] = set()  # Those and the ones that are being ended
+        self.last: Server | None = None  # The one last used, for a question that names no file
+        self.failures: collections.Counter[Place] = collections.Counter()
+        # By the same: each file in use, and whether its edit is untold
+        self.documents: collections.defaultdict[Place, dict[str, bool]] = collections.defaultdict(dict)
+        self.uris: dict[str, str] = {}  # Each such file's URI as the client spells it
+        self.tasks: dict[Number, asyncio.Task[None]] = {}  # The client's open questions, by its own number
+        self.said: set[str] = set()
+        self.closing: set[asyncio.Task[None]] = set()  # The tasks that end a server
         self.over = False  # Once it is ending, and starts nothing more
-        self.quiet = {}  # The last report on each open file that the client has not edited, which is not shown
-        self.mistakes = {}  # By file: the server that reports them, and what hook.py shows
-        self.written = None  # What hook.py was last told
+        # The last report on each open file that the client has not edited, which is not shown
+        self.quiet: dict[str, list[Message] | None] = {}
+        # By file: the server that reports them, and what hook.py shows
+        self.mistakes: dict[str, tuple[Server, list[list[Any]]]] = {}
+        self.written: Message | None = None  # What hook.py was last told
         self.folder = hook.session()
         self.scratch = str(self.folder / "tmp") if self.folder else None  # Where the servers leave what they leave
 
-    def send(self, message):
+    def send(self, message: Message) -> None:
         sys.stdout.buffer.write(frame(message))
         sys.stdout.buffer.flush()
 
-    def publish(self, server, path, diagnostics):
+    def publish(self, server: Server, path: str, diagnostics: list[Message]) -> None:
         """Shows the client the mistakes of a file, and keeps them for hook.py.
 
         Errors go first, since Claude Code shows ten of a file, and those on lines that the last commit does not have
         before the others."""
         lines = [line.strip() for line in (server.texts.get(path) or "").splitlines()]
-        old, found = committed(path, server.root) if diagnostics else set(), []
+        old: set[str] = committed(path, server.root) if diagnostics else set()
+        found: list[tuple[int, bool, int, Message, list[Any]]] = []
         for one in diagnostics:
             number, severity = one["range"]["start"]["line"], one.get("severity", 1)
             line, words = "".join(lines[number : number + 1]), " ".join(one["message"].split())
@@ -501,10 +520,10 @@ class Router:
         self.mistakes[path] = (server, [one[4] for one in found])
         self.show(self.uris.get(path) or to_uri(path), [one[3] for one in found])
 
-    def show(self, uri, diagnostics):
+    def show(self, uri: str, diagnostics: list[Message]) -> None:
         self.send({"method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": diagnostics}})
 
-    def report(self):
+    def report(self) -> None:
         """Writes what hook.py reads, when it is not what is there already."""
         content = {
             "busy": [
@@ -526,7 +545,7 @@ class Router:
                 hook.write(self.folder / "report.json", content)
                 self.written = content
 
-    def server(self, language, root):
+    def server(self, language: servers.Language, root: str | None) -> Server:
         """The server for a language and checkout, started if there is none."""
         key = (language.name, root)
         if key not in self.servers:
@@ -547,16 +566,16 @@ class Router:
         self.trim()
         return self.last
 
-    def trim(self):
+    def trim(self) -> None:
         """Ends servers of a language that has them for too many checkouts, but none that is at work."""
         for language in {one.language for one in self.servers.values()}:
             alike = [one for one in self.servers.values() if one.language is language]
             idle = [one for one in alike if not one.in_use() and one is not self.last]
             idle.sort(key=lambda one: one.used)
-            for one in idle[: max(0, len(alike) - self.limits["most"])]:
+            for one in idle[: max(0, len(alike) - int(self.limits["most"]))]:
                 self.end(one)
 
-    def end(self, server, again=False):
+    def end(self, server: Server, *, again: bool = False) -> None:
         """Takes a server out of use, and ends it in a task of its own, which close_all waits for.
 
         With `again` its questions go to the server that comes after it. An edit that it has not reported on is kept."""
@@ -571,16 +590,16 @@ class Router:
         for path in list(files):
             if path in self.quiet:
                 del files[path], self.quiet[path]
-            elif path in server.unreported or server.working and path == server.saved:
+            elif path in server.unreported or (server.working and path == server.saved):
                 files[path] = True
         self.closing.add(asyncio.create_task(server.close()))
         self.report()
 
-    def server_for(self, uri, edited=False):
+    def server_for(self, uri: str, *, edited: bool = False) -> Server:
         """The server for a file, which is one of its open files from now on."""
         path = to_path(uri)
         language = self.languages.get(os.path.splitext(path)[1].lower()) if path else None
-        if language is None:
+        if path is None or language is None:
             raise Refused("There is no language server for this kind of file")
         root = checkout(path)
         server = self.server(language, root)
@@ -597,7 +616,7 @@ class Router:
         files[path] = edited or files.get(path, False)
         return server
 
-    def edited(self, uri):
+    def edited(self, uri: str) -> None:
         try:
             server = self.server_for(uri, edited=True)
             if server.loaded.is_set():
@@ -620,8 +639,9 @@ class Router:
                     ],
                 )
 
-    async def question(self, number, method, params):
-        server, task = None, asyncio.current_task()
+    async def question(self, number: Number, method: str, params: Message) -> None:
+        server: Server | None = None
+        task = self.tasks[number]
         try:
             async with asyncio.timeout(self.limits["answer"]):
                 while True:
@@ -650,15 +670,17 @@ class Router:
                     server.questions.discard(task)
                     await asyncio.sleep(0.2)
             if isinstance(result, list):
-                result = [one for one in result if not self.elsewhere(one, server.root)]
+                entries = cast("list[Message]", result)
+                result = [one for one in entries if not self.elsewhere(one, server.root)]
             self.send({"id": number, "result": result})
         except Refused as why:
             self.refuse(number, str(why))
         except TimeoutError:
+            loaded = server and server.loaded.is_set()
             self.refuse(
                 number,
-                f"The {server.language.name} server is "
-                + ("slow to answer" if server.loaded.is_set() else "still loading. Ask again later"),
+                f"The {server.language.name if server else ''} server is "
+                + ("slow to answer" if loaded else "still loading. Ask again later"),
             )
         finally:
             if server:
@@ -666,7 +688,7 @@ class Router:
                 if not self.over:
                     self.trim()
 
-    def asked(self, number, task):
+    def asked(self, number: Number, task: asyncio.Task[None]) -> None:
         """At the end of a question's task, which may be cancelled before it has begun."""
         del self.tasks[number]
         if task.cancelled():
@@ -675,19 +697,20 @@ class Router:
             log(f"A question failed: {type(problem).__name__}")
             self.refuse(number, "The router could not handle this question")
 
-    def refuse(self, number, words):
+    def refuse(self, number: Number, words: str) -> None:
         self.send({"id": number, "error": {"code": ERROR, "message": words}})
 
     @staticmethod
-    def elsewhere(entry, root):
+    def elsewhere(entry: Message, root: str | None) -> bool:
         """Whether an answer names a file of another checkout inside this one, such as one in .claude/worktrees."""
         entry = entry.get("location") or entry.get("from") or entry.get("to") or entry
         path = to_path(entry.get("uri") or entry.get("targetUri") or "")
         return bool(root and path and path.startswith(root + os.sep) and checkout(path) != root)
 
-    async def take(self, message):
+    async def take(self, message: Message) -> bool:
         """Deals with a message of the client. False once it is the last one."""
-        method, params, number = message.get("method"), message.get("params") or {}, message.get("id")
+        method, number = message.get("method"), message.get("id")
+        params: Message = message.get("params") or {}
         if method == "initialize":
             self.send(
                 {
@@ -700,14 +723,14 @@ class Router:
                     },
                 }
             )
-        elif method in OFFERS:
+        elif method in OFFERS and number is not None:
             task = self.tasks[number] = asyncio.create_task(self.question(number, method, params))
             task.add_done_callback(lambda task: self.asked(number, task))
         elif method in ("textDocument/didOpen", "textDocument/didChange", "textDocument/didSave"):
             self.edited(params["textDocument"]["uri"])
         elif method == "textDocument/didClose":
             for files in self.documents.values():
-                files.pop(to_path(params["textDocument"]["uri"]), None)
+                files.pop(to_path(params["textDocument"]["uri"]) or "", None)
         elif method == "$/cancelRequest" and params["id"] in self.tasks:
             self.tasks[params["id"]].cancel()
         elif method == "shutdown":
@@ -717,7 +740,7 @@ class Router:
             self.refuse(number, f"The router does not hand on {method}")
         return method != "exit"
 
-    async def close_all(self):
+    async def close_all(self) -> None:
         self.over = True
         for one in list(self.tasks.values()):
             one.cancel()
@@ -725,7 +748,7 @@ class Router:
             self.end(one)
         await asyncio.gather(*self.closing, return_exceptions=True)
 
-    async def tidy(self):
+    async def tidy(self) -> None:
         """Ends each server that nobody has used for a while, and looks after the others."""
         while True:
             await asyncio.sleep(1)
@@ -735,18 +758,19 @@ class Router:
                         self.end(one)
                     else:
                         one.look_after()
-                except Exception as problem:  # The others go on
+                except Exception as problem:  # noqa: BLE001  # The others go on
                     log(f"{one.name}: {type(problem).__name__}")
             self.trim()
             self.report()
 
-    async def run(self):
-        if self.folder:
+    async def run(self) -> None:
+        if self.scratch:
             os.makedirs(self.scratch, exist_ok=True)
         self.report()  # The hook of the edit that started this router may have written beside it already
-        loop, inbox = asyncio.get_running_loop(), asyncio.Queue()
+        loop = asyncio.get_running_loop()
+        inbox: asyncio.Queue[Message] = asyncio.Queue()
 
-        def listen():
+        def listen() -> None:
             """In a thread, since asyncio cannot read a stdin of every kind on every system."""
             length = 0
             with contextlib.suppress(OSError, ValueError):
@@ -765,7 +789,7 @@ class Router:
             message = await inbox.get()
             try:
                 more = await self.take(message)
-            except Exception as problem:  # The others go on, and the end is always seen to
+            except Exception as problem:  # noqa: BLE001  # The others go on, and the end is always seen to
                 log(f"Passed over a message: {type(problem).__name__}")
         tidying.cancel()
         await self.close_all()

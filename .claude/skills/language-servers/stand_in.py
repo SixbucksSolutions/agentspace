@@ -176,7 +176,7 @@ def main(orders):
             send({"id": number, "error": {"code": -32603, "message": "Not here"}})
         elif method == "initialize":
             root = params["rootUri"]
-            send({"id": number, "result": {"capabilities": dict.fromkeys(orders["offers"], {})}})
+            send({"id": number, "result": {"capabilities": {name: {} for name in orders["offers"]}}})
         elif method == "initialized":
             if orders.get("status"):
                 threading.Thread(target=load, daemon=True).start()

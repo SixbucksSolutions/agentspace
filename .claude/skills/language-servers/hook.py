@@ -21,13 +21,14 @@ import pathlib
 import sys
 import tempfile
 import time
+from typing import Any
 
 FOLDER = pathlib.Path(tempfile.gettempdir()) / "agentspace-language-servers"
 WAIT = 10
 MOST = 10  # Mistakes shown at once
 
 
-def session():
+def session() -> pathlib.Path | None:
     """The folder that the router and the hooks of one Claude Code share, named for its process. None but on Linux."""
     process = os.getppid()
     while sys.platform == "linux":
@@ -38,25 +39,25 @@ def session():
     return None
 
 
-def write(path, content):
+def write(path: pathlib.Path, content: dict[str, Any]) -> None:
     """Whole or not at all, since others read it meanwhile."""
     beside = path.with_name(f"{path.name}.{os.getpid()}")
     beside.write_text(json.dumps(content), encoding="utf-8")
     beside.replace(path)
 
 
-def remember(memory, kind, values):
+def remember(memory: pathlib.Path, kind: str, values: list[str]) -> None:
     memory.parent.mkdir(parents=True, exist_ok=True)
     with memory.open("a", encoding="utf-8") as file:
         file.write("".join(json.dumps([kind, value]) + "\n" for value in values))
 
 
-def checkout(path):
+def checkout(path: str) -> str | None:
     """The nearest folder above a file that holds a `.git`, which is a file in a worktree. None if there is none."""
     return next((str(parent) for parent in pathlib.Path(path).parents if (parent / ".git").exists()), None)
 
 
-def look(about):
+def look(about: dict[str, Any]) -> str | None:
     """What to show for what Claude Code says of an edit or an end, or None."""
     folder = session()
     if folder is None or not about.get("agent_id") or about.get("stop_hook_active"):
@@ -80,11 +81,14 @@ def look(about):
         written = (folder / "report.json").stat().st_mtime  # The router sees in a second what a shell command mended
         stale = any(path in edited and os.path.getmtime(path) > written for path in report["files"])
         quiet = 0 if stale or roots & set(report["busy"]) else quiet + 1
-    new, old = [], []
+    new: list[tuple[str, str]] = []
+    old: list[tuple[str, str]] = []
     for path, (root, mistakes) in report["files"].items():
         for fresh, line, about_it in mistakes:
             key = f"{path} {about_it}"  # Without its number, which an edit above it changes
-            if (path in edited or root and root in roots) and (key not in shown or ending and fresh and path in edited):
+            if (path in edited or (root and root in roots)) and (
+                key not in shown or (ending and fresh and path in edited)
+            ):
                 (new if fresh else old).append((key, f"{path}:{line}"))
     if not new and not old:
         return None

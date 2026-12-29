@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 import unittest
+from typing import Any
 
 import hook
 import servers
@@ -47,6 +48,8 @@ class Client:
 
     def __init__(self, command, environment):
         self.process = subprocess.Popen(command, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        assert self.process.stdin and self.process.stdout
+        self.input, self.output = self.process.stdin, self.process.stdout
         self.got, self.changed, self.number = [], threading.Condition(), 0
         self.reader = threading.Thread(target=self.listen, daemon=True)
         self.reader.start()
@@ -54,19 +57,19 @@ class Client:
     def listen(self):
         while True:
             length = 0
-            while (line := self.process.stdout.readline()).strip():
+            while (line := self.output.readline()).strip():
                 length = int(line.split(b":")[1])
             if not line:
                 return
-            message = json.loads(self.process.stdout.read(length))
+            message = json.loads(self.output.read(length))
             with self.changed:
                 self.got.append(message)
                 self.changed.notify_all()
 
     def send(self, message):
         body = json.dumps({"jsonrpc": "2.0", **message}).encode()
-        self.process.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
-        self.process.stdin.flush()
+        self.input.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+        self.input.flush()
 
     def ask(self, method, params=None, number=None):
         if number is None:
@@ -75,7 +78,7 @@ class Client:
         self.send({"id": number, "method": method, "params": params})
         return number
 
-    def wait(self, wanted, seconds=WAIT):
+    def wait(self, wanted, seconds: float = WAIT) -> Any:
         """The first message for which wanted is true, taken out of those that came. None if none comes."""
 
         def found():
@@ -88,14 +91,14 @@ class Client:
                 self.got.remove(message)
             return message
 
-    def answer(self, number, seconds=WAIT):
+    def answer(self, number, seconds: float = WAIT) -> Any:
         return self.wait(lambda one: "id" in one and one["id"] == number and type(one["id"]) is type(number), seconds)
 
     def about(self, path, method=HOVER, **more):
         """The answer to a request about a file."""
         return self.answer(self.ask(method, {"textDocument": {"uri": uri(path)}, **more}))
 
-    def diagnostics(self, where, seconds=WAIT):
+    def diagnostics(self, where, seconds: float = WAIT) -> Any:
         """The next diagnostics for a URI, as (severity, message)."""
         message = self.wait(lambda one: one.get("method") == PUBLISHED and one["params"]["uri"] == where, seconds)
         return message and [(one["severity"], one["message"]) for one in message["params"]["diagnostics"]]
@@ -113,7 +116,7 @@ class Client:
 
     def end(self):
         """Ends it as a client that is gone does, and says whether it ended in time."""
-        self.process.stdin.close()
+        self.input.close()
         try:
             self.process.wait(WAIT)
             return True
@@ -123,7 +126,7 @@ class Client:
             return False
         finally:
             self.reader.join(1)
-            self.process.stdout.close()
+            self.output.close()
 
 
 def uri(path):
@@ -487,7 +490,11 @@ class Disk(RouterTest):
 
     def test_an_edit_is_kept_when_a_new_server_takes_over(self):
         """Many files change, or one that a server never forgets goes, while the server still loads or reports."""
-        for name, more in (("loads", {"says": "Read", "load": str(self.folder / "load")}), ("reports", {"late": 1})):
+        kinds: dict[str, dict[str, Any]] = {
+            "loads": {"says": "Read", "load": str(self.folder / "load")},
+            "reports": {"late": 1},
+        }
+        for name, more in kinds.items():
             with self.subTest(name):
                 root = self.checkout(name, one="Text")
                 client = self.router(**more)
@@ -604,7 +611,7 @@ class Messages(RouterTest):
         roots = [self.checkout(f"repo{one}", one=f"Text {one}", two=f"Other {one}") for one in range(3)]
         client = self.router(asks=[["workspace/configuration", {"items": []}]] * 5)
         asked = {}
-        for turn in range(5):
+        for _ in range(5):
             for one, root in enumerate(roots):
                 for ending, method, text in (("one", "textDocument/references", "Text"), ("two", HOVER, "Other")):
                     # Numbers that the router and the servers use too, and the same ones as text.
@@ -722,6 +729,7 @@ class Failures(RouterTest):
         client.open(root / "a.one")
         number = client.ask("textDocument/implementation", {"textDocument": {"uri": where}})
         self.assertTrue(self.until(lambda: self.servers() and self.got("textDocument/implementation")))
+        answer: Any = None
         for turn in range(1, 4):
             (root / "a.one").write_text("CRASH")
             client.edit("Save", where)
@@ -809,7 +817,7 @@ for number in range(3, 1000):  # More answers than the pipe holds, so that one i
         late = self.checkout("late", one="Text")
         client.process.send_signal(signal.SIGSTOP)
         client.ask(HOVER, {"textDocument": {"uri": uri(late / "a.one")}})
-        client.process.stdin.close()
+        client.input.close()
         client.process.send_signal(signal.SIGCONT)
         client.process.wait(WAIT)
         client.end()
@@ -840,14 +848,17 @@ for number in range(3, 1000):  # More answers than the pipe holds, so that one i
             [
                 sys.executable,
                 "-c",
-                "import subprocess, sys, time\n"
-                f"p = subprocess.Popen({['uv', 'run', '--quiet', '--script', str(HERE / 'router.py')]!r}, "
-                "stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)\n"
-                "p.stdin.write(sys.stdin.buffer.read())\np.stdin.flush()\ntime.sleep(60)",
+                (
+                    "import subprocess, sys, time\n"
+                    f"p = subprocess.Popen({['uv', 'run', '--quiet', '--script', str(HERE / 'router.py')]!r}, "
+                    "stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)\n"
+                    "p.stdin.write(sys.stdin.buffer.read())\np.stdin.flush()\ntime.sleep(60)"
+                ),
             ],
             env=self.environment,
             stdin=subprocess.PIPE,
         )
+        assert held.stdin
         with held:
             for message in (
                 {"id": 1, "method": "initialize", "params": {}},
@@ -865,7 +876,7 @@ for number in range(3, 1000):  # More answers than the pipe holds, so that one i
 class Hooks(RouterTest):
     """The router and hook.py meet in a folder named for the process that started both, here this one."""
 
-    def hook(self, path=None, agent="a1", event="PostToolUse", **more):
+    def hook(self, path=None, agent: str | None = "a1", event="PostToolUse", **more):
         about = {"hook_event_name": event, "agent_id": agent, "tool_input": {"file_path": str(path)}, **more}
         ran = subprocess.run(
             [sys.executable, str(HERE / "hook.py")],
@@ -920,6 +931,7 @@ class Hooks(RouterTest):
         client = self.router(late=1.5)
         client.about(root / "a.one")
         self.edit(client, root / "a.one", "D1 Bad")
+        self.assertTrue(self.until(lambda: self.got("textDocument/didChange")))  # The router has heard of the edit
         self.hook(root / "a.one")
         self.assertIn("Bad", self.hook(event="SubagentStop"))
 
