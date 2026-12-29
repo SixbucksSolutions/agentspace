@@ -147,6 +147,23 @@ fn connect() -> Result<(ITaskService, ITaskFolder), String> {
     }
 }
 
+/// A VARIANT with a text, which it frees when it is dropped: a VARIANT does not by itself.
+struct Text(VARIANT);
+
+impl Text {
+    fn new(text: &str) -> Text {
+        Text(VARIANT::from(text))
+    }
+}
+
+impl Drop for Text {
+    fn drop(&mut self) {
+        // SAFETY: the VARIANT is ours and valid, and is cleared once.
+        // What Windows does not free goes with this process.
+        let _ = unsafe { VariantClear(&mut self.0) };
+    }
+}
+
 /// The definition's logon type, as Task Scheduler names it.
 fn logon_type(def: &TaskDefinition) -> Result<TASK_LOGON_TYPE, String> {
     match def.logon_type.as_str() {
@@ -279,19 +296,16 @@ fn register(
 
         // The task's name, relative to the root folder; the installing user, no password, the
         // principal's logon type, and no security descriptor.
-        let mut user = VARIANT::from(def.principal_user.as_str());
+        let user = Text::new(&def.principal_user);
         let registered = root.RegisterTaskDefinition(
             &bstr(&def.name),
             &task,
             TASK_CREATE_OR_UPDATE.0,
-            &user,
+            &user.0,
             &VARIANT::default(),
             kinds.logon_type,
             &VARIANT::default(),
-        );
-        // A VARIANT does not free its text by itself. What Windows does not free goes with this process.
-        let _ = VariantClear(&mut user);
-        let registered = registered?;
+        )?;
         // A start that fails is the error; the running task it gives is not needed.
         let _ = registered.Run(&VARIANT::default())?;
     }
@@ -424,6 +438,10 @@ mod tests {
     use super::*;
     use crate::definition::task_definition;
     use std::path::Path;
+    use windows::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX,
+    };
+    use windows::Win32::System::Threading::GetCurrentProcess;
 
     fn sample() -> TaskDefinition {
         task_definition(
@@ -480,6 +498,28 @@ mod tests {
             })
         };
         assert_eq!(not_ended(Ok(()), ends, ENDING), None);
+    }
+
+    /// The bytes that this process has for itself alone.
+    fn own_bytes() -> usize {
+        let mut counters = PROCESS_MEMORY_COUNTERS_EX::default();
+        let size = u32::try_from(size_of_val(&counters)).unwrap();
+        // SAFETY: a pseudo handle to this process, and a struct of ours whose size is given.
+        unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut counters).cast(), size) }
+            .unwrap();
+        counters.PrivateUsage
+    }
+
+    #[test]
+    fn a_text_for_task_scheduler_is_freed() {
+        let text = "x".repeat(1 << 20);
+        let before = own_bytes();
+        // 2 MiB each.
+        for _ in 0..200 {
+            drop(Text::new(&text));
+        }
+        let more = own_bytes().saturating_sub(before);
+        assert!(more < 50 << 20, "{more} bytes were not freed");
     }
 
     #[test]

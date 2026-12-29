@@ -31,3 +31,7 @@ windows = { version = "=0.101.0", default-features = false, features = ["Win32_F
 
 # The test author and the implementer both add lines here; re-read before editing.
 [dev-dependencies]
+
+# The process's own memory, for the test that a VARIANT is freed.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "=0.101.0", default-features = false, features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }
