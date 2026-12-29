@@ -12202,6 +12202,13 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by the architect on 2
 - **Z5, then the install, then T00b** at a moment that Terry names. #0660 goes to Ready For Review with #0663.
 - **Z6, not tested by it:** Windows Server Core, and Server 2028, which EC2 does not have.
 
+**Rulings during T00a** (the architect's, 2026-12-29):
+- **R1, Y3 is changed: no link.** A running `pwsh` takes its home from the path that it was started by, so a link moved under it gives it another version's files. `7` stays a real folder (dev lead 1, tried on four hosts).
+- **R2, Y4 is changed: a host that is there gets the new version at its next start, always.** `agentspace-forwards` runs from the old one at all times. Windows itself swaps the folders as it starts, before any program runs, and puts the old one back when the new one is not there.
+- **R3, the old MSI's record goes too,** at the start after the swap, since a later uninstall of it would delete the new version's files by their names.
+- **R4, a profile and a `powershell.config.json` that somebody put into the `7` folder are carried over.** `Set-ExecutionPolicy -Scope LocalMachine` writes there.
+- **R5, the queue of renames is Windows' own and is shared:** it is added to and never written over. Until the next start other installers can read it as a pending restart, and the user guide says so.
+
 ## D248: a throwaway host's name in EC2 says whom it is for and what it is
 
 RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29,** of the EC2 console: "btw let's add a pre-1.20 story and scope to name hosts better in EC2": `agentspace - project: v0660-win-11 - Win/amd64 - windows-tests` "should be named" `agentspace - project: agentspace - Win/amd64 - #0660-win-11`, since "It's FOR agentspace, what it IS is win 11 for ticket" #0660. It is #0664, a third
