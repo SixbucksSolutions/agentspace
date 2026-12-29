@@ -702,7 +702,7 @@ try {
     Test-LbError "$(Get-LbId) ($label): $(Format-ConformanceLine (@('lease') + $W + @('--label', $shown))) is invalid_value on field label, exit 2, with the one message: $($c.Why) $plant" ($W + @('--label', $c.V)) -Code invalid_value -Field label -Message (Get-LbNotLabelMessage $c.V)
   }
   $recorded = Get-CcStateCanonical $lab
-  Test-Cc "$(Get-LbId) ($state): None of the values with a word behind a ticket that were refused made a lease record $word" {
+  Test-Cc "$(Get-LbId) ($state): None of the values with a word behind a ticket that were refused made a lease record (no plant: a label that lb22 lets through is refused by the state file's schema, so no record is made under it either)" {
     if ($recorded -cne 'absent') { return 'There is a lease state file after lines that were all refused' }
     $true
   }
@@ -721,7 +721,7 @@ try {
       @{ V = '0-a'; L = '#0000-a'; Plant = "$drop, lb20-word-ticket-not-padded, $inBoth" }
       @{ V = '#0660-Win_11.b-'; L = '#0660-Win_11.b-'; Plant = "$drop, lb21-word-lowercased, $inBoth" }
       @{ V = "#999999-$longWord"; L = "#999999-$longWord"; Plant = "$drop, $inBoth" }
-      @{ V = "`t660-win-11 "; L = '#0660-win-11'; Plant = "$drop, $inBoth"; Shown = '\t660-win-11 ' })) {
+      @{ V = "`t660-win-11 "; L = '#0660-win-11'; Plant = "$drop, lb20-word-ticket-not-padded, $inBoth"; Shown = '\t660-win-11 ' })) {
     $id = Get-LbId
     $shown = if ($c.ContainsKey('Shown')) { $c.Shown } else { $c.V }
     $p = Get-LbTakenProblems -Extra @('--label', $c.V) -Label $c.L
