@@ -12201,3 +12201,13 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by the architect on 2
 - **Z4, the live check after T00a's last merge,** with `main`'s programs: three new Windows hosts beside three of v1.19's, a GPU host, and a host that v1.19 made brought up to date while a program of the old PowerShell runs. All answer 7.7.1, and a new host is `ready` no later than its twin.
 - **Z5, then the install, then T00b** at a moment that Terry names. #0660 goes to Ready For Review with #0663.
 - **Z6, not tested by it:** Windows Server Core, and Server 2028, which EC2 does not have.
+
+## D248: a throwaway host's name in EC2 says whom it is for and what it is
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29,** of the EC2 console: "btw let's add a pre-1.20 story and scope to name hosts better in EC2": `agentspace - project: v0660-win-11 - Win/amd64 - windows-tests` "should be named" `agentspace - project: agentspace - Win/amd64 - #0660-win-11`, since "It's FOR agentspace, what it IS is win 11 for ticket" #0660. It is #0664, a third
+story of #0660's turn T00a (D247), with a dev lead of its own.
+
+- **V1, D210 Y7 is built at last.** It said so on 2026-12-26 and left it to the keeper's hand after each lease. Each wake of a test host wrote the programs' own name over it.
+- **V2, it is said outright by whoever makes the host,** and no program guesses it from a project's name (D210 Y7 stands).
+- **V3, both programs that make throwaway hosts say it,** `windows-fleet.py` and `new-host-times.py`, at every lease.
+- **V4, nothing else in AWS changes,** the tag `project` among it. When a project can have several hosts (#0615, v1.23) this way is looked at again.
