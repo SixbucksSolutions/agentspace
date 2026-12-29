@@ -21,19 +21,25 @@
 # - A file of the three that is neither kept nor named in `absent`, or whose kept copy is empty, as
 #   after a power cut, stays as it is. Each is named on stderr, the others are put back, tested and applied as
 #   above, and it exits 1 without the `Restored:` line, since the set is not whole.
+# - `sshd -t` refuses every file when /run/sshd is not there, and systemd takes that folder away when ssh.service stops or
+#   fails to start, which is when this program is needed most. So a missing one is made first, root's and mode 0755, and it
+#   is left there: systemd takes it over at the service's next start. When it cannot be made, nothing is changed.
+#   `systemctl reset-failed ssh.service` comes before the reload, since systemd refuses the next start after 5 failed ones
+#   within 10 seconds. Its own failure ends nothing.
 # - The kept set is left as it is, so a second run does the same again. Nothing else is read or
 #   written, and no file's content is printed.
 # - Its messages: `Restored: ...` on stdout, exit 0; every other line on stderr, starting
 #   `agentspace-sshd-restore: `, exit 1. What sshd -t and systemctl print themselves passes through.
 #
 # AGENTSPACE_SSHD_ROOT is for box/tests alone (D63): it names a folder put before each path above,
-# the three sshd files and the kept set, and with it set the root check is skipped. Unset or empty,
+# the three sshd files, the kept set and /run/sshd, and with it set the root check is skipped. Unset or empty,
 # the paths are the host's own. No unit, script or file that sync installs sets it. sshd and
 # systemctl are found on PATH.
 set -euo pipefail
 
 root=${AGENTSPACE_SSHD_ROOT:-}
 kept=$root/var/lib/agentspace/sshd-previous
+run_dir=$root/run/sshd
 files=(
   "$root/etc/ssh/agentspace_ca.pub"
   "$root/etc/ssh/sshd_config.d/50-agentspace-ca.conf"
@@ -46,6 +52,11 @@ if [ -z "$root" ] && [ "$EUID" -ne 0 ]; then
 fi
 if [ ! -d "$kept" ] || [ ! -f "$kept/absent" ]; then
   echo "agentspace-sshd-restore: no sshd files are kept in /var/lib/agentspace/sshd-previous; nothing was changed" >&2
+  exit 1
+fi
+
+if [ ! -d "$run_dir" ] && ! install -d -m 0755 "$run_dir"; then
+  echo "agentspace-sshd-restore: the folder /run/sshd, which sshd needs, could not be made; nothing was changed" >&2
   exit 1
 fi
 
@@ -99,6 +110,7 @@ if ! sshd -t; then
   echo "agentspace-sshd-restore: sshd -t rejected the kept sshd files; put back the files that were there and did not reload ssh.service" >&2
   exit 1
 fi
+systemctl reset-failed ssh.service || true
 rc=0
 systemctl reload-or-restart ssh.service || rc=$?
 if [ "$rc" -ne 0 ]; then

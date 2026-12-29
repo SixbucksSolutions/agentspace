@@ -12,17 +12,18 @@ docs/operator.md ("When sshd refuses every login"), never from the program's cod
 
 The program puts back the sshd files that box/system/install.sh kept in
 /var/lib/agentspace/sshd-previous when the last install changed one: each kept file byte for byte
-with its mode, each name in `absent` removed, then `sshd -t`, then `systemctl reload-or-restart
-ssh.service`. If sshd -t refuses, every file is put back as it was before the run. The kept set is
+with its mode, each name in `absent` removed, then `sshd -t`, then `systemctl reset-failed` and
+`systemctl reload-or-restart` of ssh.service. If sshd -t refuses, every file is put back as it was before the run. The kept set is
 left as it is, so a second run does the same again. Without the seam and not as root it refuses.
 
 The seam (for box/tests alone, D63): AGENTSPACE_SSHD_ROOT names a folder put before each of the
-program's paths, the three sshd files and the kept set. Each test builds a throwaway tree: the sshd
-root with etc/ssh/sshd_config.d and var/lib/agentspace, a stand-in folder first on PATH, a working
+program's paths, the three sshd files, the kept set and /run/sshd. Each test builds a throwaway tree: the sshd
+root with etc/ssh/sshd_config.d, var/lib/agentspace and run/sshd, a stand-in folder first on PATH, a working
 directory, a home and a temp folder. The stand-ins, sshd and systemctl, append one line per call to the
 stand-in folder's `calls` file, its name and then each argument joined by a tab, and never call the
-real program; sshd answers -t with an exit code a case sets, and systemctl answers reload-or-restart
-with one. The real /etc and ssh.service are never read or touched, the classes skip as root, and a
+real program; sshd answers -t with an exit code a case sets, and with 255 when run/sshd is not there, as the
+real one does; systemctl answers reload-or-restart with one, and refuses a start after too many until
+reset-failed. The real /etc and ssh.service are never read or touched, the classes skip as root, and a
 test MUST NOT print the values of the environment it builds.
 
 Every test asserts the exit code, stdout, stderr and the calls. A plant a test is shown to fail on is
@@ -47,9 +48,11 @@ PROGRAM = os.environ.get(
 PUB, CA, LOGINS = "agentspace_ca.pub", "50-agentspace-ca.conf", "51-agentspace-logins.conf"
 NAMES = (PUB, CA, LOGINS)
 CALL_T = ("sshd", "-t")
+CALL_RESET = ("systemctl", "reset-failed", "ssh.service")
 CALL_RESTART = ("systemctl", "reload-or-restart", "ssh.service")
 NO_KEPT = "agentspace-sshd-restore: no sshd files are kept in /var/lib/agentspace/sshd-previous; nothing was changed"
 NOT_ROOT = "agentspace-sshd-restore: run it as root, through Run Command or sudo"
+NO_RUN_DIR = "agentspace-sshd-restore: the folder /run/sshd, which sshd needs, could not be made; nothing was changed"
 T_REJECTED = (
     "agentspace-sshd-restore: sshd -t rejected the kept sshd files; put back the files that "
     "were there and did not reload ssh.service"
@@ -74,13 +77,22 @@ record() { { printf '%s' "$1"; shift; for a in "$@"; do printf '\t%s' "$a"; done
 """
 STANDINS = {
     "sshd": r"""record sshd "$@"
+if [ ! -d "$AGENTSPACE_SSHD_ROOT/run/sshd" ]; then echo "Missing privilege separation directory: /run/sshd" >&2; exit 255; fi
 if [ "$*" = "-t" ]; then exit "$(cat "$d/sshd-t-exit")"; fi
 echo "sshd: the stand-in takes -t alone" >&2
 exit 2
 """,
     "systemctl": r"""record systemctl "$@"
-if [ "$*" = "reload-or-restart ssh.service" ]; then exit "$(cat "$d/restart-exit")"; fi
-echo "systemctl: the stand-in takes reload-or-restart ssh.service alone" >&2
+if [ "$*" = "reset-failed ssh.service" ]; then
+  if [ -e "$d/reset-fails" ]; then exit 1; fi
+  rm -f "$d/too-many-starts"
+  exit 0
+fi
+if [ "$*" = "reload-or-restart ssh.service" ]; then
+  if [ -e "$d/too-many-starts" ]; then exit 1; fi
+  exit "$(cat "$d/restart-exit")"
+fi
+echo "systemctl: the stand-in takes reset-failed and reload-or-restart of ssh.service alone" >&2
 exit 2
 """,
 }
@@ -109,7 +121,9 @@ class RestoreBase(unittest.TestCase):
         self.dropins = os.path.join(self.ssh_dir, "sshd_config.d")
         self.state = os.path.join(self.sroot, "var", "lib", "agentspace")
         self.kept = os.path.join(self.state, "sshd-previous")
-        for d in (self.dropins, self.state):
+        # As it is while ssh.service runs. systemd takes it away when the service stops or fails.
+        self.run_dir = os.path.join(self.sroot, "run", "sshd")
+        for d in (self.dropins, self.state, self.run_dir):
             os.makedirs(d)
         for name, body in STANDINS.items():
             p = os.path.join(self.stubs, name)
@@ -226,7 +240,7 @@ class RestoreKept(RestoreBase):
     def test_sshd_t_is_called_and_then_reload_or_restart_and_nothing_else(self):
         # (plant ss09-restore-no-reload)
         self.run_program()
-        self.assertEqual(self.calls(), [CALL_T, CALL_RESTART])
+        self.assertEqual(self.calls(), [CALL_T, CALL_RESET, CALL_RESTART])
 
     def test_it_prints_the_restored_line_alone_and_exits_0(self):
         code, out, err = self.run_program()
@@ -250,7 +264,7 @@ class RestoreKept(RestoreBase):
         second = self.run_program()
         self.assertEqual(second, first)
         self.assertEqual(self.files(), files)
-        self.assertEqual(self.calls(), calls + [CALL_T, CALL_RESTART])
+        self.assertEqual(self.calls(), calls + [CALL_T, CALL_RESET, CALL_RESTART])
         self.assertEqual(self.tree(self.kept), before)
 
     def test_a_second_run_puts_back_a_file_changed_after_the_first(self):
@@ -270,7 +284,7 @@ class RestoreKept(RestoreBase):
         self.assertEqual(self.files()[PUB], (self.older[PUB], 0o600))
         self.assertEqual(self.files()[CA], (self.older[CA], 0o640))
         self.assertEqual(self.files()[LOGINS], (self.current[LOGINS], 0o644))
-        self.assertEqual(self.calls(), [CALL_T, CALL_RESTART])
+        self.assertEqual(self.calls(), [CALL_T, CALL_RESET, CALL_RESTART])
 
     def test_every_file_that_the_kept_set_says_nothing_of_is_named(self):
         shutil.rmtree(self.kept)
@@ -391,7 +405,7 @@ class RestoreSystemctlFails(RestoreBase):
         self.assertEqual(self.files()[PUB], (self.older[PUB], 0o600))
         self.assertEqual(self.files()[CA], (self.older[CA], 0o640))
         self.assertIsNone(self.files()[LOGINS])
-        self.assertEqual(self.calls(), [CALL_T, CALL_RESTART])
+        self.assertEqual(self.calls(), [CALL_T, CALL_RESET, CALL_RESTART])
 
     def test_the_message_names_the_status_it_got(self):
         # (plant ss09-restore-no-reload)
@@ -404,6 +418,45 @@ class RestoreSystemctlFails(RestoreBase):
         self.stub_file("restart-exit", "3\n")
         _code, out, _err = self.run_program()
         self.assertNotIn("Restored:", out)
+
+
+class RestoreServiceDown(RestoreBase):
+    """ssh.service is down, which is what the program is there for: systemd has taken /run/sshd away, and MAY refuse a start
+    after too many failed ones (#0672)."""
+
+    def setUp(self):
+        super().setUp()
+        os.rmdir(self.run_dir)
+
+    def test_the_folder_that_sshd_needs_is_made_again_and_the_files_are_restored(self):
+        code, out, err = self.run_program()
+        self.assertEqual((code, out.splitlines(), err), (0, [RESTORED], ""))
+        self.assertEqual(self.files(), {PUB: (self.older[PUB], 0o600), CA: (self.older[CA], 0o640), LOGINS: None})
+        self.assertEqual(stat.S_IMODE(os.lstat(self.run_dir).st_mode), 0o755)
+        self.assertEqual(self.calls(), [CALL_T, CALL_RESET, CALL_RESTART])
+
+    def test_a_folder_that_is_there_is_left_as_it_is(self):
+        os.mkdir(self.run_dir, 0o700)
+        self.run_program()
+        self.assertEqual(stat.S_IMODE(os.lstat(self.run_dir).st_mode), 0o700)
+
+    def test_a_folder_that_cannot_be_made_is_said_and_nothing_is_changed(self):
+        self.write(self.run_dir, b"no folder", 0o644)
+        before = self.tree(self.sroot)
+        code, out, err = self.run_program()
+        self.assertEqual((code, out, err.splitlines()[-1]), (1, "", NO_RUN_DIR))
+        self.assertEqual((self.tree(self.sroot), self.calls()), (before, []))
+
+    def test_a_start_that_systemd_would_refuse_after_too_many_is_made(self):
+        self.stub_file("too-many-starts")
+        code, out, err = self.run_program()
+        self.assertEqual((code, out.splitlines(), err), (0, [RESTORED], ""))
+
+    def test_a_reset_that_fails_ends_nothing(self):
+        self.stub_file("reset-fails")
+        code, out, err = self.run_program()
+        self.assertEqual((code, out.splitlines(), err), (0, [RESTORED], ""))
+        self.assertEqual(self.calls(), [CALL_T, CALL_RESET, CALL_RESTART])
 
 
 class RestoreNotRoot(RestoreBase):
