@@ -313,23 +313,22 @@ mod tests {
         );
     }
 
-    /// Runs `script` in Windows PowerShell with `$in`, the bytes of `given`, and gives the bytes whose hex
+    /// Runs `script` in PowerShell 7 with `$in`, the bytes of `given`, and gives the bytes whose hex
     /// digits it prints. Only made-up bytes are given to it.
     fn in_powershell(script: &str, given: &[u8]) -> Vec<u8> {
-        let root = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let root = std::env::var_os("ProgramFiles").expect("ProgramFiles");
         let hex: String = given.iter().map(|b| format!("{b:02x}")).collect();
         let script = format!(
-            "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Security; \
+            "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Security.Cryptography.ProtectedData; \
              $in = [byte[]]('{hex}' -split '(..)' -ne '' | ForEach-Object {{ [Convert]::ToByte($_, 16) }}); \
              $user = [Security.Cryptography.DataProtectionScope]::CurrentUser; \
              $out = {script}; -join ($out | ForEach-Object {{ $_.ToString('x2') }})"
         );
-        let ran =
-            Command::new(Path::new(&root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
-                .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-                .creation_flags(CREATE_NO_WINDOW)
-                .output()
-                .unwrap();
+        let ran = Command::new(Path::new(&root).join(r"PowerShell\7\pwsh.exe"))
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .unwrap();
         assert!(
             ran.status.success(),
             "{}",
@@ -343,7 +342,7 @@ mod tests {
     }
 
     /// A blob outlives the version that made it (#0673): what this program protects, another program of the
-    /// same user opens, and the other way round. Windows PowerShell stands for every version of ours.
+    /// same user opens, and the other way round. PowerShell stands for every version of ours.
     #[test]
     fn a_blob_opens_in_another_program_and_another_programs_opens_here() {
         let (plain, entropy) = (b"made up, and no secret".as_slice(), b"words".as_slice());

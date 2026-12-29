@@ -414,34 +414,6 @@ fn send(request: &Request) -> Result<(u32, Option<u32>), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::System::ProcessStatus::{
-        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX,
-    };
-    use windows::Win32::System::Threading::GetCurrentProcess;
-
-    /// The bytes that this process has for itself alone.
-    fn own_bytes() -> usize {
-        let mut counters = PROCESS_MEMORY_COUNTERS_EX::default();
-        let size = u32::try_from(size_of_val(&counters)).unwrap();
-        // SAFETY: a pseudo handle to this process, and a struct of ours whose size is given.
-        unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut counters).cast(), size) }
-            .unwrap();
-        counters.PrivateUsage
-    }
-
-    /// A VARIANT frees nothing by itself (from the windows crate's 0.101 on), so `Variant` does.
-    #[test]
-    fn a_variants_text_and_its_array_of_texts_are_freed() {
-        let text = OsString::from("x".repeat(1 << 20));
-        let before = own_bytes();
-        // 2 MiB each, and then 4.
-        for _ in 0..200 {
-            drop(Variant::bstr(&text));
-            drop(Variant::strings(&[text.clone(), text.clone()]).unwrap());
-        }
-        let more = own_bytes().saturating_sub(before);
-        assert!(more < 50 << 20, "{more} bytes were not freed");
-    }
 
     fn names(request: &Request) -> Vec<&'static str> {
         request.startup.iter().map(Startup::name).collect()

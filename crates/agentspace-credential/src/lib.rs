@@ -247,7 +247,8 @@ pub(crate) fn sign_certificate_commented(
         normalized(lease_public).ok_or_else(|| err("The lease's public key could not be read."))?;
     let public = PublicKey::from_openssh(public_text.trim())
         .map_err(|_| err("The lease's public key could not be read."))?;
-    if public.algorithm() != Algorithm::Ed25519 {
+    // Asked of the key and not of its algorithm: a certificate in a key's place names the same one.
+    if !public.key_data().is_ed25519() {
         return Err(err("The lease's key is not an ed25519 key."));
     }
 

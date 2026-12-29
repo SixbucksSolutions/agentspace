@@ -64,7 +64,7 @@ fn main() {
 [IO.File]::WriteAllText("$root\stand-in.rs", $standIn)
 $env:CARGO_HOME = 'C:\t\cargo'; $env:RUSTUP_HOME = 'C:\t\rustup'
 & C:\t\cargo\bin\rustc.exe --edition 2024 -o "$bin\agentspace-keeper.exe" "$root\stand-in.rs"
-if ($LASTEXITCODE) { 'REFUSED: The stand-in was not built'; exit 2 }
+if ($LASTEXITCODE) { Remove-Item $root -Recurse -Force; 'REFUSED: The stand-in was not built'; exit 2 }
 
 $seen = @{}
 try {
