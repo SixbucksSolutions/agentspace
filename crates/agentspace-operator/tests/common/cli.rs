@@ -3,7 +3,10 @@
 //! command-line tests build whatever the library looks like (docs/operator.md, Command line).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
-#![allow(dead_code)]
+#![expect(
+    dead_code,
+    reason = "Every test program that takes it has the messages of all command lines, and checks its own"
+)]
 
 #[path = "host_given.rs"]
 mod host_given;

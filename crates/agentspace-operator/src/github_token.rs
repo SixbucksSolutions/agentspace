@@ -233,6 +233,10 @@ fn store(
 fn read_line(stdin: &mut dyn BufRead) -> Result<Zeroizing<Vec<u8>>, ()> {
     // Room for the whole limit at once, so the vector never grows: a growth would move the bytes
     // read so far and free the old block unzeroed, leaving a copy of part of the token behind.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "The limit is 4,096, a constant of this file"
+    )]
     let mut line = Zeroizing::new(Vec::with_capacity(LINE_LIMIT as usize));
     stdin
         .take(LINE_LIMIT)

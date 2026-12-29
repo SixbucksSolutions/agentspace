@@ -414,7 +414,7 @@ fn a_stack_with_no_instance_id_output_fails_and_writes_no_registry() {
         r#"{"Stacks":[{"Outputs":[{"OutputKey":"Other","OutputValue":"x"}]}]}"#,
         r#"{"Stacks":[{}]}"#,
         r#"{"Stacks":[]}"#,
-        r#"{}"#,
+        r"{}",
         r#"{"Stacks":[{"Outputs":[{"OutputKey":"InstanceId","OutputValue":"not an id"}]}]}"#,
         r#"{"Stacks":[{"Outputs":[{"OutputKey":"InstanceId","OutputValue":7}]}]}"#,
     ];

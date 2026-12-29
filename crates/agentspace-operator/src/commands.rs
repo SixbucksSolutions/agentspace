@@ -71,7 +71,10 @@ pub trait Reach {
         remote: &dyn Remote,
     ) -> Result<(), Failure>;
     /// `deploy`, with `-InstanceType` when it was given.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "What `deploy_with_instance_type` of agentspace-sync takes, in its order, since it is what stands behind it"
+    )]
     fn deploy(
         &self,
         ctx: &Context,
@@ -150,7 +153,10 @@ pub trait Reach {
 
     /// `deploy` of the host `key`, with `-InstanceType` when it was given; the default as
     /// [`Reach::sync_keyed`]'s, over [`Reach::deploy`].
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "What `deploy` takes, in its order, with the key of a host where that has a project's name"
+    )]
     fn deploy_keyed(
         &self,
         ctx: &Context,

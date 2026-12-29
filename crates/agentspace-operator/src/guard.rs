@@ -127,7 +127,6 @@ pub fn guard(parts: &Parts) -> Result<Outcome, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agentspace_operator_api::{CallerLine, Mode};
     use std::cell::RefCell;
     use std::path::PathBuf;
 

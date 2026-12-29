@@ -191,7 +191,10 @@ fn us_east_2_with_no_network_listed_takes_the_parameters_files_vpc() {
     let file_alone = rig("shared-file", false, answers());
     write(&file_alone, &good);
     file_alone.run(&shared("us-east-2")).unwrap();
-    assert!(vpc_of(&file_alone) == format!("VpcId={OTHER_VPC}"));
+    assert!(
+        vpc_of(&file_alone) == format!("VpcId={OTHER_VPC}"),
+        "The VPC is not the file's"
+    );
 
     // Its own network comes first, and the file is not read.
     let listed_too = Rig::new(
@@ -205,7 +208,10 @@ fn us_east_2_with_no_network_listed_takes_the_parameters_files_vpc() {
     });
     write(&listed_too, "{");
     listed_too.run(&shared("us-east-2")).unwrap();
-    assert!(vpc_of(&listed_too) == format!("VpcId={VPC}"));
+    assert!(
+        vpc_of(&listed_too) == format!("VpcId={VPC}"),
+        "The VPC is not the listed network's"
+    );
 
     // A file that is missing, not valid or short is refused as `deploy` refuses it.
     let path = |rig: &Rig| {
@@ -413,6 +419,9 @@ fn outputs_that_no_host_could_use_fail_it_by_their_number() {
 fn the_template_is_the_repositorys() {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../infra/agentspace-shared.yaml");
-    assert!(std::fs::read(path).unwrap() == TEMPLATE);
+    assert!(
+        std::fs::read(path).unwrap() == TEMPLATE,
+        "The program holds another template"
+    );
     assert_eq!(STACK, "agentspace-shared");
 }

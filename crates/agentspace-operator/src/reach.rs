@@ -355,7 +355,10 @@ mod tests {
             }))
             .ready_instance()
         };
-        assert!(reach(Some(ID)).as_deref() == Some(ID));
+        assert!(
+            reach(Some(ID)).as_deref() == Some(ID),
+            "The instance is not taken"
+        );
         assert!(reach(Some("")).is_none());
         assert!(reach(None).is_none());
     }

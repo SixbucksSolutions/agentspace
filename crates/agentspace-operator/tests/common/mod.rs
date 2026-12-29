@@ -6,7 +6,10 @@
 //! diagnostic flag are built from an injected lookup, and a printer writes to a buffer.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
-#![allow(dead_code)]
+#![expect(
+    dead_code,
+    reason = "Each test program takes the whole file, and reads the printer or the context but not all of both"
+)]
 
 use std::ffi::OsString;
 use std::io::Write;

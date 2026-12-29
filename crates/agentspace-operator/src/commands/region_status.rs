@@ -40,6 +40,10 @@ impl Readings {
         if !self.0.contains_key(&at) {
             self.0.extend(read(parts, hosts, &hosts[at].region)?);
         }
+        #[expect(
+            clippy::expect_used,
+            reason = "The read above gives a result to every host of the region that needs AWS, and this is one"
+        )]
         self.0
             .remove(&at)
             .expect("A region's read holds each of its hosts that needs AWS")

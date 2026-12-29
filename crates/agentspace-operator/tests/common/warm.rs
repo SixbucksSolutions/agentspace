@@ -15,7 +15,10 @@
 //! **Isolation.** The warm start gets a cleared environment plus the variables its caller names,
 //! which MUST be the test's throwaway `USERPROFILE`, `HOME`, `TEMP`, `TMP` and `SystemRoot`, as
 //! its timed runs get them. Its streams are null, so nothing it says is shown.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "A program that never has the operator started through the rig does not call it"
+)]
 
 use std::ffi::OsStr;
 use std::path::Path;

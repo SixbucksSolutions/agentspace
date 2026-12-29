@@ -251,7 +251,10 @@ impl Request {
 pub const PLATFORMS: [&str; 3] = [LINUX_ARM64, "linux/amd64", "windows/amd64"];
 
 /// What a command line asks for. One is made in a run, so its size costs nothing.
-#[allow(clippy::large_enum_variant)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "A run makes one, so the room that a small variant wastes costs nothing"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Parsed {
     /// Print this help to stdout, exit 0, and do nothing else.
@@ -2610,7 +2613,7 @@ mod tests {
         levels.extend(Command::ALL.map(HelpLevel::Command));
         for level in levels {
             let text = help(level);
-            assert!(text.ends_with("\n") && !text.ends_with("\n\n"), "{level:?}");
+            assert!(text.ends_with('\n') && !text.ends_with("\n\n"), "{level:?}");
             assert!(!text.contains('\r'), "{level:?}");
             assert!(text.starts_with("Usage: agentspace-operator "), "{level:?}");
         }

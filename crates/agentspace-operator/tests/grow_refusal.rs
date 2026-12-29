@@ -8,7 +8,10 @@
 #![cfg(windows)]
 // cli.rs and rig.rs each load common/host_given.rs as a module of their own, and this is the one test
 // that uses both; the two copies are the same file and hold no state.
-#![allow(clippy::duplicate_mod)]
+#![expect(
+    clippy::duplicate_mod,
+    reason = "The two copies of common/host_given.rs are the same file and hold no state"
+)]
 
 #[path = "common/cli.rs"]
 mod cli;
