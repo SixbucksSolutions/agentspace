@@ -124,7 +124,8 @@ if ($null -ne $scn) { foreach ($c in $cands) { if ($null -ne $scn.PSObject.Prope
 # Takes the next step of a key, the last one repeating. A step MAY replace a file before it answers
 # (E1.08-T01-S01): moveFrom, when it is there, is renamed over moveTo, done before the call ends, so a program
 # that reads moveTo after the call finds the whole file. A case uses it to change the lease state file during
-# `ec2 wait`.
+# `ec2 wait`. A step with `await` answers once that file is there, or after a minute: the program cannot go on to its next
+# write until the case has taken the lock that the write needs (Start-LockHolder).
 function Get-NextStep([string]$Key) {
   $steps = @($scn.PSObject.Properties[$Key].Value)
   $countFile = Join-Path $dir ('aws-count-' + ($Key -replace '[^A-Za-z0-9]', '_') + '.txt')
@@ -133,6 +134,10 @@ function Get-NextStep([string]$Key) {
   [IO.File]::WriteAllText($countFile, [string]($n + 1))
   $step = $steps[[Math]::Min($n, $steps.Count - 1)]
   if ($step.moveFrom -and $step.moveTo -and (Test-Path -LiteralPath $step.moveFrom -PathType Leaf)) { [IO.File]::Move([string]$step.moveFrom, [string]$step.moveTo, $true) }
+  if ($step.await) {
+    $until = [DateTime]::UtcNow.AddSeconds(60)
+    while (-not [IO.File]::Exists([string]$step.await) -and [DateTime]::UtcNow -lt $until) { [Threading.Thread]::Sleep(20) }
+  }
   $step
 }
 function Write-Step($Step) {
@@ -676,17 +681,22 @@ function Test-LockFree([string]$Path) {
 # call as it starts, so the entry for a call is there while the operator waits for its answer) until
 # Stop-LockHolder or -HoldSeconds. It takes the lock the way Hold-HostsLock does, with no sharing, and
 # retries until it has it, so a lock the operator holds at that moment is taken as it is released. A case
-# uses it to hold the lock at a step after the operator has made an earlier write.
+# uses it to hold the lock at a step after the operator has made an earlier write. **The stand-in's answer to that call MUST
+# wait for the lock**, by `await` with Get-LockHeldPath in its step: on a busy host the operator's next write else comes
+# first, and the lock is then held one write too late (#0672).
+function Get-LockHeldPath { Assert-ConformancePath -ConformanceHome $script:Fx.H -Path (Join-Path $script:Fx.Standins 'lock-held.txt') }
 function Start-LockHolder {
   param([Parameter(Mandatory)][int]$AfterCalls, [int]$HoldSeconds = 50)
   Stop-LockHolder | Out-Null
   $fx = $script:Fx
   $lock = Assert-ConformancePath -ConformanceHome $fx.H -Path $fx.HostsLock
   $log = Join-Path $fx.Standins 'aws-args.log'
+  $held = Get-LockHeldPath
+  [IO.File]::Delete($held)
   $stop = [Threading.ManualResetEventSlim]::new($false)
   $ps = [powershell]::Create()
   [void]$ps.AddScript({
-      param($lock, $log, $after, $holdMs, $stop)
+      param($lock, $log, $after, $holdMs, $stop, $held)
       $res = @{ Acquired = $false; Seen = 0 }
       $deadline = [DateTime]::UtcNow.AddSeconds(300)
       while (-not $stop.IsSet -and [DateTime]::UtcNow -lt $deadline) {
@@ -703,9 +713,9 @@ function Start-LockHolder {
       while (-not $stop.IsSet -and $null -eq $fs -and [DateTime]::UtcNow -lt $deadline) {
         try { $fs = [IO.FileStream]::new($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) } catch { [Threading.Thread]::Sleep(2) }
       }
-      if ($null -ne $fs) { $res.Acquired = $true; [void]$stop.Wait($holdMs); $fs.Dispose() }
+      if ($null -ne $fs) { $res.Acquired = $true; [IO.File]::WriteAllText($held, ''); [void]$stop.Wait($holdMs); $fs.Dispose() }
       $res
-    }).AddArgument($lock).AddArgument($log).AddArgument($AfterCalls).AddArgument($HoldSeconds * 1000).AddArgument($stop)
+    }).AddArgument($lock).AddArgument($log).AddArgument($AfterCalls).AddArgument($HoldSeconds * 1000).AddArgument($stop).AddArgument($held)
   $script:LockHolder = [pscustomobject]@{ Ps = $ps; Async = $ps.BeginInvoke(); Stop = $stop }
 }
 # Releases the lock Start-LockHolder holds and returns what it did: Acquired, and Seen, the log entries it saw.
