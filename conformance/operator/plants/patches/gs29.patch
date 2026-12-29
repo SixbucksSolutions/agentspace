@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -200,6 +200,13 @@ pub(crate) fn start_ahead(
+                 });
+             }
+             Ok(Sent::Unknown(why)) => {
++                let _ = send(
++                    on,
++                    command,
++                    AHEAD_SECONDS,
++                    AHEAD_COMMENT,
++                    AHEAD_DELIVERY_SECONDS,
++                );
+                 note(
+                     "warning",
+                     Some(&format!(

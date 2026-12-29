@@ -8302,8 +8302,9 @@ mod host_deploy_and_provision {
             }
         }
 
-        /// An AWS CLI that answers each command of the GPU setup with `line`, notes the command's
-        /// text, and answers every other call as [`FakeAws`] does.
+        /// An AWS CLI that answers each command of the GPU setup with `line`, and a look at all the parts
+        /// with one such line for each, notes the command's text, and answers every other call as
+        /// [`FakeAws`] does.
         struct GpuAws {
             inner: FakeAws,
             line: &'static str,
@@ -8331,7 +8332,8 @@ mod host_deploy_and_provision {
                 let answer = self.inner.call(call);
                 match call.operation {
                     "send-command" => {
-                        let gpu = call.args.contains(&crate::gpu::GPU_COMMENT);
+                        let gpu = call.args.contains(&crate::gpu::GPU_COMMENT)
+                            || call.args.contains(&crate::gpu::AHEAD_COMMENT);
                         self.last_is_gpu.set(gpu);
                         if gpu {
                             let text = call.args.last().unwrap().to_string();
@@ -8342,14 +8344,23 @@ mod host_deploy_and_provision {
                     "get-command-invocation" if self.last_is_gpu.get() => Ok(json!({
                         "Status": "Success",
                         "StandardOutputContent": format!("{}\r\n", self.line)
+                            .repeat(checks_in(self.gpu_sent.borrow().last().unwrap()).max(1))
                     })),
                     _ => answer,
                 }
             }
         }
 
+        /// How many parts a command of the GPU setup checks.
+        fn checks_in(command: &str) -> usize {
+            command.matches(".ps1\\\" -Check").count()
+        }
+
         const WORKS: &str = "agentspace-result 0 It works.";
         const BROKEN: &str = "agentspace-result 10 It does not work.";
+        /// Two looks at all the parts.
+        const ALL_WORK: &str = "agentspace-result 0 It works.\r\nagentspace-result 0 It works.\r\nagentspace-result 0 It works.\r\n";
+        const NO_DESKTOP: &str = "agentspace-result 0 It works.\r\nagentspace-result 10 It does not work.\r\nagentspace-result 0 It works.\r\n";
 
         /// `PROJECT`'s host on `platform`, `creating`, with `instance_type` recorded.
         fn typed(w: &World, platform: &str, instance_type: Option<&str>) -> (HostKey, Host) {
@@ -8414,7 +8425,8 @@ mod host_deploy_and_provision {
                     [format!("gpu begun gpu={gpu}"), "gpu done".to_string()]
                 );
                 let sent = aws.gpu_sent.borrow();
-                assert_eq!(sent.len(), 3);
+                assert_eq!(sent.len(), 1);
+                assert_eq!(checks_in(&sent[0]), 3);
                 assert!(sent[0].contains(&format!("-Check -Gpu {gpu} ")), "{gpu}");
             }
         }
@@ -8448,6 +8460,257 @@ mod host_deploy_and_provision {
             assert_eq!(step(&w, &key, &aws).unwrap_err().message, NO_TYPE);
             assert!(log_lines_of(&w, &key).is_empty());
             assert!(aws.inner.calls.borrow().is_empty());
+        }
+
+        /// Makes the host's record `ready`, as a run that succeeded leaves it.
+        fn make_ready(w: &World, key: &HostKey) {
+            crate::deploy::change_record(&home(w), key, |record| {
+                record.state = HostState::Ready;
+                true
+            })
+            .unwrap();
+        }
+
+        const LIVE: &str = "2099-01-01T00:00:00Z";
+        const PAST: &str = "2000-01-01T00:00:00Z";
+
+        /// D244 B5: the ahead command goes to a host with a GPU that no live `ready` lease holds, and to no
+        /// other, and installs only when the record was not `ready` as the run began.
+        #[test]
+        fn the_ahead_command_goes_to_a_gpu_host_that_no_lease_holds() {
+            let ahead = |w: &World, key: &HostKey, was_ready: bool| {
+                let aws = GpuAws::saying(WORKS);
+                let taken = crate::provision::start_gpu_ahead_of(
+                    &w.ctx,
+                    key,
+                    ID,
+                    was_ready,
+                    &FakeSay::default(),
+                    &aws,
+                    &crate::lease_disks::Tools {
+                        clock: &w.clock,
+                        ..no_host_tools(&key.platform)
+                    },
+                );
+                assert_eq!(taken.is_some(), aws.sent() == 1);
+                let made = !aws.inner.calls.borrow().is_empty();
+                (aws.gpu_sent.take(), made, log_lines_of(w, key))
+            };
+            let w = World::new("ahead-ready");
+            let (key, _) = typed(&w, WINDOWS, Some("g6e.4xlarge"));
+            let (sent, _, log) = ahead(&w, &key, true);
+            assert_eq!(log, ["gpu ahead reason=Fetching"]);
+            assert!(sent[0].contains("-Fetch -Gpu l40s'") && !sent[0].contains("-Install"));
+
+            let w = World::new("ahead-new");
+            let (key, _) = typed(&w, WINDOWS, Some("g6.4xlarge"));
+            let (sent, _, log) = ahead(&w, &key, false);
+            assert_eq!(log, ["gpu ahead reason=Fetching and installing"]);
+            assert!(sent[0].contains("-Install -Gpu l4'"));
+
+            // The leases decide it, and leases that cannot be read are a lease that holds the host.
+            for (project, platform, lease, expires, held) in [
+                (PROJECT, WINDOWS, "ready", LIVE, true),
+                (PROJECT, WINDOWS, "ready", PAST, false),
+                (PROJECT, WINDOWS, "pending", LIVE, false),
+                (PROJECT, "linux/arm64", "ready", LIVE, false),
+                ("another", WINDOWS, "ready", LIVE, false),
+            ] {
+                for was_ready in [true, false] {
+                    let w = World::new("ahead-held");
+                    let (key, _) = typed(&w, WINDOWS, Some("g6.4xlarge"));
+                    write_lease(&w, project, platform, lease, expires);
+                    let (sent, made, log) = ahead(&w, &key, was_ready);
+                    let what = format!("{project} {platform} {lease} {expires}");
+                    assert_eq!((sent.is_empty(), !made), (held, held), "{what}");
+                    assert_eq!(log.is_empty(), held, "{what}");
+                }
+            }
+            let w = World::new("ahead-unread");
+            let (key, _) = typed(&w, WINDOWS, Some("g6.4xlarge"));
+            let dir = home(&w).join(".agentspace");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("leases.json"), "not json").unwrap();
+            assert_eq!(ahead(&w, &key, false), (vec![], false, vec![]));
+
+            // A type that is not recorded is the `gpu` step's to fail.
+            for (platform, instance_type) in [
+                (WINDOWS, Some("m8a.4xlarge")),
+                (WINDOWS, None),
+                ("linux/amd64", Some("g6.4xlarge")),
+                ("linux/arm64", None),
+            ] {
+                let w = World::new("ahead-none");
+                let (key, _) = typed(&w, platform, instance_type);
+                let what = format!("{platform} {instance_type:?}");
+                assert_eq!(ahead(&w, &key, false), (vec![], false, vec![]), "{what}");
+            }
+        }
+
+        /// The ahead command's place in a whole full run: right after the start, and before the first sync,
+        /// which fails here at its first connection.
+        #[test]
+        fn a_full_run_sends_the_ahead_command_between_its_start_and_its_first_sync() {
+            for (ready, held, want) in [
+                (true, false, Some("gpu ahead reason=Fetching")),
+                (
+                    false,
+                    false,
+                    Some("gpu ahead reason=Fetching and installing"),
+                ),
+                (true, true, None),
+            ] {
+                let _clean = Clean::start();
+                let w = with_ca(World::new("ahead-run").with_deploy_files());
+                let (key, _) = typed(&w, WINDOWS, Some("g6.4xlarge"));
+                if ready {
+                    make_ready(&w, &key);
+                }
+                if held {
+                    write_lease(&w, PROJECT, WINDOWS, "ready", LIVE);
+                }
+                let aws = GpuAws::saying(WORKS);
+                aws.inner.stack.borrow_mut()["Stacks"][0]["Parameters"] =
+                    json!([{ "ParameterKey": "InstanceType", "ParameterValue": "g6.4xlarge" }]);
+                let failed = w.run(|seams| {
+                    crate::provision::run_keyed(
+                        &w.ctx,
+                        &CaEnv::default(),
+                        &key,
+                        &FakeSay::default(),
+                        &aws,
+                        &FakeRemote::failing(1, 255),
+                        seams,
+                        &|_| None,
+                    )
+                });
+                assert!(failed.is_err());
+                let lines = log_lines_of(&w, &key);
+                let start = lines.iter().position(|l| l == "start done").unwrap();
+                let ahead: Vec<&str> = want.into_iter().collect();
+                assert_eq!(
+                    lines[start + 1..start + 1 + ahead.len()],
+                    ahead,
+                    "{lines:?}"
+                );
+                assert!(
+                    lines[start + 1 + ahead.len()].starts_with("sync failed"),
+                    "{lines:?}"
+                );
+                assert_eq!(aws.sent(), ahead.len());
+            }
+        }
+
+        /// A host whose desktop is missing until it has restarted, its install asking for the restart when
+        /// `restarts`, and whose other parts work.
+        struct DesktopAws {
+            inner: FakeAws,
+            restarts: bool,
+            there: Cell<bool>,
+            asked: RefCell<Vec<String>>,
+        }
+
+        impl Aws for DesktopAws {
+            fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                let answer = self.inner.call(call);
+                if call.operation == "send-command" {
+                    let gpu = call.args.contains(&crate::gpu::GPU_COMMENT);
+                    let text = if gpu { call.args.last().unwrap() } else { "" };
+                    self.asked.borrow_mut().push(text.to_string());
+                }
+                if call.operation != "get-command-invocation" {
+                    return answer;
+                }
+                let asked = self.asked.borrow().last().unwrap().clone();
+                let desktop = asked.contains("agentspace-desktop-setup.ps1");
+                let out = if asked.is_empty() {
+                    return answer;
+                } else if asked.contains("-Check") {
+                    // The desktop is the second of the three.
+                    assert_eq!(checks_in(&asked), 3);
+                    if self.there.get() {
+                        ALL_WORK
+                    } else {
+                        NO_DESKTOP
+                    }
+                } else if asked.contains("-Install") {
+                    assert!(desktop, "Another part was installed");
+                    self.there.set(!self.restarts);
+                    if self.restarts {
+                        "agentspace-result 3010 It needs a restart."
+                    } else {
+                        "agentspace-result 0 It is done."
+                    }
+                } else if asked.contains("shutdown.exe") {
+                    self.there.set(true);
+                    ""
+                } else if asked.contains("CreateSubKey") {
+                    "marked"
+                } else {
+                    "restarted"
+                };
+                Ok(json!({ "Status": "Success", "StandardOutputContent": out }))
+            }
+        }
+
+        /// D244 B5: Tailscale's step is made once, before the restart that is due, and after the setup when
+        /// none is.
+        #[test]
+        fn tailscale_is_set_up_before_the_restart_or_after_the_setup_and_never_twice() {
+            let tailscale = "tailscale warning reason=The host could not be asked about Tailscale: There is no program.";
+            for restarts in [true, false] {
+                let _clean = Clean::start();
+                let w = World::new("desktop-up");
+                let (key, _) = typed(&w, WINDOWS, Some("g6.4xlarge"));
+                let aws = DesktopAws {
+                    inner: FakeAws::default(),
+                    restarts,
+                    there: Cell::new(false),
+                    asked: RefCell::default(),
+                };
+                let find = || Err(crate::step_failed("agentspace: There is no program."));
+                let tools = crate::tailscale::Tools {
+                    client: &|| panic!("The client is not read"),
+                    ssh: &find,
+                    curl: &find,
+                    limits: crate::tailscale::LIMITS,
+                };
+                w.run(|seams| {
+                    crate::provision::set_desktop_up_of(
+                        &w.ctx,
+                        &key,
+                        ID,
+                        &FakeSay::default(),
+                        &aws,
+                        seams,
+                        &no_host_tools(&key.platform),
+                        &tools,
+                    )
+                })
+                .unwrap();
+                let begin = [
+                    "gpu begun gpu=l4",
+                    "gpu installing reason=desktop: It does not work.",
+                ];
+                let rest: &[&str] = if restarts {
+                    &[
+                        "gpu installed reason=desktop: It needs a restart.",
+                        "tailscale begun",
+                        tailscale,
+                        "gpu restarting",
+                        "gpu restarted",
+                        "gpu done",
+                    ]
+                } else {
+                    &[
+                        "gpu installed reason=desktop: It is done.",
+                        "gpu done",
+                        "tailscale begun",
+                        tailscale,
+                    ]
+                };
+                assert_eq!(log_lines_of(&w, &key), [&begin[..], rest].concat());
+            }
         }
 
         /// The host's one lease in the state file: a `ready` one of `project` on `platform`, or a pending one.
@@ -8536,8 +8799,8 @@ mod host_deploy_and_provision {
                     held,
                     "{what}"
                 );
-                // The three checks alone, and else an install too, which answers 10 here and so fails.
-                assert_eq!(aws.sent(), if held { 3 } else { 4 }, "{what}");
+                // The look alone, and else an install too, which answers 10 here and so fails.
+                assert_eq!(aws.sent(), if held { 1 } else { 2 }, "{what}");
             }
         }
 
@@ -8607,7 +8870,7 @@ mod host_deploy_and_provision {
             write_lease(&w, PROJECT, WINDOWS, "ready", "2099-01-01T00:00:00Z");
             let aws = GpuAws::saying(WORKS);
             step(&w, &key, &aws).unwrap();
-            assert_eq!(aws.sent(), 3);
+            assert_eq!(aws.sent(), 1);
         }
 
         /// Leases that cannot be read are never taken for none.
@@ -8620,7 +8883,7 @@ mod host_deploy_and_provision {
             std::fs::write(dir.join("leases.json"), "not json").unwrap();
             let aws = GpuAws::saying(BROKEN);
             assert!(step(&w, &key, &aws).is_err());
-            assert_eq!(aws.sent(), 3);
+            assert_eq!(aws.sent(), 1);
         }
 
         /// The run's `tailscale` step on `key`'s host, with no program to start: how it ended, what it

@@ -2,7 +2,8 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # Tests box/windows/agentspace-tailscale.ps1 (E1.15-T01-S10, #0560; D208, D206 N2), written from docs/operator.md,
-# "The desktop's private route" and "The tests' seams".
+# "The desktop's private route" and "The tests' seams". The `-Fetch` cases, those of an install that takes what was
+# fetched, and those of a busy Windows Installer are E1.19-T01-S05's (#0650; D244 B5).
 #
 # THIS LAPTOP HAS A TAILSCALE OF ITS OWN, so no case and no plant MAY run the script with its seam unset, but the one
 # refusal, which runs only after the guard was read from the parse tree and found right. AGENTSPACE_TAILSCALE_STANDIN
@@ -58,6 +59,11 @@ function Add-WtLog([string]$Line) { [IO.File]::AppendAllText($env:WT_LOG, $Line 
 $installerSha256 = (Read-WtState).sha256
 $downloadFolder = (Read-WtState).folder
 $keyPath = 'STANDIN-KEY'
+# The fetch's folder, beside which the two locks are made, and the waits a case sets for a busy Windows Installer and
+# for a running fetch.
+$fetchFolder = (Read-WtState).fetch
+if ($null -ne (Read-WtState).busyWait) { $busyWaitSeconds = (Read-WtState).busyWait }
+if ($null -ne (Read-WtState).fetchWait) { $fetchWaitSeconds = (Read-WtState).fetchWait }
 
 function Test-TailscaleGpu { $s = Read-WtState; if ($s.listFails) { throw ('The list could not be read ' + $s.link) }; return $s.gpu }
 function Test-TailscaleProgram { return (Read-WtState).version -cne '' }
@@ -123,14 +129,19 @@ function Test-TailscaleShortcut { return (Read-WtState).shortcut }
 function Remove-TailscaleShortcut { Add-WtLog 'set shortcut gone'; Edit-WtState @{ shortcut = $false } }
 function Save-TailscaleInstaller([string]$Url, [string]$Path) {
   Add-WtLog "download $Url"
+  Edit-WtState @{ savedTo = $Path }
   [IO.File]::WriteAllText($Path, (Read-WtState).installer)
   if ((Read-WtState).downloadFails) { throw ('No route to ' + (Read-WtState).secrets[0]) }
 }
 function Start-TailscaleInstaller([string]$Path, [string[]]$Arguments) {
   $s = Read-WtState
   Add-WtLog "msiexec $([IO.Path]::GetFileName($Path)) there=$([IO.File]::Exists($Path)) $($Arguments -join ' ')"
-  if ($s.msiexec -in 0, 3010, 1641) { Edit-WtState @{ version = $s.brings; status = $s.leaves; startType = $(if ($s.leaves -ceq 'missing') { 'missing' } else { 'Automatic' }); policies = @{ UnattendedMode = 'always'; InstallUpdates = 'never'; CheckUpdates = 'never' }; shortcut = $true } }
-  return $s.msiexec
+  # The next of the codes the case gives for msiexec, and its one code past them.
+  $code = $s.msiexec
+  $codes = @($s.msiexecs)
+  if ($codes.Count) { $code = $codes[0]; Edit-WtState @{ msiexecs = @($codes | Select-Object -Skip 1) } }
+  if ($code -in 0, 3010, 1641) { Edit-WtState @{ version = $s.brings; status = $s.leaves; startType = $(if ($s.leaves -ceq 'missing') { 'missing' } else { 'Automatic' }); policies = @{ UnattendedMode = 'always'; InstallUpdates = 'never'; CheckUpdates = 'never' }; shortcut = $true } }
+  return $code
 }
 function Test-TailscaleRestartNote { return (Read-WtState).note }
 function Write-TailscaleRestartNote { Add-WtLog 'note restart'; Edit-WtState @{ note = $true } }
@@ -162,6 +173,7 @@ function Get-TailscaleMachineName { return 'MACHINE-ONE' }
 function Start-TailscaleWait([int]$Seconds) {
   Add-WtLog "wait $Seconds"
   $s = Read-WtState
+  if ($s.waitMs) { Start-Sleep -Milliseconds $s.waitMs }
   if (@($s.states).Count -gt 1) { Edit-WtState @{ states = @($s.states | Select-Object -Skip 1) } }
 }
 '@
@@ -193,6 +205,7 @@ function New-WtTail([hashtable]$Change = @{}) {
     stdin = $key + "`n"; keyFile = ''; keyThrows = $false; keyStuck = $false
     installer = $installer; sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($installer))).ToLowerInvariant()
     folder = (New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'download')); link = $link; secrets = $secrets
+    fetch = (Join-Path (New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'state')) 'tailscale-fetch'); savedTo = ''; msiexecs = @(); busyWait = 0; fetchWait = $null; waitMs = 0
   }
   foreach ($k in $Change.Keys) { $s[$k] = $Change[$k] }
   $c = [pscustomobject]@{ Dir = $dir; State = (Join-Path $dir 'state.json'); Log = (Join-Path $dir 'log.txt') }
@@ -282,7 +295,12 @@ try {
   Test-WtCase 'Seam [T-REAL] [T-NAMED]: Every function the stand-in replaces, and every path of a real program, is only where the seam is unset' {
     $choice = @($tree.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.IfStatementAst] -and $_.Clauses[0].Item1.Extent.Text.Trim() -ceq '$underSeam' })
     Assert-WtEqual $choice.Count 1 'Places that read the seam'
-    Assert-WtEqual $choice[0].Clauses[0].Item2.Extent.Text.Trim(' ', '{', '}', "`r", "`n") '. $standIn' 'What runs under the seam'
+    # The two short waits and the fetch's folder before the stand-in, which MAY set others, and the refusal of one that
+    # names no folder after it.
+    $under = @($choice[0].Clauses[0].Item2.Statements | ForEach-Object { ($_.Extent.Text -replace '\s+', ' ').Trim() })
+    $underWanted = @('$busyWaitSeconds = 2', '$fetchWaitSeconds = 10', '$fetchFolder = ''''', '. $standIn',
+      'if ([string]::IsNullOrEmpty($fetchFolder)) { [Console]::Error.WriteLine($scriptName + '': its stand-in names no $fetchFolder; nothing was done''); exit 1 }')
+    Assert-WtEqual ($under -join ' | ') ($underWanted -join ' | ') 'What runs under the seam'
     $from = $choice[0].ElseClause.Extent.StartOffset
     $to = $choice[0].ElseClause.Extent.EndOffset
     $names = @([regex]::Matches($standInText, '(?m)^function ([A-Za-z]+-Tailscale\w*)') | ForEach-Object { $_.Groups[1].Value })
@@ -294,8 +312,11 @@ try {
     $outside = @(Find-WtAst { param($n) $n -is [Management.Automation.Language.Ast] } | Where-Object { $_.Extent.StartOffset -lt $from -or $_.Extent.StartOffset -gt $to })
     $paths = @($outside | Where-Object { $_ -is [Management.Automation.Language.StringConstantExpressionAst] -or $_ -is [Management.Automation.Language.ExpandableStringExpressionAst] } | Where-Object { $_.Value -match '(?i)[A-Z]:\\|HKLM|tailscale\.exe|msiexec\.exe' })
     Assert-WtEqual $paths.Count 0 'Paths of the machine named outside the real functions'
-    $reach = @($outside | Where-Object { $_ -is [Management.Automation.Language.CommandAst] } | ForEach-Object { [string]$_.GetCommandName() } | Where-Object { $_ -cnotmatch '^[A-Z][a-z]+-Tailscale' -and $_ -cnotin 'Join-Path', 'Get-FileHash', 'Remove-Item', 'ConvertFrom-Json', '' } | Select-Object -Unique)
+    $reach = @($outside | Where-Object { $_ -is [Management.Automation.Language.CommandAst] } | ForEach-Object { [string]$_.GetCommandName() } | Where-Object { $_ -cnotmatch '^[A-Z][a-z]+-Tailscale' -and $_ -cnotin 'Join-Path', 'Get-FileHash', 'Test-Path', 'Remove-Item', 'Start-Sleep', 'ConvertFrom-Json', '' } | Select-Object -Unique)
     Assert-WtEqual ($reach -join ', ') '' 'Commands outside the real functions that could reach the machine'
+    # What is looked for or removed there is the fetch's or the download's, which under the seam are the test's own.
+    $pathUses = @($outside | Where-Object { $_ -is [Management.Automation.Language.CommandAst] -and $_.GetCommandName() -cin 'Test-Path', 'Remove-Item' } | ForEach-Object { $_.Extent.Text } | Where-Object { $_ -cnotmatch '^(Test-Path|Remove-Item) -LiteralPath \$(fetchFolder|fetchLockPath|installerPath)\b' })
+    Assert-WtEqual ($pathUses -join ' | ') '' 'Paths looked for or removed outside the real functions'
     $starts = @($outside | Where-Object { $_ -is [Management.Automation.Language.TypeExpressionAst] -and $_.TypeName.FullName -match 'Process|Registry|ServiceController' })
     Assert-WtEqual $starts.Count 0 'Programs, services and the registry reached outside the real functions'
   }
@@ -431,7 +452,7 @@ try {
   }
   Test-WtCase 'Install [T-MSI] [T-BUSY]: An installer that fails is 1 with its code, and nothing else is set' {
     Assert-WtSaid (Invoke-WtTail (New-WtTail @{ version = ''; msiexec = 1603 }) '-Install') 1 "Tailscale was not installed: msiexec exited 1603.$viewerDone" "$stop|$download|$msiexec|$start"
-    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ version = ''; msiexec = 1618 }) '-Install') 1 "Tailscale was not installed: msiexec exited 1618: another installation is running on this host.$viewerDone" "$stop|$download|$msiexec|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ version = ''; msiexec = 1618 }) '-Install') 1 "Tailscale was not installed: msiexec exited 1618: another installation kept Windows Installer busy for 0 seconds.$viewerDone" "$stop|$download|$msiexec|$start"
   }
   Test-WtCase 'Install [T-RESTART] [T-RESTART-AGAIN]: An installer that asks for a restart is 3010, at each run until the restart' {
     $words = "Tailscale $pin was installed, and a restart is needed before it can be used."
@@ -782,11 +803,239 @@ try {
   }
 
   # --- Usage --------------------------------------------------------------------------------------------------------
+  # --- -Fetch (#0650; D244 B5) --------------------------------------------------------------------------------------
+  $installerName = "tailscale-setup-$pin-amd64.msi"
+  $fetchedWords = "The installer of Tailscale $pin was fetched, for -Install to take."
+  # A host with no Tailscale, as T-INSTALL-FIRST has it.
+  $bare = @{ version = ''; status = 'missing'; startType = 'missing'; policies = @{} }
+  $taken = "$stop|$msiexec|set shortcut gone|$start"
+  $fetchedNot = "$stop|$download|$msiexec|set shortcut gone|$start"
+  # The waits of one file that stays held: nine of 3 seconds between ten tries.
+  $triedAgain = (@('wait 3') * 9) -join '|'
+
+  function Set-WtTail($Case, [hashtable]$Change) {
+    $s = Read-WtTail $Case
+    foreach ($k in $Change.Keys) { $s[$k] = $Change[$k] }
+    Write-WtText -TestHome $testHome -Path $Case.State -Text ($s | ConvertTo-Json -Depth 8)
+  }
+  # The names of what is in the fetch's folder, joined; '' when it is empty or not there.
+  function Get-WtFetchNames($Case) { return (@(Get-WtNames -Path (Read-WtTail $Case).fetch) -join ',') }
+  # A file as an earlier fetch could leave it, in the fetch's folder.
+  function Set-WtLeft($Case, [string]$Name, [string]$Text) { Write-WtText -TestHome $testHome -Path (Join-Path (Read-WtTail $Case).fetch $Name) -Text $Text }
+  function Open-WtTailLock($Case, [string]$Name) { return [IO.File]::Open((Join-Path $Case.Dir ('state\' + $Name)), 'OpenOrCreate', 'ReadWrite', 'None') }
+  function New-WtFetched([hashtable]$Change = $bare) {
+    $c = New-WtTail $Change
+    Assert-WtSaid (Invoke-WtTail $c '-Fetch') 0 $fetchedWords $download
+    Assert-WtEqual (Get-WtFetchNames $c) $installerName 'What is in the fetch''s folder'
+    return $c
+  }
+  # An install that succeeds, with what it did, and after it nothing left of the fetch or the download.
+  function Assert-WtTailInstalled($Case, [string]$Log) {
+    Assert-WtSaid (Invoke-WtTail $Case '-Install') 0 "$works$viewerDone" $Log
+    Assert-Wt (-not (Test-Path -LiteralPath (Read-WtTail $Case).fetch)) 'The fetch''s folder MUST be gone after an install'
+    Assert-WtEqual (@(Get-WtNames -Path (Read-WtTail $Case).folder) -join ',') '' 'What is left of the download'
+  }
+  # The same run as Invoke-WtTail, started and not waited for.
+  function Start-WtTail($Case, [string]$Form) {
+    Write-WtText -TestHome $testHome -Path $Case.Log -Text ''
+    $psi = [Diagnostics.ProcessStartInfo]::new($script:WtPwsh)
+    foreach ($a in @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath, $Form)) { $psi.ArgumentList.Add($a) }
+    $override = @{ POWERSHELL_TELEMETRY_OPTOUT = '1'; AGENTSPACE_TAILSCALE_STANDIN = $standIn; WT_STATE = $Case.State; WT_LOG = $Case.Log; PATH = ($testHome.GuardBin + ';' + $env:PATH) }
+    $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override $override
+    foreach ($k in $childEnv.Keys) { if ($null -eq $childEnv[$k]) { [void]$psi.Environment.Remove($k) } else { $psi.Environment[$k] = [string]$childEnv[$k] } }
+    $psi.WorkingDirectory = $testHome.UserProfile
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.RedirectStandardInput = $true
+    $p = [Diagnostics.Process]::Start($psi)
+    $p.StandardInput.Close()
+    return [pscustomobject]@{ Process = $p; Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync() }
+  }
+
+  Test-WtCase 'Fetch [T-FETCH] [T-PART]: On a host without Tailscale it downloads the pinned installer once, to a .part name, keeps it under its own name once checked, and stops, installs and sets nothing' {
+    $c = New-WtFetched
+    $s = Read-WtTail $c
+    Assert-Wt ([string]::Equals($s.savedTo, (Join-Path $s.fetch ($installerName + '.part')), [StringComparison]::OrdinalIgnoreCase)) 'The download MUST go to <name>.part in the fetch''s folder'
+    Assert-WtEqual (Read-WtText -Path (Join-Path $s.fetch $installerName)) $s.installer 'The installer'
+    Assert-WtEqual $s.version '' 'Tailscale after it'
+    Assert-WtEqual (@(Get-WtNames -Path $s.folder) -join ',') '' 'The download folder'
+    # A host with another version gets the pinned one fetched too.
+    [void](New-WtFetched @{ version = '1.98.2' })
+  }
+  Test-WtCase 'Fetch [T-FETCH-NOTHING] [T-FETCH-KEY]: With no NVIDIA device, the pinned version installed, a restart still to come or an install running there is nothing to fetch, and nothing is touched' {
+    $rows = @(
+      @(@{ version = ''; gpu = $false }, 'There is no NVIDIA device on this host, so nothing was fetched.'),
+      @(@{ keyFile = 'left' }, "Tailscale $pin is installed, so nothing was fetched."),
+      @(@{ version = ''; note = $true }, 'A restart is still needed, which an install in this boot asked for, so nothing was fetched.'))
+    foreach ($row in $rows) {
+      $c = New-WtTail $row[0]
+      Assert-WtSaid (Invoke-WtTail $c '-Fetch') 0 $row[1] ''
+      Assert-WtEqual (Get-WtFetchNames $c) '' 'What is in the fetch''s folder'
+    }
+    $c = New-WtTail @{ keyFile = 'left' }
+    Assert-WtSaid (Invoke-WtTail $c '-Fetch') 0 "Tailscale $pin is installed, so nothing was fetched." ''
+    Assert-WtEqual (Read-WtTail $c).keyFile 'left' 'A join''s key file is not a fetch''s to delete'
+    $c = New-WtTail $bare
+    $held = Open-WtTailLock $c 'tailscale-install.lock'
+    try { Assert-WtSaid (Invoke-WtTail $c '-Fetch') 0 'An install of Tailscale is running on this host, so nothing was fetched.' '' } finally { $held.Dispose() }
+  }
+  Test-WtCase 'Fetch [T-FETCH-TWICE] [T-FETCH-STALE]: A whole installer is not downloaded again, and one of another hash or a .part is removed and fetched again' {
+    $c = New-WtFetched
+    Assert-WtSaid (Invoke-WtTail $c '-Fetch') 0 "The installer of Tailscale $pin was fetched already." ''
+    foreach ($left in $installerName, "$installerName.part") {
+      $c = New-WtTail $bare
+      Set-WtLeft $c $left 'Another file.'
+      Assert-WtSaid (Invoke-WtTail $c '-Fetch') 0 $fetchedWords $download
+      Assert-WtEqual (Get-WtFetchNames $c) $installerName 'What is in the fetch''s folder'
+      Assert-WtEqual (Read-WtText -Path (Join-Path (Read-WtTail $c).fetch $installerName)) (Read-WtTail $c).installer 'The installer'
+    }
+  }
+  Test-WtCase 'Fetch [T-FETCH-HASH] [T-FETCH-DOWNLOAD]: An installer of another hash, a download that fails or a device list that cannot be read is exit 1, in words, with nothing left that reads as whole' {
+    $c = New-WtTail ($bare + @{ sha256 = ('0' * 64) })
+    $r = Invoke-WtTail $c '-Fetch'
+    Assert-WtEqual $r.ExitCode 1 'Exit code'
+    Assert-Wt ($r.Last -cmatch '^Tailscale was not fetched: the installer has SHA-256 [0-9a-f]{64} and not the pinned 0{64}, so nothing was installed\.$') $r.Last
+    Assert-WtEqual $r.Log $download 'What was done'
+    Assert-WtEqual (Get-WtFetchNames $c) '' 'What is in the fetch''s folder'
+    $c = New-WtTail ($bare + @{ downloadFails = $true })
+    Assert-WtSaid (Invoke-WtTail $c '-Fetch') 1 "Tailscale was not fetched: $($download.Substring(9)) could not be downloaded, with error 0x80131501." $download
+    Assert-WtEqual (Get-WtFetchNames $c) '' 'What is in the fetch''s folder'
+    Assert-WtSaid (Invoke-WtTail (New-WtTail ($bare + @{ listFails = $true })) '-Fetch') 1 'Tailscale was not fetched: this failed with error 0x80131501.' ''
+  }
+  Test-WtCase 'Fetch [T-FETCH-LOCK]: While another fetch holds the lock a second does nothing and says so, and one that cannot remove what was left downloads nothing' {
+    $c = New-WtTail $bare
+    Set-WtLeft $c "$installerName.part" 'half'
+    $held = Open-WtTailLock $c 'tailscale-fetch.lock'
+    try { Assert-WtSaid (Invoke-WtTail $c '-Fetch') 1 'Tailscale was not fetched: another fetch is running on this host, so this one did nothing.' '' } finally { $held.Dispose() }
+    Assert-WtEqual (Get-WtFetchNames $c) "$installerName.part" 'What the running fetch has there MUST be left'
+    $held = [IO.File]::Open((Join-Path (Read-WtTail $c).fetch "$installerName.part"), 'Open', 'Read', 'None')
+    # The removal is tried ten times, with the stand-in's wait between, before anything is looked at.
+    try { Assert-WtSaid (Invoke-WtTail $c '-Fetch') 1 'Tailscale was not fetched: what an earlier fetch left could not be removed.' $triedAgain } finally { $held.Dispose() }
+  }
+
+  # --- -Install with what -Fetch left --------------------------------------------------------------------------------
+  Test-WtCase 'Fetched [T-TAKE]: An install takes the fetched installer and downloads nothing, on a new host and over another version, and the fetch''s folder is gone' {
+    foreach ($before in @($bare, @{ version = '1.98.2' })) {
+      $c = New-WtFetched $before
+      # A download now would fail.
+      Set-WtTail $c @{ downloadFails = $true }
+      Assert-WtTailInstalled $c $taken
+    }
+  }
+  Test-WtCase 'Fetched [T-TAKE-HASH] [T-TAKE-PART]: An installer of another hash and a .part that a fetch left are thrown away, and the install downloads for itself and succeeds' {
+    foreach ($left in $installerName, "$installerName.part") {
+      $c = New-WtTail $bare
+      Set-WtLeft $c $left 'Another file.'
+      Assert-WtTailInstalled $c $fetchedNot
+    }
+  }
+  Test-WtCase 'Fetched [T-AFTER-FAILED]: After a fetch that failed, by its download or by a wrong hash, an install downloads for itself and succeeds' {
+    foreach ($row in @(@{ downloadFails = $true }, @{ sha256 = ('0' * 64) })) {
+      $c = New-WtTail $bare
+      $back = @{ downloadFails = $false; sha256 = (Read-WtTail $c).sha256 }
+      Set-WtTail $c $row
+      Assert-WtEqual (Invoke-WtTail $c '-Fetch').ExitCode 1 'The failed fetch''s exit code'
+      Set-WtTail $c $back
+      Assert-WtTailInstalled $c $fetchedNot
+    }
+  }
+  Test-WtCase 'Fetched [T-NOWAIT]: An install that would download waits while a fetch holds its lock, and then takes what it left' {
+    $c = New-WtFetched
+    Set-WtTail $c @{ downloadFails = $true }
+    $held = Open-WtTailLock $c 'tailscale-fetch.lock'
+    $run = $null
+    try {
+      try {
+        $run = Start-WtTail $c '-Install'
+        # Under the seam the wait ends after 10 seconds, counted from where the script comes to it.
+        Start-Sleep -Seconds 6
+        Assert-Wt (-not $run.Process.HasExited) 'The install MUST wait for the fetch'
+        Assert-WtEqual (@(Get-WtLines -Text (Read-WtText -Path $c.Log)) -join '|') '' 'What the install did while the fetch runs'
+      } finally {
+        $held.Dispose()
+      }
+      Assert-Wt ($run.Process.WaitForExit(60000)) 'The install MUST end once the fetch has'
+    } finally {
+      # The process this case started, alone.
+      if ($null -ne $run -and -not $run.Process.WaitForExit(30000)) { $run.Process.Kill($true) }
+    }
+    Assert-WtEqual (@(Get-WtLines -Text $run.Out.Result)[-1]) "$works$viewerDone" 'The install''s last line'
+    Assert-WtEqual $run.Process.ExitCode 0 'The install''s exit code'
+    Assert-WtEqual (@(Get-WtLines -Text (Read-WtText -Path $c.Log)) -join '|') $taken 'What was done'
+  }
+  Test-WtCase 'Fetched [T-WAIT-END]: A fetch that does not end in the wait is left to itself: the install downloads for itself, succeeds and leaves the fetch''s folder' {
+    $c = New-WtFetched
+    Set-WtTail $c @{ fetchWait = 1 }
+    $held = Open-WtTailLock $c 'tailscale-fetch.lock'
+    try { Assert-WtSaid (Invoke-WtTail $c '-Install') 0 "$works$viewerDone" $fetchedNot } finally { $held.Dispose() }
+    Assert-WtEqual (Get-WtFetchNames $c) $installerName 'The fetch''s folder MUST be left while a fetch holds the lock'
+    Assert-Wt ($scriptCode -cmatch '(?m)^\$fetchWaitSeconds = 300\r?$') 'On a host the wait MUST be 300 seconds'
+  }
+  Test-WtCase 'Fetched [T-MOVE]: When the fetched installer cannot be moved, the install downloads for itself and succeeds, and warns that the fetch''s folder stays' {
+    $c = New-WtFetched
+    # Held for reading alone: no rename and no delete of it goes through.
+    $held = [IO.File]::Open((Join-Path (Read-WtTail $c).fetch $installerName), 'Open', 'Read', 'Read')
+    try { $r = Invoke-WtTail $c '-Install' } finally { $held.Dispose() }
+    Assert-Wt ($r.ExitCode -eq 0 -and $r.Last -ceq "$works$viewerDone") ("Exit {0}: {1}" -f $r.ExitCode, $r.Last)
+    # Before DCV is stopped the move is tried ten times and then the folder's removal; at the install's end the removal
+    # once more.
+    Assert-WtEqual $r.Log "$triedAgain|$triedAgain|$fetchedNot|$triedAgain" 'What was done'
+    Assert-Wt ($r.Stderr.Contains("agentspace-tailscale: warning: $((Read-WtTail $c).fetch) could not be removed; the next install tries again")) 'The warning of the folder that stays'
+  }
+  Test-WtCase 'Fetched [T-CLEAN]: An install that has nothing to do removes the fetch''s folder, and while a fetch holds the lock it leaves it' {
+    $done = "Tailscale $pin is installed and its service runs; nothing was changed."
+    $c = New-WtTail
+    Set-WtLeft $c "$installerName.part" 'x'
+    Assert-WtSaid (Invoke-WtTail $c '-Install') 0 $done ''
+    Assert-Wt (-not (Test-Path -LiteralPath (Read-WtTail $c).fetch)) 'The fetch''s folder MUST be gone after an install'
+    Set-WtLeft $c "$installerName.part" 'x'
+    $held = Open-WtTailLock $c 'tailscale-fetch.lock'
+    try { Assert-WtSaid (Invoke-WtTail $c '-Install') 0 $done '' } finally { $held.Dispose() }
+    Assert-WtEqual (Get-WtFetchNames $c) "$installerName.part" 'The fetch''s folder MUST be left while a fetch holds the lock'
+  }
+  Test-WtCase 'Fetched [T-CHECK-FETCH]: A check answers the same whatever a fetch left or is doing' {
+    $c = New-WtTail $bare
+    $before = Invoke-WtTail $c '-Check'
+    Assert-WtSaid (Invoke-WtTail $c '-Fetch') 0 $fetchedWords $download
+    Assert-WtSaid (Invoke-WtTail $c '-Check') $before.ExitCode $before.Last ''
+    $held = Open-WtTailLock $c 'tailscale-fetch.lock'
+    try { Assert-WtSaid (Invoke-WtTail $c '-Check') $before.ExitCode $before.Last '' } finally { $held.Dispose() }
+    Assert-WtEqual (Get-WtFetchNames $c) $installerName 'What is in the fetch''s folder'
+  }
+  Test-WtCase 'Install [T-ONE-INSTALL]: While another install holds its lock a second does nothing and says so' {
+    $c = New-WtTail $bare
+    $held = Open-WtTailLock $c 'tailscale-install.lock'
+    try { Assert-WtSaid (Invoke-WtTail $c '-Install') 1 'Tailscale was not set up: another install of it is running on this host, so this one did nothing.' '' } finally { $held.Dispose() }
+  }
+
+  Test-WtCase 'Install [T-ONE-INSTALL-KEY]: A second install beside a running one leaves the key''s file of the join that may be running where it is' {
+    $c = New-WtTail ($bare + @{ keyFile = 'left' })
+    $held = Open-WtTailLock $c 'tailscale-install.lock'
+    try { Assert-WtSaid (Invoke-WtTail $c '-Install') 1 'Tailscale was not set up: another install of it is running on this host, so this one did nothing.' '' } finally { $held.Dispose() }
+    Assert-WtEqual (Read-WtTail $c).keyFile 'left' 'The key''s file'
+  }
+
+  # --- Windows Installer busy (#0650, P3) ----------------------------------------------------------------------------
+  Test-WtCase 'Busy [T-BUSY-AGAIN]: An msiexec that exits 1618 is started again after 3 seconds, the installer still there, until it is not busy' {
+    $c = New-WtTail ($bare + @{ msiexecs = @(1618, 1618, 0); busyWait = 30 })
+    Assert-WtSaid (Invoke-WtTail $c '-Install') 0 "$works$viewerDone" "$stop|$download|$msiexec|wait 3|$msiexec|wait 3|$msiexec|set shortcut gone|$start"
+  }
+  Test-WtCase 'Busy [T-BUSY-END]: A Windows Installer that stays busy past the wait is a failure that says how long, with DCV started' {
+    $c = New-WtTail ($bare + @{ msiexec = 1618; busyWait = 2; waitMs = 500 })
+    $r = Invoke-WtTail $c '-Install'
+    Assert-WtSaid $r 1 "Tailscale was not installed: msiexec exited 1618: another installation kept Windows Installer busy for 2 seconds.$viewerDone"
+    $again = [regex]::Escape("|wait 3|$msiexec")
+    Assert-Wt ($r.Log -cmatch ('^' + [regex]::Escape("$stop|$download|$msiexec") + "($again)+" + [regex]::Escape("|$start") + '$')) ('What was done: ' + $r.Log)
+    Assert-Wt ($scriptCode -cmatch '\$busyWaitSeconds\s*=\s*300\b') 'On a host the wait MUST be 300 seconds'
+  }
+
   Test-WtCase 'Usage [T-USAGE]: No form, two, a name without -Join, -Join without one, -KeyStdin without -Join, or anything more is exit 2 with the usage line' {
     $c = New-WtTail @{ states = @($out); ups = @($waiting) }
-    foreach ($forms in @('-Name', 'x'), @('-Check', '-Install'), @('-Check', '-Name', 'x'), @('-Join'), @('-Check', '-Other'), @('-Join', '-Name', 'x', 'y'), @('-KeyStdin'), @('-Check', '-KeyStdin'), @('-Join', '-KeyStdin'), @('-Join', '-Name', 'x', '-KeyStdin', 'y')) {
+    foreach ($forms in @('-Name', 'x'), @('-Check', '-Install'), @('-Check', '-Name', 'x'), @('-Join'), @('-Check', '-Other'), @('-Join', '-Name', 'x', 'y'), @('-KeyStdin'), @('-Check', '-KeyStdin'), @('-Join', '-KeyStdin'), @('-Join', '-Name', 'x', '-KeyStdin', 'y'), @('-Fetch', '-Install'), @('-Fetch', '-Name', 'x'), @('-Fetch', '-KeyStdin')) {
       $r = Invoke-WtTail $c $forms
-      Assert-WtEqual "$($r.ExitCode)|$($r.Stdout)|$($r.Stderr.Trim())|$($r.Log)" '2||Usage: agentspace-tailscale.ps1 -Check | -Install | -Address | -Join -Name <name> [-KeyStdin]|' ($forms -join ' ')
+      Assert-WtEqual "$($r.ExitCode)|$($r.Stdout)|$($r.Stderr.Trim())|$($r.Log)" '2||Usage: agentspace-tailscale.ps1 -Check | -Install | -Fetch | -Address | -Join -Name <name> [-KeyStdin]|' ($forms -join ' ')
     }
   }
 

@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1745,10 +1745,7 @@
+     tailscale: &crate::tailscale::Tools<'_>,
+ ) -> Result<(), Failure> {
+     let was_set_up = std::cell::Cell::new(false);
+-    set_gpu_up(ctx, env, host, ahead, &|| {
+-        was_set_up.set(true);
+-        set_tailscale_up(ctx, env, host, tailscale, true)
+-    })?;
++    set_gpu_up(ctx, env, host, ahead, &|| Ok(()))?;
+     if was_set_up.get() {
+         return Ok(());
+     }

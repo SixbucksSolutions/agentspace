@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -344,8 +344,6 @@ pub(crate) fn set_up(
+         all_work &= said.code == WORKS;
+         match said.code.as_str() {
+             WORKS => {}
+-            // There is no second install of it.
+-            DOES_NOT_WORK if n == 0 && driver.is_some() => {}
+             DOES_NOT_WORK => due.push((part, said.line)),
+             _ if held()? => return Err(held_at(on, part.name, NOT_INSTALLED, &said.line)),
+             _ => return Err(ended(on, part.name, "check", &said).into()),

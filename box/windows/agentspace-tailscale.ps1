@@ -6,6 +6,8 @@
 #
 #   agentspace-tailscale.ps1 -Check              Exits 0 when Tailscale is set up and 10 when it is not
 #   agentspace-tailscale.ps1 -Install            Exits 0 when done, 3010 when a restart is needed, 1 when it failed
+#   agentspace-tailscale.ps1 -Fetch              Exits 0 when the pinned installer is fetched for a later -Install, or there
+#                                                is nothing to fetch, 1 when it failed; it installs nothing
 #   agentspace-tailscale.ps1 -Address            Exits 0 and prints the host's Tailscale IPv4 address alone, 10 when the
 #                                                host is not joined or is stopped, 11 when Tailscale is not installed
 #   agentspace-tailscale.ps1 -Join -Name <name>  Exits 0 when the host is joined, 12 with the link to approve as its last
@@ -24,8 +26,8 @@
 # - The key of -KeyStdin is one line of stdin. It is read only once a join is due, before DCV is stopped, and for a bounded
 #   time, and its form is checked. It MUST NOT be printed, logged, put in an error or given as an argument: Tailscale gets it
 #   as a file, made with its access rules in its create call, for SYSTEM, Administrators and agent alone, and deleted whatever
-#   came of the join. Every -Install and every -Join first deletes one that a power cut or a cut-off join left. What is said
-#   of the key is fixed words alone.
+#   came of the join. Every -Join first deletes one that a power cut or a cut-off join left, and so does every -Install once
+#   it holds its lock. What is said of the key is fixed words alone.
 # - With -KeyStdin a Tailscale that is still starting is waited for first, so that a host that joined long since is not
 #   joined again. A key that is not taken is 1, and no link is printed.
 # - A host joins as tag:agentspace-gpu and as nothing else, since the tailnet's policy gives that tag no way to another
@@ -36,7 +38,23 @@
 #   the host without the tag.
 # - Not being joined is no fault of the installation (D208 S4), so -Check answers 0 and says what to do.
 # - The installer is pinned by version and SHA-256, and the hash is checked before msiexec sees the file. msiexec is
-#   waited for with no limit, and MUST NOT be stopped: that would not stop the Installer service's own work.
+#   waited for with no limit, and MUST NOT be stopped: that would not stop the Installer service's own work. An msiexec
+#   that exits 1618 has installed nothing, since another install has Windows Installer: it is started again every 3 seconds
+#   until 300 seconds have gone by since the first 1618. No other code is tried again.
+# - One install at a time: -Install holds tailscale-install.lock, beside this script, open and shared with nobody to its end,
+#   and a second one meanwhile is 1, with nothing done.
+# - -Fetch runs beside every other form and changes the answer of none. It installs nothing, starts nothing that it fetched,
+#   stops nothing and changes no setting: it writes tailscale-fetch and tailscale-fetch.lock beside this script, and holds
+#   that lock open, shared with nobody, to the end of its process, so a second one meanwhile is 1, with nothing done. It
+#   first removes what an earlier fetch left, unless that is the installer with the pinned SHA-256. It has nothing to fetch,
+#   exit 0, on a host with no NVIDIA device; while an install runs; while a restart that an install asked for is still to
+#   come; when the pinned version is installed; and when the installer is there. Else it downloads the installer under
+#   another name, checks its SHA-256, and only then gives it its own name. When it fails it removes tailscale-fetch again.
+# - Where -Install has to install, it first waits for a -Fetch that still runs, for at most 300 seconds, and then moves the
+#   installer that -Fetch left to where it downloads to, before DCV is stopped. Its SHA-256 is checked there as a
+#   downloaded one's is. One that is not whole, or cannot be moved, is thrown away, and -Install downloads for itself: a
+#   fetch that failed MUST NOT fail an install. At its end, whatever its answer, -Install removes tailscale-fetch, unless
+#   a -Fetch still runs, with a warning on stderr when it cannot.
 # - Tailscale's own updates MUST be off: an update restarts its service, and one that restarts under a running DCV can hang
 #   DCV. So the policies InstallUpdates and CheckUpdates are never, and AutoUpdate.Apply is false in Tailscale's own
 #   settings; the version is this script's pin alone. -Install sets both, and so does -Join after every join, since `up
@@ -62,6 +80,7 @@
 param(
     [switch]$Check,
     [switch]$Install,
+    [switch]$Fetch,
     [switch]$Address,
     [switch]$Join,
     [string]$Name = '',
@@ -84,9 +103,9 @@ if (-not $underSeam -and -not (Test-TailscaleAccount $identity.Name $identity.Us
     [Console]::Error.WriteLine($scriptName + ': without its test seam it runs only as SYSTEM or agent; nothing was done')
     exit 1
 }
-$forms = [int][bool]$Check + [int][bool]$Install + [int][bool]$Address + [int][bool]$Join
+$forms = [int][bool]$Check + [int][bool]$Install + [int][bool]$Fetch + [int][bool]$Address + [int][bool]$Join
 if ($forms -ne 1 -or $args.Count -gt 0 -or $PSBoundParameters.ContainsKey('Name') -ne [bool]$Join -or ($KeyStdin -and -not $Join)) {
-    [Console]::Error.WriteLine('Usage: agentspace-tailscale.ps1 -Check | -Install | -Address | -Join -Name <name> [-KeyStdin]')
+    [Console]::Error.WriteLine('Usage: agentspace-tailscale.ps1 -Check | -Install | -Fetch | -Address | -Join -Name <name> [-KeyStdin]')
     exit 2
 }
 
@@ -117,11 +136,24 @@ $stateLooks = 6
 # the key is waited for, in seconds.
 $startingLooks = 15
 $keyLimitSeconds = 30
+# How long msiexec is tried again while another install has Windows Installer, and how far apart; how long an install waits
+# for a fetch that still runs; and how long a lock is tried for, since a scanner can hold it for a moment. In seconds.
+$busyWaitSeconds = 300
+$busyPauseSeconds = 3
+$fetchWaitSeconds = 300
+$lockSeconds = 3
+# How often a file that is still held is tried, busyPauseSeconds apart.
+$removeTries = 10
 
 # --- Everything that touches the machine or runs Tailscale ----------------------------------------------------------
 
 if ($underSeam) {
+    # Short, and the stand-in MAY set others. It MUST name $fetchFolder, in the test's own folder.
+    $busyWaitSeconds = 2
+    $fetchWaitSeconds = 10
+    $fetchFolder = ''
     . $standIn
+    if ([string]::IsNullOrEmpty($fetchFolder)) { [Console]::Error.WriteLine($scriptName + ': its stand-in names no $fetchFolder; nothing was done'); exit 1 }
 } else {
     $clientPath = 'C:\Program Files\Tailscale\tailscale.exe'
     $msiexecPath = 'C:\Windows\System32\msiexec.exe'
@@ -131,6 +163,7 @@ if ($underSeam) {
     $policyKey = 'HKLM:\SOFTWARE\Policies\Tailscale'
     $bootKey = 'SOFTWARE\agentspace-tailscale-this-boot'
     $downloadFolder = [IO.Path]::GetTempPath()
+    $fetchFolder = 'C:\ProgramData\agentspace\tailscale-fetch'
     $keyPath = 'C:\ProgramData\agentspace\tailscale-join-key'
 
     # Runs a program that is safe to stop, for at most LimitSeconds, and stops it and its children past that. ExitCode is
@@ -279,6 +312,11 @@ if ($underSeam) {
     function Get-TailscaleMachineName { return [Environment]::MachineName }
     function Start-TailscaleWait([int]$Seconds) { Start-Sleep -Seconds $Seconds }
 }
+
+$fetchLockPath = $fetchFolder + '.lock'
+$installLockPath = Join-Path ([IO.Path]::GetDirectoryName($fetchFolder)) 'tailscale-install.lock'
+$fetchedPath = Join-Path $fetchFolder $installerFile
+$installerPath = Join-Path $downloadFolder $installerFile
 
 # --- The words, and what Tailscale says ------------------------------------------------------------------------------
 
@@ -439,26 +477,132 @@ function Get-TailscaleFaults {
     return , $faults
 }
 
-# Downloads the pinned installer, checks it and runs it. Returns the words of a failure, or ''.
-function Install-TailscaleVersion {
-    $path = Join-Path $downloadFolder $installerFile
-    try {
-        try { [void](Save-TailscaleInstaller $installerUrl $path) } catch { return $installerUrl + ' could not be downloaded, with ' + (Format-TailscaleError $_) }
-        $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($hash -cne $installerSha256) { return "the installer has SHA-256 $hash and not the pinned $installerSha256, so nothing was installed" }
-        $code = Start-TailscaleInstaller $path $installerArguments
-    } finally {
-        Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+# Opens a lock for as long as this process lives, or until it is disposed, or answers $null while another process has it.
+function Open-TailscaleLock([string]$Path, [int]$LimitSeconds) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        try {
+            return [IO.File]::Open($Path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        } catch {
+            # 0x80070020: another process has it open.
+            if ($_.Exception.GetBaseException().HResult -ne -2147024864) { throw }
+            if ($clock.Elapsed.TotalSeconds -ge $LimitSeconds) { return $null }
+            Start-Sleep -Milliseconds 200
+        }
     }
+}
+
+# Whether an install runs now. The lock is opened to read, sharing it with everyone, and closed at once.
+function Test-TailscaleInstallRuns {
+    if (-not [IO.File]::Exists($installLockPath)) { return $false }
+    try {
+        [IO.File]::Open($installLockPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete').Dispose()
+        return $false
+    } catch {
+        # 0x80070020: another process has it open.
+        if ($_.Exception.GetBaseException().HResult -ne -2147024864) { throw }
+        return $true
+    }
+}
+
+# Removes the fetch's folder, tried a few times, since a scanner can hold what it has just seen. It says whether it is gone.
+function Remove-TailscaleFetch {
+    for ($try = 1; $try -le $removeTries; $try++) {
+        if (-not (Test-Path -LiteralPath $fetchFolder)) { return $true }
+        if ($try -gt 1) { Start-TailscaleWait $busyPauseSeconds }
+        try { Remove-Item -LiteralPath $fetchFolder -Recurse -Force -ErrorAction Stop } catch { }
+    }
+    return -not (Test-Path -LiteralPath $fetchFolder)
+}
+function Write-TailscaleFetchLeft { [Console]::Error.WriteLine($scriptName + ': warning: ' + $fetchFolder + ' could not be removed; the next install tries again') }
+
+# Removes what a fetch left, at an install's end, unless a fetch still runs. It never throws.
+function Clear-TailscaleFetch {
+    try {
+        if (-not (Test-Path -LiteralPath $fetchFolder)) { return }
+        $fetchLock = Open-TailscaleLock $fetchLockPath 0
+        if ($null -eq $fetchLock) { return }
+        try { if (-not (Remove-TailscaleFetch)) { Write-TailscaleFetchLeft } } finally { $fetchLock.Dispose() }
+    } catch {
+        Write-TailscaleFetchLeft
+    }
+}
+
+# Whether the pinned installer is at Path, by its SHA-256.
+function Test-TailscaleInstaller([string]$Path) {
+    return [IO.File]::Exists($Path) -and (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ieq $installerSha256
+}
+
+# Moves the installer that a fetch left to where it is downloaded to. A fetch that still runs is waited for first. What is
+# not taken is thrown away, unless that fetch still runs. It never throws: the installer is then not there, or is not the
+# pinned one, and Install-TailscaleVersion downloads for itself.
+function Receive-TailscaleFetch {
+    $fetchLock = $null
+    try {
+        if (-not (Test-Path -LiteralPath $fetchLockPath) -and -not (Test-Path -LiteralPath $fetchFolder)) { return }
+        $fetchLock = Open-TailscaleLock $fetchLockPath $fetchWaitSeconds
+        if ($null -eq $fetchLock) { return }
+        for ($try = 1; $try -le $removeTries -and [IO.File]::Exists($fetchedPath); $try++) {
+            if ($try -gt 1) { Start-TailscaleWait $busyPauseSeconds }
+            try { [IO.File]::Move($fetchedPath, $installerPath, $true) } catch { }
+        }
+        [void](Remove-TailscaleFetch)
+    } catch {
+    } finally {
+        if ($null -ne $fetchLock) { $fetchLock.Dispose() }
+    }
+}
+
+# Downloads the pinned installer to Path and checks it. Returns the words of a failure, or ''.
+function Get-TailscaleInstaller([string]$Path) {
+    try { [void](Save-TailscaleInstaller $installerUrl $Path) } catch { return $installerUrl + ' could not be downloaded, with ' + (Format-TailscaleError $_) }
+    if (Test-TailscaleInstaller $Path) { return '' }
+    $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    return "the installer has SHA-256 $hash and not the pinned $installerSha256, so nothing was installed"
+}
+
+# Runs msiexec, and again while another install has Windows Installer, and gives its exit code.
+function Invoke-TailscaleInstaller {
+    $clock = $null
+    while ($true) {
+        $code = Start-TailscaleInstaller $installerPath $installerArguments
+        # 1618: another install has Windows Installer, and this one did nothing.
+        if ($code -ne 1618) { return $code }
+        if ($null -eq $clock) { $clock = [Diagnostics.Stopwatch]::StartNew() }
+        if ($clock.Elapsed.TotalSeconds -ge $busyWaitSeconds) { return $code }
+        Start-TailscaleWait $busyPauseSeconds
+    }
+}
+
+# Runs the pinned installer, the one that a fetch left or one that it downloads. Its SHA-256 is checked right before.
+# Returns the words of a failure, or ''.
+function Install-TailscaleVersion {
+    if (-not (Test-TailscaleInstaller $installerPath)) {
+        $why = Get-TailscaleInstaller $installerPath
+        if ($why -cne '') { return $why }
+    }
+    $code = Invoke-TailscaleInstaller
     if ($code -eq 3010 -or $code -eq 1641) { [void](Write-TailscaleRestartNote); return '' }
-    if ($code -eq 1618) { return 'msiexec exited 1618: another installation is running on this host' }
+    if ($code -eq 1618) { return "msiexec exited 1618: another installation kept Windows Installer busy for $busyWaitSeconds seconds" }
     if ($code -ne 0) { return "msiexec exited $code" }
     return ''
 }
 
+# -Install, one at a time.
+function Invoke-TailscaleInstallAlone {
+    $installLock = Open-TailscaleLock $installLockPath $lockSeconds
+    if ($null -eq $installLock) { return @{ Code = 1; Text = 'Tailscale was not set up: another install of it is running on this host, so this one did nothing.' } }
+    try {
+        # What a cut-off join left. Its key is worth nothing after 10 minutes, so one that stays is no failure of an install.
+        [void](Remove-TailscaleKeyFile)
+        return Invoke-TailscaleInstall
+    } finally {
+        Clear-TailscaleFetch
+        $installLock.Dispose()
+    }
+}
+
 function Invoke-TailscaleInstall {
-    # What a cut-off join left. Its key is worth nothing after 10 minutes, so one that stays is no failure of an install.
-    [void](Remove-TailscaleKeyFile)
     if (-not (Test-TailscaleGpu)) { return @{ Code = 0; Text = 'There is no NVIDIA device on this host, so Tailscale was not installed.' } }
     $restart = @{ Code = 3010; Text = "Tailscale $tailscaleVersion was installed, and a restart is needed before it can be used." }
     if (Test-TailscaleRestartNote) { return $restart }
@@ -485,8 +629,52 @@ function Invoke-TailscaleInstall {
     # What can bring Tailscale up: msiexec, its service's start, and unattended mode put back. The other repairs, a start
     # type among them, leave it as it runs, and DCV with it.
     $starts = $replace -or $service.Status -cne 'Running' -or (Get-TailscalePolicy 'UnattendedMode') -cne $policies['UnattendedMode']
-    if ($starts) { return Invoke-TailscaleWork 'Tailscale was not set up' $work }
-    return & $work
+    if (-not $starts) { return & $work }
+    if (-not $replace) { return Invoke-TailscaleWork 'Tailscale was not set up' $work }
+    try {
+        # Before DCV is stopped, since a fetch that still runs is waited for.
+        Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
+        Receive-TailscaleFetch
+        return Invoke-TailscaleWork 'Tailscale was not set up' $work
+    } finally {
+        Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# --- The fetch ---------------------------------------------------------------------------------------------------------
+
+# Why there is nothing to fetch, in words, or '' when there is. An install that runs is looked for before the restart, so
+# that one which ends between the two is seen by what it asked for.
+function Get-TailscaleNoFetchReason {
+    if (-not (Test-TailscaleGpu)) { return 'There is no NVIDIA device on this host, so nothing was fetched.' }
+    if (Test-TailscaleInstallRuns) { return 'An install of Tailscale is running on this host, so nothing was fetched.' }
+    if (Test-TailscaleRestartNote) { return 'A restart is still needed, which an install in this boot asked for, so nothing was fetched.' }
+    if ((Test-TailscaleProgram) -and (Get-TailscaleService).Status -cne 'missing' -and (Get-TailscaleVersion) -ceq $tailscaleVersion) { return "Tailscale $tailscaleVersion is installed, so nothing was fetched." }
+    if (Test-TailscaleInstaller $fetchedPath) { return "The installer of Tailscale $tailscaleVersion was fetched already." }
+    return ''
+}
+
+# The fetch's work, with its lock held.
+function Invoke-TailscaleFetch {
+    $gone = $true
+    if ((Test-Path -LiteralPath $fetchFolder) -and -not (Test-TailscaleInstaller $fetchedPath)) { $gone = Remove-TailscaleFetch }
+    $reason = Get-TailscaleNoFetchReason
+    if ($reason -cne '') { return @{ Code = 0; Text = $reason } }
+    if (-not $gone) { return @{ Code = 1; Text = 'Tailscale was not fetched: what an earlier fetch left could not be removed.' } }
+
+    $whole = $false
+    try {
+        [void][IO.Directory]::CreateDirectory($fetchFolder)
+        $partPath = $fetchedPath + '.part'
+        $why = Get-TailscaleInstaller $partPath
+        if ($why -cne '') { return @{ Code = 1; Text = "Tailscale was not fetched: $why." } }
+        # Last: an install takes nothing of another name.
+        [IO.File]::Move($partPath, $fetchedPath, $true)
+        $whole = $true
+    } finally {
+        if (-not $whole -and -not (Remove-TailscaleFetch)) { Write-TailscaleFetchLeft }
+    }
+    return @{ Code = 0; Text = "The installer of Tailscale $tailscaleVersion was fetched, for -Install to take." }
 }
 
 # --- The join --------------------------------------------------------------------------------------------------------
@@ -586,7 +774,7 @@ function Invoke-TailscaleJoin([string]$HostName, [bool]$ByKey) {
     }
 }
 
-# --- The four forms --------------------------------------------------------------------------------------------------
+# --- The five forms --------------------------------------------------------------------------------------------------
 
 if ($Check) {
     try {
@@ -606,7 +794,19 @@ if ($Check) {
 }
 
 if ($Install) {
-    try { $result = Invoke-TailscaleInstall } catch { $result = @{ Code = 1; Text = 'Tailscale was not set up: this failed with ' + (Format-TailscaleError $_) + '.' } }
+    try { $result = Invoke-TailscaleInstallAlone } catch { $result = @{ Code = 1; Text = 'Tailscale was not set up: this failed with ' + (Format-TailscaleError $_) + '.' } }
+    Write-TailscaleLine $result.Text
+    exit $result.Code
+}
+
+if ($Fetch) {
+    try {
+        # Never closed here: the end of this process, however it comes, is what releases it.
+        $fetchLock = Open-TailscaleLock $fetchLockPath $lockSeconds
+        if ($null -eq $fetchLock) { $result = @{ Code = 1; Text = 'Tailscale was not fetched: another fetch is running on this host, so this one did nothing.' } } else { $result = Invoke-TailscaleFetch }
+    } catch {
+        $result = @{ Code = 1; Text = 'Tailscale was not fetched: this failed with ' + (Format-TailscaleError $_) + '.' }
+    }
     Write-TailscaleLine $result.Text
     exit $result.Code
 }

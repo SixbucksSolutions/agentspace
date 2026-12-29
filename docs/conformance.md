@@ -6810,7 +6810,7 @@ one of a host with no GPU, and a build with it MUST pass every result line.**
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
-| `conformance/operator/test-gpu-setup.ps1`, new | 12 results (the twelfth from #0573: a `g6.xlarge` host still has its GPU set up): all three parts working; one part missing whose install asks for a restart, the old boot still answering, and a first check after it that fails (about 20 seconds); an install whose send names no command; a check with an exit code outside the contract; a check AWS refused; a host another ready lease holds, whose parts work, and one of whose checks fails, with the leases each leaves; a failed setup on a host no lease holds; a host with no GPU; and a quick start whose driver works, and one whose check fails once | [operator.md, The GPU setup](operator.md#the-gpu-setup) | #0550 |
+| `conformance/operator/test-gpu-setup.ps1`, new | 22 results, ten of them [#0650's](#e119-t01-s05s-cases-and-plants) (the twelfth from #0573: a `g6.xlarge` host still has its GPU set up): all three parts working; one part missing whose install asks for a restart, the old boot still answering, and a first check after it that fails (about 20 seconds); an install whose send names no command; a check with an exit code outside the contract; a check AWS refused; a host another ready lease holds, whose parts work, and one of whose checks fails, with the leases each leaves; a failed setup on a host no lease holds; a host with no GPU; and a quick start whose driver works, and one whose check fails once | [operator.md, The GPU setup](operator.md#the-gpu-setup) | #0550 |
 | `conformance/operator/host-provision-common.ps1`, changed | A `gpu` key in a scenario, which answers each command of the setup by what it asks, and a list of what was asked | The same | #0550 |
 | `conformance/lease-cli/test-setup-cause-notes.ps1` and `lease-setup-common.ps1`, changed | The word `gpu`, 4 results more | [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending) | #0550 |
 
@@ -7228,7 +7228,7 @@ runner's. What was run on Linux is at the end of this section.
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
 | `conformance/operator/test-tailscale-client.ps1`, new | 20 results, TC1a to TC11: a secret given as an argument, the command's parameters and help, a store, a refusal of each malformed line, a removal, `-Quiet`, and the file's form, blob and access rules | [operator.md, tailscale-client](operator.md#tailscale-client); [state.md, The Tailscale client](state.md#the-tailscale-client) | #0562 |
-| `conformance/operator/test-gpu-tailscale.ps1`, new | 92 results over 45 runs of `provision`: each run gives one result for what it did, which also holds that no `aws` call names Tailscale, and one for its secrecy, and `by-key` two more. `-Case` takes a name of the table below | [operator.md, Joining Tailscale by a key](operator.md#joining-tailscale-by-a-key) | #0562 |
+| `conformance/operator/test-gpu-tailscale.ps1`, new | 98 results over 48 runs of `provision` (92 over 45 before #0650): each run gives one result for what it did, which also holds that no `aws` call but the ahead command names Tailscale, and one for its secrecy, and `by-key` two more. `-Case` takes a name of the table below | [operator.md, Joining Tailscale by a key](operator.md#joining-tailscale-by-a-key) | #0562 |
 | `conformance/operator/tailscale-common.ps1`, new | No case: the made-up secrets, and the search for them in text, bytes and files | The same | #0562 |
 | `conformance/operator/gpu-setup-common.ps1`, new | No case: what `test-gpu-setup.ps1` and `test-gpu-tailscale.ps1` share, moved out of the first | [operator.md, The GPU setup](operator.md#the-gpu-setup) | #0550, #0562 |
 | `conformance/operator/test-gpu-setup.ps1`, changed | No new result. A full run now has the `tailscale` step after `gpu done`, with no client stored, and a fourth check, the viewer's, after its install | The same | #0550, #0562 |
@@ -7257,6 +7257,7 @@ were in its environment. **No case reaches Tailscale.**
 | `token-not-json`, `token-bad-form`, `key-bad-form` | An answer that cannot be used, one of them a token that would add a line to the next config | No second request, or no join |
 | `curl-28`, `curl-6`, `curl-56`, `curl-missing`, `curl-slow` | curl fails, is not there, or does not end | The code and its words, or the 40 seconds |
 | `join-one`, `join-lost`, `join-says-key`, `join-says-part`, `join-says-link` | The join fails | The host's last line, but not one that holds the key, eight characters in a row of it, or a link |
+| `restart-first`, `restart-first-fails`, `restart-first-held` | A part's install asks for a restart (#0650): the join goes well, it fails, or a lease becomes ready while it is made | The step before the restart and no viewer check of its own, and one restart; with the lease, no restart |
 | `viewer-late`, `viewer-refused`, `viewer-broken` | Amazon DCV after the join: it works at the second look, AWS refuses its check, or it never works | The first is ready. The other two fail the run as `gpu`, after the step's own lines |
 | `quick`, `plain-windows`, `linux` | A quick start, a Windows host with no GPU, a Linux host, each with a client stored | No call of `curl`, none of the three commands and no line of the step |
 
@@ -8656,6 +8657,67 @@ the helper's step by its own function.
 1618, and the real patch run; the limit of 30 minutes of the wait for the patch run; the registry, the machine PATH and
 Task Scheduler, which only a host shows; what a machine says of its disks; the limit of an hour of a run; and a restart or a
 power cut in a step.
+
+### E1.19-T01-S05's cases and plants
+
+**RFC 2119 keywords again.** E1.19-T01-S05 (#0650; D244 B5) has a GPU host fetch NVIDIA's driver, DCV and Tailscale
+while it installs: each script's `-Fetch` and an `-Install` that takes what was fetched, the ahead command of a full
+run, Tailscale's step before the restart when one is due, and 3 seconds between tries of a busy Windows Installer
+([operator.md, The GPU setup](operator.md#the-gpu-setup)). Its review's fixes are among them: the ahead command ends
+with its result 0 alone, the driver is installed before the look while it has not, it is delivered within 30 seconds or
+never, the desktop's `-Check` fails while a restart is due, and a fetch never goes over the pinned driver. **A build of
+the story MUST pass every result line.** The
+cases ran on Windows test hosts on 2026-12-28, 0 failed, and each planted fault failed its own case there.
+
+| File | Cases it holds, or what changed |
+|---|---|
+| `box/windows/tests/test-agentspace-gpu.ps1`, changed | 23 results more, 103 in all: what a fetch leaves, each reason it has nothing to fetch, the pinned version with another license among them, a wrong hash, a failed download, a second fetch beside a running one; an install that takes what was fetched, the 4 GiB it then needs, each fetch that is not whole, a wait for a running fetch and its end; a check beside a fetch. The usage line names the three forms, and the pin of the asks holds the fetch's |
+| `box/windows/tests/test-agentspace-dcv.ps1`, changed | 18 results more, 120 in all: the same for DCV, with `-Fetch` refused to `agent`; Windows Installer's 3 seconds, and its wait counted from the first 1618. The usage line names the five forms |
+| `box/windows/tests/test-agentspace-tailscale.ps1`, changed | 17 results more, 85 in all: the same for Tailscale, a second install beside a running one, which leaves a join's key file, and 1618 tried again until it succeeds and until the wait ends. The usage line names `-Fetch`, and the busy words of `T-BUSY` are the new ones |
+| `box/windows/tests/test-agentspace-desktop-setup.ps1`, changed | 1 result more, 64 in all: `-Check` is 10 while a restart that an install in this boot asked for is still to come |
+| `conformance/operator/test-gpu-setup.ps1`, changed | 12 results more, the `ahead-` ones, 24 in all: the ahead command that installs, one that ended without work, one that found another install, one that failed, one not known to have ended, on a host that was ready and one that was not, one with a restart, a send of unknown outcome, one tried again, one never taken and a host that a lease holds though it was not ready. Where an ahead command that installs has not ended with 0, the driver's install comes before the look and is not made again. Existing results have the ahead command in their log's lines, and a restart's run has the Tailscale step before it |
+| `box/windows/tests/test-agentspace-guard.ps1`, changed | 2 results more, 63 in all: `agentspace-dcv.ps1`'s account test refuses `agent` `-Fetch` and lets SYSTEM run it, and the statement that reads its form holds `-Fetch` |
+| `conformance/operator/test-gpu-tailscale.ps1`, changed | 6 results more over 3 runs, `restart-first`, `restart-first-fails` and `restart-first-held`, 98 in all. The ahead command is the one Run Command that may name Tailscale's script |
+| `conformance/operator/gpu-setup-common.ps1`, changed | The stand-in's answers to the ahead command, and the check of what it carries and of its 30 seconds to be delivered |
+
+- **The stand-in of `host-provision-common.ps1`** answers a send with another comment by the scenario's list of
+  `ssm send-command` answers, by its place in the run, and a command ID that starts `99999999-` from the file of that
+  name beside it. A command that asks all three parts' checks at once counts as the three asks, and it answers one
+  line for each.
+- **Plants of the programs** are `gs21` to `gs37` and `ts43` to `ts46`
+  ([plants/README.md](../conformance/operator/plants/README.md)).
+- **A plant of a script** is a planted copy, given as `-ScriptDir` with `-Only` for the case, as each file's header says:
+
+| Tags of a case | The fault its planted copy has |
+|---|---|
+| `W-FETCH`, `W-PART`, `T-FETCH`, `T-PART` | The download goes to the file's own name, or nothing is left for the install |
+| `W-FETCH-ROOM` | A fetch of the driver asks for no room |
+| `W-FETCH-DEVICE`, `W-FETCH-WORKS`, `W-FETCH-BUSY`, `W-FETCH-RESTART`, `W-FETCH-NOTHING`, `T-FETCH-NOTHING` | A fetch downloads though there is nothing to fetch |
+| `T-FETCH-KEY` | A fetch deletes a join's key file |
+| `W-FETCH-TWICE`, `T-FETCH-TWICE` | A whole fetch is fetched again |
+| `W-FETCH-STALE`, `W-FETCH-BOOT`, `T-FETCH-STALE` | What is not whole is taken as fetched |
+| `W-FETCH-HASH`, `T-FETCH-HASH` | A fetch accepts a wrong SHA-256 |
+| `W-FETCH-DOWNLOAD`, `T-FETCH-DOWNLOAD` | A failed download is exit 0, or leaves a file that reads as whole |
+| `W-FETCH-MARK` | `ready` is written before the setup program is seen |
+| `W-FETCH-LOCK`, `W-FETCH-HELD`, `T-FETCH-LOCK` | A second fetch goes on beside the first, or over what cannot be removed |
+| `W-FETCH-AGENT` | `agent` may run `-Fetch` |
+| `W-TAKE`, `T-TAKE` | An install downloads again what was fetched |
+| `W-ROOM-TAKEN` | An install that takes what was fetched asks for 8 GiB, or one that downloads for 4 |
+| `W-TAKE-UNMARKED`, `W-TAKE-BOOT`, `W-TAKE-PART`, `T-TAKE-PART` | An install takes a fetch with no `ready`, one of an earlier boot, or a `.part` |
+| `W-TAKE-HASH`, `T-TAKE-HASH` | An install accepts what was fetched with a wrong SHA-256 |
+| `W-AFTER-FAILED`, `T-AFTER-FAILED` | A fetch that failed is not made again by the install: the install fails or takes what it left |
+| `W-MOVE`, `T-MOVE` | A move that fails fails the install |
+| `W-NOWAIT`, `T-NOWAIT` | An install does not wait for a running fetch |
+| `W-WAIT-END`, `T-WAIT-END` | A fetch that does not end holds the install or fails it |
+| `W-CLEAN`, `T-CLEAN` | The fetch folder stays after an install, or is removed under a running fetch |
+| `W-CHECK-FETCH`, `T-CHECK-FETCH` | `-Check` answers by a fetch |
+| `W-FETCH-PINNED` | A fetch downloads the pinned version again, for a license that reads otherwise |
+| `S-CHECK-RESTART` | The desktop's `-Check` passes while a restart is due |
+| `T-ONE-INSTALL-KEY` | A second install of Tailscale deletes a join's key file before it sees the first |
+| `W-BUSY` | The pause stays 15 seconds |
+| `W-BUSY-FROM` | The wait counts from the first msiexec, not from the first 1618 |
+| `T-ONE-INSTALL` | Two installs of Tailscale run at once |
+| `T-BUSY-AGAIN`, `T-BUSY-END` | 1618 is not tried again, or is tried for ever |
 
 ## The gaps
 

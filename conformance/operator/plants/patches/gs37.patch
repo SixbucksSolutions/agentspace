@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -61,7 +61,7 @@ pub(crate) const AHEAD_COMMENT: &str = "agentspace provision: gpu ahead";
+ pub(crate) const DELIVERY_SECONDS: u64 = 300;
+ /// The same for the ahead command, the least that AWS takes: one that came later would only be in the way of the
+ /// step's own installs.
+-pub(crate) const AHEAD_DELIVERY_SECONDS: u64 = 30;
++pub(crate) const AHEAD_DELIVERY_SECONDS: u64 = 300;
+ /// The execution time of a part's check, and of a look at all of them, in seconds.
+ pub(crate) const CHECK_SECONDS: u64 = 120;
+ /// The execution time of a part's install, in seconds.

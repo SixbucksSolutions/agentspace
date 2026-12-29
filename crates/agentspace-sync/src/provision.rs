@@ -1658,6 +1658,7 @@ pub(crate) fn run_keyed(
     // The programs from here on do not wait for the instance again (D172 K13).
     agentspace_run::note_ready_instance(&instance_id);
     log.line("start", "done", None);
+    let gpu_ahead = start_gpu_ahead(ctx, env, &at, &tools, &instance_id);
 
     // Steps 6 and 7: the host's set-up, over two connections where the platform has that row (D244 B3).
     let setup = platform
@@ -1691,8 +1692,10 @@ pub(crate) fn run_keyed(
         }
     }
 
-    // Step 7's GPU setup (D206 N3), on a host whose type has a GPU: after the bootstrap and before the
-    // resync, so that nothing is recorded and no lease placed unless every part of it works.
+    // Step 7's GPU setup (D206 N3) and its Tailscale (D208 S11), on a host whose type has a GPU: after the
+    // bootstrap and before the resync, so that nothing is recorded and no lease placed unless every part of
+    // the setup works. Tailscale's own failure is a warning; what fails the run is a desktop that no longer
+    // works after it.
     let reach = GpuReach {
         aws,
         say,
@@ -1700,12 +1703,15 @@ pub(crate) fn run_keyed(
         platform,
         disks: &tools,
     };
-    set_gpu_up(ctx, env, &home, key, &instance_id, &reach, &log)
-        .map_err(|f| fail(SetupCause::Gpu, f))?;
-    // Then its Tailscale (D208 S11), whose own failure is a warning; what fails the run is a desktop
-    // that no longer works after it.
-    crate::tailscale::with_real_tools(ctx, env, &home, |tools| {
-        set_tailscale_up(ctx, env, &home, key, &instance_id, &reach, tools, &log)
+    crate::tailscale::with_real_tools(ctx, env, &home, |tailscale| {
+        let host = GpuHost {
+            home: &home,
+            key,
+            id: &instance_id,
+            reach: &reach,
+            log: &log,
+        };
+        set_desktop_up(ctx, env, &host, gpu_ahead.as_ref(), tailscale)
     })
     .map_err(|f| fail(SetupCause::Gpu, f))?;
 
@@ -1932,6 +1938,68 @@ impl GpuReach<'_> {
     }
 }
 
+/// The host a full run sets a GPU up on, and what it does it with.
+struct GpuHost<'a> {
+    home: &'a Path,
+    key: &'a HostKey,
+    /// The host's instance ID.
+    id: &'a str,
+    reach: &'a GpuReach<'a>,
+    log: &'a Log,
+}
+
+/// A full run's ahead command ([`gpu::start_ahead`]; D244 B5), right after the host has started: what it was
+/// taken as, or `None` when none was sent. **It is sent to a host whose recorded type has a GPU and that no live
+/// `ready` lease holds, and to no other**; leases that cannot be read count as one that holds it, and a type
+/// that is not recorded is the `gpu` step's to fail. It installs too when the record was not `ready` as the run
+/// began, since no lease can then hold the host before the run records it `ready`. **Nothing here fails the
+/// run.**
+fn start_gpu_ahead(
+    ctx: &Context,
+    env: Env<'_>,
+    at: &Failing<'_>,
+    tools: &lease_disks::Tools<'_>,
+    id: &str,
+) -> Option<gpu::Ahead> {
+    let (gpu, region) = gpu_due(at.home, at.key, id, tools.seam).ok()??;
+    if is_held_now(ctx, env, at.key).unwrap_or(true) {
+        return None;
+    }
+    let on = gpu::On {
+        aws: at.aws,
+        region: &region,
+        say: at.say,
+        clock: tools.clock,
+        id,
+        alias: &at.key.operator_alias(),
+        platform: tools.seam,
+        gpu,
+    };
+    let note = |outcome: &str, reason: Option<&str>| at.log.line("gpu", outcome, reason);
+    gpu::start_ahead(&on, &note, !at.was_ready)
+}
+
+/// A full run's `gpu` and `tailscale` steps, each once: Tailscale's before the restart when the GPU setup makes
+/// one (D244 B5), so that the restart is the last thing that disturbs the desktop, and after the setup when it
+/// makes none. `ahead` is what [`start_gpu_ahead`] gave.
+fn set_desktop_up(
+    ctx: &Context,
+    env: Env<'_>,
+    host: &GpuHost<'_>,
+    ahead: Option<&gpu::Ahead>,
+    tailscale: &crate::tailscale::Tools<'_>,
+) -> Result<(), Failure> {
+    let was_set_up = std::cell::Cell::new(false);
+    set_gpu_up(ctx, env, host, ahead, &|| {
+        was_set_up.set(true);
+        set_tailscale_up(ctx, env, host, tailscale, true)
+    })?;
+    if was_set_up.get() {
+        return Ok(());
+    }
+    set_tailscale_up(ctx, env, host, tailscale, false)
+}
+
 /// A full run's GPU setup (D206 N3): on a host whose recorded type, read after the deploy, has a GPU,
 /// `gpu begun gpu=<model>`, [`gpu::set_up`], whose own lines come next, and `gpu done`. **A host with
 /// no GPU gets no `gpu` line and no call.** The caller logs a failure.
@@ -1941,22 +2009,31 @@ impl GpuReach<'_> {
 /// ([`place_plain_for`]), so that none of either waits for ever. It records no success. On a host that no
 /// lease holds, neither is done: a plain lease placed there would hold it and stop the next run from
 /// setting it up.
+///
+/// `ahead` and `before_restart` are [`gpu::set_up`]'s.
 fn set_gpu_up(
     ctx: &Context,
     env: Env<'_>,
-    home: &Path,
-    key: &HostKey,
-    id: &str,
-    reach: &GpuReach<'_>,
-    log: &Log,
+    host: &GpuHost<'_>,
+    ahead: Option<&gpu::Ahead>,
+    before_restart: &dyn Fn() -> Result<(), Failure>,
 ) -> Result<(), Failure> {
+    let &GpuHost {
+        home,
+        key,
+        id,
+        reach,
+        log,
+    } = host;
     let Some((gpu, region)) = gpu_due(home, key, id, reach.platform)? else {
         return Ok(());
     };
     log.line_with("gpu", "begun", Some(&format!("gpu={gpu}")), None);
     let note = |outcome: &str, reason: Option<&str>| log.line("gpu", outcome, reason);
     let held = || is_held_now(ctx, env, key);
-    let set = reach.on(key, id, &region, gpu, |on| gpu::set_up(on, &note, &held));
+    let set = reach.on(key, id, &region, gpu, |on| {
+        gpu::set_up(on, &note, &held, ahead, before_restart)
+    });
     if let Err(stop) = set {
         if matches!(stop, gpu::Stop::Held(_)) {
             refuse_gpu_held_for(ctx, env, key, log);
@@ -1978,18 +2055,22 @@ fn set_gpu_up(
 
 /// A full run's `tailscale` step ([`crate::tailscale::set_up`]; D208 S11), on the hosts that
 /// [`set_gpu_up`] sets up and no other: **a host with no GPU gets no line and no call.** The caller logs a
-/// failure.
-#[allow(clippy::too_many_arguments)]
+/// failure. With `restart_comes` it does not check the viewer again, since the GPU setup's restart comes next and
+/// its checks after it.
 fn set_tailscale_up(
     ctx: &Context,
     env: Env<'_>,
-    home: &Path,
-    key: &HostKey,
-    id: &str,
-    reach: &GpuReach<'_>,
+    host: &GpuHost<'_>,
     tools: &crate::tailscale::Tools<'_>,
-    log: &Log,
+    restart_comes: bool,
 ) -> Result<(), Failure> {
+    let &GpuHost {
+        home,
+        key,
+        id,
+        reach,
+        log,
+    } = host;
     let Some((gpu, region)) = gpu_due(home, key, id, reach.platform)? else {
         return Ok(());
     };
@@ -1999,6 +2080,9 @@ fn set_tailscale_up(
         held: &|| is_held_now(ctx, env, key),
     };
     crate::tailscale::set_up(tools, &told, key, &|| {
+        if restart_comes {
+            return Ok(());
+        }
         reach.on(key, id, &region, gpu, gpu::check_viewer)
     })
 }
@@ -2282,7 +2366,65 @@ pub(crate) fn start_quickly_of(
     start_quickly(ctx, env, &home, key, record, say, aws, seams, tools, &log)
 }
 
-/// [`set_gpu_up`] for the host `key`, with a log of its own opened as a run opens it.
+/// [`start_gpu_ahead`] for the host `key`, with a log of its own opened as a run opens it.
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn start_gpu_ahead_of(
+    ctx: &Context,
+    key: &HostKey,
+    id: &str,
+    was_ready: bool,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    tools: &lease_disks::Tools<'_>,
+) -> Option<gpu::Ahead> {
+    let home = full_home(ctx);
+    let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, key)).unwrap();
+    let at = Failing {
+        key,
+        home: &home,
+        was_ready,
+        log: &log,
+        aws,
+        say,
+    };
+    start_gpu_ahead(ctx, &|_: &str| None, &at, tools, id)
+}
+
+/// [`set_desktop_up`] for the host `key`, with no ahead command, with `tailscale`'s tools and a log of its own
+/// opened as a run opens it.
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn set_desktop_up_of(
+    ctx: &Context,
+    key: &HostKey,
+    id: &str,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    seams: &Seams,
+    disks: &lease_disks::Tools<'_>,
+    tailscale: &crate::tailscale::Tools<'_>,
+) -> Result<(), Failure> {
+    let home = full_home(ctx);
+    let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, key))?;
+    let host = GpuHost {
+        home: &home,
+        key,
+        id,
+        reach: &GpuReach {
+            aws,
+            say,
+            seams,
+            platform: disks.seam,
+            disks,
+        },
+        log: &log,
+    };
+    set_desktop_up(ctx, &|_: &str| None, &host, None, tailscale)
+}
+
+/// [`set_gpu_up`] for the host `key`, with no ahead command and nothing to do before a restart, with a log of its
+/// own opened as a run opens it.
 #[cfg(test)]
 pub(crate) fn set_gpu_up_of(
     ctx: &Context,
@@ -2303,7 +2445,14 @@ pub(crate) fn set_gpu_up_of(
         disks,
     };
     let env = |_: &str| None;
-    set_gpu_up(ctx, &env, &home, key, id, &reach, &log)
+    let host = GpuHost {
+        home: &home,
+        key,
+        id,
+        reach: &reach,
+        log: &log,
+    };
+    set_gpu_up(ctx, &env, &host, None, &|| Ok(()))
 }
 
 /// [`set_tailscale_up`] for the host `key`, with `tools` and a log of its own opened as a run opens it.
@@ -2329,7 +2478,14 @@ pub(crate) fn set_tailscale_up_of(
         disks,
     };
     let env = |_: &str| None;
-    set_tailscale_up(ctx, &env, &home, key, id, &reach, tools, &log)
+    let host = GpuHost {
+        home: &home,
+        key,
+        id,
+        reach: &reach,
+        log: &log,
+    };
+    set_tailscale_up(ctx, &env, &host, tools, false)
 }
 
 /// [`finish_full_run`] and the note after it, as [`run_keyed`] puts them together, with a log of its own

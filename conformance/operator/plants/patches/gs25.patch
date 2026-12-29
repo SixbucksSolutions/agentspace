@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -328,7 +328,7 @@ pub(crate) fn set_up(
+     let driver = setup
+         .parts
+         .first()
+-        .filter(|_| end.is_some_and(|(ahead, end)| ahead.installs && end != AheadEnd::Ended));
++        .filter(|_| false);
+     if let Some(driver) = driver {
+         let installed = install(on, driver, AHEAD_UNENDED, note, held);
+         // Asked before a failure of that install ends the step, since the ahead command's words may say why.

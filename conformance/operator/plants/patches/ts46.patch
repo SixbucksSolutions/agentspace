@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -362,8 +362,9 @@ pub(crate) fn set_up(
+         end_of(on, ahead, note, true);
+     }
+     if restart {
++        let was_held = held()?;
+         before_restart()?;
+-        if held()? {
++        if was_held {
+             return Err(held_at(
+                 on,
+                 "restart",

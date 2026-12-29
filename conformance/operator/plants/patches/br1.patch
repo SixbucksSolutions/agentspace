@@ -17,6 +17,6 @@ index 0534ef0..2bd3dcb 100644
 +        ],
 +        output: agentspace_operator_api::Output::Json,
 +    });
+     let gpu_ahead = start_gpu_ahead(ctx, env, &at, &tools, &instance_id);
  
      // Steps 6 and 7: the host's set-up, over two connections where the platform has that row (D244 B3).
-     let setup = platform

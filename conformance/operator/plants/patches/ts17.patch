@@ -1,12 +1,19 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1479,6 +1479,9 @@
+@@ -1479,6 +1479,16 @@
          log.line("quick", "failed", Some(&f.message));
          return Ok(false);
      }
 +    crate::tailscale::with_real_tools(ctx, env, home, |tools| {
-+        set_tailscale_up(ctx, env, home, key, &instance_id, &reach, tools, log)
++        let host = GpuHost {
++            home,
++            key,
++            id: &instance_id,
++            reach: &reach,
++            log,
++        };
++        set_tailscale_up(ctx, env, &host, tools, false)
 +    })?;
      record_the_end(home, key, &instance_id, log, say)?;
      let on = lease_disks::On {

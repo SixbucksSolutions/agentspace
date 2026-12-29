@@ -17,7 +17,8 @@
 # - The order of a first run is the secret, then the account's password, then the marker file, so no later run can lose
 #   a password that was in use. Without the marker a secret that does not sign agent in may be one that this script did
 #   not make. It MUST NOT be made the password: a new one is made in its place, and that finishes a run that died too.
-# - -Install answers 3010 until the restart has happened: a registry key that Windows drops when it stops says so.
+# - -Install answers 3010 until the restart has happened: a registry key that Windows drops when it stops says so. -Check
+#   is 10 until then, whatever else holds, since the desktop that is there is not the one that was set up.
 # - The screen is set at each sign-in and not by -Install, since the driver's own screen may come only with the
 #   restart, and its size does not hold over one. The task \agentspace\agentspace-desktop-screen runs this file with
 #   -SignIn, with no window. It looks every 5 seconds for 5 minutes, puts right what it finds, and ends by itself. Only
@@ -819,6 +820,7 @@ if ($SignIn) { exit (Invoke-DesktopSignIn) }
 if ($Check) {
     try {
         if ((Get-DesktopGpu) -ceq 'none') { Write-DesktopLine 'There is no NVIDIA device on this host, so it needs no desktop.'; exit 0 }
+        if ($null -ne (Read-DesktopBootNote 'RestartNeeded')) { Write-DesktopLine 'The desktop does not work: a restart is still needed, which an install in this boot asked for.'; exit 10 }
         $faults = Get-DesktopFaults
         $also = Get-DesktopLaunchWords
     } catch {

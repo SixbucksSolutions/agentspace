@@ -3,7 +3,8 @@
 #
 # Tests box/windows/agentspace-gpu.ps1 (E1.15-T01-S04, #0547; D206 N1, N2, N4, N5), written from
 # docs/operator.md, "The NVIDIA driver on a GPU host" and "The tests' seams". Every case asserts the exit
-# code and the last line of stdout, which is the script's answer.
+# code and the last line of stdout, which is the script's answer. The `-Fetch` cases and those of an install
+# that takes what was fetched are E1.19-T01-S05's (#0650; D244 B5).
 #
 # Seams (operator.md, The tests' seams): AGENTSPACE_GPU_STATE, the state folder, and AGENTSPACE_GPU_FACTS, a
 # JSON file with boot, devices, free_bytes, smi, package, sha256 and setup. Without both, the script would act
@@ -1079,13 +1080,403 @@ try {
     Assert-WtNoWork -Case $c
   }
 
+  # --- -Fetch (#0650; D244 B5) --------------------------------------------------------------------------------------------------
+  $fetch = @('-Fetch', '-Gpu', 'l4')
+  $fetched = 'GPU fetch: done; the driver 621.40 was fetched and unpacked, for -Install to take'
+  $took = 'Took what -Fetch left: the driver 621.40, unpacked'
+  # Under the seam the wait is 10 seconds; the host's 300 is read from the script's text, with the other limits.
+  $waiting = 'A -Fetch is still running; it is waited for, for at most 10 seconds'
+
+  # Runs -Fetch and asserts its exit code, its last line whole and an empty stderr, and that gpu.log ends with that line.
+  function Assert-WtGpuFetch {
+    param([Parameter(Mandatory)]$Case, [int]$Exit = 0, [string]$Last = $fetched, [string[]]$Arguments = $fetch)
+    $r = Assert-WtGpuRun -Case $Case -Arguments $Arguments -Exit $Exit -Last $Last
+    $log = @(Get-WtGpuLog -Case $Case)
+    Assert-Wt ($log.Count -gt 0 -and $log[-1].EndsWith($Last)) 'gpu.log MUST end with the answer'
+    return $r
+  }
+  function Set-WtFacts {
+    param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][hashtable]$Change)
+    foreach ($k in $Change.Keys) { $Case.Facts[$k] = $Change[$k] }
+    Write-WtJson -TestHome $testHome -Path $Case.FactsPath -Object $Case.Facts
+  }
+  function Get-WtReady { param([Parameter(Mandatory)]$Case) return (Join-Path $Case.State 'gpu-fetch\ready') }
+  # Nothing in gpu-fetch reads as a whole fetch, and no package is left there.
+  function Assert-WtNotFetched {
+    param([Parameter(Mandatory)]$Case)
+    Assert-Wt (-not (Test-Path -LiteralPath (Get-WtReady -Case $Case))) 'gpu-fetch\ready MUST NOT be there'
+    $packages = @(Get-ChildItem -LiteralPath (Join-Path $Case.State 'gpu-fetch') -Filter '*.exe*' -Recurse -Force -File -ErrorAction SilentlyContinue)
+    Assert-WtEqual $packages.Count 0 'Packages left in gpu-fetch'
+  }
+  # What a whole fetch leaves: the files unpacked, the mark with the package's hash, no package, and nothing of an
+  # install.
+  function Assert-WtFetched {
+    param([Parameter(Mandatory)]$Case)
+    foreach ($file in 'gpu-fetch\x\setup-standin.cmd', 'gpu-fetch\x\setup.cfg', 'gpu-fetch\x\Display.Driver\driver.inf') {
+      Assert-Wt (Test-Path -LiteralPath (Join-Path $Case.State $file)) ($file + ' MUST be there')
+    }
+    Assert-Wt (Test-Path -LiteralPath (Get-WtReady -Case $Case)) 'gpu-fetch\ready MUST be written'
+    Assert-WtEqual (Read-WtText -Path (Get-WtReady -Case $Case)) ($script:WtPackageHash + "`n") 'gpu-fetch\ready'
+    Assert-WtEqual @(Get-ChildItem -LiteralPath (Join-Path $Case.State 'gpu-fetch') -Filter '*.exe*' -Recurse -Force -File).Count 0 'Packages left in gpu-fetch'
+    Assert-WtNoSetup -Case $Case
+    Assert-WtMarker -Case $Case -Present $false
+  }
+  # A case whose setup installs a working driver, after a fetch that left its package whole.
+  function New-WtFetched {
+    $c = New-WtGpu -Installs (Get-WtSmiXml)
+    [void](Assert-WtGpuFetch -Case $c)
+    Assert-WtFetched -Case $c
+    return $c
+  }
+  function Assert-WtNoFetchFolder {
+    param([Parameter(Mandatory)]$Case)
+    Assert-Wt (-not (Test-Path -LiteralPath (Join-Path $Case.State 'gpu-fetch'))) 'gpu-fetch MUST be gone after an install'
+  }
+  # An install that succeeds with the setup run once, and the downloads of the whole case counted.
+  function Assert-WtInstalled {
+    param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][int]$Downloads)
+    [void](Assert-WtGpuRun -Case $Case -Arguments @('-Install', '-Gpu', 'l4') -Exit 0 -Last ('GPU install: done; ' + $worksText))
+    Assert-WtEqual (Get-WtDownloads -Case $Case) $Downloads 'Downloads of the case''s runs'
+    Assert-WtEqual (@(Get-WtRecord -Case $Case -Name 'setup-calls.txt').Count) 1 'The setup program''s starts'
+    Assert-WtNoWork -Case $Case
+    Assert-WtNoFetchFolder -Case $Case
+  }
+  function Get-WtTaken { param([Parameter(Mandatory)]$Case) return @(Get-WtGpuLog -Case $Case | Where-Object { $_.Contains($took) }).Count }
+
+  Test-WtGpuCase 'Fetch [W-FETCH]: With no driver it downloads the pinned package once, unpacks it and marks it whole with its SHA-256, runs no setup and writes its folder, its lock and the log alone' {
+    $c = New-WtGpu -Installs (Get-WtSmiXml)
+    [void](Assert-WtGpuFetch -Case $c)
+    Assert-WtFetched -Case $c
+    Assert-WtEqual (Get-WtDownloads -Case $c) 1 'Downloads'
+    Assert-WtEqual (@(Get-WtGpuLog -Case $c | Where-Object { $_ -cmatch ' Download, try 1 of 3: https://ec2-windows-nvidia-drivers\.s3\.amazonaws\.com/grid-' }).Count) 1 'gpu.log''s line of the pinned address'
+    Assert-WtEqual ((Get-WtNames -Path $c.State) -join ',') 'gpu-fetch,gpu-fetch.lock,gpu.log' 'The state folder'
+    # And with no model named.
+    $c = New-WtGpu
+    [void](Assert-WtGpuFetch -Case $c -Arguments @('-Fetch'))
+    Assert-WtFetched -Case $c
+  }
+  Test-WtGpuCase 'Fetch [W-FETCH-ROOM]: One byte under 8 GiB free fails before any download, and exactly 8 GiB is enough' {
+    $c = New-WtGpu -Free (8 * $gib - 1)
+    [void](Assert-WtGpuFetch -Case $c -Exit 1 -Last 'GPU fetch: failed; C: has 7.9 GiB free, and the driver''s fetch needs 8 GiB; nothing was downloaded')
+    Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
+    Assert-WtNotFetched -Case $c
+    $c = New-WtGpu -Free (8 * $gib)
+    [void](Assert-WtGpuFetch -Case $c)
+    Assert-WtFetched -Case $c
+  }
+  Test-WtGpuCase 'Fetch [W-FETCH-DEVICE]: On a host with no NVIDIA device there is nothing to fetch, a model named or not' {
+    foreach ($words in @(@('-Fetch'), $fetch)) {
+      $c = New-WtGpu -Devices @($amdDevice)
+      [void](Assert-WtGpuFetch -Case $c -Arguments $words -Last 'GPU fetch: done; this host has no NVIDIA device, so nothing was fetched')
+      Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
+      Assert-WtNotFetched -Case $c
+      Assert-WtNoSetup -Case $c
+    }
+  }
+  Test-WtGpuCase 'Fetch [W-FETCH-WORKS]: A driver that works already, one whose license comes a moment late, and the pinned driver of another model are nothing to fetch' {
+    $rows = @(
+      @((New-WtGpu -Smi (Get-WtSmiXml)), ('GPU fetch: done; ' + $worksText + ', so nothing was fetched')),
+      @((New-WtGpu -Smi (Get-WtSmiXml -Gpus @((Get-WtGpuXml -License 'Unlicensed'))) -SmiNext (Get-WtSmiXml)), ('GPU fetch: done; ' + $worksText + ', so nothing was fetched')),
+      @((New-WtGpu -Smi (Get-WtSmiXml -Gpus @((Get-WtGpuXml -Name 'NVIDIA L40S')))), 'GPU fetch: done; nvidia-smi lists NVIDIA L40S and not the asked NVIDIA L4, and the driver is already the pinned 621.40, so nothing was fetched'))
+    foreach ($row in $rows) {
+      [void](Assert-WtGpuFetch -Case $row[0] -Last $row[1])
+      Assert-WtEqual (Get-WtDownloads -Case $row[0]) 0 'Downloads'
+      Assert-WtNotFetched -Case $row[0]
+      Assert-WtNoSetup -Case $row[0]
+    }
+  }
+  Test-WtGpuCase 'Fetch [W-FETCH-PINNED]: When nvidia-smi names the pinned version there is nothing to fetch, whatever its license reads or its GPU is, and an install that has to install it downloads for itself' {
+    $rows = @(
+      @((Get-WtSmiXml -Gpus @((Get-WtGpuXml -License 'Unlicensed'))), 'the license of the NVIDIA L4 reads Unlicensed'),
+      @((Get-WtSmiXml -Gpus @((Get-WtGpuXml -Product $apps))), ('the NVIDIA L4 is licensed as ' + $apps + ', not ' + $vws)),
+      @((Get-WtSmiXml -Gpus @()), 'nvidia-smi lists no GPU, and an NVIDIA L4 was asked'),
+      @((Get-WtSmiXml -Gpus @((Get-WtGpuXml -Name 'NVIDIA L40S' -License 'Unlicensed'))), 'nvidia-smi lists NVIDIA L40S and not the asked NVIDIA L4'))
+    foreach ($row in $rows) {
+      $c = New-WtGpu -Smi $row[0] -Installs (Get-WtSmiXml)
+      [void](Assert-WtGpuFetch -Case $c -Last ('GPU fetch: done; ' + $row[1] + ', and the driver is already the pinned 621.40, so nothing was fetched'))
+      Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
+      Assert-WtNotFetched -Case $c
+      Assert-WtNoSetup -Case $c
+      Assert-WtInstalled -Case $c -Downloads 1
+    }
+    # Another version with no license is fetched.
+    $c = New-WtGpu -Smi (Get-WtSmiXml -Version '610.00' -Gpus @((Get-WtGpuXml -License 'Unlicensed')))
+    [void](Assert-WtGpuFetch -Case $c)
+    Assert-WtFetched -Case $c
+  }
+  Test-WtGpuCase 'Fetch [W-FETCH-BUSY]: While an install holds its lock, or a program runs from gpu-work, there is nothing to fetch and nothing is touched' {
+    $c = New-WtGpu
+    $lock = Join-Path $c.State 'gpu-install.lock'
+    Write-WtText -TestHome $testHome -Path $lock -Text ''
+    $held = [IO.File]::Open($lock, 'Open', 'ReadWrite', 'None')
+    $busy = 'GPU fetch: done; an install is running on this host, so nothing was fetched'
+    try {
+      [void](Assert-WtGpuFetch -Case $c -Last $busy)
+    } finally { $held.Dispose() }
+    Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
+    Assert-WtNotFetched -Case $c
+    $c = New-WtGpu
+    $running = Start-WtLeftSetup -Case $c
+    try {
+      $before = Get-WtSnapshot -Path (Join-Path $c.State 'gpu-work')
+      [void](Assert-WtGpuFetch -Case $c -Last $busy)
+      Assert-Wt (-not $running.HasExited) 'The program MUST be left running'
+      Assert-WtEqual (Get-WtSnapshot -Path (Join-Path $c.State 'gpu-work')) $before 'gpu-work'
+    } finally {
+      Stop-WtLeftSetup -Process $running
+    }
+    Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
+    Assert-WtNotFetched -Case $c
+  }
+  Test-WtGpuCase 'Fetch [W-FETCH-RESTART]: While a restart that an install asked for is still to come there is nothing to fetch, and one of an earlier boot holds nothing back' {
+    $c = New-WtGpu
+    Write-WtText -TestHome $testHome -Path (Join-Path $c.State 'gpu-restart') -Text "$(Get-WtUnixNow)`n"
+    [void](Assert-WtGpuFetch -Case $c -Last 'GPU fetch: done; a restart is still needed, which an install in this boot asked for, so nothing was fetched')
+    Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
+    Assert-WtNotFetched -Case $c
+    Assert-WtMarker -Case $c -Present $true
+    Write-WtText -TestHome $testHome -Path (Join-Path $c.State 'gpu-restart') -Text "1`n" -WrittenUnix ($bootUnix - 60)
+    [void](Assert-WtGpuFetch -Case $c)
+    Assert-WtEqual (Get-WtDownloads -Case $c) 1 'Downloads'
+    Assert-Wt (Test-Path -LiteralPath (Get-WtReady -Case $c)) 'gpu-fetch\ready MUST be written'
+  }
+  Test-WtGpuCase 'Fetch [W-FETCH-TWICE]: A second fetch that finds a whole one of this boot downloads nothing and leaves it as it was' {
+    $c = New-WtFetched
+    $folder = Join-Path $c.State 'gpu-fetch'
+    $before = Get-WtSnapshot -Path $folder
+    [void](Assert-WtGpuFetch -Case $c -Last 'GPU fetch: done; the driver 621.40 was fetched and unpacked already')
+    Assert-WtEqual (Get-WtDownloads -Case $c) 1 'Downloads of the two runs'
+    Assert-WtEqual (Get-WtSnapshot -Path $folder) $before 'gpu-fetch'
+  }
+  Test-WtGpuCase 'Fetch [W-FETCH-STALE] [W-FETCH-BOOT]: What an earlier fetch left that is not whole is removed and fetched again: with no mark, with a mark of an earlier boot or with another hash' {
+    foreach ($how in 'no-mark', 'earlier-boot', 'other-hash') {
+      $c = New-WtFetched
+      $stale = Join-Path $c.State 'gpu-fetch\x\stale.txt'
+      Write-WtText -TestHome $testHome -Path $stale -Text 'x'
+      if ($how -ceq 'no-mark') { Remove-WtFile -TestHome $testHome -Path (Get-WtReady -Case $c) }
+      elseif ($how -ceq 'earlier-boot') { Set-WtWritten -TestHome $testHome -Path (Get-WtReady -Case $c) -WrittenUnix ($bootUnix - 60) }
+      else { Write-WtText -TestHome $testHome -Path (Get-WtReady -Case $c) -Text (('0' * 64) + "`n") }
+      [void](Assert-WtGpuFetch -Case $c)
+      Assert-Wt (-not (Test-Path -LiteralPath $stale)) ('What was left, {0}, MUST be removed' -f $how)
+      Assert-WtEqual (Get-WtDownloads -Case $c) 2 ('Downloads of the two runs, {0}' -f $how)
+      Assert-WtFetched -Case $c
+    }
+  }
+  Test-WtGpuCase 'Fetch [W-FETCH-HASH]: A package with another SHA-256 is removed before anything opens it, exit 1 in the install''s words, with nothing unpacked and no mark' {
+    $pinned = '0' * 64
+    $c = New-WtGpu -Change @{ sha256 = $pinned }
+    [void](Assert-WtGpuFetch -Case $c -Exit 1 -Last ("GPU fetch: failed; the driver's package has SHA-256 {0}, not the pinned {1}; it was removed and nothing was installed" -f $script:WtPackageHash, $pinned))
+    Assert-WtNotFetched -Case $c
+    Assert-Wt (-not (Test-Path -LiteralPath (Join-Path $c.State 'gpu-fetch'))) 'A failed fetch MUST remove gpu-fetch'
+    Assert-WtNoSetup -Case $c
+  }
+  Test-WtGpuCase 'Fetch [W-FETCH-DOWNLOAD]: A download that fails in all 3 tries is exit 1 and leaves nothing that reads as whole' {
+    $c = New-WtGpu -Change @{ package = $null }
+    [void](Assert-WtGpuFetch -Case $c -Exit 1 -Last 'GPU fetch: failed; the driver 621.40 could not be downloaded in 3 tries: the facts give a failed download')
+    Assert-WtEqual (Get-WtDownloads -Case $c) 3 'Downloads'
+    Assert-WtNotFetched -Case $c
+    Assert-WtNoSetup -Case $c
+    Assert-WtMarker -Case $c -Present $false
+  }
+  Test-WtGpuCase 'Fetch [W-FETCH-MARK]: A package with no setup program in it, or that is no archive, is exit 1 and gets no mark' {
+    $bad = Join-Path (New-WtCase -TestHome $testHome) 'bad.exe'
+    Write-WtText -TestHome $testHome -Path $bad -Text 'no archive at all'
+    $says = ((@(& $tarExe -xf $bad -C (Split-Path -Parent $bad) 2>&1 | ForEach-Object { [string]$_ }) -join ' ') -replace '\s+', ' ').Trim()
+    $rows = @(
+      @(@{ setup = 'other.cmd' }, 'GPU fetch: failed; the driver''s package holds no other.cmd, and nothing was installed'),
+      @(@{ package = $bad; sha256 = (Get-FileHash -LiteralPath $bad -Algorithm SHA256).Hash.ToLowerInvariant() }, ('GPU fetch: failed; the driver''s package could not be unpacked: tar exited 1 (' + $says + '), and nothing was installed')))
+    foreach ($row in $rows) {
+      $c = New-WtGpu -Change $row[0]
+      [void](Assert-WtGpuFetch -Case $c -Exit 1 -Last $row[1])
+      Assert-Wt (-not (Test-Path -LiteralPath (Get-WtReady -Case $c))) 'gpu-fetch\ready MUST NOT be written'
+      Assert-WtNoSetup -Case $c
+    }
+  }
+  Test-WtGpuCase 'Fetch [W-FETCH-LOCK]: While another fetch holds the lock, a second does nothing and says so' {
+    $c = New-WtGpu
+    $lock = Join-Path $c.State 'gpu-fetch.lock'
+    Write-WtText -TestHome $testHome -Path $lock -Text ''
+    $half = Join-Path $c.State 'gpu-fetch\x\half.txt'
+    Write-WtText -TestHome $testHome -Path $half -Text 'x'
+    $held = [IO.File]::Open($lock, 'Open', 'ReadWrite', 'None')
+    try {
+      [void](Assert-WtGpuRun -Case $c -Arguments $fetch -Exit 1 -Last 'GPU fetch: failed; another fetch is running on this host, so this one did nothing')
+    } finally { $held.Dispose() }
+    Assert-Wt (Test-Path -LiteralPath $half) 'What the running fetch has there MUST be left'
+    Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
+    Assert-WtNoSetup -Case $c
+  }
+
+  Test-WtGpuCase 'Fetch [W-FETCH-HELD]: When what an earlier fetch left cannot be removed, the fetch fails and downloads nothing' {
+    $c = New-WtGpu
+    $left = Join-Path $c.State 'gpu-fetch\x\held.txt'
+    Write-WtText -TestHome $testHome -Path $left -Text 'x'
+    $held = [IO.File]::Open($left, 'Open', 'Read', 'None')
+    try {
+      $r = Invoke-WtGpu -Case $c -Arguments $fetch
+    } finally { $held.Dispose() }
+    $last = @(Get-WtLines -Text $r.Stdout)[-1]
+    $want = 'GPU fetch: failed; ' + (Join-Path $c.State 'gpu-fetch') + ' could not be removed: a file in it is in use or cannot be deleted; nothing was downloaded'
+    Assert-Wt ($r.ExitCode -eq 1 -and $last -ceq $want) ('The answer. ' + (Format-WtRun $r))
+    Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
+  }
+
+  # --- -Install with what -Fetch left --------------------------------------------------------------------------------------------
+  Test-WtGpuCase 'Fetched [W-TAKE]: An install takes what was fetched and downloads nothing: its setup runs from gpu-work, the driver works, the log says so and gpu-fetch is gone' {
+    $c = New-WtFetched
+    # A download now would fail.
+    Set-WtFacts -Case $c -Change @{ package = $null }
+    Assert-WtInstalled -Case $c -Downloads 1
+    Assert-Wt ([string]::Equals(@(Get-WtRecord -Case $c -Name 'setup-folder.txt')[0], (Join-Path $c.State 'gpu-work\x'), [StringComparison]::OrdinalIgnoreCase)) 'The setup MUST run in gpu-work\x'
+    Assert-WtEqual (Get-WtTaken -Case $c) 1 'gpu.log''s line of what was taken'
+  }
+  # gpu.log's line of a fetch that the install throws away, as not whole.
+  function Get-WtThrown { param([Parameter(Mandatory)]$Case) return @(Get-WtGpuLog -Case $Case | Where-Object { $_.EndsWith('What -Fetch left is thrown away: it is not whole, or is of an earlier boot') }).Count }
+  Test-WtGpuCase 'Fetched [W-ROOM-TAKEN]: With what was fetched an install needs 4 GiB free, and one byte under fails naming 4; with nothing fetched it still needs 8' {
+    $c = New-WtFetched
+    Set-WtFacts -Case $c -Change @{ free_bytes = 4 * $gib }
+    Assert-WtInstalled -Case $c -Downloads 1
+    $c = New-WtFetched
+    Set-WtFacts -Case $c -Change @{ free_bytes = 4 * $gib - 1 }
+    $r = Invoke-WtGpu -Case $c -Arguments @('-Install', '-Gpu', 'l4')
+    $last = @(Get-WtLines -Text $r.Stdout)[-1]
+    Assert-Wt ($r.ExitCode -eq 1 -and $last -ceq 'GPU install: failed; C: has 3.9 GiB free, and the driver''s install needs 4 GiB; nothing was downloaded') ('The answer. ' + (Format-WtRun $r))
+    Assert-WtNoSetup -Case $c
+    $c = New-WtGpu -Free (4 * $gib) -Installs (Get-WtSmiXml)
+    [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 1 -Last 'GPU install: failed; C: has 4.0 GiB free, and the driver''s install needs 8 GiB; nothing was downloaded')
+    Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
+  }
+  Test-WtGpuCase 'Fetched [W-TAKE-UNMARKED] [W-TAKE-HASH] [W-TAKE-BOOT]: After a fetch that is half, or whose mark is of an earlier boot or has another hash, an install throws it away, downloads for itself and succeeds' {
+    foreach ($how in 'no-mark', 'earlier-boot', 'other-hash') {
+      $c = New-WtFetched
+      if ($how -ceq 'no-mark') { Remove-WtFile -TestHome $testHome -Path (Get-WtReady -Case $c) }
+      elseif ($how -ceq 'earlier-boot') { Set-WtWritten -TestHome $testHome -Path (Get-WtReady -Case $c) -WrittenUnix ($bootUnix - 60) }
+      else { Write-WtText -TestHome $testHome -Path (Get-WtReady -Case $c) -Text (('0' * 64) + "`n") }
+      Assert-WtInstalled -Case $c -Downloads 2
+      Assert-WtEqual (Get-WtTaken -Case $c) 0 ('gpu.log''s line of what was taken, {0}' -f $how)
+      Assert-WtEqual (Get-WtThrown -Case $c) 1 ('gpu.log''s line of what was thrown away, {0}' -f $how)
+    }
+    # Files that a fetch cut short left: none of them is used.
+    $c = New-WtGpu -Installs (Get-WtSmiXml)
+    Write-WtText -TestHome $testHome -Path (Join-Path $c.State 'gpu-fetch\x\setup-standin.cmd') -Text "@exit /b 7`r`n"
+    Assert-WtInstalled -Case $c -Downloads 1
+  }
+  Test-WtGpuCase 'Fetched [W-AFTER-FAILED]: After a fetch that failed, by its download or by a wrong hash, an install downloads for itself and succeeds' {
+    $c = New-WtGpu -Installs (Get-WtSmiXml) -Change @{ package = $null }
+    Assert-WtEqual (Invoke-WtGpu -Case $c -Arguments $fetch).ExitCode 1 'The failed fetch''s exit code'
+    Set-WtFacts -Case $c -Change @{ package = $script:WtPackage }
+    Assert-WtInstalled -Case $c -Downloads 4
+    $c = New-WtGpu -Installs (Get-WtSmiXml) -Change @{ sha256 = '0' * 64 }
+    Assert-WtEqual (Invoke-WtGpu -Case $c -Arguments $fetch).ExitCode 1 'The failed fetch''s exit code'
+    Set-WtFacts -Case $c -Change @{ sha256 = $script:WtPackageHash }
+    Assert-WtInstalled -Case $c -Downloads 2
+  }
+  Test-WtGpuCase 'Fetched [W-MOVE]: When what was fetched cannot be moved, the install downloads for itself and succeeds, and warns that the fetch folder stays' {
+    $c = New-WtFetched
+    # A file open in gpu-fetch\x holds the folder: no rename of it goes through.
+    $held = [IO.File]::Open((Join-Path $c.State 'gpu-fetch\x\setup.cfg'), 'Open', 'Read', 'Read')
+    try {
+      $r = Invoke-WtGpu -Case $c -Arguments @('-Install', '-Gpu', 'l4')
+    } finally { $held.Dispose() }
+    $last = @(Get-WtLines -Text $r.Stdout)[-1]
+    Assert-Wt ($r.ExitCode -eq 0 -and $last -ceq ('GPU install: done; ' + $worksText)) ('The answer. ' + (Format-WtRun $r))
+    $warning = 'agentspace-gpu: warning: ' + (Join-Path $c.State 'gpu-fetch') + ' could not be removed: a file in it is in use or cannot be deleted; the next install tries again'
+    Assert-Wt ($r.Stderr.Contains($warning)) ('The warning of the folder that stays. ' + (Format-WtRun $r))
+    Assert-WtEqual (Get-WtDownloads -Case $c) 2 'Downloads of the two runs'
+    Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'setup-calls.txt').Count) 1 'The setup program''s starts'
+  }
+  Test-WtGpuCase 'Fetched [W-NOWAIT]: An install that would download waits while a fetch holds its lock, and then takes what it left' {
+    $c = New-WtFetched
+    $held = [IO.File]::Open((Join-Path $c.State 'gpu-fetch.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    $run = $null
+    try {
+      try {
+        $run = Start-WtGpu -Case $c -Arguments @('-Install', '-Gpu', 'l4')
+        # The line of the wait, which under the seam ends after 10 seconds. The log is read while the script writes
+        # it, so a read that fails is made again.
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $there = $false
+        while (-not $there) {
+          Assert-Wt (-not $run.Process.HasExited -and $clock.Elapsed.TotalSeconds -lt 120) 'The install MUST say that it waits for the fetch, and go on running'
+          Start-Sleep -Milliseconds 300
+          try {
+            # Shared with the writer: a line that the script cannot append while it is read would be lost.
+            $stream = [IO.FileStream]::new((Join-Path $c.State 'gpu.log'), 'Open', 'Read', 'ReadWrite')
+            try { $there = [IO.StreamReader]::new($stream).ReadToEnd().Contains($waiting) } finally { $stream.Dispose() }
+          } catch [IO.IOException] { }
+        }
+        Start-Sleep -Seconds 3
+        Assert-Wt (-not $run.Process.HasExited) 'The install MUST wait for the fetch'
+        Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'setup-calls.txt').Count) 0 'The setup program''s starts while the fetch runs'
+      } finally {
+        $held.Dispose()
+      }
+      Assert-Wt ($run.Process.WaitForExit(300000)) 'The install MUST end once the fetch has'
+    } finally {
+      # The process this case started, alone.
+      if ($null -ne $run -and -not $run.Process.WaitForExit(30000)) { $run.Process.Kill($true) }
+    }
+    Assert-WtEqual (@(Get-WtLines -Text $run.Out.Result)[-1]) ('GPU install: done; ' + $worksText) 'The install''s last line'
+    Assert-WtEqual $run.Process.ExitCode 0 'The install''s exit code'
+    Assert-WtEqual (Get-WtDownloads -Case $c) 1 'Downloads of the two runs'
+    Assert-WtEqual (Get-WtTaken -Case $c) 1 'gpu.log''s line of what was taken'
+  }
+  Test-WtGpuCase 'Fetched [W-WAIT-END]: A fetch that does not end in the wait is left to itself: the install downloads for itself, succeeds and leaves the fetch folder' {
+    $c = New-WtFetched
+    $held = [IO.File]::Open((Join-Path $c.State 'gpu-fetch.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 0 -Last ('GPU install: done; ' + $worksText))
+    } finally { $held.Dispose() }
+    Assert-WtEqual (Get-WtDownloads -Case $c) 2 'Downloads of the two runs'
+    Assert-WtEqual (Get-WtTaken -Case $c) 0 'gpu.log''s line of what was taken'
+    Assert-WtEqual (@(Get-WtGpuLog -Case $c | Where-Object { $_.EndsWith('The -Fetch did not end in 10 seconds, so nothing of it is taken') }).Count) 1 'gpu.log''s line of the wait''s end'
+    Assert-Wt (Test-Path -LiteralPath (Get-WtReady -Case $c)) 'gpu-fetch MUST be left while a fetch holds the lock'
+    Assert-WtNoWork -Case $c
+  }
+  Test-WtGpuCase 'Fetched [W-CLEAN]: An install that has nothing to do removes the fetch folder, and while a fetch holds the lock it leaves it and does not wait' {
+    $c = New-WtGpu -Smi (Get-WtSmiXml)
+    $done = 'GPU install: done; ' + $worksText + '; nothing was changed'
+    Write-WtText -TestHome $testHome -Path (Join-Path $c.State 'gpu-fetch\x\a.txt') -Text 'x'
+    [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 0 -Last $done)
+    Assert-WtNoFetchFolder -Case $c
+    $half = Join-Path $c.State 'gpu-fetch\x\a.txt'
+    Write-WtText -TestHome $testHome -Path $half -Text 'x'
+    $held = [IO.File]::Open((Join-Path $c.State 'gpu-fetch.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+      $clock = [Diagnostics.Stopwatch]::StartNew()
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 0 -Last $done)
+      Assert-Wt ($clock.Elapsed.TotalSeconds -lt 60) 'An install with nothing to download MUST NOT wait for a fetch'
+    } finally { $held.Dispose() }
+    Assert-Wt (Test-Path -LiteralPath $half) 'gpu-fetch MUST be left while a fetch holds the lock'
+  }
+  Test-WtGpuCase 'Fetched [W-CHECK-FETCH]: A check answers the same whatever a fetch left or is doing, and changes nothing of it' {
+    $missing = 'GPU check: failed; the NVIDIA driver is not installed'
+    $c = New-WtGpu
+    [void](Assert-WtGpuRun -Case $c -Arguments @('-Check', '-Gpu', 'l4') -Exit 10 -Last $missing)
+    [void](Assert-WtGpuFetch -Case $c)
+    $folder = Join-Path $c.State 'gpu-fetch'
+    $before = Get-WtSnapshot -Path $folder
+    [void](Assert-WtGpuRun -Case $c -Arguments @('-Check', '-Gpu', 'l4') -Exit 10 -Last $missing)
+    $works = New-WtGpu -Smi (Get-WtSmiXml)
+    $held = @(foreach ($case in @($c, $works)) { [IO.File]::Open((Join-Path $case.State 'gpu-fetch.lock'), 'OpenOrCreate', 'ReadWrite', 'None') })
+    try {
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Check', '-Gpu', 'l4') -Exit 10 -Last $missing)
+      [void](Assert-WtGpuRun -Case $works -Arguments @('-Check', '-Gpu', 'l4') -Exit 0 -Last ('GPU check: passed; ' + $worksText))
+    } finally {
+      foreach ($one in $held) { $one.Dispose() }
+    }
+    Assert-WtEqual (Get-WtSnapshot -Path $folder) $before 'gpu-fetch'
+  }
+
   # --- The arguments -------------------------------------------------------------------------------------------------------------
-  Test-WtGpuCase 'Arguments: Anything but one of -Check and -Install and at most one known -Gpu is exit 2 with one line on stderr, nothing done' {
+  Test-WtGpuCase 'Arguments: Anything but one of -Check, -Install and -Fetch and at most one known -Gpu is exit 2 with one line on stderr, nothing done' {
     $c = New-WtGpu -Smi (Get-WtSmiXml) -NoState
-    foreach ($words in @(@(), @('-Check', '-Install'), @('-Install', '-Install'), @('-Gpu', 'l4'), @('-Install', '-Gpu'), @('-Install', '-Gpu', 't4'), @('-Install', '-Gpu', 'l4', '-Gpu', 'l4'), @('-Install', '-Force'), @('Install'))) {
+    foreach ($words in @(@(), @('-Check', '-Install'), @('-Install', '-Install'), @('-Gpu', 'l4'), @('-Install', '-Gpu'), @('-Install', '-Gpu', 't4'), @('-Install', '-Gpu', 'l4', '-Gpu', 'l4'), @('-Install', '-Force'), @('Install'), @('-Fetch', '-Install'), @('-Fetch', '-Check'), @('-Fetch', '-Fetch'))) {
       $r = Invoke-WtGpu -Case $c -Arguments $words
       Assert-Wt ($r.ExitCode -eq 2) ("Arguments '{0}' MUST exit 2. {1}" -f ($words -join ' '), (Format-WtRun $r))
-      Assert-WtEqual ($r.Stderr.TrimEnd("`r", "`n")) 'agentspace-gpu: give -Check or -Install, exactly one, and at most one -Gpu, l4 or l40s; nothing was done' 'stderr'
+      # The line names the three forms.
+      $said = $r.Stderr.TrimEnd("`r", "`n")
+      Assert-Wt ($said -cmatch '\Aagentspace-gpu: give [^\r\n]*; nothing was done\z' -and $said.Contains('-Check') -and $said.Contains('-Install') -and $said.Contains('-Fetch')) ('The usage line. ' + (Format-WtRun $r))
       Assert-WtEqual $r.Stdout.Trim() '' 'stdout'
     }
     Assert-Wt (-not (Test-Path -LiteralPath $c.State)) 'A refused run MUST NOT make the state folder'
@@ -1151,7 +1542,7 @@ try {
   }
   Test-WtGpuCase 'Host (text): The download''s limits are install.ps1''s, -Check''s limits stay under 60 seconds, and the setup is waited for with no limit' {
     Assert-Wt ($ast.Extent.Text.Contains('$download = @{ UseBasicParsing = $true; Uri = $url; OutFile = $packagePath; TimeoutSec = 600; OperationTimeoutSeconds = 60 }')) 'The download''s call'
-    foreach ($want in @('$cimLimitSeconds = 15', '$programLimitSeconds = 3', '$smiLimitSeconds = 30', '$stopLimitSeconds = 5', '$checkWaitSeconds = 60', '$gpuNeededGiB = 8', '$downloadTries = 3')) {
+    foreach ($want in @('$cimLimitSeconds = 15', '$programLimitSeconds = 3', '$smiLimitSeconds = 30', '$stopLimitSeconds = 5', '$checkWaitSeconds = 60', '$gpuNeededGiB = 8', '$downloadTries = 3', '$fetchWaitSeconds = 300')) {
       Assert-Wt (@($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -ceq $want }).Count -eq 1) ('The script MUST set {0} at its top level' -f $want)
     }
     # What -Check can wait for is the first four together, 53 seconds, and 1 more for a second query's least time.
@@ -1175,11 +1566,11 @@ try {
     try { [void](Get-AgentspaceGpuWorkProgram 0) } catch { $said = [string]$_.Exception.Message }
     Assert-WtEqual $said ('what runs from ' + $workDir + ' could not be read in 0 seconds') 'Past its limit'
   }
-  Test-WtGpuCase 'Host (text) [W-ASK-KINDS]: An install asks again for every failure one more ask can change, and for a driver that is not there only after its setup' {
+  Test-WtGpuCase 'Host (text) [W-ASK-KINDS]: An install and a fetch ask again for every failure one more ask can change, and for a driver that is not there only after the setup' {
     $kinds = @($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -clike '$askAgainKinds =*' } | ForEach-Object { $_.Extent.Text })
     Assert-WtEqual ($kinds -join '|') '$askAgainKinds = @(''license'', ''no-gpu'', ''no-answer'', ''exit'', ''unreadable'')' 'The kinds'
     $asks = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Wait-AgentspaceGpuCheck' }, $true) | ForEach-Object { $_.Extent.Text })
-    Assert-WtEqual ($asks -join '|') 'Wait-AgentspaceGpuCheck ($askAgainKinds + ''not-installed'')|Wait-AgentspaceGpuCheck $askAgainKinds' 'The asks, after the setup and before a download'
+    Assert-WtEqual ($asks -join '|') 'Wait-AgentspaceGpuCheck ($askAgainKinds + ''not-installed'')|Wait-AgentspaceGpuCheck $askAgainKinds|Wait-AgentspaceGpuCheck $askAgainKinds' 'The asks, after the setup, before a download and before a fetch'
   }
   Test-WtGpuCase 'Host (text): Every program is named by its full path, and nothing restarts the host' {
     foreach ($want in @('C:\Windows\System32\nvidia-smi.exe', 'C:\Windows\System32\tar.exe', 'C:\ProgramData\agentspace')) {

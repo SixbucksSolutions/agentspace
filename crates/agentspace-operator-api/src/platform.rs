@@ -172,6 +172,10 @@ pub struct GpuSetup {
     /// The parts, in the order they are checked and installed: the driver, which MUST be the first,
     /// then the desktop and the viewer.
     pub parts: Vec<GpuPart>,
+    /// Asks whether the parts work, all at the same time, in one command (#0650). It prints one
+    /// `agentspace-result <code> <line>` line for each of `parts`, in their order, as that part's own
+    /// [`GpuPart::check_command`] does, and changes nothing.
+    pub look_command: String,
     /// Marks this boot, and prints `marked` only once the mark is there. The mark MUST be one the
     /// host loses at a restart.
     pub mark_command: String,
@@ -179,6 +183,14 @@ pub struct GpuSetup {
     pub restart_command: String,
     /// Prints `same-boot` while the mark is there, else `restarted`.
     pub boot_command: String,
+    /// The ahead command that only fetches (D244 B5): sent once as a run begins, while the first sync still
+    /// runs, and never waited for. It waits for the scripts by itself, fetches what the parts' installs need
+    /// and prints one `agentspace-result <code> <words>` line. It installs nothing.
+    pub ahead_fetch_command: String,
+    /// The ahead command that fetches, and installs meanwhile the parts and the host's Tailscale, for a host
+    /// that no lease can hold. No install command of [`GpuSetup::parts`] runs beside its installs: each waits
+    /// until the last of them has ended. Its code is `0` only when nothing of it runs any more.
+    pub ahead_install_command: String,
 }
 
 /// What a host is told to do with one of its own disks (operator.md, disk; D206 E2 to E5, D219 N1). A

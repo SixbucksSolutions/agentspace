@@ -6,7 +6,8 @@
 //! - **Its failure is a warning, never the run's**: the desktop is seen through the ssh tunnel all the
 //!   same (D208 S4). **What is the run's failure is a desktop that no longer works after it**, since an
 //!   install and a join both can stop Amazon DCV: the `viewer` check runs again whenever either was
-//!   started, one whose answer was lost included.
+//!   started, one whose answer was lost included. When the GPU setup restarts the host, this step comes right
+//!   before that restart (D244 B5), and the setup's own checks after it are that check.
 //! - **A host that serves another lease is left as it is.** The leases are read again right before each
 //!   thing that disturbs its desktop.
 //! - **The host is reached over ssh alone, never by Run Command**, which keeps what it is given and what
@@ -109,7 +110,8 @@ enum End {
 }
 
 /// The step, on the host `key`, whose recorded type has a GPU. `check_viewer` checks the desktop again,
-/// and its failure is the only one this gives.
+/// and its failure is the only one this gives. Before the GPU setup's restart it checks nothing, since the
+/// setup does so after it.
 pub(crate) fn set_up(
     tools: &Tools<'_>,
     told: &Told<'_>,

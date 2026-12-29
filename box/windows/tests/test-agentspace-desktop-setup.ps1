@@ -572,6 +572,27 @@ try {
     $c = New-WtSetup @{ uptime = 600; notes = @{ Screen = ('{0} right 1920 by 1080' -f ((Get-WtUnixNow) - 900)) } }
     Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Check') 10 'has not set the screen in this boot'
   }
+  Test-WtCase 'Check [S-CHECK-RESTART]: While a restart that an install in this boot asked for is still to come it is 10 in those words, also when everything else is right; after the restart it is as before, and with no NVIDIA device it is 0' {
+    $words = 'The desktop does not work: a restart is still needed, which an install in this boot asked for.'
+    $screen = '{0} right 1920 by 1080' -f (Get-WtUnixNow)
+    foreach ($change in @{ notes = @{ Screen = $screen; RestartNeeded = 'yes' } }, @{ notes = @{ RestartNeeded = 'yes' }; gpu = 'broken' }) {
+      $r = Invoke-WtSetup -Case (New-WtSetup $change) -Form '-Check'
+      Assert-WtAnswer $r 10 $words
+      Assert-WtEqual $r.Last $words 'The last line'
+      Assert-WtEqual $r.Log.Count 0 'Calls that change something'
+    }
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ notes = @{ Screen = $screen } }) -Form '-Check') 0 'The desktop works'
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ gpu = 'none'; notes = @{ RestartNeeded = 'yes' } }) -Form '-Check') 0 'There is no NVIDIA device on this host'
+    # What a new host reads between its install and its restart.
+    $c = New-WtFresh
+    Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Install') 3010 'a restart is needed'
+    $r = Invoke-WtSetup -Case $c -Form '-Check'
+    Assert-WtAnswer $r 10 $words
+    Restart-WtSetup $c @{ signedIn = $true }
+    $r = Invoke-WtSetup -Case $c -Form '-Check'
+    Assert-WtAnswer $r 10 'has not set the screen in this boot'
+    Assert-Wt (-not $r.Last.Contains('a restart is still needed')) $r.Last
+  }
   Test-WtCase 'Check [S-WAITS]: On a host where nothing works it answers at once, waits for nothing and changes nothing' {
     $r = Invoke-WtSetup -Case (New-WtFresh @{ uptime = 5 }) -Form '-Check'
     Assert-WtAnswer $r 10 'nobody is signed in at the desktop'

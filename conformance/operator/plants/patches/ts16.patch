@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1300,8 +1300,9 @@
-     tools: &crate::tailscale::Tools<'_>,
-     log: &Log,
- ) -> Result<(), Failure> {
+@@ -1826,8 +1826,9 @@
+         reach,
+         log,
+     } = host;
 -    let Some((gpu, region)) = gpu_due(home, key, id, reach.platform)? else {
 -        return Ok(());
 +    let (gpu, region) = match gpu_due(home, key, id, reach.platform)? {

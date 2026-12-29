@@ -1086,11 +1086,13 @@ function New-RzWinLease([int]$N, [string]$Size, [string]$Gpu = '') {
   $r['driver'] = 'ec2'
   $r
 }
+# Whether a full run on a host of $Type sends the GPU setup's ahead command (#0650): only on one with a GPU.
+function Get-RzAhead([string]$Type) { if ($Type -clike 'g6*') { 'sent' } else { 'none' } }
 # The first run of a Windows home, a full one, on a host of $Type with no fingerprint and no lease. Returns the
 # registry it left.
 function Invoke-RzWinFirstRun($H, $S, [string]$Type) {
   Initialize-GsHome $H $S -Type $Type
-  Set-GsScenario $H $S -Type $Type
+  Set-GsScenario $H $S -Type $Type -Ahead (Get-RzAhead $Type)
   $r = Invoke-GsProvision $H $S
   $text = [IO.File]::ReadAllText((Get-HpHostsFile $H))
   if ($r.TimedOut -or $r.ExitCode -ne 0 -or [regex]::Matches($text, $rzMembers).Count -ne 1) { throw "the first run, a full one, exited $($r.ExitCode) and left no fingerprint; its log is $(Get-HpLogShape (Get-GsLog $H))" }
@@ -1107,13 +1109,14 @@ function Reset-RzWinHome($H, [string]$Registry, [object[]]$Leases) {
 # then what the record keeps. $C: Say, Size, Gpu (of the lease), Type (decided), Asked (the GPU sends).
 function Test-RzWinResize($H, $S, [string]$Registry, $C) {
   Reset-RzWinHome $H $Registry @((New-RzWinLease 2 $C.Size $C.Gpu))
-  Set-GsScenario $H $S -Type $C.Type
+  Set-GsScenario $H $S -Type $C.Type -Ahead 'none'
   $r = Invoke-GsProvision $H $S
   $calls = @(Get-HpCalls $S)
   $log = Get-GsLog $H
 
   $p = New-HpProblems
   Add-HpRunProblems $p $r 0
+  Add-GsAheadProblems $p $calls 'none'
   Add-RzShapeProblem $p $log $rzResize
   Add-RzQuickProblem $p $log 'resize' " type=$($C.Type)"
   Add-RzDeployProblem $p $calls $C.Type
@@ -1133,12 +1136,14 @@ function Test-RzWinResize($H, $S, [string]$Registry, $C) {
 # A GPU that comes or goes: a full run, said by its quick skipped line. $C: Say, Size, Gpu, Type, Shape, Asked.
 function Test-RzWinFull($H, $S, [string]$Registry, $C) {
   Reset-RzWinHome $H $Registry @((New-RzWinLease 2 $C.Size $C.Gpu))
-  Set-GsScenario $H $S -Type $C.Type
+  Set-GsScenario $H $S -Type $C.Type -Ahead (Get-RzAhead $C.Type)
   $r = Invoke-GsProvision $H $S
   $calls = @(Get-HpCalls $S)
   $log = Get-GsLog $H
   $p = New-HpProblems
   Add-HpRunProblems $p $r 0
+  # The host was ready, so one that gets a GPU is only fetched for.
+  Add-GsAheadProblems $p $calls $(if ($C.Asked) { 'fetch' } else { 'none' })
   Add-RzShapeProblem $p $log $C.Shape
   Add-RzQuickProblem $p $log 'skipped' " reason=$rzOtherGpu"
   Add-RzDeployProblem $p $calls $C.Type
@@ -1156,7 +1161,7 @@ Invoke-HpInHome -Name 'resize: windows/amd64: a host with no GPU that changes it
   }
   Invoke-RzCase 'windows/amd64: a GPU that comes' {
     Test-RzWinFull $h $s $registry @{ Say = 'a GPU that comes'; Size = 'xl'; Gpu = 'l4'; Type = 'g6.4xlarge'; Asked = $fullAsked
-      Shape = 'run begun,quick skipped,deploy done,start done,sync done,bootstrap done,gpu begun,gpu done,tailscale begun,tailscale installed,tailscale skipped,resync done,record done,place done placed=1,run done' }
+      Shape = 'run begun,quick skipped,deploy done,start done,gpu ahead,sync done,bootstrap done,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale skipped,resync done,record done,place done placed=1,run done' }
   }
 }
 

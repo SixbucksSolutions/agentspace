@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1717,7 +1717,7 @@ fn start_gpu_ahead(
+     id: &str,
+ ) -> Option<gpu::Ahead> {
+     let (gpu, region) = gpu_due(at.home, at.key, id, tools.seam).ok()??;
+-    if is_held_now(ctx, env, at.key).unwrap_or(true) {
++    if at.was_ready && is_held_now(ctx, env, at.key).unwrap_or(true) {
+         return None;
+     }
+     let on = gpu::On {

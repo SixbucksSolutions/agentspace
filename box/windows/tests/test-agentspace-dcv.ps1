@@ -4,6 +4,8 @@
 # Tests box/windows/agentspace-dcv.ps1 (E1.15-T01-S06, #0549; D206 V1 to V3, N2, N5 and P4; D208 S4 and S5),
 # written from docs/operator.md, "The desktop's viewer (DCV)" and "The tests' seams". Every case asserts the
 # exit code, the last line of stdout, which is the script's answer, and that no address was printed or logged.
+# The `-Fetch` cases, those of an install that takes what was fetched, and Windows Installer's 3 seconds are
+# E1.19-T01-S05's (#0650; D244 B5).
 #
 # Terry's laptop has DCV's viewer and Tailscale installed, and no case MAY reach them, nor a service, a
 # registry setting, a task, a firewall rule, a listener or msiexec of the machine it runs on. So every run
@@ -278,6 +280,7 @@ function Get-AgentspaceHostDcvProcesses { return @(4000, 4001) }
 function Test-AgentspaceHostInstallerBusy { return [bool](Read-AgentspaceHostState).installer_busy }
 function Save-AgentspaceHostPackage([string]$Url, [string]$PackagePath) {
   [IO.File]::AppendAllText((Join-Path $standFolder 'downloads.txt'), $Url + "`n")
+  [IO.File]::AppendAllText((Join-Path $standFolder 'download-paths.txt'), $PackagePath + "`n")
   $s = Read-AgentspaceHostState
   if ($s.downloads_fail -gt 0) {
     $s.downloads_fail--
@@ -323,6 +326,7 @@ $msiexecCmd = Get-WtCmd 'msiexec' ("if not `"%~1`"==`"/x`" goto install`r`n" +
   ":install`r`nif exist `"%~dp0listed.txt`" (set CODE=1603& goto end)`r`n" +
   "if exist `"%~2`" >>`"%~dp0msi-saw.txt`" echo package`r`n" +
   "copy /y `"%~dp0host.json`" `"%~dp0host-before-msi.json`" >nul`r`n" +
+  "if exist `"%~dp0slow.txt`" (del `"%~dp0slow.txt`" & ping -n 4 127.0.0.1 >nul)`r`n" +
   "set /p CODE=<`"%~dp0msi-exit.txt`"`r`n" +
   "if exist `"%~dp0msi-exit-2.txt`" (move /y `"%~dp0msi-exit-2.txt`" `"%~dp0msi-exit.txt`" >nul & goto end)`r`n" +
   ":hold`r`n" +
@@ -1055,6 +1059,7 @@ try {
   Test-WtDcvCase 'msiexec: Any other exit is a failure with its code, and an exit of 0 with no service is one too' {
     $c = New-WtDcv -Fresh -MsiExit 1603
     [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 1 -Last "DCV install: failed; msiexec exited 1603 installing $pinned")
+    Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'msiexec-calls.txt').Count) 1 'msiexec''s starts'
     Assert-WtEqual (Get-WtActs $c) '' 'The changes'
     Assert-WtMarker $c $false
     $c = New-WtDcv -Fresh
@@ -1468,12 +1473,281 @@ try {
     Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'msiexec-calls.txt').Count) 1 'msiexec''s starts in the two runs'
   }
 
+  # --- -Fetch (#0650; D244 B5) --------------------------------------------------------------------------------------------------
+  $msiName = 'nice-dcv-server-x64-Release-2026.0-26285.msi'
+  $dcvUrlSaid = 'https://d1uj6qtbmh3dt5.cloudfront.net/2026.0/Servers/' + $msiName
+  $dcvFetched = "DCV fetch: done; $pinned was fetched, for -Install to take"
+  $dcvTook = "Took what -Fetch left: $msiName; its SHA-256 is the pinned one"
+  # Under the seam the wait is 10 seconds; the host's 300 is read from the script's text, with the waits of msiexec.
+  $dcvWaiting = 'A -Fetch is still running; it is waited for, for at most 10 seconds'
+  $installedNow = "DCV install: done; DCV runs and listens on $both; the server was started; $pinned was installed"
+
+  # Runs -Fetch and asserts its exit code, its one line whole, an empty stderr, no address, and that dcv.log ends with it.
+  function Assert-WtDcvFetch {
+    param([Parameter(Mandatory)]$Case, [int]$Exit = 0, [string]$Last = $dcvFetched)
+    [void](Assert-WtDcvRun -Case $Case -Argument '-Fetch' -Exit $Exit -Last $Last)
+    $log = @(Get-WtDcvLog $Case)
+    Assert-Wt ($log.Count -gt 0 -and $log[-1].EndsWith($Last)) 'dcv.log MUST end with the answer'
+  }
+  function Get-WtDcvDownloads { param([Parameter(Mandatory)]$Case) return @(Get-WtRecord -Case $Case -Name 'downloads.txt').Count }
+  function Get-WtFetchFolder { param([Parameter(Mandatory)]$Case) return (Join-Path $Case.State 'dcv-fetch') }
+  # The names of what is in dcv-fetch, joined; '' when it is empty or not there.
+  function Get-WtFetchNames { param([Parameter(Mandatory)]$Case) return (@(Get-WtNames -Path (Get-WtFetchFolder $Case)) -join ',') }
+  function Get-WtDcvSaid { param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][string]$Text) return @(Get-WtDcvLog $Case | Where-Object { $_.EndsWith($Text) }).Count }
+  function Set-WtDownloadsFail {
+    param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][int]$Times)
+    $s = Get-WtHostState $Case; $s.downloads_fail = $Times; Set-WtHostState $Case $s
+  }
+  # A host with no DCV, after a fetch that left the package whole.
+  function New-WtDcvFetched {
+    $c = New-WtDcv -Fresh
+    Assert-WtDcvFetch -Case $c
+    Assert-WtEqual (Get-WtFetchNames $c) $msiName 'What is in dcv-fetch'
+    return $c
+  }
+  # The install of such a host succeeds, msiexec run once on the package in dcv-work, and the case's downloads counted.
+  function Assert-WtDcvInstalled {
+    param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][int]$Downloads)
+    [void](Assert-WtDcvRun -Case $Case -Argument '-Install' -Exit 0 -Last $installedNow)
+    Assert-WtEqual (Get-WtDcvDownloads $Case) $Downloads 'Downloads of the case''s runs'
+    $msi = Join-Path $Case.State ('dcv-work\' + $msiName)
+    Assert-WtEqual ((Get-WtRecord -Case $Case -Name 'msiexec-calls.txt') -join '|') "[/i $msi /quiet /norestart DISABLE_SERVER_AUTOSTART=1 AUTOMATIC_SESSION_OWNER=agent]" 'msiexec''s calls'
+    Assert-WtEqual ((Get-WtRecord -Case $Case -Name 'msi-saw.txt') -join '|') 'package' 'What msiexec found'
+    Assert-WtNoWork $Case
+    Assert-Wt (-not (Test-Path -LiteralPath (Get-WtFetchFolder $Case))) 'dcv-fetch MUST be gone after an install'
+  }
+
+  Test-WtDcvCase 'Fetch [W-FETCH] [W-PART]: On a host with no DCV it downloads the pinned package once, to a .part name, keeps it under its own name once checked, runs no msiexec, changes nothing of the host and writes its folder, its lock and the log alone' {
+    $c = New-WtDcv -Fresh
+    $before = Read-WtText -Path (Join-Path $c.Dir 'host.json')
+    Assert-WtDcvFetch -Case $c
+    Assert-WtEqual ((Get-WtRecord -Case $c -Name 'downloads.txt') -join '|') $dcvUrlSaid 'The links asked'
+    $to = @(Get-WtRecord -Case $c -Name 'download-paths.txt')[0]
+    Assert-Wt ([string]::Equals($to, (Join-Path (Get-WtFetchFolder $c) ($msiName + '.part')), [StringComparison]::OrdinalIgnoreCase)) 'The download MUST go to <name>.part in dcv-fetch'
+    Assert-WtEqual (Get-WtFetchNames $c) $msiName 'What is in dcv-fetch'
+    Assert-WtEqual (Read-WtText -Path (Join-Path (Get-WtFetchFolder $c) $msiName)) 'The stand-in for the package.' 'The package'
+    Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'msiexec-calls.txt').Count) 0 'msiexec''s starts'
+    Assert-WtEqual (Get-WtActs $c) '' 'The changes'
+    Assert-WtEqual (Read-WtText -Path (Join-Path $c.Dir 'host.json')) $before 'The host'
+    Assert-WtEqual ((Get-WtNames -Path $c.State) -join ',') 'dcv-fetch,dcv-fetch.lock,dcv.log' 'The state folder'
+    Assert-WtNoWork $c
+  }
+  Test-WtDcvCase 'Fetch [W-FETCH-NOTHING]: With no NVIDIA device, the pinned DCV installed, no version told, an install running or a restart still to come there is nothing to fetch, and nothing is touched' {
+    $restart = New-WtDcv -Fresh
+    Set-WtFile $restart 'state\dcv-restart' "$(Get-WtUnixNow)`n"
+    $left = New-WtDcv -Fresh -Change @{ installer_busy = $true }
+    Set-WtFile $left 'state\dcv-work\left.msi' 'x'
+    $stopped = New-WtDcv -Stopped
+    $rows = @(
+      @((New-WtDcv -Fresh -Change @{ devices = @($amdDevice) }), 'DCV fetch: done; this host has no NVIDIA device, so nothing was fetched'),
+      @($stopped, "DCV fetch: done; $pinned is installed, so nothing was fetched"),
+      @((New-WtDcv -Change $bare -Version 'What?'), 'DCV fetch: done; DCV is installed, and dcv.exe gave no version in 3 tries, so nothing was fetched'),
+      @($left, 'DCV fetch: done; an install is running on this host, so nothing was fetched'),
+      @($restart, 'DCV fetch: done; a restart is still needed, which an install in this boot asked for, so nothing was fetched'))
+    foreach ($row in $rows) {
+      Assert-WtDcvFetch -Case $row[0] -Last $row[1]
+      Assert-WtEqual (Get-WtDcvDownloads $row[0]) 0 'Downloads'
+      Assert-WtEqual (@(Get-WtRecord -Case $row[0] -Name 'msiexec-calls.txt').Count) 0 'msiexec''s starts'
+      Assert-WtEqual (Get-WtActs $row[0]) '' 'The changes'
+      Assert-WtEqual (Get-WtFetchNames $row[0]) '' 'What is in dcv-fetch'
+    }
+    Assert-WtServerDown $stopped
+    Assert-Wt (Test-Path -LiteralPath (Join-Path $left.State 'dcv-work\left.msi')) 'The running install''s folder MUST be left'
+    # The install's lock, held by another process.
+    $c = New-WtDcv -Fresh
+    Set-WtFile $c 'state\dcv-install.lock' ''
+    $held = [IO.File]::Open((Join-Path $c.State 'dcv-install.lock'), 'Open', 'ReadWrite', 'None')
+    try { Assert-WtDcvFetch -Case $c -Last 'DCV fetch: done; an install is running on this host, so nothing was fetched' } finally { $held.Dispose() }
+    Assert-WtEqual (Get-WtDcvDownloads $c) 0 'Downloads'
+  }
+  Test-WtDcvCase 'Fetch [W-FETCH-TWICE]: A second fetch that finds the package whole downloads nothing and leaves it' {
+    $c = New-WtDcvFetched
+    $before = Get-WtSnapshot -Path (Get-WtFetchFolder $c)
+    Assert-WtDcvFetch -Case $c -Last "DCV fetch: done; $pinned was fetched already"
+    Assert-WtEqual (Get-WtDcvDownloads $c) 1 'Downloads of the two runs'
+    Assert-WtEqual (Get-WtSnapshot -Path (Get-WtFetchFolder $c)) $before 'dcv-fetch'
+  }
+  Test-WtDcvCase 'Fetch [W-FETCH-STALE]: What an earlier fetch left that is not whole, a .part or a package of another hash, is removed and fetched again' {
+    foreach ($left in "dcv-fetch\$msiName.part", "dcv-fetch\$msiName") {
+      $c = New-WtDcv -Fresh
+      Set-WtFile $c "state\$left" 'Another file.'
+      Assert-WtDcvFetch -Case $c
+      Assert-WtEqual (Get-WtDcvDownloads $c) 1 'Downloads'
+      Assert-WtEqual (Get-WtFetchNames $c) $msiName 'What is in dcv-fetch'
+      Assert-WtEqual (Read-WtText -Path (Join-Path (Get-WtFetchFolder $c) $msiName)) 'The stand-in for the package.' 'The package'
+    }
+  }
+  Test-WtDcvCase 'Fetch [W-FETCH-HASH]: A package with another SHA-256 is removed, exit 1 in the install''s words, and msiexec never sees it' {
+    $c = New-WtDcv -Fresh
+    Set-WtFile $c 'package.msi' 'Another file.'
+    $actual = (Get-FileHash -LiteralPath (Join-Path $c.Dir 'package.msi') -Algorithm SHA256).Hash.ToLowerInvariant()
+    Assert-WtDcvFetch -Case $c -Exit 1 -Last "DCV fetch: failed; DCV's package has SHA-256 $actual, not the pinned $($script:WtPackageHash); nothing was installed"
+    Assert-WtEqual (Get-WtFetchNames $c) '' 'What is in dcv-fetch'
+    Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'msiexec-calls.txt').Count) 0 'msiexec''s starts'
+  }
+  Test-WtDcvCase 'Fetch [W-FETCH-DOWNLOAD]: A download that fails in all 3 tries is exit 1, leaves no part of itself and shows no address' {
+    $c = New-WtDcv -Fresh -Change @{ downloads_fail = 9 }
+    Assert-WtDcvFetch -Case $c -Exit 1 -Last "DCV fetch: failed; $pinned could not be downloaded in 3 tries: the link at <address>:443 or [<address>] did not answer"
+    Assert-WtEqual (Get-WtDcvDownloads $c) 3 'Downloads'
+    Assert-WtEqual (Get-WtFetchNames $c) '' 'What is in dcv-fetch'
+  }
+  Test-WtDcvCase 'Fetch [W-FETCH-LOCK]: While another fetch holds the lock a second does nothing and says so, and one that cannot remove what was left downloads nothing' {
+    $c = New-WtDcv -Fresh
+    Set-WtFile $c 'state\dcv-fetch.lock' ''
+    Set-WtFile $c "state\dcv-fetch\$msiName.part" 'half'
+    $held = [IO.File]::Open((Join-Path $c.State 'dcv-fetch.lock'), 'Open', 'ReadWrite', 'None')
+    try {
+      [void](Assert-WtDcvRun -Case $c -Argument '-Fetch' -Exit 1 -Last 'DCV fetch: failed; another fetch is running on this host, so this one did nothing')
+    } finally { $held.Dispose() }
+    Assert-WtEqual (Get-WtFetchNames $c) "$msiName.part" 'What the running fetch has there MUST be left'
+    Assert-WtEqual (Get-WtDcvDownloads $c) 0 'Downloads'
+    $held = [IO.File]::Open((Join-Path (Get-WtFetchFolder $c) "$msiName.part"), 'Open', 'Read', 'None')
+    try {
+      [void](Assert-WtDcvRun -Case $c -Argument '-Fetch' -Exit 1 -Last ('DCV fetch: failed; ' + (Get-WtFetchFolder $c) + ' could not be removed: a file in it is in use or cannot be deleted; nothing was downloaded'))
+    } finally { $held.Dispose() }
+    Assert-WtEqual (Get-WtDcvDownloads $c) 0 'Downloads'
+  }
+  Test-WtDcvCase 'Fetch [W-FETCH-AGENT]: The host''s agent may not run -Fetch, which SYSTEM may' {
+    $errors = $null
+    $tree = [Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$errors)
+    foreach ($name in 'Test-AgentspaceAgentAccount', 'Test-AgentspaceMayRun') {
+      $found = @($tree.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }.GetNewClosure(), $true))
+      Assert-WtEqual $found.Count 1 ('Definitions of ' + $name)
+      . ([scriptblock]::Create($found[0].Extent.Text))
+    }
+    $agent = [Environment]::MachineName + '\agent'
+    Assert-Wt (-not (Test-AgentspaceMayRun '-Fetch' 'S-1-5-21-1-2-3-1001' $agent)) 'agent MUST be refused -Fetch'
+    Assert-Wt (Test-AgentspaceMayRun '-Fetch' 'S-1-5-18' 'NT AUTHORITY\SYSTEM') 'SYSTEM MUST be let run -Fetch'
+    Assert-Wt (Test-AgentspaceMayRun '-Start' 'S-1-5-21-1-2-3-1001' $agent) 'agent MUST be let run -Start, which shows that the test can pass'
+  }
+
+  # --- -Install with what -Fetch left --------------------------------------------------------------------------------------------
+  Test-WtDcvCase 'Fetched [W-TAKE]: An install takes what was fetched and downloads nothing: msiexec gets it from dcv-work, the log says so and dcv-fetch is gone' {
+    $c = New-WtDcvFetched
+    # A download now would fail.
+    Set-WtDownloadsFail $c 9
+    Assert-WtDcvInstalled -Case $c -Downloads 1
+    Assert-WtEqual (Get-WtDcvSaid $c $dcvTook) 1 'dcv.log''s line of what was taken'
+  }
+  Test-WtDcvCase 'Fetched [W-TAKE-HASH] [W-TAKE-PART]: A package of another hash and a .part that a fetch left are thrown away, and the install downloads for itself and succeeds' {
+    foreach ($row in @(@($msiName, 'What -Fetch left is thrown away: its SHA-256 is not the pinned one'), @("$msiName.part", 'What -Fetch left is thrown away: it is not whole'))) {
+      $c = New-WtDcv -Fresh
+      Set-WtFile $c ('state\dcv-fetch\' + $row[0]) 'Another file.'
+      Assert-WtDcvInstalled -Case $c -Downloads 1
+      Assert-WtEqual (Get-WtDcvSaid $c $row[1]) 1 'dcv.log''s line of what was thrown away'
+      Assert-WtEqual (Get-WtDcvSaid $c $dcvTook) 0 'dcv.log''s line of what was taken'
+    }
+  }
+  Test-WtDcvCase 'Fetched [W-AFTER-FAILED]: After a fetch that failed, by its download or by a wrong hash, an install downloads for itself and succeeds' {
+    $c = New-WtDcv -Fresh -Change @{ downloads_fail = 3 }
+    Assert-WtEqual (Invoke-WtDcv -Case $c -Arguments @('-Fetch')).ExitCode 1 'The failed fetch''s exit code'
+    Assert-WtDcvInstalled -Case $c -Downloads 4
+    $c = New-WtDcv -Fresh
+    Set-WtFile $c 'package.msi' 'Another file.'
+    Assert-WtEqual (Invoke-WtDcv -Case $c -Arguments @('-Fetch')).ExitCode 1 'The failed fetch''s exit code'
+    Set-WtFile $c 'package.msi' 'The stand-in for the package.'
+    Assert-WtDcvInstalled -Case $c -Downloads 2
+  }
+  Test-WtDcvCase 'Fetched [W-MOVE]: When what was fetched cannot be moved, the install downloads for itself and succeeds, and warns that the fetch folder stays' {
+    $c = New-WtDcvFetched
+    # Held for reading alone: no rename and no delete of it goes through.
+    $held = [IO.File]::Open((Join-Path (Get-WtFetchFolder $c) $msiName), 'Open', 'Read', 'Read')
+    try { $r = Invoke-WtDcv -Case $c -Arguments @('-Install') } finally { $held.Dispose() }
+    $last = @(Get-WtLines -Text $r.Stdout)[-1]
+    Assert-Wt ($r.ExitCode -eq 0 -and $last -ceq $installedNow) ('The answer. ' + (Format-WtRun $r))
+    Assert-Wt ($r.Stderr.Contains('agentspace-dcv: warning: ' + (Get-WtFetchFolder $c) + ' could not be removed')) ('The warning of the folder that stays. ' + (Format-WtRun $r))
+    Assert-WtEqual (Get-WtDcvDownloads $c) 2 'Downloads of the two runs'
+  }
+  Test-WtDcvCase 'Fetched [W-NOWAIT]: An install that would download waits while a fetch holds its lock, and then takes what it left' {
+    $c = New-WtDcvFetched
+    $held = [IO.File]::Open((Join-Path $c.State 'dcv-fetch.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    $run = $null
+    try {
+      try {
+        $run = Start-WtDcv -Case $c -Arguments @('-Install')
+        # Under the seam the wait ends after 10 seconds. The log is read while the script writes it, so a read that
+        # fails is made again.
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $there = $false
+        while (-not $there) {
+          Assert-Wt (-not $run.Process.HasExited -and $clock.Elapsed.TotalSeconds -lt 120) 'The install MUST say that it waits for the fetch, and go on running'
+          Start-Sleep -Milliseconds 300
+          try {
+            # Shared with the writer: a line that the script cannot append while it is read would be lost.
+            $stream = [IO.FileStream]::new((Join-Path $c.State 'dcv.log'), 'Open', 'Read', 'ReadWrite')
+            try { $there = [IO.StreamReader]::new($stream).ReadToEnd().Contains($dcvWaiting) } finally { $stream.Dispose() }
+          } catch [IO.IOException] { }
+        }
+        Start-Sleep -Seconds 3
+        Assert-Wt (-not $run.Process.HasExited) 'The install MUST wait for the fetch'
+        Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'msiexec-calls.txt').Count) 0 'msiexec''s starts while the fetch runs'
+      } finally {
+        $held.Dispose()
+      }
+      Assert-Wt ($run.Process.WaitForExit(300000)) 'The install MUST end once the fetch has'
+    } finally {
+      # The process this case started, alone.
+      if ($null -ne $run -and -not $run.Process.WaitForExit(30000)) { $run.Process.Kill($true) }
+    }
+    Assert-WtEqual (@(Get-WtLines -Text $run.Out.Result)[-1]) $installedNow 'The install''s last line'
+    Assert-WtEqual $run.Process.ExitCode 0 'The install''s exit code'
+    Assert-WtEqual (Get-WtDcvDownloads $c) 1 'Downloads of the two runs'
+    Assert-WtEqual (Get-WtDcvSaid $c $dcvTook) 1 'dcv.log''s line of what was taken'
+  }
+  Test-WtDcvCase 'Fetched [W-WAIT-END]: A fetch that does not end in the wait is left to itself: the install downloads for itself, succeeds and leaves the fetch folder' {
+    $c = New-WtDcvFetched
+    $held = [IO.File]::Open((Join-Path $c.State 'dcv-fetch.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try { [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last $installedNow) } finally { $held.Dispose() }
+    Assert-WtEqual (Get-WtDcvDownloads $c) 2 'Downloads of the two runs'
+    Assert-WtEqual (Get-WtDcvSaid $c 'The -Fetch did not end in 10 seconds, so nothing of it is taken') 1 'dcv.log''s line of the wait''s end'
+    Assert-WtEqual (Get-WtDcvSaid $c $dcvTook) 0 'dcv.log''s line of what was taken'
+    Assert-WtEqual (Get-WtFetchNames $c) $msiName 'dcv-fetch MUST be left while a fetch holds the lock'
+  }
+  Test-WtDcvCase 'Fetched [W-CLEAN]: An install that has nothing to do removes the fetch folder, and while a fetch holds the lock it leaves it and does not wait' {
+    $done = "DCV install: done; DCV runs and listens on $both; $wasRunning$there"
+    $c = New-WtDcv
+    Set-WtFile $c "state\dcv-fetch\$msiName.part" 'x'
+    [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last $done)
+    Assert-Wt (-not (Test-Path -LiteralPath (Get-WtFetchFolder $c))) 'dcv-fetch MUST be gone after an install'
+    Set-WtFile $c "state\dcv-fetch\$msiName.part" 'x'
+    $held = [IO.File]::Open((Join-Path $c.State 'dcv-fetch.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try { [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last $done) } finally { $held.Dispose() }
+    Assert-WtEqual (Get-WtFetchNames $c) "$msiName.part" 'dcv-fetch MUST be left while a fetch holds the lock'
+    Assert-WtEqual (Get-WtDcvSaid $c $dcvWaiting) 0 'An install with nothing to download MUST NOT wait for a fetch'
+  }
+  Test-WtDcvCase 'Fetched [W-CHECK-FETCH]: A check answers the same whatever a fetch left or is doing, and changes nothing of it' {
+    $c = New-WtDcv -Fresh
+    Assert-WtCheckFails $c 'DCV is not installed'
+    Assert-WtDcvFetch -Case $c
+    $before = Get-WtSnapshot -Path (Get-WtFetchFolder $c)
+    Assert-WtCheckFails $c 'DCV is not installed'
+    $works = New-WtDcv
+    $held = @(foreach ($case in @($c, $works)) { [IO.File]::Open((Join-Path $case.State 'dcv-fetch.lock'), 'OpenOrCreate', 'ReadWrite', 'None') })
+    try {
+      Assert-WtCheckFails $c 'DCV is not installed'
+      [void](Assert-WtDcvRun -Case $works -Argument '-Check' -Exit 0 -Last ($passed + $both))
+    } finally {
+      foreach ($one in $held) { $one.Dispose() }
+    }
+    Assert-WtEqual (Get-WtSnapshot -Path (Get-WtFetchFolder $c)) $before 'dcv-fetch'
+  }
+
+  # --- Windows Installer busy (#0650, P3) ----------------------------------------------------------------------------------------
+  Test-WtDcvCase 'msiexec [W-BUSY-FROM]: The wait for a busy Windows Installer counts from the first 1618, so a slow first try is still tried again' {
+    $c = New-WtDcv -Fresh -MsiExit 1618
+    Set-WtFile $c 'msi-exit-2.txt' "0`r`n"
+    # The first msiexec takes longer than the whole wait under the seam, which is 2 seconds.
+    Set-WtFile $c 'slow.txt' 'x'
+    [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last $installedNow)
+    Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'msiexec-calls.txt').Count) 2 'msiexec''s starts'
+  }
+
   # --- The arguments, the seam and the log ----------------------------------------------------------------------------------------------
-  Test-WtDcvCase 'Arguments: Anything but one of the four is one line on stderr and exit 2, with nothing done' {
-    foreach ($bad in @(@(), @('-Check', '-Start'), @('-Install', '-Install'), @('-Restart'), @('-Stop', '-Start'), @('check'), @('-Check', '-Gpu', 'l4'))) {
+  Test-WtDcvCase 'Arguments: Anything but one of the five forms is one line on stderr and exit 2, with nothing done' {
+    foreach ($bad in @(@(), @('-Check', '-Start'), @('-Install', '-Install'), @('-Restart'), @('-Stop', '-Start'), @('check'), @('-Check', '-Gpu', 'l4'), @('-Fetch', '-Install'), @('-Fetch', '-Fetch'))) {
       $c = New-WtDcv -Fresh -NoState
       $r = Invoke-WtDcv -Case $c -Arguments $bad
-      Assert-Wt ($r.ExitCode -eq 2 -and $r.Stdout -eq '' -and $r.Stderr.Trim() -ceq 'agentspace-dcv: give -Check, -Install, -Start or -Stop, exactly one, and nothing else; nothing was done') ('The answer. ' + (Format-WtRun $r))
+      Assert-Wt ($r.ExitCode -eq 2 -and $r.Stdout -eq '' -and $r.Stderr.Trim() -ceq 'agentspace-dcv: give -Check, -Install, -Fetch, -Start or -Stop, exactly one, and nothing else; nothing was done') ('The answer. ' + (Format-WtRun $r))
       Assert-Wt (-not (Test-Path -LiteralPath $c.State)) 'No state folder MAY be made'
     }
   }
@@ -1565,6 +1839,9 @@ try {
     } | Sort-Object)
     Assert-WtEqual $mine.Count 10 'The script''s settings'
     Assert-WtEqual ($mine -join "`n") ($table -join "`n") 'The settings'
+  }
+  Test-WtDcvCase 'Text [W-BUSY]: On a host a busy Windows Installer is tried again every 3 seconds, for 300 seconds, and a running fetch is waited for for 300 seconds' {
+    foreach ($text in '$busyPauseSeconds = 3', '$busyWaitSeconds = 300', '$fetchWaitSeconds = 300') { Assert-Wt ($code -cmatch ('(?m)^' + [regex]::Escape($text) + '$')) ('The script MUST hold ' + $text) }
   }
   Test-WtDcvCase 'Text: What a host is told, that no case here can run: sc.exe''s orders, the server''s own process, the driver''s date, the settings'' key, the rule''s name, the task and the mutex' {
     foreach ($text in @('''C:\Windows\System32\sc.exe''', '@(''config'', $dcvService, ''start='', ''demand'')', '@(''failure'', $dcvService, ''reset='', [string]$recoveryResetSeconds, ''actions='', $steps)', '@(''failureflag'', $dcvService, ''1'')',
