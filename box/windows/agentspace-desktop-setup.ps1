@@ -7,7 +7,8 @@
 #   agentspace-desktop-setup.ps1 -Install    Exits 0 when done, 3010 when a restart is needed, 1 when it failed
 #
 # The last line of either says which, in words. Each is safe to run twice, and neither leaves a program running. With
-# no NVIDIA device on the host both exit 0, say so, and change nothing.
+# no NVIDIA device on the host both exit 0, say so, and change nothing. Two more forms are internal and run on the
+# desktop alone: -SignIn, the sign-in's step, and -Size [-To <w>x<h>], which agentspace-desktop size runs.
 #
 # - agent is signed in at the console at every boot by Windows' own automatic sign-in. Its password is random, made
 #   and set ONCE, held in Windows' protected store (the LSA secret DefaultPassword) and nowhere else. It MUST NOT be
@@ -26,7 +27,12 @@
 # - Two kinds of screen are right, alone or together: the NVIDIA device's, and DCV's own, which DCV turns on in its
 #   place (D206 P4). DCV's MUST be left as it is, on or off, but for its size. Every other screen is taken out. A screen
 #   is taken out, or given its size, at most 3 times in one run, since one that goes back each time would make the
-#   desktop flicker. A size that Windows refuses does not count: it changes nothing, and is asked for at each look.
+#   desktop flicker. A size that is refused does not count: it changes nothing, and is asked for at each look.
+# - The size is 1920 by 1080, or the one that a project keeps in the file desktop-size: <w>x<h> and one LF. Only
+#   -Size writes or deletes that file, and it is read at each look, so that the step never puts an old size back over a new one.
+# - DCV's screen takes a size from DCV's own command alone, which exits 0 whatever came of it, and Windows' list of sizes
+#   says nothing for that screen. So a size counts as set only once the screen reads it. A size MUST pass
+#   Test-DesktopSizeRule before DCV is asked: 4096 by 480 turned its screen off.
 # - While the NVIDIA device works the step turns Windows' basic adapter off, which draws far slower. While the device
 #   does not work, or is not there, it MUST NOT turn the basic adapter off, and turns it back on: with no adapter at
 #   all Windows falls back to a plain display of its own at 800 by 600, with agent still signed in, slow and small.
@@ -45,7 +51,9 @@
 param(
     [switch]$Check,
     [switch]$Install,
-    [switch]$SignIn
+    [switch]$SignIn,
+    [switch]$Size,
+    [string]$To = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,16 +71,21 @@ if (-not $underSeam -and -not (Test-DesktopSetupAccount $identity.Name $identity
     [Console]::Error.WriteLine($scriptName + ': without its test seam it runs only as SYSTEM or agent; nothing was done')
     exit 1
 }
-if (([int][bool]$Check + [int][bool]$Install + [int][bool]$SignIn) -ne 1) {
+if (([int][bool]$Check + [int][bool]$Install + [int][bool]$SignIn + [int][bool]$Size) -ne 1 -or ($To -cne '' -and -not $Size)) {
     [Console]::Error.WriteLine('Usage: agentspace-desktop-setup.ps1 -Check | -Install')
     exit 2
 }
 
-$screenWidth = 1920
-$screenHeight = 1080
+# The desktop's size while no other is kept, and the file that keeps one.
+$defaultSize = '1920x1080'
+$keptSizePath = 'C:\ProgramData\agentspace\desktop-size'
 $signInSeconds = 300
 # How much longer the sign-in's step may take to see that what it put right last stays so.
 $settleSeconds = 60
+# How long -Install waits for the sign-in's step once it has started that again: PowerShell's start, then three good looks.
+$againSeconds = 90
+# How long a size that was set, or put back, is looked at for three good looks in a row.
+$sizeSeconds = 30
 $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 $system = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 $reliability = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Reliability'
@@ -122,6 +135,10 @@ if ($underSeam) {
     $pwshPath = 'C:\Program Files\PowerShell\7\pwsh.exe'
     $conhostPath = 'C:\Windows\System32\conhost.exe'
     $powercfgPath = 'C:\Windows\System32\powercfg.exe'
+    $dcvPath = 'C:\Program Files\NICE\DCV\Server\bin\dcv.exe'
+    # DCV's settings are SYSTEM's own, since its server runs as that.
+    $dcvDisplayKey = 'S-1-5-18\Software\GSettings\com\nicesoftware\dcv\display'
+    $dcvLayoutName = 'console-session-default-layout'
     $markerPath = Join-Path $agentspaceDir 'desktop-password-set'
     $bootKey = 'SOFTWARE\agentspace-desktop-this-boot'
     $networkKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Network\NewNetworkWindowOff'
@@ -329,6 +346,19 @@ public static class AgentspaceDisplays
         return Change(name, ref mode, IntPtr.Zero, UpdateRegistry, IntPtr.Zero);
     }
 
+    // The sizes that Windows lists for a screen, each once.
+    public static string[] Sizes(string name)
+    {
+        var all = new List<string>();
+        var mode = Blank();
+        for (int i = 0; EnumDisplaySettingsW(name, i, ref mode); i++)
+        {
+            string size = mode.Width + "x" + mode.Height;
+            if (!all.Contains(size)) all.Add(size);
+        }
+        return all.ToArray();
+    }
+
     // Takes one screen out. Only when it is the primary one is another made that first, and no other is touched.
     // Returns 0 or ChangeDisplaySettingsExW's code.
     public static int TakeOut(string name, string keep)
@@ -483,6 +513,12 @@ public static class AgentspaceDisplays
         }
     }
 
+    # The sign-in's step, ended when it runs and started anew, with the script that is there now.
+    function Restart-DesktopScreenStep {
+        Stop-ScheduledTask -TaskPath $taskPath -TaskName $desktopTasks['screen-task'].Name
+        Start-ScheduledTask -TaskPath $taskPath -TaskName $desktopTasks['screen-task'].Name
+    }
+
     # EC2Launch's configuration, each byte as one character, so that what is not changed goes back as it was. Empty when
     # there is no such file. It is written beside it and put in its place by Windows' own replace, so it is never there in
     # part and keeps its access rules.
@@ -508,10 +544,70 @@ public static class AgentspaceDisplays
     function Test-DesktopWallpaperShortcut { $path = Get-DesktopWallpaperShortcut; return $null -ne $path -and [IO.File]::Exists($path) }
     function Remove-DesktopWallpaperShortcut { [IO.File]::Delete((Get-DesktopWallpaperShortcut)) }
 
-    # On the desktop alone. A screen that is off is not among them. The two that change one return Windows' code, 0 when
-    # it did what was asked.
+    # The kept size's file, each byte as one character, or $null when there is none. It is written beside its place and
+    # moved there, so it is never there in part. No text deletes it.
+    function Read-DesktopKeptSize {
+        if (-not [IO.File]::Exists($keptSizePath)) { return $null }
+        return [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($keptSizePath))
+    }
+    function Write-DesktopKeptSize([string]$Text) {
+        if ($Text -ceq '') { [IO.File]::Delete($keptSizePath); return }
+        $new = $keptSizePath + '.agentspace-new'
+        try {
+            [IO.File]::WriteAllBytes($new, [Text.Encoding]::Latin1.GetBytes($Text))
+            [IO.File]::Move($new, $keptSizePath, $true)
+        } finally { [IO.File]::Delete($new) }
+    }
+
+    # The layout that DCV's server gives its screen at each start, or $null when DCV is not set up here.
+    function Read-DesktopDcvLayout {
+        $key = [Microsoft.Win32.Registry]::Users.OpenSubKey($dcvDisplayKey)
+        if ($null -eq $key) { return $null }
+        try { return $key.GetValue($dcvLayoutName, $null) } finally { $key.Dispose() }
+    }
+    function Write-DesktopDcvLayout([string]$Text) {
+        $key = [Microsoft.Win32.Registry]::Users.OpenSubKey($dcvDisplayKey, $true)
+        try { $key.SetValue($dcvLayoutName, $Text, [Microsoft.Win32.RegistryValueKind]::String) } finally { $key.Dispose() }
+    }
+
+    # One change of the size at a time on the whole host. A turn whose holder died counts as had.
+    function Enter-DesktopSizeTurn {
+        $script:sizeTurn = [Threading.Mutex]::new($false, 'Global\agentspace-desktop-size')
+        try { return $script:sizeTurn.WaitOne(30000) } catch [Threading.AbandonedMutexException] { return $true }
+    }
+    function Exit-DesktopSizeTurn { $script:sizeTurn.ReleaseMutex() }
+
+    # On the desktop alone. A screen that is off is not among them. The two that change one return the code of what was
+    # asked, Windows' call or DCV's command, 0 when it took the order.
     function Get-DesktopScreens { Initialize-DesktopNative; return [AgentspaceDisplays]::Screens() }
-    function Set-DesktopScreenSize([string]$Name, [int]$Width, [int]$Height) { return [AgentspaceDisplays]::Size($Name, $Width, $Height) }
+    function Get-DesktopScreenSizes([string]$Name) { Initialize-DesktopNative; return [AgentspaceDisplays]::Sizes($Name) }
+    function Set-DesktopScreenSize([string]$Name, [int]$Width, [int]$Height, [string]$Kind) {
+        Initialize-DesktopNative
+        if ($Kind -cne 'dcv') { return [AgentspaceDisplays]::Size($Name, $Width, $Height) }
+        $order = [Diagnostics.ProcessStartInfo]::new($dcvPath)
+        foreach ($word in 'set-display-layout', '--session', 'console', "${Width}x$Height") { $order.ArgumentList.Add($word) }
+        $order.UseShellExecute = $false
+        $order.CreateNoWindow = $true
+        # What it prints is read and thrown away, since this script's own output is the size alone.
+        $order.RedirectStandardOutput = $true
+        $order.RedirectStandardError = $true
+        $command = [Diagnostics.Process]::Start($order)
+        try {
+            [void]$command.StandardOutput.ReadToEndAsync()
+            [void]$command.StandardError.ReadToEndAsync()
+            if (-not $command.WaitForExit(8000)) {
+                $command.Kill()
+                return 'no answer in 8 seconds'
+            }
+            $code = $command.ExitCode
+        } finally { $command.Dispose() }
+        # The screen follows up to a second after the command has ended.
+        for ($i = 0; $code -eq 0 -and $i -lt 15; $i++) {
+            if (@([AgentspaceDisplays]::Screens() | Where-Object { $_.Name -ceq $Name -and $_.Width -eq $Width -and $_.Height -eq $Height }).Count -gt 0) { break }
+            Start-Sleep -Milliseconds 200
+        }
+        return $code
+    }
     function Disable-DesktopScreen([string]$Name, [string]$Keep) { return [AgentspaceDisplays]::TakeOut($Name, $Keep) }
     function Get-DesktopWallpaper { return [string](Get-DesktopSetting 'HKCU:\Control Panel\Desktop' 'Wallpaper') }
     function Set-DesktopPlainBackground { Initialize-DesktopNative; [AgentspaceDisplays]::PlainBackground() }
@@ -603,6 +699,41 @@ function Set-DesktopWallpaperPart {
     if (Test-DesktopWallpaperShortcut) { [void](Remove-DesktopWallpaperShortcut) }
 }
 
+# --- The desktop's size -----------------------------------------------------------------------------------------------------
+
+# A size from its text, or $null when the text is of another shape. Fault is for the kept size alone.
+function ConvertTo-DesktopSize([string]$Text) {
+    $match = [regex]::Match($Text, '\A([1-9][0-9]{2,4})x([1-9][0-9]{2,4})\z')
+    if (-not $match.Success) { return $null }
+    $width = [int]$match.Groups[1].Value
+    $height = [int]$match.Groups[2].Value
+    return [pscustomobject]@{ Width = $width; Height = $height; Text = $Text; Words = "$width by $height"; Fault = $null }
+}
+
+# The sizes a desktop MAY have, all of which DCV's screen takes. This is the one place that says so. DCV rounds, cuts or
+# breaks on others, and says nothing of it.
+$sizeRuleWords = 'the width and the height MUST be even numbers, the width 640 to 4096 and the height 480 to 2160, and the shape no wider than 32 to 9'
+function Test-DesktopSizeRule($Wanted) {
+    if ($null -eq $Wanted -or $Wanted.Width % 2 -ne 0 -or $Wanted.Height % 2 -ne 0) { return $false }
+    if ($Wanted.Width -lt 640 -or $Wanted.Width -gt 4096 -or $Wanted.Height -lt 480 -or $Wanted.Height -gt 2160) { return $false }
+    return $Wanted.Width * 9 -le $Wanted.Height * 32
+}
+
+# The size that is kept. A file with anything else in it is a fault, never no file, and the desktop has the default
+# until it is put right.
+function Get-DesktopKeptSize {
+    $text = Read-DesktopKeptSize
+    if ($null -eq $text) { return ConvertTo-DesktopSize $defaultSize }
+    $kept = $(if ($text.EndsWith([char]10)) { ConvertTo-DesktopSize $text.Substring(0, $text.Length - 1) })
+    if (Test-DesktopSizeRule $kept) { return $kept }
+    $kept = ConvertTo-DesktopSize $defaultSize
+    $kept.Fault = "the file $keptSizePath does not hold a size that the desktop can have, so $defaultSize is used"
+    return $kept
+}
+
+# The same text as agentspace-dcv.ps1 makes for DCV's setting.
+function Format-DesktopDcvLayout($Wanted) { return "[{'w':<$($Wanted.Width)>, 'h':<$($Wanted.Height)>, 'x':<0>, 'y':<0>}]" }
+
 # --- The sign-in's step, on the desktop ---------------------------------------------------------------------------------
 
 # gpu or dcv, or nothing for a screen that MUST NOT stay on.
@@ -610,25 +741,31 @@ function Get-DesktopScreenKind($Screen) {
     foreach ($kind in $acceptedScreens.Keys) { if ([string]$Screen.Id -match $acceptedScreens[$kind]) { return $kind } }
     return $null
 }
-function Test-DesktopScreenSize($Screen) { return $Screen.Width -eq $screenWidth -and $Screen.Height -eq $screenHeight }
+function Test-DesktopScreenSize($Screen, $Wanted) { return $Screen.Width -eq $Wanted.Width -and $Screen.Height -eq $Wanted.Height }
 
-# What Windows answered for a screen that the step changed, in words, and nothing for one that it did not.
+# What was answered for a screen that was changed, in words, and nothing for one that was not. Of DCV's only the size is
+# ever changed, by DCV's command.
 function Format-DesktopScreenCode($Screen, $Codes) {
     if (-not $Codes.ContainsKey([string]$Screen.Id)) { return '' }
-    return " (ChangeDisplaySettingsExW gave $($Codes[[string]$Screen.Id]))"
+    $asked = $(if ((Get-DesktopScreenKind $Screen) -ceq 'dcv') { 'dcv.exe' } else { 'ChangeDisplaySettingsExW' })
+    return " ($asked gave $($Codes[[string]$Screen.Id]))"
 }
 
-# What is wrong with the screens, in words. $Codes holds what Windows answered for each screen that was changed.
-function Get-DesktopScreenFaults($Screens, $Codes) {
+# What is wrong with the screens, in words. $Codes holds what was answered for each screen that was changed.
+function Get-DesktopScreenFaults($Screens, $Codes, $Wanted) {
     $right = @($Screens | Where-Object { $null -ne (Get-DesktopScreenKind $_) })
     if ($right.Count -eq 0) { return 'the desktop has neither the NVIDIA device''s screen nor DCV''s' }
     foreach ($screen in $Screens) {
         if ($null -eq (Get-DesktopScreenKind $screen)) {
             "a screen that is neither the NVIDIA device's nor DCV's stays on: $($screen.Words)$(Format-DesktopScreenCode $screen $Codes)"
-        } elseif (-not (Test-DesktopScreenSize $screen)) {
-            "the screen is $($screen.Width) by $($screen.Height) and not $screenWidth by $screenHeight$(Format-DesktopScreenCode $screen $Codes)"
+        } elseif (-not (Test-DesktopScreenSize $screen $Wanted)) {
+            "the screen is $($screen.Width) by $($screen.Height) and not $($Wanted.Words)$(Format-DesktopScreenCode $screen $Codes)"
         }
     }
+}
+# Whether a note's words are the line above and nothing else, for one screen or for several.
+function Test-DesktopSizeFaultAlone([string]$Words) {
+    return $Words -cmatch '\A(the screen is \d+ by \d+ and not \d+ by \d+( \([^()]*\))?(; |\z))+\z'
 }
 
 # Counts one more try at the same thing, and says whether it MAY be made.
@@ -639,7 +776,7 @@ function Add-DesktopTry($Run, [string]$What) {
 
 # One look at the screens, with the NVIDIA device at work. It changes nothing when all is well. Faults are what it saw
 # last, after its own changes, and Changed says whether it made any.
-function Step-DesktopScreens($Run) {
+function Step-DesktopScreens($Run, $Wanted) {
     $changed = $false
     if ((Get-DesktopBasicAdapter) -ceq 'on' -and (Add-DesktopTry $Run 'adapter')) {
         $changed = $true
@@ -651,13 +788,15 @@ function Step-DesktopScreens($Run) {
     foreach ($kind in $acceptedScreens.Keys) {
         $these = @($screens | Where-Object { (Get-DesktopScreenKind $_) -ceq $kind })
         if ($null -eq $keep -and $these.Count -gt 0) { $keep = $these[0].Name }
-        foreach ($same in @($these | Where-Object { -not (Test-DesktopScreenSize $_) } | Group-Object { [string]$_.Id })) {
-            if ([int]$Run.Tries['size ' + $same.Name] -ge $mostTries) { continue }
+        foreach ($same in @($these | Where-Object { -not (Test-DesktopScreenSize $_ $Wanted) } | Group-Object { [string]$_.Id })) {
+            # Each size has tries of its own, since a new one can be asked for while the step runs.
+            $try = 'size ' + $Wanted.Text + ' ' + $same.Name
+            if ([int]$Run.Tries[$try] -ge $mostTries) { continue }
             $changed = $true
-            $codes = @(foreach ($screen in $same.Group) { Set-DesktopScreenSize $screen.Name $screenWidth $screenHeight })
+            $codes = @(foreach ($screen in $same.Group) { Set-DesktopScreenSize $screen.Name $Wanted.Width $Wanted.Height $kind })
             $Run.Codes[$same.Name] = $codes -join ', '
-            # A size that Windows refuses changes nothing, so it cannot flicker, and a driver that is late takes it later.
-            if ($codes -contains 0) { [void](Add-DesktopTry $Run ('size ' + $same.Name)) }
+            # A size that is refused changes nothing, so it cannot flicker, and a driver that is late takes it later.
+            if ($codes -contains 0) { [void](Add-DesktopTry $Run $try) }
         }
     }
     # With no right screen on, a wrong one stays, since it is the only one.
@@ -669,7 +808,7 @@ function Step-DesktopScreens($Run) {
         }
     }
     if ($changed) { $screens = @(Get-DesktopScreens) }
-    $faults = @(Get-DesktopScreenFaults $screens $Run.Codes)
+    $faults = @(Get-DesktopScreenFaults $screens $Run.Codes $Wanted)
     if ((Get-DesktopBasicAdapter) -ceq 'on') { $faults += 'Windows'' basic display adapter stays on' }
     return [pscustomobject]@{ Faults = $faults; Changed = $changed }
 }
@@ -728,7 +867,8 @@ function Invoke-DesktopSignIn {
             $changed = $wall.Changed
             if ((Get-DesktopGpu) -ceq 'works') {
                 $broken = 0
-                $look = Step-DesktopScreens $run
+                $kept = Get-DesktopKeptSize
+                $look = Step-DesktopScreens $run $kept
                 $state = 'wrong'
                 $faults += $look.Faults
                 $changed = $changed -or $look.Changed
@@ -744,7 +884,7 @@ function Invoke-DesktopSignIn {
         if ($faults.Count -eq 0 -and -not $changed) { $good++ } else { $good = 0 }
         $words = $faults -join '; '
         if ($changed -and $faults.Count -eq 0) { $words = 'the desktop was just put right, and is looked at again' }
-        if ($good -ge 3) { $state = 'right'; $words = "$screenWidth by $screenHeight" }
+        if ($good -ge 3) { $state = 'right'; $words = $kept.Words }
         if (($good -eq 0 -or $good -ge 3) -and $noted -cne ($state + ' ' + $words)) {
             Write-DesktopScreenNote $state $words
             $noted = $state + ' ' + $words
@@ -758,6 +898,121 @@ function Invoke-DesktopSignIn {
     }
     if ($noted.StartsWith('right ')) { return 0 }
     return 10
+}
+
+# --- The size, asked for on the desktop ------------------------------------------------------------------------------------
+
+# In agentspace-desktop's name, since that is what was run.
+function Write-DesktopSizeError([string]$Text) { [Console]::Error.WriteLine('agentspace-desktop: ' + $Text) }
+
+function Get-DesktopRightScreens { return @(Get-DesktopScreens | Where-Object { $null -ne (Get-DesktopScreenKind $_) }) }
+
+# The size the desktop has now, on stdout. With two screens on, one that has not the kept size is the one to tell.
+function Show-DesktopSize {
+    $screens = @(Get-DesktopRightScreens)
+    if ($screens.Count -eq 0) {
+        Write-DesktopSizeError 'The size cannot be told: the desktop has neither the NVIDIA device''s screen nor DCV''s.'
+        return 1
+    }
+    $kept = Get-DesktopKeptSize
+    $other = @($screens | Where-Object { -not (Test-DesktopScreenSize $_ $kept) })
+    $shown = @($other + $screens)[0]
+    [Console]::Out.Write("$($shown.Width)x$($shown.Height)`n")
+    if ($null -ne $kept.Fault) { Write-DesktopSizeError ('No size is kept: ' + $kept.Fault + '.'); return 1 }
+    if ($other.Count -eq 0) { return 0 }
+    Write-DesktopSizeError "The size that was asked for is $($kept.Text). A connected viewer can be why the desktop has another one now."
+    return 1
+}
+
+# Looks 1 second apart until three in a row were good, and says whether they were.
+function Wait-DesktopGoodLooks([scriptblock]$Look) {
+    $goodLooks = 0
+    $ends = (Get-DesktopUptime) + $sizeSeconds
+    while ((Get-DesktopUptime) -lt $ends) {
+        if (& $Look) { $goodLooks++ } else { $goodLooks = 0 }
+        if ($goodLooks -ge 3) { return $true }
+        Start-DesktopWait 1
+    }
+    return $false
+}
+
+function Format-DesktopScreens($Screens) { return @($Screens | ForEach-Object { "$($_.Id) $($_.Width)x$($_.Height)" } | Sort-Object) -join '|' }
+
+# Sets the size, or changes nothing and returns why not, in words. The file goes first, so that a sign-in's step that
+# still runs follows it and does not put the old size back.
+function Set-DesktopSize($Wanted) {
+    if ((Get-DesktopGpu) -cne 'works') { return 'the NVIDIA device does not work' }
+    $before = @(Get-DesktopRightScreens)
+    if ($before.Count -eq 0) { return 'the desktop has neither the NVIDIA device''s screen nor DCV''s' }
+    # What Windows lists counts for the NVIDIA device's screens alone. DCV's takes every size that passed the rule.
+    $takes = $null
+    foreach ($screen in @($before | Where-Object { (Get-DesktopScreenKind $_) -ceq 'gpu' })) {
+        $listed = @(Get-DesktopScreenSizes $screen.Name)
+        $takes = @($(if ($null -eq $takes) { $listed } else { $takes }) | Where-Object { $listed -ccontains $_ -and (Test-DesktopSizeRule (ConvertTo-DesktopSize $_)) })
+    }
+    if ($null -ne $takes -and $takes -cnotcontains $Wanted.Text) { return 'the NVIDIA device''s screen does not take it. It takes ' + $(if ($takes.Count -gt 0) { $takes -join ', ' } else { 'no size that is allowed' }) }
+
+    $textBefore = Read-DesktopKeptSize
+    $layoutBefore = Read-DesktopDcvLayout
+    $run = @{ Tries = @{}; Codes = @{} }
+    [void](Write-DesktopKeptSize ($Wanted.Text + "`n"))
+    try {
+        if ($null -ne $layoutBefore) { [void](Write-DesktopDcvLayout (Format-DesktopDcvLayout $Wanted)) }
+        # A screen that goes back is set again, with as many tries as the sign-in's step gives it.
+        $set = Wait-DesktopGoodLooks {
+            $on = @(Get-DesktopRightScreens)
+            $wrong = @($on | Where-Object { -not (Test-DesktopScreenSize $_ $Wanted) })
+            foreach ($screen in $wrong) {
+                if (Add-DesktopTry $run ([string]$screen.Name)) { $run.Codes[[string]$screen.Id] = Set-DesktopScreenSize $screen.Name $Wanted.Width $Wanted.Height (Get-DesktopScreenKind $screen) }
+            }
+            $on.Count -gt 0 -and $wrong.Count -eq 0
+        }
+        if ($set) {
+            # A note that says anything else is wrong MUST stay, since this step has not looked at that.
+            $note = Get-DesktopScreenNote
+            if ($note.State -ceq 'right' -or ($note.State -ceq 'wrong' -and (Test-DesktopSizeFaultAlone $note.Words))) { Write-DesktopScreenNote 'right' $Wanted.Words }
+            return $null
+        }
+        $why = @(Get-DesktopScreenFaults @(Get-DesktopScreens) $run.Codes $Wanted) -join '; '
+        if ($why -ceq '') { $why = 'the screen did not keep it' }
+    } catch { $why = 'this failed with ' + (Format-DesktopError $_) }
+
+    # Each on its own, so that one that fails keeps no other from being put back.
+    $lost = $false
+    try { [void](Write-DesktopKeptSize $textBefore) } catch { $lost = $true }
+    try { if ($null -ne $layoutBefore -and (Read-DesktopDcvLayout) -cne $layoutBefore) { [void](Write-DesktopDcvLayout $layoutBefore) } } catch { $lost = $true }
+    $asBefore = Format-DesktopScreens $before
+    try {
+        if ((Format-DesktopScreens @(Get-DesktopRightScreens)) -cne $asBefore) {
+            foreach ($screen in $before) { [void](Set-DesktopScreenSize $screen.Name $screen.Width $screen.Height (Get-DesktopScreenKind $screen)) }
+        }
+        $back = Wait-DesktopGoodLooks { (Format-DesktopScreens @(Get-DesktopRightScreens)) -ceq $asBefore }
+    } catch { $back = $false }
+    if ($lost) { return $why + '. The size that is kept, or DCV''s setting, could not be put back as it was, so a size MUST be set again' }
+    if ($back) { return $why + '. Everything is as it was before' }
+    return $why + '. The desktop could not be put back as it was, so this host MUST be restarted to put it right'
+}
+
+function Invoke-DesktopSize([string]$Asked) {
+    try {
+        if ($Asked -ceq '') { return Show-DesktopSize }
+        $wanted = ConvertTo-DesktopSize $Asked
+        if (-not (Test-DesktopSizeRule $wanted)) {
+            Write-DesktopSizeError "The size was not set to ${Asked}: $sizeRuleWords."
+            return 1
+        }
+        if (-not (Enter-DesktopSizeTurn)) {
+            Write-DesktopSizeError "The size was not set to ${Asked}: another command was still setting one after 30 seconds."
+            return 1
+        }
+        try { $why = Set-DesktopSize $wanted } finally { [void](Exit-DesktopSizeTurn) }
+        if ($null -ne $why) { Write-DesktopSizeError "The size was not set to ${Asked}: $why."; return 1 }
+        [Console]::Out.Write($Asked + "`n")
+        return 0
+    } catch {
+        Write-DesktopSizeError ('The size could not be read or set: ' + (Format-DesktopError $_) + '. Nothing was changed.')
+        return 1
+    }
 }
 
 # --- The checks ------------------------------------------------------------------------------------------------------------
@@ -788,8 +1043,10 @@ function Get-DesktopFaults {
     if (-not (Test-DesktopSignedIn)) { $faults.Add('nobody is signed in at the desktop') }
     if ((Get-DesktopGpu) -cne 'works') { $faults.Add('the NVIDIA device does not work') }
     if ((Get-DesktopBasicAdapter) -ceq 'on') { $faults.Add('Windows'' basic display adapter is on') }
+    $kept = Get-DesktopKeptSize
+    if ($null -ne $kept.Fault) { $faults.Add($kept.Fault) }
     $note = Get-DesktopScreenNote
-    if ($note.State -cne 'right') { $faults.Add($note.Words) }
+    if ($note.State -cne 'right') { $faults.Add($note.Words) } elseif ($note.Words -cne $kept.Words) { $faults.Add("the screen was set to $($note.Words) in this boot, and the size that is kept is $($kept.Words)") }
     return , $faults
 }
 
@@ -813,9 +1070,10 @@ function Initialize-DesktopPassword {
     return $null
 }
 
-# --- The three forms --------------------------------------------------------------------------------------------------------
+# --- The four forms ---------------------------------------------------------------------------------------------------------
 
 if ($SignIn) { exit (Invoke-DesktopSignIn) }
+if ($Size) { exit (Invoke-DesktopSize $To) }
 
 if ($Check) {
     try {
@@ -823,12 +1081,13 @@ if ($Check) {
         if ($null -ne (Read-DesktopBootNote 'RestartNeeded')) { Write-DesktopLine 'The desktop does not work: a restart is still needed, which an install in this boot asked for.'; exit 10 }
         $faults = Get-DesktopFaults
         $also = Get-DesktopLaunchWords
+        $kept = Get-DesktopKeptSize
     } catch {
         Write-DesktopLine ('The desktop could not be checked: ' + (Format-DesktopError $_) + '.')
         exit 10
     }
     if ($faults.Count -gt 0) { Write-DesktopLine ('The desktop does not work: ' + ($faults -join '; ') + '.' + $also); exit 10 }
-    Write-DesktopLine "The desktop works: agent is signed in, and its screen was set to $screenWidth by $screenHeight at this boot's sign-in.$also"
+    Write-DesktopLine "The desktop works: agent is signed in, and its screen was set to $($kept.Words) at this boot's sign-in.$also"
     exit 0
 }
 
@@ -870,13 +1129,30 @@ try {
         Start-DesktopWait 10
         $faults = Get-DesktopFaults
     }
+    # A wrong screen may be one that an older script could not set, which the step that is there now can. So it runs
+    # once more, with no restart, and its note is the one that counts.
+    if ($faults.Count -gt 0 -and (Test-DesktopSignedIn) -and (Get-DesktopScreenNote).State -ceq 'wrong') {
+        $step = 'the sign-in''s step, run again'
+        Write-DesktopScreenNote 'waiting' 'the sign-in''s step was started again and has not said how the screen is'
+        Restart-DesktopScreenStep
+        $ends = (Get-DesktopUptime) + $againSeconds
+        while ($faults.Count -gt 0 -and (Get-DesktopUptime) -lt $ends) {
+            Start-DesktopWait 5
+            $faults = Get-DesktopFaults
+        }
+    }
     if ($faults.Count -eq 0) { Write-DesktopLine ('The desktop is set up and works.' + $also); exit 0 }
     # The sign-in's step ran in this boot, so agent was signed in and is no longer. Windows does it again only at a boot.
     if (-not (Test-DesktopSignedIn) -and (Get-DesktopScreenNote).State -cne 'none') { Write-DesktopLine ('The desktop is set up, and a restart is needed: agent was signed out.' + $also); exit 3010 }
     if (-not (Test-DesktopSignedIn)) { Write-DesktopLine ('The desktop was set up before this boot, and nobody was signed in within 5 minutes of it.' + $also); exit 1 }
     # A driver installed since the sign-in is seen by the next sign-in's step. A step that saw it work and could not
-    # set the screen would do no better after a restart.
-    if ((Get-DesktopScreenNote).State -cne 'wrong') { Write-DesktopLine ('The desktop is set up, and a restart is needed: ' + ($faults -join '; ') + '.' + $also); exit 3010 }
+    # set the screen would do no better after a restart, but for a size that a project chose: while DCV does not run, the
+    # NVIDIA device's screen may not take it, and only an answer of 3010 lets the run go on to DCV's own install, which
+    # mends DCV before the restart. A file that holds no size is all that is wrong when the note is right, and stays so.
+    $note = Get-DesktopScreenNote
+    $kept = Get-DesktopKeptSize
+    $again = $note.State -cne 'wrong' -or ($kept.Text -cne $defaultSize -and (Test-DesktopSizeFaultAlone $note.Words))
+    if ($again -and -not ($note.State -ceq 'right' -and $null -ne $kept.Fault)) { Write-DesktopLine ('The desktop is set up, and a restart is needed: ' + ($faults -join '; ') + '.' + $also); exit 3010 }
     Write-DesktopLine ('The desktop is set up and does not work: ' + ($faults -join '; ') + '.' + $also)
     exit 1
 } catch {

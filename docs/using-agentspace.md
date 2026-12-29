@@ -1193,10 +1193,27 @@ agentspace-desktop -- pwsh -NoProfile -File build-and-check.ps1 > build.log 2>&1
 - **A lost ssh connection does not end the command.** It runs on, its output is thrown away, and it goes on
   proving life. It does not keep the host past the end of its lease, so renew the lease if it must finish. To
   end it, see [operator.md, The signed-in desktop](operator.md#the-signed-in-desktop).
-- **The desktop is 1920 by 1080 with nobody watching** (D206 P4). A window larger than that does not fit on it
-  (#0587). It kept that size while a person's viewer opened, was open and closed, on a test host on 2026-12-26.
-  Whether a resized viewer window, another size or a second screen changes it has not been tried, so the viewer's
-  window and its display settings SHOULD be left alone during a run that compares pictures.
+- **The desktop is 1920 by 1080 until the project chooses another size** (from v1.19), and a window larger than the
+  desktop does not fit on it. From Git Bash or PowerShell 7 on the host:
+
+  ```sh
+  agentspace-desktop size 1720x1440   # Sets it, and prints it once the desktop has it
+  agentspace-desktop size             # Prints the size the desktop has now
+  ```
+
+  - **The width MUST be 640 to 4096 and the height 480 to 2160, both even, and the shape no wider than 32 to 9.**
+    1280x720, 1720x1440, 1920x1080 and 3840x2160 were each set on a test host.
+  - **Exit 0 means that the desktop has it.** Exit 1 with a line on stderr means that it was not set, and the line says
+    why, and whether the host needs a restart. Exit 2 is a wrong shape, such as `1720X1440`.
+  - **It holds** over a sign-in, a restart, a stop and a start, a `sync` and a changed machine size, the last of which was
+    not tried. **A host made anew starts at 1920x1080**, so a project's own set-up SHOULD run the command.
+  - **It SHOULD be set before the work starts, and not while pictures are taken.** A program that runs already may
+    have to be told of the new size by itself, or started again.
+  - **When `agentspace-desktop size` alone prints a size and is exit 1, the desktop has another size than the one that was
+    asked for**, and a person's connected viewer can be why. The line on stderr says what else is wrong. **No viewer has been tried with a chosen size.** At 1920x1080 the desktop kept its
+    size while a viewer opened, was open and closed (2026-12-26). Whether a resized viewer window or a second screen
+    changes it has not been tried, so the viewer's window and its display settings SHOULD be left alone during a run
+    that compares pictures.
 - **Windows' firewall asks nothing on this desktop**, so no program waits for a click there, and it refuses what
   comes from outside. On a host that has joined Tailscale, the tailnet's policy decides what may come in that way.
 - **When a tool needs a sign-in by hand, such as a launcher's, the project asks Terry**, who opens the desktop

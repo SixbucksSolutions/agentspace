@@ -115,7 +115,8 @@ $dcvSession = 'console'
 $dcvOwner = 'agent'
 # The settings, but for the two lists of addresses, which -Start writes: the key under DCV's own, the name,
 # the registry's kind and the value. operator.md's table says why each is there. They are written in this order,
-# and the one that asks for no password MUST stay the last.
+# and the one that asks for no password MUST stay the last. The layout's size is the one a desktop has when no other
+# is kept (Set-AgentspaceKeptLayout).
 $dcvSettings = @(
     @('connectivity', 'enable-quic-frontend', 'DWord', 1),
     @('connectivity', 'idle-timeout', 'DWord', 0),
@@ -503,6 +504,13 @@ if ($underSeam) {
         return $rules.Count
     }
 
+    # The file that agentspace-desktop size keeps the desktop's size in, whole, or $null when there is none.
+    function Get-AgentspaceHostKeptSize {
+        $path = 'C:\ProgramData\agentspace\desktop-size'
+        if (-not [IO.File]::Exists($path)) { return $null }
+        return [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($path))
+    }
+
     # The process IDs of DCV's own programs, the server's and its agents'.
     function Get-AgentspaceHostDcvProcesses {
         $ids = @()
@@ -781,8 +789,22 @@ function Test-AgentspaceSetting([string]$Key, [string]$Name, [string]$Kind, $Val
     return ($null -ne $now -and $now.Kind -ceq $Kind -and [string]$now.Value -ceq [string]$Value)
 }
 
+# Puts the size that a project keeps for the desktop, when it keeps one, in the layout that the settings above give.
+# A file with anything but a size that a desktop MAY have counts as none here: agentspace-desktop-setup.ps1 -Check names
+# that fault. The rule and the text MUST be that script's (its Test-DesktopSizeRule): the server gives its screen this
+# layout at each start, and 4096 by 480 turned that screen off.
+function Set-AgentspaceKeptLayout {
+    if ([string](Get-AgentspaceHostKeptSize) -cnotmatch '\A([1-9][0-9]{2,4})x([1-9][0-9]{2,4})\n\z') { return }
+    $width = [int]$Matches[1]
+    $height = [int]$Matches[2]
+    if ($width % 2 -ne 0 -or $height % 2 -ne 0 -or $width -lt 640 -or $width -gt 4096 -or $height -lt 480 -or $height -gt 2160 -or $width * 9 -gt $height * 32) { return }
+    $layout = "[{'w':<$width>, 'h':<$height>, 'x':<0>, 'y':<0>}]"
+    foreach ($setting in $dcvSettings) { if ($setting[1] -ceq 'console-session-default-layout') { $setting[3] = $layout } }
+}
+
 # The names of the settings that hold another value than agentspace's, or none.
 function Get-AgentspaceWrongSettings {
+    Set-AgentspaceKeptLayout
     return @($dcvSettings | Where-Object { -not (Test-AgentspaceSetting $_[0] $_[1] $_[2] $_[3]) } | ForEach-Object { ($_[0] -replace '\\', '/') + '/' + $_[1] })
 }
 

@@ -2,7 +2,8 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # Tests box/windows/agentspace-desktop-setup.ps1 (E1.15-T01-S05, #0548; D206 P1, P2, P4, N2), written from
-# docs/operator.md, "The signed-in desktop" and "The tests' seams".
+# docs/operator.md, "The signed-in desktop" and "The tests' seams", and the desktop's size a project chooses
+# (E1.19-T02-S02, #0653).
 #
 # THIS SCRIPT SETS A PASSWORD, THE SIGN-IN AND THE SCREENS OF THE MACHINE IT RUNS ON, so no case and no plant MAY run
 # it with its seam unset, but the one refusal, which runs -Check, the form that changes nothing, and only after the
@@ -11,7 +12,9 @@
 # real ones are then not defined at all, which one case reads from the parse tree.
 #
 # What no case here shows, a live check on a GPU host does: that the real functions do what their names say. Their
-# compiled part is compiled here and never called. A label in brackets names the plant that fails the case.
+# compiled part is compiled here and never called. The kept size's file, the turn and DCV's command alone are run
+# for real, on a file of a case's own, the turn's mutex and a stand-in program (#0653). A label in brackets names the
+# plant that fails the case.
 param([string]$ScriptDir = '', [string]$Only = '')
 
 . (Join-Path $PSScriptRoot 'windows-test-common.ps1')
@@ -63,6 +66,9 @@ function Start-DesktopWait([int]$Seconds) {
   $s = Read-WtState
   $now = $s.uptime + $Seconds
   Edit-WtState 'uptime' $now
+  if ($s.stepFrom -gt 0 -and $now -ge $s.stepFrom) { Edit-WtState 'stepFrom' 0; $n = $s.notes; $n['Screen'] = ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(), $s.stepSays); Edit-WtState 'notes' $n }
+  # A size asked for by another call from a time on.
+  foreach ($a in $s.keptArrivals) { if ($a.At -gt $s.uptime -and $a.At -le $now) { Edit-WtState 'keptSize' $a.Text } }
   # A size and a screen that Windows puts back, and the screens as they are from a time on.
   if ($s.sizeBack.Count) { Edit-WtState 'screens' @($s.sizeBack); Edit-WtState 'sizeBack' @() }
   if ($s.gone.Count) { Edit-WtState 'screens' @(@($s.screens) + @($s.gone)); Edit-WtState 'gone' @() }
@@ -74,15 +80,47 @@ function Test-DesktopPart([string]$Part) { return (Read-WtState).wrong -notconta
 function Set-DesktopPart([string]$Part) { Add-WtLog "set part $Part"; $s = Read-WtState; if ($s.stuck -cne $Part) { Edit-WtState 'wrong' @($s.wrong | Where-Object { $_ -cne $Part }) } }
 
 function Get-DesktopScreens { return @((Read-WtState).screens | ForEach-Object { [pscustomobject]$_ }) }
-function Set-DesktopScreenSize([string]$Name, [int]$Width, [int]$Height) {
-  Add-WtLog "set size $Name $Width $Height"
+# As seen on a GPU host: Windows' call takes only a size that Windows lists for the screen, and lists none for DCV's
+# but the one it has. DCV's own command answers 0 even when it has set nothing.
+function Get-DesktopScreenSizes([string]$Name) {
   $s = Read-WtState
+  if ($s.screenSizes.ContainsKey($Name)) { return @($s.screenSizes[$Name]) }
+  $one = @($s.screens | Where-Object { $_.Name -ceq $Name })
+  if ($one.Count -and $one[0].Id -ceq 'AWSIddDriver') { return @('{0}x{1}' -f $one[0].Width, $one[0].Height) }
+  return @('1280x720', '1920x1080', '3840x2160')
+}
+function Set-DesktopScreenSize([string]$Name, [int]$Width, [int]$Height, [string]$Kind) {
+  Add-WtLog "set size $Name $Width $Height"
+  Add-WtLog "kind $Name $Kind"
+  $s = Read-WtState
+  $want = '{0}x{1}' -f $Width, $Height
+  $isDcv = @($s.screens | Where-Object { $_.Name -ceq $Name -and $_.Id -ceq 'AWSIddDriver' }).Count -gt 0
+  if ($Kind -ceq 'dcv') { if (-not $isDcv) { return 1 } }
+  elseif ($Kind -ceq 'gpu') { if (@(Get-DesktopScreenSizes $Name) -cnotcontains $want) { return -2 } }
+  else { return -5 }
   if (-not $s.offers -or $s.uptime -lt $s.offersFrom) { return -2 }
+  if ($s.broken -or $s.notSet -ccontains $want) { return 0 }
+  if ($s.breaksAt -ceq $want) { Edit-WtState 'broken' $true; $Width = 800; $Height = 600 }
+  elseif ($s.setsAs.ContainsKey($want)) { $Width = [int]($s.setsAs[$want] -split 'x')[0]; $Height = [int]($s.setsAs[$want] -split 'x')[1] }
   if ($s.sizeSlips -and -not $s.sizeBack.Count) { Edit-WtState 'sizeBack' @((Read-WtState).screens) }
   foreach ($one in $s.screens) { if ($one.Name -ceq $Name) { $one.Width = $Width; $one.Height = $Height } }
   Edit-WtState 'screens' @($s.screens)
   return 0
 }
+
+# The kept size's file, and DCV's setting. A $null that goes into a [string] is empty, so an empty text deletes.
+function Read-DesktopKeptSize { return (Read-WtState).keptSize }
+function Write-DesktopKeptSize([string]$Text) {
+  if ((Read-WtState).keptFailsOn -ceq $Text) { throw 'The file is in use' }
+  if ([string]::IsNullOrEmpty($Text)) { Add-WtLog 'set kept gone'; Edit-WtState 'keptSize' $null; return }
+  Add-WtLog ('set kept ' + $Text.Replace("`n", '\n')); Edit-WtState 'keptSize' $Text
+}
+function Read-DesktopDcvLayout { return (Read-WtState).dcvLayout }
+function Write-DesktopDcvLayout([string]$Text) { if ((Read-WtState).layoutFailsOn -ceq $Text) { throw 'The setting was refused' }; Add-WtLog "set layout $Text"; Edit-WtState 'dcvLayout' $Text }
+# The step that runs again says what stepSays holds, 40 seconds after it was started; empty, it finds what it found.
+function Restart-DesktopScreenStep { $s = Read-WtState; Add-WtLog 'step again'; Edit-WtState 'stepFrom' ($s.uptime + 40) }
+function Enter-DesktopSizeTurn { if ((Read-WtState).turnBusy) { Add-WtLog 'turn refused'; return $false }; Add-WtLog 'turn taken'; return $true }
+function Exit-DesktopSizeTurn { Add-WtLog 'turn back' }
 function Disable-DesktopScreen([string]$Name, [string]$Keep) {
   Add-WtLog "set screen $Name off, keep $Keep"
   $s = Read-WtState
@@ -152,6 +190,7 @@ function New-WtSetup {
     registry = $registry; notes = @{ Screen = ('{0} right 1920 by 1080' -f ((Get-WtUnixNow) - 500)) }; uptime = 600; signedIn = $true; signedInFrom = 0; wrong = @(); stuck = ''
     screens = @(New-WtScreen 'L4'); offers = $true; offersFrom = 0; offCode = 0; comesBack = $false; gone = @(); arrivals = @(); adapterStays = $false
     listFrom = 0; sizeSlips = $false; sizeBack = @(); saverFails = 0
+    keptSize = $null; keptArrivals = @(); dcvLayout = $null; screenSizes = @{}; notSet = @(); setsAs = @{}; breaksAt = ''; broken = $false; turnBusy = $false; stepFrom = 0; stepSays = 'wrong the screen is 1280 by 800 and not 1920 by 1080 (ChangeDisplaySettingsExW gave -2)'; keptFailsOn = 'none'; layoutFailsOn = 'none'
     wallpaper = 'C:\Users\Public\own.jpg'; wallpaperStays = $false; config = ($configHead + $configFirst + $configLast + $configEnd); shortcut = $false
   }
   foreach ($k in $Change.Keys) { $s[$k] = $Change[$k] }
@@ -178,7 +217,7 @@ function Read-WtSetup($Case) { return (Read-WtText -Path $Case.State) | ConvertF
 function Restart-WtSetup($Case, [hashtable]$Change = @{}) { Edit-WtSetup $Case (@{ notes = @{}; uptime = 5 } + $Change) }
 
 function Invoke-WtSetup {
-  param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][string]$Form, [int]$TimeoutSeconds = 60)
+  param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][string[]]$Form, [int]$TimeoutSeconds = 60)
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $r = Invoke-WtScript -TestHome $testHome -ScriptPath $scriptPath -Arguments @($Form) -TimeoutSeconds $TimeoutSeconds -Seam @{ POWERSHELL_TELEMETRY_OPTOUT = $noTelemetry; AGENTSPACE_DESKTOP_SETUP_STANDIN = $standIn; WT_STATE = $Case.State; WT_LOG = $Case.Log }
   $lines = @(Get-WtLines -Text $r.Stdout)
@@ -198,6 +237,41 @@ function Invoke-WtSignIn([hashtable]$Change = @{}) {
   Assert-WtEqual $r.Stderr '' 'stderr'
   return [pscustomobject]@{ Case = $c; ExitCode = $r.ExitCode; Log = $r.Log; Sets = ((Get-WtSets $r) -join '|'); Notes = ((Get-WtNotes $r) -join '|') }
 }
+
+# DCV's console-session-default-layout for one screen of a size, in the form operator.md's table gives it.
+function Get-WtLayout([string]$Size) { $w, $h = $Size -split 'x'; return "[{'w':<$w>, 'h':<$h>, 'x':<0>, 'y':<0>}]" }
+# A GPU host with DCV, as it is used: DCV's screen on alone, and DCV's setting there.
+function New-WtDcvHost([hashtable]$Change = @{}) {
+  $s = @{ screens = @(New-WtScreen 'DCV'); dcvLayout = (Get-WtLayout '1920x1080') }
+  foreach ($k in $Change.Keys) { $s[$k] = $Change[$k] }
+  return New-WtSetup $s
+}
+# -Size, with a size to set or, with none, to print the desktop's.
+function Invoke-WtSize($Case, [string]$To = '') {
+  $form = $(if ($To -ceq '') { @('-Size') } else { @('-Size', '-To', $To) })
+  $r = Invoke-WtSetup -Case $Case -Form $form -TimeoutSeconds 120
+  return [pscustomobject]@{ ExitCode = $r.ExitCode; Out = $r.Stdout.Replace("`r`n", "`n"); Err = $r.Stderr; ErrLines = @(Get-WtLines -Text $r.Stderr); Log = $r.Log; Sets = ((Get-WtSets $r) -join '|'); Notes = ((Get-WtNotes $r) -join '|') }
+}
+# A -Size that was done: exit 0, the size alone on stdout, nothing on stderr.
+function Assert-WtSized($Result, [string]$Size) {
+  Assert-Wt ($Result.ExitCode -eq 0) ("Exit {0} for {1}: {2} {3}" -f $Result.ExitCode, $Size, $Result.Out.Trim(), $Result.Err.Trim())
+  Assert-WtEqual $Result.Out "$Size`n" 'stdout'
+  Assert-WtEqual $Result.Err '' 'stderr'
+}
+# A -Size that was refused or failed: exit 1, one line on stderr, nothing on stdout.
+function Assert-WtNotSized($Result) {
+  Assert-Wt ($Result.ExitCode -eq 1) ("Exit {0}: {1} {2}" -f $Result.ExitCode, $Result.Out.Trim(), $Result.Err.Trim())
+  Assert-WtEqual $Result.Out '' 'stdout'
+  Assert-WtEqual $Result.ErrLines.Count 1 ("stderr lines in: {0}" -f $Result.Err)
+}
+# The kept text, DCV's setting and the screens, as one line.
+function Get-WtKept($Case) {
+  $s = Read-WtSetup $Case
+  $kept = $(if ($null -eq $s.keptSize) { '<no file>' } else { ([string]$s.keptSize).Replace("`n", '\n') })
+  return $kept + ' | ' + $s.dcvLayout + ' | ' + (@($s.screens | ForEach-Object { '{0} {1}x{2}' -f $_.Name, $_.Width, $_.Height }) -join ', ')
+}
+# A size in words or as <w>x<h>, as a pattern.
+function Get-WtSizeForm([string]$Size) { $w, $h = $Size -split 'x'; return "(?<![0-9])$w(x| by )$h(?![0-9])" }
 
 $tree = [Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
 $scriptText = Read-WtText -Path $scriptPath
@@ -236,7 +310,8 @@ try {
     Assert-WtEqual $choice.Count 1 'Places that read the seam'
     Assert-WtEqual $choice[0].Clauses[0].Item2.Extent.Text.Trim(' ', '{', '}', "`r", "`n") '. $standIn' 'What runs under the seam'
     $names = @([regex]::Matches($standInText, '(?m)^function ([A-Za-z]+-Desktop\w*)') | ForEach-Object { $_.Groups[1].Value })
-    Assert-Wt ($names.Count -ge 20) 'The stand-in MUST name the functions'
+    Assert-Wt ($names.Count -ge 27) 'The stand-in MUST name the functions'
+    foreach ($new in 'Read-DesktopKeptSize', 'Write-DesktopKeptSize', 'Read-DesktopDcvLayout', 'Write-DesktopDcvLayout', 'Set-DesktopScreenSize', 'Get-DesktopScreenSizes', 'Enter-DesktopSizeTurn', 'Exit-DesktopSizeTurn') { Assert-Wt ($names -ccontains $new) ("The stand-in MUST hold {0}" -f $new) }
     foreach ($name in $names) {
       $nameCopy = $name
       $defined = @(Find-WtAst { param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $nameCopy })
@@ -496,6 +571,24 @@ try {
     Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ notes = @{ Screen = "$now wrong the screen is 1280 by 800 and not 1920 by 1080" } }) -Form '-Install') 1 'the screen is 1280 by 800'
   }
 
+  Test-WtCase 'Restart [S-AGAIN] [S-AGAIN-WAIT] [S-AGAIN-ONLY]: A screen noted as wrong, as by an older script that could not set it, has the sign-in''s step run once more, and what that says counts, with no restart' {
+    $now = Get-WtUnixNow
+    $old = "$now wrong the screen is 3840 by 2160 and not 1920 by 1080 (ChangeDisplaySettingsExW gave -2)"
+    $c = New-WtSetup @{ screens = @(New-WtScreen 'DCV'); notes = @{ Screen = $old }; stepSays = 'right 1920 by 1080' }
+    $r = Invoke-WtSetup -Case $c -Form '-Install'
+    Assert-WtAnswer $r 0 'is set up and works'
+    Assert-WtEqual @($r.Log | Where-Object { $_ -ceq 'step again' }).Count 1 'Starts of the step'
+    Assert-WtEqual (Get-WtSets $r).Count 0 'What the install set itself'
+    Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Check') 0 'its screen was set to 1920 by 1080'
+    $r = Invoke-WtSetup -Case (New-WtSetup @{ notes = @{ Screen = $old } }) -Form '-Install'
+    Assert-WtAnswer $r 1 'the screen is 1280 by 800'
+    Assert-WtEqual @($r.Log | Where-Object { $_ -ceq 'step again' }).Count 1 'Starts of the step that finds the same'
+    foreach ($notes in @(@{}, @{ Screen = "$now waiting the NVIDIA device did not work at the sign-in" }, @{ Screen = "$now right 1920 by 1080" })) {
+      $r = Invoke-WtSetup -Case (New-WtSetup @{ notes = $notes }) -Form '-Install'
+      Assert-WtEqual @($r.Log | Where-Object { $_ -ceq 'step again' }).Count 0 'Starts of the step with another note'
+    }
+  }
+
   # --- The password, once ----------------------------------------------------------------------------------------------------
   Test-WtCase 'Password [S-ONCE]: With the marker and a working secret it is never set again' {
     $r = Invoke-WtSetup -Case (New-WtSetup) -Form '-Install'
@@ -669,11 +762,11 @@ try {
     Assert-WtEqual $s.ExitCode 10 'Exit code'
     Assert-WtAnswer (Invoke-WtSetup -Case $s.Case -Form '-Check') 10 'the screen saver could not be turned off'
   }
-  Test-WtCase 'Sign-in [S-SIZE-TRIES] [S-SIZE-CODE]: A size that does not hold is set 3 times for each screen and no more, is never noted as right, and is named with Windows'' code' {
+  Test-WtCase 'Sign-in [S-SIZE-TRIES] [S-SIZE-CODE] [S-DCV-WORDS]: A size that does not hold is set 3 times for each screen and no more, is never noted as right, and is named with the code of what set it, Windows or DCV' {
     $s = Invoke-WtSignIn @{ screens = @((New-WtScreen 'L4' 1280 800), (New-WtScreen 'DCV' 1024 768)); sizeSlips = $true }
     Assert-WtEqual $s.Sets ('set saver off' + ('|set size L4 1920 1080|set size DCV 1920 1080' * 3)) 'What was set'
     Assert-WtEqual $s.ExitCode 10 'Exit code'
-    $words = 'the screen is 1280 by 800 and not 1920 by 1080 (ChangeDisplaySettingsExW gave 0); the screen is 1024 by 768 and not 1920 by 1080 (ChangeDisplaySettingsExW gave 0)'
+    $words = 'the screen is 1280 by 800 and not 1920 by 1080 (ChangeDisplaySettingsExW gave 0); the screen is 1024 by 768 and not 1920 by 1080 (dcv.exe gave 0)'
     Assert-WtEqual $s.Notes "wrong $back|wrong $words" 'The notes'
     Assert-WtAnswer (Invoke-WtSetup -Case $s.Case -Form '-Check') 10 $words
   }
@@ -796,6 +889,393 @@ try {
     Assert-WtAnswer (Invoke-WtSetup -Case $s.Case -Form '-Check') 10 'Amazon''s wallpaper, which shows the instance''s details, stays on the desktop'
   }
 
+  # --- The desktop's size, as a project chooses it (#0653) ------------------------------------------------------------------------------
+  Test-WtCase 'Size [S-SIZE-SET] [S-SIZE-BY-NAME] [S-SIZE-ORDER] [S-SIZE-LOOKS] [S-SIZE-KIND] [S-SIZE-DCV-LIST]: A size that is asked for is written, then given to DCV and then to its screen, seen three times, and noted' {
+    foreach ($row in @(@('3840x2160', 1920, 1080), @('1720x1440', 1920, 1080), @('1280x720', 1920, 1080), @('1920x1080', 1280, 720))) {
+      $size = $row[0]
+      $w, $h = $size -split 'x'
+      $c = New-WtDcvHost @{ screens = @(New-WtScreen 'DCV' $row[1] $row[2]) }
+      $r = Invoke-WtSize $c $size
+      Assert-WtSized $r $size
+      Assert-WtEqual (Get-WtKept $c) ('{0}\n | {1} | DCV {0}' -f $size, (Get-WtLayout $size)) ("What is there after {0}" -f $size)
+      Assert-WtEqual $r.Sets ('set kept {0}\n|set layout {1}|set size DCV {2} {3}' -f $size, (Get-WtLayout $size), $w, $h) 'What was set, in order'
+      Assert-Wt ($r.Log -ccontains 'kind DCV dcv') ("DCV's screen MUST be set as DCV's: {0}" -f ($r.Log -join ', '))
+      $taken = [Array]::IndexOf($r.Log, 'turn taken')
+      Assert-Wt ($taken -ge 0 -and $taken -lt [Array]::IndexOf($r.Log, ('set kept {0}\n' -f $size))) ("The turn MUST be taken before anything is changed: {0}" -f ($r.Log -join ', '))
+      Assert-Wt (@($r.Log | Where-Object { $_ -ceq 'wait 1' }).Count -ge 2) 'Three looks, 1 second apart, MUST see it'
+      Assert-WtEqual $r.Notes "right $w by $h" 'The note'
+      Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Check') 0 "its screen was set to $w by $h"
+    }
+  }
+  Test-WtCase 'Size [S-RULE-EDGES]: The smallest, the largest and the widest sizes of the rule are taken' {
+    foreach ($size in '640x480', '4096x2160', '3840x1080') {
+      $c = New-WtDcvHost
+      Assert-WtSized (Invoke-WtSize $c $size) $size
+      Assert-WtEqual (Get-WtKept $c) ('{0}\n | {1} | DCV {0}' -f $size, (Get-WtLayout $size)) ("What is there after {0}" -f $size)
+    }
+  }
+  Test-WtCase 'Size [S-RULE-ODD-W] [S-RULE-ODD-H] [S-RULE-SMALL-W] [S-RULE-SMALL-H] [S-RULE-LARGE-W] [S-RULE-LARGE-H] [S-RULE-WIDE] [S-RULE-WORDS]: A size outside the rule is refused in words, with nothing written, set or noted' {
+    foreach ($size in '1721x1440', '1720x1441', '638x480', '640x478', '4098x2160', '4096x2162', '4096x480', '3842x1080') {
+      $c = New-WtDcvHost @{ keptSize = "1280x720`n"; screens = @(New-WtScreen 'DCV' 1280 720); dcvLayout = (Get-WtLayout '1280x720') }
+      $before = Read-WtText -Path $c.State
+      $r = Invoke-WtSize $c $size
+      Assert-WtNotSized $r
+      foreach ($number in '640', '4096', '480', '2160') { Assert-Wt ($r.Err -cmatch "(?<![0-9])$number(?![0-9])") ("The line for {0} MUST give the rule: {1}" -f $size, $r.Err) }
+      Assert-WtEqual ($r.Sets + '/' + $r.Notes) '/' ("What {0} changed" -f $size)
+      Assert-WtEqual (Read-WtText -Path $c.State) $before ("The state after {0}" -f $size)
+    }
+  }
+  Test-WtCase 'Size [S-READ-BACK] [S-BACK-FILE] [S-BACK-LAYOUT] [S-BACK-NOTE]: A size that is taken and not set is exit 1, and the file, DCV''s setting and the screen are as before' {
+    foreach ($before in @($null, "1280x720`n")) {
+      $was = $(if ($null -eq $before) { '1920x1080' } else { '1280x720' })
+      $w, $h = $was -split 'x'
+      $c = New-WtDcvHost @{ keptSize = $before; screens = @(New-WtScreen 'DCV' ([int]$w) ([int]$h)); dcvLayout = (Get-WtLayout $was); notSet = @('1720x1440'); notes = @{ Screen = ('{0} right {1} by {2}' -f (Get-WtUnixNow), $w, $h) } }
+      $kept = Get-WtKept $c
+      $note = (Read-WtSetup $c).notes.Screen
+      $r = Invoke-WtSize $c '1720x1440'
+      Assert-WtNotSized $r
+      Assert-Wt (-not ($r.Err -match 'restart')) ("A put-back that holds asks for no restart: {0}" -f $r.Err)
+      Assert-WtEqual (Get-WtKept $c) $kept 'What is there after it'
+      Assert-WtEqual (Read-WtSetup $c).notes.Screen $note 'The note'
+      Assert-Wt (((Read-WtSetup $c).uptime - 600) -le 40) ("It took {0} seconds of the host's clock" -f ((Read-WtSetup $c).uptime - 600))
+    }
+  }
+  Test-WtCase 'Size [S-BACK-SCREEN]: A screen that took another size than the one asked for is put back to the one it had' {
+    $c = New-WtDcvHost @{ setsAs = @{ '1720x1440' = '1720x1438' } }
+    $kept = Get-WtKept $c
+    $r = Invoke-WtSize $c '1720x1440'
+    Assert-WtNotSized $r
+    Assert-WtEqual (Get-WtKept $c) $kept 'What is there after it'
+    Assert-Wt (-not ($r.Err -match 'restart')) ("A put-back that holds asks for no restart: {0}" -f $r.Err)
+  }
+  Test-WtCase 'Size [S-THROW] [S-BACK-EACH] [S-BACK-LOST]: A write that fails part way is put back too, and one put-back that fails keeps no other from being made' {
+    $was = @{ keptSize = "1280x720`n"; screens = @(New-WtScreen 'DCV' 1280 720); dcvLayout = (Get-WtLayout '1280x720') }
+    $c = New-WtDcvHost ($was + @{ layoutFailsOn = (Get-WtLayout '1720x1440') })
+    $kept = Get-WtKept $c
+    $r = Invoke-WtSize $c '1720x1440'
+    Assert-WtNotSized $r
+    Assert-Wt ($r.Sets -cmatch '^set kept 1720x1440') ("The file MUST have been written first: {0}" -f $r.Sets)
+    Assert-WtEqual (Get-WtKept $c) $kept 'What is there after a write that failed'
+    Assert-Wt ($r.Err -cmatch 'Everything is as it was before') $r.Err
+    $c = New-WtDcvHost ($was + @{ setsAs = @{ '1720x1440' = '1720x1438' }; keptFailsOn = "1280x720`n" })
+    $r = Invoke-WtSize $c '1720x1440'
+    Assert-WtNotSized $r
+    Assert-WtEqual (Get-WtKept $c) ('1720x1440\n | {0} | DCV 1280x720' -f (Get-WtLayout '1280x720')) 'DCV''s setting and the screen are put back all the same'
+    Assert-Wt ($r.Err -cmatch 'a size MUST be set again') ("The line MUST say what is left to do: {0}" -f $r.Err)
+  }
+  Test-WtCase 'Size [S-SCREEN-TRIES]: A screen that goes back each time is set 3 times and no more' {
+    $c = New-WtDcvHost @{ notSet = @('1720x1440') }
+    $r = Invoke-WtSize $c '1720x1440'
+    Assert-WtNotSized $r
+    Assert-WtEqual @($r.Log | Where-Object { $_ -ceq 'set size DCV 1720 1440' }).Count 3 'Tries'
+  }
+  Test-WtCase 'Install [S-DCV-LATE] [S-BAD-FILE] [S-BAD-DRIVER] [S-PLAIN-WRONG]: A chosen size that the NVIDIA screen refuses while DCV does not run asks for a restart, so that the run goes on to DCV; a bad file alone does not' {
+    $now = Get-WtUnixNow
+    $refused = "$now wrong the screen is 1920 by 1080 and not 1720 by 1440 (ChangeDisplaySettingsExW gave -2)"
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ keptSize = "1720x1440`n"; notes = @{ Screen = $refused }; stepSays = $refused.Substring($refused.IndexOf(' ') + 1) }) -Form '-Install') 3010 'a restart is needed'
+    $other = "$now wrong the screen is 1920 by 1080 and not 1720 by 1440 (ChangeDisplaySettingsExW gave -2); Windows' basic display adapter stays on"
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ keptSize = "1720x1440`n"; notes = @{ Screen = $other }; stepSays = $other.Substring($other.IndexOf(' ') + 1) }) -Form '-Install') 1 'does not work'
+    # As before this size could be chosen.
+    $plain = "$now wrong the screen is 1280 by 800 and not 1920 by 1080 (ChangeDisplaySettingsExW gave -2)"
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ notes = @{ Screen = $plain } }) -Form '-Install') 1 'does not work'
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ keptSize = "4096x480`n" }) -Form '-Install') 1 'desktop-size'
+    $driver = "$now waiting the NVIDIA device did not work at the sign-in"
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ keptSize = "4096x480`n"; notes = @{ Screen = $driver } }) -Form '-Install') 3010 'a restart is needed'
+  }
+  Test-WtCase 'Size [S-SHOW-FILE] [S-SHOW-NONE]: -Size alone is exit 1 with a file that holds no size, which it names, and with no screen to read' {
+    $r = Invoke-WtSize (New-WtDcvHost @{ keptSize = "4096x480`n" })
+    Assert-WtEqual $r.ExitCode 1 'Exit code'
+    Assert-WtEqual $r.Out "1920x1080`n" 'stdout'
+    Assert-Wt ($r.Err.Contains('desktop-size')) $r.Err
+    Assert-WtNotSized (Invoke-WtSize (New-WtDcvHost @{ screens = @(New-WtScreen 'PLAIN' 800 600) }))
+    # Setting a size puts such a file right.
+    $c = New-WtDcvHost @{ keptSize = "4096x480`n" }
+    Assert-WtSized (Invoke-WtSize $c '1280x720') '1280x720'
+    Assert-WtSized (Invoke-WtSize $c) '1280x720'
+  }
+  Test-WtCase 'Real [K-DCV-KEY]: DCV''s setting is the one that DCV''s own script writes' {
+    $own = Read-WtText -Path (Join-Path (Split-Path -Parent $scriptPath) 'agentspace-dcv.ps1')
+    $mine = Read-WtText -Path $scriptPath
+    $key = [regex]::Match($mine, '(?m)^\s*\$dcvDisplayKey = ''([^'']+)\\display''').Groups[1].Value
+    $name = [regex]::Match($mine, '(?m)^\s*\$dcvLayoutName = ''([^'']+)''').Groups[1].Value
+    Assert-Wt ($key -cne '' -and $own.Contains("'" + $key + "\' + " + '$Key')) ("Its key: {0}" -f $key)
+    Assert-Wt ($name -cne '' -and $own.Contains("'display', '$name'")) ("Its name: {0}" -f $name)
+  }
+  Test-WtCase 'Size [S-RESTART]: A put-back that does not hold asks for a restart of the host' {
+    $c = New-WtDcvHost @{ breaksAt = '1720x1440' }
+    $r = Invoke-WtSize $c '1720x1440'
+    Assert-WtNotSized $r
+    Assert-Wt ($r.Err -match 'restart') ("The line MUST ask for a restart: {0}" -f $r.Err)
+    Assert-WtEqual (Get-WtKept $c) ('<no file> | {0} | DCV 800x600' -f (Get-WtLayout '1920x1080')) 'The file and DCV''s setting are put back all the same'
+  }
+  Test-WtCase 'Size [S-SLIP-ROW]: A screen that is seen to go back once is not yet set: three good looks in a row are asked from there' {
+    # It reads the old size at one look alone, 2 seconds after it was set, and the new one again from the next on.
+    $c = New-WtDcvHost @{ arrivals = @(@{ At = 602; Screens = @(New-WtScreen 'DCV') }, @{ At = 603; Screens = @(New-WtScreen 'DCV' 1720 1440) }) }
+    $r = Invoke-WtSize $c '1720x1440'
+    Assert-WtSized $r '1720x1440'
+    Assert-WtEqual (Get-WtKept $c) ('1720x1440\n | {0} | DCV 1720x1440' -f (Get-WtLayout '1720x1440')) 'What is there after it'
+    $last = [Array]::LastIndexOf($r.Log, 'set size DCV 1720 1440')
+    $after = @($r.Log | Select-Object -Skip $last | Where-Object { $_ -ceq 'wait 1' }).Count
+    Assert-Wt ($after -ge 3) ('Three looks in a row MUST follow the one that found it gone back: ' + ($r.Log -join ', '))
+  }
+  Test-WtCase 'Size [S-GPU-LIST] [S-GPU-KIND] [S-NO-DCV] [S-ALL-SCREENS]: An NVIDIA screen that does not take the size refuses it with the sizes it takes; one it takes is set as the NVIDIA device''s, and DCV''s setting is not made where DCV is not' {
+    foreach ($screens in @(@(New-WtScreen 'L4'), @((New-WtScreen 'DCV'), (New-WtScreen 'L4')))) {
+      $c = New-WtSetup @{ screens = $screens; dcvLayout = $(if ($screens.Count -gt 1) { Get-WtLayout '1920x1080' } else { $null }) }
+      $before = Read-WtText -Path $c.State
+      $r = Invoke-WtSize $c '1720x1440'
+      Assert-WtNotSized $r
+      foreach ($one in '1280x720', '1920x1080', '3840x2160') { Assert-Wt ($r.Err -cmatch (Get-WtSizeForm $one)) ("The line MUST list {0}: {1}" -f $one, $r.Err) }
+      Assert-WtEqual ($r.Sets + '/' + $r.Notes) '/' 'What it changed'
+      Assert-WtEqual (Read-WtText -Path $c.State) $before 'The state'
+    }
+    $c = New-WtSetup
+    $r = Invoke-WtSize $c '1280x720'
+    Assert-WtSized $r '1280x720'
+    Assert-WtEqual $r.Sets 'set kept 1280x720\n|set size L4 1280 720' 'What was set'
+    Assert-Wt ($r.Log -ccontains 'kind L4 gpu') ("The NVIDIA screen MUST be set as that: {0}" -f ($r.Log -join ', '))
+    Assert-WtEqual (Get-WtKept $c) '1280x720\n |  | L4 1280x720' 'What is there'
+    $c = New-WtSetup @{ screens = @((New-WtScreen 'DCV'), (New-WtScreen 'L4')); dcvLayout = (Get-WtLayout '1920x1080') }
+    $r = Invoke-WtSize $c '3840x2160'
+    Assert-WtSized $r '3840x2160'
+    Assert-WtEqual (Get-WtKept $c) ('3840x2160\n | {0} | DCV 3840x2160, L4 3840x2160' -f (Get-WtLayout '3840x2160')) 'Both screens'
+    Assert-Wt ($r.Log -ccontains 'kind DCV dcv' -and $r.Log -ccontains 'kind L4 gpu') ("Each screen MUST be set as its kind: {0}" -f ($r.Log -join ', '))
+  }
+  Test-WtCase 'Size [S-TURN]: When the turn cannot be had it is exit 1, and nothing is changed' {
+    $c = New-WtDcvHost @{ turnBusy = $true }
+    $before = Read-WtText -Path $c.State
+    $r = Invoke-WtSize $c '1720x1440'
+    Assert-WtNotSized $r
+    Assert-WtEqual ($r.Sets + '/' + $r.Notes) '/' 'What it changed'
+    Assert-WtEqual (Read-WtText -Path $c.State) $before 'The state'
+  }
+  Test-WtCase 'Size [S-NEEDS-GPU] [S-NEEDS-SCREEN]: With an NVIDIA device that does not work, or no screen of the two kinds on, it is exit 1 and nothing is changed' {
+    foreach ($change in @{ gpu = 'broken' }, @{ gpu = 'none' }, @{ screens = @(New-WtScreen 'PLAIN' 800 600) }) {
+      $c = New-WtDcvHost $change
+      $before = Read-WtText -Path $c.State
+      $r = Invoke-WtSize $c '1280x720'
+      Assert-WtNotSized $r
+      Assert-WtEqual ($r.Sets + '/' + $r.Notes) '/' ("What it changed with {0}" -f ($change.Keys -join ''))
+      Assert-WtEqual (Read-WtText -Path $c.State) $before 'The state'
+    }
+  }
+  Test-WtCase 'Size [S-NOTE-RIGHT] [S-NOTE-SIZE] [S-NOTE-OTHER] [S-NOTE-NONE] [S-NOTE-STALE]: This boot''s note follows only a note that is right, or wrong for the screen''s size alone' {
+    $now = Get-WtUnixNow
+    $over = @(
+      'right 1920 by 1080',
+      'right 3840 by 2160',
+      'wrong the screen is 1280 by 800 and not 1920 by 1080',
+      'wrong the screen is 1280 by 800 and not 1920 by 1080 (ChangeDisplaySettingsExW gave -2)',
+      'wrong the screen is 3840 by 2160 and not 1920 by 1080 (dcv.exe gave 0); the screen is 1024 by 768 and not 1920 by 1080 (ChangeDisplaySettingsExW gave 0)'
+    )
+    foreach ($note in $over) {
+      $c = New-WtDcvHost @{ notes = @{ Screen = "$now $note" } }
+      $r = Invoke-WtSize $c '1720x1440'
+      Assert-WtSized $r '1720x1440'
+      Assert-WtEqual $r.Notes 'right 1720 by 1440' ("The note over '{0}'" -f $note)
+    }
+    $stays = @(
+      "$now wrong Amazon's wallpaper, which shows the instance's details, stays on the desktop",
+      "$now wrong the screen is 1280 by 800 and not 1920 by 1080; Windows' basic display adapter stays on",
+      "$now wrong a screen that is neither the NVIDIA device's nor DCV's stays on: Microsoft Basic Display Driver (ChangeDisplaySettingsExW gave 0)",
+      "$now wrong the desktop changed in the step's last looks, and was not seen to stay right",
+      "$now waiting the NVIDIA device did not work at the sign-in",
+      ('{0} right 1920 by 1080' -f ($now - 900)),
+      $null
+    )
+    foreach ($note in $stays) {
+      $c = New-WtDcvHost @{ notes = $(if ($null -eq $note) { @{} } else { @{ Screen = $note } }) }
+      $r = Invoke-WtSize $c '1720x1440'
+      Assert-WtSized $r '1720x1440'
+      Assert-WtEqual $r.Notes '' ("The note over '{0}'" -f $note)
+      Assert-WtEqual ([string](Read-WtSetup $c).notes.Screen) ([string]$note) 'The note that was there'
+    }
+  }
+  Test-WtCase 'Size [S-SHOW] [S-SHOW-SCREEN] [S-SHOW-VIEWER]: -Size alone prints what the screen has, never what is kept; when the two differ it is exit 1, and its line names the size asked for and a viewer' {
+    foreach ($row in @(@($null, 'DCV', '1920x1080'), @("1720x1440`n", 'DCV', '1720x1440'), @("3840x2160`n", 'L4', '3840x2160'), @("1920x1080`n", 'DCV', '1920x1080'))) {
+      $w, $h = $row[2] -split 'x'
+      $c = New-WtSetup @{ keptSize = $row[0]; screens = @(New-WtScreen $row[1] ([int]$w) ([int]$h)) }
+      $before = Read-WtText -Path $c.State
+      $r = Invoke-WtSize $c
+      Assert-WtSized $r $row[2]
+      Assert-WtEqual (Read-WtText -Path $c.State) $before 'The state'
+    }
+    foreach ($row in @(@($null, '1280x720', '1920x1080'), @("1720x1440`n", '1920x1080', '1720x1440'), @("1720x1440`n", '1024x768', '1720x1440'))) {
+      $w, $h = $row[1] -split 'x'
+      $c = New-WtDcvHost @{ keptSize = $row[0]; screens = @(New-WtScreen 'DCV' ([int]$w) ([int]$h)) }
+      $before = Read-WtText -Path $c.State
+      $r = Invoke-WtSize $c
+      Assert-WtEqual $r.ExitCode 1 'Exit code'
+      Assert-WtEqual $r.Out "$($row[1])`n" 'stdout'
+      Assert-WtEqual $r.ErrLines.Count 1 ("stderr lines in: {0}" -f $r.Err)
+      Assert-Wt ($r.Err -cmatch (Get-WtSizeForm $row[2])) ("The line MUST name the size that was asked for, {0}: {1}" -f $row[2], $r.Err)
+      Assert-Wt ($r.Err -match 'viewer') ("The line MUST say that a viewer can be why: {0}" -f $r.Err)
+      Assert-WtEqual (Read-WtText -Path $c.State) $before 'The state'
+    }
+  }
+  Test-WtCase 'Sign-in [S-KEPT] [S-KEPT-CHECK] [S-SIZE-LAYOUT]: A size asked for is not lost at a restart: the next sign-in sets it, DCV''s setting holds it, and -Check names it' {
+    $c = New-WtDcvHost
+    Assert-WtSized (Invoke-WtSize $c '1720x1440') '1720x1440'
+    Restart-WtSetup $c @{ screens = @(New-WtScreen 'DCV') }
+    Clear-WtLog $c
+    $r = Invoke-WtSetup -Case $c -Form '-SignIn'
+    Assert-WtEqual $r.ExitCode 0 'Exit code'
+    Assert-WtEqual ((Get-WtSets $r) -join '|') 'set saver off|set size DCV 1720 1440' 'What was set'
+    Assert-Wt ($r.Log -ccontains 'kind DCV dcv') 'DCV''s screen MUST be set as DCV''s'
+    Assert-WtEqual @(Get-WtNotes $r)[-1] 'right 1720 by 1440' 'The note'
+    Assert-WtEqual (Get-WtKept $c) ('1720x1440\n | {0} | DCV 1720x1440' -f (Get-WtLayout '1720x1440')) 'What is there'
+    Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Check') 0 'its screen was set to 1720 by 1440'
+    $s = Invoke-WtSignIn @{ keptSize = "3840x2160`n" }
+    Assert-WtEqual $s.Sets 'set saver off|set size L4 3840 2160' 'What was set on the NVIDIA screen'
+    Assert-WtEqual $s.Notes "wrong $back|right 3840 by 2160" 'The notes'
+    $s = Invoke-WtSignIn @{ keptSize = "1720x1440`n"; screens = @(New-WtScreen 'DCV' 1720 1440) }
+    Assert-WtEqual $s.Sets 'set saver off' 'What was set on a screen that has the size'
+    Assert-WtEqual $s.Notes 'right 1720 by 1440' 'The notes'
+  }
+  Test-WtCase 'Sign-in [S-VIEWER]: A size that is changed behind the step''s back, as by a viewer, is put back to the kept one; once the step has ended, -Size says so' {
+    $s = Invoke-WtSignIn @{ keptSize = "1720x1440`n"; screens = @(New-WtScreen 'DCV' 1720 1440); arrivals = @(@{ At = 70; Screens = @(New-WtScreen 'DCV') }) }
+    Assert-WtEqual $s.Sets 'set saver off|set size DCV 1720 1440' 'What was set'
+    Assert-WtEqual $s.Notes "right 1720 by 1440|wrong $back|right 1720 by 1440" 'The notes'
+    Assert-WtEqual $s.ExitCode 0 'Exit code'
+    Edit-WtSetup $s.Case @{ screens = @(New-WtScreen 'DCV') }
+    $r = Invoke-WtSize $s.Case
+    Assert-WtEqual $r.ExitCode 1 'Exit code of -Size'
+    Assert-WtEqual $r.Out "1920x1080`n" 'stdout'
+    Assert-Wt ($r.Err -match 'viewer') $r.Err
+  }
+  Test-WtCase 'Sign-in [S-EACH-LOOK] [S-EACH-NOTE]: A new size asked for while the step runs is followed at its next look, and noted' {
+    $s = Invoke-WtSignIn @{ screens = @(New-WtScreen 'DCV'); keptArrivals = @(@{ At = 70; Text = "1720x1440`n" }) }
+    Assert-WtEqual $s.Sets 'set saver off|set size DCV 1720 1440' 'What was set'
+    Assert-WtEqual $s.Notes "right 1920 by 1080|wrong $back|right 1720 by 1440" 'The notes'
+    Assert-WtEqual $s.ExitCode 0 'Exit code'
+    Assert-WtEqual @($s.Log | Where-Object { $_ -ceq 'set size DCV 1920 1080' }).Count 0 'The old size put back'
+    # As after -Size, which gives the screen its size itself: the note alone is left to follow.
+    $s = Invoke-WtSignIn @{ screens = @(New-WtScreen 'DCV'); keptArrivals = @(@{ At = 70; Text = "1720x1440`n" }); arrivals = @(@{ At = 70; Screens = @(New-WtScreen 'DCV' 1720 1440) }) }
+    Assert-WtEqual $s.Sets 'set saver off' 'What was set'
+    Assert-WtEqual $s.Notes 'right 1920 by 1080|right 1720 by 1440' 'The notes'
+    Assert-WtEqual $s.ExitCode 0 'Exit code'
+  }
+  Test-WtCase 'Nobody asked [S-NOFILE] [S-NOFILE-LAYOUT]: All is 1920 by 1080 as before; -Install, -Check and -SignIn make no file and write no setting, and a file that is there stays' {
+    foreach ($kept in @($null, "1720x1440`n")) {
+      $size = $(if ($null -eq $kept) { '1920 by 1080' } else { '1720 by 1440' })
+      $w, $h = $size -split ' by '
+      $c = New-WtFresh @{ keptSize = $kept; dcvLayout = (Get-WtLayout '1920x1080'); screenSizes = @{ L4 = @('1720x1440', '1920x1080') } }
+      Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Install') 3010 'a restart is needed'
+      Restart-WtSetup $c @{ signedIn = $true }
+      [void](Invoke-WtSetup -Case $c -Form '-SignIn')
+      Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Check') 0 "its screen was set to $size"
+      $r = Invoke-WtSetup -Case $c -Form '-Install'
+      Assert-WtAnswer $r 0 'is set up and works'
+      Assert-Wt ($r.Log -ccontains "set size L4 $w $h") ("The screen MUST have had {0}" -f $size)
+      Assert-WtEqual @($r.Log | Where-Object { $_ -like 'set kept*' -or $_ -like 'set layout*' }).Count 0 'Writes of the file or of DCV''s setting'
+      Assert-WtEqual ([string](Read-WtSetup $c).keptSize) ([string]$kept) 'The file'
+    }
+  }
+  Test-WtCase 'Check [S-CHECK-SIZE] [S-CHECK-BOTH]: The note''s size MUST be the kept one, or -Check is 10 and names both' {
+    foreach ($row in @(@("1720x1440`n", '1920x1080', '1720x1440'), @($null, '1720x1440', '1920x1080'), @("1280x720`n", '3840x2160', '1280x720'))) {
+      $w, $h = $row[1] -split 'x'
+      $c = New-WtSetup @{ keptSize = $row[0]; notes = @{ Screen = ('{0} right {1} by {2}' -f (Get-WtUnixNow), $w, $h) } }
+      $r = Invoke-WtSetup -Case $c -Form '-Check'
+      Assert-WtAnswer $r 10 'The desktop does not work: '
+      foreach ($size in $row[1], $row[2]) { Assert-Wt ($r.Last -cmatch (Get-WtSizeForm $size)) ("It MUST name {0}: {1}" -f $size, $r.Last) }
+      Assert-WtEqual $r.Log.Count 0 'Calls that change something'
+    }
+    $r = Invoke-WtSetup -Case (New-WtSetup @{ keptSize = "1720x1440`n"; notes = @{ Screen = ('{0} right 1720 by 1440' -f (Get-WtUnixNow)) } }) -Form '-Check'
+    Assert-WtAnswer $r 0 'and its screen was set to 1720 by 1440 at this boot''s sign-in.'
+  }
+  Test-WtCase 'Check [S-SHAPE] [S-SHAPE-LF] [S-SHAPE-ZERO] [S-SHAPE-STEP]: A file of another shape is -Check''s 10, named, and the sign-in uses 1920 by 1080 meanwhile and leaves the file' {
+    $bad = @('', '1720x1440', "1720x1440`r`n", "1720X1440`n", "0720x1440`n", "99x1440`n", "123456x1440`n", "1720x1440`n`n", " 1720x1440`n", "1720 x 1440`n", "1720x1440 `n")
+    foreach ($text in $bad) {
+      $c = New-WtSetup @{ keptSize = $text }
+      $r = Invoke-WtSetup -Case $c -Form '-Check'
+      $shown = $text.Replace("`r", '\r').Replace("`n", '\n')
+      Assert-Wt ($r.ExitCode -eq 10 -and $r.Last.Contains('desktop-size')) ("A file holding '{0}': exit {1}, {2}" -f $shown, $r.ExitCode, $r.Last)
+      Assert-WtEqual $r.Log.Count 0 'Calls that change something'
+    }
+    $s = Invoke-WtSignIn @{ keptSize = "1720X1440`n"; screens = @(New-WtScreen 'DCV' 1280 720) }
+    Assert-WtEqual $s.Sets 'set saver off|set size DCV 1920 1080' 'What was set'
+    Assert-WtEqual ([string](Read-WtSetup $s.Case).keptSize) "1720X1440`n" 'The file'
+    Assert-WtAnswer (Invoke-WtSetup -Case $s.Case -Form '-Check') 10 'desktop-size'
+  }
+  Test-WtCase 'Sign-in [S-RULE-STEP]: A file that holds a size outside the rule, which broke DCV''s screen on a host, is never given to the screen' {
+    foreach ($text in "4096x480`n", "1721x1441`n", "640x200`n") {
+      $s = Invoke-WtSignIn @{ keptSize = $text; screens = @(New-WtScreen 'DCV' 1280 720) }
+      $given = $text.TrimEnd("`n").Replace('x', ' ')
+      Assert-WtEqual @($s.Log | Where-Object { $_ -ceq "set size DCV $given" }).Count 0 ("Times {0} was asked of the screen" -f $given)
+    }
+  }
+
+  # --- The real functions behind the size's seam (#0653) ----------------------------------------------------------------------------------
+  # Taken from the parse tree and run in this process: the file's on a file of this case's own, the turn's on its
+  # mutex, and DCV's command with a stand-in program and a screen's name that no screen has.
+  Test-WtCase 'Real [K-PATH] [K-BYTES] [K-WHOLE] [K-DELETE] [K-BESIDE]: The kept size''s file is desktop-size, written as the bytes given with nothing left beside it, read whole, and deleted by no text' {
+    Assert-Wt $scriptText.Contains('$keptSizePath = ''C:\ProgramData\agentspace\desktop-size''') 'The file MUST be desktop-size in the data folder'
+    foreach ($name in 'Read-DesktopKeptSize', 'Write-DesktopKeptSize') {
+      $nameCopy = $name
+      $found = @(Find-WtAst { param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $nameCopy })
+      Assert-WtEqual $found.Count 1 ("Definitions of {0}" -f $name)
+      . ([scriptblock]::Create($found[0].Extent.Text))
+    }
+    $dir = New-WtCase -TestHome $testHome
+    $keptSizePath = Assert-ConformancePath -ConformanceHome $testHome -Path (Join-Path $dir 'desktop-size')
+    Assert-Wt ($null -eq (Read-DesktopKeptSize)) 'No file MUST read as $null'
+    Write-DesktopKeptSize $null
+    Assert-WtEqual (@(Get-WtNames -Path $dir).Count) 0 'Files after no text, with none there'
+    foreach ($text in "1720x1440`n", "640x480`n") {
+      Write-DesktopKeptSize $text
+      Assert-WtBytes (Read-WtBytes -Path $keptSizePath) ([Text.Encoding]::ASCII.GetBytes($text)) 'The file'
+      Assert-WtEqual ((Get-WtNames -Path $dir) -join '|') 'desktop-size' 'What is in its folder'
+      Assert-WtEqual (Read-DesktopKeptSize) $text 'What is read'
+    }
+    Write-WtText -TestHome $testHome -Path $keptSizePath -Text "1720x1440`r`n`r`n"
+    Assert-WtEqual (Read-DesktopKeptSize) "1720x1440`r`n`r`n" 'What is read of a file of another shape'
+    Write-DesktopKeptSize $null
+    Assert-WtEqual (@(Get-WtNames -Path $dir).Count) 0 'Files after no text'
+  }
+  Test-WtCase 'Real [K-TURN-NAME] [K-TURN-LEFT]: The turn is one mutex for the whole host, waited for 30 seconds, and one that its holder left counts as had' {
+    foreach ($text in '''Global\agentspace-desktop-size''', 'WaitOne(30000)') { Assert-Wt $scriptText.Contains($text) ("The script MUST hold {0}" -f $text) }
+    foreach ($name in 'Enter-DesktopSizeTurn', 'Exit-DesktopSizeTurn') {
+      $nameCopy = $name
+      $found = @(Find-WtAst { param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $nameCopy })
+      Assert-WtEqual $found.Count 1 ("Definitions of {0}" -f $name)
+      . ([scriptblock]::Create($found[0].Extent.Text))
+    }
+    # Held open here, so that it is still there once its holder has ended.
+    $open = [Threading.Mutex]::new($false, 'Global\agentspace-desktop-size')
+    try {
+      $holder = '$m = [Threading.Mutex]::new($false, ''Global\agentspace-desktop-size''); if (-not $m.WaitOne(20000)) { exit 9 }; [Environment]::Exit(0)'
+      $info = [Diagnostics.ProcessStartInfo]::new($script:WtPwsh)
+      foreach ($a in @('-NoProfile', '-NonInteractive', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($holder)))) { $info.ArgumentList.Add($a) }
+      $info.UseShellExecute = $false
+      $info.CreateNoWindow = $true
+      $p = [Diagnostics.Process]::Start($info)
+      Assert-Wt ($p.WaitForExit(60000) -and $p.ExitCode -eq 0) 'The holder MUST take the mutex and end'
+      $had = Enter-DesktopSizeTurn
+      Assert-WtEqual "$had" 'True' 'The turn after a holder that left it'
+      Exit-DesktopSizeTurn
+    } finally { $open.Dispose() }
+  }
+  Test-WtCase 'Real [K-DCV-ARGS] [K-DCV-CODE] [K-DCV-LIMIT]: DCV''s screen is sized by DCV''s own command for the session console, its code comes back, and one that does not end is ended after 8 seconds' {
+    $found = @(Find-WtAst { param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Set-DesktopScreenSize' })
+    Assert-WtEqual $found.Count 1 'Definitions of Set-DesktopScreenSize'
+    . ([scriptblock]::Create($found[0].Extent.Text))
+    # No compiled part is used: with a code that is not 0 the screens are not looked at.
+    function Initialize-DesktopNative { }
+    $dir = New-WtCase -TestHome $testHome
+    $dcvPath = Assert-ConformancePath -ConformanceHome $testHome -Path (Join-Path $dir 'dcv.cmd')
+    Write-WtText -TestHome $testHome -Path $dcvPath -Text "@echo off`r`n>`"%~dp0said.txt`" echo [%*]`r`necho Said`r`nexit /b 1`r`n"
+    $code = @(Set-DesktopScreenSize '\\.\WT-NO-SCREEN' 1720 1440 'dcv')
+    Assert-WtEqual ($code -join '|') '1' 'What comes back, and nothing of what the command printed'
+    Assert-WtEqual (Read-WtText -Path (Join-Path $dir 'said.txt')).Trim() '[set-display-layout --session console 1720x1440]' 'What DCV was asked'
+    # Its ping ends by itself.
+    $dcvPath = Assert-ConformancePath -ConformanceHome $testHome -Path (Join-Path $dir 'hang.cmd')
+    Write-WtText -TestHome $testHome -Path $dcvPath -Text "@echo off`r`nping -n 25 127.0.0.1 >nul`r`n"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $code = @(Set-DesktopScreenSize '\\.\WT-NO-SCREEN' 1720 1440 'dcv')
+    $took = $clock.Elapsed.TotalSeconds
+    Assert-Wt ($took -ge 7 -and $took -lt 15) ("It took {0:N1} seconds" -f $took)
+    Assert-Wt (($code -join '|') -cne '0') 'A command that was ended MUST NOT read as done'
+  }
+
   # --- What only a host shows, as text -----------------------------------------------------------------------------------------------------
   Test-WtCase 'Tasks [S-TASK]: Both run as agent, on its desktop, with highest rights, under conhost.exe --headless, at an ordinary program''s priority' {
     $want = @(
@@ -814,7 +1294,7 @@ try {
   }
   Test-WtCase 'Usage: No form, or two, is exit 2 with a usage line, and nothing is done' {
     $c = New-WtFresh
-    foreach ($forms in @(@(), @('-Check', '-Install'))) {
+    foreach ($forms in @(@(), @('-Check', '-Install'), @('-Check', '-Size'), @('-SignIn', '-Size', '-To', '1720x1440'), @('-To', '1720x1440'))) {
       $r = Invoke-WtScript -TestHome $testHome -ScriptPath $scriptPath -Arguments $forms -Seam @{ POWERSHELL_TELEMETRY_OPTOUT = $noTelemetry; AGENTSPACE_DESKTOP_SETUP_STANDIN = $standIn; WT_STATE = $c.State; WT_LOG = $c.Log }
       Assert-WtEqual $r.ExitCode 2 'Exit code'
       Assert-WtEqual $r.Stderr.Trim() 'Usage: agentspace-desktop-setup.ps1 -Check | -Install' 'stderr'
