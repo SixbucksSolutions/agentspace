@@ -325,8 +325,9 @@ impl Tree {
     }
 }
 
-/// How long the processes that Windows refused to end are waited for.
-const ENDING: Duration = Duration::from_secs(1);
+/// How long the processes that Windows refused to end are waited for. A tree often has one that is
+/// ending already, which takes a moment, and longer on a busy machine.
+const ENDING: Duration = Duration::from_secs(3);
 
 /// Stops the ssh and every process whose chain of parent processes leads to it, forcibly and
 /// without asking any of them to exit, through the Windows API, and no other process. Each is

@@ -10316,7 +10316,7 @@ When the push is due, the laptop:
    run**, since Windows refused to end it or did not say which there are, the warning is `agentspace:
    Sending the localswim token took over 20 seconds, and its ssh could not be stopped, so it may
    still run; the board will not work on the box this session.` in its place (#0672). A process that
-   Windows refused to end is waited for first, for up to 1 second, since one that is ending already is
+   Windows refused to end is waited for first, for up to 3 seconds, since one that is ending already is
    refused too. A push takes 5 to 8
    seconds, and a client such as the desktop app gives up on a slow banner, so the limit stays
    short.
