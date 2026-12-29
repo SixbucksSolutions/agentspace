@@ -41,7 +41,7 @@ agentspace-state = { path = "../agentspace-state" }
 agentspace-values = { path = "../agentspace-values" }
 # The OS's random source, for a new lease ID (the architect's conditions on the seam, 2026-11-19).
 # The version already in Cargo.lock.
-getrandom = { version = "=0.3.4", default-features = false }
+getrandom = { version = "=0.4.4", default-features = false }
 # The lock holds itoa at 1.0.18, because 1.0.19 (2026-11-09) is under two weeks old at 2026-11-19,
 # so a re-lock MUST keep it.
 serde_json = { version = "=1.0.157", default-features = false, features = ["std", "preserve_order"] }
