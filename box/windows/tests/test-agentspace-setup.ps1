@@ -71,7 +71,7 @@ Write-Record ($record + '.start') ([string][int]$halfMark + '|' + $given)
 [Console]::Out.WriteLine('noise-out-' + $step)
 [Console]::Error.WriteLine('noise-err-' + $step)
 if (Test-Mark 'meet') {
-  foreach ($group in @(@('powershell-7', 'git', 'uv', 'claude-code', 'node', 'gh'), @('install', 'cloudwatch'))) {
+  foreach ($group in @(@('powershell-7', 'git', 'uv', 'claude-code'), @('install', 'node', 'gh', 'cloudwatch'))) {
     if ($group -notcontains $step) { continue }
     # Once one of the group has waited in vain, the others do not wait too, so a run of one at a time still ends.
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
@@ -727,7 +727,7 @@ try {
     $whole = Get-WtWholeRun
     Assert-WtWholeRun -Result $whole.Result
   }
-  Test-WtCase 'Run (plant su4-one-at-a-time): powershell-7, git, uv, claude-code, node and gh run together, and so do install and cloudwatch' {
+  Test-WtCase 'Run (plant su4-one-at-a-time): powershell-7, git, uv and claude-code run together, and so do install, node, gh and cloudwatch' {
     $whole = Get-WtWholeRun
     Assert-WtWholeRun -Result $whole.Result
     $alone = @([IO.Directory]::GetFiles($whole.Case.Marks, 'alone-*') | ForEach-Object { (Split-Path -Leaf $_).Substring(6) })
@@ -761,14 +761,14 @@ try {
   }
 
   # --- What waits for what ------------------------------------------------------------------------------------------
-  Test-WtSetupCase 'Order (plant su5-cloudwatch-early): install and cloudwatch start only once powershell-7 has ended, and node and gh wait for nothing' {
+  Test-WtSetupCase 'Order (plant su5-msi-early): install, node, gh and cloudwatch start only once powershell-7 has ended' {
     param($c)
     Set-WtMark -Case $c -Name 'hold-powershell-7'
     $run = Start-WtSetup -Case $c
     Wait-WtHeld -Case $c -Steps @('powershell-7')
-    Wait-WtEnded -Case $c -Steps @('git', 'uv', 'claude-code', 'node', 'gh')
+    Wait-WtEnded -Case $c -Steps @('git', 'uv', 'claude-code')
     Start-Sleep -Seconds 4
-    foreach ($name in @('install', 'cloudwatch', 'tools')) { Assert-WtEqual @(Get-WtRecords -Case $c -Step $name -Kind 'start').Count 0 ('Starts of ' + $name + ' while powershell-7 runs') }
+    foreach ($name in @('install', 'node', 'gh', 'cloudwatch', 'tools')) { Assert-WtEqual @(Get-WtRecords -Case $c -Step $name -Kind 'start').Count 0 ('Starts of ' + $name + ' while powershell-7 runs') }
     Assert-WtEqual @(Get-WtPatchCalls -Case $c).Count 0 'Asks of the patch check while powershell-7 runs'
     Set-WtMark -Case $c -Name 'release-powershell-7'
     $r = Wait-WtSetup -Run $run
@@ -864,17 +864,17 @@ try {
     Assert-WtWarningsPrinted -Result $r -Least 1
     Assert-WtStepsDone -Result $r -Steps @($allSteps | Where-Object { $_ -cne 'git' -and $_ -cne 'node' })
   }
-  Test-WtSetupCase 'Failed (plants su13-runs-without-ps7, su58-warning-unseen): powershell-7 failed: git, uv, claude-code, node and gh are done, the four that need it are not run and are named, and the run fails' {
+  Test-WtSetupCase 'Failed (plants su13-runs-without-ps7, su58-warning-unseen): powershell-7 failed: git, uv and claude-code are done, the six that need it are not run and are named, and the run fails' {
     param($c)
     Set-WtMark -Case $c -Name 'exit-powershell-7' -Lines @('1')
     $r = Invoke-WtSetup -Case $c
     $last = Assert-WtFailedRun -Result $r
     Assert-Wt ($last -cne 'cloudwatch') 'cloudwatch is never a failed step'
-    Assert-WtStepsDone -Result $r -Steps @('git', 'uv', 'claude-code', 'node', 'gh')
-    foreach ($name in @('install', 'cloudwatch', 'tools')) { Assert-WtEqual @(Get-WtRecords -Case $c -Step $name -Kind 'start').Count 0 ('Runs of ' + $name + ' with no PowerShell 7') }
+    Assert-WtStepsDone -Result $r -Steps @('git', 'uv', 'claude-code')
+    foreach ($name in @('install', 'node', 'gh', 'cloudwatch', 'tools')) { Assert-WtEqual @(Get-WtRecords -Case $c -Step $name -Kind 'start').Count 0 ('Runs of ' + $name + ' with no PowerShell 7') }
     Assert-WtEqual @(Get-WtPatchCalls -Case $c).Count 0 'Asks of the patch check with no PowerShell 7'
     $told = @($r.Said | Where-Object { $_ -clike 'warning *' -or $_ -clike 'failed *' }) -join "`n"
-    foreach ($name in @('powershell-7', 'install', 'cloudwatch', 'tools', 'patch')) { Assert-Wt ($told -cmatch ('(?<![A-Za-z0-9-])' + $name + '(?![A-Za-z0-9-])')) ('The lines MUST say that {0} did not run or failed: {1}' -f $name, (Format-WtSaid $r)) }
+    foreach ($name in @('powershell-7', 'install', 'node', 'gh', 'cloudwatch', 'tools', 'patch')) { Assert-Wt ($told -cmatch ('(?<![A-Za-z0-9-])' + $name + '(?![A-Za-z0-9-])')) ('The lines MUST say that {0} did not run or failed: {1}' -f $name, (Format-WtSaid $r)) }
     Assert-WtWarningsPrinted -Result $r -Least 1
   }
   Test-WtSetupCase 'Failed (plants su14-cloudwatch-fails, su58-warning-unseen): A cloudwatch step that fails is a warning and never a failed step' {

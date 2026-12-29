@@ -8607,7 +8607,7 @@ worker is a real one, started by WMI.
 | Cases | What each shows |
 |---|---|
 | Run, Forms, State | A whole run's lines, its order, the arguments of each step, what goes to stdout and what to stderr, `events`, `output` and `archive`; the steps that MUST run together do |
-| Order | `install` and `cloudwatch` wait for `powershell-7`, and `node` and `gh` for nothing (from #0661); `tools` waits for `git`, `gh`, `node` and `install`; the wait for the patch run for `install` |
+| Order | `install`, `node`, `gh` and `cloudwatch` wait for `powershell-7`; `tools` waits for `git`, `gh`, `node` and `install`; the wait for the patch run for `install` |
 | Patch, Warnings | Nothing says `finished` while the patch run is pending; a failed one gives `patch-failed`; every `install.ps1` warning comes through, without its prefix |
 | Failed | One failed step, two, `powershell-7`, `cloudwatch` and `install` |
 | Killed | A worker ended in each of the ten steps: the follower says `lost`, and the next start waits until that step has ended, then ends right, a tool's mark kept. One that ends before it begins leaves its reason |

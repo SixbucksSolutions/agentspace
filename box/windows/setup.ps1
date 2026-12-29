@@ -386,7 +386,9 @@ function Invoke-AgentspaceFollower {
 # --- The worker --------------------------------------------------------------------------------------------------------
 
 # The steps, in the order they are started when several can be. `Needs`: each MUST be done, and when one failed, or
-# could not start, this one cannot start. `After`: each MUST have ended, done or not. patch has no arguments: it asks
+# could not start, this one cannot start. `After`: each MUST have ended, done or not. node and gh
+# wait for powershell-7 though they need nothing of it: started beside it, they only waited for Windows Installer behind
+# cloudwatch, and a new host was no sooner ready (#0661). patch has no arguments: it asks
 # its script again and again. rules has no script: the worker does it by itself. The worker keeps those that the
 # archive's `steps` names.
 $steps = @(
@@ -396,8 +398,8 @@ $steps = @(
     @{ Name = 'uv'; Script = 'bootstrap.ps1'; Arguments = '-Tool uv'; Needs = @(); After = @() },
     @{ Name = 'claude-code'; Script = 'bootstrap.ps1'; Arguments = '-Tool claude-code'; Needs = @(); After = @() },
     @{ Name = 'install'; Script = 'install.ps1'; Arguments = '-Only host'; Needs = @('powershell-7'); After = @() },
-    @{ Name = 'node'; Script = 'bootstrap.ps1'; Arguments = '-Tool node'; Needs = @(); After = @() },
-    @{ Name = 'gh'; Script = 'bootstrap.ps1'; Arguments = '-Tool gh'; Needs = @(); After = @() },
+    @{ Name = 'node'; Script = 'bootstrap.ps1'; Arguments = '-Tool node'; Needs = @('powershell-7'); After = @() },
+    @{ Name = 'gh'; Script = 'bootstrap.ps1'; Arguments = '-Tool gh'; Needs = @('powershell-7'); After = @() },
     @{ Name = 'cloudwatch'; Script = 'install.ps1'; Arguments = '-Only cloudwatch'; Needs = @('powershell-7'); After = @() },
     @{ Name = 'tools'; Script = 'install.ps1'; Arguments = '-Only tools'; Needs = @('powershell-7'); After = @('git', 'gh', 'node', 'install') },
     @{ Name = 'patch'; Script = 'agentspace-patch-check.ps1'; Arguments = ''; Needs = @('install'); After = @() }

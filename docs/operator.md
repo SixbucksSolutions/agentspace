@@ -13068,7 +13068,7 @@ waits for is there:
 | `powershell-7` | `bootstrap.ps1 -Tool powershell-7` | Nothing |
 | `git`, `uv`, `claude-code` | `bootstrap.ps1 -Tool <name>`, one each. None uses Windows Installer | Nothing |
 | `install` | `install.ps1 -Only host` | `powershell-7` done |
-| `node`, `gh` | `bootstrap.ps1 -Tool <name>`, one each | Nothing |
+| `node`, `gh` | `bootstrap.ps1 -Tool <name>`, one each | `powershell-7` done, though they need nothing of it: started beside it they made no new host sooner ready (#0661) |
 | `cloudwatch` | `install.ps1 -Only cloudwatch`. It never fails the run: a failure is a warning | `powershell-7` done |
 | `tools` | `install.ps1 -Only tools` | `powershell-7` done, and `git`, `gh`, `node` and `install` ended, done or failed |
 | `patch` | `agentspace-patch-check.ps1` from the folder, under PowerShell 7, once a second until it says `patched` or `failed`, 30 minutes at most | `install` done |

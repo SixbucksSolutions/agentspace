@@ -1559,7 +1559,7 @@ says what the cases show.
 | su2 | `su2-child-worker` | `setup.ps1` | The follower starts the worker as its own child | Worker |
 | su3 | `su3-follows-any` | `setup.ps1` | A follower follows a run of any files | Other files, changed bytes |
 | su4 | `su4-one-at-a-time` | `setup.ps1` | One step runs at a time | Run, the steps that run together |
-| su5 | `su5-cloudwatch-early` | `setup.ps1` | `cloudwatch` does not wait for `powershell-7` (`su5-msi-early`, for `node`, until #0661) | Order, `powershell-7` |
+| su5 | `su5-msi-early` | `setup.ps1` | `node` does not wait for `powershell-7` | Order, `powershell-7` |
 | su6 | `su6-tools-not-gh` | `setup.ps1` | `tools` does not wait for `gh` | Order, `gh` |
 | su7 | `su7-patch-early` | `setup.ps1` | The wait for the patch run does not wait for `install` | Order, `install` |
 | su8 | `su8-pending-is-done` | `setup.ps1` | A pending patch run is taken for done | Patch, pending |
