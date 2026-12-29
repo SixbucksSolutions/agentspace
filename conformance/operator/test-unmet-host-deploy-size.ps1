@@ -546,7 +546,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
         Get-LockProblems $run ($null -ne $h -and $h.Acquired)
         Test-Kinds $calls
         & $registryIs $wantRec 'the record keeping its instance_id, and its type only without -InstanceType' } } -Setup {
-      Set-Target $initial (Get-Scn $tg @((New-Step (New-StackDoc -StackName (Get-StackName $tg) -Id $idNew -InstanceType $type2))))
+      # The deploy, the call before the removal, is answered once the lock is held.
+      Set-Target $initial (Get-Scn $tg @((New-Step (New-StackDoc -StackName (Get-StackName $tg) -Id $idNew -InstanceType $type2))) (@{ await = (Get-LockHeldPath) } + (New-Step)))
       Start-LockHolder -AfterCalls $afterCalls
     } -Timeout 150
   }
@@ -568,7 +569,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
         Test-Kinds $calls
         if ((Get-HostsAt 'describe-stacks') -cne (Get-Text (Get-Want $tg '' ''))) { 'The removal did not go through before the lock was held: the record the stack was read under is not the target''s with neither' }
         & $registryIs (Get-Want $tg '' '') 'the target''s record with neither the instance_id nor the instance_type' } } -Setup {
-      Set-Target $initial (Get-Scn $tg @((New-Step (New-StackDoc -StackName (Get-StackName $tg) -Id $idNew -InstanceType $type2))))
+      # The read of the stack, the call before the write, is answered once the lock is held.
+      Set-Target $initial (Get-Scn $tg @((@{ await = (Get-LockHeldPath) } + (New-Step (New-StackDoc -StackName (Get-StackName $tg) -Id $idNew -InstanceType $type2)))))
       Start-LockHolder -AfterCalls $afterCalls
     } -Timeout 150
   }
