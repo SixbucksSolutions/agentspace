@@ -92,11 +92,7 @@ def parse_time(text):
 
 
 def is_num(value):
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def is_int(value):
@@ -273,8 +269,7 @@ def summarize(lines, skipped, window_from, window_to):
     # sample is left out, never counted as malformed.
     if end is not None and end[0]["reason"] == "write-failed" and is_int(end[0].get("samples")):
         last = end[0]["samples"]
-        lines = [line for line in lines
-                 if line[0] not in ("host", "session") or line[1]["seq"] <= last]
+        lines = [line for line in lines if line[0] not in ("host", "session") or line[1]["seq"] <= last]
     run = start["run"]
     interval = float(start["interval_s"])
     cpus = start["cpus"]
@@ -389,19 +384,18 @@ def summarize(lines, skipped, window_from, window_to):
                     "pss_mib": stats([o["tools"]["pss_kib"] / 1024 for o, _w in rows]),
                     "procs": {"peak": max(int(o["tools"]["procs"]) for o, _w in rows)},
                 },
-                "_times": (live[0][1] if live else None, live[-1][1] if live else None,
-                           ended[-1][1] if ended else None),
+                "_times": (
+                    live[0][1] if live else None,
+                    live[-1][1] if live else None,
+                    ended[-1][1] if ended else None,
+                ),
             }
         )
 
     # Concurrency: per kept host sample.
     conc_cpu = [tools_cpu_at.get(obj["seq"], 0.0) for obj, _w in hosts[1:]]
-    conc_pss = [
-        sum(o["tools"]["pss_kib"] for o in by_seq.get(obj["seq"], [])) / 1024
-        for obj, _w in hosts
-    ]
-    sessions_peak = max(
-        (sum(1 for o in group if not is_ended(o)) for group in by_seq.values()), default=0)
+    conc_pss = [sum(o["tools"]["pss_kib"] for o in by_seq.get(obj["seq"], [])) / 1024 for obj, _w in hosts]
+    sessions_peak = max((sum(1 for o in group if not is_ended(o)) for group in by_seq.values()), default=0)
 
     result = {
         "run": {
@@ -495,18 +489,33 @@ def markdown(result, tz, hosts, times, early=None):
     if cores is None:
         out.append("- Sampler overhead: -")
     else:
-        out.append("- Sampler overhead: %s cores (%s%% of one core)"
-                   % (half_up(cores, 4), half_up(cores * 100, 2)))
+        out.append("- Sampler overhead: %s cores (%s%% of one core)" % (half_up(cores, 4), half_up(cores * 100, 2)))
     out.append("")
 
     out.append("## Host")
     out.append("")
-    head = ["CPU cores peak", "CPU cores p95", "CPU cores p50",
-            "Memory GiB peak", "Memory GiB p95", "Memory GiB p50",
-            "Swap GiB peak", "Swap GiB p95", "Swap GiB p50", "Swap total GiB"]
+    head = [
+        "CPU cores peak",
+        "CPU cores p95",
+        "CPU cores p50",
+        "Memory GiB peak",
+        "Memory GiB p95",
+        "Memory GiB p50",
+        "Swap GiB peak",
+        "Swap GiB p95",
+        "Swap GiB p50",
+        "Swap total GiB",
+    ]
     host = result["host"]
-    out += table(head, [three(host["cpu_cores"]) + three(host["mem_used_gib"])
-                        + three(host["swap_used_gib"]) + [fmt(host["swap_total_gib"])]])
+    out += table(
+        head,
+        [
+            three(host["cpu_cores"])
+            + three(host["mem_used_gib"])
+            + three(host["swap_used_gib"])
+            + [fmt(host["swap_total_gib"])]
+        ],
+    )
     out.append("")
 
     out.append("## Sessions")
@@ -514,8 +523,12 @@ def markdown(result, tz, hosts, times, early=None):
     if result["sessions"]:
         named = "agent" in result["sessions"][0]
         head = ["Session"] + (["Agent"] if named else []) + ["Seen", "Samples"]
-        for who, what, unit in (("Self", "CPU", "cores"), ("Self", "PSS", "MiB"),
-                                ("Tools", "CPU", "cores"), ("Tools", "PSS", "MiB")):
+        for who, what, unit in (
+            ("Self", "CPU", "cores"),
+            ("Self", "PSS", "MiB"),
+            ("Tools", "CPU", "cores"),
+            ("Tools", "PSS", "MiB"),
+        ):
             for stat in ("peak", "p95", "p50"):
                 head.append("%s %s %s %s" % (who, what, unit, stat))
         head.append("Tools procs peak")
@@ -536,11 +549,16 @@ def markdown(result, tz, hosts, times, early=None):
     out.append("## Concurrency")
     out.append("")
     conc = result["concurrency"]
-    head = ["Sessions peak",
-            "Tools CPU cores peak", "Tools CPU cores p95", "Tools CPU cores p50",
-            "Tools PSS MiB peak", "Tools PSS MiB p95", "Tools PSS MiB p50"]
-    out += table(head, [[str(conc["sessions_peak"])] + three(conc["tools_cpu_cores"])
-                        + three(conc["tools_pss_mib"])])
+    head = [
+        "Sessions peak",
+        "Tools CPU cores peak",
+        "Tools CPU cores p95",
+        "Tools CPU cores p50",
+        "Tools PSS MiB peak",
+        "Tools PSS MiB p95",
+        "Tools PSS MiB p50",
+    ]
+    out += table(head, [[str(conc["sessions_peak"])] + three(conc["tools_cpu_cores"]) + three(conc["tools_pss_mib"])])
     out.append("")
 
     out.append("## Notes")
@@ -552,13 +570,16 @@ def markdown(result, tz, hosts, times, early=None):
     if notes["clamped"]:
         lines.append("Clamped %s to 0." % plural(notes["clamped"], "negative difference"))
     if notes["gaps"]:
-        lines.append("Left out %s of more than three times the interval from the CPU figures."
-                     % plural(notes["gaps"], "gap"))
+        lines.append(
+            "Left out %s of more than three times the interval from the CPU figures." % plural(notes["gaps"], "gap")
+        )
     if notes["missing_end"]:
         lines.append("No end line: the record was summarized up to its last complete line.")
-    went_on = ["%s (%s, last seen at %s)" % (row["label"], plural(row["ended_samples"], "sample"),
-                                           clock(last_ended, tz))
-               for row, (_t0, _t1, last_ended) in zip(result["sessions"], times) if row["ended_samples"]]
+    went_on = [
+        "%s (%s, last seen at %s)" % (row["label"], plural(row["ended_samples"], "sample"), clock(last_ended, tz))
+        for row, (_t0, _t1, last_ended) in zip(result["sessions"], times)
+        if row["ended_samples"]
+    ]
     if went_on:
         lines.append("Work went on after its session ended: %s." % "; ".join(went_on))
     # Markdown only, like the early-end note: the JSON's notes keep their keys.
@@ -567,8 +588,10 @@ def markdown(result, tz, hosts, times, early=None):
         if missing == len(hosts):
             lines.append("No swap figures: no sample read here holds the host's swap.")
         elif missing:
-            lines.append("Left out %s that %s no swap from the swap figures."
-                         % (plural(missing, "sample"), "holds" if missing == 1 else "hold"))
+            lines.append(
+                "Left out %s that %s no swap from the swap figures."
+                % (plural(missing, "sample"), "holds" if missing == 1 else "hold")
+            )
     if early is not None:
         # Markdown only: the JSON's shape MUST stay as it was (ruling R2, Q7).
         lines.append("The sampler ended early (%s): its record stops at %s." % (early[0], clock(early[1], tz)))
@@ -589,12 +612,13 @@ def main(argv):
     arguments = parser.add_argument_group("Arguments")
     options = parser.add_argument_group("Options")
     arguments.add_argument("record", help="The record, ~/agentspace-samples/<run>.jsonl")
-    options.add_argument("--from", dest="start", metavar="ISO8601",
-                         help="Keep only samples at or after this time (with a UTC offset)")
-    options.add_argument("--to", dest="end", metavar="ISO8601",
-                         help="Keep only samples at or before this time (with a UTC offset)")
-    options.add_argument("--json", action="store_true",
-                         help="Print one JSON object instead of Markdown")
+    options.add_argument(
+        "--from", dest="start", metavar="ISO8601", help="Keep only samples at or after this time (with a UTC offset)"
+    )
+    options.add_argument(
+        "--to", dest="end", metavar="ISO8601", help="Keep only samples at or before this time (with a UTC offset)"
+    )
+    options.add_argument("--json", action="store_true", help="Print one JSON object instead of Markdown")
     options.add_argument("-h", "--help", action="help", help="Show this help and exit")
     args = parser.parse_args(argv)
 
@@ -605,8 +629,7 @@ def main(argv):
             continue
         value = parse_time(text)
         if value is None:
-            die("%s needs an ISO 8601 time with a UTC offset, such as 2026-11-18T01:45:00-08:00; got %r"
-                % (flag, text))
+            die("%s needs an ISO 8601 time with a UTC offset, such as 2026-11-18T01:45:00-08:00; got %r" % (flag, text))
         window.append(value)
     if window[0] is not None and window[1] is not None and window[0] > window[1]:
         die("--from is after --to")

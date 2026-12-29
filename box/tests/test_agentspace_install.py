@@ -116,32 +116,34 @@ FNM = "/home/ubuntu/.local/share/fnm/aliases/default/bin"
 TOOLS = [CARGO, LOCAL, FNM]
 TOOLS_JOINED = ":".join(TOOLS)
 
-UBUNTU_DEFAULT = ("/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:"
-                  "/usr/games:/usr/local/games:/snap/bin")
+UBUNTU_DEFAULT = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin"
 # N1, architect's to confirm: the added line ends with a line feed, also in a file whose other
 # lines end in CR LF (N4), since operator.md says only "added at its end".
 DEFAULT_LINE = 'PATH="%s:%s"\n' % (UBUNTU_DEFAULT, TOOLS_JOINED)
 
 INSTALLED_ADDED = "Installed: /etc/environment's PATH holds the ubuntu user's tool folders (added)"
-INSTALLED_THERE = ("Installed: /etc/environment's PATH holds the ubuntu user's tool folders "
-                   "(already there)")
+INSTALLED_THERE = "Installed: /etc/environment's PATH holds the ubuntu user's tool folders (already there)"
 
 
 def refused_message(n):
-    return ("install.sh: line %d of /etc/environment sets PATH to a value that is neither plain "
-            "nor quoted whole; the file is left as it was, so fix that line by hand and run "
-            "agentspace-operator sync again" % n)
+    return (
+        "install.sh: line %d of /etc/environment sets PATH to a value that is neither plain "
+        "nor quoted whole; the file is left as it was, so fix that line by hand and run "
+        "agentspace-operator sync again" % n
+    )
 
 
 # Lines that are not PATH lines and MUST come through byte for byte, a comment that mentions
 # PATH, names that only end or start like PATH, a stray byte and trailing blanks included.
-OTHER_LINES = (b"# A comment that says PATH=\"/must/not/change\"\n"
-               b"LANG=en_US.UTF-8\n"
-               b"\n"
-               b"XPATH=/x/bin\n"
-               b"PATH_EXTRA=/y/bin\n"
-               b"export EDITOR=vi   \n"
-               b"# caf\xe9 \xff\n")
+OTHER_LINES = (
+    b'# A comment that says PATH="/must/not/change"\n'
+    b"LANG=en_US.UTF-8\n"
+    b"\n"
+    b"XPATH=/x/bin\n"
+    b"PATH_EXTRA=/y/bin\n"
+    b"export EDITOR=vi   \n"
+    b"# caf\xe9 \xff\n"
+)
 
 
 def throwaway_warnings(case):
@@ -154,7 +156,6 @@ def throwaway_warnings(case):
 
 
 class InstallBase(unittest.TestCase):
-
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="install-test-")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
@@ -189,8 +190,15 @@ class InstallBase(unittest.TestCase):
         argv = [SCRIPT]
         if not os.access(SCRIPT, os.X_OK):
             argv = ["bash", SCRIPT]
-        r = subprocess.run(argv, env=env, cwd=self.cwd, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            argv,
+            env=env,
+            cwd=self.cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def install_ok(self, expect_line):
@@ -225,7 +233,6 @@ def path_line(value, prefix="", suffix="", eol="\n"):
 
 
 class NoPathLine(InstallBase):
-
     def test_file_without_a_path_line_gets_ubuntus_default_then_the_three_folders(self):
         self.write_env(b"LANG=en_US.UTF-8\n")
         self.install_ok(INSTALLED_ADDED)
@@ -238,8 +245,9 @@ class NoPathLine(InstallBase):
         self.assertEqual(
             last,
             'PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:'
-            '/usr/local/games:/snap/bin:/home/ubuntu/.cargo/bin:/home/ubuntu/.local/bin:'
-            '/home/ubuntu/.local/share/fnm/aliases/default/bin"')
+            "/usr/local/games:/snap/bin:/home/ubuntu/.cargo/bin:/home/ubuntu/.local/bin:"
+            '/home/ubuntu/.local/share/fnm/aliases/default/bin"',
+        )
 
     def test_last_line_without_a_newline_gets_a_line_feed_before_the_added_line(self):
         self.write_env(b"LANG=en_US.UTF-8\nLAST=1")
@@ -289,15 +297,13 @@ class NoPathLine(InstallBase):
 
 
 class ExistingPathLine(InstallBase):
-
     def test_an_existing_path_line_keeps_its_value_and_gains_the_three_folders_in_order(self):
-        self.write_env(b"LANG=en_US.UTF-8\n" + path_line('"/usr/local/bin:/usr/bin"') +
-                       b"LAST=1\n")
+        self.write_env(b"LANG=en_US.UTF-8\n" + path_line('"/usr/local/bin:/usr/bin"') + b"LAST=1\n")
         self.install_ok(INSTALLED_ADDED)
         self.assertEqual(
             self.read_env(),
-            b"LANG=en_US.UTF-8\n" + path_line('"/usr/local/bin:/usr/bin:%s"' % TOOLS_JOINED) +
-            b"LAST=1\n")
+            b"LANG=en_US.UTF-8\n" + path_line('"/usr/local/bin:/usr/bin:%s"' % TOOLS_JOINED) + b"LAST=1\n",
+        )
 
     def test_an_existing_path_line_does_not_get_a_default_line_added(self):
         self.write_env(path_line('"/usr/bin"'))
@@ -307,8 +313,7 @@ class ExistingPathLine(InstallBase):
     def test_a_folder_already_present_is_not_added_again(self):
         self.write_env(path_line('"/usr/bin:%s"' % LOCAL))
         self.install_ok(INSTALLED_ADDED)
-        self.assertEqual(self.read_env(),
-                         path_line('"/usr/bin:%s:%s:%s"' % (LOCAL, CARGO, FNM)))
+        self.assertEqual(self.read_env(), path_line('"/usr/bin:%s:%s:%s"' % (LOCAL, CARGO, FNM)))
 
     def test_a_missing_folder_goes_after_the_value_and_the_others_keep_their_order(self):
         self.write_env(path_line('"/usr/bin:%s"' % CARGO))
@@ -335,8 +340,9 @@ class ExistingPathLine(InstallBase):
         self.install_ok(INSTALLED_THERE)
         after = os.stat(self.envfile)
         self.assertEqual(self.read_env(), data)
-        self.assertEqual((after.st_ino, after.st_mtime_ns, stat.S_IMODE(after.st_mode)),
-                         (before.st_ino, before.st_mtime_ns, 0o640))
+        self.assertEqual(
+            (after.st_ino, after.st_mtime_ns, stat.S_IMODE(after.st_mode)), (before.st_ino, before.st_mtime_ns, 0o640)
+        )
 
     def test_a_second_run_over_an_edited_line_changes_nothing(self):
         self.write_env(OTHER_LINES + path_line('"/usr/bin"'))
@@ -348,17 +354,15 @@ class ExistingPathLine(InstallBase):
     def test_every_other_line_is_left_byte_for_byte_and_in_order(self):
         self.write_env(OTHER_LINES + path_line('"/usr/bin"') + b"TAIL=1\n")
         self.install_ok(INSTALLED_ADDED)
-        self.assertEqual(
-            self.read_env(),
-            OTHER_LINES + path_line('"/usr/bin:%s"' % TOOLS_JOINED) + b"TAIL=1\n")
+        self.assertEqual(self.read_env(), OTHER_LINES + path_line('"/usr/bin:%s"' % TOOLS_JOINED) + b"TAIL=1\n")
 
     def test_every_path_line_gains_the_folders(self):
         self.write_env(path_line('"/usr/bin"') + b"MID=1\n" + path_line("/bin"))
         self.install_ok(INSTALLED_ADDED)
         self.assertEqual(
             self.read_env(),
-            path_line('"/usr/bin:%s"' % TOOLS_JOINED) + b"MID=1\n" +
-            path_line("/bin:%s" % TOOLS_JOINED))
+            path_line('"/usr/bin:%s"' % TOOLS_JOINED) + b"MID=1\n" + path_line("/bin:%s" % TOOLS_JOINED),
+        )
 
     def test_a_plain_value_gains_the_folders_with_no_quotes_added(self):
         self.write_env(path_line("/usr/bin:/bin"))
@@ -373,8 +377,7 @@ class ExistingPathLine(InstallBase):
     def test_export_is_kept_on_a_quoted_value(self):
         self.write_env(path_line('"/usr/bin"', prefix="export "))
         self.install_ok(INSTALLED_ADDED)
-        self.assertEqual(self.read_env(),
-                         path_line('"/usr/bin:%s"' % TOOLS_JOINED, prefix="export "))
+        self.assertEqual(self.read_env(), path_line('"/usr/bin:%s"' % TOOLS_JOINED, prefix="export "))
 
     def test_single_quotes_are_kept_and_the_folders_go_inside_them(self):
         self.write_env(path_line("'/usr/bin'"))
@@ -394,28 +397,23 @@ class ExistingPathLine(InstallBase):
     def test_leading_whitespace_and_export_are_both_kept(self):
         self.write_env(path_line("/usr/bin", prefix="  export "))
         self.install_ok(INSTALLED_ADDED)
-        self.assertEqual(self.read_env(),
-                         path_line("/usr/bin:%s" % TOOLS_JOINED, prefix="  export "))
+        self.assertEqual(self.read_env(), path_line("/usr/bin:%s" % TOOLS_JOINED, prefix="  export "))
 
     def test_a_trailing_comment_after_a_quoted_value_is_kept_with_its_blanks(self):
         self.write_env(path_line('"/usr/bin"', suffix="   # the system's own"))
         self.install_ok(INSTALLED_ADDED)
-        self.assertEqual(
-            self.read_env(),
-            path_line('"/usr/bin:%s"' % TOOLS_JOINED, suffix="   # the system's own"))
+        self.assertEqual(self.read_env(), path_line('"/usr/bin:%s"' % TOOLS_JOINED, suffix="   # the system's own"))
 
     def test_a_trailing_comment_after_a_plain_value_is_kept_with_its_blanks(self):
         self.write_env(path_line("/usr/bin", suffix=" \t# a note"))
         self.install_ok(INSTALLED_ADDED)
-        self.assertEqual(self.read_env(),
-                         path_line("/usr/bin:%s" % TOOLS_JOINED, suffix=" \t# a note"))
+        self.assertEqual(self.read_env(), path_line("/usr/bin:%s" % TOOLS_JOINED, suffix=" \t# a note"))
 
     def test_a_quote_character_inside_the_comment_does_not_refuse_the_line(self):
         # The value is what comes before the first #, so the apostrophe is not in it.
         self.write_env(path_line("/usr/bin", suffix="  # it's mine"))
         self.install_ok(INSTALLED_ADDED)
-        self.assertEqual(self.read_env(),
-                         path_line("/usr/bin:%s" % TOOLS_JOINED, suffix="  # it's mine"))
+        self.assertEqual(self.read_env(), path_line("/usr/bin:%s" % TOOLS_JOINED, suffix="  # it's mine"))
 
     def test_a_line_holding_every_folder_with_a_comment_is_not_changed(self):
         data = path_line('"/usr/bin:%s"' % TOOLS_JOINED, suffix="  # all there")
@@ -424,13 +422,12 @@ class ExistingPathLine(InstallBase):
         self.assertEqual(self.read_env(), data)
 
     def test_a_cr_line_ending_is_kept_after_a_quoted_value(self):
-        self.write_env(b"LANG=en_US.UTF-8\r\n" + path_line('"/usr/bin"', eol="\r\n") +
-                       b"LAST=1\r\n")
+        self.write_env(b"LANG=en_US.UTF-8\r\n" + path_line('"/usr/bin"', eol="\r\n") + b"LAST=1\r\n")
         self.install_ok(INSTALLED_ADDED)
         self.assertEqual(
             self.read_env(),
-            b"LANG=en_US.UTF-8\r\n" + path_line('"/usr/bin:%s"' % TOOLS_JOINED, eol="\r\n") +
-            b"LAST=1\r\n")
+            b"LANG=en_US.UTF-8\r\n" + path_line('"/usr/bin:%s"' % TOOLS_JOINED, eol="\r\n") + b"LAST=1\r\n",
+        )
 
     def test_a_cr_line_ending_is_kept_after_a_plain_value_and_is_not_read_as_part_of_it(self):
         self.write_env(path_line("/usr/bin", eol="\r\n"))
@@ -440,8 +437,7 @@ class ExistingPathLine(InstallBase):
     def test_a_cr_line_ending_is_kept_after_a_comment(self):
         self.write_env(path_line('"/usr/bin"', suffix=" # c", eol="\r\n"))
         self.install_ok(INSTALLED_ADDED)
-        self.assertEqual(self.read_env(),
-                         path_line('"/usr/bin:%s"' % TOOLS_JOINED, suffix=" # c", eol="\r\n"))
+        self.assertEqual(self.read_env(), path_line('"/usr/bin:%s"' % TOOLS_JOINED, suffix=" # c", eol="\r\n"))
 
     def test_a_cr_line_holding_every_folder_is_not_changed(self):
         data = path_line('"/usr/bin:%s"' % TOOLS_JOINED, eol="\r\n")
@@ -459,8 +455,7 @@ class ExistingPathLine(InstallBase):
         # N2, architect's to confirm: the line keeps its ending, which is none.
         self.write_env(b"LANG=en_US.UTF-8\n" + path_line('"/usr/bin"', eol=""))
         self.install_ok(INSTALLED_ADDED)
-        self.assertEqual(self.read_env(),
-                         b"LANG=en_US.UTF-8\n" + path_line('"/usr/bin:%s"' % TOOLS_JOINED, eol=""))
+        self.assertEqual(self.read_env(), b"LANG=en_US.UTF-8\n" + path_line('"/usr/bin:%s"' % TOOLS_JOINED, eol=""))
 
     def test_the_changed_file_is_mode_0644_and_nothing_is_left_beside_it(self):
         self.write_env(path_line('"/usr/bin"'), mode=0o600)
@@ -473,8 +468,7 @@ class RefusedValue(InstallBase):
     """A PATH value neither plain nor quoted whole fails the install with the file as it was."""
 
     def refuse(self, value, prefix="", suffix=""):
-        self.write_env(b"LANG=en_US.UTF-8\n" + path_line(value, prefix=prefix, suffix=suffix) +
-                       b"LAST=1\n")
+        self.write_env(b"LANG=en_US.UTF-8\n" + path_line(value, prefix=prefix, suffix=suffix) + b"LAST=1\n")
         self.install_refused(2)
 
     def test_a_quote_that_is_never_closed_is_refused(self):
@@ -493,7 +487,7 @@ class RefusedValue(InstallBase):
         self.refuse('"/usr/bin":"/bin"')
 
     def test_a_quote_character_inside_a_quoted_value_is_refused(self):
-        self.refuse("\"/usr/b'in\"")
+        self.refuse('"/usr/b\'in"')
 
     def test_a_refused_value_with_export_is_refused(self):
         self.refuse('"/usr/bin', prefix="export ")
@@ -532,7 +526,6 @@ class RefusedValue(InstallBase):
 
 
 class NothingElse(InstallBase):
-
     def snapshot(self):
         tree = []
         for d, dirs, files in os.walk(self.root):
@@ -592,8 +585,7 @@ class NothingElse(InstallBase):
         self.assertTrue(out.startswith("Installed: "))
 
 
-CA_MISSING = ("install.sh: agentspace_ca.pub is missing; run agentspace-operator sync, which "
-              "sends it")
+CA_MISSING = "install.sh: agentspace_ca.pub is missing; run agentspace-operator sync, which sends it"
 
 
 class WithNoSeam(unittest.TestCase):
@@ -620,20 +612,29 @@ class WithNoSeam(unittest.TestCase):
         copy = os.path.join(folder, "install.sh")
         shutil.copyfile(SCRIPT, copy)
         # The guard that keeps the real /etc out of reach: the script's folder has no CA key.
-        self.assertFalse(os.path.exists(os.path.join(folder, "agentspace_ca.pub")),
-                         "the folder MUST hold no CA key")
+        self.assertFalse(os.path.exists(os.path.join(folder, "agentspace_ca.pub")), "the folder MUST hold no CA key")
         self.assertEqual(os.listdir(folder), ["install.sh"])
         # The warnings file's seam alone is set, to a throwaway path outside the tree, so the run
         # never reaches /var/lib (D138 S1); it is emptied before the CA check, as the first action.
         warnings = throwaway_warnings(self)
-        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": home, "TMPDIR": tmp, "LC_ALL": "C",
-               "AGENTSPACE_INSTALL_WARNINGS": warnings}
-        before = sorted(os.path.relpath(os.path.join(d, f), root)
-                        for d, _, files in os.walk(root) for f in files)
-        r = subprocess.run(["bash", copy], env=env, cwd=root, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
-        after = sorted(os.path.relpath(os.path.join(d, f), root)
-                       for d, _, files in os.walk(root) for f in files)
+        env = {
+            "PATH": "/usr/local/bin:/usr/bin:/bin",
+            "HOME": home,
+            "TMPDIR": tmp,
+            "LC_ALL": "C",
+            "AGENTSPACE_INSTALL_WARNINGS": warnings,
+        }
+        before = sorted(os.path.relpath(os.path.join(d, f), root) for d, _, files in os.walk(root) for f in files)
+        r = subprocess.run(
+            ["bash", copy],
+            env=env,
+            cwd=root,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
+        after = sorted(os.path.relpath(os.path.join(d, f), root) for d, _, files in os.walk(root) for f in files)
         self.assertEqual(r.stderr.decode("utf-8", "replace").splitlines(), [CA_MISSING], "stderr")
         self.assertEqual(r.stdout, b"", "stdout")
         self.assertEqual(r.returncode, 1, "exit code")
@@ -642,8 +643,10 @@ class WithNoSeam(unittest.TestCase):
             self.assertEqual(fh.read(), b"", "the warnings file MUST be made empty")
 
 
-CA_REFUSED = ("install.sh: agentspace_ca.pub is not one ssh-ed25519 key on one line; run "
-              "agentspace-operator sync, which sends the CA's key alone")
+CA_REFUSED = (
+    "install.sh: agentspace_ca.pub is not one ssh-ed25519 key on one line; run "
+    "agentspace-operator sync, which sends the CA's key alone"
+)
 
 
 def keygen(case, folder, name, kind, comment="a comment"):
@@ -654,8 +657,7 @@ def keygen(case, folder, name, kind, comment="a comment"):
     args = ["ssh-keygen", "-q", "-t", kind, "-N", "", "-C", comment, "-f", path]
     if kind == "rsa":
         args[4:4] = ["-b", "2048"]
-    r = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, timeout=60)
+    r = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
     case.assertEqual(r.returncode, 0, "ssh-keygen MUST make the throwaway key")
     return path
 
@@ -697,8 +699,13 @@ class CaCheck(unittest.TestCase):
         shutil.copyfile(SCRIPT, self.copy)
         self.warnings = throwaway_warnings(self)
         private = keygen(self, self.keys, "ca", "ed25519")
-        r = subprocess.run(["ssh-keygen", "-y", "-f", private], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            ["ssh-keygen", "-y", "-f", private],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         self.assertEqual(r.returncode, 0)
         kind, blob = key_words(r.stdout.decode())
         # The derived line, as `ssh-keygen -y` prints it with its comment dropped.
@@ -723,9 +730,15 @@ class CaCheck(unittest.TestCase):
         }
 
     def run_check(self):
-        r = subprocess.run(["bash", self.copy], env=self.env(), cwd=self.elsewhere,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            ["bash", self.copy],
+            env=self.env(),
+            cwd=self.elsewhere,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def assert_refused(self, data, message=CA_REFUSED):
@@ -864,8 +877,10 @@ class CaCheck(unittest.TestCase):
             with open(os.path.join(name, "marker"), "wb") as fh:
                 fh.write(b"a marker\n")
         os.makedirs(os.path.dirname(self.warnings), exist_ok=True)
-        for data, want in ((self.derived + b"\n", (0, "", [])),
-                           (self.derived + b"\n" + self.other + b"\n", (1, "", [CA_REFUSED]))):
+        for data, want in (
+            (self.derived + b"\n", (0, "", [])),
+            (self.derived + b"\n" + self.other + b"\n", (1, "", [CA_REFUSED])),
+        ):
             self.write_ca(data)
             with open(self.warnings, "wb") as fh:
                 fh.write(b"an old warning\n")
@@ -908,19 +923,21 @@ def cw_url(arch):
 
 
 def cw_installed(state):
-    return ("Installed: CloudWatch agent %s sends memory and disk to CWAgent every 60 seconds (%s)"
-            % (CW_VERSION, state))
+    return "Installed: CloudWatch agent %s sends memory and disk to CWAgent every 60 seconds (%s)" % (CW_VERSION, state)
 
 
 def cw_warning(reason):
-    return ("install.sh: warning: the CloudWatch agent was not set up: %s; memory is not "
-            "reported, the host is usable, and the next sync tries again" % reason)
+    return (
+        "install.sh: warning: the CloudWatch agent was not set up: %s; memory is not "
+        "reported, the host is usable, and the next sync tries again" % reason
+    )
 
 
 def cw_mismatch(arch, actual):
-    return cw_warning("amazon-cloudwatch-agent.deb from %s has SHA-256 %s, not the pinned %s; it "
-                      "was removed and nothing was installed"
-                      % (cw_url(arch), actual, CW_SHA256[arch]))
+    return cw_warning(
+        "amazon-cloudwatch-agent.deb from %s has SHA-256 %s, not the pinned %s; it "
+        "was removed and nothing was installed" % (cw_url(arch), actual, CW_SHA256[arch])
+    )
 
 
 # The calls, as the stand-ins record them: the program's name, then each argument.
@@ -935,8 +952,20 @@ CHECK_AFTER = [CALL_QUERY, CALL_ENABLED, CALL_ACTIVE]
 
 
 def call_curl(deb, url):
-    return ("curl", "-fsSL", "--proto", "=https", "--tlsv1.2", "--connect-timeout", "20",
-            "--max-time", "600", "-o", deb, url)
+    return (
+        "curl",
+        "-fsSL",
+        "--proto",
+        "=https",
+        "--tlsv1.2",
+        "--connect-timeout",
+        "20",
+        "--max-time",
+        "600",
+        "-o",
+        deb,
+        url,
+    )
 
 
 def call_sha(deb):
@@ -944,13 +973,30 @@ def call_sha(deb):
 
 
 def call_apt(deb):
-    return ("apt-get", "DEBIAN_FRONTEND=noninteractive", "install", "-y", "-q",
-            "--allow-downgrades", "-o", "DPkg::Lock::Timeout=300", deb)
+    return (
+        "apt-get",
+        "DEBIAN_FRONTEND=noninteractive",
+        "install",
+        "-y",
+        "-q",
+        "--allow-downgrades",
+        "-o",
+        "DPkg::Lock::Timeout=300",
+        deb,
+    )
 
 
 def call_ctl(system):
-    return ("amazon-cloudwatch-agent-ctl", "-a", "fetch-config", "-m", "ec2", "-c",
-            "file:" + os.path.join(system, "cloudwatch-agent.json"), "-s")
+    return (
+        "amazon-cloudwatch-agent-ctl",
+        "-a",
+        "fetch-config",
+        "-m",
+        "ec2",
+        "-c",
+        "file:" + os.path.join(system, "cloudwatch-agent.json"),
+        "-s",
+    )
 
 
 def calls_apply(system):
@@ -959,8 +1005,9 @@ def calls_apply(system):
     return [("timeout", "-k", "10", "120") + call_ctl(system), call_ctl(system)]
 
 
-CTL_TIMED_OUT = ("amazon-cloudwatch-agent-ctl did not finish applying cloudwatch-agent.json within "
-                 "120 seconds and was stopped")
+CTL_TIMED_OUT = (
+    "amazon-cloudwatch-agent-ctl did not finish applying cloudwatch-agent.json within 120 seconds and was stopped"
+)
 
 
 # The stand-ins. Each appends its call to `calls` in its own folder and answers from files there,
@@ -1159,8 +1206,15 @@ class CloudWatchBase(unittest.TestCase):
             "AGENTSPACE_CLOUDWATCH_RECORD": self.record,
             "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
         }
-        r = subprocess.run(["bash", self.script], env=env, cwd=self.cwd, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            ["bash", self.script],
+            env=env,
+            cwd=self.cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def step(self):
@@ -1175,13 +1229,20 @@ class CloudWatchBase(unittest.TestCase):
         self.assertEqual(len(curls), 1, "One curl call")
         deb = curls[0][curls[0].index("-o") + 1]
         self.assertEqual(os.path.basename(deb), "amazon-cloudwatch-agent.deb")
-        self.assertEqual(os.path.dirname(os.path.dirname(deb)), self.tmp,
-                         "The download MUST be in a folder mktemp -d made in the temp folder")
+        self.assertEqual(
+            os.path.dirname(os.path.dirname(deb)),
+            self.tmp,
+            "The download MUST be in a folder mktemp -d made in the temp folder",
+        )
         return deb
 
     def fresh_calls(self, arch, deb):
-        return (READINGS + [CALL_ARCH, call_curl(deb, cw_url(arch)), call_sha(deb), call_apt(deb)]
-                + calls_apply(self.system) + CHECK_AFTER)
+        return (
+            READINGS
+            + [CALL_ARCH, call_curl(deb, cw_url(arch)), call_sha(deb), call_apt(deb)]
+            + calls_apply(self.system)
+            + CHECK_AFTER
+        )
 
     def read_record(self):
         with open(self.record, "rb") as fh:
@@ -1231,8 +1292,7 @@ class CloudWatchFresh(CloudWatchBase):
     def test_the_unit_is_enabled_and_active_after_the_apply(self):
         # Plant: L-NOS (without -s the ctl stand-in, as the real ctl, starts nothing).
         self.step()
-        self.assertEqual(sorted(n for n in os.listdir(self.stubs) if n in ("enabled", "active")),
-                         ["active", "enabled"])
+        self.assertEqual(sorted(n for n in os.listdir(self.stubs) if n in ("enabled", "active")), ["active", "enabled"])
 
     def test_the_download_and_its_folder_are_removed_after_success(self):
         # Plant: L-KEEP.
@@ -1242,20 +1302,29 @@ class CloudWatchFresh(CloudWatchBase):
     def test_nothing_is_written_but_the_record(self):
         # Plant: L-SEAM (a run that went on past the step would fail at the CA check).
         self.step()
-        written = sorted(os.path.relpath(os.path.join(d, f), self.root)
-                         for d, _, files in os.walk(self.root) for f in files
-                         if not d.startswith(self.stubs))
-        self.assertEqual(written, [os.path.join("etc", "agentspace", "cloudwatch-agent.json"),
-                                   os.path.join("system", "cloudwatch-agent.json"),
-                                   os.path.join("system", "install.sh")])
+        written = sorted(
+            os.path.relpath(os.path.join(d, f), self.root)
+            for d, _, files in os.walk(self.root)
+            for f in files
+            if not d.startswith(self.stubs)
+        )
+        self.assertEqual(
+            written,
+            [
+                os.path.join("etc", "agentspace", "cloudwatch-agent.json"),
+                os.path.join("system", "cloudwatch-agent.json"),
+                os.path.join("system", "install.sh"),
+            ],
+        )
 
     def test_an_architecture_with_no_pinned_package_is_warned_and_fetches_nothing(self):
         # Plants: L-EXIT, L-STREAM.
         self.set_arch("armhf")
         out, err = self.step()
-        self.assertEqual((out, err.splitlines(), self.calls()),
-                         ("", [cw_warning("no pinned package for architecture armhf")],
-                          READINGS + [CALL_ARCH]))
+        self.assertEqual(
+            (out, err.splitlines(), self.calls()),
+            ("", [cw_warning("no pinned package for architecture armhf")], READINGS + [CALL_ARCH]),
+        )
 
 
 class CloudWatchHashRefused(CloudWatchBase):
@@ -1271,8 +1340,7 @@ class CloudWatchHashRefused(CloudWatchBase):
         # Plants: L-HASH, L-ORDER.
         self.step()
         deb = self.downloaded()
-        self.assertEqual(self.calls(),
-                         READINGS + [CALL_ARCH, call_curl(deb, cw_url("arm64")), call_sha(deb)])
+        self.assertEqual(self.calls(), READINGS + [CALL_ARCH, call_curl(deb, cw_url("arm64")), call_sha(deb)])
 
     def test_the_warning_is_d103s_refusal_alone_on_stderr(self):
         # Plants: L-HASH, L-STREAM.
@@ -1298,8 +1366,7 @@ class CloudWatchHashRefused(CloudWatchBase):
         # Plant: L-ARCH (an arm64 host given the amd64 package's hash).
         self.set_arch("arm64", sha256=CW_SHA256["amd64"])
         out, err = self.step()
-        self.assertEqual((out, err.splitlines()),
-                         ("", [cw_mismatch("arm64", CW_SHA256["amd64"])]))
+        self.assertEqual((out, err.splitlines()), ("", [cw_mismatch("arm64", CW_SHA256["amd64"])]))
 
     def test_a_hash_in_capitals_is_refused(self):
         # Plant: L-HASH (sha256sum prints lower case; the pin is compared exactly).
@@ -1335,7 +1402,6 @@ class CloudWatchAlreadyThere(CloudWatchBase):
         self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
 
 
-
 class CloudWatchConfigApplied(CloudWatchBase):
     """The pinned version installed, but the config not as recorded or the unit not running:
     applied again, with no download and no install."""
@@ -1363,22 +1429,25 @@ class CloudWatchConfigApplied(CloudWatchBase):
         # Plant: L-CONFIG.
         os.remove(self.record)
         out, err = self.step()
-        self.assertEqual((out.splitlines(), err, self.calls()),
-                         ([cw_installed("config applied")], "", self.applied_calls()))
+        self.assertEqual(
+            (out.splitlines(), err, self.calls()), ([cw_installed("config applied")], "", self.applied_calls())
+        )
 
     def test_a_stopped_unit_is_applied_again(self):
         # Plant: L-STOPPED (the unit's state not acted on).
         self.set_running(enabled=True, active=False)
         out, err = self.step()
-        self.assertEqual((out.splitlines(), err, self.calls()),
-                         ([cw_installed("config applied")], "", self.applied_calls()))
+        self.assertEqual(
+            (out.splitlines(), err, self.calls()), ([cw_installed("config applied")], "", self.applied_calls())
+        )
 
     def test_a_disabled_unit_is_applied_again(self):
         # Plant: L-STOPPED.
         self.set_running(enabled=False, active=True)
         out, err = self.step()
-        self.assertEqual((out.splitlines(), err, self.calls()),
-                         ([cw_installed("config applied")], "", self.applied_calls()))
+        self.assertEqual(
+            (out.splitlines(), err, self.calls()), ([cw_installed("config applied")], "", self.applied_calls())
+        )
 
 
 class CloudWatchOtherVersion(CloudWatchBase):
@@ -1390,8 +1459,10 @@ class CloudWatchOtherVersion(CloudWatchBase):
         self.set_record(self.config)
         self.set_running()
         out, err = self.step()
-        self.assertEqual((out.splitlines(), err, self.calls()),
-                         ([cw_installed(state)], "", self.fresh_calls("arm64", self.downloaded())))
+        self.assertEqual(
+            (out.splitlines(), err, self.calls()),
+            ([cw_installed(state)], "", self.fresh_calls("arm64", self.downloaded())),
+        )
 
     def test_an_older_version_is_replaced(self):
         # Plant: L-OTHER.
@@ -1423,9 +1494,14 @@ class CloudWatchFailures(CloudWatchBase):
         self.stub_file("curl-exit", "22\n")
         got = self.outcome()
         deb = self.downloaded()
-        self.assertEqual(got, ("", [cw_warning("%s could not be downloaded (curl exited 22)"
-                                               % cw_url("arm64"))],
-                               READINGS + [CALL_ARCH, call_curl(deb, cw_url("arm64"))]))
+        self.assertEqual(
+            got,
+            (
+                "",
+                [cw_warning("%s could not be downloaded (curl exited 22)" % cw_url("arm64"))],
+                READINGS + [CALL_ARCH, call_curl(deb, cw_url("arm64"))],
+            ),
+        )
 
     def test_a_download_that_fails_leaves_no_folder(self):
         # Plant: L-KEEP.
@@ -1438,10 +1514,14 @@ class CloudWatchFailures(CloudWatchBase):
         self.stub_file("apt-exit", "100\n")
         got = self.outcome()
         deb = self.downloaded()
-        self.assertEqual(got, ("", [cw_warning("apt-get exited 100 installing "
-                                               "amazon-cloudwatch-agent %s" % CW_VERSION)],
-                               READINGS + [CALL_ARCH, call_curl(deb, cw_url("arm64")),
-                                           call_sha(deb), call_apt(deb)]))
+        self.assertEqual(
+            got,
+            (
+                "",
+                [cw_warning("apt-get exited 100 installing amazon-cloudwatch-agent %s" % CW_VERSION)],
+                READINGS + [CALL_ARCH, call_curl(deb, cw_url("arm64")), call_sha(deb), call_apt(deb)],
+            ),
+        )
 
     def test_an_apt_get_that_fails_leaves_no_folder(self):
         # Plant: L-KEEP.
@@ -1454,10 +1534,14 @@ class CloudWatchFailures(CloudWatchBase):
         self.set_already_there()
         os.remove(self.record)
         self.stub_file("ctl-exit", "1\n")
-        self.assertEqual(self.outcome(),
-                         ("", [cw_warning("amazon-cloudwatch-agent-ctl exited 1 applying "
-                                          "cloudwatch-agent.json")],
-                          READINGS + calls_apply(self.system)))
+        self.assertEqual(
+            self.outcome(),
+            (
+                "",
+                [cw_warning("amazon-cloudwatch-agent-ctl exited 1 applying cloudwatch-agent.json")],
+                READINGS + calls_apply(self.system),
+            ),
+        )
 
     def test_a_ctl_that_outlasts_the_limit_is_warned_as_stopped(self):
         # Plants: L-CTLWAIT, L-CTLSECS, L-NOKILL, L-CTLREASON, L-EXIT. The timeout stand-in
@@ -1465,8 +1549,7 @@ class CloudWatchFailures(CloudWatchBase):
         self.set_already_there()
         os.remove(self.record)
         self.stub_file("timeout-exit", "124\n")
-        self.assertEqual(self.outcome(),
-                         ("", [cw_warning(CTL_TIMED_OUT)], READINGS + calls_apply(self.system)))
+        self.assertEqual(self.outcome(), ("", [cw_warning(CTL_TIMED_OUT)], READINGS + calls_apply(self.system)))
 
     def test_a_ctl_killed_at_the_limit_is_warned_as_stopped(self):
         # Plants: L-CTLWAIT, L-NOKILL, L-CTLREASON. 137 is a program killed by SIGKILL, as
@@ -1474,8 +1557,7 @@ class CloudWatchFailures(CloudWatchBase):
         self.set_already_there()
         os.remove(self.record)
         self.stub_file("timeout-exit", "137\n")
-        self.assertEqual(self.outcome(),
-                         ("", [cw_warning(CTL_TIMED_OUT)], READINGS + calls_apply(self.system)))
+        self.assertEqual(self.outcome(), ("", [cw_warning(CTL_TIMED_OUT)], READINGS + calls_apply(self.system)))
 
     def test_a_ctl_that_outlasts_the_limit_leaves_the_record_unwritten(self):
         # Plants: L-CTLWAIT, L-RECORD.
@@ -1508,10 +1590,14 @@ class CloudWatchFailures(CloudWatchBase):
         # Plant: L-MKTEMP (mktemp's status not checked, so the step goes on to fetch into no
         # folder). TMPDIR names a folder that is not there, so mktemp -d exits 1.
         self.tmpdir = os.path.join(self.root, "no-such-folder")
-        self.assertEqual(self.outcome(),
-                         ("", [cw_warning("%s could not be downloaded (mktemp exited 1)"
-                                          % cw_url("arm64"))],
-                          READINGS + [CALL_ARCH]))
+        self.assertEqual(
+            self.outcome(),
+            (
+                "",
+                [cw_warning("%s could not be downloaded (mktemp exited 1)" % cw_url("arm64"))],
+                READINGS + [CALL_ARCH],
+            ),
+        )
 
     def test_a_record_that_cannot_be_written_is_warned(self):
         # Plant: L-RECORD-RC (install's status not checked, so the step reports installed with no
@@ -1522,29 +1608,52 @@ class CloudWatchFailures(CloudWatchBase):
         self.record = os.path.join(blocker, "agentspace", "cloudwatch-agent.json")
         got = self.outcome()
         deb = self.downloaded()
-        self.assertEqual(got, ("", [cw_warning("/etc/agentspace/cloudwatch-agent.json could not "
-                                               "be written (install exited 1)")],
-                               self.fresh_calls("arm64", deb)[:-3]))
+        self.assertEqual(
+            got,
+            (
+                "",
+                [cw_warning("/etc/agentspace/cloudwatch-agent.json could not be written (install exited 1)")],
+                self.fresh_calls("arm64", deb)[:-3],
+            ),
+        )
 
     def test_a_package_not_as_pinned_after_the_install_is_warned(self):
         # Plants: L-CHECK (no check after the install), L-EXIT.
         self.stub_file("apt-installs", "1.300074.0b1-1\n")
         got = self.outcome()
         deb = self.downloaded()
-        self.assertEqual(got, ("", [cw_warning("after the install, amazon-cloudwatch-agent is "
-                                               "'install ok installed 1.300074.0b1-1' where "
-                                               "'install ok installed %s' was expected"
-                                               % CW_DEB_VERSION)],
-                               self.fresh_calls("arm64", deb)[:-2]))
+        self.assertEqual(
+            got,
+            (
+                "",
+                [
+                    cw_warning(
+                        "after the install, amazon-cloudwatch-agent is "
+                        "'install ok installed 1.300074.0b1-1' where "
+                        "'install ok installed %s' was expected" % CW_DEB_VERSION
+                    )
+                ],
+                self.fresh_calls("arm64", deb)[:-2],
+            ),
+        )
 
     def test_a_unit_not_running_after_the_apply_is_warned(self):
         # Plants: L-CHECK, L-EXIT.
         self.stub_file("ctl-no-start", "")
         got = self.outcome()
         deb = self.downloaded()
-        self.assertEqual(got, ("", [cw_warning("after the install, %s is 'disabled inactive' "
-                                               "where 'enabled active' was expected" % CW_UNIT)],
-                               self.fresh_calls("arm64", deb)))
+        self.assertEqual(
+            got,
+            (
+                "",
+                [
+                    cw_warning(
+                        "after the install, %s is 'disabled inactive' where 'enabled active' was expected" % CW_UNIT
+                    )
+                ],
+                self.fresh_calls("arm64", deb),
+            ),
+        )
 
 
 class CloudWatchSeam(CloudWatchBase):
@@ -1570,9 +1679,17 @@ class CloudWatchSeam(CloudWatchBase):
         code, out, err = self.run_step(only="nosuchstep")
         self.assertEqual(
             (code, out, err.splitlines(), self.calls()),
-            (1, "", ["install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the "
-                     "ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, "
-                     "codex, disk and journal"], []))
+            (
+                1,
+                "",
+                [
+                    "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the "
+                    "ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, "
+                    "codex, disk and journal"
+                ],
+                [],
+            ),
+        )
 
 
 def script_text():
@@ -1595,7 +1712,7 @@ def timeouts_on_package_tools(text):
         words = re.split(r"[\s;&|()<>`'\"$]+", line)
         if "timeout" not in words:
             continue
-        if any(w in PACKAGE_TOOLS for w in words[words.index("timeout") + 1:]):
+        if any(w in PACKAGE_TOOLS for w in words[words.index("timeout") + 1 :]):
             found.append(line.strip())
     return found
 
@@ -1632,12 +1749,16 @@ def operator_table(section):
 def script_pins(text):
     """install.sh's five pins, each of which MUST be assigned exactly once."""
     pins = {}
-    for name in ("cloudwatch_version", "cloudwatch_deb_version", "cloudwatch_base",
-                 "cloudwatch_sha256_arm64", "cloudwatch_sha256_amd64"):
+    for name in (
+        "cloudwatch_version",
+        "cloudwatch_deb_version",
+        "cloudwatch_base",
+        "cloudwatch_sha256_arm64",
+        "cloudwatch_sha256_amd64",
+    ):
         found = re.findall(r"^\s*%s=(.*)$" % name, text, re.M)
         if len(found) != 1:
-            raise AssertionError("%s MUST be assigned exactly once, not %d times"
-                                 % (name, len(found)))
+            raise AssertionError("%s MUST be assigned exactly once, not %d times" % (name, len(found)))
         pins[name] = found[0]
     return pins
 
@@ -1647,14 +1768,15 @@ def pins_match_table(pins, table):
     why not."""
     version, deb_version, rows = table
     for what, value, shape in (
-            ("version", pins["cloudwatch_version"], VERSION_SHAPE),
-            ("Debian version", pins["cloudwatch_deb_version"], DEB_VERSION_SHAPE),
-            ("arm64 hash", pins["cloudwatch_sha256_arm64"], HASH_SHAPE),
-            ("amd64 hash", pins["cloudwatch_sha256_amd64"], HASH_SHAPE),
-            ("page's version", version, VERSION_SHAPE),
-            ("page's Debian version", deb_version, DEB_VERSION_SHAPE),
-            ("page's arm64 hash", rows["arm64"][1], HASH_SHAPE),
-            ("page's amd64 hash", rows["amd64"][1], HASH_SHAPE)):
+        ("version", pins["cloudwatch_version"], VERSION_SHAPE),
+        ("Debian version", pins["cloudwatch_deb_version"], DEB_VERSION_SHAPE),
+        ("arm64 hash", pins["cloudwatch_sha256_arm64"], HASH_SHAPE),
+        ("amd64 hash", pins["cloudwatch_sha256_amd64"], HASH_SHAPE),
+        ("page's version", version, VERSION_SHAPE),
+        ("page's Debian version", deb_version, DEB_VERSION_SHAPE),
+        ("page's arm64 hash", rows["arm64"][1], HASH_SHAPE),
+        ("page's amd64 hash", rows["amd64"][1], HASH_SHAPE),
+    ):
         if not shape.match(value):
             return "The %s %r is not the shape %s" % (what, value, shape.pattern)
     if pins["cloudwatch_version"] != version:
@@ -1663,7 +1785,10 @@ def pins_match_table(pins, table):
         return "The Debian version differs from the page's"
     for arch in ("arm64", "amd64"):
         url = "%s/ubuntu/%s/%s/amazon-cloudwatch-agent.deb" % (
-            pins["cloudwatch_base"], arch, pins["cloudwatch_version"])
+            pins["cloudwatch_base"],
+            arch,
+            pins["cloudwatch_version"],
+        )
         if rows[arch][0] != url:
             return "The %s URL differs from the page's" % arch
         if pins["cloudwatch_sha256_" + arch] != rows[arch][1]:
@@ -1704,18 +1829,20 @@ class CloudWatchScript(unittest.TestCase):
 
     def test_the_pins_are_operator_mds_table(self):
         # Plant: L-PIN.
-        self.assertIsNone(pins_match_table(script_pins(script_text()),
-                                           operator_table(operator_section(SECTION))))
+        self.assertIsNone(pins_match_table(script_pins(script_text()), operator_table(operator_section(SECTION))))
 
     def test_the_pins_are_d121s(self):
         # Plant: L-PIN-SCRIPT (a hash in install.sh one digit off, the page left as it is).
-        self.assertEqual(script_pins(script_text()), {
-            "cloudwatch_version": CW_VERSION,
-            "cloudwatch_deb_version": CW_DEB_VERSION,
-            "cloudwatch_base": CW_BASE,
-            "cloudwatch_sha256_arm64": CW_SHA256["arm64"],
-            "cloudwatch_sha256_amd64": CW_SHA256["amd64"],
-        })
+        self.assertEqual(
+            script_pins(script_text()),
+            {
+                "cloudwatch_version": CW_VERSION,
+                "cloudwatch_deb_version": CW_DEB_VERSION,
+                "cloudwatch_base": CW_BASE,
+                "cloudwatch_sha256_arm64": CW_SHA256["arm64"],
+                "cloudwatch_sha256_amd64": CW_SHA256["amd64"],
+            },
+        )
 
     def test_the_pin_check_refuses_planted_values(self):
         # Proof of the checker: each planted value, a shape or an equality broken, is refused.
@@ -1748,8 +1875,7 @@ class CloudWatchScript(unittest.TestCase):
             self.assertIsNone(VERSION_SHAPE.match(bad), bad)
         for bad in (CW_VERSION, CW_DEB_VERSION + "-"):
             self.assertIsNone(DEB_VERSION_SHAPE.match(bad), bad)
-        for bad in (CW_SHA256["arm64"].upper(), CW_SHA256["arm64"][:-1],
-                    CW_SHA256["arm64"] + "0", "g" * 64):
+        for bad in (CW_SHA256["arm64"].upper(), CW_SHA256["arm64"][:-1], CW_SHA256["arm64"] + "0", "g" * 64):
             self.assertIsNone(HASH_SHAPE.match(bad), bad)
 
     def test_the_config_file_is_operator_mds_block_byte_for_byte(self):
@@ -1762,19 +1888,21 @@ class CloudWatchScript(unittest.TestCase):
         # Plant: L-JSON. Written from D120 and C-CONFIG, apart from operator.md's block.
         with open(CW_CONFIG, "rb") as fh:
             data = fh.read()
-        self.assertEqual(json.loads(data.decode("utf-8")), {
-            "agent": {"metrics_collection_interval": 60},
-            "metrics": {
-                "namespace": "CWAgent",
-                "append_dimensions": {"InstanceId": "${aws:InstanceId}"},
-                "metrics_collected": {
-                    "mem": {"measurement": ["mem_used_percent"]},
-                    "swap": {"measurement": ["swap_used_percent"]},
-                    "disk": {"resources": ["/"], "measurement": ["used_percent"],
-                             "drop_device": True},
+        self.assertEqual(
+            json.loads(data.decode("utf-8")),
+            {
+                "agent": {"metrics_collection_interval": 60},
+                "metrics": {
+                    "namespace": "CWAgent",
+                    "append_dimensions": {"InstanceId": "${aws:InstanceId}"},
+                    "metrics_collected": {
+                        "mem": {"measurement": ["mem_used_percent"]},
+                        "swap": {"measurement": ["swap_used_percent"]},
+                        "disk": {"resources": ["/"], "measurement": ["used_percent"], "drop_device": True},
+                    },
                 },
             },
-        })
+        )
 
     def test_the_step_runs_after_the_ssh_steps_and_before_the_patch_run(self):
         # Plant: L-PLACE.
@@ -1787,8 +1915,9 @@ class CloudWatchScript(unittest.TestCase):
         self.assertEqual(len(ssh_calls), 1, "One call of the SSH steps on the host's path, unindented")
         last_ssh = ssh_calls[0]
         patch = lines.index("if [ -e /run/agentspace/patched ]; then")
-        self.assertTrue(last_ssh < calls[0] < patch,
-                        "The step MUST come after the SSH steps' last line and before the patch run")
+        self.assertTrue(
+            last_ssh < calls[0] < patch, "The step MUST come after the SSH steps' last line and before the patch run"
+        )
 
     def test_the_step_is_run_so_its_failure_never_fails_the_install(self):
         # Plant: L-EXIT (the host's path and the seam share this one call).
@@ -1805,9 +1934,9 @@ class CloudWatchScript(unittest.TestCase):
         planted = [
             "timeout 600 apt-get install -y x\n",
             "    DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -q --allow-downgrades \\\n"
-            "      -o DPkg::Lock::Timeout=300 \"$deb\" </dev/null >/dev/null 2>&1 || rc=$?\n",
+            '      -o DPkg::Lock::Timeout=300 "$deb" </dev/null >/dev/null 2>&1 || rc=$?\n',
             "timeout -k 5 300 dpkg -i x.deb\n",
-            "arch=$(timeout 5 dpkg --print-architecture 2>/dev/null) || arch=\"\"\n",
+            'arch=$(timeout 5 dpkg --print-architecture 2>/dev/null) || arch=""\n',
         ]
         self.assertEqual([len(timeouts_on_package_tools(p)) for p in planted], [1, 1, 1, 1])
 
@@ -1826,37 +1955,55 @@ class CloudWatchScript(unittest.TestCase):
         # Plant: L-D63-HEADER.
         header = script_text().split("\nset -euo pipefail\n")[0]
         flat = " ".join(header.replace("#", " ").split())
-        self.assertEqual([w in flat for w in ("AGENTSPACE_CLOUDWATCH_RECORD",
-                                              "AGENTSPACE_INSTALL_ONLY=cloudwatch",
-                                              "are for box/tests alone (D63)")],
-                         [True, True, True])
+        self.assertEqual(
+            [
+                w in flat
+                for w in (
+                    "AGENTSPACE_CLOUDWATCH_RECORD",
+                    "AGENTSPACE_INSTALL_ONLY=cloudwatch",
+                    "are for box/tests alone (D63)",
+                )
+            ],
+            [True, True, True],
+        )
 
     def test_no_file_sync_installs_or_runs_sets_the_seam_variables(self):
         # Plants: L-D63, S-D63 (a file that sync installs naming AGENTSPACE_SWAP_ROOT). D63: no
         # unit, script or file that sync installs or runs sets a seam.
-        names = ("AGENTSPACE_INSTALL_ONLY", "AGENTSPACE_CLOUDWATCH_RECORD", "AGENTSPACE_SWAP_ROOT",
-                 "AGENTSPACE_INSTALL_WARNINGS", "AGENTSPACE_ALIVE_ROOT", "AGENTSPACE_CODEX_ROOT",
-                 "AGENTSPACE_CODEX_RULES_ROOT")
+        names = (
+            "AGENTSPACE_INSTALL_ONLY",
+            "AGENTSPACE_CLOUDWATCH_RECORD",
+            "AGENTSPACE_SWAP_ROOT",
+            "AGENTSPACE_INSTALL_WARNINGS",
+            "AGENTSPACE_ALIVE_ROOT",
+            "AGENTSPACE_CODEX_ROOT",
+            "AGENTSPACE_CODEX_RULES_ROOT",
+        )
         found = []
         for path in seam_scan_files():
             with open(path, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
             found += [(os.path.relpath(path, REPO).replace(os.sep, "/"), n) for n in names if n in text]
         # The two programs that each read a seam of their own, which they MUST NOT set for anything they run.
-        readers = [("box/system/agentspace-codex-settings", "AGENTSPACE_CODEX_ROOT"),
-                   ("box/system/agentspace-codex-rules", "AGENTSPACE_CODEX_RULES_ROOT")]
+        readers = [
+            ("box/system/agentspace-codex-settings", "AGENTSPACE_CODEX_ROOT"),
+            ("box/system/agentspace-codex-rules", "AGENTSPACE_CODEX_RULES_ROOT"),
+        ]
         found = [f for f in found if f not in readers]
         self.assertEqual(found, [])
 
     def test_the_seam_scan_reads_the_units_bootstrap_and_the_operator(self):
         # Proof of the scan: it reads the files a planted name would be in.
         files = [os.path.relpath(p, REPO).replace(os.sep, "/") for p in seam_scan_files()]
-        self.assertEqual(["box/system/agentspace-patch.service" in files,
-                          "box/bootstrap.sh" in files,
-                          "box/system/install.sh" in files,
-                          any(f.startswith("crates/agentspace-sync/src/") for f in files)],
-                         [True, True, False, True])
-
+        self.assertEqual(
+            [
+                "box/system/agentspace-patch.service" in files,
+                "box/bootstrap.sh" in files,
+                "box/system/install.sh" in files,
+                any(f.startswith("crates/agentspace-sync/src/") for f in files),
+            ],
+            [True, True, False, True],
+        )
 
 
 # The swap file step (E1.0-T01-S03, #0302; D127, part 3). Every expected value below is written from
@@ -1872,28 +2019,32 @@ SW_UNIT = "swapfile.swap"
 SW_SYSTEM_DIR = os.path.join(REPO, "box", "system")
 SW_STAGED_UNIT = os.path.join(SW_SYSTEM_DIR, "swapfile.swap")
 SW_STAGED_CONF = os.path.join(SW_SYSTEM_DIR, "60-agentspace-swap.conf")
-SW_HEADER_LINE = ("# Installed by agentspace-operator sync (box/system/install.sh, D127); every "
-                  "sync puts it back.\n")
-SW_UNIT_BYTES = (SW_HEADER_LINE + "[Unit]\nDescription=agentspace swap file (D127)\n\n[Swap]\n"
-                 "What=/swapfile\n\n[Install]\nWantedBy=swap.target\n").encode()
+SW_HEADER_LINE = "# Installed by agentspace-operator sync (box/system/install.sh, D127); every sync puts it back.\n"
+SW_UNIT_BYTES = (
+    SW_HEADER_LINE + "[Unit]\nDescription=agentspace swap file (D127)\n\n[Swap]\n"
+    "What=/swapfile\n\n[Install]\nWantedBy=swap.target\n"
+).encode()
 SW_CONF_BYTES = (SW_HEADER_LINE + "vm.swappiness = 10\n").encode()
 SW_PROC_HEADER = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n"
 SW_DF_HEADER = "         Used         Avail"
 
 
 def sw_installed(state):
-    return ("Installed: a 2 GiB swap file at /swapfile, on at every boot, swappiness 10 (%s)"
-            % state)
+    return "Installed: a 2 GiB swap file at /swapfile, on at every boot, swappiness 10 (%s)" % state
 
 
 def sw_warning(reason):
-    return ("install.sh: warning: the swap file is not as pinned: %s; the host is usable, and "
-            "the next sync tries again" % reason)
+    return (
+        "install.sh: warning: the swap file is not as pinned: %s; the host is usable, and "
+        "the next sync tries again" % reason
+    )
 
 
 def sw_over(percent):
-    return ("the root filesystem would be %d%% used with the swap file, past the 80%% grow "
-            "line, so nothing was made; grow the root volume and sync again" % percent)
+    return (
+        "the root filesystem would be %d%% used with the swap file, past the 80%% grow "
+        "line, so nothing was made; grow the root volume and sync again" % percent
+    )
 
 
 # The calls, as the stand-ins record them: the program's name, then each argument.
@@ -1910,11 +2061,13 @@ SW_CHECK = [("systemctl", "is-enabled", SW_UNIT), CALL_SW_SYSCTL_N]
 def sw_making(path):
     """The making as operator.md gives it: fallocate, mkswap and swapon, each as timeout starts it
     where it is bounded, and chmod, which is a real program and records nothing."""
-    return [("timeout", "-k", "10", "60", "fallocate", "-l", str(SW_PIN), path),
-            ("fallocate", "-l", str(SW_PIN), path),
-            ("timeout", "-k", "10", "60", "mkswap", path),
-            ("mkswap", path),
-            ("swapon", path)]
+    return [
+        ("timeout", "-k", "10", "60", "fallocate", "-l", str(SW_PIN), path),
+        ("fallocate", "-l", str(SW_PIN), path),
+        ("timeout", "-k", "10", "60", "mkswap", path),
+        ("mkswap", path),
+        ("swapon", path),
+    ]
 
 
 def sw_unswap(path):
@@ -2085,7 +2238,9 @@ exit 2
 # root, which a test running as another user cannot make: `stat -c %u` answers 0 for a path inside
 # the root, and `stat-exit` and `stat-owner-exit` fail the size read and the owner read. It records
 # to `stat-calls`, not `calls`, and passes every other call to the real stat.
-SW_STAT_STANDIN = SW_HEAD + r"""{ printf 'stat'; for a in "$@"; do printf '\t%s' "$a"; done; printf '\n'; } >> "$d/stat-calls"
+SW_STAT_STANDIN = (
+    SW_HEAD
+    + r"""{ printf 'stat'; for a in "$@"; do printf '\t%s' "$a"; done; printf '\n'; } >> "$d/stat-calls"
 path=""
 for a in "$@"; do path=$a; done
 if ! inside "$path"; then echo "stat: cannot statx '$path': Permission denied" >&2; exit 1; fi
@@ -2100,17 +2255,21 @@ esac
 command -p stat "$@"
 exit $?
 """
+)
 
 # The one stand-in for chmod, put first on PATH only where a case needs the in-place chmod of a
 # listed file to fail, which the real chmod does not do on a file the test owns. It takes `0600
 # <path>` alone, refuses a path outside the swap root, prints on stderr as the real chmod does, and
 # fails with the status in `chmod-exit`.
-SW_CHMOD_STANDIN = SW_HEAD + r"""record chmod "$@"
+SW_CHMOD_STANDIN = (
+    SW_HEAD
+    + r"""record chmod "$@"
 if [ $# -ne 2 ] || [ "$1" != 0600 ]; then echo "chmod: the stand-in takes 0600 <path> alone" >&2; exit 2; fi
 if ! inside "$2"; then echo "chmod: cannot access '$2': Permission denied" >&2; exit 1; fi
 echo "chmod: changing permissions of '$2': Operation not permitted" >&2
 exit "$(cat "$d/chmod-exit")"
 """
+)
 
 
 class SwapBase(unittest.TestCase):
@@ -2121,8 +2280,7 @@ class SwapBase(unittest.TestCase):
 
     def setUp(self):
         if os.geteuid() == 0:
-            self.skipTest("MUST NOT run as root: a step that left the seam would reach the real "
-                          "swap and /etc")
+            self.skipTest("MUST NOT run as root: a step that left the seam would reach the real swap and /etc")
         self.root = tempfile.mkdtemp(prefix="install-swap-test-")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.warnings = throwaway_warnings(self)
@@ -2240,8 +2398,9 @@ class SwapBase(unittest.TestCase):
             for f in files:
                 p = os.path.join(d, f)
                 s = os.lstat(p)
-                rows.append((os.path.relpath(p, self.sroot), s.st_ino, s.st_mtime_ns, s.st_size,
-                             stat.S_IMODE(s.st_mode)))
+                rows.append(
+                    (os.path.relpath(p, self.sroot), s.st_ino, s.st_mtime_ns, s.st_size, stat.S_IMODE(s.st_mode))
+                )
         return sorted(rows)
 
     def read_bytes(self, path):
@@ -2273,8 +2432,13 @@ class SwapBase(unittest.TestCase):
     def fresh_calls(self, check=True):
         """Every call of a host with none, in order: the readings, df, the making, the unit, the
         sysctl file and the checks after it."""
-        return (SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)
-                + [CALL_SW_RELOAD, CALL_SW_ENABLE, CALL_SW_SYSCTL_W] + (SW_CHECK if check else []))
+        return (
+            SW_READINGS
+            + [CALL_SW_DF]
+            + sw_making(self.swapfile)
+            + [CALL_SW_RELOAD, CALL_SW_ENABLE, CALL_SW_SYSCTL_W]
+            + (SW_CHECK if check else [])
+        )
 
     def run_step(self, only="swap"):
         env = {
@@ -2286,8 +2450,15 @@ class SwapBase(unittest.TestCase):
             "AGENTSPACE_SWAP_ROOT": self.sroot,
             "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
         }
-        r = subprocess.run(["bash", self.script], env=env, cwd=self.cwd, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            ["bash", self.script],
+            env=env,
+            cwd=self.cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def step(self):
@@ -2318,8 +2489,9 @@ class SwapFresh(SwapBase):
     def test_the_file_is_listed_at_the_pin(self):
         # Plants: S-NONE, S-SIZE, S-ROOT.
         self.step()
-        self.assertEqual((os.stat(self.swapfile).st_size, self.proc_lines()),
-                         (SW_PIN, [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+        self.assertEqual(
+            (os.stat(self.swapfile).st_size, self.proc_lines()), (SW_PIN, [self.swapfile + "\tfile\t2097148\t0\t-2"])
+        )
 
     def test_the_file_is_0600(self):
         # Plants: S-NONE, S-MODE.
@@ -2349,8 +2521,9 @@ class SwapFresh(SwapBase):
     def test_the_unit_and_the_sysctl_file_are_mode_0644(self):
         # Plants: S-NONE, S-INSTALL-MODE.
         self.step()
-        self.assertEqual((stat.S_IMODE(os.stat(self.unit).st_mode),
-                          stat.S_IMODE(os.stat(self.conf).st_mode)), (0o644, 0o644))
+        self.assertEqual(
+            (stat.S_IMODE(os.stat(self.unit).st_mode), stat.S_IMODE(os.stat(self.conf).st_mode)), (0o644, 0o644)
+        )
 
     def test_the_unit_is_enabled(self):
         # Plants: S-NONE, S-UNIT-ENABLE.
@@ -2360,18 +2533,28 @@ class SwapFresh(SwapBase):
     def test_the_tree_holds_the_five_files_and_nothing_else(self):
         # Plants: S-NONE, S-ROOT. The fifth is the bootstrap's marker the case put (D132).
         self.step()
-        found = sorted(os.path.relpath(os.path.join(d, f), self.root)
-                       for d, _, files in os.walk(self.root) for f in files
-                       if not d.startswith(self.stubs))
-        self.assertEqual(found, sorted([
-            os.path.join("system", "install.sh"),
-            os.path.join("system", "swapfile.swap"),
-            os.path.join("system", "60-agentspace-swap.conf"),
-            os.path.join("sroot", "swapfile"),
-            os.path.join("sroot", "proc", "swaps"),
-            os.path.join("sroot", "etc", "systemd", "system", "swapfile.swap"),
-            os.path.join("sroot", "etc", "sysctl.d", "60-agentspace-swap.conf"),
-            os.path.join("sroot", "var", "lib", "agentspace", "bootstrapped")]))
+        found = sorted(
+            os.path.relpath(os.path.join(d, f), self.root)
+            for d, _, files in os.walk(self.root)
+            for f in files
+            if not d.startswith(self.stubs)
+        )
+        self.assertEqual(
+            found,
+            sorted(
+                [
+                    os.path.join("system", "install.sh"),
+                    os.path.join("system", "swapfile.swap"),
+                    os.path.join("system", "60-agentspace-swap.conf"),
+                    os.path.join("sroot", "swapfile"),
+                    os.path.join("sroot", "proc", "swaps"),
+                    os.path.join("sroot", "etc", "systemd", "system", "swapfile.swap"),
+                    os.path.join("sroot", "etc", "sysctl.d", "60-agentspace-swap.conf"),
+                    os.path.join("sroot", "var", "lib", "agentspace", "bootstrapped"),
+                ]
+            ),
+        )
+
 
 class SwapAlreadyThere(SwapBase):
     """The file listed at 2147483648 bytes and mode 0600, the unit as shipped and enabled, the
@@ -2404,8 +2587,10 @@ class SwapAlreadyThere(SwapBase):
         before = self.snapshot()
         self.forget_calls()
         out, err = self.step()
-        self.assertEqual((out.splitlines(), err, self.calls(), self.snapshot()),
-                         ([sw_installed("already there")], "", SW_READINGS, before))
+        self.assertEqual(
+            (out.splitlines(), err, self.calls(), self.snapshot()),
+            ([sw_installed("already there")], "", SW_READINGS, before),
+        )
 
 
 class SwapRepair(SwapBase):
@@ -2417,10 +2602,10 @@ class SwapRepair(SwapBase):
         os.chmod(self.swapfile, 0o644)
         ino = os.stat(self.swapfile).st_ino
         out, err, calls = self.outcome()
-        self.assertEqual((out.splitlines(), err, calls, stat.S_IMODE(os.stat(self.swapfile).st_mode),
-                          os.stat(self.swapfile).st_ino),
-                         ([sw_installed("settings applied")], [], SW_READINGS + SW_CHECK, 0o600,
-                          ino))
+        self.assertEqual(
+            (out.splitlines(), err, calls, stat.S_IMODE(os.stat(self.swapfile).st_mode), os.stat(self.swapfile).st_ino),
+            ([sw_installed("settings applied")], [], SW_READINGS + SW_CHECK, 0o600, ino),
+        )
 
     def test_a_unit_not_as_shipped_is_put_right(self):
         # Plants: S-UNIT, S-LAZY.
@@ -2428,18 +2613,20 @@ class SwapRepair(SwapBase):
         with open(self.unit, "w") as fh:
             fh.write("[Swap]\nWhat=/other\n")
         out, err, calls = self.outcome()
-        self.assertEqual((out.splitlines(), err, calls, self.read_bytes(self.unit)),
-                         ([sw_installed("settings applied")], [],
-                          SW_READINGS + [CALL_SW_RELOAD] + SW_CHECK, SW_UNIT_BYTES))
+        self.assertEqual(
+            (out.splitlines(), err, calls, self.read_bytes(self.unit)),
+            ([sw_installed("settings applied")], [], SW_READINGS + [CALL_SW_RELOAD] + SW_CHECK, SW_UNIT_BYTES),
+        )
 
     def test_a_disabled_unit_is_enabled(self):
         # Plants: S-UNIT-ENABLE, S-LAZY.
         self.already_there()
         os.remove(os.path.join(self.stubs, "swap-enabled"))
         out, err, calls = self.outcome()
-        self.assertEqual((out.splitlines(), err, calls),
-                         ([sw_installed("settings applied")], [],
-                          SW_READINGS + [CALL_SW_ENABLE] + SW_CHECK))
+        self.assertEqual(
+            (out.splitlines(), err, calls),
+            ([sw_installed("settings applied")], [], SW_READINGS + [CALL_SW_ENABLE] + SW_CHECK),
+        )
 
     def test_a_sysctl_file_not_as_shipped_is_put_right(self):
         # Plants: S-CONF, S-LAZY. Swappiness is 10, so the value is not set again.
@@ -2447,18 +2634,20 @@ class SwapRepair(SwapBase):
         with open(self.conf, "w") as fh:
             fh.write("vm.swappiness = 60\n")
         out, err, calls = self.outcome()
-        self.assertEqual((out.splitlines(), err, calls, self.read_bytes(self.conf)),
-                         ([sw_installed("settings applied")], [], SW_READINGS + SW_CHECK,
-                          SW_CONF_BYTES))
+        self.assertEqual(
+            (out.splitlines(), err, calls, self.read_bytes(self.conf)),
+            ([sw_installed("settings applied")], [], SW_READINGS + SW_CHECK, SW_CONF_BYTES),
+        )
 
     def test_a_swappiness_not_10_is_set(self):
         # Plants: S-SYSCTL, S-LAZY.
         self.already_there()
         self.set_swappiness(60)
         out, err, calls = self.outcome()
-        self.assertEqual((out.splitlines(), err, calls),
-                         ([sw_installed("settings applied")], [],
-                          SW_READINGS + [CALL_SW_SYSCTL_W] + SW_CHECK))
+        self.assertEqual(
+            (out.splitlines(), err, calls),
+            ([sw_installed("settings applied")], [], SW_READINGS + [CALL_SW_SYSCTL_W] + SW_CHECK),
+        )
 
     def test_a_sysctl_file_put_right_does_not_set_swappiness_again(self):
         # Plant: S-SYSCTL-ALWAYS (sysctl -w run though swappiness already reads 10).
@@ -2490,43 +2679,47 @@ class SwapRepair(SwapBase):
         self.stat_standin()
         self.put_swapfile(listed=False, stale=True)
         out, err, calls = self.outcome()
-        self.assertEqual((out.splitlines(), err, calls, self.read_bytes(self.swapfile)[:6],
-                          self.proc_lines()),
-                         ([sw_installed("made")], [], self.fresh_calls(), b"\0" * 6,
-                          [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+        self.assertEqual(
+            (out.splitlines(), err, calls, self.read_bytes(self.swapfile)[:6], self.proc_lines()),
+            ([sw_installed("made")], [], self.fresh_calls(), b"\0" * 6, [self.swapfile + "\tfile\t2097148\t0\t-2"]),
+        )
 
     def test_an_unlisted_file_of_another_size_is_removed_and_made(self):
         # Plants: S-UNLISTED-KEEP (the file left where it is: the stale bytes stay).
         self.stat_standin()
         self.put_swapfile(size=GIB, mode=0o644, listed=False, stale=True)
         out, err, calls = self.outcome()
-        self.assertEqual((out.splitlines(), err, calls, self.read_bytes(self.swapfile)[:6],
-                          os.stat(self.swapfile).st_size),
-                         ([sw_installed("made")], [], self.fresh_calls(), b"\0" * 6, SW_PIN))
+        self.assertEqual(
+            (out.splitlines(), err, calls, self.read_bytes(self.swapfile)[:6], os.stat(self.swapfile).st_size),
+            ([sw_installed("made")], [], self.fresh_calls(), b"\0" * 6, SW_PIN),
+        )
 
     def test_a_listed_file_of_another_size_is_replaced(self):
         # Plants: S-WRONGSIZE, S-SWAPOFF, S-BOUND-SWAPOFF.
         self.put_swapfile(size=GIB)
         out, err, calls = self.outcome()
-        expected = (SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile)
-                    + sw_making(self.swapfile)[:]
-                    + [CALL_SW_RELOAD, CALL_SW_ENABLE, CALL_SW_SYSCTL_W] + SW_CHECK)
-        self.assertEqual((out.splitlines(), err, calls, os.stat(self.swapfile).st_size,
-                          self.proc_lines()),
-                         ([sw_installed("replaced")], [], expected, SW_PIN,
-                          [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+        expected = (
+            SW_READINGS
+            + [CALL_SW_DF]
+            + sw_unswap(self.swapfile)
+            + sw_making(self.swapfile)[:]
+            + [CALL_SW_RELOAD, CALL_SW_ENABLE, CALL_SW_SYSCTL_W]
+            + SW_CHECK
+        )
+        self.assertEqual(
+            (out.splitlines(), err, calls, os.stat(self.swapfile).st_size, self.proc_lines()),
+            ([sw_installed("replaced")], [], expected, SW_PIN, [self.swapfile + "\tfile\t2097148\t0\t-2"]),
+        )
 
     def test_another_swap_area_is_left_alone(self):
         # Plant: S-OTHER (swapoff -a, which turns every area off).
-        other = [self.sroot + "/zram0\tpartition\t2097148\t0\t100",
-                 self.sroot + "/other-swap\tfile\t1024\t0\t-3"]
+        other = [self.sroot + "/zram0\tpartition\t2097148\t0\t100", self.sroot + "/other-swap\tfile\t1024\t0\t-3"]
         for line in other:
             with open(self.proc, "a") as fh:
                 fh.write(line + "\n")
         self.put_swapfile(size=GIB)
         self.step()
-        self.assertEqual(sorted(self.proc_lines()),
-                         sorted(other + [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+        self.assertEqual(sorted(self.proc_lines()), sorted(other + [self.swapfile + "\tfile\t2097148\t0\t-2"]))
 
     def test_replacing_with_another_swap_area_on_turns_off_the_file_alone(self):
         # Plant: S-OTHER.
@@ -2541,8 +2734,7 @@ class SwapRepair(SwapBase):
         self.list_swap(self.swapfile + "2")
         self.put_swapfile(listed=False)
         out, err, calls = self.outcome()
-        self.assertEqual((out.splitlines(), err, calls),
-                         ([sw_installed("made")], [], self.fresh_calls()))
+        self.assertEqual((out.splitlines(), err, calls), ([sw_installed("made")], [], self.fresh_calls()))
 
     def test_a_deleted_line_does_not_list_the_file(self):
         # Plant: S-DELETED (the type field not read). /proc/swaps prints `/swapfile (deleted)` for
@@ -2551,8 +2743,7 @@ class SwapRepair(SwapBase):
         self.list_swap(self.swapfile, name=self.swapfile + " (deleted)")
         self.put_swapfile(listed=False)
         out, err, calls = self.outcome()
-        self.assertEqual((out.splitlines(), err, calls),
-                         ([sw_installed("made")], [], self.fresh_calls()))
+        self.assertEqual((out.splitlines(), err, calls), ([sw_installed("made")], [], self.fresh_calls()))
 
     def test_a_listed_file_is_not_asked_its_owner(self):
         # Plant: S-OWNER-LISTED (stat -c %u run for a listed file too).
@@ -2580,8 +2771,7 @@ class SwapForeign(SwapBase):
         return self.snapshot()
 
     def reason(self):
-        return ("/swapfile is owned by user %d, not root, and is not on as swap, so it was left "
-                "as it is" % os.getuid())
+        return "/swapfile is owned by user %d, not root, and is not on as swap, so it was left as it is" % os.getuid()
 
     def test_a_file_owned_by_another_user_is_left_and_warned(self):
         # Plants: S-FOREIGN, S-FOREIGN-DROP.
@@ -2592,8 +2782,7 @@ class SwapForeign(SwapBase):
         # Plants: S-FOREIGN, S-FOREIGN-DROP.
         before = self.foreign_file()
         self.step()
-        self.assertEqual((self.snapshot(), self.read_bytes(self.swapfile)[:6]),
-                         (before, b"STALE\n"))
+        self.assertEqual((self.snapshot(), self.read_bytes(self.swapfile)[:6]), (before, b"STALE\n"))
 
     def test_a_file_owned_by_another_user_is_not_counted_against_the_disk(self):
         # Plant: S-FOREIGN-DROP (the disk read, and the file replaced, for a file left alone).
@@ -2606,8 +2795,10 @@ class SwapForeign(SwapBase):
         self.stat_standin()
         self.foreign_file()
         out, err, calls = self.outcome()
-        self.assertEqual((out.splitlines(), err, calls, self.read_bytes(self.swapfile)[:6]),
-                         ([sw_installed("made")], [], self.fresh_calls(), b"\0" * 6))
+        self.assertEqual(
+            (out.splitlines(), err, calls, self.read_bytes(self.swapfile)[:6]),
+            ([sw_installed("made")], [], self.fresh_calls(), b"\0" * 6),
+        )
 
 
 class SwapDisk(SwapBase):
@@ -2622,9 +2813,17 @@ class SwapDisk(SwapBase):
         # Plants: S-DISK. 7 GiB used of 10 is 90% with the 2 GiB file.
         self.disk(7 * GIB)
         out, err, calls = self.outcome()
-        self.assertEqual((out, calls, os.path.lexists(self.swapfile), self.proc_lines(),
-                          os.path.exists(self.unit), os.path.exists(self.conf)),
-                         ("", SW_READINGS + [CALL_SW_DF], False, [], False, False))
+        self.assertEqual(
+            (
+                out,
+                calls,
+                os.path.lexists(self.swapfile),
+                self.proc_lines(),
+                os.path.exists(self.unit),
+                os.path.exists(self.conf),
+            ),
+            ("", SW_READINGS + [CALL_SW_DF], False, [], False, False),
+        )
 
     def test_past_the_line_warns_with_its_percent(self):
         # Plants: S-DISK, S-DISK-PERCENT (the percent rounded down). One byte past 90% reads 91.
@@ -2670,9 +2869,16 @@ class SwapDisk(SwapBase):
         self.put_swapfile(size=GIB)
         self.disk(9 * GIB)
         out, err, calls = self.outcome()
-        self.assertEqual((out, err, calls, os.stat(self.swapfile).st_size, self.proc_lines()),
-                         ("", [sw_warning(sw_over(100))], SW_READINGS + [CALL_SW_DF], GIB,
-                          [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+        self.assertEqual(
+            (out, err, calls, os.stat(self.swapfile).st_size, self.proc_lines()),
+            (
+                "",
+                [sw_warning(sw_over(100))],
+                SW_READINGS + [CALL_SW_DF],
+                GIB,
+                [self.swapfile + "\tfile\t2097148\t0\t-2"],
+            ),
+        )
 
     def test_a_bigger_listed_file_is_replaced_past_the_line(self):
         # Plant: S-DISK-SHRINK (swap_bytes at or under the credit not allowed). 9.5 GiB used, less
@@ -2699,8 +2905,9 @@ class SwapDisk(SwapBase):
         self.disk(9 * GIB)
         self.set_df(9 * GIB, GIB, name="df-with")
         out, err = self.step()
-        self.assertEqual((out, err.splitlines(), os.path.lexists(self.swapfile)),
-                         ("", [sw_warning(sw_over(110))], False))
+        self.assertEqual(
+            (out, err.splitlines(), os.path.lexists(self.swapfile)), ("", [sw_warning(sw_over(110))], False)
+        )
 
 
 class SwapFailures(SwapBase):
@@ -2749,8 +2956,9 @@ class SwapFailures(SwapBase):
     def test_a_directory_at_the_path_is_left_and_warned(self):
         # Plants: S-NOTFILE, S-EXIT, S-STREAM.
         os.mkdir(self.swapfile)
-        self.assertEqual(self.outcome(), self.warned(
-            "/swapfile is not a regular file, so it was left as it is", SW_READINGS))
+        self.assertEqual(
+            self.outcome(), self.warned("/swapfile is not a regular file, so it was left as it is", SW_READINGS)
+        )
         self.assertTrue(os.path.isdir(self.swapfile) and os.listdir(self.swapfile) == [])
 
     def test_a_symlink_at_the_path_is_left_and_warned(self):
@@ -2759,16 +2967,18 @@ class SwapFailures(SwapBase):
         with open(target, "wb") as fh:
             fh.write(b"TARGET\n")
         os.symlink(target, self.swapfile)
-        self.assertEqual(self.outcome(), self.warned(
-            "/swapfile is not a regular file, so it was left as it is", SW_READINGS))
+        self.assertEqual(
+            self.outcome(), self.warned("/swapfile is not a regular file, so it was left as it is", SW_READINGS)
+        )
         self.assertEqual((os.readlink(self.swapfile), self.read_bytes(target)), (target, b"TARGET\n"))
 
     def test_a_dangling_symlink_at_the_path_is_left_and_warned(self):
         # Plants: S-NOTFILE, S-EXIT, S-STREAM.
         target = os.path.join(self.sroot, "nowhere")
         os.symlink(target, self.swapfile)
-        self.assertEqual(self.outcome(), self.warned(
-            "/swapfile is not a regular file, so it was left as it is", SW_READINGS))
+        self.assertEqual(
+            self.outcome(), self.warned("/swapfile is not a regular file, so it was left as it is", SW_READINGS)
+        )
         self.assertEqual((os.readlink(self.swapfile), os.path.lexists(target)), (target, False))
 
     def test_a_rm_that_fails_on_an_unlisted_file_is_warned(self):
@@ -2781,15 +2991,20 @@ class SwapFailures(SwapBase):
     def test_a_df_that_fails_is_warned(self):
         # Plants: S-RC-DF, S-EXIT, S-STREAM.
         self.stub_file("df-exit", "7\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "the root filesystem's use could not be read (df exited 7)",
-            SW_READINGS + [CALL_SW_DF]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned("the root filesystem's use could not be read (df exited 7)", SW_READINGS + [CALL_SW_DF]),
+        )
 
     def df_shape(self, text, shown):
         self.stub_file("df-line", text)
-        self.assertEqual(self.outcome(), self.warned(
-            "df printed '%s' where the root filesystem's used and available bytes were expected"
-            % shown, SW_READINGS + [CALL_SW_DF]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "df printed '%s' where the root filesystem's used and available bytes were expected" % shown,
+                SW_READINGS + [CALL_SW_DF],
+            ),
+        )
 
     def test_a_df_line_that_is_not_two_integers_is_warned(self):
         # Plants: S-DFZERO, S-EXIT, S-STREAM.
@@ -2824,42 +3039,61 @@ class SwapFailures(SwapBase):
         # Plants: S-SWAPOFF, S-RC-SWAPOFF, S-EXIT, S-STREAM.
         self.put_swapfile(size=GIB)
         self.stub_file("swapoff-exit", "9\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "swapoff exited 9 turning off /swapfile to replace it; it is left on",
-            SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile)))
-        self.assertEqual((os.stat(self.swapfile).st_size, self.proc_lines()),
-                         (GIB, [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "swapoff exited 9 turning off /swapfile to replace it; it is left on",
+                SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile),
+            ),
+        )
+        self.assertEqual(
+            (os.stat(self.swapfile).st_size, self.proc_lines()), (GIB, [self.swapfile + "\tfile\t2097148\t0\t-2"])
+        )
 
     def test_a_swapoff_stopped_at_its_limit_is_warned(self):
         # Plants: S-BOUND-SWAPOFF (no timeout, so the stand-in's 124 is never read), S-EXIT.
         self.put_swapfile(size=GIB)
         self.stub_file("timeout-exit-swapoff", "124\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "swapoff did not finish within 60 seconds and was stopped turning off /swapfile to "
-            "replace it; it is left on", SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile)))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "swapoff did not finish within 60 seconds and was stopped turning off /swapfile to "
+                "replace it; it is left on",
+                SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile),
+            ),
+        )
 
     def test_a_swapoff_killed_at_its_limit_is_warned_as_stopped(self):
         # Plant: S-STOPPED-REASON (only 124 read as the limit's). 137 is SIGKILL, timeout's -k.
         self.put_swapfile(size=GIB)
         self.stub_file("timeout-exit-swapoff", "137\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "swapoff did not finish within 60 seconds and was stopped turning off /swapfile to "
-            "replace it; it is left on", SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile)))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "swapoff did not finish within 60 seconds and was stopped turning off /swapfile to "
+                "replace it; it is left on",
+                SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile),
+            ),
+        )
 
     def test_a_rm_that_fails_on_a_listed_file_is_warned(self):
         # Plants: S-RC-RM-LISTED, S-EXIT, S-STREAM. Once swapoff succeeded, rm cannot remove it.
         self.put_swapfile(size=GIB)
         os.chmod(self.sroot, 0o555)
-        self.assertEqual(self.outcome(), self.warned(
-            "rm exited 1 removing /swapfile",
-            SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile)))
+        self.assertEqual(
+            self.outcome(),
+            self.warned("rm exited 1 removing /swapfile", SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile)),
+        )
 
     def test_a_fallocate_that_fails_is_warned(self):
         # Plants: S-RC-FALLOCATE, S-EXIT, S-STREAM.
         self.stub_file("fallocate-exit", "28\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "fallocate exited 28 making /swapfile",
-            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:2]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "fallocate exited 28 making /swapfile", SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:2]
+            ),
+        )
 
     def test_a_failed_fallocate_leaves_no_file(self):
         # Plant: S-PARTIAL. The stand-in leaves an empty file, as the real one creates it first.
@@ -2870,9 +3104,13 @@ class SwapFailures(SwapBase):
     def test_a_fallocate_stopped_at_its_limit_is_warned(self):
         # Plants: S-BOUND (no timeout, so the stand-in's 124 is never read), S-BOUND-LIMIT, S-EXIT.
         self.stub_file("timeout-exit-fallocate", "124\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "fallocate did not finish within 60 seconds and was stopped making /swapfile",
-            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:2]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "fallocate did not finish within 60 seconds and was stopped making /swapfile",
+                SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:2],
+            ),
+        )
 
     def test_a_fallocate_stopped_at_its_limit_leaves_no_file(self):
         # Plants: S-PARTIAL, S-BOUND.
@@ -2883,17 +3121,22 @@ class SwapFailures(SwapBase):
     def test_a_fallocate_killed_at_its_limit_is_warned_as_stopped(self):
         # Plants: S-STOPPED-REASON (only 124 read as the limit's), S-BOUND.
         self.stub_file("timeout-exit-fallocate", "137\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "fallocate did not finish within 60 seconds and was stopped making /swapfile",
-            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:2]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "fallocate did not finish within 60 seconds and was stopped making /swapfile",
+                SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:2],
+            ),
+        )
 
     def test_a_chmod_that_fails_is_warned(self):
         # Plants: S-RC-CHMOD, S-EXIT, S-STREAM. The stand-in fallocate makes no file, so chmod
         # finds none.
         self.stub_file("fallocate-makes-nothing")
-        self.assertEqual(self.outcome(), self.warned(
-            "chmod exited 1 on /swapfile",
-            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:2]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned("chmod exited 1 on /swapfile", SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:2]),
+        )
 
     def test_an_in_place_chmod_that_fails_is_warned(self):
         # Plant: S-CHMODFAIL (the in-place chmod's status test dropped). The file is listed at the
@@ -2901,15 +3144,17 @@ class SwapFailures(SwapBase):
         self.already_there()
         os.chmod(self.swapfile, 0o644)
         self.chmod_standin(4)
-        self.assertEqual(self.outcome(), self.warned(
-            "chmod exited 4 on /swapfile", SW_READINGS + [("chmod", "0600", self.swapfile)]))
+        self.assertEqual(
+            self.outcome(), self.warned("chmod exited 4 on /swapfile", SW_READINGS + [("chmod", "0600", self.swapfile)])
+        )
 
     def test_a_mkswap_that_fails_is_warned(self):
         # Plants: S-RC-MKSWAP, S-EXIT, S-STREAM.
         self.stub_file("mkswap-exit", "5\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "mkswap exited 5 on /swapfile",
-            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:4]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned("mkswap exited 5 on /swapfile", SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:4]),
+        )
 
     def test_a_failed_mkswap_leaves_no_file(self):
         # Plant: S-PARTIAL.
@@ -2920,15 +3165,21 @@ class SwapFailures(SwapBase):
     def test_a_mkswap_stopped_at_its_limit_is_warned(self):
         # Plants: S-BOUND-MKSWAP (no timeout, so the stand-in's 124 is never read), S-EXIT.
         self.stub_file("timeout-exit-mkswap", "124\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "mkswap did not finish within 60 seconds and was stopped on /swapfile",
-            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:4]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "mkswap did not finish within 60 seconds and was stopped on /swapfile",
+                SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:4],
+            ),
+        )
 
     def test_a_swapon_that_fails_is_warned(self):
         # Plants: S-RC-SWAPON, S-BOUND-SWAPON, S-EXIT, S-STREAM.
         self.stub_file("swapon-exit", "6\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "swapon exited 6 on /swapfile", SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)))
+        self.assertEqual(
+            self.outcome(),
+            self.warned("swapon exited 6 on /swapfile", SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)),
+        )
 
     def test_a_failed_swapon_leaves_no_file(self):
         # Plant: S-PARTIAL.
@@ -2940,69 +3191,102 @@ class SwapFailures(SwapBase):
         # Plants: S-UNIT-EARLY. The unit is written, reloaded and enabled only once swapon succeeds.
         self.stub_file("swapon-exit", "6\n")
         self.step()
-        self.assertEqual((os.path.exists(self.unit),
-                          [c for c in self.calls() if c[:2] in (("systemctl", "daemon-reload"),
-                                                                 ("systemctl", "enable"))]),
-                         (False, []))
+        self.assertEqual(
+            (
+                os.path.exists(self.unit),
+                [c for c in self.calls() if c[:2] in (("systemctl", "daemon-reload"), ("systemctl", "enable"))],
+            ),
+            (False, []),
+        )
 
     def test_a_unit_that_cannot_be_written_is_warned(self):
         # Plants: S-RC-UNIT, S-EXIT, S-STREAM. Its folder is gone, so install exits 1.
         os.rmdir(self.systemd_dir)
-        self.assertEqual(self.outcome(), self.warned(
-            "/etc/systemd/system/swapfile.swap could not be written (install exited 1); swap is "
-            "on until the next boot", SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "/etc/systemd/system/swapfile.swap could not be written (install exited 1); swap is "
+                "on until the next boot",
+                SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile),
+            ),
+        )
 
     def test_a_unit_that_cannot_be_written_leaves_swap_on(self):
         # No plant: it states what the failure leaves (operator.md, "What each failure leaves").
         os.rmdir(self.systemd_dir)
         self.step()
-        self.assertEqual((os.stat(self.swapfile).st_size, self.proc_lines()),
-                         (SW_PIN, [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+        self.assertEqual(
+            (os.stat(self.swapfile).st_size, self.proc_lines()), (SW_PIN, [self.swapfile + "\tfile\t2097148\t0\t-2"])
+        )
 
     def test_a_daemon_reload_that_fails_is_warned(self):
         # Plants: S-RC-RELOAD, S-EXIT, S-STREAM.
         self.stub_file("daemon-reload-exit", "4\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "systemctl daemon-reload exited 4",
-            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile) + [CALL_SW_RELOAD]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "systemctl daemon-reload exited 4",
+                SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile) + [CALL_SW_RELOAD],
+            ),
+        )
 
     def test_an_enable_that_fails_is_warned(self):
         # Plants: S-RC-ENABLE, S-EXIT, S-STREAM.
         self.stub_file("enable-exit", "5\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "systemctl enable swapfile.swap exited 5; swap is on until the next boot",
-            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)
-            + [CALL_SW_RELOAD, CALL_SW_ENABLE]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "systemctl enable swapfile.swap exited 5; swap is on until the next boot",
+                SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile) + [CALL_SW_RELOAD, CALL_SW_ENABLE],
+            ),
+        )
 
     def test_a_sysctl_file_that_cannot_be_written_is_warned(self):
         # Plants: S-RC-CONF, S-EXIT, S-STREAM. Its folder is gone, so install exits 1.
         os.rmdir(self.sysctl_dir)
-        self.assertEqual(self.outcome(), self.warned(
-            "/etc/sysctl.d/60-agentspace-swap.conf could not be written (install exited 1)",
-            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)
-            + [CALL_SW_RELOAD, CALL_SW_ENABLE]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "/etc/sysctl.d/60-agentspace-swap.conf could not be written (install exited 1)",
+                SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile) + [CALL_SW_RELOAD, CALL_SW_ENABLE],
+            ),
+        )
 
     def test_a_sysctl_that_fails_is_warned(self):
         # Plants: S-RC-SYSCTL, S-EXIT, S-STREAM.
         self.stub_file("sysctl-exit", "7\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "sysctl exited 7 setting vm.swappiness to 10",
-            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)
-            + [CALL_SW_RELOAD, CALL_SW_ENABLE, CALL_SW_SYSCTL_W]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "sysctl exited 7 setting vm.swappiness to 10",
+                SW_READINGS
+                + [CALL_SW_DF]
+                + sw_making(self.swapfile)
+                + [CALL_SW_RELOAD, CALL_SW_ENABLE, CALL_SW_SYSCTL_W],
+            ),
+        )
 
     def test_a_swapon_that_lists_nothing_is_warned(self):
         # Plants: S-CHECK, S-EXIT, S-STREAM.
         self.stub_file("swapon-no-list")
-        self.assertEqual(self.outcome(), self.warned(
-            "after the step, /swapfile is '2147483648 600 not listed' where '2147483648 600 "
-            "listed' was expected", self.fresh_calls(check=False)))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "after the step, /swapfile is '2147483648 600 not listed' where '2147483648 600 listed' was expected",
+                self.fresh_calls(check=False),
+            ),
+        )
 
     def test_a_file_gone_after_the_step_reads_missing(self):
         # Plants: S-CHECK, S-EXIT, S-STREAM.
         self.stub_file("swapon-removes-file")
-        self.assertEqual(self.outcome(), self.warned(
-            "after the step, /swapfile is 'missing listed' where '2147483648 600 listed' was "
-            "expected", self.fresh_calls(check=False)))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "after the step, /swapfile is 'missing listed' where '2147483648 600 listed' was expected",
+                self.fresh_calls(check=False),
+            ),
+        )
 
     def test_a_stat_that_fails_after_the_step_reads_missing(self):
         # Plant: S-AFTER-STAT (the after-check's `|| size=missing` fallback dropped). On a host
@@ -3010,28 +3294,36 @@ class SwapFailures(SwapBase):
         # is there and listed.
         self.stat_standin()
         self.stub_file("stat-exit", "3\n")
-        self.assertEqual(self.outcome(), self.warned(
-            "after the step, /swapfile is 'missing listed' where '2147483648 600 listed' was "
-            "expected", self.fresh_calls(check=False)))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "after the step, /swapfile is 'missing listed' where '2147483648 600 listed' was expected",
+                self.fresh_calls(check=False),
+            ),
+        )
 
     def test_a_proc_swaps_gone_after_the_step_is_warned(self):
         # Plants: S-CHECK, S-EXIT, S-STREAM.
         self.stub_file("swapon-removes-proc")
-        self.assertEqual(self.outcome(), self.warned(
-            "/proc/swaps could not be read", self.fresh_calls(check=False)))
+        self.assertEqual(self.outcome(), self.warned("/proc/swaps could not be read", self.fresh_calls(check=False)))
 
     def test_a_unit_not_enabled_after_the_step_is_warned(self):
         # Plants: S-CHECK, S-UNIT-ENABLE, S-EXIT, S-STREAM.
         self.stub_file("enable-no-effect")
-        self.assertEqual(self.outcome(), self.warned(
-            "after the step, swapfile.swap is 'disabled' where 'enabled' was expected",
-            self.fresh_calls()[:-1]))
+        self.assertEqual(
+            self.outcome(),
+            self.warned(
+                "after the step, swapfile.swap is 'disabled' where 'enabled' was expected", self.fresh_calls()[:-1]
+            ),
+        )
 
     def test_a_swappiness_not_10_after_the_step_is_warned(self):
         # Plants: S-CHECK, S-SYSCTL, S-EXIT, S-STREAM.
         self.stub_file("sysctl-no-effect")
-        self.assertEqual(self.outcome(), self.warned(
-            "after the step, vm.swappiness is '60' where '10' was expected", self.fresh_calls()))
+        self.assertEqual(
+            self.outcome(),
+            self.warned("after the step, vm.swappiness is '60' where '10' was expected", self.fresh_calls()),
+        )
 
 
 class SwapSeam(SwapBase):
@@ -3046,8 +3338,9 @@ class SwapSeam(SwapBase):
 
 
 SW_MARKER_NAME = "/var/lib/agentspace/bootstrapped"
-SW_NOT_BOOTSTRAPPED = ("the toolchain bootstrap has not finished on this host (no %s), so nothing "
-                       "was made" % SW_MARKER_NAME)
+SW_NOT_BOOTSTRAPPED = (
+    "the toolchain bootstrap has not finished on this host (no %s), so nothing was made" % SW_MARKER_NAME
+)
 
 
 class SwapBeforeBootstrap(SwapBase):
@@ -3065,8 +3358,7 @@ class SwapBeforeBootstrap(SwapBase):
         # (plants ds04-wait-removed, ds07-wait-stdout)
         self.no_marker()
         out, err = self.step()
-        self.assertEqual((out.splitlines(), err.splitlines()),
-                         ([], [sw_warning(SW_NOT_BOOTSTRAPPED)]))
+        self.assertEqual((out.splitlines(), err.splitlines()), ([], [sw_warning(SW_NOT_BOOTSTRAPPED)]))
 
     def test_no_marker_writes_nothing(self):
         # (plant ds04-wait-removed)
@@ -3092,8 +3384,10 @@ class SwapBeforeBootstrap(SwapBase):
         self.no_marker()
         before = self.file_state()
         self.step()
-        self.assertEqual((self.calls(), self.file_state(), self.proc_lines()),
-                         (SW_READINGS, before, [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+        self.assertEqual(
+            (self.calls(), self.file_state(), self.proc_lines()),
+            (SW_READINGS, before, [self.swapfile + "\tfile\t2097148\t0\t-2"]),
+        )
 
     def file_state(self):
         """The swap file's inode, size and first 6 bytes, or None when there is no file: a case
@@ -3119,8 +3413,10 @@ class SwapBeforeBootstrap(SwapBase):
         os.chmod(self.swapfile, 0o644)
         self.no_marker()
         out, err = self.step()
-        self.assertEqual((out.splitlines(), err, stat.S_IMODE(os.stat(self.swapfile).st_mode)),
-                         ([sw_installed("settings applied")], "", 0o600))
+        self.assertEqual(
+            (out.splitlines(), err, stat.S_IMODE(os.stat(self.swapfile).st_mode)),
+            ([sw_installed("settings applied")], "", 0o600),
+        )
 
     def test_a_folder_at_the_marker_is_not_the_marker(self):
         # (plants ds04-wait-removed, ds07-wait-stdout, ds08-marker-e) The marker is a regular
@@ -3128,8 +3424,7 @@ class SwapBeforeBootstrap(SwapBase):
         self.no_marker()
         os.mkdir(self.marker)
         out, err = self.step()
-        self.assertEqual((out, err.splitlines(), self.calls()),
-                         ("", [sw_warning(SW_NOT_BOOTSTRAPPED)], SW_READINGS))
+        self.assertEqual((out, err.splitlines(), self.calls()), ("", [sw_warning(SW_NOT_BOOTSTRAPPED)], SW_READINGS))
 
     def test_the_marker_lets_the_next_run_make_it(self):
         # (plants ds04-wait-removed, ds07-wait-stdout) The run before the bootstrap warns; the one
@@ -3139,9 +3434,10 @@ class SwapBeforeBootstrap(SwapBase):
         self.put_marker()
         self.forget_calls()
         out, err = self.step()
-        self.assertEqual((first_out, first_err.splitlines(), out.splitlines(), err, self.calls()),
-                         ("", [sw_warning(SW_NOT_BOOTSTRAPPED)], [sw_installed("made")], "",
-                          self.fresh_calls()))
+        self.assertEqual(
+            (first_out, first_err.splitlines(), out.splitlines(), err, self.calls()),
+            ("", [sw_warning(SW_NOT_BOOTSTRAPPED)], [sw_installed("made")], "", self.fresh_calls()),
+        )
 
 
 def swap_bytes_in(text):
@@ -3178,21 +3474,33 @@ def operator_block(marker):
         text = fh.read()
     at = text.index(marker)
     fence = text.index("```", at)
-    indent = text[text.rfind("\n", 0, fence) + 1:fence]
+    indent = text[text.rfind("\n", 0, fence) + 1 : fence]
     start = text.index("\n", fence) + 1
     end = text.index("\n" + indent + "```", start)
     lines = text[start:end].split("\n")
-    return "\n".join(ln[len(indent):] if ln.startswith(indent) else ln.strip()
-                     for ln in lines) + "\n"
+    return "\n".join(ln[len(indent) :] if ln.startswith(indent) else ln.strip() for ln in lines) + "\n"
 
 
-SWAP_PROGRAMS = ("df", "fallocate", "mkswap", "swapon", "swapoff", "timeout", "systemctl",
-                 "sysctl", "stat", "chmod", "rm", "cmp", "install")
+SWAP_PROGRAMS = (
+    "df",
+    "fallocate",
+    "mkswap",
+    "swapon",
+    "swapoff",
+    "timeout",
+    "systemctl",
+    "sysctl",
+    "stat",
+    "chmod",
+    "rm",
+    "cmp",
+    "install",
+)
 
 
 def swap_step_region(text):
     """The swap step's text: its paths, helpers and install_swap, to the swap_step wrapper."""
-    return text[text.index("swap_root=${AGENTSPACE_SWAP_ROOT:-}"):text.index("swap_step() {")]
+    return text[text.index("swap_root=${AGENTSPACE_SWAP_ROOT:-}") : text.index("swap_step() {")]
 
 
 def absolute_program_uses(code):
@@ -3200,8 +3508,7 @@ def absolute_program_uses(code):
     are joined first and comment lines dropped; a path ends at a blank or shell punctuation, so
     /etc/sysctl.d/x and /etc/systemd/system/swapfile.swap are not /sysctl or /system."""
     found = []
-    pattern = re.compile(r"(?:^|[\s;&|(`$!\"'=])/(?:[\w.+-]+/)*(?:%s)(?=[\s;&|)`\"']|$)"
-                         % "|".join(SWAP_PROGRAMS))
+    pattern = re.compile(r"(?:^|[\s;&|(`$!\"'=])/(?:[\w.+-]+/)*(?:%s)(?=[\s;&|)`\"']|$)" % "|".join(SWAP_PROGRAMS))
     for line in code.replace("\\\n", " ").split("\n"):
         if line.lstrip().startswith("#"):
             continue
@@ -3230,8 +3537,7 @@ class SwapScript(unittest.TestCase):
         # refused, and the real one passes first.
         page = operator_swap_bytes()
         self.assertIsNone(swap_size_problem(str(SW_PIN), str(SW_PIN)))
-        for value in ("1073741824", "4294967297", "2147483648 ", "$((2 * 1024 * 1024 * 1024))",
-                      "0x80000000", ""):
+        for value in ("1073741824", "4294967297", "2147483648 ", "$((2 * 1024 * 1024 * 1024))", "0x80000000", ""):
             self.assertIsNotNone(swap_size_problem(value, value), value)
         self.assertIsNotNone(swap_size_problem(str(4 * GIB), page))
         self.assertIsNotNone(swap_size_problem(page, str(4 * GIB)))
@@ -3272,12 +3578,12 @@ class SwapScript(unittest.TestCase):
         # Proof of the checker: each planted line, a swap program by an absolute path, is found.
         planted = [
             "  df_out=$(/usr/bin/df -B1 --output=used,avail / </dev/null 2>/dev/null) || rc=$?\n",
-            "  /usr/sbin/swapon \"$swap_file\" </dev/null >/dev/null 2>&1 || rc=$?\n",
-            "  timeout -k 10 60 /usr/bin/fallocate -l \"$swap_bytes\" \"$swap_file\"\n",
+            '  /usr/sbin/swapon "$swap_file" </dev/null >/dev/null 2>&1 || rc=$?\n',
+            '  timeout -k 10 60 /usr/bin/fallocate -l "$swap_bytes" "$swap_file"\n',
             "  if ! /usr/bin/systemctl is-enabled --quiet x; then :; fi\n",
             "  size=$(/usr/bin/stat -c '%s %a' -- \"$f\")\n",
-            "  /bin/rm -f -- \"$swap_file\"\n",
-            "  x=\"$(/usr/sbin/sysctl -n vm.swappiness)\"\n",
+            '  /bin/rm -f -- "$swap_file"\n',
+            '  x="$(/usr/sbin/sysctl -n vm.swappiness)"\n',
             "  /usr/bin/install -m 0644 a b\n",
         ]
         self.assertEqual([len(absolute_program_uses(p)) for p in planted], [1] * len(planted))
@@ -3290,29 +3596,28 @@ class SwapScript(unittest.TestCase):
             "swap_conf_file_name=/etc/sysctl.d/60-agentspace-swap.conf\n",
             "swap_unit_file_name=/etc/systemd/system/swapfile.swap\n",
             "swap_proc=$swap_root/proc/swaps\n",
-            "  rm -f -- \"$swap_file\" </dev/null >/dev/null 2>&1 || rc=$?\n",
+            '  rm -f -- "$swap_file" </dev/null >/dev/null 2>&1 || rc=$?\n',
             "# /usr/bin/df is not named here, never\n",
-            "  swap_warn \"stat exited $rc reading $swap_file_name\"\n",
+            '  swap_warn "stat exited $rc reading $swap_file_name"\n',
         ]
         self.assertEqual([absolute_program_uses(c) for c in clean], [[]] * len(clean))
 
     def test_the_step_never_fails_the_install(self):
         # Plant: S-EXIT. The host's path and the seam share this one call (P4).
         body = re.search(r"^swap_step\(\) \{(.*?)\}$", script_text(), re.S | re.M)
-        self.assertEqual(body.group(1).strip().rstrip(";").strip() if body else None,
-                         "install_swap || true")
+        self.assertEqual(body.group(1).strip().rstrip(";").strip() if body else None, "install_swap || true")
 
     def test_the_step_runs_after_cloudwatch_and_before_the_patch_run(self):
         # Plant: S-PLACE.
         lines = script_text().split("\n")
         cloudwatch = [i for i, ln in enumerate(lines) if ln == "cloudwatch_step"]
         swap = [i for i, ln in enumerate(lines) if ln == SW_HOST_CALL]
-        self.assertEqual((len(cloudwatch), len(swap)), (1, 1),
-                         "One call of each step on the host's path, unindented")
+        self.assertEqual((len(cloudwatch), len(swap)), (1, 1), "One call of each step on the host's path, unindented")
         patch = lines.index("if [ -e /run/agentspace/patched ]; then")
-        self.assertTrue(cloudwatch[0] < swap[0] < patch,
-                        "The swap step MUST come after the CloudWatch agent's and before the "
-                        "patch run")
+        self.assertTrue(
+            cloudwatch[0] < swap[0] < patch,
+            "The swap step MUST come after the CloudWatch agent's and before the patch run",
+        )
 
     def test_the_step_is_called_once_under_the_seam_too(self):
         # Plant: S-SEAM-CALL (the seam running install_swap itself, so a warning exits 1). The seam and
@@ -3325,9 +3630,15 @@ class SwapScript(unittest.TestCase):
         header = script_text().split("\nset -euo pipefail\n")[0]
         flat = " ".join(header.replace("#", " ").split())
         self.assertEqual(
-            [w in flat for w in ("AGENTSPACE_SWAP_ROOT and AGENTSPACE_INSTALL_ONLY are for "
-                                 "box/tests alone (D63)", "AGENTSPACE_INSTALL_ONLY=swap")],
-            [True, True])
+            [
+                w in flat
+                for w in (
+                    "AGENTSPACE_SWAP_ROOT and AGENTSPACE_INSTALL_ONLY are for box/tests alone (D63)",
+                    "AGENTSPACE_INSTALL_ONLY=swap",
+                )
+            ],
+            [True, True],
+        )
 
 
 # The warnings file (D138 S1, "Ruled a third time for #0350"; pins P1 to P3 of E1.2-T03-S01): each
@@ -3363,12 +3674,19 @@ class InstallWarnings(SwapBase):
         # (plant is-not-appended) warn() alone, from the script's own text, given two lines.
         first = "install.sh: warning: one  with  two spaces, a \\ and a %s"
         second = "install.sh: warning: two"
-        script = ("set -euo pipefail\nrun_mode=with-swap\n" + warnings_snippet()
-                  + "\nwarn %s\nwarn %s\n" % (shlex.quote(first), shlex.quote(second)))
-        r = subprocess.run(["bash", "-c", script], env={
-            "PATH": "/usr/local/bin:/usr/bin:/bin", "LC_ALL": "C",
-            "AGENTSPACE_INSTALL_WARNINGS": self.warnings},
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        script = (
+            "set -euo pipefail\nrun_mode=with-swap\n"
+            + warnings_snippet()
+            + "\nwarn %s\nwarn %s\n" % (shlex.quote(first), shlex.quote(second))
+        )
+        r = subprocess.run(
+            ["bash", "-c", script],
+            env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LC_ALL": "C", "AGENTSPACE_INSTALL_WARNINGS": self.warnings},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         want = (first + "\n" + second + "\n").encode()
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"", want))
         self.assertEqual(self.read_warnings(), want)
@@ -3384,14 +3702,12 @@ class InstallWarnings(SwapBase):
     def test_the_file_is_made_mode_0644_with_its_folder(self):
         # (plant is-not-emptied) A folder that does not exist yet, as /var/lib/agentspace on a host
         # whose bootstrap has not run.
-        self.warnings = os.path.join(os.path.dirname(self.warnings), "var", "lib",
-                                     "install-warnings")
+        self.warnings = os.path.join(os.path.dirname(self.warnings), "var", "lib", "install-warnings")
         self.assertFalse(os.path.exists(os.path.dirname(self.warnings)))
         code, _, err = self.run_step()
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(os.path.isdir(os.path.dirname(self.warnings)), "Its folder is made")
-        self.assertEqual((self.read_warnings(), stat.S_IMODE(os.stat(self.warnings).st_mode)),
-                         (b"", 0o644))
+        self.assertEqual((self.read_warnings(), stat.S_IMODE(os.stat(self.warnings).st_mode)), (b"", 0o644))
 
     def test_an_environment_run_empties_it_too(self):
         # (plant is-not-emptied) Whatever AGENTSPACE_INSTALL_ONLY says: environment here, its file
@@ -3407,8 +3723,15 @@ class InstallWarnings(SwapBase):
             "AGENTSPACE_ENVIRONMENT_FILE": os.path.join(self.tmp, "environment"),
             "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
         }
-        r = subprocess.run(["bash", self.script], env=env, cwd=self.cwd, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            ["bash", self.script],
+            env=env,
+            cwd=self.cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         self.assertEqual((r.returncode, r.stderr), (0, b""))
         self.assertEqual(self.read_warnings(), b"")
 
@@ -3434,14 +3757,26 @@ class SwapArguments(SwapBase):
     extra = {}
 
     def run_with(self, *args, only=None):
-        env = {"PATH": self.stubs + ":/usr/local/bin:/usr/bin:/bin", "HOME": self.home,
-               "TMPDIR": self.tmp, "LC_ALL": "C", "AGENTSPACE_SWAP_ROOT": self.sroot,
-               "AGENTSPACE_INSTALL_WARNINGS": self.warnings, **self.extra}
+        env = {
+            "PATH": self.stubs + ":/usr/local/bin:/usr/bin:/bin",
+            "HOME": self.home,
+            "TMPDIR": self.tmp,
+            "LC_ALL": "C",
+            "AGENTSPACE_SWAP_ROOT": self.sroot,
+            "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
+            **self.extra,
+        }
         if only is not None:
             env["AGENTSPACE_INSTALL_ONLY"] = only
-        r = subprocess.run(["bash", self.script, *args], env=env, cwd=self.cwd,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           timeout=60)
+        r = subprocess.run(
+            ["bash", self.script, *args],
+            env=env,
+            cwd=self.cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         return r.returncode, r.stdout.decode(), r.stderr.decode()
 
     def warned(self):
@@ -3468,9 +3803,15 @@ class SwapArguments(SwapBase):
         beside = os.path.join(os.path.dirname(self.script), "agentspace-codex-settings")
         root = os.path.join(self.tmp, "codex")
         for code, said, out, err in (
-                (0, "already there", "Installed: Codex's settings in /etc/codex/config.toml (already there)\n", ""),
-                (1, "refused", "", "install.sh: warning: Codex's settings are not as pinned: refused; the host is "
-                                   "usable, and the next sync tries again\n")):
+            (0, "already there", "Installed: Codex's settings in /etc/codex/config.toml (already there)\n", ""),
+            (
+                1,
+                "refused",
+                "",
+                "install.sh: warning: Codex's settings are not as pinned: refused; the host is "
+                "usable, and the next sync tries again\n",
+            ),
+        ):
             with self.subTest(code):
                 with open(beside, "w") as fh:
                     fh.write("#!/bin/sh\n[ \"$1\" = install ] || exit 9\necho '%s'\nexit %d\n" % (said, code))
@@ -3487,14 +3828,30 @@ class SwapArguments(SwapBase):
         with open(self.warnings, "wb") as fh:
             fh.write(self.EARLIER)
         before = self.snapshot()
-        for args in (["x"], [""], ["--swap"], ["--no-swap=1"], ["--help"], ["--no-swap", "--swap-only"],
-                     ["--swap-only", "--swap-only"], ["--no-swap", ""], ["", "--no-swap"], ["--codex"],
-                     ["--codex-only", "--swap-only"]):
+        for args in (
+            ["x"],
+            [""],
+            ["--swap"],
+            ["--no-swap=1"],
+            ["--help"],
+            ["--no-swap", "--swap-only"],
+            ["--swap-only", "--swap-only"],
+            ["--no-swap", ""],
+            ["", "--no-swap"],
+            ["--codex"],
+            ["--codex-only", "--swap-only"],
+        ):
             for only in (None, "swap"):
                 with self.subTest(args=args, only=only):
-                    self.assertEqual(self.run_with(*args, only=only), (
-                        2, "", "install.sh: Usage: install.sh, install.sh --no-swap, install.sh --swap-only "
-                               "or install.sh --codex-only\n"))
+                    self.assertEqual(
+                        self.run_with(*args, only=only),
+                        (
+                            2,
+                            "",
+                            "install.sh: Usage: install.sh, install.sh --no-swap, install.sh --swap-only "
+                            "or install.sh --codex-only\n",
+                        ),
+                    )
         self.assertEqual(self.warned(), self.EARLIER)
         self.assertEqual(self.snapshot(), before)
 
@@ -3511,16 +3868,31 @@ class SwapArguments(SwapBase):
         # step, install and systemctl as a function that says its name.
         path = script_text().split("\nca_check_step\n")
         self.assertEqual(len(path), 2)
-        steps = ["alive_step", "gh_step", "forwards_step", "codex_step", "disk_step", "journal_step",
-                 "install_environment", "install_sshd", "cloudwatch_step", "swap_step"]
+        steps = [
+            "alive_step",
+            "gh_step",
+            "forwards_step",
+            "codex_step",
+            "disk_step",
+            "journal_step",
+            "install_environment",
+            "install_sshd",
+            "cloudwatch_step",
+            "swap_step",
+        ]
         says = "".join("%s() { echo %s; }\n" % (name, name) for name in steps)
         says += "install() { :; }\nsystemctl() { case $1 in is-*) echo a-state ;; esac; }\n"
         said = {}
         for mode in ("with-swap", "no-swap"):
-            r = subprocess.run(["bash", "-c", "set -euo pipefail\nrun_mode=%s\n%s%s" % (mode, says, path[1])],
-                               env={"PATH": self.stubs + ":/usr/bin:/bin", "LC_ALL": "C"}, cwd=self.cwd,
-                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               timeout=60)
+            r = subprocess.run(
+                ["bash", "-c", "set -euo pipefail\nrun_mode=%s\n%s%s" % (mode, says, path[1])],
+                env={"PATH": self.stubs + ":/usr/bin:/bin", "LC_ALL": "C"},
+                cwd=self.cwd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=60,
+            )
             self.assertEqual((r.returncode, r.stderr), (0, b""), mode)
             said[mode] = r.stdout.decode().splitlines()
         self.assertEqual([ln for ln in said["with-swap"] if ln in steps], steps)
@@ -3565,8 +3937,7 @@ def bootstrap_text():
 
 def shell_commands(text):
     """Each line of `text` that is neither blank nor a comment, stripped, in order."""
-    return [ln.strip() for ln in text.split("\n")
-            if ln.strip() and not ln.strip().startswith("#")]
+    return [ln.strip() for ln in text.split("\n") if ln.strip() and not ln.strip().startswith("#")]
 
 
 def marker_last_problem(text):
@@ -3603,12 +3974,11 @@ def marker_path_problem(bootstrap, install):
 
 
 # Planted bootstraps, each a fault a check below MUST refuse.
-PLANTED_EARLY = ("set -euo pipefail\n" + MARKER_COMMAND + "\n"
-                 "echo \"== Rust\"\nrustup default stable\n# The end.\n\ndf -h /\n")
-PLANTED_NO_SUDO = ("set -euo pipefail\ndf -h /\n"
-                   "install -D -m 0644 /dev/null " + SW_MARKER_NAME + "\n")
-PLANTED_OTHER_PATH = ("set -euo pipefail\ndf -h /\n"
-                      "sudo install -D -m 0644 /dev/null /var/lib/agentspace/done\n")
+PLANTED_EARLY = (
+    "set -euo pipefail\n" + MARKER_COMMAND + '\necho "== Rust"\nrustup default stable\n# The end.\n\ndf -h /\n'
+)
+PLANTED_NO_SUDO = "set -euo pipefail\ndf -h /\ninstall -D -m 0644 /dev/null " + SW_MARKER_NAME + "\n"
+PLANTED_OTHER_PATH = "set -euo pipefail\ndf -h /\nsudo install -D -m 0644 /dev/null /var/lib/agentspace/done\n"
 
 
 class BootstrapMarker(unittest.TestCase):
@@ -3619,22 +3989,26 @@ class BootstrapMarker(unittest.TestCase):
         # (plants ds09-marker-early, ds10-marker-path, ds11-marker-nosudo)
         self.assertEqual(
             (marker_last_problem(PLANTED_EARLY), marker_last_problem(bootstrap_text())),
-            ("The bootstrap's last command is 'df -h /', not the marker's", None))
+            ("The bootstrap's last command is 'df -h /', not the marker's", None),
+        )
 
     def test_the_marker_is_written_exactly_as_pinned(self):
         # (plants ds10-marker-path, ds11-marker-nosudo)
         self.assertEqual(
             (marker_written_problem(PLANTED_NO_SUDO), marker_written_problem(bootstrap_text())),
-            ("The bootstrap holds the marker's command 0 times, not once", None))
+            ("The bootstrap holds the marker's command 0 times, not once", None),
+        )
 
     def test_install_sh_reads_the_path_the_bootstrap_writes(self):
         # (plants ds09-marker-early, ds10-marker-path) The path is the last command's last word, so
         # a marker that is not last names no path here.
         self.assertEqual(
-            (marker_path_problem(PLANTED_OTHER_PATH, script_text()),
-             marker_path_problem(bootstrap_text(), script_text())),
-            ("install.sh reads %s and the bootstrap writes /var/lib/agentspace/done"
-             % SW_MARKER_NAME, None))
+            (
+                marker_path_problem(PLANTED_OTHER_PATH, script_text()),
+                marker_path_problem(bootstrap_text(), script_text()),
+            ),
+            ("install.sh reads %s and the bootstrap writes /var/lib/agentspace/done" % SW_MARKER_NAME, None),
+        )
 
 
 # The proof-of-life step (E1.05-T01-S02, #0431; D153 F11, F12; D156 T9, T11). Every expectation below is
@@ -3647,17 +4021,27 @@ class BootstrapMarker(unittest.TestCase):
 # does not set explicitly shows. They skip as root: a step that left the seam would reach the real /etc.
 
 AL_UNIT = "agentspace-alive.service"
-AL_LINE_FRESH = ("Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at "
-                 "boot (enabled) and by every SSH connection (installed)")
-AL_LINE_THERE = ("Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at "
-                 "boot (enabled) and by every SSH connection (already there)")
-AL_LINE_REPLACED = ("Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at "
-                    "boot (enabled) and by every SSH connection (replaced)")
-AL_LINE_FOREIGN = ("Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at "
-                   "boot (enabled) but not by SSH connections (another sshrc is there)")
-AL_WARN_FOREIGN = ("install.sh: warning: proof of life is not as pinned: /etc/ssh/sshrc is not agentspace's, "
-                   "so it was left as it is and SSH connections do not stamp the proof file; the boot stamp "
-                   "and agentspace-touch still do; the host is usable, and the next sync tries again")
+AL_LINE_FRESH = (
+    "Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at "
+    "boot (enabled) and by every SSH connection (installed)"
+)
+AL_LINE_THERE = (
+    "Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at "
+    "boot (enabled) and by every SSH connection (already there)"
+)
+AL_LINE_REPLACED = (
+    "Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at "
+    "boot (enabled) and by every SSH connection (replaced)"
+)
+AL_LINE_FOREIGN = (
+    "Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at "
+    "boot (enabled) but not by SSH connections (another sshrc is there)"
+)
+AL_WARN_FOREIGN = (
+    "install.sh: warning: proof of life is not as pinned: /etc/ssh/sshrc is not agentspace's, "
+    "so it was left as it is and SSH connections do not stamp the proof file; the boot stamp "
+    "and agentspace-touch still do; the host is usable, and the next sync tries again"
+)
 AL_SYSTEM = os.path.join(REPO, "box", "system")
 
 AL_SYSTEMCTL = r"""#!/bin/bash
@@ -3745,9 +4129,15 @@ class AliveBase(unittest.TestCase):
             "AGENTSPACE_ALIVE_ROOT": self.aroot,
             "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
         }
-        r = subprocess.run(["bash", "-c", 'umask 077; exec bash "$0"', self.script], env=env, cwd=self.cwd,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           timeout=60)
+        r = subprocess.run(
+            ["bash", "-c", 'umask 077; exec bash "$0"', self.script],
+            env=env,
+            cwd=self.cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def step(self):
@@ -3774,8 +4164,9 @@ class AliveBase(unittest.TestCase):
             for f in files:
                 p = os.path.join(d, f)
                 st = os.lstat(p)
-                rows.append((os.path.relpath(p, self.aroot), st.st_ino, st.st_mtime_ns, st.st_size,
-                             stat.S_IMODE(st.st_mode)))
+                rows.append(
+                    (os.path.relpath(p, self.aroot), st.st_ino, st.st_mtime_ns, st.st_size, stat.S_IMODE(st.st_mode))
+                )
         return sorted(rows)
 
     def age_files(self):
@@ -3788,8 +4179,12 @@ class AliveBase(unittest.TestCase):
             return fh.read().decode("utf-8", "replace")
 
 
-AL_CALLS_FRESH = [("daemon-reload",), ("is-enabled", "--quiet", AL_UNIT), ("enable", "--quiet", AL_UNIT),
-                  ("is-enabled", AL_UNIT)]
+AL_CALLS_FRESH = [
+    ("daemon-reload",),
+    ("is-enabled", "--quiet", AL_UNIT),
+    ("enable", "--quiet", AL_UNIT),
+    ("is-enabled", AL_UNIT),
+]
 AL_CALLS_THERE = [("is-enabled", "--quiet", AL_UNIT), ("is-enabled", AL_UNIT)]
 
 
@@ -3801,12 +4196,9 @@ class AliveFresh(AliveBase):
         # folder 0700), A-UNIT-BYTES, A-SSHRC-MODE.
         out, err = self.step()
         self.assertEqual((out.splitlines(), err), ([AL_LINE_FRESH], ""))
-        self.assertEqual((self.read_bytes(self.bin), self.mode(self.bin)),
-                         (self.staged("agentspace-touch"), 0o755))
-        self.assertEqual((self.read_bytes(self.unit), self.mode(self.unit)),
-                         (self.staged(AL_UNIT), 0o644))
-        self.assertEqual((self.read_bytes(self.sshrc), self.mode(self.sshrc)),
-                         (self.staged("sshrc"), 0o644))
+        self.assertEqual((self.read_bytes(self.bin), self.mode(self.bin)), (self.staged("agentspace-touch"), 0o755))
+        self.assertEqual((self.read_bytes(self.unit), self.mode(self.unit)), (self.staged(AL_UNIT), 0o644))
+        self.assertEqual((self.read_bytes(self.sshrc), self.mode(self.sshrc)), (self.staged("sshrc"), 0o644))
         self.assertEqual((self.read_bytes(self.alive), self.mode(self.alive)), (b"", 0o666))
         self.assertEqual(self.mode(self.dir), 0o755)
 
@@ -3883,8 +4275,9 @@ class AliveAlreadyThere(AliveBase):
         self.forget_calls()
         out, err = self.step()
         self.assertEqual((out.splitlines(), err), ([AL_LINE_THERE], ""))
-        self.assertEqual(self.calls(), [("is-enabled", "--quiet", AL_UNIT), ("enable", "--quiet", AL_UNIT),
-                                        ("is-enabled", AL_UNIT)])
+        self.assertEqual(
+            self.calls(), [("is-enabled", "--quiet", AL_UNIT), ("enable", "--quiet", AL_UNIT), ("is-enabled", AL_UNIT)]
+        )
 
 
 class AliveSshrc(AliveBase):
@@ -3899,15 +4292,19 @@ class AliveSshrc(AliveBase):
         os.utime(self.sshrc, (1000000000, 1000000000))
         out, err = self.step()
         self.assertEqual((out.splitlines(), err.splitlines()), ([AL_LINE_FOREIGN], [AL_WARN_FOREIGN]))
-        self.assertEqual((self.read_bytes(self.sshrc), self.mode(self.sshrc), os.stat(self.sshrc).st_mtime),
-                         (self.FOREIGN, 0o755, 1000000000))
+        self.assertEqual(
+            (self.read_bytes(self.sshrc), self.mode(self.sshrc), os.stat(self.sshrc).st_mtime),
+            (self.FOREIGN, 0o755, 1000000000),
+        )
         self.assertEqual(self.read_warnings(), AL_WARN_FOREIGN + "\n")
 
     def test_the_rest_of_the_step_is_done_beside_a_foreign_sshrc(self):
         self.put(self.sshrc, self.FOREIGN)
         self.step()
-        self.assertEqual((self.read_bytes(self.bin), self.mode(self.alive), self.read_bytes(self.unit)),
-                         (self.staged("agentspace-touch"), 0o666, self.staged(AL_UNIT)))
+        self.assertEqual(
+            (self.read_bytes(self.bin), self.mode(self.alive), self.read_bytes(self.unit)),
+            (self.staged("agentspace-touch"), 0o666, self.staged(AL_UNIT)),
+        )
         self.assertEqual(self.calls(), AL_CALLS_FRESH)
 
     def test_a_symlink_at_the_path_is_left_as_it_is(self):
@@ -3943,7 +4340,10 @@ class AliveFailures(AliveBase):
     """P4: a failure is one warning on stderr and nothing else; the exit status stays 0."""
 
     def warned(self, reason):
-        return "install.sh: warning: proof of life is not as pinned: %s; the host is usable, and the next sync tries again" % reason
+        return (
+            "install.sh: warning: proof of life is not as pinned: %s; the host is usable, and the next sync tries again"
+            % reason
+        )
 
     def test_a_program_that_cannot_be_installed_is_one_warning_and_nothing_more(self):
         # Plant: A-FAIL-FATAL (the failure exiting 1).
@@ -4003,17 +4403,29 @@ class AliveScript(unittest.TestCase):
         confd = os.path.join(root, "conf.d")
         os.mkdir(confd)
         key = os.path.join(root, "hostkey")
-        r = subprocess.run([keygen, "-q", "-t", "ed25519", "-N", "", "-f", key], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            [keygen, "-q", "-t", "ed25519", "-N", "", "-f", key],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         self.assertEqual(r.returncode, 0)
-        shutil.copyfile(os.path.join(AL_SYSTEM, "51-agentspace-logins.conf"), os.path.join(confd, "51-agentspace-logins.conf"))
+        shutil.copyfile(
+            os.path.join(AL_SYSTEM, "51-agentspace-logins.conf"), os.path.join(confd, "51-agentspace-logins.conf")
+        )
         with open(os.path.join(confd, "60-host.conf"), "w") as fh:
             fh.write("AcceptEnv LANG LC_*\n")
         cfg = os.path.join(root, "sshd_config")
         with open(cfg, "w") as fh:
             fh.write("HostKey %s\nInclude %s/*.conf\n" % (key, confd))
-        r = subprocess.run([sshd, "-T", "-f", cfg], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            [sshd, "-T", "-f", cfg],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         if r.returncode != 0:
             self.skipTest("This sshd cannot read a throwaway config as this user")
         accept = [ln for ln in r.stdout.decode().splitlines() if ln.lower().startswith("acceptenv ")]
@@ -4028,7 +4440,7 @@ class AliveScript(unittest.TestCase):
         self.assertIn(check, text)
         self.assertIn('settings=$(sshd -T -C "$sshd_settings_for")', text)
         i = text.index(check)
-        after = text[i:i + 400]
+        after = text[i : i + 400]
         # A failed check goes through sshd_check_failed, which ends the run with exit 1 (D181 H5 and
         # the architect's ruling on a failed check after the reload).
         self.assertIn("sshd_check_failed ", after)
@@ -4049,7 +4461,7 @@ class AliveScript(unittest.TestCase):
         lines = [ln.strip() for ln in text.split("\n")]
         self.assertEqual(lines.count("alive_step"), 2)
         self.assertEqual(text.count("\nalive_step\n"), 1)
-        self.assertEqual(text.count("if [ \"$install_only\" = alive ]; then\n  alive_step\n  exit 0\nfi"), 1)
+        self.assertEqual(text.count('if [ "$install_only" = alive ]; then\n  alive_step\n  exit 0\nfi'), 1)
         idle = text.index("systemctl enable --now agentspace-idle.timer")
         main_call = text.index("\nalive_step\n")
         env_step = text.index("\ninstall_environment\n")
@@ -4059,10 +4471,16 @@ class AliveScript(unittest.TestCase):
         # Every file of the step goes through the step, so the seam's cases cover the host's.
         text = script_text()
         for word in ("/usr/local/bin/agentspace-touch", "/etc/ssh/sshrc", "/var/lib/agentspace/alive"):
-            outside = [ln for ln in text.split("\n") if word in ln and not ln.lstrip().startswith("#")
-                       and "alive_" not in ln and "_name=" not in ln and "warn" not in ln]
+            outside = [
+                ln
+                for ln in text.split("\n")
+                if word in ln
+                and not ln.lstrip().startswith("#")
+                and "alive_" not in ln
+                and "_name=" not in ln
+                and "warn" not in ln
+            ]
             self.assertEqual(outside, [], word)
-
 
 
 # The sshd step (E1.10-T01-S02, #0488; D181 H3, H4, H5 and H7). Every expectation is written from the
@@ -4082,50 +4500,68 @@ SSHD_NAMES = (SSHD_PUB, SSHD_CA, SSHD_LOGINS)
 SSHD_C_ARG = "user=ubuntu,host=localhost,addr=127.0.0.1"
 SSHD_PID = "4242"
 SSHD_TITLE = "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups"
-SSHD_EXEC_PLAIN = ("{ path=/usr/sbin/sshd ; argv[]=/usr/sbin/sshd -D $SSHD_OPTS ; ignore_errors=no ; "
-                   "start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }")
+SSHD_EXEC_PLAIN = (
+    "{ path=/usr/sbin/sshd ; argv[]=/usr/sbin/sshd -D $SSHD_OPTS ; ignore_errors=no ; "
+    "start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+)
 SSHD_ARGV_PLAIN = "/usr/sbin/sshd -D $SSHD_OPTS"
 # EC2 Instance Connect's own form (contract 2g): its AuthorizedKeysCommand options between -D and
 # $SSHD_OPTS.
-SSHD_ARGV_EIC = ("/usr/sbin/sshd -D -o AuthorizedKeysCommand "
-                 "/usr/share/ec2-instance-connect/eic_run_authorized_keys %u %f "
-                 "-o AuthorizedKeysCommandUser ec2-instance-connect $SSHD_OPTS")
-SSHD_EXEC_EIC = ("{ path=/usr/sbin/sshd ; argv[]=" + SSHD_ARGV_EIC + " ; ignore_errors=no ; "
-                 "start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }")
-SSHD_TC_HEALTHY = ["permitrootlogin no", "trustedusercakeys /etc/ssh/agentspace_ca.pub",
-                   "clientalivecountmax 5", "clientaliveinterval 15", "logingracetime 30",
-                   "persourcepenaltyexemptlist 127.0.0.1", "acceptenv lang",
-                   "acceptenv agentspace_no_proof", "allowusers ubuntu"]
+SSHD_ARGV_EIC = (
+    "/usr/sbin/sshd -D -o AuthorizedKeysCommand "
+    "/usr/share/ec2-instance-connect/eic_run_authorized_keys %u %f "
+    "-o AuthorizedKeysCommandUser ec2-instance-connect $SSHD_OPTS"
+)
+SSHD_EXEC_EIC = (
+    "{ path=/usr/sbin/sshd ; argv[]=" + SSHD_ARGV_EIC + " ; ignore_errors=no ; "
+    "start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+)
+SSHD_TC_HEALTHY = [
+    "permitrootlogin no",
+    "trustedusercakeys /etc/ssh/agentspace_ca.pub",
+    "clientalivecountmax 5",
+    "clientaliveinterval 15",
+    "logingracetime 30",
+    "persourcepenaltyexemptlist 127.0.0.1",
+    "acceptenv lang",
+    "acceptenv agentspace_no_proof",
+    "allowusers ubuntu",
+]
 
-SSHD_REFUSED = ("install.sh: sshd -t rejected the new SSH config; put the old files back and did not "
-                "reload ssh.service")
-SSHD_ONLY_REFUSED = ("install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones "
-                     "it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, codex, "
-                     "disk and journal")
+SSHD_REFUSED = "install.sh: sshd -t rejected the new SSH config; put the old files back and did not reload ssh.service"
+SSHD_ONLY_REFUSED = (
+    "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones "
+    "it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, codex, "
+    "disk and journal"
+)
 SSHD_L_CA = "Installed: 127.0.0.1 exempt from sshd penalties, login grace time 30 seconds"
-SSHD_L_ALIVE = ("Installed: a session whose client has gone is dropped about 90 seconds after it goes "
-                "quiet (probe every 15 seconds, 5 unanswered)")
-SSHD_L_ENV = ("Installed: sshd accepts AGENTSPACE_NO_PROOF from a client, which keeps a session from "
-              "stamping the proof of life")
+SSHD_L_ALIVE = (
+    "Installed: a session whose client has gone is dropped about 90 seconds after it goes "
+    "quiet (probe every 15 seconds, 5 unanswered)"
+)
+SSHD_L_ENV = (
+    "Installed: sshd accepts AGENTSPACE_NO_PROOF from a client, which keeps a session from stamping the proof of life"
+)
 SSHD_L_USERS = "Installed: only ubuntu may log in over SSH (AllowUsers ubuntu)"
 SSHD_IC_PURGED = "Installed: EC2 Instance Connect removed (purged)"
 SSHD_IC_GONE = "Installed: EC2 Instance Connect is not on this host (already gone)"
 # The closing line of step g (contract 2g): the running sshd is checked too (ruling 2). When the purge
 # warned and EC2 Instance Connect's own form passed, the second line is printed in its place.
 SSHD_L_G = "Installed: ssh.service starts sshd with -D alone, and so does the running sshd"
-SSHD_L_G_EIC = ("Installed: ssh.service starts sshd with EC2 Instance Connect's options until its purge "
-                "succeeds at a later sync")
+SSHD_L_G_EIC = (
+    "Installed: ssh.service starts sshd with EC2 Instance Connect's options until its purge succeeds at a later sync"
+)
 # A failed sshd -T -C check (contract 2e, ruling 3): the line install.sh prints after the restore.
-SSHD_PUT_BACK = ("install.sh: put back the sshd files kept in /var/lib/agentspace/sshd-previous and "
-                 "reloaded ssh.service")
+SSHD_PUT_BACK = "install.sh: put back the sshd files kept in /var/lib/agentspace/sshd-previous and reloaded ssh.service"
 SSHD_NOTHING_KEPT = "install.sh: no sshd files are kept, so nothing was put back"
 # A failed check on a run that changed no sshd file (`kept earlier`) puts nothing back.
 SSHD_NO_CHANGE = "install.sh: this run changed no sshd file, so nothing was put back"
 # The restore program's own lines (contract 4).
-SSHD_RESTORED = ("Restored: the sshd files from before the last install that changed them; ssh.service "
-                 "reloaded")
-SSHD_RESTORE_T_REJECTED = ("agentspace-sshd-restore: sshd -t rejected the kept sshd files; put back the "
-                           "files that were there and did not reload ssh.service")
+SSHD_RESTORED = "Restored: the sshd files from before the last install that changed them; ssh.service reloaded"
+SSHD_RESTORE_T_REJECTED = (
+    "agentspace-sshd-restore: sshd -t rejected the kept sshd files; put back the "
+    "files that were there and did not reload ssh.service"
+)
 
 
 def sshd_reports(text, conf):
@@ -4133,52 +4569,68 @@ def sshd_reports(text, conf):
 
 
 def sshd_exec_refused(argv):
-    return ("install.sh: ssh.service starts sshd as '%s', not '/usr/sbin/sshd -D $SSHD_OPTS'; an "
-            "option there is one sshd -T cannot see" % argv)
+    return (
+        "install.sh: ssh.service starts sshd as '%s', not '/usr/sbin/sshd -D $SSHD_OPTS'; an "
+        "option there is one sshd -T cannot see" % argv
+    )
 
 
 def sshd_listener_refused(text):
-    return ("install.sh: the running sshd was started as '%s', not '/usr/sbin/sshd -D'; an option "
-            "there is one sshd -T cannot see" % text)
+    return (
+        "install.sh: the running sshd was started as '%s', not '/usr/sbin/sshd -D'; an option "
+        "there is one sshd -T cannot see" % text
+    )
 
 
 def sshd_purge_warning(rc):
-    return ("install.sh: warning: EC2 Instance Connect was not removed: apt-get exited %d purging "
-            "ec2-instance-connect; it is a second way in until the next sync tries again" % rc)
+    return (
+        "install.sh: warning: EC2 Instance Connect was not removed: apt-get exited %d purging "
+        "ec2-instance-connect; it is a second way in until the next sync tries again" % rc
+    )
 
 
 def sshd_restore_exited(rc):
-    return ("install.sh: agentspace-sshd-restore exited %d; its own line above says which sshd files "
-            "are in place" % rc)
+    return "install.sh: agentspace-sshd-restore exited %d; its own line above says which sshd files are in place" % rc
 
 
 def sshd_tc_exited(rc):
-    return ("install.sh: sshd -T -C exited %d; sshd's effective settings could not be read" % rc)
+    return "install.sh: sshd -T -C exited %d; sshd's effective settings could not be read" % rc
 
 
 def sshd_kept_line(state):
-    return ("Installed: agentspace-sshd-restore, with the sshd files from before the last change kept "
-            "in /var/lib/agentspace/sshd-previous (%s)" % state)
+    return (
+        "Installed: agentspace-sshd-restore, with the sshd files from before the last change kept "
+        "in /var/lib/agentspace/sshd-previous (%s)" % state
+    )
 
 
 def sshd_exec_text(argv):
-    return ("{ path=/usr/sbin/sshd ; argv[]=" + argv + " ; ignore_errors=no ; start_time=[n/a] ; "
-            "stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }")
+    return (
+        "{ path=/usr/sbin/sshd ; argv[]=" + argv + " ; ignore_errors=no ; start_time=[n/a] ; "
+        "stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+    )
 
 
 CALL_SSHD_T = ("sshd", "-t")
 CALL_SSHD_TC = ("sshd", "-T", "-C", SSHD_C_ARG)
 CALL_SSHD_RELOAD = ("systemctl", "reload", "ssh.service")
 CALL_SSHD_DPKG = ("dpkg-query", "-W", "-f", "${Status}\\n", "ec2-instance-connect")
-CALL_SSHD_PURGE = ("apt-get", "DEBIAN_FRONTEND=noninteractive", "purge", "-y", "-q", "-o",
-                   "DPkg::Lock::Timeout=300", "ec2-instance-connect")
+CALL_SSHD_PURGE = (
+    "apt-get",
+    "DEBIAN_FRONTEND=noninteractive",
+    "purge",
+    "-y",
+    "-q",
+    "-o",
+    "DPkg::Lock::Timeout=300",
+    "ec2-instance-connect",
+)
 CALL_SSHD_EXEC = ("systemctl", "show", "-p", "ExecStart", "--value", "ssh.service")
 CALL_SSHD_PID = ("systemctl", "show", "-p", "MainPID", "--value", "ssh.service")
 CALL_SSHD_RESTART = ("systemctl", "reload-or-restart", "ssh.service")
 # A healthy host's calls, the listener's reading apart (sshd_main_calls drops it) and the effective
 # checks squeezed to one: the step MAY make one sshd -T -C call or one for each check.
-SSHD_HEALTHY_CALLS = [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_DPKG, CALL_SSHD_PURGE,
-                      CALL_SSHD_EXEC]
+SSHD_HEALTHY_CALLS = [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_DPKG, CALL_SSHD_PURGE, CALL_SSHD_EXEC]
 
 
 def sshd_squeezed(calls):
@@ -4271,8 +4723,9 @@ class SshdBase(unittest.TestCase):
 
     def setUp(self):
         if os.geteuid() == 0:
-            self.skipTest("MUST NOT run as root: a step that left the seam would reach the real "
-                          "sshd files and ssh.service")
+            self.skipTest(
+                "MUST NOT run as root: a step that left the seam would reach the real sshd files and ssh.service"
+            )
         self.root = tempfile.mkdtemp(prefix="install-sshd-test-")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.warnings = throwaway_warnings(self)
@@ -4290,8 +4743,12 @@ class SshdBase(unittest.TestCase):
         self.state = os.path.join(self.sroot, "var", "lib", "agentspace")
         self.kept = os.path.join(self.state, "sshd-previous")
         self.restore_path = os.path.join(self.sroot, "usr", "local", "sbin", "agentspace-sshd-restore")
-        for d in (self.dropins, self.state, os.path.join(self.sroot, "proc", SSHD_PID),
-                  os.path.dirname(self.restore_path)):
+        for d in (
+            self.dropins,
+            self.state,
+            os.path.join(self.sroot, "proc", SSHD_PID),
+            os.path.dirname(self.restore_path),
+        ):
             os.makedirs(d)
         self.script = os.path.join(self.system, "install.sh")
         shutil.copyfile(SCRIPT, self.script)
@@ -4299,13 +4756,21 @@ class SshdBase(unittest.TestCase):
         shutil.copyfile(SSHD_LOGINS_CONF, os.path.join(self.system, SSHD_LOGINS))
         shutil.copyfile(SSHD_RESTORE, os.path.join(self.system, "agentspace-sshd-restore"))
         # A throwaway key, never a real one: the step reads its fingerprint.
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f",
-                        os.path.join(keys, "throwaway")], check=True, stdin=subprocess.DEVNULL,
-                       env={"PATH": "/usr/bin:/bin", "HOME": self.home})
+        subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", os.path.join(keys, "throwaway")],
+            check=True,
+            stdin=subprocess.DEVNULL,
+            env={"PATH": "/usr/bin:/bin", "HOME": self.home},
+        )
         shutil.copyfile(os.path.join(keys, "throwaway.pub"), os.path.join(self.system, SSHD_PUB))
         self.staged_pub = os.path.join(self.system, SSHD_PUB)
-        r = subprocess.run(["ssh-keygen", "-l", "-f", self.staged_pub], stdout=subprocess.PIPE,
-                           check=True, stdin=subprocess.DEVNULL, env={"PATH": "/usr/bin:/bin"})
+        r = subprocess.run(
+            ["ssh-keygen", "-l", "-f", self.staged_pub],
+            stdout=subprocess.PIPE,
+            check=True,
+            stdin=subprocess.DEVNULL,
+            env={"PATH": "/usr/bin:/bin"},
+        )
         self.fingerprint = r.stdout.decode().split()[1]
         for name, body in SSHD_STANDINS.items():
             self.put_program(name, SSHD_HEAD + body)
@@ -4434,8 +4899,7 @@ class SshdBase(unittest.TestCase):
         for d, _, files in os.walk(folder):
             for f in files:
                 p = os.path.join(d, f)
-                rows.append((os.path.relpath(p, folder), stat.S_IMODE(os.lstat(p).st_mode),
-                             self.read(p)))
+                rows.append((os.path.relpath(p, folder), stat.S_IMODE(os.lstat(p).st_mode), self.read(p)))
         return sorted(rows)
 
     def calls(self):
@@ -4466,8 +4930,15 @@ class SshdBase(unittest.TestCase):
             "AGENTSPACE_SSHD_ROOT": self.sroot,
             "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
         }
-        r = subprocess.run(["bash", self.script], env=env, cwd=self.cwd, stdin=stdin,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            ["bash", self.script],
+            env=env,
+            cwd=self.cwd,
+            stdin=stdin,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def step_ok(self):
@@ -4482,14 +4953,25 @@ class SshdBase(unittest.TestCase):
         code, out, err = self.run_step()
         self.assertEqual(code, 1, "exit code")
         self.assertIn(message, err.splitlines(), "stderr")
-        self.assertEqual([ln for ln in out.splitlines() if ln.startswith("Installed:")], [],
-                         "no Installed: line before a failed check")
+        self.assertEqual(
+            [ln for ln in out.splitlines() if ln.startswith("Installed:")],
+            [],
+            "no Installed: line before a failed check",
+        )
         return err.splitlines()
 
     def lines(self, kept="kept now", ic=SSHD_IC_PURGED, last=SSHD_L_G):
         """Every line of a healthy run's stdout, in order."""
-        return ["Installed: SSH trusts the agentspace CA (%s), root login closed" % self.fingerprint,
-                SSHD_L_CA, SSHD_L_ALIVE, SSHD_L_ENV, SSHD_L_USERS, sshd_kept_line(kept), ic, last]
+        return [
+            "Installed: SSH trusts the agentspace CA (%s), root login closed" % self.fingerprint,
+            SSHD_L_CA,
+            SSHD_L_ALIVE,
+            SSHD_L_ENV,
+            SSHD_L_USERS,
+            sshd_kept_line(kept),
+            ic,
+            last,
+        ]
 
 
 class SshdLoginsFiles(unittest.TestCase):
@@ -4501,8 +4983,7 @@ class SshdLoginsFiles(unittest.TestCase):
             return fh.read().decode()
 
     def allowusers(self, text):
-        return [ln.strip() for ln in text.split("\n")
-                if re.match(r"(?i)\s*allowusers\b", ln)]
+        return [ln.strip() for ln in text.split("\n") if re.match(r"(?i)\s*allowusers\b", ln)]
 
     def test_the_logins_file_holds_exactly_one_allowusers_line_and_it_names_ubuntu(self):
         # (plant ss02-no-allowusers-in-51)
@@ -4569,21 +5050,25 @@ class SshdMatch(SshdBase):
         # (plant ss06-plain-sshd-T)
         # Plain sshd -T, as the stand-in answers it, would pass.
         self.tc_with("permitrootlogin", "permitrootlogin yes")
-        self.step_fails(sshd_reports(
-            "permitrootlogin yes trustedusercakeys /etc/ssh/agentspace_ca.pub ", SSHD_CA))
+        self.step_fails(sshd_reports("permitrootlogin yes trustedusercakeys /etc/ssh/agentspace_ca.pub ", SSHD_CA))
 
     def test_a_match_block_that_changes_a_keepalive_fails_the_logins_check(self):
         # (plant ss06-plain-sshd-T)
         self.tc_with("clientaliveinterval", "clientaliveinterval 300")
-        self.step_fails(sshd_reports(
-            "clientalivecountmax 5 clientaliveinterval 300 logingracetime 30 "
-            "persourcepenaltyexemptlist 127.0.0.1 ", SSHD_LOGINS))
+        self.step_fails(
+            sshd_reports(
+                "clientalivecountmax 5 clientaliveinterval 300 logingracetime 30 persourcepenaltyexemptlist 127.0.0.1 ",
+                SSHD_LOGINS,
+            )
+        )
 
     def test_a_match_block_that_drops_acceptenv_fails_its_check(self):
         # (plant ss06-plain-sshd-T)
         self.set_tc([ln for ln in SSHD_TC_HEALTHY if ln != "acceptenv agentspace_no_proof"])
-        self.step_fails("install.sh: sshd does not list AcceptEnv AGENTSPACE_NO_PROOF; another "
-                        "setting overrides 51-agentspace-logins.conf")
+        self.step_fails(
+            "install.sh: sshd does not list AcceptEnv AGENTSPACE_NO_PROOF; another "
+            "setting overrides 51-agentspace-logins.conf"
+        )
 
     def test_no_plain_sshd_T_call_is_made_in_a_failing_run_either(self):
         # (plant ss06-plain-sshd-T)
@@ -4606,9 +5091,11 @@ class SshdHealthy(SshdBase):
     def test_the_three_files_are_installed_as_staged_mode_0644(self):
         self.step_ok()
         for name in SSHD_NAMES:
-            self.assertEqual((self.read(self.path_of(name)),
-                              stat.S_IMODE(os.stat(self.path_of(name)).st_mode)),
-                             (self.staged(name), 0o644), name)
+            self.assertEqual(
+                (self.read(self.path_of(name)), stat.S_IMODE(os.stat(self.path_of(name)).st_mode)),
+                (self.staged(name), 0o644),
+                name,
+            )
 
     def test_the_logins_file_installed_holds_the_allowusers_line(self):
         # (plant ss02-no-allowusers-in-51)
@@ -4619,9 +5106,10 @@ class SshdHealthy(SshdBase):
     def test_the_restore_program_is_installed_first_with_mode_0755(self):
         # Byte for byte the staged one.
         self.step_ok()
-        self.assertEqual((self.read(self.restore_path),
-                          stat.S_IMODE(os.stat(self.restore_path).st_mode)),
-                         (self.read(os.path.join(self.system, "agentspace-sshd-restore")), 0o755))
+        self.assertEqual(
+            (self.read(self.restore_path), stat.S_IMODE(os.stat(self.restore_path).st_mode)),
+            (self.read(os.path.join(self.system, "agentspace-sshd-restore")), 0o755),
+        )
 
     def test_the_warnings_file_is_empty_after_a_healthy_run(self):
         with open(self.warnings, "wb") as fh:
@@ -4695,8 +5183,7 @@ class SshdTransaction(SshdBase):
         # Contract 2a: installed before the transaction.
         self.set_sshd_t_exit(1)
         self.run_step()
-        self.assertEqual(self.read(self.restore_path),
-                         self.read(os.path.join(self.system, "agentspace-sshd-restore")))
+        self.assertEqual(self.read(self.restore_path), self.read(os.path.join(self.system, "agentspace-sshd-restore")))
 
     def test_a_failed_reload_stops_the_step_before_any_check_or_purge(self):
         self.stub_file("reload-exit", "1\n")
@@ -4733,8 +5220,7 @@ class SshdKeptSet(SshdBase):
     def test_a_run_on_a_root_with_none_of_the_three_keeps_an_absent_naming_all_three(self):
         self.step_ok()
         self.assertEqual(sorted(self.kept_files()), ["absent"])
-        self.assertEqual(sorted(self.read(os.path.join(self.kept, "absent")).decode().splitlines()),
-                         sorted(SSHD_NAMES))
+        self.assertEqual(sorted(self.read(os.path.join(self.kept, "absent")).decode().splitlines()), sorted(SSHD_NAMES))
 
     def test_a_run_on_a_root_with_one_older_file_keeps_it_and_the_others_named_absent(self):
         old = self.put_old((SSHD_CA,))
@@ -4752,8 +5238,10 @@ class SshdKeptSet(SshdBase):
         self.step_ok()
         got = self.kept_files()
         self.assertEqual(sorted(got), ["50-agentspace-ca.conf", "absent", "agentspace_ca.pub"])
-        self.assertEqual((got[SSHD_PUB], got[SSHD_CA], got["absent"]),
-                         (self.staged(SSHD_PUB), old[SSHD_CA], (SSHD_LOGINS + "\n").encode()))
+        self.assertEqual(
+            (got[SSHD_PUB], got[SSHD_CA], got["absent"]),
+            (self.staged(SSHD_PUB), old[SSHD_CA], (SSHD_LOGINS + "\n").encode()),
+        )
 
     def test_the_kept_files_are_not_the_installed_ones(self):
         # The older bytes are kept, never the ones this run installed.
@@ -4949,8 +5437,9 @@ class SshdInstanceConnect(SshdBase):
         code, out, err = self.run_step()
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(out.splitlines(), self.lines(ic=SSHD_IC_GONE))
-        self.assertEqual(self.main_calls(),
-                         [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_DPKG, CALL_SSHD_EXEC])
+        self.assertEqual(
+            self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_DPKG, CALL_SSHD_EXEC]
+        )
 
     def test_a_package_with_status_not_installed_calls_no_apt_get_and_says_already_gone(self):
         # (plant ss04-purge-when-absent)
@@ -5060,8 +5549,9 @@ class SshdExecStart(SshdBase):
         # The contract names no argv for two entries, so the message's two ends are held, and the
         # text between them MAY span lines.
         self.assertTrue(err.startswith("install.sh: ssh.service starts sshd as '"), err)
-        self.assertTrue(err.endswith("', not '/usr/sbin/sshd -D $SSHD_OPTS'; an option there is "
-                                     "one sshd -T cannot see\n"), err)
+        self.assertTrue(
+            err.endswith("', not '/usr/sbin/sshd -D $SSHD_OPTS'; an option there is one sshd -T cannot see\n"), err
+        )
         self.assertNotIn(SSHD_L_G, out.splitlines())
 
     def test_two_entries_on_one_line_fail(self):
@@ -5096,13 +5586,13 @@ class SshdSeam(SshdBase):
         # another step.
         code, out, err = self.run_step()
         self.assertEqual((code, err, out.splitlines()), (0, "", self.lines()))
-        self.assertEqual(sorted({c[0] for c in self.calls()}),
-                         ["apt-get", "dpkg-query", "sshd", "systemctl"])
+        self.assertEqual(sorted({c[0] for c in self.calls()}), ["apt-get", "dpkg-query", "sshd", "systemctl"])
 
     def test_nothing_is_written_outside_the_root_and_the_warnings_file(self):
         # The working directory, the home, the temp folder and the staged folder are as they were.
         def snap():
             return {d: self.tree(d) for d in (self.cwd, self.home, self.tmp, self.system)}
+
         before = snap()
         self.put_old()
         self.step_ok()
@@ -5129,15 +5619,22 @@ class SshdSeam(SshdBase):
         # Under the root: the three files, the restore program, the kept set (only `absent` on a
         # bare root) and the listener's title.
         self.step_ok()
-        found = sorted(os.path.relpath(os.path.join(d, f), self.sroot)
-                       for d, _, files in os.walk(self.sroot) for f in files)
-        self.assertEqual(found, sorted([
-            os.path.join("etc", "ssh", SSHD_PUB),
-            os.path.join("etc", "ssh", "sshd_config.d", SSHD_CA),
-            os.path.join("etc", "ssh", "sshd_config.d", SSHD_LOGINS),
-            os.path.join("usr", "local", "sbin", "agentspace-sshd-restore"),
-            os.path.join("var", "lib", "agentspace", "sshd-previous", "absent"),
-            os.path.join("proc", SSHD_PID, "cmdline")]))
+        found = sorted(
+            os.path.relpath(os.path.join(d, f), self.sroot) for d, _, files in os.walk(self.sroot) for f in files
+        )
+        self.assertEqual(
+            found,
+            sorted(
+                [
+                    os.path.join("etc", "ssh", SSHD_PUB),
+                    os.path.join("etc", "ssh", "sshd_config.d", SSHD_CA),
+                    os.path.join("etc", "ssh", "sshd_config.d", SSHD_LOGINS),
+                    os.path.join("usr", "local", "sbin", "agentspace-sshd-restore"),
+                    os.path.join("var", "lib", "agentspace", "sshd-previous", "absent"),
+                    os.path.join("proc", SSHD_PID, "cmdline"),
+                ]
+            ),
+        )
 
 
 class SshdListener(SshdBase):
@@ -5159,8 +5656,7 @@ class SshdListener(SshdBase):
         # An option on the running sshd's command line fails with the listener's message alone.
         self.set_title("sshd: /usr/sbin/sshd -D -o Foo=bar [listener] 0 of 10-100 startups")
         code, out, err = self.run_step()
-        self.assertEqual((code, err.splitlines()),
-                         (1, [sshd_listener_refused("/usr/sbin/sshd -D -o Foo=bar")]))
+        self.assertEqual((code, err.splitlines()), (1, [sshd_listener_refused("/usr/sbin/sshd -D -o Foo=bar")]))
         self.assertNotIn(SSHD_L_G, out.splitlines())
 
     def test_the_title_of_the_pid_systemctl_names_is_the_one_read(self):
@@ -5169,8 +5665,7 @@ class SshdListener(SshdBase):
         self.stub_file("mainpid", "4343\n")
         self.set_title("sshd: /usr/sbin/sshd -D -o Foo=bar [listener] 0 of 10-100 startups", "4343")
         code, out, err = self.run_step()
-        self.assertEqual((code, err.splitlines()),
-                         (1, [sshd_listener_refused("/usr/sbin/sshd -D -o Foo=bar")]))
+        self.assertEqual((code, err.splitlines()), (1, [sshd_listener_refused("/usr/sbin/sshd -D -o Foo=bar")]))
 
     def test_a_listener_that_is_exactly_dash_D_passes_with_a_different_count_of_startups(self):
         # Only the text before ` [listener]` counts.
@@ -5182,8 +5677,7 @@ class SshdListener(SshdBase):
         # the running sshd may show; its title has no $SSHD_OPTS.
         self.set_purge_exit(100)
         self.set_exec(SSHD_EXEC_EIC)
-        self.set_title("sshd: " + SSHD_ARGV_EIC.replace(" $SSHD_OPTS", "")
-                       + " [listener] 0 of 10-100 startups")
+        self.set_title("sshd: " + SSHD_ARGV_EIC.replace(" $SSHD_OPTS", "") + " [listener] 0 of 10-100 startups")
         code, out, err = self.run_step()
         self.assertEqual((code, err.splitlines()), (0, [sshd_purge_warning(100)]))
         self.assertEqual(out.splitlines()[-1], SSHD_L_G_EIC)
@@ -5193,8 +5687,7 @@ class SshdListener(SshdBase):
         # true, so the closing line says the sshd keeps its options until a later sync purges it.
         self.set_purge_exit(100)
         self.set_exec(SSHD_EXEC_EIC)
-        self.set_title("sshd: " + SSHD_ARGV_EIC.replace(" $SSHD_OPTS", "")
-                       + " [listener] 0 of 10-100 startups")
+        self.set_title("sshd: " + SSHD_ARGV_EIC.replace(" $SSHD_OPTS", "") + " [listener] 0 of 10-100 startups")
         code, out, err = self.run_step()
         want = self.lines(last=SSHD_L_G_EIC)
         want.remove(SSHD_IC_PURGED)
@@ -5207,8 +5700,7 @@ class SshdListener(SshdBase):
         code, out, err = self.run_step()
         want = self.lines()
         want.remove(SSHD_IC_PURGED)
-        self.assertEqual((code, err.splitlines(), out.splitlines()),
-                         (0, [sshd_purge_warning(100)], want))
+        self.assertEqual((code, err.splitlines(), out.splitlines()), (0, [sshd_purge_warning(100)], want))
         self.assertNotIn(SSHD_L_G_EIC, out.splitlines())
 
     def test_a_purge_that_warned_does_not_pass_instance_connects_form_with_an_extra_option(self):
@@ -5247,8 +5739,7 @@ class SshdBadCheckRestore(SshdBase):
         as the first run installed them, bytes and mode."""
         self.put_old()
         self.step_ok()
-        good = {n: (self.read(self.path_of(n)), stat.S_IMODE(os.stat(self.path_of(n)).st_mode))
-                for n in SSHD_NAMES}
+        good = {n: (self.read(self.path_of(n)), stat.S_IMODE(os.stat(self.path_of(n)).st_mode)) for n in SSHD_NAMES}
         staged = os.path.join(self.system, SSHD_LOGINS)
         text = self.read(staged)
         self.assertEqual(text.count(b"\nAllowUsers ubuntu\n"), 1)
@@ -5272,8 +5763,7 @@ class SshdBadCheckRestore(SshdBase):
 
     def fresh_tree(self):
         """Starts the sshd root and the stand-ins' state over, for a subTest of its own."""
-        for d in (os.path.join(self.sroot, "etc"), os.path.join(self.sroot, "var"),
-                  os.path.join(self.sroot, "usr")):
+        for d in (os.path.join(self.sroot, "etc"), os.path.join(self.sroot, "var"), os.path.join(self.sroot, "usr")):
             shutil.rmtree(d, ignore_errors=True)
         for d in (self.dropins, self.state, os.path.dirname(self.restore_path)):
             os.makedirs(d)
@@ -5282,8 +5772,12 @@ class SshdBadCheckRestore(SshdBase):
         self.forget_calls()
 
     def root_files(self):
-        return {n: (self.read(self.path_of(n)), stat.S_IMODE(os.stat(self.path_of(n)).st_mode))
-                if os.path.exists(self.path_of(n)) else None for n in SSHD_NAMES}
+        return {
+            n: (self.read(self.path_of(n)), stat.S_IMODE(os.stat(self.path_of(n)).st_mode))
+            if os.path.exists(self.path_of(n))
+            else None
+            for n in SSHD_NAMES
+        }
 
     def test_a_bad_allowusers_that_passes_sshd_t_is_undone_with_the_kept_set(self):
         # (plants ss01-no-restore-on-bad-check, ss09-restore-no-reload, ss16-no-allowusers-check) The second run keeps the first run's files, then its
@@ -5291,30 +5785,44 @@ class SshdBadCheckRestore(SshdBase):
         good = self.good_run_then_bad_staged_allowusers()
         code, out, err = self.run_step()
         self.assertEqual(code, 1, "exit code")
-        self.assertEqual(err.splitlines(), [sshd_reports("allowusers daemon ", SSHD_LOGINS),
-                                            SSHD_RESTORED, SSHD_PUT_BACK])
+        self.assertEqual(
+            err.splitlines(), [sshd_reports("allowusers daemon ", SSHD_LOGINS), SSHD_RESTORED, SSHD_PUT_BACK]
+        )
         self.assertEqual(out, "")
         kept = self.kept_files()
-        self.assertEqual(kept, {SSHD_PUB: good[SSHD_PUB][0], SSHD_CA: good[SSHD_CA][0],
-                                SSHD_LOGINS: good[SSHD_LOGINS][0], "absent": b""})
+        self.assertEqual(
+            kept,
+            {SSHD_PUB: good[SSHD_PUB][0], SSHD_CA: good[SSHD_CA][0], SSHD_LOGINS: good[SSHD_LOGINS][0], "absent": b""},
+        )
         for name in SSHD_NAMES:
             self.assertEqual(self.read(self.path_of(name)), kept[name], name)
         self.assertEqual(self.root_files(), good)
-        self.assertEqual(self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC,
-                                             CALL_SSHD_T, CALL_SSHD_RESTART])
+        self.assertEqual(
+            self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_T, CALL_SSHD_RESTART]
+        )
         self.assertEqual([c[0] for c in self.calls() if c[0] in ("apt-get", "dpkg-query")], [])
 
     def test_each_of_the_other_three_checks_also_puts_the_kept_set_back(self):
         # (plants ss01-no-restore-on-bad-check, ss15-kept-not-replaced)
         # The CA check, the keepalive check and the AcceptEnv check, each in a fresh tree.
         cases = [
-            (("permitrootlogin", "permitrootlogin yes"), sshd_reports(
-                "permitrootlogin yes trustedusercakeys /etc/ssh/agentspace_ca.pub ", SSHD_CA)),
-            (("clientaliveinterval", "clientaliveinterval 300"), sshd_reports(
-                "clientalivecountmax 5 clientaliveinterval 300 logingracetime 30 "
-                "persourcepenaltyexemptlist 127.0.0.1 ", SSHD_LOGINS)),
-            (("acceptenv", "acceptenv lang"), "install.sh: sshd does not list AcceptEnv "
-             "AGENTSPACE_NO_PROOF; another setting overrides 51-agentspace-logins.conf"),
+            (
+                ("permitrootlogin", "permitrootlogin yes"),
+                sshd_reports("permitrootlogin yes trustedusercakeys /etc/ssh/agentspace_ca.pub ", SSHD_CA),
+            ),
+            (
+                ("clientaliveinterval", "clientaliveinterval 300"),
+                sshd_reports(
+                    "clientalivecountmax 5 clientaliveinterval 300 logingracetime 30 "
+                    "persourcepenaltyexemptlist 127.0.0.1 ",
+                    SSHD_LOGINS,
+                ),
+            ),
+            (
+                ("acceptenv", "acceptenv lang"),
+                "install.sh: sshd does not list AcceptEnv "
+                "AGENTSPACE_NO_PROOF; another setting overrides 51-agentspace-logins.conf",
+            ),
         ]
         for (key, line), message in cases:
             with self.subTest(key=key):
@@ -5354,9 +5862,12 @@ class SshdBadCheckRestore(SshdBase):
         key_a = self.read(self.path_of(SSHD_PUB))
         keys = os.path.join(self.root, "keys-b")
         os.mkdir(keys)
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f",
-                        os.path.join(keys, "throwaway")], check=True, stdin=subprocess.DEVNULL,
-                       env={"PATH": "/usr/bin:/bin", "HOME": self.home})
+        subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", os.path.join(keys, "throwaway")],
+            check=True,
+            stdin=subprocess.DEVNULL,
+            env={"PATH": "/usr/bin:/bin", "HOME": self.home},
+        )
         shutil.copyfile(os.path.join(keys, "throwaway.pub"), self.staged_pub)
         key_b = self.staged(SSHD_PUB)
         self.assertNotEqual(key_a, key_b)
@@ -5388,8 +5899,9 @@ class SshdBadCheckRestore(SshdBase):
         self.assertEqual((code, out), (1, ""))
         self.assertEqual(err.splitlines(), [sshd_tc_exited(3), SSHD_RESTORED, SSHD_PUT_BACK])
         self.assertEqual(self.root_files(), good)
-        self.assertEqual(self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC,
-                                             CALL_SSHD_T, CALL_SSHD_RESTART])
+        self.assertEqual(
+            self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_T, CALL_SSHD_RESTART]
+        )
         self.assertEqual([c[0] for c in self.calls() if c[0] in ("apt-get", "dpkg-query")], [])
 
     def test_a_failing_sshd_T_C_on_a_run_that_changed_no_file_puts_nothing_back(self):
@@ -5422,8 +5934,9 @@ class SshdBadCheckRestore(SshdBase):
         self.put_installed()
         self.tc_with("allowusers", "allowusers daemon")
         code, out, err = self.run_step()
-        self.assertEqual((code, out, err.splitlines()),
-                         (1, "", [sshd_reports("allowusers daemon ", SSHD_LOGINS), SSHD_NOTHING_KEPT]))
+        self.assertEqual(
+            (code, out, err.splitlines()), (1, "", [sshd_reports("allowusers daemon ", SSHD_LOGINS), SSHD_NOTHING_KEPT])
+        )
         self.assertEqual(self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC])
         self.assertNotIn(CALL_SSHD_RESTART, self.calls())
         self.assertFalse(os.path.exists(self.kept))
@@ -5438,8 +5951,9 @@ class SshdBadCheckRestore(SshdBase):
         os.remove(os.path.join(self.kept, "absent"))
         self.tc_with("allowusers", "allowusers daemon")
         code, out, err = self.run_step()
-        self.assertEqual((code, err.splitlines()),
-                         (1, [sshd_reports("allowusers daemon ", SSHD_LOGINS), SSHD_NOTHING_KEPT]))
+        self.assertEqual(
+            (code, err.splitlines()), (1, [sshd_reports("allowusers daemon ", SSHD_LOGINS), SSHD_NOTHING_KEPT])
+        )
         self.assertNotIn(CALL_SSHD_RESTART, self.calls())
         self.assertEqual(self.read(self.path_of(SSHD_LOGINS)), self.staged(SSHD_LOGINS))
 
@@ -5451,8 +5965,10 @@ class SshdBadCheckRestore(SshdBase):
         self.set_sshd_t_exit(1, call=2)
         code, out, err = self.run_step()
         self.assertEqual((code, out), (1, ""))
-        self.assertEqual(err.splitlines(), [sshd_reports("allowusers daemon ", SSHD_LOGINS),
-                                            SSHD_RESTORE_T_REJECTED, sshd_restore_exited(1)])
+        self.assertEqual(
+            err.splitlines(),
+            [sshd_reports("allowusers daemon ", SSHD_LOGINS), SSHD_RESTORE_T_REJECTED, sshd_restore_exited(1)],
+        )
         self.assertEqual(self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_T])
         self.assertNotIn(CALL_SSHD_RESTART, self.calls())
         self.assertEqual(self.read(self.path_of(SSHD_LOGINS)), self.staged(SSHD_LOGINS))
@@ -5477,8 +5993,7 @@ class SshdBadCheckRestore(SshdBase):
         self.put_old()
         self.set_title("sshd: /usr/sbin/sshd -D -o Foo=bar [listener] 0 of 10-100 startups")
         code, out, err = self.run_step()
-        self.assertEqual((code, err.splitlines()),
-                         (1, [sshd_listener_refused("/usr/sbin/sshd -D -o Foo=bar")]))
+        self.assertEqual((code, err.splitlines()), (1, [sshd_listener_refused("/usr/sbin/sshd -D -o Foo=bar")]))
         self.assertNotIn(CALL_SSHD_RESTART, self.calls())
         self.assertEqual(self.calls().count(CALL_SSHD_T), 1)
         for name in SSHD_NAMES:
@@ -5497,16 +6012,21 @@ JN_CONF_BYTES = (
     b"# Installed by agentspace-operator sync (box/system/install.sh, D209 X16); every sync puts it back.\n"
     b"# The systemd journal takes 200 MiB at most; systemd's own default is 10% of the file system.\n"
     b"[Journal]\n"
-    b"SystemMaxUse=200M\n")
+    b"SystemMaxUse=200M\n"
+)
 JN_OLD_BYTES = b"[Journal]\nSystemMaxUse=2G\n"
 JN_PATH_NAME = "/etc/systemd/journald.conf.d/60-agentspace-journal.conf"
 JN_INSTALLED = "Installed: the systemd journal takes 200 MiB at most (installed)"
 JN_THERE = "Installed: the systemd journal takes 200 MiB at most (already there)"
 
-JN_RESTART = [("timeout", "-k", "10", "60", "systemctl", "restart", "systemd-journald.service"),
-              ("systemctl", "restart", "systemd-journald.service")]
-JN_VACUUM = [("timeout", "-k", "10", "60", "journalctl", "--rotate", "--vacuum-size=200M"),
-             ("journalctl", "--rotate", "--vacuum-size=200M")]
+JN_RESTART = [
+    ("timeout", "-k", "10", "60", "systemctl", "restart", "systemd-journald.service"),
+    ("systemctl", "restart", "systemd-journald.service"),
+]
+JN_VACUUM = [
+    ("timeout", "-k", "10", "60", "journalctl", "--rotate", "--vacuum-size=200M"),
+    ("journalctl", "--rotate", "--vacuum-size=200M"),
+]
 
 
 def jn_warning(reason):
@@ -5514,23 +6034,30 @@ def jn_warning(reason):
 
 
 def jn_not_written(n):
-    return jn_warning("%s could not be written (install exited %d); the host is usable, and the next "
-                      "sync tries again" % (JN_PATH_NAME, n))
+    return jn_warning(
+        "%s could not be written (install exited %d); the host is usable, and the next "
+        "sync tries again" % (JN_PATH_NAME, n)
+    )
 
 
 def jn_not_replaced(n):
-    return jn_warning("%s could not be replaced (mv exited %d); the host is usable, and the next sync "
-                      "tries again" % (JN_PATH_NAME, n))
+    return jn_warning(
+        "%s could not be replaced (mv exited %d); the host is usable, and the next sync tries again" % (JN_PATH_NAME, n)
+    )
 
 
 def jn_not_restarted(n):
-    return jn_warning("systemctl restart systemd-journald.service exited %d; the file is in place, so "
-                      "the limit holds from the next boot" % n)
+    return jn_warning(
+        "systemctl restart systemd-journald.service exited %d; the file is in place, so "
+        "the limit holds from the next boot" % n
+    )
 
 
 def jn_not_vacuumed(n):
-    return jn_warning("journalctl exited %d deleting the oldest entries; the limit holds, and journald "
-                      "deletes them itself as it writes" % n)
+    return jn_warning(
+        "journalctl exited %d deleting the oldest entries; the limit holds, and journald "
+        "deletes them itself as it writes" % n
+    )
 
 
 JN_STANDIN = r"""#!/bin/bash
@@ -5634,9 +6161,15 @@ class JournalBase(unittest.TestCase):
             "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
         }
         # The script's own stdin holds a line, so a program the step starts without </dev/null shows.
-        r = subprocess.run(["bash", "-c", 'umask 077; exec bash "$0"', self.script], env=env, cwd=self.cwd,
-                           input=b"a line no program may be handed\n", stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            ["bash", "-c", 'umask 077; exec bash "$0"', self.script],
+            env=env,
+            cwd=self.cwd,
+            input=b"a line no program may be handed\n",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def step(self):
@@ -5657,16 +6190,20 @@ class JournalBase(unittest.TestCase):
         return [c for c in self.calls() if c[0] not in ("install", "mv")]
 
     def fresh_calls(self):
-        return [("install", "-D", "-m", "0644", self.staged_conf, self.new),
-                ("mv", "-fT", "--", self.new, self.path)] + JN_RESTART + JN_VACUUM
+        return (
+            [("install", "-D", "-m", "0644", self.staged_conf, self.new), ("mv", "-fT", "--", self.new, self.path)]
+            + JN_RESTART
+            + JN_VACUUM
+        )
 
     def entries(self):
         """Every file and symlink under the journal root, as paths from it."""
         rows = []
         for d, dirs, files in os.walk(self.jroot):
             rows += [os.path.relpath(os.path.join(d, f), self.jroot) for f in files]
-            rows += [os.path.relpath(os.path.join(d, f), self.jroot) for f in dirs
-                     if os.path.islink(os.path.join(d, f))]
+            rows += [
+                os.path.relpath(os.path.join(d, f), self.jroot) for f in dirs if os.path.islink(os.path.join(d, f))
+            ]
         return sorted(rows)
 
     def identity(self, path):
@@ -5678,8 +6215,9 @@ class JournalBase(unittest.TestCase):
             return fh.read().decode("utf-8", "replace")
 
     def assert_the_file_is_in_place(self):
-        self.assertTrue(os.path.isfile(self.path) and not os.path.islink(self.path),
-                        "A regular file MUST be at the path")
+        self.assertTrue(
+            os.path.isfile(self.path) and not os.path.islink(self.path), "A regular file MUST be at the path"
+        )
         self.assertEqual((self.read_bytes(self.path), self.mode(self.path)), (self.staged(), 0o644))
         self.assertFalse(os.path.lexists(self.new), "No .agentspace-new may be left")
 
@@ -5890,10 +6428,11 @@ class JournalScript(unittest.TestCase):
     def test_journal_step_is_called_right_after_disk_step(self):
         lines = script_text().split("\n")
         self.assertEqual((lines.count("disk_step"), lines.count("journal_step")), (1, 1))
-        after = [ln for ln in lines[lines.index("disk_step") + 1:] if ln.strip() and not ln.startswith("#")]
+        after = [ln for ln in lines[lines.index("disk_step") + 1 :] if ln.strip() and not ln.startswith("#")]
         self.assertEqual(after[0], "journal_step")
-        self.assertEqual(script_text().count(
-            'if [ "$install_only" = journal ]; then\n  journal_step\n  exit 0\nfi\n'), 1)
+        self.assertEqual(
+            script_text().count('if [ "$install_only" = journal ]; then\n  journal_step\n  exit 0\nfi\n'), 1
+        )
 
     def test_the_step_is_run_so_its_failure_never_fails_the_install(self):
         # (plant js05-failure-ends-install)

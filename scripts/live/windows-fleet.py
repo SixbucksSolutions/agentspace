@@ -45,7 +45,17 @@ SSH = os.environ.get("WINDOWS_FLEET_SSH") or (r"C:\Windows\System32\OpenSSH\ssh.
 AGENTSPACE = os.environ.get("WINDOWS_FLEET_AGENTSPACE") or str(INSTALLED / ("agentspace" + ".exe" * WINDOWS))
 OPERATOR = os.environ.get("WINDOWS_FLEET_OPERATOR") or str(INSTALLED / ("agentspace-operator" + ".exe" * WINDOWS))
 PAUSE = float(os.environ.get("WINDOWS_FLEET_PAUSE") or 15)  # Seconds between polls. The tests set it.
-OPTIONS = ["-T", "-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes", "-o", "ServerAliveInterval=15", "-o", "ConnectTimeout=60"]
+OPTIONS = [
+    "-T",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ClearAllForwardings=yes",
+    "-o",
+    "ServerAliveInterval=15",
+    "-o",
+    "ConnectTimeout=60",
+]
 PLATFORM = "windows/amd64"
 READY_SECONDS, ANSWER_SECONDS, TOO_OLD = 30 * 60, 8 * 60, 4 * 3600
 STATES = ("named", "made", "set up", "retired")
@@ -91,25 +101,41 @@ UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 # In this order. No value's pattern takes a quote or a backslash, so a JSON line that is masked is still JSON. A quote after
 # `token:` that ends a JSON text, with `, "` or a bracket after it, opens no value. A key that holds one of the five words
 # MUST NOT have a value without quotes, since that value is taken out.
-MASKS = [(re.compile(p, f), to) for p, f, to in (
-    (r"-----BEGIN [A-Z ]*PRIVATE KEY-----[^\"]*?-----END [A-Z ]*PRIVATE KEY-----", 0, "<private key>"),
-    (r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[A-Za-z0-9+/=\s]|\\[rn])*", 0, "<private key>"),
-    (r"\b(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp\d+|sk-[a-z0-9-]+@openssh\.com)(?:-cert-v01@openssh\.com)?\s+[A-Za-z0-9+/=]{20,}",
-     0, "<ssh key>"),
-    (BEFORE + r"AAAA[BCE][A-Za-z0-9+/=]{40,}", 0, "<ssh key>"),
-    (BEFORE + r"agentspace-[a-z0-9-]+-[0-9a-f]{8}" + AFTER, re.I, "<alias>"),
-    (BEFORE + r"host-\d+(?:\.[a-z0-9-]+)+\.agentspace" + AFTER, re.I, "<alias>"),
-    (r"\barn:aws[a-z-]*:[^\s\"'\\<>]+", re.I, "<arn>"),
-    (BEFORE + r"(?:AKIA|ASIA|AROA|AIDA|AGPA|ANPA|AIPA|ABIA|ACCA)[A-Z0-9]{12,}" + AFTER, 0, "<access key>"),
-    (r"((?:token|secret|password|passwd|api_?key)[\w-]*\\?[\"']?\s*[=:]\s*\\?[\"'])(?!, ?\"|[\]}])[^\"'\\]+", re.I, r"\1<secret>"),
-    (r"((?:token|secret|password|passwd|api_?key)[\w-]*\\?[\"']?\s*[=:]\s*\\?[\"']?)[^\s\"'\\,;}\]]+", re.I, r"\1<secret>"),
-    (BEFORE + UUID + AFTER, re.I, "<uuid>"),
-    (r"S-1-5-21-[\d-]+", re.I, "<sid>"),
-    (BEFORE + r"(i|vpc|subnet|sg|ami|vol|eni|snap|igw|rtb)-[0-9a-f]{8,17}" + AFTER, re.I, r"<\1>"),
-    (BEFORE + r"EC2AMAZ-[A-Z0-9]+", re.I, "<computer>"), (BEFORE + r"WIN-[A-Z0-9]{8,12}" + AFTER, 0, "<computer>"),
-    (BEFORE + r"(?:ip|ec2)-\d+-\d+-\d+-\d+(?:\.[a-z0-9.-]*internal)?", re.I, "<computer>"),
-    (r"(?<!\d)(?<!\d\.)(?!127\.)\d{1,3}(?:\.\d{1,3}){3}(?!\d)", 0, "<address>"),
-    (BEFORE + r"\d{12}" + AFTER, 0, "<account>"))]
+MASKS = [
+    (re.compile(p, f), to)
+    for p, f, to in (
+        (r"-----BEGIN [A-Z ]*PRIVATE KEY-----[^\"]*?-----END [A-Z ]*PRIVATE KEY-----", 0, "<private key>"),
+        (r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[A-Za-z0-9+/=\s]|\\[rn])*", 0, "<private key>"),
+        (
+            r"\b(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp\d+|sk-[a-z0-9-]+@openssh\.com)(?:-cert-v01@openssh\.com)?\s+[A-Za-z0-9+/=]{20,}",
+            0,
+            "<ssh key>",
+        ),
+        (BEFORE + r"AAAA[BCE][A-Za-z0-9+/=]{40,}", 0, "<ssh key>"),
+        (BEFORE + r"agentspace-[a-z0-9-]+-[0-9a-f]{8}" + AFTER, re.I, "<alias>"),
+        (BEFORE + r"host-\d+(?:\.[a-z0-9-]+)+\.agentspace" + AFTER, re.I, "<alias>"),
+        (r"\barn:aws[a-z-]*:[^\s\"'\\<>]+", re.I, "<arn>"),
+        (BEFORE + r"(?:AKIA|ASIA|AROA|AIDA|AGPA|ANPA|AIPA|ABIA|ACCA)[A-Z0-9]{12,}" + AFTER, 0, "<access key>"),
+        (
+            r"((?:token|secret|password|passwd|api_?key)[\w-]*\\?[\"']?\s*[=:]\s*\\?[\"'])(?!, ?\"|[\]}])[^\"'\\]+",
+            re.I,
+            r"\1<secret>",
+        ),
+        (
+            r"((?:token|secret|password|passwd|api_?key)[\w-]*\\?[\"']?\s*[=:]\s*\\?[\"']?)[^\s\"'\\,;}\]]+",
+            re.I,
+            r"\1<secret>",
+        ),
+        (BEFORE + UUID + AFTER, re.I, "<uuid>"),
+        (r"S-1-5-21-[\d-]+", re.I, "<sid>"),
+        (BEFORE + r"(i|vpc|subnet|sg|ami|vol|eni|snap|igw|rtb)-[0-9a-f]{8,17}" + AFTER, re.I, r"<\1>"),
+        (BEFORE + r"EC2AMAZ-[A-Z0-9]+", re.I, "<computer>"),
+        (BEFORE + r"WIN-[A-Z0-9]{8,12}" + AFTER, 0, "<computer>"),
+        (BEFORE + r"(?:ip|ec2)-\d+-\d+-\d+-\d+(?:\.[a-z0-9.-]*internal)?", re.I, "<computer>"),
+        (r"(?<!\d)(?<!\d\.)(?!127\.)\d{1,3}(?:\.\d{1,3}){3}(?!\d)", 0, "<address>"),
+        (BEFORE + r"\d{12}" + AFTER, 0, "<account>"),
+    )
+]
 
 
 def mask(text, names=()):
@@ -127,6 +153,7 @@ def mask(text, names=()):
 
 
 # ---- The fleet file ---------------------------------------------------------------------------------------------------
+
 
 def text_of(path):
     """On Windows a file cannot be opened at the moment that another program puts a new one in its place."""
@@ -146,7 +173,11 @@ def read_fleet(path):
         if not (isinstance(card, str) and re.fullmatch(r"[0-9]{4}", card)) or not isinstance(hosts, dict):
             raise ValueError
         for number, host in hosts.items():
-            if not re.fullmatch(r"[0-9]{2,3}", number) or host["project"] != f"v{card}-win-{number}" or host["state"] not in STATES:
+            if (
+                not re.fullmatch(r"[0-9]{2,3}", number)
+                or host["project"] != f"v{card}-win-{number}"
+                or host["state"] not in STATES
+            ):
                 raise ValueError
             if host["made"] is not None and datetime.datetime.fromisoformat(host["made"]).tzinfo is None:
                 raise ValueError
@@ -203,10 +234,12 @@ class Fleet:
         with self.lock, open(self.path.with_name(self.path.name + ".lock"), "a+b") as other:
             if WINDOWS:
                 import msvcrt
+
                 other.seek(0)
                 msvcrt.locking(other.fileno(), msvcrt.LK_LOCK, 1)  # Closing the file gives it back.
             else:
                 import fcntl
+
                 fcntl.flock(other, fcntl.LOCK_EX)
             fleet = read_fleet(self.path)
             before = fleet["hosts"].get(number) or {"project": self.project(number), "made": None, "state": "named"}
@@ -272,7 +305,9 @@ def agentspace(what, *args, seconds=120):
 def leases(project):
     document = agentspace("Lease list", "lease", "list", "--project", project)
     found = document.get("leases") if isinstance(document, dict) else None
-    if not isinstance(found, list) or any(not isinstance(x, dict) or not x.get("id") or not x.get("state") for x in found):
+    if not isinstance(found, list) or any(
+        not isinstance(x, dict) or not x.get("id") or not x.get("state") for x in found
+    ):
         raise Trouble("Lease list: The answer has no leases in it")
     return found
 
@@ -284,7 +319,9 @@ def helped(code, out, err):
     """The text that `lease create --help` gave. One that cannot be read is a failure, and never taken for an old CLI's."""
     if code != 0 or "--project <" not in out:
         words = " ".join((err.strip() or out.strip()).split())[-300:] or "it said nothing"
-        raise Trouble(f"The help of lease create could not be read: {'No end in time' if code is None else f'Exit {code}'}: {mask(words)}")
+        raise Trouble(
+            f"The help of lease create could not be read: {'No end in time' if code is None else f'Exit {code}'}: {mask(words)}"
+        )
     return out
 
 
@@ -306,15 +343,31 @@ def leased(fleet, number, ttl):
         said = whose(helped(*run([AGENTSPACE, "lease", "create", "--help"])), fleet.card, f"win-{number}")
         if "--for" not in said:
             say(f"{clock()} {number}: {NOT_WHOLE}")
-        lease = agentspace("Lease create", "lease", "create", "--project", project, "--platform", PLATFORM, "--size", "xl",
-                           "--ttl", ttl, *said, "--wait", seconds=READY_SECONDS + 300)
+        lease = agentspace(
+            "Lease create",
+            "lease",
+            "create",
+            "--project",
+            project,
+            "--platform",
+            PLATFORM,
+            "--size",
+            "xl",
+            "--ttl",
+            ttl,
+            *said,
+            "--wait",
+            seconds=READY_SECONDS + 300,
+        )
     while lease.get("state") == "pending":
         if time.monotonic() > until:
             raise Trouble("Its lease was not ready within 30 minutes")
         time.sleep(PAUSE)
         lease = agentspace("Lease get", "lease", "get", lease["id"])
     if lease.get("state") != "ready":
-        reasons = "; ".join(str(r.get("message", r)) if isinstance(r, dict) else str(r) for r in lease.get("reasons") or [])
+        reasons = "; ".join(
+            str(r.get("message", r)) if isinstance(r, dict) else str(r) for r in lease.get("reasons") or []
+        )
         raise Trouble(f"Its lease is {lease.get('state')}. {mask(reasons)}".strip())
 
 
@@ -353,7 +406,9 @@ def set_up(fleet, number):
         code, text = on_host(fleet.alias(number), (HERE / name).read_bytes(), seconds)
         if code != 0:
             last = " | ".join([x.strip() for x in text.splitlines() if x.strip()][-4:])
-            raise Trouble(f"{name}: {'No end in time' if code is None else f'Exit {code}'}: {mask(last, [fleet.alias(number)])[:600]}")
+            raise Trouble(
+                f"{name}: {'No end in time' if code is None else f'Exit {code}'}: {mask(last, [fleet.alias(number)])[:600]}"
+            )
     fleet.change(number, state="set up")
     return "Set up"
 
@@ -364,7 +419,16 @@ def make(fleet, number, ttl, awake):
         return "It is set up already, and was left alone"
     project = fleet.project(number)
     if host["state"] == "named":
-        agentspace("Project create", "project", "create", project, "--platform", PLATFORM, "--repository", f"SixbucksSolutions/{project}")
+        agentspace(
+            "Project create",
+            "project",
+            "create",
+            project,
+            "--platform",
+            PLATFORM,
+            "--repository",
+            f"SixbucksSolutions/{project}",
+        )
         if not host["made"]:  # It costs from here on, whatever becomes of it.
             fleet.change(number, made=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
     leased(fleet, number, ttl)
@@ -384,7 +448,10 @@ def make(fleet, number, ttl, awake):
 def retire(fleet, number):
     release(fleet, number)
     project = fleet.project(number)
-    code, out, err = run([OPERATOR, "retire", "-Host", project, "-Platform", PLATFORM, "-Confirm", f"{project}.windows-amd64"], seconds=3600)
+    code, out, err = run(
+        [OPERATOR, "retire", "-Host", project, "-Platform", PLATFORM, "-Confirm", f"{project}.windows-amd64"],
+        seconds=3600,
+    )
     if code != 0:
         words = " ".join((err.strip() or out.strip()).splitlines()[-2:])
         raise Trouble(f"Retire: {'No end in time' if code is None else f'Exit {code}'}: {mask(words)[-500:]}")
@@ -407,10 +474,11 @@ def every(fleet, numbers, work, at_once=None, gap=0.0):
         except Exception as e:
             failed.append(number)
             say(f"{clock()} {number}: FAILED. {type(e).__name__}: {mask(str(e))}")
+
     size = at_once or len(numbers)
     for start in range(0, len(numbers), size):
         threads = []
-        for number in numbers[start:start + size]:
+        for number in numbers[start : start + size]:
             if threads and gap:
                 time.sleep(gap)
             threads.append(threading.Thread(target=one, args=(number,), daemon=True))
@@ -418,7 +486,9 @@ def every(fleet, numbers, work, at_once=None, gap=0.0):
         while any(t.is_alive() for t in threads):
             time.sleep(0.05)
     if failed:
-        say(f"Failed: {', '.join(fleet.project(n) for n in numbers if n in failed)}. Done: {len(numbers) - len(failed)} of {len(numbers)}")
+        say(
+            f"Failed: {', '.join(fleet.project(n) for n in numbers if n in failed)}. Done: {len(numbers) - len(failed)} of {len(numbers)}"
+        )
     return 1 if failed else 0
 
 
@@ -428,7 +498,9 @@ def status(fleet):
     def look(number):
         host, age = hosts[number], None
         if host["made"]:
-            age = int((datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(host["made"])).total_seconds())
+            age = int(
+                (datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(host["made"])).total_seconds()
+            )
         lease = "-"
         if host["state"] != "retired":
             try:
@@ -440,6 +512,7 @@ def status(fleet):
         old = "  PAST 4 HOURS" if age is not None and age > TOO_OLD and host["state"] != "retired" else ""
         how_old = f"{age // 3600}h {age % 3600 // 60:02}m" if age is not None else "age not known"
         lines[number] = f"{number}  {host['state']:<8} {lease:<8} {how_old}{old}"
+
     threads = [threading.Thread(target=look, args=(n,), daemon=True) for n in hosts]
     for t in threads:
         t.start()
@@ -451,6 +524,7 @@ def status(fleet):
 
 
 # ---- The relay --------------------------------------------------------------------------------------------------------
+
 
 class Relay:
     def __init__(self, fleet, source, feed_command):
@@ -471,9 +545,15 @@ class Relay:
     def answer(self, job, code, seconds, text):
         text = mask(text, [self.source])
         if len(text) > MOST_TEXT:
-            text = f"{text[:MOST_TEXT // 2]}\n[Cut: {len(text) - MOST_TEXT} characters are left out here]\n{text[-MOST_TEXT // 2:]}"
-        document = {"id": job["id"], "host": job.get("host"), "exit": code, "seconds": round(seconds, 1), "done": 1,
-                    "out": base64.b64encode(text.encode("utf-8", "replace")).decode()}
+            text = f"{text[: MOST_TEXT // 2]}\n[Cut: {len(text) - MOST_TEXT} characters are left out here]\n{text[-MOST_TEXT // 2 :]}"
+        document = {
+            "id": job["id"],
+            "host": job.get("host"),
+            "exit": code,
+            "seconds": round(seconds, 1),
+            "done": 1,
+            "out": base64.b64encode(text.encode("utf-8", "replace")).decode(),
+        }
         with self.lock:
             self.answered[job["id"]] = [document, self.write(document)]
             while len(self.answered) > 100 and next(iter(self.answered.values()))[1] is not None:
@@ -541,11 +621,19 @@ class Relay:
         """Opens the feed again whenever it ends, until Ctrl+C or until another relay has taken the spool over."""
         while True:
             with self.lock:
-                self.feed = subprocess.Popen([SSH, *OPTIONS, self.source, self.command], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                self.feed = subprocess.Popen(
+                    [SSH, *OPTIONS, self.source, self.command], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+                )
                 self.connection += 1
                 running.add(self.feed)
             say(f"{clock()} The feed is open")
-            self.write({"id": "status", "status": sorted(n for n, h in self.fleet.hosts().items() if h["state"] != "retired"), "relay": self.me})
+            self.write(
+                {
+                    "id": "status",
+                    "status": sorted(n for n, h in self.fleet.hosts().items() if h["state"] != "retired"),
+                    "relay": self.me,
+                }
+            )
             with self.lock:
                 for done in self.answered.values():
                     if done[1] is None:
@@ -571,6 +659,7 @@ class Relay:
 
 # ---- The command line -------------------------------------------------------------------------------------------------
 
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = ap.add_subparsers(dest="command", required=True)
@@ -583,16 +672,21 @@ def main():
         if hosts:
             c.add_argument("--hosts", required=True, help="such as 11-14,20")
         return c
+
     c = command("make", "Makes hosts, sets them up and puts them to sleep", card=True)
     c.add_argument("--wave", type=int, default=16, help="hosts at once (default 16)")
     c.add_argument("--ttl", default="8h", help="the lease's length (default 8h)")
     c.add_argument("--awake", action="store_true", help="leave them awake")
-    c.add_argument("--license-accepted", action="store_true", help="the owner accepted Microsoft's license for these hosts")
+    c.add_argument(
+        "--license-accepted", action="store_true", help="the owner accepted Microsoft's license for these hosts"
+    )
     command("adopt", "Names hosts that were made and set up by hand", card=True)
     command("setup", "Sets awake hosts up: the build tools, Rust and the test user")
     command("wake", "Leases each host and waits until it answers")
     command("sleep", "Releases each host's leases, so it stops")
-    command("retire", "Destroys hosts, one at a time").add_argument("--confirm", required=True, metavar="CARD", help="the fleet's card")
+    command("retire", "Destroys hosts, one at a time").add_argument(
+        "--confirm", required=True, metavar="CARD", help="the fleet's card"
+    )
     command("status", "One line a host", hosts=False)
     c = command("relay", "Passes scripts from agentspace's EC2 host to the fleet, until Ctrl+C", hosts=False)
     c.add_argument("--from", dest="source", required=True, metavar="SSH-NAME", help="agentspace's EC2 host")
@@ -601,7 +695,9 @@ def main():
     a = ap.parse_args()
     try:
         if a.command == "make" and not a.license_accepted:
-            raise Refused("make installs Microsoft's build tools, so it takes --license-accepted, on the owner's word for these hosts")
+            raise Refused(
+                "make installs Microsoft's build tools, so it takes --license-accepted, on the owner's word for these hosts"
+            )
         if a.command == "make" and a.wave < 1:
             raise Refused("--wave is 1 or more")
         adding = a.command in ("make", "adopt")
@@ -615,7 +711,9 @@ def main():
             return Relay(fleet, a.source, a.feed_command or f"python3 -I {a.ec2_script} feed").serve()
         if not adding:
             fleet.refuse_strangers(numbers)
-        there = {n: h for n, h in fleet.hosts().items() if h["state"] != "retired"}  # A retired number MAY be made again.
+        there = {
+            n: h for n, h in fleet.hosts().items() if h["state"] != "retired"
+        }  # A retired number MAY be made again.
         for number in numbers if adding else []:
             if a.command == "adopt":
                 fleet.change(number, state="set up", made=there.get(number, {}).get("made"))

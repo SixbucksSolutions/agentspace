@@ -1,0 +1,14 @@
+# The settings of Ruff, which check.py runs over our Python (#0668, D250). Our Python is no package: each file runs by itself.
+
+line-length = 120
+target-version = "py311"
+# The programs of a host that have no ending. Ruff finds one only by its whole path.
+extend-include = [
+    "box/system/agentspace-agents",
+    "box/system/agentspace-answer",
+    "box/system/agentspace-ask",
+    "box/system/agentspace-disk",
+    "box/system/agentspace-footprint",
+    "box/system/agentspace-forwards",
+    "box/system/agentspace-sample",
+]

@@ -64,24 +64,71 @@ DEFAULT_MATCH = r"^(?:\S*/)?(?:claude|ccd-cli/[^/\s]+)(?:\s|$)"
 # in neither, and is not app-server, is an interactive Codex's: resume, fork, agents or a prompt.
 CODEX_OWN_COMMANDS = ("exec", "e", "review", "exec-server")
 CODEX_SHORT_COMMANDS = (
-    "login", "logout", "mcp", "plugin", "remote-control", "completion", "update", "doctor",
-    "sandbox", "debug", "queue", "archive", "delete", "unarchive", "migrate-rollouts",
-    "migrate-nfs-db", "features", "help", "execpolicy", "responses-api-proxy")
+    "login",
+    "logout",
+    "mcp",
+    "plugin",
+    "remote-control",
+    "completion",
+    "update",
+    "doctor",
+    "sandbox",
+    "debug",
+    "queue",
+    "archive",
+    "delete",
+    "unarchive",
+    "migrate-rollouts",
+    "migrate-nfs-db",
+    "features",
+    "help",
+    "execpolicy",
+    "responses-api-proxy",
+)
 CODEX_SHORT_OPTIONS = ("-h", "--help", "-V", "--version")
 # An interactive Codex with one of these runs alone, without the shared background program. --enable
 # and --disable make it do so only when they change a feature, which the command line does not tell.
-CODEX_ALONE_OPTIONS = (
-    "-c", "--config", "--enable", "--disable", "--no-daemon", "--strict-config", "-p", "--profile")
+CODEX_ALONE_OPTIONS = ("-c", "--config", "--enable", "--disable", "--no-daemon", "--strict-config", "-p", "--profile")
 # The options whose value is the next argument, which is then no command word. The second list is
 # app-server's own, read only after that word.
 CODEX_VALUE_OPTIONS = (
-    "-c", "--config", "--enable", "--disable", "--remote", "--remote-auth-token-env", "--env", "-i",
-    "--image", "-m", "--model", "--local-provider", "-p", "--profile", "-s", "--sandbox", "-C",
-    "--cd", "--add-dir", "-a", "--ask-for-approval", "--listen")
+    "-c",
+    "--config",
+    "--enable",
+    "--disable",
+    "--remote",
+    "--remote-auth-token-env",
+    "--env",
+    "-i",
+    "--image",
+    "-m",
+    "--model",
+    "--local-provider",
+    "-p",
+    "--profile",
+    "-s",
+    "--sandbox",
+    "-C",
+    "--cd",
+    "--add-dir",
+    "-a",
+    "--ask-for-approval",
+    "--listen",
+)
 CODEX_SERVER_VALUE_OPTIONS = (
-    "--forced-login-method", "--log-dir", "--startup-client-info", "--cloud-skills-snapshot",
-    "--code-mode-host", "--ws-auth", "--ws-token-file", "--ws-token-sha256",
-    "--ws-shared-secret-file", "--ws-issuer", "--ws-audience", "--ws-max-clock-skew-seconds")
+    "--forced-login-method",
+    "--log-dir",
+    "--startup-client-info",
+    "--cloud-skills-snapshot",
+    "--code-mode-host",
+    "--ws-auth",
+    "--ws-token-file",
+    "--ws-token-sha256",
+    "--ws-shared-secret-file",
+    "--ws-issuer",
+    "--ws-audience",
+    "--ws-max-clock-skew-seconds",
+)
 # The kinds of Codex process that are the shared session's own.
 CODEX_SHARED_KINDS = ("background", "terminal")
 
@@ -109,8 +156,7 @@ WATCHDOG_GRACE_S = 15
 
 # Signals that end the run with reason "signal" and its end line. SIGPIPE and the SIGUSRs would
 # otherwise kill the sampler with no end line, and SIGQUIT would dump core.
-END_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGQUIT, signal.SIGUSR1, signal.SIGUSR2,
-               signal.SIGPIPE)
+END_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGQUIT, signal.SIGUSR1, signal.SIGUSR2, signal.SIGPIPE)
 
 # The sampler's own invocations, which MUST NOT be a session or counted in one (R6).
 OWN_COMMANDS = ("start", "stop", "status", "_sample")
@@ -298,7 +344,7 @@ def read_stat(pid):
     with open("/proc/%d/stat" % pid, "rb") as f:
         data = f.read()
     # comm is in parentheses and can itself hold spaces and parentheses, so split after the last.
-    rest = data[data.rindex(b")") + 2:].split()
+    rest = data[data.rindex(b")") + 2 :].split()
     return (
         int(rest[1]),
         int(rest[11]),
@@ -379,8 +425,10 @@ def transcript_id_of(pid, start_ticks):
     """
     try:
         # O_NONBLOCK, so a FIFO of that name cannot block the open; only a regular file is read.
-        fd = os.open(os.path.join(home_dir(), ".claude", "sessions", "%d.json" % pid),
-                     os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW)
+        fd = os.open(
+            os.path.join(home_dir(), ".claude", "sessions", "%d.json" % pid),
+            os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW,
+        )
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 return None
@@ -438,14 +486,14 @@ def codex_kind(argv):
             name, attached, value = arg.partition("=")
         else:
             name, attached, value = arg[:2], arg[2:], arg[2:]
-        if not attached and (name in CODEX_VALUE_OPTIONS or (
-                words[:1] == ["app-server"] and name in CODEX_SERVER_VALUE_OPTIONS)):
+        if not attached and (
+            name in CODEX_VALUE_OPTIONS or (words[:1] == ["app-server"] and name in CODEX_SERVER_VALUE_OPTIONS)
+        ):
             value = argv[i] if i < len(argv) else ""
             i += 1
         options[name] = value
     command = words[0] if words else None
-    if command == "remote-control" and "--no-daemon" in options and "--help" not in options and (
-            "-h" not in options):
+    if command == "remote-control" and "--no-daemon" in options and "--help" not in options and ("-h" not in options):
         return "own"  # An app server of its own, in the foreground.
     if any(name in options for name in CODEX_SHORT_OPTIONS) or command in CODEX_SHORT_COMMANDS:
         return "short"
@@ -631,9 +679,7 @@ def samples_so_far(path):
 
 def parse_run(value):
     if value is None or RUN_RE.fullmatch(value) is None:
-        raise UsageError(
-            "The run name %r is refused: it must match ^[a-z0-9][a-z0-9-]{0,63}$." % (value,)
-        )
+        raise UsageError("The run name %r is refused: it must match ^[a-z0-9][a-z0-9-]{0,63}$." % (value,))
     return value
 
 
@@ -644,8 +690,7 @@ def parse_interval(value):
         raise UsageError("The --interval %r is not a number of seconds." % (value,))
     if not math.isfinite(seconds) or seconds < MIN_INTERVAL_S or seconds > MAX_INTERVAL_S:
         raise UsageError(
-            "The --interval %r is refused: it must be from %g to %g seconds."
-            % (value, MIN_INTERVAL_S, MAX_INTERVAL_S)
+            "The --interval %r is refused: it must be from %g to %g seconds." % (value, MIN_INTERVAL_S, MAX_INTERVAL_S)
         )
     return seconds
 
@@ -653,10 +698,7 @@ def parse_interval(value):
 def parse_for(value):
     m = FOR_RE.fullmatch(value)
     if m is None:
-        raise UsageError(
-            "The --for %r is refused: give a whole number followed by s, m or h, such as 30m."
-            % (value,)
-        )
+        raise UsageError("The --for %r is refused: give a whole number followed by s, m or h, such as 30m." % (value,))
     seconds = int(m.group(1)) * {"s": 1, "m": 60, "h": 3600}[m.group(2)]
     if seconds == 0:
         raise UsageError("The --for %r is refused: it must be longer than 0." % (value,))
@@ -730,18 +772,24 @@ def own_early_end(folder, run, record, code):
     if end is not None:
         if code != CHILD_ENDED_EARLY and end.get("reason") not in EARLY_REASONS:
             return None  # Killed, or failed, once its run had ended as asked.
-        text = ("The sampler for run %s started and then ended: %s, after %s."
-                % (run, end.get("reason"), plural_samples(end.get("samples", 0))))
+        text = "The sampler for run %s started and then ended: %s, after %s." % (
+            run,
+            end.get("reason"),
+            plural_samples(end.get("samples", 0)),
+        )
     elif code < 0:
         # A kill leaves nothing in the journal and no .error file, so neither is named (D180 N4).
-        text = ("The sampler for run %s started and was then killed by %s, without writing its end "
-                "line." % (run, signal_name(-code)))
+        text = "The sampler for run %s started and was then killed by %s, without writing its end line." % (
+            run,
+            signal_name(-code),
+        )
     else:
-        text = ("The sampler for run %s started and then ended without writing its end line%s."
-                % (run, see_error_or_journal(folder, run)))
+        text = "The sampler for run %s started and then ended without writing its end line%s." % (
+            run,
+            see_error_or_journal(folder, run),
+        )
     at = at_end_time(end)
-    return "%s\nThe record %s is partial%s." % (
-        text, record, ": the sampler ended early" + at if at else "")
+    return "%s\nThe record %s is partial%s." % (text, record, ": the sampler ended early" + at if at else "")
 
 
 def signal_name(signum):
@@ -809,8 +857,7 @@ def cmd_start(args):
         # child when the line is this child's, until the child removes it as it ends. A child that
         # exited 0 wrote its whole run, and one that exited 7 says itself that it wrote its start
         # line, so neither needs the marker. A killed one leaves it behind (D180 N3).
-        own = start is not None and start.get("kind") == "start" and (
-            code == 0 or marker_pid(folder) == child.pid)
+        own = start is not None and start.get("kind") == "start" and (code == 0 or marker_pid(folder) == child.pid)
         if code == CHILD_ENDED_EARLY or (own and code not in CHILD_NOT_STARTED):
             early = own_early_end(folder, opts["run"], record, code)
             if early is None:
@@ -822,8 +869,7 @@ def cmd_start(args):
                 running = read_marker(folder)
                 print(
                     "A sampler is already running%s. One sampler runs at a time."
-                    % (": run %s, PID %s" % (running.get("run"), running.get("pid"))
-                       if running else ""),
+                    % (": run %s, PID %s" % (running.get("run"), running.get("pid")) if running else ""),
                     file=sys.stderr,
                 )
                 return 2
@@ -857,8 +903,7 @@ def cmd_start(args):
         if time.monotonic() >= waited_until:
             child.terminate()
             print(
-                "The sampler wrote no start line within %g seconds; it was sent SIGTERM."
-                % START_WAIT_S,
+                "The sampler wrote no start line within %g seconds; it was sent SIGTERM." % START_WAIT_S,
                 file=sys.stderr,
             )
             return 1
@@ -867,8 +912,10 @@ def cmd_start(args):
     deadline = datetime.datetime.fromisoformat(start["deadline"])
     print("Started sampler PID %d for run %s." % (child.pid, opts["run"]))
     print("Record: %s" % record)
-    print("Samples every %g second%s. Runs until %s."
-          % (opts["interval"], "" if opts["interval"] == 1 else "s", clock(deadline)))
+    print(
+        "Samples every %g second%s. Runs until %s."
+        % (opts["interval"], "" if opts["interval"] == 1 else "s", clock(deadline))
+    )
     return 0
 
 
@@ -926,16 +973,21 @@ def cmd_stop(args):
 
     if marker is None or marker.get("run") != run:
         if not os.path.exists(record):
-            print("There is no record for run %s, and no sampler is running it." % run,
-                  file=sys.stderr)
+            print("There is no record for run %s, and no sampler is running it." % run, file=sys.stderr)
             return 2
         end = end_line(record)
         if end is not None:
-            print_ended("The sampler for run %s had already ended: %s, after %s samples."
-                        % (run, end.get("reason"), end.get("samples")), end)
+            print_ended(
+                "The sampler for run %s had already ended: %s, after %s samples."
+                % (run, end.get("reason"), end.get("samples")),
+                end,
+            )
             return 0
-        print("The sampler for run %s is not running, and its record has no end line%s."
-              % (run, see_error_or_journal(folder, run)), file=sys.stderr)
+        print(
+            "The sampler for run %s is not running, and its record has no end line%s."
+            % (run, see_error_or_journal(folder, run)),
+            file=sys.stderr,
+        )
         return 1
 
     pid = int(marker["pid"])
@@ -944,8 +996,10 @@ def cmd_stop(args):
         with open(stop_path(folder, run), "a"):
             pass
     except OSError as e:
-        print("Could not create the stop file for run %s: %s. The sampler (PID %d) runs on."
-              % (run, e.strerror, pid), file=sys.stderr)
+        print(
+            "Could not create the stop file for run %s: %s. The sampler (PID %d) runs on." % (run, e.strerror, pid),
+            file=sys.stderr,
+        )
         return 1
     wait_s = 3 * float(marker.get("interval_s", DEFAULT_INTERVAL_S))
     until = time.monotonic() + wait_s
@@ -954,25 +1008,31 @@ def cmd_stop(args):
         # Read after the liveness check, so an end line written just before the exit is seen.
         end = end_line(record)
         if end is not None and not alive:
-            print_ended("The sampler for run %s ended: %s, after %s samples."
-                        % (run, end.get("reason"), end.get("samples")), end)
+            print_ended(
+                "The sampler for run %s ended: %s, after %s samples." % (run, end.get("reason"), end.get("samples")),
+                end,
+            )
             return 0
         if not alive or time.monotonic() >= until:
             break
         time.sleep(0.1)
     # A record deleted during the run has no end line to read, and its samples are gone (R9).
     if not os.path.exists(record):
-        print("The record %s was deleted during the run, so its samples are lost; the sampler "
-              "for run %s %s." % (record, run,
-                                  "is still running" if alive else "has exited"),
-              file=sys.stderr)
+        print(
+            "The record %s was deleted during the run, so its samples are lost; the sampler "
+            "for run %s %s." % (record, run, "is still running" if alive else "has exited"),
+            file=sys.stderr,
+        )
         return 1
     if alive:
-        print("The sampler for run %s (PID %d) is still running after %g seconds."
-              % (run, pid, wait_s), file=sys.stderr)
+        print(
+            "The sampler for run %s (PID %d) is still running after %g seconds." % (run, pid, wait_s), file=sys.stderr
+        )
     else:
-        print("The sampler for run %s exited without writing its end line%s."
-              % (run, see_error_or_journal(folder, run)), file=sys.stderr)
+        print(
+            "The sampler for run %s exited without writing its end line%s." % (run, see_error_or_journal(folder, run)),
+            file=sys.stderr,
+        )
     return 1
 
 
@@ -1004,8 +1064,7 @@ def cmd_status(args):
 class KeyState:
     """What the sampler keeps for one counted process, keyed by (pid, start ticks) (pins 5, 6)."""
 
-    __slots__ = ("session", "root", "raw", "cut", "parent", "pending", "absorbed",
-                 "foreign")
+    __slots__ = ("session", "root", "raw", "cut", "parent", "pending", "absorbed", "foreign")
 
     def __init__(self, session, root):
         # The session's key. A process leaves its session only when a session is made of it or of one
@@ -1035,8 +1094,21 @@ class SessionState:
     """What the sampler keeps for one session, live or ended. An ended session's is kept while a
     live process is attributed to it (D177, M1)."""
 
-    __slots__ = ("key", "agent", "shared", "departed", "lineages", "ended", "handed", "self_ticks",
-                 "self_moved", "carried", "codex_seq", "cwd", "transcript_id")
+    __slots__ = (
+        "key",
+        "agent",
+        "shared",
+        "departed",
+        "lineages",
+        "ended",
+        "handed",
+        "self_ticks",
+        "self_moved",
+        "carried",
+        "codex_seq",
+        "cwd",
+        "transcript_id",
+    )
 
     def __init__(self, key, agent):
         # (pid, start ticks) of its process. The shared session's is that of its first one, which can
@@ -1131,8 +1203,7 @@ class Sampler:
         A failed send MUST be ignored: nothing else is tried, and nothing goes to the record's disk.
         """
         try:
-            data = ("<%d>%s[%d]: %s" % (pri, JOURNAL_TAG, os.getpid(), text)).encode(
-                "utf-8", "replace")
+            data = ("<%d>%s[%d]: %s" % (pri, JOURNAL_TAG, os.getpid(), text)).encode("utf-8", "replace")
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM | socket.SOCK_CLOEXEC)
             try:
                 sock.sendto(data, socket.MSG_DONTWAIT, self.log_path)
@@ -1142,33 +1213,49 @@ class Sampler:
             pass
 
     def journal_write_failed(self, err):
-        self.journal(PRI_ERR, "Run %s: a write to its record failed after %s: %s (%s). The "
-                     "sampler ends with reason write-failed."
-                     % (self.run, plural_samples(self.written), strerror(err), errname(err)))
+        self.journal(
+            PRI_ERR,
+            "Run %s: a write to its record failed after %s: %s (%s). The "
+            "sampler ends with reason write-failed."
+            % (self.run, plural_samples(self.written), strerror(err), errname(err)),
+        )
 
     def journal_end_failed(self, err):
-        self.journal(PRI_ERR, "Run %s: its end line could not be written either: %s (%s). The "
-                     "record has no end line." % (self.run, strerror(err), errname(err)))
+        self.journal(
+            PRI_ERR,
+            "Run %s: its end line could not be written either: %s (%s). The "
+            "record has no end line." % (self.run, strerror(err), errname(err)),
+        )
 
     def journal_floor(self, free):
-        self.journal(PRI_WARNING, "Run %s: the record's disk has %d MiB free, under the floor of "
-                     "128 MiB. The sampler ends with reason disk-floor after %s. Start a new run "
-                     "once the disk has room."
-                     % (self.run, free // 1048576, plural_samples(self.written)))
+        self.journal(
+            PRI_WARNING,
+            "Run %s: the record's disk has %d MiB free, under the floor of "
+            "128 MiB. The sampler ends with reason disk-floor after %s. Start a new run "
+            "once the disk has room." % (self.run, free // 1048576, plural_samples(self.written)),
+        )
 
     def journal_start_floor(self, free):
-        self.journal(PRI_WARNING, "Run %s: the record's disk has %d MiB free, under the floor of "
-                     "128 MiB. The sampler did not start." % (self.run, free // 1048576))
+        self.journal(
+            PRI_WARNING,
+            "Run %s: the record's disk has %d MiB free, under the floor of "
+            "128 MiB. The sampler did not start." % (self.run, free // 1048576),
+        )
 
     def journal_start_write(self, err):
-        self.journal(PRI_ERR, "Run %s: the sampler could not write its files before its start "
-                     "line: %s (%s). The sampler did not start."
-                     % (self.run, strerror(err), errname(err)))
+        self.journal(
+            PRI_ERR,
+            "Run %s: the sampler could not write its files before its start "
+            "line: %s (%s). The sampler did not start." % (self.run, strerror(err), errname(err)),
+        )
 
     def journal_crash(self, exc):
         # The exception's type only, never its message.
-        self.journal(PRI_ERR, "Run %s: the sampler failed with %s. Its traceback is in %s.error "
-                     "when that file could be written." % (self.run, type(exc).__name__, self.run))
+        self.journal(
+            PRI_ERR,
+            "Run %s: the sampler failed with %s. Its traceback is in %s.error "
+            "when that file could be written." % (self.run, type(exc).__name__, self.run),
+        )
 
     # --- The disk floor (pin 3) ---------------------------------------------------------------
 
@@ -1199,7 +1286,7 @@ class Sampler:
         self.writes += 1
         if self.fail_write is not None and self.writes == self.fail_write:
             # The FAIL_WRITE seam: half the bytes, then the error a full disk gives.
-            self.put_all(data[:len(data) // 2])
+            self.put_all(data[: len(data) // 2])
             raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
         self.put_all(data)
 
@@ -1225,8 +1312,18 @@ class Sampler:
         except OSError as err:
             self.ended = True
             self.journal_write_failed(err)
-            end = dumps({"kind": "end", "t": iso(now_local()), "reason": "write-failed",
-                         "samples": self.written, "error": errname(err)}) + "\n"
+            end = (
+                dumps(
+                    {
+                        "kind": "end",
+                        "t": iso(now_local()),
+                        "reason": "write-failed",
+                        "samples": self.written,
+                        "error": errname(err),
+                    }
+                )
+                + "\n"
+            )
             try:
                 self.put((b"\n" if self.line_open else b"") + end.encode("utf-8"))
             except OSError as err2:
@@ -1288,8 +1385,7 @@ class Sampler:
         returns means that the sampler did not start.
         """
         os.makedirs(self.folder, exist_ok=True)
-        self.lock_fd = os.open(os.path.join(self.folder, LOCK_NAME),
-                               os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o644)
+        self.lock_fd = os.open(os.path.join(self.folder, LOCK_NAME), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o644)
         try:
             fcntl.flock(self.lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -1301,9 +1397,7 @@ class Sampler:
             return CHILD_DISK_FLOOR
         try:
             # No buffered file (pin 2): each line goes out in os.write calls of its own.
-            self.fd = os.open(self.record,
-                              os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND | os.O_CLOEXEC,
-                              0o644)
+            self.fd = os.open(self.record, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND | os.O_CLOEXEC, 0o644)
         except FileExistsError:
             return CHILD_RECORD_EXISTS
         try:
@@ -1370,8 +1464,7 @@ class Sampler:
                     # A --match of the user's own decides alone what matches, so a short command
                     # that it matches is a session too.
                     kind = codex_kind(args)
-                    if self.match.search(argv) or (kind not in (None, "short")
-                                                   and self.match_text == DEFAULT_MATCH):
+                    if self.match.search(argv) or (kind not in (None, "short") and self.match_text == DEFAULT_MATCH):
                         matching.add(pid)
                         if kind is not None:
                             self.codex[pid] = "own" if kind == "short" else kind
@@ -1400,8 +1493,7 @@ class Sampler:
         sample's, since each is now under another live session's work.
         """
         shared = self.shared_key()
-        alive = {ks.session for key, ks in self.keys.items()
-                 if ks.root and key in self.live and key[0] in matching}
+        alive = {ks.session for key, ks in self.keys.items() if ks.root and key in self.live and key[0] in matching}
 
         def held(pid):
             ks = self.keys.get(pid_key[pid])
@@ -1410,8 +1502,7 @@ class Sampler:
         out = []
         for pid in matching:
             ks = self.keys.get(pid_key[pid])
-            if self.codex.get(pid) == "background" or (
-                    ks is not None and ks.root and ks.session == shared):
+            if self.codex.get(pid) == "background" or (ks is not None and ks.root and ks.session == shared):
                 out.append(pid)
                 continue
             if held(pid) and not ks.root:
@@ -1422,8 +1513,7 @@ class Sampler:
             while ancestor > 1 and ancestor in procs and seen < 4096:
                 if ancestor in matching or held(ancestor):
                     above = self.keys.get(pid_key[ancestor])
-                    outermost = (ks is not None and ks.root
-                                 and above is not None and above.session == shared)
+                    outermost = ks is not None and ks.root and above is not None and above.session == shared
                     break
                 ancestor = procs[ancestor][0]
                 seen += 1
@@ -1468,8 +1558,12 @@ class Sampler:
         """Marks each session live or ended, and makes the new ones (D177, M1 and M3). `sessions` is
         the keys of the processes that sessions() found."""
         shared = self.shared_key()
-        roots = [key for key in sessions if self.codex.get(key[0]) in CODEX_SHARED_KINDS or (
-            key in self.keys and self.keys[key].root and self.keys[key].session == shared)]
+        roots = [
+            key
+            for key in sessions
+            if self.codex.get(key[0]) in CODEX_SHARED_KINDS
+            or (key in self.keys and self.keys[key].root and self.keys[key].session == shared)
+        ]
         own = [key for key in sessions if key not in roots]
         session_set = set(own)
         for key in list(self.sessions_state):
@@ -1581,10 +1675,15 @@ class Sampler:
         """The ended session whose PID a CLAUDE_PID names, for a PID no live process has and an
         orphan started at start_ticks: the latest to start that is no younger than the orphan, or
         None (D177, M2). It is never a Codex session, whose PID no CLAUDE_PID holds."""
-        return max((key for key, state in self.sessions_state.items()
-                    if state.ended and state.agent == "claude" and key[0] == pid
-                    and key[1] <= start_ticks),
-                   key=lambda key: key[1], default=None)
+        return max(
+            (
+                key
+                for key, state in self.sessions_state.items()
+                if state.ended and state.agent == "claude" and key[0] == pid and key[1] <= start_ticks
+            ),
+            key=lambda key: key[1],
+            default=None,
+        )
 
     def heir_of(self, parent, gone):
         """The KeyState of the nearest process still live on a parent chain that starts at parent,
@@ -1599,22 +1698,22 @@ class Sampler:
         """Lets a process at its first sample here absorb what it owes for ks's process, when either
         is Codex's: a terminal can be reaped before its reaper was ever counted (D197, M1). With
         Claude Code alone such a process is counted whole, as before (D177, M3)."""
-        if heir.cut is None and "codex" in (self.sessions_state[heir.session].agent,
-                                            self.sessions_state[ks.session].agent):
+        if heir.cut is None and "codex" in (
+            self.sessions_state[heir.session].agent,
+            self.sessions_state[ks.session].agent,
+        ):
             heir.cut = 0
 
     def drop_finished(self, procs):
         """Drops each ended session that holds no process that is alive and not a zombie, its own
         processes aside (D177, M1). The latest to start goes first, since a nested one's own process
         can go back to the session around it."""
-        busy = {ks.session for key, ks in self.keys.items()
-                if not ks.root and procs[key[0]][6] != b"Z"}
+        busy = {ks.session for key, ks in self.keys.items() if not ks.root and procs[key[0]][6] != b"Z"}
         ended = [key for key, state in self.sessions_state.items() if state.ended]
         for session in sorted(ended, key=lambda key: key[1], reverse=True):
             if session in busy:
                 continue
-            held = sorted((key[1], key, ks) for key, ks in self.keys.items()
-                          if ks.session == session)
+            held = sorted((key[1], key, ks) for key, ks in self.keys.items() if ks.session == session)
             self.drop(session)
             # What is left of it, a zombie or its own process, can be under a process another
             # session holds, which is to reap it. It goes to that session with all it has used so
@@ -1671,8 +1770,7 @@ class Sampler:
             lineages = self.sessions_state[s].lineages
             for leader, leader_start in list(lineages.items()):
                 st = procs.get(leader)
-                if leader not in live_sids or (
-                        st is not None and st[7] == leader and st[5] != leader_start):
+                if leader not in live_sids or (st is not None and st[7] == leader and st[5] != leader_start):
                     del lineages[leader]
                     continue
                 by_sid.setdefault(leader, (s, leader_start))
@@ -1710,8 +1808,7 @@ class Sampler:
                 key = pid_key[pid]
                 if key in self.keys or key in self.refused:
                     continue
-                if (pid in (1, 2) or st[0] == 2 or st[6] == b"Z" or pid == self.pid
-                        or st[5] < earliest):
+                if pid in (1, 2) or st[0] == 2 or st[6] == b"Z" or pid == self.pid or st[5] < earliest:
                     continue
                 above, seen = st[0] if self.refused else 0, 0
                 while above in procs and seen < 4096 and pid_key[above] not in self.refused:
@@ -1739,8 +1836,9 @@ class Sampler:
                 if session is not None:
                     # A process of a Codex session is that session's, whatever it carries itself.
                     claude = self.sessions_state[session].agent == "claude"
-                    choices = [c for c in choices if claude and not {named, UNREAD}.isdisjoint(
-                        self.carried_by(c, st[5]))]
+                    choices = [
+                        c for c in choices if claude and not {named, UNREAD}.isdisjoint(self.carried_by(c, st[5]))
+                    ]
                 if choices:
                     if key not in self.threads:
                         thread = codex_thread_of(pid)
@@ -1750,8 +1848,9 @@ class Sampler:
                         self.threads[key] = thread
                     if self.threads[key]:
                         if session is not None and (
-                                self.sessions_state[session].codex_seq >= seq - 1 or any(
-                                    UNREAD in self.carried_by(c, st[5]) for c in choices)):
+                            self.sessions_state[session].codex_seq >= seq - 1
+                            or any(UNREAD in self.carried_by(c, st[5]) for c in choices)
+                        ):
                             choices.append(session)
                         if len(choices) > 1:
                             self.refused.add(key)
@@ -1805,8 +1904,7 @@ class Sampler:
             self.watch_new(heir, ks)
             # What it still owed, its heir now owes: the heir's times take that up with its own. A
             # debt older than the last sample has lapsed, as below.
-            heir.pending += [[seq, e[1], e[2] and heir.session == ks.session]
-                             for e in ks.pending if e[0] >= seq - 1]
+            heir.pending += [[seq, e[1], e[2] and heir.session == ks.session] for e in ks.pending if e[0] >= seq - 1]
             if heir.session == ks.session and not own:
                 heir.pending.append([seq, ks.raw, True])
                 heir.pending.append([seq, ks.foreign, False])
@@ -1876,19 +1974,21 @@ class Sampler:
         sessions = [pid_key[pid] for pid in self.sessions(procs, matching, pid_key)]
         self.attribute(seq, procs, children, pid_key, sessions)
         own = os.times()
-        lines = [{
-            "kind": "host",
-            "t": t,
-            "seq": seq,
-            "cpu_busy_s": round(busy, 2),
-            "cpu_total_s": round(total, 2),
-            "mem_used_kib": mem_used,
-            **swap_members(mem),
-            "load1": load1,
-            "sampler_cpu_s": round(own.user + own.system, 2),
-            # From the same reading the floor was checked against (pin 3).
-            "disk_free_bytes": free,
-        }]
+        lines = [
+            {
+                "kind": "host",
+                "t": t,
+                "seq": seq,
+                "cpu_busy_s": round(busy, 2),
+                "cpu_total_s": round(total, 2),
+                "mem_used_kib": mem_used,
+                **swap_members(mem),
+                "load1": load1,
+                "sampler_cpu_s": round(own.user + own.system, 2),
+                # From the same reading the floor was checked against (pin 3).
+                "disk_free_bytes": free,
+            }
+        ]
         for key in sorted(key for key, state in self.sessions_state.items() if not state.ended):
             line = self.session_line(t, seq, key, children)
             if line is not None:
@@ -1984,8 +2084,9 @@ class Sampler:
         # The live tree, for orphan_procs: every live descendant by ppid of a process of S's own. An
         # ended S whose process is gone has none, whatever process has its PID now.
         tree = set()
-        stack = [pid for own, ks in self.keys.items() if ks.root and ks.session == key
-                 for pid in children.get(own[0], ())]
+        stack = [
+            pid for own, ks in self.keys.items() if ks.root and ks.session == key for pid in children.get(own[0], ())
+        ]
         while stack:
             child = stack.pop()
             tree.add(child)

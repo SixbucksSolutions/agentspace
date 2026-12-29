@@ -13,6 +13,7 @@ value[ceil(p * N) - 1] over the sorted values. Intervals are 2 s unless a fixtur
 The version 4 cases (E1.14-T02-S02, card #0531) build their records, and hold versions 1 to 3 to the byte
 against fixtures/readers-before-4.sha256.
 """
+
 import hashlib
 import json
 import os
@@ -37,8 +38,9 @@ def run(*args):
 
 
 def run_env(env, *args):
-    return subprocess.run([sys.executable, SCRIPT] + list(args), capture_output=True, text=True, timeout=60,
-                          env=dict(os.environ, **env))
+    return subprocess.run(
+        [sys.executable, SCRIPT] + list(args), capture_output=True, text=True, timeout=60, env=dict(os.environ, **env)
+    )
 
 
 def summarize(name, *extra):
@@ -58,8 +60,11 @@ NO_SWAP_NOTE = "No swap figures: no sample read here holds the host's swap."
 
 def note_lines(md):
     """The Markdown's note lines, each without its bullet."""
-    return [l.strip()[2:] if l.strip().startswith("- ") else l.strip()
-            for l in sections(md)["notes"].splitlines() if l.strip()]
+    return [
+        l.strip()[2:] if l.strip().startswith("- ") else l.strip()
+        for l in sections(md)["notes"].splitlines()
+        if l.strip()
+    ]
 
 
 class Base(unittest.TestCase):
@@ -76,8 +81,8 @@ class Base(unittest.TestCase):
 
     def notes(self, j, skipped=0, clamped=0, gaps=0, missing_end=False):
         self.assertEqual(
-            j["notes"],
-            {"skipped_lines": skipped, "clamped": clamped, "gaps": gaps, "missing_end": missing_end})
+            j["notes"], {"skipped_lines": skipped, "clamped": clamped, "gaps": gaps, "missing_end": missing_end}
+        )
 
 
 class TwoSessions(Base):
@@ -192,13 +197,15 @@ class Lifecycle(Base):
         self.assertEqual(self.j["run"]["samples"], 11)
 
     def test_order_of_first_appearance(self):
-        self.assertEqual([s["session"] for s in self.j["sessions"]], ["6001-100000", "6003-300000", "6002-200000"])  # gamma shows at seq 1, beta at seq 4
+        self.assertEqual(
+            [s["session"] for s in self.j["sessions"]], ["6001-100000", "6003-300000", "6002-200000"]
+        )  # gamma shows at seq 1, beta at seq 4
 
     def test_full_session(self):
         s = self.by["6001-100000"]
         self.assertEqual(s["label"], "alpha 6001-100")
         self.assertEqual(s["samples"], 11)
-        self.stat(s["self"]["cpu_cores"], 0.1, 0.1, 0.1)   # 0.2 s over 2 s
+        self.stat(s["self"]["cpu_cores"], 0.1, 0.1, 0.1)  # 0.2 s over 2 s
         self.stat(s["tools"]["cpu_cores"], 1.0, 1.0, 1.0)  # 2.0 s over 2 s
         self.stat(s["self"]["pss_mib"], 40.0, 40.0, 40.0)
         self.stat(s["tools"]["pss_mib"], 100.0, 100.0, 100.0)
@@ -209,7 +216,7 @@ class Lifecycle(Base):
         self.assertEqual(s["label"], "beta 6002-200")
         self.assertEqual(s["samples"], 8)  # seq 4 to 11
         self.assertEqual(s["first_seen"], "2026-11-18T02:00:06.000-08:00")  # seq 4 = 3 * 2 s
-        self.assertEqual(s["last_seen"], "2026-11-18T02:00:20.000-08:00")   # seq 11 = 10 * 2 s
+        self.assertEqual(s["last_seen"], "2026-11-18T02:00:20.000-08:00")  # seq 11 = 10 * 2 s
         self.stat(s["self"]["cpu_cores"], 0.3, 0.3, 0.3)  # 0.6 s over 2 s, 7 intervals
         self.stat(s["self"]["pss_mib"], 20.0, 20.0, 20.0)
         # tools cpu: 7 intervals at 0.5, 1.0 .. 3.5 cores: peak 3.5, p95 = ceil(6.65) = 7th = 3.5,
@@ -598,7 +605,9 @@ class JsonMatchesMarkdown(Base):
         md = markdown(name)
         sec = sections(md)
         h = j["host"]
-        want = [h["cpu_cores"][k] for k in ("peak", "p95", "p50")] + [h["mem_used_gib"][k] for k in ("peak", "p95", "p50")]
+        want = [h["cpu_cores"][k] for k in ("peak", "p95", "p50")] + [
+            h["mem_used_gib"][k] for k in ("peak", "p95", "p50")
+        ]
         self.assertIn("swap_used_gib", h)
         self.assertIn("swap_total_gib", h)
         want += [h["swap_used_gib"][k] for k in ("peak", "p95", "p50") if h["swap_used_gib"][k] is not None]
@@ -618,7 +627,9 @@ class JsonMatchesMarkdown(Base):
         want = [c["sessions_peak"]]
         for fig in ("tools_cpu_cores", "tools_pss_mib"):
             want += [c[fig][k] for k in ("peak", "p95", "p50") if c[fig][k] is not None]
-        self.assertTrue(has_all(all_numeric(sec["concurrency"]), want), (name, "concurrency", want, all_numeric(sec["concurrency"])))
+        self.assertTrue(
+            has_all(all_numeric(sec["concurrency"]), want), (name, "concurrency", want, all_numeric(sec["concurrency"]))
+        )
 
     def test_two_sessions(self):
         self.check("two-sessions")
@@ -672,7 +683,9 @@ class Errors(Base):
     def test_from_without_offset(self):
         self.assertUsageError(run(fx("clean"), "--from", "2026-11-18T03:00:04"), "--from without an offset")
         self.assertUsageError(run(fx("clean"), "--to", "2026-11-18T03:00:04"), "--to without an offset")
-        self.assertUsageError(run(fx("clean"), "--from", "2026-11-18T03:00:04.000", "--json"), "--from without an offset, json")
+        self.assertUsageError(
+            run(fx("clean"), "--from", "2026-11-18T03:00:04.000", "--json"), "--from without an offset, json"
+        )
 
     def test_unparseable_time(self):
         self.assertUsageError(run(fx("clean"), "--from", "yesterday-ish"), "unparseable --from")
@@ -682,6 +695,7 @@ class Errors(Base):
 
     def test_empty_record(self):
         import tempfile
+
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "empty.jsonl")
             open(path, "w").close()
@@ -805,9 +819,17 @@ class MarkdownColumns(Base):
         rows = table_dicts(self.sec["host"])
         self.assertEqual(len(rows), 1)
         # cpu: peak 2.0, p95 1.9, p50 1.0; memory GiB: peak 10.5, p95 10.0, p50 5.5
-        self.check(rows[0], [
-            (r"cpu.*peak", 2.0), (r"cpu.*p95", 1.9), (r"cpu.*p50", 1.0),
-            (r"^memory.*peak", 10.5), (r"^memory.*p95", 10.0), (r"^memory.*p50", 5.5)])
+        self.check(
+            rows[0],
+            [
+                (r"cpu.*peak", 2.0),
+                (r"cpu.*p95", 1.9),
+                (r"cpu.*p50", 1.0),
+                (r"^memory.*peak", 10.5),
+                (r"^memory.*p95", 10.0),
+                (r"^memory.*p50", 5.5),
+            ],
+        )
         # The record holds no swap: its four swap cells are dashes.
         for column in ("Swap GiB peak", "Swap GiB p95", "Swap GiB p50", "Swap total GiB"):
             self.assertEqual(rows[0][column], "-", column)
@@ -816,24 +838,42 @@ class MarkdownColumns(Base):
         rows = [r for r in table_dicts(self.sec["sessions"]) if "projA 12345-67" in " ".join(r.values())]
         self.assertEqual(len(rows), 1)
         # A self cpu 1.0 / 0.95 / 0.5, self pss 210 / 200 / 110; tools cpu 5.0 / 4.75 / 2.5, tools pss 2100 / 2000 / 1100
-        self.check(rows[0], [
-            (r"(self|own).*cpu.*peak", 1.0), (r"(self|own).*cpu.*p95", 0.95), (r"(self|own).*cpu.*p50", 0.5),
-            (r"(self|own).*(pss|mib).*peak", 210.0), (r"(self|own).*(pss|mib).*p95", 200.0),
-            (r"(self|own).*(pss|mib).*p50", 110.0),
-            (r"tools.*cpu.*peak", 5.0), (r"tools.*cpu.*p95", 4.75), (r"tools.*cpu.*p50", 2.5),
-            (r"tools.*(pss|mib).*peak", 2100.0), (r"tools.*(pss|mib).*p95", 2000.0),
-            (r"tools.*(pss|mib).*p50", 1100.0),
-            (r"procs", 9.0)])
+        self.check(
+            rows[0],
+            [
+                (r"(self|own).*cpu.*peak", 1.0),
+                (r"(self|own).*cpu.*p95", 0.95),
+                (r"(self|own).*cpu.*p50", 0.5),
+                (r"(self|own).*(pss|mib).*peak", 210.0),
+                (r"(self|own).*(pss|mib).*p95", 200.0),
+                (r"(self|own).*(pss|mib).*p50", 110.0),
+                (r"tools.*cpu.*peak", 5.0),
+                (r"tools.*cpu.*p95", 4.75),
+                (r"tools.*cpu.*p50", 2.5),
+                (r"tools.*(pss|mib).*peak", 2100.0),
+                (r"tools.*(pss|mib).*p95", 2000.0),
+                (r"tools.*(pss|mib).*p50", 1100.0),
+                (r"procs", 9.0),
+            ],
+        )
 
     def test_concurrency_columns(self):
         rows = table_dicts(self.sec["concurrency"])
         self.assertEqual(len(rows), 1)
         # sessions peak 2; tools cpu peak 7.5, p95 7.125 and p50 3.75; tools pss 3150 / 3000 / 1650.
         # 7.125 is an exact tie, and it rounds up to 7.13 ("%.2f" would print 7.12, to even).
-        self.check(rows[0], [
-            (r"sessions", 2.0),
-            (r"cpu.*peak", 7.5), (r"cpu.*p95", 7.13), (r"cpu.*p50", 3.75),
-            (r"(pss|mib).*peak", 3150.0), (r"(pss|mib).*p95", 3000.0), (r"(pss|mib).*p50", 1650.0)])
+        self.check(
+            rows[0],
+            [
+                (r"sessions", 2.0),
+                (r"cpu.*peak", 7.5),
+                (r"cpu.*p95", 7.13),
+                (r"cpu.*p50", 3.75),
+                (r"(pss|mib).*peak", 3150.0),
+                (r"(pss|mib).*p95", 3000.0),
+                (r"(pss|mib).*p50", 1650.0),
+            ],
+        )
 
 
 class NewBehaviour(Base):
@@ -989,7 +1029,7 @@ class BackCompat(Base):
         # the note reads it in the record's own offset, which is not this machine's.
         clean = read_fixture("footprint-clean.expected.md")
         self.assertTrue(clean.endswith("## Notes\n\nNone.\n"))
-        want = clean[:-len("None.\n")] + "- The sampler ended early (disk-floor): its record stops at 3:00am.\n"
+        want = clean[: -len("None.\n")] + "- The sampler ended early (disk-floor): its record stops at 3:00am.\n"
         self.assertEqual(without_story_members_md(markdown("sampler2")), want)
 
 
@@ -1038,13 +1078,20 @@ class WriteFailedRecord(Base):
         # Plant: F-NOTEOFF (the early-end note dropped).
         notes = sections(markdown("write-failed"))["notes"]
         lines = sorted(l.strip()[2:] for l in notes.splitlines() if l.strip())
-        self.assertEqual(lines, sorted([
-            "Skipped 1 malformed line.",
-            NO_SWAP_NOTE,
-            "The sampler ended early (write-failed): its record stops at 3:00am."]))
+        self.assertEqual(
+            lines,
+            sorted(
+                [
+                    "Skipped 1 malformed line.",
+                    NO_SWAP_NOTE,
+                    "The sampler ended early (write-failed): its record stops at 3:00am.",
+                ]
+            ),
+        )
 
 
 # ---- E1.09-T02-S01 (#0483): swap and an ended session's lines (D177, M7)
+
 
 def tm(seq):
     """Seq s of a built record is at 12:00:00 + 2 (s - 1) seconds, in -08:00: every interval is 2 s."""
@@ -1053,14 +1100,20 @@ def tm(seq):
 
 
 def b_start():
-    return {"kind": "start", "t": tm(1), "run": "built", "interval_s": 2, "cpus": 2,
-            "sampler": "agentspace-sample 3"}
+    return {"kind": "start", "t": tm(1), "run": "built", "interval_s": 2, "cpus": 2, "sampler": "agentspace-sample 3"}
 
 
 def b_host(seq, swap=None, **members):
     """A host line: 2 CPUs, 1 GiB of memory, and swap as (total_kib, used_kib) when given."""
-    obj = {"kind": "host", "t": tm(seq), "seq": seq, "cpu_busy_s": 100.0 + 2 * seq,
-           "cpu_total_s": 1000.0 + 4 * seq, "mem_used_kib": 1048576, "sampler_cpu_s": 0.1 * seq}
+    obj = {
+        "kind": "host",
+        "t": tm(seq),
+        "seq": seq,
+        "cpu_busy_s": 100.0 + 2 * seq,
+        "cpu_total_s": 1000.0 + 4 * seq,
+        "mem_used_kib": 1048576,
+        "sampler_cpu_s": 0.1 * seq,
+    }
     if swap is not None:
         obj["swap_total_kib"], obj["swap_used_kib"] = swap
     obj.update(members)
@@ -1148,8 +1201,7 @@ class Swap(Base):
 
     def test_host_keys_and_their_order(self):
         # Plant: F-KEYORDERHOST (the swap members placed before mem_used_gib).
-        self.assertEqual(list(self.j["host"]),
-                         ["cpu_cores", "mem_used_gib", "swap_used_gib", "swap_total_gib"])
+        self.assertEqual(list(self.j["host"]), ["cpu_cores", "mem_used_gib", "swap_used_gib", "swap_total_gib"])
 
     def test_markdown_columns_by_header(self):
         # Plant: F-SWAPCOLUMNS (the p95 and p50 columns swapped).
@@ -1259,11 +1311,14 @@ class SwapMembersThatAreNotNumbers(Base):
 
     @classmethod
     def setUpClass(cls):
-        lines = [b_start(), b_host(1, swap=(1048576, 524288)),
-                 b_host(2, swap_total_kib=1048576, swap_used_kib="262144"),
-                 b_host(3, swap_total_kib=1048576, swap_used_kib=True),
-                 b_host(4, swap_total_kib=1048576, swap_used_kib=None),
-                 b_host(5, swap_total_kib=False, swap_used_kib=786432)]
+        lines = [
+            b_start(),
+            b_host(1, swap=(1048576, 524288)),
+            b_host(2, swap_total_kib=1048576, swap_used_kib="262144"),
+            b_host(3, swap_total_kib=1048576, swap_used_kib=True),
+            b_host(4, swap_total_kib=1048576, swap_used_kib=None),
+            b_host(5, swap_total_kib=False, swap_used_kib=786432),
+        ]
         cls.j, cls.md = built(lines)
 
     def test_no_line_is_skipped(self):
@@ -1288,9 +1343,12 @@ class SwapMembersThatAreNotFinite(Base):
     NaN and sample 3's total is Infinity. The line is kept, not malformed.
     """
 
-    LINES = [b_start(), b_host(1, swap=(1048576, 524288)),
-             b_host(2, swap_total_kib=1048576, swap_used_kib=float("nan")),
-             b_host(3, swap_total_kib=float("inf"), swap_used_kib=262144)]
+    LINES = [
+        b_start(),
+        b_host(1, swap=(1048576, 524288)),
+        b_host(2, swap_total_kib=1048576, swap_used_kib=float("nan")),
+        b_host(3, swap_total_kib=float("inf"), swap_used_kib=262144),
+    ]
 
     def test_no_line_is_skipped(self):
         p = built_once(self.LINES, "--json")
@@ -1373,8 +1431,7 @@ class EndedSessions(Base):
         cls.a, cls.c, cls.b = cls.j["sessions"]
 
     def test_sessions_in_the_order_of_their_first_line(self):
-        self.assertEqual([s["label"] for s in self.j["sessions"]],
-                         ["proj 4242-100", "mid 6363-300", "other 5151-200"])
+        self.assertEqual([s["label"] for s in self.j["sessions"]], ["proj 4242-100", "mid 6363-300", "other 5151-200"])
 
     def test_notes_keys_are_unchanged(self):
         self.notes(self.j)
@@ -1421,10 +1478,14 @@ class EndedSessions(Base):
     def test_the_times_seen_are_those_of_live_lines(self):
         # Plant: F-ENDEDSEEN (the times seen run to the ended lines).
         # A is live from 3:00pm (seq 1) to 3:05pm (seq 6), ended to 3:08pm; C is live to 3:05pm (seq 6)
-        self.assertEqual((self.a["first_seen"], self.a["last_seen"]),
-                         ("2026-12-17T15:00:00.000-05:00", "2026-12-17T15:05:00.000-05:00"))
-        self.assertEqual((self.c["first_seen"], self.c["last_seen"]),
-                         ("2026-12-17T15:00:00.000-05:00", "2026-12-17T15:05:00.000-05:00"))
+        self.assertEqual(
+            (self.a["first_seen"], self.a["last_seen"]),
+            ("2026-12-17T15:00:00.000-05:00", "2026-12-17T15:05:00.000-05:00"),
+        )
+        self.assertEqual(
+            (self.c["first_seen"], self.c["last_seen"]),
+            ("2026-12-17T15:00:00.000-05:00", "2026-12-17T15:05:00.000-05:00"),
+        )
         self.assertEqual(row_cell(self.md, "proj 4242-100", "Seen"), "3:00pm to 3:05pm")
 
     def test_sessions_peak_counts_live_lines(self):
@@ -1479,8 +1540,9 @@ class EndedSessions(Base):
     def test_markdown_row_of_a_session_that_ended(self):
         row = table_dicts(sections(self.md)["sessions"])[0]
         self.assertEqual((row["Session"], row["Samples"]), ("proj 4242-100", "6"))
-        self.assertEqual((row["Self PSS MiB peak"], row["Tools PSS MiB peak"], row["Tools procs peak"]),
-                         ("60.00", "900.00", "6"))
+        self.assertEqual(
+            (row["Self PSS MiB peak"], row["Tools PSS MiB peak"], row["Tools procs peak"]), ("60.00", "900.00", "6")
+        )
 
 
 class OnlyEndedLinesInTheWindow(Base):
@@ -1550,8 +1612,10 @@ class EndedLinesFirstInTheWindow(Base):
     def test_first_seen_is_the_first_live_line(self):
         # Plant: F-FIRSTSEENANY (first_seen is the time of the session's first line of either kind).
         self.assertEqual((self.c["samples"], self.c.get("ended_samples", "absent")), (2, 2))
-        self.assertEqual((self.c["first_seen"], self.c["last_seen"]),
-                         ("2026-12-17T15:04:00.000-05:00", "2026-12-17T15:05:00.000-05:00"))
+        self.assertEqual(
+            (self.c["first_seen"], self.c["last_seen"]),
+            ("2026-12-17T15:04:00.000-05:00", "2026-12-17T15:05:00.000-05:00"),
+        )
 
     def test_the_seen_cell_starts_at_the_first_live_line(self):
         # Plant: F-SEENSTARTANY (the Markdown's Seen starts at the session's first line of either kind).
@@ -1563,10 +1627,19 @@ class SessionOrder(Base):
         # Plant: F-ORDERLIVE (the order is that of the first live line).
         # X's first line is an ended one at seq 1 and its first live line is at seq 3; Y's first line is live at
         # seq 2. By first line of either kind X comes first (1 < 2), by first live line Y would (2 < 3).
-        lines = [b_start(), b_host(1), b_session(1, "1000-1", 10, 100, ended=True),
-                 b_host(2), b_session(2, "2000-2", 10, 100),
-                 b_host(3), b_session(3, "1000-1", 12, 102), b_session(3, "2000-2", 11, 101),
-                 b_host(4), b_session(4, "1000-1", 13, 103), b_session(4, "2000-2", 12, 102)]
+        lines = [
+            b_start(),
+            b_host(1),
+            b_session(1, "1000-1", 10, 100, ended=True),
+            b_host(2),
+            b_session(2, "2000-2", 10, 100),
+            b_host(3),
+            b_session(3, "1000-1", 12, 102),
+            b_session(3, "2000-2", 11, 101),
+            b_host(4),
+            b_session(4, "1000-1", 13, 103),
+            b_session(4, "2000-2", 12, 102),
+        ]
         j, _md = built(lines)
         self.assertEqual([s["session"] for s in j["sessions"]], ["1000-1", "2000-2"])
         self.assertEqual([s["samples"] for s in j["sessions"]], [2, 3])
@@ -1580,8 +1653,7 @@ class EndedMember(Base):
         # line's interval counts for neither self figure: peak, p95 and p50 are all 0.5.
         lines = [b_start()] + [b_host(i) for i in range(1, 7)]
         members = [{}, {"ended": False}, {"ended": 1}, {"ended": "true"}, {"ended": None}, {"ended": True}]
-        sessions = [b_session(i + 1, "3000-3", 10 + i if i < 5 else 30, 100 + i, **m)
-                    for i, m in enumerate(members)]
+        sessions = [b_session(i + 1, "3000-3", 10 + i if i < 5 else 30, 100 + i, **m) for i, m in enumerate(members)]
         lines = sorted(lines + sessions, key=lambda o: (o.get("seq", 0), o["kind"] == "session"))
         j, _md = built(lines)
         s = j["sessions"][0]
@@ -1599,9 +1671,15 @@ class EndedMember(Base):
         # no self figure and nothing clamped. tools.cpu_s 100 101 104, 2 s apart: the live-to-ended interval is
         # 1 / 2 = 0.5 cores and the ended-to-live one 3 / 2 = 1.5 (N = 2): peak 1.5, p95 = ceil(1.9) = 2nd = 1.5,
         # p50 = 1st = 0.5. The session is alone, so the concurrency's tools CPU (seq 2 and 3) has the same two.
-        lines = [b_start(), b_host(1), b_session(1, "4000-4", 30, 100),
-                 b_host(2), b_session(2, "4000-4", 5, 101, ended=True),
-                 b_host(3), b_session(3, "4000-4", 40, 104)]
+        lines = [
+            b_start(),
+            b_host(1),
+            b_session(1, "4000-4", 30, 100),
+            b_host(2),
+            b_session(2, "4000-4", 5, 101, ended=True),
+            b_host(3),
+            b_session(3, "4000-4", 40, 104),
+        ]
         j, _md = built(lines)
         self.notes(j)
         s = j["sessions"][0]
@@ -1620,10 +1698,17 @@ class EndedMember(Base):
         #   p50 = ceil(1.5) = 2nd = 0.
         # Self: only 3 -> 4 lies between two live lines that follow each other, 1 / 2 s = 0.5 cores.
         # The concurrency's tools CPU, seq 2 to 4 (N = 3): 0, 0, 1.0, so the same peak, p95 and p50.
-        lines = [b_start(), b_host(1), b_session(1, "7000-7", 10, 100),
-                 b_host(2), b_session(2, "7000-7", 11, 98, ended=True),
-                 b_host(3), b_session(3, "7000-7", 12, 96),
-                 b_host(4), b_session(4, "7000-7", 13, 98)]
+        lines = [
+            b_start(),
+            b_host(1),
+            b_session(1, "7000-7", 10, 100),
+            b_host(2),
+            b_session(2, "7000-7", 11, 98, ended=True),
+            b_host(3),
+            b_session(3, "7000-7", 12, 96),
+            b_host(4),
+            b_session(4, "7000-7", 13, 98),
+        ]
         j, md = built(lines)
         self.notes(j, clamped=2)
         s = j["sessions"][0]
@@ -1638,14 +1723,16 @@ class EndedMember(Base):
         # Live at seq 1, ended at seq 5 (8 s later, over the 6 s limit), ended at seq 6: the gap is one pair of
         # lines, so gaps = 1, and the 5 -> 6 interval, (121 - 120) / 2 s = 0.5 cores, is the only one.
         lines = [b_start()] + [b_host(i) for i in range(1, 7)]
-        lines += [b_session(1, "5000-5", 10, 100), b_session(5, "5000-5", 11, 120, ended=True),
-                  b_session(6, "5000-5", 11, 121, ended=True)]
+        lines += [
+            b_session(1, "5000-5", 10, 100),
+            b_session(5, "5000-5", 11, 120, ended=True),
+            b_session(6, "5000-5", 11, 121, ended=True),
+        ]
         lines.sort(key=lambda o: (o.get("seq", 0), o["kind"] == "session"))
         j, md = built(lines)
         self.notes(j, gaps=1)
         self.stat(j["sessions"][0]["tools"]["cpu_cores"], 0.5, 0.5, 0.5, "tools cpu")
-        self.assertIn("Left out 1 gap of more than three times the interval from the CPU figures.",
-                      note_lines(md))
+        self.assertIn("Left out 1 gap of more than three times the interval from the CPU figures.", note_lines(md))
 
     def test_gaps_and_a_falling_tools_counter_beside_ended_lines(self):
         # Plant: F-GAPENDEDENDED (an ended-to-ended gap is not counted).
@@ -1664,12 +1751,14 @@ class EndedMember(Base):
         # The concurrency's tools CPU, seq 2 to 12 (N = 11): 1.0 at seq 2, 0 at 3, 0 at 4 to 11, 0.5 at 12:
         #   peak 1.0, p95 = ceil(10.45) = 11th = 1.0, p50 = ceil(5.5) = 6th = 0.
         lines = [b_start()] + [b_host(i) for i in range(1, 13)]
-        lines += [b_session(1, "6000-6", 10, 100),
-                  b_session(2, "6000-6", 5, 102, ended=True),
-                  b_session(3, "6000-6", 5, 100, ended=True),
-                  b_session(7, "6000-6", 5, 150, ended=True),
-                  b_session(11, "6000-6", 12, 400),
-                  b_session(12, "6000-6", 13, 401)]
+        lines += [
+            b_session(1, "6000-6", 10, 100),
+            b_session(2, "6000-6", 5, 102, ended=True),
+            b_session(3, "6000-6", 5, 100, ended=True),
+            b_session(7, "6000-6", 5, 150, ended=True),
+            b_session(11, "6000-6", 12, 400),
+            b_session(12, "6000-6", 13, 401),
+        ]
         lines.sort(key=lambda o: (o.get("seq", 0), o["kind"] == "session"))
         j, md = built(lines)
         self.notes(j, clamped=1, gaps=2)
@@ -1679,8 +1768,7 @@ class EndedMember(Base):
         self.stat(s["tools"]["cpu_cores"], 1.0, 1.0, 0.5, "tools cpu")
         self.stat(j["concurrency"]["tools_cpu_cores"], 1.0, 1.0, 0.0, "concurrency cpu")
         self.assertIn("Clamped 1 negative difference to 0.", note_lines(md))
-        self.assertIn("Left out 2 gaps of more than three times the interval from the CPU figures.",
-                      note_lines(md))
+        self.assertIn("Left out 2 gaps of more than three times the interval from the CPU figures.", note_lines(md))
 
 
 class EndedWorkNote(Base):
@@ -1696,19 +1784,25 @@ class EndedWorkNote(Base):
         # Plant: F-NOTEENDEDALL (a session that never ended is named too).
         # A has 3 ended lines, the last at seq 9 = 3:08pm. C has 2, the last at seq 4 = 3:03pm, and its last
         # line of all is a live one at 3:05pm. B never ended, and is not named.
-        self.assertEqual(note_lines(markdown("ended")), [
-            "Work went on after its session ended: proj 4242-100 (3 samples, last seen at 3:08pm); "
-            "mid 6363-300 (2 samples, last seen at 3:03pm).",
-            NO_SWAP_NOTE])
+        self.assertEqual(
+            note_lines(markdown("ended")),
+            [
+                "Work went on after its session ended: proj 4242-100 (3 samples, last seen at 3:08pm); "
+                "mid 6363-300 (2 samples, last seen at 3:03pm).",
+                NO_SWAP_NOTE,
+            ],
+        )
 
     def test_one_session_in_the_plural_and_in_the_singular(self):
         # Plant: F-NOTEENDEDCOUNT (as above).
         # Plant: F-NOTEENDEDSINGULAR (always "samples").
         # --from 3:07pm keeps A's ended lines of seq 8 and 9 (2 samples); --from 3:08pm only seq 9's (1 sample)
-        self.assertEqual(note_lines(markdown("ended", "--from", "2026-12-17T15:07:00-05:00"))[0],
-                         self.A_NOTE % "2 samples")
-        self.assertEqual(note_lines(markdown("ended", "--from", "2026-12-17T15:08:00-05:00"))[0],
-                         self.A_NOTE % "1 sample")
+        self.assertEqual(
+            note_lines(markdown("ended", "--from", "2026-12-17T15:07:00-05:00"))[0], self.A_NOTE % "2 samples"
+        )
+        self.assertEqual(
+            note_lines(markdown("ended", "--from", "2026-12-17T15:08:00-05:00"))[0], self.A_NOTE % "1 sample"
+        )
 
     def test_the_time_is_in_the_records_own_offset(self):
         # Plant: F-NOTEENDEDTIME (as above).
@@ -1758,8 +1852,19 @@ class OneShape(Base):
 # ---- E1.14-T02-S02 (#0531): a record of agentspace-sample 4
 
 MANIFEST = os.path.join(HERE, "fixtures", "readers-before-4.sha256")
-SESSION_KEYS_4 = ["label", "session", "cwd", "agent", "shared", "first_seen", "last_seen", "samples",
-                  "ended_samples", "self", "tools"]
+SESSION_KEYS_4 = [
+    "label",
+    "session",
+    "cwd",
+    "agent",
+    "shared",
+    "first_seen",
+    "last_seen",
+    "samples",
+    "ended_samples",
+    "self",
+    "tools",
+]
 CLAUDE_4, CODEX_4, SHARED_4 = "4100-100001", "4200-200002", "4300-300003"
 LABELS_4 = ["built 4100-100", "built 4200-200", "Codex shared 4300-300"]
 
@@ -1793,25 +1898,32 @@ class Version4(Base):
     def test_the_new_members_and_their_place(self):
         for s in self.j["sessions"]:
             self.assertEqual(list(s), SESSION_KEYS_4, s["session"])
-        self.assertEqual([(s.get("agent"), s.get("shared")) for s in self.j["sessions"]],
-                         [("claude", False), ("codex", False), ("codex", True)])
+        self.assertEqual(
+            [(s.get("agent"), s.get("shared")) for s in self.j["sessions"]],
+            [("claude", False), ("codex", False), ("codex", True)],
+        )
 
     def test_the_shared_sessions_label(self):
         self.assertEqual([s["label"] for s in self.j["sessions"]], LABELS_4)
         # The same lines from 3: the empty cwd still reads as "?".
-        self.assertEqual([s["label"] for s in self.old_j["sessions"]],
-                         ["built 4100-100", "built 4200-200", "? 4300-300"])
+        self.assertEqual(
+            [s["label"] for s in self.old_j["sessions"]], ["built 4100-100", "built 4200-200", "? 4300-300"]
+        )
 
     def test_the_agent_column(self):
         rows = table_dicts(sections(self.md)["sessions"])
         self.assertEqual(list(rows[0])[:4], ["Session", "Agent", "Seen", "Samples"])
-        self.assertEqual([(r["Session"], r.get("Agent")) for r in rows],
-                         list(zip(LABELS_4, ["Claude Code", "Codex", "Codex, shared"])))
+        self.assertEqual(
+            [(r["Session"], r.get("Agent")) for r in rows],
+            list(zip(LABELS_4, ["Claude Code", "Codex", "Codex, shared"])),
+        )
 
     def test_the_label_is_the_one_in_the_notes_too(self):
         # One ended line, at seq 4, 12:00:06.
-        self.assertIn("Work went on after its session ended: Codex shared 4300-300 (1 sample, last seen at "
-                      "12:00pm).", note_lines(self.md))
+        self.assertIn(
+            "Work went on after its session ended: Codex shared 4300-300 (1 sample, last seen at 12:00pm).",
+            note_lines(self.md),
+        )
 
     def test_nothing_else_changes_in_the_json(self):
         j = json.loads(json.dumps(self.j))
@@ -1838,38 +1950,58 @@ class Version4(Base):
         self.assertEqual("\n".join(out), self.old_md)
 
     def test_a_record_from_4_with_no_codex(self):
-        lines = [dict(b_start(), sampler="agentspace-sample 4"), b_host(1), b_session(1, CLAUDE_4, 1.0, 2.0,
-                                                                                    agent="claude")]
+        lines = [
+            dict(b_start(), sampler="agentspace-sample 4"),
+            b_host(1),
+            b_session(1, CLAUDE_4, 1.0, 2.0, agent="claude"),
+        ]
         j, md = built(lines)
         self.assertEqual(list(j["sessions"][0]), SESSION_KEYS_4)
-        self.assertEqual((j["sessions"][0]["agent"], j["sessions"][0]["shared"], j["sessions"][0]["label"]),
-                         ("claude", False, "built 4100-100"))
+        self.assertEqual(
+            (j["sessions"][0]["agent"], j["sessions"][0]["shared"], j["sessions"][0]["label"]),
+            ("claude", False, "built 4100-100"),
+        )
         self.assertEqual(table_dicts(sections(md)["sessions"])[0]["Agent"], "Claude Code")
 
     def test_only_the_exact_values_mark_a_session(self):
-        lines = [dict(b_start(), sampler="agentspace-sample 4"), b_host(1),
-                 b_session(1, "5100-100001", 1.0, 2.0, agent="Codex"),
-                 b_session(1, "5200-200002", 1.0, 2.0),
-                 b_session(1, "5300-300003", 1.0, 2.0, agent="codex", shared="true", cwd=""),
-                 b_session(1, "5400-400004", 1.0, 2.0, agent="codex", shared=1, cwd="")]
+        lines = [
+            dict(b_start(), sampler="agentspace-sample 4"),
+            b_host(1),
+            b_session(1, "5100-100001", 1.0, 2.0, agent="Codex"),
+            b_session(1, "5200-200002", 1.0, 2.0),
+            b_session(1, "5300-300003", 1.0, 2.0, agent="codex", shared="true", cwd=""),
+            b_session(1, "5400-400004", 1.0, 2.0, agent="codex", shared=1, cwd=""),
+        ]
         j, _md = built(lines)
-        self.assertEqual([(s.get("agent"), s.get("shared")) for s in j["sessions"]],
-                         [("claude", False), ("claude", False), ("codex", False), ("codex", False)])
+        self.assertEqual(
+            [(s.get("agent"), s.get("shared")) for s in j["sessions"]],
+            [("claude", False), ("claude", False), ("codex", False), ("codex", False)],
+        )
         self.assertEqual([s["label"] for s in j["sessions"]][2:], ["? 5300-300", "? 5400-400"])
 
     def test_the_first_live_line_decides(self):
-        lines = [dict(b_start(), sampler="agentspace-sample 4"),
-                 b_host(1), b_session(1, SHARED_4, 1.0, 2.0, cwd="", ended=True),
-                 b_host(2), b_session(2, SHARED_4, 1.0, 4.0, cwd="", agent="codex", shared=True),
-                 b_host(3), b_session(3, SHARED_4, 1.0, 6.0, cwd="", agent="claude")]
+        lines = [
+            dict(b_start(), sampler="agentspace-sample 4"),
+            b_host(1),
+            b_session(1, SHARED_4, 1.0, 2.0, cwd="", ended=True),
+            b_host(2),
+            b_session(2, SHARED_4, 1.0, 4.0, cwd="", agent="codex", shared=True),
+            b_host(3),
+            b_session(3, SHARED_4, 1.0, 6.0, cwd="", agent="claude"),
+        ]
         j, _md = built(lines)
         s = j["sessions"][0]
         self.assertEqual((s.get("agent"), s.get("shared"), s["label"]), ("codex", True, "Codex shared 4300-300"))
 
     def test_a_later_sampler_is_read_as_4_and_another_string_is_not(self):
-        for sampler, keys in (("agentspace-sample 5", SESSION_KEYS_4), ("agentspace-sample 10", SESSION_KEYS_4),
-                              ("agentspace-sample 4x", SESSION_KEYS), ("agentspace-sample", SESSION_KEYS),
-                              (4, SESSION_KEYS), (None, SESSION_KEYS)):
+        for sampler, keys in (
+            ("agentspace-sample 5", SESSION_KEYS_4),
+            ("agentspace-sample 10", SESSION_KEYS_4),
+            ("agentspace-sample 4x", SESSION_KEYS),
+            ("agentspace-sample", SESSION_KEYS),
+            (4, SESSION_KEYS),
+            (None, SESSION_KEYS),
+        ):
             j, _md = built(four(sampler))
             self.assertEqual(list(j["sessions"][0]), keys, repr(sampler))
 
@@ -1878,19 +2010,28 @@ class Version4(Base):
         self.assertEqual((j, md), (self.old_j, self.old_md))
 
     def test_shared_on_a_line_that_is_not_codexs_marks_nothing(self):
-        lines = [dict(b_start(), sampler="agentspace-sample 4"), b_host(1),
-                 b_session(1, "6100-600001", 1.0, 2.0, agent="claude", shared=True, cwd=""),
-                 b_session(1, "6200-600002", 1.0, 2.0, shared=True, cwd="")]
+        lines = [
+            dict(b_start(), sampler="agentspace-sample 4"),
+            b_host(1),
+            b_session(1, "6100-600001", 1.0, 2.0, agent="claude", shared=True, cwd=""),
+            b_session(1, "6200-600002", 1.0, 2.0, shared=True, cwd=""),
+        ]
         j, md = built(lines)
-        self.assertEqual([(s.get("agent"), s.get("shared"), s["label"]) for s in j["sessions"]],
-                         [("claude", False, "? 6100-600"), ("claude", False, "? 6200-600")])
+        self.assertEqual(
+            [(s.get("agent"), s.get("shared"), s["label"]) for s in j["sessions"]],
+            [("claude", False, "? 6100-600"), ("claude", False, "? 6200-600")],
+        )
         self.assertEqual([r["Agent"] for r in table_dicts(sections(md)["sessions"])], ["Claude Code", "Claude Code"])
 
     def test_04_is_version_4_and_03_is_not(self):
-        for sampler, keys in (("agentspace-sample 04", SESSION_KEYS_4), ("agentspace-sample 03", SESSION_KEYS),
-                              ("agentspace-sample 003", SESSION_KEYS)):
+        for sampler, keys in (
+            ("agentspace-sample 04", SESSION_KEYS_4),
+            ("agentspace-sample 03", SESSION_KEYS),
+            ("agentspace-sample 003", SESSION_KEYS),
+        ):
             j, _md = built(four(sampler))
             self.assertEqual(list(j["sessions"][0]), keys, repr(sampler))
+
 
 class Version4EndedLinesOnly(Base):
     """--from seq 3 keeps of each session below ended lines alone, at seq 3 and 4: Codex's shared one and a session
@@ -1903,13 +2044,19 @@ class Version4EndedLinesOnly(Base):
             lines.append(b_host(seq))
             lines.append(b_session(seq, CLAUDE_4, 1.0 + seq, 10.0 + 2 * seq, agent="claude"))
             lines.append(b_session(seq, CODEX_4, 1.0 + seq, 10.0 + 4 * seq, agent="codex", **more))
-            lines.append(b_session(seq, SHARED_4, 1.0 + seq, 10.0 + 6 * seq, agent="codex", shared=True, cwd="",
-                                   **more))
+            lines.append(
+                b_session(seq, SHARED_4, 1.0 + seq, 10.0 + 6 * seq, agent="codex", shared=True, cwd="", **more)
+            )
         j, md = built(lines, "--from", tm(3))
         rows = j["sessions"]
-        self.assertEqual([(s["label"], s.get("agent"), s.get("shared")) for s in rows],
-                         [("built 4100-100", "claude", False), ("built 4200-200", "codex", False),
-                          ("Codex shared 4300-300", "codex", True)])
+        self.assertEqual(
+            [(s["label"], s.get("agent"), s.get("shared")) for s in rows],
+            [
+                ("built 4100-100", "claude", False),
+                ("built 4200-200", "codex", False),
+                ("Codex shared 4300-300", "codex", True),
+            ],
+        )
         self.assertEqual([(s["samples"], s["ended_samples"]) for s in rows], [(2, 0), (0, 2), (0, 2)])
         self.assertIsNone(rows[2]["first_seen"])
         self.assertEqual(row_cell(md, "Codex shared 4300-300", "Agent"), "Codex, shared")
@@ -1927,12 +2074,16 @@ class BeforeVersion4(unittest.TestCase):
         self.assertEqual(len(runs), 90)  # 45 records, two formats
         differ = []
         for _program, form, record, _folder, code, out, err in runs:
-            p = subprocess.run([sys.executable, os.path.abspath(SCRIPT), record]
-                               + (["--json"] if form == "json" else []),
-                               capture_output=True, timeout=60, cwd=os.path.dirname(MANIFEST))
+            p = subprocess.run(
+                [sys.executable, os.path.abspath(SCRIPT), record] + (["--json"] if form == "json" else []),
+                capture_output=True,
+                timeout=60,
+                cwd=os.path.dirname(MANIFEST),
+            )
             # Windows ends a line of stderr with \r\n.
-            got = (str(p.returncode),) + tuple(hashlib.sha256(out_bytes.replace(b"\r\n", b"\n")).hexdigest()
-                                               for out_bytes in (p.stdout, p.stderr))
+            got = (str(p.returncode),) + tuple(
+                hashlib.sha256(out_bytes.replace(b"\r\n", b"\n")).hexdigest() for out_bytes in (p.stdout, p.stderr)
+            )
             what = [name for name, a, b in zip(("exit", "stdout", "stderr"), got, (code, out, err)) if a != b]
             if what:
                 differ.append("%s (%s): %s" % (record, form, ", ".join(what)))
@@ -1940,6 +2091,7 @@ class BeforeVersion4(unittest.TestCase):
 
 
 # ---- helpers for the Markdown, read loosely: sections by "## " heading, tables by "|" rows
+
 
 def sections(md):
     out, name, buf = {}, None, []

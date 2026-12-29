@@ -149,6 +149,7 @@ The version 4 cases (E1.14-T02-S02, card #0531) read a record of agentspace-samp
 from fixtures/agents/codex-*.jsonl and the codex-*-codex/ folders beside them, or build both in a temporary folder.
 Each class below describes its own. Every rollout file there is made up.
 """
+
 import datetime
 import hashlib
 import json
@@ -165,8 +166,9 @@ SCRIPT = os.environ.get("AGENTSPACE_AGENTS") or os.path.join(HERE, "..", "system
 FOOTPRINT = os.environ.get("AGENTSPACE_FOOTPRINT") or os.path.join(HERE, "..", "system", "agentspace-footprint")
 FIX = os.path.join(HERE, "fixtures", "agents")
 
-DIVISOR_WORDS = ("the session's tool calls divided by its working agents: "
-                 "its subagents running at that moment plus its main agent")
+DIVISOR_WORDS = (
+    "the session's tool calls divided by its working agents: its subagents running at that moment plus its main agent"
+)
 
 
 def rec(name):
@@ -235,7 +237,7 @@ def md_table(out, heading):
     lines = out.split("\n")
     k = lines.index(heading)
     rows = []
-    for line in lines[k + 1:]:
+    for line in lines[k + 1 :]:
         s = line.strip()
         if s.startswith("#"):
             break
@@ -402,8 +404,10 @@ class Division(Base):
         # A [3,8] and B [4,7] overlap from 4 to 7: 2 at once, first reached at B's start t = 4 s,
         # 09:00:04Z. D [13,15] never overlaps another: 1. So the peak is 2.
         self.assertEqual(self.j["host"]["subagents_peak"], 2)
-        self.assertEqual(parse_time(self.j["host"]["subagents_peak_at"]),
-                         datetime.datetime(2026, 11, 18, 9, 0, 4, tzinfo=datetime.timezone.utc))
+        self.assertEqual(
+            parse_time(self.j["host"]["subagents_peak_at"]),
+            datetime.datetime(2026, 11, 18, 9, 0, 4, tzinfo=datetime.timezone.utc),
+        )
         self.assertEqual(self.s["subagents_peak"], 2)
 
     def test_span_is_min_and_max_timestamp_of_the_subagent_file(self):
@@ -459,8 +463,7 @@ class Join(Base):
         cls.by = dict((s["session"], s) for s in cls.j["sessions"])
 
     def test_sessions_in_order_of_first_appearance(self):
-        self.assertEqual([s["session"] for s in self.j["sessions"]],
-                         ["1001-1", "1002-2", "1003-3", "1004-4", "1005-5"])
+        self.assertEqual([s["session"] for s in self.j["sessions"]], ["1001-1", "1002-2", "1003-3", "1004-4", "1005-5"])
 
     def test_worktree_cwd_joins_its_checkouts_transcript(self):
         # 1001-1 starts in /home/ubuntu/projA/.claude/worktrees/w1; cut at /.claude/worktrees/ its root is
@@ -490,8 +493,10 @@ class Join(Base):
         # SA [5, 11] is the only joined subagent. It starts at 5 s, between the samples at 4 and 6 s; the
         # peak is read at a sample (spec section 6: "the first sampled instant"), so the first time it is
         # seen is the sample at 6 s, 09:00:06Z. (In Division the start falls on a sample, so both readings agree.)
-        self.assertEqual(parse_time(self.j["host"]["subagents_peak_at"]),
-                         datetime.datetime(2026, 11, 18, 9, 0, 6, tzinfo=datetime.timezone.utc))
+        self.assertEqual(
+            parse_time(self.j["host"]["subagents_peak_at"]),
+            datetime.datetime(2026, 11, 18, 9, 0, 6, tzinfo=datetime.timezone.utc),
+        )
         self.assertEqual(self.j["host"]["sessions_peak"], 5)
 
     def test_no_candidate_is_unjoined_but_keeps_its_self_figures(self):
@@ -513,9 +518,15 @@ class Join(Base):
         # root each: the smaller file name, aaaaaaaa-..., wins.
         s = self.by["1003-3"]
         self.assertEqual(s["transcript"], "aaaaaaaa-2222-4000-8000-0000000000a1.jsonl")
-        self.assertIn({"session": "1003-3", "transcript": "aaaaaaaa-2222-4000-8000-0000000000a1.jsonl",
-                       "tied_with": ["bbbbbbbb-2222-4000-8000-0000000000b2.jsonl"], "decided_by": "name"},
-                      self.j["notes"]["join_ties"])
+        self.assertIn(
+            {
+                "session": "1003-3",
+                "transcript": "aaaaaaaa-2222-4000-8000-0000000000a1.jsonl",
+                "tied_with": ["bbbbbbbb-2222-4000-8000-0000000000b2.jsonl"],
+                "decided_by": "name",
+            },
+            self.j["notes"]["join_ties"],
+        )
 
     def test_tie_broken_by_more_matching_roots(self):
         # 1004-4 is in projU, then projV. Two transcripts, 0 to 20 s each: aaaaaaaa-3333 has only projU
@@ -541,8 +552,10 @@ class Join(Base):
     def test_orphan_subagent_is_noted(self):
         # projO holds a subagent file whose parent main transcript does not exist. It is named after its
         # lines' sessionId, 99999999-..., and stands as a transcript of its own, which no session joins.
-        self.assertEqual(self.j["notes"]["subagents_parent_missing"],
-                         ["99999999-9999-4000-8000-000000000009.jsonl/agent-a000000000000orph.jsonl"])
+        self.assertEqual(
+            self.j["notes"]["subagents_parent_missing"],
+            ["99999999-9999-4000-8000-000000000009.jsonl/agent-a000000000000orph.jsonl"],
+        )
 
     def test_notes_exactly(self):
         # 1002-2 has no candidate. 1003-3 is a tie of overlap and roots broken by the name; 1004-4 a tie of
@@ -554,10 +567,18 @@ class Join(Base):
             sessions_unjoined=["1002-2"],
             sessions_naming_none=["1001-1", "1002-2", "1003-3", "1004-4", "1005-5"],
             join_ties=[
-                {"session": "1003-3", "transcript": "aaaaaaaa-2222-4000-8000-0000000000a1.jsonl",
-                 "tied_with": ["bbbbbbbb-2222-4000-8000-0000000000b2.jsonl"], "decided_by": "name"},
-                {"session": "1004-4", "transcript": "bbbbbbbb-3333-4000-8000-0000000000b3.jsonl",
-                 "tied_with": ["aaaaaaaa-3333-4000-8000-0000000000a3.jsonl"], "decided_by": "roots"},
+                {
+                    "session": "1003-3",
+                    "transcript": "aaaaaaaa-2222-4000-8000-0000000000a1.jsonl",
+                    "tied_with": ["bbbbbbbb-2222-4000-8000-0000000000b2.jsonl"],
+                    "decided_by": "name",
+                },
+                {
+                    "session": "1004-4",
+                    "transcript": "bbbbbbbb-3333-4000-8000-0000000000b3.jsonl",
+                    "tied_with": ["aaaaaaaa-3333-4000-8000-0000000000a3.jsonl"],
+                    "decided_by": "roots",
+                },
             ],
             transcripts_unjoined=[
                 "99999999-9999-4000-8000-000000000009.jsonl",
@@ -616,8 +637,10 @@ class JoinWorktree(Base):
         # Subagent 3 starts at 25 s and makes the first three at once. The peak is read at a sample, so the
         # first time it is seen is s = 30, 14:40:30Z (09:40:30 -05:00 in the record).
         self.assertIsNotNone(self.j["host"]["subagents_peak_at"])
-        self.assertEqual(parse_time(self.j["host"]["subagents_peak_at"]),
-                         datetime.datetime(2026, 11, 29, 14, 40, 30, tzinfo=datetime.timezone.utc))
+        self.assertEqual(
+            parse_time(self.j["host"]["subagents_peak_at"]),
+            datetime.datetime(2026, 11, 29, 14, 40, 30, tzinfo=datetime.timezone.utc),
+        )
 
     def test_the_worktree_session_interval_counts(self):
         # n_cpu = 1 + #{start <= end of the interval and end > start of the interval}, per interval:
@@ -749,8 +772,10 @@ class Subagents(Base):
         # The peak is 2, first at t = 4 s, 09:00:04Z, only because X's end at 4 counts there. With an
         # open end (t < end) t = 4 would hold Y alone and the peak would be 1, first at t = 2 s.
         self.assertEqual(self.j["host"]["subagents_peak"], 2)
-        self.assertEqual(parse_time(self.j["host"]["subagents_peak_at"]),
-                         datetime.datetime(2026, 11, 18, 9, 0, 4, tzinfo=datetime.timezone.utc))
+        self.assertEqual(
+            parse_time(self.j["host"]["subagents_peak_at"]),
+            datetime.datetime(2026, 11, 18, 9, 0, 4, tzinfo=datetime.timezone.utc),
+        )
         self.assertEqual(self.s["subagents"], 2)
         self.assertEqual(self.s["subagents_peak"], 2)
         # PSS: tools 100 MiB over n_pss 1, 2, 3, 2, 2, 1 = 100, 50, 33.33, 50, 50, 100; sorted
@@ -761,8 +786,11 @@ class Subagents(Base):
     def test_two_completion_notices_for_one_task_note_it_resumed(self):
         # X has two completion task-notifications in the main transcript (at 2.005 and 4.005 s), Y one.
         # So X alone is noted, named <main transcript>/<its file>. Its span is not split: still [1, 4].
-        self.notes(self.j, sessions_naming_none=["6000-1"], subagents_resumed=[
-            "66666666-aaaa-4000-8000-000000000006.jsonl/agent-a0000000000000061.jsonl"])
+        self.notes(
+            self.j,
+            sessions_naming_none=["6000-1"],
+            subagents_resumed=["66666666-aaaa-4000-8000-000000000006.jsonl/agent-a0000000000000061.jsonl"],
+        )
         p = run(rec("subagents"), trans("subagents"))
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("Resumed, with more than one completion notice", p.stdout)
@@ -795,8 +823,10 @@ class NamedVisit(Base):
         self.assertEqual(s["subagents_peak"], 3)
         self.intervals(s, 4, 2)
         self.assertEqual(self.j["host"]["subagents_peak"], 3)
-        self.assertEqual(parse_time(self.j["host"]["subagents_peak_at"]),
-                         datetime.datetime(2026, 12, 17, 9, 0, 30, tzinfo=datetime.timezone.utc))
+        self.assertEqual(
+            parse_time(self.j["host"]["subagents_peak_at"]),
+            datetime.datetime(2026, 12, 17, 9, 0, 30, tzinfo=datetime.timezone.utc),
+        )
 
     def test_nothing_is_noted(self):
         # Every session joined the one transcript its lines name, and none ended: "None." is true here.
@@ -854,8 +884,10 @@ class EndedSession(Base):
         # 24 s. C and D [11, 15] run at 12 s, 09:01:02Z; B [7, 12] does too, but its session has ended.
         self.assertEqual(self.j["host"]["sessions_peak"], 1)
         self.assertEqual(self.j["host"]["subagents_peak"], 2)
-        self.assertEqual(parse_time(self.j["host"]["subagents_peak_at"]),
-                         datetime.datetime(2026, 12, 17, 9, 1, 2, tzinfo=datetime.timezone.utc))
+        self.assertEqual(
+            parse_time(self.j["host"]["subagents_peak_at"]),
+            datetime.datetime(2026, 12, 17, 9, 1, 2, tzinfo=datetime.timezone.utc),
+        )
 
     def test_host_figures_count_every_sample(self):
         # cpu_busy_s rises 1 a second and cpu_total_s 4, on 4 cpus: 1 core in each of the 15 intervals.
@@ -869,12 +901,14 @@ class EndedSession(Base):
 
     def test_notes_exactly(self):
         self.notes(self.j, sessions_naming_none=["8101-1", "8102-2"], subagents_outside=1, ended_lines=8)
-        self.assertEqual(md_notes(markdown("late")), [
-            "- Named no transcript in the record, so looked for by working directory and time: 8101-1, "
-            "8102-2.",
-            "- Left out 1 subagent of a joined transcript that ran outside its session's samples.",
-            "- Left out 8 ended session lines: no agent of a session works after it ends.",
-        ])
+        self.assertEqual(
+            md_notes(markdown("late")),
+            [
+                "- Named no transcript in the record, so looked for by working directory and time: 8101-1, 8102-2.",
+                "- Left out 1 subagent of a joined transcript that ran outside its session's samples.",
+                "- Left out 8 ended session lines: no agent of a session works after it ends.",
+            ],
+        )
 
 
 class NamedJoin(Base):
@@ -927,8 +961,9 @@ class NamedJoin(Base):
         by = dict((s["session"], s) for s in j["sessions"])
         self.assertEqual(by["8204-4"]["transcript"], self.t("4"))
         self.assertEqual(j["notes"]["transcripts_unread"], [self.t("2")])
-        self.assertIn({"session": "8204-4", "missing": [self.t("2")], "transcript": None},
-                      j["notes"]["sessions_named_missing"])
+        self.assertIn(
+            {"session": "8204-4", "missing": [self.t("2")], "transcript": None}, j["notes"]["sessions_named_missing"]
+        )
 
     def test_the_stand_in_for_a_missing_main_file_is_in_the_folder(self):
         # 1 has no main file, but its subagent [2, 6] does. Running at 2, 4 and 6 s; over (0,2], (2,4], (4,6].
@@ -962,8 +997,9 @@ class NamedJoin(Base):
         by = dict((s["session"], s) for s in j["sessions"])
         self.assertEqual(by["8201-1"]["transcript"], self.t("a"))
         self.assertEqual(j["notes"]["sessions_named_several"], [])
-        self.assertIn({"session": "8203-3", "missing": [self.t("3")], "transcript": None},
-                      j["notes"]["sessions_named_missing"])
+        self.assertIn(
+            {"session": "8203-3", "missing": [self.t("3")], "transcript": None}, j["notes"]["sessions_named_missing"]
+        )
 
     def test_notes_exactly(self):
         # Joined: b, e, 0, 4, 1, f, a, e. The others of "several" go by lines, then by the latest named: 8201-1's a
@@ -992,28 +1028,33 @@ class NamedJoin(Base):
         )
 
     def test_markdown_notes_exactly(self):
-        several = ("- Named more than one transcript, so joined to the one named most, or latest on an equal count, of "
-                   "those that can be used: session ")
+        several = (
+            "- Named more than one transcript, so joined to the one named most, or latest on an equal count, of "
+            "those that can be used: session "
+        )
         uncounted = ", whose subagents are not counted in the session."
-        self.assertEqual(md_notes(markdown("named")), [
-            "- Joined to no transcript, so given self figures only: 8206-6.",
-            "- Named no transcript in the record, so looked for by working directory and time: 8206-6.",
-            "- Named a transcript that is missing, unreadable or without a time, so joined to the one named most of "
-            "the rest: session 8203-3 to %s, not %s." % (self.t("0"), self.t("3")),
-            "- Every transcript named is missing, unreadable or without a time, so looked for by working directory and "
-            "time: session 8204-4, which names %s." % self.t("2"),
-            several + "8201-1 to %s, not %s, %s" % (self.t("b"), self.t("a"), self.t("c")) + uncounted,
-            several + "8202-2 to %s, not %s" % (self.t("e"), self.t("d")) + uncounted,
-            several + "8209-9 to %s, not %s" % (self.t("e"), self.t("d")) + uncounted,
-            "- Joined by name to sessions live at the same time, so a subagent of it can be counted in more than one: "
-            "%s to sessions 8202-2, 8209-9." % self.t("e"),
-            "- Could not read, or found no time in, 1 transcript: %s." % self.t("2"),
-            "- Joined to no session: 2 transcripts: %s, %s." % (self.t("c"), self.t("d")),
-            "- Main transcript missing or unreadable, so read alone and joined by their own lines' sessionId and "
-            "cwd: 1 subagent transcript: %s/agent-a0484000000000001.jsonl." % self.t("1"),
-            "- Passed over 2 lines with no timestamp in the transcripts, for time only.",
-            "- Left out 1 ended session line: no agent of a session works after it ends.",
-        ])
+        self.assertEqual(
+            md_notes(markdown("named")),
+            [
+                "- Joined to no transcript, so given self figures only: 8206-6.",
+                "- Named no transcript in the record, so looked for by working directory and time: 8206-6.",
+                "- Named a transcript that is missing, unreadable or without a time, so joined to the one named most of "
+                "the rest: session 8203-3 to %s, not %s." % (self.t("0"), self.t("3")),
+                "- Every transcript named is missing, unreadable or without a time, so looked for by working directory and "
+                "time: session 8204-4, which names %s." % self.t("2"),
+                several + "8201-1 to %s, not %s, %s" % (self.t("b"), self.t("a"), self.t("c")) + uncounted,
+                several + "8202-2 to %s, not %s" % (self.t("e"), self.t("d")) + uncounted,
+                several + "8209-9 to %s, not %s" % (self.t("e"), self.t("d")) + uncounted,
+                "- Joined by name to sessions live at the same time, so a subagent of it can be counted in more than one: "
+                "%s to sessions 8202-2, 8209-9." % self.t("e"),
+                "- Could not read, or found no time in, 1 transcript: %s." % self.t("2"),
+                "- Joined to no session: 2 transcripts: %s, %s." % (self.t("c"), self.t("d")),
+                "- Main transcript missing or unreadable, so read alone and joined by their own lines' sessionId and "
+                "cwd: 1 subagent transcript: %s/agent-a0484000000000001.jsonl." % self.t("1"),
+                "- Passed over 2 lines with no timestamp in the transcripts, for time only.",
+                "- Left out 1 ended session line: no agent of a session works after it ends.",
+            ],
+        )
 
 
 class NamedGone(Base):
@@ -1069,11 +1110,16 @@ class NamedGone(Base):
 
     def test_markdown_gives_every_missing_one(self):
         notes = md_notes(markdown("gone"))
-        self.assertIn("- Named a transcript that is missing, unreadable or without a time, so joined to the one named "
-                      "most of the rest: session 8502-2 to %s, not %s, %s."
-                      % (self.t("d"), self.t("8"), self.t("7")), notes)
-        self.assertIn("- Every transcript named is missing, unreadable or without a time, so looked for by working "
-                      "directory and time: session 8503-3, which names %s, %s." % (self.t("8"), self.t("9")), notes)
+        self.assertIn(
+            "- Named a transcript that is missing, unreadable or without a time, so joined to the one named "
+            "most of the rest: session 8502-2 to %s, not %s, %s." % (self.t("d"), self.t("8"), self.t("7")),
+            notes,
+        )
+        self.assertIn(
+            "- Every transcript named is missing, unreadable or without a time, so looked for by working "
+            "directory and time: session 8503-3, which names %s, %s." % (self.t("8"), self.t("9")),
+            notes,
+        )
 
 
 class Barred(Base):
@@ -1102,8 +1148,10 @@ class Barred(Base):
         # a's [4, 6] runs at 4 and 6 s, f's [2, 4] at 2 and 4 s and its [9, 12] at 10 and 12 s: two at 4 s, 09:00:04Z.
         # Had 8601-1 taken a as well, it would be three.
         self.assertEqual(self.j["host"]["subagents_peak"], 2)
-        self.assertEqual(parse_time(self.j["host"]["subagents_peak_at"]),
-                         datetime.datetime(2026, 12, 17, 9, 0, 4, tzinfo=datetime.timezone.utc))
+        self.assertEqual(
+            parse_time(self.j["host"]["subagents_peak_at"]),
+            datetime.datetime(2026, 12, 17, 9, 0, 4, tzinfo=datetime.timezone.utc),
+        )
 
     def test_another_candidate_is_taken(self):
         # 8605-5 is in bar2's worktree, where c was written, with 14 s of overlap. 8604-4 names c, so d is
@@ -1171,20 +1219,25 @@ class Barred(Base):
         )
 
     def test_markdown_notes_exactly(self):
-        barred = ("- Every match is a transcript that another session live at the same time names, so joined to none: "
-                  "session ")
-        self.assertEqual(md_notes(markdown("barred")), [
-            "- Joined to no transcript, so given self figures only: 8601-1, 8610-10, 8616-16, 8613-13.",
-            "- Named no transcript in the record, so looked for by working directory and time: 8601-1, 8605-5, "
-            "8606-6, 8610-10, 8616-16, 8609-9.",
-            "- Every transcript named is missing, unreadable or without a time, so looked for by working directory and "
-            "time: session 8613-13, which names %s." % self.t("9"),
-            barred + "8601-1, not %s, %s." % (self.t("a"), self.t("b")),
-            barred + "8610-10, not %s." % self.t("0"),
-            barred + "8616-16, not %s." % self.t("2"),
-            barred + "8613-13, not %s." % self.t("1"),
-            "- Left out 2 subagents of a joined transcript that ran outside its session's samples.",
-        ])
+        barred = (
+            "- Every match is a transcript that another session live at the same time names, so joined to none: "
+            "session "
+        )
+        self.assertEqual(
+            md_notes(markdown("barred")),
+            [
+                "- Joined to no transcript, so given self figures only: 8601-1, 8610-10, 8616-16, 8613-13.",
+                "- Named no transcript in the record, so looked for by working directory and time: 8601-1, 8605-5, "
+                "8606-6, 8610-10, 8616-16, 8609-9.",
+                "- Every transcript named is missing, unreadable or without a time, so looked for by working directory and "
+                "time: session 8613-13, which names %s." % self.t("9"),
+                barred + "8601-1, not %s, %s." % (self.t("a"), self.t("b")),
+                barred + "8610-10, not %s." % self.t("0"),
+                barred + "8616-16, not %s." % self.t("2"),
+                barred + "8613-13, not %s." % self.t("1"),
+                "- Left out 2 subagents of a joined transcript that ran outside its session's samples.",
+            ],
+        )
 
 
 class Shared(Base):
@@ -1200,8 +1253,10 @@ class Shared(Base):
         cls.by = by_session(cls.j)
 
     def test_each_keeps_it(self):
-        self.assertEqual(dict((sid, s["transcript"][0]) for sid, s in self.by.items()), {
-            "8701-1": "a", "8702-2": "a", "8703-3": "a", "8704-4": "b", "8705-5": "b", "8706-6": "c", "8707-7": "c"})
+        self.assertEqual(
+            dict((sid, s["transcript"][0]) for sid, s in self.by.items()),
+            {"8701-1": "a", "8702-2": "a", "8703-3": "a", "8704-4": "b", "8705-5": "b", "8706-6": "c", "8707-7": "c"},
+        )
 
     def test_its_subagent_is_counted_in_each(self):
         # a's one subagent, [4, 5], is in 8701-1's span, 0 to 6 s, and in 8702-2's, 4 to 10 s, and not in 8703-3's. It
@@ -1222,13 +1277,17 @@ class Shared(Base):
         )
 
     def test_markdown_notes_exactly(self):
-        shared = ("- Joined by name to sessions live at the same time, so a subagent of it can be counted in more than "
-                  "one: ")
-        self.assertEqual(md_notes(markdown("shared")), [
-            shared + "%s to sessions 8701-1, 8702-2." % self.t("a"),
-            shared + "%s to sessions 8707-7, 8706-6." % self.t("c"),
-            "- Left out 1 subagent of a joined transcript that ran outside its session's samples.",
-        ])
+        shared = (
+            "- Joined by name to sessions live at the same time, so a subagent of it can be counted in more than one: "
+        )
+        self.assertEqual(
+            md_notes(markdown("shared")),
+            [
+                shared + "%s to sessions 8701-1, 8702-2." % self.t("a"),
+                shared + "%s to sessions 8707-7, 8706-6." % self.t("c"),
+                "- Left out 1 subagent of a joined transcript that ran outside its session's samples.",
+            ],
+        )
 
 
 class Cleared(Base):
@@ -1285,8 +1344,10 @@ class Cleared(Base):
     def test_the_subagents_of_the_one_not_joined_are_counted_nowhere(self):
         # b's two run at 14 and 16 s, and d's at 14, 16 and 18 s. Only 3's is counted, first at 4 s, 09:00:04Z.
         self.assertEqual(self.j["host"]["subagents_peak"], 1)
-        self.assertEqual(parse_time(self.j["host"]["subagents_peak_at"]),
-                         datetime.datetime(2026, 12, 17, 9, 0, 4, tzinfo=datetime.timezone.utc))
+        self.assertEqual(
+            parse_time(self.j["host"]["subagents_peak_at"]),
+            datetime.datetime(2026, 12, 17, 9, 0, 4, tzinfo=datetime.timezone.utc),
+        )
 
     def test_notes_exactly(self):
         # Sessions are in the order they are first seen: 8811-11 at 2 s, 8806-6 at 12 s. A barred list is by name: a
@@ -1314,11 +1375,17 @@ class Cleared(Base):
 
     def test_markdown_says_what_is_not_counted(self):
         notes = md_notes(markdown("clear"))
-        self.assertIn("- Named more than one transcript, so joined to the one named most, or latest on an equal count, "
-                      "of those that can be used: session 8801-1 to %s, not %s, whose subagents are not counted in the "
-                      "session." % (self.t("a"), self.t("b")), notes)
-        self.assertIn("- Every match is a transcript that another session live at the same time names, so joined to "
-                      "none: session 8802-2, not %s, %s." % (self.t("a"), self.t("b")), notes)
+        self.assertIn(
+            "- Named more than one transcript, so joined to the one named most, or latest on an equal count, "
+            "of those that can be used: session 8801-1 to %s, not %s, whose subagents are not counted in the "
+            "session." % (self.t("a"), self.t("b")),
+            notes,
+        )
+        self.assertIn(
+            "- Every match is a transcript that another session live at the same time names, so joined to "
+            "none: session 8802-2, not %s, %s." % (self.t("a"), self.t("b")),
+            notes,
+        )
 
 
 class WholeName(Base):
@@ -1396,8 +1463,9 @@ class Bounds(Base):
             self.j,
             sessions_unjoined=["9002-2"],
             sessions_naming_none=["9001-1", "9002-2", "9004-4", "9005-5", "9003-3"],
-            join_ties=[{"session": "9004-4", "transcript": self.t("d"), "tied_with": [self.t("e")],
-                        "decided_by": "overlap"}],
+            join_ties=[
+                {"session": "9004-4", "transcript": self.t("d"), "tied_with": [self.t("e")], "decided_by": "overlap"}
+            ],
             transcripts_unjoined=[self.t("b"), self.t("e"), self.t("f")],
             ended_lines=2,
         )
@@ -1456,13 +1524,27 @@ class NamedTwice(Base):
                 {"session": "8301-1", "transcript": self.B + self.t("a"), "others": [self.t("f")]},
             ],
             join_ties=[
-                {"session": "8304-4", "transcript": self.A + self.t("d"), "tied_with": [self.B + self.t("d")],
-                 "decided_by": "name"},
-                {"session": "8305-5", "transcript": self.B + self.t("e"), "tied_with": [self.A + self.t("e")],
-                 "decided_by": "overlap"},
+                {
+                    "session": "8304-4",
+                    "transcript": self.A + self.t("d"),
+                    "tied_with": [self.B + self.t("d")],
+                    "decided_by": "name",
+                },
+                {
+                    "session": "8305-5",
+                    "transcript": self.B + self.t("e"),
+                    "tied_with": [self.A + self.t("e")],
+                    "decided_by": "overlap",
+                },
             ],
-            transcripts_unjoined=[self.A + self.t("a"), self.A + self.t("b"), self.A + self.t("c"),
-                                  self.A + self.t("e"), self.B + self.t("d"), self.t("f")],
+            transcripts_unjoined=[
+                self.A + self.t("a"),
+                self.A + self.t("b"),
+                self.A + self.t("c"),
+                self.A + self.t("e"),
+                self.B + self.t("d"),
+                self.t("f"),
+            ],
         )
 
 
@@ -1500,8 +1582,12 @@ class LiveAgain(Base):
 
     def test_notes_exactly(self):
         # No gap and nothing clamped. 8401-1 joins againA's (14 s of overlap, againB's 3 s).
-        self.notes(self.j, sessions_naming_none=["8401-1", "8402-2", "8403-3"], ended_lines=5,
-                   transcripts_unjoined=["bbbbbbbb-0486-4000-8000-000000000002.jsonl"])
+        self.notes(
+            self.j,
+            sessions_naming_none=["8401-1", "8402-2", "8403-3"],
+            ended_lines=5,
+            transcripts_unjoined=["bbbbbbbb-0486-4000-8000-000000000002.jsonl"],
+        )
 
     def test_a_window_of_ended_lines_alone_gives_no_row(self):
         # 6 to 8 s: 8401-1 and 8402-2 have two ended lines each and no live one. 8403-3 is live at both samples.
@@ -1509,9 +1595,15 @@ class LiveAgain(Base):
         self.assertEqual(j["run"]["samples"], 2)
         self.assertEqual([s["session"] for s in j["sessions"]], ["8403-3"])
         self.assertEqual(j["host"]["sessions_peak"], 1)
-        self.notes(j, sessions_naming_none=["8403-3"], ended_lines=4,
-                   transcripts_unjoined=["aaaaaaaa-0486-4000-8000-000000000001.jsonl",
-                                         "bbbbbbbb-0486-4000-8000-000000000002.jsonl"])
+        self.notes(
+            j,
+            sessions_naming_none=["8403-3"],
+            ended_lines=4,
+            transcripts_unjoined=[
+                "aaaaaaaa-0486-4000-8000-000000000001.jsonl",
+                "bbbbbbbb-0486-4000-8000-000000000002.jsonl",
+            ],
+        )
 
     def test_a_window_that_starts_on_ended_lines_takes_the_live_cwd(self):
         # From 6 s, 8401-1's live lines, 10 to 14 s, are all in againB, whose transcript overlaps them by 2 s; the
@@ -1563,16 +1655,20 @@ class Errors(Base):
 
     def test_missing_record(self):
         self.assertUsageError(run(os.path.join(FIX, "no-such.jsonl"), trans("division")), "missing record")
-        self.assertUsageError(run(os.path.join(FIX, "no-such.jsonl"), trans("division"), "--json"), "missing record, json")
+        self.assertUsageError(
+            run(os.path.join(FIX, "no-such.jsonl"), trans("division"), "--json"), "missing record, json"
+        )
 
     def test_missing_folder(self):
         self.assertUsageError(run(rec("division"), os.path.join(FIX, "no-such-folder")), "missing folder")
 
     def test_from_without_offset(self):
-        self.assertUsageError(run(rec("division"), trans("division"), "--from", "2026-11-18T09:00:04"),
-                              "--from without an offset")
-        self.assertUsageError(run(rec("division"), trans("division"), "--to", "2026-11-18T09:00:04"),
-                              "--to without an offset")
+        self.assertUsageError(
+            run(rec("division"), trans("division"), "--from", "2026-11-18T09:00:04"), "--from without an offset"
+        )
+        self.assertUsageError(
+            run(rec("division"), trans("division"), "--to", "2026-11-18T09:00:04"), "--to without an offset"
+        )
 
     def test_option_without_value_and_bad_arguments(self):
         self.assertUsageError(run(rec("division"), trans("division"), "--from"), "--from without a value")
@@ -1643,11 +1739,27 @@ class Markdown(Base):
         self.assertEqual(lowercase_starts("lowercase line"), ["lowercase line"])
         self.assertEqual(len(lowercase_starts("| Good | bad header |\n| --- | --- |\n| row | x |")), 1)
         # And known-good text is not flagged: capitals, digits, a data row's label.
-        self.assertEqual(lowercase_starts("- Fine\n## Fine\n49 tagged\n| Good | Fine |\n| --- | --- |\n| proj 1-1 | 2 |"), [])
+        self.assertEqual(
+            lowercase_starts("- Fine\n## Fine\n49 tagged\n| Good | Fine |\n| --- | --- |\n| proj 1-1 | 2 |"), []
+        )
 
     def test_every_line_a_human_reads_starts_with_a_capital(self):
-        named = [(name, markdown(name)) for name in ("visit", "late", "named", "gone", "barred", "shared", "twice",
-                                                    "again", "clear", "whole", "bounds")]
+        named = [
+            (name, markdown(name))
+            for name in (
+                "visit",
+                "late",
+                "named",
+                "gone",
+                "barred",
+                "shared",
+                "twice",
+                "again",
+                "clear",
+                "whole",
+                "bounds",
+            )
+        ]
         for name, out in [("division", self.out), ("join", self.join_out)] + named:
             self.assertEqual(lowercase_starts(out), [], name)
 
@@ -1704,22 +1816,36 @@ def md4(name, *folders, **how):
     return p.stdout
 
 
-NOTES4 = dict(NOTES, codex_folders_missing=0, codex_folder_given=True, codex_sessions_unjoined=[],
-              codex_sessions_guessed=[], codex_threads_unjoined=[], codex_files_unread=0, codex_parent_missing=[],
-              codex_source_unknown=[], codex_turns_repeated=0, codex_turns_dropped=0, codex_turns_open=0,
-              codex_lines_malformed=0)
+NOTES4 = dict(
+    NOTES,
+    codex_folders_missing=0,
+    codex_folder_given=True,
+    codex_sessions_unjoined=[],
+    codex_sessions_guessed=[],
+    codex_threads_unjoined=[],
+    codex_files_unread=0,
+    codex_parent_missing=[],
+    codex_source_unknown=[],
+    codex_turns_repeated=0,
+    codex_turns_dropped=0,
+    codex_turns_open=0,
+    codex_lines_malformed=0,
+)
 
-NOT_COUNTED = ("so Codex's agents are not counted: self figures only for %s, and the host's Codex agents peak and its "
-               "subagents peak leave Codex out.")
+NOT_COUNTED = (
+    "so Codex's agents are not counted: self figures only for %s, and the host's Codex agents peak and its "
+    "subagents peak leave Codex out."
+)
 NONE_GIVEN = "- No Codex folder was given, " + NOT_COUNTED
 NONE_THERE = "- No Codex folder given is there, " + NOT_COUNTED
 UNKNOWN_SOURCE = "- Of a source this program does not know, so never put in the shared session: %s."
 PARENT_MISSING = "- Main thread's file missing, so its kind is not known: %s."
 REPEATED = "- Counted once, and left out where repeated: %s."
-DROPPED = ("- Left out as a copy whose original is not there, since it started before its file's thread was made: "
-           "%s.")
-NO_THREAD = ("- Joined to no Codex thread, so given self figures only: %s. A terminal started with --enable or "
-             "--disable can be one: its commands are then in the shared session's row.")
+DROPPED = "- Left out as a copy whose original is not there, since it started before its file's thread was made: %s."
+NO_THREAD = (
+    "- Joined to no Codex thread, so given self figures only: %s. A terminal started with --enable or "
+    "--disable can be one: its commands are then in the shared session's row."
+)
 GUESSED = "- Joined to a Codex thread by working directory and time, which is a guess: %s."
 NO_SESSION = "- Belongs to no session, so counted in the host's Codex agents alone: %s."
 
@@ -1731,8 +1857,7 @@ def codex_notes(out):
 
 def meta4(n, made=0, source="vscode", cwd="/home/ubuntu/proj", parent=None, main=None, **more):
     """A session_meta line. A thread with a parent is a subagent."""
-    payload = {"id": cx(n), "session_id": cx(main or parent or n), "source": source, "cwd": cwd,
-               "timestamp": z4(made)}
+    payload = {"id": cx(n), "session_id": cx(main or parent or n), "source": source, "cwd": cwd, "timestamp": z4(made)}
     if parent is not None:
         payload["parent_thread_id"] = cx(parent)
         payload["source"] = {"subagent": {"thread_spawn": {"depth": 1}}}
@@ -1746,8 +1871,10 @@ def event4(at, kind, **more):
 
 def copy4(turn_id, t0, t1, started):
     """A turn whose lines are at t0 and t1 and whose started_at says started: a fork's copy of an earlier one."""
-    return [event4(t0, "task_started", turn_id=turn_id, started_at=EPOCH + started),
-            event4(t1, "task_complete", turn_id=turn_id)]
+    return [
+        event4(t0, "task_started", turn_id=turn_id, started_at=EPOCH + started),
+        event4(t1, "task_complete", turn_id=turn_id),
+    ]
 
 
 def turn4(turn_id, t0, t1=None):
@@ -1779,14 +1906,30 @@ def record4(path, sessions, samples=13, sampler="agentspace-sample 4"):
     lines = [{"kind": "start", "t": local4(0), "run": "built4", "interval_s": 10, "cpus": 4, "sampler": sampler}]
     for k in range(samples):
         s = 10 * k
-        lines.append({"kind": "host", "t": local4(s), "seq": k + 1, "cpu_busy_s": 1000.0 + 10 * k,
-                      "cpu_total_s": 5000.0 + 40 * k, "mem_used_kib": 1048576, "sampler_cpu_s": 0.1 * k})
+        lines.append(
+            {
+                "kind": "host",
+                "t": local4(s),
+                "seq": k + 1,
+                "cpu_busy_s": 1000.0 + 10 * k,
+                "cpu_total_s": 5000.0 + 40 * k,
+                "mem_used_kib": 1048576,
+                "sampler_cpu_s": 0.1 * k,
+            }
+        )
         for one in sessions:
             if not one["first"] <= s <= one["last"]:
                 continue
-            line = {"kind": "session", "t": local4(s), "seq": k + 1, "session": one["sid"], "cwd": one["cwd"],
-                    "agent": one["agent"], "self": {"cpu_s": 10.0 + k, "pss_kib": 10240},
-                    "tools": {"cpu_s": 100.0 + 10 * k, "pss_kib": 102400, "procs": 1}}
+            line = {
+                "kind": "session",
+                "t": local4(s),
+                "seq": k + 1,
+                "session": one["sid"],
+                "cwd": one["cwd"],
+                "agent": one["agent"],
+                "self": {"cpu_s": 10.0 + k, "pss_kib": 10240},
+                "tools": {"cpu_s": 100.0 + 10 * k, "pss_kib": 102400, "procs": 1},
+            }
             if one["shared"]:
                 line["shared"] = True
             line.update(one["more"])
@@ -1813,8 +1956,16 @@ class Base4(Base):
         self.assertEqual(j["notes"], dict(NOTES4, **changed))
 
     def counts(self, s, with_subagents, main_alone, several_mains, none_working, msg=""):
-        self.assertEqual(s["intervals"], {"with_subagents": with_subagents, "main_alone": main_alone,
-                                          "several_mains": several_mains, "none_working": none_working}, msg)
+        self.assertEqual(
+            s["intervals"],
+            {
+                "with_subagents": with_subagents,
+                "main_alone": main_alone,
+                "several_mains": several_mains,
+                "none_working": none_working,
+            },
+            msg,
+        )
 
     def threads(self, s, *numbers):
         self.assertEqual(s["threads"], [cx(n) for n in numbers], s["session"])
@@ -1828,8 +1979,7 @@ class Base4(Base):
             self.assertEqual(parse_time(j["host"][key + "_peak_at"]), utc4(at), key)
 
     def nothing_joined(self, s):
-        for key in ("transcript", "subagents", "subagents_peak", "agents_peak", "per_agent", "main_alone",
-                    "intervals"):
+        for key in ("transcript", "subagents", "subagents_peak", "agents_peak", "per_agent", "main_alone", "intervals"):
             self.assertIsNone(s[key], "%s %s" % (s["session"], key))
         self.assertEqual(s["threads"], [], s["session"])
 
@@ -1866,11 +2016,36 @@ class CodexOneThread(Base4):
         self.assertEqual((self.s["subagents"], self.s["subagents_peak"], self.s["agents_peak"]), (0, 0, 1))
 
     def test_new_members_and_their_places(self):
-        self.assertEqual(list(self.s), ["session", "cwd", "agent", "shared", "transcript", "subagents",
-                                        "subagents_peak", "agents_peak", "threads", "self", "per_agent",
-                                        "main_alone", "intervals"])
-        self.assertEqual(list(self.j["host"]), ["cpu_cores", "mem_gib", "sessions_peak", "subagents_peak",
-                                                "subagents_peak_at", "codex_agents_peak", "codex_agents_peak_at"])
+        self.assertEqual(
+            list(self.s),
+            [
+                "session",
+                "cwd",
+                "agent",
+                "shared",
+                "transcript",
+                "subagents",
+                "subagents_peak",
+                "agents_peak",
+                "threads",
+                "self",
+                "per_agent",
+                "main_alone",
+                "intervals",
+            ],
+        )
+        self.assertEqual(
+            list(self.j["host"]),
+            [
+                "cpu_cores",
+                "mem_gib",
+                "sessions_peak",
+                "subagents_peak",
+                "subagents_peak_at",
+                "codex_agents_peak",
+                "codex_agents_peak_at",
+            ],
+        )
 
     def test_per_agent_is_the_tools_figures_while_it_works(self):
         # Cores over the four working intervals: 1, 2, 3, 4 (N = 4): peak 4; p95 = ceil(3.8) = 4th = 4;
@@ -1988,19 +2163,27 @@ class CodexExec(Base4):
         self.peak(self.j, "codex_agents", 2, 20)
 
     def test_notes_exactly(self):
-        self.notes4(self.j, codex_sessions_guessed=["9301-300001", "9302-300002", "9303-300003", "9304-300004"],
-                    codex_threads_unjoined=[cx(103)])
+        self.notes4(
+            self.j,
+            codex_sessions_guessed=["9301-300001", "9302-300002", "9303-300003", "9304-300004"],
+            codex_threads_unjoined=[cx(103)],
+        )
         notes = md_notes(md4("codex-exec", "codex-exec"))
-        self.assertEqual(notes, [
-            "- Joined to a Codex thread by working directory and time, which is a guess: 9301-300001, "
-            "9302-300002, 9303-300003, 9304-300004.",
-            "- Belongs to no session, so counted in the host's Codex agents alone: 1 Codex thread: %s." % cx(103),
-        ])
+        self.assertEqual(
+            notes,
+            [
+                "- Joined to a Codex thread by working directory and time, which is a guess: 9301-300001, "
+                "9302-300002, 9303-300003, 9304-300004.",
+                "- Belongs to no session, so counted in the host's Codex agents alone: 1 Codex thread: %s." % cx(103),
+            ],
+        )
 
     def test_one_exec_thread_is_not_held_by_two_sessions_at_once(self):
         # Both sessions fit it equally, so the one earlier in the record takes it, and the other has none.
-        j = self.built([sess4("9901-900001", 10, 50, "/w"), sess4("9902-900002", 10, 50, "/w")],
-                       {"a": [meta4(1, source="exec", cwd="/w")] + turn4("x", 12, 48)})
+        j = self.built(
+            [sess4("9901-900001", 10, 50, "/w"), sess4("9902-900002", 10, 50, "/w")],
+            {"a": [meta4(1, source="exec", cwd="/w")] + turn4("x", 12, 48)},
+        )
         by = by_session(j)
         self.threads(by["9901-900001"], 1)
         self.nothing_joined(by["9902-900002"])
@@ -2008,17 +2191,23 @@ class CodexExec(Base4):
         self.notes4(j, codex_sessions_unjoined=["9902-900002"], codex_sessions_guessed=["9901-900001"])
 
     def test_a_thread_of_another_folder_is_not_joined_by_time_alone(self):
-        j = self.built([sess4("9901-900001", 10, 50, "/w")],
-                       {"a": [meta4(1, source="exec", cwd="/elsewhere")] + turn4("x", 12, 48)})
+        j = self.built(
+            [sess4("9901-900001", 10, 50, "/w")],
+            {"a": [meta4(1, source="exec", cwd="/elsewhere")] + turn4("x", 12, 48)},
+        )
         self.nothing_joined(j["sessions"][0])
         self.notes4(j, codex_sessions_unjoined=["9901-900001"], codex_threads_unjoined=[cx(1)])
 
     def test_a_thread_held_by_one_session_leaves_the_other_its_own(self):
         # Mismatches: 9901 with thread 1 is 1 + 1 = 2 s, 9902 with thread 1 is 9 + 1 = 10, 9902 with thread 2 is
         # 10 + 10 = 20 and 9901 with it 30. Thread 1 is 9901's, so 9902 MUST NOT hold it too, and takes thread 2.
-        j = self.built([sess4("9901-900001", 0, 60, "/w"), sess4("9902-900002", 10, 60, "/w")],
-                       {"a": [meta4(1, 1, source="exec", cwd="/w")] + turn4("x", 1, 59),
-                        "b": [meta4(2, 20, source="exec", cwd="/w")] + turn4("y", 20, 50)})
+        j = self.built(
+            [sess4("9901-900001", 0, 60, "/w"), sess4("9902-900002", 10, 60, "/w")],
+            {
+                "a": [meta4(1, 1, source="exec", cwd="/w")] + turn4("x", 1, 59),
+                "b": [meta4(2, 20, source="exec", cwd="/w")] + turn4("y", 20, 50),
+            },
+        )
         by = by_session(j)
         self.threads(by["9901-900001"], 1)
         self.threads(by["9902-900002"], 2)
@@ -2026,9 +2215,13 @@ class CodexExec(Base4):
     def test_a_thread_of_another_time_does_not_take_the_place_of_one_that_fits(self):
         # Life 40 to 80 s, limit 30 s. Thread 1 has the exact folder and ended at 5 s, so it does not fit; thread 2,
         # in a worktree of the same checkout, does.
-        j = self.built([sess4("9901-900001", 40, 80, "/w")],
-                       {"a": [meta4(1, source="exec", cwd="/w")] + turn4("x", 0, 5),
-                        "b": [meta4(2, 42, source="exec", cwd="/w/.claude/worktrees/one")] + turn4("y", 42, 78)})
+        j = self.built(
+            [sess4("9901-900001", 40, 80, "/w")],
+            {
+                "a": [meta4(1, source="exec", cwd="/w")] + turn4("x", 0, 5),
+                "b": [meta4(2, 42, source="exec", cwd="/w/.claude/worktrees/one")] + turn4("y", 42, 78),
+            },
+        )
         self.threads(j["sessions"][0], 2)
         self.assertEqual(j["notes"]["codex_threads_unjoined"], [cx(1)])
 
@@ -2038,8 +2231,9 @@ class CodexExec(Base4):
             return [meta4(n, source=source, cwd="/w")] + turn4("turn%d" % n, t0, t1)
 
         session = [sess4("9901-900001", 0, 100, "/w")]
-        j = self.built(session, {"a": family(1, "cli", 12, 28), "b": family(2, "cli", 42, 58),
-                                 "c": family(3, "exec", 72, 88)})
+        j = self.built(
+            session, {"a": family(1, "cli", 12, 28), "b": family(2, "cli", 42, 58), "c": family(3, "exec", 72, 88)}
+        )
         self.threads(j["sessions"][0], 1, 2)
         self.assertEqual(j["notes"]["codex_threads_unjoined"], [cx(3)])
         # With the exec one first, it is taken, and then nothing else is.
@@ -2064,8 +2258,9 @@ class CodexExec(Base4):
     def test_a_turn_fits_within_three_intervals_of_the_life(self):
         # Life 40 to 80 s, limit 30 s: a turn from 10 s to 110 s fits, and one a second outside does not.
         def one(t0, t1):
-            return self.built([sess4("9901-900001", 40, 80, "/w")],
-                              {"a": [meta4(1, source="exec", cwd="/w")] + turn4("x", t0, t1)})["sessions"][0]
+            return self.built(
+                [sess4("9901-900001", 40, 80, "/w")], {"a": [meta4(1, source="exec", cwd="/w")] + turn4("x", t0, t1)}
+            )["sessions"][0]
 
         self.threads(one(10, 110), 1)
         self.threads(one(9, 80))
@@ -2157,8 +2352,10 @@ class CodexTurns(Base4):
 
     def test_the_turns_with_no_end_are_counted(self):
         self.notes4(self.j, codex_turns_open=2)
-        self.assertEqual(md_notes(md4("codex-turns", "codex-turns")),
-                         ["- With no end, so taken to work until the last line: 2 Codex turns."])
+        self.assertEqual(
+            md_notes(md4("codex-turns", "codex-turns")),
+            ["- With no end, so taken to work until the last line: 2 Codex turns."],
+        )
 
     def test_one_outside_the_window_is_not_counted_as_open(self):
         j = read4("codex-turns", "codex-turns", extra=("--to", local4(40)))
@@ -2189,8 +2386,10 @@ class CodexFork(Base4):
 
     def test_an_archived_copy_is_counted_once(self):
         self.check(read4("codex-fork", "codex-fork", "codex-fork-archive"), 2)
-        self.assertIn("- Counted once, and left out where repeated: 2 Codex turns.",
-                      md_notes(md4("codex-fork", "codex-fork", "codex-fork-archive")))
+        self.assertIn(
+            "- Counted once, and left out where repeated: 2 Codex turns.",
+            md_notes(md4("codex-fork", "codex-fork", "codex-fork-archive")),
+        )
         self.assertIn("- Codex threads read: 2\n", md4("codex-fork", "codex-fork", "codex-fork-archive"))
 
     def test_with_the_parents_file_gone_the_repeat_goes_by_started_at(self):
@@ -2202,10 +2401,13 @@ class CodexFork(Base4):
         self.counts(j["sessions"][0], 2, 0, 0, 7)
         # turn-401's copy is counted nowhere now, so it is dropped and not repeated.
         self.notes4(j, codex_turns_dropped=1, codex_parent_missing=[cx(402)])
-        self.assertEqual(md_notes(md4("codex-fork", folder)), [
-            PARENT_MISSING % ("1 Codex subagent: " + cx(402)),
-            DROPPED % "1 Codex turn",
-        ])
+        self.assertEqual(
+            md_notes(md4("codex-fork", folder)),
+            [
+                PARENT_MISSING % ("1 Codex subagent: " + cx(402)),
+                DROPPED % "1 Codex turn",
+            ],
+        )
 
     def test_of_one_turn_id_the_first_started_is_kept_and_on_a_tie_the_last_ended(self):
         session = [sess4(SHARED, shared=True)]
@@ -2221,8 +2423,9 @@ class CodexFork(Base4):
         self.assertEqual(both((12, 48), (12, 28)), 4)
 
     def test_two_files_of_one_thread_have_the_turns_of_both(self):
-        j = self.built([sess4(SHARED, shared=True)],
-                       {"a": [meta4(1)] + turn4("x", 12, 28), "b": [meta4(1)] + turn4("y", 42, 58)})
+        j = self.built(
+            [sess4(SHARED, shared=True)], {"a": [meta4(1)] + turn4("x", 12, 28), "b": [meta4(1)] + turn4("y", 42, 58)}
+        )
         self.threads(j["sessions"][0], 1)
         self.counts(j["sessions"][0], 0, 4, 0, 8)
         self.notes4(j)
@@ -2241,8 +2444,7 @@ class CodexFolders(Base4):
         self.pair(s["self"], (0.1, 0.1, 0.1), (10.0, 10.0, 10.0), "self")
         self.peak(j, "codex_agents", None, None)
         self.peak(j, "subagents", None, None)
-        self.notes4(j, codex_folder_given=given, codex_folders_missing=missing,
-                    codex_sessions_unjoined=["9100-100001"])
+        self.notes4(j, codex_folder_given=given, codex_folders_missing=missing, codex_sessions_unjoined=["9100-100001"])
 
     def test_no_codex_folder_given(self):
         self.unread(read4("codex-one"), False, 0)
@@ -2250,8 +2452,10 @@ class CodexFolders(Base4):
         self.assertEqual(md_notes(out), [NONE_GIVEN % self.ONE])
         self.assertIn("- Codex threads read: -\n", out)
         row = md_table(out, "## Sessions")[0]
-        self.assertEqual((row["Transcript"], row["Agents peak"], row["Subagents"], row["Intervals none at work"]),
-                         ("Not joined", "-", "-", "-"))
+        self.assertEqual(
+            (row["Transcript"], row["Agents peak"], row["Subagents"], row["Intervals none at work"]),
+            ("Not joined", "-", "-", "-"),
+        )
         host = md_table(out, "## Host")[0]
         self.assertEqual((host["Codex agents peak"], host["Codex agents peak at"]), ("-", "-"))
 
@@ -2272,20 +2476,27 @@ class CodexFolders(Base4):
         self.counts(j["sessions"][0], 0, 4, 0, 2)
         self.peak(j, "codex_agents", 1, 20)
         self.notes4(j, codex_folders_missing=1)
-        self.assertEqual(md_notes(md4("codex-one", "codex-none-such", "codex-one")),
-                         ["- Left out 1 Codex folder that is not there."])
+        self.assertEqual(
+            md_notes(md4("codex-one", "codex-none-such", "codex-one")), ["- Left out 1 Codex folder that is not there."]
+        )
 
     def test_every_session_with_no_folder_is_named(self):
         d = self.temp()
         path = os.path.join(d, "built4.jsonl")
         record4(path, [sess4(SHARED, shared=True), sess4("9901-900001", cwd="/w")])
         ids = SHARED + ", 9901-900001"
-        for folders, note, given, missing in (((), NONE_GIVEN, False, 0),
-                                              (("codex-none-such", "codex-nor-such"), NONE_THERE, True, 2)):
+        for folders, note, given, missing in (
+            ((), NONE_GIVEN, False, 0),
+            (("codex-none-such", "codex-nor-such"), NONE_THERE, True, 2),
+        ):
             how = dict(record=path, transcripts=trans("codex-none"))
             j = read4("codex-one", *folders, **how)
-            self.notes4(j, codex_folder_given=given, codex_folders_missing=missing,
-                        codex_sessions_unjoined=[SHARED, "9901-900001"])
+            self.notes4(
+                j,
+                codex_folder_given=given,
+                codex_folders_missing=missing,
+                codex_sessions_unjoined=[SHARED, "9901-900001"],
+            )
             self.assertEqual(codex_notes(md4("codex-one", *folders, **how)), [note % ids], folders)
 
     def test_with_no_codex_session_only_the_missing_folders_are_noted(self):
@@ -2294,14 +2505,16 @@ class CodexFolders(Base4):
         record4(path, [sess4("9901-900001", cwd="/w", agent="claude")])
         how = dict(record=path, transcripts=trans("codex-none"))
         self.assertEqual(codex_notes(md4("codex-one", **how)), [])
-        self.assertEqual(codex_notes(md4("codex-one", "codex-none-such", **how)),
-                         ["- Left out 1 Codex folder that is not there."])
-        self.assertEqual(codex_notes(md4("codex-one", "codex-none-such", "codex-nor-such", **how)),
-                         ["- Left out 2 Codex folders that are not there."])
+        self.assertEqual(
+            codex_notes(md4("codex-one", "codex-none-such", **how)), ["- Left out 1 Codex folder that is not there."]
+        )
+        self.assertEqual(
+            codex_notes(md4("codex-one", "codex-none-such", "codex-nor-such", **how)),
+            ["- Left out 2 Codex folders that are not there."],
+        )
         j = read4("codex-one", "codex-none-such", **how)
         # A Claude Code session with no transcript is in both of its own lists, as today.
-        self.notes4(j, codex_folders_missing=1, sessions_unjoined=["9901-900001"],
-                    sessions_naming_none=["9901-900001"])
+        self.notes4(j, codex_folders_missing=1, sessions_unjoined=["9901-900001"], sessions_naming_none=["9901-900001"])
 
     def test_a_folder_with_no_rollout_file_is_read(self):
         folder = self.temp()
@@ -2311,17 +2524,22 @@ class CodexFolders(Base4):
         self.notes4(j, codex_sessions_unjoined=["9100-100001"])
         out = md4("codex-one", folder)
         self.assertIn("- Codex threads read: 0\n", out)
-        self.assertEqual(md_notes(out), [
-            "- Joined to no Codex thread, so given self figures only: 9100-100001. A terminal started with --enable "
-            "or --disable can be one: its commands are then in the shared session's row."])
+        self.assertEqual(
+            md_notes(out),
+            [
+                "- Joined to no Codex thread, so given self figures only: 9100-100001. A terminal started with --enable "
+                "or --disable can be one: its commands are then in the shared session's row."
+            ],
+        )
 
     def test_help_names_the_option(self):
         p = run("--help")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("--codex", p.stdout)
         # argparse wraps to the terminal's width.
-        self.assertIn("A folder of Codex's rollout files, such as ~/.codex/sessions (may be repeated)",
-                      " ".join(p.stdout.split()))
+        self.assertIn(
+            "A folder of Codex's rollout files, such as ~/.codex/sessions (may be repeated)", " ".join(p.stdout.split())
+        )
 
 
 class CodexStrayExec(Base4):
@@ -2344,8 +2562,10 @@ class CodexStrayExec(Base4):
         self.peak(self.j, "codex_agents", 2, 30)
         self.peak(self.j, "subagents", 0, None)
         self.notes4(self.j, codex_threads_unjoined=[cx(2)])
-        self.assertEqual(md_notes(md4("codex-one", "codex-one", "codex-stray")), [
-            "- Belongs to no session, so counted in the host's Codex agents alone: 1 Codex thread: %s." % cx(2)])
+        self.assertEqual(
+            md_notes(md4("codex-one", "codex-one", "codex-stray")),
+            ["- Belongs to no session, so counted in the host's Codex agents alone: 1 Codex thread: %s." % cx(2)],
+        )
 
 
 class CodexTerminal(Base4):
@@ -2367,9 +2587,13 @@ class CodexTerminal(Base4):
     def test_the_terminals_row_joins_nothing_and_the_note_says_so(self):
         self.nothing_joined(self.by["9701-700008"])
         self.notes4(self.j, codex_sessions_unjoined=["9701-700008"])
-        self.assertEqual(md_notes(md4("codex-term", "codex-term")), [
-            "- Joined to no Codex thread, so given self figures only: 9701-700008. A terminal started with --enable "
-            "or --disable can be one: its commands are then in the shared session's row."])
+        self.assertEqual(
+            md_notes(md4("codex-term", "codex-term")),
+            [
+                "- Joined to no Codex thread, so given self figures only: 9701-700008. A terminal started with --enable "
+                "or --disable can be one: its commands are then in the shared session's row."
+            ],
+        )
 
     def test_with_no_shared_session_the_row_takes_it(self):
         with open(rec("codex-term")) as f:
@@ -2383,8 +2607,10 @@ class CodexTerminal(Base4):
 
     def test_a_background_turn_goes_to_the_shared_session_it_overlaps_most(self):
         # [25, 80] overlaps the first shared session, 0 to 30 s, by 5 s, and the second, 60 to 120, by 20 s.
-        j = self.built([sess4("9901-900001", 0, 30, shared=True), sess4("9902-900002", 60, 120, shared=True)],
-                       {"a": [meta4(1)] + turn4("x", 25, 80)})
+        j = self.built(
+            [sess4("9901-900001", 0, 30, shared=True), sess4("9902-900002", 60, 120, shared=True)],
+            {"a": [meta4(1)] + turn4("x", 25, 80)},
+        )
         by = by_session(j)
         self.nothing_joined(by["9901-900001"])
         self.threads(by["9902-900002"], 1)
@@ -2426,8 +2652,9 @@ class CodexTurnsLeftOut(Base4):
         self.counts(s, 2, 0, 0, 10)
         self.peak(j, "codex_agents", 2, 70)
         self.notes4(j, codex_turns_dropped=1, codex_parent_missing=[cx(2), cx(3)])
-        self.assertEqual(notes, [PARENT_MISSING % ("2 Codex subagents: %s, %s" % (cx(2), cx(3))),
-                                 DROPPED % "1 Codex turn"])
+        self.assertEqual(
+            notes, [PARENT_MISSING % ("2 Codex subagents: %s, %s" % (cx(2), cx(3))), DROPPED % "1 Codex turn"]
+        )
 
     def test_two_turn_ids_with_no_original_are_two(self):
         j, notes = self.read(self.files("x", "y"))
@@ -2509,9 +2736,11 @@ class CodexUnknownSource(Base4):
     def files(self):
         none = meta4(3, cwd="/w")
         del none["payload"]["source"]
-        return {"a": [meta4(1, source=self.WORD, cwd="/w")] + turn4("a", 12, 48),
-                "b": [meta4(2, source={self.WORD: self.WORD}, cwd="/w")] + turn4("b", 22, 38),
-                "c": [none] + turn4("c", 22, 38)}
+        return {
+            "a": [meta4(1, source=self.WORD, cwd="/w")] + turn4("a", 12, 48),
+            "b": [meta4(2, source={self.WORD: self.WORD}, cwd="/w")] + turn4("b", 22, 38),
+            "c": [none] + turn4("c", 22, 38),
+        }
 
     def read(self, sessions, files, extra=()):
         """The JSON and the Codex notes, both formats shown to hold no source word."""
@@ -2540,16 +2769,24 @@ class CodexUnknownSource(Base4):
         self.threads(by["9901-900001"], 1, 2, 3)
         self.counts(by["9901-900001"], 0, 2, 2, 8)
         self.peak(j, "codex_agents", 3, 30)
-        self.notes4(j, codex_sessions_unjoined=[SHARED], codex_sessions_guessed=["9901-900001"],
-                    codex_source_unknown=[cx(1), cx(2), cx(3)])
+        self.notes4(
+            j,
+            codex_sessions_unjoined=[SHARED],
+            codex_sessions_guessed=["9901-900001"],
+            codex_source_unknown=[cx(1), cx(2), cx(3)],
+        )
         self.assertEqual(notes, [NO_THREAD % SHARED, GUESSED % "9901-900001", UNKNOWN_SOURCE % self.three()])
 
     def test_with_the_shared_session_alone_it_is_in_the_hosts_codex_agents(self):
         j, notes = self.read([self.SHARED_ROW], self.files())
         self.nothing_joined(j["sessions"][0])
         self.peak(j, "codex_agents", 3, 30)
-        self.notes4(j, codex_sessions_unjoined=[SHARED], codex_threads_unjoined=[cx(1), cx(2), cx(3)],
-                    codex_source_unknown=[cx(1), cx(2), cx(3)])
+        self.notes4(
+            j,
+            codex_sessions_unjoined=[SHARED],
+            codex_threads_unjoined=[cx(1), cx(2), cx(3)],
+            codex_source_unknown=[cx(1), cx(2), cx(3)],
+        )
         self.assertEqual(notes, [NO_THREAD % SHARED, NO_SESSION % self.three(), UNKNOWN_SOURCE % self.three()])
 
     def test_only_main_threads_with_a_turn_in_the_window_are_listed(self):
@@ -2566,15 +2803,17 @@ class CodexUnknownSource(Base4):
         j, notes = self.read([self.SHARED_ROW], files)
         self.assertEqual(j["notes"]["codex_source_unknown"], [cx(1)])
         self.assertEqual(j["notes"]["codex_parent_missing"], [cx(5)])
-        self.assertEqual(notes[-2:], [PARENT_MISSING % ("1 Codex subagent: " + cx(5)),
-                                      UNKNOWN_SOURCE % ("1 Codex thread: " + cx(1))])
+        self.assertEqual(
+            notes[-2:], [PARENT_MISSING % ("1 Codex subagent: " + cx(5)), UNKNOWN_SOURCE % ("1 Codex thread: " + cx(1))]
+        )
         keys = list(j["notes"])
         self.assertEqual(keys.index("codex_source_unknown"), keys.index("codex_parent_missing") + 1)
 
     def test_a_subagent_whose_main_file_is_missing_stays_in_the_shared_session(self):
         # Background still, with its own note: it is in the shared session though a /w session is live too.
-        j, notes = self.read([self.SHARED_ROW, self.OWN_ROW],
-                             {"a": [meta4(2, parent=99, cwd="/w")] + turn4("x", 12, 48)})
+        j, notes = self.read(
+            [self.SHARED_ROW, self.OWN_ROW], {"a": [meta4(2, parent=99, cwd="/w")] + turn4("x", 12, 48)}
+        )
         by = by_session(j)
         self.threads(by[SHARED], 2)
         self.nothing_joined(by["9901-900001"])
@@ -2628,8 +2867,9 @@ class CodexNoneAtWork(Base4):
     (0,10] and (50,60] have none at work, with 9 and 8 cores of tools and 900 and 600 MiB at samples 0 and 60."""
 
     def test_its_tool_cpu_is_in_footprints_figures_and_in_no_per_agent_figure(self):
-        p = subprocess.run([sys.executable, FOOTPRINT, rec("codex-one"), "--json"], capture_output=True, text=True,
-                           timeout=60)
+        p = subprocess.run(
+            [sys.executable, FOOTPRINT, rec("codex-one"), "--json"], capture_output=True, text=True, timeout=60
+        )
         self.assertEqual(p.returncode, 0, p.stderr)
         tools = json.loads(p.stdout)["sessions"][0]["tools"]
         # Cores 9 1 2 3 4 8, sorted 1 2 3 4 8 9 (N = 6): peak 9; p95 = ceil(5.7) = 6th = 9; p50 = 3rd = 3.
@@ -2676,8 +2916,10 @@ class CodexMarks(Base4):
         four[0]["agent"], four[1]["agent"] = "Codex", None
         four[2]["more"]["shared"], four[3]["more"]["shared"] = "true", 1
         rows = self.sessions("agentspace-sample 4", *four)
-        self.assertEqual([(r.get("agent"), r.get("shared")) for r in rows],
-                         [("claude", False), ("claude", False), ("codex", False), ("codex", False)])
+        self.assertEqual(
+            [(r.get("agent"), r.get("shared")) for r in rows],
+            [("claude", False), ("claude", False), ("codex", False), ("codex", False)],
+        )
 
 
 class OlderRecordWithCodex(Base):
@@ -2691,11 +2933,15 @@ class OlderRecordWithCodex(Base):
             for form in ((), ("--json",)):
                 plain = run(rec(name), trans(name), *form)
                 self.assertEqual((plain.returncode, plain.stderr), (0, ""), name)
-                for codex_args in (("--codex", cxdir("codex-one")), ("--codex", cxdir("codex-none-such")),
-                                   ("--codex", cxdir("codex-one"), "--codex", cxdir("codex-none-such"))):
+                for codex_args in (
+                    ("--codex", cxdir("codex-one")),
+                    ("--codex", cxdir("codex-none-such")),
+                    ("--codex", cxdir("codex-one"), "--codex", cxdir("codex-none-such")),
+                ):
                     p = run(rec(name), trans(name), *(codex_args + form))
-                    self.assertEqual((p.returncode, p.stdout, p.stderr), (0, plain.stdout, self.LINE),
-                                     (name, form, len(codex_args)))
+                    self.assertEqual(
+                        (p.returncode, p.stdout, p.stderr), (0, plain.stdout, self.LINE), (name, form, len(codex_args))
+                    )
 
     def test_an_agent_member_in_an_older_record_changes_nothing(self):
         with open(rec("visit")) as f:
@@ -2731,19 +2977,29 @@ class CodexNoText(Base4):
         how.setdefault("cwd", "/home/ubuntu/" + MARK)
         how.setdefault("source", "vscode")
         meta = meta4(n, **how)
-        meta["payload"].update(originator=MARK, cli_version=MARK, instructions=MARK, agent_nickname=MARK,
-                               git={"branch": MARK, "repository_url": MARK})
+        meta["payload"].update(
+            originator=MARK,
+            cli_version=MARK,
+            instructions=MARK,
+            agent_nickname=MARK,
+            git={"branch": MARK, "repository_url": MARK},
+        )
         if "parent" in how:
             meta["payload"]["source"] = {"subagent": {"other": MARK}, MARK: MARK}
         turn = "%s-turn-%d" % (MARK, n)
-        return [meta,
-                {"timestamp": z4(t0), "type": "turn_context", "payload": {"cwd": "/home/ubuntu/" + MARK,
-                                                                          "model": MARK, "summary": MARK}},
-                event4(t0, "task_started", turn_id=turn, started_at=EPOCH + t0, note=MARK),
-                event4(t0, "user_message", message=MARK),
-                {"timestamp": z4(t0), "type": "response_item", "payload": {"type": MARK, "content": [MARK]}},
-                {"timestamp": z4(t0), "type": MARK, "payload": {"type": MARK, MARK: MARK}},
-                event4(t1, "task_complete", turn_id=turn, last_agent_message=MARK)]
+        return [
+            meta,
+            {
+                "timestamp": z4(t0),
+                "type": "turn_context",
+                "payload": {"cwd": "/home/ubuntu/" + MARK, "model": MARK, "summary": MARK},
+            },
+            event4(t0, "task_started", turn_id=turn, started_at=EPOCH + t0, note=MARK),
+            event4(t0, "user_message", message=MARK),
+            {"timestamp": z4(t0), "type": "response_item", "payload": {"type": MARK, "content": [MARK]}},
+            {"timestamp": z4(t0), "type": MARK, "payload": {"type": MARK, MARK: MARK}},
+            event4(t1, "task_complete", turn_id=turn, last_agent_message=MARK),
+        ]
 
     def both_formats(self, *folders):
         outs = []
@@ -2762,8 +3018,11 @@ class CodexNoText(Base4):
         exec_lines.insert(2, {"timestamp": z4(62), "type": "turn_context", "payload": {"cwd": "/home/ubuntu/plain"}})
         rollout4(self.folder, MARK + "-b", exec_lines)
         rollout4(self.folder, MARK + "-c", self.marked(3, 22, 34, parent=99, session_id=MARK))
-        rollout4(self.folder, MARK + "-d",
-                 self.marked(4, 22, 34, parent=98, session_id=MARK, parent_thread_id=MARK + "-parent"))
+        rollout4(
+            self.folder,
+            MARK + "-d",
+            self.marked(4, 22, 34, parent=98, session_id=MARK, parent_thread_id=MARK + "-parent"),
+        )
         rollout4(self.folder, MARK + "-e", self.marked(14, 92, 98, source=MARK))
 
     def test_a_good_run(self):
@@ -2813,11 +3072,14 @@ class CodexNoText(Base4):
             event4(12, "task_started"),
             event4(12, "task_complete"),
             event4(12, "task_started", turn_id="t-text", started_at=MARK),
-            event4(12, "task_started", turn_id="t-huge", started_at=10 ** 400),
+            event4(12, "task_started", turn_id="t-huge", started_at=10**400),
             '{"timestamp": "%s", "type": "event_msg", "payload": {"type": "task_started", "turn_id": "t-inf", '
             '"started_at": 1e400}}' % z4(12),
-            {"timestamp": "0001-01-01T00:00:00+23:59", "type": "event_msg",
-             "payload": {"type": "task_started", "turn_id": "t-year"}},
+            {
+                "timestamp": "0001-01-01T00:00:00+23:59",
+                "type": "event_msg",
+                "payload": {"type": "task_started", "turn_id": "t-year"},
+            },
         ]
         bad("strange", self.marked(7, 12, 48) + strange)
         with open(os.path.join(self.folder, MARK + "-bytes.jsonl"), "wb") as f:
@@ -2921,8 +3183,11 @@ The session's tool calls, undivided, over the intervals and at the samples when 
 ## Notes
 
 - Joined to a Codex thread by working directory and time, which is a guess: 9803-800003.
-""".replace("{head}", "| Session | CPU cores peak | CPU cores p95 | CPU cores p50 | PSS MiB peak | PSS MiB p95 | "
-                      "PSS MiB p50 |\n| --- | --- | --- | --- | --- | --- | --- |")
+""".replace(
+    "{head}",
+    "| Session | CPU cores peak | CPU cores p95 | CPU cores p50 | PSS MiB peak | PSS MiB p95 | "
+    "PSS MiB p50 |\n| --- | --- | --- | --- | --- | --- | --- |",
+)
 
 
 class CodexMarkdown(Base4):
@@ -2949,8 +3214,16 @@ class CodexMarkdown(Base4):
         self.notes4(j, codex_sessions_guessed=["9803-800003"])
 
     def test_every_line_starts_with_a_capital(self):
-        for name in ("codex-md", "codex-one", "codex-shared", "codex-exec", "codex-both", "codex-turns", "codex-fork",
-                     "codex-term"):
+        for name in (
+            "codex-md",
+            "codex-one",
+            "codex-shared",
+            "codex-exec",
+            "codex-both",
+            "codex-turns",
+            "codex-fork",
+            "codex-term",
+        ):
             self.assertEqual(lowercase_starts(md4(name, name)), [], name)
             self.assertEqual(lowercase_starts(md4(name)), [], name + ", no folder")
 
@@ -2964,8 +3237,11 @@ def zf(s):
 
 
 def start4(turn_id, at):
-    return {"timestamp": zf(at), "type": "event_msg",
-            "payload": {"type": "task_started", "turn_id": turn_id, "started_at": EPOCH + int(at)}}
+    return {
+        "timestamp": zf(at),
+        "type": "event_msg",
+        "payload": {"type": "task_started", "turn_id": turn_id, "started_at": EPOCH + int(at)},
+    }
 
 
 def done4(turn_id, at):
@@ -3009,8 +3285,10 @@ class CodexOneFamilyFirst(Built4):
         # Mismatches: thread 1, [12, 108], is 12 + 12 = 24 s with either session; thread 2, [22, 98], 22 + 22 = 44.
         # Taking every pair in order at once would give the first session both.
         sessions = [sess4("9901-900001", cwd="/w"), sess4("9902-900002", cwd="/w")]
-        files = {"a": [meta4(1, source="cli", cwd="/w")] + turn4("x", 12, 108),
-                 "b": [meta4(2, source="cli", cwd="/w")] + turn4("y", 22, 98)}
+        files = {
+            "a": [meta4(1, source="cli", cwd="/w")] + turn4("x", 12, 108),
+            "b": [meta4(2, source="cli", cwd="/w")] + turn4("y", 22, 98),
+        }
         by = by_session(self.built(sessions, files))
         self.threads(by["9901-900001"], 1)
         self.threads(by["9902-900002"], 2)
@@ -3029,8 +3307,9 @@ class CodexCompressed(Built4):
         # file of another name is not counted. The folder is given twice, and each file is counted once.
         path, folder = self.lay([sess4(SHARED, shared=True)], {"a": [meta4(1)] + turn4("x", 12, 38)})
         for n in (2, 3):
-            made = rollout4(folder if n == 2 else os.path.join(folder, "older"), "z%d" % n,
-                            [meta4(n)] + turn4("turn%d" % n, 12, 38))
+            made = rollout4(
+                folder if n == 2 else os.path.join(folder, "older"), "z%d" % n, [meta4(n)] + turn4("turn%d" % n, 12, 38)
+            )
             os.rename(made, made + ".zst")
         with open(os.path.join(folder, "other.json.zst"), "w") as f:
             f.write("Not a rollout file\n")
@@ -3124,23 +3403,29 @@ class CodexWhereItGoes(Built4):
     def test_the_mismatch_counts_main_turns_alone(self):
         # Life 0 to 100 s. Thread 1, [20, 80]: 20 + 20 = 40 s. Thread 2's own turn, [30, 70]: 60 s; with its
         # subagent's, [2, 98], counted it would be 4 s, or 32 s with one end of it alone.
-        files = {"a": [meta4(1, source="exec", cwd="/w")] + turn4("x", 20, 80),
-                 "b": [meta4(2, source="exec", cwd="/w")] + turn4("y", 30, 70),
-                 "c": [meta4(3, parent=2, cwd="/w")] + turn4("z", 2, 98)}
+        files = {
+            "a": [meta4(1, source="exec", cwd="/w")] + turn4("x", 20, 80),
+            "b": [meta4(2, source="exec", cwd="/w")] + turn4("y", 30, 70),
+            "c": [meta4(3, parent=2, cwd="/w")] + turn4("z", 2, 98),
+        }
         j = self.built([sess4("9901-900001", 0, 100, "/w")], files)
         self.threads(j["sessions"][0], 1)
         self.assertEqual(j["notes"]["codex_threads_unjoined"], [cx(2), cx(3)])
 
     def test_a_trailing_slash_on_a_sessions_folder_is_still_an_exact_folder(self):
         # Thread 2, in a worktree, has the smaller mismatch (4 s against 24), but thread 1 has the folder itself.
-        files = {"a": [meta4(1, source="exec", cwd="/w")] + turn4("x", 12, 88),
-                 "b": [meta4(2, source="exec", cwd="/w/.claude/worktrees/one")] + turn4("y", 2, 98)}
+        files = {
+            "a": [meta4(1, source="exec", cwd="/w")] + turn4("x", 12, 88),
+            "b": [meta4(2, source="exec", cwd="/w/.claude/worktrees/one")] + turn4("y", 2, 98),
+        }
         j = self.built([sess4("9901-900001", 0, 100, "/w/")], files)
         self.threads(j["sessions"][0], 1)
 
     def test_shared_on_a_line_that_is_not_codexs_marks_nothing(self):
-        sessions = [sess4("9901-900001", cwd="/w", agent="claude", shared=True),
-                    sess4("9902-900002", cwd="/w", agent=None, shared=True)]
+        sessions = [
+            sess4("9901-900001", cwd="/w", agent="claude", shared=True),
+            sess4("9902-900002", cwd="/w", agent=None, shared=True),
+        ]
         j = self.built(sessions, {"a": [meta4(1, cwd="/w")] + turn4("x", 12, 48)})
         self.assertEqual([(s["agent"], s["shared"]) for s in j["sessions"]], [("claude", False), ("claude", False)])
         self.assertEqual(j["notes"]["codex_threads_unjoined"], [cx(1)])
@@ -3148,9 +3433,13 @@ class CodexWhereItGoes(Built4):
     def test_a_parent_circle_has_a_missing_main(self):
         # Threads 1 and 2 each name the other as parent. Both are subagents whose main thread is not there, so their
         # work is the shared session's. That the two are one family does not show in any output.
-        j = self.built([sess4(SHARED, shared=True), sess4("9901-900001", cwd="/w")],
-                       {"a": [meta4(1, parent=2, cwd="/w")] + turn4("x", 12, 48),
-                        "b": [meta4(2, parent=1, cwd="/w")] + turn4("y", 22, 38)})
+        j = self.built(
+            [sess4(SHARED, shared=True), sess4("9901-900001", cwd="/w")],
+            {
+                "a": [meta4(1, parent=2, cwd="/w")] + turn4("x", 12, 48),
+                "b": [meta4(2, parent=1, cwd="/w")] + turn4("y", 22, 38),
+            },
+        )
         by = by_session(j)
         self.threads(by[SHARED], 1, 2)
         self.assertEqual(by[SHARED]["subagents"], 2)
@@ -3170,14 +3459,18 @@ class CodexWhereItGoes(Built4):
 
     def test_a_subagents_folder_counts_for_its_family(self):
         # The main thread ran in another folder; its subagent worked in the session's.
-        files = {"a": [meta4(1, source="exec", cwd="/elsewhere")] + turn4("x", 12, 48),
-                 "b": [meta4(2, parent=1, cwd="/w")] + turn4("y", 22, 38)}
+        files = {
+            "a": [meta4(1, source="exec", cwd="/elsewhere")] + turn4("x", 12, 48),
+            "b": [meta4(2, parent=1, cwd="/w")] + turn4("y", 22, 38),
+        }
         j = self.built([sess4("9901-900001", 0, 60, "/w")], files)
         self.threads(j["sessions"][0], 1, 2)
 
     def test_two_files_of_one_thread_keep_both_folders(self):
-        files = {"a": [meta4(1, source="exec", cwd="/w")] + turn4("x", 12, 48),
-                 "b": [meta4(1, source="exec", cwd="/v")] + turn4("y", 62, 88)}
+        files = {
+            "a": [meta4(1, source="exec", cwd="/w")] + turn4("x", 12, 48),
+            "b": [meta4(1, source="exec", cwd="/v")] + turn4("y", 62, 88),
+        }
         for cwd in ("/w", "/v"):
             j = self.built([sess4("9901-900001", cwd=cwd)], files)
             self.assertEqual(j["sessions"][0]["threads"], [cx(1)], "the session in " + cwd)
@@ -3185,9 +3478,11 @@ class CodexWhereItGoes(Built4):
     def test_codex_parent_missing_holds_no_main_thread(self):
         # Thread 2's parent has no file, but the main thread its session_id names has one. Thread 3 is a main thread
         # whose session_id names one that has none.
-        files = {"a": [meta4(1)] + turn4("x", 12, 48),
-                 "b": [meta4(2, parent=99, main=1)] + turn4("y", 22, 38),
-                 "c": [meta4(3, main=98)] + turn4("z", 22, 38)}
+        files = {
+            "a": [meta4(1)] + turn4("x", 12, 48),
+            "b": [meta4(2, parent=99, main=1)] + turn4("y", 22, 38),
+            "c": [meta4(3, main=98)] + turn4("z", 22, 38),
+        }
         j = self.built([sess4(SHARED, shared=True)], files)
         self.threads(j["sessions"][0], 1, 2, 3)
         self.notes4(j)
@@ -3264,8 +3559,12 @@ class CodexFilesOnDisk(Built4):
         path, folder = self.one_thread()
         os.mkfifo(os.path.join(folder, "rollout-pipe.jsonl"))
         try:
-            p = subprocess.run([sys.executable, SCRIPT, path, trans("codex-none"), "--codex", folder, "--json"],
-                               capture_output=True, text=True, timeout=20)
+            p = subprocess.run(
+                [sys.executable, SCRIPT, path, trans("codex-none"), "--codex", folder, "--json"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
         except subprocess.TimeoutExpired:
             self.fail("No end after 20 s: the pipe was opened")
         self.assertEqual(p.returncode, 0, p.stderr[-2000:])
@@ -3290,8 +3589,11 @@ class CodexSamplerNumber(Base4):
 
     def test_04_is_version_4_and_03_is_not(self):
         path = os.path.join(self.temp(), "built4.jsonl")
-        for sampler, four in (("agentspace-sample 04", True), ("agentspace-sample 03", False),
-                              ("agentspace-sample 003", False)):
+        for sampler, four in (
+            ("agentspace-sample 04", True),
+            ("agentspace-sample 03", False),
+            ("agentspace-sample 003", False),
+        ):
             record4(path, [sess4(SHARED, shared=True)], sampler=sampler)
             row = read4("codex-one", record=path)["sessions"][0]
             self.assertEqual("agent" in row, four, sampler)
@@ -3308,12 +3610,16 @@ class BeforeVersion4(unittest.TestCase):
         self.assertEqual(len(runs), 90)  # 45 records, two formats
         differ = []
         for _program, form, record, folder, code, out, err in runs:
-            p = subprocess.run([sys.executable, os.path.abspath(SCRIPT), record, folder]
-                               + (["--json"] if form == "json" else []),
-                               capture_output=True, timeout=60, cwd=os.path.dirname(MANIFEST))
+            p = subprocess.run(
+                [sys.executable, os.path.abspath(SCRIPT), record, folder] + (["--json"] if form == "json" else []),
+                capture_output=True,
+                timeout=60,
+                cwd=os.path.dirname(MANIFEST),
+            )
             # Windows ends a line of stderr with \r\n.
-            got = (str(p.returncode),) + tuple(hashlib.sha256(out_bytes.replace(b"\r\n", b"\n")).hexdigest()
-                                               for out_bytes in (p.stdout, p.stderr))
+            got = (str(p.returncode),) + tuple(
+                hashlib.sha256(out_bytes.replace(b"\r\n", b"\n")).hexdigest() for out_bytes in (p.stdout, p.stderr)
+            )
             what = [name for name, a, b in zip(("exit", "stdout", "stderr"), got, (code, out, err)) if a != b]
             if what:
                 differ.append("%s (%s): %s" % (record, form, ", ".join(what)))

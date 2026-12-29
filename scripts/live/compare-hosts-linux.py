@@ -37,8 +37,10 @@ LOCALSWIM = "/usr/local/lib/localswim/localswim"
 UNIT_TYPES = "service,timer,socket,path,target,mount,swap,automount"
 # Files that hold something of the host's own, which the list permits to differ. What is left without it is compared too,
 # as `rest`, so that another change in the file is still seen.
-OWN_PART = {"/etc/netplan/50-cloud-init.yaml":  # A MAC address.
-            re.compile(rb"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])")}
+OWN_PART = {
+    "/etc/netplan/50-cloud-init.yaml":  # A MAC address.
+    re.compile(rb"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])")
+}
 
 
 class Failed(Exception):
@@ -90,7 +92,9 @@ class Host:
         name = socket.gethostname() if name is None else name
         short = name.split(".")[0]
         if short:
-            self.swaps.append((r"(?<![A-Za-z0-9-])" + re.escape(short) + r"(?:\.[a-z0-9-]+)*(?![A-Za-z0-9-])", "<host>"))
+            self.swaps.append(
+                (r"(?<![A-Za-z0-9-])" + re.escape(short) + r"(?:\.[a-z0-9-]+)*(?![A-Za-z0-9-])", "<host>")
+            )
         address = re.fullmatch(r"ip-(\d+)-(\d+)-(\d+)-(\d+)", short)
         if address:
             self.swaps.append((r"(?<![\d.])" + r"\.".join(address.groups()) + r"(?![\d])", "<host>"))
@@ -128,8 +132,14 @@ class Host:
         """The program's output. It is ended when it outlasts its limit, by subprocess.run, which started it."""
         name = os.path.basename(argv[0])
         try:
-            done = subprocess.run(argv, capture_output=True, stdin=subprocess.DEVNULL, timeout=min(30, self.left()), cwd=cwd,
-                                  env={**os.environ, "LC_ALL": "C", "SYSTEMD_COLORS": "0", "RUSTUP_AUTO_INSTALL": "0"})
+            done = subprocess.run(
+                argv,
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=min(30, self.left()),
+                cwd=cwd,
+                env={**os.environ, "LC_ALL": "C", "SYSTEMD_COLORS": "0", "RUSTUP_AUTO_INSTALL": "0"},
+            )
         except FileNotFoundError:
             raise Failed(f"There is no {name}") from None
         except subprocess.TimeoutExpired:
@@ -155,14 +165,18 @@ class Host:
             text = self.read(path)
         except FileNotFoundError:
             return []
-        return [self.normal(" ".join(line.split())) for line in text.splitlines()
-                if line.strip() and not line.strip().startswith("#")]
+        return [
+            self.normal(" ".join(line.split()))
+            for line in text.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
 
     def names(self, pattern):
-        return sorted(p[len(self.top):] for p in glob.glob(self.at(pattern)))
+        return sorted(p[len(self.top) :] for p in glob.glob(self.at(pattern)))
 
 
 # ---- Files ------------------------------------------------------------------------------------------------------------
+
 
 def owner_of(number, lookup):
     try:
@@ -197,8 +211,11 @@ def entry(host, path):
         info = os.lstat(host.at(path))
     except OSError:
         return {"state": "unreadable"}
-    fields = {"owner": owner_of(info.st_uid, pwd.getpwuid), "group": owner_of(info.st_gid, grp.getgrgid),
-              "mode": format(stat.S_IMODE(info.st_mode), "04o")}
+    fields = {
+        "owner": owner_of(info.st_uid, pwd.getpwuid),
+        "group": owner_of(info.st_gid, grp.getgrgid),
+        "mode": format(stat.S_IMODE(info.st_mode), "04o"),
+    }
     if stat.S_ISLNK(info.st_mode):
         fields["type"] = "link"
         try:
@@ -236,7 +253,7 @@ def package_paths(host):
     """Which package each path under the walked folders came in, by dpkg's own lists."""
     owners = {}
     for listed in host.names("/var/lib/dpkg/info/*.list"):
-        name = "packages:" + plain(os.path.basename(listed)[:-len(".list")])
+        name = "packages:" + plain(os.path.basename(listed)[: -len(".list")])
         for line in host.read(listed).splitlines():
             if line.startswith(("/etc/", "/usr/local/", "/opt/")):
                 owners[line] = name
@@ -245,7 +262,9 @@ def package_paths(host):
 
 def snap_of(path):
     base = os.path.basename(path).replace("\\x2d", "-")
-    found = re.fullmatch(r"snap-(.+)-\d+\.mount", base) or re.fullmatch(r"snap\.([^.]+)\..+\.(?:service|timer|socket)", base)
+    found = re.fullmatch(r"snap-(.+)-\d+\.mount", base) or re.fullmatch(
+        r"snap\.([^.]+)\..+\.(?:service|timer|socket)", base
+    )
     return "snaps:" + found[1] if found else None
 
 
@@ -279,6 +298,7 @@ def files(host):
 
 # ---- Packages and tools -----------------------------------------------------------------------------------------------
 
+
 def installed(host):
     out = host.run(["/usr/bin/dpkg-query", "-W", "-f", "${binary:Package}\t${Version}\t${db:Status-Abbrev}\n"])
     return [line.split("\t") for line in out.splitlines() if line.count("\t") == 2]
@@ -295,7 +315,9 @@ def marks(host):
         fields = dict(line.split(": ", 1) for line in stanza.splitlines() if ": " in line)
         if fields.get("Auto-Installed") == "1":
             automatic.add((fields.get("Package"), fields.get("Architecture")))
-    out = host.run(["/usr/bin/dpkg-query", "-W", "-f", "${binary:Package}\t${Package}\t${Architecture}\t${db:Status-Abbrev}\n"])
+    out = host.run(
+        ["/usr/bin/dpkg-query", "-W", "-f", "${binary:Package}\t${Package}\t${Architecture}\t${db:Status-Abbrev}\n"]
+    )
     rows = []
     for line in out.splitlines():
         binary, name, arch, status = line.split("\t")
@@ -336,8 +358,15 @@ def asked(host, program):
     """`<program> --version` as the user whose program it is."""
     argv = [host.at(program), "--version"]
     if os.geteuid() == 0:
-        argv = ["/usr/sbin/runuser", "-u", "ubuntu", "--", "/usr/bin/env", "HOME=" + host.home,
-                "RUSTUP_AUTO_INSTALL=0"] + argv
+        argv = [
+            "/usr/sbin/runuser",
+            "-u",
+            "ubuntu",
+            "--",
+            "/usr/bin/env",
+            "HOME=" + host.home,
+            "RUSTUP_AUTO_INSTALL=0",
+        ] + argv
     out = host.run(argv).strip().splitlines()
     return {"version": plain(out[0])} if out else {"state": "unreadable"}
 
@@ -380,7 +409,7 @@ def tools(host):
         if found:
             modules = f"{fnm}/node-versions/v{found[1]}/installation/lib/node_modules"
             for path in host.names(modules + "/*/package.json") + host.names(modules + "/@*/*/package.json"):
-                name = path[len(modules) + 1:-len("/package.json")]
+                name = path[len(modules) + 1 : -len("/package.json")]
                 try:
                     rows.append((f"npm {name}", {"version": plain(str(json.loads(host.read(path))["version"]))}))
                 except (OSError, ValueError, KeyError):
@@ -404,7 +433,9 @@ def tools(host):
         name = re.sub(r"-(?:x86_64|aarch64)-.*$", "", os.path.basename(path))
         try:
             rows.append((f"rust {name}", {"version": plain(rustc_version(host, path))}))
-            components = sorted(re.sub(r"-(?:x86_64|aarch64)-.*$", "", c) for c in host.lines(path + "/lib/rustlib/components"))
+            components = sorted(
+                re.sub(r"-(?:x86_64|aarch64)-.*$", "", c) for c in host.lines(path + "/lib/rustlib/components")
+            )
             rows.append((f"rust {name} components", {"list": " ".join(components)}))
         except OSError:
             rows.append((f"rust {name}", {"state": "unreadable"}))
@@ -428,7 +459,9 @@ def version_or_unreadable(host, program):
 
 def rustc_version(host, toolchain):
     """From the toolchain's own manifest, so that no program of the toolchain is run as root."""
-    with open(host.at(toolchain + "/lib/rustlib/multirust-channel-manifest.toml"), encoding="utf-8", errors="replace") as handle:
+    with open(
+        host.at(toolchain + "/lib/rustlib/multirust-channel-manifest.toml"), encoding="utf-8", errors="replace"
+    ) as handle:
         inside = False
         for line in handle:
             if line.startswith("["):
@@ -439,6 +472,7 @@ def rustc_version(host, toolchain):
 
 
 # ---- Services, users and settings -------------------------------------------------------------------------------------
+
 
 def systemctl(host, *args, ok=(0,)):
     return host.run(["/usr/bin/systemctl", *args, "--no-pager", "--no-legend"], ok)
@@ -502,8 +536,19 @@ def users(host):
     passwords = logins(host)
     for line in host.lines("/etc/passwd"):
         name, _, uid, gid, about, home, shell = line.split(":")
-        rows.append((name, {"uid": uid, "gid": gid, "about": about, "home": home, "shell": shell,
-                            "login": passwords.get(name, "no entry")}))
+        rows.append(
+            (
+                name,
+                {
+                    "uid": uid,
+                    "gid": gid,
+                    "about": about,
+                    "home": home,
+                    "shell": shell,
+                    "login": passwords.get(name, "no entry"),
+                },
+            )
+        )
     return rows
 
 
@@ -529,8 +574,14 @@ def sshd(host):
 
 
 def sysctl(host):
-    keys = {"vm.swappiness", "vm.overcommit_memory", "kernel.apparmor_restrict_unprivileged_userns",
-            "kernel.unprivileged_userns_clone", "user.max_user_namespaces", "fs.inotify.max_user_watches"}
+    keys = {
+        "vm.swappiness",
+        "vm.overcommit_memory",
+        "kernel.apparmor_restrict_unprivileged_userns",
+        "kernel.unprivileged_userns_clone",
+        "user.max_user_namespaces",
+        "fs.inotify.max_user_watches",
+    }
     for path in ["/etc/sysctl.conf"] + host.names("/etc/sysctl.d/*.conf"):
         for line in host.lines(path):
             if "=" in line and "*" not in line.split("=")[0]:
@@ -560,8 +611,12 @@ def swap(host):
 
 def entry_without_hash(host, path):
     info = os.lstat(host.at(path))
-    return {"owner": owner_of(info.st_uid, pwd.getpwuid), "group": owner_of(info.st_gid, grp.getgrgid),
-            "mode": format(stat.S_IMODE(info.st_mode), "04o"), "size": str(info.st_size)}
+    return {
+        "owner": owner_of(info.st_uid, pwd.getpwuid),
+        "group": owner_of(info.st_gid, grp.getgrgid),
+        "mode": format(stat.S_IMODE(info.st_mode), "04o"),
+        "size": str(info.st_size),
+    }
 
 
 def fstab(host):
@@ -587,7 +642,9 @@ def path_rows(host):
 
 
 def locale(host):
-    rows = [("time zone", {"value": os.path.realpath(host.at("/etc/localtime")).partition("zoneinfo/")[2] or "unknown"})]
+    rows = [
+        ("time zone", {"value": os.path.realpath(host.at("/etc/localtime")).partition("zoneinfo/")[2] or "unknown"})
+    ]
     rows += [("/etc/timezone", {"value": " ".join(host.lines("/etc/timezone")) or "not there"})]
     for path in ("/etc/default/locale", "/etc/locale.conf"):
         for line in host.lines(path):
@@ -622,7 +679,7 @@ def kernel(host):
 
 def disk(host):
     info = os.statvfs(host.at("/"))
-    return [("root file system", {"gib": str(round(info.f_blocks * info.f_frsize / 2 ** 30))})]
+    return [("root file system", {"gib": str(round(info.f_blocks * info.f_frsize / 2**30))})]
 
 
 def cron(host):
@@ -634,10 +691,29 @@ def cron(host):
     return rows or [("(none)", {"count": "0"})]
 
 
-SECTIONS = [("packages", packages), ("marks", marks), ("apt-sources", apt_sources), ("snaps", snaps), ("tools", tools),
-            ("files", files), ("units", units), ("running", running), ("timers", timers), ("users", users),
-            ("groups", groups), ("sshd", sshd), ("sysctl", sysctl), ("swap", swap), ("fstab", fstab), ("path", path_rows),
-            ("locale", locale), ("updates", updates), ("kernel", kernel), ("disk", disk), ("cron", cron)]
+SECTIONS = [
+    ("packages", packages),
+    ("marks", marks),
+    ("apt-sources", apt_sources),
+    ("snaps", snaps),
+    ("tools", tools),
+    ("files", files),
+    ("units", units),
+    ("running", running),
+    ("timers", timers),
+    ("users", users),
+    ("groups", groups),
+    ("sshd", sshd),
+    ("sysctl", sysctl),
+    ("swap", swap),
+    ("fstab", fstab),
+    ("path", path_rows),
+    ("locale", locale),
+    ("updates", updates),
+    ("kernel", kernel),
+    ("disk", disk),
+    ("cron", cron),
+]
 
 
 def document(host, system, sections=None):

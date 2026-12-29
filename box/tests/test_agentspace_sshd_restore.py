@@ -48,17 +48,16 @@ PUB, CA, LOGINS = "agentspace_ca.pub", "50-agentspace-ca.conf", "51-agentspace-l
 NAMES = (PUB, CA, LOGINS)
 CALL_T = ("sshd", "-t")
 CALL_RESTART = ("systemctl", "reload-or-restart", "ssh.service")
-NO_KEPT = ("agentspace-sshd-restore: no sshd files are kept in /var/lib/agentspace/sshd-previous; "
-           "nothing was changed")
+NO_KEPT = "agentspace-sshd-restore: no sshd files are kept in /var/lib/agentspace/sshd-previous; nothing was changed"
 NOT_ROOT = "agentspace-sshd-restore: run it as root, through Run Command or sudo"
-T_REJECTED = ("agentspace-sshd-restore: sshd -t rejected the kept sshd files; put back the files that "
-              "were there and did not reload ssh.service")
-RESTORED = ("Restored: the sshd files from before the last install that changed them; ssh.service "
-            "reloaded")
+T_REJECTED = (
+    "agentspace-sshd-restore: sshd -t rejected the kept sshd files; put back the files that "
+    "were there and did not reload ssh.service"
+)
+RESTORED = "Restored: the sshd files from before the last install that changed them; ssh.service reloaded"
 
 
-NOT_WHOLE = ("agentspace-sshd-restore: the kept set is not whole; what it holds is in place and "
-             "ssh.service reloaded")
+NOT_WHOLE = "agentspace-sshd-restore: the kept set is not whole; what it holds is in place and ssh.service reloaded"
 
 
 def says_nothing_of(name):
@@ -94,8 +93,9 @@ class RestoreBase(unittest.TestCase):
 
     def setUp(self):
         if os.geteuid() == 0:
-            self.skipTest("MUST NOT run as root: a program that left the seam would reach the real "
-                          "sshd files and ssh.service")
+            self.skipTest(
+                "MUST NOT run as root: a program that left the seam would reach the real sshd files and ssh.service"
+            )
         self.root = tempfile.mkdtemp(prefix="sshd-restore-test-")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.stubs = os.path.join(self.root, "stubs")
@@ -163,8 +163,9 @@ class RestoreBase(unittest.TestCase):
             for f in fs:
                 p = os.path.join(d, f)
                 s = os.lstat(p)
-                rows.append((os.path.relpath(p, folder), stat.S_IMODE(s.st_mode), s.st_ino,
-                             s.st_mtime_ns, self.read(p)))
+                rows.append(
+                    (os.path.relpath(p, folder), stat.S_IMODE(s.st_mode), s.st_ino, s.st_mtime_ns, self.read(p))
+                )
         return sorted(rows)
 
     def age_kept(self):
@@ -187,8 +188,15 @@ class RestoreBase(unittest.TestCase):
         }
         if seam:
             env["AGENTSPACE_SSHD_ROOT"] = self.sroot
-        r = subprocess.run(["bash", PROGRAM], env=env, cwd=self.cwd, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            ["bash", PROGRAM],
+            env=env,
+            cwd=self.cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
 
@@ -269,8 +277,9 @@ class RestoreKept(RestoreBase):
         shutil.rmtree(self.kept)
         self.put_kept({}, absent=[CA])
         code, out, err = self.run_program()
-        self.assertEqual((code, out, err.splitlines()),
-                         (1, "", [says_nothing_of(PUB), says_nothing_of(LOGINS), NOT_WHOLE]))
+        self.assertEqual(
+            (code, out, err.splitlines()), (1, "", [says_nothing_of(PUB), says_nothing_of(LOGINS), NOT_WHOLE])
+        )
         self.assertIsNone(self.files()[CA])
 
     def test_a_kept_file_that_is_empty_is_named_and_not_put_back(self):
@@ -296,13 +305,19 @@ class RestoreKept(RestoreBase):
     def test_no_file_of_the_root_is_new_beside_the_three_and_the_kept_set(self):
         # A saved copy of the current files is gone with the run.
         self.run_program()
-        found = sorted(os.path.relpath(os.path.join(d, f), self.sroot)
-                       for d, _, fs in os.walk(self.sroot) for f in fs)
-        self.assertEqual(found, sorted([
-            os.path.join("etc", "ssh", PUB), os.path.join("etc", "ssh", "sshd_config.d", CA),
-            os.path.join("var", "lib", "agentspace", "sshd-previous", PUB),
-            os.path.join("var", "lib", "agentspace", "sshd-previous", CA),
-            os.path.join("var", "lib", "agentspace", "sshd-previous", "absent")]))
+        found = sorted(os.path.relpath(os.path.join(d, f), self.sroot) for d, _, fs in os.walk(self.sroot) for f in fs)
+        self.assertEqual(
+            found,
+            sorted(
+                [
+                    os.path.join("etc", "ssh", PUB),
+                    os.path.join("etc", "ssh", "sshd_config.d", CA),
+                    os.path.join("var", "lib", "agentspace", "sshd-previous", PUB),
+                    os.path.join("var", "lib", "agentspace", "sshd-previous", CA),
+                    os.path.join("var", "lib", "agentspace", "sshd-previous", "absent"),
+                ]
+            ),
+        )
 
 
 class RestoreNoKeptSet(RestoreBase):

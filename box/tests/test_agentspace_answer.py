@@ -41,8 +41,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM = os.path.normpath(os.path.join(HERE, os.pardir, "system"))
-PROGRAM = os.path.abspath(os.environ.get("AGENTSPACE_ANSWER_PROGRAM",
-                                         os.path.join(SYSTEM, "agentspace-answer")))
+PROGRAM = os.path.abspath(os.environ.get("AGENTSPACE_ANSWER_PROGRAM", os.path.join(SYSTEM, "agentspace-answer")))
 SECONDS = "AGENTSPACE_ANSWER_SECONDS"
 
 # Made-up values.
@@ -59,7 +58,7 @@ NOT_RESUMED = "Warning: message was queued, but could not resume thread %s: no r
 
 # Runs the program with the safety guard. Its arguments are the log, the case's folder, the home the
 # password database is to name, and the program. See the safety rules at the top.
-GUARD = r'''
+GUARD = r"""
 import json, os, pwd, runpy, shutil, sys
 log, root, home, program = sys.argv[1:5]
 sys.argv = [program] + sys.argv[5:]
@@ -118,10 +117,10 @@ for closed in json.loads(os.environ.pop("GUARD_CLOSES", "[]")):
     setattr(sys, name, None)
     setattr(sys, "__%s__" % name, None)
 runpy.run_path(program, run_name="__main__")
-'''
+"""
 
 # The stand-in codex. TAG names which one it is, and BOX is the case's folder of records.
-STANDIN = r'''#!/usr/bin/python3 -I
+STANDIN = r"""#!/usr/bin/python3 -I
 import base64, json, os, signal, stat, sys, time
 TAG, BOX = @TAG@, @BOX@
 if sys.argv[1:] == ["--standin-check"]:
@@ -178,7 +177,7 @@ if conf.get("signal"):
     os.kill(os.getpid(), conf["signal"])
     time.sleep(10)
 sys.exit(conf.get("code", 0))
-'''
+"""
 
 
 def running(pid):
@@ -207,7 +206,8 @@ class Base(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.addCleanup(self.none_left)
         self.home, self.pwhome, self.tmp, self.work, self.box, self.p1, self.p2 = (
-            os.path.join(self.root, n) for n in ("home dir", "pwhome", "tmp", "work", "box", "p1", "p2"))
+            os.path.join(self.root, n) for n in ("home dir", "pwhome", "tmp", "work", "box", "p1", "p2")
+        )
         for d in (self.home, self.pwhome, self.tmp, self.work, self.box, self.p1, self.p2):
             os.mkdir(d)
         self.in_work = []  # What a case itself puts into the working folder.
@@ -285,8 +285,15 @@ class Base(unittest.TestCase):
         self.runs += 1
         log = os.path.join(self.root, "log%d" % self.runs)
         command = [sys.executable, "-I", "-B", "-c", GUARD, log, self.root, self.pwhome, PROGRAM]
-        process = subprocess.Popen(command + list(args), env=env, cwd=self.work, stdin=subprocess.PIPE,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        process = subprocess.Popen(
+            command + list(args),
+            env=env,
+            cwd=self.work,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
         process.log = log
         return process
 
@@ -305,8 +312,9 @@ class Base(unittest.TestCase):
         if os.path.exists(process.log):
             with open(process.log) as fh:
                 events = [json.loads(line) for line in fh]
-        result = Result(process.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"),
-                        elapsed, events)
+        result = Result(
+            process.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), elapsed, events
+        )
         for stream, text in (("stdout", result.out), ("stderr", result.err)):
             self.assertFalse("Traceback" in text, "A traceback on %s" % stream)
             self.assertFalse(THREAD in text.lower(), "The thread on %s" % stream)
@@ -352,8 +360,9 @@ class Base(unittest.TestCase):
     def assert_line(self, r, code):
         self.assertEqual(r.code, code, "The exit code")
         self.assertEqual(r.out, "", "Nothing on stdout")
-        self.assertTrue(r.err.endswith("\n") and r.err.count("\n") == 1,
-                        "One line on stderr, not %d" % r.err.count("\n"))
+        self.assertTrue(
+            r.err.endswith("\n") and r.err.count("\n") == 1, "One line on stderr, not %d" % r.err.count("\n")
+        )
         self.assertTrue(r.err.startswith("agentspace-answer: "), "The line names the program")
 
 
@@ -362,17 +371,24 @@ class Harness(Base):
         # Proves the guard itself.
         probe = os.path.join(self.root, "probe.py")
         with open(probe, "w") as fh:
-            fh.write("import os, pwd, signal, subprocess\n"
-                     "print(os.path.basename(pwd.getpwuid(os.getuid()).pw_dir))\n"
-                     "print(os.path.basename(os.path.expanduser('~')))\n"
-                     "for go in (lambda: subprocess.run(['/bin/true']),\n"
-                     "           lambda: subprocess.run('true', shell=True),\n"
-                     "           lambda: os.system('true'),\n"
-                     "           lambda: os.kill(1, 0)):\n"
-                     "    try:\n        go()\n    except OSError as e:\n        print(e)\n")
+            fh.write(
+                "import os, pwd, signal, subprocess\n"
+                "print(os.path.basename(pwd.getpwuid(os.getuid()).pw_dir))\n"
+                "print(os.path.basename(os.path.expanduser('~')))\n"
+                "for go in (lambda: subprocess.run(['/bin/true']),\n"
+                "           lambda: subprocess.run('true', shell=True),\n"
+                "           lambda: os.system('true'),\n"
+                "           lambda: os.kill(1, 0)):\n"
+                "    try:\n        go()\n    except OSError as e:\n        print(e)\n"
+            )
         log = os.path.join(self.root, "probe.log")
-        r = subprocess.run([sys.executable, "-I", "-B", "-c", GUARD, log, self.root, self.pwhome, probe], env={},
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        r = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", GUARD, log, self.root, self.pwhome, probe],
+            env={},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
         self.assertEqual(r.stdout.decode().split(), ["pwhome", "pwhome", "guard", "guard", "guard", "guard"])
 
 
@@ -406,11 +422,28 @@ class Usage(Base):
         # Plants: a name passed to codex, a check that lets a newline through, help found inside a
         # value, a second argument ignored, and the value put in the message.
         cases = [
-            [], ["VALUEMARKER-session"], [""], ["--helpVALUEMARKER"], ["-hVALUEMARKER"],
-            ["VALUEMARKER --help"], ["--last"], [THREAD + "\n"], [" " + THREAD], [THREAD + " "],
-            [THREAD + "0"], ["0" + THREAD], ["{%s}" % THREAD], ["urn:uuid:" + THREAD], [THREAD.replace("-", "")],
-            [THREAD.replace("a", "g")], [THREAD, "VALUEMARKER"], [THREAD, "--help"], ["--help", THREAD],
-            ["--thread", THREAD], [THREAD, THREAD], [OTHER.replace("-", "_")],
+            [],
+            ["VALUEMARKER-session"],
+            [""],
+            ["--helpVALUEMARKER"],
+            ["-hVALUEMARKER"],
+            ["VALUEMARKER --help"],
+            ["--last"],
+            [THREAD + "\n"],
+            [" " + THREAD],
+            [THREAD + " "],
+            [THREAD + "0"],
+            ["0" + THREAD],
+            ["{%s}" % THREAD],
+            ["urn:uuid:" + THREAD],
+            [THREAD.replace("-", "")],
+            [THREAD.replace("a", "g")],
+            [THREAD, "VALUEMARKER"],
+            [THREAD, "--help"],
+            ["--help", THREAD],
+            ["--thread", THREAD],
+            [THREAD, THREAD],
+            [OTHER.replace("-", "_")],
         ]
         for number, args in enumerate(cases):
             with self.subTest(number=number):
@@ -643,7 +676,6 @@ class Call(Base):
             self.assertTrue(info[name]["regular"], "std%s is not a file" % name)
             self.assertEqual(info[name]["links"], 0, "The number of names of the file behind std%s" % name)
 
-
     def test_closed_streams(self):
         # Plants: a sys.stdout of None written to. Codex's own three streams are what they always are.
         for closed, code in (([1], 0), ([1, 2], 0), ([0], 1), ([0, 1, 2], 1)):
@@ -655,8 +687,7 @@ class Call(Base):
                 self.assertEqual(self.ran(), [] if code else ["fnm"])
                 if not code:
                     info = self.info()
-                    self.assertEqual((info["stdin"], info["out"]["links"], info["err"]["links"]),
-                                     ("/dev/null", 0, 0))
+                    self.assertEqual((info["stdin"], info["out"]["links"], info["err"]["links"]), ("/dev/null", 0, 0))
 
 
 class Outcomes(Base):
@@ -670,8 +701,11 @@ class Outcomes(Base):
         return r
 
     def test_queued_and_resumed_on_either_stream(self):
-        for name, conf in (("stdout", {}), ("stderr", {"stdout": "", "stderr": QUEUED}),
-                           ("after other lines", {"stdout": "one\n" + QUEUED + "three\n", "stderr": "note\n"})):
+        for name, conf in (
+            ("stdout", {}),
+            ("stderr", {"stdout": "", "stderr": QUEUED}),
+            ("after other lines", {"stdout": "one\n" + QUEUED + "three\n", "stderr": "note\n"}),
+        ):
             with self.subTest(name):
                 r = self.run_codex(**conf)
                 self.assertEqual((r.code, r.out, r.err), (0, RESUMED, ""))
@@ -791,7 +825,7 @@ class Detail(Base):
         self.assert_line(r, 1)
         head = FAILED % code
         self.assertTrue(r.err.startswith(head), "The head of the line")
-        return r.err[len(head):-1]
+        return r.err[len(head) : -1]
 
     def test_every_uuid_is_replaced(self):
         # Plants: UUIDs not masked, the first alone masked, and lower case alone.

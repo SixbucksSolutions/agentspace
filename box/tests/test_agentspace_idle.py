@@ -194,8 +194,7 @@ class IdleCheckBase(unittest.TestCase):
         self.codex = os.path.join(self.root, "codex")
         os.mkdir(self.state)
         os.mkdir(self.stubs)
-        for name, body in (("ss", SS_STUB), ("pgrep", PGREP_STUB),
-                           ("systemctl", SYSTEMCTL_STUB)):
+        for name, body in (("ss", SS_STUB), ("pgrep", PGREP_STUB), ("systemctl", SYSTEMCTL_STUB)):
             p = os.path.join(self.stubs, name)
             with open(p, "w") as fh:
                 fh.write(body)
@@ -235,8 +234,7 @@ class IdleCheckBase(unittest.TestCase):
     def add_ss_dport(self, pid, comm="ssm-session-wor"):
         """One established connection to port 22, held by the process pid, as `ss -Htnp` prints it."""
         with open(os.path.join(self.stubs, "ss-dport"), "a") as fh:
-            fh.write('0 0 127.0.0.1:%d 127.0.0.1:22 users:(("%s",pid=%d,fd=9))\n'
-                     % (40000 + pid % 20000, comm, pid))
+            fh.write('0 0 127.0.0.1:%d 127.0.0.1:22 users:(("%s",pid=%d,fd=9))\n' % (40000 + pid % 20000, comm, pid))
 
     def add_child(self, parent, child):
         with open(os.path.join(self.stubs, "children"), "a") as fh:
@@ -250,10 +248,12 @@ class IdleCheckBase(unittest.TestCase):
             fh.write("%d\n" % secs)
         p = os.path.join(self.stubs, "date")
         with open(p, "w") as fh:
-            fh.write("#!/bin/bash\n"
-                     'd="$(dirname "$0")"\n'
-                     'case "$*" in *-d*) ;; *"+%%s") cat "$d/now"; exit 0 ;; esac\n'
-                     'exec "%s" "$@"\n' % real_date)
+            fh.write(
+                "#!/bin/bash\n"
+                'd="$(dirname "$0")"\n'
+                'case "$*" in *-d*) ;; *"+%%s") cat "$d/now"; exit 0 ;; esac\n'
+                'exec "%s" "$@"\n' % real_date
+            )
         os.chmod(p, 0o755)
         self.now = secs
 
@@ -287,8 +287,7 @@ class IdleCheckBase(unittest.TestCase):
         if text is None:
             body = '{"type":"user","message":"hello"}\n'
             if line_seconds_ago is not None:
-                body += ('{"type":"assistant","timestamp":"%s","uuid":"u1"}\n'
-                         % iso(self.now - line_seconds_ago))
+                body += '{"type":"assistant","timestamp":"%s","uuid":"u1"}\n' % iso(self.now - line_seconds_ago)
             text = body
         with open(path, "w") as fh:
             fh.write(text)
@@ -296,8 +295,7 @@ class IdleCheckBase(unittest.TestCase):
         os.utime(path, (t, t))
         return path
 
-    def add_rollout(self, relative, line_seconds_ago=None, file_seconds_ago=0, folder="sessions",
-                    text=None):
+    def add_rollout(self, relative, line_seconds_ago=None, file_seconds_ago=0, folder="sessions", text=None):
         """A made-up rollout file under the Codex folder's sessions (or `folder`): one line holding a
         time stamp `line_seconds_ago` seconds before now (no time when it is None), or `text` as
         given, whose file was last modified `file_seconds_ago` seconds before now."""
@@ -306,8 +304,9 @@ class IdleCheckBase(unittest.TestCase):
         if text is None:
             text = '{"type":"made_up_start","id":"made-up-thread"}\n'
             if line_seconds_ago is not None:
-                text += ('{"timestamp":"%s","type":"made_up_item","payload":{"id":"made-up-item"}}\n'
-                         % iso(self.now - line_seconds_ago))
+                text += '{"timestamp":"%s","type":"made_up_item","payload":{"id":"made-up-item"}}\n' % iso(
+                    self.now - line_seconds_ago
+                )
         with open(path, "w") as fh:
             fh.write(text)
         t = self.now - file_seconds_ago
@@ -372,9 +371,16 @@ class IdleCheckBase(unittest.TestCase):
         argv = [SCRIPT]
         if not os.access(SCRIPT, os.X_OK):
             argv = ["bash", SCRIPT]
-        r = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           text=True, timeout=60, cwd=self.root)
+        r = subprocess.run(
+            argv,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=60,
+            cwd=self.root,
+        )
         self.assertEqual(r.returncode, 0, "The script MUST exit 0: " + r.stdout)
         return r.returncode, r.stdout
 
@@ -398,16 +404,24 @@ class IdleCheckBase(unittest.TestCase):
             argv = ["bash", SCRIPT]
         if sigpipe_ignored:
             argv = ["/bin/bash", "-c", "trap '' PIPE; exec \"$@\"", "bash"] + argv
-        r = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           text=True, timeout=60, cwd=self.root)
+        r = subprocess.run(
+            argv,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=60,
+            cwd=self.root,
+        )
         self.assertEqual(r.returncode, 0, "The script MUST exit 0: " + r.stdout + r.stderr)
         return r.stdout, r.stderr
 
     def assertLine(self, out, prefix):
         """Assert that one line of the script's output starts with prefix."""
-        self.assertTrue(any(ln.startswith(prefix) for ln in out.splitlines()),
-                        "Expected a line starting %r in: %s" % (prefix, out))
+        self.assertTrue(
+            any(ln.startswith(prefix) for ln in out.splitlines()), "Expected a line starting %r in: %s" % (prefix, out)
+        )
 
     def baseline(self):
         """The first run, with no state: it starts this boot's window (the first check's time)."""
@@ -420,8 +434,9 @@ class IdleCheckBase(unittest.TestCase):
 
     def expected_clock(self, secs):
         env = {"PATH": SAFE_PATH, "TZ": self.tz, "LC_ALL": "C"}
-        r = subprocess.run(["date", "-d", "@%d" % secs, "+%-I:%M%P"], env=env,
-                           stdout=subprocess.PIPE, text=True, check=True)
+        r = subprocess.run(
+            ["date", "-d", "@%d" % secs, "+%-I:%M%P"], env=env, stdout=subprocess.PIPE, text=True, check=True
+        )
         return r.stdout.strip()
 
     def stale(self):
@@ -442,8 +457,7 @@ class HorizonRule(IdleCheckBase):
         h = self.set_horizon(-25)  # Horizon 25 minutes ago; grace 15.
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
-        want = ("Past lease horizon %s plus 15 min with no session; powering off"
-                % self.expected_clock(h))
+        want = "Past lease horizon %s plus 15 min with no session; powering off" % self.expected_clock(h)
         self.assertIn(want, out)
 
     def test_horizon_message_uses_the_grace_from_idle_conf(self):
@@ -453,8 +467,7 @@ class HorizonRule(IdleCheckBase):
         h = self.set_horizon(-12)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
-        want = ("Past lease horizon %s plus 7 min with no session; powering off"
-                % self.expected_clock(h))
+        want = "Past lease horizon %s plus 7 min with no session; powering off" % self.expected_clock(h)
         self.assertIn(want, out)
 
     def test_invalid_grace_falls_back_to_15_with_a_warning(self):
@@ -465,8 +478,7 @@ class HorizonRule(IdleCheckBase):
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
         self.assertIn("Invalid HORIZON_GRACE_MINUTES in %s; using 15" % self.conf, out)
-        want = ("Past lease horizon %s plus 15 min with no session; powering off"
-                % self.expected_clock(h))
+        want = "Past lease horizon %s plus 15 min with no session; powering off" % self.expected_clock(h)
         self.assertIn(want, out)
 
     def test_horizon_time_falls_back_to_the_seconds_when_date_cannot_format_it(self):
@@ -474,9 +486,9 @@ class HorizonRule(IdleCheckBase):
         self.assertTrue(real_date, "The real date MUST be found on the safe path")
         p = os.path.join(self.stubs, "date")
         with open(p, "w") as fh:
-            fh.write("#!/bin/bash\n"
-                     'case "$1" in -d) case "$2" in @*) exit 1 ;; esac ;; esac\n'
-                     'exec "%s" "$@"\n' % real_date)
+            fh.write(
+                '#!/bin/bash\ncase "$1" in -d) case "$2" in @*) exit 1 ;; esac ;; esac\nexec "%s" "$@"\n' % real_date
+            )
         os.chmod(p, 0o755)
         self.baseline()
         h = self.set_horizon(-25)
@@ -620,8 +632,7 @@ class HorizonParsing(IdleCheckBase):
         # The control for the 16-digit case: 15 digits is the longest horizon the check reads.
         code, out = self.horizon_run("000000000000001\n")
         self.assertEqual(len(self.poweroffs()), 1, out)
-        want = ("Past lease horizon %s plus 15 min with no session; powering off"
-                % self.expected_clock(1))
+        want = "Past lease horizon %s plus 15 min with no session; powering off" % self.expected_clock(1)
         self.assertIn(want, out)
 
     def test_horizon_with_no_line_feed_is_a_usable_horizon(self):
@@ -629,8 +640,7 @@ class HorizonParsing(IdleCheckBase):
         h = self.now - 25 * 60
         code, out = self.horizon_run("%d" % h)
         self.assertEqual(len(self.poweroffs()), 1, out)
-        want = ("Past lease horizon %s plus 15 min with no session; powering off"
-                % self.expected_clock(h))
+        want = "Past lease horizon %s plus 15 min with no session; powering off" % self.expected_clock(h)
         self.assertIn(want, out)
 
 
@@ -657,15 +667,13 @@ class HorizonBoundary(IdleCheckBase):
     def test_at_horizon_plus_grace_the_horizon_rule_applies(self):
         h, out = self.boundary_run(0)
         self.assertEqual(len(self.poweroffs()), 1, out)
-        want = ("Past lease horizon %s plus 15 min with no session; powering off"
-                % self.expected_clock(h))
+        want = "Past lease horizon %s plus 15 min with no session; powering off" % self.expected_clock(h)
         self.assertIn(want, out)
 
     def test_one_second_after_horizon_plus_grace_the_horizon_rule_applies(self):
         h, out = self.boundary_run(-1)
         self.assertEqual(len(self.poweroffs()), 1, out)
-        want = ("Past lease horizon %s plus 15 min with no session; powering off"
-                % self.expected_clock(h))
+        want = "Past lease horizon %s plus 15 min with no session; powering off" % self.expected_clock(h)
         self.assertIn(want, out)
 
 
@@ -690,8 +698,7 @@ class DefaultGrace(IdleCheckBase):
         h = self.set_horizon(-16)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
-        want = ("Past lease horizon %s plus 15 min with no session; powering off"
-                % self.expected_clock(h))
+        want = "Past lease horizon %s plus 15 min with no session; powering off" % self.expected_clock(h)
         self.assertIn(want, out)
         self.assertNotIn("Invalid HORIZON_GRACE_MINUTES", out)
 
@@ -701,8 +708,7 @@ class DefaultGrace(IdleCheckBase):
         h = self.set_horizon(-16)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
-        want = ("Past lease horizon %s plus 15 min with no session; powering off"
-                % self.expected_clock(h))
+        want = "Past lease horizon %s plus 15 min with no session; powering off" % self.expected_clock(h)
         self.assertIn(want, out)
 
     def test_missing_settings_file_14_minutes_past_horizon_does_not_power_off(self):
@@ -930,14 +936,16 @@ class ProofHeldByATranscript(IdleCheckBase):
 
     def test_no_origin_mark_is_needed(self):
         # A line of any origin counts (F11); here none holds the human mark.
-        text = ('{"type":"assistant","origin":{"kind":"peer"},"timestamp":"%s"}\n'
-                % iso(self.now - 9 * MINUTE))
+        text = '{"type":"assistant","origin":{"kind":"peer"},"timestamp":"%s"}\n' % iso(self.now - 9 * MINUTE)
         self.add_transcript("p/s.jsonl", text=text)
         self.held(9)
 
     def test_the_latest_time_in_the_file_counts_whatever_its_place(self):
-        text = ('{"timestamp":"%s"}\n{"timestamp":"%s"}\n{"timestamp":"%s"}\n'
-                % (iso(self.now - 30 * MINUTE), iso(self.now - 4 * MINUTE), iso(self.now - 50 * MINUTE)))
+        text = '{"timestamp":"%s"}\n{"timestamp":"%s"}\n{"timestamp":"%s"}\n' % (
+            iso(self.now - 30 * MINUTE),
+            iso(self.now - 4 * MINUTE),
+            iso(self.now - 50 * MINUTE),
+        )
         self.add_transcript("p/s.jsonl", text=text)
         self.held(4)
 
@@ -966,14 +974,19 @@ class ProofHeldByATranscript(IdleCheckBase):
         self.off()
 
     def test_a_file_with_only_malformed_times_does_not_hold(self):
-        text = ('{"timestamp":"yesterday"}\n'
-                '{"timestamp":"%s"}\n'
-                '{"timestamp":"2026-12-11 07:00:00Z"}\n'
-                '{"timestamp":"2026-12-11T07:00:00+00:00"}\n'
-                '{"timestamp": "%s"}\n'
-                '{"timestamp":"%s"}\n'
-                % (iso(self.now - 5 * MINUTE).replace("T", "t"), iso(self.now - 5 * MINUTE),
-                   not_a_real_time(self.now - 5 * MINUTE)))
+        text = (
+            '{"timestamp":"yesterday"}\n'
+            '{"timestamp":"%s"}\n'
+            '{"timestamp":"2026-12-11 07:00:00Z"}\n'
+            '{"timestamp":"2026-12-11T07:00:00+00:00"}\n'
+            '{"timestamp": "%s"}\n'
+            '{"timestamp":"%s"}\n'
+            % (
+                iso(self.now - 5 * MINUTE).replace("T", "t"),
+                iso(self.now - 5 * MINUTE),
+                not_a_real_time(self.now - 5 * MINUTE),
+            )
+        )
         self.add_transcript("p/s.jsonl", text=text)
         self.off()
 
@@ -986,8 +999,7 @@ class ProofHeldByATranscript(IdleCheckBase):
         self.held(0)
 
     def test_a_future_time_does_not_hide_an_older_valid_one(self):
-        text = ('{"timestamp":"%s"}\n{"timestamp":"%s"}\n'
-                % (iso(self.now + 2 * HOUR), iso(self.now - 8 * MINUTE)))
+        text = '{"timestamp":"%s"}\n{"timestamp":"%s"}\n' % (iso(self.now + 2 * HOUR), iso(self.now - 8 * MINUTE))
         self.add_transcript("p/s.jsonl", text=text)
         self.held(8)
 
@@ -1132,8 +1144,11 @@ class JustStarted(IdleCheckBase):
         self.assertEqual((self.poweroffs(), out.splitlines()), ([], [PROOF_OF % 0]))
         for minutes in (5, 30, 55):
             code, out = self.at(minutes)
-            self.assertEqual((self.poweroffs(), out.splitlines()), ([], [PROOF_OF % minutes]),
-                             "%d minutes after this boot's first check" % minutes)
+            self.assertEqual(
+                (self.poweroffs(), out.splitlines()),
+                ([], [PROOF_OF % minutes]),
+                "%d minutes after this boot's first check" % minutes,
+            )
         code, out = self.at(60)
         self.assertEqual(len(self.poweroffs()), 1, out)
         self.assertEqual(out.splitlines(), [POWERED_OFF % 60])
@@ -1346,9 +1361,10 @@ class SessionsStillHoldTheHorizon(IdleCheckBase):
         h = self.set_horizon(-25)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertEqual(out.splitlines(),
-                         ["Past lease horizon %s plus 15 min with no session; powering off"
-                          % self.expected_clock(h)])
+        self.assertEqual(
+            out.splitlines(),
+            ["Past lease horizon %s plus 15 min with no session; powering off" % self.expected_clock(h)],
+        )
 
     def test_a_session_past_the_horizon_with_old_proof_stops_at_the_proof_stop(self):
         self.stale()
@@ -1433,8 +1449,10 @@ class CodexRolloutsHoldTheHost(CodexBase):
         # Plant: C-DEFAULT.
         with open(SCRIPT, encoding="utf-8") as fh:
             text = fh.read()
-        self.assertTrue("${AGENTSPACE_IDLE_CODEX:-/home/ubuntu/.codex}" in text,
-                        "The Codex folder MUST default to /home/ubuntu/.codex")
+        self.assertTrue(
+            "${AGENTSPACE_IDLE_CODEX:-/home/ubuntu/.codex}" in text,
+            "The Codex folder MUST default to /home/ubuntu/.codex",
+        )
 
     def test_a_sessions_rollout_file_alone_holds_the_host(self):
         # Plant: C-NOREAD.
@@ -1449,16 +1467,14 @@ class CodexRolloutsHoldTheHost(CodexBase):
 
     def test_an_archived_rollout_file_alone_holds_the_host(self):
         # Plant: C-NOARCHIVE.
-        self.add_rollout("rollout-made-up-3.jsonl", line_seconds_ago=8 * MINUTE,
-                         folder="archived_sessions")
+        self.add_rollout("rollout-made-up-3.jsonl", line_seconds_ago=8 * MINUTE, folder="archived_sessions")
         self.held(8)
 
     def test_the_newest_line_of_both_folders_and_claude_code_counts(self):
         # Plants: C-NOREAD, C-NOARCHIVE.
         self.add_transcript("p/s.jsonl", line_seconds_ago=40 * MINUTE)
         self.add_rollout(os.path.join(DAY, "rollout-made-up-1.jsonl"), line_seconds_ago=20 * MINUTE)
-        self.add_rollout("rollout-made-up-3.jsonl", line_seconds_ago=6 * MINUTE,
-                         folder="archived_sessions")
+        self.add_rollout("rollout-made-up-3.jsonl", line_seconds_ago=6 * MINUTE, folder="archived_sessions")
         self.held(6)
         self.add_transcript("p/s.jsonl", line_seconds_ago=2 * MINUTE)
         self.held(2)
@@ -1478,8 +1494,9 @@ class CodexRolloutsHoldTheHost(CodexBase):
         for folder in ROLLOUT_FOLDERS:
             with self.subTest(folder=folder):
                 self.no_codex()
-                self.add_rollout("rollout-made-up-1.jsonl", line_seconds_ago=30 * MINUTE,
-                                 file_seconds_ago=66 * MINUTE, folder=folder)
+                self.add_rollout(
+                    "rollout-made-up-1.jsonl", line_seconds_ago=30 * MINUTE, file_seconds_ago=66 * MINUTE, folder=folder
+                )
                 self.off()
 
     def test_a_file_modified_64_minutes_ago_is_read(self):
@@ -1487,8 +1504,9 @@ class CodexRolloutsHoldTheHost(CodexBase):
         for folder in ROLLOUT_FOLDERS:
             with self.subTest(folder=folder):
                 self.no_codex()
-                self.add_rollout("rollout-made-up-1.jsonl", line_seconds_ago=30 * MINUTE,
-                                 file_seconds_ago=64 * MINUTE, folder=folder)
+                self.add_rollout(
+                    "rollout-made-up-1.jsonl", line_seconds_ago=30 * MINUTE, file_seconds_ago=64 * MINUTE, folder=folder
+                )
                 self.held(30)
 
     def test_a_time_2_minutes_in_the_future_counts_as_now(self):
@@ -1505,8 +1523,7 @@ class CodexRolloutsHoldTheHost(CodexBase):
 
     def test_a_future_time_does_not_hide_an_older_valid_one(self):
         # Plant: C-AHEAD.
-        text = ('{"timestamp":"%s"}\n{"timestamp":"%s"}\n'
-                % (iso(self.now + 2 * HOUR), iso(self.now - 8 * MINUTE)))
+        text = '{"timestamp":"%s"}\n{"timestamp":"%s"}\n' % (iso(self.now + 2 * HOUR), iso(self.now - 8 * MINUTE))
         self.add_rollout("rollout-made-up-1.jsonl", text=text)
         self.held(8)
 
@@ -1597,8 +1614,9 @@ class AnIdleCodexDoesNotHold(CodexBase):
         # C-LOGS, C-ANYSQLITE, C-SHM, C-HMAIN, C-ROOTJSONL, C-ALLFILES.
         for relative in self.NOT_PROOF:
             self.add_codex_file(relative, text='{"timestamp":"%s"}\n' % iso(self.now - 5 * MINUTE))
-        self.add_rollout(os.path.join(DAY, "rollout-made-up-old.jsonl"), line_seconds_ago=2 * HOUR,
-                         file_seconds_ago=2 * HOUR)
+        self.add_rollout(
+            os.path.join(DAY, "rollout-made-up-old.jsonl"), line_seconds_ago=2 * HOUR, file_seconds_ago=2 * HOUR
+        )
         self.off()
 
 
@@ -1655,8 +1673,7 @@ class UnreadableCodex(CodexBase):
 
     def test_an_unreadable_file_too_old_to_be_read_is_not_a_read_that_failed(self):
         # The control: a file outside the window is not opened. Plant: C-WINDOW.
-        path = self.add_rollout("rollout-secret.jsonl", line_seconds_ago=None,
-                                file_seconds_ago=66 * MINUTE)
+        path = self.add_rollout("rollout-secret.jsonl", line_seconds_ago=None, file_seconds_ago=66 * MINUTE)
         self.lock(path)
         self.off()
 
@@ -1816,8 +1833,10 @@ class CodexAndClaudeReads(CodexBase):
         # Plant: C-TEXT.
         stamp = iso(self.now - 5 * MINUTE)
         for source in self.SOURCES:
-            for label, text in (("before", '{"text":"a\x00b","timestamp":"%s"}\n' % stamp),
-                                ("after", '{"timestamp":"%s","text":"a\x00b"}\n' % stamp)):
+            for label, text in (
+                ("before", '{"text":"a\x00b","timestamp":"%s"}\n' % stamp),
+                ("after", '{"timestamp":"%s","text":"a\x00b"}\n' % stamp),
+            ):
                 with self.subTest(source=source, nul=label):
                     self.fresh_tree()
                     self.put(source, "made-up.jsonl", text)
@@ -1828,8 +1847,9 @@ class CodexAndClaudeReads(CodexBase):
         for source in self.SOURCES:
             with self.subTest(source=source):
                 self.fresh_tree()
-                self.put(source, "made-up.jsonl",
-                         self.line(70 * MINUTE) + '{"text":"\x00\x00"}\n' + self.line(5 * MINUTE))
+                self.put(
+                    source, "made-up.jsonl", self.line(70 * MINUTE) + '{"text":"\x00\x00"}\n' + self.line(5 * MINUTE)
+                )
                 self.held(5)
 
     def times_ahead(self):
@@ -1968,8 +1988,7 @@ class ThreadHistoryIsProof(CodexBase):
 
     def test_a_wal_of_any_number_holds_the_host(self):
         # Plants: C-NOHISTORY, C-ONENAME.
-        for name in ("thread_history_1.sqlite-wal", "thread_history_2.sqlite-wal",
-                     "thread_history_12.sqlite-wal"):
+        for name in ("thread_history_1.sqlite-wal", "thread_history_2.sqlite-wal", "thread_history_12.sqlite-wal"):
             with self.subTest(file=name):
                 self.no_codex()
                 self.add_history(10 * MINUTE, name)
@@ -1987,8 +2006,7 @@ class ThreadHistoryIsProof(CodexBase):
 
     def test_the_main_file_and_the_shm_are_no_proof(self):
         # Codex was seen to write the main file while idle. Plant: C-HMAIN.
-        for name in ("thread_history_1.sqlite", "thread_history_2.sqlite",
-                     "thread_history_1.sqlite-shm"):
+        for name in ("thread_history_1.sqlite", "thread_history_2.sqlite", "thread_history_1.sqlite-shm"):
             with self.subTest(file=name):
                 self.no_codex()
                 self.add_history(0, name)
@@ -2107,8 +2125,7 @@ class BehindTheThreadHistory(CodexBase):
 
     def test_each_history_file_is_compared(self):
         # Plant: C-NOLINE.
-        for name in ("thread_history_1.sqlite-wal", "thread_history_2.sqlite-wal",
-                     "thread_history_12.sqlite-wal"):
+        for name in ("thread_history_1.sqlite-wal", "thread_history_2.sqlite-wal", "thread_history_12.sqlite-wal"):
             with self.subTest(file=name):
                 self.no_codex()
                 self.rollout(20 * MINUTE)
@@ -2164,11 +2181,15 @@ class BehindTheThreadHistory(CodexBase):
 
         def old_files():
             for name in ROLLOUT_FOLDERS:
-                self.add_rollout("rollout-made-up-1.jsonl", line_seconds_ago=66 * MINUTE,
-                                 file_seconds_ago=66 * MINUTE, folder=name)
+                self.add_rollout(
+                    "rollout-made-up-1.jsonl", line_seconds_ago=66 * MINUTE, file_seconds_ago=66 * MINUTE, folder=name
+                )
 
-        for label, make in (("no rollout folder", none), ("empty folders", empty_folders),
-                            ("files older than the window", old_files)):
+        for label, make in (
+            ("no rollout folder", none),
+            ("empty folders", empty_folders),
+            ("files older than the window", old_files),
+        ):
             with self.subTest(tree=label):
                 self.no_codex()
                 make()
@@ -2275,8 +2296,9 @@ class BehindTheThreadHistory(CodexBase):
         self.add_history(MINUTE)
         out, err = self.check()
         self.assertEqual(out, [PROOF_OF % 0], err)
-        self.assertEqual(sorted(err), sorted(
-            [BEHIND, "Proof unreadable: %s cannot be read as a folder" % self.projects]))
+        self.assertEqual(
+            sorted(err), sorted([BEHIND, "Proof unreadable: %s cannot be read as a folder" % self.projects])
+        )
 
     def test_it_is_printed_on_a_check_that_powers_the_host_off(self):
         # A rollout file written lately whose newest line is 3 hours old, and a history 90 minutes
@@ -2294,8 +2316,10 @@ class BehindTheThreadHistory(CodexBase):
         # Plants: C-NOLINE, C-NOHISTORY.
         self.set_alive(2 * HOUR)
         self.add_transcript("p/s.jsonl", line_seconds_ago=45 * MINUTE)
-        self.add_rollout(os.path.join(DAY, "rollout-made-up-1.jsonl"),
-                         text='{"timestamp":%d}\n{"timestamp":"a new form"}\n' % self.now)
+        self.add_rollout(
+            os.path.join(DAY, "rollout-made-up-1.jsonl"),
+            text='{"timestamp":%d}\n{"timestamp":"a new form"}\n' % self.now,
+        )
         self.add_history(MINUTE, "thread_history_1.sqlite-wal")
         self.held(1, err=[BEHIND])
 
@@ -2341,6 +2365,7 @@ class MalformedHorizonGrace(IdleCheckBase):
 
 def add_grace_cases():
     for label, value in MALFORMED.items():
+
         def at_14(self, value=value):
             h, out = self.check_with(value, 14)
             self.assertEqual(self.poweroffs(), [], out)
@@ -2350,14 +2375,11 @@ def add_grace_cases():
             h, out = self.check_with(value, 16)
             self.assertEqual(len(self.poweroffs()), 1, out)
             self.assertIn("Invalid HORIZON_GRACE_MINUTES in %s; using 15" % self.conf, out)
-            want = ("Past lease horizon %s plus 15 min with no session; powering off"
-                    % self.expected_clock(h))
+            want = "Past lease horizon %s plus 15 min with no session; powering off" % self.expected_clock(h)
             self.assertIn(want, out)
 
-        setattr(MalformedHorizonGrace, "test_%s_14_minutes_past_horizon_does_not_power_off" % label,
-                at_14)
-        setattr(MalformedHorizonGrace, "test_%s_16_minutes_past_horizon_powers_off_with_15" % label,
-                at_16)
+        setattr(MalformedHorizonGrace, "test_%s_14_minutes_past_horizon_does_not_power_off" % label, at_14)
+        setattr(MalformedHorizonGrace, "test_%s_16_minutes_past_horizon_powers_off_with_15" % label, at_16)
 
 
 add_grace_cases()
@@ -2366,8 +2388,7 @@ add_grace_cases()
 # E1.0-T01-S03 (#0302; D127, part 3; pin 9 and R3's A1): the idle check reads nothing about memory
 # or swap, so a host with a swap file on reads idle as before. Each word is matched whole, so a
 # word that only contains one, such as "freed" or "freeze", is not a match.
-MEMORY_WORDS = (r"/proc/swaps\b", r"/proc/meminfo\b", r"\bswapon\b", r"\bSwap\b",
-                r"\bswappiness\b", r"\bfree\b")
+MEMORY_WORDS = (r"/proc/swaps\b", r"/proc/meminfo\b", r"\bswapon\b", r"\bSwap\b", r"\bswappiness\b", r"\bfree\b")
 
 
 def memory_words_in(text):
@@ -2449,8 +2470,14 @@ class AReadThatFailsIsNoGuess(IdleCheckBase):
 
     def test_each_state_of_the_patch_unit(self):
         self.stale()
-        for state, holds in (("activating", True), ("active", True), ("reloading", True), ("deactivating", True),
-                             ("inactive", False), ("failed", False)):
+        for state, holds in (
+            ("activating", True),
+            ("active", True),
+            ("reloading", True),
+            ("deactivating", True),
+            ("inactive", False),
+            ("failed", False),
+        ):
             with self.subTest(state):
                 before = len(self.poweroffs())
                 self.set_unit_state(state + "\n")
@@ -2469,7 +2496,9 @@ class AReadThatFailsIsNoGuess(IdleCheckBase):
         self.break_program("sort")
         code, out = self.run_check()
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Proof unreadable: the times of the transcripts under %s could not be sorted" % self.projects)
+        self.assertLine(
+            out, "Proof unreadable: the times of the transcripts under %s could not be sorted" % self.projects
+        )
         self.assertLine(out, "Proof of life 0 min ago")
 
 
@@ -2492,15 +2521,27 @@ class NoMemoryOrSwap(unittest.TestCase):
             r"\bswappiness\b": "sysctl -n vm.swappiness",
             r"\bfree\b": "free -m | head -n 2",
         }
-        self.assertEqual({word: [w for w, _ in memory_words_in(line)]
-                          for word, line in planted.items()},
-                         {word: [word] for word in planted})
+        self.assertEqual(
+            {word: [w for w, _ in memory_words_in(line)] for word, line in planted.items()},
+            {word: [word] for word in planted},
+        )
 
     def test_the_scan_passes_planted_near_misses(self):
         # Proof of the scan: a line that only contains a word is not a match.
-        near = ["# The descriptor was freed", "# Freeze the clock", "freely=1", "unfree", "freed",
-                "cat /proc/swaps2", "cat /proc/meminfo2", "swapons", "Swapfile", "Swapping",
-                "swappinesses", "# Freed memory is not read here"]
+        near = [
+            "# The descriptor was freed",
+            "# Freeze the clock",
+            "freely=1",
+            "unfree",
+            "freed",
+            "cat /proc/swaps2",
+            "cat /proc/meminfo2",
+            "swapons",
+            "Swapfile",
+            "Swapping",
+            "swappinesses",
+            "# Freed memory is not read here",
+        ]
         self.assertEqual([memory_words_in(line) for line in near], [[]] * len(near))
 
 

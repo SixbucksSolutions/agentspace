@@ -44,12 +44,30 @@ TOKEN = "github_pat_TESTMARKER4c1e9a7b2d_Qw8ZxLm3NvB5tRy6"
 OTHER = "preset_value_TESTMARKER0000"
 
 GIT_HELPER_ARGS = [
-    "-c", "credential.https://github.com.helper=",
-    "-c", "credential.https://github.com.helper=!/usr/local/bin/gh auth git-credential",
+    "-c",
+    "credential.https://github.com.helper=",
+    "-c",
+    "credential.https://github.com.helper=!/usr/local/bin/gh auth git-credential",
 ]
 
-ODD_ARGS = ["pr", "create", "--title", "a b  c", "", "--", "it's", 'say "hi"', "$HOME", "*", "-n", "-e",
-            "back\\slash", "two\nlines", "--body=x=y", "-"]
+ODD_ARGS = [
+    "pr",
+    "create",
+    "--title",
+    "a b  c",
+    "",
+    "--",
+    "it's",
+    'say "hi"',
+    "$HOME",
+    "*",
+    "-n",
+    "-e",
+    "back\\slash",
+    "two\nlines",
+    "--body=x=y",
+    "-",
+]
 
 LINE_INSTALLED = "Installed: gh and git use the project's GitHub token when the host has one (installed)"
 LINE_THERE = "Installed: gh and git use the project's GitHub token when the host has one (already there)"
@@ -109,8 +127,22 @@ echo "ran ${0##*/}" >> "${0%/*}/log"
 exit 99
 """
 
-ONLY_TRIPWIRES = ["sed", "head", "grep", "awk", "cat", "cut", "tr", "env", "printenv", "tail", "gh", "git",
-                  "ssh", "sshd"]
+ONLY_TRIPWIRES = [
+    "sed",
+    "head",
+    "grep",
+    "awk",
+    "cat",
+    "cut",
+    "tr",
+    "env",
+    "printenv",
+    "tail",
+    "gh",
+    "git",
+    "ssh",
+    "sshd",
+]
 
 UTILITIES = ["cat", "head", "tail", "sed", "awk", "grep", "cut", "tr", "env", "dirname", "basename", "test"]
 
@@ -183,8 +215,15 @@ class WrapperBase(unittest.TestCase):
         elif home is not None:
             e["HOME"] = home
         e.update(env or {})
-        r = subprocess.run([self.wrapper] + list(args), env=e, cwd=self.work, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            [self.wrapper] + list(args),
+            env=e,
+            cwd=self.work,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def record(self):
@@ -222,8 +261,9 @@ class GhWrapper(WrapperBase):
         with open(os.path.join(SYSTEM, "gh")) as fh:
             first = fh.readline().rstrip("\n")
         self.assertEqual(first, "#!/bin/sh")
-        r = subprocess.run(["/bin/sh", "-n", os.path.join(SYSTEM, "gh")], stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=30)
+        r = subprocess.run(
+            ["/bin/sh", "-n", os.path.join(SYSTEM, "gh")], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30
+        )
         self.assertEqual(r.returncode, 0)
 
     def test_the_token_in_the_file_becomes_gh_token_and_the_arguments_are_unchanged(self):
@@ -269,8 +309,10 @@ class GhWrapper(WrapperBase):
     def test_the_first_matching_line_is_used_and_other_lines_are_skipped(self):
         # Catches: the first line of the file taken whatever it is, the last matching line used, and
         # a line that only contains the text, or has a space before it, taken for the token.
-        self.token_file("# a comment\nOTHER=1\n GITHUB_TOKEN=indented_value\nXGITHUB_TOKEN=x\n"
-                        "GITHUB_TOKEN=%s\nGITHUB_TOKEN=second_value\n" % TOKEN)
+        self.token_file(
+            "# a comment\nOTHER=1\n GITHUB_TOKEN=indented_value\nXGITHUB_TOKEN=x\n"
+            "GITHUB_TOKEN=%s\nGITHUB_TOKEN=second_value\n" % TOKEN
+        )
         self.run_wrapper(["x"])
         rec, got = self.record()
         self.assertEqual(rec["gh_token"], "equal")
@@ -287,9 +329,13 @@ class GhWrapper(WrapperBase):
 
     def test_a_file_with_no_token_line_leaves_gh_token_unset(self):
         # Catches: GH_TOKEN set to the whole line or the whole file when nothing matches.
-        for name, text in [("another name", "OTHER=1\n"), ("a name in lower case", "github_token=%s\n" % TOKEN),
-                           ("an indented name", " GITHUB_TOKEN=%s\n" % TOKEN), ("an empty file", ""),
-                           ("an empty value", "GITHUB_TOKEN=\n")]:
+        for name, text in [
+            ("another name", "OTHER=1\n"),
+            ("a name in lower case", "github_token=%s\n" % TOKEN),
+            ("an indented name", " GITHUB_TOKEN=%s\n" % TOKEN),
+            ("an empty file", ""),
+            ("an empty value", "GITHUB_TOKEN=\n"),
+        ]:
             self.token_file(text)
             code, out, err = self.run_wrapper(["x"])
             rec, got = self.record()
@@ -326,8 +372,9 @@ class GhWrapper(WrapperBase):
             code, out, err = self.run_wrapper(ODD_ARGS, home=home, code=7)
             rec, got = self.record()
             self.assert_ran_with(ODD_ARGS, rec, got)
-            self.assertEqual((rec["gh_token"], code, out, err),
-                             ("unset", 7, "standin-out\n", "standin-err\n"), "HOME %s" % name)
+            self.assertEqual(
+                (rec["gh_token"], code, out, err), ("unset", 7, "standin-out\n", "standin-err\n"), "HOME %s" % name
+            )
 
     def test_a_set_gh_token_is_left_alone(self):
         # Catches: GH_TOKEN overridden by the file's token (P12: set at all counts as set).
@@ -373,7 +420,6 @@ class GhWrapper(WrapperBase):
         self.assertEqual(len(holding), 0, "The number of utilities that saw the token")
         self.assert_no_program_by_bare_name()
 
-
     def test_the_wrapper_starts_no_program_but_the_real_one(self):
         # Catches: the token read by any child process, which then holds it on its stdin, its
         # stdout or its arguments (a `$(sed ... "$file" | head -n 1)` where P12 asks for the
@@ -403,8 +449,9 @@ class GitWrapper(WrapperBase):
         with open(os.path.join(SYSTEM, "git")) as fh:
             first = fh.readline().rstrip("\n")
         self.assertEqual(first, "#!/bin/sh")
-        r = subprocess.run(["/bin/sh", "-n", os.path.join(SYSTEM, "git")], stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=30)
+        r = subprocess.run(
+            ["/bin/sh", "-n", os.path.join(SYSTEM, "git")], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30
+        )
         self.assertEqual(r.returncode, 0)
 
     def test_with_the_file_the_two_helper_options_come_first_and_the_arguments_follow_unchanged(self):
@@ -479,8 +526,11 @@ class GitWrapper(WrapperBase):
                 os.remove(self.env_file)
             for code in (0, 1, 128, 129, 255):
                 got_code, out, err = self.run_wrapper(["x"], code=code)
-                self.assertEqual((got_code, out, err), (code, "standin-out\n", "standin-err\n"),
-                                 "exit %d, file %s" % (code, have_file))
+                self.assertEqual(
+                    (got_code, out, err),
+                    (code, "standin-out\n", "standin-err\n"),
+                    "exit %d, file %s" % (code, have_file),
+                )
 
     def test_a_token_in_the_callers_environment_is_not_added_to_or_taken_from(self):
         # Catches: the git wrapper reading or exporting a token (P13 sets only the two options): a
@@ -496,8 +546,8 @@ class GitWrapper(WrapperBase):
 
 # The gh step (P14), driven under AGENTSPACE_INSTALL_ONLY=gh.
 
-class StepBase(unittest.TestCase):
 
+class StepBase(unittest.TestCase):
     def setUp(self):
         if os.geteuid() == 0:
             self.skipTest("MUST NOT run as root: a step that left the seam would reach the real /usr/local/bin")
@@ -542,9 +592,15 @@ class StepBase(unittest.TestCase):
             "AGENTSPACE_GH_ROOT": self.groot,
             "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
         }
-        r = subprocess.run(["bash", "-c", 'umask 077; exec bash "$0"', self.script], env=env, cwd=self.cwd,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           timeout=60)
+        r = subprocess.run(
+            ["bash", "-c", 'umask 077; exec bash "$0"', self.script],
+            env=env,
+            cwd=self.cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def step(self):
@@ -580,7 +636,6 @@ class StepBase(unittest.TestCase):
 
 
 class GhStepFresh(StepBase):
-
     def test_both_wrappers_are_installed_as_staged_in_mode_0755_with_one_line(self):
         # Catches: a wrapper not installed, installed with the umask's mode (0600 here) or another
         # mode, a change to its bytes, a first line other than the pinned one, anything on stderr,
@@ -614,7 +669,6 @@ class GhStepFresh(StepBase):
 
 
 class GhStepChanged(StepBase):
-
     def setUp(self):
         super().setUp()
         self.step()
@@ -669,13 +723,12 @@ class GhStepChanged(StepBase):
 
 
 class GhStepFailures(StepBase):
-
     def warned(self, err):
         lines = err.splitlines()
         self.assertEqual(len(lines), 1, "The number of lines on stderr")
         self.assertTrue(lines[0].startswith(WARN_HEAD), "The warning's start")
         self.assertTrue(lines[0].endswith(WARN_TAIL), "The warning's end")
-        why = lines[0][len(WARN_HEAD):-len(WARN_TAIL)]
+        why = lines[0][len(WARN_HEAD) : -len(WARN_TAIL)]
         self.assertNotEqual(why.strip(), "", "The warning gives its reason")
         return lines[0]
 

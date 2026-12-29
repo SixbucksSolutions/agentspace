@@ -38,10 +38,13 @@ from decimal import ROUND_HALF_UP, Context, Decimal
 
 GAP_FACTOR = 3
 PROG = "agentspace-agents"
-DIVISOR = ("the session's tool calls divided by its working agents: "
-           "its subagents running at that moment plus its main agent")
-CODEX_DIVISOR = ("For Codex it is the session's threads at work at that moment, main and subagent, "
-                 "and a moment with none at work gives no figure.")
+DIVISOR = (
+    "the session's tool calls divided by its working agents: its subagents running at that moment plus its main agent"
+)
+CODEX_DIVISOR = (
+    "For Codex it is the session's threads at work at that moment, main and subagent, "
+    "and a moment with none at work gives no figure."
+)
 CODEX_ALONE = "For Codex these are the moments when one main thread was at work alone."
 SAMPLER = re.compile(r"agentspace-sample 0*([0-9]*)")
 
@@ -84,11 +87,7 @@ def parse_time(text):
 
 
 def is_num(value):
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def is_int(value):
@@ -106,6 +105,7 @@ def has(obj, key, check):
 # ---------------------------------------------------------------------------------------------
 # The record: read exactly as agentspace-footprint reads it.
 # ---------------------------------------------------------------------------------------------
+
 
 def valid_line(obj):
     """The line's kind when it is well formed, else None. Unknown keys are ignored."""
@@ -299,11 +299,9 @@ def read_spans(folder):
             if SUBAGENTS not in parts:
                 rel = os.path.relpath(path, folder).replace(os.sep, "/")
                 mains.append((rel, path, file_name[: -len(".jsonl")]))
-            elif (parts[-1] == SUBAGENTS and file_name.startswith("agent-")
-                  and len(file_name) > len("agent-.jsonl")):
+            elif parts[-1] == SUBAGENTS and file_name.startswith("agent-") and len(file_name) > len("agent-.jsonl"):
                 stem_dir = os.path.dirname(os.path.abspath(directory))
-                subs.append((path, file_name[len("agent-"): -len(".jsonl")],
-                             os.path.basename(stem_dir), stem_dir))
+                subs.append((path, file_name[len("agent-") : -len(".jsonl")], os.path.basename(stem_dir), stem_dir))
 
     counts = {}
     for rel, _p, _s in mains:
@@ -352,8 +350,7 @@ def read_spans(folder):
             if scan is None or scan["first"] is None:
                 read_notes["subagents"].append(label)
                 continue
-            orphans.setdefault(key + ".jsonl", []).append(
-                (agent_id, scan["first"], scan["last"], scan["cwds"]))
+            orphans.setdefault(key + ".jsonl", []).append((agent_id, scan["first"], scan["last"], scan["cwds"]))
             continue
         label = "%s/%s" % (parent, file_name)
         if scan is None or scan["first"] is None:
@@ -428,14 +425,13 @@ def _in_folder(named, transcripts):
     for place, file_name in enumerate(named):
         own = [name for name in transcripts if _file_name(name) == file_name]
         if own:
-            return own, named[:place], named[place + 1:]
+            return own, named[:place], named[place + 1 :]
     return [], named, []
 
 
 def _overlap(session, info):
     """The seconds a transcript's [first, last] overlaps the session's; negative when apart."""
-    return (min(info["last"], session["last"])
-            - max(info["first"], session["first"])).total_seconds()
+    return (min(info["last"], session["last"]) - max(info["first"], session["first"])).total_seconds()
 
 
 def _candidates(session, transcripts, names):
@@ -473,12 +469,14 @@ def _choose(session, candidates, ties):
             by = "overlap"
         else:
             by = "name"
-        ties.append({
-            "session": session["session"],
-            "transcript": pick[0],
-            "tied_with": [c[0] for c in tied[1:]],
-            "decided_by": by,
-        })
+        ties.append(
+            {
+                "session": session["session"],
+                "transcript": pick[0],
+                "tied_with": [c[0] for c in tied[1:]],
+                "decided_by": by,
+            }
+        )
     return pick[0]
 
 
@@ -541,30 +539,30 @@ def join(record_sessions, transcripts):
                 session,
                 _candidates(session, transcripts, own)
                 or [(name, _overlap(session, transcripts[name]), 0, 0) for name in own],
-                ties)
+                ties,
+            )
             holders.setdefault(joined[sid], []).append(session)
         else:
             # What the session's own lines name is not there, so no candidate is barred by itself.
-            taken = {file_name for other in record_sessions if _together(session, other)
-                     for file_name in other["named"]}
+            taken = {
+                file_name for other in record_sessions if _together(session, other) for file_name in other["named"]
+            }
             candidates = _candidates(session, transcripts, transcripts)
             free = [c for c in candidates if _file_name(c[0]) not in taken]
             if free:
                 joined[sid] = _choose(session, free, ties)
             elif candidates:
-                notes["barred"].append(
-                    {"session": sid, "transcripts": sorted(c[0] for c in candidates)})
+                notes["barred"].append({"session": sid, "transcripts": sorted(c[0] for c in candidates)})
         if not session["named"]:
             notes["none"].append(sid)
         if missing:
-            notes["missing"].append(
-                {"session": sid, "missing": missing, "transcript": joined[sid] if own else None})
+            notes["missing"].append({"session": sid, "missing": missing, "transcript": joined[sid] if own else None})
         if others:
-            notes["several"].append(
-                {"session": sid, "transcript": joined[sid], "others": others})
+            notes["several"].append({"session": sid, "transcript": joined[sid], "others": others})
     for name, sessions in holders.items():
-        at_once = [one["session"] for one in sessions
-                   if any(_together(one, other) for other in sessions if other is not one)]
+        at_once = [
+            one["session"] for one in sessions if any(_together(one, other) for other in sessions if other is not one)
+        ]
         if at_once:
             notes["shared"].append({"transcript": name, "sessions": at_once})
     return joined, ties, notes
@@ -684,8 +682,11 @@ def _scan_rollout(path, tally):
                 cwds.add(_text(payload.get("cwd")))
             elif kind == "task_started":
                 turn_id = payload["turn_id"]
-                again = (started and started[-1][0]["turn_id"] == turn_id
-                         and not _own_ends(ends.get(turn_id, []), started[-1][1]))
+                again = (
+                    started
+                    and started[-1][0]["turn_id"] == turn_id
+                    and not _own_ends(ends.get(turn_id, []), started[-1][1])
+                )
                 if not again:
                     if started:
                         started[-1][2] = _last_before(times, when)
@@ -704,9 +705,16 @@ def _scan_rollout(path, tally):
         own = _own_ends(ends.get(payload["turn_id"], []), start)
         # A copied turn can have more than one end: its own is the first one after its start.
         end = min(own) if own else max(start, last or start)
-        turns.append({"turn": payload["turn_id"], "thread": meta["id"],
-                      "start": start, "end": end, "open": not own,
-                      "early": _made_before(payload, made)})
+        turns.append(
+            {
+                "turn": payload["turn_id"],
+                "thread": meta["id"],
+                "start": start,
+                "end": end,
+                "open": not own,
+                "early": _made_before(payload, made),
+            }
+        )
     source = meta.get("source")
     return {
         "id": meta["id"],
@@ -720,6 +728,7 @@ def _scan_rollout(path, tally):
 
 def _rollout_files(folders, tally):
     """Every *.jsonl and *.jsonl.zst file under the folders, each once, in order, with no symlink followed."""
+
     def unlisted(_err):
         tally["unread"] += 1
 
@@ -746,8 +755,9 @@ def _once(turns, tally):
     kept = {}
     dropped = set()
     # The early ones come last, when every id that is kept is known.
-    for turn in sorted(turns, key=lambda t: (
-            t["early"], t["start"], (t["start"] - t["end"]).total_seconds(), t["open"])):
+    for turn in sorted(
+        turns, key=lambda t: (t["early"], t["start"], (t["start"] - t["end"]).total_seconds(), t["open"])
+    ):
         if turn["turn"] in kept:
             tally["repeated"] += 1
         elif turn["early"]:
@@ -770,7 +780,7 @@ def _family(thread_id, threads):
         here = threads[here]["parent"]
         if here in way:
             circle = list(way)
-            here = min(circle[circle.index(here):])
+            here = min(circle[circle.index(here) :])
             break
         if here not in threads:
             break
@@ -819,28 +829,36 @@ def read_rollouts(folders):
     threads = {}
     for thread_id, thread in found.items():
         family_id, main = _family(thread_id, found)
-        family = families.setdefault(family_id, {
-            "id": family_id, "source": main["source"] if main else None,
-            "cwds": set(), "missing": main is None,
-            "alone": main is not None and main["source"] != "vscode"})
+        family = families.setdefault(
+            family_id,
+            {
+                "id": family_id,
+                "source": main["source"] if main else None,
+                "cwds": set(),
+                "missing": main is None,
+                "alone": main is not None and main["source"] != "vscode",
+            },
+        )
         family["cwds"] |= thread["cwds"]
         threads[thread_id] = {"sub": thread["parent"] is not None, "family": family}
     kept = _once(turns, tally)
-    return {"threads": threads, "turns": kept, "read": bool(there),
-            "missing": len(folders) - len(there), **tally}
+    return {"threads": threads, "turns": kept, "read": bool(there), "missing": len(folders) - len(there), **tally}
 
 
 def cut_turns(codex, first, last):
     """The turns that touch [first, last], cut to it, each with its thread's "sub" and "family"."""
-    return [dict(turn, start=max(turn["start"], first), end=min(turn["end"], last),
-                 **codex["threads"][turn["thread"]])
-            for turn in codex["turns"] if turn["start"] <= last and turn["end"] >= first]
+    return [
+        dict(turn, start=max(turn["start"], first), end=min(turn["end"], last), **codex["threads"][turn["thread"]])
+        for turn in codex["turns"]
+        if turn["start"] <= last and turn["end"] >= first
+    ]
 
 
 def _fits(turn, session, limit):
     """Whether a turn lies in a session's life, give or take limit seconds at each end."""
-    return ((session["first"] - turn["start"]).total_seconds() <= limit
-            and (turn["end"] - session["last"]).total_seconds() <= limit)
+    return (session["first"] - turn["start"]).total_seconds() <= limit and (
+        turn["end"] - session["last"]
+    ).total_seconds() <= limit
 
 
 def _most(turn, sessions, least=-math.inf):
@@ -877,9 +895,9 @@ def _pairs(sessions, turns, limit):
             if not mains:
                 continue
             exact = bool(folders & {cwd.rstrip("/") for cwd in family["cwds"]})
-            mismatch = (
-                abs((min(turn["start"] for turn in mains) - session["first"]).total_seconds())
-                + abs((max(turn["end"] for turn in mains) - session["last"]).total_seconds()))
+            mismatch = abs((min(turn["start"] for turn in mains) - session["first"]).total_seconds()) + abs(
+                (max(turn["end"] for turn in mains) - session["last"]).total_seconds()
+            )
             pairs.append(((not exact, mismatch, place, family_id), session, family))
     pairs.sort(key=lambda pair: pair[0])
     return [pair[1:] for pair in pairs]
@@ -943,6 +961,7 @@ def join_codex(sessions, turns, limit):
 # ---------------------------------------------------------------------------------------------
 # The figures.
 # ---------------------------------------------------------------------------------------------
+
 
 def rank(sorted_values, p):
     """Nearest rank: value[ceil(p/100 * N) - 1], in integer arithmetic."""
@@ -1035,13 +1054,15 @@ class CodexWork:
 
     def at(self, when):
         """(main threads, subagents) at work at an instant."""
-        return tuple(sum(1 for spans in threads.values() if running_at(spans, when))
-                     for threads in (self.main, self.sub))
+        return tuple(
+            sum(1 for spans in threads.values() if running_at(spans, when)) for threads in (self.main, self.sub)
+        )
 
     def over(self, t0, t1):
         """(main threads, subagents) at work over the interval (t0, t1]."""
-        return tuple(sum(1 for spans in threads.values() if running_over(spans, t0, t1))
-                     for threads in (self.main, self.sub))
+        return tuple(
+            sum(1 for spans in threads.values() if running_over(spans, t0, t1)) for threads in (self.main, self.sub)
+        )
 
 
 def interval_kind(mains, subagents):
@@ -1057,16 +1078,13 @@ def codex_notes(codex, given, sessions, joined, turns, left):
         "codex_folders_missing": codex["missing"],
         "codex_folder_given": given,
         "codex_sessions_unjoined": [s["session"] for s in sessions if s["session"] not in joined],
-        "codex_sessions_guessed": [s["session"] for s in sessions
-                                   if s["session"] in joined and not s["shared"]],
+        "codex_sessions_guessed": [s["session"] for s in sessions if s["session"] in joined and not s["shared"]],
         "codex_threads_unjoined": sorted({turn["thread"] for turn in left}),
         "codex_files_unread": codex["unread"],
-        "codex_parent_missing": sorted({
-            turn["thread"] for turn in turns
-            if turn["sub"] and turn["family"]["missing"]}),
-        "codex_source_unknown": sorted({
-            turn["thread"] for turn in turns
-            if not turn["sub"] and turn["family"]["source"] is None}),
+        "codex_parent_missing": sorted({turn["thread"] for turn in turns if turn["sub"] and turn["family"]["missing"]}),
+        "codex_source_unknown": sorted(
+            {turn["thread"] for turn in turns if not turn["sub"] and turn["family"]["source"] is None}
+        ),
         "codex_turns_repeated": codex["repeated"],
         "codex_turns_dropped": codex["dropped"],
         "codex_turns_open": sum(1 for turn in turns if turn["open"]),
@@ -1151,17 +1169,20 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
     record_sessions = []
     for sid in order:
         rows = sessions[sid]
-        record_sessions.append({
-            "session": sid,
-            "codex": named and rows[0][0].get("agent") == "codex",
-            "shared": named and rows[0][0].get("agent") == "codex" and rows[0][0].get("shared") is True,
-            "cwd": rows[0][0].get("cwd"),
-            "cwds": {o["cwd"] for o, _w in rows if is_str(o.get("cwd")) and o["cwd"]},
-            "first": rows[0][1],
-            "last": rows[-1][1],
-            "named": rank_named([o["transcript_id"] for o, _w in rows
-                                 if is_str(o.get("transcript_id")) and o["transcript_id"]]),
-        })
+        record_sessions.append(
+            {
+                "session": sid,
+                "codex": named and rows[0][0].get("agent") == "codex",
+                "shared": named and rows[0][0].get("agent") == "codex" and rows[0][0].get("shared") is True,
+                "cwd": rows[0][0].get("cwd"),
+                "cwds": {o["cwd"] for o, _w in rows if is_str(o.get("cwd")) and o["cwd"]},
+                "first": rows[0][1],
+                "last": rows[-1][1],
+                "named": rank_named(
+                    [o["transcript_id"] for o, _w in rows if is_str(o.get("transcript_id")) and o["transcript_id"]]
+                ),
+            }
+        )
     claude_sessions = [info for info in record_sessions if not info["codex"]]
     joined, ties, join_notes = join(claude_sessions, transcripts)
     work_of = {}  # session: its working agents, for each session joined to something
@@ -1243,15 +1264,17 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
         if named:
             row["agents_peak"] = max(map(sum, running)) if work is not None else None
             row["threads"] = (work.threads if work is not None else []) if info["codex"] else None
-        row.update({
-            "self": {
-                "cpu_cores": stats(self_cpu),
-                "pss_mib": stats([o["self"]["pss_kib"] / 1024 for o, _w in rows]),
-            },
-            "per_agent": None,
-            "main_alone": None,
-            "intervals": None,
-        })
+        row.update(
+            {
+                "self": {
+                    "cpu_cores": stats(self_cpu),
+                    "pss_mib": stats([o["self"]["pss_kib"] / 1024 for o, _w in rows]),
+                },
+                "per_agent": None,
+                "main_alone": None,
+                "intervals": None,
+            }
+        )
         if work is not None:
             row["per_agent"] = {"cpu_cores": stats(agent_cpu), "pss_mib": stats(agent_pss)}
             row["main_alone"] = {"cpu_cores": stats(alone_cpu), "pss_mib": stats(alone_pss)}
@@ -1265,8 +1288,7 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
     if work_of:
         subagents_peak = 0
         for obj, when in hosts:
-            count = sum(work_of[sid].at(when)[1]
-                        for sid in by_seq.get(obj["seq"], []) if sid in work_of)
+            count = sum(work_of[sid].at(when)[1] for sid in by_seq.get(obj["seq"], []) if sid in work_of)
             if count > subagents_peak:
                 subagents_peak, subagents_peak_at, peak_when = count, obj["t"], when
 
@@ -1306,8 +1328,11 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
             "clamped": notes.clamped,
             "gaps": notes.gaps,
             "missing_end": notes.missing_end,
-            "sessions_unjoined": [row["session"] for row, _l, _t in session_rows
-                                  if row["transcript"] is None and row.get("agent") != "codex"],
+            "sessions_unjoined": [
+                row["session"]
+                for row, _l, _t in session_rows
+                if row["transcript"] is None and row.get("agent") != "codex"
+            ],
             "sessions_naming_none": join_notes["none"],
             "sessions_named_missing": join_notes["missing"],
             "sessions_named_several": join_notes["several"],
@@ -1339,8 +1364,7 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
     if named:
         result["host"]["codex_agents_peak"] = codex_peak
         result["host"]["codex_agents_peak_at"] = codex_peak_at
-        result["notes"].update(codex_notes(
-            codex, bool(codex_folders), codex_sessions, codex_joined, turns, codex_left))
+        result["notes"].update(codex_notes(codex, bool(codex_folders), codex_sessions, codex_joined, turns, codex_left))
         view["codex_peak_when"] = codex_peak_when
         view["codex_threads"] = len(codex["threads"]) if codex["read"] else None
     return result, view
@@ -1349,6 +1373,7 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, c
 # ---------------------------------------------------------------------------------------------
 # Markdown.
 # ---------------------------------------------------------------------------------------------
+
 
 def half_up(value, places):
     """A float to places decimals, a tie rounding up (away from zero), as text.
@@ -1415,49 +1440,65 @@ def codex_note_lines(notes, read):
     """The Markdown's lines on Codex, for a record that names agents. read is whether a folder was."""
     lines = []
     if not read and notes["codex_sessions_unjoined"]:
-        lines.append("No Codex folder %s, so Codex's agents are not counted: self figures only for %s, "
-                     "and the host's Codex agents peak and its subagents peak leave Codex out."
-                     % ("given is there" if notes["codex_folder_given"] else "was given",
-                        ", ".join(notes["codex_sessions_unjoined"])))
+        lines.append(
+            "No Codex folder %s, so Codex's agents are not counted: self figures only for %s, "
+            "and the host's Codex agents peak and its subagents peak leave Codex out."
+            % (
+                "given is there" if notes["codex_folder_given"] else "was given",
+                ", ".join(notes["codex_sessions_unjoined"]),
+            )
+        )
     elif notes["codex_folders_missing"]:
-        lines.append("Left out %s that %s not there."
-                     % (plural(notes["codex_folders_missing"], "Codex folder"),
-                        "is" if notes["codex_folders_missing"] == 1 else "are"))
+        lines.append(
+            "Left out %s that %s not there."
+            % (
+                plural(notes["codex_folders_missing"], "Codex folder"),
+                "is" if notes["codex_folders_missing"] == 1 else "are",
+            )
+        )
     if read and notes["codex_sessions_unjoined"]:
-        lines.append("Joined to no Codex thread, so given self figures only: %s. A terminal started with "
-                     "--enable or --disable can be one: its commands are then in the shared session's row."
-                     % ", ".join(notes["codex_sessions_unjoined"]))
+        lines.append(
+            "Joined to no Codex thread, so given self figures only: %s. A terminal started with "
+            "--enable or --disable can be one: its commands are then in the shared session's row."
+            % ", ".join(notes["codex_sessions_unjoined"])
+        )
     if notes["codex_sessions_guessed"]:
-        lines.append("Joined to a Codex thread by working directory and time, which is a guess: %s."
-                     % ", ".join(notes["codex_sessions_guessed"]))
+        lines.append(
+            "Joined to a Codex thread by working directory and time, which is a guess: %s."
+            % ", ".join(notes["codex_sessions_guessed"])
+        )
     if notes["codex_threads_unjoined"]:
-        lines.append("Belongs to no session, so counted in the host's Codex agents alone: %s: %s."
-                     % (plural(len(notes["codex_threads_unjoined"]), "Codex thread"),
-                        ", ".join(notes["codex_threads_unjoined"])))
+        lines.append(
+            "Belongs to no session, so counted in the host's Codex agents alone: %s: %s."
+            % (plural(len(notes["codex_threads_unjoined"]), "Codex thread"), ", ".join(notes["codex_threads_unjoined"]))
+        )
     if notes["codex_files_unread"]:
-        lines.append("Could not read, or found no thread in, %s."
-                     % plural(notes["codex_files_unread"], "Codex file"))
+        lines.append("Could not read, or found no thread in, %s." % plural(notes["codex_files_unread"], "Codex file"))
     if notes["codex_parent_missing"]:
-        lines.append("Main thread's file missing, so its kind is not known: %s: %s."
-                     % (plural(len(notes["codex_parent_missing"]), "Codex subagent"),
-                        ", ".join(notes["codex_parent_missing"])))
+        lines.append(
+            "Main thread's file missing, so its kind is not known: %s: %s."
+            % (plural(len(notes["codex_parent_missing"]), "Codex subagent"), ", ".join(notes["codex_parent_missing"]))
+        )
     if notes["codex_source_unknown"]:
-        lines.append("Of a source this program does not know, so never put in the shared session: %s: %s."
-                     % (plural(len(notes["codex_source_unknown"]), "Codex thread"),
-                        ", ".join(notes["codex_source_unknown"])))
+        lines.append(
+            "Of a source this program does not know, so never put in the shared session: %s: %s."
+            % (plural(len(notes["codex_source_unknown"]), "Codex thread"), ", ".join(notes["codex_source_unknown"]))
+        )
     if notes["codex_turns_repeated"]:
-        lines.append("Counted once, and left out where repeated: %s."
-                     % plural(notes["codex_turns_repeated"], "Codex turn"))
+        lines.append(
+            "Counted once, and left out where repeated: %s." % plural(notes["codex_turns_repeated"], "Codex turn")
+        )
     if notes["codex_turns_dropped"]:
-        lines.append("Left out as a copy whose original is not there, since it started before its file's thread was "
-                     "made: %s."
-                     % plural(notes["codex_turns_dropped"], "Codex turn"))
+        lines.append(
+            "Left out as a copy whose original is not there, since it started before its file's thread was "
+            "made: %s." % plural(notes["codex_turns_dropped"], "Codex turn")
+        )
     if notes["codex_turns_open"]:
-        lines.append("With no end, so taken to work until the last line: %s."
-                     % plural(notes["codex_turns_open"], "Codex turn"))
+        lines.append(
+            "With no end, so taken to work until the last line: %s." % plural(notes["codex_turns_open"], "Codex turn")
+        )
     if notes["codex_lines_malformed"]:
-        lines.append("Skipped %s in the Codex files."
-                     % plural(notes["codex_lines_malformed"], "malformed line"))
+        lines.append("Skipped %s in the Codex files." % plural(notes["codex_lines_malformed"], "malformed line"))
     return lines
 
 
@@ -1478,8 +1519,7 @@ def markdown(result, view):
     if cores is None:
         out.append("- Sampler overhead: -")
     else:
-        out.append("- Sampler overhead: %s cores (%s%% of one core)"
-                   % (half_up(cores, 4), half_up(cores * 100, 2)))
+        out.append("- Sampler overhead: %s cores (%s%% of one core)" % (half_up(cores, 4), half_up(cores * 100, 2)))
     out.append("- Transcripts read: %d" % view["transcripts"])
     if view["named"]:
         out.append("- Codex threads read: %s" % fmt(view["codex_threads"], integer=True))
@@ -1488,12 +1528,23 @@ def markdown(result, view):
     out.append("## Host")
     out.append("")
     host = result["host"]
-    head = ["CPU cores peak", "CPU cores p95", "CPU cores p50",
-            "Memory GiB peak", "Memory GiB p95", "Memory GiB p50",
-            "Sessions peak", "Subagents peak", "Subagents peak at"]
+    head = [
+        "CPU cores peak",
+        "CPU cores p95",
+        "CPU cores p50",
+        "Memory GiB peak",
+        "Memory GiB p95",
+        "Memory GiB p50",
+        "Sessions peak",
+        "Subagents peak",
+        "Subagents peak at",
+    ]
     peak_at = clock(view["peak_when"], tz) if view["peak_when"] is not None else "-"
-    cells = (three(host["cpu_cores"]) + three(host["mem_gib"])
-             + [str(host["sessions_peak"]), fmt(host["subagents_peak"], integer=True), peak_at])
+    cells = (
+        three(host["cpu_cores"])
+        + three(host["mem_gib"])
+        + [str(host["sessions_peak"]), fmt(host["subagents_peak"], integer=True), peak_at]
+    )
     if view["named"]:
         when = view["codex_peak_when"]
         head += ["Codex agents peak", "Codex agents peak at"]
@@ -1507,8 +1558,15 @@ def markdown(result, view):
         out.append("No sessions.")
         out.append("")
     else:
-        head = ["Session", "Seen", "Transcript", "Subagents", "Subagents peak",
-                "Intervals with subagents", "Intervals main alone"]
+        head = [
+            "Session",
+            "Seen",
+            "Transcript",
+            "Subagents",
+            "Subagents peak",
+            "Intervals with subagents",
+            "Intervals main alone",
+        ]
         if view["named"]:
             head.insert(1, "Agent")
             head.insert(4, "Agents peak")
@@ -1537,8 +1595,9 @@ def markdown(result, view):
             if view["named"]:
                 cells.insert(1, agent_name(row))
                 cells.insert(4, fmt(row["agents_peak"], integer=True))
-                cells += [fmt(counts[key] if counts else None, integer=True)
-                          for key in ("several_mains", "none_working")]
+                cells += [
+                    fmt(counts[key] if counts else None, integer=True) for key in ("several_mains", "none_working")
+                ]
             rows.append(cells)
         out += table(head, rows)
         out.append("")
@@ -1559,8 +1618,10 @@ def markdown(result, view):
 
         out.append("### Main agent alone")
         out.append("")
-        out.append("The session's tool calls, undivided, over the intervals and at the samples when "
-                   "none of its subagents was running." + (" " + CODEX_ALONE if view["named"] else ""))
+        out.append(
+            "The session's tool calls, undivided, over the intervals and at the samples when "
+            "none of its subagents was running." + (" " + CODEX_ALONE if view["named"] else "")
+        )
         out.append("")
         out += figure_table(result, view, "main_alone")
         out.append("")
@@ -1574,79 +1635,101 @@ def markdown(result, view):
     if notes["clamped"]:
         lines.append("Clamped %s to 0." % plural(notes["clamped"], "negative difference"))
     if notes["gaps"]:
-        lines.append("Left out %s of more than three times the interval from the CPU figures."
-                     % plural(notes["gaps"], "gap"))
+        lines.append(
+            "Left out %s of more than three times the interval from the CPU figures." % plural(notes["gaps"], "gap")
+        )
     if notes["missing_end"]:
         lines.append("No end line: the record was summarized up to its last complete line.")
     if notes["sessions_unjoined"]:
-        lines.append("Joined to no transcript, so given self figures only: %s."
-                     % ", ".join(notes["sessions_unjoined"]))
+        lines.append("Joined to no transcript, so given self figures only: %s." % ", ".join(notes["sessions_unjoined"]))
     if notes["sessions_naming_none"]:
-        lines.append("Named no transcript in the record, so looked for by working directory and time: %s."
-                     % ", ".join(notes["sessions_naming_none"]))
+        lines.append(
+            "Named no transcript in the record, so looked for by working directory and time: %s."
+            % ", ".join(notes["sessions_naming_none"])
+        )
     for miss in notes["sessions_named_missing"]:
         names = ", ".join(miss["missing"])
         if miss["transcript"] is None:
-            lines.append("Every transcript named is missing, unreadable or without a time, so looked for by "
-                         "working directory and time: session %s, which names %s."
-                         % (miss["session"], names))
+            lines.append(
+                "Every transcript named is missing, unreadable or without a time, so looked for by "
+                "working directory and time: session %s, which names %s." % (miss["session"], names)
+            )
         else:
-            lines.append("Named a transcript that is missing, unreadable or without a time, so joined to "
-                         "the one named most of the rest: session %s to %s, not %s."
-                         % (miss["session"], miss["transcript"], names))
+            lines.append(
+                "Named a transcript that is missing, unreadable or without a time, so joined to "
+                "the one named most of the rest: session %s to %s, not %s."
+                % (miss["session"], miss["transcript"], names)
+            )
     for several in notes["sessions_named_several"]:
-        lines.append("Named more than one transcript, so joined to the one named most, or latest on an "
-                     "equal count, of those that can be used: session %s to %s, not %s, whose subagents "
-                     "are not counted in the session."
-                     % (several["session"], several["transcript"], ", ".join(several["others"])))
+        lines.append(
+            "Named more than one transcript, so joined to the one named most, or latest on an "
+            "equal count, of those that can be used: session %s to %s, not %s, whose subagents "
+            "are not counted in the session."
+            % (several["session"], several["transcript"], ", ".join(several["others"]))
+        )
     for barred in notes["sessions_barred"]:
-        lines.append("Every match is a transcript that another session live at the same time names, so "
-                     "joined to none: session %s, not %s."
-                     % (barred["session"], ", ".join(barred["transcripts"])))
+        lines.append(
+            "Every match is a transcript that another session live at the same time names, so "
+            "joined to none: session %s, not %s." % (barred["session"], ", ".join(barred["transcripts"]))
+        )
     for shared in notes["transcripts_shared"]:
-        lines.append("Joined by name to sessions live at the same time, so a subagent of it can be "
-                     "counted in more than one: %s to sessions %s."
-                     % (shared["transcript"], ", ".join(shared["sessions"])))
-    reasons = {"roots": "more matching checkout roots", "overlap": "more overlap",
-               "name": "the smaller file name"}
+        lines.append(
+            "Joined by name to sessions live at the same time, so a subagent of it can be "
+            "counted in more than one: %s to sessions %s." % (shared["transcript"], ", ".join(shared["sessions"]))
+        )
+    reasons = {"roots": "more matching checkout roots", "overlap": "more overlap", "name": "the smaller file name"}
     for tie in notes["join_ties"]:
-        lines.append("A tie within 1 second decided session %s: joined to %s over %s, by %s."
-                     % (tie["session"], tie["transcript"], ", ".join(tie["tied_with"]),
-                        reasons[tie["decided_by"]]))
+        lines.append(
+            "A tie within 1 second decided session %s: joined to %s over %s, by %s."
+            % (tie["session"], tie["transcript"], ", ".join(tie["tied_with"]), reasons[tie["decided_by"]])
+        )
     if notes["transcripts_unread"]:
-        lines.append("Could not read, or found no time in, %s: %s."
-                     % (plural(len(notes["transcripts_unread"]), "transcript"),
-                        ", ".join(notes["transcripts_unread"])))
+        lines.append(
+            "Could not read, or found no time in, %s: %s."
+            % (plural(len(notes["transcripts_unread"]), "transcript"), ", ".join(notes["transcripts_unread"]))
+        )
     if notes["transcripts_unjoined"]:
-        lines.append("Joined to no session: %s: %s."
-                     % (plural(len(notes["transcripts_unjoined"]), "transcript"),
-                        ", ".join(notes["transcripts_unjoined"])))
+        lines.append(
+            "Joined to no session: %s: %s."
+            % (plural(len(notes["transcripts_unjoined"]), "transcript"), ", ".join(notes["transcripts_unjoined"]))
+        )
     if notes["subagents_unread"]:
-        lines.append("Could not read, or found no time in, %s: %s."
-                     % (plural(len(notes["subagents_unread"]), "subagent transcript"),
-                        ", ".join(notes["subagents_unread"])))
+        lines.append(
+            "Could not read, or found no time in, %s: %s."
+            % (plural(len(notes["subagents_unread"]), "subagent transcript"), ", ".join(notes["subagents_unread"]))
+        )
     if notes["subagents_parent_missing"]:
-        lines.append("Main transcript missing or unreadable, so read alone and joined by their own "
-                     "lines' sessionId and cwd: %s: %s."
-                     % (plural(len(notes["subagents_parent_missing"]), "subagent transcript"),
-                        ", ".join(notes["subagents_parent_missing"])))
+        lines.append(
+            "Main transcript missing or unreadable, so read alone and joined by their own "
+            "lines' sessionId and cwd: %s: %s."
+            % (
+                plural(len(notes["subagents_parent_missing"]), "subagent transcript"),
+                ", ".join(notes["subagents_parent_missing"]),
+            )
+        )
     if notes["subagents_resumed"]:
-        lines.append("Resumed, with more than one completion notice in the main transcript, so "
-                     "the span may include idle time: %s: %s."
-                     % (plural(len(notes["subagents_resumed"]), "subagent"),
-                        ", ".join(notes["subagents_resumed"])))
+        lines.append(
+            "Resumed, with more than one completion notice in the main transcript, so "
+            "the span may include idle time: %s: %s."
+            % (plural(len(notes["subagents_resumed"]), "subagent"), ", ".join(notes["subagents_resumed"]))
+        )
     if notes["transcript_lines_malformed"]:
-        lines.append("Skipped %s in the transcripts."
-                     % plural(notes["transcript_lines_malformed"], "malformed line"))
+        lines.append("Skipped %s in the transcripts." % plural(notes["transcript_lines_malformed"], "malformed line"))
     if notes["transcript_lines_untimed"]:
-        lines.append("Passed over %s with no timestamp in the transcripts, for time only."
-                     % plural(notes["transcript_lines_untimed"], "line"))
+        lines.append(
+            "Passed over %s with no timestamp in the transcripts, for time only."
+            % plural(notes["transcript_lines_untimed"], "line")
+        )
     if notes["subagents_outside"]:
-        lines.append("Left out %s of a joined transcript that ran outside its session's samples."
-                     % plural(notes["subagents_outside"], "subagent"))
+        lines.append(
+            "Left out %s of a joined transcript that ran outside its session's samples."
+            % plural(notes["subagents_outside"], "subagent")
+        )
     if notes["ended_lines"]:
-        lines.append("Left out %s: no agent of a session works after it ends."
-                     % plural(notes["ended_lines"], "ended session line"))
+        lines.append(
+            "Left out %s: no agent of a session works after it ends."
+            % plural(notes["ended_lines"], "ended session line")
+        )
     if view["named"]:
         lines += codex_note_lines(notes, view["codex_threads"] is not None)
     out += ["- " + text for text in lines] if lines else ["None."]
@@ -1658,9 +1741,9 @@ def main(argv):
     parser = Parser(
         prog=PROG,
         usage="%(prog)s <record.jsonl> <transcripts folder> [--codex <folder>]... "
-              "[--from <ISO 8601>] [--to <ISO 8601>] [--json]",
+        "[--from <ISO 8601>] [--to <ISO 8601>] [--json]",
         description="Divide each session's tool calls among its working agents, from an "
-                    "agentspace-sample record, the sessions' transcripts and Codex's rollout files.",
+        "agentspace-sample record, the sessions' transcripts and Codex's rollout files.",
         formatter_class=Formatter,
         add_help=False,
         **extra,
@@ -1668,15 +1751,23 @@ def main(argv):
     arguments = parser.add_argument_group("Arguments")
     options = parser.add_argument_group("Options")
     arguments.add_argument("record", help="The record, ~/agentspace-samples/<run>.jsonl")
-    arguments.add_argument("transcripts", help="The folder holding the sessions' transcripts, such as ~/.claude/projects")
-    options.add_argument("--codex", action="append", default=[], metavar="FOLDER",
-                         help="A folder of Codex's rollout files, such as ~/.codex/sessions (may be repeated)")
-    options.add_argument("--from", dest="start", metavar="ISO8601",
-                         help="Keep only samples at or after this time (with a UTC offset)")
-    options.add_argument("--to", dest="end", metavar="ISO8601",
-                         help="Keep only samples at or before this time (with a UTC offset)")
-    options.add_argument("--json", action="store_true",
-                         help="Print one JSON object instead of Markdown")
+    arguments.add_argument(
+        "transcripts", help="The folder holding the sessions' transcripts, such as ~/.claude/projects"
+    )
+    options.add_argument(
+        "--codex",
+        action="append",
+        default=[],
+        metavar="FOLDER",
+        help="A folder of Codex's rollout files, such as ~/.codex/sessions (may be repeated)",
+    )
+    options.add_argument(
+        "--from", dest="start", metavar="ISO8601", help="Keep only samples at or after this time (with a UTC offset)"
+    )
+    options.add_argument(
+        "--to", dest="end", metavar="ISO8601", help="Keep only samples at or before this time (with a UTC offset)"
+    )
+    options.add_argument("--json", action="store_true", help="Print one JSON object instead of Markdown")
     options.add_argument("-h", "--help", action="help", help="Show this help and exit")
     args = parser.parse_args(argv)
 
@@ -1687,8 +1778,7 @@ def main(argv):
             continue
         value = parse_time(text)
         if value is None:
-            die("%s needs an ISO 8601 time with a UTC offset, such as 2026-11-18T01:45:00-08:00; got %r"
-                % (flag, text))
+            die("%s needs an ISO 8601 time with a UTC offset, such as 2026-11-18T01:45:00-08:00; got %r" % (flag, text))
         window.append(value)
     if window[0] is not None and window[1] is not None and window[0] > window[1]:
         die("--from is after --to")

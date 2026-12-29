@@ -48,8 +48,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM = os.path.normpath(os.path.join(HERE, os.pardir, "system"))
-PROGRAM = os.path.abspath(os.environ.get("AGENTSPACE_FORWARDS_PROGRAM",
-                                         os.path.join(SYSTEM, "agentspace-forwards")))
+PROGRAM = os.path.abspath(os.environ.get("AGENTSPACE_FORWARDS_PROGRAM", os.path.join(SYSTEM, "agentspace-forwards")))
 SCRIPT = os.path.abspath(os.environ.get("AGENTSPACE_INSTALL_SH", os.path.join(SYSTEM, "install.sh")))
 # The folder the text checks of the unit and the seams read; a planted copy of it is tried this way.
 UNIT_SYSTEM = os.path.abspath(os.environ.get("AGENTSPACE_FORWARDS_SYSTEM", SYSTEM))
@@ -68,7 +67,7 @@ AS_ROOT = os.geteuid() == 0
 # program's PATH, and what stands there as ss is one line that names it: the kernel has read that line
 # whole before anything runs, so a case that removes ss never breaks one that is starting.
 SS_LINE = "#!/usr/bin/env -S /usr/bin/python3 -I %s\n"
-STANDIN_SS = r'''
+STANDIN_SS = r"""
 import json, os, sys, time
 top = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(top, "state.json")) as fh:
@@ -163,10 +162,10 @@ sys.stdout.write("".join(line + "\n" for line in lines))
 sys.stdout.flush()
 if phase.get("mode") == "exit":
     sys.exit(phase["code"])
-'''
+"""
 
 # A session: records every signal it can, with the time, then exits 0, or stays.
-SESSION = r'''
+SESSION = r"""
 import os, signal, sys, time
 record, ready, stay = sys.argv[1], sys.argv[2], sys.argv[3] == "stay"
 def got(number, frame):
@@ -181,7 +180,7 @@ open(ready, "w").close()
 end = time.monotonic() + 150
 while time.monotonic() < end:
     time.sleep(0.2)
-'''
+"""
 
 # Runs the program with a record of what it does: the programs it starts, the files it opens to
 # write, changes or removes, the connections it makes and the signals it sends. Given call ordinals,
@@ -189,7 +188,7 @@ while time.monotonic() < end:
 # catch-all. With each connection it gives the last time the program read from its own clock before
 # it, and with each signal the time as it is sent, so a case can hold the 55 seconds exactly under any
 # load: a time taken anywhere else for the probe is late by however long a process waited to run.
-AUDIT = r'''
+AUDIT = r"""
 import json, os, runpy, signal, sys, time
 log = os.open(sys.argv[1], os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
 program, fail = sys.argv[2], json.loads(sys.argv[3])
@@ -239,11 +238,11 @@ def sent(fd, number, *rest):
 signal.pidfd_send_signal = sent
 sys.addaudithook(hook)
 runpy.run_path(program, run_name="__main__")
-'''
+"""
 
 # Runs the program with its own clock running faster: what it reads as the time, and how long it
 # sleeps. Its limits on ss and on a probe stay real.
-CLOCK = r'''
+CLOCK = r"""
 import runpy, socket, subprocess, sys, time
 speed, program = int(sys.argv[1]), sys.argv[2]
 sys.argv = [program]
@@ -252,7 +251,7 @@ start = real()
 time.monotonic = lambda: start + (real() - start) * speed
 time.sleep = lambda seconds: rest(seconds / speed)
 runpy.run_path(program, run_name="__main__")
-'''
+"""
 
 
 def read_text(path):
@@ -269,14 +268,19 @@ class Stand:
 
     def __init__(self):
         self.root = tempfile.mkdtemp(prefix="forwards-test-")
-        self.bin, self.home, self.tmp, self.cwd = (os.path.join(self.root, n)
-                                                   for n in ("bin", "home", "tmp", "cwd"))
+        self.bin, self.home, self.tmp, self.cwd = (os.path.join(self.root, n) for n in ("bin", "home", "tmp", "cwd"))
         for d in (self.bin, self.home, self.tmp, self.cwd):
             os.mkdir(d)
         self.ss = os.path.join(self.bin, "ss")
         self.lock = threading.Lock()
-        self.state = {"t0": time.monotonic(), "after": None, "sessions": [], "drop_exited": True,
-                      "speed": 1, "phases": [{"sockets": []}]}
+        self.state = {
+            "t0": time.monotonic(),
+            "after": None,
+            "sessions": [],
+            "drop_exited": True,
+            "speed": 1,
+            "phases": [{"sockets": []}],
+        }
         self.standin = os.path.join(self.root, "standin-ss.py")
         with open(self.standin, "w") as fh:
             fh.write(STANDIN_SS)
@@ -334,8 +338,7 @@ def launch(stand, seams, args=(), audit=None, speed=1):
         command = ["/usr/bin/python3", "-I", "-B", "-c", AUDIT, log, PROGRAM, json.dumps(fail)]
     # The program's own stdin is a pipe, so an ss that inherited it, not /dev/null, shows.
     with open(os.path.join(stand.root, "out"), "ab") as out, open(os.path.join(stand.root, "err"), "ab") as err:
-        return subprocess.Popen(command, env=env, cwd=stand.cwd, stdin=subprocess.PIPE,
-                                stdout=out, stderr=err)
+        return subprocess.Popen(command, env=env, cwd=stand.cwd, stdin=subprocess.PIPE, stdout=out, stderr=err)
 
 
 def stop(process):
@@ -421,6 +424,7 @@ class Port:
                         c.sendall(b"C")
                 except OSError:
                     pass
+
         self.spawn(run)
 
     def of(self, kind):
@@ -443,8 +447,11 @@ class Session:
         ready = os.path.join(stand.root, "ready-" + name)
         self.process = subprocess.Popen(
             ["/usr/bin/python3", "-I", "-c", SESSION, self.record, ready, "stay" if stay else "exit"],
-            env={"PATH": "/usr/bin:/bin"}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL)
+            env={"PATH": "/usr/bin:/bin"},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         self.pid = self.process.pid
         end = time.monotonic() + 20
         while not os.path.exists(ready):
@@ -458,18 +465,28 @@ class Session:
 
 # The lines of a stand-in's table.
 
+
 def users(*pids, name="sshd-session"):
     return [[name, pid, 8 + i] for i, pid in enumerate(pids)]
 
 
 def listen(port, holders, local=None):
-    return {"state": "LISTEN", "local": local or "127.0.0.1:%d" % port,
-            "peer": "[::]:*" if local and local.startswith("[") else "0.0.0.0:*", "users": holders}
+    return {
+        "state": "LISTEN",
+        "local": local or "127.0.0.1:%d" % port,
+        "peer": "[::]:*" if local and local.startswith("[") else "0.0.0.0:*",
+        "users": holders,
+    }
 
 
 def estab(local_port, holders, silence, peer=51052, state="ESTAB", local=None):
-    return {"state": state, "local": local or "127.0.0.1:%d" % local_port, "peer": "127.0.0.1:%d" % peer,
-            "users": holders, "silence": silence}
+    return {
+        "state": state,
+        "local": local or "127.0.0.1:%d" % local_port,
+        "peer": "127.0.0.1:%d" % peer,
+        "users": holders,
+        "silence": silence,
+    }
 
 
 class Run:
@@ -511,8 +528,7 @@ class Run:
         if seams is None:
             seams = {SSHD: str(sshd.number), PORTS: " ".join(str(p.number) for p in ports), LOOK: look}
         self.sshd = sshd
-        self.filter = "( sport = :%d or %s )" % (
-            sshd.number, " or ".join("sport = :%d" % p.number for p in ports))
+        self.filter = "( sport = :%d or %s )" % (sshd.number, " or ".join("sport = :%d" % p.number for p in ports))
         self.program = launch(self.stand, seams, audit=audit, speed=speed)
 
     def sleep_until(self, seconds):
@@ -579,9 +595,11 @@ def dead(run):
     t0 = run.begin()
     sshd, board, a, parent, sockets = one_session(run, ["run", 28000, t0])
     held = users(a.pid)
-    sockets += [listen(board[0].number, held, local="[::1]:%d" % board[0].number),
-                estab(board[0].number, held, ["fixed", 120], peer=40010),
-                estab(sshd.number, held, ["fixed", 3], peer=40012, state="CLOSE-WAIT")]
+    sockets += [
+        listen(board[0].number, held, local="[::1]:%d" % board[0].number),
+        estab(board[0].number, held, ["fixed", 120], peer=40010),
+        estab(sshd.number, held, ["fixed", 3], peer=40012, state="CLOSE-WAIT"),
+    ]
     run.table(sockets)
     board[0].client_each_second()
     run.start(sshd, board)
@@ -636,6 +654,7 @@ def answering(run, start, seconds, stopped=None):
         time.sleep(0.3)
         sockets[-1]["silence"] = ["run", 0, time.monotonic()]
         run.table(sockets)
+
     run.missed = 0
     board[0].on_probe = answer
     run.start(sshd, board, look="1")
@@ -685,6 +704,7 @@ def received_unseen(run):
             run.table({"mode": "exit", "code": 1, "sockets": sockets}, {"at": run.again, "sockets": sockets})
         else:
             run.table(sockets)
+
     run.again = None
     board[0].on_probe = answer
     run.start(sshd, board, look="5", speed=10)
@@ -748,8 +768,7 @@ def second_port_only(run):
     board = [run.port(), run.port()]
     a = run.session("a")
     parent = run.session("parent")
-    run.table([listen(board[1].number, users(a.pid)),
-               estab(sshd.number, users(a.pid, parent.pid), ["fixed", 100000])])
+    run.table([listen(board[1].number, users(a.pid)), estab(sshd.number, users(a.pid, parent.pid), ["fixed", 100000])])
     run.board = board
     run.start(sshd, board)
     run.sleep_until(58)
@@ -763,10 +782,14 @@ def one_of_two(run):
     sshd = run.port()
     board = [run.port(), run.port()]
     a, b, parent = run.session("a"), run.session("b"), run.session("parent")
-    run.table([listen(board[0].number, users(a.pid)),
-               listen(board[1].number, users(b.pid)),
-               estab(sshd.number, users(a.pid, parent.pid), ["run", 100000, t0], peer=51001),
-               estab(sshd.number, users(b.pid, parent.pid), ["saw", 15000, t0], peer=51002)])
+    run.table(
+        [
+            listen(board[0].number, users(a.pid)),
+            listen(board[1].number, users(b.pid)),
+            estab(sshd.number, users(a.pid, parent.pid), ["run", 100000, t0], peer=51001),
+            estab(sshd.number, users(b.pid, parent.pid), ["saw", 15000, t0], peer=51002),
+        ]
+    )
     run.board = board
     run.start(sshd, board)
     run.sleep_until(58)
@@ -839,6 +862,7 @@ def second_other_pid(run):
         after[0]["users"] = users(other.pid)
         after[1]["users"] = users(other.pid, parent.pid)
         return after
+
     second_read(run, change)
 
 
@@ -847,6 +871,7 @@ def second_received(run):
     def change(after, a, parent, other, t0):
         after[1]["silence"] = ["fixed", 0]
         return after
+
     second_read(run, change)
 
 
@@ -855,6 +880,7 @@ def second_under_ninety(run):
     def change(after, a, parent, other, t0):
         after[1]["silence"] = ["fixed", 89999]
         return after
+
     second_read(run, change)
 
 
@@ -863,6 +889,7 @@ def second_other_name(run):
     def change(after, a, parent, other, t0):
         after[0]["users"] = users(a.pid, name="nginx")
         return after
+
     second_read(run, change)
 
 
@@ -871,6 +898,7 @@ def second_other_peer(run):
     def change(after, a, parent, other, t0):
         after[1]["peer"] = "127.0.0.1:52999"
         return after
+
     second_read(run, change)
 
 
@@ -878,6 +906,7 @@ def second_other_peer(run):
 def second_two_connections(run):
     def change(after, a, parent, other, t0):
         return after + [dict(after[1], peer="127.0.0.1:52999")]
+
     second_read(run, change)
 
 
@@ -885,6 +914,7 @@ def second_two_connections(run):
 def second_listener_gone(run):
     def change(after, a, parent, other, t0):
         return after[1:]
+
     second_read(run, change)
 
 
@@ -892,6 +922,7 @@ def second_listener_gone(run):
 def second_unreadable(run):
     def change(after, a, parent, other, t0):
         return {"mode": "exit", "code": 1, "sockets": after}
+
     second_read(run, change)
 
 
@@ -926,20 +957,32 @@ SILENT = ["fixed", 100000]
 
 @scenario
 def other_program(run):
-    not_acted(run, lambda s, p, a, b, up: [
-        listen(p, users(a, name="nginx")), estab(s, users(a, up, name="nginx"), SILENT)])
+    not_acted(
+        run, lambda s, p, a, b, up: [listen(p, users(a, name="nginx")), estab(s, users(a, up, name="nginx"), SILENT)]
+    )
 
 
 @scenario
 def strange_name(run):
-    not_acted(run, lambda s, p, a, b, up: [
-        listen(p, users(a, name="tmux: server")), estab(s, users(a, up, name="tmux: server"), SILENT)])
+    not_acted(
+        run,
+        lambda s, p, a, b, up: [
+            listen(p, users(a, name="tmux: server")),
+            estab(s, users(a, up, name="tmux: server"), SILENT),
+        ],
+    )
 
 
 @scenario
 def two_pids(run):
-    not_acted(run, lambda s, p, a, b, up: [
-        listen(p, users(a, b)), estab(s, users(a, up), SILENT), estab(s, users(b, up), SILENT, peer=51053)])
+    not_acted(
+        run,
+        lambda s, p, a, b, up: [
+            listen(p, users(a, b)),
+            estab(s, users(a, up), SILENT),
+            estab(s, users(b, up), SILENT, peer=51053),
+        ],
+    )
 
 
 @scenario
@@ -949,17 +992,29 @@ def no_users(run):
 
 @scenario
 def two_connections(run):
-    not_acted(run, lambda s, p, a, b, up: [
-        listen(p, users(a)), estab(s, users(a, up), SILENT), estab(s, users(a, up), SILENT, peer=51053)])
+    not_acted(
+        run,
+        lambda s, p, a, b, up: [
+            listen(p, users(a)),
+            estab(s, users(a, up), SILENT),
+            estab(s, users(a, up), SILENT, peer=51053),
+        ],
+    )
 
 
 @scenario
 def no_connection(run):
     # The connections that are there are not this PID's at the sshd port: another PID's, one at the
     # board port, and one in another state.
-    not_acted(run, lambda s, p, a, b, up: [
-        listen(p, users(a)), estab(s, users(b, up), SILENT), estab(p, users(a), SILENT, peer=40010),
-        estab(s, users(a, up), SILENT, state="FIN-WAIT-1", peer=51054)])
+    not_acted(
+        run,
+        lambda s, p, a, b, up: [
+            listen(p, users(a)),
+            estab(s, users(b, up), SILENT),
+            estab(p, users(a), SILENT, peer=40010),
+            estab(s, users(a, up), SILENT, state="FIN-WAIT-1", peer=51054),
+        ],
+    )
 
 
 @scenario
@@ -980,11 +1035,15 @@ def just_received(run):
 
 @scenario
 def other_address(run):
-    not_acted(run, lambda s, p, a, b, up: [
-        listen(p, users(b, name="nginx"), local="0.0.0.0:%d" % p),
-        listen(p, users(a), local="[::1]:%d" % p),
-        listen(p, users(a), local="127.0.0.2:%d" % p),
-        estab(s, users(a, up), SILENT)])
+    not_acted(
+        run,
+        lambda s, p, a, b, up: [
+            listen(p, users(b, name="nginx"), local="0.0.0.0:%d" % p),
+            listen(p, users(a), local="[::1]:%d" % p),
+            listen(p, users(a), local="127.0.0.2:%d" % p),
+            estab(s, users(a, up), SILENT),
+        ],
+    )
 
 
 @scenario
@@ -996,8 +1055,13 @@ def reasons(run):
     held = [listen(board[0].number, users(a.pid, name="nginx"))]
     sound = [listen(board[0].number, users(a.pid)), estab(sshd.number, users(a.pid, parent.pid), ["fixed", 5])]
     two = sound + [dict(sound[1], peer="127.0.0.1:52999")]
-    run.table({"call": 1, "sockets": held}, {"call": 5, "sockets": sound}, {"call": 7, "sockets": held},
-              {"call": 11, "sockets": two}, {"call": 15, "sockets": sound})
+    run.table(
+        {"call": 1, "sockets": held},
+        {"call": 5, "sockets": sound},
+        {"call": 7, "sockets": held},
+        {"call": 11, "sockets": two},
+        {"call": 15, "sockets": sound},
+    )
     run.board = board
     run.start(sshd, board, look="0.3")
     run.wait_calls(18, 20)
@@ -1010,8 +1074,7 @@ def failing(run, make, until, seconds, look="0.3"):
     sshd = run.port()
     board = [run.port()]
     a, parent = run.session("a"), run.session("parent")
-    sockets = [listen(board[0].number, users(a.pid)),
-               estab(sshd.number, users(a.pid, parent.pid), ["fixed", 100000])]
+    sockets = [listen(board[0].number, users(a.pid)), estab(sshd.number, users(a.pid, parent.pid), ["fixed", 100000])]
     run.table(*make(sockets))
     run.board = board
     run.start(sshd, board, look=look)
@@ -1024,8 +1087,17 @@ def failing(run, make, until, seconds, look="0.3"):
 def ss_exits(run):
     bad = {"mode": "exit", "code": 1}
     worse = {"mode": "exit", "code": 2}
-    failing(run, lambda s: [dict(bad, call=1, sockets=s), dict(worse, call=5, sockets=s),
-                            {"call": 9, "sockets": []}, dict(worse, call=12, sockets=s)], 15, 20)
+    failing(
+        run,
+        lambda s: [
+            dict(bad, call=1, sockets=s),
+            dict(worse, call=5, sockets=s),
+            {"call": 9, "sockets": []},
+            dict(worse, call=12, sockets=s),
+        ],
+        15,
+        20,
+    )
 
 
 @scenario
@@ -1034,9 +1106,16 @@ def ss_exits_long(run):
     sshd = run.port()
     board = [run.port()]
     a, parent = run.session("a"), run.session("parent")
-    run.table({"mode": "exit", "code": 1, "sockets": [
-        listen(board[0].number, users(a.pid)),
-        estab(sshd.number, users(a.pid, parent.pid), ["fixed", 100000])]})
+    run.table(
+        {
+            "mode": "exit",
+            "code": 1,
+            "sockets": [
+                listen(board[0].number, users(a.pid)),
+                estab(sshd.number, users(a.pid, parent.pid), ["fixed", 100000]),
+            ],
+        }
+    )
     run.board = board
     run.start(sshd, board, look="1")
     run.sleep_until(58)
@@ -1045,8 +1124,16 @@ def ss_exits_long(run):
 
 @scenario
 def ss_short(run):
-    failing(run, lambda s: [{"call": 1, "mode": "short", "sockets": s}, {"call": 5, "sockets": []},
-                            {"call": 8, "mode": "short", "sockets": s}], 11, 20)
+    failing(
+        run,
+        lambda s: [
+            {"call": 1, "mode": "short", "sockets": s},
+            {"call": 5, "sockets": []},
+            {"call": 8, "mode": "short", "sockets": s},
+        ],
+        11,
+        20,
+    )
 
 
 @scenario
@@ -1069,8 +1156,17 @@ def ss_missing(run):
 def ss_hangs(run):
     """Calls 1 and 2 hang, 3 and 4 answer, 5 hangs, 6 and on answer."""
     hang = {"mode": "hang"}
-    failing(run, lambda s: [dict(hang, call=1, sockets=[]), {"call": 3, "sockets": []},
-                            dict(hang, call=5, sockets=[]), {"call": 6, "sockets": []}], 7, 45)
+    failing(
+        run,
+        lambda s: [
+            dict(hang, call=1, sockets=[]),
+            {"call": 3, "sockets": []},
+            dict(hang, call=5, sockets=[]),
+            {"call": 6, "sockets": []},
+        ],
+        7,
+        45,
+    )
 
 
 @scenario
@@ -1105,8 +1201,7 @@ def probe_refused(run):
     sshd = run.port()
     board = [run.port("refuse")]
     a, parent = run.session("a"), run.session("parent")
-    run.table([listen(board[0].number, users(a.pid)),
-               estab(sshd.number, users(a.pid, parent.pid), ["fixed", 100000])])
+    run.table([listen(board[0].number, users(a.pid)), estab(sshd.number, users(a.pid, parent.pid), ["fixed", 100000])])
     run.board = board
     run.start(sshd, board)
     run.sleep_until(58)
@@ -1125,8 +1220,7 @@ def probe_hangs(run):
             run.full = False
         except socket.timeout:
             run.full = True
-    run.table([listen(board[0].number, users(a.pid)),
-               estab(sshd.number, users(a.pid, parent.pid), ["fixed", 80000])])
+    run.table([listen(board[0].number, users(a.pid)), estab(sshd.number, users(a.pid, parent.pid), ["fixed", 80000])])
     run.begin()
     run.start(sshd, board, look="0.5")
     run.sleep_until(9)
@@ -1147,7 +1241,7 @@ def defaults(run, seams):
         run.t0 = time.monotonic()
         run.wait_calls(run.proved + 2, 9)
     run.snapshot()
-    run.calls = run.calls[run.proved:]
+    run.calls = run.calls[run.proved :]
 
 
 @scenario
@@ -1166,9 +1260,11 @@ NEEDED = set()
 
 def needs(*names):
     """Names the scenarios a case reads, so that only the chosen cases' scenarios are run."""
+
     def mark(function):
         function.scenarios = names
         return function
+
     return mark
 
 
@@ -1179,6 +1275,7 @@ def load_tests(loader, tests, pattern):
                 walk(t)
             else:
                 NEEDED.update(getattr(getattr(t, t._testMethodName, None), "scenarios", ()))
+
     walk(tests)
     return tests
 
@@ -1206,13 +1303,17 @@ def setUpModule():
 
 # The journal's lines, as P5 pins them.
 
+
 def held_text(ports):
     return " and ".join("127.0.0.1:%d" % p.number for p in ports)
 
 
 def ended(session, ports, seconds):
-    return ("Ended sshd-session %d: it held %s, and nothing had come from its client for %d seconds."
-            % (session.pid, held_text(ports), seconds))
+    return "Ended sshd-session %d: it held %s, and nothing had come from its client for %d seconds." % (
+        session.pid,
+        held_text(ports),
+        seconds,
+    )
 
 
 def every(reason):
@@ -1220,7 +1321,6 @@ def every(reason):
 
 
 class ProgramCase(unittest.TestCase):
-
     def setUp(self):
         if AS_ROOT:
             self.skipTest("MUST NOT run as root: the program could signal any process")
@@ -1249,8 +1349,7 @@ class ProgramCase(unittest.TestCase):
         return signals[0] - probes[0]
 
     def assert_no_probe(self, run):
-        self.assertEqual([len(p.seen) for p in run.ports], [0] * len(run.ports),
-                         "Connections to each port")
+        self.assertEqual([len(p.seen) for p in run.ports], [0] * len(run.ports), "Connections to each port")
 
     def ended_once(self, run, name="a"):
         """The session got one SIGTERM and exited on it; returns when."""
@@ -1260,7 +1359,6 @@ class ProgramCase(unittest.TestCase):
 
 
 class Ending(ProgramCase):
-
     @needs("dead")
     def test_a_dead_session_asked_every_second_is_ended_once_as_it_reaches_90_seconds(self):
         # Plants: F-END-60 (ends before 90 s), F-END-105 (ends late or not at all), F-SIGKILL (the
@@ -1334,8 +1432,9 @@ class Ending(ProgramCase):
         waited = self.probe_to_signal(run)
         self.assertGreaterEqual(waited, 55.0, "Ended under 55 s after the first probe")
         self.assertLessEqual(waited, 57.0, "Ended late")
-        self.assertEqual(run.out, [every("ss exited 1"),
-                                   ended(run.sessions["a"], run.ports[1:2], 100 + int(at - run.t0))])
+        self.assertEqual(
+            run.out, [every("ss exited 1"), ended(run.sessions["a"], run.ports[1:2], 100 + int(at - run.t0))]
+        )
 
     @needs("first_seen_answers")
     def test_a_session_first_seen_at_100_seconds_that_answers_the_probe_is_never_ended(self):
@@ -1375,8 +1474,9 @@ class Ending(ProgramCase):
         # Plants: F-RULE-70-15, F-ANSWER-15 (each ended as it reached 90 s).
         run = self.seen("stops_before_probe")
         self.assertGreaterEqual(run.missed, 1, "Probes made while the client was stopped")
-        self.assertGreaterEqual(max(max(c["ms"].values(), default=0) for c in run.calls), 89000,
-                                "The longest silence a look saw")
+        self.assertGreaterEqual(
+            max(max(c["ms"].values(), default=0) for c in run.calls), 89000, "The longest silence a look saw"
+        )
         self.assert_untouched(run)
         self.assertEqual(run.out, [])
 
@@ -1384,8 +1484,11 @@ class Ending(ProgramCase):
     def test_a_session_that_received_after_its_first_probe_unseen_by_any_look_is_probed_again(self):
         # Plant: F-NO-RESET (the old probe counts, and the session is ended at the next look).
         run = self.seen("received_unseen")
-        self.assertGreaterEqual(max(max(c["ms"].values(), default=0) for c in run.calls if c["mode"] == "ok"),
-                                90000, "The silence the first look that worked again saw")
+        self.assertGreaterEqual(
+            max(max(c["ms"].values(), default=0) for c in run.calls if c["mode"] == "ok"),
+            90000,
+            "The silence the first look that worked again saw",
+        )
         self.assert_untouched(run)
         self.assertEqual(run.out, [every("ss exited 1")])
         self.assertGreaterEqual(len(run.ports[1].of("probe")), 2, "Probes, the second once a look works again")
@@ -1452,14 +1555,17 @@ class Ending(ProgramCase):
         self.assertEqual(set(names), {"SIGTERM"})
         self.assertIsNone(run.codes["a"], "The session MUST NOT have been killed")
         port = run.ports[1]
-        self.assertEqual(run.out, [
-            ended(run.sessions["a"], [port], 100 + int(run.signals["a"][0][1] - run.t0)),
-            "Left 127.0.0.1:%d: sshd-session %d still holds it after SIGTERM, which is sent again."
-            % (port.number, run.sessions["a"].pid)])
+        self.assertEqual(
+            run.out,
+            [
+                ended(run.sessions["a"], [port], 100 + int(run.signals["a"][0][1] - run.t0)),
+                "Left 127.0.0.1:%d: sshd-session %d still holds it after SIGTERM, which is sent again."
+                % (port.number, run.sessions["a"].pid),
+            ],
+        )
 
 
 class Probing(ProgramCase):
-
     def probes_per_look(self, run, port):
         """For each look but the last, the probes between it and the next."""
         probes = port.of("probe")
@@ -1522,7 +1628,6 @@ class Probing(ProgramCase):
 
 
 class SecondRead(ProgramCase):
-
     def no_end(self, name, lines=()):
         run = self.seen(name)
         self.assert_untouched(run)
@@ -1550,8 +1655,9 @@ class SecondRead(ProgramCase):
         run = self.seen("second_other_name")
         self.assert_untouched(run)
         self.assertTrue(any(c["after"] for c in run.calls), "The program read ss a second time")
-        self.assertEqual(run.out, ["Left 127.0.0.1:%d: it is held by nginx, not by one sshd-session."
-                                   % run.ports[1].number])
+        self.assertEqual(
+            run.out, ["Left 127.0.0.1:%d: it is held by nginx, not by one sshd-session." % run.ports[1].number]
+        )
 
     @needs("second_other_peer")
     def test_another_connection_at_the_second_read_is_not_signalled(self):
@@ -1563,8 +1669,10 @@ class SecondRead(ProgramCase):
         run = self.seen("second_two_connections")
         self.assert_untouched(run)
         self.assertTrue(any(c["after"] for c in run.calls), "The program read ss a second time")
-        self.assertEqual(run.out, ["Left 127.0.0.1:%d: its sshd-session has 2 connections at the sshd "
-                                   "port, not one." % run.ports[1].number])
+        self.assertEqual(
+            run.out,
+            ["Left 127.0.0.1:%d: its sshd-session has 2 connections at the sshd port, not one." % run.ports[1].number],
+        )
 
     @needs("second_listener_gone")
     def test_a_port_no_longer_listened_on_is_not_signalled(self):
@@ -1586,7 +1694,6 @@ class SecondRead(ProgramCase):
 
 
 class NotActedOn(ProgramCase):
-
     def left(self, name, text):
         run = self.seen(name)
         self.assertGreaterEqual(len(run.calls), 16, "Looks")
@@ -1657,13 +1764,13 @@ class NotActedOn(ProgramCase):
         run = self.seen("reasons")
         port = run.ports[1].number
         held = "Left 127.0.0.1:%d: it is held by nginx, not by one sshd-session." % port
-        self.assertEqual(run.out, [
-            held, held,
-            "Left 127.0.0.1:%d: its sshd-session has 2 connections at the sshd port, not one." % port])
+        self.assertEqual(
+            run.out,
+            [held, held, "Left 127.0.0.1:%d: its sshd-session has 2 connections at the sshd port, not one." % port],
+        )
 
 
 class FailedLooks(ProgramCase):
-
     def nothing_done(self, run):
         self.assert_untouched(run)
         self.assert_no_probe(run)
@@ -1721,7 +1828,6 @@ class FailedLooks(ProgramCase):
 
 
 class Doings(ProgramCase):
-
     @needs("audited")
     def test_it_starts_nothing_but_ss_writes_no_file_and_only_signals_through_the_pidfd(self):
         # Plants: F-OS-KILL, F-SIGKILL, F-WRITES, F-STARTS.
@@ -1729,21 +1835,23 @@ class Doings(ProgramCase):
         rows = run.audit
         a = run.sessions["a"].pid
         kinds = {r[0] for r in rows}
-        self.assertLessEqual(kinds, {"subprocess.Popen", "spawn", "connect", "pidfd_send_signal"},
-                             "The kinds of thing it did")
+        self.assertLessEqual(
+            kinds, {"subprocess.Popen", "spawn", "connect", "pidfd_send_signal"}, "The kinds of thing it did"
+        )
         for r in rows:
             if r[0] in ("subprocess.Popen", "spawn"):
                 self.assertEqual(os.path.basename(r[1]), "ss", "A program it started")
-        self.assertEqual({tuple(r[2][1:]) for r in rows if r[0] == "subprocess.Popen"},
-                         {("-HOtinap", run.filter)})
-        self.assertEqual({(r[1], r[2]) for r in rows if r[0] == "connect"},
-                         {("127.0.0.1", run.ports[1].number)}, "Where it connected")
+        self.assertEqual({tuple(r[2][1:]) for r in rows if r[0] == "subprocess.Popen"}, {("-HOtinap", run.filter)})
+        self.assertEqual(
+            {(r[1], r[2]) for r in rows if r[0] == "connect"},
+            {("127.0.0.1", run.ports[1].number)},
+            "Where it connected",
+        )
         self.assertEqual([r[1:3] for r in rows if r[0] == "pidfd_send_signal"], [[a, 15]])
         self.assertEqual(run.left, [[], [], []], "Files in its home, temp folder and working folder")
 
 
 class Seams(ProgramCase):
-
     def own_port(self):
         p = Port("refuse")
         self.addCleanup(p.close)
@@ -1775,15 +1883,31 @@ class Seams(ProgramCase):
         # Plant: F-SEAMS (a bad value taken, or the real value used in its place).
         s, p, q = self.own_port(), self.own_port(), self.own_port()
         good = {SSHD: s, PORTS: p, LOOK: "1"}
-        cases = [("The sshd port alone", {SSHD: s}), ("The ports alone", {PORTS: p}),
-                 ("The look alone", {LOOK: "1"}), ("The ports empty", {SSHD: s, PORTS: ""}),
-                 ("The sshd port empty", {SSHD: "", PORTS: p}),
-                 ("The sshd port and the look", {SSHD: s, LOOK: "1"}),
-                 ("The ports and the look", {PORTS: p, LOOK: "1"})]
+        cases = [
+            ("The sshd port alone", {SSHD: s}),
+            ("The ports alone", {PORTS: p}),
+            ("The look alone", {LOOK: "1"}),
+            ("The ports empty", {SSHD: s, PORTS: ""}),
+            ("The sshd port empty", {SSHD: "", PORTS: p}),
+            ("The sshd port and the look", {SSHD: s, LOOK: "1"}),
+            ("The ports and the look", {PORTS: p, LOOK: "1"}),
+        ]
         for value in ("0", "65536", "123456", "abc", "-1", "+5", "1.5", " 1001", "1001 ", "1001 1002", "1_001"):
             cases.append(("The sshd port %r" % value, dict(good, **{SSHD: value})))
-        for value in ("0", "65536", "1001 1002 1003 1004 1005", "%s %s" % (p, p), "%s  %s" % (p, q),
-                      " " + p, p + " ", "%s,%s" % (p, q), "1001\t1002", "abc", "-1", "123456"):
+        for value in (
+            "0",
+            "65536",
+            "1001 1002 1003 1004 1005",
+            "%s %s" % (p, p),
+            "%s  %s" % (p, q),
+            " " + p,
+            p + " ",
+            "%s,%s" % (p, q),
+            "1001\t1002",
+            "abc",
+            "-1",
+            "123456",
+        ):
             cases.append(("The ports %r" % value, dict(good, **{PORTS: value})))
         for value in ("0", "0.0", "6", "5.1", "-1", "abc", "1.", ".5", "1e0", " 1", "1 ", "inf", "nan", "+1"):
             cases.append(("The look %r" % value, dict(good, **{LOOK: value})))
@@ -1800,10 +1924,12 @@ class Seams(ProgramCase):
     def test_good_seam_values_at_their_edges_are_taken(self):
         s = self.own_port()
         four = [self.own_port() for _ in range(4)]
-        for label, ports, look in [("Four ports and a look of 5", four, "5"),
-                                   ("Ports 1 and 65535, a look of 0.05", ["1", "65535"], "0.05"),
-                                   ("No look seam", four[:1], None),
-                                   ("A look of 5.0", four[:1], "5.0")]:
+        for label, ports, look in [
+            ("Four ports and a look of 5", four, "5"),
+            ("Ports 1 and 65535, a look of 0.05", ["1", "65535"], "0.05"),
+            ("No look seam", four[:1], None),
+            ("A look of 5.0", four[:1], "5.0"),
+        ]:
             stand = self.empty_stand()
             seams = {SSHD: s, PORTS: " ".join(ports)}
             if look is not None:
@@ -1816,16 +1942,18 @@ class Seams(ProgramCase):
             calls = stand.calls()
             self.assertIsNone(process.poll(), label)
             self.assertGreaterEqual(len(calls), 1, label)
-            self.assertEqual(calls[0]["argv"], ["-HOtinap", "( sport = :%s or %s )" % (
-                s, " or ".join("sport = :" + p for p in ports))], label)
+            self.assertEqual(
+                calls[0]["argv"],
+                ["-HOtinap", "( sport = :%s or %s )" % (s, " or ".join("sport = :" + p for p in ports))],
+                label,
+            )
             stop(process)
 
     def defaults(self, name):
         run = self.seen(name)
         self.assertGreaterEqual(run.proved, 1, "The program takes its ss from PATH")
         self.assertGreaterEqual(len(run.calls), 2, "Looks with no seams")
-        self.assertEqual(run.calls[0]["argv"],
-                         ["-HOtinap", "( sport = :22 or sport = :8811 or sport = :53147 )"])
+        self.assertEqual(run.calls[0]["argv"], ["-HOtinap", "( sport = :22 or sport = :8811 or sport = :53147 )"])
         gap = run.calls[1]["t"] - run.calls[0]["t"]
         self.assertGreaterEqual(gap, 4.8, "Seconds between looks")
         self.assertLessEqual(gap, 6.0, "Seconds between looks")
@@ -1858,9 +1986,10 @@ class Files(unittest.TestCase):
                 elif line and not line.startswith("#"):
                     current.append(line)
         self.assertEqual(sorted(sections), ["[Install]", "[Service]", "[Unit]"])
-        self.assertEqual(sorted(sections["[Service]"]), sorted([
-            "Type=simple", "ExecStart=/usr/local/sbin/agentspace-forwards", "Restart=always",
-            "RestartSec=5"]))
+        self.assertEqual(
+            sorted(sections["[Service]"]),
+            sorted(["Type=simple", "ExecStart=/usr/local/sbin/agentspace-forwards", "Restart=always", "RestartSec=5"]),
+        )
         self.assertEqual(sections["[Install]"], ["WantedBy=multi-user.target"])
         self.assertEqual(len(sections["[Unit]"]), 1, "Lines in [Unit]")
         self.assertTrue(sections["[Unit]"][0].startswith("Description=") and "D191" in sections["[Unit]"][0])
@@ -1922,14 +2051,14 @@ THERE = [ENABLED_Q, ACTIVE_Q] + CHECK
 
 
 class StepBase(unittest.TestCase):
-
     def setUp(self):
         if AS_ROOT:
             self.skipTest("MUST NOT run as root: a step that left the seam would reach the real /etc")
         self.root = tempfile.mkdtemp(prefix="forwards-step-test-")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.system, self.froot, self.stubs, self.cwd, self.home, self.tmp = (
-            os.path.join(self.root, n) for n in ("system", "froot", "stubs", "cwd", "home", "tmp"))
+            os.path.join(self.root, n) for n in ("system", "froot", "stubs", "cwd", "home", "tmp")
+        )
         for d in (self.system, self.froot, self.stubs, self.cwd, self.home, self.tmp):
             os.mkdir(d)
         self.warnings = os.path.join(self.root, "warnings", "install-warnings")
@@ -1944,12 +2073,25 @@ class StepBase(unittest.TestCase):
         self.unit = os.path.join(self.froot, "etc", "systemd", "system", UNIT)
 
     def run_step(self):
-        env = {"PATH": self.stubs + ":/usr/bin:/bin", "HOME": self.home, "TMPDIR": self.tmp, "LC_ALL": "C",
-               "AGENTSPACE_INSTALL_ONLY": "forwards", "AGENTSPACE_FORWARDS_ROOT": self.froot,
-               "AGENTSPACE_INSTALL_WARNINGS": self.warnings}
+        env = {
+            "PATH": self.stubs + ":/usr/bin:/bin",
+            "HOME": self.home,
+            "TMPDIR": self.tmp,
+            "LC_ALL": "C",
+            "AGENTSPACE_INSTALL_ONLY": "forwards",
+            "AGENTSPACE_FORWARDS_ROOT": self.froot,
+            "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
+        }
         # The script's own stdin is a pipe, so a systemctl that inherited it, not /dev/null, shows.
-        r = subprocess.run(["bash", "-c", 'umask 077; exec bash "$0"', self.script], env=env, cwd=self.cwd,
-                           input=b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        r = subprocess.run(
+            ["bash", "-c", 'umask 077; exec bash "$0"', self.script],
+            env=env,
+            cwd=self.cwd,
+            input=b"",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def step(self, state):
@@ -1974,8 +2116,9 @@ class StepBase(unittest.TestCase):
             os.remove(path)
 
     def files(self):
-        return sorted(os.path.relpath(os.path.join(d, f), self.froot)
-                      for d, _, names in os.walk(self.froot) for f in names)
+        return sorted(
+            os.path.relpath(os.path.join(d, f), self.froot) for d, _, names in os.walk(self.froot) for f in names
+        )
 
     def mark(self, path):
         """What a write of any kind would change, the time set far back first."""
@@ -1995,7 +2138,6 @@ class StepBase(unittest.TestCase):
 
 
 class StepRuns(StepBase):
-
     def test_a_fresh_root_gets_both_files_and_every_call_in_order(self):
         # Plants: S-NO-RELOAD, S-NO-ENABLE, S-MODE, S-STDIN.
         self.step("installed")
@@ -2079,7 +2221,6 @@ class StepRuns(StepBase):
 
 
 class StepFailures(StepBase):
-
     def fails(self, reason, calls):
         """One warning whose reason matches `reason`, exit 0, no Installed line, and the calls."""
         code, out, err = self.run_step()
@@ -2102,8 +2243,9 @@ class StepFailures(StepBase):
     def test_a_unit_that_cannot_be_written(self):
         # Plants: S-FAILS-SCRIPT, S-NO-WARNINGS-FILE.
         self.locked(self.unit)
-        self.fails(re.escape("/etc/systemd/system/%s could not be written (install exited " % UNIT)
-                   + r"[1-9][0-9]*\)", [])
+        self.fails(
+            re.escape("/etc/systemd/system/%s could not be written (install exited " % UNIT) + r"[1-9][0-9]*\)", []
+        )
         self.assertFalse(os.path.exists(self.program), "The step stops at its first failure")
 
     def test_a_reload_that_fails(self):
@@ -2114,14 +2256,18 @@ class StepFailures(StepBase):
 
     def test_a_program_that_cannot_be_written(self):
         self.locked(self.program)
-        self.fails(re.escape("/usr/local/sbin/agentspace-forwards could not be written (install exited ")
-                   + r"[1-9][0-9]*\)", [RELOAD, ENABLED_Q, ENABLE])
+        self.fails(
+            re.escape("/usr/local/sbin/agentspace-forwards could not be written (install exited ") + r"[1-9][0-9]*\)",
+            [RELOAD, ENABLED_Q, ENABLE],
+        )
 
     def test_a_program_that_cannot_be_replaced(self):
         # Plant: S-LEAVES-NEW.
         os.makedirs(self.program)
-        self.fails(re.escape("/usr/local/sbin/agentspace-forwards could not be replaced (mv exited ")
-                   + r"[1-9][0-9]*\)", [RELOAD, ENABLED_Q, ENABLE])
+        self.fails(
+            re.escape("/usr/local/sbin/agentspace-forwards could not be replaced (mv exited ") + r"[1-9][0-9]*\)",
+            [RELOAD, ENABLED_Q, ENABLE],
+        )
         self.assertEqual(os.listdir(self.program), [], "Nothing moved into the folder there")
 
     def test_an_enable_that_fails(self):
@@ -2162,14 +2308,16 @@ class StepFailures(StepBase):
     def test_a_service_not_active_after_the_step(self):
         # Plant: S-NO-CHECK.
         self.flag("start-does-nothing")
-        self.fails(re.escape("after the step, %s is 'enabled inactive' where 'enabled active' was expected"
-                             % UNIT), FRESH)
+        self.fails(
+            re.escape("after the step, %s is 'enabled inactive' where 'enabled active' was expected" % UNIT), FRESH
+        )
 
     def test_a_service_not_enabled_after_the_step(self):
         # Plant: S-NO-CHECK.
         self.flag("enable-does-nothing")
-        self.fails(re.escape("after the step, %s is 'disabled active' where 'enabled active' was expected"
-                             % UNIT), FRESH)
+        self.fails(
+            re.escape("after the step, %s is 'disabled active' where 'enabled active' was expected" % UNIT), FRESH
+        )
 
 
 class StepPlace(unittest.TestCase):
@@ -2179,9 +2327,10 @@ class StepPlace(unittest.TestCase):
         # Plant: S-PLACE.
         with open(SCRIPT) as fh:
             lines = fh.read().split("\n")
-        self.assertEqual((lines.count("gh_step"), lines.count("forwards_step"),
-                          lines.count("install_environment")), (1, 1, 1))
-        after = [ln for ln in lines[lines.index("gh_step") + 1:] if ln.strip() and not ln.startswith("#")]
+        self.assertEqual(
+            (lines.count("gh_step"), lines.count("forwards_step"), lines.count("install_environment")), (1, 1, 1)
+        )
+        after = [ln for ln in lines[lines.index("gh_step") + 1 :] if ln.strip() and not ln.startswith("#")]
         self.assertEqual(after[0], "forwards_step")
 
     def test_the_step_is_run_so_its_failure_never_fails_the_install(self):

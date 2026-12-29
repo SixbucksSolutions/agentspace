@@ -60,12 +60,14 @@ PROGRAMS = {
     "clippy::cast_possible_truncation": "A number that is cut short says nothing, and an index out of range at least stops",
     "clippy::clone_on_ref_ptr": "`Arc::clone(&x)` shows that no data is copied",
     "clippy::allow_attributes": "`expect` tells when an exemption is needed no more. A test file that several test programs "
-                                "share needs `allow`: what one of them does not use, the next one does",
+    "share needs `allow`: what one of them does not use, the next one does",
     "unsafe_code": "Each module that calls Windows says so once, and no other has any",
 }
 
 # In the environment these can turn every rule off, or have one target read twice and the other never, without a word.
-UNHEARD = re.compile(r"(CARGO_(ENCODED_|BUILD_|TARGET_\w+_)?)?RUSTFLAGS|CARGO_BUILD_TARGET|CLIPPY_ARGS|(CARGO_BUILD_)?RUSTC(_WORKSPACE)?(_WRAPPER)?")
+UNHEARD = re.compile(
+    r"(CARGO_(ENCODED_|BUILD_|TARGET_\w+_)?)?RUSTFLAGS|CARGO_BUILD_TARGET|CLIPPY_ARGS|(CARGO_BUILD_)?RUSTC(_WORKSPACE)?(_WRAPPER)?"
+)
 # What each run reads: the words of its command, and the faults of FAULTY that it finds when it is in force.
 PROGRAM, EVERYTHING, DOCS = "programs", "everything", "documentation"
 RUNS = {
@@ -93,7 +95,9 @@ def targets(root):
     if not host:
         return None, [], [f"rustc did not say what this machine is, exit {code}: {error.strip()}"], []
     installed = {host, *run(["rustup", "target", "list", "--installed"], root)[1].split()}
-    missing = [f"{t}, which rustup does not have here (`rustup target add {t}`)" for t in [WINDOWS] if t not in installed]
+    missing = [
+        f"{t}, which rustup does not have here (`rustup target add {t}`)" for t in [WINDOWS] if t not in installed
+    ]
     never = ["Not run: Linux, whose own code Windows cannot check"] if host == WINDOWS else []
     return host, [t for t in dict.fromkeys([host, WINDOWS]) if t in installed], missing, never
 
@@ -113,7 +117,9 @@ def without_rules(cargo, root):
         manifest = pathlib.Path(package["manifest_path"])
         if tomllib.loads(manifest.read_text("utf-8")).get("lints") != {"workspace": True}:
             where = place(manifest, root)
-            finds["lints", where, 0, 0, ""] = f"warning: {where} MUST have `[lints]` with `workspace = true` and nothing else\n"
+            finds["lints", where, 0, 0, ""] = (
+                f"warning: {where} MUST have `[lints]` with `workspace = true` and nothing else\n"
+            )
     return finds, []
 
 
@@ -126,7 +132,9 @@ def whole_file_allows(root):
         for number, line in enumerate(file.read_text("utf-8").splitlines(), 1):
             if re.match(r"\s*#!\[(cfg_attr\(.*\b)?allow\(", line):
                 where = place(file, root)
-                finds["allow", where, number, 1, ""] = f"warning: {where}:{number} MUST say `expect` and not `allow` for a whole file\n"
+                finds["allow", where, number, 1, ""] = (
+                    f"warning: {where}:{number} MUST say `expect` and not `allow` for a whole file\n"
+                )
     return finds, []
 
 
@@ -139,7 +147,9 @@ def unproven(cargo, root, target, kind):
     """The known faults that this run does not find. It reads the same settings of cargo as the real one."""
     folder = root / "target" / "lint-rust-proof" / f"{target}-{kind}"
     (folder / "src").mkdir(parents=True, exist_ok=True)
-    (folder / "Cargo.toml").write_text('[package]\nname = "proof"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\n', "utf-8")
+    (folder / "Cargo.toml").write_text(
+        '[package]\nname = "proof"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\n', "utf-8"
+    )
     (folder / "src" / "lib.rs").write_text(FAULTY, "utf-8")
     said = run(command_of(cargo, target, kind), folder, CARGO_TARGET_DIR=str(folder / "target"))[1]
     return [rule for rule in RUNS[kind][1] if f'"code":"{rule}"' not in said]
@@ -149,16 +159,22 @@ def read(cargo, root, target, kind):
     """One run over the workspace: its finds, by rule, place and words, and why it could not run."""
     folder = pathlib.Path(root, os.environ.get("CARGO_TARGET_DIR") or "target") / "lint-rust" / f"{target}-{kind}"
     command = command_of(cargo, target, kind, "--workspace", "--locked", "--keep-going")
-    code, said, error = run(command, root, CARGO_TARGET_DIR=str(folder), CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0")
+    code, said, error = run(
+        command, root, CARGO_TARGET_DIR=str(folder), CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0"
+    )
     finds, stopped = {}, False
     for line in said.splitlines():
         message = json.loads(line).get("message") if line.startswith("{") else None
         if not message or message["level"] not in ("warning", "error"):
             continue
         stopped |= message["level"] == "error"
-        span = next((s for s in message["spans"] if s["is_primary"]), {"file_name": "", "line_start": 0, "column_start": 0})
+        span = next(
+            (s for s in message["spans"] if s["is_primary"]), {"file_name": "", "line_start": 0, "column_start": 0}
+        )
         rule = (message["code"] or {}).get("code") or message["level"]
-        finds[rule, place(span["file_name"], root), span["line_start"], span["column_start"], message["message"]] = message["rendered"]
+        finds[rule, place(span["file_name"], root), span["line_start"], span["column_start"], message["message"]] = (
+            message["rendered"]
+        )
     # What cargo itself warns of, such as a key in a Cargo.toml that it does not know, is on stderr alone.
     for line in error.splitlines():
         if line.startswith("warning: ") and not line.startswith("warning: build failed"):
@@ -166,7 +182,9 @@ def read(cargo, root, target, kind):
     failed = [] if code == 0 or stopped else [f"The {kind} for {target}, exit {code}: {error.strip()[-2000:]}"]
     blind = unproven(cargo, root, target, kind)
     if blind:
-        failed.append(f"The {kind} for {target}: {', '.join(blind)} is not found where it is, so what this run says shows nothing")
+        failed.append(
+            f"The {kind} for {target}: {', '.join(blind)} is not found where it is, so what this run says shows nothing"
+        )
     return finds, failed
 
 
@@ -190,8 +208,12 @@ def check(root):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--root", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parent.parent,
-                    help="the workspace to check (default: the one that this file is in)")
+    ap.add_argument(
+        "--root",
+        type=pathlib.Path,
+        default=pathlib.Path(__file__).resolve().parent.parent,
+        help="the workspace to check (default: the one that this file is in)",
+    )
     root = ap.parse_args().root.resolve()
     finds, failed, never = check(root)
     for key in sorted(finds, key=lambda k: (k[1], *k[2:4], k[0], k[4])):

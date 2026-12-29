@@ -89,8 +89,15 @@ def look(about):
     if not new and not old:
         return None
     remember(memory, "shown", [key for key, _ in new + old])
-    said = ["The language servers still report, before you hand back:" if ending else
-            "The language servers report, from the edits so far:"] if new else []
+    said = (
+        [
+            "The language servers still report, before you hand back:"
+            if ending
+            else "The language servers report, from the edits so far:"
+        ]
+        if new
+        else []
+    )
     said += [line for _, line in new[:MOST]]
     if len(new) > MOST:
         said.append(f"And {len(new) - MOST} more.")
@@ -107,5 +114,10 @@ if __name__ == "__main__":
         told = json.load(sys.stdin)
         if words := look(told):
             event = told["hook_event_name"]
-            print(json.dumps({"decision": "block", "reason": words} if event == "SubagentStop" else
-                             {"hookSpecificOutput": {"hookEventName": event, "additionalContext": words}}))
+            print(
+                json.dumps(
+                    {"decision": "block", "reason": words}
+                    if event == "SubagentStop"
+                    else {"hookSpecificOutput": {"hookEventName": event, "additionalContext": words}}
+                )
+            )

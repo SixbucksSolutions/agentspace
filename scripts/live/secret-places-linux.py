@@ -54,92 +54,234 @@ LEFTOVER_ROOTS = ("/tmp/", "/var/tmp/", "/home/ubuntu/")
 ARCHIVES = (".tar", ".tgz", ".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2", ".zip", ".7z", ".gz", ".xz", ".zst")
 SETUP_STATE = "/run/agentspace-setup/"
 TOKEN_FILES = (".config/localswim/bot.env", ".config/agentspace/github.env")
-NAMES = frozenset((".credentials.json", "auth.json", "bot.env", "github.env", "hosts.yml", ".git-credentials", ".netrc",
-                   ".npmrc", ".pypirc", "credentials", "credentials.json", "credentials.toml", "leases.json",
-                   "server-state.conf", "tailscaled.state", "tailscale-join-key"))
-HISTORIES = frozenset((".bash_history", ".zsh_history", ".sh_history", ".ash_history", "fish_history", ".mysql_history",
-                       ".psql_history", ".python_history", ".node_repl_history", "ConsoleHost_history.txt"))
+NAMES = frozenset(
+    (
+        ".credentials.json",
+        "auth.json",
+        "bot.env",
+        "github.env",
+        "hosts.yml",
+        ".git-credentials",
+        ".netrc",
+        ".npmrc",
+        ".pypirc",
+        "credentials",
+        "credentials.json",
+        "credentials.toml",
+        "leases.json",
+        "server-state.conf",
+        "tailscaled.state",
+        "tailscale-join-key",
+    )
+)
+HISTORIES = frozenset(
+    (
+        ".bash_history",
+        ".zsh_history",
+        ".sh_history",
+        ".ash_history",
+        "fish_history",
+        ".mysql_history",
+        ".psql_history",
+        ".python_history",
+        ".node_repl_history",
+        "ConsoleHost_history.txt",
+    )
+)
 
 B = rb"(?<![A-Za-z0-9])"
-SHAPES = tuple((kind, literals, re.compile(pattern)) for kind, literals, pattern in (
-    ("private-key", (b"PRIVATE KEY",),
-     rb"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:\r|\n|\\r|\\n)+"
-     rb"(?:[A-Za-z][A-Za-z0-9-]{0,40}:[^\r\n\\]{0,200}(?:\r|\n|\\r|\\n)+){0,8}[ \t]*[A-Za-z0-9+/]{32}"),
-    ("ssh-certificate", (b"-cert-v01@openssh.com",),
-     rb"(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp[0-9]+|sk-[a-z0-9-]{1,40})-cert-v01@openssh\.com[ \t]+"
-     rb"AAAA[A-Za-z0-9+/=]{100}"),
-    ("github-token", (b"ghp_", b"gho_", b"ghu_", b"ghs_", b"ghr_", b"github_pat_"),
-     B + rb"(?:gh[pousr]_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9_]{30})"),
-    ("anthropic-key", (b"sk-ant-",), B + rb"sk-ant-[A-Za-z0-9_-]{20}"),
-    ("openai-key", (b"sk-", b"sess-"),
-     B + rb"(?:sk-(?!ant-|ssh-|ecdsa-)(?=[A-Za-z0-9_-]{0,200}?[0-9])[A-Za-z0-9_-]{20}"
-     rb"|sess-(?=[A-Za-z0-9]{0,200}?[0-9])[A-Za-z0-9]{24})"),
-    ("aws-key-id", (b"AKIA", b"ASIA"), rb"(?<![A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])"),
-    ("tailscale-key", (b"tskey-",), rb"tskey-(?:(?:auth|api|client|scim|webhook)-[A-Za-z0-9-]{10}|[A-Za-z0-9]{16})"),
-    ("tailscale-node-key", (b"privkey:",), rb"privkey:[0-9a-f]{64}"),
-    ("jwt", (b"eyJ",), B + rb"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8}"),
-    ("slack-token", (b"xox", b"xapp-"),
-     B + rb"(?:xox[abeoprs]-(?=[A-Za-z-]{0,60}?[0-9])[A-Za-z0-9-]{10}|xapp-[0-9]-[A-Za-z0-9-]{20})"),
-    ("pypi-token", (b"pypi-",), B + rb"pypi-[A-Za-z0-9_-]{50}"),
-    ("npm-token", (b"npm_",), rb"(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}"),
-))
-AUTHORIZATION = re.compile(rb"authorization\\?[\"']?[ \t]*[:=][ \t]*\\?[\"']?(?:(?:bearer|basic|token|apikey)[ \t]+)?"
-                           rb"(?=[a-z._~+/=-]{0,200}?[0-9])[a-z0-9._~+/=-]{16}")
+SHAPES = tuple(
+    (kind, literals, re.compile(pattern))
+    for kind, literals, pattern in (
+        (
+            "private-key",
+            (b"PRIVATE KEY",),
+            rb"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:\r|\n|\\r|\\n)+"
+            rb"(?:[A-Za-z][A-Za-z0-9-]{0,40}:[^\r\n\\]{0,200}(?:\r|\n|\\r|\\n)+){0,8}[ \t]*[A-Za-z0-9+/]{32}",
+        ),
+        (
+            "ssh-certificate",
+            (b"-cert-v01@openssh.com",),
+            rb"(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp[0-9]+|sk-[a-z0-9-]{1,40})-cert-v01@openssh\.com[ \t]+"
+            rb"AAAA[A-Za-z0-9+/=]{100}",
+        ),
+        (
+            "github-token",
+            (b"ghp_", b"gho_", b"ghu_", b"ghs_", b"ghr_", b"github_pat_"),
+            B + rb"(?:gh[pousr]_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9_]{30})",
+        ),
+        ("anthropic-key", (b"sk-ant-",), B + rb"sk-ant-[A-Za-z0-9_-]{20}"),
+        (
+            "openai-key",
+            (b"sk-", b"sess-"),
+            B + rb"(?:sk-(?!ant-|ssh-|ecdsa-)(?=[A-Za-z0-9_-]{0,200}?[0-9])[A-Za-z0-9_-]{20}"
+            rb"|sess-(?=[A-Za-z0-9]{0,200}?[0-9])[A-Za-z0-9]{24})",
+        ),
+        ("aws-key-id", (b"AKIA", b"ASIA"), rb"(?<![A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])"),
+        (
+            "tailscale-key",
+            (b"tskey-",),
+            rb"tskey-(?:(?:auth|api|client|scim|webhook)-[A-Za-z0-9-]{10}|[A-Za-z0-9]{16})",
+        ),
+        ("tailscale-node-key", (b"privkey:",), rb"privkey:[0-9a-f]{64}"),
+        ("jwt", (b"eyJ",), B + rb"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8}"),
+        (
+            "slack-token",
+            (b"xox", b"xapp-"),
+            B + rb"(?:xox[abeoprs]-(?=[A-Za-z-]{0,60}?[0-9])[A-Za-z0-9-]{10}|xapp-[0-9]-[A-Za-z0-9-]{20})",
+        ),
+        ("pypi-token", (b"pypi-",), B + rb"pypi-[A-Za-z0-9_-]{50}"),
+        ("npm-token", (b"npm_",), rb"(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}"),
+    )
+)
+AUTHORIZATION = re.compile(
+    rb"authorization\\?[\"']?[ \t]*[:=][ \t]*\\?[\"']?(?:(?:bearer|basic|token|apikey)[ \t]+)?"
+    rb"(?=[a-z._~+/=-]{0,200}?[0-9])[a-z0-9._~+/=-]{16}"
+)
 URL = re.compile(rb"://[A-Za-z0-9._%+~-]{0,64}:[^\s/@:'\"<>`$\\{}()\[\],;|*]{3,128}@[A-Za-z0-9\[]")
-KEYWORD = re.compile(rb"token|secret|passw(?:or)?d|api[_-]?key|passphrase|private[_-]?key|sshpass|auth_?key|_pat(?![a-z])")
+KEYWORD = re.compile(
+    rb"token|secret|passw(?:or)?d|api[_-]?key|passphrase|private[_-]?key|sshpass|auth_?key|_pat(?![a-z])"
+)
 # UTF-16 text anywhere in a block, as a file that a later writer appended to in UTF-16 holds it.
 WIDE = re.compile(rb"\0(?:[\t\r\n -~]\0){7}")
 NAME_BYTES = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")
-TAIL = re.compile(rb"(\\?[\"'])?([ \t]*)(=>|=|:)([ \t]*)"
-                  rb"(?:(\\?[\"'])((?:[^\"'\\\r\n]|\\[^\"'\r\n]){1,512})\\?[\"']|([^\s\"';|&<>`]{1,512}))")
+TAIL = re.compile(
+    rb"(\\?[\"'])?([ \t]*)(=>|=|:)([ \t]*)"
+    rb"(?:(\\?[\"'])((?:[^\"'\\\r\n]|\\[^\"'\r\n]){1,512})\\?[\"']|([^\s\"';|&<>`]{1,512}))"
+)
 # For names: a shape with all that runs on from it, and what follows a secret's name and `=`.
 IN_NAMES = tuple(re.compile(pattern.pattern + rb"[A-Za-z0-9_+=-]*") for _, _, pattern in SHAPES)
-NAMED_IN_NAMES = re.compile(rb"(?i)((?:token|secret|passw(?:or)?d|api[_-]?key|passphrase|private[_-]?key|sshpass|"
-                            rb"auth_?key|_pat(?![a-z]))[a-z0-9_.-]{0,40}=)[^/]+")
-NOT_SECRETS = frozenset((b"true", b"false", b"yes", b"no", b"none", b"null", b"unset", b"disabled", b"enabled",
-                         b"required", b"optional"))
-NOT_SECRET_NAMES = (b"file", b"path", b"dir", b"directory", b"url", b"uri", b"name", b"type", b"prompt", b"field",
-                    b"ttl", b"seconds", b"regex", b"pattern", b"env", b"var", b"publickeytoken")
+NAMED_IN_NAMES = re.compile(
+    rb"(?i)((?:token|secret|passw(?:or)?d|api[_-]?key|passphrase|private[_-]?key|sshpass|"
+    rb"auth_?key|_pat(?![a-z]))[a-z0-9_.-]{0,40}=)[^/]+"
+)
+NOT_SECRETS = frozenset(
+    (b"true", b"false", b"yes", b"no", b"none", b"null", b"unset", b"disabled", b"enabled", b"required", b"optional")
+)
+NOT_SECRET_NAMES = (
+    b"file",
+    b"path",
+    b"dir",
+    b"directory",
+    b"url",
+    b"uri",
+    b"name",
+    b"type",
+    b"prompt",
+    b"field",
+    b"ttl",
+    b"seconds",
+    b"regex",
+    b"pattern",
+    b"env",
+    b"var",
+    b"publickeytoken",
+)
 PATH_VALUE = re.compile(rb"(?:~|[A-Za-z]:)?[/\\](?:[\w.-]+[/\\])+[\w.-]*")
 # A variable's name that says that it holds a secret. PAT and AUTH are words of their own, so that PATH and
 # XAUTHORITY are not.
-ENVIRONMENT_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL|"
-                              r"CONN(?:ECTION)?_?STR|AUTH(?!ORIT|OR)|(?<![A-Za-z])PAT(?![A-Za-z])|SSHPASS|PASSPHRASE", re.I)
+ENVIRONMENT_NAME = re.compile(
+    r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL|"
+    r"CONN(?:ECTION)?_?STR|AUTH(?!ORIT|OR)|(?<![A-Za-z])PAT(?![A-Za-z])|SSHPASS|PASSPHRASE",
+    re.I,
+)
 # Endings of a name that says what its value is about, and so is no secret.
 NOT_SECRET_SETTINGS = NOT_SECRET_NAMES + (b"sock", b"socket", b"mode", b"method", b"provider", b"stdin", b"id")
-OPTION = re.compile(rb"(?i)(?:^|[ \t\"'])--?((?:[a-z0-9]+-)*(?:password|passwd|token|secret|auth-?key|api-?key)"
-                    rb"(?:-[a-z0-9]+)*)(?:=|[ \t]+)(?:\"([^\"\r\n]{1,512})\"|'([^'\r\n]{1,512})'|([^\s\"'|;&<>`]{1,512}))")
-USER_PASSWORD = re.compile(rb"(?:^|[ \t])(?:-u|--user)(?:[ \t]+|=)[\"']?([A-Za-z][A-Za-z0-9._@\\+-]{0,128}):"
-                           rb"([^\s\"'|;&<>`]{4,512})")
-ECHOED = re.compile(rb"\b(?:echo|printf(?:[ \t]+[\"']?%s(?:\\n)?[\"']?)?)(?:[ \t]+-[neE]+)*[ \t]+"
-                    rb"(?:\"([^\"\s]{4,512})\"|'([^'\s]{4,512})'|([^\s\"'|;&<>`]{4,512}))[ \t]*\|([^\r\n]{0,200})")
-STDIN_READERS = re.compile(rb"--password-stdin|--with-token|--token-stdin|\bchpasswd\b|\bsudo[ \t]+-S\b|passwd[ \t]+--stdin")
+OPTION = re.compile(
+    rb"(?i)(?:^|[ \t\"'])--?((?:[a-z0-9]+-)*(?:password|passwd|token|secret|auth-?key|api-?key)"
+    rb"(?:-[a-z0-9]+)*)(?:=|[ \t]+)(?:\"([^\"\r\n]{1,512})\"|'([^'\r\n]{1,512})'|([^\s\"'|;&<>`]{1,512}))"
+)
+USER_PASSWORD = re.compile(
+    rb"(?:^|[ \t])(?:-u|--user)(?:[ \t]+|=)[\"']?([A-Za-z][A-Za-z0-9._@\\+-]{0,128}):"
+    rb"([^\s\"'|;&<>`]{4,512})"
+)
+ECHOED = re.compile(
+    rb"\b(?:echo|printf(?:[ \t]+[\"']?%s(?:\\n)?[\"']?)?)(?:[ \t]+-[neE]+)*[ \t]+"
+    rb"(?:\"([^\"\s]{4,512})\"|'([^'\s]{4,512})'|([^\s\"'|;&<>`]{4,512}))[ \t]*\|([^\r\n]{0,200})"
+)
+STDIN_READERS = re.compile(
+    rb"--password-stdin|--with-token|--token-stdin|\bchpasswd\b|\bsudo[ \t]+-S\b|passwd[ \t]+--stdin"
+)
 # The password that sshpass and MySQL's programs take after -p. MySQL's is one only when nothing stands between.
-ATTACHED = (re.compile(rb"\bsshpass\b(?:[ \t]+-[ev]\b|[ \t]+-[fdP][ \t]*[^\s;|&]+)*[ \t]+-p[ \t]*"
-                       rb"(?:\"([^\"\r\n]{1,512})\"|'([^'\r\n]{1,512})'|([^\s\"'|;&<>`]{1,512}))"),
-            re.compile(rb"\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^|;&\r\n]{0,400}?[ \t]-p"
-                       rb"(?:\"([^\"\r\n]{1,512})\"|'([^'\r\n]{1,512})'|([^\s\"'|;&<>`]{1,512}))"))
+ATTACHED = (
+    re.compile(
+        rb"\bsshpass\b(?:[ \t]+-[ev]\b|[ \t]+-[fdP][ \t]*[^\s;|&]+)*[ \t]+-p[ \t]*"
+        rb"(?:\"([^\"\r\n]{1,512})\"|'([^'\r\n]{1,512})'|([^\s\"'|;&<>`]{1,512}))"
+    ),
+    re.compile(
+        rb"\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^|;&\r\n]{0,400}?[ \t]-p"
+        rb"(?:\"([^\"\r\n]{1,512})\"|'([^'\r\n]{1,512})'|([^\s\"'|;&<>`]{1,512}))"
+    ),
+)
 
 # Options that only say how a secret is asked for or handled, so that what follows them is none.
 FLAGS = re.compile(rb"(?:no|disabled?|ask|expire|lock|unlock|delete|with|allow|require|need|skip|show|prompt)-")
-PLACEHOLDERS = frozenset((b"password", b"passwd", b"pass", b"token", b"secret", b"yourpassword", b"yourtoken", b"given",
-                          b"provided", b"specified", b"required", b"option", b"argument", b"value", b"string"))
+PLACEHOLDERS = frozenset(
+    (
+        b"password",
+        b"passwd",
+        b"pass",
+        b"token",
+        b"secret",
+        b"yourpassword",
+        b"yourtoken",
+        b"given",
+        b"provided",
+        b"specified",
+        b"required",
+        b"option",
+        b"argument",
+        b"value",
+        b"string",
+    )
+)
 MORE_WORDS = re.compile(rb"[ \t]+[a-z]+(?![^ \t.,;:])")
-COMMAND_WORDS = (b"passw", b"token", b"secret", b"auth-key", b"authkey", b"api-key", b"apikey", b"sshpass", b"mysql",
-                 b"mariadb", b"curl", b"echo", b"printf")
+COMMAND_WORDS = (
+    b"passw",
+    b"token",
+    b"secret",
+    b"auth-key",
+    b"authkey",
+    b"api-key",
+    b"apikey",
+    b"sshpass",
+    b"mysql",
+    b"mariadb",
+    b"curl",
+    b"echo",
+    b"printf",
+)
 # Files that hold commands as they were written or run, when no package owns them.
 SCRIPT_ENDS = (".sh", ".py", ".ps1", ".yml", ".yaml", ".service", ".conf", ".env")
 COMMAND_FOLDERS = ("/var/log/", "/var/lib/cloud/", "/run/cloud-init/", "/run/agentspace-setup/")
 KEY_STORES = (".pfx", ".p12", ".p8", ".jks", ".keystore")
 MOST_AGAIN = 100  # Folders that are listed once more, because a name in them went.
 
-FORMATS = (("gzip", 0, b"\x1f\x8b\x08"), ("xz", 0, b"\xfd7zXZ\0"), ("zstd", 0, b"\x28\xb5\x2f\xfd"),
-           ("zip", 0, b"PK\x03\x04"), ("zip", 0, b"PK\x05\x06"), ("7z", 0, b"7z\xbc\xaf\x27\x1c"),
-           ("cab", 0, b"MSCF\0\0\0\0"), ("tar", 257, b"ustar"), ("ar", 0, b"!<arch>\n"), ("pack", 0, b"PACK\0\0\0"),
-           ("cpio", 0, b"070701"), ("cpio", 0, b"070702"), ("cpio", 0, b"070707"), ("squashfs", 0, b"hsqs"),
-           ("lz4", 0, b"\x04\x22\x4d\x18"), ("lz4", 0, b"\x02\x21\x4c\x18"), ("rpm", 0, b"\xed\xab\xee\xdb"),
-           ("rar", 0, b"Rar!\x1a\x07"), ("lzop", 0, b"\x89LZO\0"), ("compress", 0, b"\x1f\x9d\x90"),
-           ("zlib", 0, b"x\x01"), ("zlib", 0, b"x\x9c"), ("zlib", 0, b"x\xda"))
+FORMATS = (
+    ("gzip", 0, b"\x1f\x8b\x08"),
+    ("xz", 0, b"\xfd7zXZ\0"),
+    ("zstd", 0, b"\x28\xb5\x2f\xfd"),
+    ("zip", 0, b"PK\x03\x04"),
+    ("zip", 0, b"PK\x05\x06"),
+    ("7z", 0, b"7z\xbc\xaf\x27\x1c"),
+    ("cab", 0, b"MSCF\0\0\0\0"),
+    ("tar", 257, b"ustar"),
+    ("ar", 0, b"!<arch>\n"),
+    ("pack", 0, b"PACK\0\0\0"),
+    ("cpio", 0, b"070701"),
+    ("cpio", 0, b"070702"),
+    ("cpio", 0, b"070707"),
+    ("squashfs", 0, b"hsqs"),
+    ("lz4", 0, b"\x04\x22\x4d\x18"),
+    ("lz4", 0, b"\x02\x21\x4c\x18"),
+    ("rpm", 0, b"\xed\xab\xee\xdb"),
+    ("rar", 0, b"Rar!\x1a\x07"),
+    ("lzop", 0, b"\x89LZO\0"),
+    ("compress", 0, b"\x1f\x9d\x90"),
+    ("zlib", 0, b"x\x01"),
+    ("zlib", 0, b"x\x9c"),
+    ("zlib", 0, b"x\xda"),
+)
 BZIP2 = re.compile(rb"BZh[1-9](?:1AY&SY|\x17rE8P\x90)")
 LZMA_ALONE = re.compile(rb"\]\0\0.{2}(?:\xff{8}|.{5}\0\0\0)", re.S)
 GIT_OBJECT = re.compile(rb"^(?:blob|commit|tree|tag) [0-9]{1,12}\0")
@@ -150,7 +292,7 @@ CARRIED = re.compile(rb"\x1f\x8b\x08[\x00-\x1f].{4}[\x00\x02\x04][\x00-\x0d\xff]
 def packed(head):
     """The format that a file's first bytes say it is packed in, or nothing."""
     for form, at, mark in FORMATS:
-        if head[at:at + len(mark)] == mark:
+        if head[at : at + len(mark)] == mark:
             return form
     return "bzip2" if BZIP2.match(head) else "lzma" if LZMA_ALONE.match(head) else ""
 
@@ -203,7 +345,13 @@ def held_literally(name, value):
 def stands_for(value):
     """Whether a value in a script or a log is code or a usage text's placeholder."""
     v = value.strip(b"\"'").rstrip(b",.:;)]}")
-    return v[:1] in (b"$", b"(", b"{", b"[", b"<") or len(v) < 4 or v.lower() in PLACEHOLDERS or v.isupper() and v.isalpha()
+    return (
+        v[:1] in (b"$", b"(", b"{", b"[", b"<")
+        or len(v) < 4
+        or v.lower() in PLACEHOLDERS
+        or v.isupper()
+        and v.isalpha()
+    )
 
 
 def command_secret(line, written=False):
@@ -214,12 +362,16 @@ def command_secret(line, written=False):
         if FLAGS.match(hit[1].lower()) or not held_literally(hit[1], value):
             continue
         if written:
-            word = hit[4] is not None and line[hit.end(1):hit.end(1) + 1] != b"=" and re.fullmatch(rb"[a-z]+(-[a-z]+)*", value)
+            word = (
+                hit[4] is not None
+                and line[hit.end(1) : hit.end(1) + 1] != b"="
+                and re.fullmatch(rb"[a-z]+(-[a-z]+)*", value)
+            )
             if stands_for(value) or (word and MORE_WORDS.match(line, hit.end())):
                 continue
         return True
     for hit in USER_PASSWORD.finditer(line):
-        if written and (b"curl" not in line[:hit.start()] or stands_for(hit[2])):
+        if written and (b"curl" not in line[: hit.start()] or stands_for(hit[2])):
             continue
         if hit[1] != hit[2] and not hit[2].isdigit() and held_literally(b"password", hit[2]):
             return True
@@ -232,7 +384,9 @@ def command_secret(line, written=False):
         value = hit[1] or hit[2] or hit[3]
         if written and stands_for(value):
             continue
-        token = len(value) >= 16 and re.search(rb"[0-9]", value) and re.search(rb"[A-Za-z]", value) and b"://" not in value
+        token = (
+            len(value) >= 16 and re.search(rb"[0-9]", value) and re.search(rb"[A-Za-z]", value) and b"://" not in value
+        )
         if (token or STDIN_READERS.search(hit[4])) and held_literally(b"echo", value):
             return True
     return False
@@ -282,7 +436,7 @@ def assigned(buf, low, at_start, final):
                 if not line_start(buf, start, at_start):
                     continue
                 if not quoted:
-                    rest = buf[m.end():m.end() + 40].lstrip(b" \t")
+                    rest = buf[m.end() : m.end() + 40].lstrip(b" \t")
                     if len(value) < 8 or not (rest[:1] in (b"\r", b"\n", b"#") or (not rest and final)):
                         continue
         if literal(buf[start:end], value, quoted, bool(before or after)):
@@ -354,7 +508,7 @@ class View:
         self.data, self.at = memoryview(data), at
 
     def read(self, most):
-        block = self.data[self.at:self.at + most]
+        block = self.data[self.at : self.at + most]
         self.at += len(block)
         return block
 
@@ -666,8 +820,8 @@ class Look:
                     else:
                         self.look_into(io.BytesIO(data), "zip", have, missed, left, 1)
                 continue
-            form = "gzip" if data[at] == 0x1f else "xz"
-            if form == "xz" and zlib.crc32(data[at + 6:at + 8]) != int.from_bytes(data[at + 8:at + 12], "little"):
+            form = "gzip" if data[at] == 0x1F else "xz"
+            if form == "xz" and zlib.crc32(data[at + 6 : at + 8]) != int.from_bytes(data[at + 8 : at + 12], "little"):
                 continue
             count += 1
             if count > MOST_MEMBERS:
@@ -692,7 +846,9 @@ class Look:
             self.note("No package database was found, so every file was read")
             return
         for entry in os.scandir(folder):
-            into = self.owned if entry.name.endswith(".list") else self.conf if entry.name.endswith(".conffiles") else None
+            into = (
+                self.owned if entry.name.endswith(".list") else self.conf if entry.name.endswith(".conffiles") else None
+            )
             if into is None:
                 continue
             with open(entry.path, "r", errors="surrogateescape") as f:
@@ -719,10 +875,20 @@ class Look:
                     for one in (path, "/usr" + path):
                         sums.setdefault(one, set()).add(digest)
         # A path behind a top folder that is a link, /bin among them, is read by its name under /usr alone.
-        linked = {f"/{name}/" for name in ("bin", "sbin", "lib", "lib32", "lib64", "libx32")
-                  if os.path.islink(self.real("/" + name))}
-        paths = [p for p in sums if p in self.owned and p not in self.conf and not p.startswith(ALWAYS + PSEUDO)
-                 and p[:p.find("/", 1) + 1] not in linked and not any(pattern.search(p) for pattern, _ in self.skip)]
+        linked = {
+            f"/{name}/"
+            for name in ("bin", "sbin", "lib", "lib32", "lib64", "libx32")
+            if os.path.islink(self.real("/" + name))
+        }
+        paths = [
+            p
+            for p in sums
+            if p in self.owned
+            and p not in self.conf
+            and not p.startswith(ALWAYS + PSEUDO)
+            and p[: p.find("/", 1) + 1] not in linked
+            and not any(pattern.search(p) for pattern, _ in self.skip)
+        ]
         until = min(self.until, time.monotonic() + MOST_COMPARE)
 
         def same(path):
@@ -843,7 +1009,8 @@ class Look:
                 if inside in PSEUDO or self.skipped(inside):
                     return True
                 if entry.name.startswith(".agentspace-setup.") or (
-                        path.startswith(LEFTOVER_ROOTS) and entry.name.startswith(("agentspace-", ".agentspace-"))):
+                    path.startswith(LEFTOVER_ROOTS) and entry.name.startswith(("agentspace-", ".agentspace-"))
+                ):
                     self.find("leftover", path, entry.stat(follow_symlinks=False))
                 stack.append((inside, folder, names))
             elif entry.is_file(follow_symlinks=False) and not self.skipped(path):
@@ -867,15 +1034,21 @@ class Look:
             if path in self.unchanged or path in self.uncompared:
                 return
             owned = False  # It is not what the package shipped.
-        named = (name in NAMES or name.endswith((".pem", ".key", "-cert.pub")) or name.lower().endswith(KEY_STORES)
-                 or "/.aws/" in path
-                 or (name.startswith("id_") and not name.endswith(".pub")) or path.endswith("/.docker/config.json"))
+        named = (
+            name in NAMES
+            or name.endswith((".pem", ".key", "-cert.pub"))
+            or name.lower().endswith(KEY_STORES)
+            or "/.aws/" in path
+            or (name.startswith("id_") and not name.endswith(".pub"))
+            or path.endswith("/.docker/config.json")
+        )
         with self.open(path) as f:
             head = f.read(512)
         form = packed(head)
         # An archive is told by its first bytes, whatever its name. A package's own file is the package's.
-        leftover = path.startswith(LEFTOVER_ROOTS) and (name.lower().endswith(ARCHIVES)
-                                                        or name.startswith(("agentspace-", ".agentspace-")))
+        leftover = path.startswith(LEFTOVER_ROOTS) and (
+            name.lower().endswith(ARCHIVES) or name.startswith(("agentspace-", ".agentspace-"))
+        )
         if (is_archive(form, head) or leftover) and not owned:
             self.find("leftover", path, info)
         if info.st_size > MOST_FILE:
@@ -885,7 +1058,8 @@ class Look:
             return
         have, missed = set(), set()
         self.commands = path.startswith(COMMAND_FOLDERS) or (
-            not owned and (name.endswith(SCRIPT_ENDS) or head.startswith(b"#!")))
+            not owned and (name.endswith(SCRIPT_ENDS) or head.startswith(b"#!"))
+        )
         with self.open(path) as f:
             public, _, cut, _ = self.stream(f.read, MOST_FILE, have)
         if cut:
@@ -958,7 +1132,7 @@ class Look:
         if not found and not optional:
             self.note("An EnvironmentFile= names no file, in unit " + self.clean(unit))
         for one in found:
-            shown = one if self.root == "/" else one[len(self.root):]
+            shown = one if self.root == "/" else one[len(self.root) :]
             if shown in self.sources:
                 continue
             try:
@@ -970,7 +1144,9 @@ class Look:
                 name, sep, held = line.strip().partition("=")
                 if sep and not name.startswith(("#", ";")):
                     name = name.removeprefix("export ").strip()
-                    self.variable(f"Unit {unit}, file {shown}", name, held.strip().strip("\"'").encode("utf-8", "replace"))
+                    self.variable(
+                        f"Unit {unit}, file {shown}", name, held.strip().strip("\"'").encode("utf-8", "replace")
+                    )
 
     def unit_names(self):
         for path in self.units:
@@ -1016,7 +1192,7 @@ class Look:
             except OSError:
                 self.unread(f"Process {pid}", "its command line or environment could not be read")
                 continue
-            words = line[:1 << 17].split(b"\0")
+            words = line[: 1 << 17].split(b"\0")
             first = (words[0].split(b" ")[0] if words else b"").rstrip(b":").rsplit(b"/", 1)[-1]
             program = re.sub(r"[^A-Za-z0-9._+-]", "", self.clean(first.decode("utf-8", "replace")))[:40] or "unnamed"
             if len(line) > 1 << 17:
@@ -1025,7 +1201,7 @@ class Look:
                 self.unread(f"Environment of {program}", "read in part")
             # The look's own processes, sudo and python, have the session's variables, which are no finds by name.
             own = b"--rules" in words and any(w.rsplit(b"/", 1)[-1].startswith(b"python3") for w in words)
-            for item in environment[:1 << 20].split(b"\0"):
+            for item in environment[: 1 << 20].split(b"\0"):
                 name, _, held = item.partition(b"=")
                 if held:
                     self.variable(f"Environment of {program}", name.decode("utf-8", "replace"), held, by_name=not own)
@@ -1059,8 +1235,12 @@ class Look:
 
     def journalctl(self, how, have):
         """Reads what one journalctl prints. Gives whether more was left."""
-        child = subprocess.Popen(["journalctl", "--no-pager", "--quiet", *how], stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        child = subprocess.Popen(
+            ["journalctl", "--no-pager", "--quiet", *how],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
         timer = threading.Timer(max(1.0, self.until - time.monotonic()), child.kill)
         timer.start()
         try:
@@ -1078,22 +1258,37 @@ class Look:
 
     def document(self):
         sections = {}
+
         def packages():
             self.package_lists()
             self.compare_packages()
 
-        for name, step in (("packages", packages), ("copies", self.token_values), ("walk", self.walk),
-                           ("git", self.git), ("units", self.unit_names), ("processes", self.processes),
-                           ("journal", self.journal)):
+        for name, step in (
+            ("packages", packages),
+            ("copies", self.token_values),
+            ("walk", self.walk),
+            ("git", self.git),
+            ("units", self.unit_names),
+            ("processes", self.processes),
+            ("journal", self.journal),
+        ):
             try:
                 step()
                 sections[name] = "ok"
             except BaseException as e:  # An exception's text can hold a value, so its type's name alone is told.
                 sections[name] = "failed " + type(e).__name__
         notes = self.notes + ([f"{self.notes_more} more notes were not kept"] if self.notes_more else [])
-        return {"v": "1", "system": "linux", "files_read": str(self.files_read), "count": str(len(self.finds)),
-                "finds": self.finds, "unread_more": str(self.unread_more), "notes": notes, "sections": sections,
-                "end": "end"}
+        return {
+            "v": "1",
+            "system": "linux",
+            "files_read": str(self.files_read),
+            "count": str(len(self.finds)),
+            "finds": self.finds,
+            "unread_more": str(self.unread_more),
+            "notes": notes,
+            "sections": sections,
+            "end": "end",
+        }
 
 
 def main():

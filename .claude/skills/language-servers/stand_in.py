@@ -66,8 +66,12 @@ def main(orders):
         while not os.path.exists(orders["load"]):
             time.sleep(0.02)
         problem = pathlib.Path(orders["load"]).read_text(encoding="utf-8")
-        send({"method": "experimental/serverStatus",
-              "params": {"quiescent": True, "health": "error" if problem else "ok", "message": problem}})
+        send(
+            {
+                "method": "experimental/serverStatus",
+                "params": {"quiescent": True, "health": "error" if problem else "ok", "message": problem},
+            }
+        )
 
     def say():
         while not os.path.exists(orders["load"]):
@@ -77,18 +81,40 @@ def main(orders):
     def look(uri):
         """Does what the text of a file says."""
         text = texts[uri]
-        found = [{"range": {"start": {"line": line, "character": 0}, "end": {"line": line, "character": 1}},
-                  "severity": int(words[1]), "message": words[3:]}
-                 for line, words in enumerate(text.splitlines()) if words[:1] == "D" and words[1:2].isdigit()]
-        found += [{"range": {"start": {"line": line, "character": 0}}, "severity": 1, "message": "Not defined"}
-                  for line, words in enumerate(text.splitlines()) if words == "USE" and "DEF" not in text]
+        found = [
+            {
+                "range": {"start": {"line": line, "character": 0}, "end": {"line": line, "character": 1}},
+                "severity": int(words[1]),
+                "message": words[3:],
+            }
+            for line, words in enumerate(text.splitlines())
+            if words[:1] == "D" and words[1:2].isdigit()
+        ]
+        found += [
+            {"range": {"start": {"line": line, "character": 0}}, "severity": 1, "message": "Not defined"}
+            for line, words in enumerate(text.splitlines())
+            if words == "USE" and "DEF" not in text
+        ]
         path = urllib.parse.unquote(urllib.parse.urlsplit(uri).path)
         # A server may spell a file's URI in its own way.
-        send({"method": "textDocument/publishDiagnostics",
-              "params": {"uri": pathlib.Path(path).as_uri(), "diagnostics": found}})
+        send(
+            {
+                "method": "textDocument/publishDiagnostics",
+                "params": {"uri": pathlib.Path(path).as_uri(), "diagnostics": found},
+            }
+        )
         for other in orders.get("also", []):
-            send({"method": "textDocument/publishDiagnostics", "params": {"uri": other, "diagnostics": [
-                {"range": {"start": {"line": 0, "character": 0}}, "severity": 1, "message": "Also"}]}})
+            send(
+                {
+                    "method": "textDocument/publishDiagnostics",
+                    "params": {
+                        "uri": other,
+                        "diagnostics": [
+                            {"range": {"start": {"line": 0, "character": 0}}, "severity": 1, "message": "Also"}
+                        ],
+                    },
+                }
+            )
         if "RELOAD" in text and not orders.get("reloaded"):
             orders["reloaded"] = True
             for loaded in (False, True):
@@ -110,20 +136,32 @@ def main(orders):
             send({"id": [], "result": None})
             send({"id": 99999, "result": None})
         if "FLOOD" in text:
+
             def flood():
                 while True:
                     send({"method": "window/logMessage", "params": {"message": "x" * 1000}})
                     send({"method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": []}})
+
             threading.Thread(target=flood, daemon=True).start()
 
-    note({"pid": os.getpid(), "start": start_time(os.getpid()), "folder": os.getcwd(),
-          "variable": os.environ.get("STAND_IN")})
+    note(
+        {
+            "pid": os.getpid(),
+            "start": start_time(os.getpid()),
+            "folder": os.getcwd(),
+            "variable": os.environ.get("STAND_IN"),
+        }
+    )
     threading.Timer(LIFE, os._exit, [4]).start()
     if orders.get("stubborn"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
     if orders.get("child"):
-        child = subprocess.Popen([sys.executable, "-c", f"import time; time.sleep({LIFE})"], process_group=0,
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        child = subprocess.Popen(
+            [sys.executable, "-c", f"import time; time.sleep({LIFE})"],
+            process_group=0,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+        )
         note({"pid": child.pid, "start": start_time(child.pid)})
     while True:
         length = 0
@@ -158,6 +196,7 @@ def main(orders):
                     return
                 texts[uri] = text
                 look(uri)
+
             if orders.get("late"):
                 threading.Timer(orders["late"], learn).start()
             else:
@@ -165,8 +204,13 @@ def main(orders):
         elif method == "textDocument/didSave" and orders.get("slow"):
             send({"method": "$/progress", "params": {"token": 1, "value": {"kind": "begin"}}})
             late = {"range": {"start": {"line": 0, "character": 0}}, "severity": 1, "message": "Late"}
-            later(orders["slow"], {"method": "textDocument/publishDiagnostics", "params": {
-                "uri": params["textDocument"]["uri"], "diagnostics": [late]}})
+            later(
+                orders["slow"],
+                {
+                    "method": "textDocument/publishDiagnostics",
+                    "params": {"uri": params["textDocument"]["uri"], "diagnostics": [late]},
+                },
+            )
             later(orders["slow"] + 0.1, {"method": "$/progress", "params": {"token": 1, "value": {"kind": "end"}}})
         elif method == "textDocument/didClose":
             texts.pop(params["textDocument"]["uri"], None)
