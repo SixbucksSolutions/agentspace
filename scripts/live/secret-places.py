@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """Looks for secrets on a newly made host and judges each place against secret-places.json (#0651, D244 B8).
@@ -153,7 +153,7 @@ def check_systems(entry: Any, at: str) -> None:
 def read_places(path: str | pathlib.Path) -> dict[str, Any]:
     try:
         data: Any = json.loads(pathlib.Path(path).read_text("utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         raise Refused("The list cannot be read") from None
     need(
         is_object(data) and set(data) == {"skip", "places"} and all(isinstance(v, list) for v in data.values()),
@@ -389,7 +389,7 @@ def main(argv: list[str] | None = None) -> int:
         places = read_places(args.places)
         try:
             doc: Any = json.loads(pathlib.Path(args.file).read_text("utf-8"))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             raise Refused("The document is missing or cut off") from None
         m = PROJECT.fullmatch(str(doc.get("project")) if is_object(doc) else "")
         if not m:

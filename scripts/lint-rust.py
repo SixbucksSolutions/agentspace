@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """The check of all Rust code: every warning of the compiler, of Clippy and of rustdoc (#0669, D250). check.py runs it.

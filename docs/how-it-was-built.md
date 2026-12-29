@@ -99,8 +99,8 @@ Claude did everything else.
 
 **On the laptop, for Claude Code itself:** the AWS MCP server (from the `aws-core` plugin) failed
 to start until `UV_PYTHON=3.14` was set in Claude Code's settings. Its proxy runs under `uvx`,
-which picked Python 3.15, and `pywin32` has no wheels for 3.15 yet. The setting comes out once
-those wheels exist.
+which picked Python 3.15, and `pywin32` had no wheels for 3.15 then. It has them now (`pywin32` 312), and
+on 2026-12-29 the keeper's session found `UV_PYTHON` set nowhere on the laptop.
 
 ## Reaching the laptop's localswim board
 
@@ -154,7 +154,7 @@ swimcoach's agents reach it through `scripts/localswim.sh`, the Linux twin of it
 | Problem | Cause | Fix |
 |---|---|---|
 | `aws login` returned 400 at its OAuth step | The browser offered an existing AWS session for another identity | Sign in from a fresh Incognito window with no other AWS session |
-| The AWS MCP server closed on start | `uvx` chose Python 3.15, which `pywin32` has no wheels for | `UV_PYTHON=3.14` in Claude Code's settings |
+| The AWS MCP server closed on start | `uvx` chose Python 3.15, which `pywin32` had no wheels for then | `UV_PYTHON=3.14` in Claude Code's settings, until those wheels came |
 | Over SSH, line breaks printed as `♪◙`, lines did not wrap, and `clear` and `reset` did nothing | Started as the ProxyCommand (stdin a pipe, stderr the console), Windows PowerShell 5.1 set the console's output mode to escape processing alone, dropping CR/LF handling and wrap. ssh then saved that mode and built the session's raw mode on it | The script turns line processing and wrap back on as it starts and as it ends. A probe logging the console mode every 100 ms found the cause and confirmed the fix: the session mode went from `0xC` to `0xF` |
 | The token file's first variable did not load | Windows PowerShell put a UTF-8 BOM in front of text piped to `ssh` | Send with no BOM, and strip one on arrival |
 | A remote command with `"` in it broke | Windows PowerShell 5.1 does not escape embedded double quotes in native-command arguments | Single quotes in remote commands |

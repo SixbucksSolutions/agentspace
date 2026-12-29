@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 r"""Makes new hosts with the programs of a commit, or of two at the same moment, times them, and retires them (#0651, D244 B8
@@ -373,7 +373,7 @@ class Hosts:
                 return found
             except FileNotFoundError:
                 return {}
-            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            except OSError, ValueError, KeyError, TypeError, AttributeError:
                 raise Refused("The hosts' file is cut off, or names something that this program did not make") from None
 
     def write(self, hosts: dict[str, Record]) -> None:  # noqa: RET503  # The last turn returns or raises
@@ -628,7 +628,7 @@ class Host:
             if code == 0:
                 return json.loads(out)
             why = json.loads(err.strip().splitlines()[-1])["error"]["message"]
-        except (ValueError, KeyError, IndexError, TypeError):
+        except ValueError, KeyError, IndexError, TypeError:
             why = "the answer is no JSON document" if code == 0 else last_line(err, out)
         raise Trouble(f"{words}: {ended(code)}: {mask(why)}")
 
@@ -845,7 +845,7 @@ class Host:
                 if code == 0
                 else []
             )
-        except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        except OSError, ValueError, KeyError, TypeError, StopIteration:
             return []
         found.sort(key=lambda e: e[0])
         return [
@@ -1137,7 +1137,7 @@ class Work:
         try:
             text = base64.b64decode(job["script"], validate=True)
             seconds = min(max(float(job.get("timeout", 600)), 1), 3 * 3600)
-        except (KeyError, ValueError, TypeError):
+        except KeyError, ValueError, TypeError:
             raise Refused("The job holds no script that can be read") from None
         with self.all.taken(name, "a script runs on it"):
             code, said = Host(self.all, self.builds, name).script(text, seconds)

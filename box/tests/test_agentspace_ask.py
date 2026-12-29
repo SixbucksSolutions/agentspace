@@ -740,7 +740,7 @@ class Base(unittest.TestCase):
         for request in self.sns.requests:
             try:
                 secrets.append(("the message's id", json.loads(request.message())["id"]))
-            except (ValueError, KeyError, UnicodeDecodeError):
+            except ValueError, KeyError, UnicodeDecodeError:
                 pass
         for stream, text in (("stdout", result.out), ("stderr", result.err)):
             for name, value in secrets:

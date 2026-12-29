@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """The tests of check.py (#0670, D250 K5). Process tool, not product.
@@ -14,7 +14,7 @@ files: test_every_entry_has_a_plant fails without it.
 
 The tests run side by side, and each has a throwaway folder of its own. They fetch nothing: a tool that check.py fetches is
 copied from where `uv run check.py` has put it, and its tests are skipped, and say so, when it is not there. They write nothing
-outside their folders but target/check-test, where Cargo builds xtask for the copies.
+outside their folders but check-test in the target folder, where Cargo builds xtask for the copies.
 """
 
 import concurrent.futures
@@ -35,6 +35,7 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "check.py"
+TARGET = pathlib.Path(ROOT, os.environ.get("CARGO_TARGET_DIR") or "target")
 TOOLS = pathlib.Path(
     os.environ.get("AGENTSPACE_DEV_TOOLS") or pathlib.Path.home() / ".local/share/agentspace-dev-tools"
 )
@@ -66,6 +67,24 @@ TimeoutStartSec=20min
 """
 SCHEMA = '{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "required": ["a"]}'
 TOMBI_SETTINGS = {name: (ROOT / name).read_text(encoding="utf-8") for name in ("tombi.toml", ".tombi-any.json")}
+
+# A workspace of one crate. Our own, linted for two systems, would take 4 GB (#0673).
+CARGO_TOML = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+RUST = {
+    "Cargo.toml": '[workspace]\nmembers = ["one"]\nresolver = "3"\n\n'
+    + CARGO_TOML[CARGO_TOML.index("[workspace.lints.rust]") :],
+    "Cargo.lock": 'version = 4\n\n[[package]]\nname = "one"\nversion = "0.1.0"\n',
+    "rust-toolchain.toml": (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8"),
+    "one/Cargo.toml": (
+        '[package]\nname = "one"\nversion = "0.1.0"\nedition = "2024"\npublish = false\n\n[lints]\nworkspace = true\n'
+    ),
+    "one/src/lib.rs": "//! One.\n",
+}
+PYTHONS = {
+    "check.py": '# requires-python = ">=3.15"\n',
+    "ruff.toml": 'target-version = "py314"\n',
+    "pyrightconfig.json": '{"pythonVersion": "3.14"}',
+}
 
 # For each entry its plants: the files of a clean tree, the file that is changed and what it then holds, and what the check
 # MUST say.
@@ -198,6 +217,42 @@ PLANTS = {
         ({"a.py": "a = 1\n"}, "a.py", "a = 1  # NOQA\n", "a.py:1: An exemption for a whole file"),
         ({"a.py": "a = 1\n"}, "a.py", "a = '\\d'\n", "invalid escape sequence"),
     ],
+    "python versions": [
+        (
+            {**PYTHONS, "a.py": PYTHONS["check.py"]},
+            "a.py",
+            '# requires-python = ">=3.11"\n',
+            "a.py:1: It names Python 3.11",
+        ),
+        (
+            PYTHONS,
+            "check.py.md",
+            "x\n`uv run --no-project --python 3.1 python a`\n",
+            "check.py.md:2: It names Python 3.1,",
+        ),
+        (
+            {**PYTHONS, "a.ps1": "$pythonVersion = '3.15'\n"},
+            "a.ps1",
+            "$pythonVersion='3.13'\n",
+            "a.ps1:1: It names Python 3.13",
+        ),
+        (
+            PYTHONS,
+            "check.py",
+            "# requires-python = \">=3.16\"\n\n$pythonVersion='3.15'\n",
+            "check.py:3: It names Python 3.15",
+        ),
+        (
+            PYTHONS,
+            "pyrightconfig.json",
+            '{"pythonVersion": "3.15"}',
+            "is 3.15, and ruff.toml's target-version is py314",
+        ),
+        (PYTHONS, "a.py", '# requires-python = "==3.11.*"\n', "a.py:1: It names Python ==3.11.*,"),
+        (PYTHONS, "a.ps1", "$x = & $uv python install --no-bin 3.13 2>&1\n", "a.ps1:1: It names Python 3.13,"),
+        (PYTHONS, "a.md", "`uv run -p 3.13 a`\n", "a.md:1: It names Python 3.13,"),
+    ],
+    "rust lint": [(RUST, "one/src/lib.rs", "//! One.\n\nfn planted() {}\n", "function `planted` is never used")],
     "rust format": [({"a.rs": "fn main() {}\n"}, "a.rs", "fn  main() {}\n", "rustfmt ended with 1")],
     "powershell lint": [
         (
@@ -235,7 +290,6 @@ WHOLE = {
     ),
     # A program of a host with no ending. test_types_are_read_everywhere has the other places.
     "python types": ("box/system/agentspace-answer", "", "\nPLANTED: int = 'one'\n", "box/system/agentspace-answer:"),
-    "rust lint": ("crates/agentspace-board/src/lib.rs", "", "\nfn planted() {}\n", "function `planted` is never used"),
     "ends by number": ("scripts/planted.ps1", "", f"{END} -Id 5\n", "without -InputObject"),
     # Each of its tests that starts from a clean copy then ends at once.
     "aws sign-in age": (
@@ -314,6 +368,7 @@ class Base(unittest.TestCase):
 
     def check(self, *words: str, **more: str) -> tuple[int, str]:
         """Runs check.py as it is on the tree."""
+        more = {"CARGO_TARGET_DIR": str(self.root / "target"), **more}  # Two trees MUST NOT share one
         return ended([python(), str(CHECK), "--root", str(self.root), *words], self.tools, **more)
 
     def changed(self, change: str, *words: str) -> tuple[int, str]:
@@ -384,7 +439,7 @@ class WholeTests(Base):
 
     def run_whole(self) -> tuple[int, str]:
         """Runs the entries of WHOLE."""
-        return self.check(*WHOLE, CARGO_TARGET_DIR=str(ROOT / "target/check-test"))
+        return self.check(*WHOLE, CARGO_TARGET_DIR=str(TARGET / "check-test"))
 
     def test_our_files_are_clean(self) -> None:
         """The copy with nothing planted."""

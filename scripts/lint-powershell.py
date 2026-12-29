@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """Lints the PowerShell of agentspace, as strictly as is worth it (#0667, D250). Process tool, not product.

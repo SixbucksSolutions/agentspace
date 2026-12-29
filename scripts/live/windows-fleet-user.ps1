@@ -77,9 +77,10 @@ try {
   $uv = Join-Path (Join-Path $Root 'bin') 'uv.exe'; $have = Join-Path $HOME '.local/bin/uv.exe'
   if (-not (Test-Path -LiteralPath $uv) -and (Test-Path -LiteralPath $have)) { Copy-Item -LiteralPath $have -Destination $uv }
   if (Test-Path -LiteralPath $uv) {
+    $pythonVersion = '3.15'
     $env:UV_PYTHON_INSTALL_DIR = Join-Path $Root 'python'
-    $null = & $uv python install --no-bin --no-registry 3.13 2>&1
-    $found = "$(& $uv python find --managed-python 3.13 2>$null | Select-Object -Last 1)".Trim()
+    $null = & $uv python install --no-bin --no-registry $pythonVersion 2>&1
+    $found = "$(& $uv python find --managed-python $pythonVersion 2>$null | Select-Object -Last 1)".Trim()
     if (-not $found -or -not (Test-Path -LiteralPath $found)) { throw 'uv put no Python there' }
     Set-Text $python $found
     Out-Say 'Python is there, for the test user'

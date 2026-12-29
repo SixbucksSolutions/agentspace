@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 r"""On the laptop, makes, wakes, puts to sleep and retires the Windows test fleet, and passes its work on (#0629, D238).
@@ -194,7 +194,7 @@ def read_fleet(path: pathlib.Path) -> dict[str, Any]:
                 raise ValueError
     except FileNotFoundError:
         raise Refused("There is no such fleet file") from None
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except OSError, ValueError, KeyError, TypeError, AttributeError:
         raise Refused(
             "The fleet file is cut off, or names something that is no host of a fleet, so nothing was done"
         ) from None
@@ -312,7 +312,7 @@ def agentspace(what: str, *args: str, seconds: float = 120) -> Any:
             raise Trouble(f"{what}: The answer is no JSON document") from None
     try:
         why = json.loads(err.strip().splitlines()[-1])["error"]["message"]
-    except (ValueError, KeyError, IndexError, TypeError):
+    except ValueError, KeyError, IndexError, TypeError:
         why = " ".join(err.split())[-300:] or "it said nothing"
     raise Trouble(f"{what}: {'No end in time' if code is None else f'Exit {code}'}: {mask(why)}")
 
@@ -559,7 +559,7 @@ class Relay:
                 self.feed.stdin.write((json.dumps(document) + "\n").encode())  # pyright: ignore[reportOptionalMemberAccess]  # AttributeError is caught: no connection
                 self.feed.stdin.flush()  # pyright: ignore[reportOptionalMemberAccess]  # AttributeError is caught below
                 return self.connection
-            except (OSError, ValueError, AttributeError):
+            except OSError, ValueError, AttributeError:
                 return None  # The connection is gone. The next one sends it.
 
     def answer(self, job: dict[str, Any], code: int, seconds: float, text: str) -> None:
@@ -630,7 +630,7 @@ class Relay:
         try:
             script = base64.b64decode(job["script"], validate=True)
             seconds = min(max(float(job.get("timeout", 600)), 1), 6 * 3600)
-        except (KeyError, ValueError, TypeError):
+        except KeyError, ValueError, TypeError:
             return -2, "The job holds no script that can be read\n"
         code, text = on_host(self.fleet.alias(number), script, seconds)
         if code is None:

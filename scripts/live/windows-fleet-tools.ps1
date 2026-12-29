@@ -17,7 +17,7 @@ param([switch]$Inside)
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 $folder = 'C:\relay'; $log = "$folder\t-tools.log"; $ended = "$folder\t-tools.exit"; $copy = "$folder\t-tools.ps1"; $task = 't-tools'
 $rust = '1.99.0'; $cargo = 'C:\t\cargo\bin'
-$vsUrl = 'https://download.visualstudio.microsoft.com/download/pr/9c7f87fc-cb71-46b9-8031-d25fdb20ff5a/dea6ceb162acfebec31d8e3b64f9e6b03dd7383cc43352061ea8d55217a71129/vs_BuildTools.exe'
+$vsUrl = 'https://download.visualstudio.microsoft.com/download/pr/9c7f87fc-cb71-46b9-8031-d25fdb20ff5a/dea6ceb162acfebec31d8e3b64f9e6b03dd7383cc43352061ea8d55217a71129/vs_BuildTools.exe'  # Build Tools 18.13.2
 $ruUrl = 'https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-pc-windows-msvc/rustup-init.exe'
 $parts = 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', 'Microsoft.VisualStudio.Component.Windows11SDK.26100'
 

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 """The tests of scripts/live/aws-age-check.py and its list, aws-calls.json (#0541, D215 C1 to C4).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-Run with `python3 -I scripts/test-aws-age-check.py -v`, or `py -3 -I ...` on Windows. The standard
-library alone, Python 3.9 or later. The tests run side by side in `--jobs <n>` processes of this
+Run with `uv run scripts/test-aws-age-check.py -v`. The standard library alone. The tests run side by side in `--jobs <n>` processes of this
 file, half the cores unless given; a test's name, such as `AgeTests.test_refused`, runs it alone.
 
 Three parts:
@@ -824,7 +827,7 @@ def settings_values(env, profile):
     values, current, there = {}, None, False
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
-    except (OSError, TypeError):
+    except OSError, TypeError:
         return values
     wanted = "default" if profile in (None, "default") else "profile " + profile
     for line in lines:
@@ -4779,6 +4782,8 @@ if __name__ == "__main__":
     sys.exit(runner.main(sys.argv[1:], sys.modules["__main__"]))
 """
     DIES = "    def test_dies(self):\n        os._exit(3)\n"
+    # Its pipe is closed for a while before it ends, as Windows does at times for a worker that dies.
+    DIES_SLOWLY = "    def test_dies(self):\n        os.close(1)\n        time.sleep(0.5)\n        os._exit(3)\n"
     MISSING = "    if '--worker' not in sys.argv:\n        def test_not_in_a_worker(self):\n            pass\n"
     # A process that stays in a folder of the runner's until it is told to end.
     STAYS = (
@@ -4855,8 +4860,8 @@ if __name__ == "__main__":
         self.assertIn("Planted words", out)
         self.assertRegex(out, r"\nRan 4 tests in \d+s\s+FAILED: SmallTests\.test_bad\s*$")
 
-    def dies(self, loosened=None):
-        code, out = self.small(self.DIES, loosened)
+    def dies(self, loosened=None, more=DIES):
+        code, out = self.small(more, loosened)
         self.assertIn("\nRan 4 tests", out)
         return code == 1 and "FAILED: SmallTests.test_dies" in out and "exit code 3" in out
 
@@ -4867,6 +4872,7 @@ if __name__ == "__main__":
 
     def test_a_worker_that_dies(self):
         self.assertTrue(self.dies())
+        self.assertTrue(self.dies(more=self.DIES_SLOWLY))
 
     def test_a_test_with_no_result(self):
         self.assertTrue(self.missing())
@@ -4891,6 +4897,7 @@ if __name__ == "__main__":
 
     def test_a_loosened_runner_fails_these(self):
         self.assertFalse(self.dies(('"bad": [[name, words] for name in unit]', '"bad": []')))
+        self.assertFalse(self.dies(("process.wait(5)", "process.kill()"), self.DIES_SLOWLY))
         self.assertFalse(self.missing(("in sorted(asked - ended - named)]", "in ()]")))
 
     def test_beside_others(self):
@@ -5022,8 +5029,12 @@ def side_by_side(module, jobs, verbose):
             process.stdin.write(json.dumps(unit) + "\n")
             process.stdin.flush()
             answer = json.loads(process.stdout.readline())
-        except (OSError, ValueError):
-            process.kill()
+        except OSError, ValueError:
+            # Its pipe closes a little before it has ended, and a kill in between would hide its own exit code.
+            try:
+                process.wait(5)
+            except subprocess.TimeoutExpired:
+                process.kill()
             words = "The worker ended with exit code {} and no result".format(process.wait())
             answer = {"ended": [], "bad": [[name, words] for name in unit], "said": ""}
         finally:

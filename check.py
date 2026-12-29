@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = [
 #   "cfn-lint==1.64.0",
 #   "jsonschema==4.26.0",
@@ -66,6 +66,7 @@ import tarfile
 import tempfile
 import time
 import tokenize
+import tomllib
 import urllib.request
 import zipfile
 from collections.abc import Callable, Mapping
@@ -311,6 +312,31 @@ def python_reads(root: pathlib.Path, files: list[str]) -> list[str]:
     return said
 
 
+def python_versions(root: pathlib.Path, files: list[str]) -> list[str]:
+    """One Python for all that uv starts, which is the one in this program's header, and one oldest that the code is read for.
+
+    A host's own programs run under the host's Python, so Ruff and pyright read our code for that one, and MUST name the same.
+    """
+    ours = re.findall(PYTHON_NAMED[".py"][0], (root / "check.py").read_text(encoding="utf-8"), re.M)[0]
+    said: list[str] = []
+    for name in files:
+        named = PYTHON_NAMED.get(pathlib.PurePath(name).suffix, ())
+        if not named:
+            continue
+        for at, line in enumerate((root / name).read_text(encoding="utf-8").splitlines(), 1):
+            said += [
+                f"{name}:{at}: It names Python {version}, and check.py's header {ours}"
+                for pattern in named
+                for version in re.findall(pattern, line)
+                if version != ours
+            ]
+    ruff = tomllib.loads((root / "ruff.toml").read_text(encoding="utf-8"))["target-version"]
+    pyrights = json.loads((root / "pyrightconfig.json").read_bytes())["pythonVersion"]
+    if ruff != f"py{pyrights.replace('.', '')}":
+        said.append(f"pyrightconfig.json: pythonVersion is {pyrights}, and ruff.toml's target-version is {ruff}")
+    return said
+
+
 # ---- The lists --------------------------------------------------------------------------------------------------------
 
 # Keyed by the name that a command uses. A system is `linux-aarch64`, `linux-x86_64`, `windows-amd64` or `any`.
@@ -336,19 +362,19 @@ FETCHED: Mapping[str, Fetched] = {
     ),
     # Its digests are also the ones that GitHub gives for the release.
     "tombi": Fetched(
-        "1.12.2",
+        "1.12.8",
         {
             "linux-aarch64": (
-                "https://github.com/tombi-toml/tombi/releases/download/v1.12.2/tombi-cli-1.12.2-aarch64-unknown-linux-musl.tar.gz",
-                "4133e4e8aef439a56c0bc9854f90c245c3d119d4dfc418e375fd86a6d2e8f661",
+                "https://github.com/tombi-toml/tombi/releases/download/v1.12.8/tombi-cli-1.12.8-aarch64-unknown-linux-musl.tar.gz",
+                "0ff1a0ca40e0f8abfcec5f548af92d569210088338f786f90ab1930949d28b05",
             ),
             "linux-x86_64": (
-                "https://github.com/tombi-toml/tombi/releases/download/v1.12.2/tombi-cli-1.12.2-x86_64-unknown-linux-musl.tar.gz",
-                "d4b57a0698cc3ddd52817ce7420853d267fd3621338137d2f2f10e380431f6ea",
+                "https://github.com/tombi-toml/tombi/releases/download/v1.12.8/tombi-cli-1.12.8-x86_64-unknown-linux-musl.tar.gz",
+                "d44543644993567702348fb0014339e4c134f48b203abd419893bb3c34adb902",
             ),
             "windows-amd64": (
-                "https://github.com/tombi-toml/tombi/releases/download/v1.12.2/tombi-cli-1.12.2-x86_64-pc-windows-msvc.zip",
-                "8f5bd1dd53b61e7f2af11de195798bcb940b12ad02096e8f5caffa42cd806d32",
+                "https://github.com/tombi-toml/tombi/releases/download/v1.12.8/tombi-cli-1.12.8-x86_64-pc-windows-msvc.zip",
+                "95546f28485e6db512fe51258b110c4d7a32ed8616a9e35ad328f4a515d2d54f",
             ),
         },
     ),
@@ -398,6 +424,12 @@ for name in sys.argv[1:]:
     except SyntaxError as error:
         wrong[name] = f"{name}:{error.lineno}: {error.msg}"
 print(json.dumps(wrong))"""
+# A script's header, the line of a PowerShell script that gets Python by uv, and a command in a text.
+PYTHON_NAMED = {
+    ".py": (r'^# requires-python = "(?:>=)?([^"]*)"', r"^\$pythonVersion ?= ?'([0-9.]+)"),
+    ".ps1": (r"^ *\$pythonVersion ?= ?'([0-9.]+)", r"\buv python install [^#]*?\b(3\.[0-9.]+)"),
+    ".md": (r"uv run [^`]*?(?:-p |--python[ =])([0-9.]+)",),
+}
 PYTHON_TEST = re.compile(r"(^|/)(test[-_][^/]*|stand_in)\.py$")
 EXEMPTION = re.compile(r"(?i)#\s*(noqa\b|ruff\s*:|pyright\s*:|type\s*:\s*ignore)")
 FOR_A_FILE = re.compile(r"(?i)#\s*(ruff\s*:|pyright\s*:(?!\s*ignore\s*\[)|type\s*:\s*ignore|noqa\b(?!\s*:))")
@@ -429,6 +461,7 @@ CHECKS: tuple[Check, ...] = (
     ),
     Check("python types", "python", python_types, whole=True),
     Check("python reads", "python", python_reads),
+    Check("python versions", "every", python_versions, whole=True),
     Check("toml lint", "toml", TOMBI % "lint", RUFF_SETTINGS),
     Check("toml format", "toml", TOMBI % "format --check --diff", RUFF_SETTINGS),
     Check("json lint", "json", json_lint, whole=True),

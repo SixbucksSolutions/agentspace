@@ -1,0 +1,106 @@
+{
+  "https://aka.ms/vs/stable/channel": [
+    "{\"info\": {\"productDisplayVersion\": \"18.13.2\", \"productName\": \"Visual Studio\"}}",
+    null
+  ],
+  "https://amazoncloudwatch-agent.s3.amazonaws.com/info/latest/CWAGENT_VERSION": [
+    "1.300075.0b2061\n",
+    "2026-11-20T10:49:06+00:00"
+  ],
+  "https://api.github.com/repos/PowerShell/PowerShell/releases?per_page=100": [
+    "[{\"tag_name\": \"v7.7.1\", \"draft\": false, \"prerelease\": false, \"published_at\": \"2026-12-08T19:29:32Z\"}, {\"tag_name\": \"v7.6.11\", \"draft\": false, \"prerelease\": false, \"published_at\": \"2026-12-08T19:28:16Z\"}, {\"tag_name\": \"v7.7.0\", \"draft\": false, \"prerelease\": false, \"published_at\": \"2026-11-10T20:18:47Z\"}, {\"tag_name\": \"v7.6.10\", \"draft\": false, \"prerelease\": false, \"published_at\": \"2026-11-10T20:16:48Z\"}, {\"tag_name\": \"v7.7.0-rc.1\", \"draft\": false, \"prerelease\": true, \"published_at\": \"2026-10-29T22:37:35Z\"}, {\"tag_name\": \"v7.6.9\", \"draft\": false, \"prerelease\": false, \"published_at\": \"2026-10-25T17:26:05Z\"}]",
+    null
+  ],
+  "https://api.github.com/repos/rvben/rumdl/releases?per_page=100": [
+    "[{\"tag_name\": \"v0.4.5\", \"draft\": false, \"prerelease\": false, \"published_at\": \"2026-12-29T18:50:06Z\"}, {\"tag_name\": \"v0.4.4\", \"draft\": false, \"prerelease\": false, \"published_at\": \"2026-12-23T22:14:19Z\"}, {\"tag_name\": \"v0.4.3\", \"draft\": false, \"prerelease\": false, \"published_at\": \"2026-12-20T21:16:22Z\"}, {\"tag_name\": \"v0.4.2\", \"draft\": false, \"prerelease\": false, \"published_at\": \"2026-12-11T09:34:23Z\"}, {\"tag_name\": \"v0.4.1\", \"draft\": false, \"prerelease\": false, \"published_at\": \"2026-12-08T21:56:36Z\"}, {\"tag_name\": \"v0.4.0\", \"draft\": false, \"prerelease\": false, \"published_at\": \"2026-12-08T08:31:01Z\"}]",
+    null
+  ],
+  "https://api.osv.dev/v1/vulns/GHSA-g3hv-75wg-m249": [
+    "{\"id\": \"GHSA-g3hv-75wg-m249\", \"summary\": \"minimatch has potential denial of service via globparts amplification\", \"affected\": [{\"package\": {\"name\": \"minimatch\", \"ecosystem\": \"npm\", \"purl\": \"pkg:npm/minimatch\"}, \"ranges\": [{\"type\": \"SEMVER\", \"events\": [{\"introduced\": \"7.0.0\"}, {\"fixed\": \"11.0.1\"}]}]}]}",
+    null
+  ],
+  "https://api.osv.dev/v1/vulns/RUSTSEC-2026-0620": [
+    "{\"id\": \"RUSTSEC-2026-0620\", \"summary\": \"Scalar Multiplication Arithmetic Bug in AVX-512 Backend\", \"affected\": [{\"package\": {\"name\": \"curve25519-dalek\", \"ecosystem\": \"crates.io\", \"purl\": \"pkg:cargo/curve25519-dalek\"}, \"ranges\": [{\"type\": \"SEMVER\", \"events\": [{\"introduced\": \"1.1.0\"}, {\"fixed\": \"4.1.4\"}, {\"introduced\": \"4.2.0\"}, {\"fixed\": \"5.1.0\"}]}]}]}",
+    null
+  ],
+  "https://changelogs.ubuntu.com/meta-release-lts": [
+    "Dist: focal\nName: Focal Fossa\nVersion: 20.04.6 LTS\nDate: Thu, 23 April 2020 20:04:00 UTC\nSupported: 1\nDescription: This is the 20.04.6 LTS release\nRelease-File: http://archive.ubuntu.com/ubuntu/dists/focal-updates/Release\nReleaseNotes: http://archive.ubuntu.com/ubuntu/dists/focal-updates/main/dist-upgrader-all/current/ReleaseAnnouncement\nReleaseNotesHtml: http://archive.ubuntu.com/ubuntu/dists/focal-updates/main/dist-upgrader-all/current/ReleaseAnnouncement.html\nUpgradeTool: http://archive.ubuntu.com/ubuntu/dists/focal-updates/main/dist-upgrader-all/current/focal.tar.gz\nUpgradeToolSignature: http://archive.ubuntu.com/ubuntu/dists/focal-updates/main/dist-upgrader-all/current/focal.tar.gz.gpg\n\nDist: jammy\nName: Jammy Jellyfish\nVersion: 22.04.5 LTS\nDate: Thu, 21 April 2022 22:04:00 UTC\nSupported: 1\nDescription: This is the 22.04.5 LTS release\nRelease-File: http://archive.ubuntu.com/ubuntu/dists/jammy-updates/Release\nReleaseNotes: http://archive.ubuntu.com/ubuntu/dists/jammy-updates/main/dist-upgrader-all/current/ReleaseAnnouncement\nReleaseNotesHtml: http://archive.ubuntu.com/ubuntu/dists/jammy-updates/main/dist-upgrader-all/current/ReleaseAnnouncement.html\nUpgradeTool: http://archive.ubuntu.com/ubuntu/dists/jammy-updates/main/dist-upgrader-all/current/jammy.tar.gz\nUpgradeToolSignature: http://archive.ubuntu.com/ubuntu/dists/jammy-updates/main/dist-upgrader-all/current/jammy.tar.gz.gpg\n\nDist: noble\nName: Noble Numbat\nVersion: 24.04.5 LTS\nDate: Thu, 25 April 2024 00:24:04 UTC\nSupported: 1\nDescription: This is the 24.04.5 LTS release\nRelease-File: http://archive.ubuntu.com/ubuntu/dists/noble-updates/Release\nReleaseNotes: http://archive.ubuntu.com/ubuntu/dists/noble-updates/main/dist-upgrader-all/current/ReleaseAnnouncement\nReleaseNotesHtml: http://archive.ubuntu.com/ubuntu/dists/noble-updates/main/dist-upgrader-all/current/ReleaseAnnouncement.html\nUpgradeTool: http://archive.ubuntu.com/ubuntu/dists/noble-updates/main/dist-upgrader-all/current/noble.tar.gz\nUpgradeToolSignature: http://archive.ubuntu.com/ubuntu/dists/noble-updates/main/dist-upgrader-all/current/noble.tar.gz.gpg\n\nDist: resolute\nName: Resolute Raccoon\nVersion: 26.04.1 LTS\nDate: Thu, 23 April 2026 00:26:04 UTC\nSupported: 1\nDescription: This is the 26.04.1 LTS release\nRelease-File: http://archive.ubuntu.com/ubuntu/dists/resolute-updates/Release\nReleaseNotes: http://archive.ubuntu.com/ubuntu/dists/resolute-updates/main/dist-upgrader-all/current/ReleaseAnnouncement\nReleaseNotesHtml: http://archive.ubuntu.com/ubuntu/dists/resolute-updates/main/dist-upgrader-all/current/ReleaseAnnouncement.html\nUpgradeTool: http://archive.ubuntu.com/ubuntu/dists/resolute-updates/main/dist-upgrader-all/current/resolute.tar.gz\nUpgradeToolSignature: http://archive.ubuntu.com/ubuntu/dists/resolute-updates/main/dist-upgrader-all/current/resolute.tar.gz.gpg\n",
+    "2026-09-29T11:03:45+00:00"
+  ],
+  "https://ec2-windows-nvidia-drivers.s3.amazonaws.com/?list-type=2&prefix=latest/": [
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Name>ec2-windows-nvidia-drivers</Name><Prefix>latest/</Prefix><KeyCount>1</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated><Contents><Key>latest/621.40_grid_win10_win11_server2022_server2025_dch_64bit_international_aws_swl.exe</Key><LastModified>2026-12-02T18:10:50.000Z</LastModified><ETag>&quot;7f1b46484d444123008416c660c804f1-98&quot;</ETag><ChecksumAlgorithm>CRC32</ChecksumAlgorithm><ChecksumType>COMPOSITE</ChecksumType><Size>815191976</Size><StorageClass>STANDARD</StorageClass></Contents></ListBucketResult>",
+    null
+  ],
+  "https://endoflife.date/api/windows-server.json": [
+    "[{\"cycle\": \"2025\", \"releaseDate\": \"2024-11-01\", \"lts\": true}, {\"cycle\": \"23h2-ac\", \"releaseDate\": \"2023-10-24\", \"lts\": false}, {\"cycle\": \"2022\", \"releaseDate\": \"2021-08-18\", \"lts\": true}, {\"cycle\": \"20h2-sac\", \"releaseDate\": \"2020-10-20\", \"lts\": false}, {\"cycle\": \"2004-sac\", \"releaseDate\": \"2020-05-27\", \"lts\": false}, {\"cycle\": \"1909-sac\", \"releaseDate\": \"2019-11-12\", \"lts\": false}]",
+    null
+  ],
+  "https://index.crates.io/cu/rv/curve25519-dalek": [
+    "{\"name\": \"curve25519-dalek\", \"vers\": \"4.0.0\", \"yanked\": false, \"pubtime\": \"2023-07-22T16:58:39Z\"}\n{\"name\": \"curve25519-dalek\", \"vers\": \"4.1.0\", \"yanked\": false, \"pubtime\": \"2023-09-06T05:13:10Z\"}\n{\"name\": \"curve25519-dalek\", \"vers\": \"4.1.1\", \"yanked\": false, \"pubtime\": \"2023-09-20T22:49:05Z\"}\n{\"name\": \"curve25519-dalek\", \"vers\": \"4.1.2\", \"yanked\": false, \"pubtime\": \"2024-02-07T01:12:50Z\"}\n{\"name\": \"curve25519-dalek\", \"vers\": \"4.1.3\", \"yanked\": false, \"pubtime\": \"2024-06-18T19:20:35Z\"}\n{\"name\": \"curve25519-dalek\", \"vers\": \"4.2.0\", \"yanked\": true, \"pubtime\": \"2025-07-09T16:21:43Z\"}\n{\"name\": \"curve25519-dalek\", \"vers\": \"5.0.0\", \"yanked\": false, \"pubtime\": \"2026-07-06T16:22:48Z\"}\n{\"name\": \"curve25519-dalek\", \"vers\": \"5.1.0\", \"yanked\": false, \"pubtime\": \"2026-11-29T06:38:12Z\"}\n{\"name\": \"curve25519-dalek\", \"vers\": \"5.1.1\", \"yanked\": false, \"pubtime\": \"2026-12-26T17:44:25Z\"}\n{\"name\": \"curve25519-dalek\", \"vers\": \"4.1.4\", \"yanked\": false, \"pubtime\": \"2026-12-26T23:30:08Z\"}",
+    "2026-12-26T23:30:10+00:00"
+  ],
+  "https://index.crates.io/fl/at/flate2": [
+    "{\"name\": \"flate2\", \"vers\": \"1.1.8\", \"yanked\": false, \"pubtime\": \"2026-01-12T11:57:47Z\"}\n{\"name\": \"flate2\", \"vers\": \"1.1.9\", \"yanked\": false, \"pubtime\": \"2026-02-03T06:50:17Z\"}\n{\"name\": \"flate2\", \"vers\": \"1.1.10\", \"yanked\": false, \"pubtime\": \"2026-08-28T04:35:22Z\"}\n{\"name\": \"flate2\", \"vers\": \"1.1.11\", \"yanked\": false, \"pubtime\": \"2026-11-06T09:20:41Z\"}\n{\"name\": \"flate2\", \"vers\": \"1.2.0\", \"yanked\": false, \"pubtime\": \"2026-12-27T18:49:04Z\"}",
+    "2026-12-27T18:49:06+00:00"
+  ],
+  "https://index.crates.io/se/rd/serde": [
+    "{\"name\": \"serde\", \"vers\": \"1.0.226\", \"yanked\": false, \"pubtime\": \"2025-09-20T23:37:58Z\"}\n{\"name\": \"serde\", \"vers\": \"1.0.227\", \"yanked\": false, \"pubtime\": \"2025-09-25T23:43:08Z\"}\n{\"name\": \"serde\", \"vers\": \"1.0.228\", \"yanked\": false, \"pubtime\": \"2025-09-27T16:51:35Z\"}\n{\"name\": \"serde\", \"vers\": \"1.0.229\", \"yanked\": true, \"pubtime\": \"2026-07-18T23:05:13Z\"}\n{\"name\": \"serde\", \"vers\": \"1.0.230\", \"yanked\": false, \"pubtime\": \"2026-12-08T22:29:31Z\"}",
+    "2026-12-08T22:55:21+00:00"
+  ],
+  "https://index.crates.io/wi/nd/windows": [
+    "{\"name\": \"windows\", \"vers\": \"0.61.3\", \"yanked\": false, \"pubtime\": \"2025-06-12T18:58:32Z\"}\n{\"name\": \"windows\", \"vers\": \"0.62.0\", \"yanked\": false, \"pubtime\": \"2025-09-04T20:24:13Z\"}\n{\"name\": \"windows\", \"vers\": \"0.62.1\", \"yanked\": false, \"pubtime\": \"2025-09-25T18:10:46Z\"}\n{\"name\": \"windows\", \"vers\": \"0.62.2\", \"yanked\": false, \"pubtime\": \"2025-10-06T19:19:49Z\"}\n{\"name\": \"windows\", \"vers\": \"0.101.0\", \"yanked\": false, \"pubtime\": \"2026-11-30T18:04:55Z\"}",
+    "2026-11-30T18:04:57+00:00"
+  ],
+  "https://learn.microsoft.com/en-us/visualstudio/install/workload-component-id-vs-build-tools": [
+    "<td>Microsoft.VisualStudio.Component.Windows11SDK.26100</td>\n<td>Microsoft.VisualStudio.Component.Windows11SDK.22000</td>\n<td>Microsoft.VisualStudio.Component.Windows11SDK.22621</td>\n<td>Microsoft.VisualStudio.Component.Windows11SDK.26100</td>\n<td>Microsoft.VisualStudio.Component.Windows11SDK.22000</td>\n<td>Microsoft.VisualStudio.Component.Windows11SDK.22621</td>\n<td>Microsoft.VisualStudio.Component.Windows11SDK.26100</td>\n<td>Microsoft.VisualStudio.Component.Windows11SDK.22621</td>\n<td>Microsoft.VisualStudio.Component.Windows11SDK.26100</td>\n<td>Microsoft.VisualStudio.Component.Windows11SDK.22621</td>",
+    "2026-10-08T22:06:55+00:00"
+  ],
+  "https://pkgs.tailscale.com/stable/?mode=json": [
+    "{\"Version\": \"1.106.6\", \"MSIsVersion\": \"1.106.6\"}",
+    null
+  ],
+  "https://pypi.org/pypi/rumdl/0.4.4/json": [
+    "{\"info\": {\"version\": \"0.4.4\", \"yanked\": false, \"yanked_reason\": null}}",
+    null
+  ],
+  "https://pypi.org/pypi/rumdl/json": [
+    "{\"info\": {\"version\": \"0.4.5\"}, \"releases\": {\"0.4.3\": [{\"filename\": \"rumdl-0.4.3-py3-none-macosx_10_12_x86_64.whl\", \"upload_time_iso_8601\": \"2026-12-20T21:15:03.777768Z\", \"yanked\": false}], \"0.4.4\": [{\"filename\": \"rumdl-0.4.4-py3-none-macosx_10_12_x86_64.whl\", \"upload_time_iso_8601\": \"2026-12-23T22:12:45.307128Z\", \"yanked\": false}], \"0.4.5\": [{\"filename\": \"rumdl-0.4.5-py3-none-macosx_10_12_x86_64.whl\", \"upload_time_iso_8601\": \"2026-12-29T18:48:40.562100Z\", \"yanked\": false}]}}",
+    null
+  ],
+  "https://registry.npmjs.org/bash-language-server": [
+    "{\"dist-tags\": {\"beta\": \"5.0.0-rc2\", \"latest\": \"5.8.1\"}, \"time\": {\"5.4.2\": \"2024-09-25T21:35:21.082Z\", \"5.4.3\": \"2025-01-02T23:18:49.485Z\", \"5.5.0\": \"2025-04-13T20:24:35.907Z\", \"5.6.0\": \"2025-04-13T21:25:27.098Z\", \"5.7.0\": \"2026-09-16T13:07:48.885Z\", \"5.7.1\": \"2026-09-16T17:11:03.571Z\", \"5.8.0\": \"2026-09-17T09:03:33.215Z\", \"5.8.1\": \"2026-09-19T20:44:44.359Z\"}, \"versions\": {\"5.4.2\": {\"name\": \"bash-language-server\", \"version\": \"5.4.2\"}, \"5.4.3\": {\"name\": \"bash-language-server\", \"version\": \"5.4.3\"}, \"5.5.0\": {\"name\": \"bash-language-server\", \"version\": \"5.5.0\"}, \"5.6.0\": {\"name\": \"bash-language-server\", \"version\": \"5.6.0\"}, \"5.7.0\": {\"name\": \"bash-language-server\", \"version\": \"5.7.0\"}, \"5.7.1\": {\"name\": \"bash-language-server\", \"version\": \"5.7.1\"}, \"5.8.0\": {\"name\": \"bash-language-server\", \"version\": \"5.8.0\"}, \"5.8.1\": {\"name\": \"bash-language-server\", \"version\": \"5.8.1\"}}}",
+    "2026-09-19T20:44:46+00:00"
+  ],
+  "https://registry.npmjs.org/bash-language-server/5.8.1": [
+    "{\"name\": \"bash-language-server\", \"version\": \"5.8.1\"}",
+    null
+  ],
+  "https://registry.npmjs.org/minimatch/10.2.6": [
+    "{\"name\": \"minimatch\", \"version\": \"10.2.6\"}",
+    "2026-12-29T21:29:14+00:00"
+  ],
+  "https://static.rust-lang.org/dist/channel-rust-1.99.0.toml": [
+    "manifest-version = \"2\"\ndate = \"2026-10-01\"\n\n[pkg.rust]\nversion = \"1.99.0 (b940084d7 2026-09-28)\"\n",
+    "2026-10-01T12:38:04+00:00"
+  ],
+  "https://static.rust-lang.org/dist/channel-rust-stable.toml": [
+    "manifest-version = \"2\"\ndate = \"2026-12-24\"\n\n[pkg.rust]\nversion = \"1.101.0 (4fe83d837 2026-12-22)\"\n",
+    "2026-12-24T14:02:45+00:00"
+  ],
+  "https://static.rust-lang.org/rustup/release-stable.toml": [
+    "schema-version = '1'\nversion = '1.29.4'\n",
+    "2026-12-17T13:46:31+00:00"
+  ],
+  "https://www.amazondcv.com/": [
+    "href=\"https://d1uj6qtbmh3dt5.cloudfront.net/2026.0/Servers/nice-dcv-server-x64-Release-2026.0-26285.msi\"\nhref=\"https://d1uj6qtbmh3dt5.cloudfront.net/2026.0/Servers/nice-dcv-server-x64-Release-2026.0-26285.msi.sha256sum\"",
+    "2026-12-28T15:58:12+00:00"
+  ],
+  "https://www.powershellgallery.com/api/v2/FindPackagesById()?id=%27PSScriptAnalyzer%27&%24filter=IsLatestVersion": [
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?><feed xml:base=\"https://www.powershellgallery.com/api/v2\" xmlns=\"http://www.w3.org/2005/Atom\" xmlns:d=\"http://schemas.microsoft.com/ado/2007/08/dataservices\" xmlns:m=\"http://schemas.microsoft.com/ado/2007/08/dataservices/metadata\" xmlns:georss=\"http://www.georss.org/georss\" xmlns:gml=\"http://www.opengis.net/gml\"><entry><m:properties><d:Version>1.25.0</d:Version><d:Published m:type=\"Edm.DateTime\">2026-03-20T19:25:00</d:Published></m:properties></entry></feed>",
+    null
+  ],
+  "https://www.python.org/api/v2/downloads/release/?is_published=true&pre_release=false&version=3": [
+    "[{\"name\": \"Python 3.13.0\", \"release_date\": \"2024-10-07T15:18:24Z\", \"pre_release\": false}, {\"name\": \"Python 3.13.1\", \"release_date\": \"2024-12-03T19:11:52Z\", \"pre_release\": false}, {\"name\": \"Python 3.13.2\", \"release_date\": \"2025-02-04T18:49:48Z\", \"pre_release\": false}, {\"name\": \"Python 3.13.3\", \"release_date\": \"2025-04-08T14:15:28Z\", \"pre_release\": false}, {\"name\": \"Python 3.13.4\", \"release_date\": \"2025-06-03T18:31:37Z\", \"pre_release\": false}, {\"name\": \"Python 3.13.5\", \"release_date\": \"2025-06-11T21:15:55Z\", \"pre_release\": false}, {\"name\": \"Python 3.13.6\", \"release_date\": \"2025-08-06T21:00:57Z\", \"pre_release\": false}, {\"name\": \"Python 3.13.7\", \"release_date\": \"2025-08-14T18:06:18Z\", \"pre_release\": false}, {\"name\": \"Python 3.13.8\", \"release_date\": \"2025-10-07T12:11:14Z\", \"pre_release\": false}, {\"name\": \"Python 3.13.9\", \"release_date\": \"2025-10-14T13:58:56Z\", \"pre_release\": false}, {\"name\": \"Python 3.14.0\", \"release_date\": \"2025-10-07T14:13:54Z\", \"pre_release\": false}, {\"name\": \"Python 3.14.1\", \"release_date\": \"2025-12-02T16:28:32Z\", \"pre_release\": false}, {\"name\": \"Python 3.14.2\", \"release_date\": \"2025-12-05T19:54:40Z\", \"pre_release\": false}, {\"name\": \"Python 3.14.3\", \"release_date\": \"2026-02-03T18:27:43Z\", \"pre_release\": false}, {\"name\": \"Python 3.14.4\", \"release_date\": \"2026-04-07T17:34:41Z\", \"pre_release\": false}, {\"name\": \"Python 3.14.5\", \"release_date\": \"2026-05-10T12:24:58Z\", \"pre_release\": false}, {\"name\": \"Python 3.14.6\", \"release_date\": \"2026-06-10T13:13:18Z\", \"pre_release\": false}, {\"name\": \"Python 3.14.7\", \"release_date\": \"2026-08-05T12:40:32Z\", \"pre_release\": false}, {\"name\": \"Python 3.14.8\", \"release_date\": \"2026-09-30T21:32:03Z\", \"pre_release\": false}, {\"name\": \"Python 3.14.9\", \"release_date\": \"2026-10-21T13:08:09Z\", \"pre_release\": false}, {\"name\": \"Python 3.15.0\", \"release_date\": \"2026-10-09T13:54:59Z\", \"pre_release\": false}, {\"name\": \"Python 3.15.1\", \"release_date\": \"2026-10-21T09:59:50Z\", \"pre_release\": false}, {\"name\": \"Python 3.15.2\", \"release_date\": \"2026-10-25T04:15:38Z\", \"pre_release\": false}, {\"name\": \"Python 3.15.3\", \"release_date\": \"2026-12-08T15:34:24Z\", \"pre_release\": false}]",
+    null
+  ]
+}

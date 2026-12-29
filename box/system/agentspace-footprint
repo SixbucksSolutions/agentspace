@@ -184,7 +184,7 @@ def read_record(path: str) -> tuple[list[Line], int]:
             for raw in handle:
                 try:
                     obj = json.loads(raw)
-                except (ValueError, RecursionError):
+                except ValueError, RecursionError:
                     skipped += 1
                     continue
                 kind = valid_line(obj)
@@ -661,7 +661,7 @@ def main(argv: list[str]) -> int:
     result, tz, hosts, times, early = summarize(lines, skipped, window[0], window[1])
     try:
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]  # An AttributeError is caught
-    except (AttributeError, ValueError):
+    except AttributeError, ValueError:
         pass
     if args.json:
         sys.stdout.write(json.dumps(result, indent=2) + "\n")

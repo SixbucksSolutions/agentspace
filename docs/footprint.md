@@ -1078,7 +1078,7 @@ Linux host can be measured**: agentspace puts no sampler on a Windows host.
 4. **Run the analysis,** on the laptop, from the folder holding the record:
 
    ```
-   py -3 C:/Projects/agentspace/box/system/agentspace-agents <run>.jsonl <transcripts folder> [--codex <folder>]... [--from <ISO 8601>] [--to <ISO 8601>] [--json]
+   uv run --no-project --python 3.15 python C:/Projects/agentspace/box/system/agentspace-agents <run>.jsonl <transcripts folder> [--codex <folder>]... [--from <ISO 8601>] [--to <ISO 8601>] [--json]
    ```
 
    - **`--codex`** names a folder of Codex's rollout files, once for each folder fetched in step 3. Without

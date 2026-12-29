@@ -1,5 +1,5 @@
 {
-  "pythonVersion": "3.11",
+  "pythonVersion": "3.14",
   "pythonPlatform": "Linux",
   "typeCheckingMode": "strict",
   "include": [
@@ -60,6 +60,7 @@
     "scripts/live/windows-fleet-host.py",
     "scripts/live/windows-fleet-run.py",
     "scripts/live/windows-fleet.py",
-    "scripts/sign-in-hosts.py"
+    "scripts/sign-in-hosts.py",
+    "scripts/versions.py"
   ]
 }

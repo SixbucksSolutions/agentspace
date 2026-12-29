@@ -318,7 +318,7 @@ def exchange(
         return response.status, body
     except TimeoutError:
         raise NoAnswer("no answer came in time") from None
-    except (OSError, http.client.HTTPException):
+    except OSError, http.client.HTTPException:
         raise NoAnswer("the answer was cut off") from None
 
 
@@ -367,7 +367,7 @@ def document(body: str) -> dict[str, Any]:
     """The body as a JSON object."""
     try:
         value = json.loads(body)
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         raise not_understood() from None
     if not isinstance(value, dict):
         raise not_understood()
@@ -617,7 +617,7 @@ def ask(sending: Sending) -> str:
     deadline = time.monotonic() + DEADLINE_S * settings.scale
     agent, thread = agent_and_thread(os.environ)
     account, project, host, credentials = read_metadata(settings, deadline)
-    request_id = str(uuid.uuid7())  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownArgumentType]  # 3.14 has it, and the settings say 3.11
+    request_id = str(uuid.uuid7())
     message = build_message(request_id, project, host, agent, thread, working_folder(), text)
     send(settings, account, project, request_id, message, credentials, deadline, sending)
     if thread is not None:

@@ -389,7 +389,7 @@ def help_of(host: Host, program: str) -> Fields:
         argv = ["/usr/sbin/runuser", "-u", "ubuntu", "--"] + argv
     try:
         said = host.run(argv, cwd="/")
-    except (Failed, OSError):
+    except Failed, OSError:
         said = ""
     if not said.strip():
         return {"state": "unreadable"}
@@ -423,7 +423,7 @@ def tools(host: Host) -> Rows:
                 name = path[len(modules) + 1 : -len("/package.json")]
                 try:
                     rows.append((f"npm {name}", {"version": plain(str(json.loads(host.read(path))["version"]))}))
-                except (OSError, ValueError, KeyError):
+                except OSError, ValueError, KeyError:
                     rows.append((f"npm {name}", {"state": "unreadable"}))
     claude = home + "/.local/bin/claude"
     if os.path.islink(host.at(claude)):
@@ -464,7 +464,7 @@ def tools(host: Host) -> Rows:
 def version_or_unreadable(host: Host, program: str) -> Fields:
     try:
         return asked(host, program)
-    except (Failed, OSError):
+    except Failed, OSError:
         return {"state": "unreadable"}
 
 

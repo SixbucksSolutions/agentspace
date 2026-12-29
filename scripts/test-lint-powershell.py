@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """The tests of scripts/lint-powershell.py, its settings and its rules (#0667, D250).

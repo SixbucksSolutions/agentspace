@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 r"""Times how long a stopped host takes to come back, for each speed of its boot disk (#0620; D227). Process tool, not
 product.
 
@@ -6,7 +10,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 The keeper runs it on the laptop, once the boot disk of every host it is given is at that host's speed and AWS says
 that the change is `completed`:
 
-    py -3 scripts\live\boot-timing.py --out <folder> [--rounds 5] [--at-once 4] [--until 21:00] <host> ...
+    uv run scripts\live\boot-timing.py --out <folder> [--rounds 5] [--at-once 4] [--until 21:00] <host> ...
 
 - A host is a throwaway project named v0620-<w or l>-<iops>-<mibs>, with -b for a second one of the same speed. An
   older one is given with its speed: v116-0620=w-3000-125. No other host is ever touched: any other name is exit 2.
@@ -179,7 +183,7 @@ def restart(host: str, system: str) -> dict[str, float | str]:
         if told["claude"] == 0:
             row["first_claude_s"] = round(told["claude_ms"] / 1000, 2)
         row["result"] = "ok"
-    except (Missed, IndexError, KeyError, ValueError, TypeError):
+    except Missed, IndexError, KeyError, ValueError, TypeError:
         row["result"] = "ok, but the host's own figures could not be read"
     return row
 

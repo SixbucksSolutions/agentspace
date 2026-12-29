@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 r"""The check of every kind of AWS call agentspace makes, on a sign-in of a known age (#0541; D215 C1 to C4,
 D216 P7 and L6). Process tool, not product.
 
@@ -5,7 +9,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 A person runs it on the laptop, signed in to AWS:
 
-    py -3 scripts\live\aws-age-check.py [--region <region>] [--dry-run | --clean-up <run>]
+    uv run scripts\live\aws-age-check.py [--region <region>] [--dry-run | --clean-up <run>]
 
 - It makes REAL things in AWS: a network, a host, a disk, a topic, a queue and a role, all named for this run.
   The host lives for about half an hour. It removes them all at the end, whatever happened, and its last line
@@ -50,7 +54,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
-from typing import Any, NamedTuple, NoReturn, TypeGuard, TypeVar, cast
+from typing import Any, NamedTuple, NoReturn, TypeGuard, cast
 
 HERE = pathlib.Path(__file__).resolve().parent
 INFRA = HERE.parent.parent / "infra"
@@ -128,7 +132,6 @@ class Cut(Exception):
     """A signal came, so no further step starts. Raised by the steps' own calls, never by the handler."""
 
 
-T = TypeVar("T")
 # A JSON value that is looked into further, so that what it holds has a type.
 Json = dict[str, Any] | list[Any] | str | int | float | bool | None
 
@@ -201,7 +204,7 @@ def home_folders() -> list[str]:
     found = {os.environ.get("USERPROFILE", ""), os.environ.get("HOME", "")}
     try:
         found.add(str(pathlib.Path.home()))
-    except (RuntimeError, OSError):
+    except RuntimeError, OSError:
         pass
     return sorted((f.rstrip("\\/") for f in found if len(f.rstrip("\\/")) > 3), key=len, reverse=True)
 
@@ -327,7 +330,7 @@ def has_profile(profile: str) -> bool:
     path = settings_file()
     try:
         text = path.read_bytes().decode("utf-8", "replace") if path else ""
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return False
     return any(is_profile_header(line, profile) for line in re.split(r"[\r\n]", text))
 
@@ -428,7 +431,7 @@ def end_child(child: subprocess.Popen[bytes], job: Job | None) -> None:
         for number, seconds in ((signal.SIGTERM, 5), (signal.SIGKILL, 0)):
             try:
                 os.killpg(child.pid, number)
-            except (ProcessLookupError, PermissionError):
+            except ProcessLookupError, PermissionError:
                 break
             end = time.monotonic() + seconds
             # WNOWAIT looks and leaves the child as it is.
@@ -481,7 +484,7 @@ def run_process(
                 if not chunk:
                     return
                 into.extend(chunk)
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return
 
     readers = [
@@ -633,7 +636,7 @@ def read_list() -> dict[str, tuple[str, list[str]]]:
         listed: dict[str, tuple[str, list[str]]] = {
             c["kind"]: (c["route"], list(c["cases"])) for c in json.loads(CALLS.read_text("utf-8"))["calls"]
         }
-    except (OSError, ValueError, KeyError, TypeError):
+    except OSError, ValueError, KeyError, TypeError:
         raise Refuse("The list of calls, aws-calls.json, could not be read") from None
     made = {(s.kind, s.case or (listed.get(s.kind, ("", [""]))[1] + [""])[0]) for s in STEPS if s.kind}
     made |= {(DELETE, case) for case in DELETE_CASES.values()} | {(DELETE_WAIT, NETWORK)}
@@ -663,7 +666,7 @@ def clock_text(moment: datetime.datetime) -> str:
     return f"{moment.hour % 12 or 12}:{moment.minute:02d}{'am' if moment.hour < 12 else 'pm'}"
 
 
-def number_from(name: str, default: T) -> float | T:
+def number_from[T](name: str, default: T) -> float | T:
     try:
         value = float(os.environ.get(name, ""))
     except ValueError:
@@ -716,7 +719,7 @@ class Check:
         try:
             sys.stdout.write(self.mask(line) + "\n")
             sys.stdout.flush()
-        except (OSError, ValueError, AttributeError):
+        except OSError, ValueError, AttributeError:
             Check.unwritten = True
             try:
                 sys.stdout = open(os.devnull, "w")
@@ -772,7 +775,7 @@ class Check:
             if number is not None:
                 try:
                     signal.signal(number, heard)
-                except (OSError, ValueError):
+                except OSError, ValueError:
                     pass
 
     def answer_signals(self):
@@ -961,7 +964,7 @@ class Check:
                 return answer
             self.pause()
 
-    def want(self, kind: str, value: T, member: str) -> T:
+    def want[T](self, kind: str, value: T, member: str) -> T:
         """`value`, or None with the case noted as failed, for an answer that lacks what it is asked for."""
         if value is None:
             self.note(kind, FAILED, f"The answer held no {member}")
@@ -1755,7 +1758,7 @@ class Check:
         self.guard(tags.get("agentspace-project") or "")
         return self.call("ec2 delete-volume", "--volume-id", disk["VolumeId"])
 
-    def look(self, read: Callable[[], T | None]) -> T | None:
+    def look[T](self, read: Callable[[], T | None]) -> T | None:
         """What `read` answers, asked up to 3 times while it answers None, which is that it could not tell."""
         for turn in range(3):
             if turn:
@@ -1765,7 +1768,7 @@ class Check:
                 return found
         return None
 
-    def look_twice(self, read: Callable[[], T | None]) -> T | None:
+    def look_twice[T](self, read: Callable[[], T | None]) -> T | None:
         """As `look`, and once more when nothing was there: AWS can take a moment to list a new thing."""
         found = self.look(read)
         if found is not None and not found:
@@ -1927,7 +1930,7 @@ class Check:
             (self.own, self.remove_role, lambda: self.look_twice(self.role_there) is False),
         ]
 
-    def safely(self, action: Callable[[], T]) -> T | None:
+    def safely[T](self, action: Callable[[], T]) -> T | None:
         """`action`'s answer, or None: an error in one removal MUST NOT keep the others from being made."""
         try:
             return action()
@@ -1966,7 +1969,7 @@ class Check:
                 (INFRA / f"{name}.yaml").read_text("utf-8")
                 for name in ("agentspace", "agentspace-network", "agentspace-requests")
             )
-        except (OSError, ValueError):
+        except OSError, ValueError:
             raise Refuse("The templates in infra could not be read") from None
         for name, text in (
             ("host", shipped),
@@ -2173,7 +2176,7 @@ class DryRun(Check):
         words = (f"'{w}'" if '"' in w else f'"{w}"' if " " in w or not w else w for w in line)
         try:
             print(f"{route}: aws {' '.join(words)}", flush=True)
-        except (OSError, ValueError, AttributeError):
+        except OSError, ValueError, AttributeError:
             Check.unwritten = True
             sys.stdout = open(os.devnull, "w")
 

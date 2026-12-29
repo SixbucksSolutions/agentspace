@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 r"""Compares two new hosts of one system, so that the fast set-up is shown to give the host the old one did (#0651, D244 B8).
@@ -246,7 +246,7 @@ def check_limits(where: str, entry: Entry) -> None:
     if "but" in entry:
         try:
             but = re.compile(entry["but"])
-        except (re.error, TypeError):
+        except re.error, TypeError:
             raise Refused(f"{where} has a but that does not read") from None
         if any(but.sub("", text) != text for text in NO_KEYS):
             raise Refused(f"{where} has a but that takes everything")
@@ -300,7 +300,7 @@ def parse(text: str, which: str) -> tuple[str, Sections]:
             if name in sections or not isinstance(reason, str):
                 raise Refused(broken)
             sections[name] = (read, reason)
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except ValueError, KeyError, TypeError, AttributeError:
         raise Refused(broken) from None
     return document["system"], sections
 
@@ -629,7 +629,7 @@ def compare(first: str | pathlib.Path, second: str | pathlib.Path, lists: Lists)
     for path in (first, second):
         try:
             text = pathlib.Path(path).read_text("utf-8")
-        except (OSError, UnicodeError):
+        except OSError, UnicodeError:
             raise Refused(f"{path} could not be read") from None
         documents.append(parse(text, str(path)))
         projects.append(project_of(text, str(path)))
