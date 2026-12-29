@@ -162,7 +162,7 @@ first.**
    from the dev lead.
 9. **Move the epic to In Progress** when its first story starts.
 10. **Answer as Terry's proxy** (AGENTS.md, "The architect is Terry's proxy"). Make the design call
-    when it is yours, write it in the doc that owns the fact as "architect, <date>, for <story>",
+    when it is yours, write it in the doc that owns the fact as `architect, <date>, for <story>`,
     and send it to the dev lead. Card every new defect yourself. A dev lead that states a deviation
     with its reason, rather than asking, is answered only if the architect disagrees.
 11. **A defect found mid-turn that blocks the next turn becomes a story of this turn**, on Terry's
@@ -920,6 +920,20 @@ reads before it prints it").
      code SHOULD say which tests it breaks, and the story that builds the code fixes them.
    - **The review's formatting check and each plant's verdict use the two scripts** ("The formatting
      gate and the plant verdict", below).
+   - **From #0670's merge, every pull request's head MUST pass `uv run check.py`, and so MUST the merged tree
+     before a merge** (D250 K5): exit 0, in about 40 seconds on agentspace's host. It runs the linters and
+     formatters that `--list` names, and the checks that the points below ask for one by one: the formatting, the line
+     checks, the ends by number, the plants, the AWS calls and the anchors, and with them the alias names and the
+     box's old name. The points below still say what each looks for, and none of those is run by itself beside it.
+     - **Not in it yet, and still run by themselves:** Clippy and rustdoc's links (#0669), PSScriptAnalyzer (#0667), and
+       Python's linter and type checker (#0668). Each of those stories takes its own out of this line.
+     - **It reads the files as they lie in the folder, and not the commit.** So the tree MUST be clean when it runs, or a
+       mend that nobody committed passes.
+     - **In an extraction, `git init` and `git add --all` come first**, since the anchors are read from the
+       files that git lists.
+     - **Exit 2 is a check that could not run, and never a pass.** `Not run` is a check whose tool this system
+       has not. On Windows that is right for the units, and for nothing else.
+     - **`--changed` is for the time between two edits, and MUST NOT stand for the whole run.**
    - **From #0454's merge (a83b933, 2026-12-14; D165 R1, R2), every pull request's head MUST pass
      two more checks on agentspace's host**, each through `scripts/heavy-gate.sh` from its own
      extraction. They gate by review, not by CI.
@@ -982,8 +996,8 @@ reads before it prints it").
 7. **Check every commit's author and committer** carry `main`'s identity.
    - **A pull request that changes a tracked `.md` file is checked with `cargo xtask anchors`**
      (D141 A7, from #0373's merge, 2026-12-06), run in a checkout of its head: it MUST exit 0 before
-     the merge. It gates by review, not by CI. Exit 1 names each broken link as `<file>:<line>:
-     <link>`, and the dev lead fixes them; exit 2 is a check that could not run or report (D144
+     the merge. It gates by review, not by CI. Exit 1 names each broken link as
+     `<file>:<line>: <link>`, and the dev lead fixes them; exit 2 is a check that could not run or report (D144
      C6), never a pass. It is run again on `main` after the merge when `main` moved under the PR,
      since a heading another merge renamed breaks a link the PR's head did not see.
 8. **Merge exactly the reviewed commit, and only then the rest, in one command that stops at the
@@ -1162,9 +1176,11 @@ through `scripts\heavy-gate.ps1` like any other.
 
 | Check | Run with | Last result |
 |---|---|---|
+| The linters and formatters, and our own checks of all the files | `uv run check.py` (D250 K5), before every push. `uv run check.py --list` says what each check reads and leaves out. A check is added by one entry in its CHECKS, with a planted mistake in `scripts/test-check.py` | 18 checks in 39 to 55 seconds on agentspace's host, 2026-12-29 |
+| check.py itself | `uv run scripts/test-check.py` | 26 passed in 43 seconds, the same day |
 | The conformance suite, against the installed programs | Each `conformance\*\test-*.ps1` with no `AGENTSPACE_*` variable set, so each program is the install folder's (conformance.md, Naming the program under test) | 44 files, 1,443 passed, none failed or skipped, 7:41am to 7:55am, 2026-11-20 ([runs/e0.06-t06-s01.md](runs/e0.06-t06-s01.md)) |
 | The deadline case | `conformance\operator\test-unmet-start-paths.ps1 -Case deadline`, about 15 minutes | 5 passed in 905 seconds, the same day |
 | The crates | `cargo test --workspace --locked`, `cargo fmt --check` until v1.0-T02 and `scripts\fmt-check.ps1` from then (#0288), `cargo clippy --workspace --all-targets --locked -- -D warnings`, on Windows | 2,883 passed, 50 ignored helpers; fmt and clippy clean, the same day |
 | A build to test that is not installed | The same files with `AGENTSPACE_CMD`, `AGENTSPACE_OPERATOR_CMD`, `AGENTSPACE_SSH_PROXY_CMD` and `AGENTSPACE_KEEPER_CMD` naming `target\dist`'s programs, or `scripts\run-conformance-files.ps1` | 72 files and the deadline case, 2,640 passed, none failed or skipped; the crates 4,849 passed, 58 ignored, run alone; the box tests 172 OK in WSL; 2026-11-22 ([runs/e0.08-t04-s04.md](runs/e0.08-t04-s04.md)) |
 | The crates on `linux/arm64` | `cargo test --workspace --locked` with `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`, from an archive of `main`, on agentspace's host | 4,469 of 4,527 passed, the 58 others Windows-only (first counted 4,510 of 4,569, a log read twice), and two test sets that do not build, at ab57aa7, 2026-12-04 (D139); #0357 makes it clean |
-| The box tools | `python3 -I -m unittest discover -s box/tests -p 'test_agentspace_*.py'`, on the box | handoff-v0.04.md, "Checking that it still works" |
+| The box tools | `uv run scripts/box-tests.py` through `scripts/heavy-gate.sh --slots 2`, on agentspace's host; a word after it, such as `idle`, picks files | 2,198 tests, 1 skipped, in about 1 minute, 2026-12-29. One after another they take 11 |

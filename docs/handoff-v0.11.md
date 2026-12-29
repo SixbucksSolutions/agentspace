@@ -441,7 +441,7 @@ Needs Terry the moment only he is left; review and merge each PR as above.
 
 **T01's dev lead raised pins P1 to P27, T02's P1 to P6, T03's P1 to P8, T04's P1 to P15 and T05's
 P1 to P12 with N1 to N3, F1, F2 and O1; each turn numbered its own.** Each is cited where it ruled,
-as "architect, <date>, for v0.11-Tnn, pin Pn". The ones that changed a decision are change notes in
+as `architect, <date>, for v0.11-Tnn, pin Pn`. The ones that changed a decision are change notes in
 decisions.md; this table only finds them.
 
 | Ruling | Where it binds |

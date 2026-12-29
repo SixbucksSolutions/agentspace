@@ -306,8 +306,8 @@ copying the main checkout's (untracked, never committed) runs it.
 - **A cheap Haiku reader of the finished doc alone** finds gaps well before the final review.
 - **The first full clean-room pass still said NO** (86 gaps between two readers), mostly where a
   spec leaned on the prototype's layout (the checkout, a script path) or left a question open.
-  Open questions are now split: blocking ones are answered, and later ones say "Later, not
-  blocking: <reason>" in the doc. The final verdict runs alone, after the fixes, on what the
+  Open questions are now split: blocking ones are answered, and later ones say `Later, not
+  blocking: <reason>` in the doc. The final verdict runs alone, after the fixes, on what the
   rewrite will actually read.
 - **The final pass (T06, PR #47) said YES from both readers**, 22 and 27 minor gaps, with 37
   distinct gaps left open in docs/runs/e0.04-t06-s01.md for v0.05's story planning to read.

@@ -1,0 +1,14 @@
+# cfn-lint's settings. Every rule is on, those that it calls informational or experimental among them, and each fails the
+# check (D250 K1, K4). One that is off here says why.
+include_checks: [I]
+include_experimental: true
+# The regions that agentspace has had a network in. A type or a property that one of them has not is an error.
+regions: [us-east-1, us-east-2, us-west-2]
+ignore_checks:
+  # It asks each resource that keeps data to say what becomes of it when it is deleted. The one it names is the queue of
+  # requests, which goes with its stack, as AWS does by itself.
+  - I3011
+  # It asks for a block of words about the architecture, in each template and on each resource. Ours are comments.
+  - I4010
+  # It asks for the partition by a variable, for AWS in China and AWS GovCloud. agentspace runs in neither.
+  - I3042

@@ -74,6 +74,7 @@ remove_folder() {
 }
 
 # Whether nothing was put into the folder for more than 2 hours.
+# shellcheck disable=SC2312  # A find that fails prints nothing, and the folder is then kept.
 is_old() { [ -n "$(find "$1" -maxdepth 0 -mmin +120 2>/dev/null)" ]; }
 
 # The seconds since the host started, which no change of its clock moves.
@@ -207,6 +208,7 @@ begin() {
   owned=""
   # What an ssh command has and a unit does not by default: SIGPIPE ends a program, and a program that
   # runs out of memory does not take the whole unit with it.
+  # shellcheck disable=SC2248  # The limit is this script's own number.
   said=$(systemd-run --quiet --collect --unit="$unit" --property=Type=exec \
     --property=IgnoreSIGPIPE=no --property=OOMPolicy=continue --property=RuntimeMaxSec=$run_limit \
     --setenv=HOME="${HOME:-/root}" --setenv=PATH="$PATH" \
@@ -223,6 +225,7 @@ begin() {
   printf '%s\n' "$said" >&2
   # systemd starts nothing while the host shuts down, as it does for the patch run's restart. That is no
   # failure of the set-up's, and the run connects again.
+  # shellcheck disable=SC2312  # is-system-running exits non-zero for every state but running: its word is asked.
   if [ "$(systemctl is-system-running 2>/dev/null)" = stopping ]; then
     say lost
     exit 4
@@ -368,7 +371,7 @@ read_login() {
   as_login=(runuser -u "$login" -- env -i "HOME=$home" "USER=$login" "LOGNAME=$login"
     "SHELL=${shell:-/bin/bash}" "PATH=$path")
   if [ -n "$lang" ]; then as_login+=("LANG=$lang"); fi
-  # shellcheck disable=SC2016
+  # shellcheck disable=SC2016  # The script in quotes is the new shell's, which expands it.
   as_login+=(/bin/bash -c 'umask 0002 && cd && unset OLDPWD && exec "$@"' agentspace-setup)
 }
 
@@ -394,6 +397,7 @@ step_patch() {
         return 0
       fi
     fi
+    # shellcheck disable=SC2312  # uptime_seconds always prints a number.
     if [ $(($(uptime_seconds) - from)) -ge "$patch_limit" ]; then
       why="this boot's patch run did not finish within 30 minutes; see journalctl -u agentspace-patch"
       return 1
@@ -407,7 +411,7 @@ step_bootstrap() {
   read_login || return 1
   # ~/.config holds the board's token later, so it is the user's alone: uv would make it for all to read.
   # What an ssh session has under /run/user, fnm among others, goes to a folder that ends with the archive's.
-  # shellcheck disable=SC2016
+  # shellcheck disable=SC2016  # The script in quotes is the new shell's, which expands it.
   "${as_login[@]}" /bin/bash -c 'mkdir -p -m 0700 -- "$1" && { mkdir -m 0700 ~/.config 2>/dev/null || [ -d ~/.config ]; }' \
     agentspace-setup "$own" || rc=$?
   if [ "$rc" -ne 0 ]; then
@@ -443,7 +447,7 @@ step_rules() {
     fi
   fi
   "${as_login[@]}" "$codex_rules" 2>/dev/null || rc=$?
-  # shellcheck disable=SC2088
+  # shellcheck disable=SC2088  # The ~ is in a message for a person.
   case $rc in
     0) ;;
     3) warned "~/.codex/AGENTS.md on the instance is not agentspace's, so it was left alone and Codex does not get the global rules there." ;;
@@ -503,6 +507,7 @@ run() {
     exit 1
   fi
   for name in "${steps[@]}"; do run_step "$name"; done
+  # shellcheck disable=SC2312  # uptime_seconds always prints a number.
   last_event "finished $(($(uptime_seconds) - from))"
 }
 

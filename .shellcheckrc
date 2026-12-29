@@ -1,0 +1,16 @@
+# Every check that shellcheck leaves off by default is on (D250 K1). One that is off here says why.
+enable=all
+# Braces around every variable are style alone: $name and ${name} run the same.
+disable=SC2250
+# [ ] or [[ ]] is style alone here, and SC2086 still reports an unquoted variable.
+disable=SC2292
+# = and == compare the same in [ ].
+disable=SC2338
+# Each function that is called in a condition tests its own statuses, so set -e's being off changes nothing.
+disable=SC2310
+# Each function that is called in $( ) only prints, or tests its own statuses.
+disable=SC2311
+# Each case with no default means that any other word does nothing.
+disable=SC2249
+# [ "${name+x}" ] is a plain test of whether a name is defined.
+disable=SC2244

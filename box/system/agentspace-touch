@@ -46,6 +46,7 @@ usage() {
 # Nothing goes to stdout.
 stamp_once() {
   if [ ! -e "$alive" ]; then
+    # shellcheck disable=SC2312  # id -u does not fail.
     if [ "$(id -u)" -eq 0 ]; then
       if ! { (umask 0 && : >"$alive") && chmod 0666 -- "$alive"; } 2>/dev/null; then
         echo "agentspace-touch: The proof file is missing and could not be made." >&2

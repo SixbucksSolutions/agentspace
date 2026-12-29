@@ -50,13 +50,18 @@
 # 2026-11-21, for v0.08-T01): it powers the box off once the lease horizon plus HORIZON_GRACE_MINUTES
 # has passed, at the first check with no SSH or Session Manager session and no patch run, whatever
 # the proof says. The horizon is in <state>/lease-horizon, which the guard writes; a box without a
-# valid one has the proof stop alone. A session, unlike a patch run, holds only this stop.
+# valid one has the proof stop alone. A session, unlike a patch run, holds only this stop. When the
+# sessions cannot be looked at, the check cannot tell, so it counts one, and stderr has
+# "Sessions unreadable: <what>".
 #
 # A Session Manager session counts only while its worker holds an established
 # connection to this host's sshd, or runs a shell of its own (D78): a worker
 # whose sshd end is gone, as sshd drops a dead client, is not a session.
 #
-# Each run prints one line: "Active: Patching", the horizon's line, "No proof of life for <n> min
+# A patch unit whose state cannot be read holds both stops off as a patch run does: the check prints
+# "Patch run unreadable: the patch unit could not be read" on stderr, nothing on stdout, and exits 0.
+#
+# Every other run prints one line: "Active: Patching", the horizon's line, "No proof of life for <n> min
 # (limit 60); powering off" or "Proof of life <n> min ago (limit 60)". On stderr, a check that reads
 # the proof also prints "Codex's rollout files are behind its thread history" when the history is more
 # than 10 minutes newer than the newest rollout line (D197 L3): the sign that a release of Codex
@@ -104,27 +109,52 @@ if [ "$boot_start" -gt "$now" ]; then boot_start=$now; fi
 # owner of an established connection to port 22, or when it has a child: a
 # shell session's worker runs a shell, and a port session's has none.
 session=""
-if [ "$(ss -Htn state established '( sport = :22 )' | wc -l)" -gt 0 ]; then
+
+# Says on stderr that a look at the sessions failed, and counts a session, since the check cannot tell.
+sessions_unreadable() {
+  echo "Sessions unreadable: $1" >&2
+  session="Sessions unreadable"
+}
+
+if ! connected=$(ss -Htn state established '( sport = :22 )'); then
+  sessions_unreadable "the SSH sessions could not be listed"
+elif [ -n "$connected" ]; then
   session="SSH session open"
 else
-  workers=$(pgrep -f ssm-session-worker || true)
-  if [ -n "$workers" ]; then
-    to_sshd=$(ss -Htnp state established '( dport = :22 )' || true)
+  # pgrep exits 1 when it finds none, and with more when it could not look.
+  rc=0
+  workers=$(pgrep -f ssm-session-worker) || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    sessions_unreadable "the Session Manager workers could not be listed"
+  elif [ -n "$workers" ]; then
+    to_sshd=$(ss -Htnp state established '( dport = :22 )') || sessions_unreadable "the Session Manager sessions could not be listed"
     for worker in $workers; do
       [[ "$worker" =~ ^[0-9]+$ ]] || continue
-      if [[ "$to_sshd" == *"pid=$worker,"* ]] || [ -n "$(pgrep -P "$worker" || true)" ]; then
+      rc=0
+      children=$(pgrep -P "$worker") || rc=$?
+      if [ "$rc" -gt 1 ]; then sessions_unreadable "a Session Manager worker's programs could not be listed"; fi
+      if [[ "$to_sshd" == *"pid=$worker,"* ]] || [ -n "$children" ]; then
         session="Session Manager session open"
-        break
       fi
+      if [ -n "$session" ]; then break; fi
     done
   fi
 fi
 
-# A patch run under way holds both stops off (T8).
-if systemctl is-active --quiet agentspace-patch.service; then
-  echo "Active: Patching"
-  exit 0
-fi
+# A patch run under way holds both stops off (T8). Its unit is a oneshot, which is `activating` for as long as it runs and
+# never `active`, so `systemctl is-active` would say no. A state that cannot be read holds both off too.
+patching=$(systemctl show --property=ActiveState --value agentspace-patch.service) || patching=""
+case $patching in
+  inactive | failed) ;;
+  active | activating | reloading | refreshing | deactivating)
+    echo "Active: Patching"
+    exit 0
+    ;;
+  *)
+    echo "Patch run unreadable: the patch unit could not be read" >&2
+    exit 0
+    ;;
+esac
 
 # The horizon: one line of Unix seconds. Missing, unreadable, empty or not a
 # non-negative integer (1 to 15 digits), it is ignored without a word.
@@ -159,10 +189,22 @@ take_proof() {
   if [ "$1" -gt "$proof" ]; then proof=$1; fi
 }
 
-# Sets file_time to a file's modification time, or to 0 when it gives no proof. A time more than 5
+# Prints the reason on stderr and counts as proof now, for a read that cannot be trusted. unreadable
+# counts them.
+unreadable=0
+proof_unreadable() {
+  echo "Proof unreadable: $1" >&2
+  proof=$now
+  unreadable=$((unreadable + 1))
+}
+
+# Sets file_time to a file's modification time, or to 0 when it gives no proof. A file that is there and whose time cannot
+# be read counts as proof now, and one that has gone meanwhile as none. A time more than 5
 # minutes after now is not proof; one up to 5 minutes after counts as now.
 read_file_time() {
-  file_time=$(stat -c %Y -- "$1" 2>/dev/null || true)
+  if ! file_time=$(stat -c %Y -- "$1" 2>/dev/null) && [ -e "$1" ]; then
+    proof_unreadable "the time of $1 could not be read"
+  fi
   if ! [[ "$file_time" =~ ^[0-9]{1,15}$ ]]; then file_time=0; fi
   file_time=$((10#$file_time))
   if [ "$file_time" -gt "$ahead_limit" ]; then file_time=0; fi
@@ -174,15 +216,6 @@ if [ -f "$alive_file" ]; then
   read_file_time "$alive_file"
   take_proof "$file_time"
 fi
-
-# Prints the reason on stderr and counts as proof now, for a read that cannot be trusted. unreadable
-# counts them.
-unreadable=0
-proof_unreadable() {
-  echo "Proof unreadable: $1" >&2
-  proof=$now
-  unreadable=$((unreadable + 1))
-}
 
 # Reads the newest transcript line under a folder: Claude Code's transcripts and Codex's rollout files
 # are both *.jsonl with the same "timestamp" form. Sets newest_line to its time, or to 0 with none.
@@ -217,8 +250,13 @@ read_transcripts() {
   # Newest first, 50 at most. A time more than 5 minutes ahead is skipped before the count, so that no
   # number of them hides a valid one; in this one form the text sorts as the time does. A time that is
   # not a real one is skipped too. The loop stops reading at the first good time, and systemd starts this
-  # check with SIGPIPE ignored, so sort's message about the closed pipe is dropped.
+  # check with SIGPIPE ignored, so sort's message about the closed pipe is dropped. A cut or sort that
+  # fails sends the word "unsorted", which nothing reads once the loop has stopped.
   while IFS= read -r candidate; do
+    if [ "$candidate" = unsorted ]; then
+      proof_unreadable "the times of the transcripts under $folder could not be sorted"
+      break
+    fi
     if [[ "$candidate" > "$ahead_text" ]]; then continue; fi
     shown=$((shown + 1))
     [ "$shown" -le 50 ] || break
@@ -227,7 +265,7 @@ read_transcripts() {
     if [ "$secs" -gt "$now" ]; then secs=$now; fi
     newest_line=$secs
     break
-  done < <(printf '%s\n' "$stamps" | cut -c14-32 | sort -ru 2>/dev/null)
+  done < <(printf '%s\n' "$stamps" | { cut -c14-32 | sort -ru || echo unsorted; } 2>/dev/null)
 }
 
 # Claude Code's transcripts. A missing folder is no proof; anything else at its path that cannot be

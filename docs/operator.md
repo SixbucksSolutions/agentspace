@@ -5364,8 +5364,8 @@ have sufficient ` and after it ` capacity in the Availability Zone you requested
   the `InsufficientInstanceCapacity` error when you try to launch a new instance or restart a stopped instance.",
   and its cause, "AWS does not currently have enough available On-Demand capacity to fulfill your request."
 - [The Auto Scaling guide](https://docs.aws.amazon.com/autoscaling/ec2/userguide/ts-as-capacity.html): "We
-  currently do not have sufficient <instance type> capacity in the Availability Zone you requested (<requested
-  Availability Zone>). Our system will be working on provisioning additional capacity. ..."
+  currently do not have sufficient `<instance type>` capacity in the Availability Zone you requested
+  (`<requested Availability Zone>`). Our system will be working on provisioning additional capacity. ..."
 - Met on 2026-12-26 (#0565): `InsufficientInstanceCapacity` "when calling the StartInstances operation (reached max
   retries: 2): Insufficient capacity".
 - **No page of AWS's shows the text of a CloudFormation event for it**, so that the reason a stack's event gives
@@ -11268,9 +11268,9 @@ and runs its `install.sh` as root from that folder. The install:
     `systemctl` and `sysctl` are not bounded, and each takes under a second on ext4. A host
     already as pinned starts only `systemctl is-enabled` and `sysctl -n`, and changes nothing.
   - **`agentspace-idle-check` and the guard read nothing about memory or swap**, so a host with
-    swap on reads idle as before (D78; D127): the idle check counts busy CPU from `/proc/stat`,
-    sessions from `ss` and `pgrep`, and the patch run from `systemctl is-active`, and the guard
-    reads nothing on the host.
+    swap on reads idle as before (D78; D127): the idle check counts
+    sessions from `ss` and `pgrep`, the patch run from the unit's `ActiveState`, and the proof of life
+    from files, and the guard reads nothing on the host.
 
 - **Last, starts this boot's patch run when it has not finished** (D61's change, #0163), after
   every other change and check has succeeded, the CloudWatch agent's step and the swap step
@@ -11595,7 +11595,7 @@ failed login, and MUST NOT run it for any other host.
   `Restored: the sshd files from before the last install that changed them; ssh.service reloaded`**:
   the kept files are in place, `sshd -t` accepted them, and `systemctl reload-or-restart
   ssh.service` applied them (a start, for an sshd that a failed restart left stopped).
-- **`Failed`, each with one line on its error output and exit 1:**
+- **`Failed`, each with its line on its error output and exit 1:**
   - `agentspace-sshd-restore: no sshd files are kept in /var/lib/agentspace/sshd-previous; nothing was changed`:
     no install has changed the sshd files since the restore program was installed, so there is
     nothing to put back. It goes to Terry.
@@ -11607,6 +11607,10 @@ failed login, and MUST NOT run it for any other host.
   - `agentspace-sshd-restore: systemctl exited <n> reloading ssh.service; the kept files are in place`:
     the kept files are on disk and accepted, but `ssh.service` did not take them. The restore MAY
     be sent once more; a second failure goes to Terry.
+  - `agentspace-sshd-restore: the kept set is not whole; what it holds is in place and ssh.service reloaded`, after a
+    line for each file that it says nothing of, `agentspace-sshd-restore: <name> is neither kept nor named in absent, so
+    it stays as it is`: the kept set was cut off, as by a power cut that left a copy empty, or changed by hand. The files that it holds are applied, so one ssh MAY
+    be tried as in step 4. It goes to Terry with the names.
   - `agentspace-sshd-restore: run it as root, through Run Command or sudo`: it was not run as
     root, which Run Command always is, so it was not run through Run Command.
 - **`Failed` with none of these lines**, such as a missing program on a host last synced before
@@ -12401,9 +12405,13 @@ use and no session or patch run holds the host (as built).
    shell (D78; architect, 2026-11-26, for v0.12-T02, pin P6). **A worker that does neither is not a session**:
    its sshd end is gone, as sshd drops a dead client within about 90 seconds (D59), so the horizon's
    power-off comes at most one check after the last sshd login ends, whatever ended its client
-   (#0195).
-3. **A patch run under way holds both stops off** (`systemctl is-active --quiet
-   agentspace-patch.service`): it prints `Active: Patching` and exits.
+   (#0195). **A look that fails is no guess** (#0670, D122): when the SSH sessions, the Session Manager workers or what a
+   worker runs cannot be listed, the check counts a session, which holds the horizon stop alone, and prints
+   `Sessions unreadable: <what>` to stderr.
+3. **A patch run under way holds both stops off**: it prints `Active: Patching` and exits. It asks `systemctl show` for
+   the unit's `ActiveState`, where any but `inactive` and `failed` is a run under way: the unit is a oneshot, which is
+   `activating` while it runs, and `systemctl is-active`, which was asked until #0670, says no to that. **A state that
+   cannot be read holds both stops off too**, with `Patch run unreadable: the patch unit could not be read` on stderr.
 4. **The horizon stop** (D57): with no session, when there is a horizon the check can use and the
    time now, in Unix seconds, is at or after `<h>` plus 60 times `<g>`, where `<h>` is the horizon
    and `<g>` the grace (at or after is the architect's, 2026-11-21, for v0.08-T01, S01 batch), it

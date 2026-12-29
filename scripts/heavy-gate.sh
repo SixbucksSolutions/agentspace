@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2312  # Its substitutions fill messages and time stamps (date, gib, gate_time), and one asks stat of a path just found.
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # The host's heavy-run gate (D139 E5; architect.md, "Checking that it still works"), the Linux
@@ -107,7 +108,9 @@ count_slots() {
     [[ "$kib" =~ ^[1-9][0-9]*$ ]] || usage_error 'HEAVY_GATE_TEST_MEM_KIB MUST be a positive whole number.'
   else
     while read -r key value rest; do
-      if [ "$key" = MemTotal: ]; then kib=$value; break; fi
+      if [ "$key" = MemTotal: ]; then
+        kib=$value; break
+      fi
     done 2>/dev/null </proc/meminfo
   fi
   if ! [[ "$cores" =~ ^[1-9][0-9]*$ && "$kib" =~ ^[1-9][0-9]*$ ]]; then
@@ -265,12 +268,29 @@ ALONE=0
 HOLD=''
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --out) [ "$#" -ge 2 ] || usage_error '--out needs a folder.'; OUT=$2; shift 2 ;;
-    --name) [ "$#" -ge 2 ] || usage_error '--name needs a name.'; NAME=$2; shift 2 ;;
-    --slots) [ "$#" -ge 2 ] || usage_error '--slots needs 1 or 2.'; SLOTS=$2; SLOTS_GIVEN=1; shift 2 ;;
-    --alone) ALONE=1; shift ;;
-    --hold-minutes) [ "$#" -ge 2 ] || usage_error '--hold-minutes needs a number.'; HOLD=$2; shift 2 ;;
-    --) shift; break ;;
+    --out)
+      [ "$#" -ge 2 ] || usage_error '--out needs a folder.'
+      OUT=$2; shift 2
+      ;;
+    --name)
+      [ "$#" -ge 2 ] || usage_error '--name needs a name.'
+      NAME=$2; shift 2
+      ;;
+    --slots)
+      [ "$#" -ge 2 ] || usage_error '--slots needs 1 or 2.'
+      SLOTS=$2
+      SLOTS_GIVEN=1; shift 2
+      ;;
+    --alone)
+      ALONE=1; shift
+      ;;
+    --hold-minutes)
+      [ "$#" -ge 2 ] || usage_error '--hold-minutes needs a number.'
+      HOLD=$2; shift 2
+      ;;
+    --)
+      shift; break
+      ;;
     *) usage_error "Unknown argument: $1" ;;
   esac
 done
@@ -307,7 +327,9 @@ if [ -z "$HOLD" ]; then
   disks_have_room || exit 125
 fi
 
-{ mkdir -p -- "$GATE_DIR" && chmod 700 -- "$GATE_DIR"; } || { echo 'Heavy-gate: the gate folder cannot be made.' >&2; exit 125; }
+{ mkdir -p -- "$GATE_DIR" && chmod 700 -- "$GATE_DIR"; } || {
+  echo 'Heavy-gate: the gate folder cannot be made.' >&2; exit 125
+}
 export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG-0}"
 export CARGO_PROFILE_TEST_DEBUG="${CARGO_PROFILE_TEST_DEBUG-0}"
 

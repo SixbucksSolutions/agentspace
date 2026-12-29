@@ -558,6 +558,7 @@ install_swap() {
     if [ "$state" = replaced ]; then
       timeout -k 10 60 swapoff "$swap_file" </dev/null >/dev/null 2>&1 || rc=$?
       if [ "$rc" -ne 0 ]; then
+        # shellcheck disable=SC2312  # swap_bounded_reason only prints.
         swap_warn "$(swap_bounded_reason swapoff "$rc" "turning off $swap_file_name to replace it; it is left on")"
         return 1
       fi
@@ -571,6 +572,7 @@ install_swap() {
     timeout -k 10 60 fallocate -l "$swap_bytes" "$swap_file" </dev/null >/dev/null 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
       swap_discard
+      # shellcheck disable=SC2312  # swap_bounded_reason only prints.
       swap_warn "$(swap_bounded_reason fallocate "$rc" "making $swap_file_name")"
       return 1
     fi
@@ -583,6 +585,7 @@ install_swap() {
     timeout -k 10 60 mkswap "$swap_file" </dev/null >/dev/null 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
       swap_discard
+      # shellcheck disable=SC2312  # swap_bounded_reason only prints.
       swap_warn "$(swap_bounded_reason mkswap "$rc" "on $swap_file_name")"
       return 1
     fi
@@ -905,6 +908,7 @@ sshd_check_failed() {
   exit 1
 }
 
+# shellcheck disable=SC2312  # Its one such line only puts the CA's fingerprint into a message, and a comment there makes a plant stale.
 install_sshd() {
   local f name changed=no kept_state settings effective rc=0 eic eic_warned=no
   local exec_start argv entries main_pid listener parsed eic_form=no
@@ -1449,6 +1453,7 @@ install -D -m 0644 agentspace-patch.service   /etc/systemd/system/agentspace-pat
 systemctl daemon-reload
 systemctl enable --now agentspace-idle.timer
 systemctl enable agentspace-patch.service
+# shellcheck disable=SC2312  # Both exit non-zero for states that this line is there to show.
 echo "Installed: idle check (timer $(systemctl is-active agentspace-idle.timer)), patch at boot ($(systemctl is-enabled agentspace-patch.service))"
 
 # Proof of life (D153 F11, F12; D156 T9): beside the idle timer, since the idle check reads it.

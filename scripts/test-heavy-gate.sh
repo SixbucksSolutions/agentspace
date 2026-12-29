@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2312  # A case compares what a substitution gives, so a command that fails there fails the case.
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # Tests scripts/heavy-gate.sh (D139 E5; #0358). Self-contained: every case uses a gate folder and an
@@ -31,7 +32,9 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 GATE=$(realpath -- "${HEAVY_GATE_SCRIPT:-$HERE/heavy-gate.sh}")
 TEST_ROOT=${HEAVY_GATE_TEST_ROOT:-$HOME/.agentspace-gate-tests}
 case "$(realpath -m -- "$TEST_ROOT")" in
-  /tmp | /tmp/*) echo 'Test root MUST NOT be under /tmp.' >&2; exit 2 ;;
+  /tmp | /tmp/*)
+    echo 'Test root MUST NOT be under /tmp.' >&2; exit 2
+    ;;
 esac
 mkdir -p -- "$TEST_ROOT" || exit 2
 ROOT=$(mktemp -d -p "$TEST_ROOT" gate-test.XXXXXX) || exit 2
@@ -55,7 +58,10 @@ FAILED=0
 PASSED=0
 
 # The background jobs of this shell that have not ended, a stopped one included.
-live_jobs() { jobs -pr; jobs -ps; }
+live_jobs() {
+  jobs -pr
+  jobs -ps
+}
 
 # Ends every job still running. All are stopped first, so that no waiting gate takes the slot of one
 # killed before it. Then the commands still running: each removes its pid file when it ends by
@@ -92,20 +98,32 @@ drain() {
   LABELS=()
 }
 
-pass() { PASSED=$((PASSED + 1)); printf 'PASS %s: %s\n' "$1" "$2"; }
-fail() { FAILED=$((FAILED + 1)); printf 'FAIL %s: %s\n' "$1" "$2"; }
+pass() {
+  PASSED=$((PASSED + 1))
+  printf 'PASS %s: %s\n' "$1" "$2"
+}
+fail() {
+  FAILED=$((FAILED + 1))
+  printf 'FAIL %s: %s\n' "$1" "$2"
+}
 
 # Waits up to $2 seconds for file $1 to exist.
 wait_for() {
   local f=$1 n=$(($2 * 10))
-  while [ ! -e "$f" ] && [ "$n" -gt 0 ]; do sleep 0.1; n=$((n - 1)); done
+  while [ ! -e "$f" ] && [ "$n" -gt 0 ]; do
+    sleep 0.1
+    n=$((n - 1))
+  done
   [ -e "$f" ]
 }
 
 # Waits up to $2 seconds for process $1 to end.
 wait_gone() {
   local n=$(($2 * 10))
-  while kill -0 "$1" 2>/dev/null && [ "$n" -gt 0 ]; do sleep 0.1; n=$((n - 1)); done
+  while kill -0 "$1" 2>/dev/null && [ "$n" -gt 0 ]; do
+    sleep 0.1
+    n=$((n - 1))
+  done
   ! kill -0 "$1" 2>/dev/null
 }
 
@@ -166,7 +184,10 @@ case1() {
   local m=$CASE_DIR/mark
   for i in 101 102 103; do start_run "$i" 1 hold; done
   for i in 101 102 103; do
-    wait_for "$m/$i.started" 15 || { fail "$c" "Run $i did not start while fewer than three slots were taken."; return; }
+    wait_for "$m/$i.started" 15 || {
+      fail "$c" "Run $i did not start while fewer than three slots were taken."
+      return
+    }
   done
   start_run 104 1 hold
   local fourth=$LAST_PID
@@ -191,7 +212,12 @@ case2() {
   new_case case2
   local m=$CASE_DIR/mark
   for i in 201 202 203; do start_run "$i" 1 hold; done
-  for i in 201 202 203; do wait_for "$m/$i.started" 15 || { fail "$c" "Holder $i did not start."; return; }; done
+  for i in 201 202 203; do
+    wait_for "$m/$i.started" 15 || {
+      fail "$c" "Holder $i did not start."
+      return
+    }
+  done
   start_run 210 2 run 1
   local w=$LAST_PID
   sleep 1
@@ -213,7 +239,9 @@ case2() {
   local wt first='' late=''
   wt=$(cat "$m/210.started")
   for i in 221 222 223 224; do
-    if [ ! -e "$m/$i.started" ]; then late="$late $i(never)"; continue; fi
+    if [ ! -e "$m/$i.started" ]; then
+      late="$late $i(never)"; continue
+    fi
     if awk -v a="$(cat "$m/$i.started")" -v b="$wt" 'BEGIN { exit !(a < b) }'; then first="$first $i"; fi
   done
   if [ -n "$late" ]; then
@@ -229,9 +257,15 @@ case3() {
   local c='Case 3' i
   new_case case3
   local m=$CASE_DIR/mark
-  start_run 301 1 hold; local victim=$LAST_PID
+  start_run 301 1 hold
+  local victim=$LAST_PID
   for i in 302 303; do start_run "$i" 1 hold; done
-  for i in 301 302 303; do wait_for "$m/$i.started" 15 || { fail "$c" "Holder $i did not start."; return; }; done
+  for i in 301 302 303; do
+    wait_for "$m/$i.started" 15 || {
+      fail "$c" "Holder $i did not start."
+      return
+    }
+  done
   start_run 304 1 hold
   sleep 1.5
   if [ -e "$m/304.started" ]; then
@@ -291,7 +325,7 @@ case5() {
   [ "$rc" -eq 2 ] || why="$why a used name exited $rc, not 2;"
   [ -s "$CASE_DIR/dup.err" ] || why="$why a used name gave no message;"
   [ ! -e "$m/second" ] || why="$why a used name still ran its command;"
-  [ "$(cat "$o/501-dup.out")" = '' ] || why="$why a used name changed .out;"
+  { [ -f "$o/501-dup.out" ] && [ ! -s "$o/501-dup.out" ]; } || why="$why a used name changed .out;"
   # A name with only an .exit file is used too.
   : >"$o/502-partial.exit"
   "$GATE" --out "$o" --name 502-partial -- bash -c "echo x > '$m/partial'" >/dev/null 2>&1
@@ -389,7 +423,7 @@ case7() {
     '--hold-minutes 1 -- true'
   )
   for a in "${bad[@]}"; do
-    # shellcheck disable=SC2086
+    # shellcheck disable=SC2086  # Each entry is a list of arguments, split into words on purpose.
     (cd "$CASE_DIR" && gate_now $a >/dev/null 2>"$CASE_DIR/usage.err")
     rc=$?
     { [ "$rc" -eq 2 ] && [ -s "$CASE_DIR/usage.err" ]; } || why="$why '$a' exited $rc;"
@@ -552,12 +586,21 @@ case11() {
   new_case case11
   local m=$CASE_DIR/mark
   start_run 111 1 hold
-  wait_for "$m/111.started" 15 || { fail "$c" 'The first run did not start.'; return; }
+  wait_for "$m/111.started" 15 || {
+    fail "$c" 'The first run did not start.'
+    return
+  }
   start_run 112 alone hold
   sleep 1.5
-  [ ! -e "$m/112.started" ] || { fail "$c" '--alone started while another run held a slot.'; return; }
+  [ ! -e "$m/112.started" ] || {
+    fail "$c" '--alone started while another run held a slot.'
+    return
+  }
   touch "$m/111.release"
-  wait_for "$m/112.started" 15 || { fail "$c" '--alone did not start once every slot was free.'; return; }
+  wait_for "$m/112.started" 15 || {
+    fail "$c" '--alone did not start once every slot was free.'
+    return
+  }
   grep -Eq '^Heavy-gate: 3 slots taken for 112-run at ' "$CASE_DIR/112.gate.out" || why="$why --alone's taken line does not say 3 slots;"
   start_run 113 1 hold
   sleep 1.5
@@ -570,7 +613,10 @@ case11() {
   HEAVY_GATE_HOLD_UNIT_SECONDS=6 "$GATE" --hold-minutes 1 --alone >"$CASE_DIR/hold.out" 2>&1 &
   h=$!
   local n=100
-  while ! grep -q 'taken for hold' "$CASE_DIR/hold.out" && [ "$n" -gt 0 ]; do sleep 0.1; n=$((n - 1)); done
+  while ! grep -q 'taken for hold' "$CASE_DIR/hold.out" && [ "$n" -gt 0 ]; do
+    sleep 0.1
+    n=$((n - 1))
+  done
   grep -Eq '^Heavy-gate: 3 slots taken for hold of 1 minutes at ' "$CASE_DIR/hold.out" || why="$why the hold with --alone did not take 3 slots;"
   start_run 114 1 hold
   sleep 1.5
@@ -602,11 +648,22 @@ case12() {
   local m=$CASE_DIR/mark
   start_run 121 1 hold
   start_run 122 1 hold
-  for i in 121 122; do wait_for "$m/$i.started" 15 || { fail "$c" "Holder $i did not start."; return; }; done
+  for i in 121 122; do
+    wait_for "$m/$i.started" 15 || {
+      fail "$c" "Holder $i did not start."
+      return
+    }
+  done
   start_run 123 alone run 1
   alone=$LAST_PID
-  while ! slot_locked 3 && [ "$n" -gt 0 ]; do sleep 0.1; n=$((n - 1)); done
-  slot_locked 3 || { fail "$c" '--alone never took the free slot.'; return; }
+  while ! slot_locked 3 && [ "$n" -gt 0 ]; do
+    sleep 0.1
+    n=$((n - 1))
+  done
+  slot_locked 3 || {
+    fail "$c" '--alone never took the free slot.'
+    return
+  }
   # The waiting --alone is stopped, so it cannot win a race for the slot freed next: only its hold
   # on the queue can keep a later run out.
   kill -STOP "$alone"
@@ -617,14 +674,25 @@ case12() {
   local jumped=0
   [ ! -e "$m/124.started" ] || jumped=1
   kill -CONT "$alone"
-  [ "$jumped" = 0 ] || { fail "$c" 'A run that came after a waiting --alone took the slot freed for it.'; return; }
-  for i in 125 126 127; do start_run "$i" 1 run 1; sleep 0.3; done
+  [ "$jumped" = 0 ] || {
+    fail "$c" 'A run that came after a waiting --alone took the slot freed for it.'
+    return
+  }
+  for i in 125 126 127; do
+    start_run "$i" 1 run 1
+    sleep 0.3
+  done
   sleep 1
   touch "$m/122.release"
-  wait_for "$m/123.ended" 20 || { fail "$c" 'The run with --alone never ran.'; return; }
+  wait_for "$m/123.ended" 20 || {
+    fail "$c" 'The run with --alone never ran.'
+    return
+  }
   local early='' late=''
   for i in 124 125 126 127; do
-    if ! wait_for "$m/$i.ended" 20; then late="$late $i"; continue; fi
+    if ! wait_for "$m/$i.ended" 20; then
+      late="$late $i"; continue
+    fi
     if awk -v a="$(cat "$m/$i.started")" -v b="$(cat "$m/123.ended")" 'BEGIN { exit !(a < b) }'; then early="$early $i"; fi
   done
   if [ -n "$late" ]; then
@@ -643,7 +711,10 @@ case13() {
   local m=$CASE_DIR/mark
   local line='Heavy-gate: this host has 1 slot, so --slots 2 takes 1.'
   start_run 131 2 hold
-  wait_for "$m/131.started" 15 || { fail "$c" 'A run with --slots 2 did not start on a host with one slot.'; return; }
+  wait_for "$m/131.started" 15 || {
+    fail "$c" 'A run with --slots 2 did not start on a host with one slot.'
+    return
+  }
   grep -Fxq -- "$line" "$CASE_DIR/131.gate.out" || why="$why the line that says it takes 1 is missing;"
   grep -Eq '^Heavy-gate: 1 slot taken for 131-run at ' "$CASE_DIR/131.gate.out" || why="$why the taken line does not say 1 slot;"
   [ ! -e "$HEAVY_GATE_DIR/slot-2.lock" ] || why="$why a second slot was tried;"
@@ -653,7 +724,10 @@ case13() {
   touch "$m/131.release"
   wait_for "$m/132.started" 15 || why="$why the second run did not start after it ended;"
   local n=100
-  while ! grep -q 'freed' "$CASE_DIR/131.gate.out" && [ "$n" -gt 0 ]; do sleep 0.1; n=$((n - 1)); done
+  while ! grep -q 'freed' "$CASE_DIR/131.gate.out" && [ "$n" -gt 0 ]; do
+    sleep 0.1
+    n=$((n - 1))
+  done
   grep -Eq '^Heavy-gate: 1 slot freed at ' "$CASE_DIR/131.gate.out" || why="$why the freed line does not say 1 slot;"
   touch "$m/132.release"
   wait_for "$m/132.ended" 15 || why="$why the second run did not end;"
@@ -753,7 +827,10 @@ STANDIN
   # With the one slot taken, a low disk is refused at once, without the wait.
   echo "$big" >"$DF_STATE/out"
   start_run 142 1 hold
-  wait_for "$m/142.started" 15 || { fail "$c" 'The holder did not start.'; return; }
+  wait_for "$m/142.started" 15 || {
+    fail "$c" 'The holder did not start.'
+    return
+  }
   echo "$short" >"$DF_STATE/out"
   refused 'a low disk while every slot was taken' "$low_out"
   # A disk that fills while the run waits is refused once the slot is held.
@@ -761,7 +838,10 @@ STANDIN
   : >"$DF_STATE/asked"
   start_run 143 1 run
   local waiter=$LAST_PID n=100
-  while [ ! -s "$DF_STATE/asked" ] && [ "$n" -gt 0 ]; do sleep 0.1; n=$((n - 1)); done
+  while [ ! -s "$DF_STATE/asked" ] && [ "$n" -gt 0 ]; do
+    sleep 0.1
+    n=$((n - 1))
+  done
   sleep 1
   [ ! -e "$m/143.started" ] || why="$why the second run did not wait for the slot;"
   echo 1000000 >"$DF_STATE/out"
@@ -784,11 +864,17 @@ STANDIN
   echo "$big" >"$DF_STATE/out"
   echo "$big" >"$DF_STATE/target"
   start_run 144 1 hold
-  wait_for "$m/144.started" 15 || { fail "$c" 'The second holder did not start.'; return; }
+  wait_for "$m/144.started" 15 || {
+    fail "$c" 'The second holder did not start.'
+    return
+  }
   : >"$DF_STATE/asked"
   CARGO_TARGET_DIR=$t start_run 145 1 run
   waiter=$LAST_PID n=100
-  while ! grep -Fxq -- "$t" "$DF_STATE/asked" && [ "$n" -gt 0 ]; do sleep 0.1; n=$((n - 1)); done
+  while ! grep -Fxq -- "$t" "$DF_STATE/asked" && [ "$n" -gt 0 ]; do
+    sleep 0.1
+    n=$((n - 1))
+  done
   sleep 1
   echo "$short" >"$DF_STATE/target"
   touch "$m/144.release"
@@ -850,13 +936,19 @@ STANDIN
   else
     old=$(realpath -- "$old")
   fi
-  [ -x "$old" ] || { fail "$c" 'HEAVY_GATE_OLD_SCRIPT does not name an executable file.'; return; }
+  [ -x "$old" ] || {
+    fail "$c" 'HEAVY_GATE_OLD_SCRIPT does not name an executable file.'
+    return
+  }
 
   new_case case15-alone-first
   size 32 129501008
   m=$CASE_DIR/mark
   start_run 151 alone hold
-  wait_for "$m/151.started" 15 || { fail "$c" 'The new --alone did not start.'; return; }
+  wait_for "$m/151.started" 15 || {
+    fail "$c" 'The new --alone did not start.'
+    return
+  }
   RUN_GATE=$old start_run 152 1 hold
   sleep 1.5
   [ ! -e "$m/152.started" ] || why="$why on 2xl an old run started beside a new --alone;"
@@ -867,7 +959,10 @@ STANDIN
   size 32 129501008
   m=$CASE_DIR/mark
   RUN_GATE=$old start_run 153 1 hold
-  wait_for "$m/153.started" 15 || { fail "$c" 'The old run did not start.'; return; }
+  wait_for "$m/153.started" 15 || {
+    fail "$c" 'The old run did not start.'
+    return
+  }
   start_run 154 alone hold
   sleep 1.5
   [ ! -e "$m/154.started" ] || why="$why on 2xl a new --alone started beside an old run;"
@@ -878,7 +973,12 @@ STANDIN
   size 32 129501008
   m=$CASE_DIR/mark
   for i in 155 156 157; do start_run "$i" 1 hold; done
-  for i in 155 156 157; do wait_for "$m/$i.started" 15 || { fail "$c" "New run $i did not start."; return; }; done
+  for i in 155 156 157; do
+    wait_for "$m/$i.started" 15 || {
+      fail "$c" "New run $i did not start."
+      return
+    }
+  done
   RUN_GATE=$old start_run 158 1 hold
   sleep 1.5
   [ ! -e "$m/158.started" ] || why="$why on 2xl an old run started while three new runs ran;"
@@ -889,7 +989,10 @@ STANDIN
   size 2 7900000
   m=$CASE_DIR/mark
   start_run 161 alone hold
-  wait_for "$m/161.started" 15 || { fail "$c" 'The new --alone did not start on an s host.'; return; }
+  wait_for "$m/161.started" 15 || {
+    fail "$c" 'The new --alone did not start on an s host.'
+    return
+  }
   RUN_GATE=$old start_run 162 1 hold
   sleep 1.5
   [ ! -e "$m/162.started" ] || why="$why on s an old run started beside a new --alone;"

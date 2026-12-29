@@ -1898,7 +1898,7 @@ what each writer records.
   `pending`, and the next run MAY succeed.
 - **Every record a writer adds has the stack `agentspace-host-<project>`, with its own project, and from
   v0.12 a record of a platform other than `linux/arm64` has `agentspace-<os>-<arch>-host-<project>`
-  instead, with its own project and platform (D91; rule 2).
+  instead, with its own project and platform** (D91; rule 2).
 
 ### The instance ID
 

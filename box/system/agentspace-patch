@@ -28,7 +28,9 @@ if [ -f /run/reboot-required ]; then
   # Reboot at most once per 15 minutes, so a package that always asks for a
   # reboot cannot loop the box.
   last=$(cat /var/lib/agentspace/last-patch-reboot 2>/dev/null || echo 0)
+  # shellcheck disable=SC2312  # date does not fail.
   if [ $(( $(date +%s) - last )) -gt 900 ]; then
+    # shellcheck disable=SC2312  # A list that cannot be read only leaves the message short.
     echo "Rebooting for: $(tr '\n' ' ' < /run/reboot-required.pkgs 2>/dev/null)"
     date +%s > /var/lib/agentspace/last-patch-reboot
     systemctl reboot
@@ -41,4 +43,6 @@ echo "Updating the ubuntu user's tools"
 runuser -l ubuntu -c /usr/local/bin/agentspace-tools || echo "Tool update failed; continuing"
 
 touch "$state/patched"
+# shellcheck disable=SC2312  # Both only fill the last message.
+# shellcheck disable=SC1091,SC2154  # Every Linux host has the file, and Windows, which checks this too, has not.
 echo "Patched: $(. /etc/os-release; echo "$PRETTY_NAME"), kernel $(uname -r)"
