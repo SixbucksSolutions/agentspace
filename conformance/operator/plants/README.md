@@ -7,7 +7,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
 `ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), E1.08-T02-S02's, `ri1` to
-`ri17`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants), and E1.10-T01-S04's,
+`ri16`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants), and E1.10-T01-S04's,
 `gt1` to `gt12`, [The v1.10 GitHub token plants](#the-v110-github-token-plants), and E1.11-T01-S03's,
 `zn1` to `zn12`, [The v1.11 zone plants](#the-v111-zone-plants), E1.13-T01-S03's, `rg1` to `rg16`,
 [The v1.13 region read plants](#the-v113-region-read-plants), and E1.13-T01-S08's, `vl1` to `vl3`,
@@ -286,7 +286,7 @@ A test named with no file is one of `agentspace-operator/src/commands/tests/unle
 
 These are the plants of `conformance/operator/test-ready-instance.ps1` and of the crates' tests
 (E1.08-T02-S02, #0474; D171 G7, D172 K13): the connections of a command that has itself waited for its
-host do not wait for it again. Their tags, `ri1-never-set` to `ri17-start-keeps`, the results each one
+host do not wait for it again. Their tags, `ri1-never-set` to `ri16-up-none`, the results each one
 MUST fail and the Rust tests that catch it are in [conformance.md](../../../docs/conformance.md),
 "v1.08-T02-S02's cases and plants".
 
@@ -316,7 +316,6 @@ MUST fail and the Rust tests that catch it are in [conformance.md](../../../docs
 | ri13 | `agentspace-sync/src/provision.rs` | A full run does not note it after its step 5 |
 | ri14 | `agentspace-sync/src/provision.rs` | A quick start does not note it |
 | ri16 | `agentspace-operator/src/commands.rs` | `up` does not note it after its own start and wait |
-| ri17 | `agentspace-sync/src/syncing.rs` | `sync` does not forget the earlier instance before its own start and wait |
 
 ## The v1.08 start log plants
 

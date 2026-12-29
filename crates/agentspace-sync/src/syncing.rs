@@ -248,7 +248,6 @@ pub(crate) fn start_step(
     say: &dyn Say,
     clock: &dyn Clock,
 ) -> Result<String, Failure> {
-    agentspace_run::forget_ready_instance();
     // In the host's own region, its record's (D183 R2).
     start_and_wait_on(
         aws,

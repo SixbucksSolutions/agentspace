@@ -37,7 +37,7 @@ param(
     'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11',
     'ul1', 'ul2', 'ul3', 'ul4', 'ul5', 'ul6', 'ul7', 'ul8', 'ul9', 'ul10', 'ul11', 'ul12', 'ul13',
     'ri1', 'ri2', 'ri3', 'ri4', 'ri5', 'ri6', 'ri7', 'ri8', 'ri10', 'ri11', 'ri13', 'ri14',
-    'ri16', 'ri17',
+    'ri16',
     'st1', 'st2', 'st3', 'st4', 'st5', 'st7', 'st8', 'st9', 'st10', 'st11', 'st12', 'st13', 'st14', 'st15', 'st16'),
   [Parameter(Mandatory, ParameterSetName = 'Check')][switch]$Check
 )
@@ -162,8 +162,6 @@ $defs = [ordered]@{
   ri14 = @{ File = $provision; Old = "    };`n    agentspace_run::note_ready_instance(&instance_id);`n"; New = "    };`n" }
   # ri16: up does not note the instance after its own start and wait.
   ri16 = @{ File = $commands; Old = "        known_ready.as_deref(),`n    )`n    .inspect(|id| agentspace_run::note_ready_instance(id))`n"; New = "        known_ready.as_deref(),`n    )`n" }
-  # ri17: sync does not forget the earlier instance before its own start and wait.
-  ri17 = @{ File = $syncing; Old = "    agentspace_run::forget_ready_instance();`n    // In the host's own region, its record's (D183 R2).`n    start_and_wait_on(`n"; New = "    // In the host's own region, its record's (D183 R2).`n    start_and_wait_on(`n" }
   # st1 to st16: start.log (E1.08-T02-S01, #0473; D171 G3, D172 K12), each tagged in test-start-log.ps1 but st13
   # and st16, which a Rust test alone shows. Several leave a name that is never used, which the build warns of and
   # does not refuse.

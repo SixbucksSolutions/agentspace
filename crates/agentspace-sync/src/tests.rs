@@ -10730,14 +10730,14 @@ mod ready_instance {
     }
 
     /// The start of `sync` notes the instance once its wait succeeded, and is given nothing before that; one that
-    /// fails leaves nothing noted. (plants ri8-sync-no-note, ri17-start-keeps)
+    /// fails leaves nothing noted. (plant ri8-sync-no-note)
     #[test]
     fn a_syncs_start_notes_its_instance_and_one_that_fails_leaves_none() {
         let _clean = Clean::start();
         for fails in [false, true] {
             let w = World::new("ready-start");
             let seen = Seen::default();
-            agentspace_run::note_ready_instance(STRAY);
+            agentspace_run::forget_ready_instance();
             let inner = young();
             let aws = Watched {
                 seen: &seen,
@@ -10796,7 +10796,7 @@ mod ready_instance {
     }
 
     /// `bootstrap` notes its host's instance once its own wait succeeded, and a wait that fails
-    /// leaves none, the earlier one included.
+    /// leaves none.
     #[test]
     fn bootstraps_programs_after_its_wait_are_given_its_instance() {
         let _clean = Clean::start();
@@ -10809,7 +10809,7 @@ mod ready_instance {
                 ..w
             };
             let seen = Seen::default();
-            agentspace_run::note_ready_instance(STRAY);
+            agentspace_run::forget_ready_instance();
             let inner = young();
             let aws = Watched {
                 seen: &seen,

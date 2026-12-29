@@ -216,7 +216,7 @@ Invoke-HpInHome -Name "${sy}: sync -Host of a linux host" -NeedsLocalswim -Body 
       try { $g.CopyTo($m) } finally { $g.Dispose() }
       if ([Text.Encoding]::ASCII.GetString($m.ToArray()) -cne 'fake localswim build') { $p.Add('The localswim connection''s input is not the gzip''d file the build wrote') }
     } catch { $p.Add('The localswim connection''s input is not gzip''d') }
-  }
+  } else { $p.Add('No connection was given the CLI gzip''d') }
   if (@(Get-HpOperatorFolders $h).Count -ne 0) { $p.Add('A folder under operator\ was left after the command ended') }
   Write-HpProblems "${sy}: sync builds the localswim CLI as go build -trimpath -ldflags=-s -w -o <out> ./cmd/localswim for linux/arm64 in one operator\<hex>\ folder, sends it gzip'd, and removes the folder (plant ya13-localswim-not-gzipped)" $p
 
