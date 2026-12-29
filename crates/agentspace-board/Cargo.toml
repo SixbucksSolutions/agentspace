@@ -19,7 +19,7 @@ agentspace-operator-api = { path = "../agentspace-operator-api" }
 agentspace-push = { path = "../agentspace-push" }
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # The HTTP client (architect, 2026-11-25, for v0.11-T02, pin P3): no TLS, no gzip.
-ureq = { version = "=3.5.2", default-features = false }
+ureq = { version = "=3.6.1", default-features = false }
 
 [dev-dependencies]
 # Throwaway folders for the on-disk tests; the version agentspace-state already uses.

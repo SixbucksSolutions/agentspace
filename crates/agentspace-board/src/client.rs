@@ -219,7 +219,7 @@ pub(crate) fn read_at(
 }
 
 /// The client's settings, laid over `builder` (architect, 2026-11-25, for v0.11-T02, pin P3, each
-/// checked against ureq 3.5.2's `src/config.rs`):
+/// checked against ureq 3.6.1's `src/config.rs`):
 /// - `proxy(None)`: ureq's default config reads a proxy from the environment, and the board read
 ///   MUST go to 127.0.0.1 directly.
 /// - `max_redirects(0)`: no redirect is followed, and the 3xx itself is returned.
