@@ -78,12 +78,13 @@ function Read-ForwardsTable {
   $WtRows
   foreach ($s in $WtSessions) { foreach ($p in $s.Ports) { New-WtRow 2 '127.0.0.1' $p 0 $s.Id }; $s.Connections }
 }
+# CIM tells a start in whole microseconds, so it is up to 9 ticks before what the process itself says.
 function Get-ForwardsStart([int]$Id) { $s = Get-WtSession $Id; if ($s) { return $s.Start }; if ($Id -ge 60001 -and $Id -lt 60100) { return 1 } }
 function Get-ForwardsProcess([int]$Id) {
   Add-WtRecord "process $Id"
   if ($Id -ge 60001 -and $Id -lt 60100) { return @{ Id = $Id; Name = 'python.exe'; ParentId = 1; CommandLine = 'python.exe'; Started = 1 } }
   foreach ($s in $WtSessions) {
-    if ($s.Id -eq $Id) { return @{ Id = $Id; Name = $s.Name; ParentId = $s.ParentId; CommandLine = 'sshd-session -z'; Started = $s.Start } }
+    if ($s.Id -eq $Id) { return @{ Id = $Id; Name = $s.Name; ParentId = $s.ParentId; CommandLine = '"C:\Windows\System32\OpenSSH\sshd.exe" -z'; Started = $s.Start - $s.Start % 10 } }
     if ($s.ParentId -eq $Id -and $s.ParentName) { return @{ Id = $Id; Name = $s.ParentName; ParentId = 60001; CommandLine = $s.ParentCommand; Started = $s.ParentStart } }
   }
 }
@@ -555,6 +556,29 @@ $WtAt[37] = $python
       Assert-Wt $child.WaitForExit(5000) 'It MUST be gone'
       Assert-WtEqual "$(Get-ForwardsProcess $child.Id)|$(Get-ForwardsStart $child.Id)|$(Open-ForwardsHolder $child.Id)" '||' 'What is read of a process that is gone'
     } finally { if (-not $child.HasExited) { $child.Kill() } }
+  }
+  Test-WtCase 'Real (no plant: sshd''s own words): A login is read from the line that Windows'' sshd writes for it, over IPv4 and IPv6, and from no other of its lines' {
+    # As sshd 9.5p2 wrote them on a Windows Server 2025 host on 2026-12-29, with made-up ports and names. The second, of IPv4
+    # and a plain key, is made after the first: every login there came over ::1 with a certificate.
+    $failure = ''
+    function Get-WinEvent {
+      [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'A stand-in for sshd''s log')]
+      param($LogName, $FilterXPath)
+      if ($failure) { Write-Error -Message "$LogName, $FilterXPath" -ErrorId $failure -Category ObjectNotFound -ErrorAction Stop }
+      foreach ($text in 'sshd: Accepted publickey for agent from ::1 port 50101 ssh2: ED25519-CERT SHA256:x ID y (serial 0) CA ED25519 SHA256:z', 'sshd: Accepted publickey for agent from 192.0.2.1 port 50102 ssh2: ED25519 SHA256:x',
+        'sshd: Received disconnect from ::1 port 50103:11: disconnected by user', 'sshd: Disconnected from ::1 port 50104', 'sshd: Timeout, client not responding from ::1 port 50105', 'sshd: Server listening on :: port 22.') {
+        [pscustomobject]@{ Message = $text; TimeCreated = [DateTime]::new(2026, 12, 29, 15, 0, 0, [DateTimeKind]::Local) }
+      }
+    }
+    . (Get-WtFunction 'Read-ForwardsLogins')
+    $logins = @(Read-ForwardsLogins 4)
+    Assert-WtEqual (@($logins | ForEach-Object { $_.Port }) -join ' ') '50101 50102' 'The clients'' ports'
+    Assert-WtEqual $logins[0].At ([DateTime]::new(2026, 12, 29, 15, 0, 0, [DateTimeKind]::Local).ToUniversalTime().Ticks) 'The time of a login, in UTC'
+    $failure = 'NoMatchingEventsFound'
+    Assert-WtEqual @(Read-ForwardsLogins 4).Count 0 'Logins when the log has no line of that process'
+    $failure = 'NoMatchingLogsFound'
+    $said = try { [void](Read-ForwardsLogins 4); 'an answer' } catch { 'an error' }
+    Assert-WtEqual $said 'an error' 'When there is no log'
   }
   Test-WtCase 'Real (no plant: this file''s own log): A log line is the UTC time and the text, and a log past 1 MiB is renamed over forwards.log.1 first' {
     . (Get-WtFunction 'Write-ForwardsLine')

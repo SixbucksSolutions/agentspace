@@ -17,6 +17,12 @@
 # fails when it cannot. What the script reads of it holds noise, but for the disk's first and last 4 KiB, as
 # an encrypted EBS volume reads until it is written.
 #
+# What the stand-ins give was held against the real cmdlets on a Windows Server 2025 host on 2026-12-29, over a disk in a
+# file (#0672): the types; the places, a reserved partition from byte 17408 to 16 MiB, the one partition from there to
+# 64 KiB before the disk's end, and a largest size that leaves 16896 bytes; no letter on a disk that is offline;
+# Initialize-Disk, which brings a disk online and makes it writable by itself; a letter in use, which Set-Partition refuses
+# even to the partition that has it. The serial of an EBS volume was seen on the boot disk alone.
+#
 # The cases whose disk is never there wait for the script's own 60 seconds.
 #
 # The cases run side by side: with neither -Only nor -Shard, this file starts itself once for each part, each
@@ -122,11 +128,13 @@ function global:ConvertTo-WtDisk($d) {
   }
 }
 function global:ConvertTo-WtPartition($p) {
-  $letter = if ($p.DriveLetter) { [char]$p.DriveLetter } else { [char]0 }
+  # Windows shows no letter on a disk that is offline, and keeps it for when the disk is online again.
+  $shown = $p.DriveLetter -and -not (Find-WtDisk $p.DiskNumber).IsOffline
+  $letter = if ($shown) { [char]$p.DriveLetter } else { [char]0 }
   [pscustomobject]@{
     DiskNumber = [uint32]$p.DiskNumber; PartitionNumber = [uint32]$p.PartitionNumber; DriveLetter = $letter
     Offset = [uint64]$p.Offset; Size = [uint64]$p.Size; Type = [string]$p.Type; GptType = [string]$p.GptType
-    AccessPaths = @($(if ($p.DriveLetter) { "$($p.DriveLetter):\" }))
+    AccessPaths = @($(if ($shown) { "$($p.DriveLetter):\" }))
   }
 }
 function global:ConvertTo-WtVolume($p) {
@@ -204,11 +212,12 @@ function global:Initialize-Disk {
     Stop-WtIfPlanned 'Initialize-Disk'
     $d = Find-WtDisk $Number
     if ($d.PartitionStyle -ne 'RAW') { throw 'The disk has already been initialized.' }
-    if ($d.IsOffline -or $d.IsReadOnly) { throw 'The disk is offline or read-only.' }
+    $d.IsOffline = $false
+    $d.IsReadOnly = $false
     $d.PartitionStyle = $PartitionStyle
     if ($d.Contains('SizeAtInit')) { $d.Size = $d.SizeAtInit }
     if ($PartitionStyle -eq 'GPT') {
-      $global:WtState.partitions = @($global:WtState.partitions) + @(@{ DiskNumber = $d.Number; PartitionNumber = 1; DriveLetter = ''; Offset = 1MB; Size = 16MB; Type = 'Reserved'; GptType = '{e3c9e316-0b5c-4db8-817d-f92df00215ae}'; FileSystem = '' })
+      $global:WtState.partitions = @($global:WtState.partitions) + @(@{ DiskNumber = $d.Number; PartitionNumber = 1; DriveLetter = ''; Offset = 17408; Size = 16MB - 17408; Type = 'Reserved'; GptType = '{e3c9e316-0b5c-4db8-817d-f92df00215ae}'; FileSystem = '' })
     }
     Save-WtState
     if ($PassThru) { ConvertTo-WtDisk $d }
@@ -236,7 +245,8 @@ function global:Get-Volume {
   param([Parameter(ValueFromPipeline)][Alias('Partition')]$InputObject, $DriveLetter)
   process {
     Add-WtCall 'Get-Volume'
-    $parts = @($global:WtState.partitions | Where-Object { $_.Type -ne 'Reserved' })
+    # A partition of a disk that is offline has no volume: Windows gives nothing for it, and no error.
+    $parts = @($global:WtState.partitions | Where-Object { $_.Type -ne 'Reserved' -and -not (Find-WtDisk $_.DiskNumber).IsOffline })
     $others = @($global:WtState.otherVolumes)
     if ($null -ne $InputObject) {
       $parts = @($parts | Where-Object { $_.DiskNumber -eq $InputObject.DiskNumber -and $_.PartitionNumber -eq $InputObject.PartitionNumber })
@@ -304,6 +314,7 @@ function global:Set-Partition {
     $p = Find-WtPartition $InputObject $DiskNumber $PartitionNumber $DriveLetter
     Add-WtCall "Set-Partition $($p.DiskNumber) $($p.PartitionNumber) letter=$NewDriveLetter"
     Stop-WtIfPlanned 'Set-Partition'
+    if ($null -ne $NewDriveLetter -and @($global:WtState.partitions | Where-Object { [string]$_.DriveLetter -ieq [string]$NewDriveLetter }).Count -gt 0) { throw 'The requested access path is already in use.' }
     # Windows can take the call and not show the letter.
     $lost = @($global:WtState.failOnce) -contains 'Set-Partition-letter-lost'
     if ($null -ne $NewDriveLetter -and -not $lost) { $p.DriveLetter = ([string]$NewDriveLetter).ToUpperInvariant() }
@@ -318,7 +329,7 @@ function global:Get-PartitionSupportedSize {
     Add-WtCall 'Get-PartitionSupportedSize'
     $p = Find-WtPartition $InputObject $DiskNumber $PartitionNumber $DriveLetter
     $d = Find-WtDisk $p.DiskNumber
-    [pscustomobject]@{ SizeMin = [uint64]100MB; SizeMax = [uint64]($d.Size - $p.Offset - 1MB) }
+    [pscustomobject]@{ SizeMin = [uint64]100MB; SizeMax = [uint64]($d.Size - $p.Offset - 16896) }
   }
 }
 
@@ -330,7 +341,7 @@ function global:Resize-Partition {
     $d = Find-WtDisk $p.DiskNumber
     Add-WtCall "Resize-Partition $($p.DiskNumber) $($p.PartitionNumber) size=$Size"
     Stop-WtIfPlanned 'Resize-Partition'
-    if ($Size -gt $d.Size - $p.Offset - 1MB) { throw 'Not enough space.' }
+    if ($Size -gt $d.Size - $p.Offset - 16896) { throw 'Not enough available capacity' }
     $p.Size = $Size
     Save-WtState
   }
@@ -354,8 +365,8 @@ function New-WtBootDisk {
 
 function New-WtPart {
   param([long]$Disk = 1, [long]$Number = 2, [string]$Letter = '', [string]$FileSystem = '', [long]$SizeGiB = 32, [switch]$Reserved)
-  if ($Reserved) { return @{ DiskNumber = $Disk; PartitionNumber = 1; DriveLetter = ''; Offset = 1MB; Size = 16MB; Type = 'Reserved'; GptType = $msrType; FileSystem = '' } }
-  return @{ DiskNumber = $Disk; PartitionNumber = $Number; DriveLetter = $Letter; Offset = 17MB; Size = $SizeGiB * 1GB - 18MB; Type = 'Basic'; GptType = $basicType; FileSystem = $FileSystem }
+  if ($Reserved) { return @{ DiskNumber = $Disk; PartitionNumber = 1; DriveLetter = ''; Offset = 17408; Size = 16MB - 17408; Type = 'Reserved'; GptType = $msrType; FileSystem = '' } }
+  return @{ DiskNumber = $Disk; PartitionNumber = $Number; DriveLetter = $Letter; Offset = 16MB; Size = $SizeGiB * 1GB - 16MB - 64KB; Type = 'Basic'; GptType = $basicType; FileSystem = $FileSystem }
 }
 
 # Noise, made once: a case's disk takes its unwritten spans from it.
@@ -409,8 +420,8 @@ function Get-WtEndsHash {
   $bytes = [byte[]]::new(2MB)
   $f = Open-WtRaw -Case $Case
   try {
-    [void]$f.Seek(17MB, 'Begin'); $f.ReadExactly($bytes, 0, 1MB)
-    [void]$f.Seek(32GB - 2MB, 'Begin'); $f.ReadExactly($bytes, 1MB, 1MB)
+    [void]$f.Seek(16MB, 'Begin'); $f.ReadExactly($bytes, 0, 1MB)
+    [void]$f.Seek(32GB - 64KB - 1MB, 'Begin'); $f.ReadExactly($bytes, 1MB, 1MB)
   } finally { $f.Dispose() }
   return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
 }
@@ -421,7 +432,7 @@ $ownText = "A line of a person's own text, over and over.`n"
 # a raw file of its size that reads as unwritten. -Marker leaves
 # the script's marker, and -Hashed puts the hash of the partition's two ends in it.
 function New-WtHost {
-  param([object[]]$Disks = @((New-WtDisk)), [object[]]$Partitions = @(), [object[]]$OtherVolumes = @(), [string[]]$FailOnce = @(), [switch]$Marker, [switch]$Hashed, [long]$NewOffset = 17MB, [long]$NewTail = 1MB)
+  param([object[]]$Disks = @((New-WtDisk)), [object[]]$Partitions = @(), [object[]]$OtherVolumes = @(), [string[]]$FailOnce = @(), [switch]$Marker, [switch]$Hashed, [long]$NewOffset = 16MB, [long]$NewTail = 64KB)
   $dir = New-WtCase -TestHome $testHome
   [void](New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'raw'))
   $boot = New-WtPart -Disk 0 -Letter 'C' -FileSystem 'NTFS' -SizeGiB 64
@@ -633,6 +644,7 @@ try {
   # --- The letter -------------------------------------------------------------------------------------------------
   Test-WtDiskCase 'Letter [refused]: A letter held by a partition of another disk is refused before any change, naming that disk' {
     $other = New-WtDisk -Number 2 -Serial 'vol0e00000000000000e_00000001.' -Style 'GPT'
+    $other.IsOffline = $false
     $c = New-WtHost -Disks @((New-WtDisk), $other) -Partitions @((New-WtPart -Disk 2 -Letter 'D' -FileSystem 'NTFS'))
     $r = Invoke-WtSetUp -Case $c
     Assert-WtRefused -Case $c -Result $r
@@ -667,7 +679,7 @@ try {
       # 64 bytes of text or of zeros, one lying over two blocks, the partition's coming ends among the places.
       @{ At = 4096; Length = 64; Text = $ownText; Block = 4096 }
       @{ At = 65536 - 32; Length = 64; Text = $ownText; Block = 65536 }
-      @{ At = 17MB + 5000; Length = 64; Value = 0; Block = 17MB + 4096 }
+      @{ At = 16MB + 5000; Length = 64; Value = 0; Block = 16MB + 4096 }
       @{ At = 32MB - 64; Length = 64; Text = $ownText; Block = 32MB - 4096 }
       @{ At = $size - 2MB; Length = 64; Text = $ownText; Block = $size - 2MB }
       @{ At = $size - 4096 - 64; Length = 64; Value = 0; Block = $size - 8192 }
@@ -733,8 +745,8 @@ try {
     }
   }
   Test-WtDiskCase 'Content [marker-data]: A marker on a disk whose partition holds anything formats nothing (plant dk1-format-unchecked)' {
-    $offset = 17MB
-    $length = 32GB - 18MB
+    $offset = 16MB
+    $length = 32GB - 16MB - 64KB
     foreach ($fs in @('', 'RAW')) {
       foreach ($at in @($offset, ($offset + 1MB - 1), ($offset + $length - 1MB), ($offset + $length - 1))) {
         $c = New-WtHost -Marker -Hashed -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved), (New-WtPart -FileSystem $fs))
@@ -757,7 +769,7 @@ try {
     Assert-Wt ($r.Stderr -match '-Remove deletes it and all it holds, and disk -Add') ("The line MUST say what -Remove deletes: {0}" -f $r.Stderr.Trim())
   }
   Test-WtDiskCase 'Content [written-since]: A disk written to after a run that was stopped before its partition is never formatted, and stays refused (plants dk6-noise-unchecked, dk7-hash-late)' {
-    foreach ($at in @((17MB + 5000), (32GB - 1MB - 64))) {
+    foreach ($at in @((16MB + 5000), (32GB - 1MB - 64))) {
       $c = New-WtHost -Marker -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved))
       Set-WtRawSpan -Case $c -At $at -Length 64 -Text $ownText
       foreach ($n in 1..2) {
@@ -810,7 +822,7 @@ try {
     foreach ($marked in @($false, $true)) {
       $c = New-WtHost -Marker:$marked -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved), (New-WtPart -FileSystem 'NTFS'))
       # A file system's own bytes at the partition's start.
-      Set-WtRawByte -Case $c -At (17MB + 3)
+      Set-WtRawByte -Case $c -At (16MB + 3)
       $r = Invoke-WtSetUp -Case $c
       Assert-WtDone -Case $c -Result $r -Line $wholeLine
       Assert-WtEqual ((Get-WtWrites -Case $c) -join ',') 'Set-Partition' 'The writes'
@@ -874,7 +886,7 @@ try {
     foreach ($stop in @('New-Partition', 'Format-Volume')) {
       foreach ($at in @((18MB + 100), (20MB), (32MB - 64), (32GB - 2MB + 100))) {
         # The partition ends 64 KiB before the disk does, so that a part of the last 2 MiB is not in its hash.
-        $c = New-WtHost -FailOnce @($stop) -NewTail 64KB
+        $c = New-WtHost -FailOnce @($stop)
         Assert-WtFailed -Case $c -Result (Invoke-WtSetUp -Case $c)
         Set-WtRawSpan -Case $c -At $at -Length 64 -Text $ownText
         $r = Invoke-WtSetUp -Case $c
@@ -895,7 +907,7 @@ try {
     Assert-WtOnLetter -Case $c
   }
   Test-WtDiskCase 'Stopped [changed-hash]: One byte changed after a run stopped at the format, at either end of the partition, is refused (plant dk1-format-unchecked)' {
-    foreach ($at in @((17MB + 5000), (32GB - 1MB - 1))) {
+    foreach ($at in @((16MB + 5000), (32GB - 64KB - 1))) {
       $c = New-WtHost -FailOnce @('Format-Volume')
       Assert-WtFailed -Case $c -Result (Invoke-WtSetUp -Case $c)
       Set-WtRawByte -Case $c -At $at
@@ -919,7 +931,7 @@ try {
     $r = Invoke-WtSetUp -Case $c -GiB 64
     Assert-WtDone -Case $c -Result $r -Line '^D: 64\.0 GiB, \d+\.\d GiB free$'
     Assert-WtEqual ((Get-WtWrites -Case $c) -join ',') 'Resize-Partition' 'The writes'
-    Assert-Wt (@(Get-WtChanges -Case $c) -ccontains ('Resize-Partition 1 2 size={0}' -f (64GB - 18MB))) 'The partition MUST take its largest size'
+    Assert-Wt (@(Get-WtChanges -Case $c) -ccontains ('Resize-Partition 1 2 size={0}' -f (64GB - 16MB - 16896))) 'The partition MUST take its largest size'
   }
   Test-WtDiskCase 'Grow: A disk that shows its new size only after a refresh is waited for' {
     $d = New-WtDisk -Style 'GPT' -SizeGiB 32
@@ -963,7 +975,7 @@ try {
   }
   Test-WtDiskCase 'Grow: A partition within 1 MiB of its largest size is not resized' {
     $part = New-WtPart -Letter 'D' -FileSystem 'NTFS' -SizeGiB 32
-    $part.Size = 32GB - 18MB - 1MB
+    $part.Size = 32GB - 16MB - 16896 - 1MB
     $c = New-WtHost -Disks @((New-WtDisk -Style 'GPT')) -Partitions @((New-WtPart -Reserved), $part)
     $r = Invoke-WtSetUp -Case $c
     Assert-WtDone -Case $c -Result $r

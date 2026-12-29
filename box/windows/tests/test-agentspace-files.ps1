@@ -1086,7 +1086,8 @@ function Set-Service {
     param([string]$Name, [string]$StartupType)
     $bin = __BIN__
     [IO.File]::AppendAllText((Join-Path $bin 'calls.txt'), ('Set-Service ' + $Name + ' ' + $StartupType + "`r`n"))
-    if (Test-Path -LiteralPath (Join-Path $bin 'set-service-fails.txt')) { throw 'Access is denied' }
+    # Windows' own words, as Windows PowerShell 5.1 says them.
+    if (Test-Path -LiteralPath (Join-Path $bin 'set-service-fails.txt')) { throw ("Service '" + $Name + ' (' + $Name + ")' cannot be configured due to the following error: Access is denied") }
     [IO.File]::WriteAllText((Join-Path $bin 'service-start.txt'), ($StartupType + "`r`n"))
 }
 '@
@@ -3287,7 +3288,7 @@ function Start-ScheduledTask {
   }
   Test-WtCase 'CloudWatch (run) [W-SETSVC]: a Set-Service that fails is reported with its reason, on stderr, and the run exits as it was' {
     $c = Get-WtCwRun -State @{ Installed = '*'; Service = @{ Status = 'Running'; Start = 'Manual' }; Record = 'different'; SetServiceFails = $true }
-    Assert-WtCwWarning -Run $c -Reason ('the service ' + $c.Service + ' could not be set to start automatically (Access is denied)')
+    Assert-WtCwWarning -Run $c -Reason ('the service ' + $c.Service + ' could not be set to start automatically (Service ''' + $c.Service + ' (' + $c.Service + ')'' cannot be configured due to the following error: Access is denied)')
     Assert-WtCwNoInstalledLine -Run $c
   }
   Test-WtCase 'CloudWatch (run) [W-RECORD]: a Set-Service that fails leaves the old record, so the next sync tries again' {

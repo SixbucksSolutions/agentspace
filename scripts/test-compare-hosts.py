@@ -1906,7 +1906,7 @@ function Get-CimInstance { param($ClassName) foreach ($one in @(
     [pscustomobject]@{ Name = $one[0]; PathName = $one[1]; StartMode = 'Auto'; DelayedAutoStart = $false
         State = 'Running'; StartName = 'LocalSystem' } } }
 function Get-ScheduledTask {
-    [pscustomobject]@{ TaskPath = '\agentspace\'; TaskName = 't'; State = 'Ready'; Triggers = @()
+    [pscustomobject]@{ TaskPath = '\agentspace\'; TaskName = 't'; State = 'Ready'; Triggers = $null  # As Windows gives a task with none.
         Principal = [pscustomobject]@{ UserId = 'agent'; GroupId = ''; RunLevel = 'Limited' }
         Actions = @([pscustomobject]@{ Execute = 'C:\x\pwsh.exe'; Arguments = '-Header "Authorization: SECRET"' },
             [pscustomobject]@{ ClassId = 'x' }) } }
