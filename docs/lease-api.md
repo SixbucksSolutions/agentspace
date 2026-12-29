@@ -125,6 +125,8 @@ message of a `--label` that is refused.
 - **The lease state file gains both too, and a program older than v1.20 refuses a file that holds either**
   ([docs/state.md, What `for` adds](state.md#what-for-adds)). So from the first such lease no older build MAY be installed
   while a record holds one.
+- **A host with no `ready` lease is named by its `pending` one's `for` and label** ([`create`](#agentspace-lease-create)).
+  Until v1.20 a new host showed its number until its lease was `ready`. No document changes.
 
 ## Changes in v1.17, within v3
 
@@ -3274,6 +3276,8 @@ console](operator.md#the-hosts-name-in-the-ec2-console) gives the name and the o
 - **It names the project the lease says the host is for, when it says one** (from v1.20, #0664; D248), as in
   `agentspace - project: agentspace - Win/amd64 - #0660-win-11` for the host of a project `v0660-win-11`, and otherwise the
   one that the newest other `ready` lease on that host says, or the host's own project.
+- **While no lease on a host is `ready`, a `pending` one's `for` and label name it** (from v1.20, #0664; D248), so a new host
+  has its name from the first.
 
 **`--wait` waits for a `pending` answer** (D153 F2; from v1.05, #0434):
 - **It is a switch, and takes no value** ([Command lines](#command-lines)). It changes nothing

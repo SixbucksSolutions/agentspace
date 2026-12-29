@@ -15,8 +15,10 @@
 //!   D210 Y9, #0586): a ticket, as in `#0553` or `#0553-tests`, or a keyword, as in `security_test`. **A
 //!   `for` is the project it said the host is for** (`create --for`; lease-api.md, For; D248, #0664), which
 //!   the name shows in place of the host's own. The host is named by the newest live `ready` lease on it
-//!   that has one, and each of the two is picked on its own. **A `pending`, expired, released or
-//!   `unsatisfiable` lease's MUST NOT be used,** nor another host's.
+//!   that has one, and each of the two is picked on its own. **With no live `ready` lease on it at all, the
+//!   newest live `pending` one's names it** (D248), since a new host is named by its deploy, while its lease
+//!   is `pending`, and for good when its set-up fails. **An expired, released or `unsatisfiable` lease's MUST
+//!   NOT be used,** nor another host's, nor a `pending` one's beside a `ready` one.
 //! - **A lease state file that cannot be read MUST leave the `Name` as it is,** since it may hold either:
 //!   the host's own project and its number are written only when it is known that there is none.
 //! - **A failure MUST fail nothing**, and MUST be told in this module's own words ([`NotNamed`]), which
@@ -116,7 +118,7 @@ pub fn form(project: &str, platform: &str, last: &str) -> Option<String> {
 }
 
 /// Whom a host is for and the last part of its name, what it is for, read from the leases once. Each is
-/// what the newest live `ready` lease on the host that says it says ([`said_in`]).
+/// what the newest live lease that names the host and says it says ([`said_in`]).
 ///
 /// - **With no `for` there, it is for its own project** (D248).
 /// - **With no label there, the last part is `host-<nnn>`**, the number of its project's stable alias on
@@ -143,17 +145,27 @@ pub fn parts(host: &Named<'_>) -> Option<(String, String)> {
 
 /// What the leases say of the host `key` as of `now` in the member `of` reads: that of the lease with the
 /// latest `created_at`, the later in the file of two of one second, among the live stored `ready` leases
-/// of this driver on its project and its platform that have the member.
+/// of this driver on its project and its platform that have the member, or among the `pending` ones when
+/// none of those leases is live and `ready`, with the member or without it.
 fn said_in<'a>(
     leases: &'a [Record],
     key: &HostKey,
     now: i64,
     of: impl Fn(&'a Record) -> Option<&'a str>,
 ) -> Option<&'a str> {
-    leases
-        .iter()
-        .filter(|l| l.project == key.project && l.platform == key.platform && is_ec2_lease(l))
-        .filter(|l| l.state == "ready" && is_live(l, now))
+    let live = || {
+        leases
+            .iter()
+            .filter(|l| l.project == key.project && l.platform == key.platform && is_ec2_lease(l))
+            .filter(|l| is_live(l, now))
+    };
+    let state = if live().any(|l| l.state == "ready") {
+        "ready"
+    } else {
+        "pending"
+    };
+    live()
+        .filter(|l| l.state == state)
         .filter_map(|l| Some((parse_time(&l.created_at), of(l)?)))
         .max_by_key(|(created_at, _)| *created_at)
         .map(|(_, said)| said)

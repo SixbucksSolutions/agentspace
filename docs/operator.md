@@ -9259,9 +9259,12 @@ Y4, Y9), for the person who looks at the EC2 console. Until then an instance sho
 - **Which lease is the newest:** the one with the latest `created_at`, and of two of one second, the later in the lease
   state file. A lease without a label is passed over, so a newer one takes nothing from an older one's label.
   **A lease's `for` is picked by the same rules, and on its own**: the two MAY come from two leases.
+- **With no live `ready` lease on the host at all, the newest live `pending` one's are used, by the same rules** (from v1.20,
+  #0664; D248): a run's deploy names a new host while its lease is `pending`, and nothing names it again when the set-up
+  fails. **With any live `ready` lease there, one with neither included, a `pending` one's MUST NOT be used.**
 - **Which leases count:** those whose project and platform are the host's, that the EC2 driver placed, and that are stored
   `ready` and live at the time of the reading ([state.md, Live leases and the lease
-  horizon](state.md#live-leases-and-the-lease-horizon)). **The label or `for` of a `pending`, expired, released or
+  horizon](state.md#live-leases-and-the-lease-horizon)). **The label or `for` of an expired, released or
   `unsatisfiable` lease MUST NOT be used**, nor one of another platform or project.
 - **A lease state file that cannot be read, or is not valid, leaves the `Name` as it is.** It MAY hold a label or a `for`,
   so nothing MUST be written over it, and the call sets `agentspace` alone. So does a state folder that cannot be

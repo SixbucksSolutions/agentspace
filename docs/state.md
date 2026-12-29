@@ -3626,7 +3626,7 @@ zeros, so 1 is `001`, 12 is `012` and 1000 is `1000`.
   up.
 - **From v1.15 the number has a second use: it is in the name of the platform's host in the EC2 console** (#0585,
   D210 Y2; [operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console)), when no
-  live `ready` lease on that host has a label (#0586; D210 Y9). It is
+  lease that names that host has a label (#0586; D210 Y9, D248). It is
   read there as here, but a list that cannot be read gives no number at all, since that name has no file that
   carries one.
 - **When `projects.json` cannot be read or is not valid, the write MUST keep the number its own file

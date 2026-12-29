@@ -338,16 +338,53 @@ fn of_two_leases_of_one_second_the_later_in_the_file_names_the_host() {
     assert_eq!(home.part(LINUX_ARM).as_deref(), Some("a"));
 }
 
+/// Though it is the newer, and though the `ready` one has no label.
 #[test]
-fn a_pending_leases_label_is_not_used() {
+fn a_pending_leases_label_is_not_used_beside_a_ready_lease() {
     let home = Home::new();
     home.list(&[LINUX_ARM]);
-    let ready = lease(1, LINUX_ARM, "ready", Some("ready"), 300);
     let pending = lease(2, LINUX_ARM, "pending", Some("pending"), 60);
-    home.leases(std::slice::from_ref(&pending));
+    for (label, want) in [(Some("ready"), "ready"), (None, "host-001")] {
+        let ready = lease(1, LINUX_ARM, "ready", label, 300);
+        home.leases(&[ready, pending.clone()]);
+        assert_eq!(home.part(LINUX_ARM).as_deref(), Some(want));
+    }
+}
+
+/// A new host's deploy names it while its lease is `pending` (D248): with no live `ready` lease on the
+/// host, the newest `pending` one that says it is used, for `for` and for the label each on its own.
+#[test]
+fn with_no_live_ready_lease_the_newest_pending_ones_name_the_host() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    let old = Record {
+        label: Some("old".to_owned()),
+        ..made_for(1, LINUX_ARM, "pending", Some("agentspace"), 300)
+    };
+    let newer = lease(2, LINUX_ARM, "pending", Some("#0660-win-11"), 200);
+    let none = lease(3, LINUX_ARM, "pending", None, 100);
+    // A `ready` lease that has expired, or that is on another host, is none.
+    let mut expired = lease(4, LINUX_ARM, "ready", Some("expired"), 50);
+    expired.expires_at = Some(format_time(NOW));
+    let elsewhere = lease(5, WINDOWS, "ready", Some("elsewhere"), 50);
+    let released = lease(6, LINUX_ARM, "released", Some("released"), 50);
+    let want = Some(("agentspace".to_owned(), "#0660-win-11".to_owned()));
+    let mut all = [old, newer, none, expired, elsewhere, released];
+    for _ in 0..2 {
+        home.leases(&all);
+        assert_eq!(home.parts_in(LINUX_ARM, Some(&home.state())), want);
+        all.reverse();
+    }
+}
+
+/// Another host's `pending` lease names it alone.
+#[test]
+fn a_pending_lease_on_another_host_is_not_used() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM, WINDOWS]);
+    home.leases(&[lease(1, WINDOWS, "pending", Some("#0660-win-11"), 60)]);
     assert_eq!(home.part(LINUX_ARM).as_deref(), Some("host-001"));
-    home.leases(&[ready, pending]);
-    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("ready"));
+    assert_eq!(home.part(WINDOWS).as_deref(), Some("#0660-win-11"));
 }
 
 /// A stored `ready` lease is expired from its `expires_at`, to the second.
@@ -604,14 +641,6 @@ fn a_pending_leases_for_is_not_used_beside_a_ready_lease() {
         home.leases(&[ready, pending.clone()]);
         assert_eq!(home.whom(LINUX_ARM).as_deref(), Some(want));
     }
-}
-
-#[test]
-fn a_pending_leases_for_is_not_used() {
-    let home = Home::new();
-    home.list(&[LINUX_ARM]);
-    home.leases(&[made_for(1, LINUX_ARM, "pending", Some("pending"), 60)]);
-    assert_eq!(home.whom(LINUX_ARM).as_deref(), Some("swim"));
 }
 
 /// A stored `ready` lease is expired from its `expires_at`, to the second.

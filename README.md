@@ -834,7 +834,8 @@ for**, as in `agentspace - project: swimcoach - Linux/arm64 - #0553`, and has th
 
 - **What it is for is what a lease on it was given**, `agentspace lease create --label 0553` or `--label security_test`: a
   ticket, from v1.20 also with a word behind it, as in `0553-tests`, or a keyword
-  ([lease-api.md, Label](docs/lease-api.md#label)). The newest `ready` lease with one names the host.
+  ([lease-api.md, Label](docs/lease-api.md#label)). The newest `ready` lease with one names the host, and from
+  v1.20, on a host with no `ready` lease, such as a new one, the newest `pending` lease with one.
 - **With no such lease it is the host's number**, as in `agentspace - project: swimcoach - Linux/arm64 - host-001`, the one
   a session connects by, `host-001.<project>.project.agentspace`.
 - **The project is the host's own, or from v1.20 the one a lease on it was made `--for`** (#0664; D248). A throwaway host is
