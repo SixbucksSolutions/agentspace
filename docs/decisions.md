@@ -12202,6 +12202,13 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by the architect on 2
 - **Z5, then the install, then T00b** at a moment that Terry names. #0660 goes to Ready For Review with #0663.
 - **Z6, not tested by it:** Windows Server Core, and Server 2028, which EC2 does not have.
 
+**Rulings during T00a** (the architect's, 2026-12-29):
+- **R1, Y3 is changed: no link.** A running `pwsh` takes its home from the path that it was started by, so a link moved under it gives it another version's files. `7` stays a real folder (dev lead 1, tried on four hosts).
+- **R2, Y4 is changed: a host that is there gets the new version at its next start, always.** `agentspace-forwards` runs from the old one at all times. Windows itself swaps the folders as it starts, before any program runs, and puts the old one back when the new one is not there.
+- **R3, the old MSI's record goes too,** at the start after the swap, since a later uninstall of it would delete the new version's files by their names.
+- **R4, a profile and a `powershell.config.json` that somebody put into the `7` folder are carried over.** `Set-ExecutionPolicy -Scope LocalMachine` writes there.
+- **R5, the queue of renames is Windows' own and is shared:** it is added to and never written over. Until the next start other installers can read it as a pending restart, and the user guide says so.
+
 ## D248: a throwaway host's name in EC2 says whom it is for and what it is
 
 RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29,** of the EC2 console: "btw let's add a pre-1.20 story and scope to name hosts better in EC2": `agentspace - project: v0660-win-11 - Win/amd64 - windows-tests` "should be named" `agentspace - project: agentspace - Win/amd64 - #0660-win-11`, since "It's FOR agentspace, what it IS is win 11 for ticket" #0660. It is #0664, a third
@@ -12211,3 +12218,42 @@ story of #0660's turn T00a (D247), with a dev lead of its own.
 - **V2, it is said outright by whoever makes the host,** and no program guesses it from a project's name (D210 Y7 stands).
 - **V3, both programs that make throwaway hosts say it,** `windows-fleet.py` and `new-host-times.py`, at every lease.
 - **V4, nothing else in AWS changes,** the tag `project` among it. When a project can have several hosts (#0615, v1.23) this way is looked at again.
+- **V5, a pending lease names its host too** (the architect's, on dev lead 3's find): with no live `ready` lease on the host at all, the newest live `pending` one of its project and platform does. A host in use is never named by a lease that waits. A host that is being made would else show another name for minutes, and for good if its set-up fails. This changes D210 Y9.
+- **V6, the words are `agentspace lease create --for <project>` and a `--label` that takes a ticket with a word behind it,** `0660-win-11`, kept as `#0660-win-11`. Terry, 2026-12-29: "yeah it should inherit keyword for project used in CLI lease". Once a lease holds either, no build before this one MAY be installed.
+
+## D249: the smallest Windows host is set by data
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29:** "please set minimums for vCPU and memory on Windows hosts to what you recommend based on authoritative best practices. I may be low OR high on those -- my gut feel is less valuable than a data driven decision". His 16 vCPUs and 64 GiB (D206 G4b) hold until #0665, folded into v1.20 (#0641), is installed.
+
+- **W1, without a GPU the minimum is 8 vCPUs and 32 GiB,** `l`, `m8a.2xlarge`. It is twice what Microsoft recommends for one developer with Visual Studio's build tools (4 cores, 16 GB). Our 230 Windows hosts of 14 days never had more than 19 GiB committed, and at the 95th percentile used 8.3 of 16 cores at most, both in the heaviest test runs.
+- **W2, with a GPU it stays at 16 vCPUs and 64 GiB,** `xl`. Epic recommends 32 GB for Unreal Engine 5.9 and calls 12 to 16 cores a practical baseline for local compiling. A `g6` or `g6e` vCPU is half a core, so `xl` has 8 cores there.
+- **W3, a lease that names no size gets the smallest one, on every platform.** Terry, the same day: "I'm okay shocking rats on minimums so they learn. Set unspecified CPU and mem specs to minimum". So `xs` on Linux (it was `m`), `l` on Windows, and `xl` with a GPU. It replaces the architect's first W3, that such a lease stays `xl` on Windows. A plan is a size asked for.
+- **W4, W1 is measured before it is built in:** `l` beside `xl`, a set-up and four builds at once. No source covers several agents on one host, memory was read at 5-minute periods, and nearly all of our hours were tests and not a project's work. The memory's true peak is read, second by second and not as an average of 5 minutes. **Above 80% of 32 GiB, the minimum becomes 64 GiB with the same 8 vCPUs** (Terry, 2026-12-29, of memory: "it's SO cheap that why fuck around").
+- **W5, `create` says how it read the request, every time.** Terry: "In the CLI that should report back \"that request is parsed as CPU: x, mem: x, OS: x, arch: x, GPU: x. Continue? Y/n\" and offer them a -y/--yes or -f/--force", since "We are REAL clear with what we interpret requests as". The line goes to stderr, since stdout is the lease's JSON.
+- **W6, it asks when the size or the platform was left out** (the architect's): asked every time, an agent would add `--yes` by habit and learn nothing. **With no terminal it never waits,** since most callers are agents and have none: without `--yes` it makes no lease, and its error has the line and says what to add.
+- **W7, it is a change of what agentspace owes:** the contract in the user guide says it, and each project's keeper is told, before it is installed.
+- **W8, agentspace MAY change how it reads what a request leaves out.** Terry: "we reserve the right to change interpretation, and you can go -y or -f FULL SEND if you are like SURE". Whoever gives `--yes` or `--force` takes the reading of that day. A caller that needs a certain machine MUST name it, and what a request names is never read as anything else. The contract says so.
+- **W9, `-q` or `--quiet` leaves the line out, and nothing else does.** Terry: "line always shows if and only if -q/--quiet was NOT included in options". It is not a yes (the architect's): with the size or the platform left out and no `--yes`, a quiet request makes no lease and ends with W6's error, which has the line, since an error is never silent.
+
+## D250: every language is linted as strictly as is worth it, and has a language server
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29:** "do we lint our Powershell scripts? if not, add it to RFW for this "release" with the usual ADR level "as aggressive as we can be while all tests adding more value than work to add them"", then "feel free to use multiple linters", "make sure we have a LSP for all languages we use if there is one", and, of a decision of his project Xpired, one "that we should steal about linting all languages". It is Xpired's ADR0001, "Aggressively strict but sane linting and compiler warnings", and K1 to K4 are its rules, taken over.
+
+**What was so that day:** nothing linted our 305 PowerShell files or our 38 Python files, and Rust had Clippy's default rules, run by hand. The architect's counts with the tools as they come, or at their strictest:
+
+| Language | Tool | Finds |
+|---|---|---|
+| PowerShell | PSScriptAnalyzer 1.25.0, its defaults | 6,715, in 27 seconds |
+| Python | Ruff's defaults; pyright's defaults | 1,913; 771 |
+| Rust | Clippy with every pedantic, cargo and restriction rule | 60,927 of 152 rules, 14 seconds |
+| Shell | shellcheck's defaults | 12 |
+
+- **K1, every finished rule is on that adds more value than work, in every language that we use.** We start with all of them on. Each language has a linter, a formatter and, where one exists, a type checker.
+- **K2, the question for a rule is: does it report a real mistake in our code?** One that reports nothing MUST stay on. One that found at least one real mistake SHOULD stay on, with exemptions for the rest. One that reports only what is no mistake SHOULD be turned off.
+- **K3, an exemption MUST say why, beside it, and SHOULD be one line.** Code MUST NOT be made harder to read only to satisfy a rule. A stop for what cannot happen is right, and gets an exemption.
+- **K4, a warning MUST fail the check, a compiler's MUST stop the build.** Versions are pinned, so a new rule comes in a commit of its own.
+- **K5, one command runs them all, `uv run check.py`,** and is run before every push.
+- **K6, a formatter comes in where it is worth it.** Nearly 900 patches, our plants, are cut from the text of our files, and go stale when it is laid out anew. The two stories concerned measure that first.
+- **K7, a language server for every language,** so that a session sees a mistake right after its edit. Claude Code takes one from a plugin alone. It is our own plugin or an official one, never a stranger's. An agent MUST use it whenever it adds value (Terry); AGENTS.md says when that is.
+- **K8, five stories of #0660:** #0666 the language servers, which starts at once in T00a; then T00b, beside the laptop's #0663, once T00a's stories are merged: #0667 PowerShell, #0668 Python, #0669 Rust, #0670 the rest and the one command. #0670 starts at 12:59pm with dev lead 2, free since #0662's merge, as its files are nobody else's. They do not hold up the install of T00a or the laptop. What they change in a program or a script of a host goes out with the install after them.
+- **When to reopen:** when the exemptions are more than the problems that the rules find.

@@ -2,9 +2,9 @@
 # run as SYSTEM under PowerShell 7 by the patch run, which waits for it (docs/operator.md, Windows
 # hosts, The tools). Node to the newest LTS, uv by uv self update, gh, and Git for Windows, each by
 # winget upgrade where winget answers, and otherwise by its own installer when the installed version
-# is older than the newest. It never updates PowerShell 7, under which it runs: a PowerShell 7 in
-# place is kept, and a new pin reaches only new hosts (docs/operator.md, Which PowerShell 7 a host
-# gets). Claude Code updates itself. Each failure is logged and the next tool
+# is older than the newest. It never updates PowerShell 7, under which it runs: install.ps1 makes the pinned one ready
+# and Windows puts it in place at a start, and this script then takes away what is left of the one before, its folder and
+# its MSI's record (docs/operator.md, Which PowerShell 7 a host gets). Claude Code updates itself. Each failure is logged and the next tool
 # is tried, and it writes one Tools: line to C:\ProgramData\agentspace\patch.log with each tool's
 # version. A tool that the bootstrap is installing at this moment is passed over: its mark,
 # C:\ProgramData\agentspace\setup\installing-<name>, is there and its installer runs (#0649). A mark that outlived its
@@ -354,6 +354,126 @@ try {
     }
 } catch {
     Write-AgentspaceLog ('Tools: Git could not be updated: ' + $_.Exception.Message)
+}
+
+# PowerShell 7: what is left of the one before, once Windows has put the pinned one in place at a start.
+
+# Copies one file from the PowerShell 7 of before to the one in place, whole under its own name or not at all, and takes
+# it out of the old folder, so that it is taken over once.
+function Move-AgentspacePowerShell7File([string]$From, [string]$To) {
+    $new = $To + '.agentspace-new'
+    $file = [IO.FileStream]::new($new, [IO.FileMode]::Create)
+    try {
+        $file.Write([IO.File]::ReadAllBytes($From))
+        $file.Flush($true)
+    } finally {
+        $file.Dispose()
+    }
+    [IO.File]::Move($new, $To, $true)
+    Remove-Item -LiteralPath $From -Force
+    Write-AgentspaceLog ('Tools: ' + [IO.Path]::GetFileName($To) + ' of the PowerShell 7 of before was taken over')
+}
+
+# Takes over what somebody wrote into the folder of the PowerShell 7 of before itself, then removes that folder. While
+# 7\pwsh.exe is missing it MUST stay: it may be the only one.
+# - The profiles for all users, when the one in place has none.
+# - The settings, where Set-ExecutionPolicy writes, when they are not as that version came with them: a version's own
+#   MUST NOT be taken over, or a host would keep them for good. A version from a zip has its own beside them, and
+#   MsiSettingsSha256 is of those that 7.6.10's MSI brings.
+function Remove-AgentspaceOldPowerShell7([string]$Folder, [string]$MsiSettingsSha256 = '98c0e5b6ee17eb8b8f4e4940c2b2528689cec8470db4bde427ad16d90d6a52d4') {
+    $old = Join-Path (Split-Path -Parent $Folder) 'agentspace-old'
+    if (-not [IO.File]::Exists((Join-Path $Folder 'pwsh.exe')) -or -not [IO.Directory]::Exists($old)) { return }
+    foreach ($name in @('profile.ps1', 'Microsoft.PowerShell_profile.ps1')) {
+        if ([IO.File]::Exists((Join-Path $old $name)) -and -not [IO.File]::Exists((Join-Path $Folder $name))) { Move-AgentspacePowerShell7File (Join-Path $old $name) (Join-Path $Folder $name) }
+    }
+    $settings = Join-Path $old 'powershell.config.json'
+    if ([IO.File]::Exists($settings)) {
+        $came = @($old, $Folder | ForEach-Object {
+                $copy = Join-Path $_ 'agentspace-powershell.config.json'
+                if ([IO.File]::Exists($copy)) { (Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash } else { $MsiSettingsSha256 }
+            })
+        if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -ne $came[0]) {
+            if ($came[0] -ne $came[1]) { Write-AgentspaceLog 'Tools: The new PowerShell 7 comes with other settings than the one of before, and those that somebody changed on this host take their place' }
+            Move-AgentspacePowerShell7File $settings (Join-Path $Folder 'powershell.config.json')
+        }
+    }
+    # With -Force, since a module that somebody cloned into it has read-only files.
+    Remove-Item -LiteralPath $old -Recurse -Force
+    Write-AgentspaceLog 'Tools: the PowerShell 7 of before was removed'
+}
+
+# Takes away the record that Windows Installer keeps of a PowerShell 7 whose files are no longer in Folder. A later
+# uninstall or upgrade of it would otherwise delete files of the one in place, since it knows them by their names alone.
+# - msiexec takes one from a file's count in SharedDLLs and leaves the file while one is left. So each file of the
+#   MSI's first gets one more than it has, 2 at the least, and afterwards the count that it had.
+# - msiexec takes the MSI's own machine PATH entry, Folder with a backslash at its end. Without the backslash it stays.
+# - When no file of the MSI's is found, or a count cannot be written, msiexec MUST NOT run.
+function Remove-AgentspacePowerShell7Msi(
+    [string]$Folder,
+    [string]$RecordKey = 'HKLM:\SOFTWARE\Microsoft\PowerShellCore\InstalledVersions\31ab5147-9a97-4452-8443-d9709f0516e1',
+    [string]$ComponentsKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components',
+    [string]$SharedKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\SharedDLLs',
+    [string]$EnvironmentKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment',
+    [string]$MsiexecPath = 'C:\Windows\System32\msiexec.exe'
+) {
+    if (-not (Test-Path -LiteralPath $RecordKey)) { return }
+    $record = Get-Item -LiteralPath $RecordKey
+    $version = [string]$record.GetValue('SemanticVersion')
+    $product = [string]$record.GetValue('ProductCode')
+    $inPlace = ([string][System.Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $Folder 'pwsh.exe')).ProductVersion -split ' ')[0]
+    if ($version -eq '' -or $inPlace -eq '' -or $version -eq $inPlace) { return }
+    if (([string]$record.GetValue('InstallLocation')).TrimEnd('\') -ne $Folder) { return }
+    if ($product -notmatch '^\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}$') { return }
+
+    $environment = Get-Item -LiteralPath $EnvironmentKey
+    $machinePath = [string]$environment.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    $newPath = @($machinePath -split ';' | ForEach-Object { if ($_ -eq ($Folder + '\')) { $Folder } else { $_ } }) -join ';'
+    if ($newPath -cne $machinePath) { [Microsoft.Win32.Registry]::SetValue($environment.Name, 'Path', $newPath, $environment.GetValueKind('Path')) }
+
+    # Windows Installer names a product by its code with the hex digits of each part turned round.
+    $digits = $product.Trim('{', '}').Replace('-', '').ToUpperInvariant()
+    $packed = -join (@(7..0) + @(11..8) + @(15..12) + @(17, 16, 19, 18, 21, 20, 23, 22, 25, 24, 27, 26, 29, 28, 31, 30) | ForEach-Object { $digits[$_] })
+    $files = @(Get-ChildItem -LiteralPath $ComponentsKey | ForEach-Object { [string]$_.GetValue($packed) } | Where-Object { $_.StartsWith($Folder + '\', [StringComparison]::OrdinalIgnoreCase) -and -not $_.EndsWith('\') })
+    if ($files.Count -eq 0) { throw 'Windows Installer names no file of it' }
+
+    if (-not (Test-Path -LiteralPath $SharedKey)) { New-Item -Path $SharedKey | Out-Null }
+    $shared = Get-Item -LiteralPath $SharedKey
+    $before = @{}
+    try {
+        foreach ($file in $files) {
+            $before[$file] = $shared.GetValue($file)
+            [Microsoft.Win32.Registry]::SetValue($shared.Name, $file, ([Math]::Max(1, [int]$before[$file]) + 1), [Microsoft.Win32.RegistryValueKind]::DWord)
+        }
+        # 1618 is another package at work, as in Install-AgentspaceMsi.
+        $busy = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($true) {
+            $code = Invoke-AgentspaceProgram $MsiexecPath @('/x', $product, '/quiet', '/norestart', 'MSIRESTARTMANAGERCONTROL=Disable')
+            if ($code -ne 1618 -or $busy.Elapsed.TotalSeconds -ge 300) { break }
+            Start-Sleep -Seconds 3
+        }
+        if ($code -ne 0 -and $code -ne 3010) { throw ('msiexec exited ' + $code) }
+    } finally {
+        foreach ($file in $before.Keys) {
+            if ($null -eq $before[$file]) {
+                Remove-ItemProperty -LiteralPath $SharedKey -Name $file -ErrorAction SilentlyContinue
+            } else {
+                [Microsoft.Win32.Registry]::SetValue($shared.Name, $file, [int]$before[$file], [Microsoft.Win32.RegistryValueKind]::DWord)
+            }
+        }
+    }
+    Write-AgentspaceLog ('Tools: the record of the MSI of PowerShell ' + $version + ' was taken away')
+}
+
+$pwshFolder = Split-Path -Parent $pwshExe
+try {
+    Remove-AgentspaceOldPowerShell7 $pwshFolder
+} catch {
+    Write-AgentspaceLog ('Tools: the PowerShell 7 of before could not be removed: ' + $_.Exception.Message)
+}
+try {
+    Remove-AgentspacePowerShell7Msi $pwshFolder
+} catch {
+    Write-AgentspaceLog ('Tools: the record of PowerShell 7''s MSI could not be taken away: ' + $_.Exception.Message)
 }
 
 # One Tools: line with each tool's version.

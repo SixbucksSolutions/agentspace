@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-tools.ps1 b/box/windows/agentspace-tools.ps1
+--- a/box/windows/agentspace-tools.ps1
++++ b/box/windows/agentspace-tools.ps1
+@@ -392,7 +392,7 @@
+                 $copy = Join-Path $_ 'agentspace-powershell.config.json'
+                 if ([IO.File]::Exists($copy)) { (Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash } else { $MsiSettingsSha256 }
+             })
+-        if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -ne $came[0]) {
++        if ($true) {
+             if ($came[0] -ne $came[1]) { Write-AgentspaceLog 'Tools: The new PowerShell 7 comes with other settings than the one of before, and those that somebody changed on this host take their place' }
+             Move-AgentspacePowerShell7File $settings (Join-Path $Folder 'powershell.config.json')
+         }

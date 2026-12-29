@@ -1,0 +1,12 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -464,7 +464,7 @@
+     $zipName = 'PowerShell-' + $Version + '-win-x64.zip'
+     $zipUrl = $ReleaseBase + '/' + $release + '/' + $zipName
+     $zipPath = Join-Path ([IO.Path]::GetTempPath()) $zipName
+-    $unpacking = Join-Path $parent 'agentspace-unpacking'
++    $unpacking = $ready
+     # Only PowerShell 7 has a limit for a download that stalls.
+     $stalled = @{}
+     if ($PSVersionTable.PSVersion.Major -ge 7) { $stalled['OperationTimeoutSeconds'] = 60 }

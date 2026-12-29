@@ -1763,6 +1763,40 @@ function Get-ChildItem {{
                     ("unread", "Services' registry keys")):
             self.assertTrue(one in found, "Not found: " + " ".join(one))
 
+    def test_a_missing_powershell_7_log_is_told_and_another_missing_log_fails(self):
+        def read(name, error):
+            stub = f"""
+function Get-WinEvent {{ param([hashtable]$FilterHashtable, [int]$MaxEvents)
+  if ($FilterHashtable.LogName -ceq '{name}') {{
+    throw [Management.Automation.ErrorRecord]::new([Exception]::new('made up'),
+      '{error},Microsoft.PowerShell.Commands.GetWinEventCommand', 'ObjectNotFound', $null)
+  }}
+  @{{ Properties = @(0, 0, @{{ Value = 'Get-Date' }}, 0, @{{ Value = '' }}) }}
+}}
+"""
+            return self.ps(stub + "try { $log = Get-SecretPlacesLogTexts\n"
+                           "\"texts $($log.texts.Count) cut $($log.cut) absent $($log.absent)\" }\n"
+                           "catch { \"failed $($_.FullyQualifiedErrorId -replace ',.*')\" }\n").strip()
+        seven, others = "PowerShellCore/Operational", ("Microsoft-Windows-PowerShell/Operational", "Windows PowerShell")
+        self.assertEqual(read(seven, "NoMatchingLogsFound"), "texts 2 cut False absent True")
+        for name in others:
+            self.assertEqual(read(name, "NoMatchingLogsFound"), "failed NoMatchingLogsFound", name)
+        for name in (seven, *others):
+            self.assertEqual(read(name, "NoMatchingEventsFound"), "texts 2 cut False absent False", name)
+
+    def test_a_document_says_that_the_host_has_no_powershell_7_log(self):
+        self.put_win("ProgramData/x", "x\n")
+        note = "The host has no PowerShellCore/Operational, PowerShell 7's log, so nothing of it was read"
+        for more, times in (("; absent = $true", 1), ("; absent = $false", 0), ("", 0)):
+            with self.subTest(more):
+                system = "cmdkey = 0; 'powershell-log' = @{ texts = @('Get-Date'); cut = $false" + more + " }"
+                doc = self.look_win(system=system)
+                code, out, _ = self.judged()
+                os.remove(self.path("win.json"))
+                self.assertEqual((doc["notes"].count(note), doc["finds"]), (times, []))
+                self.assertEqual(doc["sections"]["powershell-log"], "ok")
+                self.assertEqual((code, out.count("Note: " + note)), (0, times), "A clean host stays clean")
+
     def test_every_document_says_that_no_process_environment_was_read(self):
         self.put_win("ProgramData/x", "x\n")
         self.assertTrue("A process's own environment cannot be read on Windows, so none was"

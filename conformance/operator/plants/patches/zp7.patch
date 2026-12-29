@@ -1,0 +1,14 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -441,9 +441,7 @@
+ function Remove-AgentspaceReadyFolder([string]$Path) {
+     if (-not [IO.Directory]::Exists($Path)) { return }
+     $unpacking = Join-Path (Split-Path -Parent $Path) 'agentspace-unpacking'
+-    Remove-AgentspaceTree $unpacking
+-    Move-AgentspaceFolder $Path $unpacking
+-    Remove-AgentspaceTree $unpacking
++    Remove-AgentspaceTree $Path
+ }
+ 
+ # Makes one release of PowerShell 7 ready beside Folder, in agentspace-<Version>, and returns that folder. It MUST get

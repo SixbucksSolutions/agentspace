@@ -1703,6 +1703,25 @@ and `lb24.patch` are that rule's, and are about `for` and the label alike.
 | lb23 | `lb23-no-pending-name` | `agentspace-driver-ec2/src/console_name.rs` | A `pending` lease names no host |
 | lb24 | `lb24-pending-per-member` | The same | A `pending` lease's member is used when no `ready` lease has that member, though `ready` leases hold the host |
 
+## The v1.20 PowerShell 7 plants
+
+The ten of #0661 are for `box/windows/tests/test-agentspace-files.ps1`. zp6, zp8 and zp9 are in `box/windows/agentspace-tools.ps1`
+and the others in `box/windows/install.ps1`, whose functions the cases take. zp1 to zp3 and zp7 make its text differ from
+`bootstrap.ps1`'s, so the case that compares the two fails as well.
+
+| Plant | The fault | The cases it fails |
+|---|---|---|
+| zp1 | The digest is not compared | The wrong digest, the cut zip, and the update's wrong digest |
+| zp2 | The zip is unpacked straight into the ready folder's name | Ended in the unpacking |
+| zp3 | A folder that was cut while it was unpacked is taken for a whole one | A half full `agentspace-unpacking` |
+| zp4 | An old version in use is moved at once and not at the next start | A version in use, and what the pairs do at the start |
+| zp5 | The third pair is missing | A version in use, and the ready folder gone at the start |
+| zp6 | The shared-file counts are not written | The MSI's record, both cases with counts |
+| zp7 | A ready folder is removed under its own name | The pin moves while an earlier version is queued |
+| zp8 | What somebody wrote into the folder is not taken over | Changes, the two that take over |
+| zp9 | A version's own settings are taken over | Changes, the two whose settings stay behind |
+| zp10 | Windows' list is read once, before the download | Another program adds to the list meanwhile |
+
 ## Retired by #0308
 
 E1.0-T05-S01 (#0308, D128) removed the code that read a legacy record of the box, so each plant below

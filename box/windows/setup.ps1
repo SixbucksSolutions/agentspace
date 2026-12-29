@@ -386,8 +386,9 @@ function Invoke-AgentspaceFollower {
 # --- The worker --------------------------------------------------------------------------------------------------------
 
 # The steps, in the order they are started when several can be. `Needs`: each MUST be done, and when one failed, or
-# could not start, this one cannot start. `After`: each MUST have ended, done or not. Windows Installer takes one
-# package at a time, so node and gh leave it to powershell-7, which the most waits for. patch has no arguments: it asks
+# could not start, this one cannot start. `After`: each MUST have ended, done or not. node and gh
+# wait for powershell-7 though they need nothing of it: started beside it, they only waited for Windows Installer behind
+# cloudwatch, and a new host was no sooner ready (#0661). patch has no arguments: it asks
 # its script again and again. rules has no script: the worker does it by itself. The worker keeps those that the
 # archive's `steps` names.
 $steps = @(

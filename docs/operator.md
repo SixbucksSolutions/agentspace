@@ -12759,21 +12759,22 @@ done`. Only its test seam, which names a step of its own, goes without one.
 |---|---|
 | `install.ps1 -Only host` | Steps 1 to 9 and 11, but neither step 7 nor step 8's git half, which wait for the tools |
 | `install.ps1 -Only cloudwatch` | Steps 1 and 10 alone. It MUST NOT need anything that `-Only host` does, since the two run at the same time |
-| `install.ps1 -Only tools` | Step 1, step 7, step 8's git half, and step 6 once more, for the installed tools' folders too: `C:\Program Files\PowerShell\7`, `C:\Program Files\Git\cmd`, `C:\Program Files\nodejs` and `C:\Program Files\GitHub CLI`, each only when its program is there. Installers that run at the same time each read, change and write the machine `PATH`, so an entry can be lost with no error. **In the same one write it puts these folders in one fixed order** in the places that they have, every other entry kept where it is: PowerShell 7's, agentspace's `bin`, `agent`'s two, Git's, Node's, gh's. Its line is `Installed: the machine PATH holds agentspace's, agent's and the installed tools' folders (added)`, `(put in order)` when only their order changed, or `(already there)`. It also makes `agent`'s `AppData\Roaming\npm`, npm's folder for global packages, which today exists only as a side effect of Claude Code's installer when Node came before it |
+| `install.ps1 -Only tools` | Step 1, step 7, step 8's git half, and step 6 once more, for the installed tools' folders too: `C:\Program Files\PowerShell\7`, `C:\Program Files\Git\cmd`, `C:\Program Files\nodejs` and `C:\Program Files\GitHub CLI`, each only when its program is there. Installers that run at the same time each read, change and write the machine `PATH`, so an entry can be lost with no error. **In the same one write it puts these folders in one fixed order** in the places that they have, every other entry kept where it is: PowerShell 7's, agentspace's `bin`, `agent`'s two, Git's, Node's, gh's. Its line is `Installed: the machine PATH holds agentspace's, agent's and the installed tools' folders (added)`, `(put in order)` when only their order changed, or `(already there)`. It also makes `agent`'s `AppData\Roaming\npm`, npm's folder for global packages, which today exists only as a side effect of Claude Code's installer when Node came before it. **Last, on a host that has another PowerShell 7 than the pinned one**, it makes that one ready for the host's next start, with one warning line, also when it fails ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets)) |
 
 The steps, of which each part does its own in this order:
 
 1. **Under Windows PowerShell 5.1, when `C:\Program Files\PowerShell\7\pwsh.exe` is missing**, or when
    its last install was cut off, which its mark says ([The tools](#the-tools)) and a good install takes away:
-   installs PowerShell 7 from the one release the host agent's files pin, its x64 MSI with its
-   SHA-256 checked before it runs ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets);
-   D103), quietly, for every user and onto the system `PATH`, prints
+   installs PowerShell 7 from the one release the host agent's files pin, its x64 zip with its
+   SHA-256 checked before it is unpacked ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets);
+   D103, D247), prints
    `Installed: PowerShell 7 (<version>)`, `<version>` the pinned one, then runs itself again under
    PowerShell 7 with the same arguments, and exits with that run's status. **The re-run MUST start PowerShell 7 by its full
    path, `C:\Program Files\PowerShell\7\pwsh.exe`, never `pwsh` by name** (architect, 2026-11-26,
    for v0.12-T02, pin P18): sshd, a service started before the install, keeps its old `PATH` for
    the session that runs it. **Already under PowerShell 7, or with it present**,
-   it goes on under PowerShell 7, and the PowerShell 7 in place is kept, whatever its version. A
+   it goes on under PowerShell 7, whatever its version, and no step changes the one in place: `-Only tools` brings a host
+   to the pinned one at its next start. A
    download, a hash or an install that fails exits 1 with
    `install.ps1: PowerShell 7 could not be installed: <error>` on stderr, `<error>` as [Which
    PowerShell 7 a host gets](#which-powershell-7-a-host-gets) gives it, and installs nothing.
@@ -13085,7 +13086,7 @@ waits for is there:
 | `powershell-7` | `bootstrap.ps1 -Tool powershell-7` | Nothing |
 | `git`, `uv`, `claude-code` | `bootstrap.ps1 -Tool <name>`, one each. None uses Windows Installer | Nothing |
 | `install` | `install.ps1 -Only host` | `powershell-7` done |
-| `node`, `gh` | `bootstrap.ps1 -Tool <name>`, one each | `powershell-7` done, so that it has Windows Installer first |
+| `node`, `gh` | `bootstrap.ps1 -Tool <name>`, one each | `powershell-7` done, though they need nothing of it: started beside it they made no new host sooner ready (#0661) |
 | `cloudwatch` | `install.ps1 -Only cloudwatch`. It never fails the run: a failure is a warning | `powershell-7` done |
 | `tools` | `install.ps1 -Only tools` | `powershell-7` done, and `git`, `gh`, `node` and `install` ended, done or failed |
 | `patch` | `agentspace-patch-check.ps1` from the folder, under PowerShell 7, once a second until it says `patched` or `failed`, 30 minutes at most | `install` done |
@@ -13961,7 +13962,7 @@ the same time. With no argument, or any other, it is one line on stderr and exit
 
 | Tool (D97) | Its winget package | Its own installer |
 |---|---|---|
-| PowerShell 7 | None: `Microsoft.PowerShell` installs the newest release, so PowerShell 7 takes its own installer whether winget answers or not (D103) | The pinned release's x64 MSI, its SHA-256 checked before it runs ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets)) |
+| PowerShell 7 | None: `Microsoft.PowerShell` installs the newest release, so PowerShell 7 takes its own installer whether winget answers or not (D103) | The pinned release's x64 zip, its SHA-256 checked before it is unpacked ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets)) |
 | Git for Windows, Git Bash included | `Git.Git` | The newest 64-bit installer from Git for Windows' GitHub releases, run silently |
 | Node, the newest LTS | `OpenJS.NodeJS.LTS` | The newest LTS's x64 MSI, from Node's release index |
 | `uv` | `astral-sh.uv` | Astral's PowerShell installer |
@@ -13969,12 +13970,14 @@ the same time. With no argument, or any other, it is one line on stderr and exit
 | `gh` | `GitHub.cli` | The newest x64 MSI from the GitHub CLI's releases |
 
 - **Every tool MUST be found by a new ssh session's login shell, Git Bash, with no setup of its
-  own**: each installer puts its folder on the machine `PATH`, and the install adds `agent`'s
+  own**: each installer puts its folder on the machine `PATH`, PowerShell 7's zip has none and the install adds its folder,
+  and the install adds `agent`'s
   `.local\bin`, where `uv` and Claude Code go, and `AppData\Roaming\npm`, where Node's global tools
   go ([What the install does](#what-the-install-does), step 6).
 - **A tool half installed MUST NOT read as there** (#0649). Before an installer starts, the bootstrap writes a mark,
   `C:\ProgramData\agentspace\setup\installing-<name>`, through to the disk. The mark holds the installer's process ID and
-  its start time once that runs, and is removed only once the tool is shown to be there. A tool whose mark is there counts as
+  its start time once that runs, and is removed only once the tool is shown to be there. PowerShell 7 has no installer, so
+  its mark names no program that is waited for. A tool whose mark is there counts as
   missing, also when the mark cannot be read: when the process with that ID and that start time still runs, the bootstrap
   waits for its end, or for the mark to go, and it MUST NOT end it. Then the tool is installed again by its own installer,
   never by winget, which installs nothing over a package that is there; unless the installer that was waited for took the
@@ -13999,7 +14002,8 @@ the same time. With no argument, or any other, it is one line on stderr and exit
   its installer MUST NOT hold the tool back**: Node, gh and Git are then installed again by their own installers, whatever
   version they say. The patch run names itself in the mark first, so that a bootstrap that starts meanwhile waits for it, and
   then takes the mark away. **It MUST NOT update PowerShell 7**, under
-  which it runs, and a PowerShell 7 in place is kept ([Which PowerShell 7 a host
+  which it runs: Windows puts the pinned one in place at a start, and this script then takes away what is left of the one
+  before ([Which PowerShell 7 a host
   gets](#which-powershell-7-a-host-gets)). Claude Code updates itself. Each
   failure is logged and the next tool is tried; it writes one `Tools:` line to `patch.log` with each
   tool's version.
@@ -14007,47 +14011,123 @@ the same time. With no argument, or any other, it is one line on stderr and exit
 ### Which PowerShell 7 a host gets
 
 **A Windows host gets PowerShell 7 from one release, pinned in the host agent's own files, never
-"the newest release"** (D103; E0.12-T05-S03, #0273). Reason: on 2026-11-10 release 7.7.0 shipped no
-x64 MSI, so an install that took the newest release's MSI exited 1, and no new `windows/amd64` host
-could become ready (#0271). Both `install.ps1`'s step 1 ([What the install does](#what-the-install-does))
+"the newest release"** (D103; E0.12-T05-S03, #0273), **and from its zip** (D247; #0661). Reason: on 2026-11-10 release
+7.7.0 shipped no x64 MSI, so an install that took the newest release's MSI exited 1, and no new `windows/amd64` host
+could become ready (#0271). No release from 7.7 on has an MSI, and SYSTEM cannot start the MSIX that took its place. Both
+`install.ps1`'s step 1 ([What the install does](#what-the-install-does))
 and the bootstrap's PowerShell 7 row ([The tools](#the-tools)) install it this way.
 - **The pin is three constants at the top of each of `install.ps1` and `bootstrap.ps1`**:
-  `$PowerShell7Version`, the release's version, today `7.6.10`; `$PowerShell7MsiSha256`, the
-  SHA-256 that release publishes for its asset `PowerShell-<version>-win-x64.msi`, in lower-case
+  `$PowerShell7Version`, the release's version, today `7.7.1`; `$PowerShell7ZipSha256`, the
+  SHA-256 that release publishes for its asset `PowerShell-<version>-win-x64.zip`, in lower-case
   hex; and `$PowerShell7ReleaseBase`, `https://github.com/PowerShell/PowerShell/releases/download`.
-  **The two files MUST hold the same three values**, and both MUST install with one function,
-  `Install-AgentspacePowerShell7`, the same text in both: `bootstrap.ps1` is sent to a host alone,
-  so it cannot load the install's copy.
-- **The MSI's URL is built from the version, with no API call**:
-  `<base>/v<version>/PowerShell-<version>-win-x64.msi`, for `7.6.10`
-  `https://github.com/PowerShell/PowerShell/releases/download/v7.6.10/PowerShell-7.6.10-win-x64.msi`.
+  **The two files MUST hold the same three values**, and both MUST install with the same functions, the same text in
+  both, since each script is started by itself: `Install-AgentspacePowerShell7`, and the ones it calls,
+  `Save-AgentspacePowerShell7`, `Get-AgentspacePowerShell7Version`, `Remove-AgentspaceReadyFolder`,
+  `Remove-AgentspaceTree` and `Move-AgentspaceFolder`.
+- **The zip's URL is built from the version, with no API call**:
+  `<base>/v<version>/PowerShell-<version>-win-x64.zip`, for `7.7.1`
+  `https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/PowerShell-7.7.1-win-x64.zip`.
   It is downloaded into the temporary folder, and removed whatever happens next.
-- **Its SHA-256 MUST be checked before `msiexec` sees it**, compared with the pin ignoring case. One
-  that differs installs nothing, and the error is
-  `PowerShell-<version>-win-x64.msi from release v<version> has SHA-256 <actual>, not the pinned <pinned>; it was removed and nothing was installed`.
+- **`C:\Program Files\PowerShell\7` MUST always be a real folder, never a link**: a running `pwsh` finds its files by the
+  path it was started by, so a link that moved under it would give it the other version's.
+
+**Beside `7`, in `C:\Program Files\PowerShell`**, there are at most three folders of agentspace's:
+
+| Folder | What it is |
+|---|---|
+| `agentspace-unpacking` | A zip that is being unpacked. Nothing uses it, and it is removed before each unpacking |
+| `agentspace-<version>` | A version that waits to become `7`. It MUST get this name only once it is whole |
+| `agentspace-old` | What `7` was before. `agentspace-tools.ps1` removes it at the next start |
+
+**How a version is made ready**, by `Save-AgentspacePowerShell7`; one that is ready already is taken as it is, with no
+download:
+- **The zip's SHA-256 MUST be checked before anything of it is used**, compared with the pin ignoring case, and from the
+  same open file that is then unpacked. One that differs installs nothing, and the error is
+  `PowerShell-<version>-win-x64.zip from release v<version> has SHA-256 <actual>, not the pinned <pinned>; it was removed and nothing was installed`.
 - **A download that fails, a release with no such asset among them, MUST install nothing, and its
   error MUST name the version and the URL it tried** (architect, 2026-11-28, for v0.12-T05):
-  `PowerShell-<version>-win-x64.msi could not be downloaded from release v<version>, <url>: <the download's own error>`,
-  `<url>` the MSI's URL above. Each script then reports it in its own form, as "Each error goes out
-  in its script's own form" below says.
-- **Then `C:\Windows\System32\msiexec.exe`, by its full path**, runs
-  `/i <file> /quiet /norestart ALLUSERS=1 ADD_PATH=1 USE_MU=0 ENABLE_MU=0`, 1618 tried again as [The
-  tools](#the-tools) says. An exit other than 0 or 3010 is `msiexec exited <code> installing PowerShell-<version>-win-x64.msi from release v<version>`,
-  and a `pwsh.exe` still missing after it is
-  `C:\Program Files\PowerShell\7\pwsh.exe is still missing after the install of release v<version>`.
-- **Each error goes out in its script's own form**: `install.ps1: PowerShell 7 could not be installed: <error>`
-  and exit 1 from the install; `bootstrap.ps1: PowerShell 7 could not be installed: <error>` and exit 1 from
-  the bootstrap, as for any tool.
-- **A PowerShell 7 already at `C:\Program Files\PowerShell\7\pwsh.exe` is kept, whatever its
-  version**, unless its mark says that its install was cut off ([The tools](#the-tools)): neither script installs over it, and `agentspace-tools.ps1` never updates it. So a moved
-  pin reaches each new host, and a host made before the move keeps its version.
+  `PowerShell-<version>-win-x64.zip could not be downloaded from release v<version>, <url>: <the download's own error>`,
+  `<url>` the zip's URL above.
+- **Each file is written through to the disk**, and an entry that leads out of the folder is refused. Then the folder gets
+  the owner and the rights that the MSI's files had, SYSTEM and what `C:\Program Files` hands down, by
+  `C:\Windows\System32\icacls.exe`, since what `agent` makes is `agent`'s own. Then it gets its name. A failure of any of
+  these is `PowerShell-<version>-win-x64.zip from release v<version> could not be unpacked: <error>`.
+- **The zip stays open until the folder has its name**, so a second run with the same temporary folder fails at its download
+  and touches nothing. Two set-ups never run at the same time ([What setup.ps1 does](#what-setupps1-does)).
+
+**A host with no PowerShell 7, or whose last install was cut off**, which its mark says ([The tools](#the-tools)), gets it
+at once: what `7` holds goes to `agentspace-old`, and the ready folder becomes `7`. A `pwsh.exe` still missing after it is
+`C:\Program Files\PowerShell\7\pwsh.exe is still missing after the install of release v<version>`. A `7` that has the
+pinned version already is whole, since only a whole folder gets that name, and is kept. **Each error goes
+out in its script's own form**: `install.ps1: PowerShell 7 could not be installed: <error>`
+and exit 1 from the install; `bootstrap.ps1: PowerShell 7 could not be installed: <error>` and exit 1 from
+the bootstrap, as for any tool.
+
+**A host that has another version gets the pinned one at its next start** (D247 Y4), by the last thing that `install.ps1
+-Only tools` does, so a `sync` is enough:
+- **Neither script MAY move, change or end anything of a `7` whose mark does not say that its install was cut off.**
+  `agentspace-forwards` runs from it at all times,
+  and Windows renames no folder that a program runs from.
+- **The new version is made ready beside it, and Windows changes the two at the start**, before any program runs. Windows
+  reads the renames, in pairs, from `PendingFileRenameOperations` in
+  `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager`: `7` to `agentspace-old`, `agentspace-<version>` to `7`, and
+  `agentspace-old` to `7`. A pair that cannot be done is passed over, so the third puts the old one back when the
+  new one could not take its place, and does nothing otherwise. The three MUST be written in one write.
+- **That list is shared by every program on the host.** What others put there MUST stay as it is, in its order, and
+  agentspace's pairs go after it. An installer beside the run can add to the list, so it is read again right before the
+  write. The pairs are not written twice. An earlier version's pairs MUST leave the list before its
+  folder is removed, also when the pin went back to the version that is in `7`.
+- **Some installers read that list as "a restart is pending"** and MAY ask for one until the next start. agentspace's patch
+  run does not: it asks Windows Update alone.
+- **A power cut between the first rename and the second leaves the host with no `7`**, until the next start, if Windows
+  still has the list, or the next set-up, which puts the ready folder in place with no download. Whether Windows still
+  has it then was not measured. The two renames come one right after the other, before any program runs.
+- **`agentspace-old` MUST NOT be there at the start**, so while it is, nothing is made ready and the warning says why.
+- **The ready folders of earlier pins are removed first**, each of which MUST first lose its name in one step, so that half a folder is never taken for a whole one.
+- **Until that start the run says so, in one warning:**
+  `This host has PowerShell <old> until its next start, which puts <version> in its place`.
+- **A failure is one warning too, and never a failed install:** `PowerShell <old> could not be brought to <version>:
+  <error>; the host is usable, and the next sync tries again`.
+- **At the start, `agentspace-tools.ps1` takes away what is left**, best effort and logged: `agentspace-old`, only while
+  `7\pwsh.exe` is there; and, when the one before came from its MSI, Windows Installer's record of it. A later uninstall or
+  upgrade of that MSI would delete files of the new version, which it knows by their names alone. So each
+  file of the MSI's first gets one more than its count in
+  `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\SharedDLLs`, 2 at the least, and the MSI's `PATH` entry loses the `\` at its
+  end. Then `msiexec /x <product> /quiet /norestart MSIRESTARTMANAGERCONTROL=Disable` runs, which removes no file, and
+  each count is put back. A run that was cut leaves counts behind, which only keep files. When no file of the MSI's is found or a count cannot be written,
+  `msiexec` MUST NOT run.
+
+**What the MSI did beside its files, and what does it now:**
+
+| What the MSI did | Needed | What does it now |
+|---|---|---|
+| The folder's entry on the machine `PATH` | Yes | `install.ps1 -Only tools` adds it |
+| The event source `PowerShellCore`, and its log `PowerShellCore/Operational` | No | Nothing: a new host has neither. A host that had the MSI keeps both |
+| The `App Paths` key of `pwsh.exe` | No | Nothing |
+| The Start menu entry | No | Nothing |
+| The machine variable `POWERSHELL_DISTRIBUTION_CHANNEL` | No, it is for telemetry | Nothing |
+| The record in `HKLM\SOFTWARE\Microsoft\PowerShellCore\InstalledVersions` | No | Nothing |
+| The translated messages and the icons | No | Nothing: the zip has none |
+| Updates by Microsoft Update | No | Nothing: they were off with the MSI too (`USE_MU=0 ENABLE_MU=0`) |
+
+**What somebody wrote into the `7` folder itself goes to the new version**, each file only when it is there:
+- **The two profiles for all users,** `profile.ps1` and `Microsoft.PowerShell_profile.ps1`.
+- **The settings,** `powershell.config.json`, where `Set-ExecutionPolicy -Scope LocalMachine` writes, only when they are not
+  as the old version came with them: a version's own settings MUST NOT be carried, or a host would keep them for good. A
+  version from the zip keeps its own as `agentspace-powershell.config.json` beside them, and `agentspace-tools.ps1` holds the
+  SHA-256 of the MSI's. When both the host's and the new version's differ from the old version's, the host's is taken, and
+  `patch.log` says so.
+- **`agentspace-tools.ps1` takes them over at the start itself**, from `agentspace-old`, before it removes that folder, and
+  logs each. The patch run says that it is done only after it, so a lease is `ready` with them in place. Between
+  the start and then, the new version runs without them.
+- **Any other file in `7` is not carried**, such as a module that somebody put into its `Modules`.
 
 **Moving the pin, to a newer release or back to an older one, is a change to the host agent's
 files, made by a person or an agent in a pull request the architect reviews, and never by a
 host** (architect, 2026-11-28, for v0.12-T05):
 - **An agentspace program MUST NOT change the pin by itself**: not the install, the bootstrap,
   the patch run or any other, on a host or on the laptop. Only that pull request moves it.
-- **The version MUST be a release whose assets include `PowerShell-<version>-win-x64.msi`**, a
+- **The version MUST be a release whose assets include `PowerShell-<version>-win-x64.zip`**, a
   stable release, not a preview or a release candidate.
 - **The hash MUST be the release's own published digest for that asset**, read from the release's
   record (the asset's `digest`, `sha256:<hex>`, in GitHub's release API), and SHOULD also be checked
@@ -14057,6 +14137,8 @@ host** (architect, 2026-11-28, for v0.12-T05):
   the one the bullet above takes, and this section's version and example URL move with them. **`box/windows/tests/test-agentspace-files.ps1` MUST be run with
   the change**, and pass, before its pull request is merged: it fails when the two files'
   constants or their functions differ (E0.12-T05-S03).
+- **A moved pin reaches a host that is there too**, at the first start after its next `sync`, an older version as well as a
+  newer one.
 - **A moved pin is not shown working until a new host's first provisioning run reaches `ready`**
   with it, on the installed build that carries it (D103's rule for D100's `windows/amd64` check).
 
@@ -15177,13 +15259,12 @@ keeper's test
   `PerSourcePenaltyExemptList` line both ways, the keyword in the probe's output and not (pin P17);
   the restart rule; and the boot task's removals and the patch check's answers (pin P17).
 - **PowerShell 7's pinned install has no seam** (E0.12-T05-S03, #0273): `install.ps1`'s seam skips
-  step 1, and `bootstrap.ps1` has none. Its test takes `Install-AgentspacePowerShell7` and the
-  helpers it calls, `Invoke-AgentspaceMsiexec` among them, from each script's parse tree alone, never the script, and runs them in a fresh
-  Windows PowerShell 5.1, where both scripts run it on a host, against a stand-in release reached by
-  a `file:` URL in place of the release's base, a stand-in `msiexec` and a stand-in `pwsh.exe`
-  path, with `TMP` and `TEMP` in the case's folder: the pinned version's MSI with the hash given
-  installs, the script's own pinned hash against a stand-in MSI refuses, and a release with no such
-  asset refuses, naming the version and the URL it tried. Taking the function from the parse tree
+  step 1, and `bootstrap.ps1` has none. Its test takes `Install-AgentspacePowerShell7`,
+  `Update-AgentspacePowerShell7` and the helpers they call from each script's parse tree alone, never the script, and runs
+  them in a fresh Windows PowerShell 5.1 and in PowerShell 7, against a stand-in release, a folder of the case's own in
+  place of `C:\Program Files\PowerShell\7`, a registry key of its own under `HKCU`, and its own user as the files' owner,
+  with `TMP` and `TEMP` in the case's folder. `agentspace-tools.ps1`'s two functions are taken in the same way, with a
+  stand-in `msiexec`. Taking the function from the parse tree
   is the second exception, beside `test-agentspace-guard.ps1`'s case 6, to the rule that a test
   runs a script only as a subprocess ([conformance.md, `box/windows/`'s
   tests](conformance.md#boxwindowss-tests)).
@@ -15297,7 +15378,7 @@ operator sends and how it reads the answers; only the live check shows a Windows
 | Tailscale's setup, address and join: every exit code, the hash, the restart, a host joined without the tag or with another beside it, the link printed once and in no file, nothing of Tailscale's output passed on, and DCV stopped before Tailscale is touched and started after | `box/windows` test, E1.15-T01-S10, over a stand-in; live on a `g6.xlarge` with Windows Server 2025 that had joined by hand (2026-12-26), as `agent` and as SYSTEM: `-Check`, `-Address`, `-Install` with nothing to do, and `-Join` on a host that is joined already; as `agent` alone: `-Install` over a stopped service, a disabled one, changed update policies and unattended mode off, each followed by the same address. **By nothing yet:** the download and the installer's run, a join by the script with its link, and a log-out |
 | The `sshd_config` edit: the lines at the top, a block anywhere replaced, every other line byte for byte, no write and no restart when unchanged, a begin line with no end refused with the file unchanged, a failed test keeping both files, and the `PerSourcePenaltyExemptList` line written when the probe's output holds the keyword and not otherwise (pin P17) | `box/windows` test, E0.12-T03-S07 |
 | The restart rule: no restart after a login this boot, with a worker running, or within 15 minutes of the last; a restart otherwise, with no marker; `patch-failed` on a failed result | `box/windows` test, E0.12-T03-S07 |
-| PowerShell 7 from the pinned release: the same three constants and the same function in `install.ps1` and `bootstrap.ps1`, each call under the check that keeps a PowerShell 7 in place, no winget and no newest release; the MSI installed with the hash given, refused with a hash that differs or no such asset, each refusal installing nothing (D103) | `box/windows` test, E0.12-T05-S03; a new host's first provisioning run reaching `ready` with it, live, D103's clean rerun |
+| PowerShell 7 from the pinned release: the same three constants and the same functions in `install.ps1` and `bootstrap.ps1`, no winget and no newest release; the zip refused with a hash that differs, cut, or missing, each refusal installing nothing (D103); a run killed in each step and run again; another version made ready beside one in use, and the pairs that Windows takes at the start (D247) | `box/windows` test, E0.12-T05-S03 and E1.20-T00a-S01, over a stand-in for the start; the start itself, the rights and the MSI's record, live on test hosts, 2026-12-29. **By nothing yet:** a power cut while Windows changes the folders |
 | DCV's check, install, start and stop: the listeners over TCP and UDP and no other, the license, each setting, the restart and the install still to come, the hash before anything opens the package, msiexec's exact arguments and exit codes, the settings before the first start, the wait for Tailscale, a host that has not joined, a server left alone when nothing changed, and the seam set in part refused; the role's policy for the license, on a Windows host alone | `box/windows` test and `agentspace-sync`'s test of the template, E1.15-T01-S06; the real server on a GPU host, live, D207 L5 |
 | The CloudWatch agent's pin: `install.ps1`'s three constants the table of [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets), each matched by its shape first; `bootstrap.ps1` holding none; `box/windows/cloudwatch-agent.json` byte for byte that section's block | `box/windows` test, E1.0-T00-S03 |
 | The agent's step 10 (D121, option A): the script's one call of `Install-AgentspaceCloudWatchAgent` exactly, its 12 arguments (plant `W-CALLARGS`), in `-Only cloudwatch` alone (`W-PLACE`), the function naming no URL, program, path or service of its own (`W-OWNPATH`); a host with none installing (the download from the version-pinned URL, the hash checked before `msiexec`, the exact `msiexec` and ctl calls, the record written, `(installed)`); a hash that differs refusing with no `msiexec` and no ctl, the file removed; left alone when pinned, applied, running and automatic; another version replaced; a record that differs re-applied; a manual start type set to `Automatic`; a stopped service applied again (`W-STOPPED`); `msiexec`'s 3010 an install (`W-3010`) and any other non-zero exit its reason (`W-MSIEXIT`); each failure, the staged config missing and `Set-Service` failing among them, its warning alone on stderr; the two checks after the install (`W-CHECK`); the record written after a success (`W-RECORD-NEVER`) and only after the check passes (`W-RECORD-EARLY`); the new code parsing under Windows PowerShell 5.1 | `box/windows` test, E1.0-T00-S03 |

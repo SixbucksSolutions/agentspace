@@ -1,0 +1,12 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1310,7 +1310,7 @@
+         $ready = Join-Path $parent $readyName
+         $old = Join-Path $parent 'agentspace-old'
+         $wanted = @()
+-        if ($now -cne $Version) { foreach ($path in @($Folder, $old, $ready, $Folder, $old, $Folder)) { $wanted += ('\??\' + $path) } }
++        if ($now -cne $Version) { foreach ($path in @($Folder, $old, $ready, $Folder)) { $wanted += ('\??\' + $path) } }
+ 
+         # Opened to write, since only the object that wrote can flush the key to the disk.
+         $key = (Get-Item -LiteralPath $SessionKey).OpenSubKey('', $true)

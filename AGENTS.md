@@ -657,6 +657,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   PowerShell that remains is the conformance suite, the architect's process tools in `scripts\`
   and a crate's test stand-in, none of them product (D28, D42). The programs are the installed Rust ones, in
   `%USERPROFILE%\.agentspace\bin` ([README, Build and Install it](README.md#build)).
+- **Language servers:** an agent here, a subagent included, MUST use the language server of the language that it works in whenever that adds value (Terry, 2026-12-29: "not only that we have an LSP but in AGENTS note RFC-MUST use it whenever it adds value"). It adds value for finding a definition, every use of a name before it is changed or removed, a type, and the mistakes that it reports after an edit, which MUST be read and not passed over.
+  A text search stays right for plain text, comments and docs, and for what a server does not see, such as a name put together in a string. It holds from #0666's merge, which gives this repository's sessions the servers (D250 K7).
 - **The reasoning:** [docs/decisions.md](docs/decisions.md). A design choice MUST be recorded
   there, numbered, before or with the change that makes it, and a changed decision MUST say what
   replaced it rather than being deleted.
@@ -1025,6 +1027,7 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   for `l4` and `g6e` for `l40s`, `4xlarge` for `xl`, `8xlarge` for `2xl` and `16xlarge` for `4xl`.
 - **Every Windows host MUST have at least 16 vCPUs, 64 GiB of memory and a C: of 100 GiB, with a GPU or without** (Terry, 2026-12-26: "no let's set 64 GB as smallest RAM
   for any Windows instances, GPU or not", then "Let's make the following minimums on Windows"; D206 G4b, E1). So a Windows lease is `xl`, `2xl` or `4xl`, and `xl` when it names no size.
+  **It is replaced by a minimum set by data once #0665 (v1.20) is installed** (Terry, 2026-12-29; D249): 8 vCPUs and 32 GiB without a GPU, 16 and 64 with one, and the smallest size, on every platform, when none is named, said back by `create` before it makes anything.
   **A size there is a minimum, 16 vCPUs and 64 GiB, 32 and 64, or 64 and 128, and `--memory <GiB>` asks for more memory**, or `--class m` or `--class r`, never both (Terry: "tshirt sets CPU count and memory floor"; D206 G4f, D217 M5). `--memory` MUST NOT lower the 64 GiB.
 - **Cents an hour SHOULD NOT outweigh speed or Terry's time** (Terry, 2026-11-30: "We're messing
   around at single digit cents per hour and I'm spending $200/month on claude so I need to
@@ -1050,6 +1053,8 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
     ask for the next size above. One host of that size runs every turn of the release back to back, with no resize between them.
     **Its memory is estimated, then doubled** (Terry, the same day: "if you can do it in 64, ask for 128. If you estimate 256, ask for 512").
     From v1.16's install that MUST be asked by `--memory`, as in `--size 4xl --memory 256`, since a plain Linux `4xl` then has 128 GiB (D221 Z6).
+  - **The memory of every host that agentspace's own development uses, test hosts among them, MUST be estimated from data, and then one size up** (Terry, standing order, 2026-12-29: "as AWS makes mem much cheaper than CPU's, my standing order to YOU as dev is always estimate RAM based on data then +1 size it", and "Time >>> money on instance RAM").
+    The estimate is the highest use measured on such work, the size is the smallest step that holds it, and the next step is what is asked for: 19 GiB used fits 32, so 64 is asked. Terry, the same day: "I see my agent say 'we have never used mor ethan 19 so I picked 32' and feel anxiety". The highest use measured is never the highest there was: our figures are averages of 5 minutes, and read low. With no measurement, the estimate MUST be called one. It is for our own hosts; what a project gets when it names no size is D249's.
   - **A price difference MUST be given to Terry as a percent, not in dollars** (Terry, 2026-12-27: "$ is way less interseting to me than % delta"). **Up to 30% more an hour
     needs no word of his when the one who asks says that it gets work to production faster** (Terry, the same evening: "if they swear they can get stuff to prod faster for <= 30% per hour, fuck it, cook my dude"). **At 50% or more** the request MUST say what it buys and why nothing cheaper does: "It isn't an auto no, but i know I need to explore more when some agent asks for it".
   - **Price MUST NOT decide a turn's size** (Terry, 2026-12-25, on v1.14's lease: "I am more time sensitive than money", 11:11am

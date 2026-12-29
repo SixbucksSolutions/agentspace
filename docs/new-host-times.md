@@ -169,7 +169,8 @@ scripts on bare hosts and the retires ran on real hosts.
 - No fault was planted on a real host: that a difference, a secret or a slow step is found is shown by the tests.
 - No GPU pair has been compared.
 - On Windows a process's own environment, the event logs but PowerShell's, files that Windows holds locked, and the registry
-  but for Winlogon and the services' own variables are not read. The look says so in its output.
+  but for Winlogon and the services' own variables are not read. The look says so in its output. A host that has no
+  `PowerShellCore/Operational`, PowerShell 7's log, has nothing of it read, and its look says that too.
 - Two programs with the same `--help` text and nearly one size, such as two builds of the board's program, MAY pass as one.
 - A tool fetched from the internet that moved between two hosts is told as `Moved`, however far and in whichever direction,
   and what changed inside it is not judged.
