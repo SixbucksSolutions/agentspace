@@ -12234,3 +12234,26 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29:** "please
 - **W7, it is a change of what agentspace owes:** the contract in the user guide says it, and each project's keeper is told, before it is installed.
 - **W8, agentspace MAY change how it reads what a request leaves out.** Terry: "we reserve the right to change interpretation, and you can go -y or -f FULL SEND if you are like SURE". Whoever gives `--yes` or `--force` takes the reading of that day. A caller that needs a certain machine MUST name it, and what a request names is never read as anything else. The contract says so.
 - **W9, `-q` or `--quiet` leaves the line out, and nothing else does.** Terry: "line always shows if and only if -q/--quiet was NOT included in options". It is not a yes (the architect's): with the size or the platform left out and no `--yes`, a quiet request makes no lease and ends with W6's error, which has the line, since an error is never silent.
+
+## D250: every language is linted as strictly as is worth it, and has a language server
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29:** "do we lint our Powershell scripts? if not, add it to RFW for this "release" with the usual ADR level "as aggressive as we can be while all tests adding more value than work to add them"", then "feel free to use multiple linters", "make sure we have a LSP for all languages we use if there is one", and, of a decision of his project Xpired, one "that we should steal about linting all languages". It is Xpired's ADR0001, "Aggressively strict but sane linting and compiler warnings", and K1 to K4 are its rules, taken over.
+
+**What was so that day:** nothing linted our 305 PowerShell files or our 38 Python files, and Rust had Clippy's default rules, run by hand. The architect's counts with the tools as they come, or at their strictest:
+
+| Language | Tool | Finds |
+|---|---|---|
+| PowerShell | PSScriptAnalyzer 1.25.0, its defaults | 6,715, in 27 seconds |
+| Python | Ruff's defaults; pyright's defaults | 1,913; 771 |
+| Rust | Clippy with every pedantic, cargo and restriction rule | 60,927 of 152 rules, 14 seconds |
+| Shell | shellcheck's defaults | 12 |
+
+- **K1, every finished rule is on that adds more value than work, in every language that we use.** We start with all of them on. Each language has a linter, a formatter and, where one exists, a type checker.
+- **K2, the question for a rule is: does it report a real mistake in our code?** One that reports nothing MUST stay on. One that found at least one real mistake SHOULD stay on, with exemptions for the rest. One that reports only what is no mistake SHOULD be turned off.
+- **K3, an exemption MUST say why, beside it, and SHOULD be one line.** Code MUST NOT be made harder to read only to satisfy a rule. A stop for what cannot happen is right, and gets an exemption.
+- **K4, a warning MUST fail the check, a compiler's MUST stop the build.** Versions are pinned, so a new rule comes in a commit of its own.
+- **K5, one command runs them all, `uv run check.py`,** and is run before every push.
+- **K6, a formatter comes in where it is worth it.** Nearly 900 patches, our plants, are cut from the text of our files, and go stale when it is laid out anew. The two stories concerned measure that first.
+- **K7, a language server for every language,** so that a session sees a mistake right after its edit. Claude Code takes one from a plugin alone. It is our own plugin or an official one, never a stranger's.
+- **K8, five stories of #0660:** #0666 the language servers, which starts at once in T00a; then T00b, beside the laptop's #0663, once T00a's stories are merged: #0667 PowerShell, #0668 Python, #0669 Rust, #0670 the rest and the one command. They do not hold up the install of T00a or the laptop. What they change in a program or a script of a host goes out with the install after them.
+- **When to reopen:** when the exemptions are more than the problems that the rules find.

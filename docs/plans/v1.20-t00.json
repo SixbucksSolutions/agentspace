@@ -82,6 +82,186 @@
        ]
       }
      ]
+    },
+    {
+     "name": "E1.20-T00a-S04",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "T00b",
+   "budget_minutes": 240,
+   "stories": [
+    {
+     "name": "E1.20-T00b-S02",
+     "subagents": [
+      {
+       "name": "tool-builder",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "mender-box",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "tool-builder"
+       ]
+      },
+      {
+       "name": "mender-operator",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "tool-builder"
+       ]
+      },
+      {
+       "name": "mender-lease-cli",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "tool-builder"
+       ]
+      },
+      {
+       "name": "mender-scripts",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "tool-builder"
+       ]
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "mender-box",
+        "mender-operator",
+        "mender-lease-cli",
+        "mender-scripts"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.20-T00b-S03",
+     "subagents": [
+      {
+       "name": "tool-builder",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "mender-scripts",
+       "model": "Sonnet",
+       "effort": "high",
+       "after": [
+        "tool-builder"
+       ]
+      },
+      {
+       "name": "mender-live",
+       "model": "Sonnet",
+       "effort": "high",
+       "after": [
+        "tool-builder"
+       ]
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "mender-scripts",
+        "mender-live"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.20-T00b-S04",
+     "subagents": [
+      {
+       "name": "tool-builder",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "mender-operator",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "tool-builder"
+       ]
+      },
+      {
+       "name": "mender-cli",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "tool-builder"
+       ]
+      },
+      {
+       "name": "mender-keeper",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "tool-builder"
+       ]
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "mender-operator",
+        "mender-cli",
+        "mender-keeper"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.20-T00b-S05",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "mender",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer",
+        "mender"
+       ]
+      }
+     ]
     }
    ]
   }
