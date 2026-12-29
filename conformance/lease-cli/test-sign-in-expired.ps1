@@ -389,6 +389,7 @@ function Get-SiChildProblem {
   $alive = $false
   try {
     $child = [Diagnostics.Process]::GetProcessById([int]$parts[0])
+    $null = $child.Handle
     try { $alive = ($child.StartTime.ToFileTimeUtc() -eq [long]$parts[1]) } catch { $alive = $false }
     if ($alive) { try { $child.Kill($true) } catch { } }
   } catch { $alive = $false }

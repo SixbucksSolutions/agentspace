@@ -136,21 +136,7 @@ impl Holder {
     /// Waits until the holder's tree is three deep (cmd, cmd, ping), and gives its descendants'
     /// PIDs with their creation times.
     fn wait_for_tree(&self) -> Vec<(u32, String)> {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            let found = descendants(self.pid());
-            if found.iter().any(|&(_, depth)| depth >= 2) {
-                return found
-                    .into_iter()
-                    .filter_map(|(pid, _)| match WinProcesses.query(pid) {
-                        Query::Running(info) => Some((pid, info.process_started_at)),
-                        _ => None,
-                    })
-                    .collect();
-            }
-            assert!(Instant::now() < deadline, "The stub's tree never grew");
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        wait_for_tree_by_the_stops_rule(self.pid())
     }
 
     fn stop(&self) -> Stopped {
@@ -164,22 +150,6 @@ impl Drop for Holder {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
-}
-
-/// The descendants of `root` by parent PID alone, with their depth, for the tests' own checks.
-fn descendants(root: u32) -> Vec<(u32, usize)> {
-    let list = Windows.processes().unwrap();
-    let mut out: Vec<(u32, usize)> = Vec::new();
-    let mut frontier = vec![(root, 0usize)];
-    while let Some((pid, depth)) = frontier.pop() {
-        for e in list.iter().filter(|e| e.parent == pid && e.pid != root) {
-            if !out.iter().any(|&(p, _)| p == e.pid) {
-                out.push((e.pid, depth + 1));
-                frontier.push((e.pid, depth + 1));
-            }
-        }
-    }
-    out
 }
 
 /// Whether the process that ran at `pid` and was created at `at` still runs.

@@ -251,6 +251,7 @@ function New-GuardStandIn([switch]$Stay, [switch]$Record, [switch]$Missing, [swi
       $selfLines = @('# Writes the PID and the creation time of this process''s parent, the stand-in that started it. See test-unmet-keeper-guard.ps1.',
         '$me = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$PID" -Property ProcessId,ParentProcessId',
         '$up = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($me.ParentProcessId)" -Property ProcessId,CreationDate',
+        'if ($up.CreationDate -gt (Get-Process -Id $PID).StartTime) { exit 1 }',
         '$line = ''{0} {1}'' -f $up.ProcessId, $up.CreationDate.ToUniversalTime().ToString(''yyyy-MM-ddTHH:mm:ss.fffffffZ'', [Globalization.CultureInfo]::InvariantCulture)',
         '[Console]::Out.WriteLine($line)')
       [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path $selfScript), (($selfLines -join "`r`n") + "`r`n"))

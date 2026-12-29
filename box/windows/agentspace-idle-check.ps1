@@ -154,7 +154,7 @@ function Get-AgentspaceSessions {
             $found.Unreadable += 'the Session Manager sessions could not be listed'
         }
         try {
-            $worker.Children = @(Get-CimInstance -ClassName Win32_Process -Filter ('ParentProcessId=' + $process.Id) -ErrorAction Stop | ForEach-Object { [string]$_.Name })
+            $worker.Children = @(Get-CimInstance -ClassName Win32_Process -Filter ('ParentProcessId=' + $process.Id) -ErrorAction Stop | Where-Object { $null -eq $_.CreationDate -or $_.CreationDate -ge $process.StartTime } | ForEach-Object { [string]$_.Name })
         } catch {
             $found.Unreadable += 'a Session Manager worker''s programs could not be listed'
         }

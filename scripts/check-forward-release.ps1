@@ -228,7 +228,8 @@ function Stop-Handle($H) {
     try {
       $proc = Get-Process -Id $id -ErrorAction Stop
       # Only the process that was in the tree: a reused pid has another start time.
-      if ([Math]::Abs(($proc.StartTime - $H.Tree[$id]).TotalSeconds) -lt 2) { $proc.Kill() }
+      $null = $proc.Handle
+      if ([Math]::Abs(($proc.StartTime - $H.Tree[$id]).TotalMilliseconds) -lt 1) { $proc.Kill() }
     }
     catch { }
   }

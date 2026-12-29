@@ -149,6 +149,7 @@ function Get-NtChildState {
   $running = $false
   try {
     $child = [Diagnostics.Process]::GetProcessById([int]$parts[0])
+    $null = $child.Handle
     try { $running = ($child.StartTime.ToFileTimeUtc() -eq [long]$parts[1] -and -not $child.HasExited) } catch { $running = $false }
     if ($running -and $End) { try { $child.Kill($true) } catch { } }
   } catch { $running = $false }

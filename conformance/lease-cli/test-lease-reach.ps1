@@ -196,6 +196,7 @@ function Get-RhChildProblem($Lab, [string]$Tag) {
   $alive = $false
   try {
     $child = [Diagnostics.Process]::GetProcessById($childId)
+    $null = $child.Handle
     try { $alive = ($child.StartTime.ToFileTimeUtc() -eq $childStart) } catch { $alive = $false }
     if ($alive) { try { $child.Kill($true) } catch { } }
   } catch { $alive = $false }
