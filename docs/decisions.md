@@ -12220,3 +12220,12 @@ story of #0660's turn T00a (D247), with a dev lead of its own.
 - **V4, nothing else in AWS changes,** the tag `project` among it. When a project can have several hosts (#0615, v1.23) this way is looked at again.
 - **V5, a pending lease names its host too** (the architect's, on dev lead 3's find): with no `ready` lease that says it, the newest live `pending` one of the host's project and platform does. A host that is being made would else show another name for minutes, and for good if its set-up fails. This changes D210 Y9.
 - **V6, the words are `agentspace lease create --for <project>` and a `--label` that takes a ticket with a word behind it,** `0660-win-11`, kept as `#0660-win-11`. Terry, 2026-12-29: "yeah it should inherit keyword for project used in CLI lease". Once a lease holds either, no build before this one MAY be installed.
+
+## D249: the smallest Windows host is set by data
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29:** "please set minimums for vCPU and memory on Windows hosts to what you recommend based on authoritative best practices. I may be low OR high on those -- my gut feel is less valuable than a data driven decision". His 16 vCPUs and 64 GiB (D206 G4b) hold until #0665, folded into v1.20 (#0641), is installed.
+
+- **W1, without a GPU the minimum is 8 vCPUs and 32 GiB,** `l`, `m8a.2xlarge`. It is twice what Microsoft recommends for one developer with Visual Studio's build tools (4 cores, 16 GB). Our 230 Windows hosts of 14 days never had more than 19 GiB committed, and at the 95th percentile used 8.3 of 16 cores at most, both in the heaviest test runs.
+- **W2, with a GPU it stays at 16 vCPUs and 64 GiB,** `xl`. Epic recommends 32 GB for Unreal Engine 5.9 and calls 12 to 16 cores a practical baseline for local compiling. A `g6` or `g6e` vCPU is half a core, so `xl` has 8 cores there.
+- **W3, a lease that names no size stays `xl`** on Windows: a minimum is what MAY be asked for, and time counts far more than money.
+- **W4, W1 is measured before it is built in:** `l` beside `xl`, a set-up and four builds at once. No source covers several agents on one host, memory was read at 5-minute periods, and nearly all of our hours were tests and not a project's work.
