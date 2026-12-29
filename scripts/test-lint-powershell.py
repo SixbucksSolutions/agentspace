@@ -115,7 +115,6 @@ PLANTS: dict[str, tuple[str, str, list[tuple[int, str]]]] = {
     "letters without a mark": ("a/letters.ps1", "# Zürich\n1\n", [(1, "PSUseBOMForUnicodeEncodedFile")]),
     "a command's name taken": ("a/taken-name.ps1", "function Get-Alias { 1 }\n", [(1, "PSAvoidOverwritingBuiltInCmdlets")]),
     "a plain secret": ("a/plain.ps1", "ConvertTo-SecureString 'x' -AsPlainText -Force\n", [(1, "PSAvoidUsingConvertToSecureStringWithPlainText")]),
-    "an operator's case": ("a/case.ps1", "Get-Process | Where-Object Id -EQ 1\n1 -EQ 1\n", [(2, "PSUseCorrectCasing")]),
     "an alias": ("a/alias.ps1", "gci\n", [(1, "PSAvoidUsingCmdletAliases")]),
     "$null on the right": ("a/right.ps1", "$a = @(1)\nif ($a -eq $null) { 1 }\n", [(2, "PSPossibleIncorrectComparisonWithNull")]),
     "Invoke-Expression": ("a/expression.ps1", "Invoke-Expression '1'\n", [(1, "PSAvoidUsingInvokeExpression")]),

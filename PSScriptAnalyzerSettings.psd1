@@ -29,6 +29,7 @@
     'PSUseConsistentParametersKind'                 # Taste: `function F([string]$x)` against a param block.
     'PSUseConsistentWhitespace'                     # Layout, and no formatter is used.
     'PSUseConstrainedLanguageMode'                  # For a machine that runs PowerShell locked down. None of ours does.
+    'PSUseCorrectCasing'                            # It crashes the linter by chance, on 35 of 310 files on Windows, and finds only -eq for -EQ.
     'PSUseLiteralInitializerForHashtable'           # All that it finds need a table that knows upper from lower case.
     'PSUseShouldProcessForStateChangingFunctions'   # For cmdlets that a person runs with -WhatIf. Ours are inner functions.
     'PSUseSingularNouns'                            # Names.
@@ -47,7 +48,6 @@
     PSUseCompatibleTypes = @{ Enable = $false }
     PSUseCompatibleSyntax = @{ Enable = $true; TargetVersions = @('7.0') }
     PSUseConsistentParameterSetName = @{ Enable = $true }
-    PSUseCorrectCasing = @{ Enable = $true }
     PSUseSingleValueFromPipelineParameter = @{ Enable = $true }
   }
 }
