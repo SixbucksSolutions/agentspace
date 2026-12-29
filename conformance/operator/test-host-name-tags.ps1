@@ -7,7 +7,9 @@
 # ready makes one after it. A call that fails is one warning and, in a run, one log line, and fails nothing. What the host is for is
 # the label of the newest live `ready` lease on it that has one, and with none its number. From #0664 the name says for whom the
 # host is: the `for` of the newest live `ready` lease on it that has one, and with none its own project; `for` and `label` are each
-# picked on their own. A lease state file that cannot be read, or is not valid, leaves the `Name` as it is.
+# picked on their own. With no live `ready` lease on the host at all, the newest live `pending` one's are used, by the same rules,
+# which replaces D210 Y9's "a pending lease's label MUST NOT be used". A lease state file that cannot be read, or is not valid,
+# leaves the `Name` as it is.
 #
 # What it does: each case makes its own throwaway home (the harness's, with a throwaway CA) and the stand-ins of
 # host-provision-common.ps1, runs one `deploy` or `provision`, and reads the calls the stand-ins logged, in order, with stderr, the exit
@@ -39,12 +41,16 @@
 # - fr7-pending-for, fr8-expired-for, fr9-released-for: the for of a lease in that state is used.
 # - fr13-other-platform-for, fr14-other-project-for: the for of a lease on another host is used.
 # - fr2-not-in-record: the record that is written back has no for.
+# And of a pending lease (D248 V5):
+# - lb23-no-pending-name: a pending lease names no host, though no ready lease holds it.
+# - lb24-pending-per-member: a pending lease's member is used when no ready lease has that member, though ready leases hold the host.
 #
 # The cases, by -Case: updated, created, second, unlisted, region, refused, expired (a person's deploy); placed, none, quick, run-refused
 # (a provisioning run); and of labels, label-ticket, label-keyword, label-newest, label-unlisted, label-pending, label-expired,
-# label-released, label-platform, label-project, label-text, label-member, label-folder, label-locked (a person's deploy), label-placed,
+# label-released, label-platform, label-project, label-pending-beside-ready,
+# label-pending-newest, label-pending-expired, label-pending-elsewhere, label-text, label-member, label-folder, label-locked (a person's deploy), label-placed,
 # label-older, label-quick (a provisioning run); and of for, for-deploy, for-both, for-newest, for-apart, for-unlisted,
-# for-pending, for-expired, for-released, for-platform, for-project (a person's deploy), for-placed, for-older, for-quick (a
+# for-pending, for-pending-alone, for-expired, for-released, for-platform, for-project (a person's deploy), for-placed, for-older, for-quick (a
 # provisioning run). A run's own lease state file that is not valid is
 # test-unmet-host-provision-size.ps1's: such a run ends before it names anything. A host whose record is gone when a run names it is test-unmet-host-provision-success.ps1's.
 #
@@ -244,8 +250,18 @@ $labelForms = @(
     Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, lb10-oldest-label, lb16-number-over-label' }
   @{ Key = 'unlisted'; Say = 'a deploy of a host with no project list, and so no number, names it by its ready lease''s label'
     Leases = { @((New-HnLease $firstLease 'ready' '#0586')) }; NoList = $true; Number = 0; Label = '#0586'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing' }
-  @{ Key = 'pending'; Say = 'a deploy names a host whose one lease with a label is pending by its number'
-    Leases = { @((New-HnLease $firstLease 'pending' 'architect')) }; Plants = 'plants nt3-deploy-unnamed, lb11-pending-label' }
+  @{ Key = 'pending'; Say = 'a deploy of a host that no ready lease holds, whose one lease with a label is pending, names it by that label'
+    Leases = { @((New-HnLease $firstLease 'pending' 'architect')) }; Label = 'architect'; Plants = 'plants nt3-deploy-unnamed, lb23-no-pending-name' }
+  @{ Key = 'pending-beside-ready'; Say = 'a deploy of a host that a ready lease with no label holds names it by its number, though a pending lease with a label waits'
+    Leases = { @((New-HnLease $secondLease 'ready' -CreatedAt $early), (New-HnLease $firstLease 'pending' 'architect')) }; Plants = 'plants nt3-deploy-unnamed, lb11-pending-label, lb24-pending-per-member' }
+  @{ Key = 'pending-newest'; Say = 'of three pending leases on a host that no ready lease holds, a deploy takes the label of the newest that has one, though an older one with a label stands after it in the file and the newest of all has none'
+    Leases = { @((New-HnLease $other 'pending' -CreatedAt $late), (New-HnLease $firstLease 'pending' 'newer'), (New-HnLease $secondLease 'pending' 'older' -CreatedAt $early)) }; Label = 'newer'
+    Plants = 'plants nt3-deploy-unnamed, lb23-no-pending-name' }
+  @{ Key = 'pending-expired'; Say = 'a deploy of a host whose one ready lease has expired names it by the label of its pending lease, and not by the expired one''s'
+    Leases = { @((New-HnLease $secondLease 'ready' 'older' -CreatedAt $early -Expired), (New-HnLease $firstLease 'pending' 'architect')) }; Label = 'architect'
+    Plants = 'plants nt3-deploy-unnamed, lb12-expired-label, lb23-no-pending-name' }
+  @{ Key = 'pending-elsewhere'; Say = 'a deploy of a host that no ready lease holds takes no label of a pending lease on another platform or of another project: the host has its number'
+    Leases = { @((New-HnLease $firstLease 'pending' 'architect' -Platform 'linux/amd64'), (New-HnLease $secondLease 'pending' 'architect' -Project 'other')) }; Plants = 'plants nt3-deploy-unnamed' }
   @{ Key = 'expired'; Say = 'a deploy names a host whose one lease with a label has expired by its number'
     Leases = { @((New-HnLease $firstLease 'ready' 'architect' -Expired)) }; Plants = 'plants nt3-deploy-unnamed, lb12-expired-label' }
   @{ Key = 'released'; Say = 'a deploy names a host whose one lease with a label is released, before its expires_at, by its number'
@@ -275,7 +291,9 @@ $labelForms = @(
   @{ Case = 'for-unlisted'; Say = 'a deploy of a host with no project list and no label, whose ready lease has a for, sets the tag agentspace alone and leaves the Name as it is'
     Leases = { @((New-HnLease $firstLease 'ready' -For 'alpha')) }; NoList = $true; Number = 0; For = 'alpha'; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing' }
   @{ Case = 'for-pending'; Say = 'a deploy of a host that a ready lease with no for holds names it for its own project, though a pending lease with a for waits'
-    Leases = { @((New-HnLease $secondLease 'ready' -CreatedAt $early), (New-HnLease $firstLease 'pending' -For 'alpha')) }; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, fr7-pending-for' }
+    Leases = { @((New-HnLease $secondLease 'ready' -CreatedAt $early), (New-HnLease $firstLease 'pending' -For 'alpha')) }; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, fr7-pending-for, lb24-pending-per-member' }
+  @{ Case = 'for-pending-alone'; Say = 'a deploy of a host that no ready lease holds names it for the for of its pending lease, by that lease''s label'
+    Leases = { @((New-HnLease $firstLease 'pending' '#0660-win-11' -For 'alpha')) }; For = 'alpha'; Label = '#0660-win-11'; Plants = 'plants nt3-deploy-unnamed, fr4-name-ignores-for, lb23-no-pending-name' }
   @{ Case = 'for-expired'; Say = 'a deploy names a host whose one lease with a for has expired for its own project'
     Leases = { @((New-HnLease $firstLease 'ready' -For 'alpha' -Expired)) }; Plants = 'plants nt3-deploy-unnamed, fr8-expired-for' }
   @{ Case = 'for-released'; Say = 'a deploy names a host whose one lease with a for is released, before its expires_at, for its own project'
@@ -456,12 +474,12 @@ if (Get-Selected 'run-refused') {
 }
 # ---- A label, in a provisioning run (D210 Y9) --------------------------------------------------------------------------
 $runForms = @(
-  @{ Key = 'placed'; Say = 'a provisioning run that places a lease with the label #0586 names the host by its number after its deploy, while the lease is pending, and by the ticket as its last call of all'
-    Leases = { @((New-HnLease $firstLease 'pending' '#0586')) }; Labels = @('', '#0586'); Plants = 'plants nt2-run-unnamed, nt3-deploy-unnamed, lb11-pending-label, lb16-number-over-label' }
+  @{ Key = 'placed'; Say = 'a provisioning run that places a lease with the label #0586, on a host that no ready lease holds, names the host by that ticket after its deploy, while the lease is pending, and again as its last call of all'
+    Leases = { @((New-HnLease $firstLease 'pending' '#0586')) }; Labels = @('#0586'); Plants = 'plants nt2-run-unnamed, nt3-deploy-unnamed, lb16-number-over-label, lb23-no-pending-name' }
   @{ Key = 'older'; Say = 'a provisioning run that places a lease with no label, on a host that an older ready lease with one holds, names the host by that label both times'
     Leases = { @((New-HnLease $secondLease 'ready' 'architect' -CreatedAt $early -Soon), (New-HnLease $firstLease 'pending')) }; Labels = @('architect'); Plants = 'plants nt2-run-unnamed, nt3-deploy-unnamed, lb16-number-over-label' }
-  @{ Case = 'for-placed'; Say = 'a provisioning run that places a lease with for alpha names the host for its own project after its deploy, while the lease is pending, and for alpha as its last call of all, and keeps the for in the record'
-    Leases = { @((New-HnLease $firstLease 'pending' -For 'alpha')) }; Fors = @('', 'alpha'); Plants = 'plants nt2-run-unnamed, nt3-deploy-unnamed, fr2-not-in-record, fr4-name-ignores-for, fr7-pending-for' }
+  @{ Case = 'for-placed'; Say = 'a provisioning run that places a lease with for alpha, on a host that no ready lease holds, names the host for alpha after its deploy, while the lease is pending, and again as its last call of all, and keeps the for in the record'
+    Leases = { @((New-HnLease $firstLease 'pending' -For 'alpha')) }; Fors = @('alpha'); Plants = 'plants nt2-run-unnamed, nt3-deploy-unnamed, fr2-not-in-record, fr4-name-ignores-for, lb23-no-pending-name' }
   @{ Case = 'for-older'; Say = 'a provisioning run that places a lease with no for, on a host that an older ready lease with one holds, names the host for it both times'
     Leases = { @((New-HnLease $secondLease 'ready' -For 'alpha' -CreatedAt $early -Soon), (New-HnLease $firstLease 'pending')) }; Fors = @('alpha'); Plants = 'plants nt2-run-unnamed, nt3-deploy-unnamed, fr2-not-in-record, fr4-name-ignores-for, fr6-for-with-the-label' }
 )

@@ -7405,10 +7405,11 @@ result line.**
 | `label-ticket`, `label-keyword` | A `deploy` names the host by its ready lease's label |
 | `label-newest` | Of three ready leases, the newest that has a label, whatever the file's order |
 | `label-unlisted` | A host with no number takes the label |
-| `label-pending`, `label-expired`, `label-released`, `label-platform`, `label-project` | A label that MUST NOT be used: the host has its number |
+| `label-expired`, `label-released`, `label-platform`, `label-project` | A label that MUST NOT be used: the host has its number |
+| `label-pending`, `label-pending-beside-ready` | From v1.20 (D248): a `pending` lease's label names a host that no `ready` lease holds, and not one that a `ready` lease holds |
 | `label-text`, `label-member`, `label-folder` | A lease state file that is not JSON, that is not valid for one label, and that is a folder: the tag `agentspace` alone, and no `Name` |
 | `label-locked` | Another program holds `leases.lock`: the label all the same, with no wait. The call MUST come within 25 seconds of the one before it |
-| `label-placed` | A run that places a lease with a label: the number after its deploy, while the lease is `pending`, and the label as its last call |
+| `label-placed` | A run that places a lease with a label: that label after its deploy, while the lease is `pending` and no `ready` one holds the host (from v1.20, D248; the number before that), and as its last call |
 | `label-older` | A run that places a lease with none, beside an older one with a label: that label both times |
 | `label-quick` | A quick start: one call, by the new lease's label and not the older one's |
 
@@ -7428,8 +7429,8 @@ lanes' results, so each MAY be read in either.
 | `lb8-renew-drops` | `renew` writes the record back without it | 1: `LB93` | None |
 | `lb9-help-no-label` | `create`'s help has no `--label` rows | 1: `LB84`. 9 of `test-help.ps1`: the 8 that compare `create`'s help, and the `--label` rows | None |
 | `lb10-oldest-label` | The oldest label names the host | 3: `LB102` to `LB104` | 2: `label-newest`, `label-quick` |
-| `lb11-pending-label` | A `pending` lease's label is used | 1: `LB105` | 2: `label-pending`, `label-placed` |
-| `lb12-expired-label` | An expired lease's label is used | 1: `LB106` | 1: `label-expired` |
+| `lb11-pending-label` | A `pending` lease's label is used beside a `ready` one | 1: `LB105` | 1: `label-pending-beside-ready` |
+| `lb12-expired-label` | An expired lease's label is used | 1: `LB106` | 2: `label-expired`, `label-pending-expired` |
 | `lb13-released-label` | A released lease's label is used | 1: `LB107` | 1: `label-released` |
 | `lb14-other-platform-label` | Another platform's label is used | 1: `LB109` | 1: `label-platform` |
 | `lb15-other-project-label` | Another project's label is used | 1: `LB110` | 1: `label-project` |
@@ -8762,7 +8763,7 @@ says. **A build older than this story's fails most of the results below, and a v
 |---|---|---|
 | `conformance/lease-cli/test-for.ps1`, new | 117 results, `FR1` to `FR117`: its header lists the ranges. `FR70` to `FR82` are 1 SKIPPED result when no CA could be made | [lease-api.md, For](lease-api.md#for); [operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console) |
 | `conformance/lease-cli/test-label.ps1` | The new message and help rows; 41 results more, `LB113` to `LB153`, a ticket with a word behind it, refused and kept. 153 in all | [lease-api.md, Label](lease-api.md#label) |
-| `conformance/operator/test-host-name-tags.ps1` | 13 results more, `for-<case>`: 10 of a person's `deploy` and 3 of a provisioning run. 40 in all | [operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console) |
+| `conformance/operator/test-host-name-tags.ps1` | 13 results more, `for-<case>`: 10 of a person's `deploy` and 3 of a provisioning run. A `pending` lease names a host that no `ready` lease holds (D248 V5): `label-pending` and `label-placed`, and `for-placed`, expect that, and 5 results are new, `label-pending-beside-ready`, `-newest`, `-expired`, `-elsewhere` and `for-pending-alone`. 45 in all | [operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console) |
 | `conformance/console-name-common.ps1` | The name and the call take `-For`, which stands in place of the project. The form is still written once | The same |
 | `conformance/lease-cli/test-help.ps1` | One result more, the `--for` rows; six usage lines. 45 in all | [lease-api.md, `create`](lease-api.md#agentspace-lease-create) |
 | `conformance/lease-cli/test-v3-compatible.ps1` | Three results more: a usage error and an `invalid_value` that name `for`, and a document that holds it, pass v3's schema alone. 72 in all | [lease-api.md, Schemas](lease-api.md#schemas) |
@@ -8779,10 +8780,10 @@ result's name gives the plants it certainly fails on. `lb1` to `lb7`, `lb9` to `
 | `fr1-not-in-document` | No document has `for` | `FR48` to `FR67`, `FR70` to `FR80`, `FR82` to `FR85`, `FR88`, `FR92`, `FR99` to `FR102`, `FR105`, `FR109`, `FR116`, `FR117`. 1 of `test-v3-compatible.ps1` | None |
 | `fr2-not-in-record` | The record has no `for` | The same results of `test-for.ps1` as `fr1` | `for-placed`, `for-older`, `for-quick` |
 | `fr3-renew-drops` | `renew` drops `for` | `FR78` | None |
-| `fr4-name-ignores-for` | The name has the host's own project | `FR84`, `FR85`, `FR87` to `FR92`, `FR99`, `FR101`, `FR102`, `FR104` to `FR109`, `FR116` | `for-deploy`, `for-both`, `for-newest`, `for-apart`, `for-placed`, `for-older`, `for-quick` |
+| `fr4-name-ignores-for` | The name has the host's own project | `FR84`, `FR85`, `FR87` to `FR92`, `FR99`, `FR101`, `FR102`, `FR104` to `FR109`, `FR116` | `for-deploy`, `for-both`, `for-newest`, `for-apart`, `for-pending-alone`, `for-placed`, `for-older`, `for-quick` |
 | `fr5-oldest-for` | The oldest `for` wins | `FR88` to `FR90`, `FR105` to `FR107` | `for-newest`, `for-quick` |
 | `fr6-for-with-the-label` | `for` is taken only from the lease that gave the label | `FR91`, `FR92`, `FR108`, `FR109` | `for-deploy`, `for-apart`, `for-older` |
-| `fr7-pending-for` | A `pending` lease's `for` is used beside a `ready` one | `FR93`, `FR110` | `for-pending`, `for-placed` |
+| `fr7-pending-for` | A `pending` lease's `for` is used beside a `ready` one | `FR93`, `FR110` | `for-pending` |
 | `fr8-expired-for` | An expired lease's `for` is used | `FR94`, `FR111` | `for-expired` |
 | `fr9-released-for` | A released lease's `for` is used | `FR95`, `FR112` | `for-released` |
 | `fr10-for-looked-up` | The project check is applied to `for` | `FR48` to `FR56`, `FR58` to `FR67`, `FR70` to `FR80`, `FR82` to `FR85`, `FR88`, `FR92`, `FR99` to `FR102`, `FR105`, `FR109`, `FR116`, `FR117` | None |
@@ -8795,6 +8796,8 @@ result's name gives the plants it certainly fails on. `lb1` to `lb7`, `lb9` to `
 | `lb20-word-ticket-not-padded` | A ticket before a word is not padded | `LB137`, `LB138`, `LB142`, `LB145` | None |
 | `lb21-word-lowercased` | The word is lowercased | `LB138`, `LB143` | None |
 | `lb22-word-first-anything` | The word need not start with a letter | `LB115` to `LB118` | None |
+| `lb23-no-pending-name` | A `pending` lease names no host | None | `label-pending`, `label-pending-newest`, `label-pending-expired`, `for-pending-alone`, `label-placed`, `for-placed` |
+| `lb24-pending-per-member` | A `pending` lease's member is used when no `ready` lease has that member | None | `label-pending-beside-ready`, `for-pending` |
 
 **New results name older plants too:** `lb6` and `lb7` also `LB135` to `LB153`, `lb8` also `LB150`, and `lb16` also `LB153`,
 `for-both` and `for-apart`.

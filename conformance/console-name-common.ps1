@@ -9,7 +9,8 @@
 # host's own project. What it is for is the label of the newest live `ready` lease on it that has one, a ticket, alone or with a
 # word behind it, or a keyword, as its record holds it, and with none host-<nnn>: <nnn> is the platform's number in the project
 # list's entry, from 001, as the project's stable alias has it. A host with neither a label nor a number gets the second tag
-# alone, whatever its `for`. Which lease's `for` and label they are, is the caller's to say: nothing here reads a lease.
+# alone, whatever its `for`. With no live `ready` lease on the host at all, the newest live `pending` one's `for` and label are
+# used in the same way. Which lease's `for` and label they are, is the caller's to say: nothing here reads a lease.
 #
 # - **Every case that compares the call or the name MUST take what it expects from here**, and MUST NOT write the form itself, so
 #   that the form is written once in the suite, and never taken from the program under test.

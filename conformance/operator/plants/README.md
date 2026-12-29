@@ -1117,7 +1117,7 @@ that has one. Its plants of that rule are `patches/lb10.patch` to `lb18.patch`; 
 | Plant | Tag | File, under `crates/` | The fault | Tests that fail under it on `linux/arm64` |
 |---|---|---|---|---|
 | lb10 | `lb10-oldest-label` | `agentspace-driver-ec2/src/console_name.rs` | The oldest live `ready` lease's label names the host | `a_ready_create_names_its_host_by_the_label`, `the_newest_ready_lease_with_a_label_names_the_host` and 1 more |
-| lb11 | `lb11-pending-label` | The same | A `pending` lease's label is used | `a_pending_leases_label_is_not_used` |
+| lb11 | `lb11-pending-label` | The same | A `pending` lease's label is used beside a `ready` one | `a_pending_leases_label_is_not_used` |
 | lb12 | `lb12-expired-label` | The same | An expired lease's label is used | `an_expired_leases_label_is_not_used` |
 | lb13 | `lb13-released-label` | The same | A released lease's label is used | `a_released_leases_label_is_not_used` |
 | lb14 | `lb14-other-platform-label` | The same | The label of a lease on another of the project's platforms is used | `another_platforms_label_is_not_used` |
@@ -1694,6 +1694,14 @@ that has one. Its plants of that rule are `patches/fr4.patch` to `fr9.patch`, `f
 | fr9 | `fr9-released-for` | The same | A released lease's `for` is used |
 | fr13 | `fr13-other-platform-for` | The same | The `for` of a lease on another of the project's platforms is used |
 | fr14 | `fr14-other-project-for` | The same | The `for` of another project's lease on the platform is used |
+
+**Of a `pending` lease** (D248 V5): while no `ready` lease holds a host, the newest `pending` one names it. `patches/lb23.patch`
+and `lb24.patch` are that rule's, and are about `for` and the label alike.
+
+| Plant | Tag | File, under `crates/` | The fault |
+|---|---|---|---|
+| lb23 | `lb23-no-pending-name` | `agentspace-driver-ec2/src/console_name.rs` | A `pending` lease names no host |
+| lb24 | `lb24-pending-per-member` | The same | A `pending` lease's member is used when no `ready` lease has that member, though `ready` leases hold the host |
 
 ## Retired by #0308
 
