@@ -115,7 +115,7 @@ class Lint(unittest.TestCase):
         self.assertFalse(right(said), f"The loosened check gives the same:\n{said[1]}")
 
     def test_a_clean_workspace_passes_with_an_unwrap_in_its_test(self):
-        self.assert_check(0, "(?m)^Clean$", loosened=('if programs else ["--all-targets"]', 'if programs else ["--all-targets", "--", "-W", "clippy::unwrap_used"]'))
+        self.assert_check(0, "(?m)^Clean$", loosened=("if kind == PROGRAM else []", "if kind != DOCS else []"))
 
     def test_an_unwrap_in_a_program_fails_and_is_said_once(self):
         # Its line in Cargo.toml says `allow`: so this also shows that the rules of PROGRAMS win over it.
@@ -134,7 +134,7 @@ class Lint(unittest.TestCase):
 
     def test_an_exemption_without_a_reason_fails_in_a_test_too(self):
         self.write("crates/tiny/tests/half.rs", TEST + "\n#[allow(dead_code)]\nconst UNREAD: u32 = 1;\n")
-        self.assert_check(1, "tests/half.rs:", "1 clippy::allow_attributes_without_reason", loosened=("for programs in (True, False)", "for programs in (True,)"))
+        self.assert_check(1, "tests/half.rs:", "1 clippy::allow_attributes_without_reason", loosened=("for kind in RUNS]", "for kind in (PROGRAM,)]"))
 
     def test_an_exemption_with_its_reason_passes_and_one_that_is_needed_no_more_fails(self):
         expect = '\n#[expect(clippy::unwrap_used, reason = "The caller has halved it before")]' + UNWRAP
@@ -151,13 +151,13 @@ class Lint(unittest.TestCase):
         self.write("crates/tiny/src/lib.rs", LIB.replace("Option<u32>", "Option<u64>"))
         self.assert_check(1, "1 E0308", loosened=('not in ("warning", "error")', 'not in ("warning",)'))
 
-    def test_a_file_laid_out_otherwise_fails(self):
-        self.write("crates/tiny/tests/half.rs", TEST.replace("    assert", "  assert"))
-        self.assert_check(1, "tests/half.rs is not laid out", loosened=("[pool.submit(layout, cargo, root), ", "["))
+    def test_a_link_of_the_documentation_that_leads_nowhere_fails(self):
+        self.write("crates/tiny/src/lib.rs", LIB.replace("Half of `n`", "[`whole`] of `n`"))
+        self.assert_check(1, "1 rustdoc::broken_intra_doc_links", loosened=("for kind in RUNS]", "for kind in (PROGRAM, EVERYTHING)]"))
 
     def test_a_crate_that_does_not_take_the_rules_fails(self):
         self.write("crates/tiny/Cargo.toml", MANIFEST)
-        self.assert_check(1, "crates/tiny/Cargo.toml MUST have", loosened=(', pool.submit(without_rules, cargo, root)', ""))
+        self.assert_check(1, "crates/tiny/Cargo.toml MUST have", loosened=("[pool.submit(without_rules, cargo, root), ", "["))
 
     def test_a_warning_of_cargo_itself_fails(self):
         self.write("crates/tiny/Cargo.toml", MANIFEST + "colour = 1\n" + LINTS)
@@ -165,7 +165,7 @@ class Lint(unittest.TestCase):
 
     def test_a_cargo_that_cannot_run_is_no_pass_and_no_find(self):
         self.stand_in("cargo", "echo planted-words >&2; exit 9")
-        self.assert_check(2, "cargo fmt, exit 9: planted-words", without=["Clean"], loosened=("return 2 if failed else 0", "return 0"))
+        self.assert_check(2, "cargo metadata, exit 9: planted-words", without=["Clean"], loosened=("return 2 if failed else 0", "return 0"))
 
     def test_a_target_that_is_not_here_is_no_pass(self):
         self.stand_in("rustup", "true")
@@ -189,7 +189,7 @@ class Lint(unittest.TestCase):
 
     def test_a_clippy_that_says_nothing_is_no_pass(self):
         real = shutil.which("cargo")
-        self.stand_in("cargo", f'if [ "$1" = clippy ]; then exit 0; fi; exec {real} "$@"')
+        self.stand_in("cargo", f'if [ "$1" = clippy ] || [ "$1" = doc ]; then exit 0; fi; exec {real} "$@"')
         self.assert_check(2, without=["Clean"], loosened=("    if blind:", "    if False:"))
 
     def test_an_allow_for_a_whole_file_of_a_program_fails(self):

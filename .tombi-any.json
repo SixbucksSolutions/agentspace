@@ -1,0 +1,6 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Any table. tombi.toml says where it is used, and why.",
+    "type": "object",
+    "additionalProperties": true
+}

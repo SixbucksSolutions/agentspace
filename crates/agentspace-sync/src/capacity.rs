@@ -12,7 +12,7 @@
 //!     instance."
 //!   - The Auto Scaling guide
 //!     (<https://docs.aws.amazon.com/autoscaling/ec2/userguide/ts-as-capacity.html>): "We currently do
-//!     not have sufficient <instance type> capacity in the Availability Zone you requested (<requested
+//!     not have sufficient \<instance type> capacity in the Availability Zone you requested (\<requested
 //!     Availability Zone>). Our system will be working on provisioning additional capacity. ..."
 //!   - Met on 2026-12-26 (#0565): `InsufficientInstanceCapacity` "when calling the StartInstances
 //!     operation (reached max retries: 2): Insufficient capacity".

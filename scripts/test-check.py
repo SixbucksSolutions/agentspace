@@ -63,7 +63,7 @@ ExecStart=/usr/local/bin/one
 TimeoutStartSec=20min
 """
 SCHEMA = '{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "required": ["a"]}'
-TOMBI_SETTINGS = {"tombi.toml": (ROOT / "tombi.toml").read_text(encoding="utf-8")}
+TOMBI_SETTINGS = {name: (ROOT / name).read_text(encoding="utf-8") for name in ("tombi.toml", ".tombi-any.json")}
 
 # For each entry its plants: the files of a clean tree, the file that is changed and what it then holds, and what the check
 # MUST say.
@@ -178,6 +178,7 @@ WHOLE = {
         "diff --git a/LICENSE b/LICENSE\n--- a/LICENSE\n+++ b/LICENSE\n@@ -1 +1 @@\n-No such line\n+One\n",
         "STALE conformance/keeper/plants/patches/planted.patch",
     ),
+    "rust lint": ("crates/agentspace-board/src/lib.rs", "", "\nfn planted() {}\n", "function `planted` is never used"),
     "ends by number": ("scripts/planted.ps1", "", f"{END} -Id 5\n", "without -InputObject"),
     # Each of its tests that starts from a clean copy then ends at once.
     "aws sign-in age": ("scripts/live/aws-calls.json", '"ec2 create-tags"', '"ec2 create-taggs"', "'ec2 create-tags' is made by"),
