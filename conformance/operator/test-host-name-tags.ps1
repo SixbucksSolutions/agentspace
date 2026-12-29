@@ -286,8 +286,8 @@ $labelForms = @(
     Leases = { @((New-HnLease $firstLease 'ready' -For 'alpha' -Project 'other')) }; Plants = 'plants nt3-deploy-unnamed, fr14-other-project-for' }
 )
 foreach ($form in $labelForms) {
-  $case = if ($form.ContainsKey('Case')) { $form.Case } else { "label-$($form.Key)" }
-  if (-not (Get-Selected $case)) { continue }
+  $picked = if ($form.ContainsKey('Case')) { $form.Case } else { "label-$($form.Key)" }
+  if (-not (Get-Selected $picked)) { continue }
   $f = @{ Leases = $null; Write = $null; Label = ''; For = ''; Number = 1; NoList = $false; Locked = $false }
   foreach ($k in @($form.Keys)) { $f[$k] = $form[$k] }
   $story = if ($form.ContainsKey('Case')) { 'D248' } else { 'D210 Y9' }
@@ -466,8 +466,8 @@ $runForms = @(
     Leases = { @((New-HnLease $secondLease 'ready' -For 'alpha' -CreatedAt $early -Soon), (New-HnLease $firstLease 'pending')) }; Fors = @('alpha'); Plants = 'plants nt2-run-unnamed, nt3-deploy-unnamed, fr2-not-in-record, fr4-name-ignores-for, fr6-for-with-the-label' }
 )
 foreach ($form in $runForms) {
-  $case = if ($form.ContainsKey('Case')) { $form.Case } else { "label-$($form.Key)" }
-  if (-not (Get-Selected $case)) { continue }
+  $picked = if ($form.ContainsKey('Case')) { $form.Case } else { "label-$($form.Key)" }
+  if (-not (Get-Selected $picked)) { continue }
   $f = @{ Labels = @(''); Fors = @('') }
   foreach ($k in @($form.Keys)) { $f[$k] = $form[$k] }
   $story = if ($form.ContainsKey('Case')) { 'D248' } else { 'D210 Y4, Y9' }
