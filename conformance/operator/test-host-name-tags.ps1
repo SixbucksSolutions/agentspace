@@ -2,11 +2,12 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # Conformance check of how the operator names a host in the EC2 console (E1.15-T02-S14, #0585; D210 Y1, Y2, Y4; E1.15-T02-S15, #0586;
-# D210 Y9), run through the test seam (docs/operator.md, "The host's name in the EC2 console" and "The test seam"). From v1.15 a deploy that succeeded, a person's or a
+# D210 Y9; E1.20-T00-S03, #0664; D248), run through the test seam (docs/operator.md, "The host's name in the EC2 console" and "The test seam"). From v1.15 a deploy that succeeded, a person's or a
 # provisioning run's, makes one `aws ec2 create-tags` call once the instance is recorded, and a run whose placing step made a lease
 # ready makes one after it. A call that fails is one warning and, in a run, one log line, and fails nothing. What the host is for is
-# the label of the newest live `ready` lease on it that has one, and with none its number. A lease state file that cannot be read, or
-# is not valid, leaves the `Name` as it is.
+# the label of the newest live `ready` lease on it that has one, and with none its number. From #0664 the name says for whom the
+# host is: the `for` of the newest live `ready` lease on it that has one, and with none its own project; `for` and `label` are each
+# picked on their own. A lease state file that cannot be read, or is not valid, leaves the `Name` as it is.
 #
 # What it does: each case makes its own throwaway home (the harness's, with a throwaway CA) and the stand-ins of
 # host-provision-common.ps1, runs one `deploy` or `provision`, and reads the calls the stand-ins logged, in order, with stderr, the exit
@@ -31,11 +32,20 @@
 # - lb16-number-over-label: the number is written though there is a label.
 # - lb17-number-though-unreadable: the number is written though the lease state file cannot be read or is not valid.
 # - lb18-reads-under-the-lock: the leases are read under the lease state lock, waited for up to 30 seconds, and read all the same after.
+# And of for (docs/conformance.md, "E1.20-T00-S03's cases and plants"):
+# - fr4-name-ignores-for: the name says the host's own project though there is a for.
+# - fr5-oldest-for: the oldest live `ready` lease's for is used.
+# - fr6-for-with-the-label: for is taken only from the lease that gave the label.
+# - fr7-pending-for, fr8-expired-for, fr9-released-for: the for of a lease in that state is used.
+# - fr13-other-platform-for, fr14-other-project-for: the for of a lease on another host is used.
+# - fr2-not-in-record: the record that is written back has no for.
 #
 # The cases, by -Case: updated, created, second, unlisted, region, refused, expired (a person's deploy); placed, none, quick, run-refused
 # (a provisioning run); and of labels, label-ticket, label-keyword, label-newest, label-unlisted, label-pending, label-expired,
 # label-released, label-platform, label-project, label-text, label-member, label-folder, label-locked (a person's deploy), label-placed,
-# label-older, label-quick (a provisioning run). A run's own lease state file that is not valid is
+# label-older, label-quick (a provisioning run); and of for, for-deploy, for-both, for-newest, for-apart, for-unlisted,
+# for-pending, for-expired, for-released, for-platform, for-project (a person's deploy), for-placed, for-older, for-quick (a
+# provisioning run). A run's own lease state file that is not valid is
 # test-unmet-host-provision-size.ps1's: such a run ends before it names anything. A host whose record is gone when a run names it is test-unmet-host-provision-success.ps1's.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and removes every
@@ -94,12 +104,13 @@ function Initialize-HnHome($H, [string]$Record, [string]$List) {
   New-HpClaudeMd $H
   New-HpFakeLocalswim -H $H | Out-Null
 }
-# One stored lease with a label ('' for none), in state.md's order, made at $CreatedAt, long ago. A `ready` one is live unless -Expired.
+# One stored lease with a `for` and a label ('' for none of either), in state.md's order, `for` first, made at $CreatedAt, long ago. A `ready` one is live unless -Expired.
 # **A `ready` one with no alias file, beside a lease that the run places, MUST have -Soon**, so that it expires first: the project's
 # stable alias follows the lease that expires last and copies its alias file (docs/state.md, "A project's stable alias"), and with
 # none to copy the run logs `place alias failed`.
-function New-HnLease([string]$Id, [string]$State, [string]$Label = '', [string]$Project = 'agentspace', [string]$Platform = 'linux/arm64', [string]$CreatedAt = '2026-11-21T00:00:00Z', [switch]$Expired, [switch]$Soon) {
+function New-HnLease([string]$Id, [string]$State, [string]$Label = '', [string]$Project = 'agentspace', [string]$Platform = 'linux/arm64', [string]$CreatedAt = '2026-11-21T00:00:00Z', [switch]$Expired, [switch]$Soon, [string]$For = '') {
   $r = [ordered]@{ id = $Id; project = $Project; state = $State; platform = $Platform; profile = 'agent-linux'; size = 'm' }
+  if ($For) { $r['for'] = $For }
   if ($Label) { $r['label'] = $Label }
   $r['ttl_seconds'] = 3600
   $r['created_at'] = $CreatedAt
@@ -124,12 +135,14 @@ function Set-HnLeases($H, $Records) {
 function Get-HnTagCalls($Calls) { @($Calls | Where-Object { $_['kind'] -eq 'aws' -and (Get-HpCallName $_) -ceq $tagCall }) }
 # Each naming call has exactly the arguments the spec gives, in order, each whole, and there are $Count of them.
 # -Labels is the label each call names the host by, in the calls' order, '' for the number; the last one stands for every call after it.
-function Add-HnCallProblems($P, $Calls, [int]$Count, [string]$Platform = 'linux/arm64', [int]$Number = 1, [string]$Region = 'us-east-2', [string[]]$Labels = @('')) {
+# -Fors is in the same way whom each call says the host is for, '' for the host's own project.
+function Add-HnCallProblems($P, $Calls, [int]$Count, [string]$Platform = 'linux/arm64', [int]$Number = 1, [string]$Region = 'us-east-2', [string[]]$Labels = @(''), [string[]]$Fors = @('')) {
   $tags = @(Get-HnTagCalls $Calls)
   if ($tags.Count -ne $Count) { $P.Add("ec2 create-tags was called $($tags.Count) time(s), not $Count") }
   for ($n = 0; $n -lt $tags.Count; $n++) {
     $label = $Labels[[Math]::Min($n, $Labels.Count - 1)]
-    $want = Get-CnCallArguments -InstanceId $hostId -Project 'agentspace' -Platform $Platform -Number $Number -Label $label -Region $Region
+    $whom = $Fors[[Math]::Min($n, $Fors.Count - 1)]
+    $want = Get-CnCallArguments -InstanceId $hostId -Project 'agentspace' -Platform $Platform -Number $Number -Label $label -For $whom -Region $Region
     $got = @($tags[$n]['a'])
     if ($got.Count -ne $want.Count) { $P.Add("The naming call has $($got.Count) arguments, not $($want.Count)"); continue }
     for ($i = 0; $i -lt $want.Count; $i++) { if ([string]$got[$i] -cne $want[$i]) { $P.Add("Argument $($i + 1) of the naming call is not '$($want[$i])': it is '$($got[$i])'") } }
@@ -216,6 +229,8 @@ foreach ($f in $deployForms) {
 # ---- A label, in a person's deploy (D210 Y9) ---------------------------------------------------------------------------
 # A person's deploy reads the leases for the host's name alone, so each case here gives it a lease state file and reads the one call.
 # `Label` is the label that names the host, '' for the number, and `Number` 0 with no label is a call with the tag agentspace alone.
+# `For` is whom the name says the host is for, '' for its own project. A case with `Case` is picked by it, and every other by
+# label-<Key>.
 $other = '33333333-3333-4333-8333-333333333333'
 $early = '2026-11-20T00:00:00Z'
 $late = '2026-11-22T00:00:00Z'
@@ -247,12 +262,36 @@ $labelForms = @(
     Write = { param($H) New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $H -Path (Get-HpLeasesFile $H)) | Out-Null }; Number = 0; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing, lb17-number-though-unreadable' }
   @{ Key = 'locked'; Say = 'a deploy during which another program holds the lease state lock names the host by its ready lease''s label with no wait for it, the leases being read without the lock'
     Leases = { @((New-HnLease $firstLease 'ready' '#0586')) }; Label = '#0586'; Locked = $true; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, lb16-number-over-label, lb18-reads-under-the-lock' }
+  @{ Case = 'for-deploy'; Say = 'a deploy of a host that a ready lease with for alpha holds names it for alpha, by its number'
+    Leases = { @((New-HnLease $firstLease 'ready' -For 'alpha')) }; For = 'alpha'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, fr4-name-ignores-for, fr6-for-with-the-label' }
+  @{ Case = 'for-both'; Say = 'a deploy of a host that a ready lease with for alpha and the label #0660-win-11 holds names it for alpha, by the ticket and its word'
+    Leases = { @((New-HnLease $firstLease 'ready' '#0660-win-11' -For 'alpha')) }; For = 'alpha'; Label = '#0660-win-11'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, fr4-name-ignores-for, lb16-number-over-label' }
+  @{ Case = 'for-newest'; Say = 'of three ready leases, a deploy takes the for of the newest that has one, though an older one with a for stands after it in the file and the newest of all has none'
+    Leases = { @((New-HnLease $other 'ready' -CreatedAt $late), (New-HnLease $firstLease 'ready' -For 'newer'), (New-HnLease $secondLease 'ready' -For 'older' -CreatedAt $early)) }; For = 'newer'
+    Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, fr4-name-ignores-for, fr5-oldest-for' }
+  @{ Case = 'for-apart'; Say = 'of a newer ready lease with a label alone and an older one with a for alone, a deploy takes the label of the one and the for of the other'
+    Leases = { @((New-HnLease $secondLease 'ready' -For 'alpha' -CreatedAt $early), (New-HnLease $firstLease 'ready' 'architect')) }; For = 'alpha'; Label = 'architect'
+    Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, fr4-name-ignores-for, fr6-for-with-the-label, lb16-number-over-label' }
+  @{ Case = 'for-unlisted'; Say = 'a deploy of a host with no project list and no label, whose ready lease has a for, sets the tag agentspace alone and leaves the Name as it is'
+    Leases = { @((New-HnLease $firstLease 'ready' -For 'alpha')) }; NoList = $true; Number = 0; For = 'alpha'; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing' }
+  @{ Case = 'for-pending'; Say = 'a deploy of a host that a ready lease with no for holds names it for its own project, though a pending lease with a for waits'
+    Leases = { @((New-HnLease $secondLease 'ready' -CreatedAt $early), (New-HnLease $firstLease 'pending' -For 'alpha')) }; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, fr7-pending-for' }
+  @{ Case = 'for-expired'; Say = 'a deploy names a host whose one lease with a for has expired for its own project'
+    Leases = { @((New-HnLease $firstLease 'ready' -For 'alpha' -Expired)) }; Plants = 'plants nt3-deploy-unnamed, fr8-expired-for' }
+  @{ Case = 'for-released'; Say = 'a deploy names a host whose one lease with a for is released, before its expires_at, for its own project'
+    Leases = { @((New-HnLease $firstLease 'released' -For 'alpha')) }; Plants = 'plants nt3-deploy-unnamed, fr9-released-for' }
+  @{ Case = 'for-platform'; Say = 'a deploy of the project''s linux/arm64 host does not take the for of its ready lease on linux/amd64: the host is named for its own project'
+    Leases = { @((New-HnLease $firstLease 'ready' -For 'alpha' -Platform 'linux/amd64')) }; Plants = 'plants nt3-deploy-unnamed, fr13-other-platform-for' }
+  @{ Case = 'for-project'; Say = 'a deploy does not take the for of another project''s ready lease on the same platform: the host is named for its own project'
+    Leases = { @((New-HnLease $firstLease 'ready' -For 'alpha' -Project 'other')) }; Plants = 'plants nt3-deploy-unnamed, fr14-other-project-for' }
 )
 foreach ($form in $labelForms) {
-  if (-not (Get-Selected "label-$($form.Key)")) { continue }
-  $f = @{ Leases = $null; Write = $null; Label = ''; Number = 1; NoList = $false; Locked = $false }
+  $case = if ($form.ContainsKey('Case')) { $form.Case } else { "label-$($form.Key)" }
+  if (-not (Get-Selected $case)) { continue }
+  $f = @{ Leases = $null; Write = $null; Label = ''; For = ''; Number = 1; NoList = $false; Locked = $false }
   foreach ($k in @($form.Keys)) { $f[$k] = $form[$k] }
-  $name = "${nm}: $($f.Say) (D210 Y9; $($f.Plants))"
+  $story = if ($form.ContainsKey('Case')) { 'D248' } else { 'D210 Y9' }
+  $name = "${nm}: $($f.Say) ($story; $($f.Plants))"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-HnHome $h (New-HnRecord) $(if ($f.NoList) { '' } else { New-HnList })
@@ -266,7 +305,7 @@ foreach ($form in $labelForms) {
     $calls = @(Get-HpCalls $s)
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    Add-HnCallProblems $p $calls 1 -Number $f.Number -Labels @($f.Label)
+    Add-HnCallProblems $p $calls 1 -Number $f.Number -Labels @($f.Label) -Fors @($f.For)
     Add-HnPlaceProblems $p $calls
     Add-HnDeployArgumentProblems $p $calls
     if ($f.Locked) { Add-HnPromptProblems $p $calls }
@@ -309,13 +348,15 @@ function Add-HnPlacedProblems($P, $H, [string]$Id) {
   $rec = @(Read-HpLeases $H | Where-Object { $_['id'] -ceq $Id }) | Select-Object -First 1
   if ($null -eq $rec -or $rec['state'] -cne 'ready') { $P.Add('The lease was not made ready') }
 }
-# A run keeps each lease's label as it was, and gives none to a lease that had none.
+# A run keeps each lease's label and for as they were, and gives none to a lease that had none.
 function Add-HnLabelProblems($P, $H, $Leases) {
   $now = @(Read-HpLeases $H)
   foreach ($was in @($Leases)) {
     $is = @($now | Where-Object { $_['id'] -ceq $was['id'] }) | Select-Object -First 1
     if ($null -eq $is) { $P.Add('A lease is gone from the lease state file'); continue }
-    if ($was.Contains('label') -ne $is.ContainsKey('label') -or [string]$was['label'] -cne [string]$is['label']) { $P.Add("A lease's label is '$($is['label'])', not '$($was['label'])'") }
+    foreach ($member in 'label', 'for') {
+      if ($was.Contains($member) -ne $is.ContainsKey($member) -or [string]$was[$member] -cne [string]$is[$member]) { $P.Add("A lease's $member is '$($is[$member])', not '$($was[$member])'") }
+    }
   }
 }
 
@@ -419,10 +460,18 @@ $runForms = @(
     Leases = { @((New-HnLease $firstLease 'pending' '#0586')) }; Labels = @('', '#0586'); Plants = 'plants nt2-run-unnamed, nt3-deploy-unnamed, lb11-pending-label, lb16-number-over-label' }
   @{ Key = 'older'; Say = 'a provisioning run that places a lease with no label, on a host that an older ready lease with one holds, names the host by that label both times'
     Leases = { @((New-HnLease $secondLease 'ready' 'architect' -CreatedAt $early -Soon), (New-HnLease $firstLease 'pending')) }; Labels = @('architect'); Plants = 'plants nt2-run-unnamed, nt3-deploy-unnamed, lb16-number-over-label' }
+  @{ Case = 'for-placed'; Say = 'a provisioning run that places a lease with for alpha names the host for its own project after its deploy, while the lease is pending, and for alpha as its last call of all, and keeps the for in the record'
+    Leases = { @((New-HnLease $firstLease 'pending' -For 'alpha')) }; Fors = @('', 'alpha'); Plants = 'plants nt2-run-unnamed, nt3-deploy-unnamed, fr2-not-in-record, fr4-name-ignores-for, fr7-pending-for' }
+  @{ Case = 'for-older'; Say = 'a provisioning run that places a lease with no for, on a host that an older ready lease with one holds, names the host for it both times'
+    Leases = { @((New-HnLease $secondLease 'ready' -For 'alpha' -CreatedAt $early -Soon), (New-HnLease $firstLease 'pending')) }; Fors = @('alpha'); Plants = 'plants nt2-run-unnamed, nt3-deploy-unnamed, fr2-not-in-record, fr4-name-ignores-for, fr6-for-with-the-label' }
 )
-foreach ($f in $runForms) {
-  if (-not (Get-Selected "label-$($f.Key)")) { continue }
-  $name = "${nm}: $($f.Say) (D210 Y4, Y9; $($f.Plants))"
+foreach ($form in $runForms) {
+  $case = if ($form.ContainsKey('Case')) { $form.Case } else { "label-$($form.Key)" }
+  if (-not (Get-Selected $case)) { continue }
+  $f = @{ Labels = @(''); Fors = @('') }
+  foreach ($k in @($form.Keys)) { $f[$k] = $form[$k] }
+  $story = if ($form.ContainsKey('Case')) { 'D248' } else { 'D210 Y4, Y9' }
+  $name = "${nm}: $($f.Say) ($story; $($f.Plants))"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-HnHome $h (New-HnRecord) (New-HnList)
@@ -432,7 +481,7 @@ foreach ($f in $runForms) {
     $calls = @(Get-HpCalls $s)
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    Add-HnCallProblems $p $calls 2 -Labels $f.Labels
+    Add-HnCallProblems $p $calls 2 -Labels $f.Labels -Fors $f.Fors
     Add-HnPlaceProblems $p $calls
     if ($calls.Count -eq 0 -or (Get-HpCallName $calls[-1]) -cne $tagCall) { $p.Add('The run''s last call is not the one that names the host') }
     $shape = Get-HnShapeProblem (Read-HpLog $h 'agentspace') "$startSteps,place done placed=1,run done"
@@ -462,6 +511,35 @@ if (Get-Selected 'label-quick') {
     $calls = @(Get-HpCalls $s)
     Add-HpRunProblems $p $r 0
     Add-HnCallProblems $p $calls 1 -Labels @('Security_Test')
+    if ($calls.Count -eq 0 -or (Get-HpCallName $calls[-1]) -cne $tagCall) { $p.Add('The run''s last call is not the one that names the host') }
+    $second = [pscustomobject]@{ Lines = @((Read-HpLog $h 'agentspace').Lines | Select-Object -Skip $before) }
+    $shape = Get-HnShapeProblem $second 'run begun,quick begun,start done,record done,place done placed=1,run done'
+    if ($shape) { $p.Add($shape) }
+    Add-HnPlacedProblems $p $h $secondLease
+    Add-HnLabelProblems $p $h $leases
+    Add-HnWarningProblems $p $r 0
+    Write-HpProblems $name $p
+  }
+}
+if (Get-Selected 'for-quick') {
+  $name = "${nm}: a quick start that places a lease with for beta, beside an older ready lease with another, names the host once, for beta (D248; plants nt2-run-unnamed, fr2-not-in-record, fr4-name-ignores-for, fr5-oldest-for)"
+  Invoke-HpInHome -Name $name -Body {
+    param($h, $s)
+    $p = New-HpProblems
+    # A first run, a full one, records full_run_at and the fingerprint, so that the next run is a quick start.
+    Initialize-HnHome $h (New-HnRecord) (New-HnList)
+    Set-HnLeases $h @((New-HnLease $firstLease 'pending'))
+    Set-HnScenario $h $s -Exists
+    $first = Invoke-HnProvision $h $s
+    if ($first.TimedOut -or $first.ExitCode -ne 0 -or ([IO.File]::ReadAllText((Get-HpHostsFile $h))) -cnotmatch '"full_run_at":"[^"]*","fingerprint":\{') { $p.Add('The first run, a full run, did not leave what a quick start needs') }
+    $before = @((Read-HpLog $h 'agentspace').Lines).Count
+    $leases = @((New-HnLease $firstLease 'ready' -For 'alpha' -CreatedAt $early), (New-HnLease $secondLease 'pending' -For 'beta'))
+    Set-HnLeases $h $leases
+    Set-HnScenario $h $s -Exists
+    $r = Invoke-HnProvision $h $s
+    $calls = @(Get-HpCalls $s)
+    Add-HpRunProblems $p $r 0
+    Add-HnCallProblems $p $calls 1 -Fors @('beta')
     if ($calls.Count -eq 0 -or (Get-HpCallName $calls[-1]) -cne $tagCall) { $p.Add('The run''s last call is not the one that names the host') }
     $second = [pscustomobject]@{ Lines = @((Read-HpLog $h 'agentspace').Lines | Select-Object -Skip $before) }
     $shape = Get-HnShapeProblem $second 'run begun,quick begun,start done,record done,place done placed=1,run done'
