@@ -450,20 +450,6 @@ pub fn remove_github_token(home: &Path, project: &str) -> Result<bool, StateFail
     }
 }
 
-/// Runs `f`, which reads the token from the process's stdin, with the console's echo off when
-/// stdin is a Windows console, and the console's mode put back afterwards on every path (D181 G4:
-/// the token is never shown). Off Windows, and when stdin is not a console, `f` runs as it is.
-pub fn with_stdin_echo_off<T>(f: impl FnOnce() -> T) -> T {
-    #[cfg(windows)]
-    {
-        crate::github_windows::with_stdin_echo_off(f)
-    }
-    #[cfg(not(windows))]
-    {
-        f()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

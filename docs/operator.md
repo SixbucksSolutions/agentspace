@@ -7645,7 +7645,15 @@ refuses a line that holds a GitHub token**, whatever the command.
    it dropped too, and nothing else trimmed; at most 4096 bytes are read, so a longer line is no
    token. **When stdin is a Windows console, its echo is off while the line is read**, and the
    console's mode is put back afterwards on every path, so the token is never shown. A pipe or a
-   file is read as it is. The line read MUST be held in memory that zeroes itself when dropped. A
+   file is read as it is.
+   - **When Windows does not take the echo away, nothing is read**, and the command fails with
+     `agentspace: What you type could not be hidden, so nothing was read. Pipe the token to this
+     command instead. Nothing was stored.` (one line).
+   - **When the mode cannot be put back**, the command goes on as it would have, and says on stderr,
+     whatever `-Quiet` says, `agentspace: This console does not show what you type any more, since
+     its setting could not be put back. Open another one.` (one line).
+
+   The line read MUST be held in memory that zeroes itself when dropped. A
    read that fails fails with `agentspace: No token could be read from stdin. Nothing was stored.`
 4. **An empty line, or no input at all, fails with**
    `agentspace: No token was given on stdin. Nothing was stored.`
@@ -8924,7 +8932,9 @@ MUST be deleted in Tailscale's admin console too.
    ```
 
 2. **It reads one line from stdin**, exactly as [`github-token`](#github-token)'s step 3 does, the 4096 bytes, the echo that is off
-   while a console's line is read and the memory that zeroes itself included. A read that fails fails with
+   while a console's line is read and the memory that zeroes itself included. When Windows does not take the echo away, nothing is
+   read, and it fails with `agentspace: What you type could not be hidden, so nothing was read. Pipe the client's secret to this
+   command instead. Nothing was stored.` (one line); a mode that cannot be put back is said as there. A read that fails fails with
    `agentspace: No client's secret could be read from stdin. Nothing was stored.`
 3. **An empty line, or no input at all, fails with** `agentspace: No client's secret was given on stdin. Nothing was stored.`
 4. **A line that is not a client's secret in form fails with** `agentspace: That is not a Tailscale client's secret, which starts with

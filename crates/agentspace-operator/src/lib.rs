@@ -71,6 +71,8 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::PathBuf;
 
+use agentspace_state::StdinConsole;
+
 pub use access::Access;
 pub use agentspace_box::{Clock, InstanceIdCache, SystemClock};
 pub use agentspace_ca::CaEnv;
@@ -221,13 +223,21 @@ fn run_reading(
             // The home's check, as for every command; nothing else of the environment is read.
             let result = context_from(lookup).and_then(|context| {
                 let now = agentspace_state::now();
-                let outcome = match stdin {
-                    Some(input) => run(&request, &context.home, input, stdout, now, false),
-                    None => {
-                        let mut input = std::io::stdin().lock();
-                        run(&request, &context.home, &mut input, stdout, now, true)
-                    }
+                let mut own;
+                let (stdin, console): (&mut dyn std::io::BufRead, Option<&dyn StdinConsole>) =
+                    match stdin {
+                        Some(given) => (given, None),
+                        None => {
+                            own = std::io::stdin().lock();
+                            (&mut own, Some(&agentspace_state::SystemConsole))
+                        }
+                    };
+                let mut input = github_token::Input {
+                    stdin,
+                    console,
+                    warn: &|line| say.report(line),
                 };
+                let outcome = run(&request, &context.home, &mut input, stdout, now);
                 outcome.map_err(|message| Failure {
                     message,
                     caller: CallerFailure::Same,

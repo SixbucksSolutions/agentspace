@@ -11,13 +11,13 @@
 //!   prints.
 //! - It reads and prints as [`github_token`](crate::github_token) does, through the same functions.
 
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::path::Path;
 
 use agentspace_state::TailscaleFailure;
 
 use crate::Request;
-use crate::github_token::{Out, UNWRITABLE_STDOUT, read_line, say};
+use crate::github_token::{Input, Out, UNWRITABLE_STDOUT, say};
 
 /// What it prints before it reads stdin. The address is the one Tailscale's own docs give.
 const ASK: [&str; 4] = [
@@ -27,16 +27,14 @@ const ASK: [&str; 4] = [
     "Then paste its secret here and press Enter, or pipe it to this command.",
 ];
 
-/// Runs `tailscale-client` for `request`, with `home` as `USERPROFILE`, `stdin` as the secret's source
-/// and `now` as UTC Unix seconds. `echo_off` says whether stdin is the process's own, whose console echo
-/// is turned off while it is read. A failure is returned as its whole `agentspace: ` line.
+/// Runs `tailscale-client` for `request`, with `home` as `USERPROFILE`, `input` as the secret's source
+/// and `now` as UTC Unix seconds. A failure is returned as its whole `agentspace: ` line.
 pub(crate) fn run(
     request: &Request,
     home: &Path,
-    stdin: &mut dyn BufRead,
+    input: &mut Input,
     stdout: &mut dyn Write,
     now: i64,
-    echo_off: bool,
 ) -> Result<(), String> {
     let mut out = Out {
         stdout,
@@ -47,7 +45,7 @@ pub(crate) fn run(
     } else {
         say(&mut out, &ASK.map(String::from))
             .map_err(|()| format!("{UNWRITABLE_STDOUT} Nothing was stored."))?;
-        store(home, stdin, now, echo_off)?
+        store(home, input, now)?
     };
     // It is done: a stdout that cannot be written says so, and not that nothing was.
     say(&mut out, std::slice::from_ref(&done)).map_err(|()| {
@@ -71,15 +69,8 @@ fn remove(home: &Path) -> Result<String, String> {
 }
 
 /// Reads one line of stdin, checks its form and stores it, and gives the line that says so.
-fn store(home: &Path, stdin: &mut dyn BufRead, now: i64, echo_off: bool) -> Result<String, String> {
-    let line = if echo_off {
-        agentspace_state::with_stdin_echo_off(|| read_line(stdin))
-    } else {
-        read_line(stdin)
-    }
-    .map_err(|()| {
-        "agentspace: No client's secret could be read from stdin. Nothing was stored.".to_string()
-    })?;
+fn store(home: &Path, input: &mut Input, now: i64) -> Result<String, String> {
+    let line = input.line("client's secret")?;
     if line.is_empty() {
         return Err(
             "agentspace: No client's secret was given on stdin. Nothing was stored.".to_string(),
@@ -128,10 +119,9 @@ mod tests {
         let result = run(
             &request(line),
             home,
-            &mut stdin,
+            &mut Input::piped(&mut stdin),
             &mut out,
             1_765_929_600,
-            false,
         );
         let out = String::from_utf8(out).unwrap();
         assert!(
@@ -274,10 +264,9 @@ mod tests {
                 run(
                     &request(line),
                     home.path(),
-                    &mut stdin,
+                    &mut Input::piped(&mut stdin),
                     &mut Closed,
                     0,
-                    false
                 ),
                 Err(message.to_string())
             );
