@@ -70,6 +70,26 @@ function ConvertTo-AgentspaceLong($Value) {
     return $null
 }
 
+# Asks a question whose answer may be that there is none, which a cmdlet says by an error of the category ObjectNotFound.
+# Any other error is no answer, and is thrown. So is that of a cmdlet that is not there, whose category is the same.
+# agentspace-idle-check.ps1, agentspace-patch.ps1, agentspace-dcv.ps1 and agentspace-desktop-setup.ps1 hold the same function.
+function Get-AgentspaceAnswer([scriptblock]$Question) {
+    try {
+        & $Question
+    } catch {
+        if ($_.Exception -is [Management.Automation.CommandNotFoundException] -or $_.CategoryInfo.Category -ne [Management.Automation.ErrorCategory]::ObjectNotFound) { throw }
+    }
+}
+
+# How many Session Manager sessions are open. When that cannot be read it is one: the run MUST NOT restart on a guess.
+function Get-AgentspaceSessionCount {
+    try {
+        return @(Get-AgentspaceAnswer { Get-Process -Name 'ssm-session-worker' -ErrorAction Stop }).Count
+    } catch {
+        return 1
+    }
+}
+
 $seamSet = @($seamNames | Where-Object { -not [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($_)) })
 if ($seamSet.Count -gt 0 -and $seamSet.Count -lt $seamNames.Count) {
     Write-AgentspaceError ($scriptName + ': ' + ($seamNames -join ', ') + ' are set together or not at all; nothing was done')
@@ -247,7 +267,7 @@ if ($restartNeeded) {
         } catch {
             if ([string]$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $logins = 1 }
         }
-        $workerCount = @(Get-Process -Name 'ssm-session-worker' -ErrorAction SilentlyContinue).Count
+        $workerCount = Get-AgentspaceSessionCount
     }
     if ($logins -gt 0) { $why += 'a login has reached sshd since this boot''s start' }
     if ($workerCount -gt 0) { $why += 'a Session Manager session is open' }

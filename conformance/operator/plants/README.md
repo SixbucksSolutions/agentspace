@@ -1722,6 +1722,23 @@ and the others in `box/windows/install.ps1`, whose functions the cases take. zp1
 | zp9 | A version's own settings are taken over | Changes, the two whose settings stay behind |
 | zp10 | Windows' list is read once, before the download | Another program adds to the list meanwhile |
 
+## The v1.20 failed look plants
+
+The first six of #0667 are in `box/windows/agentspace-idle-check.ps1`, for `box/windows/tests/test-agentspace-idle-check.ps1`.
+The last three are each in the script that they name, for that script's own test:
+
+| Plant | The fault | The cases it fails |
+|---|---|---|
+| il1 | A failed look at the SSH connections counts as none, as it did until #0667 | D122, `W-FAILEDLOOK` |
+| il2 | Every failed look counts as none | D122, `W-FAILEDLOOK`, the workers and the patch task |
+| il3 | Sessions that cannot be looked at do not hold the horizon's stop | D122, `W-FAILEDSESSION` |
+| il4 | A patch task that cannot be read holds nothing | D122, `W-FAILEDPATCH` |
+| il5 | A profile folder that cannot be read is no proof | D122, `W-FAILEDPROOF` |
+| il6 | A cmdlet that is not there counts as none | D122, a cmdlet that is not there |
+| il7 | `agentspace-patch.ps1`: sessions that cannot be counted are none | D122, `W-FAILEDCOUNT` |
+| il8 | `agentspace-dcv.ps1`: a firewall rule that cannot be looked for is none | D122, `W-FAILEDRULE` |
+| il9 | `agentspace-desktop-setup.ps1`: a sign-in that cannot be looked at is nobody | D122, `S-FAILEDSIGNIN` |
+
 ## Retired by #0308
 
 E1.0-T05-S01 (#0308, D128) removed the code that read a legacy record of the box, so each plant below

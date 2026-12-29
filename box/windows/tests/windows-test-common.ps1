@@ -477,6 +477,26 @@ function New-WtIdle {
   return $c
 }
 
+# --- A look that fails is no answer (D122; #0667) ---
+# What a cmdlet says when there is none, and when its question failed, for a stand-in.
+$script:WtLookNone = "Write-Error -Message 'None' -Category ObjectNotFound -ErrorAction Stop"
+$script:WtLookFails = "Write-Error -Message 'The question failed' -Category ConnectionError -ErrorAction Stop"
+
+# Runs Call over the named functions of a script, taken from its parse tree alone, with a function in place of each
+# cmdlet that StandIn names, whose value is its body.
+function Invoke-WtHostLook {
+  param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string[]]$Names, [Parameter(Mandatory)][string]$Call, [hashtable]$StandIn = @{})
+  $tree = [Management.Automation.Language.Parser]::ParseFile($ScriptPath, [ref]$null, [ref]$null)
+  $text = foreach ($name in $Names) {
+    $found = @($tree.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ieq $name }, $true))
+    if ($found.Count -ne 1) { throw "The script MUST define $name once" }
+    $found[0].Extent.Text
+  }
+  $takes = 'param($State, $LocalPort, $RemotePort, $OwningProcess, $Name, $ClassName, $Filter, $TaskPath, $TaskName, $DisplayName, [switch]$IncludeUserName, $ErrorAction)'
+  $stands = foreach ($name in $StandIn.Keys) { "function $name { $takes $($StandIn[$name]) }" }
+  return & ([scriptblock]::Create("`$ErrorActionPreference = 'Stop'`n$($text -join "`n`n")`n$($stands -join "`n")`n$Call"))
+}
+
 # A host that booted $Seconds ago, whose first check was then: nothing is proof but this boot's start.
 function Set-WtBootedAgo {
   param([Parameter(Mandatory)]$TestHome, [Parameter(Mandatory)]$Case, [Parameter(Mandatory)][long]$Seconds)

@@ -555,6 +555,82 @@ try {
       Assert-WtEqual (Get-WtSnapshot -Path $c.Dir) $before 'The case folder'
     }
   }
+
+  # --- A look that fails is no answer (D122; #0667) ------------------------------------------------------
+  # The host's own looks, each cmdlet a stand-in where the case gives one.
+  function Invoke-WtLook { param([Parameter(Mandatory)][string]$Call, [hashtable]$StandIn = @{}) Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceAnswer', 'Get-AgentspaceSessions', 'Test-AgentspacePatching', 'Get-AgentspaceProjectsPath' -Call $Call -StandIn $StandIn }
+  $none = $script:WtLookNone
+  $broken = $script:WtLookFails
+  Test-WtCase 'D122: Windows'' own word that there is none counts as none: no connection, no process, no task and no registry entry of that name' {
+    foreach ($question in 'Get-NetTCPConnection -State Established -LocalPort 1 -ErrorAction Stop', 'Get-Process -Name agentspace-test-none -ErrorAction Stop',
+      'Get-ScheduledTask -TaskPath ''\agentspace-test-none\'' -TaskName none -ErrorAction Stop', 'Get-ItemProperty -LiteralPath HKCU:\Software\agentspace-test-none -Name none -ErrorAction Stop') {
+      Assert-WtEqual @(Invoke-WtLook -Call "Get-AgentspaceAnswer { $question }").Count 0 "The answer to: $question"
+    }
+  }
+  Test-WtCase 'D122: A cmdlet that is not there is no answer, though Windows gives its error the same category' {
+    $said = try { [void](Invoke-WtLook -Call 'Get-AgentspaceAnswer { Get-AgentspaceTestNone -ErrorAction Stop }'); 'an answer' } catch { [string]$_.CategoryInfo.Category }
+    Assert-WtEqual $said 'ObjectNotFound' 'What came of it'
+  }
+  Test-WtCase 'D122: With no connection and no worker, the sessions are none and nothing is unreadable' {
+    $s = Invoke-WtLook -Call 'Get-AgentspaceSessions' -StandIn @{ 'Get-NetTCPConnection' = $none; 'Get-Process' = $none }
+    Assert-WtEqual "$($s.Ssh)|$($s.Workers.Count)|$($s.Unreadable -join ',')" '0|0|' 'SSH connections, workers and failed looks'
+  }
+  Test-WtCase 'D122 [W-FAILEDLOOK]: A look at the SSH connections that fails is unreadable and not none' {
+    $s = Invoke-WtLook -Call 'Get-AgentspaceSessions' -StandIn @{ 'Get-NetTCPConnection' = $broken; 'Get-Process' = $none }
+    Assert-WtEqual ($s.Unreadable -join ',') 'the SSH sessions could not be listed' 'The failed looks'
+  }
+  Test-WtCase 'D122: Each look at the Session Manager workers that fails is unreadable, and what the others found stays' {
+    $s = Invoke-WtLook -Call 'Get-AgentspaceSessions' -StandIn @{ 'Get-NetTCPConnection' = $none; 'Get-Process' = $broken }
+    Assert-WtEqual ($s.Unreadable -join ',') 'the Session Manager workers could not be listed' 'With no list of the workers'
+    $worker = '[pscustomobject]@{ Id = 4 }'
+    $s = Invoke-WtLook -Call 'Get-AgentspaceSessions' -StandIn @{ 'Get-NetTCPConnection' = "if (`$LocalPort) { $none } else { $broken }"; 'Get-Process' = $worker; 'Get-CimInstance' = $broken }
+    Assert-WtEqual ($s.Unreadable -join ',') 'the Session Manager sessions could not be listed,a Session Manager worker''s programs could not be listed' 'With a worker that cannot be looked at'
+    $s = Invoke-WtLook -Call 'Get-AgentspaceSessions' -StandIn @{ 'Get-NetTCPConnection' = "if (`$LocalPort) { $none } else { [pscustomobject]@{ RemoteAddress = '::1' } }"; 'Get-Process' = $worker; 'Get-CimInstance' = "[pscustomobject]@{ Name = 'conhost.exe' }" }
+    Assert-WtEqual "$($s.Unreadable -join ',')|$($s.Workers.Count)|$($s.Workers[0].ToSshd)|$($s.Workers[0].Children -join ',')" '|1|True|conhost.exe' 'A worker that can be'
+  }
+  Test-WtCase 'D122: A patch task that is not registered does not run, and one that cannot be read is an error' {
+    Assert-WtEqual (Invoke-WtLook -Call 'Test-AgentspacePatching' -StandIn @{ 'Get-ScheduledTask' = $none }) $false 'With no task'
+    Assert-WtEqual (Invoke-WtLook -Call 'Test-AgentspacePatching' -StandIn @{ 'Get-ScheduledTask' = '[pscustomobject]@{ State = ''Running'' }' }) $true 'With one that runs'
+    $said = try { [void](Invoke-WtLook -Call 'Test-AgentspacePatching' -StandIn @{ 'Get-ScheduledTask' = $broken }); 'an answer' } catch { 'an error' }
+    Assert-WtEqual $said 'an error' 'With one that cannot be read'
+  }
+  Test-WtCase 'D122 [W-FAILEDSESSION]: Past the horizon plus the grace, a look at the sessions that failed holds the host, and stderr says which' {
+    $c = New-WtIdle -TestHome $testHome
+    Set-WtAlive -TestHome $testHome -Case $c -SecondsAgo 0
+    Set-WtHorizon -TestHome $testHome -Case $c -Text ("{0}`n" -f ($c.Now - 25 * 60))
+    Set-WtIdleFacts -TestHome $testHome -Case $c -Change @{ sessions_unreadable = @('the SSH sessions could not be listed') }
+    $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
+    Assert-WtNotPoweredOff -Case $c -Result $r
+    Assert-WtEqual $r.Stderr.Trim() 'Sessions unreadable: the SSH sessions could not be listed' 'stderr'
+    Assert-WtStdoutLine -Result $r -Pattern '^Proof of life 0 min ago \(limit 60\)$'
+  }
+  Test-WtCase 'D122: Sessions that cannot be looked at do not hold the proof stop, as a session does not' {
+    $c = New-WtIdle -TestHome $testHome
+    Set-WtBootedAgo -TestHome $testHome -Case $c -Seconds (70 * 60)
+    Set-WtIdleFacts -TestHome $testHome -Case $c -Change @{ sessions_unreadable = @('the SSH sessions could not be listed') }
+    $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
+    Assert-WtPoweredOff -Case $c -Result $r
+  }
+  Test-WtCase 'D122 [W-FAILEDPATCH]: A patch task that cannot be read holds both stops, as a patch run does, and stderr says so' {
+    $c = New-WtIdle -TestHome $testHome
+    Set-WtBootedAgo -TestHome $testHome -Case $c -Seconds (70 * 60)
+    Set-WtHorizon -TestHome $testHome -Case $c -Text ("{0}`n" -f ($c.Now - 25 * 60))
+    Set-WtIdleFacts -TestHome $testHome -Case $c -Change @{ patch_unreadable = 'the patch task could not be read' }
+    $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
+    Assert-WtNotPoweredOff -Case $c -Result $r
+    Assert-WtEqual $r.Stderr.Trim() 'Patch run unreadable: the patch task could not be read' 'stderr'
+    Assert-WtStdoutLine -Result $r -Pattern '^Active: Patching$'
+  }
+  Test-WtCase 'D122 [W-FAILEDPROOF]: A profile folder that cannot be read is proof now, and stderr says so' {
+    $c = New-WtIdle -TestHome $testHome
+    Set-WtBootedAgo -TestHome $testHome -Case $c -Seconds (70 * 60)
+    Set-WtIdleFacts -TestHome $testHome -Case $c -Change @{ proof_unreadable = 'the login user''s profile folder could not be read' }
+    $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
+    Assert-WtNotPoweredOff -Case $c -Result $r
+    Assert-WtEqual $r.Stderr.Trim() 'Proof unreadable: the login user''s profile folder could not be read' 'stderr'
+    Assert-WtStdoutLine -Result $r -Pattern '^Proof of life 0 min ago \(limit 60\)$'
+  }
+
   Test-WtCase 'Seam: Nothing was written outside the throwaway home (plant lk2-leak-caught)' { Assert-WtRealMarkUnchanged -Before $realBefore }
 } finally {
   Remove-ConformanceHome -ConformanceHome $testHome

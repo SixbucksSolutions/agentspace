@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-desktop-setup.ps1 b/box/windows/agentspace-desktop-setup.ps1
+--- a/box/windows/agentspace-desktop-setup.ps1
++++ b/box/windows/agentspace-desktop-setup.ps1
+@@ -462,7 +462,7 @@
+ 
+     # It throws when that cannot be read, since "nobody" can ask for a restart.
+     function Test-DesktopSignedIn {
+-        return @(Get-AgentspaceAnswer { Get-Process -Name explorer -IncludeUserName -ErrorAction Stop } | Where-Object { $_.SessionId -gt 0 -and $_.UserName -like '*\agent' }).Count -gt 0
++        return @(Get-AgentspaceAnswer { Get-Process -Name explorer -IncludeUserName -ErrorAction SilentlyContinue } | Where-Object { $_.SessionId -gt 0 -and $_.UserName -like '*\agent' }).Count -gt 0
+     }
+ 
+     function Test-DesktopTask($Wanted) {

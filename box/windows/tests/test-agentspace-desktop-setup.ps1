@@ -326,6 +326,13 @@ try {
   # --- The device list ------------------------------------------------------------------------------------------------------
   # The real functions, taken from the parse tree and run in this process over a list of this case's own, which gives an
   # error as Windows' does: when it cannot be read, and when it was asked for one device and there is none.
+  Test-WtCase 'D122 [S-FAILEDSIGNIN]: Nobody is signed in only when Windows says so, and a look that fails is an error, since "nobody" can ask for a restart' {
+    $signedIn = { param($body) try { Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceAnswer', 'Test-DesktopSignedIn' -Call 'Test-DesktopSignedIn' -StandIn @{ 'Get-Process' = $body } } catch { 'an error' } }
+    Assert-WtEqual (& $signedIn $script:WtLookNone) $false 'With no desktop'
+    Assert-WtEqual (& $signedIn '[pscustomobject]@{ SessionId = 1; UserName = ''HOST\agent'' }') $true 'With agent''s'
+    Assert-WtEqual (& $signedIn '[pscustomobject]@{ SessionId = 1; UserName = ''HOST\other'' }') $false 'With another''s'
+    Assert-WtEqual (& $signedIn $script:WtLookFails) 'an error' 'When the question fails'
+  }
   Test-WtCase 'Devices [S-LIST] [S-LIST-BASIC] [S-LIST-NONE]: A list that cannot be read, or not to its end, is an error, and a list without the device is none' {
     foreach ($name in 'Get-DesktopGpu', 'Get-DesktopBasicDevice', 'Get-DesktopBasicAdapter') {
       $nameCopy = $name

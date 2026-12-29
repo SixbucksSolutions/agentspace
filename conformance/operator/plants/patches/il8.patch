@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-dcv.ps1 b/box/windows/agentspace-dcv.ps1
+--- a/box/windows/agentspace-dcv.ps1
++++ b/box/windows/agentspace-dcv.ps1
+@@ -510,7 +510,7 @@
+ 
+     # Removes DCV's own inbound rule, and answers how many there were. It throws when that cannot be read.
+     function Remove-AgentspaceHostFirewallRule {
+-        $rules = @(Get-AgentspaceAnswer { Get-NetFirewallRule -DisplayName 'NICE DCV Server (In)' -ErrorAction Stop })
++        $rules = @(Get-AgentspaceAnswer { Get-NetFirewallRule -DisplayName 'NICE DCV Server (In)' -ErrorAction SilentlyContinue })
+         $rules | Remove-NetFirewallRule
+         return $rules.Count
+     }

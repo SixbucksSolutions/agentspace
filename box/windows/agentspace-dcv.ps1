@@ -497,9 +497,20 @@ if ($underSeam) {
         Register-ScheduledTask -TaskPath '\agentspace\' -TaskName 'agentspace-dcv-start' -Action $taskAction -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $principal -Settings $settings -Force | Out-Null
     }
 
-    # Removes DCV's own inbound rule, and answers how many there were.
+    # Asks a question whose answer may be that there is none, which a cmdlet says by an error of the category ObjectNotFound.
+    # Any other error is no answer, and is thrown. So is that of a cmdlet that is not there, whose category is the same.
+    # agentspace-idle-check.ps1, agentspace-patch.ps1, agentspace-dcv.ps1 and agentspace-desktop-setup.ps1 hold the same function.
+    function Get-AgentspaceAnswer([scriptblock]$Question) {
+        try {
+            & $Question
+        } catch {
+            if ($_.Exception -is [Management.Automation.CommandNotFoundException] -or $_.CategoryInfo.Category -ne [Management.Automation.ErrorCategory]::ObjectNotFound) { throw }
+        }
+    }
+
+    # Removes DCV's own inbound rule, and answers how many there were. It throws when that cannot be read.
     function Remove-AgentspaceHostFirewallRule {
-        $rules = @(Get-NetFirewallRule -DisplayName 'NICE DCV Server (In)' -ErrorAction SilentlyContinue)
+        $rules = @(Get-AgentspaceAnswer { Get-NetFirewallRule -DisplayName 'NICE DCV Server (In)' -ErrorAction Stop })
         $rules | Remove-NetFirewallRule
         return $rules.Count
     }

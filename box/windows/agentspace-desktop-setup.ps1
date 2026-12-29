@@ -449,8 +449,20 @@ public static class AgentspaceDisplays
 
     function Get-DesktopUptime { return [long]([Environment]::TickCount64 / 1000) }
     function Start-DesktopWait([int]$Seconds) { Start-Sleep -Seconds $Seconds }
+    # Asks a question whose answer may be that there is none, which a cmdlet says by an error of the category ObjectNotFound.
+    # Any other error is no answer, and is thrown. So is that of a cmdlet that is not there, whose category is the same.
+    # agentspace-idle-check.ps1, agentspace-patch.ps1, agentspace-dcv.ps1 and agentspace-desktop-setup.ps1 hold the same function.
+    function Get-AgentspaceAnswer([scriptblock]$Question) {
+        try {
+            & $Question
+        } catch {
+            if ($_.Exception -is [Management.Automation.CommandNotFoundException] -or $_.CategoryInfo.Category -ne [Management.Automation.ErrorCategory]::ObjectNotFound) { throw }
+        }
+    }
+
+    # It throws when that cannot be read, since "nobody" can ask for a restart.
     function Test-DesktopSignedIn {
-        return @(Get-Process -Name explorer -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -gt 0 -and $_.UserName -like '*\agent' }).Count -gt 0
+        return @(Get-AgentspaceAnswer { Get-Process -Name explorer -IncludeUserName -ErrorAction Stop } | Where-Object { $_.SessionId -gt 0 -and $_.UserName -like '*\agent' }).Count -gt 0
     }
 
     function Test-DesktopTask($Wanted) {

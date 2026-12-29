@@ -1664,6 +1664,13 @@ try {
     Assert-Wt (Test-AgentspaceMayRun '-Start' 'S-1-5-21-1-2-3-1001' $agent) 'agent MUST be let run -Start, which shows that the test can pass'
   }
 
+  Test-WtDcvCase 'D122 [W-FAILEDRULE]: DCV''s own firewall rule is none only when Windows says so, and a look that fails is a failed install' {
+    $remove = { param($body) try { Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceAnswer', 'Remove-AgentspaceHostFirewallRule' -Call 'Remove-AgentspaceHostFirewallRule' -StandIn @{ 'Get-NetFirewallRule' = $body; 'Remove-NetFirewallRule' = '' } } catch { 'an error' } }
+    Assert-WtEqual (& $remove $script:WtLookNone) 0 'With none'
+    Assert-WtEqual (& $remove '1') 1 'With one'
+    Assert-WtEqual (& $remove $script:WtLookFails) 'an error' 'When the question fails'
+  }
+
   # --- -Install with what -Fetch left --------------------------------------------------------------------------------------------
   Test-WtDcvCase 'Fetched [W-TAKE]: An install takes what was fetched and downloads nothing: msiexec gets it from dcv-work, the log says so and dcv-fetch is gone' {
     $c = New-WtDcvFetched
