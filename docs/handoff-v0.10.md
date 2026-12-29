@@ -412,8 +412,8 @@ above.
 ## Rulings made during v0.10
 
 **T01's dev lead raised pins P1 to P32, T02's P1 to P23, T03's P1 to P14, T04's P1 to P8 and T05's
-P1; each turn numbered its own.** Each is cited in the spec it ruled, as "architect, <date>, for
-v0.10-Tnn, pin Pn", 58 citations by grep. The ones that changed a decision are change notes in
+P1; each turn numbered its own.** Each is cited in the spec it ruled, as `architect, <date>, for
+v0.10-Tnn, pin Pn`, 58 citations by grep. The ones that changed a decision are change notes in
 decisions.md; this table only finds them.
 
 | Ruling | Where it binds |

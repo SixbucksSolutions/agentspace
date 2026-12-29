@@ -1,0 +1,39 @@
+# rumdl's settings. Every rule is on, those that it leaves off by itself among them, and each finding fails the check
+# (D250 K1, K4). One that is off or changed here says why. What a page of ours MUST NOT have is a part that GitHub shows
+# wrong: a list that is none, a number that differs, a link to nothing. How its source is laid out is no mistake.
+
+[global]
+extend-enable = ["ALL"]
+disable = [
+    "MD012",  # Two blank lines look like one.
+    "MD013",  # Length is no mistake.
+    "MD022",  # A heading right under a table or a paragraph is still a heading.
+    "MD031",  # A block of code right under a paragraph is still one.
+    "MD032",  # So is a list, and most of ours begin right under the line that announces them.
+    "MD036",  # A line in bold is meant as that.
+    "MD038",  # A space at the edge of a piece of code is part of a message that a program prints.
+    "MD040",  # A block that shows what a program prints has no language.
+    "MD049",  # `*so*` and `_so_` look the same, and Terry's own words have both.
+    "MD058",  # A table right under a heading is still one.
+    "MD060",  # A table's source is not lined up.
+    "MD063",  # Our headings are sentences.
+    "MD064",  # Two spaces look like one.
+    "MD076",  # Some lists have a blank line between two of their entries. They look the same.
+    "MD080",  # GitHub gives the second heading of a name an address of its own, and `cargo xtask anchors` checks each link.
+    "MD082",  # A chapter MAY begin with its first part.
+    "MD088",  # Its one finding is the name of a choice, A′.
+    "MD093",  # A heading MAY name a file or a command as code.
+    "MD097",  # So MAY the head of a table.
+]
+
+[per-file-ignores]
+"CLAUDE.md" = ["MD041"]  # It is one line for Claude Code, which reads AGENTS.md through it, and no page.
+
+[MD004]
+style = "dash"
+
+[MD018]
+magiclink = true  # `#0534` at the start of a line is a card's number.
+
+[MD033]
+allowed-elements = ["a"]  # An address that a link from elsewhere still has.

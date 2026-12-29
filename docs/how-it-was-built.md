@@ -52,9 +52,8 @@ the box reach the localswim board that runs on the laptop. The working rules are
 3. **The on-box services,** from [`box/system`](../box/system), installed by `agentspace.ps1
    sync`: the idle check and its timer, the boot-time patch service, the toolchain updater, and
    the localswim wrapper.
-4. **The laptop side:** [`scripts/agentspace.ps1`](../scripts/agentspace.ps1) (deploy, up,
-   sync, down, status, grow), [`scripts/ssh-proxy.cmd`](../scripts/ssh-proxy.cmd) (the SSH
-   ProxyCommand), and the `agentspace` entry in `~/.ssh/config` shown in the README.
+4. **The laptop side:** `scripts/agentspace.ps1` (deploy, up, sync, down, status, grow),
+   `scripts/ssh-proxy.cmd` (the SSH ProxyCommand), both in git's history alone since v0.06, and the `agentspace` entry in `~/.ssh/config` shown in the README.
 
 **What was measured on the real instance:**
 - From stopped to a shell took 37 seconds.

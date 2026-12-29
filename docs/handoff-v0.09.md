@@ -351,7 +351,7 @@ finally { Clear-LocalswimEnv }`. The token MUST NOT be printed or passed as an a
 ## Rulings made during v0.09
 
 **T01's dev lead raised pins P1 to P37, and later turns P38 to P56. Each is cited in the spec it
-ruled, as "architect, <date>, for v0.09-Tnn, pin Pn".** The ones that changed a decision are change
+ruled, as `architect, <date>, for v0.09-Tnn, pin Pn`.** The ones that changed a decision are change
 notes in decisions.md; this table only finds them.
 
 | Ruling | Where it binds |

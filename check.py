@@ -1,6 +1,10 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
+#   "cfn-lint==1.64.0",
+#   "jsonschema==4.26.0",
+#   "markdown-it-py==4.4.0",
+#   "rumdl==0.4.4",
 #   "shellcheck-py==0.12.0.1",
 #   "shfmt-py==4.3.0",
 #   "yamllint==1.38.0",
@@ -14,19 +18,23 @@ RFC 2119 keywords; the capitals are load-bearing.
     uv run check.py shell toml          the checks whose name begins with one of these words
     uv run check.py --changed           the files that differ from origin/main, for the time between two edits
     uv run check.py --list              the checks, and what each reads
-    uv run check.py --root <folder>     the files of another folder, with this folder's settings
+    uv run check.py --root <folder>     the files of another folder, with this folder's settings, Tombi's apart: Tombi takes
+                                        the tombi.toml of the folder that it reads
 
 It MUST be run whole before every push: --changed MUST NOT stand for that. It changes no file.
 
 How a check is added: one entry in CHECKS, and its tool in one of two places.
 - A tool that PyPI has: one line in this file's header, with its exact version, then `uv lock --script check.py`, which
   writes its digest into check.py.lock.
-- Any other: an entry in FETCHED, with its address and its SHA-256 for each system.
+- Any other: an entry in FETCHED, with its version, and its address and SHA-256 for each system. It is unpacked once, into
+  $AGENTSPACE_DEV_TOOLS or ~/.local/share/agentspace-dev-tools, where the language servers' tools are too (#0666).
 - `run` is a command, or a function that takes the files and gives a line for each problem. In a command `{files}` is the
-  files' paths, `{home}` this folder, where the settings are, and `{name}` a fetched tool's folder. A command that would be
-  too long for Windows runs in parts.
+  files' paths, `{home}` this folder, where the settings are, and `{name}` a fetched tool's folder: what its archive holds,
+  or the one folder that the archive holds. A command that would be too long for Windows runs in parts. `python` is this
+  program's own.
 - A tool MUST end with another exit code than 0 for a warning too. Say so in the command, if it needs an option for that.
-- `kind` is a name of KINDS, `skip` is a pattern of paths and the reason why they are left out.
+- `kind` is a name of KINDS, `skip` is a pattern of paths and the reason why they are left out. A pattern that no file has any
+  more is told, and fails nothing.
 - `whole` is for a tool that sees a project and not a file, such as Clippy: with --changed it still gets every file, when
   one of its language changed. The kind `every` is each file of the repository.
 - A function that has much to do MAY start several processes itself.
@@ -41,18 +49,25 @@ import dataclasses
 import fnmatch
 import hashlib
 import io
+import json
 import os
 import pathlib
 import platform
+import re
 import shlex
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.request
 import zipfile
 from collections.abc import Callable, Mapping
+from typing import Any
+
+import jsonschema
+import markdown_it
 
 HOME = pathlib.Path(__file__).resolve().parent
 SYSTEM = {"linux": "linux", "win32": "windows"}.get(sys.platform, sys.platform)
@@ -86,8 +101,9 @@ class Check:
 
 @dataclasses.dataclass(frozen=True)
 class Fetched:
-    """A tool that PyPI has not: for each system its address, its SHA-256 and the name of its program."""
+    """A tool that PyPI has not: its version, and for each system its address and its SHA-256."""
 
+    version: str
     systems: Mapping[str, tuple[str, str]]
 
 
@@ -95,13 +111,198 @@ class CannotRunError(Exception):
     """A check could not run, and why."""
 
 
+# ---- The checks that are no program of their own ----------------------------------------------------------------------
+
+
+def json_lint(root: pathlib.Path, files: list[str]) -> list[str]:
+    """Every file parses, with no name twice in one object. Every schema is sound, and every file with a schema fits it.
+
+    A sample under `invalid` is wrong on purpose, and by its schema alone: it MUST parse, and its schema MUST refuse it. The
+    conformance suite shows more of the samples (conformance/schemas).
+    """
+    said: list[str] = []
+    read: dict[str, Any] = {}
+
+    def once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        found = dict(pairs)
+        if len(found) != len(pairs):
+            names = [name for name, _ in pairs]
+            raise ValueError(f"Twice in one object: {', '.join(sorted({n for n in names if names.count(n) > 1}))}")
+        return found
+
+    for name in files:
+        try:
+            read[name] = json.loads((root / name).read_bytes().decode(), object_pairs_hook=once)
+        except ValueError as error:
+            said.append(f"{name}: {error}")
+    # The draft's own schema lets a word pass that it does not know, such as `propertis`. This one refuses it at any depth.
+    draft = "https://json-schema.org/draft/2020-12/schema"
+    strict = jsonschema.Draft202012Validator(
+        {"$schema": draft, "$id": "urn:strict", "$dynamicAnchor": "meta", "$ref": draft, "unevaluatedProperties": False}
+    )
+    for name, document in read.items():
+        folder, _, sample = name.partition("/samples/")
+        if name.endswith(".schema.json"):
+            # An object with a fault is a fault of each object around it too, so the deepest is the one to read.
+            errors = sorted(strict.iter_errors(document), key=lambda error: len(error.absolute_path))
+            said += [f"{name}: {error.json_path}: {error.message}" for error in errors[-1:]]
+            continue
+        if sample:
+            schema = f"{folder}/{'.'.join(sample.removeprefix('invalid/').split('.')[:2])}.schema.json"
+        elif name.startswith("docs/plans/"):
+            schema = "schemas/plan.input.schema.json"
+        elif name == "infra/stack-parameters.example.json":
+            schema = "schemas/state/stack-parameters.state.schema.json"
+        else:
+            continue
+        if schema not in read:
+            said.append(f"{name}: Its schema, {schema}, is not there")
+            continue
+        errors = list(jsonschema.Draft202012Validator(read[schema]).iter_errors(document))
+        if sample.startswith("invalid/"):
+            said += [] if errors else [f"{name}: Its schema accepts it, and it is a sample of what MUST be refused"]
+        else:
+            said += [f"{name}: {error.json_path}: {error.message}" for error in errors]
+    return said
+
+
+def markdown_shown(root: pathlib.Path, files: list[str]) -> list[str]:
+    """Nothing that a page says is lost or raw where GitHub shows it. No rule of rumdl sees either.
+
+    `<date>` outside of code is taken for HTML and is not shown, and `**` with no partner is shown as it is.
+    """
+    said = []
+    reader = markdown_it.MarkdownIt("commonmark").enable("table")
+    for name in files:
+        for block in reader.parse((root / name).read_text(encoding="utf-8")):
+            for part in [block] if block.type == "html_block" else block.children or []:
+                line = (block.map or [0])[0] + 1
+                if part.type in {"html_block", "html_inline"} and not re.match(r"<!--|<a id=|</a>", part.content):
+                    said.append(f"{name}:{line}: Not shown, since it reads as HTML: {part.content.strip()[:80]}")
+                if part.type == "text" and "**" in part.content:
+                    said.append(f"{name}:{line}: `**` with no partner: {part.content[:80]}")
+    return said
+
+
+def unit_lint(root: pathlib.Path, files: list[str]) -> list[str]:
+    """What systemd says of our units. Each program that a unit starts is looked for beside it, and not on this machine."""
+    with tempfile.TemporaryDirectory() as folder:
+        for name in files:
+            text = (root / name).read_text(encoding="utf-8")
+            for program in re.findall(r"/usr/local/s?bin/([\w.-]+)", text):
+                beside = (root / name).with_name(program)
+                if beside.is_file():  # When it is not there, systemd says so.
+                    shutil.copyfile(beside, pathlib.Path(folder, program))
+                    pathlib.Path(folder, program).chmod(0o755)  # As install.sh makes it. It is not run.
+            text = re.sub(r"/usr/local/s?bin/", f"{folder}/", text)
+            pathlib.Path(folder, pathlib.PurePath(name).name).write_text(text, encoding="utf-8")
+        # Without --recursive-errors=no a warning, such as a setting that it does not know, ends with 0.
+        names = " ".join(f"./{pathlib.PurePath(name).name}" for name in files)
+        return run_command(pathlib.Path(folder), f"systemd-analyze verify --recursive-errors=no {names}", [])
+
+
+def old_names(root: pathlib.Path, files: list[str]) -> list[str]:
+    """The box's old name is nowhere outside history (D128, D144 C1).
+
+    The script counts its own name wherever that stands, so it is found by a pattern here. It reads every file under its
+    folder, so it gets a copy of ours alone: a checkout has other sessions' worktrees in it.
+    """
+    script = next(HOME.glob("scripts/check-no-*.ps1"))
+    with tempfile.TemporaryDirectory() as folder:
+        for name in files:
+            copy = pathlib.Path(folder, name)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / name, copy)
+        quoted = [shlex.quote(path.as_posix()) for path in (script, pathlib.Path(folder))]
+        return run_command(root, f"pwsh -NoProfile -File {quoted[0]} -Root {quoted[1]}", [])
+
+
+def plants_apply(root: pathlib.Path, _files: list[str]) -> list[str]:
+    """Every plant still fits the text that it was cut from. The hundreds that do are not said."""
+    said = run_command(root, "pwsh -NoProfile -File {home}/scripts/check-plants-apply.ps1 -Root .", [])
+    return [line for line in said if not line.startswith(("FOUND ", "APPLIES "))]
+
+
+# ---- The lists --------------------------------------------------------------------------------------------------------
+
 # Keyed by the name that a command uses. A system is `linux-aarch64`, `linux-x86_64`, `windows-amd64` or `any`.
-FETCHED: Mapping[str, Fetched] = {}
+FETCHED: Mapping[str, Fetched] = {
+    # Its digests are also the ones that GitHub gives for the release.
+    "tombi": Fetched(
+        "1.12.2",
+        {
+            "linux-aarch64": (
+                "https://github.com/tombi-toml/tombi/releases/download/v1.12.2/tombi-cli-1.12.2-aarch64-unknown-linux-musl.tar.gz",
+                "4133e4e8aef439a56c0bc9854f90c245c3d119d4dfc418e375fd86a6d2e8f661",
+            ),
+            "linux-x86_64": (
+                "https://github.com/tombi-toml/tombi/releases/download/v1.12.2/tombi-cli-1.12.2-x86_64-unknown-linux-musl.tar.gz",
+                "d4b57a0698cc3ddd52817ce7420853d267fd3621338137d2f2f10e380431f6ea",
+            ),
+            "windows-amd64": (
+                "https://github.com/tombi-toml/tombi/releases/download/v1.12.2/tombi-cli-1.12.2-x86_64-pc-windows-msvc.zip",
+                "8f5bd1dd53b61e7f2af11de195798bcb940b12ad02096e8f5caffa42cd806d32",
+            ),
+        },
+    ),
+}
+
+OLD_TEMPLATES = {"crates/agentspace-sync/tests/fixtures/*": "Templates as they were at a commit, which a test compares with"}
+# Offline and without its cache, Tombi has the schemas that are built into it, on every machine the same.
+TOMBI = "{tombi}/tombi %s --offline --no-cache --error-on-warnings {files}"
 
 CHECKS: tuple[Check, ...] = (
     Check("shell lint", "shell", "shellcheck --rcfile {home}/.shellcheckrc --external-sources {files}"),
-    Check("shell format", "shell", "shfmt --diff {files}"),
-    Check("yaml lint", "yaml", "yamllint --strict --config-file {home}/.yamllint.yaml {files}"),
+    Check(
+        "shell format",
+        "shell",
+        "shfmt --indent 2 --case-indent --diff {files}",
+        {"box/*": "They go to hosts and change for a mistake alone, and 16 plants are cut from two of them (D250 K6)"},
+    ),
+    Check("yaml lint", "yaml", "yamllint --strict --config-file {home}/.yamllint.yaml {files}", OLD_TEMPLATES),
+    Check(
+        "cloudformation lint",
+        "yaml",
+        "cfn-lint --config-file {home}/.cfnlintrc --non-zero-exit-code informational -- {files}",
+        {**OLD_TEMPLATES, ".yamllint.yaml": "Settings, and no template"},
+    ),
+    Check("toml lint", "toml", TOMBI % "lint"),
+    Check("toml format", "toml", TOMBI % "format --check --diff"),
+    Check("json lint", "json", json_lint, whole=True),
+    Check(
+        "markdown lint",
+        "markdown",
+        "rumdl check --no-cache --deny-config-warnings --config {home}/.rumdl.toml {files}",
+        whole=True,
+    ),
+    Check(
+        "markdown shown",
+        "markdown",
+        markdown_shown,
+        {
+            "docs/decisions.md": "The architect's to mend: `<project>` in D181 and `<m>` in D193's X3 are not shown. Then this goes"
+        },
+    ),
+    Check("markdown links", "markdown", "cargo xtask anchors", whole=True),
+    Check("unit lint", "unit", unit_lint, only="linux", whole=True),
+    # Not `cargo fmt --all`, whose one command is too long for Windows in a deep folder (#0288).
+    Check("rust format", "rust", "rustfmt --check --edition 2024 {files}"),
+    Check("powershell aliases", "powershell", "pwsh -NoProfile -File {home}/scripts/check-alias-names.ps1 {files}"),
+    Check(
+        "powershell line counts",
+        "powershell",
+        "pwsh -NoProfile -File {home}/scripts/test-line-checks.ps1 -Root . -Work target/line-checks-test",
+        whole=True,
+    ),
+    Check("plants apply", "every", plants_apply, whole=True),
+    Check("ends by number", "every", "python -I {home}/scripts/check-kill-by-number.py .", whole=True),
+    Check(
+        "aws sign-in age",
+        "every",
+        "python -I scripts/test-aws-age-check.py --jobs 8 ListTests SourceTests PlantedSourceTests",
+        whole=True,
+    ),
+    Check("old names", "every", old_names, whole=True),
 )
 
 
@@ -163,10 +364,16 @@ def fetched_folder(name: str) -> pathlib.Path:
     address, digest = systems.get("any") or systems.get(f"{SYSTEM}-{machine}") or ("", "")
     if not address:
         raise CannotRunError(f"{name} is not pinned for {SYSTEM}-{machine}")
-    base = os.environ.get("LOCALAPPDATA") if SYSTEM == "windows" else os.environ.get("XDG_CACHE_HOME")
-    folder = pathlib.Path(base or pathlib.Path.home() / ".cache") / "agentspace-check" / f"{name}-{digest[:16]}"
-    if folder.is_dir():
-        return folder
+    base = os.environ.get("AGENTSPACE_DEV_TOOLS") or pathlib.Path.home() / ".local/share/agentspace-dev-tools"
+    folder = pathlib.Path(base) / f"{name}-{FETCHED[name].version}"
+    if not folder.is_dir():
+        unpack(name, address, digest, folder)
+    held = list(folder.iterdir())
+    return held[0] if len(held) == 1 and held[0].is_dir() else folder
+
+
+def unpack(name: str, address: str, digest: str, folder: pathlib.Path) -> None:
+    """Fetches an archive, and unpacks it into a folder that is there whole or not at all."""
     try:
         with urllib.request.urlopen(address, timeout=60) as answer:
             data = answer.read()
@@ -174,8 +381,8 @@ def fetched_folder(name: str) -> pathlib.Path:
         raise CannotRunError(f"{name} could not be fetched: {error}") from None
     if hashlib.sha256(data).hexdigest() != digest:
         raise CannotRunError(f"{name} is not what was pinned: its SHA-256 differs. Nothing of it was used")
-    part = folder.with_name(f"{folder.name}.{os.getpid()}")
-    part.mkdir(parents=True)
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    part = pathlib.Path(tempfile.mkdtemp(prefix=f".{folder.name}.", dir=folder.parent))
     if zipfile.is_zipfile(io.BytesIO(data)):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             archive.extractall(part)
@@ -184,9 +391,8 @@ def fetched_folder(name: str) -> pathlib.Path:
             archive.extractall(part, filter="data")
     try:
         part.rename(folder)
-    except OSError:  # Another run was first.
+    except OSError:  # Another check or another run was first.
         shutil.rmtree(part)
-    return folder
 
 
 def parts_of(files: list[str], room: int) -> list[list[str]]:
@@ -206,7 +412,9 @@ def run_command(root: pathlib.Path, text: str, files: list[str]) -> list[str]:
     """Runs a command, and gives what it said when it did not end with 0."""
     words = shlex.split(text)
     for name in FETCHED:
-        words = [word.replace("{" + name + "}", str(fetched_folder(name))) if "{" + name + "}" in word else word for word in words]
+        words = [
+            word.replace("{" + name + "}", str(fetched_folder(name))) if "{" + name + "}" in word else word for word in words
+        ]
     words = [word.replace("{home}", str(HOME)) for word in words]
     # The tools of this program's own environment come first, so that no other version on the machine is used.
     path = os.pathsep.join([str(pathlib.Path(sys.executable).parent), os.environ.get("PATH", "")])
@@ -249,7 +457,9 @@ class Result:
 
 def run_check(check: Check, root: pathlib.Path, kinds: Mapping[str, list[str]], changed: set[str] | None) -> Result:
     """Runs one check. Whatever goes wrong in it fails it, and never the others."""
-    files = [name for name in kinds.get(check.kind, []) if not any(fnmatch.fnmatch(name, p) for p in check.skip)]
+    names = kinds.get(check.kind, [])
+    files = [name for name in names if not any(fnmatch.fnmatch(name, p) for p in check.skip)]
+    stale = [f"Leaves out {p}, and no {check.kind} file is there any more" for p in check.skip if not fnmatch.filter(names, p)]
     if check.only and check.only != SYSTEM:
         return Result(check, "Not run", 0, len(files), [f"Its tool exists for {check.only} alone"])
     if not files:
@@ -267,7 +477,7 @@ def run_check(check: Check, root: pathlib.Path, kinds: Mapping[str, list[str]], 
         said, state = [str(error)], "CANNOT RUN"
     except Exception as error:
         said, state = [f"{type(error).__name__}: {error}"], "CANNOT RUN"
-    return Result(check, state, time.monotonic() - began, len(files), said)
+    return Result(check, state, time.monotonic() - began, len(files), [*said, *stale])
 
 
 def main() -> int:
@@ -278,6 +488,8 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="say the checks and run none")
     parser.add_argument("--root", type=pathlib.Path, default=HOME, help="the folder whose files are read (default: this file's)")
     asked = parser.parse_args()
+    if isinstance(sys.stdout, io.TextIOWrapper):  # On Windows it may not take a letter that a tool prints.
+        sys.stdout.reconfigure(encoding="utf-8")
     checks = [c for c in CHECKS if not asked.names or any(c.name.startswith(n) for n in asked.names)]
     unknown = [n for n in asked.names if not any(c.name.startswith(n) for c in CHECKS)]
     if unknown:
@@ -295,7 +507,8 @@ def main() -> int:
         return 2
     if asked.list:
         for check in checks:
-            print(f"{check.name}: {len(kinds.get(check.kind, []))} {check.kind} files{f', on {check.only} alone' if check.only else ''}")
+            alone = f", on {check.only} alone" if check.only else ""
+            print(f"{check.name}: {len(kinds.get(check.kind, []))} {check.kind} files{alone}")
             for pattern, why in check.skip.items():
                 print(f"    Without {pattern}: {why}")
         return 0

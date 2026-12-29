@@ -1,0 +1,27 @@
+# Tombi's settings, for `uv run check.py toml` and for the language server. Every rule is on, and every warning fails the
+# check (D250 K1, K4). One that is off or changed here says why.
+
+[format.rules]
+# Our files have 4 spaces.
+indent-width = 4
+# `[target.'cfg(windows)'.dependencies]` is how Cargo's own book writes it.
+key-quote-style = "preserve"
+
+[lint.rules]
+# Off: it reports a `[target.'cfg(windows)'.dev-dependencies]` that stands with the other tests' needs, which is no mistake.
+tables-out-of-order = "off"
+
+[[schemas]]
+path = "tombi://www.schemastore.org/cargo.json"
+include = ["Cargo.toml"]
+# The schema asks for TOML 1.1, and the formatter then breaks a table in braces over several lines, which is an error in
+# TOML 1.0 and so for an older Cargo.
+toml-version = "v1.0.0"
+
+# Off: the schema's order is by the alphabet, and our dependencies stand by what they are for, with comments that name the
+# one above.
+[schema.format.rules.array-values-order]
+enabled = false
+
+[schema.format.rules.table-keys-order]
+enabled = false

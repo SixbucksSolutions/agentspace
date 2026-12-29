@@ -105,7 +105,7 @@ function the implementers will call: T03's pin missed `SystemRoot`, and the driv
 
 **Rulings.** A call the specs do not settle MUST reach the architect before anything is built on
 it; T01 and T02 lost fix rounds to calls ruled after the fact. Each ruling goes into the doc that
-owns the fact, marked "architect, <date>, for <story>", and the dev lead gets it in a message.
+owns the fact, marked `architect, <date>, for <story>`, and the dev lead gets it in a message.
 `grep -n "architect, 2026-11-19" docs/*.md` lists v0.05's.
 
 **Messages to a dev lead.** A message sent while it is mid-turn is queued, and its turn MAY end

@@ -1,2 +1,21 @@
-# Every rule of yamllint is on (D250 K1). One that is off or changed here says why.
+# yamllint's settings. Every rule is on, those that its default leaves off among them, and a warning fails the check
+# (D250 K1, K4). One that is off or changed here says why.
 extends: default
+rules:
+  # `{ Key: project, Value: agentspace }` is how our templates write a short table: one space inside, or none.
+  braces: {max-spaces-inside: 1}
+  empty-values: enable
+  float-values:
+    require-numeral-before-decimal: true
+    forbid-scientific-notation: true
+    forbid-nan: true
+    forbid-inf: true
+  octal-values: enable
+  # Off: a file of ours holds one document, and a missing `---` is no mistake.
+  document-start: disable
+  # Off: a template's keys stand in the order that AWS's own pages have, and not by the alphabet.
+  key-ordering: disable
+  # Off: length is no mistake. The long ones are rules of a policy and links.
+  line-length: disable
+  # Off: it asks for quotes around every string, and the two mistakes that quotes prevent are `truthy`'s and `octal-values`'.
+  quoted-strings: disable

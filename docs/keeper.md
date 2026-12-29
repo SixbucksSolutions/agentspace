@@ -1877,18 +1877,19 @@ to `idle.log` alone too.
 | Could not read the host's record (D138, K2) | The host's count of passes in a row that could not read it goes up by one; nothing else changes ([A record that could not be read](#a-record-that-could-not-be-read)) |
 | Anything else (`idle`, no line on a host in hold-off, a turn that failed before deciding) | Nothing changes, but K2's count, as below |
 
-   **K2's count, the host's count of passes in a row that could not read its record** (D138, K2,
-   as the architect amended it on 2026-12-03; [A record that could not be read](#a-record-that-could-not-be-read)):
-   **a pass counts for a host** when the host takes a turn in it and the turn cannot read the
-   record. **The count MUST go to 0** at a turn that reads the record (missing, not valid or
-   valid), whichever row above that turn is, and at every pass that works out its hosts (step 7 of
-   [The order of a pass](#the-order-of-a-pass)) and takes no turn on that host: a pass that takes
-   turns but none on that host, and a pass that finds no hosts at all. **A pass that stops before
-   it has worked out its hosts** (`skipped`, or failed before or in step 7 of
-   [The order of a pass](#the-order-of-a-pass)) **MUST NOT count or reset.**
+**K2's count, the host's count of passes in a row that could not read its record** (D138, K2,
+as the architect amended it on 2026-12-03; [A record that could not be read](#a-record-that-could-not-be-read)):
+**a pass counts for a host** when the host takes a turn in it and the turn cannot read the
+record. **The count MUST go to 0** at a turn that reads the record (missing, not valid or
+valid), whichever row above that turn is, and at every pass that works out its hosts (step 7 of
+[The order of a pass](#the-order-of-a-pass)) and takes no turn on that host: a pass that takes
+turns but none on that host, and a pass that finds no hosts at all. **A pass that stops before
+it has worked out its hosts** (`skipped`, or failed before or in step 7 of
+[The order of a pass](#the-order-of-a-pass)) **MUST NOT count or reset.**
 
-   A pass that logged `skipped`, or failed before any host's turn, changes no host's state; a pass
-   that worked out its hosts still resets K2's count, as the paragraph above says.
+A pass that logged `skipped`, or failed before any host's turn, changes no host's state; a pass
+that worked out its hosts still resets K2's count, as the paragraph above says.
+
 5. **If `-MaxPasses` passes have run, end the read of the sign-in's end and then the check under
    way, if any, then exit 0** ([The keeper's end](#the-keepers-end)).
 6. **The hold-offs the pass set**, each counted from the end of the pass, one per host whose turn

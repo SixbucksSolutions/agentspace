@@ -534,7 +534,7 @@ In order:
 
 ## Rulings made during v0.12
 
-**Each turn's dev lead numbered its own pins, cited as "architect, <date>, for v0.12-Tnn, pin Pn"
+**Each turn's dev lead numbered its own pins, cited as `architect, <date>, for v0.12-Tnn, pin Pn`
 where each binds.** The ones that changed a decision are change notes in decisions.md; this table
 only finds them. T05's live only here and in its records, so they are listed whole below it.
 
