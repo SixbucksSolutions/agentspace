@@ -408,18 +408,25 @@ if ($kind -eq 'aws' -and $cfg.ContainsKey('disks') -and $a[0] -ceq 'ec2' -and ($
       elseif ($part -and $text -match '-Install\b') { "$part install" }
       elseif ($part -and $text -match '-Check\b') { "$part check" }
       else { 'unknown' }
+      # What the host's own scripts say when all is right, word for word (gpu-setup-common.ps1 holds the same).
+      $realWords = @{
+        'driver check'    = 'GPU check: passed; NVIDIA L4, driver 621.40, licensed as NVIDIA RTX Virtual Workstation'
+        'desktop check'   = 'The desktop works: agent is signed in, and its screen was set to 1920 by 1080 at this boot''s sign-in.'
+        'viewer check'    = 'DCV check: passed; DCV runs with agent''s session, licensed by EC2, and listens on loopback and the Tailscale address'
+        'driver install'  = 'GPU install: done; NVIDIA L4, driver 621.40, licensed as NVIDIA RTX Virtual Workstation'
+        'desktop install' = 'The desktop is set up and works.'
+        'viewer install'  = 'DCV install: done; DCV runs and listens on loopback alone, since this host has no Tailscale address; the server was started; DCV 2026.0-26285 was installed'
+      }
       $log = Join-Path $dir 'gpu-calls.log'
       # One command that asks all three checks (#0650) counts as the three asks, and answers one line for each.
       $look = $text -match '-Check\b' -and $text -notmatch '-Install\b' -and $text -match 'agentspace-gpu\.ps1' -and $text -match 'agentspace-desktop-setup\.ps1' -and $text -match 'agentspace-dcv\.ps1'
       $each = @(foreach ($one in $(if ($look) { 'driver check', 'desktop check', 'viewer check' } else { $what })) {
-        $name = if ($look) { ($one -split ' ')[0] } else { $part }
         $asked = @(); if (Test-Path -LiteralPath $log) { $asked = @(Get-Content -LiteralPath $log) }
         $same = @($asked | Where-Object { $_ -ceq $one }).Count
         [IO.File]::AppendAllText($log, "$one`n")
         $answers = @(); if ($cfg['gpu'].ContainsKey($one)) { $answers = @($cfg['gpu'][$one]) }
         if ($answers.Count -gt 0) { $answers[[Math]::Min($same, $answers.Count - 1)] }
-        elseif ($one -like '* check') { "agentspace-result 0 The $name works.`r`n" }
-        elseif ($one -like '* install') { "agentspace-result 0 The $name is installed.`r`n" }
+        elseif ($realWords.ContainsKey($one)) { "agentspace-result 0 $($realWords[$one])`r`n" }
         elseif ($one -ceq 'mark') { "marked`r`n" }
         elseif ($one -ceq 'boot') { "restarted`r`n" }
         else { '' }
@@ -456,10 +463,11 @@ if ($kind -eq 'aws' -and $cfg.ContainsKey('disks') -and $a[0] -ceq 'ec2' -and ($
   [IO.File]::AppendAllText($log, "$tailscale`n")
   if ($tailscale -ceq 'unknown') { [Console]::Error.WriteLine("The $kind stand-in does not know this call."); exit 97 }
   $answers = @(); if ($cfg.ContainsKey('tailscale') -and $cfg['tailscale'].ContainsKey($tailscale)) { $answers = @($cfg['tailscale'][$tailscale]) }
-  # With no answer of its own, a host has not joined, and all else is refused: a case that reaches it says what comes.
+  # With no answer of its own, a host has no Tailscale yet, which its script says on stderr alone, and all else is
+  # refused: a case that reaches it says what comes.
   if ($answers.Count -gt 0) { $step = $answers[[Math]::Min($same, $answers.Count - 1)] }
-  elseif ($tailscale -ceq 'address') { $step = @{ out = "This host has not joined a tailnet.`r`n"; code = 11 } }
-  elseif ($tailscale -ceq 'install') { $step = @{ out = "Tailscale is installed.`r`n"; code = 0 } }
+  elseif ($tailscale -ceq 'address') { $step = @{ out = ''; err = "agentspace-tailscale: Tailscale is not installed on this host`r`n"; code = 11 } }
+  elseif ($tailscale -ceq 'install') { $step = @{ out = "Tailscale 1.106.6 is installed and its service runs.`r`n"; code = 0 } }
   else { [Console]::Error.WriteLine("The $kind stand-in was given no answer for $tailscale."); exit 97 }
   # An answer MAY write one file under the home's root before it ends, such as the lease state file, so that what the
   # run reads next has changed, and MAY wait.

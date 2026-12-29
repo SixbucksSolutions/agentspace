@@ -107,10 +107,12 @@ function Get-WtGpuXml {
   return "<gpu id=`"00000000:00:00.0`"><product_name>$Name</product_name><vgpu_software_licensed_product>$licensedAs$status</vgpu_software_licensed_product></gpu>"
 }
 
-# A whole answer, in the form nvidia-smi -q -x gave on a g6 (its DOCTYPE included).
+# A whole answer, in the form nvidia-smi -q -x gave on a g6 (its DOCTYPE, its line ends and the comment that names an
+# element included).
 function Get-WtSmiXml {
   param([string[]]$Gpus = @((Get-WtGpuXml)), [string]$Version = $pinVersion, [string]$Dtd = 'nvsmi_device_v13.dtd')
-  return "<?xml version=`"1.0`" ?>`n<!DOCTYPE nvidia_smi_log SYSTEM `"$Dtd`">`n<nvidia_smi_log>`n<driver_version>$Version</driver_version>`n<attached_gpus>$($Gpus.Count)</attached_gpus>`n$($Gpus -join "`n")`n</nvidia_smi_log>`n"
+  return (@('<?xml version="1.0" ?>', "<!DOCTYPE nvidia_smi_log SYSTEM `"$Dtd`">", '<nvidia_smi_log>', "`t<timestamp>Tue Dec 29 15:15:02 2026</timestamp>", "`t<driver_version>$Version</driver_version>",
+      "`t<!-- driver_version is deprecated and will be removed in CUDA 14.0; use kmd_version instead -->", "`t<attached_gpus>$($Gpus.Count)</attached_gpus>") + @($Gpus | ForEach-Object { "`t$_" }) + @('</nvidia_smi_log>', '')) -join "`r`n"
 }
 
 $smiCmd = "@echo off`r`n" +
@@ -137,6 +139,11 @@ $setupCmd = "@echo off`r`n" +
   "if exist `"%WT_GPU_CASE%\installs`" copy /y `"%WT_GPU_CASE%\installs\*`" `"%WT_GPU_CASE%\smi`" >nul`r`n" +
   "set /p CODE=<`"%WT_GPU_CASE%\setup-exit.txt`"`r`n" +
   "exit /b %CODE%`r`n"
+
+# What nvidia-smi prints, on stdout, when it fails: with the GPU turned off, exit 9, and for a GPU that is not there, exit
+# 6. Both as a g6 gave them on 2026-12-29 (#0672).
+$smiNoDriver = "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver. Make sure that the latest NVIDIA driver is installed and running. This can also be happening if non-NVIDIA GPU is running as primary display, and NVIDIA GPU is in WDDM mode.`r`n`r`n"
+$smiNoDevice = "No devices were found`r`n"
 
 # Puts nvidia-smi's stand-in in a folder, with its answer and, when given, the answer after that one.
 function Write-WtSmi {
@@ -423,8 +430,10 @@ try {
     [void](Assert-WtGpuRun -Case (New-WtGpu -Smi (Get-WtSmiXml -Gpus @($other, (Get-WtGpuXml)))) -Arguments @('-Check', '-Gpu', 'l4') -Exit 0 -Last ('GPU check: passed; ' + $worksText))
     [void](Assert-WtGpuRun -Case (New-WtGpu -Smi (Get-WtSmiXml -Gpus @($other, (Get-WtGpuXml -License 'Unlicensed')))) -Arguments @('-Check', '-Gpu', 'l4') -Exit 10 -Last ('GPU check: failed; the NVIDIA L4 is licensed as ' + $apps + ', not ' + $vws))
   }
-  Test-WtGpuCase 'Check: nvidia-smi exiting 9 fails with its number, whatever it printed' {
-    [void](Assert-WtGpuRun -Case (New-WtGpu -Smi (Get-WtSmiXml) -SmiExit 9) -Arguments @('-Check') -Exit 10 -Last 'GPU check: failed; nvidia-smi exited 9')
+  Test-WtGpuCase 'Check: nvidia-smi exiting 9 or 6 fails with its number, whatever it printed' {
+    foreach ($row in @(@($smiNoDriver, 9), @($smiNoDevice, 6), @((Get-WtSmiXml), 9))) {
+      [void](Assert-WtGpuRun -Case (New-WtGpu -Smi $row[0] -SmiExit $row[1]) -Arguments @('-Check') -Exit 10 -Last ('GPU check: failed; nvidia-smi exited ' + $row[1]))
+    }
   }
   Test-WtGpuCase 'Check: An answer that is no XML, another document or empty cannot be read' {
     foreach ($bad in @('No devices were found', '<other><gpu/></other>', '')) {
@@ -637,7 +646,7 @@ try {
     Assert-WtNoSetup -Case $c
   }
   Test-WtGpuCase 'Install [W-STILL-BAD]: An nvidia-smi that goes on failing is installed over' {
-    $c = New-WtGpu -Smi (Get-WtSmiXml) -SmiExit 6 -Installs (Get-WtSmiXml)
+    $c = New-WtGpu -Smi $smiNoDriver -SmiExit 9 -Installs (Get-WtSmiXml)
     [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 0 -Last ('GPU install: done; ' + $worksText))
     Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'setup-calls.txt').Count) 1 'The setup program''s starts'
   }

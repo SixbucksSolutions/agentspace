@@ -172,8 +172,9 @@ function New-WtScreen([string]$Name, [int]$Width = 1920, [int]$Height = 1080, [b
   $words = @{ L4 = 'NVIDIA L4'; DCV = 'AWS Indirect Display Device'; BASIC = 'Microsoft Basic Display Adapter'; PLAIN = 'Microsoft Basic Display Driver'; OTHER = 'Some other screen' }
   return @{ Name = $Name; Id = $ids[$Name]; Words = $words[$Name]; Primary = $Primary; Width = $Width; Height = $Height }
 }
-# EC2Launch's configuration as a host has it, with CRLF, a comment and a byte that is no ASCII, each character one byte.
-$configHead = "version: 1.0`r`n# caf$([char]0xC3)$([char]0xA9)`r`nconfig:`r`n  - stage: preReady`r`n    tasks:`r`n"
+# EC2Launch's configuration in a host's shape. A host's own has LF alone and no comment (read on a GPU host on 2026-12-29,
+# #0672), which [S-WP-TASK] covers; this one is harder, with CRLF, a comment and a byte that is no ASCII, each character one byte.
+$configHead = "version: `"1.0`"`r`n# caf$([char]0xC3)$([char]0xA9)`r`nconfig:`r`n  - stage: preReady`r`n    tasks:`r`n"
 $configFirst = "      - task: activateWindows`r`n        inputs:`r`n          activation:`r`n            type: amazon`r`n"
 $configTask = "      - task: setWallpaper`r`n        inputs:`r`n          attributes:`r`n            - hostName`r`n            - instanceId`r`n`r`n# A note`r`n          path: C:\Windows\Web\Wallpaper\Windows\img0.jpg`r`n"
 $configLast = "      - task: setAdminAccount`r`n        inputs:`r`n          password:`r`n            type: random`r`n"
@@ -356,20 +357,28 @@ try {
       param([string]$InstanceId, [switch]$PresentOnly)
       $all = @($deviceList | Where-Object { (-not $InstanceId -or $_.InstanceId -like $InstanceId) -and (-not $PresentOnly -or -not $_.Gone) })
       Write-Output $all
-      if ($listBroken) { Write-Error 'The list could not be read' } elseif ($all.Count -eq 0) { Write-Error 'No such device was found' }
+      if ($listBroken) { Write-Error 'The list could not be read' } elseif ($all.Count -eq 0) { Write-Error 'No such device was found' -Category ObjectNotFound }
     }
     $disk = [pscustomobject]@{ InstanceId = 'PCI\VEN_1D0F&DEV_8061\1'; Status = 'OK'; Class = 'SCSIAdapter'; Problem = 'CM_PROB_NONE' }
     $l4 = [pscustomobject]@{ InstanceId = 'PCI\VEN_10DE&DEV_27B8\1'; Status = 'OK'; Class = 'Display'; Problem = 'CM_PROB_NONE' }
     $basic = [pscustomobject]@{ InstanceId = 'PCI\VEN_1D0F&DEV_1111\1'; Status = 'Error'; Class = 'Display'; Problem = 'CM_PROB_DISABLED' }
     $listBroken = $false
-    # Windows goes on listing what a host of another type had.
-    $gone = @($l4, $basic | ForEach-Object { $copy = $_.PSObject.Copy(); $copy | Add-Member -NotePropertyName Gone -NotePropertyValue $true; $copy })
+    # Windows goes on listing what a host of another type had, each as Unknown and a phantom, and lists some devices with no
+    # class at all, as a GPU host showed on 2026-12-29 (#0672).
+    $gone = @($l4, $basic | ForEach-Object { $copy = $_.PSObject.Copy(); $copy.Status = 'Unknown'; $copy.Problem = 'CM_PROB_PHANTOM'; $copy | Add-Member -NotePropertyName Gone -NotePropertyValue $true; $copy })
+    $disk.Class = $null
     foreach ($some in @(@($disk), @($disk, $gone[0], $gone[1]))) {
       $deviceList = $some
       Assert-WtEqual ((Get-DesktopGpu) + '|' + (Get-DesktopBasicAdapter)) 'none|none' ("A host with neither device, and {0} listed" -f $some.Count)
     }
     $deviceList = @($disk, $l4, $basic)
     Assert-WtEqual ((Get-DesktopGpu) + '|' + (Get-DesktopBasicAdapter)) 'works|off' 'A host with both'
+    # Each as it reads turned off and turned on.
+    $l4Off = $l4.PSObject.Copy(); $l4Off.Status = 'Error'; $l4Off.Problem = 'CM_PROB_DISABLED'
+    $basicOn = $basic.PSObject.Copy(); $basicOn.Status = 'OK'; $basicOn.Problem = 'CM_PROB_NONE'
+    $deviceList = @($disk, $l4Off, $basicOn)
+    Assert-WtEqual ((Get-DesktopGpu) + '|' + (Get-DesktopBasicAdapter)) 'broken|on' 'A host with its GPU off and the basic adapter on'
+    $deviceList = @($disk, $l4, $basic)
     $listBroken = $true
     foreach ($some in @(@(), @($disk))) {
       $deviceList = $some

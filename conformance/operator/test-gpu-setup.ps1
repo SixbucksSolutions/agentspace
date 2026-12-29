@@ -125,10 +125,10 @@ if (Get-Selected 'one-restart') {
     Initialize-GsHome $h
     # The boot question is first not answered, then answered by the old boot, and the desktop's first check after the
     # setup still fails, so the case takes some 20 seconds of the real clock.
-    $missing = "agentspace-result 10 No one is signed in.`r`n"
+    $missing = New-GsSaid 10 $gsNoSignIn
     Set-GsScenario $h $s -Gpu @{
-      'desktop check'   = @($missing, $missing, "agentspace-result 0 The desktop works.`r`n")
-      'desktop install' = @("agentspace-result 3010 The desktop is set up.`r`n")
+      'desktop check'   = @($missing, $missing, (New-GsSaid 0 $gsWorks.desktop))
+      'desktop install' = @((New-GsSaid 3010 $gsDesktopRestart))
       'boot'            = @(@{ status = 'Failed'; details = 'Failed'; out = '' }, "same-boot`r`n", "restarted`r`n")
     }
     $r = Invoke-GsProvision $h $s
@@ -157,8 +157,8 @@ if (Get-Selected 'one-restart') {
     $log = Get-GsLog $h
     $shape = $fullShape.Replace('gpu done,tailscale begun,tailscale installed,tailscale skipped', 'gpu installing,gpu installed,tailscale begun,tailscale installed,tailscale skipped,gpu restarting,gpu restarted,gpu done')
     Add-GsShapeProblem $p $log.Lines $shape
-    Add-GsRestProblem $p $log.Lines 'gpu' 'installing' ' reason=desktop: No one is signed in.'
-    Add-GsRestProblem $p $log.Lines 'gpu' 'installed' ' reason=desktop: The desktop is set up.'
+    Add-GsRestProblem $p $log.Lines 'gpu' 'installing' " reason=desktop: $gsNoSignIn"
+    Add-GsRestProblem $p $log.Lines 'gpu' 'installed' " reason=desktop: $gsDesktopRestart"
     $rec = Get-GsRecord $h
     if ($null -eq $rec -or $rec['state'] -cne 'ready') { $p.Add("The host is not recorded ready. Found: $(Format-GsRecord $rec)") }
     Write-HpProblems $name $p
@@ -172,8 +172,8 @@ if (Get-Selected 'install-once') {
     param($h, $s)
     Initialize-GsHome $h -State 'failed'
     Set-GsScenario $h $s -Gpu @{
-      'desktop check'   = @("agentspace-result 10 No one is signed in.`r`n", "agentspace-result 0 The desktop works.`r`n")
-      'desktop install' = @(@{ noid = $true }, "agentspace-result 0 The desktop is set up.`r`n")
+      'desktop check'   = @((New-GsSaid 10 $gsNoSignIn), (New-GsSaid 0 $gsWorks.desktop))
+      'desktop install' = @(@{ noid = $true }, (New-GsSaid 0 $gsDesktopDone))
     }
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
@@ -208,11 +208,11 @@ if (Get-Selected 'bad-exit') {
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h -State 'failed'
-    Set-GsScenario $h $s -Gpu @{ 'desktop check' = @("agentspace-result 1 The desktop script broke.`r`n") }
+    Set-GsScenario $h $s -Gpu @{ 'desktop check' = @((New-GsSaid 1 $gsRefused)) }
     $r = Invoke-GsProvision $h $s
     $calls = @(Get-HpCalls $s)
     $p = New-HpProblems
-    Add-GsFailedProblems $p $h $r $calls "agentspace: The GPU setup of $hostId failed at its desktop: its check ended with 1: The desktop script broke." "This host's setup failed: gpu."
+    Add-GsFailedProblems $p $h $r $calls "agentspace: The GPU setup of $hostId failed at its desktop: its check ended with 1: $gsRefused" "This host's setup failed: gpu."
     # One command asks all three checks (#0650), so the two that answered well were asked too.
     Add-GsAskedProblem $p $s 'driver check,desktop check,viewer check'
     Write-HpProblems $name $p
@@ -259,15 +259,15 @@ if (Get-Selected 'held-fails') {
     param($h, $s)
     Initialize-GsHome $h
     Set-GsScenario $h $s -Ahead 'none' -Gpu @{
-      'desktop check'   = @("agentspace-result 10 No one is signed in.`r`n", "agentspace-result 0 The desktop works.`r`n")
-      'desktop install' = @("agentspace-result 3010 The desktop is set up.`r`n")
+      'desktop check'   = @((New-GsSaid 10 $gsNoSignIn), (New-GsSaid 0 $gsWorks.desktop))
+      'desktop install' = @((New-GsSaid 3010 $gsDesktopRestart))
       'boot'            = @("restarted`r`n")
     }
     Set-HpLeases $h @((New-GsLease $idHolds 'ready' ''), (New-GsLease $idWaits 'pending' 'l4'), (New-GsLease $idPlain 'pending' ''))
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
-    $message = "agentspace: The GPU setup of $hostId failed at its desktop: the host is serving other leases, so nothing is installed on it and it is not restarted. Release them first. No one is signed in."
+    $message = "agentspace: The GPU setup of $hostId failed at its desktop: the host is serving other leases, so nothing is installed on it and it is not restarted. Release them first. $gsNoSignIn"
     Add-GsStderrProblem $p $r $message
     Add-GsAheadProblems $p @(Get-HpCalls $s) 'none'
     Add-GsAskedProblem $p $s 'driver check,desktop check,viewer check'
@@ -290,14 +290,14 @@ if (Get-Selected 'unheld-fails') {
     param($h, $s)
     Initialize-GsHome $h
     # The waiting GPU lease, an `xl`, makes the run ask for a g6.4xlarge.
-    Set-GsScenario $h $s -Type 'g6.4xlarge' -Gpu @{ 'desktop check' = @("agentspace-result 1 The desktop script broke.`r`n") }
+    Set-GsScenario $h $s -Type 'g6.4xlarge' -Gpu @{ 'desktop check' = @((New-GsSaid 1 $gsRefused)) }
     Set-HpLeases $h @((New-GsLease $idWaits 'pending' 'l4'), (New-GsLease $idPlain 'pending' ''))
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
     $shape = 'run begun,deploy done,start done,gpu ahead,setup begun,setup done,gpu begun,gpu ahead,gpu failed'
     Add-GsShapeProblem $p (Get-GsLog $h).Lines $shape
-    Add-GsStderrProblem $p $r "agentspace: The GPU setup of $hostId failed at its desktop: its check ended with 1: The desktop script broke."
+    Add-GsStderrProblem $p $r "agentspace: The GPU setup of $hostId failed at its desktop: its check ended with 1: $gsRefused"
     Add-GsLeaseProblem $p $h $idWaits 'The lease that waits for the GPU' 'pending'
     Add-GsLeaseProblem $p $h $idPlain 'The plain lease' 'pending'
     Write-HpProblems $name $p
@@ -350,8 +350,8 @@ if (Get-Selected 'unmapped-type') {
 # result 0, the step checks, and installs what does not work. While it is not known to have ended, the step installs the
 # driver BEFORE it looks at any part, since that install waits on the host for the ahead command's installs, then asks
 # for the ahead command's end once more, then looks, and installs the driver no second time.
-$noSignIn = "agentspace-result 10 No one is signed in.`r`n"
-$driverMissing = "agentspace-result 10 The NVIDIA driver is not installed.`r`n"
+$noSignIn = New-GsSaid 10 $gsNoSignIn
+$driverMissing = New-GsSaid 10 $gsDriverMissing
 $threeChecks = 'driver check,desktop check,viewer check'
 # The log of a run that restarts its host: the Tailscale step's lines stand between the last install and the restart.
 $restartShape = $fullShape.Replace('gpu done,tailscale begun,tailscale installed,tailscale skipped', 'gpu installing,gpu installed,tailscale begun,tailscale installed,tailscale skipped,gpu restarting,gpu restarted,gpu done')
@@ -365,7 +365,7 @@ if (Get-Selected 'ahead-not-ready') {
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h -State 'failed'
-    Set-GsScenario $h $s
+    Set-GsScenario $h $s -AheadEnd (New-GsAheadEnd -Out "agentspace-result 0 $aheadInstallWords`r`n")
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
@@ -373,7 +373,7 @@ if (Get-Selected 'ahead-not-ready') {
     Add-GsAskedProblem $p $s $fullAsked
     $log = Get-GsLog $h
     Add-GsShapeProblem $p $log.Lines $fullShape
-    Add-GsRestProblem $p $log.Lines 'gpu' 'ahead' " reason=Fetching and installing| reason=$aheadWords"
+    Add-GsRestProblem $p $log.Lines 'gpu' 'ahead' " reason=Fetching and installing| reason=$aheadInstallWords"
     Add-GsReadyProblem $p $h
     Write-HpProblems $name $p
   }
@@ -397,7 +397,7 @@ function Test-GsOtherResult([string]$Id, [string]$What, [string]$Words) {
     Add-GsShapeProblem $p $log.Lines ($fullShape.Replace('gpu begun,gpu ahead,gpu done', 'gpu begun,gpu ahead,gpu installing,gpu installed,gpu done'))
     Add-GsRestProblem $p $log.Lines 'gpu' 'ahead' " reason=Fetching and installing| reason=$Words"
     Add-GsRestProblem $p $log.Lines 'gpu' 'installing' $aheadUnendedReason
-    Add-GsRestProblem $p $log.Lines 'gpu' 'installed' ' reason=driver: The driver is installed.'
+    Add-GsRestProblem $p $log.Lines 'gpu' 'installed' " reason=driver: $gsDriverInstalled"
     Add-GsReadyProblem $p $h
     Add-GsNoNoteProblem $p $h
     Write-HpProblems $name $p
@@ -413,8 +413,8 @@ if (Get-Selected 'ahead-failed') {
     param($h, $s)
     Initialize-GsHome $h -State 'failed'
     Set-GsScenario $h $s -AheadEnd (New-GsAheadEnd -Status 'Failed' -Out '') -Gpu @{
-      'driver check'  = @($driverMissing, "agentspace-result 0 The driver works.`r`n")
-      'desktop check' = @($noSignIn, "agentspace-result 0 The desktop works.`r`n")
+      'driver check'  = @($driverMissing, (New-GsSaid 0 $gsWorks.driver))
+      'desktop check' = @($noSignIn, (New-GsSaid 0 $gsWorks.desktop))
     }
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
@@ -423,7 +423,7 @@ if (Get-Selected 'ahead-failed') {
     $log = Get-GsLog $h
     Add-GsShapeProblem $p $log.Lines ($fullShape.Replace('gpu begun,gpu ahead,gpu done', 'gpu begun,gpu installing,gpu installed,gpu ahead,gpu installing,gpu installed,gpu done'))
     Add-GsRestProblem $p $log.Lines 'gpu' 'ahead' ' reason=Fetching and installing| reason=It gave no result (Failed).'
-    Add-GsRestProblem $p $log.Lines 'gpu' 'installing' "$aheadUnendedReason| reason=desktop: No one is signed in."
+    Add-GsRestProblem $p $log.Lines 'gpu' 'installing' "$aheadUnendedReason| reason=desktop: $gsNoSignIn"
     Add-GsReadyProblem $p $h
     Add-GsNoNoteProblem $p $h
     Write-HpProblems $name $p
@@ -475,8 +475,8 @@ if (Get-Selected 'ahead-unended-restart') {
     param($h, $s)
     Initialize-GsHome $h -State 'failed'
     Set-GsScenario $h $s -AheadEnd (New-GsAheadEnd -Status 'InProgress' -Out '') -Gpu @{
-      'driver check'   = @($driverMissing, "agentspace-result 0 The driver works.`r`n")
-      'driver install' = @("agentspace-result 3010 The driver needs a restart.`r`n")
+      'driver check'   = @($driverMissing, (New-GsSaid 0 $gsWorks.driver))
+      'driver install' = @((New-GsSaid 3010 $gsDriverRestart))
     }
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
@@ -505,7 +505,7 @@ function Add-GsNoAheadProblems($P, $H, $S, $Run) {
   Add-GsReadyProblem $P $H
   Add-GsNoNoteProblem $P $H
 }
-$desktopMissing = @{ 'desktop check' = @($noSignIn, "agentspace-result 0 The desktop works.`r`n") }
+$desktopMissing = @{ 'desktop check' = @($noSignIn, (New-GsSaid 0 $gsWorks.desktop)) }
 # A send that names no command: AWS may have taken it. For a command that installs it is one that is not known to have
 # ended, so the driver is installed though its check passes, and no end is asked for, since there is no ID to ask by.
 # For one that only fetches it changes nothing of the step.
@@ -624,7 +624,7 @@ if (Get-Selected 'quick-fails') {
       $before = @((Get-GsLog $h).Lines).Count
       # A refusal ends the check at once, so the case waits for no bound.
       # The quick start's driver check is the run's first send-command, and the ahead command its second.
-      Set-GsScenario $h $s -AheadAt 1 -Gpu @{ 'driver check' = @(@{ status = 'Failed'; details = 'AccessDenied'; out = '' }, "agentspace-result 0 The driver works.`r`n") }
+      Set-GsScenario $h $s -AheadAt 1 -Gpu @{ 'driver check' = @(@{ status = 'Failed'; details = 'AccessDenied'; out = '' }, (New-GsSaid 0 $gsWorks.driver)) }
       $r = Invoke-GsProvision $h $s
       Add-HpRunProblems $p $r 0
       Add-GsAheadProblems $p @(Get-HpCalls $s) 'fetch'

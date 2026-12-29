@@ -82,13 +82,17 @@ function Invoke-TailscaleClient([string[]]$Arguments, [int]$LimitSeconds) {
     if ($s.deaf -gt 0) { Edit-WtState @{ deaf = $s.deaf - 1 }; return $refused }
   }
   switch ($Arguments[0]) {
-    'version' { return @{ ExitCode = 0; Output = $s.version + "`n  tailscale commit: 00aa11bb`n  go version: go1.27.0`n" } }
+    'version' { return @{ ExitCode = 0; Output = $s.version + "`n  tailscale commit: 00aa11bb`n  long version: $($s.version)-1-t00aa11bb`n  other commit: 00aa11cc`n  go version: go1.27.0`n" } }
     'status' {
       if ($null -ne $s.said) { return @{ ExitCode = 1; Output = $s.said } }
       $now = $s.states[0]
-      $self = [ordered]@{ ID = $s.secrets[2]; PublicKey = $s.secrets[4]; HostName = 'proj-one'; DNSName = $s.secrets[3] + '.'; TailscaleIPs = $now.ips }
+      # As Tailscale's own source has it, a host with no address has null there, and HaveNodeKey is left out when there is no key.
+      $ips = $null
+      if (@($now.ips).Count) { $ips = @($now.ips) }
+      $self = [ordered]@{ ID = $s.secrets[2]; PublicKey = $s.secrets[4]; HostName = 'proj-one'; DNSName = $s.secrets[3] + '.'; TailscaleIPs = $ips }
       if ($now.tags.Count) { $self.Tags = $now.tags }
-      $all = [ordered]@{ Version = "$($s.version)-t00aa11bb"; BackendState = $now.state; HaveNodeKey = $true; AuthURL = $now.link; TailscaleIPs = $now.ips; Self = $self; Peer = @{ 'nodekey:11' = @{ HostName = 'laptop'; TailscaleIPs = @('100.64.0.9') } }; User = @{ '1' = @{ LoginName = $s.secrets[5] } } }
+      $all = [ordered]@{ Version = "$($s.version)-t00aa11bb"; BackendState = $now.state; AuthURL = $now.link; TailscaleIPs = $ips; Self = $self; Peer = @{ 'nodekey:11' = @{ HostName = 'laptop'; TailscaleIPs = @('100.64.0.9') } }; User = @{ '1' = @{ LoginName = $s.secrets[5] } } }
+      if ($now.state -cne 'NeedsLogin') { $all.HaveNodeKey = $true }
       return @{ ExitCode = 0; Output = ($all | ConvertTo-Json -Depth 8) }
     }
     'debug' {
