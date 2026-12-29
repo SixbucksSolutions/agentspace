@@ -206,8 +206,8 @@ pub fn start_and_wait_on(
 
 /// [`start_and_wait_on`] for a caller that sends the host nothing after it, so that nothing of the
 /// host's own would be missed: a provisioning run's quick start (operator.md, The quick start; #0672).
-/// **An answer of the patch check that is none of its own fails the step**, where [`start_and_wait_on`]
-/// takes it for ready. On Windows that check runs under PowerShell 7, as the idle check, the patch run
+/// **Three answers in a row of the patch check that are none of its own fail the step**, where
+/// [`start_and_wait_on`] takes the first for ready. One alone can be a sound host's that restarts. On Windows that check runs under PowerShell 7, as the idle check, the patch run
 /// and the board's ports do, so a host whose PowerShell 7 is gone gives none. A check that AWS refused
 /// counts as ready here too. A host that has been running for 20 minutes is not asked.
 #[expect(

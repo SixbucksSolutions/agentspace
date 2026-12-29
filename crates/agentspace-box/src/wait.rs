@@ -102,13 +102,25 @@ pub(crate) struct PatchCheck {
     parameters: String,
     /// The phase message and the deadline's log command.
     messages: PatchMessages,
-    /// Whether an answer that is none of the question's own fails the step, in place of counting as
-    /// ready.
+    /// Whether [`UNANSWERED_LIMIT`] answers in a row that are none of the question's own fail the step,
+    /// in place of the first one counting as ready.
     pub(crate) own_answers_alone: bool,
 }
 
 /// The answers that end the wait on a host whose patch check runs.
 const ENDED: [&str; 3] = ["patched", "failed", "unknown"];
+
+/// How many such answers in a row are a host whose check does not run. One alone can come from a sound
+/// host, whose patch run restarts it while a check is under way.
+const UNANSWERED_LIMIT: u32 = 3;
+
+/// What one patch check found.
+enum Asked {
+    Pending,
+    Ready,
+    /// An answer that is none of the question's own, an empty one included.
+    NoAnswer,
+}
 
 /// The step's failure for a caller that takes the question's own answers alone.
 const NO_ANSWER: &str = "agentspace: The host's patch check gave no answer, so a program that the host runs may be missing.";
@@ -306,13 +318,24 @@ fn wait(
     let messages = &check.messages;
     let started = clock.now();
     let mut last: Option<&str> = None;
+    let mut unanswered = 0;
     loop {
-        let message = if !session_manager_online(aws, region, id)? {
-            WAITING_FOR_SESSION_MANAGER
-        } else if patch_pending(aws, region, say, clock, id, check)? {
+        let message = if session_manager_online(aws, region, id)? {
+            match ask_patch_run(aws, region, say, clock, id, check)? {
+                Asked::Pending => unanswered = 0,
+                Asked::NoAnswer if check.own_answers_alone => unanswered += 1,
+                Asked::Ready | Asked::NoAnswer => return Ok(()),
+            }
+            if unanswered == UNANSWERED_LIMIT {
+                return Err(Failure {
+                    message: NO_ANSWER.to_string(),
+                    caller: CallerFailure::NotReady,
+                });
+            }
             messages.phase.as_str()
         } else {
-            return Ok(());
+            unanswered = 0;
+            WAITING_FOR_SESSION_MANAGER
         };
         if last != Some(message) {
             say.progress(message, Some(CallerLine::Waiting));
@@ -356,11 +379,10 @@ fn session_manager_online(aws: &dyn Aws, region: &str, id: &str) -> Result<bool,
     Ok(answer::string(&answer, DESCRIBE_INSTANCE_INFORMATION, PING_STATUS)? == "Online")
 }
 
-/// Asks the box whether its patch run has finished (operator.md, What up waits for), and whether
-/// the answer is `pending`. Every other answer counts as ready: `patched`, `unknown`, `failed` (a
+/// Asks the box whether its patch run has finished (operator.md, What up waits for). Every answer
+/// but `pending` counts as ready: `patched`, `unknown`, `failed` (a
 /// patch run that ended this boot without the marker; P24), and an empty or unexpected answer from
-/// a failed check (Q6), which fails the step for a caller that asked for that
-/// ([`PatchCheck::own_answers_alone`]).
+/// a failed check (Q6), but for a caller that asked otherwise ([`PatchCheck::own_answers_alone`]).
 ///
 /// The invocation is polled at once and then each second, at most 20 times. A poll that fails, or
 /// whose status is `Pending`, `InProgress` or `Delayed`, polls again; any other status ends the
@@ -378,14 +400,14 @@ fn session_manager_online(aws: &dyn Aws, region: &str, id: &str) -> Result<bool,
 ///
 /// The question is the platform's, as [`PatchCheck::of`] read it: on Linux,
 /// `commands=<question>` through `AWS-RunShellScript`, as before v0.12.
-fn patch_pending(
+fn ask_patch_run(
     aws: &dyn Aws,
     region: &str,
     say: &dyn Say,
     clock: &dyn Clock,
     id: &str,
     check: &PatchCheck,
-) -> Result<bool, Failure> {
+) -> Result<Asked, Failure> {
     let (sent, through_profile) = aws.call_routed(&Call {
         region,
         service: "ssm",
@@ -406,7 +428,7 @@ fn patch_pending(
         Ok(sent) => sent,
         Err(error) if refused::refused_at_send(&error, through_profile) => {
             say_refused(say, &refused::unsent_check(id, through_profile, &error));
-            return Ok(false);
+            return Ok(Asked::Ready);
         }
         Err(error) => return Err(error.into()),
     };
@@ -435,22 +457,20 @@ fn patch_pending(
         }
         if refused::refused_in_result(&invocation) {
             say_refused(say, &refused::refused_check(id, through_profile));
-            return Ok(false);
+            return Ok(Asked::Ready);
         }
         let stdout = invocation
             .get("StandardOutputContent")
             .and_then(Value::as_str)
             .unwrap_or("");
         let answer = stdout.trim();
-        if check.own_answers_alone && answer != "pending" && !ENDED.contains(&answer) {
-            return Err(Failure {
-                message: NO_ANSWER.to_string(),
-                caller: CallerFailure::NotReady,
-            });
-        }
-        return Ok(answer == "pending");
+        return Ok(match answer {
+            "pending" => Asked::Pending,
+            _ if ENDED.contains(&answer) => Asked::Ready,
+            _ => Asked::NoAnswer,
+        });
     }
-    Ok(true)
+    Ok(Asked::Pending)
 }
 
 /// What a caller is told of a refused patch check: no backend word (operator.md, What a caller
@@ -1379,16 +1399,21 @@ esac\n";
         );
     }
 
-    /// A caller that takes the check's own answers alone fails on any other, an empty one included, where
-    /// every other caller goes on. A check that AWS refused gives no answer, and still counts as ready.
+    /// A caller that takes the check's own answers alone fails on three others in a row, empty ones included,
+    /// where every other caller goes on at the first. One or two, as of a host that its patch run restarts,
+    /// are asked again. A check that AWS refused gives no answer, and still counts as ready.
     #[test]
-    fn an_answer_that_is_not_the_checks_own_fails_only_who_asked_for_that() {
-        let wait = |answer: (&'static str, Result<Value, AwsError>), own_answers_alone: bool| {
-            let aws = Script::new(vec![state("pending"), ping(Some("Online")), sent(), answer]);
+    fn three_answers_that_are_not_the_checks_own_fail_only_who_asked_for_that() {
+        let wait = |answers: &[(&str, &str)], own_answers_alone: bool| {
+            let mut script = vec![state("pending")];
+            for (status, answer) in answers {
+                script.extend([ping(Some("Online")), sent(), invocation(status, answer)]);
+            }
+            let aws = Script::new(script);
             let f = fake();
             let mut check = PatchCheck::of(&TestPlatform::powershell()).unwrap();
             check.own_answers_alone = own_answers_alone;
-            start_and_wait_with(
+            let ended = start_and_wait_with(
                 &aws,
                 HOST_REGION,
                 &f,
@@ -1398,28 +1423,56 @@ esac\n";
                 &check,
                 &AlwaysStart,
                 None,
-            )
+            );
+            assert!(aws.answers.borrow().is_empty(), "{answers:?}");
+            ended.map_err(|failure| failure.message)
         };
-        for (status, answer) in [("Success", ""), ("Failed", ""), ("Success", "Ready")] {
-            assert_eq!(wait(invocation(status, answer), false), Ok(()), "{answer}");
+        let failed = Err(NO_ANSWER.to_string());
+        for bad in [("Success", ""), ("Failed", ""), ("Success", "Ready")] {
+            assert_eq!(wait(&[bad], false), Ok(()), "{bad:?}");
+            assert_eq!(wait(&[bad, bad, bad], true), failed, "{bad:?}");
+            let patched = ("Success", "patched");
+            assert_eq!(wait(&[bad, bad, patched], true), Ok(()), "{bad:?}");
+            // Three of them, and not in a row.
+            let pending = ("Success", "pending");
             assert_eq!(
-                wait(invocation(status, answer), true).unwrap_err().message,
-                NO_ANSWER,
-                "{answer}"
+                wait(&[bad, bad, pending, bad, patched], true),
+                Ok(()),
+                "{bad:?}"
             );
         }
         for answer in ENDED {
-            assert_eq!(
-                wait(invocation("Success", answer), true),
-                Ok(()),
-                "{answer}"
-            );
+            assert_eq!(wait(&[("Success", answer)], true), Ok(()), "{answer}");
         }
-        let refused = (
-            "get-command-invocation",
-            Ok(json!({"Status": "Failed", "StatusDetails": "AccessDenied"})),
-        );
-        assert_eq!(wait(refused, true), Ok(()));
+    }
+
+    /// The same caller takes a check that AWS refused for ready, as every caller does.
+    #[test]
+    fn a_refused_check_is_ready_for_who_takes_the_checks_own_answers_alone_too() {
+        let aws = Script::new(vec![
+            state("pending"),
+            ping(Some("Online")),
+            sent(),
+            (
+                "get-command-invocation",
+                Ok(json!({"Status": "Failed", "StatusDetails": "AccessDenied"})),
+            ),
+        ]);
+        let f = fake();
+        let mut check = PatchCheck::of(&TestPlatform::powershell()).unwrap();
+        check.own_answers_alone = true;
+        start_and_wait_with(
+            &aws,
+            HOST_REGION,
+            &f,
+            &f,
+            ID,
+            OTHER_ALIAS,
+            &check,
+            &AlwaysStart,
+            None,
+        )
+        .unwrap();
     }
 
     /// The deadline names the platform's log command, after the host's operator alias the caller
