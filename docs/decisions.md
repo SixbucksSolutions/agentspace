@@ -12150,3 +12150,9 @@ The times saved are the architect's estimates.
 - **R8, a package or a kernel in another version is a fault of the comparison** (stricter than B8). Only tools fetched from the internet at their newest are told as moved.
 - **R9, D245 L5's aims:** a new Linux host took 100.6 and 95.5 seconds, so its aim is met. A changed size took 65 to 139, so "under a minute" is not.
 - **R10, #0652 sends Windows its files by one scp and one ssh for each connection.** A binary file on an ssh's stdin to a real Windows host never ended, and nobody knows why.
+- **R11, `install.ps1` and `bootstrap.ps1` have no form without a part,** since nothing but their own tests called it, and P2 says that a release with both ways is not done.
+- **R12, a Windows host's patch run waits for Windows' own updater, 10 minutes at most,** and has failed after that. `ready` waits for the patch run.
+- **R13, a size file that a hand has damaged stays a loud failure** of a GPU host's full run. The project asks the keeper, who sets a size on the running host.
+- **R14, `agentspace-shared` was made before L4 and not at the install,** since `main`'s programs know that name alone. This changes R3's last sentence. An installed v1.18 does not see it.
+- **R15, a throwaway host MUST carry a name that Terry's approval holds.** T01's dev leads took their own cards' numbers, which it did not hold; a paste for him SHOULD name hosts by the epic's card, and every brief MUST give that name.
+- **R16, D245 L4 passed** on 2026-12-28 by [runs/v1.19-t02.md](runs/v1.19-t02.md): each system was faster than its old twin in all three rounds. The comparison was judged by hand where the list had no entry.
