@@ -564,7 +564,8 @@ try {
 
   # Makers the check MUST NOT believe, each beside the sound one, so a check that skipped it would exit 0.
   $head = "param([switch]`$Check)`n"
-  $found = "'FOUND x f'`n"
+  $digest = '0' * 64
+  $found = "'FOUND x f $digest'`n"
   $one = "'Checked: 1 plants, 1 found, 0 stale.'`n"
   $marker = "[IO.File]::WriteAllText((Join-Path `$PSScriptRoot 'ran.marker'), 'ran')`n"
   foreach ($c in @(
@@ -578,6 +579,7 @@ try {
       @('exit 0 with a stale plant', "$head'STALE x f: gone'`n'Checked: 1 plants, 0 found, 1 stale.'`nexit 0`n", 'its exit code does not agree'),
       @('exit 1 with no stale plant', "$head$found${one}exit 1`n", 'its exit code does not agree'),
       @('exit 3', "$head$found${one}exit 3`n", 'it exited 3\.'),
+      @('a found line with no digest', "$head'FOUND x f'`n$one", 'it printed a line that is not a FOUND or a STALE line'),
       @('a maker that prints another line', "$head$found'Done.'`n$one", 'it printed a line that is not'),
       @('a maker that checks no plant', "$head'Checked: 0 plants, 0 found, 0 stale.'`n", 'it checked no plant'),
       @('a maker that names a plant twice', "$head$found$found'Checked: 2 plants, 2 found, 0 stale.'`n", 'it named a plant twice'))) {
@@ -640,13 +642,35 @@ $found$one
   }
   Write-Report 'made: the maker that outlasted the time limit never woke' (-not (Test-Path -LiteralPath (Join-Path $plants 'woke.marker'))) 'its marker is there'
 
+  # A made plant that is a committed patch too: both MUST make the same file (#0672). The real tree, below, has pairs
+  # of a file whose lines end with CRLF too.
+  $twin = "$m tw1: the committed patch of that name"
+  $eight = "  tw1 = @{ File = 'b.rs'; Old = 'fn eight() {}'; New = 'fn eight() {} ' }"
+  foreach ($c in @(
+      @('the same edit is no difference', $eight, $p3Text, 0, $null),
+      @('one byte that differs is stale', $eight.Replace("{} ' }", "{}  ' }"), $p3Text, 1, "$twin makes another text$"),
+      @('a patch of another file is stale', $eight, $p3Text.Replace('b.rs', 'o.rs'), 1, "$twin changes another file$"),
+      @('a patch that gives its file another name is stale', $eight, $p3Text.Replace('+++ b/b.rs', '+++ b/c.rs').Replace(' b/b.rs', ' b/c.rs'), 1, "$twin changes another file$"))) {
+    $to = New-MakerCopy "twin-$($c[0] -replace ' ', '-')" (Get-FxMakerText $c[1] "'tw1'")
+    [IO.File]::WriteAllText((Join-Path $to 'conformance/fx/plants/patches/tw1.patch'), $c[2], $utf8)
+    if ($c[2].Contains('o.rs')) { Copy-Item -LiteralPath (Join-Path $to 'b.rs') -Destination (Join-Path $to 'o.rs') -Force -ErrorAction Stop }
+    $run = Invoke-Check $to
+    $ends = '^Plants: 3 patches checked, 3 apply, 0 stale; 1 made by 1 scripts checked, {0} apply, {1} stale\.$' -f (1 - $c[3]), $c[3]
+    Test-Outcome "made and committed: $($c[0])" $run $c[3] @(@($ends) + @(if ($c[4]) { "^STALE $($c[4])" })) @{ '^STALE ' = $c[3]; '^FOUND ' = 1 - $c[3] }
+  }
+  $elsewhere = New-MakerCopy 'twin-elsewhere' (Get-FxMakerText $eight.Replace("{} ' }", "{}  ' }") "'tw1'")
+  [void](New-Item -ItemType Directory -Path (Join-Path $elsewhere 'conformance/gx/plants/patches') -Force -ErrorAction Stop)
+  [IO.File]::WriteAllText((Join-Path $elsewhere 'conformance/gx/plants/patches/tw1.patch'), $p3Text, $utf8)
+  $run = Invoke-Check $elsewhere
+  Test-Outcome 'made and committed: a patch of that name in another lane is another plant' $run 0 @("^FOUND $m tw1$") @{ '^STALE ' = 0 }
+
   $none = New-Copy $ex 'made-none'
   Remove-Item -LiteralPath (Join-Path $none $maker) -Force -ErrorAction Stop
   $run = Invoke-Check $none
   Test-Outcome 'made, exit 2: no maker at all' $run 2 @('^FAIL No plant maker script was found') @{ '^Plants: ' = 0 }
 
   # The order: a second maker prints its ids out of order, one with a capital, which ordinal sorts first.
-  $run = Invoke-Check (New-SecondCopy 'made-order' "$head'FOUND zz f'`n'FOUND aa f'`n'FOUND Bb f'`n'Checked: 3 plants, 3 found, 0 stale.'`n")
+  $run = Invoke-Check (New-SecondCopy 'made-order' "$head'FOUND zz f $digest'`n'FOUND aa f $digest'`n'FOUND Bb f $digest'`n'Checked: 3 plants, 3 found, 0 stale.'`n")
   $wantLines = @("APPLIES $p1", "APPLIES $p2", "FOUND $more Bb", "FOUND $more aa", "FOUND $more zz", "FOUND $maker fm1", "FOUND $maker fm2", "FOUND $maker fm3",
     'Plants: 2 patches checked, 2 apply, 0 stale; 6 made by 2 scripts checked, 6 apply, 0 stale.')
   Write-Report 'made: the lines are sorted by maker and then by id, by ordinal' ($run.Code -eq 0 -and ($run.Lines -join "`n") -ceq ($wantLines -join "`n")) "exit $($run.Code), or another order"
@@ -694,7 +718,7 @@ $found$one
     $run = Invoke-Maker (Join-Path $root $rel) $noGit
     Test-Outcome "real $name -Check: all $count definitions, with no git or tar" $run 0 @("^Checked: $count plants, $count found, 0 stale\.$") @{ '^FOUND ' = $count; '^STALE ' = 0 }
     $files = @{}
-    foreach ($l in $run.Lines) { if ($l -cmatch '^FOUND (\S+) (\S+)$') { $files[$Matches[1]] = $Matches[2] } }
+    foreach ($l in $run.Lines) { if ($l -cmatch '^FOUND (\S+) (\S+) [0-9A-F]{64}$') { $files[$Matches[1]] = $Matches[2] } }
     $picked = @($defs | Where-Object { $_.Old })[0]
     $narrowed = Invoke-Maker (Join-Path $root $rel) $noGit @('-Plants', $picked.Id)
     Write-Report "real ${name}: -Check takes no -Plants" (@($narrowed.Lines | Where-Object { $_ -match '^Checked: ' }).Count -eq 0 -and $narrowed.Code -ne 0) "exit $($narrowed.Code)"

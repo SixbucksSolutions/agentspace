@@ -963,7 +963,8 @@ reads before it prints it").
      `Plants: <n> patches checked, <n> apply, 0 stale; <m> made by <k> scripts checked, <m> apply, 0 stale.`
      **From #0523 (E1.14-T01-S02; D197 F2) it covers the plants the scripts under
      `conformance/*/plants` make too**, by running each with `-Check`: a made plant whose text the
-     code no longer holds is a `STALE` line, and the head MUST NOT be merged with one. It answers
+     code no longer holds is a `STALE` line, and the head MUST NOT be merged with one. From #0672 a made plant that is
+     a committed patch too is stale as well when the two do not make the same file, byte for byte. It answers
      the same in a checkout and an extraction. A plant MUST be called stale only on this check's
      word, never on a plain `git apply --check` in an extraction, which refuses every plant on a
      `.ps1` file for its line endings alone (#0449 was that misreading). To run a plant in an

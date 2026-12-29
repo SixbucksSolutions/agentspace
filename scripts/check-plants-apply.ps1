@@ -46,6 +46,11 @@
 #     FOUND and STALE lines and then the closing line, counts that are a plain count of those lines, at least
 #     one plant, and exit 0 with no stale plant or exit 1 with some (scripts/plant-maker-check.ps1 gives the
 #     lines).
+#   - **A made plant that is a committed patch too, `patches/<id>.patch` beside its maker, MUST make the same file by
+#     both** (#0672): the maker gives the planted file's digest, and the patch is applied to a copy and the file it
+#     leaves compared with that. Line ends and a byte order mark apart, one byte that differs is STALE, and so is a
+#     patch that changes another file. The two patches' own text is not compared, since its line numbers and
+#     digests change with every edit elsewhere in the file.
 #   - A maker that has not ended within 120 seconds is ended, with its children. One that has ended and left a
 #     program holding its output is not believed, and that program is not ended.
 # Anything else, a maker that cannot be read, parsed or run included, is exit 2, with a FAIL line naming the
@@ -77,7 +82,8 @@
 #
 # Exit codes:
 #   0  Every patch applies, and every made plant finds its text.
-#   1  One or more patches or made plants are stale: each has a STALE line.
+#   1  One or more patches or made plants are stale, or a made plant and its committed patch differ: each has a
+#      STALE line.
 #   2  It could not run: Root is missing or is not a folder, git was not found, no patch or no maker was found
 #      (an empty set MUST NOT read as a pass), a maker could not be checked (above), the temporary folder is
 #      inside a repository, or any other failure.
@@ -157,6 +163,19 @@ function Invoke-Maker([string]$Path) {
 
 # Checks one maker. Returns Why, the reason it could not be checked, or else Lines, its plants' lines for the
 # output, sorted by id, with the counts Found and Stale.
+# Says why a committed patch does not make the file that its maker makes, or gives $null when it does.
+function Get-Difference([string]$Work, [string]$Patch, [string[]]$Targets, [string]$File, [string]$Digest) {
+  if ($Targets.Count -ne 1 -or $Targets[0] -cne $File) { return 'the committed patch of that name changes another file' }
+  $null = & git -c core.autocrlf=false -c apply.ignorewhitespace=no -C $Work apply --whitespace=nowarn $Patch 2>&1
+  if ($LASTEXITCODE -ne 0) { return 'the committed patch of that name could not be applied' }
+  $made = Join-Path $Work $File
+  if (-not (Test-Path -LiteralPath $made -PathType Leaf)) { return 'the committed patch of that name changes another file' }
+  $utf8 = [Text.UTF8Encoding]::new($false)
+  $text = [IO.File]::ReadAllText($made, $utf8).Replace("`r`n", "`n")
+  if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($text))) -ceq $Digest) { return $null }
+  return 'the committed patch of that name makes another text'
+}
+
 function Test-Maker([string]$Rel) {
   $full = Join-Path $rootFull $Rel
   try {
@@ -184,13 +203,22 @@ function Test-Maker([string]$Rel) {
   $f = [int]$Matches[2]
   $s = [int]$Matches[3]
   $byId = [System.Collections.Generic.SortedDictionary[string, string]]::new([StringComparer]::Ordinal)
+  $differ = 0
   $found = 0
   $stale = 0
   foreach ($line in @($all | Select-Object -SkipLast 1)) {
-    if ($line -cmatch '^FOUND (\S+) \S+$') {
+    if ($line -cmatch '^FOUND (\S+) (\S+) ([0-9A-F]{64})$') {
       $found++
       $id = $Matches[1]
       $said = "FOUND $Rel $id"
+      $twin = $applied["$(Split-Path -Parent $Rel | ForEach-Object { $_.Replace('\', '/') })/patches/$id.patch"]
+      if ($twin) {
+        $differs = Get-Difference $twin.Work $twin.Patch $twin.Targets $Matches[2] $Matches[3]
+        if ($differs) {
+          $said = "STALE $Rel ${id}: $differs"
+          $differ++
+        }
+      }
     } elseif ($line -cmatch '^STALE (\S+) \S+: (.+)$') {
       $stale++
       $id = $Matches[1]
@@ -204,7 +232,7 @@ function Test-Maker([string]$Rel) {
   if ($n -ne ($found + $stale) -or $f -ne $found -or $s -ne $stale) { return @{ Why = 'its closing line does not agree with its lines.' } }
   if ($n -lt 1) { return @{ Why = 'it checked no plant.' } }
   if (($ran.Code -eq 0) -ne ($stale -eq 0)) { return @{ Why = 'its exit code does not agree with its lines.' } }
-  return @{ Why = $null; Lines = @($byId.Values); Found = $found; Stale = $stale }
+  return @{ Why = $null; Lines = @($byId.Values); Found = $found - $differ; Stale = $stale + $differ }
 }
 
 try {
@@ -253,6 +281,8 @@ try {
   $applies = 0
   $stale = 0
   $n = 0
+  # Each patch that applies, by its path in the tree, with its folder: for its maker, when it has one.
+  $applied = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
   foreach ($rel in $rels) {
     $n++
     $patchFull = Join-Path $rootFull $rel
@@ -283,6 +313,7 @@ try {
     $exit = $LASTEXITCODE
     if ($exit -eq 0) {
       $applies++
+      $applied[$rel] = @{ Work = $work; Patch = $patchFull; Targets = [string[]]@($targets) }
       $lines.Add("APPLIES $rel")
     } else {
       $stale++

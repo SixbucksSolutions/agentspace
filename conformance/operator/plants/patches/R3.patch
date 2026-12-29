@@ -1,26 +1,17 @@
 diff --git a/crates/agentspace-hosts/src/registry.rs b/crates/agentspace-hosts/src/registry.rs
-index 11936b3..fb499d1 100644
+index 081dba22..24bea162 100644
 --- a/crates/agentspace-hosts/src/registry.rs
 +++ b/crates/agentspace-hosts/src/registry.rs
-@@ -92,7 +92,21 @@ fn lock_waiting(home: &Path, wait: Duration) -> Result<HostsLock, HostsError> {
+@@ -99,7 +99,12 @@ fn lock_waiting(home: &Path, wait: Duration) -> Result<HostsLock, HostsError> {
  /// **This is the read a change starts from**: a writer that finds no file starts from that empty
  /// document, makes its change and writes the whole document (docs/state.md, "A missing file").
  pub fn read(home: &Path) -> Result<Hosts, HostsError> {
 -    Ok(load(home)?.unwrap_or_default())
 +    Ok(load(home)?.unwrap_or_else(|| Hosts {
-+        hosts: vec![Host {
-+            project: "swimcoach".to_string(),
-+            platform: None,
-+            region: None,
-+            stack: "agentspace-host-swimcoach".to_string(),
-+            state: crate::model::HostState::Ready,
-+            instance_id: None,
-+            instance_type: None,
-+            last_attempt_at: None,
-+            last_success_at: None,
-+            full_run_at: None,
-+            fingerprint: None,
-+        }],
++        hosts: vec![Host::new(
++            &HostKey::linux_arm64("swimcoach"),
++            crate::model::HostState::Ready,
++        )],
 +    }))
  }
  
