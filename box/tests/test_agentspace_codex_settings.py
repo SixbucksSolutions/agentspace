@@ -1439,7 +1439,7 @@ class Tools(unittest.TestCase):
         for name in SAFE_TOOLS:
             os.symlink(shutil.which(name, path=SYSTEM_PATH), os.path.join(self.safe, name))  # pyright: ignore[reportArgumentType]  # A missing one fails
         self.calls_file = os.path.join(self.root, "calls")
-        self.stub("fnm", '[ "$1" != ls-remote ] || echo v24.0.0\n')
+        self.stub("fnm", '[ "$1" != ls-remote ] || echo "v24.0.0 (Krypton)"\n')
         self.stub("node", "echo v24.0.0\n")
         self.stub("npm", '[ "$1" != --version ] || echo 10.0.0\n')
         self.stub("uv", '[ "$1" != --version ] || echo "uv 0.9.0"\n')

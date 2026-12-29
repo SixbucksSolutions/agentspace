@@ -103,6 +103,53 @@ warn() {
   { printf '%s\n' "$1" >>"$install_warnings"; } 2>/dev/null || true
 }
 
+# Puts the file $2 in the place of $3 with the mode $1, whole: it is written beside $3, as $3.agentspace-new, brought to the
+# disk and renamed over it. So on a full disk, or after a power cut, $3 is the old file or the new one, never a part of one.
+# systemd and sshd read no file of that name. On a failure $3 is as it was, nothing is left beside it, the exit status is that
+# of the program that failed, and put_failed names it.
+# `sync -d` MUST NOT become a plain `sync <file>`: Ubuntu 26.04's writes out every disk of the host.
+put_failed=""
+put_file() {
+  local new=$3.agentspace-new rc=0
+  put_failed="install"
+  # -T here and below: a folder of the same name is refused, never written into.
+  install -D -T -m "$1" "$2" "$new" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    put_failed="sync"
+    sync -d "$new" || rc=$?
+  fi
+  if [ "$rc" -eq 0 ]; then
+    put_failed="mv"
+    mv -fT "$new" "$3" || rc=$?
+  fi
+  if [ "$rc" -ne 0 ]; then rm -f "$new" || true; fi
+  return "$rc"
+}
+
+# A service whose program ends at once is `active` right after its start, and `activating` about 60 ms later (seen on a
+# host, 2026-12-29), and no property of systemd says it sooner. So a step that has started one asks for its look with
+# look_later, and look_now, at the end of the run, waits until a second has gone since the last start and makes them all:
+# the steps between cost that second nothing. Only a look says `Installed:`. The time is the host's uptime, which no change
+# of its clock moves.
+looks=()
+looks_since=0
+uptime_hundredths() {
+  local up
+  read -r up _ </proc/uptime
+  printf '%d' "$((10#${up/./}))"
+}
+look_later() {
+  looks+=("$1")
+  looks_since=$(uptime_hundredths)
+}
+look_now() {
+  local look rest
+  if [ "${#looks[@]}" -eq 0 ]; then return 0; fi
+  rest=$((100 - ($(uptime_hundredths) - looks_since)))
+  if [ "$rest" -gt 0 ]; then sleep "$((rest / 100)).$(printf '%02d' "$((rest % 100))")"; fi
+  for look in "${looks[@]}"; do "$look" || true; done
+}
+
 # The CloudWatch agent's pins (D120, D121): one version, and the SHA-256 of each architecture's
 # .deb, read from Amazon's packages for that version, each verified against Amazon's signing key.
 # Each is assigned once here and MUST NOT be changed by the script. They MUST move together, with
@@ -359,9 +406,15 @@ install_cloudwatch() {
     cloudwatch_warn "$cloudwatch_record_name could not be written (install exited $rc)"
     return 1
   fi
-  # The check after it: the package as pinned, and the unit enabled and active.
+  cloudwatch_state=$state
+  look_later cloudwatch_look
+}
+
+# The check after it, by look_now: the package as pinned, and the unit enabled and active.
+cloudwatch_look() {
+  local tab=$'\t' found enabled active
   found=$(cloudwatch_package)
-  if [ "$found" != "$pinned" ]; then
+  if [ "$found" != "install ok installed${tab}$cloudwatch_deb_version" ]; then
     found=${found/"$tab"/ }
     cloudwatch_warn "after the install, amazon-cloudwatch-agent is '${found:-not installed}' where 'install ok installed $cloudwatch_deb_version' was expected"
     return 1
@@ -372,7 +425,7 @@ install_cloudwatch() {
     cloudwatch_warn "after the install, $cloudwatch_unit is '$enabled $active' where 'enabled active' was expected"
     return 1
   fi
-  echo "Installed: CloudWatch agent $cloudwatch_version sends memory and disk to CWAgent every 60 seconds ($state)"
+  echo "Installed: CloudWatch agent $cloudwatch_version sends memory and disk to CWAgent every 60 seconds ($cloudwatch_state)"
 }
 
 # The step as install.sh runs it, on a host and under the seam alike: its failure is reported and
@@ -598,9 +651,9 @@ install_swap() {
   fi
   # The unit, then the sysctl file and the running value, each only when it is not as shipped.
   if [ "$unit_same" = no ]; then
-    install -m 0644 "$staged_unit" "$swap_unit_file" </dev/null >/dev/null 2>&1 || rc=$?
+    put_file 0644 "$staged_unit" "$swap_unit_file" </dev/null >/dev/null 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
-      swap_warn "$swap_unit_file_name could not be written (install exited $rc); swap is on until the next boot"
+      swap_warn "$swap_unit_file_name could not be written ($put_failed exited $rc); swap is on until the next boot"
       return 1
     fi
     systemctl daemon-reload </dev/null >/dev/null 2>&1 || rc=$?
@@ -696,9 +749,9 @@ install_alive() {
   local staged_sshrc="$script_dir/sshrc" mode rc=0 enabled ssh_state
   mode=$(stat -c '%a' -- "$alive_bin" 2>/dev/null) || mode=""
   if [ "$mode" != 755 ] || ! cmp -s "$staged_touch" "$alive_bin"; then
-    install -D -m 0755 "$staged_touch" "$alive_bin" </dev/null >/dev/null 2>&1 || rc=$?
+    put_file 0755 "$staged_touch" "$alive_bin" </dev/null >/dev/null 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
-      alive_warn "agentspace-touch could not be installed (install exited $rc)"
+      alive_warn "agentspace-touch could not be installed ($put_failed exited $rc)"
       return 1
     fi
   fi
@@ -723,9 +776,9 @@ install_alive() {
     fi
   fi
   if ! cmp -s "$staged_unit" "$alive_unit_file"; then
-    install -D -m 0644 "$staged_unit" "$alive_unit_file" </dev/null >/dev/null 2>&1 || rc=$?
+    put_file 0644 "$staged_unit" "$alive_unit_file" </dev/null >/dev/null 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
-      alive_warn "/etc/systemd/system/agentspace-alive.service could not be written (install exited $rc)"
+      alive_warn "/etc/systemd/system/agentspace-alive.service could not be written ($put_failed exited $rc)"
       return 1
     fi
     systemctl daemon-reload </dev/null >/dev/null 2>&1 || rc=$?
@@ -758,9 +811,9 @@ install_alive() {
   fi
   case $ssh_state in
     installed | replaced)
-      install -D -m 0644 "$staged_sshrc" "$alive_sshrc" </dev/null >/dev/null 2>&1 || rc=$?
+      put_file 0644 "$staged_sshrc" "$alive_sshrc" </dev/null >/dev/null 2>&1 || rc=$?
       if [ "$rc" -ne 0 ]; then
-        alive_warn "$alive_sshrc_name could not be written (install exited $rc)"
+        alive_warn "$alive_sshrc_name could not be written ($put_failed exited $rc)"
         return 1
       fi
       ;;
@@ -1125,9 +1178,9 @@ install_forwards() {
   local staged_bin="$script_dir/agentspace-forwards" staged_unit="$script_dir/$forwards_unit"
   local new=$forwards_bin.agentspace-new mode state="already there" enabled active rc=0
   if ! cmp -s "$staged_unit" "$forwards_unit_file"; then
-    install -D -m 0644 "$staged_unit" "$forwards_unit_file" </dev/null >/dev/null 2>&1 || rc=$?
+    put_file 0644 "$staged_unit" "$forwards_unit_file" </dev/null >/dev/null 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
-      forwards_warn "$forwards_unit_name could not be written (install exited $rc)"
+      forwards_warn "$forwards_unit_name could not be written ($put_failed exited $rc)"
       return 1
     fi
     state=installed
@@ -1175,14 +1228,20 @@ install_forwards() {
       return 1
     fi
   fi
-  # The check after it: the service enabled and active.
+  forwards_state=$state
+  if [ "$state" = "already there" ]; then forwards_look; else look_later forwards_look; fi
+}
+
+# The check after it, by look_now when the step started the service: enabled and active.
+forwards_look() {
+  local enabled active
   enabled=$(systemctl is-enabled "$forwards_unit" </dev/null 2>/dev/null) || true
   active=$(systemctl is-active "$forwards_unit" </dev/null 2>/dev/null) || true
   if [ "$enabled" != enabled ] || [ "$active" != active ]; then
     forwards_warn "after the step, $forwards_unit is '$enabled $active' where 'enabled active' was expected"
     return 1
   fi
-  echo "Installed: agentspace-forwards ends a dead session that holds the board's ports ($state)"
+  echo "Installed: agentspace-forwards ends a dead session that holds the board's ports ($forwards_state)"
 }
 
 # The step as install.sh runs it, on a host and under the seam alike: its failure is reported and
@@ -1267,9 +1326,9 @@ install_disk() {
   local staged_bin="$script_dir/agentspace-disk" staged_unit="$script_dir/$disk_unit"
   local new=$disk_bin.agentspace-new mode state="already there" enabled rc=0
   if ! cmp -s "$staged_unit" "$disk_unit_file"; then
-    install -D -m 0644 "$staged_unit" "$disk_unit_file" </dev/null >/dev/null 2>&1 || rc=$?
+    put_file 0644 "$staged_unit" "$disk_unit_file" </dev/null >/dev/null 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
-      disk_warn "$disk_unit_name could not be written (install exited $rc)"
+      disk_warn "$disk_unit_name could not be written ($put_failed exited $rc)"
       return 1
     fi
     state=installed
@@ -1380,6 +1439,7 @@ if [ "$install_only" = environment ]; then
 fi
 if [ "$install_only" = cloudwatch ]; then
   cloudwatch_step
+  look_now
   exit 0
 fi
 if [ "$install_only" = swap ]; then
@@ -1405,6 +1465,7 @@ if [ "$install_only" = gh ]; then
 fi
 if [ "$install_only" = forwards ]; then
   forwards_step
+  look_now
   exit 0
 fi
 if [ "$install_only" = codex ]; then
@@ -1433,10 +1494,12 @@ cd "$(dirname "$0")"
 
 ca_check_step
 
-install -D -m 0644 idle.conf                  /etc/agentspace/idle.conf
-install -D -m 0755 agentspace-idle-check      /usr/local/sbin/agentspace-idle-check
-install -D -m 0755 agentspace-patch           /usr/local/sbin/agentspace-patch
-install -D -m 0755 agentspace-tools           /usr/local/bin/agentspace-tools
+# What a unit of the host runs or reads is put in place whole. The others are programs that a person or a session starts, and
+# the next sync writes each of them again.
+put_file 0644 idle.conf                  /etc/agentspace/idle.conf
+put_file 0755 agentspace-idle-check      /usr/local/sbin/agentspace-idle-check
+put_file 0755 agentspace-patch           /usr/local/sbin/agentspace-patch
+put_file 0755 agentspace-tools           /usr/local/bin/agentspace-tools
 install -D -m 0755 localswim                  /usr/local/bin/localswim
 install -D -m 0755 agentspace-footprint       /usr/local/bin/agentspace-footprint
 install -D -m 0755 agentspace-agents          /usr/local/bin/agentspace-agents
@@ -1447,9 +1510,9 @@ install -D -m 0755 agentspace-answer          /usr/local/bin/agentspace-answer
 # CLAUDE.md; this script MUST NOT (D197 R3).
 install -D -m 0755 agentspace-codex-rules     /usr/local/bin/agentspace-codex-rules
 install -D -m 0644 codex-rules.md             /usr/local/share/agentspace/codex-rules.md
-install -D -m 0644 agentspace-idle.service    /etc/systemd/system/agentspace-idle.service
-install -D -m 0644 agentspace-idle.timer      /etc/systemd/system/agentspace-idle.timer
-install -D -m 0644 agentspace-patch.service   /etc/systemd/system/agentspace-patch.service
+put_file 0644 agentspace-idle.service    /etc/systemd/system/agentspace-idle.service
+put_file 0644 agentspace-idle.timer      /etc/systemd/system/agentspace-idle.timer
+put_file 0644 agentspace-patch.service   /etc/systemd/system/agentspace-patch.service
 systemctl daemon-reload
 systemctl enable --now agentspace-idle.timer
 systemctl enable agentspace-patch.service
@@ -1505,6 +1568,7 @@ else
   patch_before=$(systemctl is-active agentspace-patch.service || true)
   if ! systemctl start --no-block agentspace-patch.service; then
     echo "install.sh: systemd refused to start agentspace-patch.service; this boot's patch run has not started" >&2
+    look_now
     exit 1
   fi
   if [ "$patch_before" = activating ]; then
@@ -1513,3 +1577,6 @@ else
     echo "Patch run: started for this boot, as /run/agentspace/patched is missing"
   fi
 fi
+
+# Last: the services that the steps above started have had their second by now, or nearly.
+look_now

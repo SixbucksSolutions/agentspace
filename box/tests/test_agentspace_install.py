@@ -1065,14 +1065,14 @@ if [ "$code" = 0 ]; then printf 'install ok installed\t%s\n' "$(cat "$d/apt-inst
 exit "$code"
 """,
     # Prints the real ctl's opening line, exits `ctl-exit`, and with -s on success leaves the
-    # unit enabled and active unless the folder holds `ctl-no-start`.
+    # unit enabled and active, or enabled and crashing with `ctl-no-start`, for which the real one exits 0 too.
     "amazon-cloudwatch-agent-ctl": r"""record amazon-cloudwatch-agent-ctl "$@"
 echo "****** processing amazon-cloudwatch-agent ******"
 code=0
 if [ -e "$d/ctl-exit" ]; then code=$(cat "$d/ctl-exit"); fi
-if [ "$code" = 0 ] && [ ! -e "$d/ctl-no-start" ]; then
+if [ "$code" = 0 ]; then
   for a in "$@"; do
-    if [ "$a" = -s ]; then : > "$d/enabled"; : > "$d/active"; fi
+    if [ "$a" = -s ]; then : > "$d/enabled"; date +%s%N > "$d/started"; if [ -e "$d/ctl-no-start" ]; then : > "$d/crashes"; else : > "$d/active"; fi; fi
   done
 fi
 exit "$code"
@@ -1097,7 +1097,9 @@ code=0
 if [ -e "$d/timeout-exit" ]; then code=$(cat "$d/timeout-exit"); fi
 exit "$code"
 """,
-    # is-enabled and is-active answer from `enabled` and `active`, printing nothing with --quiet.
+    # is-enabled and is-active answer from `enabled` and `active`, printing nothing with --quiet. With no
+    # package there is no unit, which both end with 4 for. A unit that crashes and is started again is `activating`, and
+    # so is one that `dies-soon`, from 300 ms after its start on (about 60 on a host, #0672).
     "systemctl": r"""record systemctl "$@"
 quiet=0
 verb=""
@@ -1106,11 +1108,18 @@ for a in "$@"; do
 done
 case "$verb" in
   is-active)
+    if [ -e "$d/dies-soon" ] && [ -e "$d/started" ] && [ $(( $(date +%s%N) - $(< "$d/started") )) -gt 300000000 ]; then
+      [ "$quiet" = 1 ] || echo activating
+      exit 3
+    fi
     if [ -e "$d/active" ]; then [ "$quiet" = 1 ] || echo active; exit 0; fi
+    if [ -e "$d/crashes" ]; then [ "$quiet" = 1 ] || echo activating; exit 3; fi
     [ "$quiet" = 1 ] || echo inactive
+    if [ ! -e "$d/installed" ]; then exit 4; fi
     exit 3 ;;
   is-enabled)
     if [ -e "$d/enabled" ]; then [ "$quiet" = 1 ] || echo enabled; exit 0; fi
+    if [ ! -e "$d/installed" ]; then [ "$quiet" = 1 ] || echo not-found; exit 4; fi
     [ "$quiet" = 1 ] || echo disabled
     exit 1 ;;
 esac
@@ -1633,6 +1642,22 @@ class CloudWatchFailures(CloudWatchBase):
             ),
         )
 
+    def test_an_agent_that_ends_soon_after_its_start_is_warned(self):
+        # It is active for the first look, and activating a moment later (#0672).
+        self.stub_file("dies-soon", "")
+        out, err = self.outcome()[:2]
+        self.assertEqual(
+            (out, err),
+            (
+                "",
+                [
+                    cw_warning(
+                        "after the install, %s is 'enabled activating' where 'enabled active' was expected" % CW_UNIT
+                    )
+                ],
+            ),
+        )
+
     def test_a_unit_not_running_after_the_apply_is_warned(self):
         # Plants: L-CHECK, L-EXIT.
         self.stub_file("ctl-no-start", "")
@@ -1644,7 +1669,7 @@ class CloudWatchFailures(CloudWatchBase):
                 "",
                 [
                     cw_warning(
-                        "after the install, %s is 'disabled inactive' where 'enabled active' was expected" % CW_UNIT
+                        "after the install, %s is 'enabled activating' where 'enabled active' was expected" % CW_UNIT
                     )
                 ],
                 self.fresh_calls("arm64", deb),
@@ -2101,14 +2126,14 @@ fi
 echo "         Used         Avail"
 if [ -e "$d/df-with" ] && [ -e "$root/swapfile" ]; then cat "$d/df-with"; else cat "$d/df-line"; fi
 """,
-    # Makes a sparse file of the length with truncate. `fallocate-exit` leaves an empty file, as the
-    # real one creates the file before it fails, and fails; `fallocate-makes-nothing` exits 0 and
+    # Makes a sparse file of the length with truncate. `fallocate-exit` leaves a part of the file, as the
+    # real one does on a full disk, whose last bytes it has taken by then, and fails; `fallocate-makes-nothing` exits 0 and
     # makes no file.
     "fallocate": r"""record fallocate "$@"
 if [ "$1" != -l ] || [ $# -ne 3 ]; then echo "fallocate: the stand-in takes -l <length> <path> alone" >&2; exit 2; fi
 if ! inside "$3"; then echo "fallocate: cannot open $3: Permission denied" >&2; exit 1; fi
 if [ -e "$d/fallocate-exit" ]; then
-  : > "$3"
+  truncate -s 57180160 "$3"
   echo "fallocate: fallocate failed: No space left on device" >&2
   exit "$(cat "$d/fallocate-exit")"
 fi
@@ -2134,7 +2159,7 @@ echo "no label, UUID=00000000-0000-0000-0000-000000000000"
     # `swapon-removes-proc` then take the file, or proc/swaps, away.
     "swapon": r"""record swapon "$@"
 if [ $# -ne 1 ]; then echo "swapon: the stand-in takes a path alone" >&2; exit 2; fi
-if ! inside "$1"; then echo "swapon: cannot open $1: Permission denied" >&2; exit 1; fi
+if ! inside "$1"; then echo "swapon: cannot open $1: Permission denied" >&2; exit 255; fi
 if [ ! -f "$1" ]; then echo "swapon: cannot open $1: No such file or directory" >&2; exit 255; fi
 if ! grep -qxF -- "$1" "$d/mkswapped" 2>/dev/null; then echo "swapon: $1: read swap header failed" >&2; exit 255; fi
 proc="$root/proc/swaps"
@@ -2146,7 +2171,7 @@ if [ -e "$d/swapon-exit" ]; then
   echo "swapon: $1: swapon failed: Invalid argument" >&2
   exit "$(cat "$d/swapon-exit")"
 fi
-if [ ! -e "$d/swapon-no-list" ]; then printf '%s\tfile\t2097148\t0\t-2\n' "$1" >> "$proc"; fi
+if [ ! -e "$d/swapon-no-list" ]; then printf '%-39s file\t\t2097148\t\t0\t\t-1\n' "$1" >> "$proc"; fi
 if [ -e "$d/swapon-removes-file" ]; then rm -f -- "$1"; fi
 if [ -e "$d/swapon-removes-proc" ]; then rm -f -- "$proc"; fi
 exit 0
@@ -2160,8 +2185,8 @@ if [ "$*" = "-a" ]; then
   exit 0
 fi
 if [ $# -ne 1 ]; then echo "swapoff: the stand-in takes a path or -a alone" >&2; exit 2; fi
-if ! inside "$1"; then echo "swapoff: cannot open $1: Permission denied" >&2; exit 1; fi
-if [ ! -f "$1" ]; then echo "swapoff: $1: swapoff failed: No such file or directory" >&2; exit 255; fi
+if ! inside "$1"; then echo "swapoff: Not superuser." >&2; exit 16; fi
+if [ ! -f "$1" ]; then echo "swapoff: $1: swapoff failed: No such file or directory" >&2; exit 4; fi
 if [ -e "$d/swapoff-exit" ]; then
   echo "swapoff: $1: swapoff failed: Cannot allocate memory" >&2
   exit "$(cat "$d/swapoff-exit")"
@@ -2198,17 +2223,17 @@ for a in "$@"; do
 done
 case "$verb" in
   is-enabled)
-    if [ "$unit" != swapfile.swap ]; then echo "Failed to get unit file state for $unit: No such file or directory" >&2; exit 1; fi
+    if [ "$unit" != swapfile.swap ] || [ ! -e "$root/etc/systemd/system/$unit" ]; then [ "$quiet" = 1 ] || echo not-found; exit 4; fi
     if [ -e "$d/swap-enabled" ]; then [ "$quiet" = 1 ] || echo enabled; exit 0; fi
     [ "$quiet" = 1 ] || echo disabled
     exit 1 ;;
   enable)
-    if [ "$unit" != swapfile.swap ]; then echo "Failed to enable unit: Unit file $unit does not exist." >&2; exit 1; fi
+    if [ "$unit" != swapfile.swap ]; then echo "Failed to enable unit: Unit $unit does not exist" >&2; exit 1; fi
     if [ -e "$d/enable-exit" ]; then echo "Failed to enable unit: Access denied" >&2; exit "$(cat "$d/enable-exit")"; fi
     if [ ! -e "$d/enable-no-effect" ]; then : > "$d/swap-enabled"; fi
     exit 0 ;;
   daemon-reload)
-    if [ -e "$d/daemon-reload-exit" ]; then echo "Failed to reload daemon: Access denied" >&2; exit "$(cat "$d/daemon-reload-exit")"; fi
+    if [ -e "$d/daemon-reload-exit" ]; then echo "Reload daemon failed: Access denied" >&2; exit "$(cat "$d/daemon-reload-exit")"; fi
     exit 0 ;;
 esac
 echo "systemctl: the stand-in takes is-enabled, enable and daemon-reload alone" >&2
@@ -2223,7 +2248,7 @@ case "$*" in
     exit 0 ;;
   "-q -w vm.swappiness=10")
     if [ -e "$d/sysctl-exit" ]; then
-      echo "sysctl: setting key \"vm.swappiness\": Operation not permitted" >&2
+      echo "sysctl: setting key \"vm.swappiness\": Invalid argument" >&2
       exit "$(cat "$d/sysctl-exit")"
     fi
     if [ ! -e "$d/sysctl-no-effect" ]; then echo 10 > "$d/swappiness"; fi
@@ -2363,7 +2388,7 @@ class SwapBase(unittest.TestCase):
 
     def list_swap(self, path, kind="file", name=None):
         with open(self.proc, "a") as fh:
-            fh.write("%s\t%s\t2097148\t0\t-2\n" % (name or path, kind))
+            fh.write("%-39s %s\t\t2097148\t\t0\t\t-1\n" % (name or path, kind))
 
     def put_unit_and_conf(self, unit=True, conf=True):
         if unit:
@@ -2489,7 +2514,8 @@ class SwapFresh(SwapBase):
         # Plants: S-NONE, S-SIZE, S-ROOT.
         self.step()
         self.assertEqual(
-            (os.stat(self.swapfile).st_size, self.proc_lines()), (SW_PIN, [self.swapfile + "\tfile\t2097148\t0\t-2"])
+            (os.stat(self.swapfile).st_size, self.proc_lines()),
+            (SW_PIN, [self.swapfile + " file\t\t2097148\t\t0\t\t-1"]),
         )
 
     def test_the_file_is_0600(self):
@@ -2680,7 +2706,13 @@ class SwapRepair(SwapBase):
         out, err, calls = self.outcome()
         self.assertEqual(
             (out.splitlines(), err, calls, self.read_bytes(self.swapfile)[:6], self.proc_lines()),
-            ([sw_installed("made")], [], self.fresh_calls(), b"\0" * 6, [self.swapfile + "\tfile\t2097148\t0\t-2"]),
+            (
+                [sw_installed("made")],
+                [],
+                self.fresh_calls(),
+                b"\0" * 6,
+                [self.swapfile + " file\t\t2097148\t\t0\t\t-1"],
+            ),
         )
 
     def test_an_unlisted_file_of_another_size_is_removed_and_made(self):
@@ -2707,7 +2739,7 @@ class SwapRepair(SwapBase):
         )
         self.assertEqual(
             (out.splitlines(), err, calls, os.stat(self.swapfile).st_size, self.proc_lines()),
-            ([sw_installed("replaced")], [], expected, SW_PIN, [self.swapfile + "\tfile\t2097148\t0\t-2"]),
+            ([sw_installed("replaced")], [], expected, SW_PIN, [self.swapfile + " file\t\t2097148\t\t0\t\t-1"]),
         )
 
     def test_another_swap_area_is_left_alone(self):
@@ -2718,7 +2750,7 @@ class SwapRepair(SwapBase):
                 fh.write(line + "\n")
         self.put_swapfile(size=GIB)
         self.step()
-        self.assertEqual(sorted(self.proc_lines()), sorted(other + [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+        self.assertEqual(sorted(self.proc_lines()), sorted(other + [self.swapfile + " file\t\t2097148\t\t0\t\t-1"]))
 
     def test_replacing_with_another_swap_area_on_turns_off_the_file_alone(self):
         # Plant: S-OTHER.
@@ -2875,7 +2907,7 @@ class SwapDisk(SwapBase):
                 [sw_warning(sw_over(100))],
                 SW_READINGS + [CALL_SW_DF],
                 GIB,
-                [self.swapfile + "\tfile\t2097148\t0\t-2"],
+                [self.swapfile + " file\t\t2097148\t\t0\t\t-1"],
             ),
         )
 
@@ -3046,7 +3078,7 @@ class SwapFailures(SwapBase):
             ),
         )
         self.assertEqual(
-            (os.stat(self.swapfile).st_size, self.proc_lines()), (GIB, [self.swapfile + "\tfile\t2097148\t0\t-2"])
+            (os.stat(self.swapfile).st_size, self.proc_lines()), (GIB, [self.swapfile + " file\t\t2097148\t\t0\t\t-1"])
         )
 
     def test_a_swapoff_stopped_at_its_limit_is_warned(self):
@@ -3199,8 +3231,10 @@ class SwapFailures(SwapBase):
         )
 
     def test_a_unit_that_cannot_be_written_is_warned(self):
-        # Plants: S-RC-UNIT, S-EXIT, S-STREAM. Its folder is gone, so install exits 1.
+        # Plants: S-RC-UNIT, S-EXIT, S-STREAM. A file is where its folder belongs, so install exits 1.
         os.rmdir(self.systemd_dir)
+        with open(self.systemd_dir, "w"):
+            pass
         self.assertEqual(
             self.outcome(),
             self.warned(
@@ -3213,9 +3247,12 @@ class SwapFailures(SwapBase):
     def test_a_unit_that_cannot_be_written_leaves_swap_on(self):
         # No plant: it states what the failure leaves (operator.md, "What each failure leaves").
         os.rmdir(self.systemd_dir)
+        with open(self.systemd_dir, "w"):
+            pass
         self.step()
         self.assertEqual(
-            (os.stat(self.swapfile).st_size, self.proc_lines()), (SW_PIN, [self.swapfile + "\tfile\t2097148\t0\t-2"])
+            (os.stat(self.swapfile).st_size, self.proc_lines()),
+            (SW_PIN, [self.swapfile + " file\t\t2097148\t\t0\t\t-1"]),
         )
 
     def test_a_daemon_reload_that_fails_is_warned(self):
@@ -3385,7 +3422,7 @@ class SwapBeforeBootstrap(SwapBase):
         self.step()
         self.assertEqual(
             (self.calls(), self.file_state(), self.proc_lines()),
-            (SW_READINGS, before, [self.swapfile + "\tfile\t2097148\t0\t-2"]),
+            (SW_READINGS, before, [self.swapfile + " file\t\t2097148\t\t0\t\t-1"]),
         )
 
     def file_state(self):
@@ -3879,9 +3916,10 @@ class SwapArguments(SwapBase):
             "install_sshd",
             "cloudwatch_step",
             "swap_step",
+            "look_now",
         ]
         says = "".join("%s() { echo %s; }\n" % (name, name) for name in steps)
-        says += "install() { :; }\nsystemctl() { case $1 in is-*) echo a-state ;; esac; }\n"
+        says += "install() { :; }\nput_file() { :; }\nsystemctl() { case $1 in is-*) echo a-state ;; esac; }\n"
         said = {}
         for mode in ("with-swap", "no-swap"):
             r = subprocess.run(
@@ -3895,7 +3933,48 @@ class SwapArguments(SwapBase):
             self.assertEqual((r.returncode, r.stderr), (0, b""), mode)
             said[mode] = r.stdout.decode().splitlines()
         self.assertEqual([ln for ln in said["with-swap"] if ln in steps], steps)
+        self.assertEqual(said["with-swap"][-1], "look_now", "The steps before it give the services their second")
         self.assertEqual(said["no-swap"], [ln for ln in said["with-swap"] if ln != "swap_step"])
+
+
+class LooksAtTheEnd(unittest.TestCase):
+    """A service that a step started is looked at once a second has gone since the last start, and no sooner (#0672)."""
+
+    def looks(self, *times):
+        """The script's own functions, with an uptime that gives the times in turn, a start at each but the last."""
+        text = script_text()
+        own = text[text.index("\nlooks=()\n") : text.index("\n}\n", text.index("\nlook_now() {")) + 3]
+        steps = "".join(
+            "look_later look_%d\nlook_%d() { echo look_%d; return 1; }\n" % (i, i, i) for i in range(len(times) - 1)
+        )
+        given = (
+            'times=(%s)\nturn=$(mktemp)\nuptime_hundredths() { local n; n=$(wc -l <"$turn"); echo >>"$turn"; '
+            'echo "${times[$n]}"; }\nsleep() { echo "sleep $1"; }\n' % " ".join(map(str, times))
+        )
+        r = subprocess.run(
+            ["bash", "-c", "set -euo pipefail\n" + own + given + steps + 'look_now\nrm -f "$turn"\n'],
+            env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=60,
+        )
+        self.assertEqual((r.returncode, r.stderr), (0, b""))
+        return r.stdout.decode().splitlines()
+
+    def test_the_wait_is_what_is_left_of_one_second_since_the_last_start(self):
+        for now, wait in ((500, ["sleep 1.00"]), (537, ["sleep 0.63"]), (599, ["sleep 0.01"]), (600, []), (9000, [])):
+            with self.subTest(now):
+                self.assertEqual(self.looks(200, 500, now), [*wait, "look_0", "look_1"])
+
+    def test_nothing_started_waits_for_nothing(self):
+        self.assertEqual(self.looks(500), [])
+
+    def test_the_uptime_is_the_hosts_in_hundredths(self):
+        text = script_text()
+        own = text[text.index("\nuptime_hundredths() {") : text.index("\nlook_later() {")]
+        before = time.clock_gettime(time.CLOCK_BOOTTIME)
+        said = subprocess.run(["bash", "-c", own + "\nuptime_hundredths"], stdout=subprocess.PIPE, check=True).stdout
+        self.assertTrue(before - 0.02 <= int(said) / 100 <= time.clock_gettime(time.CLOCK_BOOTTIME) + 0.02, said)
 
 
 class InstallWarningsCloudWatch(CloudWatchBase):
@@ -4479,6 +4558,139 @@ class AliveScript(unittest.TestCase):
             self.assertEqual(outside, [], word)
 
 
+class PutFile(unittest.TestCase):
+    """install.sh's put_file, which every file goes through that a unit or sshd reads or runs (#0672)."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="install-put-test-")
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.staged, self.dest = os.path.join(self.root, "staged"), os.path.join(self.root, "etc", "a.service")
+        with open(self.staged, "w") as fh:
+            fh.write("the new one\n")
+        body = re.search(r"^put_failed=.*?^}$", script_text(), re.S | re.M)
+        assert body is not None
+        self.function = "set -euo pipefail\n" + body.group(0) + "\n"
+
+    def put(self, before="", mode="0755"):
+        """The exit status, the program that failed, and what is in the destination's folder."""
+        r = subprocess.run(
+            [
+                "bash",
+                "-c",
+                self.function
+                + before
+                + """
+rc=0
+put_file "$1" "$2" "$3" || rc=$?
+echo "$rc $put_failed" """,
+                "put",
+                mode,
+                self.staged,
+                self.dest,
+            ],
+            env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=60,
+            check=True,
+        )
+        folder = os.path.dirname(self.dest)
+        files = {}
+        for name in sorted(os.listdir(folder)):
+            with open(os.path.join(folder, name)) as fh:
+                files[name] = fh.read()
+        return r.stdout.decode().split(), files
+
+    def test_a_file_is_put_in_place_with_its_mode_and_nothing_is_left_beside_it(self):
+        for old in (None, "the old one\n"):
+            with self.subTest(old):
+                if old:
+                    with open(self.dest, "w") as fh:
+                        fh.write(old)
+                got, files = self.put()
+                self.assertEqual((got[0], files), ("0", {"a.service": "the new one\n"}))
+                self.assertEqual(stat.S_IMODE(os.stat(self.dest).st_mode), 0o755)
+
+    def test_a_program_that_fails_is_named_and_the_old_file_stays_whole(self):
+        os.mkdir(os.path.dirname(self.dest))
+        with open(self.dest, "w") as fh:
+            fh.write("the old one\n")
+        for name, body in (("install", 'printf "the" > "${!#}"; return 5'), ("sync", "return 5"), ("mv", "return 5")):
+            with self.subTest(name):
+                self.assertEqual(self.put("%s() { %s; }" % (name, body)), (["5", name], {"a.service": "the old one\n"}))
+
+    def test_a_folder_at_the_destination_or_beside_it_is_refused_and_never_written_into(self):
+        for path, name in ((self.dest, "mv"), (self.dest + ".agentspace-new", "install")):
+            with self.subTest(name):
+                os.makedirs(path)
+                rc, failed = self.put_status()
+                self.assertEqual((rc != "0", failed, os.listdir(path)), (True, name, []))
+                os.rmdir(path)
+
+    def put_status(self):
+        r = subprocess.run(
+            ["bash", "-c", self.function + 'rc=0\nput_file 0755 "$1" "$2" || rc=$?\necho "$rc $put_failed"']
+            + ["put", self.staged, self.dest],
+            env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=60,
+            check=True,
+        )
+        return r.stdout.decode().split()
+
+    def test_what_a_unit_or_sshd_reads_or_runs_goes_through_it(self):
+        # Each of the others is a program that a person or a session starts, or a file whose half does no harm. The three
+        # sshd files and the restore program are still written in place by the sshd step, which is a story of its own.
+        text = script_text()
+        whole = set(re.findall(r"^\s*(?:if ! )?put_file [0-7]{4} (\S+)", text, re.M))
+        self.assertEqual(
+            whole,
+            {
+                "idle.conf",
+                "agentspace-idle-check",
+                "agentspace-patch",
+                "agentspace-tools",
+                "agentspace-idle.service",
+                "agentspace-idle.timer",
+                "agentspace-patch.service",
+                '"$staged_unit"',
+                '"$staged_touch"',
+                '"$staged_sshrc"',
+            },
+        )
+        in_place = [ln for ln in text.split("\n") if re.match(r"\s*install -", ln) and "$new" not in ln]
+        self.assertEqual(
+            [ln for ln in in_place if ".service" in ln or ".timer" in ln or "sbin" in ln or "unit" in ln],
+            [],
+        )
+
+
+class MainFlow(unittest.TestCase):
+    """The files that install.sh puts in place outside its steps, by the script's own text (#0672)."""
+
+    def setUp(self):
+        self.files = re.findall(r"^(?:put_file|install -D -m) (0[0-7]{3}) (\S+) +(/\S+)$", script_text(), re.M)
+        self.system = os.path.join(REPO, "box", "system")
+
+    def test_each_file_goes_to_a_path_of_its_own_name(self):
+        self.assertGreater(len(self.files), 12)
+        self.assertEqual([f for f in self.files if f[1] != os.path.basename(f[2])], [])
+        self.assertEqual(len({f[2] for f in self.files}), len(self.files))
+
+    def test_each_program_that_a_unit_or_the_patch_run_starts_may_be_run(self):
+        started = {"/usr/local/bin/agentspace-tools"}
+        for _, name, path in self.files:
+            if name.endswith(".service"):
+                self.assertEqual(os.path.dirname(path), "/etc/systemd/system")
+                with open(os.path.join(self.system, name)) as fh:
+                    started.update(re.findall(r"^ExecStart=(\S+)", fh.read(), re.M))
+        self.assertEqual(len(started), 3)
+        self.assertEqual(dict.fromkeys(started, "0755"), {f[2]: f[0] for f in self.files if f[2] in started})
+
+
 # The sshd step (E1.10-T01-S02, #0488; D181 H3, H4, H5 and H7). Every expectation is written from the
 # story's contract and docs/operator.md, never from install.sh's code. RFC 2119 keywords; the
 # capitals are load-bearing. A case names, in a comment of its body, a plant it is shown to fail on
@@ -4519,8 +4731,8 @@ SSHD_TC_HEALTHY = [
     "clientaliveinterval 15",
     "logingracetime 30",
     "persourcepenaltyexemptlist 127.0.0.1",
-    "acceptenv lang",
-    "acceptenv agentspace_no_proof",
+    "acceptenv LANG",
+    "acceptenv AGENTSPACE_NO_PROOF",
     "allowusers ubuntu",
 ]
 
@@ -4623,6 +4835,7 @@ CALL_SSHD_PURGE = (
 )
 CALL_SSHD_EXEC = ("systemctl", "show", "-p", "ExecStart", "--value", "ssh.service")
 CALL_SSHD_PID = ("systemctl", "show", "-p", "MainPID", "--value", "ssh.service")
+CALL_SSHD_RESET = ("systemctl", "reset-failed", "ssh.service")
 CALL_SSHD_RESTART = ("systemctl", "reload-or-restart", "ssh.service")
 # A healthy host's calls, the listener's reading apart (sshd_main_calls drops it) and the effective
 # checks squeezed to one: the step MAY make one sshd -T -C call or one for each check.
@@ -4672,11 +4885,12 @@ exit 2
     "systemctl": r"""record systemctl "$@"
 case "$*" in
   "reload ssh.service") exit "$(cat "$d/reload-exit")" ;;
+  "reset-failed ssh.service") exit 0 ;;
   "reload-or-restart ssh.service") exit "$(cat "$d/reload-or-restart-exit")" ;;
   "show -p ExecStart --value ssh.service") cat "$d/execstart"; exit 0 ;;
   "show -p MainPID --value ssh.service") cat "$d/mainpid"; exit 0 ;;
 esac
-echo "systemctl: the stand-in takes reload, reload-or-restart and show -p ExecStart or MainPID alone" >&2
+echo "systemctl: the stand-in takes reload, reset-failed, reload-or-restart and show -p ExecStart or MainPID alone" >&2
 exit 2
 """,
     # Prints the status line, or fails as dpkg-query does for a package it does not know.
@@ -5059,7 +5273,7 @@ class SshdMatch(SshdBase):
 
     def test_a_match_block_that_drops_acceptenv_fails_its_check(self):
         # (plant ss06-plain-sshd-T)
-        self.set_tc([ln for ln in SSHD_TC_HEALTHY if ln != "acceptenv agentspace_no_proof"])
+        self.set_tc([ln for ln in SSHD_TC_HEALTHY if ln != "acceptenv AGENTSPACE_NO_PROOF"])
         self.step_fails(
             "install.sh: sshd does not list AcceptEnv AGENTSPACE_NO_PROOF; another "
             "setting overrides 51-agentspace-logins.conf"
@@ -5793,7 +6007,8 @@ class SshdBadCheckRestore(SshdBase):
             self.assertEqual(self.read(self.path_of(name)), kept[name], name)
         self.assertEqual(self.root_files(), good)
         self.assertEqual(
-            self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_T, CALL_SSHD_RESTART]
+            self.main_calls(),
+            [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_T, CALL_SSHD_RESET, CALL_SSHD_RESTART],
         )
         self.assertEqual([c[0] for c in self.calls() if c[0] in ("apt-get", "dpkg-query")], [])
 
@@ -5814,7 +6029,7 @@ class SshdBadCheckRestore(SshdBase):
                 ),
             ),
             (
-                ("acceptenv", "acceptenv lang"),
+                ("acceptenv", "acceptenv LANG"),
                 (
                     "install.sh: sshd does not list AcceptEnv "
                     "AGENTSPACE_NO_PROOF; another setting overrides 51-agentspace-logins.conf"
@@ -5897,7 +6112,8 @@ class SshdBadCheckRestore(SshdBase):
         self.assertEqual(err.splitlines(), [sshd_tc_exited(3), SSHD_RESTORED, SSHD_PUT_BACK])
         self.assertEqual(self.root_files(), good)
         self.assertEqual(
-            self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_T, CALL_SSHD_RESTART]
+            self.main_calls(),
+            [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_T, CALL_SSHD_RESET, CALL_SSHD_RESTART],
         )
         self.assertEqual([c[0] for c in self.calls() if c[0] in ("apt-get", "dpkg-query")], [])
 

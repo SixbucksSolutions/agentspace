@@ -1502,6 +1502,17 @@ class Judge(Tree):
                     for wide in ("Users", "Everyone"):
                         self.assertEqual(code(place, base + [wide]), 1, f"{wide} may read {user}'s")
                 self.assertEqual(code("C:\\Users\\someone" + tail, base), 1, "Another profile's")
+        hive = "C:\\Users\\Administrator\\ntuser.dat"  # Windows writes the logs' names so.
+        for log in (".LOG1", ".LOG2"):
+            with self.subTest(log):
+                self.assertEqual(code(hive + log, [*base, "Administrator"]), 0, "What was last written to the hive")
+                self.assertEqual(code(hive + log, [*base, "Users"]), 1, "Users may read it")
+                self.assertEqual(code(hive + log, base, "agent"), 1, "Another owner's")
+                for kind in ("private-key", "github-token", "aws-key-id", "jwt", "secret-file"):
+                    doc = document([a_find(kind, hive + log, "SYSTEM", ";".join(base))], "windows")
+                    self.assertEqual(self.judge(doc, project=WINDOWS_PROJECT)[0], 1, "A find of another kind: " + kind)
+        for place in (hive + ".LOG3", hive + ".LOG1.bak", "C:\\Users\\Default\\NTUSER.DAT.LOG1"):
+            self.assertEqual(code(place, base), 1, "Not on the list: " + place)
         system = "C:\\Windows\\System32\\config\\systemprofile" + stores["wpndatabase"]
         self.assertEqual(code(system, base), 0, "The system's own")
         self.assertEqual(code(system, base + ["Users"]), 1, "Users may read the system's")

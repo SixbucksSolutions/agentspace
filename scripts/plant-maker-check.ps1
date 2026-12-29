@@ -12,7 +12,9 @@
 # CRLF made LF before they are compared, so a checkout and a `git archive` extraction answer alike.
 #
 # The lines of a -Check, sorted by id:
-#   FOUND <id> <file>           The plant's every edit finds its text once and changes the file.
+#   FOUND <id> <file> <sha256>  The plant's every edit finds its text once and changes the file. The digest is of the
+#                               planted file, its lines ended by LF and with no byte order mark, for the comparison
+#                               with a committed patch of the same name (scripts/check-plants-apply.ps1, #0672).
 #   STALE <id> <file>: <why>    It does not. <file> is `-` when there is none to name.
 #   Checked: <n> plants, <f> found, <s> stale.
 # A plant is stale when: an edit's text is found no times or more than once, or is empty; an edit changes
@@ -64,6 +66,7 @@ function Invoke-PlantMakerCheck {
     foreach ($id in $ids) {
       $why = [System.Collections.Generic.List[string]]::new()
       $file = '-'
+      $digest = ''
       if (-not $Defs.Contains($id)) {
         $why.Add('the default list names it, and no plant is defined')
       } else {
@@ -80,10 +83,11 @@ function Invoke-PlantMakerCheck {
           else {
             $edit = Edit-PlantText -Text ([IO.File]::ReadAllText($path, $utf8)) -Def $d
             if ($edit.Why) { $why.Add($edit.Why) }
+            else { $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($edit.Text))) }
           }
         }
       }
-      if ($why.Count -eq 0) { $found++; $lines.Add("FOUND $id $file") }
+      if ($why.Count -eq 0) { $found++; $lines.Add("FOUND $id $file $digest") }
       else { $stale++; $lines.Add("STALE $id ${file}: $($why -join '; ')") }
     }
     $lines.Add("Checked: $($ids.Count) plants, $found found, $stale stale.")

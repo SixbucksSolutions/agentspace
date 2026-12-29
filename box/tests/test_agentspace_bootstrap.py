@@ -223,7 +223,13 @@ def executable(path):
     os.chmod(path, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
 
 
-FNM = "case \"$1\" in\n  env) exit 0 ;;\n  ls-remote) printf '%s\\n' v24.0.0; exit 0 ;;\n  *) exit 0 ;;\nesac\n"
+FNM = (
+    'case "$1" in\n'
+    "  env) exit 0 ;;\n"
+    "  ls-remote) printf '%s\\n' 'v24.0.0 (Krypton)'; exit 0 ;;\n"
+    "  *) exit 0 ;;\n"
+    "esac\n"
+)
 
 
 class BootstrapBase(unittest.TestCase):

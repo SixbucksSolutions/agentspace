@@ -18,7 +18,9 @@
 #   host, three slots, unless it chooses another), so the cases pass on any host. Case 16 alone
 #   reads the real size.
 # - HEAVY_GATE_TEST_ROOT is the folder the throwaway folder is made in (default
-#   $HOME/.agentspace-gate-tests). It MUST NOT be under /tmp, a 1.9 GB tmpfs on the host.
+#   $HOME/.agentspace-gate-tests). It MUST NOT be under /tmp, a 1.9 GB tmpfs on the host. Its disk MUST have the
+#   5 GiB free that the gate asks for at each run (MIN_FREE_KIB there): with less, this script says so and ends with 2
+#   before any case.
 # - Each case prints PASS or FAIL with a one-line reason; the exit code is nonzero when any fails.
 # - The gate runs each command under `agentspace-touch --` when that is on PATH (D156 T2). Every case
 #   puts a stand-in first on PATH, a script that records its arguments in $TOUCH_RECORD and runs the
@@ -37,6 +39,16 @@ case "$(realpath -m -- "$TEST_ROOT")" in
     ;;
 esac
 mkdir -p -- "$TEST_ROOT" || exit 2
+FREE_KIB=$(df --output=avail -k -- "$TEST_ROOT" | tail -n 1 | tr -d ' ')
+if ! [[ "$FREE_KIB" =~ ^[0-9]+$ ]]; then
+  printf 'The free space on the disk of %s cannot be read, so no case was run.\n' "$TEST_ROOT" >&2
+  exit 2
+fi
+if [ "$FREE_KIB" -lt $((5 * 1048576)) ]; then
+  printf 'The disk of %s has %s MiB free, and the gate asks for 5120, so no case was run. HEAVY_GATE_TEST_ROOT names a folder on another disk.\n' \
+    "$TEST_ROOT" "$((FREE_KIB / 1024))" >&2
+  exit 2
+fi
 ROOT=$(mktemp -d -p "$TEST_ROOT" gate-test.XXXXXX) || exit 2
 STANDIN_DIR=$ROOT/standin-bin
 mkdir -p -- "$STANDIN_DIR"

@@ -379,6 +379,12 @@ if rule.get("kill") == "after":
     end_the_run()
 '''
 
+# What e2fsck -p says, with exit 4, of a file system that it cannot mend by itself. The reason is on stderr.
+FSCK_ERRORS = {
+    "stdout": "/dev/nvme1n1 contains a file system with errors, check forced.\n",
+    "stderr": "\n\n/dev/nvme1n1: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.\n\t(i.e., without -a or -p options)\n",
+}
+
 TOOLS = ("mkfs.ext4", "blkid", "e2fsck", "resize2fs", "mount", "umount", "chattr")
 
 
@@ -1342,7 +1348,7 @@ class Judging(DiskCase):
         for code in (2, 4, 8, 12):
             r.no_rules()
             r.forget()
-            r.rule("e2fsck", code=code, stdout="The stand-in found errors\n")
+            r.rule("e2fsck", code=code, **FSCK_ERRORS)
             result = r.set_up()
             self.assertEqual((result.code, result.out), (1, ""), "e2fsck %d" % code)
             self.assertRegex(result.err, r"(?i)error")
@@ -1517,10 +1523,15 @@ class SetUp(DiskCase):
             with self.subTest(tool=tool):
                 self.rig = r = Rig(self)
                 r.disk()
-                r.rule(tool, match=match, code=5, stderr="%s: the stand-in fails\n" % tool)
+                # resize2fs names its release on stderr before it says anything else.
+                banner = "resize2fs 1.47.2 (1-Jan-2025)\n" if tool == "resize2fs" else ""
+                r.rule(tool, match=match, code=5, stderr=banner + "%s: the stand-in fails\n" % tool)
                 result = r.set_up()
                 self.assertEqual((result.code, result.out), (1, ""), "%s: %r" % (tool, result.err[:600]))
                 self.assertEqual(len(result.errs()), 1, result.err[:600])
+                self.assertIn(
+                    "%s exited 5: %s: the stand-in fails" % (tool, tool), result.err, "The reason, not the release"
+                )
                 if tool == "chattr":
                     self.assertEqual(r.mkfs_calls(), [], "Formatted with its place not immutable")
 
@@ -2311,7 +2322,13 @@ class Release(DiskCase):
         r = self.rig
         r.set_up_state()
         r.populate(self.pushed)
-        r.rule("mount", match=["remount", "ro"], code=32, stderr="mount: mount point is busy.\n")
+        r.rule(
+            "mount",
+            match=["remount", "ro"],
+            code=32,
+            stderr="mount: /data/d: mount point is busy.\n"
+            "       dmesg(1) may have more information after failed mount system call.\n",
+        )
         result = r.release()
         self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
         self.assertEqual(r.calls("umount"), [])
@@ -2440,7 +2457,7 @@ class Release(DiskCase):
                 else:
                     r.set_up_state(mount=False)
                     if case == "fsck":
-                        r.rule("e2fsck", code=4, stdout="The stand-in found errors\n")
+                        r.rule("e2fsck", code=4, **FSCK_ERRORS)
                     else:
                         r.rule("mount", code=32, stderr="mount: the stand-in fails.\n")
                     dev = r.dev()
@@ -2553,7 +2570,7 @@ class Boot(DiskCase):
         r.make_place("d")
         self.recorded(VOL_E, "e", "nvme2n1")
         self.recorded(VOL_F, "f", "nvme3n1")
-        r.rule("e2fsck", match=["nvme2n1"], code=4, stdout="The stand-in found errors\n")
+        r.rule("e2fsck", match=["nvme2n1"], code=4, **FSCK_ERRORS)
         result = r.boot()
         lines = result.outs() + result.errs()
         self.assertEqual((result.code, len(lines)), (1, 3), lines)
@@ -3143,7 +3160,7 @@ class NameBoot(NameCase):
         r.set_up_state(VOL_F, name="nvme3n1", letter=REPO, mount=False)
         r.set_record("not a volume", "cc-no-volume")
         os.mkdir(r.record_path("dd-a-folder"))
-        r.rule("e2fsck", match=["nvme2n1"], code=4, stdout="The stand-in found errors\n")
+        r.rule("e2fsck", match=["nvme2n1"], code=4, **FSCK_ERRORS)
         result = r.boot()
         self.assertEqual((result.code, self.ready(result), len(result.errs())), (1, [REPO], 5), result.err[:2000])
         for word in ("/data/d", "/data/aa-missing", VOL_E, "disks/cc-no-volume", "disks/dd-a-folder"):
@@ -3741,7 +3758,7 @@ class RenameRefused(RenameCase):
     def test_an_unmounted_disk_that_fails_its_check_is_left_where_it_was(self):
         # Plants: REN-NO-CHECK.
         r = self.begin(mount=False)
-        r.rule("e2fsck", code=4, stdout="The stand-in found errors\n")
+        r.rule("e2fsck", code=4, **FSCK_ERRORS)
         self.assert_one_error(self.rename(), VOL_D, "errors")
         self.assertEqual(r.calls("mount"), [])
         self.assertEqual(self.records(), {"d": VOL_D + "\n"})

@@ -115,6 +115,8 @@ GIB_RE = re.compile(r"[1-9][0-9]{0,5}")
 # A name reaches paths, so all of it MUST have this form. Refusing a name that says nothing, such as
 # data-disk, and a new disk with a letter is agentspace-operator's to do, and MUST NOT be done here.
 DISK_NAME_RE = re.compile(r"(?=.{3,40}\Z)[a-z0-9]+(?:-[a-z0-9]+)+")
+# What a program of e2fsprogs says first on stderr: its name, its release and the release's date.
+RELEASE_RE = re.compile(rb"\A\s*[a-z0-9]+ [0-9]+\.[0-9.]+\S* \([0-9]{1,2}-[A-Z][a-z]{2}-[0-9]{4}\)\n")
 SECONDS_RE = re.compile(r"[0-9]{1,4}(\.[0-9]{1,3})?")
 
 DELETES = (
@@ -273,7 +275,8 @@ def tool(name: str, *arguments: str, limit_s: int = LONG_S) -> tuple[int | None,
     code, out, err = run([program, *arguments], limit_s, env=env, pass_fds=(Lock.fd,))
     if code is None:
         return code, out, f"{name} did not finish within {limit_s // 60} minutes, and was left to finish"
-    said = (first_line(err) or first_line(out)).rstrip(".")
+    # resize2fs says its release before its reason, as in "resize2fs 1.47.2 (1-Jan-2025)".
+    said = (first_line(RELEASE_RE.sub(b"", err)) or first_line(out)).rstrip(".")
     return code, out, f"{name} exited {code}" + (f": {said}" if said else "")
 
 
@@ -455,7 +458,8 @@ def judge(disk: Disk, not_done: str) -> bool:
         if found.get("TYPE") == "ext4":
             return False
         refuse(f"it holds {clean(found.get('TYPE', 'something blkid does not name'))}, not ext4")
-    # blkid exits 2 for a disk it could not open too, and says so.
+    # blkid exits 2 for a blank disk. It does so too, and often says nothing, for one that is not there or that it could
+    # not read, which not_new then finds.
     if code != 2 or said != "blkid exited 2":
         refuse("what it holds could not be told, since " + said)
     try:

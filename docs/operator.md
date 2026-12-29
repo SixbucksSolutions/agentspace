@@ -3059,7 +3059,7 @@ host in them was launched less than 20 minutes ago, so that a connection that is
 | The operator's `up`, nested and not nested, the same; and a person's `up` giving the instance to its token push's ssh | The same file |
 | The start-and-wait step told of a ready instance: one read and the `Ready` line while it is `running`, and call for call, question for question and line for line the step told nothing for another ID and for `pending`, `stopped`, `stopping` and `terminated` | Crate tests of `agentspace-box`, `agentspace-ssh-proxy` and `agentspace-operator` |
 | The variable given to a started program, replaced, forgotten, removed when inherited, and never given by another thread | Crate tests of `agentspace-run` |
-| `sync`, `bootstrap`, `provision`'s step 5 and a quick start noting their instance, a failed wait leaving none, `sync -All`'s next host never given the last one's, and a stop forgetting it | Crate tests of `agentspace-sync` and `agentspace-operator`. `sync -All` over two hosts whole is a Windows test (`sync_all_gives_each_host_its_own_instance_and_none_when_its_wait_fails`), since no host's access can be prepared off Windows |
+| `sync`, `bootstrap`, `provision`'s step 5 and a quick start noting their instance, a failed wait leaving none, `sync -All`'s next host never given the last one's, and a stop forgetting it | Crate tests of `agentspace-sync` and `agentspace-operator`. `sync -All` over several hosts whole is `sync_all_makes_one_archive_and_one_cli_for_each_platform`, each host with its own instance, and past a failed one `sync_all_goes_on_past_a_failed_host_but_not_past_a_lost_sign_in` |
 | The seconds a real run saves, and a real install's patch run rebooting the host in the middle of a set-up | Not shown by a check: no stand-in is a real host. A provisioning run after the install shows the first in `provision.log` |
 
 **What E1.13-T01-S03 adds, `status -All`'s one read of a region (#0513), is shown by a conformance case
@@ -10583,6 +10583,16 @@ and runs its `install.sh` as root from that folder. The install:
   runs the check alone, in the script's own folder, prints nothing when the file is sound, exits
   with the check's status, and writes nothing outside that folder but the warnings file, which it
   empties as every one-step run does.
+- **Puts every file whole that a unit of the host or sshd reads or runs** (#0672): the units, `idle.conf`,
+  `agentspace-idle-check`, `agentspace-patch` and the `agentspace-tools` it starts, `agentspace-touch`,
+  and `/etc/ssh/sshrc`. One function does it: the
+  file is written to `<path>.agentspace-new` beside its target, which neither systemd nor sshd reads, brought to
+  the disk with `sync -d`, and renamed over the target. So on a full disk, or after a power cut, the target is the
+  old file or the new one, never a part of one, and a failure leaves nothing beside it. **It MUST be `sync -d
+  <file>`, never a plain `sync <file>`**, with which Ubuntu 26.04 writes out every disk. The programs of the steps
+  below are renamed into place too. **The other files are written in place**: a program that a person or a session
+  starts, which the next `sync` writes again, a file whose half does no harm, and, until the sshd step is written anew,
+  the CA's key, both sshd drop-ins and `agentspace-sshd-restore`: a full disk or a power cut can leave a part of one.
 - **Installs the host's files** (the table below), reloads systemd, enables and starts the idle
   timer, and enables the patch service. It prints `Installed: idle check (timer <active state>),
   patch at boot (<enabled state>)`. From E1.14-T01-S05 (#0526) `agentspace-ask` and
@@ -10619,7 +10629,10 @@ and runs its `install.sh` as root from that folder. The install:
     `<path>.agentspace-new` beside it, then renamed over the old; `systemctl restart` when either
     file was written, and otherwise `systemctl start` only when the service is not active; and last
     a check that `systemctl is-enabled` prints `enabled` and `systemctl is-active` prints `active`.
-    The enable comes before the program, so a run whose `daemon-reload` or `enable` failed has
+    **When it restarted or started the service, that check, with its `Installed:` line or its warning, comes at the end of
+    the run** (#0672), 1 second or more after the last service that the run started: systemd says `active`
+    right after the start of a program that ends at once, and `activating` about 60 ms later. The steps between take
+    longer than that second on a new host, so it costs nothing there. A program that ends later than that is not seen. The enable comes before the program, so a run whose `daemon-reload` or `enable` failed has
     left a changed program unwritten, and the next `sync` writes it and restarts the service.
   - **What the next `sync` does not mend** (D191): the files alone say what is left to do. It runs
     `daemon-reload` only when it writes the unit, and restarts the service only when it writes a
@@ -10637,7 +10650,7 @@ and runs its `install.sh` as root from that folder. The install:
 
     | `<reason>` | When |
     |---|---|
-    | `/etc/systemd/system/agentspace-forwards.service could not be written (install exited <n>)` | The unit could not be written |
+    | `/etc/systemd/system/agentspace-forwards.service could not be written (<program> exited <n>)` | The unit could not be put in place; `<program>` is `install`, `sync` or `mv` |
     | `systemctl daemon-reload exited <n>` | systemd did not read the units again |
     | `/usr/local/sbin/agentspace-forwards could not be written (install exited <n>)` | The new program could not be written beside the old |
     | `/usr/local/sbin/agentspace-forwards could not be replaced (mv exited <n>)` | The rename failed, a folder at the path included |
@@ -10749,7 +10762,7 @@ and runs its `install.sh` as root from that folder. The install:
 
     | `<reason>` | When |
     |---|---|
-    | `/etc/systemd/system/agentspace-disks.service could not be written (install exited <n>)` | The unit could not be written |
+    | `/etc/systemd/system/agentspace-disks.service could not be written (<program> exited <n>)` | The unit could not be put in place; `<program>` is `install`, `sync` or `mv` |
     | `systemctl daemon-reload exited <n>` | systemd did not read the units again |
     | `systemctl enable agentspace-disks.service exited <n>` | The service could not be enabled |
     | `/usr/local/sbin/agentspace-disk could not be written (install exited <n>)` | The new program could not be written beside the old |
@@ -10907,8 +10920,8 @@ and runs its `install.sh` as root from that folder. The install:
   set and could undo a CA rotation (D17), refusing every certificate. After the check's message,
   when this run wrote the kept set, it runs the restore
   program it installed, `/usr/local/sbin/agentspace-sshd-restore` ([When sshd refuses every
-  login](#when-sshd-refuses-every-login)), whose own code puts the kept files back, runs `sshd -t` and
-  then `systemctl reload-or-restart ssh.service`, and whose lines go to stderr, its `Restored:` line
+  login](#when-sshd-refuses-every-login)), whose own code puts the kept files back, runs `sshd -t`,
+  `systemctl reset-failed ssh.service` and `systemctl reload-or-restart ssh.service`, and whose lines go to stderr, its `Restored:` line
   included. It then prints one line of its own on stderr and exits 1:
   - `install.sh: put back the sshd files kept in /var/lib/agentspace/sshd-previous and reloaded ssh.service`,
     when the restore exited 0;
@@ -11027,8 +11040,9 @@ and runs its `install.sh` as root from that folder. The install:
     `dpkg`, since a killed dpkg leaves the package database half-configured, which breaks the boot's
     patch run and every later `apt` (D121). The install is bounded only by `apt-get`'s 300-second
     wait for dpkg's lock; [sync](#sync) gives the step's worst case.
-  - **Then checks** that dpkg-query prints the pinned line again, and that the unit is enabled and
-    active.
+  - **Checks at the end of the run, 1 second or more after the last service that it started,** that dpkg-query prints the
+    pinned line again, and that the unit is enabled and active. Asked at once, systemd says `active` of an agent that ends at once on its config, and `activating`
+    about 60 ms later (#0672).
   - **Prints one line on stdout**:
     `Installed: CloudWatch agent 1.300075.0b2061 sends memory and disk to CWAgent every 60 seconds (<state>)`,
     `<state>` one of `installed` (none was there), `replaced <old version>` (dpkg's version of the
@@ -11180,7 +11194,7 @@ and runs its `install.sh` as root from that folder. The install:
     is last, so nothing half-made is ever on, and a run killed part way leaves at most a file that
     is not listed, which the next `sync` removes.
   - **Writes and enables the unit only after `swapon` succeeds**, then the sysctl file:
-    - `install -m 0644 <staging>/swapfile.swap /etc/systemd/system/swapfile.swap`, only when
+    - `<staging>/swapfile.swap` at `/etc/systemd/system/swapfile.swap`, mode 0644, put in place whole, only when
       reading 3's `cmp -s` failed, followed by `systemctl daemon-reload`; then
       `systemctl enable --quiet swapfile.swap`, only when reading 3's `systemctl is-enabled --quiet`
       failed. A swap unit, not an `/etc/fstab` line: the unit's name is
@@ -11220,7 +11234,7 @@ and runs its `install.sh` as root from that folder. The install:
     the readings above give it.
   - **Names every program it starts bare**, found on root's `PATH`: `df`, `fallocate`, `mkswap`,
     `swapon`, `swapoff`, `timeout`, `systemctl` and `sysctl`, and the coreutils and diffutils it
-    uses on files, `stat`, `chmod`, `rm`, `cmp` and `install`, so `box/tests` can put a stand-in
+    uses on files, `stat`, `chmod`, `rm`, `cmp`, `install`, `sync` and `mv`, so `box/tests` can put a stand-in
     for any of them first on `PATH`.
   - **Catches and reports every failure of its own, and none fails the install** (P4). It stops at
     its first failure and prints one line on stderr, and no `Installed:` line:
@@ -11255,7 +11269,8 @@ and runs its `install.sh` as root from that folder. The install:
     - `mkswap exited <n> on /swapfile`, or
       `mkswap did not finish within 60 seconds and was stopped on /swapfile`
     - `swapon exited <n> on /swapfile`
-    - `/etc/systemd/system/swapfile.swap could not be written (install exited <n>); swap is on until the next boot`
+    - `/etc/systemd/system/swapfile.swap could not be written (<program> exited <n>); swap is on until the next boot`,
+      `<program>` being `install`, `sync` or `mv`
     - `systemctl daemon-reload exited <n>`
     - `systemctl enable swapfile.swap exited <n>; swap is on until the next boot`
     - `/etc/sysctl.d/60-agentspace-swap.conf could not be written (install exited <n>)`
@@ -11348,6 +11363,7 @@ E1.14-T01-S04 (#0525) adds it, and the journal's step as E1.15-T02-S10 (#0568) a
 | `/run/agentspace/last-active` | The idle check | This boot's start, the first check's time (D153 F11; D156 T8); gone at every boot, so each boot starts a fresh proof window. The `busy` file, the CPU counter of earlier releases, is no longer written |
 | `/var/lib/agentspace/alive` (mode 0666, empty, made by the install and the boot unit's `agentspace-touch`) | `sync`, then every `agentspace-touch` and SSH connection | The proof file (D153 F12): only its modification time counts ([The proof of life](#the-proof-of-life)) |
 | `/run/agentspace/lease-horizon` | The guard, through Run Command ([guard](#guard)) | The host's lease horizon: one line, the horizon as Unix seconds and an LF, root-owned, mode 0644 (D63). Read by the idle check alone ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)); gone at every boot, so a host just started has none until the next guard run (D57) |
+| `/run/agentspace/ss-said` | The idle check, at each run | What `ss` said on stderr, which the check reads to know whether `ss` could look (#0672) |
 | `/var/lib/agentspace/last-patch-reboot` | The patch run | Keeps the patch run from rebooting more than once per 15 minutes |
 | `/var/lib/agentspace/bootstrapped` (root's, mode 0644, empty) | `bootstrap`, as its last act | The marker that the toolchain bootstrap finished (D132); `sync`'s swap step makes no swap file without it ([bootstrap](#bootstrap); [What sync installs](#what-sync-installs)). Kept across boots, and never removed |
 | `/usr/local/bin/agentspace-tools` | `sync` | Moves the login user's toolchain forward, then has `agentspace-codex-settings check` see that the updated Codex still starts with the host's settings; the patch run starts it |
@@ -11559,6 +11575,17 @@ everyone, so the install's transaction ([What sync installs](#what-sync-installs
   in place. A setting no check reads, or a failed check on a `sync` that changed no sshd file or
   found no kept set, leaves the files applied, and the next connection is refused.
 
+**An `ssh.service` that is down refuses every login too**, as when the host started, or the service was restarted, with
+a file of the three that sshd does not take. The steps below are the same for it (#0672). systemd has then taken away
+`/run/sshd`, without which sshd refuses every file, and the restore makes it again. After 5 failed starts within
+10 seconds systemd refuses the next one, and the restore ends that with `systemctl reset-failed ssh.service` before its
+`reload-or-restart`, which starts the service.
+
+**Such a host stops itself** an hour after its last proof of life ([The proof of life](#the-proof-of-life)), since nobody
+can log in to it, and its next start may find `ssh.service` down. **So it is stamped first, and every 45 minutes until a
+login works**, with step 2's command and `commands=/usr/local/bin/agentspace-touch` in place of the restore's path. It
+prints nothing when it has stamped.
+
 **Run Command runs as root, needs no sshd, and reaches the host through its SSM agent.** The
 document is `AWS-RunShellScript`, as for `up`'s patch check and the guard's horizon ([Calls by
 command](#calls-by-command)). **The keeper runs it on the laptop, on Terry's word, for a host he
@@ -11624,6 +11651,8 @@ failed login, and MUST NOT run it for any other host.
   - `agentspace-sshd-restore: no sshd files are kept in /var/lib/agentspace/sshd-previous; nothing was changed`:
     no install has changed the sshd files since the restore program was installed, so there is
     nothing to put back. It goes to Terry.
+  - `agentspace-sshd-restore: the folder /run/sshd, which sshd needs, could not be made; nothing was changed`: `/run` has
+    no room or a file is in the folder's place. It goes to Terry.
   - `agentspace-sshd-restore: sshd -t rejected the kept sshd files; put back the files that were there and did not reload ssh.service`:
     the kept set itself fails sshd's test; nothing changed. It goes to Terry.
   - `agentspace-sshd-restore: the kept sshd files could not be put in place; put back the files that were there and did not reload ssh.service`:
@@ -12432,7 +12461,10 @@ use and no session or patch run holds the host (as built).
    power-off comes at most one check after the last sshd login ends, whatever ended its client
    (#0195). **A look that fails is no guess** (#0670, D122): when the SSH sessions, the Session Manager workers or what a
    worker runs cannot be listed, the check counts a session, which holds the horizon stop alone, and prints
-   `Sessions unreadable: <what>` to stderr.
+   `Sessions unreadable: <what>` to stderr. **An `ss` that lists no connection and says anything on stderr is such a
+   look** (#0672): it ends with 0 even when it could open nothing. The check does not know which of its words mean
+   nothing, so with one that `ss` says every time the horizon stop would wait for good, and the proof stop, which asks
+   no `ss`, still comes.
 3. **A patch run under way holds both stops off**: it prints `Active: Patching` and exits. It asks `systemctl show` for
    the unit's `ActiveState`, where any but `inactive` and `failed` is a run under way: the unit is a oneshot, which is
    `activating` while it runs, and `systemctl is-active`, which was asked until #0670, says no to that. **A state that
@@ -15010,6 +15042,9 @@ command:
 6. Mounts it, and reads back from the kernel that this disk is at the place.
 7. Makes a disk writable when its mount or its file system is read-only, grows the file system to the
    disk's size with `resize2fs`, and prints `/data/<disk>: <size> GiB, <free> GiB free`.
+
+**A refusal over a program that failed ends with `(<program> exited <n>: <reason>)`**, `<reason>` being the first line
+the program said. The release that `resize2fs` names before its reason is left out (#0672).
 
 **What a disk holds decides whether it is formatted, every time** (D209 X9, X10):
 - **`ext4`, and nothing else said by `blkid -p`**: it is mounted as it is and MUST NOT be formatted.
