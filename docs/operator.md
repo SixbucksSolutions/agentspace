@@ -13068,7 +13068,7 @@ waits for is there:
 | `powershell-7` | `bootstrap.ps1 -Tool powershell-7` | Nothing |
 | `git`, `uv`, `claude-code` | `bootstrap.ps1 -Tool <name>`, one each. None uses Windows Installer | Nothing |
 | `install` | `install.ps1 -Only host` | `powershell-7` done |
-| `node`, `gh` | `bootstrap.ps1 -Tool <name>`, one each | `powershell-7` done, so that it has Windows Installer first |
+| `node`, `gh` | `bootstrap.ps1 -Tool <name>`, one each | Nothing |
 | `cloudwatch` | `install.ps1 -Only cloudwatch`. It never fails the run: a failure is a warning | `powershell-7` done |
 | `tools` | `install.ps1 -Only tools` | `powershell-7` done, and `git`, `gh`, `node` and `install` ended, done or failed |
 | `patch` | `agentspace-patch-check.ps1` from the folder, under PowerShell 7, once a second until it says `patched` or `failed`, 30 minutes at most | `install` done |
@@ -14054,11 +14054,17 @@ the bootstrap, as for any tool.
   reads the renames, in pairs, from `PendingFileRenameOperations` in
   `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager`: `7` to `agentspace-old`, `agentspace-<version>` to `7`, and
   `agentspace-old` to `7`. A pair that cannot be done is passed over, so the third puts the old one back when the
-  new one could not take its place, and does nothing otherwise. The three MUST be written in one write, after
-  every entry that other programs have there, and are not written again while the value names the ready folder.
+  new one could not take its place, and does nothing otherwise. The three MUST be written in one write.
+- **That list is shared by every program on the host.** What others put there MUST stay as it is, in its order, and
+  agentspace's pairs go after it. They are not written twice. An earlier version's pairs MUST leave the list before its
+  folder is removed, also when the pin went back to the version that is in `7`.
+- **Some installers read that list as "a restart is pending"** and MAY ask for one until the next start. agentspace's patch
+  run does not: it asks Windows Update alone.
+- **A power cut between the first rename and the second leaves the host with no `7`**, until the next start, if Windows
+  still has the list, or the next set-up, which puts the ready folder in place with no download. Whether Windows still
+  has it then was not measured. The two renames come one right after the other, before any program runs.
 - **`agentspace-old` MUST NOT be there at the start**, so it is removed first. So are the ready folders of
-  earlier pins, each of which MUST first lose its name in one step: a queue may still hold that name, and a half removed
-  folder would become `7`.
+  earlier pins, each of which MUST first lose its name in one step, so that half a folder is never taken for a whole one.
 - **Until that start the run says so, in one warning:**
   `This host has PowerShell <old> until its next start, which puts <version> in its place`.
 - **A failure is one warning too, and never a failed install:** `PowerShell <old> could not be brought to <version>:
@@ -14077,7 +14083,7 @@ the bootstrap, as for any tool.
 | What the MSI did | Needed | What does it now |
 |---|---|---|
 | The folder's entry on the machine `PATH` | Yes | `install.ps1 -Only tools` adds it |
-| The event source `PowerShellCore` | No | Nothing: a new host has none |
+| The event source `PowerShellCore`, and its log `PowerShellCore/Operational` | No | Nothing: a new host has neither. A host that had the MSI keeps both |
 | The `App Paths` key of `pwsh.exe` | No | Nothing |
 | The Start menu entry | No | Nothing |
 | The machine variable `POWERSHELL_DISTRIBUTION_CHANNEL` | No, it is for telemetry | Nothing |
@@ -14085,9 +14091,16 @@ the bootstrap, as for any tool.
 | The translated messages and the icons | No | Nothing: the zip has none |
 | Updates by Microsoft Update | No | Nothing: they were off with the MSI too (`USE_MU=0 ENABLE_MU=0`) |
 
-**What somebody put into the `7` folder itself is not carried over**, such as a profile for all users or a setting in
-`powershell.config.json`, an execution policy among them: the new version comes with its own files alone. A setting that is
-to last MUST be kept outside that folder.
+**What somebody wrote into the `7` folder itself goes to the new version**, each file only when it is there:
+- **The two profiles for all users,** `profile.ps1` and `Microsoft.PowerShell_profile.ps1`.
+- **The settings,** `powershell.config.json`, where `Set-ExecutionPolicy -Scope LocalMachine` writes, only when they are not
+  as the old version came with them: a version's own settings MUST NOT be carried, or a host would keep them for good. A
+  version from the zip keeps its own as `agentspace-powershell.config.json` beside them, and `install.ps1` holds the
+  SHA-256 of the MSI's. When both the host's and the new version's differ from the old version's, the host's is taken, and
+  the run's log says so.
+- **They are copied each time the new version waits, and once more at the start:** `agentspace-tools.ps1` takes over one of
+  the three that was written in `agentspace-old` after the copy, before it removes that folder, and logs it.
+- **Any other file in `7` is not carried**, such as a module that somebody put into its `Modules`.
 
 **Moving the pin, to a newer release or back to an older one, is a change to the host agent's
 files, made by a person or an agent in a pull request the architect reviews, and never by a

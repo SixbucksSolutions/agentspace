@@ -1,0 +1,11 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1360,7 +1360,6 @@
+         }
+         $ready = Save-AgentspacePowerShell7 $Version $Sha256 $ReleaseBase $Folder $OwnerSid
+         if (-not [IO.File]::Exists((Join-Path $ready 'pwsh.exe'))) { throw ($ready + ' has no pwsh.exe') }
+-        Copy-AgentspacePowerShell7Changes $Folder $ready $OwnerSid
+         if ($ours.Count -eq 0) {
+             # The first pair cannot be done while it is there.
+             Remove-AgentspaceTree $old

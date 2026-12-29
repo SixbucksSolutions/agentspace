@@ -359,9 +359,25 @@ try {
 # PowerShell 7: what is left of the one before, once Windows has put the pinned one in place at a start.
 
 # Removes agentspace-old, the PowerShell 7 of before. While 7\pwsh.exe is missing it MUST stay: it may be the only one.
+# A profile or a setting that somebody wrote there after install.ps1 had taken them over is taken over first.
 function Remove-AgentspaceOldPowerShell7([string]$Folder) {
     $old = Join-Path (Split-Path -Parent $Folder) 'agentspace-old'
     if (-not [IO.File]::Exists((Join-Path $Folder 'pwsh.exe')) -or -not [IO.Directory]::Exists($old)) { return }
+    foreach ($name in @('profile.ps1', 'Microsoft.PowerShell_profile.ps1', 'powershell.config.json')) {
+        $from = Join-Path $old $name
+        $to = Join-Path $Folder $name
+        if (-not [IO.File]::Exists($from) -or [IO.File]::GetLastWriteTimeUtc($from) -le [IO.File]::GetLastWriteTimeUtc($to)) { continue }
+        # Whole under its own name or not there, whatever cuts it.
+        $file = [IO.FileStream]::new(($to + '.agentspace-new'), [IO.FileMode]::Create)
+        try {
+            $file.Write([IO.File]::ReadAllBytes($from))
+            $file.Flush($true)
+        } finally {
+            $file.Dispose()
+        }
+        [IO.File]::Move(($to + '.agentspace-new'), $to, $true)
+        Write-AgentspaceLog ('Tools: ' + $name + ' of the PowerShell 7 of before was taken over')
+    }
     [IO.Directory]::Delete($old, $true)
     Write-AgentspaceLog 'Tools: the PowerShell 7 of before was removed'
 }

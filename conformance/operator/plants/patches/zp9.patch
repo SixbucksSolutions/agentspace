@@ -1,0 +1,11 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1310,7 +1310,6 @@
+         $copy = Join-Path $folder 'agentspace-powershell.config.json'
+         if ([IO.File]::Exists($copy)) { $came[$folder] = (Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash }
+     }
+-    if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -eq $came[$From]) { return }
+     Copy-AgentspacePowerShell7File $settings (Join-Path $To 'powershell.config.json') $OwnerSid
+     if ($came[$From] -ne $came[$To]) { Write-AgentspaceOut 'Installed: PowerShell 7''s settings that somebody changed on this host, in place of the new version''s, which differ from the old one''s too' }
+ }

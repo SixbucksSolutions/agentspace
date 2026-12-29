@@ -545,6 +545,12 @@ function Get-WtPs7Pending {
   } finally { $open.Dispose() }
 }
 
+function Set-WtPs7Pending {
+  param([Parameter(Mandatory)]$Key, [Parameter(Mandatory)][AllowEmptyString()][string[]]$Value)
+  $open = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Key.Sub, $true)
+  try { $open.SetValue('PendingFileRenameOperations', $Value, [Microsoft.Win32.RegistryValueKind]::MultiString) } finally { $open.Dispose() }
+}
+
 function Remove-WtPs7Key {
   param([AllowNull()]$Key)
   if ($null -eq $Key) { return }
@@ -573,10 +579,11 @@ function Invoke-WtPs7Renames {
 
 # A host with the old version in 7, as Update-AgentspacePowerShell7 finds it, and a release that holds the pin's.
 function New-WtPs7Update {
-  param([AllowNull()][string[]]$Value)
+  param([AllowNull()][string[]]$Value, [string]$Settings = '')
   $c = New-WtPs7Case
   New-WtPs7Installed -Folder $c.Folder -Version $ps7Old
   $entries = Get-WtPs7Entries -Version $c.Version
+  if ($Settings -ne '') { $entries['powershell.config.json'] = $script:WtUtf8.GetBytes($Settings) }
   $sha = Set-WtPs7Asset -Case $c -Bytes (New-WtPs7Zip -Entries $entries)
   $c | Add-Member -NotePropertyName Entries -NotePropertyValue $entries
   $c | Add-Member -NotePropertyName Sha -NotePropertyValue $sha
@@ -2582,24 +2589,137 @@ function Start-ScheduledTask {
     } finally { Stop-WtPs7Holder $holder; Remove-WtPs7Key $c.Key }
   }
 
-  Test-WtCase 'PowerShell 7 (update) (plant zp7-ready-removed-in-place): When the pin moves while an earlier version is queued and a file of that one is held, the folder stays whole, and what Windows does at its start leaves a whole 7' {
+  Test-WtCase 'PowerShell 7 (update) (plant zp7-ready-removed-in-place): When the pin moves while an earlier version is queued, its pairs leave the list before its folder, and a folder that is held stays whole' {
     $c = New-WtPs7Update -Value $null
     $held = $null
     try {
       $earlier = Join-Path $c.Parent 'agentspace-7.6.99'
       $entries = Get-WtPs7Entries -Version '7.6.99'
       New-WtPs7Tree -Folder $earlier -Entries $entries
-      $queued = @(Get-WtPs7Pairs -Case ([pscustomobject]@{ Folder = $c.Folder; Old = $c.Old; Ready = $earlier })) -join '|'
-      $open = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($c.Key.Sub, $true)
-      try { $open.SetValue('PendingFileRenameOperations', [string[]]($queued -split '\|'), [Microsoft.Win32.RegistryValueKind]::MultiString) } finally { $open.Dispose() }
+      Set-WtPs7Pending -Key $c.Key -Value ($ps7Foreign + @(Get-WtPs7Pairs -Case ([pscustomobject]@{ Folder = $c.Folder; Old = $c.Old; Ready = $earlier })))
+      $before = Get-WtSnapshot -Path $c.Folder
       $held = [IO.File]::Open((Join-Path $earlier 'empty.txt'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
       $r = Invoke-WtPs7Update -Case $c
       Assert-WtPs7NotBrought -Case $c -Said $r.Said
-      Assert-WtEqual (Get-WtPs7Pending -Key $c.Key) $queued 'The value'
+      Assert-WtEqual (Get-WtPs7Pending -Key $c.Key) ($ps7Foreign -join '|') 'The value: what others put there and nothing more'
+      Assert-WtPs7Whole -Folder $earlier -Entries $entries -What 'The folder that is held'
+      Assert-WtEqual (Get-WtSnapshot -Path $c.Folder) $before '7'
       $held.Dispose(); $held = $null
-      Invoke-WtPs7Renames -Case $c -Value $queued
-      Assert-WtPs7Whole -Folder $c.Folder -Entries $entries -What '7 after the start'
+      $r = Invoke-WtPs7Update -Case $c
+      Assert-WtEqual $r.Said ('1 ' + $c.Notice) 'What the run after it returned'
+      $value = Get-WtPs7Pending -Key $c.Key
+      Assert-Wt ($value -ieq (($ps7Foreign + @(Get-WtPs7Pairs -Case $c)) -join '|')) ('The value: {0}' -f $value.Replace($c.Dir, '<case>'))
+      Invoke-WtPs7Renames -Case $c -Value $value
+      Assert-WtPs7Whole -Folder $c.Folder -Entries $c.Entries -What '7 after the start'
     } finally { if ($null -ne $held) { $held.Dispose() }; Remove-WtPs7Key $c.Key }
+  }
+  Test-WtCase 'PowerShell 7 (update): When the pin goes back to the version in 7 while another waits, the pairs of that one leave the list, and the value goes when nothing else is in it' {
+    foreach ($others in $ps7Foreign, @()) {
+      $c = New-WtPs7Update -Value $null
+      try {
+        New-WtPs7Installed -Folder $c.Folder -Version $c.Version
+        $waits = Join-Path $c.Parent 'agentspace-7.6.99'
+        Write-WtText -TestHome $testHome -Path (Join-Path $waits 'pwsh.exe') -Text 'waits'
+        Set-WtPs7Pending -Key $c.Key -Value (@($others) + @(Get-WtPs7Pairs -Case ([pscustomobject]@{ Folder = $c.Folder; Old = $c.Old; Ready = $waits })))
+        $r = Invoke-WtPs7Update -Case $c
+        Assert-WtEqual $r.Said '1' 'What it returned: one empty text'
+        $want = if (@($others).Count -gt 0) { $ps7Foreign -join '|' } else { '(none)' }
+        Assert-WtEqual (Get-WtPs7Pending -Key $c.Key) $want 'The value'
+        Assert-WtPs7Clean -Case $c
+      } finally { Remove-WtPs7Key $c.Key }
+    }
+  }
+  Test-WtCase 'PowerShell 7 (update): A start that is cut after the first rename: with the list still there the next start ends it, and without it the next set-up does, fetching nothing' {
+    foreach ($again in 'the list', 'a set-up') {
+      $c = New-WtPs7Update -Value $null
+      try {
+        [void](Invoke-WtPs7Update -Case $c)
+        $value = Get-WtPs7Pending -Key $c.Key
+        Invoke-WtPs7Renames -Case $c -Value (@($value -split '\|')[0..1] -join '|')
+        Assert-Wt (-not (Test-Path -LiteralPath $c.Folder) -and (Test-Path -LiteralPath $c.Old)) '7 MUST be gone after the first rename, or nothing is shown'
+        if ($again -ceq 'the list') { Invoke-WtPs7Renames -Case $c -Value $value }
+        else {
+          $r = Invoke-WtPs7 -Case $c -Shell $winPowerShell -Mode 'install' -Sha256 $c.Sha
+          Assert-WtEqual "$($r.ExitCode)|$($r.Said)|$($r.Stderr.Trim())" '0|installed|' 'The set-up'
+        }
+        Assert-WtPs7Whole -Folder $c.Folder -Entries $c.Entries -What ('7 after ' + $again)
+        Assert-WtEqual (@($c.Server.Requests() | Where-Object { $_ -ceq $c.Path }).Count) 1 'Requests of the zip, the update''s alone'
+      } finally { Remove-WtPs7Key $c.Key }
+    }
+  }
+  Test-WtCase 'PowerShell 7 (update): A start at which 7 itself cannot be renamed leaves the old one in 7 as it was, and the new one waits' {
+    $c = New-WtPs7Update -Value $null
+    $held = $null
+    try {
+      [void](Invoke-WtPs7Update -Case $c)
+      $before = Get-WtSnapshot -Path $c.Folder
+      $held = [IO.File]::Open((Join-Path $c.Folder 'of-before.txt'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+      Invoke-WtPs7Renames -Case $c -Value (Get-WtPs7Pending -Key $c.Key)
+      $held.Dispose(); $held = $null
+      Assert-WtEqual (Get-WtSnapshot -Path $c.Folder) $before '7'
+      Assert-WtPs7Whole -Folder $c.Ready -Entries $c.Entries -What 'The waiting folder'
+    } finally { if ($null -ne $held) { $held.Dispose() }; Remove-WtPs7Key $c.Key }
+  }
+
+  # What somebody wrote into 7 itself. The new version's own settings are `new default` in each case.
+  Test-WtCase 'PowerShell 7 (changes) (plant zp8-changes-lost): Both profiles and changed settings go to the version that waits, with the inherited rights, again when they change, and the log says that the new version''s settings differ too' {
+    $c = New-WtPs7Update -Value $null -Settings 'new default'
+    try {
+      $mine = [ordered]@{ 'profile.ps1' = 'one'; 'Microsoft.PowerShell_profile.ps1' = 'two'; 'powershell.config.json' = 'changed by hand' }
+      foreach ($name in $mine.Keys) { Write-WtText -TestHome $testHome -Path (Join-Path $c.Folder $name) -Text $mine[$name] }
+      foreach ($time in 'first', 'second') {
+        if ($time -ceq 'second') { $mine['profile.ps1'] = 'one, later'; Write-WtText -TestHome $testHome -Path (Join-Path $c.Folder 'profile.ps1') -Text $mine['profile.ps1'] }
+        $r = Invoke-WtPs7Update -Case $c
+        Assert-WtEqual $r.Said ('1 ' + $c.Notice) "What the $time run returned"
+        Assert-Wt ($r.Stdout.Contains('Installed: PowerShell 7''s settings that somebody changed on this host, in place of the new version''s, which differ from the old one''s too')) ('The {0} run''s log: {1}' -f $time, $r.Stdout)
+        foreach ($name in $mine.Keys) {
+          $path = Join-Path $c.Ready $name
+          Assert-WtEqual (Read-WtText -Path $path) $mine[$name] "$name after the $time run"
+          $acl = Get-Acl -LiteralPath $path
+          Assert-WtEqual $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value $ps7Sid ('The owner of ' + $name)
+          Assert-WtEqual @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])).Count 0 ('Rules of its own: ' + $name)
+        }
+        Assert-WtEqual (Read-WtText -Path (Join-Path $c.Ready 'agentspace-powershell.config.json')) 'new default' 'The new version''s own settings, kept beside them'
+        Assert-WtEqual (@(Get-WtNames -Path $c.Ready | Where-Object { $_ -like '*agentspace-new' }).Count) 0 'Copies that were not finished'
+      }
+    } finally { Remove-WtPs7Key $c.Key }
+  }
+  Test-WtCase 'PowerShell 7 (changes) (plant zp9-own-settings-kept): Settings as the old version came with them stay behind, by its own copy or by the hash of the MSI''s, and with no profile there is none' {
+    $msi = "{`r`n  `"Microsoft.PowerShell:ExecutionPolicy`": `"RemoteSigned`",`r`n  `"WindowsPowerShellCompatibilityModuleDenyList`": [`r`n    `"PSScheduledJob`",`r`n    `"BestPractices`",`r`n    `"UpdateServices`"`r`n  ]`r`n}`r`n"
+    foreach ($row in @(@('old default', 'old default'), @($msi, ''))) {
+      $c = New-WtPs7Update -Value $null -Settings 'new default'
+      try {
+        Write-WtText -TestHome $testHome -Path (Join-Path $c.Folder 'powershell.config.json') -Text $row[0]
+        if ($row[1] -ne '') { Write-WtText -TestHome $testHome -Path (Join-Path $c.Folder 'agentspace-powershell.config.json') -Text $row[1] }
+        $r = Invoke-WtPs7Update -Case $c
+        Assert-WtEqual $r.Said ('1 ' + $c.Notice) 'What it returned'
+        Assert-Wt (-not $r.Stdout.Contains('somebody changed')) ('Nobody changed them: {0}' -f $r.Stdout)
+        Assert-WtEqual (Read-WtText -Path (Join-Path $c.Ready 'powershell.config.json')) 'new default' 'The new version''s settings'
+        Assert-Wt (-not (Test-Path -LiteralPath (Join-Path $c.Ready 'profile.ps1'))) 'No profile MUST appear'
+      } finally { Remove-WtPs7Key $c.Key }
+    }
+  }
+  Test-WtCase 'PowerShell 7 (changes): agentspace-tools.ps1 takes over what was written in the old folder after the new one was made ready, and nothing older' {
+    $dir = New-WtCase -TestHome $testHome
+    $folder = Join-Path $dir 'pf\PowerShell\7'
+    $old = Join-Path $dir 'pf\PowerShell\agentspace-old'
+    $times = @{ early = [datetime]::new(2026, 1, 1, 0, 0, 0, 'Utc'); late = [datetime]::new(2026, 1, 2, 0, 0, 0, 'Utc') }
+    foreach ($row in @(
+        @($folder, 'pwsh.exe', 'x', 'early'),
+        @($folder, 'profile.ps1', 'of the new', 'early'), @($old, 'profile.ps1', 'written later', 'late'),
+        @($folder, 'powershell.config.json', 'of the new', 'late'), @($old, 'powershell.config.json', 'older', 'early'),
+        @($old, 'Microsoft.PowerShell_profile.ps1', 'only in the old', 'early'))) {
+      $path = Join-Path $row[0] $row[1]
+      Write-WtText -TestHome $testHome -Path $path -Text $row[2]
+      [IO.File]::SetLastWriteTimeUtc($path, $times[$row[3]])
+    }
+    $r = Invoke-WtPs7Tools -Mode 'old' -Folder $folder
+    Assert-WtEqual "$($r.ExitCode)|$($r.Stderr)" '0|' 'The run'
+    Assert-WtEqual $r.Said "Tools: profile.ps1 of the PowerShell 7 of before was taken over`nTools: Microsoft.PowerShell_profile.ps1 of the PowerShell 7 of before was taken over`nTools: the PowerShell 7 of before was removed" 'Its log'
+    Assert-WtEqual (Read-WtText -Path (Join-Path $folder 'profile.ps1')) 'written later' 'profile.ps1'
+    Assert-WtEqual (Read-WtText -Path (Join-Path $folder 'Microsoft.PowerShell_profile.ps1')) 'only in the old' 'Microsoft.PowerShell_profile.ps1'
+    Assert-WtEqual (Read-WtText -Path (Join-Path $folder 'powershell.config.json')) 'of the new' 'powershell.config.json'
+    Assert-WtEqual ((Get-WtNames -Path $folder) -join ',') 'Microsoft.PowerShell_profile.ps1,powershell.config.json,profile.ps1,pwsh.exe' 'What 7 holds'
   }
   Test-WtCase 'PowerShell 7 (update): Where the last file to delete has lost its empty second string, it gets it back, so that the three pairs are read as pairs' {
     $c = New-WtPs7Update -Value $ps7Foreign[0..($ps7Foreign.Count - 2)]

@@ -1,11 +1,11 @@
 diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
 --- a/box/windows/install.ps1
 +++ b/box/windows/install.ps1
-@@ -1298,8 +1298,8 @@
-             # A path that lost its second half is one to delete. Without this, every pair of ours would be read one off.
-             if ($pairs.Count % 2 -eq 1) { $pairs += '' }
-             foreach ($path in @($Folder, $old, $ready, $Folder, $old, $Folder)) { $pairs += ('\??\' + $path) }
--            $key.SetValue('PendingFileRenameOperations', [string[]]$pairs, [Microsoft.Win32.RegistryValueKind]::MultiString)
+@@ -1364,8 +1364,8 @@
+         if ($ours.Count -eq 0) {
+             # The first pair cannot be done while it is there.
+             Remove-AgentspaceTree $old
+-            $key.SetValue('PendingFileRenameOperations', [string[]]($others + $wanted), [Microsoft.Win32.RegistryValueKind]::MultiString)
 -            $key.Flush()
 +            Move-AgentspaceFolder $Folder $old
 +            Move-AgentspaceFolder $ready $Folder

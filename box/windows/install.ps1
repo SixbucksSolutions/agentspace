@@ -506,6 +506,14 @@ function Save-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$
                         $file.Dispose()
                     }
                 }
+                # The settings as this version came with them, by which a later run knows whether somebody changed them.
+                $settings = Join-Path $unpacking 'powershell.config.json'
+                if ([IO.File]::Exists($settings)) {
+                    $asItCame = Join-Path $unpacking 'agentspace-powershell.config.json'
+                    [IO.File]::Copy($settings, $asItCame)
+                    $file = New-Object System.IO.FileStream($asItCame, [IO.FileMode]::Open, [IO.FileAccess]::Write)
+                    try { $file.Flush($true) } finally { $file.Dispose() }
+                }
                 # What agent makes is agent's own. While there is no Folder, the folder that holds it is one that this
                 # function made, in this run or in one that was cut off.
                 $owner = '*' + $OwnerSid
@@ -1265,40 +1273,98 @@ function Invoke-AgentspaceGitHelperStep {
     }
 }
 
+# Copies one file of a PowerShell 7 to another's folder, when it is there and that one's differs, with the owner and the
+# rights of the files there. It is whole under its own name or not there, whatever cuts it.
+function Copy-AgentspacePowerShell7File([string]$From, [string]$To, [string]$OwnerSid) {
+    if (-not [IO.File]::Exists($From)) { return }
+    $bytes = [IO.File]::ReadAllBytes($From)
+    if ([IO.File]::Exists($To) -and (Test-AgentspaceSameBytes $bytes ([IO.File]::ReadAllBytes($To)))) { return }
+    $new = $To + '.agentspace-new'
+    $file = New-Object System.IO.FileStream($new, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        $file.Write($bytes, 0, $bytes.Length)
+        $file.Flush($true)
+    } finally {
+        $file.Dispose()
+    }
+    foreach ($words in @(@($new, '/setowner', ('*' + $OwnerSid), '/Q'), @($new, '/reset', '/Q'))) {
+        $code = Invoke-AgentspaceProgram 'C:\Windows\System32\icacls.exe' $words
+        if ($code -ne 0) { throw ('icacls ' + $words[1] + ' exited ' + $code + ' on ' + $words[0]) }
+    }
+    Move-Item -LiteralPath $new -Destination $To -Force
+}
+
+# Takes over what somebody wrote into the folder of a PowerShell 7 itself: the profiles for all users, and the settings,
+# where Set-ExecutionPolicy writes, when they are not as that version came with them. A version's own settings MUST NOT
+# be taken over, or a host would keep them for good. agentspace-tools.ps1 names the same three files. A version from a
+# zip has its own settings beside them, and MsiSettingsSha256 is of those that 7.6.10's MSI brings.
+function Copy-AgentspacePowerShell7Changes([string]$From, [string]$To, [string]$OwnerSid, [string]$MsiSettingsSha256 = '98c0e5b6ee17eb8b8f4e4940c2b2528689cec8470db4bde427ad16d90d6a52d4') {
+    foreach ($name in @('profile.ps1', 'Microsoft.PowerShell_profile.ps1')) {
+        Copy-AgentspacePowerShell7File (Join-Path $From $name) (Join-Path $To $name) $OwnerSid
+    }
+    $settings = Join-Path $From 'powershell.config.json'
+    if (-not [IO.File]::Exists($settings)) { return }
+    $came = @{}
+    foreach ($folder in @($From, $To)) {
+        $came[$folder] = $MsiSettingsSha256
+        $copy = Join-Path $folder 'agentspace-powershell.config.json'
+        if ([IO.File]::Exists($copy)) { $came[$folder] = (Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash }
+    }
+    if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -eq $came[$From]) { return }
+    Copy-AgentspacePowerShell7File $settings (Join-Path $To 'powershell.config.json') $OwnerSid
+    if ($came[$From] -ne $came[$To]) { Write-AgentspaceOut 'Installed: PowerShell 7''s settings that somebody changed on this host, in place of the new version''s, which differ from the old one''s too' }
+}
+
 # Brings a host that has another PowerShell 7 to Version. Programs run from Folder at all times and Windows renames no
 # folder in use, so the new one is made ready beside it, and Windows itself changes the two at its next start, before
 # any program runs. It MUST NOT move, change or end anything of Folder. Returns '' when there is nothing to say, and
 # otherwise one warning's text, a failure's too.
 # - PendingFileRenameOperations holds pairs of a path and its new name, taken in their order, and a pair that cannot
 #   be done is passed over. The third pair puts the old one back when the second could not put the new one in place.
-# - The three pairs are written as one value in one write, and what other programs have there is kept.
+# - The list is every program's. What others have there is kept, and only pairs of agentspace's folders are taken out: an
+#   earlier version's before its folder is removed, so that Windows never finds half a folder under a name of the list.
+# - The three pairs are written as one value in one write.
 function Update-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$Folder, [string]$SessionKey, [string]$OwnerSid = 'S-1-5-18') {
     $now = Get-AgentspacePowerShell7Version $Folder
     try {
         $parent = Split-Path -Parent $Folder
         $readyName = 'agentspace-' + $Version
+        $ready = Join-Path $parent $readyName
+        $old = Join-Path $parent 'agentspace-old'
+        $wanted = @()
+        if ($now -cne $Version) { foreach ($path in @($Folder, $old, $ready, $Folder, $old, $Folder)) { $wanted += ('\??\' + $path) } }
+
+        # Opened to write, since only the object that wrote can flush the key to the disk.
+        $key = (Get-Item -LiteralPath $SessionKey).OpenSubKey('', $true)
+        $list = @([string[]]$key.GetValue('PendingFileRenameOperations', [string[]]@()))
+        # A path that lost its second half is one to delete. Without this, every pair after it would be read one off.
+        if ($list.Count % 2 -eq 1) { $list += '' }
+        $others = @()
+        $ours = @()
+        for ($i = 0; $i -lt $list.Count; $i += 2) {
+            $pair = @($list[$i], $list[$i + 1])
+            if (($pair -join '|') -like ('*\??\' + $parent + '\agentspace-*')) { $ours += $pair } else { $others += $pair }
+        }
+        if ($ours.Count -gt 0 -and ($ours -join '|') -ne ($wanted -join '|')) {
+            if ($others.Count -gt 0) { $key.SetValue('PendingFileRenameOperations', [string[]]$others, [Microsoft.Win32.RegistryValueKind]::MultiString) } else { $key.DeleteValue('PendingFileRenameOperations') }
+            $key.Flush()
+            $ours = @()
+        }
         foreach ($path in [IO.Directory]::GetDirectories($parent, 'agentspace-*')) {
             $name = [IO.Path]::GetFileName($path)
-            if ($name -match '^agentspace-[0-9]' -and $name -ne $readyName) { Remove-AgentspaceReadyFolder $path }
+            if ($name -match '^agentspace-[0-9]' -and ($name -ne $readyName -or $now -ceq $Version)) { Remove-AgentspaceReadyFolder $path }
         }
         if ($now -ceq $Version) {
-            Remove-AgentspaceReadyFolder (Join-Path $parent $readyName)
             Remove-AgentspaceTree (Join-Path $parent 'agentspace-unpacking')
             return ''
         }
         $ready = Save-AgentspacePowerShell7 $Version $Sha256 $ReleaseBase $Folder $OwnerSid
         if (-not [IO.File]::Exists((Join-Path $ready 'pwsh.exe'))) { throw ($ready + ' has no pwsh.exe') }
-        $old = Join-Path $parent 'agentspace-old'
-        # The first pair cannot be done while it is there.
-        Remove-AgentspaceTree $old
-        # Opened to write, since only the object that wrote can flush the key to the disk.
-        $key = (Get-Item -LiteralPath $SessionKey).OpenSubKey('', $true)
-        $pairs = @([string[]]$key.GetValue('PendingFileRenameOperations', [string[]]@()))
-        if ($pairs -notcontains ('\??\' + $ready)) {
-            # A path that lost its second half is one to delete. Without this, every pair of ours would be read one off.
-            if ($pairs.Count % 2 -eq 1) { $pairs += '' }
-            foreach ($path in @($Folder, $old, $ready, $Folder, $old, $Folder)) { $pairs += ('\??\' + $path) }
-            $key.SetValue('PendingFileRenameOperations', [string[]]$pairs, [Microsoft.Win32.RegistryValueKind]::MultiString)
+        Copy-AgentspacePowerShell7Changes $Folder $ready $OwnerSid
+        if ($ours.Count -eq 0) {
+            # The first pair cannot be done while it is there.
+            Remove-AgentspaceTree $old
+            $key.SetValue('PendingFileRenameOperations', [string[]]($others + $wanted), [Microsoft.Win32.RegistryValueKind]::MultiString)
             $key.Flush()
         }
         return ('This host has PowerShell ' + $now + ' until its next start, which puts ' + $Version + ' in its place')

@@ -282,6 +282,14 @@ function Save-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$
                         $file.Dispose()
                     }
                 }
+                # The settings as this version came with them, by which a later run knows whether somebody changed them.
+                $settings = Join-Path $unpacking 'powershell.config.json'
+                if ([IO.File]::Exists($settings)) {
+                    $asItCame = Join-Path $unpacking 'agentspace-powershell.config.json'
+                    [IO.File]::Copy($settings, $asItCame)
+                    $file = New-Object System.IO.FileStream($asItCame, [IO.FileMode]::Open, [IO.FileAccess]::Write)
+                    try { $file.Flush($true) } finally { $file.Dispose() }
+                }
                 # What agent makes is agent's own. While there is no Folder, the folder that holds it is one that this
                 # function made, in this run or in one that was cut off.
                 $owner = '*' + $OwnerSid

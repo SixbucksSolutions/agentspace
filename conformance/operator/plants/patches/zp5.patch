@@ -1,12 +1,12 @@
 diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
 --- a/box/windows/install.ps1
 +++ b/box/windows/install.ps1
-@@ -1297,7 +1297,7 @@
-         if ($pairs -notcontains ('\??\' + $ready)) {
-             # A path that lost its second half is one to delete. Without this, every pair of ours would be read one off.
-             if ($pairs.Count % 2 -eq 1) { $pairs += '' }
--            foreach ($path in @($Folder, $old, $ready, $Folder, $old, $Folder)) { $pairs += ('\??\' + $path) }
-+            foreach ($path in @($Folder, $old, $ready, $Folder)) { $pairs += ('\??\' + $path) }
-             $key.SetValue('PendingFileRenameOperations', [string[]]$pairs, [Microsoft.Win32.RegistryValueKind]::MultiString)
-             $key.Flush()
-         }
+@@ -1332,7 +1332,7 @@
+         $ready = Join-Path $parent $readyName
+         $old = Join-Path $parent 'agentspace-old'
+         $wanted = @()
+-        if ($now -cne $Version) { foreach ($path in @($Folder, $old, $ready, $Folder, $old, $Folder)) { $wanted += ('\??\' + $path) } }
++        if ($now -cne $Version) { foreach ($path in @($Folder, $old, $ready, $Folder)) { $wanted += ('\??\' + $path) } }
+ 
+         # Opened to write, since only the object that wrote can flush the key to the disk.
+         $key = (Get-Item -LiteralPath $SessionKey).OpenSubKey('', $true)
