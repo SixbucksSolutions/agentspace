@@ -42,8 +42,8 @@ agentspace-values = { path = "../agentspace-values" }
 # The versions already in Cargo.lock. serde: only DeserializeSeed and Visitor, for the
 # repeated-member check of the stack parameters file. jsonschema: the stack parameters schema,
 # carried inside the operator, with no remote reference fetched (D38).
-serde = { version = "=1.0.229", default-features = false, features = ["std"] }
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde = { version = "=1.0.230", default-features = false, features = ["std"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 jsonschema = { version = "=0.60.2", default-features = false }
 # The host's fingerprint (D162 Q3): its system files', CLAUDE.md's and the operator's own SHA-256.
 # The version already in Cargo.lock, which the tests used before.
@@ -60,7 +60,7 @@ zeroize = { version = "=1.8.2", default-features = false, features = ["alloc"] }
 # (tests/common). The versions the other crates already use.
 agentspace-run = { path = "../agentspace-run" }
 tempfile = { version = "=3.23.0", default-features = false }
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # CryptProtectData, for the dummy Bot credential of the push test; and SetFileTime, which gives a
 # throwaway operator folder its old creation time for the 24-hour sweep's test.
 windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem"] }

@@ -42,7 +42,7 @@ agentspace-zone = { path = "../agentspace-zone" }
 agentspace-windows = { path = "../agentspace-windows" }
 # The idle check's milestone files, read as JSON (D130; #0297's pin P4). The version the tests
 # already used, so Cargo.lock is unchanged.
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 
 # The real `Processes` and `Locks` exist on Windows only (keeper.md, Where it runs).
 [target.'cfg(windows)'.dependencies]

@@ -50,4 +50,4 @@ agentspace-ca = { path = "../agentspace-ca" }
 # the host registry and its locks to seed and to hold, and the lease state file's JSON to read back.
 agentspace-detach = { path = "../agentspace-detach" }
 agentspace-hosts = { path = "../agentspace-hosts" }
-serde_json = { version = "=1.0.154", default-features = false, features = ["std", "preserve_order"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std", "preserve_order"] }

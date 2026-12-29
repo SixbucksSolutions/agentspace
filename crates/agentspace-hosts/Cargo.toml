@@ -36,8 +36,8 @@ agentspace-state = { path = "../agentspace-state" }
 agentspace-values = { path = "../agentspace-values" }
 # The same pins agentspace-state uses. preserve_order keeps a document's members in the order they
 # were read; serde is only the Visitor and DeserializeSeed traits, for the repeated-member check.
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
-serde = { version = "=1.0.229", default-features = false }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+serde = { version = "=1.0.230", default-features = false }
 
 # The Windows half alone uses this: src/process_table.rs, the only module with unsafe code, which
 # reads the running processes for start.log's names. The version the workspace's other crates pin,

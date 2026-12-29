@@ -39,7 +39,7 @@ agentspace-launch = { path = "../agentspace-launch" }
 # The in-process tests' stand-in AWS answers (`Aws::call` returns a JSON value): the version the
 # other crates use.
 [dev-dependencies]
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 
 # Only src/win.rs uses it, the one module that calls Windows: the process's PATH and the
 # standard output handle and the console's output mode. The version the other crates already use.

@@ -30,4 +30,4 @@ agentspace-zone = { path = "../agentspace-zone" }
 # Throwaway folders for the log's tests; the version agentspace-hosts's tests use.
 tempfile = { version = "=3.23.0", default-features = false }
 # The scripted AWS answers of src/run.rs's tests; the version agentspace-box uses.
-serde_json = { version = "=1.0.154" }
+serde_json = { version = "=1.0.157" }
