@@ -36,7 +36,7 @@
 #   Get-ChildItem -LiteralPath (Join-Path $PSHOME 'Modules') -Directory | Sort-Object Name |
 #     ForEach-Object { Import-Module -Name $_.FullName -ErrorAction Stop }; Get-Alias
 # on Windows, so every module that ships with pwsh has added its aliases before they are read. On pwsh
-# 7.6.10 that is 165 names: 135 in a fresh session and 30 more that Microsoft.PowerShell.Management,
+# 7.6.10 and 7.7.1 that is 165 names: 135 in a fresh session and 30 more that Microsoft.PowerShell.Management,
 # CimCmdlets, Microsoft.PowerShell.PSResourceGet and PowerShellGet add once they are imported (a first
 # list, taken before any module loaded, missed all 30). The list is therefore a superset of the built-in
 # aliases D149 N1 names, and a name an imported module adds is caught too. A module that fails to import
