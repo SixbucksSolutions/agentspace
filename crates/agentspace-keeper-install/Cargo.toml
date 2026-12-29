@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The keeper task's installer: agentspace-keeper-install (docs/keeper.md, The installer; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_keeper_install"
 path = "src/lib.rs"

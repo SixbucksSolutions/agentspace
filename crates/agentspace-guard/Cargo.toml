@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The guard's run: stops every host no live lease explains and sends each running host its lease horizon (docs/operator.md, guard; D56, D57, D63)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_guard"
 path = "src/lib.rs"

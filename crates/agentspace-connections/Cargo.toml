@@ -5,6 +5,9 @@ edition.workspace = true
 description = "Ends a lease alias's ssh clients on the laptop, each with its tree (docs/driver.md, Ending a lease's connections; D59, D63)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_connections"
 path = "src/lib.rs"

@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The keeper's files and the holder command's matcher (docs/state.md; docs/keeper.md; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_keeper_files"
 path = "src/lib.rs"

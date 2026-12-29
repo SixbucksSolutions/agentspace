@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The keeper task's launcher, the windowless program the logon task runs (docs/keeper.md, The task's launcher; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_keeper_task"
 path = "src/lib.rs"

@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The operator's ca command and sync's CA check (docs/operator.md, ca; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_ca"
 path = "src/lib.rs"
