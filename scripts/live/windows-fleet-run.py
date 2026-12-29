@@ -288,7 +288,8 @@ if ((Test-Path $t) -and (Test-Path -LiteralPath $token)) {
 $running=$task.State -eq 'Running'
 $pythonVersion='3.15'
 $python=if (Test-Path "$t\python.txt") { [IO.File]::ReadAllText("$t\python.txt").Trim() } else { '' }
-if (-not $python.StartsWith("$t\python\cpython-$pythonVersion.")) { $python='' }
+# uv's folder is cpython-3.15-windows-..., a link to the one with the whole version in its name.
+if ($python -notmatch "\\cpython-$([regex]::Escape($pythonVersion))[.-]") { $python='' }
 $same=(Test-Path $f) -and (Get-FileHash $f).Hash -eq $want -and $python -and (Test-Path $python) -and
   (Test-Path "$t\runner.ps1") -and [IO.File]::ReadAllText("$t\runner.ps1") -ceq $runner
 if (-not $same) {
