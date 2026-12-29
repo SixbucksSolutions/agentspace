@@ -10,7 +10,10 @@
 //!
 //! A failure message of a test never prints a path under the throwaway home: `World::mask`
 //! replaces it, because the temporary folder's path holds the Windows user name.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "The guard's runs and its platform tests each script other answers of AWS"
+)]
 
 use std::collections::HashMap;
 use std::fs;
@@ -551,20 +554,17 @@ impl World {
 
     /// Equality that never prints a path under the throwaway folder.
     pub fn expect_eq<T: std::fmt::Debug + PartialEq>(&self, actual: &T, expected: &T, what: &str) {
-        if actual != expected {
-            panic!(
-                "{what}\n  actual:   {}\n  expected: {}",
-                self.mask(&format!("{actual:?}")),
-                self.mask(&format!("{expected:?}"))
-            );
-        }
+        assert!(
+            actual == expected,
+            "{what}\n  actual:   {}\n  expected: {}",
+            self.mask(&format!("{actual:?}")),
+            self.mask(&format!("{expected:?}"))
+        );
     }
 
     /// A condition that never prints a path under the throwaway folder.
     pub fn expect(&self, condition: bool, what: &str, detail: &str) {
-        if !condition {
-            panic!("{what}: {}", self.mask(detail));
-        }
+        assert!(condition, "{what}: {}", self.mask(detail));
     }
 
     pub fn calls(&self) -> Vec<Rec> {

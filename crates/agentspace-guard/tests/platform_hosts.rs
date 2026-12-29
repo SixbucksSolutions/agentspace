@@ -17,7 +17,10 @@
 //! sends it nothing, since a stopped host is sent no horizon, so those hold with the row unbuilt.
 #![cfg(windows)]
 
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "The guard's other test programs use names that this one does not"
+)]
 mod run_support;
 
 use run_support::*;

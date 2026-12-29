@@ -129,7 +129,7 @@ pub fn setup_localswim(stamp: &str) -> String {
 }
 
 /// [`setup_localswim`]'s lines after its header.
-const SETUP_LOCALSWIM: &str = r#"$z = Join-Path $HOME '.agentspace-localswim-<STAMP>.gz'
+const SETUP_LOCALSWIM: &str = r"$z = Join-Path $HOME '.agentspace-localswim-<STAMP>.gz'
 $w = 'C:\ProgramData\agentspace\localswim'
 $t = Join-Path $w 'localswim.exe'
 $n = $t + '.new-<STAMP>'
@@ -167,7 +167,7 @@ if ($f -match '\.exe\.(old|new-)' -and [IO.File]::GetLastWriteTimeUtc($f) -lt [D
 }
 } catch {}
 exit $c
-"#;
+";
 
 /// The patch check's command, as operator.md gives it (The patch run and its restart rule; pin
 /// P18): the check under PowerShell 7 by its full path, run by Run Command's Windows PowerShell
@@ -453,7 +453,7 @@ fn gpu_start(script: &str, arguments: &str) -> String {
 
 /// [`gpu_part`]'s text, `<FIRST>` standing for what an install does first and each other word in `<>` for
 /// a piece that [`GPU_LOOK`] has too.
-const GPU_PART: &str = r#"$ErrorActionPreference = 'Continue'
+const GPU_PART: &str = r"$ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 $clear = $true
 $held = $false
@@ -463,15 +463,15 @@ else {
 <START>}
 <END>} <THROWN>if ($held) { try { $gate.ReleaseMutex() } catch { } }
 <SAY>exit 0
-"#;
+";
 
 /// What is known of a script before it is started: nothing.
-const GPU_NEW: &str = r#"$resultCode = 'none'
+const GPU_NEW: &str = r"$resultCode = 'none'
 $line = ''
 $child = $null
 $outPath = $null
 $errPath = $null
-"#;
+";
 
 /// The start of one script, `<SCRIPT>` with `<ARGUMENTS>`, as `$child`; or `$line`, which says why it cannot
 /// be started.
@@ -487,7 +487,7 @@ $null = $child.Handle
 "#;
 
 /// The end of `$child`, waited for, and its exit code and last line.
-const GPU_END: &str = r#"if ($null -ne $child) {
+const GPU_END: &str = r"if ($null -ne $child) {
 $child.WaitForExit()
 $resultCode = [string]$child.ExitCode
 foreach ($path in $outPath, $errPath) {
@@ -499,18 +499,18 @@ if ($piece -ne '') { $line = $piece }
 }
 }
 }
-"#;
+";
 
 /// The `catch` of the two pieces above, whose words are then the script's line.
-const GPU_THROWN: &str = r#"catch { $line = ([string]$_.Exception.Message -replace '[\x00-\x1f\x7f-\x9f]', ' ' -replace '[^\x20-\x7e]', '?').Trim() }
-"#;
+const GPU_THROWN: &str = r"catch { $line = ([string]$_.Exception.Message -replace '[\x00-\x1f\x7f-\x9f]', ' ' -replace '[^\x20-\x7e]', '?').Trim() }
+";
 
 /// The script's one line on stdout, and its two files removed.
-const GPU_SAY: &str = r#"foreach ($path in $outPath, $errPath) { if ($path) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue } }
+const GPU_SAY: &str = r"foreach ($path in $outPath, $errPath) { if ($path) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue } }
 if ($resultCode -eq '') { $resultCode = 'none' }
 if ($line.Length -gt 300) { $line = $line.Substring(0, 300) }
 [Console]::Out.WriteLine('agentspace-result ' + $resultCode + ' ' + $line)
-"#;
+";
 
 /// The GPU setup's look at all its parts in one command (#0650): it starts every script of `checks`, each with its
 /// arguments, before it waits for any, and prints one line for each, in their order, as that part's own command
@@ -533,7 +533,7 @@ fn gpu_look(checks: &[(&str, String)]) -> String {
 }
 
 /// [`gpu_look`]'s text: every script started, and then each one's end.
-const GPU_LOOK: &str = r#"$ErrorActionPreference = 'Continue'
+const GPU_LOOK: &str = r"$ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 $looks = @()
 <STARTS>foreach ($look in $looks) {
@@ -545,12 +545,12 @@ $errPath = $look.Err
 try {
 <END>} <THROWN><SAY>}
 exit 0
-"#;
+";
 
 /// One script's start in [`GPU_LOOK`], kept for its end.
-const GPU_LOOK_START: &str = r#"<NEW>try {
+const GPU_LOOK_START: &str = r"<NEW>try {
 <START>} <THROWN>$looks += New-Object PSObject -Property @{ Line = $line; Child = $child; Out = $outPath; Err = $errPath }
-"#;
+";
 
 /// What an install's command does before its script:
 /// - **It stamps the host's proof of life**: it makes `alive` when it is missing and sets its last write
@@ -753,12 +753,12 @@ exit 0
 
 /// The mutex of an install's own command, taken at once or not at all. One that an earlier command left as it died
 /// is free.
-const GPU_AHEAD_GATE: &str = r#"$held = $false
+const GPU_AHEAD_GATE: &str = r"$held = $false
 try {
 $gate = New-Object System.Threading.Mutex($false, 'Global\agentspace-gpu-install')
 try { $held = $gate.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $held = $true }
 } catch { }
-"#;
+";
 
 /// Whether no install runs whose own command is gone, as [`GPU_INSTALL_FIRST`] asks it: processes that cannot
 /// be listed are not taken for none.
@@ -768,14 +768,14 @@ if ($others.Count -ne 0) { return $false }
 "#;
 
 /// The driver's fetch, of the command that installs nothing.
-const GPU_AHEAD_DRIVER: &str = r#"(Start-AheadPiece 'driver' 'agentspace-gpu.ps1' '-Fetch -Gpu <GPU>'),
-"#;
+const GPU_AHEAD_DRIVER: &str = r"(Start-AheadPiece 'driver' 'agentspace-gpu.ps1' '-Fetch -Gpu <GPU>'),
+";
 
 /// The installs, each begun only while the command's clock allows it. The driver's is started first and waited for
 /// last: its setup is not Windows Installer's, so it goes on beside the three others, which wait for each other. It
 /// fetches for itself, since a fetch of the driver beside its install would find that install running. The mutex
 /// is then released, before the fetches are waited for.
-const GPU_AHEAD_INSTALLS: &str = r#"function Start-AheadInstall([string]$Name, [string]$File, [string]$Arguments) {
+const GPU_AHEAD_INSTALLS: &str = r"function Start-AheadInstall([string]$Name, [string]$File, [string]$Arguments) {
 if ($clock.Elapsed.TotalSeconds -ge $lateSeconds) { return New-Object PSObject -Property @{ Name = $Name; Child = $null; Late = $true } }
 return Start-AheadPiece $Name $File $Arguments
 }
@@ -789,7 +789,7 @@ $done = @(
 try { $gate.ReleaseMutex() } catch { }
 $gate = $null
 $installed = '; installed: ' + ($done -join ', ')
-"#;
+";
 
 /// The host's GPU setup for `gpu`, `l4` or `l40s` (D206 N2, N3); `None` for any other word, which so
 /// never reaches a command.

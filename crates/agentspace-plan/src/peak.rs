@@ -24,7 +24,7 @@ pub(crate) fn closure(after: &[Vec<usize>]) -> Vec<Vec<bool>> {
         let Some(from_k) = later.get(k).cloned() else {
             continue;
         };
-        for row in later.iter_mut() {
+        for row in &mut later {
             if row.get(k).copied().unwrap_or(false) {
                 for (cell, &through) in row.iter_mut().zip(&from_k) {
                     *cell |= through;

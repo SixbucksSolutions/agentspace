@@ -748,7 +748,7 @@ fn the_ahead_commands_wait_for_the_scripts_that_sync_sends() {
                 assert_eq!(
                     command.contains(&format!(" '{name}' '-Fetch")),
                     // The driver's install fetches for itself.
-                    !name.contains("desktop") && !(installs && name.contains("gpu")),
+                    !(name.contains("desktop") || installs && name.contains("gpu")),
                     "{name}"
                 );
             }
@@ -2285,7 +2285,10 @@ mod run {
         let sent = format!("{TOKEN}\n{URL}\n{GITHUB}\n");
         let output = push(&dir, &format!("{sent}LOCALSWIM_EXTRA=never-read\n"));
         assert_accepted("a fourth line", &output, &sent);
-        assert!(std::fs::read(credential(&dir)).unwrap() == format!("{TOKEN}\n{URL}\n").as_bytes());
+        assert_eq!(
+            std::fs::read(credential(&dir)).unwrap(),
+            format!("{TOKEN}\n{URL}\n").as_bytes()
+        );
     }
 
     /// What the host does, step 2: the three lines are counted before the empty ones are dropped.
@@ -2306,7 +2309,7 @@ mod run {
         let dir = scratch("push-github");
         let sent = format!("{URL}\n{TOKEN}\n{GITHUB}\n");
         assert_accepted("three lines", &push(&dir, &sent), &sent);
-        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB));
+        assert_eq!(std::fs::read(sign_in(&dir)).unwrap(), sign_in_for(GITHUB));
         assert!(
             std::fs::read(credential(&dir)).unwrap() == format!("{URL}\n{TOKEN}\n").as_bytes(),
             "bot.env holds the two lines alone"
@@ -2320,7 +2323,10 @@ mod run {
         // A changed token replaces it, and nothing else is left in either folder.
         let sent = format!("{URL}\n{TOKEN}\n{GITHUB_NEW}\n");
         assert_accepted("a changed token", &push(&dir, &sent), &sent);
-        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB_NEW));
+        assert_eq!(
+            std::fs::read(sign_in(&dir)).unwrap(),
+            sign_in_for(GITHUB_NEW)
+        );
         assert_eq!(access(&dir, &sign_in(&dir), true), THREE_RULES);
         assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml", "pushed"]);
         assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
@@ -2334,7 +2340,7 @@ mod run {
         plant_sign_in(&dir, b"github.com:\n    user: someone\n");
         let sent = format!("{URL}\n{TOKEN}\n{GITHUB}\n");
         assert_accepted("over gh's own", &push(&dir, &sent), &sent);
-        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB));
+        assert_eq!(std::fs::read(sign_in(&dir)).unwrap(), sign_in_for(GITHUB));
         assert_eq!(access(&dir, &sign_in(&dir), true), THREE_RULES);
     }
 
@@ -2372,7 +2378,10 @@ mod run {
         std::fs::write(sign_in(&dir), own.replace("https", "ssh")).unwrap();
         let sent = format!("{URL}\n{TOKEN}\n{GITHUB_NEW}\n");
         assert_accepted("a changed token", &push(&dir, &sent), &sent);
-        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB_NEW));
+        assert_eq!(
+            std::fs::read(sign_in(&dir)).unwrap(),
+            sign_in_for(GITHUB_NEW)
+        );
         assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml", "pushed"]);
     }
 
@@ -2384,7 +2393,7 @@ mod run {
         for content in ["github.com:\n    user: someone\n", ""] {
             plant_sign_in(&dir, content.as_bytes());
             assert_accepted("by hand", &push(&dir, &two), &two);
-            assert!(std::fs::read(sign_in(&dir)).unwrap() == content.as_bytes());
+            assert_eq!(std::fs::read(sign_in(&dir)).unwrap(), content.as_bytes());
             assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml"]);
         }
     }
@@ -2396,7 +2405,7 @@ mod run {
         let three = format!("{URL}\n{TOKEN}\n{GITHUB}\n");
         assert_accepted("three lines", &push(&dir, &three), &three);
         let marker = sign_in(&dir).with_file_name("pushed");
-        assert!(std::fs::read(&marker).unwrap() == b"agentspace");
+        assert_eq!(std::fs::read(&marker).unwrap(), b"agentspace");
         assert_eq!(access(&dir, &marker, true), THREE_RULES);
     }
 
@@ -2449,12 +2458,15 @@ mod run {
         rules.set_readonly(true);
         std::fs::set_permissions(sign_in(&dir), rules.clone()).unwrap();
         let output = push(&dir, &format!("{TOKEN}\n{URL}\n"));
-        #[allow(clippy::permissions_set_readonly_false)]
+        #[expect(
+            clippy::permissions_set_readonly_false,
+            reason = "On Windows it takes one mark off the file and opens it to nobody else"
+        )]
         rules.set_readonly(false);
         std::fs::set_permissions(sign_in(&dir), rules).unwrap();
         assert_eq!(code(&output), Some(1));
         assert!(output.stdout.is_empty(), "something on stdout");
-        assert!(std::fs::read(credential(&dir)).unwrap() == before);
+        assert_eq!(std::fs::read(credential(&dir)).unwrap(), before);
         assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
     }
 
@@ -2470,13 +2482,19 @@ mod run {
         rules.set_readonly(true);
         std::fs::set_permissions(credential(&dir), rules.clone()).unwrap();
         let output = push(&dir, &format!("{TOKEN}\n{URL}\n{GITHUB_NEW}\n"));
-        #[allow(clippy::permissions_set_readonly_false)]
+        #[expect(
+            clippy::permissions_set_readonly_false,
+            reason = "The test takes back the read-only mark that it gave this file above"
+        )]
         rules.set_readonly(false);
         std::fs::set_permissions(credential(&dir), rules).unwrap();
         assert_eq!(code(&output), Some(1));
         assert!(output.stdout.is_empty(), "something on stdout");
-        assert!(std::fs::read(credential(&dir)).unwrap() == before);
-        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB_NEW));
+        assert_eq!(std::fs::read(credential(&dir)).unwrap(), before);
+        assert_eq!(
+            std::fs::read(sign_in(&dir)).unwrap(),
+            sign_in_for(GITHUB_NEW)
+        );
         assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
         assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml", "pushed"]);
     }
@@ -2563,7 +2581,6 @@ mod run {
 
     /// SHA-256, the test's own (FIPS 180-4), so the hash line is checked against no code of the
     /// script's.
-    #[allow(clippy::needless_range_loop)]
     fn sha256_hex(data: &[u8]) -> String {
         const K: [u32; 64] = [
             0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,

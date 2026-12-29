@@ -14,6 +14,12 @@
 //! - **A listed file that is missing fails the build.**
 //! - **The rule is `src/embed_list.rs`'s**, which the crate's tests also run.
 
+#![expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "A panic is how a build script stops the build, so a Linux host's file is never left out unsaid"
+)]
+
 #[path = "src/embed_list.rs"]
 mod embed_list;
 

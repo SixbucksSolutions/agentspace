@@ -291,7 +291,7 @@ fn every_stop_is_in_the_region_of_the_host_it_stops() {
     assert_eq!(report.stopped, 4, "No lease explains any of them");
     let stops = w.calls_of("ec2 stop-instances");
     let mut ids: Vec<&str> = stops.iter().filter_map(Rec::instance).collect();
-    ids.sort();
+    ids.sort_unstable();
     assert_eq!(ids, [BOX_ID, ARM_ID, AMD_ID, ORCHARD_ID]);
     for stop in &stops {
         let id = stop.instance().unwrap();
