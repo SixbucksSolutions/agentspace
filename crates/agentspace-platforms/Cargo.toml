@@ -29,4 +29,4 @@ agentspace-zone = { path = "../agentspace-zone" }
 
 # The test that runs the Linux disk step's text over stand-ins (tests/seam_columns.rs). The version is the workspace's own, already in Cargo.lock.
 [dev-dependencies]
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }

@@ -25,7 +25,7 @@ windows-sys = { version = "=0.61.2", default-features = false, features = ["Wdk_
 
 [dev-dependencies]
 # Throwaway folders for the on-disk tests; the version the other crates use.
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }
 
 # Only the unit tests' job object, which ends every process a test starts if the test fails.
 [target.'cfg(windows)'.dev-dependencies]

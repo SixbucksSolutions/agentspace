@@ -19,7 +19,7 @@ serde = { version = "=1.0.230", default-features = false }
 jsonschema = { version = "=0.60.2", default-features = false }
 # A project's GitHub token, held in memory that zeroes itself when dropped (src/github.rs; D181
 # G4). The version agentspace-push pins.
-zeroize = { version = "=1.8.2", default-features = false, features = ["alloc"] }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 # Only the Windows half uses it: the POSIX rename and its MoveFileExW fallback (src/windows.rs), and
 # the GitHub token's DPAPI calls, owner-only creates and console echo (src/github_windows.rs), the only unsafe
@@ -32,7 +32,7 @@ agentspace-credential = { path = "../agentspace-credential" }
 
 [dev-dependencies]
 # Throwaway folders for the on-disk tests; the version agentspace-credential already uses.
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }
 
 # The Windows tests of the GitHub token file: DPAPI and the access rules, called directly
 # (tests/github_token.rs). The version the other crates already use.

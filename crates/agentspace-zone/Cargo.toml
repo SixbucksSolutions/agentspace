@@ -23,4 +23,4 @@ windows-sys = { version = "=0.61.2", default-features = false, features = ["Win3
 [dev-dependencies]
 # Already in the workspace's Cargo.lock; tests/zone_check_property.rs compiles the spec's pattern
 # with it, to compare the hand-written check against.
-regex = "=1.13.1"
+regex = "=1.13.2"

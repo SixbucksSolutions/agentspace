@@ -15,7 +15,7 @@ ssh-key = { version = "=0.6.7", default-features = false, features = ["alloc", "
 windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 
 [dev-dependencies]
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }
 # For the Windows disk tests: the operator's `ca`, run in process to make each throwaway CA
 # (architect, 2026-11-20, for E0.06-T06-S01).
 agentspace-operator-api = { path = "../agentspace-operator-api" }

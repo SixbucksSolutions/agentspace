@@ -47,4 +47,4 @@ windows-sys = { version = "=0.61.2", default-features = false, features = ["Win3
 
 [dev-dependencies]
 # Throwaway folders for the unit tests; the version agentspace-state's tests use.
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }

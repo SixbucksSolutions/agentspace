@@ -23,4 +23,4 @@ ureq = { version = "=3.5.2", default-features = false }
 
 [dev-dependencies]
 # Throwaway folders for the on-disk tests; the version agentspace-state already uses.
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }

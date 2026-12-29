@@ -52,7 +52,7 @@ agentspace-keeper-win = { path = "../agentspace-keeper-win" }
 # fixtures use the normal dependency serde_json.
 [dev-dependencies]
 # Throwaway folders; the version agentspace-state's tests use.
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }
 # The record of the sign-in's read, checked against its schema (schemas/state, sign_in_tests): the
 # version and features agentspace-keeper-files uses. No program of the keeper carries that schema.
 jsonschema = { version = "=0.60.2", default-features = false }

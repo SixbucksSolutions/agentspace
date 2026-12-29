@@ -36,4 +36,4 @@ windows-sys = { version = "=0.61.2", default-features = false, features = ["Win3
 
 # The version agentspace-state's tests use.
 [dev-dependencies]
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }

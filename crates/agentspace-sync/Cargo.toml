@@ -50,16 +50,16 @@ jsonschema = { version = "=0.60.2", default-features = false }
 sha2 = { version = "=0.10.9", default-features = false }
 # gzip for what a new host is set up with: the archive and the localswim CLI (archive.rs; D244 B3). Its
 # backend is the one in Rust, so no C is built.
-flate2 = { version = "=1.1.9", default-features = false, features = ["rust_backend"] }
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 # The secrets of the `tailscale` step, held in memory that zeroes itself when dropped (tailscale_key.rs;
 # D208 S11). The version agentspace-state already uses.
-zeroize = { version = "=1.8.2", default-features = false, features = ["alloc"] }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 # The tests compile one small stand-in program and run each test in a child process of its own binary
 # (tests/common). The versions the other crates already use.
 agentspace-run = { path = "../agentspace-run" }
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # CryptProtectData, for the dummy Bot credential of the push test; and SetFileTime, which gives a
 # throwaway operator folder its old creation time for the 24-hour sweep's test.

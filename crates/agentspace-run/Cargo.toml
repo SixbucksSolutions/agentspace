@@ -22,7 +22,7 @@ serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Threading"] }
 
 [dev-dependencies]
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }
 
 # tests/standin_cost.rs counts a stand-in call's processes in a job object.
 [target.'cfg(windows)'.dev-dependencies]
