@@ -24,7 +24,7 @@ $script:sized = @()
 $script:localswim = 'C:\ProgramData\agentspace\localswim\localswim.exe'
 # Names that tell of a secret: secret-places-windows.ps1's $spEnvironmentName, and two wider words.
 $script:secretName = 'TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL|' +
-    'CONN(?:ECTION)?_?STR|AUTH(?!ORIT|OR)|(?<![A-Za-z])PAT(?![A-Za-z])|passw|key'
+    'SSHPASS|PASSPHRASE|CONN(?:ECTION)?_?STR|AUTH(?!ORIT|OR)|(?<![A-Za-z])PAT(?![A-Za-z])|passw|key'
 $mostNormalised = 1MB
 $mostHashed = 1GB  # Claude Code's program is over 300 MB.
 $mostEntries = 30000
@@ -149,11 +149,13 @@ function Get-CompareEntry([System.IO.FileSystemInfo]$Item) {
             $sized = $false
             foreach ($pattern in $script:sized) { if ($named -imatch ('\A(?:' + $pattern + ')\z')) { $sized = $true } }
             if (-not $sized) { $fields.Remove('size') }
+            $fields.empty = if ($Item.Length -eq 0) { 'yes' } else { 'no' }
             return $fields
         }
         if ($Item.Length -gt $mostHashed) {
             $fields.sha256 = 'too large to take'
             $fields.state = 'unreadable'
+            $fields.empty = 'no'
             return $fields
         }
         try {
@@ -177,6 +179,7 @@ function Get-CompareEntry([System.IO.FileSystemInfo]$Item) {
             }
         } catch {
             $fields.state = 'unreadable'
+            $fields.empty = if ($Item.Length -eq 0) { 'yes' } else { 'no' }
         }
     }
     return $fields
@@ -607,7 +610,7 @@ function Get-CompareSections {
 }
 
 # The whole line. A section that fails keeps no rows and says why, by the failure's kind alone.
-function Get-CompareDocument([System.Collections.IDictionary]$Sections) {
+function Get-CompareDocument([System.Collections.IDictionary]$Sections, [string]$Project) {
     $collected = [System.Collections.Generic.List[object]]::new()
     foreach ($name in $Sections.Keys) {
         $rows = [System.Collections.Generic.List[object]]::new()
@@ -622,7 +625,8 @@ function Get-CompareDocument([System.Collections.IDictionary]$Sections) {
         }
         $collected.Add([object[]]@($rows, $reason, $name))
     }
-    $document = [ordered]@{ format = '1'; system = 'windows/amd64'; sections = $collected; end = 'end' }
+    # The project is as it was given, so that the comparer can tell two hosts apart.
+    $document = [ordered]@{ format = '1'; system = 'windows/amd64'; project = $Project; sections = $collected; end = 'end' }
     return 'COMPARE-HOSTS ' + (ConvertTo-Json -InputObject $document -Depth 8 -Compress -EscapeHandling EscapeNonAscii)
 }
 
@@ -644,7 +648,7 @@ function Invoke-CompareHosts {
             Where-Object { $_ -notmatch '^(127\.|169\.254\.)' })
     } catch { }
     Set-CompareNames ([Environment]::MachineName) $addresses $machine $project
-    [Console]::Out.WriteLine((Get-CompareDocument (Get-CompareSections)))
+    [Console]::Out.WriteLine((Get-CompareDocument (Get-CompareSections) $project))
 }
 
 if ($MyInvocation.InvocationName -ne '.') { Invoke-CompareHosts }

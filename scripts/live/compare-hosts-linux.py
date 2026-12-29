@@ -5,6 +5,7 @@ RFC 2119 keywords; the capitals are load-bearing. compare-hosts.py sends it; `su
 
 - It MUST change nothing on the host, and MUST NOT print what a file holds.
 - A file that the list leaves unhashed has no size either, unless its entry says so.
+- A regular file that is not hashed says whether it is empty, and no more of its length than that.
 - A line that MAY hold a secret (of cron, fstab, apt's sources and sshd's commands) is told by one harmless word of it
   and 16 hex digits of the SHA-256 of the whole line, so that a difference is still seen.
 - An item it cannot read is recorded as unreadable, and a section that fails says why. Neither MAY be left out.
@@ -224,6 +225,8 @@ def entry(host, path):
                     fields["rest"] = hashlib.sha256(rest).hexdigest()
             except OSError:
                 fields["state"] = "unreadable"
+        if "sha256" not in fields or "state" in fields:  # An emptied file MUST be seen where no hash shows it.
+            fields["empty"] = "yes" if info.st_size == 0 else "no"
     else:
         fields["type"] = "other"
     return fields
@@ -653,7 +656,8 @@ def document(host, system, sections=None):
         except Exception as error:  # Its words could hold what a file holds.
             reason = type(error).__name__
         collected.append([[[fields, plain(key)] for key, fields in rows], reason, name])
-    return {"format": "1", "system": system, "sections": collected, "end": "end"}
+    # The project is as it was given, so that the comparer can tell two hosts apart.
+    return {"format": "1", "system": system, "project": host.project, "sections": collected, "end": "end"}
 
 
 def main():

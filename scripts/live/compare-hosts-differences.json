@@ -245,7 +245,7 @@
     {
       "section": "files",
       "systems": ["windows/amd64"],
-      "pattern": "^C:/ProgramData/agentspace/setup(?:/(?:run\\.lock|archive|events|output|error))?$",
+      "pattern": "^C:/ProgramData/agentspace/setup(?:/(?:run\\.lock|archive|events|output))?$",
       "fields": ["presence", "sha256", "size"],
       "reason": "From #0649 on setup.ps1 keeps the last set-up's lock, hash, lines and output here, each of its own run. An older way has none."},
     {

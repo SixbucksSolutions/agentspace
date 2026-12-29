@@ -64,9 +64,13 @@ def made_up(system="linux/arm64"):
     return {"system": system, "sections": sections}
 
 
-def text_of(document):
+def text_of(document, project=ARM[0]):
+    """The document as a host sends it. A `project` of None leaves the member out."""
     sections = [[rows, reason, name] for name, (rows, reason) in document["sections"].items()]
-    return json.dumps({"format": "1", "system": document["system"], "sections": sections, "end": "end"})
+    made = {"format": "1", "system": document["system"], "sections": sections, "end": "end"}
+    if project is not None:
+        made["project"] = project
+    return json.dumps(made)
 
 
 def fields_of(document, section, key):
@@ -120,7 +124,7 @@ class Case(unittest.TestCase):
 
     def compare_two(self, one, two, *differences):
         """The exit code and the lines of a comparison of two documents. `differences` replaces the shipped list's."""
-        args = ["compare", self.put("a.json", text_of(one)), self.put("b.json", text_of(two))]
+        args = ["compare", self.put("a.json", text_of(one)), self.put("b.json", text_of(two, ARM[1]))]
         if differences:
             listed = list(differences[0])
             args += ["--differences", self.put("list.json", json.dumps({"differences": listed}))]
@@ -416,6 +420,37 @@ class Versions(Case):
         self.assertEqual((code, self.faults(lines)), (1, ["Fault: files /x/<uuid> #2: value differs, b -> c"]))
 
 
+    def test_a_tool_that_moved_either_way_is_noted_and_is_no_fault(self):
+        for old, new in (("24^1^0", "12^0^0"), ("12^0^0", "24^1^0")):
+            with self.subTest(old=old):
+                one, two = made_up(), made_up()
+                fields_of(one, "tools", "thing one")["version"] = old
+                fields_of(two, "tools", "thing one")["version"] = new
+                code, lines = self.compare_two(one, two)
+                self.assertEqual(code, 0, lines)
+                notes = [line for line in lines if line.startswith("Note:")]
+                self.assertEqual(notes, ["Note: a tool that moved was not judged: thing one (tools)"], lines)
+        self.assertFalse(any(line.startswith("Note:") for line in self.compare_two(made_up(), made_up())[1]))
+
+
+class Projects(Case):
+    def test_one_document_or_one_project_or_no_project_is_refused(self):
+        one = self.put("a.json", text_of(made_up(), ARM[0]))
+        same = self.put("b.json", text_of(made_up(), ARM[0]))
+        for other in (one, same):
+            self.assertEqual(self.run_it("compare", one, other),
+                             (2, [f"Refused: The two documents are of one project, {ARM[0]}"]))
+        for project in (None, "", "<project>"):
+            with self.subTest(project=project):
+                bare = self.put("c.json", text_of(made_up(), project))
+                for pair in ((one, bare), (bare, one)):
+                    self.assertEqual(self.run_it("compare", *pair), (2, [f"Refused: {bare} names no project"]))
+        two = self.put("d.json", text_of(made_up(), ARM[1]))
+        code, lines = self.run_it("compare", one, two)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[0], f"Comparing linux/arm64: the first is {ARM[0]} ({one}), the second is {ARM[1]} ({two})")
+
+
 class Masked(Case):
     def test_a_masked_document_still_parses_and_hides_no_moved_version(self):
         def document(version):
@@ -429,14 +464,14 @@ class Masked(Case):
             made["sections"]["sshd"][0].append([{"value": "no"}, "passwordauthentication"])
             return made
 
-        first, second = (text_of(document(v)) for v in ("2.47.1.1", "2.47.1.2"))
-        masked = [fleet.mask(first), fleet.mask(second)]
+        made = [text_of(document(v), p) for v, p in (("2.47.1.1", ARM[0]), ("2.47.1.1", ARM[1]), ("2.47.1.2", ARM[1]))]
+        masked = [fleet.mask(text) for text in made]
         self.assertNotIn("10.1.2.3", masked[0], "The mask did not run")
         self.assertNotIn("hunter2", masked[0])
         for one in masked:
             json.loads(one)
-        a, b = self.put("a.json", masked[0]), self.put("b.json", masked[1])
-        code, lines = self.run_it("compare", a, a)
+        a, same, b = (self.put(f"{n}.json", text) for n, text in enumerate(masked))
+        code, lines = self.run_it("compare", a, same)
         self.assertEqual(code, 0, lines)
         code, lines = self.run_it("compare", a, b)
         self.assertEqual(code, 1, lines)
@@ -532,6 +567,24 @@ class Lists(Case):
         self.assertEqual(self.compare_two(*documents("/etc/ssh/sshd_config", "sha256"))[0], 1)
 
 
+    def test_an_error_of_the_set_ups_worker_is_a_fault(self):
+        for name, wanted in (("output", 0), ("error", 1)):
+            with self.subTest(name):
+                one, two = made_up("windows/amd64"), made_up("windows/amd64")
+                two["sections"]["files"][0].append([{"type": "file", "size": "812", "sha256": "a" * 64},
+                                                    f"C:/ProgramData/agentspace/setup/{name}"])
+                code, lines = self.compare_two(one, two)
+                self.assertEqual((code, len(self.faults(lines))), (wanted, wanted), lines)
+
+    def test_an_error_of_the_set_ups_worker_on_both_hosts_is_a_fault_too(self):
+        one, two = made_up("windows/amd64"), made_up("windows/amd64")
+        for side in (one, two):
+            side["sections"]["files"][0].append([{"type": "file", "size": "812", "sha256": "a" * 64},
+                                                 "C:/ProgramData/agentspace/setup/error"])
+        code, lines = self.compare_two(one, two)
+        self.assertEqual((code, len(self.faults(lines))), (1, 1), lines)
+
+
 class Secrets(Case):
     """No length and no hash of a secret in a document."""
 
@@ -562,6 +615,37 @@ class Secrets(Case):
                 found = [size for pattern, size in unhashed if pattern.fullmatch(path)]
                 self.assertTrue(found, "It would be hashed")
                 self.assertFalse(any(found), "Its size would be told")
+
+
+    def test_an_emptied_file_that_is_not_hashed_is_a_fault(self):
+        lists = compare.read_lists(compare.LISTS)
+        key = "/home/ubuntu/.config/localswim/bot.env"
+        documents = []
+        for name, body in (("full", "made-up"), ("bare", "")):
+            self.put(name + key, body, 0o600)
+            rows = linux.files(linux.Host(lists, top=self.path(name), name="zzhost"))
+            document = made_up()
+            document["sections"]["files"] = [[[fields, path] for path, fields in rows], ""]
+            documents.append(document)
+        self.assertNotIn("size", fields_of(documents[0], "files", key))
+        code, lines = self.compare_two(*documents)
+        self.assertEqual((code, self.faults(lines)), (1, [f"Fault: files {key}: empty differs, no -> yes"]), lines)
+
+    @unittest.skipUnless(PWSH, "There is no pwsh here")
+    def test_the_windows_collector_says_that_a_file_that_is_not_hashed_is_empty(self):
+        self.put("tree/.netrc", "")
+        script = self.put("empty.ps1", f"""$ErrorActionPreference = 'Stop'
+. '{WINDOWS_SCRIPT}'
+Set-CompareNames 'X' @() '' ''
+function Get-Acl {{ param($LiteralPath) throw 'no right to it' }}
+$script:unhashed = @('^.*/\\.netrc$')
+ConvertTo-Json -Compress (Get-CompareEntry (Get-Item -Force -LiteralPath '{self.path("tree/.netrc")}'))
+""")
+        done = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-File", script], capture_output=True, text=True,
+                              timeout=120, env=self.env, cwd=self.dir)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        fields = json.loads(done.stdout.splitlines()[-1])
+        self.assertEqual((fields.get("empty"), "size" in fields), ("yes", False), fields)
 
 
 class Limits(Case):
@@ -854,7 +938,7 @@ class Reaching(Case):
 
     def answer(self, project, document=None, raw=None, code=None):
         if raw is None:
-            raw = "Some words of the transport\nCOMPARE-HOSTS " + text_of(document or made_up()) + "\r\n"
+            raw = "Some words of the transport\nCOMPARE-HOSTS " + text_of(document or made_up(), project) + "\r\n"
         self.put("answer-" + project, raw)
         if code is not None:
             self.put("code-" + project, str(code))
@@ -892,7 +976,9 @@ class Reaching(Case):
 
     def test_what_the_transport_gives_is_refused_when_it_is_not_a_whole_document(self):
         whole = "COMPARE-HOSTS " + text_of(made_up()) + "\n"
-        cases = {"the transport failed": {"raw": whole, "code": 3}, "no document": {"raw": "nothing here\n"},
+        cases = {"another project": {"document": made_up(), "raw": "COMPARE-HOSTS " + text_of(made_up(), ARM[1])},
+                 "no project": {"raw": "COMPARE-HOSTS " + text_of(made_up(), None)},
+                 "the transport failed": {"raw": whole, "code": 3}, "no document": {"raw": "nothing here\n"},
                  "cut": {"raw": whole[:200]}, "two documents": {"raw": whole + whole},
                  "another system": {"document": made_up("linux/amd64")}, "no answer": {"raw": ""}}
         for name, answer in cases.items():
@@ -944,8 +1030,26 @@ class Reaching(Case):
                          sorted(f"{c} {p}" for c in ("look", "judge") for p in ARM))
         self.assertTrue(os.path.exists(self.path("out", ARM[0] + ".json")))
         self.assertEqual(self.looks(), [f"{project}-secrets.json" for project in ARM])
+        for project in ARM:
+            os.remove(self.path("out", project + ".json"))
         self.assertEqual(self.run_it("pair", *ARM, "--out", self.path("out"))[0], 0, "A second run met the first one's file")
         self.assertEqual(len(self.looks()), 4)
+
+    def test_an_answer_that_is_there_already_is_refused_before_anything_runs(self):
+        for project in ARM:
+            self.answer(project)
+        old = self.put("a.json", "an older answer")
+        code, lines = self.run_it("collect", ARM[0], "--system", "linux/arm64", "--out", old)
+        self.assertEqual((code, lines), (2, [f"Refused: {old} exists already"]))
+        for project in ARM:
+            with self.subTest(project):
+                older = self.put(f"{project}/{project}.json", "an older answer")
+                code, lines = self.run_it("pair", *ARM, "--out", self.path(project))
+                self.assertEqual((code, lines), (2, [f"Refused: {older} exists already"]))
+                self.assertEqual(self.read(older), "an older answer")
+        self.assertEqual(self.read("a.json"), "an older answer")
+        self.assertFalse([n for n in os.listdir(self.dir) if n.startswith(("transport-", "script-"))])
+        self.assertFalse(os.path.exists(self.path("secrets.log")))
 
     def test_pair_exits_with_the_worst(self):
         other = made_up()
@@ -961,7 +1065,7 @@ class Reaching(Case):
                     self.put(name, str(value))
                 for project in ARM:
                     self.answer(project, documents.get(project))
-                code, lines = self.run_it("pair", *ARM, "--out", self.path("out"))
+                code, lines = self.run_it("pair", *ARM, "--out", self.path(f"out{number}"))
                 self.assertEqual(code, wanted, lines)
 
     def test_pair_with_a_host_that_gives_nothing_still_looks_and_compares_nothing(self):
@@ -1050,6 +1154,8 @@ class Collector(Case):
         self.assertEqual(rows["/etc/agentspace/who"]["sha256"],
                          hashlib.sha256(b"<project> <host> <host> <instance>\n").hexdigest())
         self.assertEqual(rows["/etc/shadow"]["type"], "file")
+        self.assertEqual(rows["/etc/shadow"]["empty"], "no")
+        self.assertNotIn("empty", rows["/etc/hostname"])
         self.assertNotIn("sha256", rows["/etc/shadow"])
         self.assertNotIn("size", rows["/etc/shadow"], "The length of a secret was told")
         sized = {"unhashed": [{"pattern": "^/etc/shadow$", "size": True}]}
@@ -1283,6 +1389,9 @@ class Collector(Case):
         made = linux.Host({}, top=self.tree("one"), name="x")
         document = linux.document(made, "linux/arm64", [("files", linux.files)])
         system, sections = compare.parse(json.dumps(document), "it")
+        named = linux.Host({"project": ARM[1]}, top=made.top, name="x")
+        sent = json.dumps(linux.document(named, "linux/arm64", [("files", linux.files)]))
+        self.assertEqual(compare.project_of(fleet.mask(sent), "it"), ARM[1], "The project was taken for a name of the host")
         self.assertIn("/etc/openssl.cnf", [key for key, _ in sections["files"][0]])
 
 
@@ -1337,6 +1446,8 @@ ConvertTo-Json -InputObject $rows -Depth 5 -Compress""")
         self.assertEqual(rows["/one/<host>.txt"]["sha256"], hashlib.sha256(b"made-up of <host>\n").hexdigest())
         self.assertNotIn("sha256", rows["/one/.claude.json"])
         self.assertNotIn("size", rows["/one/.claude.json"], "The length of a secret was told")
+        self.assertEqual((rows["/one/.claude.json"]["empty"], rows["/one/ssh_host_x_key"]["empty"]), ("no", "no"))
+        self.assertNotIn("empty", rows["/one/<host>.txt"])
         self.assertEqual(rows["/one/ssh_host_x_key"]["size"], "7")
         self.assertNotIn("sha256", rows["/one/ssh_host_x_key"])
         self.assertEqual(rows["/cache"]["inside"], "not walked")
@@ -1365,7 +1476,8 @@ ConvertTo-Json -Compress (Get-CompareEntry $item)""")
 
     def test_a_variable_or_a_value_that_names_a_secret_is_told_as_set_or_empty(self):
         secret = ("GH_TOKEN", "x_secret", "DB_PASSWD", "Passwords", "OPENAI_API_KEY", "AWS_ACCESS_KEY_ID", "GITHUB_PAT",
-                  "PAT", "npm_auth", "GIT_CREDENTIAL_X", "DB_CONNECTION_STRING", "X_CONNSTR", "X_CONN_STR", "AuthKey")
+                  "PAT", "SSHPASS", "KEY_PASSPHRASE",
+                  "npm_auth", "GIT_CREDENTIAL_X", "DB_CONNECTION_STRING", "X_CONNSTR", "X_CONN_STR", "AuthKey")
         plain = ("Path", "PSModulePath", "PATHEXT", "XAUTHORITY", "AUTHOR", "OS")
         given = "".join(f"'{n}' = 'made-up-value'; " for n in secret + plain) + "'EMPTY_TOKEN' = ''"
         rows = self.rows_of(f"""
@@ -1529,6 +1641,8 @@ Get-CompareDocument ([ordered]@{
         self.assertEqual(sections["files"], ([("C:/x", {"value": "password: a"})], ""))
         self.assertEqual(sections["sshd"], ([], "It failed: RuntimeException"))
         self.assertEqual(sections["time"], ([], "It found nothing"))
+        with self.assertRaises(compare.Refused):
+            compare.project_of(out[-1][len("COMPARE-HOSTS "):], "it")
         compare.parse(fleet.mask(out[-1][len("COMPARE-HOSTS "):]), "it, masked")
 
     def test_the_sent_script_run_off_windows_fails_its_sections_and_compares_as_nothing(self):
@@ -1542,8 +1656,10 @@ Get-CompareDocument ([ordered]@{
         _, sections = compare.parse(lines[0][len("COMPARE-HOSTS "):], "it")
         self.assertEqual(sorted(sections), sorted(compare.SECTIONS["windows"]))
         self.assertTrue(sections["services"][1].startswith("It failed: "), sections["services"][1])
+        self.assertEqual(compare.project_of(lines[0][len("COMPARE-HOSTS "):], "it"), "v0651-win-01a")
+        other = self.put("b.json", lines[0][len("COMPARE-HOSTS "):].replace("v0651-win-01a", "v0651-win-01b"))
         with contextlib.redirect_stdout(io.StringIO()) as said:
-            code = compare.compare(document, document, lists)
+            code = compare.compare(document, other, lists)
         self.assertEqual(code, 2)
         self.assertIn("Verdict: NOT COMPARED:", said.getvalue())
 

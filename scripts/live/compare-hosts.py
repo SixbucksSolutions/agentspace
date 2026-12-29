@@ -20,7 +20,11 @@ RFC 2119 keywords; the capitals are load-bearing. Process tool, not product. It 
 - A unit of one passing run that is still there is a fault, on one side or on both. So is a unit that failed on both.
 - A section that failed, is empty or is missing on a side MUST NOT count as the same. Neither MAY a thing that was
   unreadable on both sides, unless the list permits it. A file too large to take is unreadable.
-- A file that the list leaves unhashed is counted and said: it was not compared by its content.
+- A file that the list leaves unhashed is counted and said: it was not compared by its content. Whether it is empty
+  is compared.
+- A tool that moved goes back any distance, and a note says that it was not judged.
+- Two documents of two projects are compared, never one host with itself. --out MUST NOT be there already, so that
+  a failed collection leaves no older answer in its place.
 - An entry of the list MAY limit what it permits: `values` (all that MAY stand in a field, on each side), `equals`
   (the field MUST be what another thing of the same host has), `within` (the sizes are that near), `least` (each size is
   that large at least), `shown` (each side has this row under tools, which tells what the thing itself cannot) and `but`
@@ -66,6 +70,8 @@ TOOL_TARGETS = {
     "tools:node": "/home/ubuntu/.local/share/fnm/node-versions/v<v>/installation",
 }
 TOO_LARGE = "too large to take"
+# A set-up writes it only after an error of its own worker (#0649), so on both hosts it is a fault too.
+ERROR_FILE = "C:/ProgramData/agentspace/setup/error"
 MEMBERS = {
     "trees": ("path", "systems", "reason"),
     "unhashed": ("pattern", "systems", "reason"),
@@ -221,6 +227,14 @@ def parse(text, which):
     except (ValueError, KeyError, TypeError, AttributeError):
         raise Refused(broken) from None
     return document["system"], sections
+
+
+def project_of(text, which):
+    """The project whose host a document that `parse` has read was collected on."""
+    project = json.loads(text).get("project")
+    if not isinstance(project, str) or not NAME.fullmatch(project):
+        raise Refused(f"{which} names no project")
+    return project
 
 
 def renamed(key, patterns):
@@ -454,13 +468,15 @@ class Comparison:
         for name in expected:
             if name in ready:
                 self.section(name, *ready[name])
+        if "files" in ready and all(ERROR_FILE in side for side in ready["files"]):
+            self.faults.append(f"Fault: files {ERROR_FILE}: the set-up's own worker failed, on both sides")
         for name in ("units", "running"):
             if name in ready:
                 self.passing(name, *ready[name])
                 self.failed(name, *ready[name])
 
     def report(self):
-        moved, versions = [], []
+        moved, moved_notes, versions = [], [], []
         for owner, move in sorted(self.moves.items()):
             if move["listed"]:
                 continue
@@ -471,10 +487,11 @@ class Comparison:
                 change += f" (with it, {len(move['with'])} things of its own differ)"
             if section in MOVES_FREELY:
                 moved.append(f"Moved between the two installs: {name} {change}")
+                moved_notes.append(f"Note: a tool that moved was not judged: {name}")
             else:
                 versions.append(f"Fault: {name} has another version, {change}")
         faults = versions + self.faults
-        lines = self.refusals + moved + self.excused + self.apart
+        lines = self.refusals + moved + moved_notes + self.excused + self.apart
         if self.by_content:
             lines.append(f"Not compared by content, by the list: {self.by_content} files")
         lines += faults
@@ -497,20 +514,24 @@ class Comparison:
 
 def compare(first, second, lists):
     """Prints what differs between two documents' files, and returns the exit code."""
-    documents = []
+    documents, projects = [], []
     for path in (first, second):
         try:
             text = pathlib.Path(path).read_text("utf-8")
         except (OSError, UnicodeError):
             raise Refused(f"{path} could not be read") from None
         documents.append(parse(text, str(path)))
+        projects.append(project_of(text, str(path)))
     (system, one), (other, two) = documents
     if system != other:
         raise Refused(f"The two documents are of two systems, {system} and {other}")
+    if projects[0] == projects[1]:
+        raise Refused(f"The two documents are of one project, {projects[0]}")
     comparison = Comparison(lists, system)
     comparison.run(one, two)
     code, lines = comparison.report()
-    print(f"Comparing {system}: the first is {first}, the second is {second}", *lines, sep="\n", flush=True)
+    head = f"Comparing {system}: the first is {projects[0]} ({first}), the second is {projects[1]} ({second})"
+    print(head, *lines, sep="\n", flush=True)
     return code
 
 
@@ -551,9 +572,16 @@ def spooled(spool):
     return ["--spool", spool] if spool else []
 
 
+def check_new(out):
+    """An older answer MUST NOT stand where this run's would."""
+    if os.path.lexists(out):
+        raise Refused(f"{out} exists already")
+
+
 def collect(project, system, out, timeout, spool=None):
     """Runs the collector on the project's host and writes its document to `out`."""
     check_name(project, system)
+    check_new(out)
     script = collector(system, project, read_lists(LISTS))
     transport = os.environ.get("COMPARE_HOSTS_TRANSPORT") or str(HERE / "new-host-times.py")
     if not os.path.isfile(transport):
@@ -575,8 +603,11 @@ def collect(project, system, out, timeout, spool=None):
     found, _ = parse(text, f"The document of {project}")
     if found != system:
         raise Refused(f"The host of {project} is {found}, not {system}")
+    if project_of(text, f"The document of {project}") != project:
+        raise Refused(f"The document of {project} is of another project")
     try:
-        pathlib.Path(out).write_text(text + "\n", "utf-8")
+        with open(out, "x", encoding="utf-8") as handle:
+            handle.write(text + "\n")
     except OSError:
         raise Refused(f"{out} could not be written") from None
 
@@ -608,12 +639,14 @@ def pair(first, second, folder, timeout, spool=None):
     if first == second:
         raise Refused("The two projects are one and the same")
     folder = pathlib.Path(folder)
+    projects = (first, second)
+    files = [folder / f"{project}.json" for project in projects]
+    for path in files:
+        check_new(path)
     try:
         folder.mkdir(parents=True, exist_ok=True)
     except OSError:
         raise Refused(f"{folder} could not be made") from None
-    projects = (first, second)
-    files = [folder / f"{project}.json" for project in projects]
     codes = [0]
     with concurrent.futures.ThreadPoolExecutor(2) as both:
         collections = [both.submit(collect, p, system, f, timeout, spool) for p, f in zip(projects, files)]
