@@ -12260,3 +12260,13 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29:** "do we 
 - **K8, five stories of #0660:** #0666 the language servers, which starts at once in T00a; then T00b, beside the laptop's #0663, once T00a's stories are merged: #0667 PowerShell, #0668 Python, #0669 Rust, #0670 the rest and the one command. #0670 starts at 12:59pm with dev lead 2, free since #0662's merge, as its files are nobody else's. They do not hold up the install of T00a or the laptop. What they change in a program or a script of a host goes out with the install after them.
 - **K9, T00c is "get everything clean"** (Terry, the same day: "We need to be passing all our new compiler args and lint tests and stuff, I'm not pushing that on the existing 1.20. we made a mess and need to get i cleaned up"): #0672, after T00b's stories. Each of those mends its own language; this one makes `main` clean as a whole, on Linux and on Windows, with no find put off, every exemption read by a second pair of eyes, and the stand-ins of our tests held against what the real system says. v1.20 starts only after it.
 - **When to reopen:** when the exemptions are more than the problems that the rules find.
+
+## D251: every compiler, interpreter, tool and direct dependency is the latest stable one
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29:** "check all build tools and direct deps are current. Let's make sure we're using latest stable compiler, interpreter, tools, and dep versions in all languages", and "true for python and Powershell and ... everything else we use". It is #0673, in #0660's T00c beside #0672. That day Rust was two versions behind and all 13 of our direct crates were.
+
+- **N1, the latest stable version is the one that we use,** of each compiler, interpreter, tool and direct dependency, in every language. One that stays behind MUST have its reason beside its pin.
+- **N2, a version younger than 3 days waits** (the architect's), unless it mends a fault of security: a bad or stolen release is mostly found in its first days.
+- **N3, a pin stays a pin,** an exact version with a digest where there is one, so that a new version comes in a commit of its own and is checked by all that we have.
+- **N4, what a host gets is moved only after a trial** on a throwaway host of its kind.
+- **N5, it stays so:** `uv run scripts/versions.py` names every pin and what is behind. The architect MUST run it when a release is laid out, and what it names goes into that release's first turn.

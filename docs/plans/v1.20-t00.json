@@ -306,6 +306,36 @@
        ]
       }
      ]
+    },
+    {
+     "name": "E1.20-T00c-S02",
+     "subagents": [
+      {
+       "name": "crates-mover",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "tools-mover",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "versions-writer",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "crates-mover",
+        "tools-mover",
+        "versions-writer"
+       ]
+      }
+     ]
     }
    ]
   }
