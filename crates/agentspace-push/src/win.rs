@@ -340,7 +340,7 @@ const ENDING: Duration = Duration::from_secs(3);
 /// The tree is found from the ssh's process ID, afresh, each time round: a process the ssh's tree
 /// starts while it is being stopped is found by the next sweep, and the last sweeps run after the
 /// ssh has been terminated, with its handle still open so that its ID is still its own.
-#[must_use]
+#[must_use = "`false` is a process that may still run, which has to be told or waited for"]
 pub fn terminate_tree(child: &mut Child) -> bool {
     let root = child.as_raw_handle() as HANDLE;
     let mut tree = Tree {

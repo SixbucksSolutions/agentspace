@@ -2,7 +2,7 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # On a Windows test host, once, as agent: installs what building agentspace needs (#0629, D238): Microsoft's C++ Build Tools
-# (the x64 tools and the 10.0.26100 SDK, no IDE), and Rust 1.99.0 under C:\t, where the test user can use it. It also makes
+# (the x64 tools and the 10.0.26100 SDK, no IDE), and Rust 1.101.0 under C:\t, where the test user can use it. It also makes
 # the empty folder C:\Projects\localswim, without which five operator tests cannot run.
 #
 # - It MUST NOT be run on a host unless its owner accepted Microsoft's license of the Build Tools for that host (D211 R6).
@@ -16,7 +16,7 @@
 param([switch]$Inside)
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 $folder = 'C:\relay'; $log = "$folder\t-tools.log"; $ended = "$folder\t-tools.exit"; $copy = "$folder\t-tools.ps1"; $task = 't-tools'
-$rust = '1.99.0'; $cargo = 'C:\t\cargo\bin'
+$rust = '1.101.0'; $cargo = 'C:\t\cargo\bin'
 $vsUrl = 'https://download.visualstudio.microsoft.com/download/pr/9c7f87fc-cb71-46b9-8031-d25fdb20ff5a/dea6ceb162acfebec31d8e3b64f9e6b03dd7383cc43352061ea8d55217a71129/vs_BuildTools.exe'  # Build Tools 18.13.2
 $ruUrl = 'https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-pc-windows-msvc/rustup-init.exe'
 $parts = 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', 'Microsoft.VisualStudio.Component.Windows11SDK.26100'

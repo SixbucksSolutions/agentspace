@@ -637,7 +637,7 @@ impl Rig {
     /// this then prints [`ca_verdict::SKIP_LINE`] to stderr and returns `false`, and the case MUST
     /// return at once (D141 A10). Any other failure of `ca` fails the case here, with its stderr
     /// masked; [`ca_verdict::settle`] is the one judgment.
-    #[must_use]
+    #[must_use = "It is asked for its answer alone"]
     pub fn signing(&self) -> bool {
         let openssh = self.system_root.join("System32").join("OpenSSH");
         fs::create_dir_all(&openssh).expect("the rig's OpenSSH folder");

@@ -22,8 +22,6 @@ path = "src/bin/testhost.rs"
 test = false
 
 [dependencies]
-# WMI's Win32_Process.Create, shared with the detached start of a provisioning run (D48, D55).
-agentspace-detach = { path = "../agentspace-detach" }
 agentspace-keeper-api = { path = "../agentspace-keeper-api" }
 # The launch files' bytes and the holder command's matcher (docs/state.md, A holder's launch files).
 agentspace-keeper-files = { path = "../agentspace-keeper-files" }
@@ -34,6 +32,8 @@ agentspace-state = { path = "../agentspace-state" }
 # version the workspace's other crates use. WMI's call, and the windows crate it needs, are
 # agentspace-detach's.
 [target.'cfg(windows)'.dependencies]
+# WMI's Win32_Process.Create, shared with the detached start of a provisioning run (D48, D55).
+agentspace-detach = { path = "../agentspace-detach" }
 # `unthrottle_handle`, for the holder's power throttling (D161 P1, D171 G6): the one place that calls
 # Windows for it.
 agentspace-run = { path = "../agentspace-run" }

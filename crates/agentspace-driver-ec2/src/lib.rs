@@ -124,7 +124,7 @@ impl Ec2Driver {
     /// a lease MUST use it, over a throwaway folder and with a lease ID drawn at random for the run
     /// (driver.md, "How it is checked"). The product never calls it.
     #[doc(hidden)]
-    #[must_use]
+    #[must_use = "It gives back a changed value, and changes nothing by itself"]
     pub fn with_walk_under(mut self, dir: impl Into<std::path::PathBuf>) -> Ec2Driver {
         self.walk = Walker::under(dir.into());
         self
@@ -133,7 +133,7 @@ impl Ec2Driver {
     /// TEST-ONLY. The same driver, whose sign-in check is ended after `bound` in place of 20 seconds,
     /// so that a test of a call that hangs need not wait them. The product never calls it.
     #[doc(hidden)]
-    #[must_use]
+    #[must_use = "It gives back a changed value, and changes nothing by itself"]
     pub fn with_sign_in_bound(mut self, bound: Duration) -> Ec2Driver {
         self.sign_in_bound = bound;
         self

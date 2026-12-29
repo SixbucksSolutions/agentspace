@@ -144,7 +144,7 @@ impl SystemSsh {
     /// its push's ssh's lines reach the caller with the nested `The host is ready.` dropped. The
     /// choice changes nothing else: the limits, the stdout wait, the tree stop and every warning
     /// are the same.
-    #[must_use]
+    #[must_use = "It gives back a changed value, and changes nothing by itself"]
     pub fn with_stderr(mut self, stderr: SshStderr) -> Self {
         self.stderr = stderr;
         self
@@ -155,7 +155,7 @@ impl SystemSsh {
     /// host was ready a moment ago, and one that is stopping by now was released, which a push
     /// MUST NOT undo. A person's `up` and `sync` do not, and their push's ssh gets no such variable
     /// from the push.
-    #[must_use]
+    #[must_use = "It gives back a changed value, and changes nothing by itself"]
     pub fn with_no_start(mut self) -> Self {
         self.no_start = true;
         self
@@ -163,7 +163,7 @@ impl SystemSsh {
 
     /// Shortens the two limits. For a test: the operator never calls it, and keeps the spec's 20
     /// and 10 seconds.
-    #[must_use]
+    #[must_use = "It gives back a changed value, and changes nothing by itself"]
     pub fn with_limits(mut self, limit: Duration, stdout_wait: Duration) -> Self {
         self.limit = limit;
         self.stdout_wait = stdout_wait;
@@ -173,7 +173,7 @@ impl SystemSsh {
     /// Changes the ssh's [`Command`] after its arguments are set and before the environment rules
     /// apply, so that a test can give the program a throwaway working folder and home. For a test:
     /// the operator never calls it. It is given the command alone, never the content.
-    #[must_use]
+    #[must_use = "It gives back a changed value, and changes nothing by itself"]
     pub fn with_command_setup(
         mut self,
         setup: impl Fn(&mut Command) + Send + Sync + 'static,
@@ -232,7 +232,7 @@ fn survives_the_command_line(arg: &str) -> bool {
 /// the ssh last. The push then ends at once (operator.md, What the laptop sends, step 4): nothing
 /// waits for the terminated processes to finish ending, but for those that Windows refused to end, and
 /// the 10 seconds of step 5 never apply after a kill. `false` when one of them may still run.
-#[must_use]
+#[must_use = "`false` is a process that may still run, which has to be told or waited for"]
 fn abandon(child: &mut Child) -> bool {
     platform::terminate_tree(child)
 }
@@ -244,7 +244,7 @@ fn abandon(child: &mut Child) -> bool {
 ///
 /// For a caller that starts an ssh of its own under a bound: the lease CLI's `touch` and `renew`
 /// (docs/lease-api.md; E1.08-T01-S02, #0469).
-#[must_use]
+#[must_use = "`false` is a process that may still run, which has to be told or waited for"]
 pub fn end_process_tree(child: &mut Child) -> bool {
     platform::terminate_tree(child)
 }
