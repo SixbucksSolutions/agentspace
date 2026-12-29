@@ -10890,7 +10890,7 @@ and runs its `install.sh` as root from that folder. The install:
   | Name | What it is |
   |---|---|
   | `sshd-previous` | The kept set: the last good files from before the ones that are live |
-  | `sshd-open` | The open change: the three files as they were before it, and an empty file `refused` when they are no good ones, or `restore` when a restore made the change |
+  | `sshd-open` | The open change: the three files as they were before it, and an empty file `refused` when they are no good ones (below), or `restore` when a restore made the change |
   | `sshd-open.new`, `sshd-previous.old` | A folder on its way in or out. The first means nothing. The second counts only when there is no `sshd-previous` |
 
   **THE ONE RULE: while `sshd-open` is there, it is right and the live files are not settled. While it is not there, the
@@ -10910,7 +10910,7 @@ and runs its `install.sh` as root from that folder. The install:
   replaced become the kept set, by a rename. **A run that changed none of the three (byte for byte) leaves the kept set as it
   is**, so a second `sync` of a bad set never overwrites the good set that the first one kept; it still puts them in place,
   for their mode and owner. **Files that are no good ones never become the kept set**, and a line on stderr
-  says so: `sshd -t` refused them, one is empty, or a restore that was cut off was replacing them, since those are the ones
+  says so: `sshd -t` refused them, the CA's file holds no key, one is empty, or a restore that was cut off was replacing them, since those are the ones
   that somebody wanted to leave. A new file that is empty is refused, and nothing is changed.
 - **Checks that sshd's effective settings are the drop-ins' values**, every check through
   `sshd -T -C user=ubuntu,host=localhost,addr=127.0.0.1`, the settings for a login as `ubuntu`
@@ -11714,12 +11714,26 @@ failed login, and MUST NOT run it for any other host.
 - **`Failed` with none of these lines**, such as a missing program on a host last synced before
   E1.10-T01-S02, or a status of `TimedOut` or `Cancelled`, goes to Terry.
 
+**`sshd -t` says nothing of the CA's key:** with a good one, with junk, with an empty file and with none it exits 0 and is
+silent (OpenSSH 10.2, asked on 2026-12-29). So the program looks at the key itself with `ssh-keygen -l` wherever it asks
+`sshd -t`, and `agentspace_ca.pub holds no key, which counts as a refusal` is its line. That tells a key from none, and not
+the CA's from another. A new one is held to be the CA's since `sync` sends it, and `install.sh` looks at its form before
+anything changes; a kept one, since logins worked with it.
+
 **The restore goes back one change, and the next `sync` installs the repository's files again.**
 The kept set is what the last install that changed the sshd files replaced, and the restore leaves
 it as it is, so a second run does the same again. **So the bad set MUST be fixed in the repository,
 and merged, before the next `sync` of that host**, or that `sync` installs it and locks every login
 out again. That `sync` keeps the restored set as the new kept set, since it changes the files, so
 the restore still works after it.
+
+**Two things to know before the step is changed** (#0672):
+- **A host that goes back to an older build:** an `install.sh` from before 2026-12-29 knows nothing of `sshd-open` and leaves
+  it there. The next run of a newer build would put those old files back, since the one rule says so. So before an older
+  build is installed, `/var/lib/agentspace/sshd-open` MUST be looked for on each host that it will `sync`, and an
+  `agentspace-sshd-restore` with no argument MUST end the change first.
+- **A fourth file:** no kept set from before it names that file, so a restore ends with 1 and `the kept set is not whole`
+  until the next change of the files. The names are in `files` in `agentspace-sshd-restore`, and in the step's `install` line.
 
 ### Which CloudWatch agent a host gets
 

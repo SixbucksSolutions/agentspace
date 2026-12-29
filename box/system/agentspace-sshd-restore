@@ -61,6 +61,11 @@ sshd_takes() {
     timeout -s KILL 3 sshd -t || rc=$?
     case $rc in 129 | 130 | 131 | 143) ;; *) break ;; esac
   done
+  # sshd -t says nothing of the CA's key, and one that is none refuses every certificate. A look at a file needs no limit.
+  if [ "$rc" -eq 0 ] && [ -e "${files[0]}" ] && ! ssh-keygen -l -f "${files[0]}" >/dev/null 2>&1; then
+    say "agentspace_ca.pub holds no key, which counts as a refusal"
+    return 1
+  fi
   if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then say "sshd -t did not end within 3 seconds, which counts as a refusal"; fi
   return "$rc"
 }
