@@ -1137,9 +1137,9 @@ try {
     Assert-Wt ($r.ExitCode -eq 0) ('The install. ' + (Format-WtRun $r))
     Assert-WtEqual ((Get-WtHostState $c).settings['display\console-session-default-layout'] -join ' ') "String [{'w':<3840>, 'h':<2160>, 'x':<0>, 'y':<0>}]" 'The layout'
   }
-  Test-WtDcvCase 'Size [W-KEPT-SHAPE]: A file of another shape counts as 1920 by 1080' {
+  Test-WtDcvCase 'Size [W-KEPT-SHAPE] [W-KEPT-RULE]: A file of another shape, or with a size that breaks DCV''s screen, counts as 1920 by 1080' {
     $key = 'display\console-session-default-layout'
-    foreach ($bad in @('', '1720x1440', "1720X1440`n", "1720x1440`r`n", "0720x1440`n", "123456x1440`n", "1720x1440`n`n")) {
+    foreach ($bad in @('', '1720x1440', "1720X1440`n", "1720x1440`r`n", "0720x1440`n", "123456x1440`n", "1720x1440`n`n", "4096x480`n")) {
       [void](Assert-WtDcvRun -Case (New-WtDcv -Kept $bad) -Argument '-Check' -Exit 0 -Last ($passed + $both))
     }
     $c = New-WtDcv -Kept "1720X1440`n" -Settings @{ $key = @('String', "[{'w':<1720>, 'h':<1440>, 'x':<0>, 'y':<0>}]") }
@@ -1853,23 +1853,27 @@ try {
     }
   }
   $code = (@($ast.EndBlock.Extent.Text -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
-  Test-WtDcvCase 'Text [W-SAME]: Both scripts make the same layout text for the same size' {
+  Test-WtDcvCase 'Text [W-SAME] [W-SAME-RULE]: Both scripts make the same layout text for the same size, and take the same sizes' {
     $isFunction = { $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] }
     $setup = [Management.Automation.Language.Parser]::ParseFile((Join-Path (Split-Path -Parent $scriptPath) 'agentspace-desktop-setup.ps1'), [ref]$null, [ref]$null)
-    foreach ($one in @(@($setup, 'ConvertTo-DesktopSize'), @($setup, 'Format-DesktopDcvLayout'), @($ast, 'Set-AgentspaceKeptLayout'))) {
+    foreach ($one in @(@($setup, 'ConvertTo-DesktopSize'), @($setup, 'Format-DesktopDcvLayout'), @($setup, 'Test-DesktopSizeRule'), @($ast, 'Set-AgentspaceKeptLayout'))) {
       $found = @($one[0].FindAll($isFunction, $true) | Where-Object { $_.Name -ceq $one[1] })
       Assert-WtEqual $found.Count 1 ('Definitions of ' + $one[1])
       . ([scriptblock]::Create($found[0].Extent.Text))
     }
     $table = @($ast.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$dcvSettings' })
     Assert-WtEqual $table.Count 1 'Settings'' tables'
-    foreach ($size in '640x480', '1280x720', '1720x1440', '1920x1080', '3840x2160', '4096x2160') {
+    $taken = @('640x480', '1280x720', '1720x1440', '1920x1080', '3840x2160', '4096x2160', '4096x1152')
+    foreach ($size in $taken + @('638x480', '640x478', '641x480', '640x481', '4098x2160', '4096x2162', '4096x1150', '4096x480')) {
       $dcvOwner = 'agent'
       . ([scriptblock]::Create($table[0].Extent.Text))
       function Get-AgentspaceHostKeptSize { return "$size`n" }
       Set-AgentspaceKeptLayout
       $mine = @($dcvSettings | Where-Object { $_[1] -ceq 'console-session-default-layout' })
-      Assert-WtEqual $mine[0][3] (Format-DesktopDcvLayout (ConvertTo-DesktopSize $size)) ('The layout for ' + $size)
+      $wanted = ConvertTo-DesktopSize $size
+      Assert-WtEqual (Test-DesktopSizeRule $wanted) ($taken -ccontains $size) ('Whether the desktop may have ' + $size)
+      if ($taken -cnotcontains $size) { $wanted = ConvertTo-DesktopSize '1920x1080' }
+      Assert-WtEqual $mine[0][3] (Format-DesktopDcvLayout $wanted) ('The layout for ' + $size)
     }
   }
   Test-WtDcvCase 'Text: The pin is the version''s own link, and the hash the page gives' {

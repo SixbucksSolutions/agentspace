@@ -790,11 +790,15 @@ function Test-AgentspaceSetting([string]$Key, [string]$Name, [string]$Kind, $Val
 }
 
 # Puts the size that a project keeps for the desktop, when it keeps one, in the layout that the settings above give.
-# A file of another shape counts as none here: agentspace-desktop-setup.ps1 -Check names that fault. The text MUST be
-# the one that script writes, or this one would find it wrong.
+# A file with anything but a size that a desktop MAY have counts as none here: agentspace-desktop-setup.ps1 -Check names
+# that fault. The rule and the text MUST be that script's (its Test-DesktopSizeRule): the server gives its screen this
+# layout at each start, and 4096 by 480 turned that screen off.
 function Set-AgentspaceKeptLayout {
     if ([string](Get-AgentspaceHostKeptSize) -cnotmatch '\A([1-9][0-9]{2,4})x([1-9][0-9]{2,4})\n\z') { return }
-    $layout = "[{'w':<$($Matches[1])>, 'h':<$($Matches[2])>, 'x':<0>, 'y':<0>}]"
+    $width = [int]$Matches[1]
+    $height = [int]$Matches[2]
+    if ($width % 2 -ne 0 -or $height % 2 -ne 0 -or $width -lt 640 -or $width -gt 4096 -or $height -lt 480 -or $height -gt 2160 -or $width * 9 -gt $height * 32) { return }
+    $layout = "[{'w':<$width>, 'h':<$height>, 'x':<0>, 'y':<0>}]"
     foreach ($setting in $dcvSettings) { if ($setting[1] -ceq 'console-session-default-layout') { $setting[3] = $layout } }
 }
 

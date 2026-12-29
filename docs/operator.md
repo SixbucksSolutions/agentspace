@@ -14559,7 +14559,7 @@ in the repository.
 | `session-management\automatic-console-session` | `owner` | `agent` | Whose session it is |
 | `display` | `target-fps` | 60 | A cap. With none the L4 was at 99% for the picture alone, and a viewer saw fewer frames, not more |
 | `display` | `enable-client-resize` | 0 | A viewer's window never changes the agents' screen |
-| `display` | `console-session-default-layout` | `[{'w':<1920>, 'h':<1080>, 'x':<0>, 'y':<0>}]` | One screen of 1920 by 1080 (P4), or of [the size that a project chose](#the-desktops-size), which `-Check` and `-Install` read from `desktop-size`; a file of another shape counts as none here. Without it, and the next, DCV turned Windows' basic display on beside the GPU's, at 800 by 600 |
+| `display` | `console-session-default-layout` | `[{'w':<1920>, 'h':<1080>, 'x':<0>, 'y':<0>}]` | One screen of 1920 by 1080 (P4), or of [the size that a project chose](#the-desktops-size), which `-Check` and `-Install` read from `desktop-size`; a file that holds no size a desktop can have counts as none here. Without it, and the next, DCV turned Windows' basic display on beside the GPU's, at 800 by 600 |
 | `display` | `max-num-heads` | 1 | Never a second screen |
 | `security` | `authentication` | `none` | No user name and no password (V1). It MUST be written last |
 
