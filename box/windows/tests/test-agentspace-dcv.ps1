@@ -5,7 +5,8 @@
 # written from docs/operator.md, "The desktop's viewer (DCV)" and "The tests' seams". Every case asserts the
 # exit code, the last line of stdout, which is the script's answer, and that no address was printed or logged.
 # The `-Fetch` cases, those of an install that takes what was fetched, and Windows Installer's 3 seconds are
-# E1.19-T01-S05's (#0650; D244 B5).
+# E1.19-T01-S05's (#0650; D244 B5), and those of the desktop's size a project chooses E1.19-T02-S02's (#0653):
+# the facts' keptSize is the text of the kept size's file, absent meaning no file.
 #
 # Terry's laptop has DCV's viewer and Tailscale installed, and no case MAY reach them, nor a service, a
 # registry setting, a task, a firewall rule, a listener or msiexec of the machine it runs on. So every run
@@ -277,6 +278,11 @@ function Remove-AgentspaceHostFirewallRule {
   return $n
 }
 function Get-AgentspaceHostDcvProcesses { return @(4000, 4001) }
+function Get-AgentspaceHostKeptSize {
+  $facts = Get-Content -LiteralPath (Join-Path $standFolder 'facts.json') -Raw | ConvertFrom-Json -AsHashtable
+  if ($facts.ContainsKey('keptSize')) { return [string]$facts.keptSize }
+  return $null
+}
 function Test-AgentspaceHostInstallerBusy { return [bool](Read-AgentspaceHostState).installer_busy }
 function Save-AgentspaceHostPackage([string]$Url, [string]$PackagePath) {
   [IO.File]::AppendAllText((Join-Path $standFolder 'downloads.txt'), $Url + "`n")
@@ -339,7 +345,7 @@ $msiexecCmd = Get-WtCmd 'msiexec' ("if not `"%~1`"==`"/x`" goto install`r`n" +
 # address. -Fresh is a host with no DCV, on which msiexec installs it, with the server Manual, stopped and
 # with no settings but the owner, as was seen live. The server is younger than NVIDIA's driver. $Tail is Tailscale's address, '' for one with none to give.
 function New-WtDcv {
-  param([switch]$Fresh, [switch]$Stopped, [switch]$NoTailscale, [string]$Tail = $tail, [string]$State = 'Running', [hashtable]$Change = @{}, [hashtable]$Settings = @{}, [AllowNull()][string]$Describe = $null, [string]$Version = "Amazon DCV 2026.0 (r26285)", [int]$MsiExit = 0, [switch]$NoState)
+  param([switch]$Fresh, [switch]$Stopped, [switch]$NoTailscale, [string]$Tail = $tail, [string]$State = 'Running', [hashtable]$Change = @{}, [hashtable]$Settings = @{}, [AllowNull()][string]$Describe = $null, [string]$Version = "Amazon DCV 2026.0 (r26285)", [int]$MsiExit = 0, [switch]$NoState, $Kept = $null)
   $dir = New-WtCase -TestHome $testHome
   $c = [pscustomobject]@{ Dir = $dir; State = Join-Path $dir 'state'; Dcv = New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'dcv'); FactsPath = Join-Path $dir 'facts.json'; Facts = $null }
   if (-not $NoState) { [void](New-WtFolder -TestHome $testHome -Path $c.State) }
@@ -389,6 +395,7 @@ function New-WtDcv {
     if ($Tail -ne '') { Write-WtText -TestHome $testHome -Path (Join-Path $dir 'ip.txt') -Text ($Tail + "`r`n") }
   }
   $c.Facts = [ordered]@{ dcv = (Join-Path $c.Dcv 'dcv.cmd'); tailscale = (Join-Path $dir 'tailscale.cmd'); netstat = (Join-Path $dir 'netstat.cmd'); msiexec = (Join-Path $dir 'msiexec.cmd'); host = (Join-Path $dir 'host.ps1'); sha256 = $script:WtPackageHash }
+  if ($null -ne $Kept) { $c.Facts['keptSize'] = [string]$Kept }
   Write-WtJson -TestHome $testHome -Path $c.FactsPath -Object $c.Facts
   return $c
 }
@@ -1105,6 +1112,42 @@ try {
     Assert-WtEqual (Get-WtActs $c) 'stop|end' 'The changes'
   }
 
+  # --- The desktop's size, as a project chooses it (#0653) -----------------------------------------------------------------------
+  Test-WtDcvCase 'Size [W-KEPT] [W-KEPT-CHECK] [W-KEPT-ABSENT]: With a kept size DCV''s layout is that one, for -Check and for -Install; without it, 1920 by 1080' {
+    $key = 'display\console-session-default-layout'
+    $changed = "DCV install: done; DCV runs and listens on $both; the server was restarted for changed settings, and no viewer was connected$there"
+    foreach ($row in @(@("1720x1440`n", '1720', '1440', '1920', '1080'), @($null, '1920', '1080', '1720', '1440'))) {
+      $want = "[{'w':<$($row[1])>, 'h':<$($row[2])>, 'x':<0>, 'y':<0>}]"
+      $other = "[{'w':<$($row[3])>, 'h':<$($row[4])>, 'x':<0>, 'y':<0>}]"
+      $c = New-WtDcv -Kept $row[0] -Settings @{ $key = @('String', $other) }
+      Assert-WtCheckFails $c 'the setting display/console-session-default-layout is not agentspace''s'
+      [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last $changed)
+      Assert-WtEqual (Get-WtActs $c) "stop|set $key|start" 'The changes, in order'
+      Assert-WtEqual ((Get-WtHostState $c).settings[$key] -join ' ') "String $want" 'The layout'
+      [void](Assert-WtDcvRun -Case $c -Argument '-Check' -Exit 0 -Last ($passed + $both))
+      $c = New-WtDcv -Kept $row[0] -Settings @{ $key = @('String', $want) }
+      [void](Assert-WtDcvRun -Case $c -Argument '-Check' -Exit 0 -Last ($passed + $both))
+      [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last "DCV install: done; DCV runs and listens on $both; $wasRunning$there")
+      Assert-WtEqual (Get-WtActs $c) '' 'Changes to a layout that is right'
+    }
+  }
+  Test-WtDcvCase 'Size [W-KEPT-FRESH]: A new install sets the layout to the kept size' {
+    $c = New-WtDcv -Fresh -Kept "3840x2160`n"
+    $r = Invoke-WtDcv -Case $c -Arguments @('-Install')
+    Assert-Wt ($r.ExitCode -eq 0) ('The install. ' + (Format-WtRun $r))
+    Assert-WtEqual ((Get-WtHostState $c).settings['display\console-session-default-layout'] -join ' ') "String [{'w':<3840>, 'h':<2160>, 'x':<0>, 'y':<0>}]" 'The layout'
+  }
+  Test-WtDcvCase 'Size [W-KEPT-SHAPE]: A file of another shape counts as 1920 by 1080' {
+    $key = 'display\console-session-default-layout'
+    foreach ($bad in @('', '1720x1440', "1720X1440`n", "1720x1440`r`n", "0720x1440`n", "123456x1440`n", "1720x1440`n`n")) {
+      [void](Assert-WtDcvRun -Case (New-WtDcv -Kept $bad) -Argument '-Check' -Exit 0 -Last ($passed + $both))
+    }
+    $c = New-WtDcv -Kept "1720X1440`n" -Settings @{ $key = @('String', "[{'w':<1720>, 'h':<1440>, 'x':<0>, 'y':<0>}]") }
+    $r = Invoke-WtDcv -Case $c -Arguments @('-Install')
+    Assert-Wt ($r.ExitCode -eq 0) ('The install. ' + (Format-WtRun $r))
+    Assert-WtEqual ((Get-WtHostState $c).settings[$key] -join ' ') ($settingRows[$key] -join ' ') 'The layout'
+  }
+
   # --- -Start ------------------------------------------------------------------------------------------------------------------------
   Test-WtDcvCase 'Start: A server that does not run is started where it should listen, with the addresses written first' {
     foreach ($stale in @($null, @('String', "['127.0.0.1:8443']"), @('String', "['0.0.0.0:8443']"))) {
@@ -1810,6 +1853,25 @@ try {
     }
   }
   $code = (@($ast.EndBlock.Extent.Text -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
+  Test-WtDcvCase 'Text [W-SAME]: Both scripts make the same layout text for the same size' {
+    $isFunction = { $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] }
+    $setup = [Management.Automation.Language.Parser]::ParseFile((Join-Path (Split-Path -Parent $scriptPath) 'agentspace-desktop-setup.ps1'), [ref]$null, [ref]$null)
+    foreach ($one in @(@($setup, 'ConvertTo-DesktopSize'), @($setup, 'Format-DesktopDcvLayout'), @($ast, 'Set-AgentspaceKeptLayout'))) {
+      $found = @($one[0].FindAll($isFunction, $true) | Where-Object { $_.Name -ceq $one[1] })
+      Assert-WtEqual $found.Count 1 ('Definitions of ' + $one[1])
+      . ([scriptblock]::Create($found[0].Extent.Text))
+    }
+    $table = @($ast.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$dcvSettings' })
+    Assert-WtEqual $table.Count 1 'Settings'' tables'
+    foreach ($size in '640x480', '1280x720', '1720x1440', '1920x1080', '3840x2160', '4096x2160') {
+      $dcvOwner = 'agent'
+      . ([scriptblock]::Create($table[0].Extent.Text))
+      function Get-AgentspaceHostKeptSize { return "$size`n" }
+      Set-AgentspaceKeptLayout
+      $mine = @($dcvSettings | Where-Object { $_[1] -ceq 'console-session-default-layout' })
+      Assert-WtEqual $mine[0][3] (Format-DesktopDcvLayout (ConvertTo-DesktopSize $size)) ('The layout for ' + $size)
+    }
+  }
   Test-WtDcvCase 'Text: The pin is the version''s own link, and the hash the page gives' {
     foreach ($text in @('$DcvVersion = ''2026.0''', '$DcvBuild = ''26285''', '$DcvSha256 = ''ad5872981048626af14049ac2961d2c9727bec8f6d525daa8798dafb798f144a''', '$packageSha256 = $DcvSha256')) { Assert-Wt $code.Contains($text) ('The script MUST hold ' + $text) }
   }

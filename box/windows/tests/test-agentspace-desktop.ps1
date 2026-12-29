@@ -3,7 +3,8 @@
 #
 # Tests box/windows/agentspace-desktop.ps1 (E1.15-T01-S05, #0548; D206 P3), written from docs/operator.md, "The
 # signed-in desktop" and "The tests' seams". The program runs a command on a GPU host's desktop from a session that
-# has none, and passes its input, output, errors and exit code through.
+# has none, and passes its input, output, errors and exit code through. Its `size` form (E1.19-T02-S02, #0653) runs
+# the setup that sits in the parent of the program's own folder, for which a copy of it is laid out with a stand-in.
 #
 # Seams (operator.md, The tests' seams): AGENTSPACE_DESKTOP_WORKER=child starts the worker as a process of the
 # client's, so the pipes, the bytes, the exit codes and the loss of a client are real; =none never starts one.
@@ -139,18 +140,18 @@ function Start-WtDeskProcess([Parameter(Mandatory)]$Case, [string[]]$List, [hash
 
 # Starts the program. -Command runs it by name from inside PowerShell.
 function Start-WtDesk {
-  param([Parameter(Mandatory)]$Case, [string[]]$Arguments = @(), [hashtable]$Extra = @{}, [string]$InPowerShell = '')
+  param([Parameter(Mandatory)]$Case, [string[]]$Arguments = @(), [hashtable]$Extra = @{}, [string]$InPowerShell = '', [string]$Script = '')
   # PowerShell's own telemetry can hold its start for a minute when the home is moved, so it is off for what runs here.
   $seam = @{ POWERSHELL_TELEMETRY_OPTOUT = '1'; AGENTSPACE_ALIVE_FILE = $Case.Alive; AGENTSPACE_TOUCH_SECONDS = $null; AGENTSPACE_DESKTOP_SIGNED_IN = 'yes'; AGENTSPACE_DESKTOP_WORKER = 'child'; PATH = ($testHome.GuardBin + ';' + $env:PATH) }
   foreach ($k in $Extra.Keys) { $seam[$k] = $Extra[$k] }
-  $list = if ($InPowerShell -ne '') { @('-Command', $InPowerShell) } else { @('-File', $scriptPath) + $Arguments }
+  $list = if ($InPowerShell -ne '') { @('-Command', $InPowerShell) } else { @('-File', $(if ($Script -ne '') { $Script } else { $scriptPath })) + $Arguments }
   return Start-WtDeskProcess $Case $list $seam
 }
 
 # Runs it to its end. The clock is the program's own, from its start to its exit.
 function Invoke-WtDesk {
-  param([Parameter(Mandatory)]$Case, [string[]]$Arguments = @(), [hashtable]$Extra = @{}, [string]$InPowerShell = '', [byte[]]$InputBytes = $null, [int]$TimeoutSeconds = 60, [switch]$ReadLate)
-  $p = Start-WtDesk -Case $Case -Arguments $Arguments -Extra $Extra -InPowerShell $InPowerShell
+  param([Parameter(Mandatory)]$Case, [string[]]$Arguments = @(), [hashtable]$Extra = @{}, [string]$InPowerShell = '', [byte[]]$InputBytes = $null, [int]$TimeoutSeconds = 60, [switch]$ReadLate, [string]$Script = '')
+  $p = Start-WtDesk -Case $Case -Arguments $Arguments -Extra $Extra -InPowerShell $InPowerShell -Script $Script
   $out = [IO.MemoryStream]::new()
   $err = [IO.MemoryStream]::new()
   $t2 = $p.StandardError.BaseStream.CopyToAsync($err)
@@ -186,6 +187,29 @@ function Get-WtCommandMode([string]$Place) {
   } finally { $p.StandardInput.Close(); if (-not $p.WaitForExit(20000)) { Stop-WtOwn @($p) } }
 }
 function Get-WtProbe([string[]]$Rest) { return @('--', $script:WtPwsh, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $probe) + $Rest }
+
+# The program laid out as an install has it: a copy of it in bin, and in bin's parent a stand-in for the setup, which
+# prints what it was given and exits with WT_SIZE_EXIT. A wrong one beside the copy shows a look in the wrong folder.
+# size.cmd is a program of that name, for `-- size`.
+function New-WtLay {
+  $dir = New-WtCase -TestHome $testHome
+  $bin = New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'bin')
+  $copy = Join-Path $bin 'agentspace-desktop.ps1'
+  Write-WtBytes -TestHome $testHome -Path $copy -Bytes (Read-WtBytes -Path $scriptPath)
+  $setup = @'
+$raw = [Environment]::GetCommandLineArgs()
+$at = [Array]::IndexOf($raw, '-File') + 2
+foreach ($a in @($raw | Select-Object -Skip $at)) { [Console]::Out.WriteLine("arg=[$a]") }
+[Console]::Error.WriteLine('From the setup')
+exit [int]$env:WT_SIZE_EXIT
+'@
+  Write-WtText -TestHome $testHome -Path (Join-Path $dir 'agentspace-desktop-setup.ps1') -Text $setup
+  Write-WtText -TestHome $testHome -Path (Join-Path $bin 'agentspace-desktop-setup.ps1') -Text "'The wrong folder'`nexit 9`n"
+  Write-WtText -TestHome $testHome -Path (Join-Path $bin 'size.cmd') -Text "@echo off`r`necho program [%*]`r`nexit /b 7`r`n"
+  return [pscustomobject]@{ Dir = $dir; Bin = $bin; Script = $copy; Path = ($bin + ';' + $testHome.GuardBin + ';' + $env:PATH) }
+}
+# What a run of the laid out program printed, as lines joined by |.
+function Get-WtSaid($Result) { return (@(Get-WtLines -Text $Result.Stdout) -join '|') }
 
 # The program's pipes on this machine, and those that came since a look. Nothing tells one run's from another's, so a
 # run of this file waits until no other one is on (below).
@@ -624,6 +648,94 @@ try {
     Assert-Wt ($r.Stdout.StartsWith('worker lines with the mark=0;')) $r.Stdout
     $hits = @(Get-ChildItem -LiteralPath $testHome.Root -Recurse -File -Force | Where-Object { -not (Test-ConformanceHomeLockFile -Path $_.FullName) -and (Read-WtText -Path $_.FullName).Contains($mark) })
     Assert-WtEqual $hits.Count 0 'Files that hold the mark'
+  }
+
+  # --- The size (#0653) ------------------------------------------------------------------------------------------------------------
+  Test-WtCase 'Size [D-SIZE] [D-SIZE-TO] [D-SIZE-EXIT] [D-SIZE-FOLDER] [D-SIZE-STAMP]: size and size <w>x<h> run the setup beside bin as a command on the desktop: its arguments, output, errors and exit code, and a stamp' {
+    $lay = New-WtLay
+    foreach ($place in 'yes', 'here') {
+      foreach ($row in @(@(@('size'), 'arg=[-Size]', 0), @(@('size'), 'arg=[-Size]', 1), @(@('size', '1720x1440'), 'arg=[-Size]|arg=[-To]|arg=[1720x1440]', 0), @(@('size', '640x480'), 'arg=[-Size]|arg=[-To]|arg=[640x480]', 1))) {
+        $c = New-WtDesk
+        $r = Invoke-WtDesk -Case $c -Script $lay.Script -Arguments $row[0] -Extra @{ AGENTSPACE_DESKTOP_SIGNED_IN = $place; WT_SIZE_EXIT = [string]$row[2]; PATH = $lay.Path }
+        $what = "'{0}' with '{1}'" -f ($row[0] -join ' '), $place
+        Assert-WtEqual (Get-WtSaid $r) $row[1] ("What the setup was given for {0}. stderr: {1}" -f $what, $r.Stderr)
+        Assert-WtEqual $r.Stderr.Trim() 'From the setup' 'stderr'
+        Assert-WtEqual $r.ExitCode $row[2] ("Exit code of {0}" -f $what)
+        Assert-Wt ((Get-WtDeskAlive $c) -gt $c.Old * 1000) 'The proof file MUST be stamped'
+      }
+    }
+  }
+  Test-WtCase 'Size [D-SIZE-NOBODY]: With nobody signed in size says what a command does: exit 1, one line that names -Check, and nothing run' {
+    $lay = New-WtLay
+    foreach ($words in @(@('size'), @('size', '1720x1440'))) {
+      $c = New-WtDesk
+      $r = Invoke-WtDesk -Case $c -Script $lay.Script -Arguments $words -Extra @{ AGENTSPACE_DESKTOP_SIGNED_IN = 'no'; PATH = $lay.Path }
+      Assert-WtEqual $r.ExitCode 1 'Exit code'
+      Assert-WtEqual $r.Stdout '' 'stdout'
+      Assert-Wt ($r.Stderr.Contains('Nobody is signed in') -and $r.Stderr.Contains('agentspace-desktop-setup.ps1 -Check')) $r.Stderr
+      Assert-WtEqual (Get-WtDeskAlive $c) ($c.Old * 1000) 'The proof file''s time'
+    }
+  }
+  Test-WtCase 'Size [D-SIZE-USAGE] [D-SIZE-SHAPE]: Every other shape of size is exit 2 with the usage, which names both forms, before the desktop is asked' {
+    $lay = New-WtLay
+    $shapes = @(@('size', '1720X1440'), @('size', '1720', 'x', '1440'), @('size', '1720 x 1440'), @('size', '1720'), @('size', 'x1440'), @('size', '1720x'), @('size', '1720x1440x60'), @('size', '1720x1440', 'now'), @('size', '-1720x1440'), @('size', ''), @('size', '--'))
+    foreach ($words in $shapes) {
+      $c = New-WtDesk
+      $r = Invoke-WtDesk -Case $c -Script $lay.Script -Arguments $words -Extra @{ AGENTSPACE_DESKTOP_SIGNED_IN = 'no'; PATH = $lay.Path }
+      $what = "'{0}'" -f ($words -join "' '")
+      Assert-WtEqual $r.ExitCode 2 ("Exit code of {0}: {1}{2}" -f $what, $r.Stdout, $r.Stderr)
+      Assert-WtEqual $r.Stdout '' 'stdout'
+      Assert-Wt ($r.Stderr.StartsWith('Usage: agentspace-desktop -- <command> [args...]')) ("stderr: {0}" -f $r.Stderr)
+      Assert-Wt ($r.Stderr -cmatch '\bsize\b') ("The usage MUST name the size form: {0}" -f $r.Stderr)
+      Assert-WtEqual (Get-WtDeskAlive $c) ($c.Old * 1000) 'The proof file''s time'
+    }
+  }
+  Test-WtCase 'Size [D-SIZE-PROGRAM]: -- size still runs a program of that name, with its arguments and its exit code' {
+    $lay = New-WtLay
+    foreach ($place in 'yes', 'here') {
+      foreach ($row in @(@(@('--', 'size'), 'program []'), @(@('--', 'size', '1720x1440'), 'program [1720x1440]'))) {
+        $r = Invoke-WtDesk -Case (New-WtDesk) -Script $lay.Script -Arguments $row[0] -Extra @{ AGENTSPACE_DESKTOP_SIGNED_IN = $place; PATH = $lay.Path }
+        Assert-WtEqual (Get-WtSaid $r) $row[1] ("What '{0}' ran with '{1}'. stderr: {2}" -f ($row[0] -join ' '), $place, $r.Stderr)
+        Assert-WtEqual $r.ExitCode 7 'Exit code'
+      }
+    }
+  }
+  Test-WtCase 'Size [D-SIZE-PS] [D-SIZE-PS-PROGRAM]: From inside PowerShell, by its path and by its name, size is the size form and -- size the program' {
+    $lay = New-WtLay
+    $given = 'arg=[-Size]|arg=[-To]|arg=[1720x1440]'
+    foreach ($call in @("& '$($lay.Script)'", 'agentspace-desktop')) {
+      $rows = @(
+        @("$call size", 'arg=[-Size]', 0), @("$call size 1720x1440", $given, 0), @("$call -- size", 'program []', 7), @("$call -- size 1720x1440", 'program [1720x1440]', 7),
+        @("$call '--' size", 'program []', 7), @("$call -- size; $call size", 'program []|arg=[-Size]', 0), @("$call size; $call -- size", 'arg=[-Size]|program []', 7))
+      foreach ($row in $rows) {
+        $r = Invoke-WtDesk -Case (New-WtDesk) -InPowerShell ($row[0] + '; exit $LASTEXITCODE') -Extra @{ WT_SIZE_EXIT = '0'; PATH = $lay.Path }
+        Assert-WtEqual (Get-WtSaid $r) $row[1] ("What {0} ran. stderr: {1}" -f $row[0], $r.Stderr)
+        Assert-WtEqual $r.ExitCode $row[2] ("Exit code of {0}" -f $row[0])
+      }
+      $r = Invoke-WtDesk -Case (New-WtDesk) -InPowerShell "$call size 1720X1440; exit `$LASTEXITCODE" -Extra @{ PATH = $lay.Path }
+      Assert-WtEqual $r.ExitCode 2 ("Exit code of a wrong shape: {0}{1}" -f $r.Stdout, $r.Stderr)
+      Assert-WtEqual $r.Stdout '' 'stdout'
+    }
+  }
+  $sizeBashName = 'Size [D-SIZE-BASH]: From Git Bash size is the size form and -- size the program, with the shim as it is'
+  if (Test-Path -LiteralPath $gitBash -PathType Leaf) {
+    Test-WtCase $sizeBashName {
+      $lay = New-WtLay
+      $shim = Join-Path $lay.Dir 'agentspace-desktop'
+      $shimSource = Read-WtText -Path (Join-Path (Split-Path -Parent $scriptPath) 'agentspace-desktop')
+      Write-WtText -TestHome $testHome -Path $shim -Text $shimSource.Replace($installed, "'" + $lay.Script.Replace('\', '/') + "'")
+      $run = Join-Path $lay.Dir 'run.sh'
+      $rows = @(@('size', 'arg=[-Size]', 0), @('size 1720x1440', 'arg=[-Size]|arg=[-To]|arg=[1720x1440]', 1), @('-- size', 'program []', 7), @('-- size 1720x1440', 'program [1720x1440]', 7), @('size 1720X1440', '', 2))
+      foreach ($row in $rows) {
+        # Git's own bash puts its folders first on PATH, so the lay's is put before them.
+        Write-WtText -TestHome $testHome -Path $run -Text ('PATH="$(/usr/bin/cygpath -u ''' + $lay.Bin + '''):$PATH"' + "`n'" + $shim.Replace('\', '/') + "' " + $row[0] + "`nexit `$?`n")
+        $r = Invoke-WtDesk -Case (New-WtDesk) -InPowerShell "& '$gitBash' '$run'; exit `$LASTEXITCODE" -Extra @{ MSYS2_ARG_CONV_EXCL = $null; WT_SIZE_EXIT = [string]$(if ($row[2] -eq 1) { 1 } else { 0 }); PATH = $lay.Path }
+        Assert-WtEqual (Get-WtSaid $r) $row[1] ("What '{0}' ran. stderr: {1}" -f $row[0], $r.Stderr)
+        Assert-WtEqual $r.ExitCode $row[2] ("Exit code of '{0}'" -f $row[0])
+      }
+    }
+  } else {
+    Write-ConformanceResult -Name $sizeBashName -Status SKIPPED -Reason 'Git Bash is not in its usual folder here, so the shim could not be run'
   }
 
   # --- Nobody there -------------------------------------------------------------------------------------------------------
