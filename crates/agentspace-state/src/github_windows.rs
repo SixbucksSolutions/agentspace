@@ -15,7 +15,11 @@
 //! - **A plaintext buffer the system allocated is zeroed and freed before a function returns**, and
 //!   the copy handed back zeroes itself when dropped.
 
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "DPAPI, a create that sets the rules and a console's mode are Windows' own calls"
+)]
+#![warn(unused_results)]
 
 use std::ffi::c_void;
 use std::fs::File;
@@ -54,7 +58,8 @@ impl Drop for LocalMem {
             // SAFETY: the pointer came from an API documented to return LocalAlloc memory, and it
             // is freed once, here.
             unsafe {
-                LocalFree(self.0);
+                // A descriptor that could not be freed is a few bytes until the program ends.
+                let _ = LocalFree(self.0);
             }
         }
     }
@@ -123,7 +128,8 @@ pub fn protect(plain: &[u8], entropy: &[u8]) -> Option<Vec<u8>> {
         None
     };
     // SAFETY: allocated by the call above, freed with `LocalFree` as documented, once.
-    unsafe { LocalFree(output.pbData.cast()) };
+    // A failure is left: the block holds only the encrypted bytes.
+    let _ = unsafe { LocalFree(output.pbData.cast()) };
     blob
 }
 
@@ -163,7 +169,8 @@ pub fn unprotect(blob: &[u8], entropy: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
         None
     };
     // SAFETY: allocated by the call above, freed with `LocalFree` as documented, once.
-    unsafe { LocalFree(output.pbData.cast()) };
+    // A failure is left: the block is zeroed already.
+    let _ = unsafe { LocalFree(output.pbData.cast()) };
     plain
 }
 
@@ -194,6 +201,10 @@ fn owner_only_descriptor(inherit: &str) -> io::Result<LocalMem> {
 /// and is not changed.
 pub fn create_owner_only_dir(path: &Path) -> io::Result<()> {
     let descriptor = owner_only_descriptor("OICI")?;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "SECURITY_ATTRIBUTES is 24 bytes"
+    )]
     let attributes = SECURITY_ATTRIBUTES {
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: descriptor.0,
@@ -214,6 +225,10 @@ pub fn create_owner_only_dir(path: &Path) -> io::Result<()> {
 /// with `ErrorKind::AlreadyExists`.
 pub fn create_owner_only_file(path: &Path) -> io::Result<File> {
     let descriptor = owner_only_descriptor("")?;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "SECURITY_ATTRIBUTES is 24 bytes"
+    )]
     let attributes = SECURITY_ATTRIBUTES {
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: descriptor.0,

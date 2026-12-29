@@ -208,6 +208,10 @@ fn text(o: &Map<String, Value>, key: &str) -> Option<String> {
     o.get(key)?.as_str().map(str::to_string)
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "Only a whole number of at most 2^53 - 1 is cast, which is checked first"
+)]
 fn integer(v: &Value) -> Option<i64> {
     if let Some(n) = v.as_i64() {
         return Some(n);

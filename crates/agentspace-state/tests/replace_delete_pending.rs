@@ -8,7 +8,10 @@
 //!
 //! Windows only. Only throwaway folders under the temp folder are touched.
 #![cfg(windows)]
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "A deletion that waits for a handle to close is made by a call of Windows alone"
+)]
 
 use std::fs::{self, File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
@@ -74,7 +77,10 @@ fn mark_for_deletion(path: &Path) -> File {
 struct ReadOnly(PathBuf);
 
 impl Drop for ReadOnly {
-    #[allow(clippy::permissions_set_readonly_false)]
+    #[expect(
+        clippy::permissions_set_readonly_false,
+        reason = "On Windows it lets nobody more in, and without it the folder would stay"
+    )]
     fn drop(&mut self) {
         if let Ok(meta) = fs::metadata(&self.0) {
             let mut perms = meta.permissions();

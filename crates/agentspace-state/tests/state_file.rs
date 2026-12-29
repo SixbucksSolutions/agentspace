@@ -569,7 +569,7 @@ fn ids(doc: &Value) -> Vec<String> {
 fn list_is_wrapped_in_leases_and_validates() {
     let f = list_fixture();
     let d = list_document(&f, None, &[], EXPIRES_UNIX - 1);
-    assert!(d.as_object().unwrap().len() == 1);
+    assert_eq!(d.as_object().unwrap().len(), 1);
     assert!(validate_output(OutputKind::LeaseList, &d), "{d}");
     let empty = list_document(&StateFile { leases: vec![] }, None, &[], 0);
     assert_eq!(empty, json!({"leases": []}));

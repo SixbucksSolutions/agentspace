@@ -12,18 +12,25 @@
 //! - **Off Windows nothing is stored and nothing is read**: a file that exists is
 //!   [`TailscaleFailure::Unsupported`].
 
+#![cfg_attr(
+    not(windows),
+    expect(
+        dead_code,
+        unused_imports,
+        reason = "What reads and writes the file is used on Windows alone, and tested on every system"
+    )
+)]
+
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use zeroize::Zeroizing;
 
-#[cfg_attr(not(windows), allow(unused_imports))]
 use crate::github::{hex_bytes, hex_of, members_of, missing, user_scoped};
 
 /// The file's `version`, compared as an integer.
 const VERSION: u64 = 0;
 /// The file's three members, each present exactly once, and no others.
-#[cfg_attr(not(windows), allow(dead_code))]
 const MEMBERS: [&str; 3] = ["version", "stored_at", "secret_dpapi_hex"];
 /// What every client's secret starts with.
 const SECRET_PREFIX: &str = "tskey-client-";
@@ -32,7 +39,6 @@ const ID_MAX: usize = 64;
 /// The greatest length of what follows the ID and its hyphen.
 const REST_MAX: usize = 128;
 /// The DPAPI entropy.
-#[cfg_attr(not(windows), allow(dead_code))]
 const ENTROPY: &[u8] = b"agentspace tailscale client";
 
 /// Why the Tailscale client could not be read, stored or removed. Its `Display` is one sentence in
@@ -141,7 +147,6 @@ pub fn tailscale_client_path(home: &Path) -> PathBuf {
 }
 
 /// The file's one line, then LF.
-#[cfg_attr(not(windows), allow(dead_code))]
 fn render(stored_at: i64, blob: &[u8]) -> String {
     format!(
         "{{\"version\":{VERSION},\"stored_at\":\"{}\",\"secret_dpapi_hex\":\"{}\"}}\n",
@@ -152,7 +157,6 @@ fn render(stored_at: i64, blob: &[u8]) -> String {
 
 /// What the file holds once read: when the client was stored, and its DPAPI blob. Strict, as the
 /// GitHub token's reader is. `None` is [`TailscaleFailure::NotValid`].
-#[cfg_attr(not(windows), allow(dead_code))]
 fn parse(bytes: &[u8]) -> Option<(i64, Vec<u8>)> {
     let members = members_of(bytes, &MEMBERS)?;
     let member = |name: &str| members.iter().find(|(n, _)| n == name).map(|(_, v)| v);
