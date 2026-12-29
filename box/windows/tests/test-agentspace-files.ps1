@@ -3027,7 +3027,7 @@ function Start-ScheduledTask {
       'W-LIMIT-STOPPROC, Stop-Process -Id' = @(($real + "`nStop-Process -Id 4242 -Force`n"), 'name Stop-Process')
       'W-LIMIT-ALIAS, its alias' = @(($real + "`nspps 4242`n"), 'an alias of Stop-Process, and spps is run')
       'W-LIMIT-NUMBER, a Kill by number' = @(($real + "`n[Diagnostics.Process]::GetProcessById(4242).Kill()`n"), 'name GetProcessById')
-      'W-LIMIT-GETPROC, Get-Process -Id and its Kill' = @(($real + "`n(Get-Process -Id 4242).Kill()`n"), 'called are: $process.Kill(), (Get-Process -Id 4242).Kill()')
+      'W-LIMIT-GETPROC, Get-Process -Id and its Kill' = @(($real + "`n(Get-Process -Id 4242).Kill()`n"), 'called are: $process.Kill(), $process.Kill(), (Get-Process -Id 4242).Kill()')
       'W-LIMIT-OTHER, $process another program' = @($real.Replace($kill, '$process = Get-Process -Id $PID; ' + $kill), '$process being [System.Diagnostics.Process]::Start($startInfo), Get-Process -Id $PID')
       'W-LIMIT-CIM, CIM''s Terminate' = @(($real + "`nGet-CimInstance Win32_Process -Filter 'ProcessId = 4242' | Invoke-CimMethod -MethodName Terminate`n"), 'name Terminate')
       'W-LIMIT-OPEN, a handle opened by number in the C#' = @($real.Replace('TerminateProcess(running.process, 1);', 'TerminateProcess(OpenProcess(1, false, program.ProcessId), 1);'), 'reach no program by its number, and names OpenProcess')
