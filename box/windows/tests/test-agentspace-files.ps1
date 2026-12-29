@@ -182,7 +182,7 @@ function Get-WtPs7Closure {
 
 # A release served on the loopback interface by this process, since PowerShell 7's download takes no file: URL and a
 # cut or a stalled answer needs a server. Mode `whole` sends the file; `short` announces all of it, sends half and
-# closes; `stall` sends half and holds the connection until Release, 180 seconds at most.
+# closes; `stall` sends half and holds the connection until Release, 180 seconds at most, and `pause` then sends the rest.
 $ps7ServerSource = @'
 using System;
 using System.Collections.Generic;
@@ -245,7 +245,8 @@ public sealed class WtReleaseServer : IDisposable {
           Send(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n");
           stream.Write(body, 0, mode == "whole" ? body.Length : body.Length / 2);
           stream.Flush();
-          if (mode == "stall") { Holding = true; release.Wait(180000); }
+          if (mode == "stall" || mode == "pause") { Holding = true; release.Wait(180000); }
+          if (mode == "pause") { stream.Write(body, body.Length / 2, body.Length - body.Length / 2); stream.Flush(); }
         }
         client.Client.Shutdown(SocketShutdown.Send);
       }
@@ -2665,6 +2666,7 @@ function Start-ScheduledTask {
     $run = $null
     try {
       $c.Server.Hold()
+      $c.Server.Mode = 'pause'
       $run = Start-WtPs7 -Case $c -Shell $script:WtPwsh -Mode 'update' -Sha256 $c.Sha -SessionKey $c.Key.Path
       Wait-WtPs7 -Run $run -What 'the download' -Until { $c.Server.Holding }
       $added = $ps7Foreign + @('\??\C:\agentspace-test-none\late.dll', '\??\C:\agentspace-test-none\new.dll')
