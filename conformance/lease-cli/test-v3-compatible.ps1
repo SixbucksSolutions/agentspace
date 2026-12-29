@@ -3,11 +3,11 @@
 #
 # A conformance check under D34 (E1.2-T03-S03, #0352): contract v3 keeps contract v2 (docs/lease-api.md, Versioning,
 # "What v3 keeps of v2", and Schemas; D138 R2 and R3, as the architect ruled R3 for #0352 at 11:00am Eastern,
-# 2026-12-05). Every document that a command line without `--resident`, `--gpu`, `--class`, `--label`, `--memory` or `--disk` prints, on
+# 2026-12-05). Every document that a command line without `--resident`, `--gpu`, `--class`, `--label`, `--for`, `--memory` or `--disk` prints, on
 # stdout or on stderr, and every `get` and `list` whose output holds no resident lease and none with a `gpu`, a `class`, a `label`, a
-# `memory_gib` or `disks`, validates against v2's schema in `schemas/v2/` as well as against v3's at the top of `schemas/`; and every
+# `for`, a `memory_gib` or `disks`, validates against v2's schema in `schemas/v2/` as well as against v3's at the top of `schemas/`; and every
 # document that holds a resident lease or one of those members, and every error that names the field `resident`, `gpu`, `class`,
-# `label`, `memory` or `disk`, validates against v3's and fails v2's. From v1.16's T02 (E1.16-T02-S01, #0608; D217 M4)
+# `label`, `for`, `memory` or `disk`, validates against v3's and fails v2's. From v1.16's T02 (E1.16-T02-S01, #0608; D217 M4)
 # the lease of a plan a size holds has `memory_gib` too, with neither flag given, so such a document fails v2's and passes
 # it once that member alone is taken out. It drives the lease CLI only as a separate process, through the
 # harness, in a throwaway home, with a stand-in provisioning run and a host registry the check seeds, as
@@ -34,6 +34,7 @@
 #   v1.15's class        The same for `class` (E1.15-T02-S12, #0574; D206 G4c), and class r's document (E1.15-T02-S18, #0594; D206 G4f).
 #   v1.15's label        The same for `label` (E1.15-T02-S15, #0586; D210 Y9).
 #   v1.16's memory       The same for `memory_gib`, `disks` and the fields `memory` and `disk` (E1.16-T01-S06, #0606; D217).
+#   v1.20's for          The same for `for` (E1.20-T00-S03, #0664; D248).
 #
 # A result at the end shows that every state, every error code and a resident lease in every state were seen, and that
 # enough documents were made, so a run that made too few cannot pass.
@@ -436,6 +437,36 @@ try {
         if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V3)) { $p.Add("The document does not validate against $($pair.V3), contract v3's schema") }
         foreach ($v in 'V2', 'V1', 'V0') {
           if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for label") }
+        }
+      }
+    } catch { $p.Add("It threw: $($_.Exception.Message)") }
+    Complete-V3Check -Name $name -Problems $p
+  }
+
+  # ===== Controls of #0664: what names or holds for passes v3's schema and fails v2's, v1's and v0's =====
+  foreach ($c in @(
+      @{ What = '--for given twice, a usage error for the field for'; A = @('--for', 'agentspace', '--for', 'agentspace'); Code = 'usage'; Kind = 'error'; Plant = $c1 }
+      @{ What = '--for a_b, an invalid_value for the field for'; A = @('--for', 'a_b'); Code = 'invalid_value'; Kind = 'error'; Plant = '(plants c1-v2-schemas-are-v3s, fr11-any-name-taken)' }
+      @{ What = '--for agentspace, a lease document that holds for'; A = @('--for', 'agentspace'); Code = ''; Kind = 'lease'; Plant = '(plants c1-v2-schemas-are-v3s, fr1-not-in-document)' }
+    )) {
+    $name = "lease-api.md#schemas: Control: create $($c.What), which only contract v3 has, validates against v3's schema and fails v2's, v1's and v0's $($c.Plant)"
+    $p = [System.Collections.Generic.List[string]]::new()
+    try {
+      $run = Invoke-V3Cli -Arguments (@('lease', 'create', '--project', 'v3c-nocap') + $c.A)
+      $pair = Get-V3Schemas $c.Kind
+      if ($c.Kind -ceq 'error') {
+        foreach ($x in (Get-ConformanceErrorProblems -Run $run -Code $c.Code -Field for)) { $p.Add($x) }
+        $text = [string]$run.Stderr
+      } else {
+        foreach ($x in (Get-ConformanceSuccessProblems -Run $run -Schema $pair.V3)) { $p.Add($x) }
+        $text = [string]$run.Stdout
+        if ($run.Json -isnot [hashtable] -or $run.Json['for'] -cne 'agentspace') { $p.Add('The document does not hold for agentspace') }
+      }
+      if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
+      else {
+        if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V3)) { $p.Add("The document does not validate against $($pair.V3), contract v3's schema") }
+        foreach ($v in 'V2', 'V1', 'V0') {
+          if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for for") }
         }
       }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }
