@@ -53,12 +53,8 @@ pub(crate) fn command_line(process: HANDLE) -> Option<String> {
         reason = "A UNICODE_STRING is 16 bytes long"
     )]
     let size = size.max(std::mem::size_of::<UNICODE_STRING>() as u32);
-    let mut buffer = vec![0u64; (size as usize).div_ceil(8) + 1];
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Windows gave the size, and a command line is at most 65,535 bytes"
-    )]
-    let length = (buffer.len() * 8) as u32;
+    let words = size.div_ceil(8) + 1;
+    let mut buffer = vec![0u64; words as usize];
     let mut written: u32 = 0;
     // SAFETY: the buffer is ours, aligned for a UNICODE_STRING, and its length is given.
     let status = unsafe {
@@ -66,7 +62,7 @@ pub(crate) fn command_line(process: HANDLE) -> Option<String> {
             process,
             ProcessCommandLineInformation,
             buffer.as_mut_ptr().cast(),
-            length,
+            words * 8,
             &mut written,
         )
     };

@@ -118,13 +118,7 @@ pub fn arguments(region: &str, instance_id: &str) -> Vec<String> {
 }
 
 /// Whether an argument holds only letters, digits, `-`, `.` and `=`, which nothing needs quoted.
-#[cfg_attr(
-    not(windows),
-    expect(
-        dead_code,
-        reason = "Only Windows asks it: elsewhere no argument is quoted"
-    )
-)]
+#[cfg(windows)]
 fn is_plain(argument: &str) -> bool {
     !argument.is_empty()
         && argument

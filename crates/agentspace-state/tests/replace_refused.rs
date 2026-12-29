@@ -39,22 +39,15 @@ fn refused_at_once(path: &Path) -> (WriteFailure, Vec<String>) {
 }
 
 #[test]
-#[expect(
-    clippy::permissions_set_readonly_false,
-    reason = "Only on Unix would it open the throwaway file to everybody, and for a moment"
-)]
 fn a_read_only_file_is_refused_at_once_with_windows_error_5() {
     let t = sandbox();
     let p = t.path().join("hosts.json");
     fs::write(&p, b"old").unwrap();
     let mut rules = fs::metadata(&p).unwrap().permissions();
     rules.set_readonly(true);
-    fs::set_permissions(&p, rules.clone()).unwrap();
-    let got = refused_at_once(&p);
-    rules.set_readonly(false);
     fs::set_permissions(&p, rules).unwrap();
     assert_eq!(
-        got,
+        refused_at_once(&p),
         (
             WriteFailure::CannotReplace(5),
             vec!["hosts.json".to_string()]

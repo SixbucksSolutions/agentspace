@@ -54,17 +54,11 @@ impl<'a> Arg<'a> {
         self.units.starts_with(&[MINUS, MINUS])
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "A unit is narrowed only once it is known to be below 128"
-    )]
     fn eq_ignore_case(&self, text: &str) -> bool {
         self.units.len() == text.len()
-            && self
-                .units
-                .iter()
-                .zip(text.bytes())
-                .all(|(&u, b)| u < 128 && (u as u8).eq_ignore_ascii_case(&b))
+            && self.units.iter().zip(text.bytes()).all(|(&u, b)| {
+                u8::try_from(u).is_ok_and(|u| u.is_ascii() && u.eq_ignore_ascii_case(&b))
+            })
     }
 
     /// `-h` or `--help`, in any case, and nothing else.
@@ -141,28 +135,17 @@ struct FlagArg {
 
 /// Reads an argument as a flag of the subcommand: `--` and the flag's name in ASCII letters, in any
 /// case, then optionally `=` and a value. Anything else is not a flag of it.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "A name with a unit of 128 or more is refused, and is so before the name is read"
-)]
 fn as_flag(arg: &Arg<'_>, sub: Sub) -> Option<FlagArg> {
     if !arg.starts_with_double_dash() {
         return None;
     }
     let rest = &arg.units[2..];
     let eq = rest.iter().position(|&u| u == EQUALS);
-    let name_units = &rest[..eq.unwrap_or(rest.len())];
-    if name_units.is_empty()
-        || !name_units
-            .iter()
-            .all(|&u| u < 128 && (u as u8).is_ascii_alphabetic())
-    {
-        return None;
-    }
-    let lower: String = name_units
+    let lower: String = rest[..eq.unwrap_or(rest.len())]
         .iter()
-        .map(|&u| char::from(u as u8).to_ascii_lowercase())
-        .collect();
+        .map(|&u| char::from_u32(u).filter(char::is_ascii_alphabetic))
+        .map(|letter| letter.map(|c| c.to_ascii_lowercase()))
+        .collect::<Option<_>>()?;
     let name = flags_of(sub).iter().find(|&&f| f == lower)?;
     Some(FlagArg {
         name,

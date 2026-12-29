@@ -18,13 +18,13 @@
 //! `host_required.rs` show on their own. **A case that tests a refusal MUST NOT apply it**: it uses
 //! `Rig::op_raw` or `Rig::run_raw`, or cli.rs's `run` and `assert_failure`, which run the line as
 //! given.
-#![allow(
-    dead_code,
-    reason = "A program whose lines all name their host, or none, never calls it"
-)]
 
 /// The line with `-Host swimcoach` at its end when the three conditions above hold, else as it
 /// was.
+#[allow(
+    dead_code,
+    reason = "A program whose lines all name their host, or none, never calls it"
+)]
 pub fn host_given_words(words: Vec<String>) -> Vec<String> {
     let valued = [
         "-GiB",

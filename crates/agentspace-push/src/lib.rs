@@ -264,7 +264,7 @@ pub struct GithubSeam<'a> {
     /// the host's project. Called at most once per push, whatever the host's platform.
     #[expect(
         clippy::type_complexity,
-        reason = "The pinned signature, written out whole (api.md for #0491), so no alias names it"
+        reason = "The signature of `agentspace_state::github_token`, written out whole and not behind an alias"
     )]
     pub read: &'a dyn Fn(&Path, &str) -> Result<Option<GithubToken>, StateFailure>,
     /// Now, as UTC Unix seconds, for G7's age.

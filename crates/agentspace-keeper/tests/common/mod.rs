@@ -570,7 +570,7 @@ pub struct Ran {
 /// starts nothing, and the world of a test of the real start is the built program (`Bin`).
 #[expect(
     clippy::too_many_arguments,
-    reason = "They are the fakes that a keeper is given, one for each thing it can reach"
+    reason = "A keeper's command line, variables, folder and program, and one fake for each thing it can reach"
 )]
 pub fn keeper_run(
     args: &[String],

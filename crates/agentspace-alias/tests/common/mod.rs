@@ -29,32 +29,7 @@ pub struct Scratch(pub PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        clear_readonly(&self.0);
         let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn clear_readonly(p: &Path) {
-    if let Ok(md) = fs::symlink_metadata(p) {
-        if md.file_type().is_symlink() {
-            return;
-        }
-        if md.permissions().readonly() && md.is_file() {
-            let mut perm = md.permissions();
-            #[expect(
-                clippy::permissions_set_readonly_false,
-                reason = "Windows deletes no read-only file, and clearing the mark there opens the file to nobody"
-            )]
-            perm.set_readonly(false);
-            let _ = fs::set_permissions(p, perm);
-        }
-        if md.is_dir()
-            && let Ok(rd) = fs::read_dir(p)
-        {
-            for e in rd.flatten() {
-                clear_readonly(&e.path());
-            }
-        }
     }
 }
 

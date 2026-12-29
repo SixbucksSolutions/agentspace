@@ -16,10 +16,6 @@
     dead_code,
     reason = "Each of the tests from the spec takes this whole file, and none makes use of every stand-in in it"
 )]
-#![expect(
-    unsafe_code,
-    reason = "It writes the credential with DPAPI and reads when a process began, and Windows has no safe call for either"
-)]
 
 use std::ffi::OsString;
 use std::fs;

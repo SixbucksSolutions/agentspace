@@ -17,10 +17,6 @@
     dead_code,
     reason = "One release test needs a chain of clients and the next one client, so none uses all of this"
 )]
-#![expect(
-    unsafe_code,
-    reason = "A client is held and ended by its handle, since its ID alone can come to name another"
-)]
 
 use std::collections::hash_map::RandomState;
 use std::fs;

@@ -14,7 +14,7 @@
 
 #![allow(
     dead_code,
-    reason = "The proxy, the read and the stand-in tests each use another part of this board"
+    reason = "The proxy's tests and the stand-in's own use only a part of this board"
 )]
 
 use agentspace_board::{BoardError, Epic, read_epic};

@@ -3,10 +3,6 @@
 //! steps and bounds are tested with a fake system in src/handshake.rs.
 
 #![cfg(windows)]
-#![expect(
-    unsafe_code,
-    reason = "The tests put processes in jobs of their own, which only Windows calls do"
-)]
 
 mod impl_support;
 

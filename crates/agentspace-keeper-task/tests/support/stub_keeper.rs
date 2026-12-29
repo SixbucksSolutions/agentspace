@@ -14,10 +14,6 @@
 //! - `var.<NAME>`: the value of each variable the tests name below, or `<unset>`.
 
 #![deny(unsafe_code)]
-#![expect(
-    clippy::use_debug,
-    reason = "The record holds the arguments with their quotes, so that a test sees where each ends"
-)]
 
 mod envdigest;
 
@@ -72,6 +68,10 @@ fn main() {
     };
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let mut record = String::new();
+    #[expect(
+        clippy::use_debug,
+        reason = "The record holds the arguments with their quotes, so that a test sees where each ends"
+    )]
     let _ = writeln!(record, "args={args:?}");
     let cwd = std::env::current_dir().map(|p| p.display().to_string());
     let _ = writeln!(record, "cwd={}", cwd.unwrap_or_default());

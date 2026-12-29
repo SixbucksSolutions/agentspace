@@ -15,7 +15,7 @@
 //! of anyone.
 #![allow(
     dead_code,
-    reason = "Most programs ask it one thing about one run of `ca`, and only its own test asks it all"
+    reason = "Its own test calls neither `settle` nor `mask_process_names`"
 )]
 
 /// `ca`'s refusal from an elevated process, exactly as the operator prints it. agentspace-ca's

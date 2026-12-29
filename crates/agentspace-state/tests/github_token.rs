@@ -19,10 +19,6 @@
 //! **Plants.** A case that MUST fail under a plant of docs/conformance.md ("v1.10-T01-S04's cases
 //! and plants") carries the plant's id, `gt1` to `gt11`, at the start of its name. A case no plant
 //! reaches carries none.
-#![allow(
-    dead_code,
-    reason = "Its last section is built on Windows alone, and some helpers are for that section"
-)]
 
 /// This file's `assert_eq!`, in place of the standard one, which prints both values on a mismatch:
 /// an output, a path or a made-up token would then reach a run's log under a plant. This one

@@ -20,10 +20,6 @@
     dead_code,
     reason = "Every test program that takes the rig has all its stand-ins, and starts those of its own command"
 )]
-#![expect(
-    unsafe_code,
-    reason = "It writes a credential with DPAPI, as localswim does, and Windows has no safe call for that"
-)]
 
 #[path = "ca_verdict.rs"]
 pub mod ca_verdict;

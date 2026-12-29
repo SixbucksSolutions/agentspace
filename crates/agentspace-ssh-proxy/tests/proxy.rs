@@ -131,16 +131,6 @@ impl Sandbox {
 
 impl Drop for Sandbox {
     fn drop(&mut self) {
-        // A test may have made the registry read-only.
-        if let Ok(meta) = fs::metadata(self.hosts_path()) {
-            let mut perms = meta.permissions();
-            #[expect(
-                clippy::permissions_set_readonly_false,
-                reason = "Clippy warns of Unix, where this opens a file to everybody. Here it clears the read-only mark of a throwaway file on Windows"
-            )]
-            perms.set_readonly(false);
-            let _ = fs::set_permissions(self.hosts_path(), perms);
-        }
         let _ = fs::remove_dir_all(&self.root);
     }
 }

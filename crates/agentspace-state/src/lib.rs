@@ -210,7 +210,7 @@ fn text(o: &Map<String, Value>, key: &str) -> Option<String> {
 
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "Only a whole number of at most 2^53 - 1 is cast, which is checked first"
+    reason = "The cast stops at the ends of an i64, and only a whole number of at most 2^53 - 1 is given back"
 )]
 fn integer(v: &Value) -> Option<i64> {
     if let Some(n) = v.as_i64() {

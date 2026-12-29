@@ -15,10 +15,6 @@
 //! **Isolation.** The warm start gets a cleared environment plus the variables its caller names,
 //! which MUST be the test's throwaway `USERPROFILE`, `HOME`, `TEMP`, `TMP` and `SystemRoot`, as
 //! its timed runs get them. Its streams are null, so nothing it says is shown.
-#![allow(
-    dead_code,
-    reason = "A program that never has the operator started through the rig does not call it"
-)]
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -32,6 +28,10 @@ const WARM_LIMIT: Duration = Duration::from_secs(60);
 /// Runs `program --help` once from the program's own folder, with a cleared environment plus
 /// `env`, and waits for it to exit (or ends it after [`WARM_LIMIT`]). Its output and exit code
 /// are ignored.
+#[allow(
+    dead_code,
+    reason = "A program that never has the operator started through the rig does not call it"
+)]
 pub fn warm(program: &Path, env: &[(&str, &OsStr)]) {
     let mut c = Command::new(program);
     c.arg("--help")

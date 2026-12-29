@@ -184,14 +184,10 @@ fn write_alias(
     })
 }
 
-#[expect(
-    clippy::mixed_attributes_style,
-    reason = "The `cfg` for Windows stands inside, below the comment that says why"
-)]
+// The tests start the machine's own `ssh-keygen.exe` against a throwaway CA.
+#[cfg(windows)]
 #[cfg(test)]
 mod tests {
-    // The tests start the machine's own `ssh-keygen.exe` against a throwaway CA.
-    #![cfg(windows)]
     use super::*;
     use crate::tests::{Scratch, ctx_in};
     use agentspace_box::SystemClock;

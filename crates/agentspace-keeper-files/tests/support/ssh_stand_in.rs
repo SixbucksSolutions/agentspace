@@ -21,10 +21,6 @@
 //!   most, so that nothing outlives a test that was killed.
 
 #![forbid(unsafe_code)]
-#![expect(
-    clippy::exit,
-    reason = "It is a program of the tests, and its watching thread has to end the whole of it"
-)]
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -43,6 +39,10 @@ fn note(dir: &Path, name: &str) -> std::io::Result<()> {
 }
 
 /// Waits until the test's folder is gone or this process's time is up, and ends the process.
+#[expect(
+    clippy::exit,
+    reason = "It is a program of the tests, and its watching thread has to end the whole of it"
+)]
 fn wait_and_end(dir: &Path, since: Instant) -> ! {
     while dir.is_dir() && since.elapsed() < LIFETIME {
         sleep(Duration::from_millis(100));

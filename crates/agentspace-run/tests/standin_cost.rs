@@ -10,10 +10,6 @@
 //! - **The stand-in MUST still see what it exists to see:** a line on its stdin, and a variable
 //!   whose name ends `_POSIX_FD_STATE`. A check that "nothing leaked" passes vacuously otherwise.
 #![cfg(windows)]
-#![expect(
-    unsafe_code,
-    reason = "It counts the processes of a job object, which only an unsafe call makes and reads"
-)]
 
 mod common;
 

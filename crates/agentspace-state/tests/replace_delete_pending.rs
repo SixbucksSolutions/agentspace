@@ -8,10 +8,6 @@
 //!
 //! Windows only. Only throwaway folders under the temp folder are touched.
 #![cfg(windows)]
-#![expect(
-    unsafe_code,
-    reason = "A deletion that waits for a handle to close is made by a call of Windows alone"
-)]
 
 use std::fs::{self, File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
@@ -72,24 +68,6 @@ fn mark_for_deletion(path: &Path) -> File {
     file
 }
 
-/// Clears the read-only attribute when dropped, so that the folder can be removed after a failed
-/// assertion as well.
-struct ReadOnly(PathBuf);
-
-impl Drop for ReadOnly {
-    #[expect(
-        clippy::permissions_set_readonly_false,
-        reason = "On Windows it lets nobody more in, and without it the folder would stay"
-    )]
-    fn drop(&mut self) {
-        if let Ok(meta) = fs::metadata(&self.0) {
-            let mut perms = meta.permissions();
-            perms.set_readonly(false);
-            let _ = fs::set_permissions(&self.0, perms);
-        }
-    }
-}
-
 #[test]
 fn a_write_waits_out_a_target_another_handle_is_deleting() {
     let t = sandbox();
@@ -133,7 +111,6 @@ fn a_write_onto_a_read_only_target_fails_at_once() {
     let t = sandbox();
     let p = target(&t);
     fs::write(&p, b"old").unwrap();
-    let _clear = ReadOnly(p.clone());
     let mut perms = fs::metadata(&p).unwrap().permissions();
     perms.set_readonly(true);
     fs::set_permissions(&p, perms).unwrap();

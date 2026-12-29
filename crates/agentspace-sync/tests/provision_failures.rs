@@ -605,23 +605,6 @@ fn an_aws_cli_error_written_on_stdout_alone_reaches_the_log_line_too() {
 
 // ---------------------------------------------------------------- Step 8's registry write
 
-/// Clears the read-only mark the stand-in set, so the throwaway rig can be removed.
-struct Writable(std::path::PathBuf);
-
-impl Drop for Writable {
-    fn drop(&mut self) {
-        if let Ok(meta) = std::fs::metadata(&self.0) {
-            let mut perms = meta.permissions();
-            #[expect(
-                clippy::permissions_set_readonly_false,
-                reason = "Clippy warns of Unix, where this opens a file to everybody. Here it clears the read-only mark of a throwaway file on Windows"
-            )]
-            perms.set_readonly(false);
-            let _ = std::fs::set_permissions(&self.0, perms);
-        }
-    }
-}
-
 #[test]
 fn a_registry_write_that_fails_at_step_8_logs_record_failed_and_leaves_the_record_creating() {
     // The set-up's ssh, the run's last program, makes hosts.json read-only, so step 8's replace
@@ -631,7 +614,6 @@ fn a_registry_write_that_fails_at_step_8_logs_record_failed_and_leaves_the_recor
         rig.readonly_at("ssh", 1, "", &rig.hosts_json_path());
     });
     rig.run(|rig| {
-        let _writable = Writable(rig.hosts_json_path());
         let say = rig.say();
         let f = rig.failure(rig.do_provision(&say, PROJECT), "provision");
         let want = format!("agentspace: Cannot write {}.", rig.hosts_json_path().display());

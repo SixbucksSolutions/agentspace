@@ -49,10 +49,7 @@ const CORE: &str = "11S04TESTMARKER";
 const ARGUMENT_REFUSAL: &str = "agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it from stdin.";
 const NO_TOKEN: &str = "agentspace: No token was given on stdin. Nothing was stored.";
 const BAD_SHAPE: &str = "agentspace: That is not a fine-grained GitHub token, which starts with github_pat_ and holds only letters, digits and underscores. Nothing was stored.";
-#[cfg_attr(
-    windows,
-    expect(dead_code, reason = "The words of a refusal that Windows never gives")
-)]
+#[cfg(not(windows))]
 const WINDOWS_ONLY: &str =
     "agentspace: GitHub tokens are kept only on Windows. Nothing was stored.";
 
