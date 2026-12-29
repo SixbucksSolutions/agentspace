@@ -340,7 +340,7 @@ const ENDING: Duration = Duration::from_secs(3);
 /// The tree is found from the ssh's process ID, afresh, each time round: a process the ssh's tree
 /// starts while it is being stopped is found by the next sweep, and the last sweeps run after the
 /// ssh has been terminated, with its handle still open so that its ID is still its own.
-#[must_use]
+#[must_use = "`false` is a process that may still run, which has to be told or waited for"]
 pub fn terminate_tree(child: &mut Child) -> bool {
     let root = child.as_raw_handle() as HANDLE;
     let mut tree = Tree {
@@ -377,6 +377,7 @@ pub fn terminate_tree(child: &mut Child) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader};
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     use windows_sys::Win32::Security::{
@@ -395,13 +396,15 @@ mod tests {
     const PARENT: &str = "AGENTSPACE_PUSH_TEST_PARENT";
 
     /// This test program again, running [`a_parent_of_a_ping`] alone: it starts a `ping.exe` and waits for it.
+    /// Its standard output is the ping's too, for [`ping_of`].
     fn family() -> Child {
         Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "platform::tests::a_parent_of_a_ping"])
+            .args(["--nocapture"])
             .env(PARENT, "1")
             .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .unwrap()
@@ -418,15 +421,20 @@ mod tests {
             .args(["-n", "60", "127.0.0.1"])
             .creation_flags(DETACHED_PROCESS)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
             .unwrap();
     }
 
     /// The ping that `parent` starts, opened with `access` besides what tells it from any other process
-    /// with that parent's ID: its program, and a start no earlier than its parent's.
-    fn ping_of(parent: &Child, access: u32) -> Held {
+    /// with that parent's ID: its program, and a start no earlier than its parent's. It has answered once
+    /// by then: Windows ends a program whose parent is ended while it still starts (0xC000010A).
+    fn ping_of(parent: &mut Child, access: u32) -> Held {
+        let said = BufReader::new(parent.stdout.as_mut().expect("Its output"));
+        let answered = said
+            .lines()
+            .any(|line| line.is_ok_and(|line| line.contains("127.0.0.1") && line.contains('=')));
+        assert!(answered, "The ping ended with no answer");
         let born = created_at(parent.as_raw_handle() as HANDLE).expect("The parent's start");
         let until = Instant::now() + Duration::from_secs(20);
         loop {
@@ -493,7 +501,7 @@ mod tests {
     #[test]
     fn a_tree_that_ends_whole_is_said_to_have_ended() {
         let mut parent = family();
-        let ping = ping_of(&parent, PROCESS_SYNCHRONIZE);
+        let ping = ping_of(&mut parent, PROCESS_SYNCHRONIZE);
         assert!(terminate_tree(&mut parent));
         assert!(has_ended(&ping, 5000));
     }
@@ -503,7 +511,7 @@ mod tests {
         let mut parent = family();
         // Opened before nobody may, so that the test can end it.
         let access = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | WRITE_DAC;
-        let ping = ping_of(&parent, access);
+        let ping = ping_of(&mut parent, access);
         shut(&ping);
         let all = terminate_tree(&mut parent);
         let runs = !has_ended(&ping, 0);

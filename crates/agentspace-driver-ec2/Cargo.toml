@@ -41,7 +41,7 @@ agentspace-push = { path = "../agentspace-push" }
 [dev-dependencies]
 # For the integration tests: throwaway folders, at the version agentspace-credential and
 # agentspace-state already use.
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }
 # For the integration tests: the operator's `ca`, run in process to make each throwaway CA
 # (architect, 2026-11-20, for E0.06-T06-S01).
 agentspace-operator-api = { path = "../agentspace-operator-api" }
@@ -50,4 +50,4 @@ agentspace-ca = { path = "../agentspace-ca" }
 # the host registry and its locks to seed and to hold, and the lease state file's JSON to read back.
 agentspace-detach = { path = "../agentspace-detach" }
 agentspace-hosts = { path = "../agentspace-hosts" }
-serde_json = { version = "=1.0.154", default-features = false, features = ["std", "preserve_order"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std", "preserve_order"] }

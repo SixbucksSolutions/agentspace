@@ -50,7 +50,7 @@ fn mark_for_deletion(path: &Path) -> File {
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
         .open(path)
         .expect("A handle with DELETE access opens");
-    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    let info = FILE_DISPOSITION_INFO { DeleteFile: 1 };
     // SAFETY: the handle is open for the whole call, and `info` is a FILE_DISPOSITION_INFO of the
     // size the call is given.
     let done = unsafe {

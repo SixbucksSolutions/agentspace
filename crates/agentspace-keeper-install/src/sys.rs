@@ -29,7 +29,7 @@ pub fn current_user() -> Result<String, String> {
         // call writes at most `size` values and sets `size` to the count written (without the
         // terminator), or to the count needed when it fails with ERROR_MORE_DATA.
         let ok = unsafe { GetUserNameExW(NameSamCompatible, buffer.as_mut_ptr(), &mut size) };
-        if ok {
+        if ok != 0 {
             buffer.truncate(size as usize);
             return String::from_utf16(&buffer)
                 .map_err(|_| "The current user's name is not valid text.".to_string());

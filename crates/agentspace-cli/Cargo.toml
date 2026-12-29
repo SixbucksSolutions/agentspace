@@ -41,24 +41,24 @@ agentspace-state = { path = "../agentspace-state" }
 agentspace-values = { path = "../agentspace-values" }
 # The OS's random source, for a new lease ID (the architect's conditions on the seam, 2026-11-19).
 # The version already in Cargo.lock.
-getrandom = { version = "=0.3.4", default-features = false }
+getrandom = { version = "=0.4.4", default-features = false }
 # The lock holds itoa at 1.0.18, because 1.0.19 (2026-11-09) is under two weeks old at 2026-11-19,
 # so a re-lock MUST keep it.
-serde_json = { version = "=1.0.154", default-features = false, features = ["std", "preserve_order"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std", "preserve_order"] }
 
 # Whether an open plan file is a file on a disk, never a device or a pipe (lease-api.md, Plan, pin
 # P7), and whether the program is at a console (lease-api.md, `agentspace project create`). The version
 # and features the other crates already use.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console"] }
+windows-sys = { version = "=0.101.0", default-features = false, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console"] }
 
 [dev-dependencies]
 # Throwaway folders under the temp folder for the commands' unit tests; the version the other
 # crates already use.
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }
 # The integration tests' own check of a printed document against its schema; the version and
 # features agentspace-state uses, so no reference is ever fetched.
-jsonschema = { version = "=0.60.2", default-features = false }
+jsonschema = { version = "=0.67.0", default-features = false }
 # For tests/pending_binary.rs (E0.07-T03-S01, the test author's): the operator's `ca`, run in
 # process to make a throwaway CA, as the EC2 driver's integration tests do. The operator API it
 # also uses is a dependency above.
@@ -70,4 +70,4 @@ agentspace-detach = { path = "../agentspace-detach" }
 # For tests/lease_board.rs (E0.11-T03-S01, the test author's): a stand-in `bot.json`'s DPAPI blob,
 # made with `CryptProtectData`. The version and features the other crates already use.
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+windows-sys = { version = "=0.101.0", default-features = false, features = ["Win32_Foundation", "Win32_Security_Cryptography"] }

@@ -22,7 +22,7 @@ fn is_blank(c: char) -> bool {
 /// `"`; backslashes before anything else are literal. Quotes that follow one another directly are
 /// read as one run, by a count (keeper.md, The holder command, rule 1). An empty line gives no
 /// tokens; a line that starts with a blank gives an empty program, as `CommandLineToArgvW` does.
-#[must_use]
+#[must_use = "It only reads, so a call whose answer is dropped does nothing"]
 pub fn split_command_line(line: &str) -> Vec<String> {
     let chars: Vec<char> = line.chars().collect();
     let n = chars.len();
@@ -109,7 +109,7 @@ pub fn split_command_line(line: &str) -> Vec<String> {
 /// `args` is the whole token vector, with the program as `args[0]`, which is skipped. Returns `None`
 /// for a line with no destination or no host (driver.md, An ssh client's destination, rules 1 to 6).
 /// The host is the destination's host alone: `ubuntu@<a>` and `ssh://ubuntu@<a>:22` give `<a>`.
-#[must_use]
+#[must_use = "It only reads, so a call whose answer is dropped does nothing"]
 pub fn ssh_destination(args: &[String]) -> Option<String> {
     let mut i = 1;
     let destination: &str = loop {
@@ -184,7 +184,7 @@ fn host_of(destination: &str) -> Option<String> {
 ///
 /// `args` is the whole token vector, with the program as `args[0]`. Returns `None` when no token or
 /// more than one follows the program.
-#[must_use]
+#[must_use = "It only reads, so a call whose answer is dropped does nothing"]
 pub fn proxy_alias(args: &[String]) -> Option<String> {
     if args.len() == 2 {
         Some(args[1].clone())
@@ -194,7 +194,7 @@ pub fn proxy_alias(args: &[String]) -> Option<String> {
 }
 
 /// Whether `found` is `alias`, compared whole and without regard to ASCII case.
-#[must_use]
+#[must_use = "It only reads, so a call whose answer is dropped does nothing"]
 pub fn is_alias(found: &str, alias: &str) -> bool {
     found.eq_ignore_ascii_case(alias)
 }

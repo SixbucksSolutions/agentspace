@@ -12,8 +12,8 @@ edition = "2024"
 # exemption in the code MUST be `#[expect(<rule>, reason = "<why it is right here>")]` on the smallest thing that
 # holds it, or `#[allow(...)]`, with its reason too, where a target or a test program does not meet the rule.
 #
-# The compiler's rules that are off until somebody names them, as 1.99.0 has them, in the order of its own list.
-# Eight more are for its nightly alone.
+# The compiler's rules that are off until somebody names them, as 1.101.0 has them, in the order of its own list.
+# Nine more are for its nightly alone.
 [workspace.lints.rust]
 absolute_paths_not_starting_with_crate = "warn"
 ambiguous_negative_literals = "warn"

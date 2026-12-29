@@ -26,8 +26,8 @@ agentspace-launch = { path = "../agentspace-launch" }
 # workspace's other crates use it), and Task Scheduler's COM API (windows, the one exact pin every
 # v0.06-T02 story uses).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security_Authentication_Identity", "Win32_System_SystemInformation", "Win32_System_Time"] }
-windows = { version = "=0.62.2", default-features = false, features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_TaskScheduler", "Win32_System_Variant"] }
+windows-sys = { version = "=0.101.0", default-features = false, features = ["Win32_Foundation", "Win32_Security_Authentication_Identity", "Win32_System_SystemInformation", "Win32_System_Time"] }
+windows = { version = "=0.101.0", default-features = false, features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_TaskScheduler", "Win32_System_Variant"] }
 
 # The test author and the implementer both add lines here; re-read before editing.
 [dev-dependencies]

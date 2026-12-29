@@ -930,3 +930,26 @@ fn error_messages_hold_no_key_material_and_no_path() {
         }
     }
 }
+
+/// A certificate's bytes under a key's name (`ssh-ed25519`) read as a key of the same algorithm (ssh-key 0.7
+/// on; #0673), and MUST NOT be signed as one: a damaged `.pub` would otherwise cost the lease its good
+/// certificate at the next renewal.
+#[test]
+fn a_certificate_under_a_keys_name_is_not_signed() {
+    let (ca, lease) = (ok(new_lease_key(ID)), ok(new_lease_key(ID)));
+    let sign = |public: &str| {
+        sign_certificate(
+            ca.private_openssh.as_bytes(),
+            public.as_bytes(),
+            ID,
+            "someone",
+            ISSUE,
+            3600,
+        )
+    };
+    let certificate = ok(sign(&lease.public_line));
+    let damaged = format!("ssh-ed25519 {} a comment", words(&certificate)[1]);
+    let _ = err(sign(&damaged));
+    // Nor under its own name, as before.
+    let _ = err(sign(&certificate));
+}

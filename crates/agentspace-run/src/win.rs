@@ -3,7 +3,7 @@
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! **Every program this crate starts MUST be started while a
-//! [`NoErrorBoxes`](crate::win::NoErrorBoxes) lives on the starting thread** (#0191; the
+//! [`NoErrorBoxes`] lives on the starting thread** (#0191; the
 //! architect's ruling for E0.10-T02-S04, option B). `CreateProcessW`, handed a file named `.exe`
 //! that holds no PE image, takes it for an MS-DOS or 16-bit program, which 64-bit Windows cannot
 //! run. On a thread whose error mode lacks `SEM_FAILCRITICALERRORS`, Windows then puts a modal
@@ -13,7 +13,7 @@
 //!
 //! **Every program this crate starts MUST have Windows' execution-speed power throttling turned off
 //! right after its start, before the caller waits for it** (D161 P1;
-//! [`unthrottle`](crate::win::unthrottle)). A process tree that no foreground app owns, such as the
+//! [`unthrottle`]). A process tree that no foreground app owns, such as the
 //! detached provisioning run that WMI's `Win32_Process.Create` makes, runs throttled: `aws
 //! --version` took 1.71 to 2.02 s there against 0.38 to 0.43 s by hand, and 0.36 to 0.51 s with
 //! throttling turned off on the child. The state is not inherited, so each process is set on its

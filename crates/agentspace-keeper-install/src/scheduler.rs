@@ -1,4 +1,4 @@
-//! The real [`TaskStore`]: Task Scheduler's COM API, through `windows = "=0.62.2"` (ITaskService,
+//! The real [`TaskStore`]: Task Scheduler's COM API, through the `windows` crate (ITaskService,
 //! registering in the root folder with TASK_CREATE_OR_UPDATE). This module and [`crate::sys`] are
 //! the only ones that use `unsafe`.
 //!
@@ -300,7 +300,9 @@ macro_rules! read_text {
         let mut text = BSTR::default();
         // Used only inside the `unsafe` block of a caller that holds live COM objects: a getter
         // that writes a BSTR into a local.
-        $object.$getter(&mut text).map(|()| text.to_string())
+        $object
+            .$getter(&mut text)
+            .map(|()| String::from_utf16_lossy(&text))
     }};
 }
 

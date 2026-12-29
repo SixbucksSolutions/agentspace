@@ -53,7 +53,7 @@ impl Walk {
 /// `<k>`. So `<k>` holds only the clients still left when the second walk is done, or, when the
 /// second walk could not read the list, those the first walk could not end. `<e>` is the Windows
 /// error of the first walk that could not read the list.
-#[must_use]
+#[must_use = "It only reads, so a call whose answer is dropped does nothing"]
 pub fn release_text(first: &Result<usize>, second: &Result<usize>) -> String {
     let first = Walk::of(first);
     let second = Walk::of(second);

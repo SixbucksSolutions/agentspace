@@ -68,17 +68,14 @@ fn is_runnable_file(path: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
     };
-    if !meta.is_file() {
-        return false;
-    }
     #[cfg(unix)]
-    {
+    let has_execute_bit = {
         use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o111 == 0 {
-            return false;
-        }
-    }
-    true
+        meta.permissions().mode() & 0o111 != 0
+    };
+    #[cfg(not(unix))]
+    let has_execute_bit = true;
+    meta.is_file() && has_execute_bit
 }
 
 /// FB-14's build, made from `cmd` (a [`Command`] for `go`), for `target`'s `GOOS` and `GOARCH`: its

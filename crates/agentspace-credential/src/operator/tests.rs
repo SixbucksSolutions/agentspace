@@ -88,7 +88,7 @@ fn ensure_makes_the_key_once_with_its_folders_rules_and_comment() {
     let private = fs::read(dir.join(KEY_FILE)).unwrap();
     check_unencrypted(&private).unwrap();
     let key = PrivateKey::from_openssh(&private).unwrap();
-    assert_eq!(key.comment(), "agentspace host swimcoach");
+    assert_eq!(key.comment().as_str().unwrap(), "agentspace host swimcoach");
     let public = fs::read_to_string(dir.join(PUB_FILE)).unwrap();
     assert!(public.ends_with("agentspace host swimcoach\n"));
     assert!(!public.contains('\r'));
@@ -662,7 +662,10 @@ fn a_windows_hosts_key_and_certificate_carry_its_host_name_and_principal() {
     assert_eq!(files_of(&dir), ["id_ed25519", "id_ed25519.pub"]);
     assert!(platform::verify_private_key(&dir.join(KEY_FILE)));
     let key = PrivateKey::from_openssh(fs::read(dir.join(KEY_FILE)).unwrap()).unwrap();
-    assert_eq!(key.comment(), "agentspace host agentspace.windows-amd64");
+    assert_eq!(
+        key.comment().as_str().unwrap(),
+        "agentspace host agentspace.windows-amd64"
+    );
     assert_eq!(ensure_operator_key_for(home.path(), host), Ok(false));
 
     let now = 1_800_000_000;

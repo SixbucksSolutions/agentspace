@@ -36,15 +36,15 @@ agentspace-state = { path = "../agentspace-state" }
 agentspace-values = { path = "../agentspace-values" }
 # The same pins agentspace-state uses. preserve_order keeps a document's members in the order they
 # were read; serde is only the Visitor and DeserializeSeed traits, for the repeated-member check.
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
-serde = { version = "=1.0.229", default-features = false }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+serde = { version = "=1.0.230", default-features = false }
 
 # The Windows half alone uses this: src/process_table.rs, the only module with unsafe code, which
 # reads the running processes for start.log's names. The version the workspace's other crates pin,
 # with what a process snapshot and a process's times need, and no more.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+windows-sys = { version = "=0.101.0", default-features = false, features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # Throwaway folders for the unit tests; the version agentspace-state's tests use.
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }

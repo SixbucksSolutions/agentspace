@@ -45,7 +45,8 @@ pub use operator::{
 pub use platform::{owner_only, user_sid};
 
 use ssh_key::certificate::{Builder, CertType};
-use ssh_key::rand_core::OsRng;
+use ssh_key::getrandom::SysRng;
+use ssh_key::rand_core::UnwrapErr;
 use ssh_key::{Algorithm, Cipher, LineEnding, PrivateKey, PublicKey};
 
 /// The first word of an ed25519 public key line, and of its certificate's signature.
@@ -141,13 +142,19 @@ pub fn new_lease_key(id: &str) -> Result<LeaseKey, CredError> {
     new_key(&format!("agentspace lease {id}"))
 }
 
+/// The system's own random source. When it fails there is no key, no nonce and no name to be had, and the
+/// program stops.
+pub(crate) fn random() -> UnwrapErr<SysRng> {
+    UnwrapErr(SysRng)
+}
+
 /// Makes a new unencrypted ed25519 key pair with `comment`, which MUST hold no line break. A lease's
 /// key and the operator's key for a host are both made here, and so by the same code.
 pub(crate) fn new_key(comment: &str) -> Result<LeaseKey, CredError> {
     if comment.is_empty() || !is_one_line(comment) {
         return Err(err("The key's comment cannot be used."));
     }
-    let mut key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519)
+    let mut key = PrivateKey::random(&mut random(), Algorithm::Ed25519)
         .map_err(|_| err("A key could not be made."))?;
     key.set_comment(comment);
     let private = key
@@ -240,13 +247,14 @@ pub(crate) fn sign_certificate_commented(
         normalized(lease_public).ok_or_else(|| err("The lease's public key could not be read."))?;
     let public = PublicKey::from_openssh(public_text.trim())
         .map_err(|_| err("The lease's public key could not be read."))?;
-    if public.algorithm() != Algorithm::Ed25519 {
+    // Asked of the key and not of its algorithm: a certificate in a key's place names the same one.
+    if !public.key_data().is_ed25519() {
         return Err(err("The lease's key is not an ed25519 key."));
     }
 
     let build = |_: ssh_key::Error| err("The certificate could not be made.");
     let mut builder = Builder::new_with_random_nonce(
-        &mut OsRng,
+        &mut random(),
         public.key_data().clone(),
         valid_after,
         valid_before,

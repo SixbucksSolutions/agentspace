@@ -17,4 +17,4 @@ path = "src/lib.rs"
 agentspace-operator-api = { path = "../agentspace-operator-api" }
 # The SHA-256 of the scripts that the GPU setup's ahead command waits for (D244 B5). The version already in
 # Cargo.lock.
-sha2 = { version = "=0.10.9", default-features = false }
+sha2 = { version = "=0.11.3", default-features = false }

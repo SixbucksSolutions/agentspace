@@ -313,6 +313,56 @@ mod tests {
         );
     }
 
+    /// Runs `script` in PowerShell 7 with `$in`, the bytes of `given`, and gives the bytes whose hex
+    /// digits it prints. Only made-up bytes are given to it.
+    fn in_powershell(script: &str, given: &[u8]) -> Vec<u8> {
+        let root = std::env::var_os("ProgramFiles").expect("ProgramFiles");
+        let hex: String = given.iter().map(|b| format!("{b:02x}")).collect();
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Security.Cryptography.ProtectedData; \
+             $in = [byte[]]('{hex}' -split '(..)' -ne '' | ForEach-Object {{ [Convert]::ToByte($_, 16) }}); \
+             $user = [Security.Cryptography.DataProtectionScope]::CurrentUser; \
+             $out = {script}; -join ($out | ForEach-Object {{ $_.ToString('x2') }})"
+        );
+        let ran = Command::new(Path::new(&root).join(r"PowerShell\7\pwsh.exe"))
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .unwrap();
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        let said = String::from_utf8(ran.stdout).unwrap();
+        let said = said.trim().as_bytes();
+        said.chunks(2)
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect()
+    }
+
+    /// A blob outlives the version that made it (#0673): what this program protects, another program of the
+    /// same user opens, and the other way round. PowerShell stands for every version of ours.
+    #[test]
+    fn a_blob_opens_in_another_program_and_another_programs_opens_here() {
+        let (plain, entropy) = (b"made up, and no secret".as_slice(), b"words".as_slice());
+        let ours = protect(plain, entropy).expect("It is protected");
+        let opened = in_powershell(
+            "[Security.Cryptography.ProtectedData]::Unprotect($in, [Text.Encoding]::ASCII.GetBytes('words'), $user)",
+            &ours,
+        );
+        assert_eq!(opened, plain);
+        let theirs = in_powershell(
+            "[Security.Cryptography.ProtectedData]::Protect($in, [Text.Encoding]::ASCII.GetBytes('words'), $user)",
+            plain,
+        );
+        assert_eq!(
+            unprotect(&theirs, entropy).expect("It opens").as_slice(),
+            plain
+        );
+        assert!(unprotect(&theirs, b"other words").is_none());
+    }
+
     #[test]
     fn a_real_console_hides_what_is_typed_and_then_is_as_it_was() {
         if std::env::var_os(AGAIN).is_none() {

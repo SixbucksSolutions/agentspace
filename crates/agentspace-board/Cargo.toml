@@ -17,10 +17,10 @@ agentspace-operator-api = { path = "../agentspace-operator-api" }
 # The receipt, the credential and the token, re-used and never copied (lease-api.md, The board
 # read; architect, 2026-11-25, for v0.11-T02, pin P5).
 agentspace-push = { path = "../agentspace-push" }
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # The HTTP client (architect, 2026-11-25, for v0.11-T02, pin P3): no TLS, no gzip.
-ureq = { version = "=3.5.2", default-features = false }
+ureq = { version = "=3.6.1", default-features = false }
 
 [dev-dependencies]
 # Throwaway folders for the on-disk tests; the version agentspace-state already uses.
-tempfile = { version = "=3.23.0", default-features = false }
+tempfile = { version = "=3.27.0", default-features = false }

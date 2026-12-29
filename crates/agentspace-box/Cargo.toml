@@ -18,9 +18,9 @@ agentspace-operator-api = { path = "../agentspace-operator-api" }
 # entry points without a platform mean (operator.md, The platform seam; D101). It depends on no
 # crate that depends on this one.
 agentspace-platforms = { path = "../agentspace-platforms" }
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 
 [dev-dependencies]
 # The same versions the crate and the pin already use; the tests need no other crate.
 agentspace-operator-api = { path = "../agentspace-operator-api" }
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }

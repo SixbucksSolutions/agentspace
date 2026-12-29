@@ -190,7 +190,7 @@ impl Runner {
     /// **By default that stderr is withheld**, as the ProxyCommand's caller mode requires (What a
     /// caller sees). The operator's program MUST opt in for a person's command, and the
     /// ProxyCommand MUST NOT.
-    #[must_use]
+    #[must_use = "It gives back a changed value, and changes nothing by itself"]
     pub fn passing_ignored_stderr(mut self) -> Self {
         self.pass_ignored_stderr = true;
         self
@@ -377,17 +377,14 @@ fn is_runnable_file(path: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
     };
-    if !meta.is_file() {
-        return false;
-    }
     #[cfg(unix)]
-    {
+    let has_execute_bit = {
         use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o111 == 0 {
-            return false;
-        }
-    }
-    true
+        meta.permissions().mode() & 0o111 != 0
+    };
+    #[cfg(not(unix))]
+    let has_execute_bit = true;
+    meta.is_file() && has_execute_bit
 }
 
 /// A seam value taken whole as one path, resolved against the working folder, never looked up on

@@ -43,17 +43,14 @@ fn is_runnable_file(path: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
     };
-    if !meta.is_file() {
-        return false;
-    }
     #[cfg(unix)]
-    {
+    let has_execute_bit = {
         use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o111 == 0 {
-            return false;
-        }
-    }
-    true
+        meta.permissions().mode() & 0o111 != 0
+    };
+    #[cfg(not(unix))]
+    let has_execute_bit = true;
+    meta.is_file() && has_execute_bit
 }
 
 /// Finds the tunnel's program. `seam` is the value of `AGENTSPACE_AWS_CMD`, read once as the
