@@ -5882,8 +5882,8 @@ A deploy goes on at AWS when the run that asked for it is gone, so a host in tha
 - **A start that AWS has no host free for ends the run** ([No capacity](#no-capacity)). Both members are there then, so the next
   run is a quick start.
 
-**On a host with a GPU the driver is all that is asked after.** Another size of the same GPU is another machine to Windows. Whether the desktop
-and the viewer come back on it by themselves, as they do after a stop and a start, no check shows.
+**On a host with a GPU the driver is all that is asked after.** Another size of the same GPU is another machine to Windows. On 2026-12-28 one host changed from g6.4xlarge to g6.8xlarge,
+and its desktop and its viewer's server passed their checks by themselves; no test shows it.
 
 **The checks that show it** are the rows of [Which checks show it](#which-checks-show-it), "What E1.19-T01-S03 adds".
 

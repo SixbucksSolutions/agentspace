@@ -12136,3 +12136,17 @@ The times saved are the architect's estimates.
   - The whole Windows check at `main` twice, and the workspace on Linux.
 - **L5, the aims are aims.** A release that comes out slower than D244 says is told as it is, with the reason. It is done when each system is faster than its old twin in every round and L4 has passed.
 - **L6, the install,** on Terry's word given ahead: L4 has passed and no lease is `pending`. The keeper makes `agentspace-shared` in us-east-2 first, then installs, restarts the keeper program and syncs agentspace's host. Each project's host takes the new files at its next full run.
+
+**Rulings during T01** (the architect's, 2026-12-28; its record is [runs/v1.19-t01.md](runs/v1.19-t01.md)):
+- **R1, P6 is passed.** AWS made a stack with a shared role in 25.0 and 25.5 seconds against 174.5.
+- **R2, D244 B1 is corrected: the profile's content was the same on every host, and its name was not.** `agentspace-ask` read its project from it. A host on the shared profile reads its own `project` tag instead, so its
+  instance metadata shows its tags. A tag key of a machine MUST hold only the characters that AWS then takes.
+- **R3, a try of the shared stack before the install MUST carry a throwaway name,** by a scratch commit that changes that one line. `agentspace-shared` itself is made at the install.
+- **R4, once a host is on `agentspace-shared`, no build before v1.19 MAY be installed.** Its deploy would try to swap the machine's role, and by reading AWS refuses it. After every release that changes
+  `infra/agentspace-shared.yaml` the keeper MUST run `agentspace-operator shared -Region <region>`, and once before the first new host.
+- **R5, D244 B5 is changed: on Windows Git, uv and Claude Code start at once,** not after PowerShell 7, and the patch run as soon as its task is there. No part of Defender is ever turned off or passed over for speed.
+- **R6, the machine PATH comes out in one fixed order,** whichever installer ends first.
+- **R7, a GPU host's early installs go only to a host whose record was not `ready`,** since none of its leases can be. Any other GPU host is only fetched for.
+- **R8, a package or a kernel in another version is a fault of the comparison** (stricter than B8). Only tools fetched from the internet at their newest are told as moved.
+- **R9, D245 L5's aims:** a new Linux host took 100.6 and 95.5 seconds, so its aim is met. A changed size took 65 to 139, so "under a minute" is not.
+- **R10, #0652 sends Windows its files by one scp and one ssh for each connection.** A binary file on an ssh's stdin to a real Windows host never ended, and nobody knows why.
