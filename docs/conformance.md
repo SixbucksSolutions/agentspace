@@ -8739,7 +8739,8 @@ file under `crates/`, applied with a plain `git apply`:
 | `yb-patch-warning-names-journalctl` | The patch warning names Linux's log command | W25's failed patch run |
 | `ws1`, `ws2`, `ws6` | The header of a script for Windows PowerShell 5.1 | Every result that passes a remote command to `Get-WnEncodedProblems` |
 
-**No plant was run against a built operator**: these cases need Windows. Each was shown only to apply.
+**Each was run on a Windows test host against the planted build, and failed the results that name it** (2026-12-28), but for
+the `ws` ones, which the Windows crate's own tests hold.
 
 **What no case shows:**
 - A Windows host that unpacks the archive, checks its manifest and runs `setup.ps1`, over a real ssh under either login
