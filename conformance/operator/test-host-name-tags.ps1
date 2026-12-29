@@ -57,7 +57,7 @@ $hostId = $script:HpHostId
 $tagCall = 'aws ec2 create-tags'
 $firstLease = '11111111-1111-4111-8111-111111111111'
 $secondLease = '22222222-2222-4222-8222-222222222222'
-$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done'
+$startSteps = $script:HpRunHead
 # What AWS says of a call it refuses, which names an instance and an account, and what the AWS CLI says of an expired sign-in.
 $refusal = "An error occurred (UnauthorizedOperation) when calling the CreateTags operation: User arn:aws:iam::$('1111' + '2222' + '3333'):user/stand-in is not authorized to tag instance/$hostId"
 $expiry = 'Your session has expired. Please reauthenticate using ''aws login''.'
@@ -401,7 +401,7 @@ if (Get-Selected 'run-refused') {
     Add-HpRunProblems $p $r 0
     Add-HnCallProblems $p $calls 2
     Add-HnWarningProblems $p $r 2 'refused'
-    $want = 'run begun,deploy done,name failed,start done,sync done,bootstrap done,resync done,record done,place done placed=1,name failed,run done'
+    $want = 'run begun,deploy done,name failed,start done,' + $script:HpSetupShape + ',record done,place done placed=1,name failed,run done'
     $shape = Get-HnShapeProblem $log $want
     if ($shape) { $p.Add($shape) }
     $line = Get-CnLogLine -Why 'refused'

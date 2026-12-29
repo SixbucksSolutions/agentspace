@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+index 621f40f1..0e7d2fe6 100644
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -480,6 +480,7 @@
+             heard,
+             how: "said that the set-up had stopped before its end".to_string(),
+         },
++        None if code.and_then(|status| status.code()) == Some(0) => End::Finished,
+         None => End::Lost {
+             heard,
+             how: match code.and_then(|status| status.code()) {

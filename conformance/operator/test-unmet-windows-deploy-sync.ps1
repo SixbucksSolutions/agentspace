@@ -225,9 +225,9 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
         if ($go.Count -ne 1) { return "go was started $($go.Count) times, not once" }
         $ga = @($go[0].a)
         $i = [array]::IndexOf($ga, '-o')
-        if ($ga.Count -ne 5 -or $ga[0] -cne 'build' -or $ga[1] -cne '-trimpath' -or $i -ne 2 -or $ga[4] -cne './cmd/localswim') { 'The build is not exactly go build -trimpath -o <out> ./cmd/localswim' }
-        elseif ($ga[3] -cnotmatch '\\\.agentspace\\operator\\[0-9a-f]{32}\\localswim-windows-amd64\.exe$') { 'The build''s output is not localswim-windows-amd64.exe in the command''s own folder' }
-        elseif ([IO.Path]::GetFullPath($ga[3]) -ine [IO.Path]::GetFullPath(@((& $row 7).a)[3])) { 'Row 7 does not copy the file the build wrote' }
+        if ($ga.Count -ne 6 -or $ga[0] -cne 'build' -or $ga[1] -cne '-trimpath' -or $ga[2] -cne '-ldflags=-s -w' -or $i -ne 3 -or $ga[5] -cne './cmd/localswim') { 'The build is not exactly go build -trimpath -ldflags=-s -w -o <out> ./cmd/localswim' }
+        elseif ($ga[4] -cnotmatch '\\\.agentspace\\operator\\[0-9a-f]{32}\\localswim-windows-amd64\.exe$') { 'The build''s output is not localswim-windows-amd64.exe in the command''s own folder' }
+        elseif ([IO.Path]::GetFullPath($ga[4]) -ine [IO.Path]::GetFullPath(@((& $row 7).a)[3])) { 'Row 7 does not copy the file the build wrote' }
         if ($go[0].goenv.GOOS -cne 'windows' -or $go[0].goenv.GOARCH -cne 'amd64' -or $go[0].goenv.CGO_ENABLED -cne '0') { 'The build is not run with GOOS=windows, GOARCH=amd64 and CGO_ENABLED=0' }
         # The patch wait comes after row 4 and before row 5.
         $send = @(Get-WnSends)

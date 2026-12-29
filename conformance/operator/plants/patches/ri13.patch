@@ -1,7 +1,8 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 0534ef0..dadb248 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1557,8 +1557,6 @@
+@@ -1555,8 +1555,6 @@ pub(crate) fn run_keyed(
          &crate::LoggedStart::operator(ctx, key),
      )
      .map_err(|f| fail(SetupCause::Start, f))?;

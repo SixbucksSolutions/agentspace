@@ -184,7 +184,9 @@ Write-Step (Get-NextStep $match)
 # it arrived (the alias files, the hosts that hold a certificate), and answers from ans-ssh.json beside
 # it ({out, err, code}, default exit 0). A push (BatchMode=yes among its arguments) is answered as the
 # host answers it (docs/operator.md, "What the host does"): the SHA-256 of the normalized content, then
-# `zone <zone>` when AGENTSPACE_TIMEZONE names one, and exit 0.
+# `zone <zone>` when AGENTSPACE_TIMEZONE names one, and exit 0. With no ans-ssh.json, the connection of a linux
+# host's set-up, whose command names `agentspace-setup`, is answered with the lines of a healthy run (#0647; docs/
+# operator.md, provision, step 7): a provisioning run would otherwise take it for lost and connect again.
 $script:SshStandInScript = @'
 $dir = $PSScriptRoot
 $a = @($args | ForEach-Object { [string]$_ })
@@ -224,6 +226,10 @@ if (Test-Path -LiteralPath $f) {
   if ($s.err) { [Console]::Error.Write([string]$s.err); [Console]::Error.Flush() }
   if ($s.out) { [Console]::Out.Write([string]$s.out); [Console]::Out.Flush() }
   exit ([int]$s.code)
+}
+if ($a.Count -ge 1 -and ([string]$a[$a.Count - 1]) -cmatch 'agentspace-setup') {
+  $lines = @('begun 1') + @(foreach ($step in 'install', 'patch', 'bootstrap', 'swap', 'rules') { "step $step"; "done $step 1" }) + @('finished 5')
+  foreach ($line in $lines) { [Console]::Out.Write("agentspace-setup: $line`n") }
 }
 exit 0
 '@

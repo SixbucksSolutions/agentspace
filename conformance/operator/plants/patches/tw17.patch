@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+index 1dfe174..8ebb894 100644
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -475,7 +475,7 @@ fn act(on: &On<'_>, run: &mut Run, line: Line) -> Option<Last> {
+         // It is not printed: the host's own output, which goes to stderr, has said it.
+         Line::Warning(text) => (on.note)("warning", None, Some(&text)),
+         Line::PatchFailed => {
+-            run.patch_failed = true;
++            run.patch_failed = false;
+             on.say.warning(&format!(
+                 "agentspace: The patch run on {} failed; the set-up goes on without it. Check: ssh {} {}",
+                 on.id,

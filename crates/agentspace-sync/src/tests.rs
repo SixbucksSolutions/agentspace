@@ -99,9 +99,12 @@ impl Drop for Scratch {
     }
 }
 
-/// A CA in `ctx`'s throwaway home, made with the machine's own `ssh-keygen.exe`. A CA that cannot be
-/// made fails the test, its home's path masked.
+/// A CA in `ctx`'s throwaway home, whose system folder is given an `ssh-keygen.exe` that is looked for and
+/// never run. A CA that cannot be made fails the test, its home's path masked.
 fn make_ca(ctx: &Context) {
+    let openssh = ctx.system_root.join("System32").join("OpenSSH");
+    std::fs::create_dir_all(&openssh).unwrap();
+    std::fs::write(openssh.join("ssh-keygen.exe"), "never run").unwrap();
     struct Quiet;
     impl Say for Quiet {
         fn mode(&self) -> Mode {
@@ -122,11 +125,15 @@ fn make_ca(ctx: &Context) {
 }
 
 /// A line of a run's log as a test compares it: without its time, and without the ` seconds=<n>` that every
-/// `done` line MUST have and no other line MAY (D244 B10), both checked here. How long a step took is not
+/// `done` line MUST have and no other line MAY (D244 B10), both checked here. A `setup part` line gives the
+/// host's own seconds, and is left whole. How long a step took is not
 /// the same twice.
 pub(crate) fn said(line: &str) -> String {
     let (time, rest) = line.split_once(' ').unwrap();
     assert!(agentspace_state::parse_time(time).is_some(), "{line}");
+    if rest.starts_with("setup part ") {
+        return rest.to_string();
+    }
     // A reason runs to the end of the line, whatever it holds.
     let (head, reason) = rest.split_at(rest.find(" reason=").unwrap_or(rest.len()));
     let is_done = head
@@ -418,12 +425,12 @@ const GOOD_CA: &str = "SHA256:abcdefghijklmnopqrstuvwxyzABCDEFGHIJ+/01234";
 impl World {
     pub(crate) fn new(name: &str) -> World {
         let dir = Scratch::new(name);
-        let mut ctx = ctx_in(dir.path());
+        let ctx = ctx_in(dir.path());
         std::fs::create_dir_all(&ctx.home).unwrap();
-        // swimcoach's host is signed for as any host is (D128): the machine's own `ssh-keygen.exe`
-        // and a CA made in the throwaway home.
-        if let Some(root) = std::env::var_os("SystemRoot") {
-            ctx.system_root = PathBuf::from(root);
+        // swimcoach's host is signed for as any host is (D128), with a CA made in the throwaway home, which
+        // Windows alone can do. **The system folder MUST stay the throwaway one**: it holds no `ssh.exe`, so
+        // no run here can start the machine's own, whatever step it reaches.
+        if cfg!(windows) {
             make_ca(&ctx);
         }
         let checkout = dir.path().join("localswim");
@@ -6243,15 +6250,16 @@ mod host_deploy_and_provision {
         }
 
         /// A full run leaves its host's boot disk at the speed it was made with (D230 X1): it asks AWS
-        /// nothing about a volume, logs and warns nothing of a disk, and goes from its start to its `sync`.
-        fn a_full_run_leaves_the_boot_disk_alone(platform: &str) {
+        /// nothing about a volume, logs and warns nothing of a disk, and goes from its start to its set-up,
+        /// `step` in the log, which reaches the host with `calls` of [`Remote`]'s on Windows.
+        fn a_full_run_leaves_the_boot_disk_alone(platform: &str, step: &str, calls: usize) {
             let w = World::new("full-run-cheap").with_deploy_files();
             let key = seed_on(&w, platform);
             let aws = ScriptedAws::new(vec![status("CREATE_COMPLETE"), outputs()]);
             let say = FakeSay::default();
-            // **It MUST end at the install, the fourth call to the host**: on Windows the bootstrap would
-            // start the real `ssh`, which no stand-in here takes the place of. Off Windows it ends in
-            // `sync` too, before the first, where no key can be made.
+            // A Windows host's ends at `sync`'s install, the fourth call to the host, and a Linux host's at
+            // the set-up's own ssh, which is not there to start. Off Windows both end before the first
+            // connection, where no key can be made.
             let remote = FakeRemote::failing(4, 1);
             w.run(|seams| {
                 crate::provision_keyed_using(
@@ -6265,10 +6273,14 @@ mod host_deploy_and_provision {
                 )
             })
             .unwrap_err();
-            assert_eq!(remote.lines().len(), if cfg!(windows) { 4 } else { 0 });
+            assert_eq!(remote.lines().len(), if cfg!(windows) { calls } else { 0 });
             let lines = log_lines_of(&w, &key);
             assert_eq!(lines[..3], ["run begun", "deploy done", "start done"]);
-            assert!(lines[3].starts_with("sync failed reason="), "{lines:?}");
+            let failed = lines.last().unwrap();
+            assert!(
+                failed.starts_with(&format!("{step} failed reason=")),
+                "{lines:?}"
+            );
             assert_eq!(lines.len(), 4, "{lines:?}");
             let calls = aws.calls();
             assert!(calls.iter().all(|c| !c.contains("volume")), "{calls:?}");
@@ -6278,12 +6290,12 @@ mod host_deploy_and_provision {
 
         #[test]
         fn a_full_run_of_a_linux_arm64_host_leaves_its_boot_disk_alone() {
-            a_full_run_leaves_the_boot_disk_alone("linux/arm64");
+            a_full_run_leaves_the_boot_disk_alone("linux/arm64", "setup", 0);
         }
 
         #[test]
         fn a_full_run_of_a_windows_host_leaves_its_boot_disk_alone() {
-            a_full_run_leaves_the_boot_disk_alone("windows/amd64");
+            a_full_run_leaves_the_boot_disk_alone("windows/amd64", "sync", 4);
         }
 
         /// A whole run gives a lease's disks the access `sync` prepares (D217 K3): the CA is checked and the
@@ -8178,22 +8190,29 @@ mod host_deploy_and_provision {
         }
     }
 
-    /// Step 6's patch wait running out: the run logs `sync failed` with the deadline's message as
-    /// its reason, leaves a `ready` host `ready`, prints no sign-in line, and runs no bootstrap.
+    /// Step 6's patch wait running out on a Windows host, whose run still takes `sync`: the run logs `sync
+    /// failed` with the deadline's message as its reason, leaves a `ready` host `ready`, prints no sign-in
+    /// line, and runs no bootstrap.
     #[cfg(windows)]
     #[test]
     fn a_patch_wait_that_runs_out_fails_step_6_with_its_message() {
         let w = World::new("prov-deadline").with_deploy_files();
-        w.seed_registry(None, &[]);
+        let key = seed_on(&w, "windows/amd64");
+        let home = home(&w);
+        crate::deploy::change_record(&home, &key, |r| {
+            r.state = HostState::Ready;
+            true
+        })
+        .unwrap();
         let aws = FakeAws::default();
         *aws.answer.borrow_mut() = "pending";
         let say = FakeSay::default();
         let f = w
             .run(|seams| {
-                crate::provision_using(
+                crate::provision_keyed_using(
                     &w.ctx,
                     &CaEnv::default(),
-                    "swimcoach",
+                    &key,
                     &say,
                     &aws,
                     &FakeRemote::default(),
@@ -8202,19 +8221,13 @@ mod host_deploy_and_provision {
             })
             .unwrap_err();
         let want = format!(
-            "{ID} did not finish its patch run within 30 minutes; check: ssh agentspace-host.swimcoach journalctl -u agentspace-patch"
+            "{ID} did not finish its patch run within 30 minutes; check: ssh agentspace-host.example.windows-amd64 cat C:/ProgramData/agentspace/patch.log"
         );
         assert_eq!(f.message, format!("agentspace: {want}"));
-        let path = agentspace_hosts::host_log_path(&home(&w), "swimcoach");
-        let lines: Vec<String> = std::fs::read_to_string(path)
-            .unwrap()
-            .lines()
-            .map(said)
-            .collect();
-        // swimcoach's record is `ready`, and the world's CA fingerprint is not of its form, so the
-        // run says its fingerprint could not be made (D162 R3).
+        // The record is `ready`, and the world's CA fingerprint is not of its form, so the run says its
+        // fingerprint could not be made (D162 R3).
         assert_eq!(
-            lines,
+            log_lines_of(&w, &key),
             vec![
                 "run begun".to_string(),
                 "quick skipped reason=The fingerprint could not be made: The CA's fingerprint is not of its form.".to_string(),
@@ -8223,7 +8236,9 @@ mod host_deploy_and_provision {
                 format!("sync failed reason={want}"),
             ]
         );
-        assert_eq!(record(&w, "swimcoach").state, HostState::Ready);
+        let hosts = agentspace_hosts::read(&home).unwrap();
+        let record = agentspace_hosts::host_for_keyed(&hosts, &key).unwrap();
+        assert_eq!(record.state, HostState::Ready);
         assert!(
             say.lines()
                 .iter()
@@ -9269,14 +9284,14 @@ mod host_deploy_and_provision {
                     nothing,
                 ),
                 (
-                    "sync: the CA check fails",
+                    "setup: the CA check fails",
                     SetupCause::Sync,
                     |w| w.ca = Err(crate::step_failed("agentspace: The CA failed its check.")),
                     sound,
                     nothing,
                 ),
-                // `sync`'s own patch check cannot be reached off Windows, so the CA check stands in
-                // for it, with the message a refused one fails `sync` with.
+                // A lost connection's start and wait, whose patch check AWS can refuse, is in
+                // tests/two_connections.rs. The CA check stands in for it here, with its message.
                 (
                     "refused: AWS refuses the patch check",
                     SetupCause::Refused,
@@ -9304,7 +9319,7 @@ mod host_deploy_and_provision {
                     assert!(note.at >= begun, "{what}, {state:?}");
                     let lines = log_lines(&w);
                     let step = match want {
-                        SetupCause::Refused => "sync",
+                        SetupCause::Refused | SetupCause::Sync => "setup",
                         SetupCause::StackRefused => "deploy",
                         _ => want.word(),
                     };
@@ -11132,7 +11147,10 @@ mod host_deploy_and_provision {
             one_line_for_each_start("provision", |w, key, aws| {
                 let remote = FakeRemote::default();
                 let failed = provision_of(w, key, aws, &remote);
-                assert!(failed.is_err(), "It ends at sync's CA check at the latest");
+                assert!(
+                    failed.is_err(),
+                    "It ends at the set-up's CA check at the latest"
+                );
                 assert!(remote.lines().is_empty());
             });
         }
@@ -11978,8 +11996,8 @@ mod ready_instance {
         }
     }
 
-    /// A full provisioning run of swimcoach's host, which ends at `sync`'s install at the latest, so
-    /// `bootstrap`'s real ssh is never started.
+    /// A full provisioning run of swimcoach's host, which ends at the set-up's own ssh at the latest: the
+    /// world has none to start.
     fn provision(w: &World, seen: &Seen, aws: &dyn Aws) -> Result<(), Failure> {
         let remote = WatchedRemote {
             seen,
@@ -11999,7 +12017,7 @@ mod ready_instance {
     }
 
     /// A full run gives the programs before its step 5's wait nothing, the stack's calls among them,
-    /// and the first program after it, `sync`'s CA check, the instance. (plant ri13-step5-no-note)
+    /// and the first program after it, the set-up's CA check, the instance. (plant ri13-step5-no-note)
     #[test]
     fn a_full_run_gives_nothing_before_its_wait_and_its_instance_after_it() {
         let _clean = Clean::start();
@@ -12029,7 +12047,7 @@ mod ready_instance {
         );
         assert!(before.iter().all(|e| e.ends_with(" none")), "{before:?}");
         assert!(before.ends_with(&WAIT.map(str::to_string)), "{before:?}");
-        // `sync`, with no call between.
+        // The set-up, with no call between.
         assert_eq!(events[waited + 1], "ca first", "{events:?}");
     }
 

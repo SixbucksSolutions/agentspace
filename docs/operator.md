@@ -2286,7 +2286,9 @@ or not it reaches the host over SSH, so that any such command leaves a person an
 **`retire` is the one exception** (D104): it signs nothing, makes no key and writes no alias, and
 removes the host's key, certificate, alias and host key instead ([retire](#retire), step 9).
 Every other such command does these, in this order, once per command, except that a full `provision`
-does them for its `sync`, its `bootstrap` and its second `sync` ([provision](#provision), steps 6 and 7):
+does them for its set-up, again before each new connection that set-up makes, or, on a platform without
+the set-up's row, for its `sync`, its `bootstrap` and its second `sync` ([provision](#provision), steps 6
+and 7):
 - **Before its first ssh or scp to the host**, for a command that reaches it: `sync`, `bootstrap`,
   `grow` (before its online step, or after its step 2 when the host is not running), a person's
   `up` (before its push), and `deploy` and `provision` through their `sync` step. **From v1.15 `disk`
@@ -2611,7 +2613,8 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | **A new stack's other creation parameters**, after `ImageId=<image>` and before `InstanceType` (N3) | None | None | `RootVolumeGiB=100` from v1.15 (D206 E1), `30`, the Windows image's own minimum, before it (D97), then `HostOs=windows`, which picks the template's Windows first boot ([The template's Windows first boot](#the-templates-windows-first-boot)); each one argument. No failure of its own: a template that lacks `HostOs` fails `cloudformation deploy`, as any parameter it does not know does |
 | **Its first-boot user data** | The template's, unchanged: it updates and upgrades packages, installs `git`, `tmux`, `jq`, `ripgrep` and `unzip`, adds `SshPublicKey` for `ubuntu`, and installs `CaPublicKey` with its sshd drop-in when it is not empty ([The stack](#the-stack)) | The same, since it names no architecture (D94) | The template's Windows branch, which `HostOs=windows` picks, run once by EC2Launch under Windows PowerShell 5.1 as SYSTEM ([The template's Windows first boot](#the-templates-windows-first-boot)). The operator passes nothing else for it |
 | **Its bootstrap** | `box/bootstrap.sh`, carried in the operator, sent on one ssh's stdin and run by bash as `ubuntu` ([bootstrap](#bootstrap)) | The same (D94) | `box/windows/bootstrap.ps1`, carried in the operator: copied with one `scp` into the login user's home as `.agentspace-bootstrap.ps1`, then run under Windows PowerShell 5.1 with `-File` by one ssh, which removes the copy and exits with the script's status, never sent on stdin (finding 5 of the spike). A failed copy or a non-zero exit fails with `bootstrap`'s own message ([bootstrap on a Windows host](#bootstrap-on-a-windows-host)) |
-| **Its sync** | `box/system` and the CA's public key staged at `.agentspace-system` in the login user's home (D181 H8) and installed by its `install.sh` as root, the patch wait, `CLAUDE.md` copied to `~/.claude/CLAUDE.md`, Codex's rules joined into `~/.codex/AGENTS.md` by `/usr/local/bin/agentspace-codex-rules 2>/dev/null` (D197 R3), the localswim CLI built with `GOOS=linux` and `GOARCH=arm64` into `localswim-linux-arm64` and installed at `/usr/local/lib/localswim/localswim`, then the push ([sync](#sync)); the install warnings file a provisioning run's `resync` copies back, `/var/lib/agentspace/install-warnings` (D138 S1; [provision](#provision), step 7) | The same, but the localswim CLI is built with `GOARCH=amd64` into `localswim-linux-amd64` (D94) | `box/windows` and the CA's public key staged at `.agentspace-system` in the login user's home and installed by its `install.ps1`, the patch wait, `CLAUDE.md` copied to `.claude/CLAUDE.md` in that home, the localswim CLI built with `GOOS=windows` and `GOARCH=amd64` into `localswim-windows-amd64.exe` and installed at `C:\ProgramData\agentspace\localswim\localswim.exe`, then the push: Linux's rows but 6a, each with the same message and failure as Linux's ([sync on a Windows host](#sync-on-a-windows-host)); no command for Codex's rules (D97); the install warnings file a provisioning run's `resync` copies back, from v1.15, `C:/ProgramData/agentspace/install-warnings` (D138 S1; #0551) |
+| **Its set-up over two connections** (from v1.19; D244 B3, D245 P2, P3), which a full provisioning run makes in place of its `sync`, `bootstrap` and second `sync` ([provision](#provision), steps 6 and 7) | An archive of `box/setup.sh`, `box/bootstrap.sh`, `box/system`, the CA's public key and `CLAUDE.md`, unpacked into a new folder of `ubuntu`'s and handed to `setup.sh`, on one connection; the localswim CLI, gzip'd, put at `/usr/local/lib/localswim/localswim`, on a second | The same, with the localswim CLI built for `amd64` | None: the run takes `sync`, `bootstrap` and `resync` |
+| **Its sync** | `box/system` and the CA's public key staged at `.agentspace-system` in the login user's home (D181 H8) and installed by its `install.sh` as root, the patch wait, `CLAUDE.md` copied to `~/.claude/CLAUDE.md`, Codex's rules joined into `~/.codex/AGENTS.md` by `/usr/local/bin/agentspace-codex-rules 2>/dev/null` (D197 R3), the localswim CLI built with `GOOS=linux` and `GOARCH=arm64` into `localswim-linux-arm64` and installed at `/usr/local/lib/localswim/localswim`, then the push ([sync](#sync)); the install warnings file, `/var/lib/agentspace/install-warnings`, which a provisioning run's set-up reads on the host and no longer copies back (D138 S1; D244 B3; [provision](#provision), step 6) | The same, but the localswim CLI is built with `GOARCH=amd64` into `localswim-linux-amd64` (D94) | `box/windows` and the CA's public key staged at `.agentspace-system` in the login user's home and installed by its `install.ps1`, the patch wait, `CLAUDE.md` copied to `.claude/CLAUDE.md` in that home, the localswim CLI built with `GOOS=windows` and `GOARCH=amd64` into `localswim-windows-amd64.exe` and installed at `C:\ProgramData\agentspace\localswim\localswim.exe`, then the push: Linux's rows but 6a, each with the same message and failure as Linux's ([sync on a Windows host](#sync-on-a-windows-host)); no command for Codex's rules (D97); the install warnings file a provisioning run's `resync` copies back, from v1.15, `C:/ProgramData/agentspace/install-warnings` (D138 S1; #0551) |
 | **Its Session Manager document**, for `up`'s patch check, `sync`'s patch wait and the guard's horizon (architect, 2026-11-26, for v0.12-T01, pin P42) | `AWS-RunShellScript`, which runs as root ([Calls by command](#calls-by-command)) | The same | `AWS-RunPowerShellScript`, which runs its commands under Windows PowerShell 5.1 as SYSTEM (D96). **Every Run Command a Windows host gets MUST be sent as a JSON value of `--parameters`, `{"commands":["<command>"]}`, never the shorthand `commands=`**, the patch check and the horizon command included, so its quotes, brackets and commas reach the host whole (architect, 2026-11-26, for v0.12-T02, pins P17 and P18) |
 | **Its login user**: the operator alias's `User` and the operator certificate's principal, from the host's platform and never stored in the registry or the alias (D95; architect, 2026-11-26, for v0.12-T01, pin P17) | `ubuntu` | `ubuntu` | `agent` (D95) |
 | **Its remote command form**: how every remote command of `sync`, `bootstrap`, `grow` and the push reaches the host's login shell (N4) | The operator's own POSIX shell text, run by `bash` ([What the laptop sends](#what-the-laptop-sends)) | The same | `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>`, the one form, whatever shell `DefaultShell` names at that moment ([The remote command on Windows](#the-remote-command-on-windows)). A command that would pass 8,191 characters is never sent: its script goes by `scp` and runs with `-File` |
@@ -2982,8 +2985,9 @@ comment (Rust) or in a comment of its body (Python), and a plant's verdict is
 | `box/system/codex-rules.md`'s text: the mark on its first line, under 60 lines, no link, the tools and the programs it names, in order; `agentspace-codex-rules` run by bash over a throwaway home: the join and its bytes, whatever `CLAUDE.md` holds, the preface alone, each kind of file that is not agentspace's left as it is, one that arrives during the run included, every failure, a real write that fails part way and a signal included, leaving the old file and no temporary one, the disk asked for the new file alone (#0588), the same bytes not written again, no other file of `~/.codex` opened or changed, and each line, stream and exit code; and `install.sh`'s two lines for them (D197 R1 to R3) | `box/tests/test_agentspace_codex_rules.py`, E1.14-T02-S01 |
 | `sync`'s row 6a on both Linux platforms: its exact call, right after the copy of `CLAUDE.md` or in its absence; each failure one warning with every later row still run, exit 3 with its own; and nothing on `windows/amd64` (D97; D197 R3) | `crates/agentspace-sync/src/tests.rs` (`codexs_rules_are_joined_right_after_claude_md_is_copied` and the cases after it), `crates/agentspace-platforms/src/tests.rs`, `crates/agentspace-windows/src/tests.rs`, and `conformance/operator/test-codex-rules.ps1`, E1.14-T02-S01 |
 | A real Codex starting its sandbox with the settings on a new host, and at its next boot | The keeper's live check on a throwaway host (D198 N5); no test runs a real Codex |
-| `provision`'s `resync`: a second install after the bootstrap and before step 8, while a new host's record is still `creating`, printing none of the first sync's lines; `resync done` in the step order of every run; a failed `resync` logged with its reason, no warning, the host recorded `ready` and the run's exit 0; each warning the resync's `sync` gives logged as `resync warning reason=<message>` before `resync done` or `resync failed`, in the order given, masked as every reason is, a control character written `?`, and printed nowhere (D138 S1; #0325) | `crates/agentspace-sync/tests/provision.rs` (`a_run_resyncs_after_its_bootstrap_and_before_its_record`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`, the step-order cases), `crates/agentspace-sync/tests/patch_wait_hosts.rs` (`a_resyncs_warning_reaches_the_log_before_resync_done_and_is_not_printed`), `crates/agentspace-sync/src/provision.rs`'s unit tests (`a_resyncs_warnings_are_logged_before_resync_done_in_order`, `a_resyncs_warning_is_logged_before_resync_failed`, `a_resync_warning_with_control_characters_is_masked_as_every_reason_is`, `a_resyncs_warnings_are_not_printed`), and every test of a run's own lines |
-| The resync's read-back of the install's warnings (D138 S1, ruled a third time for #0350): after an install that exited 0, one `scp -o ClearAllForwardings=yes -q <alias>:/var/lib/agentspace/install-warnings <the host's folder>\install-warnings` and nothing else, each `install.sh: warning: ` line of the copy logged as `resync warning reason=<the rest>` in file order before `resync done`, any other line (one holding the prefix further along, another `install.sh:` prefix, the prefix with no space after it) not logged, a CRLF line, non-UTF-8 bytes and an unterminated last line read, a control character written `?`; the copy split as pinned; a stale local copy removed before the scp and never read, and the copy gone after; an scp that exits 1, cannot start, or leaves no copy logging exactly the one unread line, the resync still `done`; a failed install, a call with no hook, and a platform with no warnings file copying nothing back; `windows/amd64`'s one copy back from its own path, its `install.ps1: warning: ` lines alone logged (#0551); and in whole runs, the two warnings of the copied file logged in order between `bootstrap done` and `resync done`, the one copy back right after the resync's install and none after step 6's, its local copy removed, nothing of it printed and both installs' stderr inherited, a failed copy's one unread line with the run's exit 0, a failed install making no copy, `linux/amd64` and `windows/amd64` each copying back once, and the read-back's line before the resync's patch wait's warning | `crates/agentspace-sync/src/provision.rs`'s unit tests (`the_copied_warnings_are_logged_in_file_order_and_other_lines_are_not`, `the_read_back_is_one_scp_with_exactly_its_arguments_after_the_install`, `a_failed_copy_logs_the_one_unread_line_and_the_resync_is_done`, `an_scp_that_cannot_start_logs_the_one_unread_line`, `a_copy_that_cannot_be_read_logs_the_one_unread_line`, `a_stale_local_copy_is_removed_before_the_copy_and_never_read`, `a_failed_install_copies_nothing_back`, `windows_amd64s_resync_copies_nothing_back`, `an_install_without_the_resyncs_hook_copies_nothing_back`, `the_copied_file_is_split_into_lines_as_pinned`, `non_utf8_bytes_crlf_and_an_unterminated_last_warning_are_read`, `an_install_warning_with_control_characters_is_masked_as_every_reason_is`); `crates/agentspace-sync/tests/provision.rs` (`the_resyncs_install_warnings_are_read_back_and_logged_in_order_before_resync_done`, `only_the_resyncs_install_is_followed_by_one_scp_back_and_its_copy_is_removed`, `a_failed_read_back_logs_the_one_unread_line_and_the_run_goes_on`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`), `tests/platform_provision.rs` (`a_windows_runs_resync_copies_nothing_back`, `a_linux_amd64_runs_resync_copies_its_warnings_back_once`) and `tests/patch_wait_hosts.rs` (`the_read_backs_warning_comes_before_the_resyncs_patch_wait_warning`), the last three files Windows; each tagged with the plants that fail it (conformance.md, [E1.2-T03-S01's cases and plants](conformance.md#e12-t03-s01s-cases-and-plants)) |
+| On a Windows host (from v1.19 it alone has one), `provision`'s `resync`: a second install after the bootstrap and before step 8, while a new host's record is still `creating`, printing none of the first sync's lines; `resync done` in the step order of every run; a failed `resync` logged with its reason, no warning, the host recorded `ready` and the run's exit 0; each warning the resync's `sync` gives logged as `resync warning reason=<message>` before `resync done` or `resync failed`, in the order given, masked as every reason is, a control character written `?`, and printed nowhere (D138 S1; #0325) | `crates/agentspace-sync/tests/provision_windows.rs` (`a_windows_run_syncs_bootstraps_and_syncs_again_before_its_record`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`), `crates/agentspace-sync/src/provision.rs`'s unit tests (`a_resyncs_warnings_are_logged_before_resync_done_in_order`, `a_resyncs_warning_is_logged_before_resync_failed`, `a_resync_warning_with_control_characters_is_masked_as_every_reason_is`, `a_resyncs_warnings_are_not_printed`), and every test of a Windows run's own lines |
+| On a Windows host, the resync's read-back of the install's warnings (D138 S1, ruled a third time for #0350): after an install that exited 0, one `scp -o ClearAllForwardings=yes -q <alias>:/var/lib/agentspace/install-warnings <the host's folder>\install-warnings` and nothing else, each `install.sh: warning: ` line of the copy logged as `resync warning reason=<the rest>` in file order before `resync done`, any other line (one holding the prefix further along, another `install.sh:` prefix, the prefix with no space after it) not logged, a CRLF line, non-UTF-8 bytes and an unterminated last line read, a control character written `?`; the copy split as pinned; a stale local copy removed before the scp and never read, and the copy gone after; an scp that exits 1, cannot start, or leaves no copy logging exactly the one unread line, the resync still `done`; a failed install, a call with no hook, and a platform with no warnings file copying nothing back; `windows/amd64`'s one copy back from its own path, its `install.ps1: warning: ` lines alone logged (#0551); and in whole Windows runs, the two warnings of the copied file logged in order between `bootstrap done` and `resync done`, the one copy back right after the resync's install and none after step 6's, its local copy removed, nothing of it printed and both installs' stderr inherited, a failed copy's one unread line with the run's exit 0, a failed install making no copy, one copy back, and the read-back's line before the resync's patch wait's warning | `crates/agentspace-sync/src/provision.rs`'s unit tests (`the_copied_warnings_are_logged_in_file_order_and_other_lines_are_not`, `the_read_back_is_one_scp_with_exactly_its_arguments_after_the_install`, `a_failed_copy_logs_the_one_unread_line_and_the_resync_is_done`, `an_scp_that_cannot_start_logs_the_one_unread_line`, `a_copy_that_cannot_be_read_logs_the_one_unread_line`, `a_stale_local_copy_is_removed_before_the_copy_and_never_read`, `a_failed_install_copies_nothing_back`, `windows_amd64s_resync_copies_its_warnings_back_and_logs_them`, `an_install_without_the_resyncs_hook_copies_nothing_back`, `the_copied_file_is_split_into_lines_as_pinned`, `non_utf8_bytes_crlf_and_an_unterminated_last_warning_are_read`, `an_install_warning_with_control_characters_is_masked_as_every_reason_is`); `crates/agentspace-sync/tests/provision_windows.rs` (`the_resyncs_install_warnings_are_read_back_and_logged_in_order`, `a_failed_read_back_logs_the_one_unread_line_and_the_run_goes_on`, `the_read_backs_warning_comes_before_the_resyncs_patch_wait_warning`) and `tests/platform_provision.rs` (`a_windows_runs_resync_copies_its_warnings_back_once`), the last two files Windows; and `conformance/operator/test-unmet-resync-warnings.ps1` |
+| A linux host's set-up over two connections (from v1.19; #0647): the calls, the archive's form and hashes, the log's lines, each host warning, each failed step and its note's cause, a lost connection made again and its limits, the localswim connection, a failed patch run, and nothing recorded until the host says it is finished | `conformance/operator/test-unmet-host-provision.ps1`, `-failures.ps1`, `-success.ps1`, `test-unmet-resync-warnings.ps1` and `test-ready-instance.ps1` ([conformance.md, E1.19-T01-S02's cases and plants](conformance.md#e119-t01-s02s-cases-and-plants)); `crates/agentspace-sync/tests/two_connections.rs`; the host's own end, `box/tests/test_agentspace_setup.py` |
 | `install.sh`'s warnings file (D138 S1, ruled a third time for #0350): emptied as the run's first action, a pre-filled file empty after a run with no warning, made mode 0644 with its folder; each warning appended byte for byte as printed, two in order, the CloudWatch agent's and the swap step's alike; a file that cannot be written changing neither the exit status nor stderr; every one-step run and the full path's CA check emptying it too; `AGENTSPACE_INSTALL_WARNINGS` set by no shipped file | `box/tests/test_agentspace_install.py`, `InstallWarnings`, `InstallWarningsCloudWatch`, `WithNoSeam` and `CloudWatchScript`'s seam scan, E1.2-T03-S01 |
 
 **What v1.2-T01-S03 adds, `up`'s try of `provision.lock` and `-InstanceType`'s family check, is shown
@@ -4146,11 +4150,12 @@ D94).
      `%USERPROFILE%\.agentspace\operator\<hex>\localswim-<os>-<arch>`, in the command's own folder,
      [The operator's folder, one per command](#the-operators-folder-one-per-command), so
      `localswim-linux-arm64` or `localswim-linux-amd64`). **The build
-     is exactly `go build -trimpath -o <out> ./cmd/localswim`**, run in `C:\Projects\localswim` with
+     is exactly `go build -trimpath "-ldflags=-s -w" -o <out> ./cmd/localswim`**, run in `C:\Projects\localswim` with
      `GOOS=<os>`, `GOARCH=<arch>` and `CGO_ENABLED=0`, the host's platform's `<os>` and `<arch>`
      ([Environment variables](#environment-variables)),
-     where `<out>` is the output file's full path, and with no other flag (architect, 2026-11-19,
-     for v0.06, gap FB-14). A failed build fails with `agentspace:
+     where `<out>` is the output file's full path, and with no other flag (gap FB-14). `-s -w` leaves
+     out the symbols and the debug tables, about a third of the file; a crash still names its functions
+     and lines (#0647). A failed build fails with `agentspace:
      Building the localswim CLI failed.` **From v0.12 the CLI is built for each host's own `GOOS`
      and `GOARCH`** (D94), where before it every host got `linux/arm64`'s; a `linux/arm64` host's
      build is unchanged.
@@ -4269,11 +4274,13 @@ and the install still exits 0, so row 4 succeeds and `sync` goes on as for the a
 ([What sync installs](#what-sync-installs)). `-Quiet` does not withhold it. The install also
 appends it to `/var/lib/agentspace/install-warnings` on the host, from which a provisioning run's
 resync copies it back and logs it as `resync warning` (step 7). A host whose root filesystem has no room prints it
-at every `sync` until the host is grown. **A new host's first `sync`, in its provisioning run before
-the toolchain bootstrap, prints it with the bootstrap's reason** (D132): `the toolchain bootstrap
-has not finished on this host (no /var/lib/agentspace/bootstrapped), so nothing was made`, and makes
-no swap file; the run's `resync`, after its bootstrap ([provision](#provision), step 7), makes it.
-So does any `sync` of a host whose bootstrap never finished, until `bootstrap` succeeds there.
+at every `sync` until the host is grown. **A Linux host's provisioning run makes the swap file after
+the toolchain bootstrap, and prints no such warning for it** (D132; [provision](#provision), step 7):
+its set-up runs the install without the swap step, and that step alone once the bootstrap has
+finished. A `sync` of a host whose bootstrap never finished still prints the warning with the
+bootstrap's reason, `the toolchain bootstrap has not finished on this host (no
+/var/lib/agentspace/bootstrapped), so nothing was made`, and makes no swap file, until `bootstrap`
+succeeds there.
 
 **The swap step's worst case on a host that answers is 210 seconds bounded**: `fallocate`, `mkswap`
 and, when it replaces a file of another size, `swapoff`, each under `timeout -k 10 60` (60 seconds,
@@ -4321,11 +4328,12 @@ both Linux platforms' ([The platform seam](#the-platform-seam)).
   checked as [What the laptop checks](#what-the-laptop-checks) says, never failing `sync`. An ssh that fails to connect exits
   255, which fails its row the same way.
 - **So a `sync` starts at least six ssh and scp processes** (1, 2, 3, 4, 6a and 9) and at most ten,
-  eleven for a provisioning run's resync (below), and makes as many Session Manager sessions.
+  eleven for a provisioning run's resync (below), which from v1.19 a Windows host's run alone makes, and makes as many Session Manager sessions.
 - **The patch wait runs between rows 4 and 5, and only when row 4 exited 0.** It starts no ssh or
   scp and opens no Session Manager session: its calls are the AWS CLI's, through Run Command
   ([The patch wait](#the-patch-wait); [Calls by command](#calls-by-command)).
-- **A provisioning run's `resync` alone adds one `scp` right after row 4, before the patch wait,
+- **A provisioning run's `resync` alone, which from v1.19 a Windows host's run alone makes (a Linux
+  host's warnings come back on the set-up's connection), adds one `scp` right after row 4, before the patch wait,
   only when row 4 exited 0** (D138 S1, ruled a third time for #0350): `scp -o
   ClearAllForwardings=yes -q <alias>:/var/lib/agentspace/install-warnings <the host's
   folder>\install-warnings`, which copies the install's warnings back ([provision](#provision),
@@ -4347,8 +4355,10 @@ sync installs](#what-sync-installs)), so a new host's first `sync` patches it, a
 connection after row 4 finds it patched, or finds its patch run failed and reported. **It is the
 same question `up` asks, through Session Manager's Run Command and never over SSH** ([What up waits
 for](#what-up-waits-for)), so it goes on through a patch run's reboot, which ends every SSH
-connection but not the wait. `provision` gets it through its step 6, which is `sync`, and `deploy`
-through its step 6, which is `sync` too. `bootstrap` has none. With `-All`, each host waits in its
+connection but not the wait. `provision` gets it, on a platform without the set-up's row, through
+its step 6, which is `sync`, and `deploy` through its step 6, which is `sync` too. **From v1.19 a
+platform with that row waits on the host**, in the set-up's `patch` step ([provision](#provision),
+step 6), with the laptop asking nothing. `bootstrap` has none. With `-All`, each host waits in its
 own part. Its place under `sync` and its comment are confirmed (architect, 2026-11-21, for
 v0.08-T01, S01 batch); its messages and the outcomes that end it are confirmed as P21 changed them
 (P21 and the S01 batch, architect, 2026-11-21, for v0.08-T01); its bound is the architect's (P13,
@@ -4441,13 +4451,13 @@ a broken apt mirror MUST NOT block every `sync`, and through it every provisioni
 `sync` while the marker is missing, a failed run's case included ([What sync
 installs](#what-sync-installs)), so the next `sync` runs it again, as does the host's next boot.
 **#0163's outcome still holds**: a host has had its patch run, finished or failed and reported,
-before its first lease is placed. In a provisioning run, step 6 is `sync` exiting 0, so the run
+before its first lease is placed. In a Windows host's provisioning run, step 6 is `sync` exiting 0, so the run
 logs `sync done; the patch run failed, see the host's journal` and goes on ([provision](#provision),
 step 6); the warning goes to the run's stderr, which for a detached run goes nowhere, and the
 failure's own record is the host's journal.
 
 **When the 30 minutes run out**, `sync` fails at that row with the deadline's own message, and
-nothing after row 4 runs. **In a provisioning run that is step 6's failure**: the run logs
+nothing after row 4 runs. **In a Windows host's provisioning run that is step 6's failure**: the run logs
 `sync failed reason=<id> did not finish its patch run within 30 minutes; check: ...`, records
 `failed` for a host that was never `ready`, and leaves a `ready` host `ready` (D48;
 [provision](#provision)), with the project's leases `pending`. **D48's retry covers it**: a later
@@ -4523,6 +4533,35 @@ platform seam](#the-platform-seam): on both Linux platforms the steps below, the
    script installed before it failed stays, and a second run picks up from there.
 5. **Prints `Bootstrapped: <id>`** (architect, 2026-11-20, for v0.07-T01).
 
+**The script's installers run in five rows side by side** (from v1.19, #0647). Inside a row they run one
+after another, and a row MUST NOT need another row's result:
+
+| Row | What it installs, in order |
+|---|---|
+| `apt` | `build-essential` and `bubblewrap`, then gh with GitHub's apt source. No other row uses apt or dpkg |
+| `node` | fnm, the newest Node LTS as its default, then Codex by that Node's npm |
+| `claude` | Claude Code |
+| `uv` | uv |
+| `rust` | rustup, the stable toolchain, and the links in `~/.local/bin` |
+
+- **Before the rows** the script writes its fnm lines to `~/.bashrc`, when they are not there, and puts
+  `~/.local/bin` on its own `PATH`. So rustup's installer is the only one that edits `~/.bashrc` or
+  `~/.profile` while the rows run. **After them** come the caches, the versions, the disk and the marker.
+- **A row's output is printed whole, on stdout, when the row has ended**, in the order they end, after
+  the line `== Row <row>: done after <n> s` or `== Row <row>: failed with exit code <n> after <n> s`. The
+  seconds count from the rows' start, which `== Side by side: ...` says as it happens.
+- **The first failure ends its row and no other.** Once every row has ended, each failed one is named on
+  stderr, and the script exits 1 with no marker:
+
+  ```
+  bootstrap.sh: Row <row> failed with exit code <n>, at "<heading>". The other rows were not stopped for it. The bootstrap stops here, and writes no marker.
+  ```
+
+- **A row's stdin is empty**, since the script itself may arrive on stdin. **No row is sent a signal:**
+  when the script ends early, a row that is still running finishes its installer and starts no other.
+- **A run that was cut can be run again:** fnm, Claude Code and uv are installed again when the program
+  there does not run, and rustup when its `~/.cargo/env`, which its installer writes after its programs, is missing.
+
 **Each of the eleven tools whose version the script prints at its end MUST run, or the bootstrap
 fails there** (D191 B2; E1.13-T01-S01, #0511; bwrap from E1.14-T01-S04, #0525): Node, Claude Code,
 Codex, uv, gh, bwrap, gcc, rustc, cargo, rustfmt and clippy, printed in that order. For the first
@@ -4548,8 +4587,8 @@ marker**, and the next one that succeeds writes it. `install.sh`'s swap step mak
 a Linux host without it ([What sync installs](#what-sync-installs)). Nothing else reads it, and
 nothing removes it.
 
-**There is no time limit of the operator's own**: the bootstrap takes about ten minutes on a new
-host (D46), and its ssh is waited for until it exits. **The ssh's stdin is a pipe the operator
+**There is no time limit of the operator's own**: the bootstrap took 33 to 35 seconds on two new
+hosts on 2026-12-28, before its installers ran side by side, and its ssh is waited for until it exits. **The ssh's stdin is a pipe the operator
 writes and closes**, never the operator's own stdin, so `bootstrap` reads nothing from a person.
 
 **Stdout:** the bootstrap's stdout. **Stderr:** the messages above, the bootstrap's stderr, and
@@ -4575,9 +4614,10 @@ Exit codes: 0 success, 1 failure.
 operator provision -Host <project> [-Platform <os/arch>] [-Quiet]
 ```
 
-**Makes a project's host, or makes it again: deploys its stack, starts it and waits, runs `sync`
-and `bootstrap`, then `sync` again (`resync`, D132), records it `ready`, and places the project's
-pending leases** (D46, D48, D55). The
+**Makes a project's host, or makes it again: deploys its stack, starts it and waits, sets it up
+(from v1.19, on a Linux host, over two connections; D244 B3; on a Windows host, `sync`, `bootstrap`
+and `sync` again, `resync`, D132), records it `ready`, and places the project's pending leases** (D46,
+D48, D55). The
 EC2 driver starts it detached when a lease needs a host, as `agentspace-operator provision -Host
 <project>` with no other argument, and from v0.12 with `-Platform <platform>` after it for a host
 not on `linux/arm64` (architect, 2026-11-26, for v0.12-T01, pin P30), and with the environment [Environment
@@ -4607,8 +4647,9 @@ host's lock, and MAY run at once.
 
 **From v1.06 a run on a host whose record was `ready` MAY make a quick start in place of the steps
 below from step 4 on** (D160 L2, D162; [The quick start](#the-quick-start)): it starts the host,
-waits for it, records it `ready` and places the project's pending leases, and skips the deploy,
-`sync`, `bootstrap` and `resync`, and on a host with a GPU it asks whether the driver works. **From v1.19
+waits for it, records it `ready` and places the project's pending leases, and skips the deploy and
+the host's set-up (`sync`, `bootstrap` and `resync` on a Windows host), and on a host with a GPU it
+asks whether the driver works. **From v1.19
 a run whose host needs another size and nothing else makes step 4's deploy first, and then the quick start**
 ([A changed size](#a-changed-size)). **Every
 other run is the full run these steps describe**, and
@@ -4622,8 +4663,8 @@ step, from the project's leases in the lease state file (step 4), and passes it 
 2026-11-23, for v0.09-T01, pin P2(a)). **From v1.19 a resize of a host whose size alone has changed is the
 deploy and then a quick start** (#0648; D244 B4; [A changed size](#a-changed-size)). Every other resize
 runs every step below, entire, as a full run on a
-`ready` host does (D48, D71): deploy, start, `sync`, `bootstrap`, the GPU's setup on a host that has
-one (D206 N3), `resync` (D132), record and place, each safe to repeat. Until v1.19 every resize did.
+`ready` host does (D48, D71): deploy, start, the host's set-up (or `sync` and `bootstrap`), the GPU's
+setup on a host that has one (D206 N3), `resync` (D132; a Windows host), record and place, each safe to repeat. Until v1.19 every resize did.
 **A run never takes a `ready` host out of `ready`, a resize included** (D48, D68):
 a host is resized with its record `ready`, its project's `pending` leases waiting on the run, and
 a failed deploy leaves the host the type it had, its record with no type, whether the run was to
@@ -4894,14 +4935,95 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    the call**, as a quick start's does; a start that CloudFormation makes, with a new stack or a
    resize, is no `ec2 start-instances` and gets none ([state.md, The start
    log](state.md#the-start-log)).
-6. **Runs `sync`**: every step of [sync](#sync), with `-Host <project>`, its patch wait and its
+6. **Sets the host up: on a platform with the set-up's row ([The platform seam](#the-platform-seam)),
+   both Linux platforms, steps 6 and 7 are this one step** (from v1.19; D244 B3, D245 P2 and P3; #0647).
+   On a platform without that row, `windows/amd64`, go to the end of this step.
+   - **Before any connection** the run checks the CA and makes the host's operator key, certificate and
+     alias, as `sync` does ([How the operator reaches a host](#how-the-operator-reaches-a-host)).
+   - It logs `setup begun`, then opens **two connections at the same time**, each `ssh -o
+     ClearAllForwardings=yes -o ConnectTimeout=120 <alias> <command>`, started as [Programs it starts](#programs-it-starts) says.
+     **No child's stderr is read through a pipe** (D138 S1): the first connection's stderr and both
+     streams of the second are the run's.
+   - **The first is given the archive on its stdin**: one gzip'd tar, in the ustar format, of regular files
+     of mode 0600 alone, `manifest.json` first, naming every other file with its SHA-256, then `setup.sh`,
+     `bootstrap.sh`, each file of `box/system` as `system/<name>`, the CA's derived public key line as
+     `system/agentspace_ca.pub` (D181 H1), and the laptop's `CLAUDE.md` when it has one. The form is
+     `HostSetup`'s (`crates/agentspace-operator-api/src/platform.rs`). The command unpacks it into a new
+     folder of the login user's that no one else can read, checks it, and runs `setup.sh` from it. No
+     token and no key is in it: the tokens go by the push, below.
+   - **The second is given the localswim CLI**, built as [sync](#sync)'s step 7 builds it, gzip'd, on its
+     stdin, and puts it in place whole or not at all. The build runs beside the first connection. **With no
+     `go` or no checkout there is no second connection**, and `sync`'s line that it skips the CLI is
+     printed.
+   - **The host does, in order:** `install`, everything `install.sh` does but the swap file; `patch`,
+     the wait for this boot's patch run, at most 30 minutes; `bootstrap`, `box/bootstrap.sh` run as the
+     login user; `swap`, `install.sh`'s swap step alone; and `rules`, `CLAUDE.md` copied to the login
+     user's `~/.claude/CLAUDE.md` when the archive holds one, then Codex's rules as [sync](#sync)'s row
+     6a, then Codex's settings judged now that Codex is there (`install.sh --codex-only`).
+   - **The host tries some things a second time.** A patch run that ended as failed is started once more,
+     and only one that fails again is reported, the set-up going on. An install that left warnings runs
+     once more, without the swap file, in the `swap` step before the swap file is made, when the patch run
+     did not fail; so a warning that stays is given twice.
+   - **The host's work does not end with its connection.** It runs in one systemd unit,
+     `agentspace-setup.service`, and a connection that is made again follows the same run. systemd ends a
+     unit that has run for 90 minutes, and the step under way is then said to have failed, since another
+     run would hang where that one did. **A person who finds a step hanging sooner ends it with `sudo
+     systemctl stop agentspace-setup.service` on the host.** A stop says nothing more: a run that is still
+     connected reads `lost` and connects again by itself, which starts the steps from the first; with no run
+     under way, run `provision` again.
+   - **The run reads the first connection's stdout line by line**, only the lines that start
+     `agentspace-setup: ` and are known; every other line is passed over, and none of them is printed. It
+     logs `setup part name=<step> seconds=<n>` as each of the host's steps is done, `setup part
+     name=localswim seconds=<n>` when the CLI is in place, and `setup warning reason=<text>` for each
+     warning the host gives, in the order given, masked as every reason is, a control character written
+     `?`, before the step's last line, and printed nowhere. A patch run that failed twice is warned once,
+     `agentspace: The patch run on <id> failed; the set-up goes on without it. Check: ssh <alias>
+     journalctl -u agentspace-patch`. **Only the line `finished` says that the host is set up**, whatever the
+     exit code is. An ssh that is still there 5 seconds after that line is ended.
+   - **A connection that ends with neither `finished` nor `failed` is lost**, whatever its exit code. So is
+     one on which the host itself says `lost`: its unit ended with no last line, or systemd would start
+     none while the host shuts down. The run logs `setup lost reason=<how it ended, the step, and that the
+     run connects again>`, prints it, waits 5 seconds, makes the host's access anew and connects again with
+     the whole archive:
+     - **At once, when the lost connection had given any line of the host's script**: the instance is still
+       noted ready and AWS is asked nothing. The host was there a moment ago, and its patch run may still
+       be under way, which a start and wait would wait out.
+     - **After a start and wait, when it had given none**: the run forgets the instance it found ready, and
+       starts and waits for the host as step 5 does. So when a host restarts for its patch run, the
+       connection made at once ends without a line, and the one after it waits for the host. A host in that
+       state can take a connection and never answer it, and `ConnectTimeout=120` ends such an ssh.
+
+     The lines of a run whose number it has seen are passed over as far as they were read; a restarted
+     host's run has a new number and is read from its first line.
+   - **The run gives up when 4 connections that had given a line of the script's were lost, those on which
+     the host said `lost` among them, or when 10 minutes have passed with no line from any connection**,
+     counted from the loss. Neither the time a connection was open and silent, as in a long patch run, nor
+     a start and wait that ended well counts towards the 10 minutes. It fails with the step it was in
+     (`connect` before the first).
+   - **A localswim connection that ends with 255 is made again once the set-up is finished, 3 times at
+     most.** A copy that was cut off or told to stop ends so too. Any other exit code but 0, and the last of
+     those tries, fails the run with `agentspace: Installing the localswim CLI failed.`, and a build that
+     fails with `agentspace: Building the localswim CLI failed.`
+   - **A set-up that failed** fails the run with `agentspace: The set-up of the host failed at its step
+     '<step>': <why>. Its output is in /run/agentspace-setup/output on the host.` The steps `connect` and
+     `unpack` leave no such file, and their message ends at `<why>.`
+   - **The token push**, [sync](#sync)'s step 8, is made once for each run of the host's script, as soon as
+     that run says that its patch step is done, so beside the bootstrap, of which it needs nothing. A run
+     that never said so is given it at the end.
+   - **The run then logs `setup done`, or `setup done; the patch run failed, see the host's journal`.** A full run records its fingerprint only after it
+     (step 9).
+
+   **On a platform without the set-up's row the run runs `sync`**: every step of [sync](#sync), with
+   `-Host <project>`, its patch wait and its
    forced push included. So a new host's first run has its patch run before its first lease is
    placed, with no 15-minute wait of `up`'s (D61's change, #0163); a wait that runs out fails the
    step as [The patch wait](#the-patch-wait) says. **A wait that ended on `failed` is recorded in
    the step's line**, `sync done; the patch run failed, see the host's journal` in place of
    `sync done` (architect, 2026-11-21, for v0.08-T01, pin P27), since a detached run's
    warning reaches no one ([Its log](#provision), below).
-7. **Runs `bootstrap`**: every step of [bootstrap](#bootstrap), with `-Host <project>`. **Then, from
+7. **On a platform without the set-up's row, runs `bootstrap`**: every step of [bootstrap](#bootstrap),
+   with `-Host <project>`. On a platform with that row there is no step 7: the bootstrap is part of step 6.
+   **Then, from
    v1.15, on a host whose type has a GPU, it sets the GPU up**, through one restart when an install
    asks for one ([The GPU setup](#the-gpu-setup); D206 N3), **and lets the host join
    Tailscale by a key, with nobody clicking** ([Joining Tailscale by a key](#joining-tailscale-by-a-key); D208 S11,
@@ -4949,7 +5071,9 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    `resync failed` with the failure's message as its reason. **A failed `resync` ends nothing**: the
    host is usable, the run goes on to step 8 and records it `ready`, it prints no warning of its
    own, and the run's exit code is what it would have been without it; the next `sync` makes the
-   swap file. A full run on a `ready` host runs it too, as it runs every step; a quick start skips it, and so does [a changed size](#a-changed-size) ([The quick start](#the-quick-start)).
+   swap file. A full run on a `ready` Windows host runs it too, as it runs every step; a quick start skips it,
+   and so does [a changed size](#a-changed-size) ([The quick start](#the-quick-start)). **A platform with the
+   set-up's row has no `resync`**: its swap file is made and its warnings come back within step 6.
 8. **Records the host `ready`, under `hosts.lock` alone**: `instance_id` the ID step 4 read,
    `last_attempt_at` left as step 3 wrote it, and `state` `ready` for a host that was not `ready`;
    a record that was `ready` keeps `ready`, and only its `instance_id` is updated, when the run
@@ -4981,7 +5105,7 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    2026-11-20, for v0.07-T01). When it is not there, each lease's placement fails and the lease
    stays `pending`, so every lease of the run stays `pending`; the call itself succeeds, as for
    any lease it leaves `pending`. **The run then fails before step 9**:
-   step 6's operator alias needs the same program (architect, 2026-11-21, for v0.07-T04).
+   steps 6 and 7's operator alias needs the same program (architect, 2026-11-21, for v0.07-T04).
    `AGENTSPACE_PROXY_COMMAND`, when the run has it, replaces the whole line. It logs `place done`.
    **A lease the call could not place while the call succeeds is logged and not warned**: one
    `place failed lease=<id>` line each (below), and the run goes on (architect, 2026-11-21, for
@@ -5026,15 +5150,16 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
      step 3 wrote, the two compared as instants (pin P24).
    - **From v1.06 a full run's success also records its fingerprint** (D162 Q2): in the same write,
      it sets `full_run_at` to the same string as `last_success_at` and `fingerprint` to the one the
-     run computed at its start, but **only when step 7's `resync` logged `resync done`**. A full run
-     whose resync failed, or whose fingerprint could not be made, records `last_success_at` alone,
+     run computed at its start, but **only when step 6 logged `setup done`, or, on a platform without the
+     set-up's row, step 7's `resync` logged `resync done`**. A full run whose resync failed, or whose
+     fingerprint could not be made, records `last_success_at` alone,
      with neither member, so the next run is a full run. A quick start's success records
      `last_success_at` alone, and keeps both members as it read them ([The quick
      start](#the-quick-start)). A run that did not succeed by this list writes neither, but for the
      next bullet's.
    - **From v1.16 a full run whose only unplaced leases are those that wait for a disk writes `full_run_at` and
      `fingerprint` all the same, and no `last_success_at`** (#0609, which changes D162 Q2), on the same condition
-     that its `resync` logged `resync done`, `full_run_at` being the time the run ended. The host itself was set up in
+     that its set-up logged `setup done`, or its `resync` `resync done`, `full_run_at` being the time the run ended. The host itself was set up in
      full, and AWS can refuse a disk's change for hours: without this each new try would be a full run, `sync` and
      `bootstrap` included, on a host that other leases can be using. It has not succeeded, so the next start still
      waits 5 minutes.
@@ -5093,7 +5218,8 @@ nothing, D132), the run:
 - An expired AWS sign-in is such a failure, with #0034's message, logged like any other.
 - **Leaves the step's name in the host's [`run-refused`
   note](state.md#the-provisioning-runs-refused-note), from v1.14** (#0529, D197 W1): `deploy`, `start`, `sync`,
-  `bootstrap` or `gpu`, or `refused` when the step ended on a patch check, or from v1.15 a command of [the GPU
+  `bootstrap` or `gpu`, a set-up that failed leaving `bootstrap` when its step on the host was the bootstrap
+  and `sync` otherwise (#0647), or `refused` when the step ended on a patch check, or from v1.15 a command of [the GPU
   setup](#the-gpu-setup), that AWS refused (D195 R4). **From v1.16 a deploy AWS refused leaves
   `stack-refused`** ([A refused stack](#a-refused-stack); D215 R1). An access denial of any other call is the
   step's own.
@@ -5113,8 +5239,8 @@ provisioning run's lock](state.md#the-provisioning-runs-lock)). **Its record sta
 wrote it**: `creating` for a host that was never `ready`, and `ready` for one that was, with the
 `last_attempt_at` of its start, so the next run P2's rule allows comes at least 5 minutes after
 it. **That run starts at step 1, and every step is safe to run again**: the deploy step finds the
-stack in whatever state the killed run left it (the existence check, [deploy](#deploy)), `sync`
-and `bootstrap` repeat safely, and `place_pending` removes a killed placement's leftover files
+stack in whatever state the killed run left it (the existence check, [deploy](#deploy)), the set-up's
+steps, `sync` and `bootstrap` repeat safely, and `place_pending` removes a killed placement's leftover files
 before it places a lease. The killed run's folder under `operator\` is removed by the 24-hour
 sweep ([The operator's folder, one per command](#the-operators-folder-one-per-command)). **It leaves no cause of
 its own, a known limit, and neither does a run whose process never starts**: the host's `run-refused` note, if
@@ -5132,7 +5258,7 @@ file's bytes and access rules are [state.md, A host's folder](state.md#a-hosts-f
 never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 
 ```
-<time> <step> <outcome>[ type=<type>][ zone=<zone>][ stack=<stack>][ gpu=<model>][ disk=<disk>][ placed=<n>][ lease=<id>][ seconds=<n>][ reason=<reason>]
+<time> <step> <outcome>[ type=<type>][ zone=<zone>][ stack=<stack>][ gpu=<model>][ disk=<disk>][ placed=<n>][ lease=<id>][ name=<step>][ seconds=<n>][ reason=<reason>]
 ```
 
 - **`<time>`** is the time the line is written, in UTC, as `YYYY-MM-DDTHH:MM:SSZ`, the form of the
@@ -5141,8 +5267,9 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   v1.13 `note` (D195 R4; below), and,
   from v0.10, `success` (architect, 2026-11-24, for v0.10-T01, pin P23), and, from v1.06, `quick`
   (D162 Q5; below), and, from v1.15, `gpu` (D206 N3; below), `tailscale` (D208 S11; below) and
-  `name` (#0585; below), and, from v1.16, `disk` (#0609; below), and, from v1.0-T05,
-  `resync`, whose line comes after `bootstrap done` and before step 8's: `resync done`, or
+  `name` (#0585; below), and, from v1.16, `disk` (#0609; below), and, from v1.19, `setup` (#0647; below), and,
+  from v1.0-T05, `resync`, on a platform without the set-up's row, whose line comes after `bootstrap done`
+  and before step 8's: `resync done`, or
   `resync failed reason=<message>`, after which the run goes on (D132; step 7), either of them
   preceded by one `resync warning reason=<message>` line for each `install.sh: warning: ` line, on a
   Windows host each `install.ps1: warning: ` line (#0551), of
@@ -5154,8 +5281,9 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   write that succeeds has no line, so no log line says that a run recorded its success.
 - **`<outcome>`** is `begun` (for `run` and, from v1.06, `quick`), `done`, `failed`, or, from v0.09,
   `refused` or `left` (for `place` alone; architect, 2026-11-23, for v0.09-T01, pin P37), or, from
-  v1.06, `skipped` (for `quick`, D162 Q5, and, from v1.15, for `tailscale`, D208 S11), or, from v1.19, `resize` (for `quick` alone; D244
-  B4; below) and `unshared` (for `deploy` alone; below), or, from v1.13, `aws` (for `deploy` alone; D193
+  v1.19, `part` or `lost` (for `setup` alone; `setup` also has `begun`, `warning`, `done` and `failed`), or `resize`
+  (for `quick` alone; D244 B4; below) or `unshared` (for `deploy` alone; below), or,
+  from v1.06, `skipped` (for `quick`, D162 Q5, and, from v1.15, for `tailscale`, D208 S11), or, from v1.13, `aws` (for `deploy` alone; D193
   X6; below), or, from v1.15, `full` (for `deploy` and `start`), `removed`, `kept` or `unremoved` (for `deploy` alone;
   D206 W7; below), none of which is a step's closing line, or, from v1.2,
   `warning` (for `resync`, D138 S1, and, from v1.13, for `quick`, D195 R5, below), which is no step's
@@ -5171,7 +5299,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   A run whose step 2 found the lock held, or could not take it, writes one line, `run failed`,
   with no `run begun` before it. **The one line with more after `done`** is step 6's when its
   patch wait ended on `failed`: `<time> sync done; the patch run failed, see the host's journal`,
-  exactly, with no other field (architect, 2026-11-21, for v0.08-T01, pin P27) but, from v1.19, its `seconds`.
+  exactly, with no other field (architect, 2026-11-21, for v0.08-T01, pin P27) but, from v1.19, its `seconds`, and, from v1.19, `<time>
+  setup done; the patch run failed, see the host's journal`, with its `seconds` alone, on a platform with the set-up's row.
 - **`seconds`, from v1.19, ends every line whose outcome is `done`, and the run adds it to no other line by itself** (#0648; D244 B10):
   how long the step took, in whole seconds, `0` for one that took less than half of one. `deploy done
   type=m9g.2xlarge seconds=39` is such a line. **It is the last field of the line, but that a `reason`, which runs to the
@@ -5185,7 +5314,7 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
     lines' `<time>`s give.
   - A log from before v1.19 has none. A program that reads the log MUST take a `done` line with it and without it.
 - **`reason`** is written for `failed`, from v1.06 for the `quick` step's `skipped` as well
-  (D162 Q5), from v1.13 for its `warning` (D195 R5), as for `resync`'s, from v1.13 for `deploy aws`, whose reason is AWS's (below), and from v1.15 for `deploy kept` and `deploy unremoved`, and from v1.19 for `deploy unshared`. It is the last field
+  (D162 Q5), from v1.13 for its `warning` (D195 R5), as for `resync`'s, from v1.13 for `deploy aws`, whose reason is AWS's (below), and from v1.15 for `deploy kept` and `deploy unremoved`, and from v1.19 for `deploy unshared`, `setup warning` and `setup lost`. It is the last field
   and runs to the end of the line: the
   failure message without its `agentspace: ` prefix, with each control character in it written as
   `?`. It MUST NOT hold the token or any text of the Bot credential ([Secrecy](#secrecy)), which no
@@ -5245,6 +5374,15 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   call, so **a run with such a lease has more than one `place done`**. Last, for each lease that is not placed for want
   of a disk, comes `place failed lease=<id> reason=Its disk <disk> is not ready on the host.`, or `Its disks <disk> and
   <disk> are not ready on the host.` No other line has the `disk` field.
+- **The `setup` step, from v1.19, logs the set-up of a platform with its row** (#0647; step 6). Its lines
+  come between `start done` and step 8's, or the `gpu` lines: `setup begun`; `setup part name=<step>
+  seconds=<n>` as each of the host's steps is done, `<step>` being `install`, `patch`, `bootstrap`,
+  `swap` or `rules`, and `name=localswim` when the CLI is in place, which comes wherever the build and its
+  connection end; `setup warning reason=<text>` for each warning of the host's; `setup lost
+  reason=<why>` for each lost connection; and last `setup done`, `setup done; the patch run failed, see the
+  host's journal`, or `setup failed reason=<message>`. `name` appears on `setup part` lines
+  alone, whose `seconds` are the host's own. **A run that fails before its first connection logs `setup failed` with no `setup begun`.** A
+  platform with the set-up's row has no `sync`, `bootstrap` or `resync` line in a full run.
 - **The `gpu` step, from v1.15, logs the GPU's setup** (D206 N3; [The GPU setup](#the-gpu-setup)). Its
   lines come between `bootstrap done` and the first `resync` line, but for the first of the ahead command, on a
   host whose type has a GPU alone, and any other host's log has none:
@@ -11117,9 +11255,18 @@ and runs its `install.sh` as root from that folder. The install:
   whatever its outcome, and before this boot's patch run is started, so the patch run's upgrades
   and any reboot never overlap its making. **Its failure MUST NOT fail the install** (P4; below).
   **It makes or replaces the file only once the host's toolchain bootstrap has finished** (D132;
-  E1.0-T05-S02, #0303): a new host's first `sync` comes before its bootstrap, whose Rust install
-  would fill a small root with the swap file on it, so that `sync` makes nothing and `provision`'s
-  `resync`, after the bootstrap, makes it ([provision](#provision), step 7).
+  E1.0-T05-S02, #0303), whose Rust install would fill a small root with the swap file on it. So a
+  `sync` by hand of a host with no finished bootstrap makes nothing.
+  - **`provision` runs the install in two parts around the bootstrap** (D244 B3; E1.19-T01-S02, #0647),
+    through `box/setup.sh`. `install.sh --no-swap` is every step but this one, and prints no line about
+    the swap file. `install.sh --swap-only`, after the bootstrap, is this step alone: it has no CA check
+    and no other step, adds its warning to the warnings file and MUST NOT empty it, and exits 0 whatever
+    the step did. `sync` runs `install.sh` with no argument, which is every step.
+  - **Any other argument, or a second one, is refused before anything is done**, with exit 2 and one line
+    on stderr: `install.sh: Usage: install.sh, install.sh --no-swap, install.sh --swap-only or install.sh
+    --codex-only`. **`--codex-only`, last of all in the set-up, is the step for Codex's settings alone**, in
+    the same way as `--swap-only`: a settings file that Codex cannot use stops every Codex command, and it
+    can be judged only once the bootstrap has put Codex there.
   - **The size is one constant, `swap_bytes=2147483648`**, assigned once in `install.sh` and never
     changed by the script. **It MUST NOT be derived from the host's memory**: D127, part 1, resizes
     a host at turn boundaries, and a size from memory would remake the file at every `sync` after a
@@ -11292,8 +11439,8 @@ and runs its `install.sh` as root from that folder. The install:
     `chmod`, `mkswap` or `swapon` leaves no file; and from the unit's write on, swap is on and good,
     and the next `sync`'s `settings applied` finishes the rest. **The install's exit status MUST
     NOT be changed by the step**, as for the CloudWatch agent's: **the install calls it through one
-    function, `swap_step() { install_swap || true; }`, on the host's path after `cloudwatch_step`
-    and under the seam `AGENTSPACE_INSTALL_ONLY=swap` alike**, and the step tests each command's
+    function, `swap_step() { install_swap || true; }`, on the host's path after `cloudwatch_step`,
+    with `--swap-only` and under the seam `AGENTSPACE_INSTALL_ONLY=swap` alike**, and the step tests each command's
     status itself. **What the programs it starts print is not specified**: the step's own lines are
     its `Installed:` line or its warning.
   - **Its seam is for `box/tests` alone (D63)**: `AGENTSPACE_INSTALL_ONLY=swap` runs the step
@@ -11434,7 +11581,7 @@ only starts the real program, so a host with no project token works as before.
 
 **Installed by `bootstrap`, not by `sync`: the toolchain** ([bootstrap](#bootstrap); D46). The
 bootstrap is the repository's `box/bootstrap.sh`, run as the login user, and **MUST install**, each
-only when it is missing, gh by the rule below, so that a second run is safe:
+only when it is missing or does not run, gh by the rule below, so that a second run is safe:
 - gh, Node through fnm, Claude Code, Codex and uv, as it did before v0.07;
 - **Ubuntu's `build-essential`** (gcc, for linking), and **rustup with the stable toolchain,
   `rustfmt` and `clippy`** (D38, D46);
@@ -11476,8 +11623,8 @@ filesystem would stay at or under 80% used with it** (D127; AGENTS.md, "Growing 
 It counts as used disk from then on, adds 2 GiB of swap behind the host's memory, used at
 swappiness 10 only under memory pressure, and is turned on at every boot by `swapfile.swap`.
 **From D132 it is made only once the host's toolchain bootstrap has finished**: a new host's root
-starts at 12 GiB (20 until v1.15), its provisioning run's first `sync` prints the step's warning with the
-bootstrap's reason and makes nothing, and the run's `resync` after the bootstrap makes the file.
+starts at 12 GiB (20 until v1.15), and its provisioning run's set-up makes the file in a step of its
+own after the bootstrap, with no warning before it ([provision](#provision), step 7).
 A host made at 8 GiB before D132 usually had no room until it was grown, and each `sync` until
 then prints the step's warning ([What sync installs](#what-sync-installs)).
 

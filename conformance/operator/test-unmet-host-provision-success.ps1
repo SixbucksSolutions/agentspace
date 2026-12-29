@@ -41,6 +41,8 @@
 #      `last_success_at`.
 #   4. None for a run that failed at step 4, 5, 6 or 7 (the `failed step` results), and at step 8's write (the
 #      `step 8` results), for a host that was `ready` and one that was not.
+#   4a. None, and no `full_run_at` and no fingerprint, until the host's script has said that the set-up is finished
+#      (the `set-up under way` result; #0647). A linux host's steps 6 and 7 are one set-up over two connections.
 #   5. A failed write of `last_success_at` (the `success write fails` results): `hosts.lock` held past its 30
 #      seconds, `hosts.json` read-only, `hosts.json` not valid, and the record gone, each after `record done` and
 #      before the placing is let go. `success failed reason=<why>` MUST come after step 9's lines and before `run
@@ -65,8 +67,9 @@ $oldSuccess = '2026-01-01T00:05:00Z'
 $id1 = '11111111-1111-4111-8111-111111111111'
 $id2 = '22222222-2222-4222-8222-222222222222'
 $id3 = '33333333-3333-4333-8333-333333333333'
-$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done'
-$hookRule = @{ kind = 'ssh'; class = 'bootstrap'; out = "bootstrap-out`n"; hook = 'boot' }
+$startSteps = $script:HpRunHead
+# The set-up's connection, held before it says anything.
+$hookRule = @{ kind = 'ssh'; class = 'setup'; hook = 'boot' }
 
 # ---- Seeds and expectations ------------------------------------------------------------------------------
 # One record as the registry's writer writes it: the members in the table's order (docs/state.md).
@@ -167,7 +170,7 @@ function Hold-SLock($H, [string]$Path, [int]$Seconds = 20) {
   }
 }
 
-# A run that waits to place its leases. The run reaches the bootstrap's ssh, which stops at a hook; the check then
+# A run that waits to place its leases. The run reaches the set-up's first ssh, which stops at a hook; the check then
 # holds the lease state lock, so that the run reaches step 9 and waits at its first lease; waits for the log's `record
 # done`, and 3 seconds more, so that the `place_pending` call has read its host's record (it does so before it takes
 # the lease state lock, driver.md, place_pending, step 1) and is waiting for the lease state lock; runs $Gate, which
@@ -209,7 +212,7 @@ function Invoke-SGatedRun {
   }
 }
 function Add-SGateProblems($Problems, $Ctx) {
-  if (-not $Ctx.Reached) { $Problems.Add('The run never reached the bootstrap, so the check never got to step 9') }
+  if (-not $Ctx.Reached) { $Problems.Add('The run never reached the set-up, so the check never got to step 9') }
   elseif (-not $Ctx.RecordSeen) { $Problems.Add('The log never showed record done') }
   elseif (-not $Ctx.PlaceSeen) { $Problems.Add('The log never showed place done, though the check let the placing go') }
 }
@@ -337,7 +340,7 @@ function Test-PlainSuccess($C) {
   Invoke-HpInHome -Name "${sec}: success: $($C.N)" -Body {
     param($h, $s)
     $aws = if ($C.Exists) { Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists } else { Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId }
-    Initialize-SHome -H $h -S $s -Records @($C.Records) -Leases (& $C.Leases) -Aws $aws -Rules @((Get-HpBootstrapRule))
+    Initialize-SHome -H $h -S $s -Records @($C.Records) -Leases (& $C.Leases) -Aws $aws
     $t0 = [DateTime]::UtcNow
     $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
     $t1 = [DateTime]::UtcNow
@@ -384,7 +387,7 @@ Test-PlainSuccess @{
 function Test-NotSucceeded($C) {
   Invoke-HpInHome -Name "${sec}: not succeeded: $($C.N)" -Body {
     param($h, $s)
-    Initialize-SHome -H $h -S $s -Records @((New-SRec 'agentspace' 'ready' $script:HpHostId 'm9g.xlarge' $oldAttempt $oldSuccess)) -Leases (& $C.Leases) -Aws (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists) -Rules @((Get-HpBootstrapRule))
+    Initialize-SHome -H $h -S $s -Records @((New-SRec 'agentspace' 'ready' $script:HpHostId 'm9g.xlarge' $oldAttempt $oldSuccess)) -Leases (& $C.Leases) -Aws (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists)
     if ($C.Foreign) { Write-HpFile -H $h -Path (Get-HpAliasFile $h (Get-SAlias $C.Foreign)) -Text "# a person's own file`nHost mine`n" }
     $t0 = [DateTime]::UtcNow
     $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
@@ -435,7 +438,7 @@ Invoke-HpInHome -Name "${sec}: not succeeded: placing failed as a whole (the lea
   $log = Read-HpLog $h 'agentspace'
   $final = Get-SRec $h
   $p = New-HpProblems
-  if (-not $reached) { $p.Add('The run never reached bootstrap') }
+  if (-not $reached) { $p.Add('The run never reached the set-up') }
   Add-HpRunProblems $p $r 0
   if ((Get-HpLogShape $log) -cne "$startSteps,place failed,run done") { $p.Add("The log's lines are not: $startSteps, one place failed line, run done") }
   else {
@@ -466,21 +469,55 @@ function Test-FailedStepNoSuccess($C) {
     if ($null -eq $final) { $p.Add('The record is gone') }
     else {
       if ($final.ContainsKey('last_success_at')) { $p.Add('The record holds last_success_at, though the run failed') }
+      if ($final.ContainsKey('full_run_at') -or $final.ContainsKey('fingerprint')) { $p.Add('The record holds full_run_at or a fingerprint, though the run failed') }
       if ($final['state'] -cne $C.Final) { $p.Add("The record is '$($final['state'])', not $($C.Final)") }
     }
-    Write-HpProblems "${sec}: failed step: $($C.N): exit 1 and no last_success_at, the seeded one removed by step 3 (When step 4, 5, 6 or 7 fails)" $p
+    Write-HpProblems "${sec}: failed step: $($C.N): exit 1 and no last_success_at, full_run_at or fingerprint, the seeded success removed by step 3 (When step 4, 5, 6 or 7 fails)" $p
   }
 }
 $deployFail = @{ 'cloudformation deploy' = @((New-HpStep '' '' 255)) }
 $startFail = @{ 'ec2 describe-instances' = @((New-HpStep '' 'An error occurred (UnauthorizedOperation) when calling the DescribeInstances operation: You are not authorized to perform this operation.' 254)) }
-$syncFail = @(@{ kind = 'scp'; nth = 1; code = 1; err = "scp wrote this`n" })
-$bootFail = @(@{ kind = 'ssh'; class = 'bootstrap'; code = 7 })
+# The set-up ends at a step that is not the bootstrap (the run's cause is `sync`), or at the bootstrap.
+$syncFail = @(@{ kind = 'ssh'; class = 'setup'; lines = @(Get-HpSetupLines -FailAt 'install') })
+$bootFail = @(@{ kind = 'ssh'; class = 'setup'; lines = @(Get-HpSetupLines -FailAt 'bootstrap') })
+$installFailed = 'run begun,deploy done,start done,setup begun,setup failed'
+$bootFailed = 'run begun,deploy done,start done,setup begun,setup part name=install,setup part name=patch,setup failed'
 Test-FailedStepNoSuccess @{ N = 'step 4, the deploy, of a ready host'; Seed = 'ready'; Aws = $deployFail; Rules = @(); Shape = 'run begun,deploy failed'; Final = 'ready' }
 Test-FailedStepNoSuccess @{ N = 'step 4, the deploy, of a host that was not ready'; Seed = 'failed'; Aws = $deployFail; Rules = @(); Shape = 'run begun,deploy failed'; Final = 'failed' }
 Test-FailedStepNoSuccess @{ N = 'step 5, the start, of a ready host'; Seed = 'ready'; Aws = $startFail; Rules = @(); Shape = 'run begun,deploy done,start failed'; Final = 'ready' }
 Test-FailedStepNoSuccess @{ N = 'step 5, the start, of a host that was not ready'; Seed = 'failed'; Aws = $startFail; Rules = @(); Shape = 'run begun,deploy done,start failed'; Final = 'failed' }
-Test-FailedStepNoSuccess @{ N = 'step 6, sync, of a ready host'; Seed = 'ready'; Aws = @{}; Rules = $syncFail; Shape = 'run begun,deploy done,start done,sync failed'; Final = 'ready' }
-Test-FailedStepNoSuccess @{ N = 'step 7, bootstrap, of a host that was not ready'; Seed = 'failed'; Aws = @{}; Rules = $bootFail; Shape = 'run begun,deploy done,start done,sync done,bootstrap failed'; Final = 'failed' }
+Test-FailedStepNoSuccess @{ N = 'step 6 of the set-up, the install, of a ready host'; Seed = 'ready'; Aws = @{}; Rules = $syncFail; Shape = $installFailed; Final = 'ready' }
+Test-FailedStepNoSuccess @{ N = 'step 7 of the set-up, the bootstrap, of a host that was not ready'; Seed = 'failed'; Aws = @{}; Rules = $bootFail; Shape = $bootFailed; Final = 'failed' }
+
+# The set-up is under way until the script's last line: held after its last step is done, the record holds neither
+# full_run_at nor a fingerprint, and it holds both once the run has ended.
+Invoke-HpInHome -Name "${sec}: set-up under way" -Body {
+  param($h, $s)
+  Initialize-SHome -H $h -S $s -Records @((New-SRec 'agentspace' 'ready' $script:HpHostId 'm9g.xlarge' $oldAttempt $oldSuccess)) -Aws (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists) -Rules @(@{ kind = 'ssh'; class = 'setup'; hookAfter = 11 })
+  $job = Start-HpOperatorJob -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
+  $reached = Wait-HpHook -S $s -Name 'after' -Job $job
+  $during = $null; $logged = $false
+  try {
+    if ($reached) {
+      $logged = Wait-SLog $h $job { param($l) @($l.Lines | Where-Object { $_.Step -ceq 'setup' -and $_.Outcome -ceq 'part' -and $_.Rest -cmatch '^ name=rules ' }).Count -gt 0 } 60
+      # Longer than the program waits for a connection that has said its last word, so that one which took the last
+      # step for the end would have recorded by now.
+      Start-Sleep -Seconds 12
+      $during = Get-SRec $h
+    }
+  } finally { if ($reached) { Release-HpHook -H $h -S $s -Name 'after' } }
+  $r = Wait-HpOperatorJob $job
+  $final = Get-SRec $h
+  $p = New-HpProblems
+  if (-not $reached) { $p.Add('The set-up was never held after its last step') }
+  elseif (-not $logged) { $p.Add('The log did not show the last part while the connection was still open: each line is logged as it is read') }
+  if ($null -ne $during) {
+    foreach ($k in 'full_run_at', 'fingerprint', 'last_success_at') { if ($during.ContainsKey($k)) { $p.Add("The record holds $k while the set-up is under way") } }
+  } elseif ($reached) { $p.Add('There is no record while the set-up is under way') }
+  Add-HpRunProblems $p $r 0
+  if ($null -eq $final -or -not ($final.ContainsKey('full_run_at') -and $final.ContainsKey('fingerprint') -and $final.ContainsKey('last_success_at'))) { $p.Add('The record does not hold full_run_at, a fingerprint and last_success_at once the set-up is finished and the run has ended') }
+  Write-HpProblems "${sec}: set-up under way: no full_run_at, fingerprint or last_success_at until the script says it is finished, and each part is logged as it is read (step 7; #0647; plant tw1-finish-not-awaited)" $p
+}
 
 # Step 8's write fails after the bootstrap's ssh: hosts.json read-only for a host that was not ready (a ready host whose
 # instance ID is as it was has nothing to write at step 8, so read-only cannot fail it), and hosts.lock held past its 30
@@ -510,9 +547,10 @@ foreach ($c in @(@{ Seed = 'creating'; Final = 'creating'; How = 'readonly' }, @
     $log = Read-HpLog $h 'agentspace'
     $final = Get-SRec $h
     $p = New-HpProblems
-    if (-not $reached) { $p.Add('The run never reached bootstrap, so step 8 was not reached') }
+    if (-not $reached) { $p.Add('The run never reached the set-up, so step 8 was not reached') }
     Add-HpRunProblems $p $r 1
-    if ((Get-HpLogShape $log) -cne 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record failed') { $p.Add("The log's lines are not: run begun, deploy, start, sync, bootstrap and resync done, then record failed (they are: $(Get-HpLogShape $log))") }
+    $wantShape = 'run begun,deploy done,start done,' + $script:HpSetupShape + ',record failed'
+    if ((Get-HpLogShape $log) -cne $wantShape) { $p.Add("The log's lines are not: $wantShape (they are: $(Get-HpLogShape $log))") }
     if ($null -eq $final) { $p.Add('The record is gone') }
     else {
       if ($final.ContainsKey('last_success_at')) { $p.Add('The record holds last_success_at, though step 8 failed') }

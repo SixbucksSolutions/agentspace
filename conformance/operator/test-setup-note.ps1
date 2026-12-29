@@ -41,7 +41,13 @@ $pv = 'operator.md#provision'
 $hostId = $script:HpHostId
 $leaseId = '11111111-1111-4111-8111-111111111111'
 $oldTime = '2026-01-01T00:00:00Z'
-$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done'
+$startSteps = $script:HpRunHead
+# A linux host's set-up that fails at its install, or at its bootstrap.
+$installFails = @(Get-HpSetupLines -FailAt 'install')
+$bootstrapFails = @(Get-HpSetupLines -FailAt 'bootstrap' -Why 'it ended with exit code 7')
+$installFailed = 'run begun,deploy done,start done,setup begun,setup failed'
+$bootstrapFailed = 'run begun,deploy done,start done,setup begun,setup part name=install,setup part name=patch,setup failed'
+function New-SnSetupRule([string[]]$Lines) { @{ kind = 'ssh'; class = 'setup'; lines = $Lines } }
 $ec2Error = 'An error occurred (UnauthorizedOperation) when calling the DescribeInstances operation: You are not authorized to perform this operation.'
 $deployDenied = 'An error occurred (AccessDenied) when calling the CreateChangeSet operation: conformance-marker-denied'
 $alreadyRunning = "agentspace: A provisioning run for 'agentspace' is already running."
@@ -74,7 +80,7 @@ function Add-SnNoNoteProblems($P, $H) { if (Test-Path -LiteralPath (Get-SnNotePa
 function New-SnHostFolder($H) { New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $H -Path (Get-HpHostFolder $H 'agentspace')) | Out-Null }
 # The scenario of a run for the host `agentspace`, whose stack is there with -Exists, with each answer of $Aws in
 # place of the healthy one.
-function Set-SnScenario($H, $S, [switch]$Exists, [hashtable]$Aws = @{}, [object[]]$Rules = @((Get-HpBootstrapRule))) {
+function Set-SnScenario($H, $S, [switch]$Exists, [hashtable]$Aws = @{}, [object[]]$Rules = @()) {
   $answers = Get-HpHostAws -Project 'agentspace' -Id $hostId -Exists:$Exists
   foreach ($k in $Aws.Keys) { $answers[$k] = $Aws[$k] }
   Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $answers; rules = $Rules }
@@ -82,7 +88,7 @@ function Set-SnScenario($H, $S, [switch]$Exists, [hashtable]$Aws = @{}, [object[
 # A home with the host `agentspace` as a record in $State (none for $State empty), one pending lease and the healthy
 # scenario.
 function Initialize-SnHome {
-  param($H, $S, [string]$State = 'creating', [hashtable]$Aws = @{}, [object[]]$Rules = @((Get-HpBootstrapRule)))
+  param($H, $S, [string]$State = 'creating', [hashtable]$Aws = @{}, [object[]]$Rules = @())
   $records = @()
   if ($State) { $records = @((New-HpRecord 'agentspace' $State $(if ($State -ceq 'ready') { $hostId } else { '' }) $oldTime)) }
   Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records $records)
@@ -94,7 +100,7 @@ function Add-SnLastLineProblems($P, $Run, [string]$Pattern) {
   $lines = Get-HpLines $Run.Stderr
   if ($lines.Count -eq 0 -or $lines[-1] -cnotmatch $Pattern) { $P.Add('The last line of stderr is not the failure''s own message') }
 }
-# A run held at the hook `boot`, its bootstrap's ssh: $AtHook runs while it is held, and the run then goes on. Returns
+# A run held at the hook `boot`, its set-up's ssh: $AtHook runs while it is held, and the run then goes on. Returns
 # the run, or $null with a problem when the hook was never reached or the run had already ended.
 function Invoke-SnHeldRun($P, $H, $S, [scriptblock]$AtHook) {
   $job = Start-HpOperatorJob -H $H -S $S -Arguments @('provision', '-Host', 'agentspace') -Timeout 240
@@ -102,10 +108,10 @@ function Invoke-SnHeldRun($P, $H, $S, [scriptblock]$AtHook) {
   if ($reached) {
     try { & $AtHook } finally { Release-HpHook -H $H -S $S -Name 'boot' }
   }
-  else { $P.Add('The run never reached bootstrap') }
+  else { $P.Add('The run never reached the set-up') }
   Wait-HpOperatorJob $job
 }
-function Get-SnHeldRule { @{ kind = 'ssh'; class = 'bootstrap'; out = "bootstrap-out`n"; hook = 'boot' } }
+function Get-SnHeldRule { @{ kind = 'ssh'; class = 'setup'; hook = 'boot' } }
 
 # ---- Step 1's failures, with the host's folder there ---------------------------------------------------------------
 $earlyForms = @(
@@ -245,19 +251,19 @@ $steps = @(
   @{ Key = 'start'; Word = 'start'; Say = 'a failed start'
     Aws = @{ 'ec2 describe-instances' = @((New-HpStep '' $ec2Error 254)) }
     Shape = 'run begun,deploy done,start failed'; Message = '^' + [regex]::Escape("agentspace: $ec2Error") + '$' }
-  @{ Key = 'sync'; Word = 'sync'; Say = 'a failed sync'
-    Rules = @(@{ kind = 'scp'; nth = 1; code = 1; err = "scp wrote this`n" })
-    Shape = 'run begun,deploy done,start done,sync failed'; Message = '^agentspace: Copy to the instance failed\.$' }
-  @{ Key = 'bootstrap'; Word = 'bootstrap'; Say = 'a failed bootstrap'
-    Rules = @(@{ kind = 'ssh'; class = 'bootstrap'; code = 7 })
-    Shape = 'run begun,deploy done,start done,sync done,bootstrap failed'; Message = '^agentspace: The toolchain bootstrap failed on the instance\.$' }
+  @{ Key = 'sync'; Word = 'sync'; Say = 'a set-up that fails at its install'
+    Rules = @((New-SnSetupRule $installFails))
+    Shape = $installFailed; Message = '^' + [regex]::Escape('agentspace: ' + (Get-HpSetupFailedReason 'install' 'it ended with exit code 100')) + '$' }
+  @{ Key = 'bootstrap'; Word = 'bootstrap'; Say = 'a set-up that fails at its bootstrap'
+    Rules = @((New-SnSetupRule $bootstrapFails))
+    Shape = $bootstrapFailed; Message = '^' + [regex]::Escape('agentspace: ' + (Get-HpSetupFailedReason 'bootstrap' 'it ended with exit code 7')) + '$' }
 )
 foreach ($f in $steps) {
   if (-not (Get-Selected $f.Key)) { continue }
   $name = "${pv}: $($f.Say) fails provision $(if ($f.Word -ceq 'stack-refused') { 'with the message of a refused stack' } else { 'as before' }) and leaves the note of $($f.Word) (plants rc12-note-any-failure, sn1-only-refused$(if ($f.Plants) { ", $($f.Plants)" }))"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    $rules = if ($f.Rules) { $f.Rules } else { @((Get-HpBootstrapRule)) }
+    $rules = @(if ($f.Rules) { $f.Rules })
     $aws = if ($f.Aws) { $f.Aws } else { @{} }
     Initialize-SnHome $h $s -Aws $aws -Rules $rules
     if ($f.Leases) { Write-HpFile -H $h -Path (Get-HpLeasesFile $h) -Text $f.Leases }
@@ -306,7 +312,7 @@ if (Get-Selected 'record-end') {
     $t1 = [DateTime]::UtcNow
     Add-HpRunProblems $p $r 1
     Add-SnLastLineProblems $p $r '^agentspace: Cannot write .+\.$'
-    if ((Get-HpLogShape (Read-HpLog $h 'agentspace')) -cne 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record failed') { $p.Add('The run did not end at record failed') }
+    if ((Get-HpLogShape (Read-HpLog $h 'agentspace')) -cne ('run begun,deploy done,start done,' + $script:HpSetupShape + ',record failed')) { $p.Add('The run did not end at record failed') }
     Add-SnNoteProblems $p $h 'record' $t0 $t1
     Write-HpProblems $name $p
   }
@@ -370,7 +376,7 @@ if (Get-Selected 'place-call') {
         $held = Hold-HpLock -H $h -Path (Join-Path $h.StateDir 'leases.lock')
         Release-HpHook -H $h -S $s -Name 'boot'
       }
-      else { $p.Add('The run never reached bootstrap') }
+      else { $p.Add('The run never reached the set-up') }
       $r = Wait-HpOperatorJob $job
     } finally { if ($held) { $held.Dispose() } }
     $t1 = [DateTime]::UtcNow
@@ -429,7 +435,7 @@ if (Get-Selected 'removed-quick') {
     Write-HpProblems $name $p
   }
 }
-# One lease of size xl, which a host of m9g.xlarge does not meet, added while the run is held at its bootstrap, after
+# One lease of size xl, which a host of m9g.xlarge does not meet, added while the run is held at its set-up, after
 # the deploy chose the host's size.
 function New-SnXlLease([string]$Id) { $l = New-HpLeaseRecord -Id $Id; $l['size'] = 'xl'; $l }
 $xlId = '22222222-2222-4222-8222-222222222222'
@@ -481,7 +487,7 @@ if (Get-Selected 'replaced') {
     $r = Invoke-SnProvision $h $s
     Add-HpRunProblems $p $r 1
     Add-SnNoteProblems $p $h 'start' $t0 ([DateTime]::UtcNow)
-    Set-SnScenario $h $s -Exists -Rules @(@{ kind = 'ssh'; class = 'bootstrap'; code = 7 })
+    Set-SnScenario $h $s -Exists -Rules @((New-SnSetupRule $bootstrapFails))
     $t2 = [DateTime]::UtcNow
     $r = Invoke-SnProvision $h $s
     Add-HpRunProblems $p $r 1
@@ -519,13 +525,13 @@ if (Get-Selected 'unwritable') {
   $name = "${pv}: a note that cannot be written or removed, a folder being at its path, is one note failed line in the log and changes no exit code and no message (plants rc11-note-kept, sn1-only-refused)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-SnHome $h $s -Rules @(@{ kind = 'ssh'; class = 'bootstrap'; code = 7 })
+    Initialize-SnHome $h $s -Rules @((New-SnSetupRule $bootstrapFails))
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path (Get-SnNotePath $h)) | Out-Null
     $p = New-HpProblems
     $r = Invoke-SnProvision $h $s
     Add-HpRunProblems $p $r 1
-    Add-SnLastLineProblems $p $r '^agentspace: The toolchain bootstrap failed on the instance\.$'
-    $failed = 'run begun,deploy done,start done,sync done,bootstrap failed,note failed'
+    Add-SnLastLineProblems $p $r ('^' + [regex]::Escape('agentspace: ' + (Get-HpSetupFailedReason 'bootstrap' 'it ended with exit code 7')) + '$')
+    $failed = "$bootstrapFailed,note failed"
     if ((Get-HpLogShape (Read-HpLog $h 'agentspace')) -cne $failed) { $p.Add("The failed run's log lines are not: $failed") }
     Set-SnScenario $h $s -Exists
     $r = Invoke-SnProvision $h $s

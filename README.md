@@ -957,13 +957,13 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
    `%USERPROFILE%\.agentspace\projects.json` gets a host (D54), and `agentspace project create
    <project>` adds one ([lease-api.md](docs/lease-api.md#agentspace-project-create); D191 P1).
    A lease for the project answers `pending` until its host is ready.
-   - **A new host's first provisioning run waits out its first patch run in `sync`**, up to 30
-     minutes, and then makes the host `ready` (#0163, fixed by v0.08, D61; shown live in
-     [docs/runs/e0.08-t05-s01.md](docs/runs/e0.08-t05-s01.md)). Until then the run failed at `sync`
-     and needed a second run (E0.07-T05-S01, [docs/runs/e0.07-t05-s01.md](docs/runs/e0.07-t05-s01.md),
-     finding 2). A run that still ends `sync failed` is a finding. Only a `lease create` or
-     `lease get` for the project starts the next run, at most one every 5 minutes from the last
-     run's start (D48).
+   - **A new host's first provisioning run waits out its first patch run itself**, in the set-up's
+     `patch` step, up to 30 minutes, and then makes the host `ready` (#0163, fixed by v0.08, D61;
+     shown live in [docs/runs/e0.08-t05-s01.md](docs/runs/e0.08-t05-s01.md), when the wait was in
+     `sync`). Before v0.08 the run failed there and needed a second run (E0.07-T05-S01,
+     [docs/runs/e0.07-t05-s01.md](docs/runs/e0.07-t05-s01.md), finding 2). A run that still ends
+     `setup failed` is a finding. Only a `lease create` or `lease get` for the project starts the
+     next run, at most one every 5 minutes from the last run's start (D48).
 3. **Sign the operator's one-hour certificate:**
 
    ```bat
@@ -1513,7 +1513,9 @@ tools](docs/operator.md#the-tools)).
 
 `box/bootstrap.sh` installs Ubuntu's `build-essential` and `bubblewrap` (Codex's sandbox needs it), gh,
 Node through fnm (the newest LTS by default; a project's `.node-version` picks its own), Claude Code,
-Codex and uv, once per new instance. After that, `agentspace-tools` keeps them current at every boot. Run the bootstrap again at any time:
+Codex, uv and Rust, once per new instance. Its installers run side by side, and each one's output is printed
+when it has ended ([operator.md, bootstrap](docs/operator.md#bootstrap)). After that, `agentspace-tools` keeps them
+current at every boot, all but Rust. Run the bootstrap again at any time:
 
 ```bat
 ssh host-001.<project>.project.agentspace "bash -s" < box\bootstrap.sh

@@ -27,7 +27,7 @@ mod platformcalls;
 mod waitcalls;
 
 use common::hosts::*;
-use common::provlog::LogLine;
+use common::provlog::{LogLine, run_names};
 use common::*;
 use hostcalls::setup::*;
 use platformcalls::*;
@@ -344,7 +344,7 @@ fn a_new_linux_amd64_hosts_run_makes_its_own_record_folder_log_and_stack() {
         for want in [
             "Deploying stack 'agentspace-linux-amd64-host-demo' in us-east-2...".to_string(),
             "Recorded the host of 'demo.linux-amd64' as ready.".to_string(),
-            format!("Bootstrapped: {ID2}"),
+            format!("Set up: {ID2}"),
         ] {
             rig.check(lines.contains(&want), &format!("The run MUST say `{want}`: {lines:?}"));
         }
@@ -380,8 +380,8 @@ fn a_new_linux_amd64_hosts_run_makes_its_own_record_folder_log_and_stack() {
         let names: Vec<String> = rig.own_log_names(&host);
         rig.same_list(
             "The run's own lines, in the host's log",
-            &names[..7],
-            &svec(&["run begun", "deploy done", "start done", "sync done", "bootstrap done", "resync done", "record done"]),
+            &names[..11],
+            &run_names(&["record done"]),
         );
         rig.check(
             names.last().map(String::as_str) == Some("run done"),
@@ -401,16 +401,11 @@ fn a_new_linux_amd64_hosts_run_makes_its_own_record_folder_log_and_stack() {
                 "Every ssh and scp of the run MUST name the host's alias",
             );
         }
-        // The bootstrap's ssh is the last that runs `bash -s`: the resync after it (D132) runs none.
-        let bootstrap = log
-            .calls("ssh")
-            .iter()
-            .rev()
-            .find(|c| c.args.last().is_some_and(|a| a.contains("bash -s")))
-            .map(|c| c.n);
         rig.check(
-            bootstrap.and_then(|n| rig.captured_stdin("ssh", n)) == Some(std::fs::read(repo_root().join("box").join("bootstrap.sh")).unwrap()),
-            "The run's bootstrap ssh takes the Linux bootstrap on its stdin",
+            log.calls("ssh").len() == 1
+                && log.calls("scp").is_empty()
+                && log.captured_archive(rig, 1).contains(&"bootstrap.sh".to_string()),
+            "The run's one ssh takes the archive, the Linux bootstrap in it, on its stdin",
         );
         // The last line of the run: the Linux procedure's, byte for byte.
         let events = say.events.borrow();
@@ -498,12 +493,10 @@ fn a_windows_runs_resync_copies_its_warnings_back_once() {
     read_back_case(WINDOWS, 1);
 }
 
-/// D138 S1, ruled a third time for #0350 (pin P4): `linux/amd64`'s resync copies the host's install
-/// warnings file back once, as `linux/arm64`'s does; an empty file logs no warning.
-/// (plants rb-none, rb-in-step6)
+/// D244 B3: a Linux host's warnings come over its set-up's own connection, so its run copies nothing back.
 #[test]
-fn a_linux_amd64_runs_resync_copies_its_warnings_back_once() {
-    read_back_case(AMD64, 1);
+fn a_linux_amd64_run_copies_nothing_back() {
+    read_back_case(AMD64, 0);
 }
 
 /// The start the check below looks for is the start of both of today's lines, so a change to either

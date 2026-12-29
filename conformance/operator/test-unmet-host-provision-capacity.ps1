@@ -350,7 +350,8 @@ if (Get-Selected 'A-next-zone') {
     Write-HpProblems "A: ${sec}: the run then makes the stack again with the subnet of the next zone, and goes on to record the host ready and place its lease (plants nc1-no-next-zone, nc2-same-zone-again, nc4-stack-left)" $p
 
     $p = New-HpProblems
-    Add-NcShapeProblem $p $log 'run begun,deploy aws,deploy full,deploy removed,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=1,run done'
+    # The set-up of a linux host (#0647): `setup begun`, a part for each of its five steps and `setup done`.
+    Add-NcShapeProblem $p $log 'run begun,deploy aws,deploy full,deploy removed,deploy done,start done,setup begun,setup part,setup part,setup part,setup part,setup part,setup done,record done,place done placed=1,run done'
     Add-NcRestProblem $p $log 'deploy' 'full' @(" type=$typeM zone=us-east-2a")
     Add-NcRestProblem $p $log 'deploy' 'removed' @(" stack=$stack")
     Add-NcRestProblem $p $log 'deploy' 'done' @(" type=$typeM")

@@ -62,7 +62,7 @@ $id2 = '22222222-2222-4222-8222-222222222222'
 $idOther = '33333333-3333-4333-8333-333333333333'
 $idReleased = '44444444-4444-4444-8444-444444444444'
 $ttl = 3600
-$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done'
+$startSteps = $script:HpRunHead
 function Get-Alias([string]$Id, [string]$Project = 'agentspace') { "agentspace-$Project-$($Id.Substring(0, 8))" }
 function Get-LeaseDir($H, [string]$Id) { Join-Path $H.UserProfile ".agentspace\leases\$Id" }
 
@@ -114,7 +114,7 @@ function Get-SeedHome($H, $S, [string]$Seed = 'creating', $Leases = (Get-SeedLea
   Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @($rec))
   Set-HpLeases $H $Leases
   $aws = Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists:($Seed -eq 'ready')
-  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)) }
+  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws }
 }
 $distDir = Split-Path -Parent (Get-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD')
 # A copy of an installed program is never made: the cases that copy the operator report SKIPPED when the
@@ -197,7 +197,7 @@ Invoke-HpInHome -Name "${drv}: a killed placement's leftover files" -Body {
   if ([Text.Encoding]::UTF8.GetString((Get-HpFileBytes (Join-Path $dir 'id_ed25519-cert.pub'))) -match 'a certificate a killed placement left') { $p.Add('The killed placement''s certificate is still there') }
   $al = Read-AliasLines $h $id1
   if ($al.Count -lt 5) { $p.Add('The lease''s alias file is the killed placement''s, not a new one') }
-  if ((Get-HpLogShape $log) -cne "run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=2,run done") { $p.Add('The log does not show both leases placed and no failure') }
+  if ((Get-HpLogShape $log) -cne "$startSteps,place done placed=2,run done") { $p.Add('The log does not show both leases placed and no failure') }
   Write-HpProblems "${drv}: a killed placement's leftover key, certificate and alias file are removed first, and the lease is placed (step 2.4; state.md, The alias file)" $p
 }
 
@@ -236,7 +236,7 @@ Invoke-HpInHome -Name "${drv}: a lease released meanwhile" -Body {
   param($h, $s)
   $seeds = Get-SeedLeases
   Get-SeedHome $h $s 'ready' $seeds
-  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists); rules = @(@{ kind = 'ssh'; class = 'bootstrap'; out = "bootstrap-out`n"; hook = 'boot' }) }
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists); rules = @(@{ kind = 'ssh'; class = 'setup'; hook = 'boot' }) }
   $job = Start-HpOperatorJob -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
   $reached = Wait-HpHook -S $s -Name 'boot' -Job $job
   $releasedRecord = New-HpLeaseRecord -Id $id2 -State 'released'
@@ -250,7 +250,7 @@ Invoke-HpInHome -Name "${drv}: a lease released meanwhile" -Body {
   $t1 = [DateTime]::UtcNow
   $log = Read-HpLog $h 'agentspace'
   $p = New-HpProblems
-  if (-not $reached) { $p.Add('The run never reached bootstrap') }
+  if (-not $reached) { $p.Add('The run never reached the set-up') }
   Add-HpRunProblems $p $r 0
   Add-PlacedProblems $p $h $id1 $seeds[0] $t0 $t1
   Add-UnplacedProblems $p $h $id2 $releasedRecord 'the lease released meanwhile'
@@ -260,14 +260,14 @@ Invoke-HpInHome -Name "${drv}: a lease released meanwhile" -Body {
 
 # ---- 5. The operator run from a folder without the ProxyCommand program ----------------------------------------
 # Every host needs agentspace-ssh-proxy.exe beside the operator for its own alias (step 4 of "How the operator
-# reaches a host", reached in provision's step 6), so a run fails before step 9 from such a folder (operator.md,
+# reaches a host", reached in provision's steps 6 and 7), so a run fails before step 9 from such a folder (operator.md,
 # provision, step 9). The box's run, which reached step 9 from such a folder, ended with D128 (E1.0-T05-S01).
 $copyCaseName = "${sec}: a run for a host, from a folder without agentspace-ssh-proxy.exe"
 if ($operatorIsInstalled) { Write-ConformanceResult -Name $copyCaseName -Status SKIPPED -Reason $installedReason }
 else { Invoke-HpInHome -Name $copyCaseName -Body {
   param($h, $s)
   Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @((New-HpRecord 'agentspace' 'creating' '' '2026-01-01T00:00:00Z')))
-  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId); rules = @((Get-HpBootstrapRule)) }
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId) }
   $folder = Join-Path $h.Root 'opcopy'
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $folder) | Out-Null
   $copy = Join-Path $folder 'agentspace-operator.exe'
@@ -286,10 +286,10 @@ else { Invoke-HpInHome -Name $copyCaseName -Body {
   if ($null -eq $m -or -not $m.Success) { $p.Add('The last line of stderr is not agentspace: <path> is missing; the operator''s alias for a host needs it beside the operator.') }
   elseif ($m.Groups[1].Value -notmatch 'agentspace-ssh-proxy\.exe$') { $p.Add('The path in the message is not agentspace-ssh-proxy.exe') }
   if (@($calls | Where-Object { $_['kind'] -in 'ssh', 'scp' }).Count -gt 0) { $p.Add('An ssh or scp was started: the alias is refused before the first connection') }
-  if ((Get-HpLogShape $log) -cne 'run begun,deploy done,start done,sync failed') { $p.Add('The log is not run begun, deploy done, start done, sync failed') }
+  if ((Get-HpLogShape $log) -cne 'run begun,deploy done,start done,setup failed') { $p.Add('The log is not run begun, deploy done, start done, setup failed') }
   $rec = Get-HpRecord $h 'agentspace'
   if ($null -eq $rec -or $rec['state'] -cne 'failed') { $p.Add('The record of a host that was never ready is not failed') }
-  Write-HpProblems "${sec}: for a host, a run from a folder without agentspace-ssh-proxy.exe fails at sync with the alias's message, starts no ssh, logs sync failed and records failed (step 6; How the operator reaches a host)" $p
+  Write-HpProblems "${sec}: for a host, a run from a folder without agentspace-ssh-proxy.exe fails at the set-up with the alias's message, starts no ssh, logs setup failed with no setup begun and records failed (steps 6 and 7; How the operator reaches a host)" $p
 } }
 
 # ---- 6. The call fails as a whole -------------------------------------------------------------------------------
@@ -297,7 +297,7 @@ Invoke-HpInHome -Name "${sec}: a place_pending that fails as a whole" -Body {
   param($h, $s)
   $seeds = Get-SeedLeases
   Get-SeedHome $h $s 'ready' $seeds
-  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists); rules = @(@{ kind = 'ssh'; class = 'bootstrap'; hook = 'boot' }) }
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists); rules = @(@{ kind = 'ssh'; class = 'setup'; hook = 'boot' }) }
   $leasesBefore = Get-HpFileBytes (Get-HpLeasesFile $h)
   $job = Start-HpOperatorJob -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
   $reached = Wait-HpHook -S $s -Name 'boot' -Job $job
@@ -315,7 +315,7 @@ Invoke-HpInHome -Name "${sec}: a place_pending that fails as a whole" -Body {
   $log = Read-HpLog $h 'agentspace'
   $lines = Get-HpLines $r.Stderr
   $p = New-HpProblems
-  if (-not $reached) { $p.Add('The run never reached bootstrap') }
+  if (-not $reached) { $p.Add('The run never reached the set-up') }
   Add-HpRunProblems $p $r 0
   if ((Get-HpLogShape $log) -cne "$startSteps,place failed,run done") { $p.Add("The log's lines are not: $startSteps, one place failed line, run done") }
   else {

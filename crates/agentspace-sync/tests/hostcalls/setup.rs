@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use crate::common::expect::command_folder_of;
 use crate::common::hosts::{PROJECT, Seed, alias_of, stack_of};
-use crate::common::{ID, ID2, Log, Rig, repo_root, svec};
+use crate::common::{ID, ID2, Log, Rig, SETUP, repo_root, setup_good, svec};
 
 /// A throwaway home with a CA, a public key, a parameters file naming `SubnetId`, `VpcId` and two
 /// members the box's size alone is set by, a registry holding the box and a `creating` record of
@@ -62,14 +62,15 @@ pub const OLD_ATTEMPT: &str = "2026-11-19T00:00:00Z";
 /// The lines the stand-ins print for a provisioning run, so a test finds where a program's output
 /// sits in the log among the run's own lines.
 pub const DEPLOY_OUT: &str = "DEPLOY-OUT-LINE";
-pub const INSTALL_OUT: &str = "INSTALL-OUT-LINE";
-pub const BOOTSTRAP_OUT: &str = "BOOTSTRAP-OUT-LINE";
+/// What the host's programs write in a set-up, which its connection gives on its stderr.
+pub const SETUP_OUT: &str = "SETUP-OUT-LINE";
 
 /// A throwaway home for a provisioning run of [`PROJECT`], as `kind` says. `inject` adds the rules
 /// that make a step fail, and runs first, so its rules are tried before the defaults'. A host
 /// that was never `ready` has no stack yet, and a `ready` one has its stack. Every stand-in
 /// watches `hosts.json` and probes the run's lock and the registry's, the ssh stand-in keeps its
-/// standard input, and `go` is not found, so the localswim CLI's build is skipped.
+/// standard input and answers a set-up as a host whose every step goes well, and `go` is not found, so the
+/// localswim CLI's build is skipped and the run's one ssh is the set-up's.
 pub fn prov_rig_with(kind: Kind, inject: impl FnOnce(&Rig)) -> Rig {
     let rig = Rig::new(false);
     inject(&rig);
@@ -106,8 +107,14 @@ pub fn prov_rig_with(kind: Kind, inject: impl FnOnce(&Rig)) -> Rig {
         &format!("{DEPLOY_OUT}\\n"),
         "",
     );
-    rig.rule("ssh", 0, "install.sh", 0, &format!("{INSTALL_OUT}\\n"), "");
-    rig.rule("ssh", 0, "bash", 0, &format!("{BOOTSTRAP_OUT}\\n"), "");
+    rig.rule(
+        "ssh",
+        0,
+        SETUP,
+        0,
+        &setup_good(1),
+        &format!("{SETUP_OUT}\\n"),
+    );
     watch_registry(&rig);
     rig.probe_lock(agentspace_hosts::host_run_lock_path(&rig.home, PROJECT));
     rig.probe_lock(agentspace_hosts::hosts_lock_path(&rig.home));

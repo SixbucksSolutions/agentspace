@@ -1,7 +1,7 @@
-//! `sync`'s patch wait that never finishes: its 30-minute bound, its exact failure message, and what
-//! it leaves a provisioning run (docs/operator.md, The patch wait, step 2 and "When the 30 minutes
-//! run out"; sync; provision, "When step 4, 5, 6 or 7 fails"; Calls by command, the waits' timing;
-//! D61's changes; E0.08-T03-S05, #0181).
+//! `sync`'s patch wait that never finishes: its 30-minute bound and its exact failure message
+//! (docs/operator.md, The patch wait, step 2 and "When the 30 minutes run out"; sync; Calls by command, the
+//! waits' timing; D61's changes; E0.08-T03-S05, #0181). What it leaves a Windows host's provisioning run is
+//! in `provision_windows`.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Written from docs/operator.md alone. Each
 //! test runs over a fake clock whose pauses take no time, so 30 minutes pass at once, and the
@@ -21,7 +21,6 @@ mod waitcalls;
 use std::time::Duration;
 
 use common::hosts::*;
-use common::provlog::LogLine;
 use common::*;
 use hostcalls::setup::*;
 use waitcalls::*;
@@ -176,80 +175,4 @@ fn the_deadline_is_tested_after_a_check_that_was_not_ready_and_a_last_answer_sti
             "`Patched` MUST print",
         );
     });
-}
-
-// ---------------------------------------------------------------- provision
-
-/// A provisioning run whose wait runs out: step 6's failure, logged, recorded as any failed step is.
-fn deadline_case(kind: Kind) {
-    let rig = prov_rig(kind);
-    rig.script_checks(ID2, &[Check::Offline]);
-    rig.run(move |rig| {
-        let alias = alias_of(PROJECT);
-        let say = rig.say();
-        let clock = FakeClock::new();
-        let f = rig.failure(
-            rig.do_provision_clocked(&say, PROJECT, &clock),
-            "provision",
-        );
-        let message = deadline_message(ID2, &alias);
-        rig.same("The run's last line, the step's own failure message", &f.message, &message);
-        check_clock(rig, &clock);
-        let lines = rig.own_log_lines(PROJECT);
-        let names: Vec<String> = lines.iter().map(LogLine::name).collect();
-        rig.same_list(
-            "The run's own lines up to step 6's failure, and nothing after it",
-            &names,
-            &names_of(&["run begun", "deploy done", "start done", "sync failed"]),
-        );
-        let reason = message.strip_prefix("agentspace: ").unwrap_or(&message);
-        rig.check(
-            lines.last().and_then(|l| l.reason.as_deref()) == Some(reason),
-            "The failed line's reason MUST be the wait's message without its `agentspace: ` prefix: `sync failed reason=<id> did not finish its patch run within 30 minutes; check: ...`",
-        );
-        let record = rig.record(PROJECT);
-        let ready = kind == Kind::Ready;
-        rig.check(
-            record.state.as_str() == if ready { "ready" } else { "failed" },
-            &format!(
-                "A host that {} ready MUST be recorded {} after the wait runs out; it is {}",
-                if ready { "was" } else { "was never" },
-                if ready { "ready (left as it was)" } else { "failed" },
-                record.state.as_str()
-            ),
-        );
-        rig.check(
-            record.instance_id.as_deref() == Some(ID2),
-            "The record keeps the instance ID the run learned",
-        );
-        let log = rig.log();
-        rig.same_list(
-            "The ssh calls: the removal of the staging folder and the install, and no bootstrap",
-            &log.calls("ssh").iter().map(|r| format!("ssh#{}", r.n)).collect::<Vec<_>>(),
-            &names_of(&["ssh#1", "ssh#2"]),
-        );
-        let progress = say.progress_lines();
-        rig.check(
-            !progress.iter().any(|l| l.starts_with("Recorded the host") || l.contains("gh in on this host once")),
-            "A failed run MUST NOT print that the host is recorded ready, nor the sign-in pointer",
-        );
-        rig.check(
-            matches!(agentspace_hosts::try_run_lock(&rig.home, PROJECT), Ok(Some(_))),
-            "provision.lock MUST be released when the run fails",
-        );
-    });
-}
-
-fn names_of(items: &[&str]) -> Vec<String> {
-    names(items)
-}
-
-#[test]
-fn a_provisioning_run_whose_wait_runs_out_records_a_new_host_failed() {
-    deadline_case(Kind::NoRecord);
-}
-
-#[test]
-fn a_provisioning_run_whose_wait_runs_out_leaves_a_ready_host_ready() {
-    deadline_case(Kind::Ready);
 }

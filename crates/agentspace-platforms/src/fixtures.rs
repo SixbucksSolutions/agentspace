@@ -46,6 +46,15 @@ pub(crate) const INSTALL_WARNINGS: &str = "/var/lib/agentspace/install-warnings"
 /// user's home.
 pub(crate) const INSTALL_LOCALSWIM: &str = r"sudo -n install -d -o root -g root -m 0755 /usr/local/lib/localswim && sudo -n install -o root -g root -m 0755 ~/.agentspace-localswim /usr/local/lib/localswim/localswim && sudo -n rm -f -- ~/.agentspace-localswim";
 
+/// The set-up's first remote command, added by E1.19-T01-S02 (D244 B3; #0647). Not one of today's steps.
+/// `box/tests/test_agentspace_setup.py` runs this text, so each command MUST stay on one line here.
+#[rustfmt::skip]
+pub(crate) const SETUP_RUN: &str = r"umask 077; export LC_ALL=C; f=; m=manifest.json; no() { echo agentspace-setup: failed unpack 0 $*; exit 1; }; trap 'case $f in .agentspace-setup.*) cd ~ && rm -rf -- $f;; esac' EXIT; trap 'exit 1' HUP INT TERM PIPE; cd ~ && f=$(mktemp -d .agentspace-setup.XXXXXXXXXX) && cd $f || no no folder could be made for the archive; tar -xzmf - || no the archive could not be unpacked; test -f $m && test ! -L $m || no the archive has no manifest; sed -n '1{/^{\x22format\x22:1,\x22entries\x22:\[$/q};q3' $m || no the format of the archive is not one this host knows; sed -znE '\#^\{\x22format\x22:1,\x22entries\x22:\[\n(\{\x22path\x22:\x22[A-Za-z0-9_][A-Za-z0-9._/-]*\x22,\x22sha256\x22:\x22[0-9a-f]{64}\x22\},\n)*\{\x22path\x22:\x22[A-Za-z0-9_][A-Za-z0-9._/-]*\x22,\x22sha256\x22:\x22[0-9a-f]{64}\x22\}\n\]\}\n$#!q3' $m || no a line of the manifest is not in its form; b=$(sed -nE 's#^\{\x22path\x22:\x22([^\x22]*)\x22.*$#./\1#p' $m | sort); set -- $(sed -nE 's#^\{\x22path\x22:\x22([^\x22]*)\x22,\x22sha256\x22:\x22([0-9a-f]*)\x22.*$#\2 \1#p' $m); while test $# -gt 0; do test -f $2 && test ! -L $2 || no the file $2 of the manifest is missing; test x$(sha256sum <$2 | cut -c 1-64) = x$1 || no the SHA-256 of $2 is not the one in the manifest; shift 2; done; a=$(find . ! -type d ! -path ./$m | sort); case $a in $b) ;; *) no the archive holds a file that the manifest does not name;; esac; test -f setup.sh || no the archive has no setup.sh; sudo -n true </dev/null || no sudo could not run a program as root; trap - EXIT; exec sudo -n bash ~/$f/setup.sh start ~/$f </dev/null";
+
+/// The set-up's second remote command, the localswim CLI's, added by E1.19-T01-S02 (D244 B3; #0647).
+#[rustfmt::skip]
+pub(crate) const SETUP_LOCALSWIM: &str = r"umask 077; t=; n=; d=/usr/local/lib/localswim; trap 'rm -f -- $t; case $n in ?*) sudo -n rm -f -- $n;; esac' EXIT; trap 'exit 255' HUP INT TERM PIPE; cd ~ && rm -f -- .agentspace-localswim.* && t=$(mktemp .agentspace-localswim.XXXXXXXXXX) || exit 1; gzip -dc >$t && test -s $t || exit 255; sudo -n install -d -o root -g root -m 0755 $d || exit 1; sudo -n find $d -maxdepth 1 -name .agentspace-localswim.\* -delete; n=$d/$t; sudo -n install -o root -g root -m 0755 $t $n && sudo -n sync -d $n && sudo -n mv -fT -- $n $d/localswim || exit 1; n=";
+
 /// `agentspace-sync` `go.rs`, the build's `GOOS` and `GOARCH`, and `files.rs`, `localswim_build`'s
 /// file name, today's for `linux/arm64`.
 pub(crate) const LOCALSWIM_ARM64: (&str, &str, &str) = ("linux", "arm64", "localswim-linux-arm64");

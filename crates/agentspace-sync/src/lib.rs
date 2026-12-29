@@ -67,6 +67,7 @@
 
 #![forbid(unsafe_code)]
 
+mod archive;
 mod bootstrap;
 mod capacity;
 mod console;
@@ -90,6 +91,7 @@ mod patch_wait;
 mod provision;
 mod quick;
 mod registry;
+mod setup;
 pub mod shared;
 mod stack_refusal;
 mod steps;
@@ -127,6 +129,11 @@ pub use fingerprint::has_counted_change;
 /// starts real programs in a binary of its own (D162 R2; #0402).
 #[doc(hidden)]
 pub use fingerprint::read_output;
+
+/// A run's set-up over two connections and its end, for tests/two_connections.rs alone, which starts programs and so
+/// is a binary of its own (D162 R2).
+#[doc(hidden)]
+pub use provision::set_up_and_finish;
 
 /// Starts a program and gives its standard output: the bytes it wrote when it started and exited 0,
 /// and `None` otherwise (D162 Q3; `fingerprint.rs`).
@@ -473,8 +480,8 @@ pub fn bootstrap_using(
 }
 
 /// `operator provision -Host <project>` (docs/operator.md, provision): the provisioning run
-/// (D46, D48, D55). Deploys the host's stack, starts it and waits, runs `sync` and `bootstrap`,
-/// records it `ready`, and places the project's pending leases, under the host's run lock and
+/// (D46, D48, D55). Deploys the host's stack, starts it and waits, sets the host up (`setup.rs`, or
+/// `sync` and `bootstrap` on a platform with no set-up row), records it `ready`, and places the project's pending leases, under the host's run lock and
 /// logging to its `provision.log`. `project` is normalized, as the operator's `-Host` gives it.
 ///
 /// Step 9's driver context reads `AGENTSPACE_STATE_DIR`, `AGENTSPACE_SSH_DIR` and

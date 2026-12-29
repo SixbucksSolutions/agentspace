@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+index 1dfe174..f769cac 100644
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -492,7 +492,7 @@ fn act(on: &On<'_>, run: &mut Run, line: Line) -> Option<Last> {
+ 
+ /// `setup part name=<name> seconds=<n>`.
+ fn note_part(on: &On<'_>, name: &str, seconds: u64) {
+-    let field = format!("name={name} seconds={seconds}");
++    let field = format!("name={name} seconds={}", seconds.min(0));
+     (on.note)("part", Some(&field), None);
+ }
+ 

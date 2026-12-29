@@ -2,11 +2,12 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **The build MUST be exactly `go build -trimpath -o <out> ./cmd/localswim`**, run in the
+//! - **The build MUST be exactly `go build -trimpath "-ldflags=-s -w" -o <out> ./cmd/localswim`**, run in the
 //!   localswim checkout with `GOOS=<os>`, `GOARCH=<arch>` and `CGO_ENABLED=0`, the host's
 //!   platform's `GOOS` and `GOARCH` from the seam's sync row (`linux` and `arm64` on
 //!   `linux/arm64`, as before v0.12; D94), `<out>` the output file's full path, and no other flag
-//!   (architect, 2026-11-19, FB-14).
+//!   (architect, 2026-11-19, FB-14). `-s -w` leaves the symbols and the debug tables out, about a third of
+//!   the file, which every host is sent (#0647).
 //! - **Those three variables are set on the build's own environment alone**, so nothing else the
 //!   operator starts sees them (operator.md, Environment variables).
 //! - **The build's environment goes through `agentspace-run`'s [`prepare_child_env`]**: every
@@ -90,6 +91,7 @@ pub(crate) fn build_command(
 ) -> Command {
     cmd.arg("build")
         .arg("-trimpath")
+        .arg("-ldflags=-s -w")
         .arg("-o")
         .arg(out)
         .arg("./cmd/localswim")

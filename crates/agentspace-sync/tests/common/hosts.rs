@@ -439,6 +439,31 @@ impl Rig {
 }
 
 impl Log {
+    /// The names of the files in the archive that the `n`th ssh was given, in their order.
+    pub fn captured_archive(&self, rig: &Rig, n: u32) -> Vec<String> {
+        use std::io::Read;
+        let given = rig.captured_stdin("ssh", n).unwrap_or_default();
+        let mut tar = Vec::new();
+        if flate2::read::GzDecoder::new(&given[..])
+            .read_to_end(&mut tar)
+            .is_err()
+        {
+            return Vec::new();
+        }
+        let (mut names, mut at) = (Vec::new(), 0);
+        while tar.get(at).is_some_and(|b| *b != 0) {
+            let text = |from: usize, to: usize| {
+                let field = tar.get(at + from..at + to).unwrap_or(&[]);
+                let end = field.iter().position(|b| *b == 0).unwrap_or(field.len());
+                String::from_utf8_lossy(&field[..end]).into_owned()
+            };
+            names.push(text(0, 100));
+            let size = usize::from_str_radix(&text(124, 136), 8).unwrap_or(0);
+            at += 512 + size.next_multiple_of(512);
+        }
+        names
+    }
+
     /// The content of the watched file whose name ends `file_name`, as the `n`th call of `prog`
     /// found it, with its line ends written `\n` and `\r`.
     pub fn watched(&self, prog: &str, n: u32, file_name: &str) -> Option<&str> {

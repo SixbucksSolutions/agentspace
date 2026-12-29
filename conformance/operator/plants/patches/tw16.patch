@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+index 1dfe174..1be8cc4 100644
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -402,6 +402,7 @@ fn connect(
+         match lines.recv_timeout(TICK) {
+             Ok(raw) => {
+                 heard |= raw.starts_with(PREFIX);
++                eprintln!("{}", String::from_utf8_lossy(&raw));
+                 if last.is_none()
+                     && let Some(line) = run.take(&raw)
+                 {

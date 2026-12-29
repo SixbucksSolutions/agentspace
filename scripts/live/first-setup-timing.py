@@ -267,10 +267,17 @@ def read_log(path):
 
 
 def step_times(lines):
-    """Each step's seconds, from the line before it, in whole seconds as the log has them."""
-    first = {}
-    for at, step, outcome, _ in lines:
+    """Each step's seconds, from the line before it, in whole seconds as the log has them.
+
+    A Linux host's full run writes `setup` lines where it wrote `sync`, `bootstrap` and `resync` ones before v1.19, and
+    where a Windows host's still does (#0647). Its part `patch` ends sync_s, its part `bootstrap` ends bootstrap_s, and
+    `setup done` ends resync_s. A part written twice, as after a lost connection, counts where it was last done. Such a
+    host has no GPU step."""
+    first, part = {}, {}
+    for at, step, outcome, fields in lines:
         first.setdefault((step, outcome), at)
+        if (step, outcome) == ("setup", "part"):
+            part[fields.get("name")] = at
 
     def at(step, *outcomes):
         found = [first[(step, outcome)] for outcome in outcomes if (step, outcome) in first]
@@ -283,6 +290,8 @@ def step_times(lines):
     boot = at("boot-disk", "raised", "failed")
     synced, strapped = at("sync", "done"), at("bootstrap", "done")
     gpu, resynced = at("gpu", "done", "failed"), at("resync", "done", "failed")
+    if at("setup", "begun"):
+        synced, strapped, resynced = part.get("patch"), part.get("bootstrap"), at("setup", "done")
     recorded, placed = at("record", "done"), at("place", "done")
     return {"deploy_s": took(begun, deployed), "start_s": took(deployed, started), "boot_disk_s": took(started, boot),
             "sync_s": took(boot or started, synced), "bootstrap_s": took(synced, strapped),

@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -298,7 +298,7 @@
+         let mut seen = false;
+         if let Some(given) = &mut self.given {
+             *given += 1;
+-            seen = *given <= self.read;
++            seen = false;
+             self.read = self.read.max(*given);
+         }
+         line.filter(|l| !seen || matches!(l, Line::Failed { .. } | Line::Finished))

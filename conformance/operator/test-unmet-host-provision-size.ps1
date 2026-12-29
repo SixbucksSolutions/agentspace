@@ -67,12 +67,8 @@ $deployFailed = 'Stack deploy failed; see the stack events in the console.'
 $dsc = 'aws ec2 describe-instances'
 # The call that names the host in the EC2 console, after a deploy that succeeded and after a placing step that made a lease ready.
 $tag = 'aws ec2 create-tags'
-# The last ssh of each is row 6a, Codex's rules, which runs with no CLAUDE.md too (#0530).
-$syncCalls = @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('ssh:sync')
-# The resync's sync: the same, with the one scp that reads back the install's warnings right after the install and
-# before the patch wait (D138 S1, ruled a third time for #0350).
-$resyncCalls = @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $script:HpPatchWaitSequence + @('ssh:sync')
-$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done'
+# A linux host's full run up to its record: the set-up is one ssh in place of sync, bootstrap and the resync (#0647).
+$startSteps = $script:HpRunHead
 
 # ---- Seeds -----------------------------------------------------------------------------------------------------
 function Get-SzId([int]$N) { '{0:x8}-0000-4000-8000-{1:x12}' -f $N, $N }
@@ -685,8 +681,8 @@ function Test-SzPlace($C) {
 
     if ($C.Full) {
       $p = New-HpProblems
-      $wantSeq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag) + @($dsc, $dsc, $dsc, $dsc) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap') + @($dsc, $dsc) + $resyncCalls + @($tag)
-      if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not every step of the run: the deploy, the start, sync, the start again, bootstrap, then the start again and sync again, the resync, with the call that names the host after the deploy and again after the lease was placed ($($calls.Count) calls)") }
+      $wantSeq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag) + @($dsc, $dsc, 'ssh:setup') + @($tag)
+      if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not every step of the run: the deploy, the start and the set-up's one ssh, with the call that names the host after the deploy and again after the lease was placed ($($calls.Count) calls)") }
       foreach ($call in $calls) {
         $sn = Get-HpSnapshotText $s $call['n']
         $rc = if ($sn) { Get-HpRecordFromText $sn 'agentspace' } else { $null }
@@ -696,7 +692,7 @@ function Test-SzPlace($C) {
       if ($dc) { $rd = Get-HpRecordFromText (Get-HpSnapshotText $s $dc['n']) 'agentspace'; if ($null -eq $rd -or $rd.ContainsKey('instance_type')) { $p.Add('The record held a type while the stack''s type was changing') } }
       $lastLine = if ($lines.Count -gt 0) { $lines[-1] } else { '' }
       if ($lastLine -like '*gh in on this host once*') { $p.Add('The sign-in line was printed for a host that was already ready') }
-      Write-HpProblems "resize: a resize on a ready host with no fingerprint recorded runs every step (deploy, start, sync, bootstrap, resync, record, place) and names the host after the deploy and after the placing, its record ready at every call, with no type while the stack's changes (plants nt2-run-unnamed, nt3-deploy-unnamed)" $p
+      Write-HpProblems "resize: a resize on a ready host with no fingerprint recorded runs every step (deploy, start, the set-up, record, place) and names the host after the deploy and after the placing, its record ready at every call, with no type while the stack's changes (plants nt2-run-unnamed, nt3-deploy-unnamed)" $p
     }
   }
 }
@@ -753,7 +749,7 @@ Invoke-HpInHome -Name 'place: a place_pending that fails as a whole' -Body {
   Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @(New-SzSeedRecord 'ready'))
   Set-SzLeasesAt $h $h.StateDir @((New-SzLease 1 -Size 'm'), (New-SzLease 2 -Size 'xl'))
   $leasesBefore = Get-HpFileBytes (Get-HpLeasesFile $h)
-  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-SzAws 'exists' 'm9g.4xlarge'); rules = @(@{ kind = 'ssh'; class = 'bootstrap'; out = "bootstrap-out`n"; hook = 'boot' }) }
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-SzAws 'exists' 'm9g.4xlarge'); setup = @(@{ hook = 'boot' }) }
   $job = Start-HpOperatorJob -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
   $reached = Wait-HpHook -S $s -Name 'boot' -Job $job
   $held = $null
@@ -769,7 +765,7 @@ Invoke-HpInHome -Name 'place: a place_pending that fails as a whole' -Body {
   $log = Read-HpLog $h 'agentspace'
   $lines = Get-HpLines $r.Stderr
   $p = New-HpProblems
-  if (-not $reached) { $p.Add('The run never reached bootstrap') }
+  if (-not $reached) { $p.Add('The run never reached the set-up') }
   Add-HpRunProblems $p $r 0
   if ((Get-HpLogShape $log) -cne "$startSteps,place failed,run done") { $p.Add("The log's lines are not: $startSteps, one place failed line, run done: no refused, left or per-lease line") }
   else {
@@ -792,9 +788,9 @@ Invoke-HpInHome -Name 'place: a place_pending that fails as a whole' -Body {
 
 # ---- A resize (D244 B4; #0648) --------------------------------------------------------------------------------
 # A `ready` host whose fingerprint is the same and whose size alone differs is given the new type and then made a
-# quick start, and nothing else: no sync, bootstrap, GPU setup, Tailscale or resync. Each home makes one true full
+# quick start, and nothing else: no set-up, GPU setup or Tailscale. Each home makes one true full
 # run, which leaves a fingerprint, and each of its cases puts the registry back as that run left it.
-$rzFull = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=1,run done'
+$rzFull = "$startSteps,place done placed=1,run done"
 $rzQuick = 'run begun,quick begun,start done,record done,place done placed=1,run done'
 $rzResize = 'run begun,quick resize,deploy done,quick begun,start done,record done,place done placed=1,run done'
 $rzOtherGpu = "The host's GPU is not the one asked for."
@@ -984,7 +980,7 @@ Invoke-HpInHome -Name 'resize: the resizes of a ready linux/arm64 host' -Body {
         Add-RzShapeProblem $p (Get-RzLog $h) $rzFull
         Add-RzLeaseProblem $p $h 2
       }
-      Write-HpProblems "resize: a run cut off $($cut.Say) leaves the record with neither full_run_at nor fingerprint, and the next run is a full one, with sync, bootstrap and resync ($($cut.Tag))" $p
+      Write-HpProblems "resize: a run cut off $($cut.Say) leaves the record with neither full_run_at nor fingerprint, and the next run is a full one, with the set-up ($($cut.Tag))" $p
     }
   }
 
@@ -1019,7 +1015,7 @@ Invoke-HpInHome -Name 'resize: the resizes of a ready linux/arm64 host' -Body {
     $log = Get-RzLog $h
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    Add-RzShapeProblem $p $log 'run begun,quick skipped,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=1,run done'
+    Add-RzShapeProblem $p $log "run begun,quick skipped,deploy done,start done,$script:HpSetupShape,record done,place done placed=1,run done"
     Add-RzQuickProblem $p $log 'skipped' ' reason=CLAUDE.md differs.'
     Add-RzLeaseProblem $p $h 2
     Write-HpProblems "resize: a size that differs on a host whose CLAUDE.md changed since its full run is no resize: quick skipped reason=CLAUDE.md differs. and a full run (plant rz3-stale-trusted)" $p
@@ -1035,7 +1031,7 @@ Invoke-HpInHome -Name 'resize: the resizes of a ready linux/arm64 host' -Body {
     $log = Get-RzLog $h
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    Add-RzShapeProblem $p $log 'run begun,quick resize,deploy done,quick failed,start done,sync done,bootstrap done,resync done,record done,place done placed=1,run done'
+    Add-RzShapeProblem $p $log "run begun,quick resize,deploy done,quick failed,start done,$script:HpSetupShape,record done,place done placed=1,run done"
     Add-RzQuickProblem $p $log 'failed' ' reason=The deploy left another instance or another type.'
     Add-RzDeployProblem $p $calls 'c9g.2xlarge'
     $first = @($calls | Where-Object { $_['kind'] -ceq 'ssh' })[0]
