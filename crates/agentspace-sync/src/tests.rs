@@ -3,7 +3,6 @@
 //! no real AWS CLI, ssh or scp, and never touches the real home.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
@@ -213,7 +212,7 @@ impl FakeSay {
 }
 
 /// Answers the calls of `sync` and `deploy`: a box `running` since long ago, a stack that exists,
-/// `UPDATE_COMPLETE`, with an `InstanceId` output, and a patch wait whose host is `Online` and answers `patched`. Records each
+/// `UPDATE_COMPLETE`, with an `InstanceId` output, and a patch check whose host is `Online` and answers `patched`. Records each
 /// call as one line.
 pub(crate) struct FakeAws {
     calls: RefCell<Vec<String>>,
@@ -301,41 +300,16 @@ impl Aws for FakeAws {
 }
 
 /// Records each ssh and scp as one line, `ssh <options> | <remote command>` or `scp <args>`, and
-/// answers the `n`th call (from 1) with `codes[n]`, 0 otherwise. A download that exits 0
-/// (`<alias>:<path>` then a local path, as a resync's read-back of the host's install warnings
-/// makes; D138 S1) leaves the local file, empty, as a real scp of an empty file would.
+/// answers each with 0.
 #[derive(Default)]
 struct FakeRemote {
     calls: RefCell<Vec<String>>,
-    codes: HashMap<usize, i32>,
-    cannot_start: Option<usize>,
-    /// Each scp's local source file as it was at the call, `(path, bytes)`: a command's folder is
-    /// gone once the command ends. A test keeps a clone of the handle.
-    sources: std::rc::Rc<RefCell<Vec<Source>>>,
 }
 
-/// A scp's local source file as it was at the call: its path and its bytes.
-type Source = (PathBuf, Vec<u8>);
-
 impl FakeRemote {
-    fn failing(n: usize, code: i32) -> FakeRemote {
-        FakeRemote {
-            codes: HashMap::from([(n, code)]),
-            ..FakeRemote::default()
-        }
-    }
-
     fn answer(&self, line: String) -> Result<i32, Failure> {
-        let mut calls = self.calls.borrow_mut();
-        calls.push(line);
-        let n = calls.len();
-        if self.cannot_start == Some(n) {
-            return Err(Failure {
-                message: "agentspace: AGENTSPACE_SSH_CMD names x, which cannot be run.".into(),
-                caller: CallerFailure::CouldNotReach,
-            });
-        }
-        Ok(self.codes.get(&n).copied().unwrap_or(0))
+        self.calls.borrow_mut().push(line);
+        Ok(0)
     }
 
     fn lines(&self) -> Vec<String> {
@@ -352,22 +326,7 @@ impl Remote for FakeRemote {
         ))
     }
     fn scp(&self, args: &[&str]) -> Result<i32, Failure> {
-        if let [.., from, _] = args
-            && Path::new(from).is_absolute()
-            && let Ok(bytes) = std::fs::read(from)
-        {
-            self.sources.borrow_mut().push((PathBuf::from(from), bytes));
-        }
-        let code = self.answer(format!("scp {}", args.join(" ")))?;
-        if let [.., from, to] = args
-            && code == 0
-            && from.contains(':')
-            && !Path::new(from).is_absolute()
-            && Path::new(to).is_absolute()
-        {
-            std::fs::write(to, b"").unwrap();
-        }
-        Ok(code)
+        self.answer(format!("scp {}", args.join(" ")))
     }
 }
 
@@ -646,261 +605,10 @@ impl World {
         let held = agentspace_hosts::lock(&home).unwrap();
         agentspace_hosts::write(&home, &hosts, &held).unwrap();
     }
-
-    /// operator.md's table of calls without the push, its last, as [`FakeRemote`] records them, each
-    /// remote command the seam's `linux/arm64` row (E0.12-T03-S03 part 2 deleted this crate's copies;
-    /// pin P1).
-    #[cfg(windows)]
-    fn table(&self) -> Vec<String> {
-        let home = std::path::absolute(self.home()).unwrap();
-        let op = self.operator();
-        let ssh = format!("ssh -o ClearAllForwardings=yes {ALIAS} |");
-        let rows = linux_rows();
-        vec![
-            format!("{ssh} {}", rows.clear_command.as_deref().unwrap()),
-            format!(
-                "scp -o ClearAllForwardings=yes -q -r {} {ALIAS}:.agentspace-system",
-                op.join("system").display()
-            ),
-            format!(
-                "scp -o ClearAllForwardings=yes -q {} {ALIAS}:.agentspace-system/agentspace_ca.pub",
-                op.join("agentspace_ca.pub").display()
-            ),
-            format!("{ssh} {}", rows.install_command),
-            format!("{ssh} {}", rows.claude_folder_command),
-            format!(
-                "scp -o ClearAllForwardings=yes -q {} {ALIAS}:.claude/CLAUDE.md",
-                home.join(".claude").join("CLAUDE.md").display()
-            ),
-            format!("{ssh} {}", rows.codex_rules_command.as_deref().unwrap()),
-            format!(
-                "scp -o ClearAllForwardings=yes -q {} {ALIAS}:.agentspace-localswim",
-                op.join("localswim-linux-arm64").display()
-            ),
-            format!("{ssh} {}", rows.localswim_install_command),
-        ]
-    }
-}
-
-/// The seam's `linux/arm64` sync row, whose remote commands `sync` sends to the host.
-#[cfg(windows)]
-fn linux_rows() -> agentspace_operator_api::SyncPlan {
-    use agentspace_operator_api::HostPlatform;
-    agentspace_platforms::LINUX_ARM64.sync_plan().unwrap()
-}
-
-/// The seam's `linux/arm64` patch question, which `sync`'s patch wait sends to the host.
-#[cfg(windows)]
-fn linux_question() -> String {
-    use agentspace_operator_api::HostPlatform;
-    agentspace_platforms::LINUX_ARM64
-        .patch_check_command()
-        .unwrap()
 }
 
 #[cfg(windows)]
 const READY: &str = "progress: Ready: i-1234567890abcdef0";
-#[cfg(windows)]
-const COPY_SYSTEM: &str = "progress: Copying box/system to the instance...";
-#[cfg(windows)]
-const COPY_CA: &str = "progress: Copying the agentspace SSH CA's public key (SHA256:fakefingerprint) to the instance...";
-#[cfg(windows)]
-const COPY_CLAUDE: &str = "progress: Copying ~/.claude/CLAUDE.md to the instance...";
-#[cfg(windows)]
-const BUILDING: &str = "progress: Building the localswim CLI for linux/arm64...";
-#[cfg(windows)]
-const COPY_CLI: &str = "progress: Copying the localswim CLI to the instance...";
-#[cfg(windows)]
-const SKIP: &str =
-    "progress: Skipping the localswim CLI: Go or C:\\Projects\\localswim is missing on the laptop.";
-const CHECKING: &str =
-    "progress: Checking that i-1234567890abcdef0 has finished this boot's patch run...";
-#[cfg(windows)]
-const PATCHED: &str = "progress: Patched: i-1234567890abcdef0";
-#[cfg(windows)]
-const PATCH_FAILED: &str = "warning: agentspace: The patch run on i-1234567890abcdef0 failed; sync goes on without it. Check: ssh agentspace-host.swimcoach journalctl -u agentspace-patch";
-#[cfg(windows)]
-const PATCHING: &str = "progress: Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...";
-/// The patch wait's three calls, as [`FakeAws`] records them, for one check.
-#[cfg(windows)]
-const PATCH_CHECK: [&str; 3] = [
-    "ssm describe-instance-information [json] --filters | Key=InstanceIds,Values=i-1234567890abcdef0",
-    "ssm send-command [json] --instance-ids | i-1234567890abcdef0 | --document-name | AWS-RunShellScript | --comment | agentspace sync: patch check | --parameters | commands=",
-    "ssm get-command-invocation [json] --command-id | c-0123 | --instance-id | i-1234567890abcdef0",
-];
-
-/// The patch wait's calls among `calls`, with the question's text cut from `send-command`'s line.
-#[cfg(windows)]
-fn patch_calls(calls: &[String]) -> Vec<String> {
-    calls
-        .iter()
-        .filter(|c| c.starts_with("ssm "))
-        .map(|c| match c.split_once("commands=") {
-            Some((head, question)) => {
-                assert_eq!(question, linux_question());
-                format!("{head}commands=")
-            }
-            None => c.clone(),
-        })
-        .collect()
-}
-
-#[cfg(windows)]
-#[test]
-fn sync_makes_all_ten_calls_in_order_with_each_steps_message() {
-    let w = World::new("sync-all").with_claude_md();
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::default(),
-    );
-    w.sync(&say, &aws, &remote).unwrap();
-    assert!(w.ca_checked.get());
-    assert_eq!(remote.lines(), w.table());
-    assert_eq!(*w.pushed.borrow(), vec![ID.to_string()]);
-    assert_eq!(
-        say.lines(),
-        vec![
-            READY,
-            COPY_SYSTEM,
-            COPY_CA,
-            CHECKING,
-            PATCHED,
-            COPY_CLAUDE,
-            BUILDING,
-            COPY_CLI
-        ]
-    );
-    // The start-and-wait's calls: the cache rebuilt from the stack, the state, the launch time;
-    // then the patch wait's, with no `ec2 describe-instances` of its own.
-    let calls = aws.calls.borrow().clone();
-    assert_eq!(
-        calls[..3].to_vec(),
-        vec![
-            "cloudformation describe-stacks [json] --stack-name | agentspace-host-swimcoach",
-            "ec2 describe-instances [json] --instance-ids | i-1234567890abcdef0",
-            "ec2 describe-instances [json] --instance-ids | i-1234567890abcdef0",
-        ]
-    );
-    assert_eq!(calls.len(), 6);
-    assert_eq!(patch_calls(&calls[3..]), PATCH_CHECK.to_vec());
-    // The ID read from the stack is written into swimcoach's record, in a first change that writes
-    // `hosts.json`.
-    assert_eq!(w.box_instance_id().as_deref(), Some(ID));
-    // The carried box\system, written out just before the copy, in the command's own folder.
-    assert!(w.operator().join("system").join("install.sh").is_file());
-    assert_eq!(
-        *w.pushes.borrow(),
-        vec!["agentspace-host.swimcoach swimcoach".to_string()]
-    );
-}
-
-#[cfg(windows)]
-#[test]
-fn sync_without_claude_md_or_go_makes_the_five_calls_and_the_push() {
-    let mut w = World::new("sync-min");
-    w.go = None;
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::default(),
-    );
-    w.sync(&say, &aws, &remote).unwrap();
-    // Rows 1 to 4, and then row 6a, Codex's rules.
-    let table = w.table();
-    assert_eq!(
-        remote.lines(),
-        [&table[..4], &table[6..7]].concat().to_vec()
-    );
-    assert_eq!(
-        say.lines(),
-        vec![READY, COPY_SYSTEM, COPY_CA, CHECKING, PATCHED, SKIP]
-    );
-    assert_eq!(w.pushed.borrow().len(), 1);
-}
-
-#[cfg(windows)]
-#[test]
-fn a_missing_localswim_checkout_skips_the_build() {
-    let w = World::new("sync-no-checkout");
-    std::fs::remove_dir_all(&w.checkout).unwrap();
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::default(),
-    );
-    w.sync(&say, &aws, &remote).unwrap();
-    assert_eq!(remote.lines().len(), 5);
-    assert_eq!(say.lines().last().unwrap(), SKIP);
-    assert_eq!(w.pushed.borrow().len(), 1);
-}
-
-#[cfg(windows)]
-#[test]
-fn each_checked_steps_failure_ends_sync_with_its_message_and_nothing_after() {
-    // (call that fails, its message); call 5, CLAUDE.md's folder, is not checked, and call 7,
-    // Codex's rules, only warns.
-    let cases = [
-        (
-            1,
-            "agentspace: Removing the old staging folder on the instance failed.",
-        ),
-        (2, "agentspace: Copy to the instance failed."),
-        (
-            3,
-            "agentspace: Copying the CA's public key to the instance failed.",
-        ),
-        (4, "agentspace: Install on the instance failed."),
-        (6, "agentspace: Copying CLAUDE.md to the instance failed."),
-        (8, "agentspace: Copying the localswim CLI failed."),
-        (9, "agentspace: Installing the localswim CLI failed."),
-    ];
-    for (n, message) in cases {
-        for code in [1, 255] {
-            let w = World::new("sync-fail").with_claude_md();
-            let (say, aws, remote) = (
-                FakeSay::default(),
-                FakeAws::default(),
-                FakeRemote::failing(n, code),
-            );
-            let failure = w.sync(&say, &aws, &remote).unwrap_err();
-            assert_eq!(failure.message, message, "call {n}");
-            assert_eq!(remote.lines(), w.table()[..n].to_vec(), "call {n}");
-            assert!(w.pushed.borrow().is_empty(), "call {n}");
-        }
-    }
-}
-
-#[cfg(windows)]
-#[test]
-fn the_claude_folder_steps_exit_code_is_not_checked() {
-    let w = World::new("sync-folder").with_claude_md();
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::failing(5, 1),
-    );
-    w.sync(&say, &aws, &remote).unwrap();
-    assert_eq!(remote.lines(), w.table());
-}
-
-#[cfg(windows)]
-#[test]
-fn a_program_that_cannot_be_started_fails_with_its_own_message() {
-    let w = World::new("sync-cannot-start");
-    let remote = FakeRemote {
-        cannot_start: Some(2),
-        ..FakeRemote::default()
-    };
-    let failure = w
-        .sync(&FakeSay::default(), &FakeAws::default(), &remote)
-        .unwrap_err();
-    assert_eq!(
-        failure.message,
-        "agentspace: AGENTSPACE_SSH_CMD names x, which cannot be run."
-    );
-    assert_eq!(remote.lines().len(), 2);
-}
 
 #[test]
 fn a_failed_ca_check_touches_nothing() {
@@ -940,182 +648,6 @@ fn a_failed_start_and_wait_reaches_no_host() {
 
 #[cfg(windows)]
 #[test]
-fn the_patch_wait_runs_after_the_install_and_before_row_5() {
-    // #0034's sign-in failure at `ssm send-command` fails sync at once: rows 1 to 4 have run, and
-    // nothing after them.
-    let w = World::new("sync-wait-place").with_claude_md();
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::default(),
-    );
-    *aws.send.borrow_mut() = Err(AwsError::SignIn);
-    let failure = w.sync(&say, &aws, &remote).unwrap_err();
-    assert_eq!(failure.message, SIGN_IN_MESSAGE);
-    assert_eq!(remote.lines(), w.table()[..4].to_vec());
-    assert!(w.pushed.borrow().is_empty());
-    assert_eq!(say.lines(), vec![READY, COPY_SYSTEM, COPY_CA, CHECKING]);
-}
-
-#[test]
-fn no_patch_wait_follows_an_install_that_failed() {
-    let w = World::new("sync-no-wait").with_claude_md();
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::failing(4, 1),
-    );
-    w.sync(&say, &aws, &remote).unwrap_err();
-    assert!(aws.calls.borrow().iter().all(|c| !c.starts_with("ssm ")));
-    assert!(!say.lines().contains(&CHECKING.to_string()));
-}
-
-#[cfg(windows)]
-#[test]
-fn a_failed_patch_run_warns_once_and_sync_goes_on() {
-    let w = World::new("sync-patch-failed").with_claude_md();
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::default(),
-    );
-    *aws.answer.borrow_mut() = "failed";
-    w.sync(&say, &aws, &remote).unwrap();
-    assert_eq!(remote.lines(), w.table());
-    assert_eq!(*w.pushed.borrow(), vec![ID.to_string()]);
-    assert_eq!(
-        say.lines(),
-        vec![
-            READY,
-            COPY_SYSTEM,
-            COPY_CA,
-            CHECKING,
-            PATCH_FAILED,
-            COPY_CLAUDE,
-            BUILDING,
-            COPY_CLI
-        ]
-    );
-    // The wait ended at that answer: one check, and no other.
-    assert_eq!(patch_calls(&aws.calls.borrow()), PATCH_CHECK.to_vec());
-}
-
-#[cfg(windows)]
-#[test]
-fn a_later_rows_failure_after_a_failed_patch_run_fails_sync_with_its_message() {
-    let w = World::new("sync-patch-failed-later").with_claude_md();
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::failing(6, 1),
-    );
-    *aws.answer.borrow_mut() = "failed";
-    let failure = w.sync(&say, &aws, &remote).unwrap_err();
-    assert_eq!(
-        failure.message,
-        "agentspace: Copying CLAUDE.md to the instance failed."
-    );
-    assert!(say.lines().contains(&PATCH_FAILED.to_string()));
-}
-
-#[cfg(windows)]
-#[test]
-fn a_patch_run_that_never_finishes_fails_sync_at_thirty_minutes_before_row_5() {
-    let w = World::new("sync-patch-deadline").with_claude_md();
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::default(),
-    );
-    *aws.answer.borrow_mut() = "pending";
-    let failure = w.sync(&say, &aws, &remote).unwrap_err();
-    assert_eq!(
-        failure.message,
-        format!(
-            "agentspace: {ID} did not finish its patch run within 30 minutes; check: ssh agentspace-host.swimcoach journalctl -u agentspace-patch"
-        )
-    );
-    assert_eq!(w.clock.now.get(), Duration::from_secs(30 * 60));
-    assert_eq!(remote.lines(), w.table()[..4].to_vec());
-    assert!(w.pushed.borrow().is_empty());
-    assert_eq!(
-        say.lines(),
-        vec![READY, COPY_SYSTEM, COPY_CA, CHECKING, PATCHING]
-    );
-    // 361 checks, 5 seconds apart, each its three calls.
-    assert_eq!(patch_calls(&aws.calls.borrow()).len(), 361 * 3);
-}
-
-#[cfg(windows)]
-#[test]
-fn a_failed_send_command_is_a_check_that_was_not_ready() {
-    // The fake answers every `send-command` the same way, so the wait goes on to its deadline,
-    // printing the Session Manager message once.
-    let w = World::new("sync-send-failed");
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::default(),
-    );
-    *aws.send.borrow_mut() = Err(AwsError::Failed("InvalidInstanceId".into()));
-    let failure = w.sync(&say, &aws, &remote).unwrap_err();
-    assert!(
-        failure
-            .message
-            .contains("did not finish its patch run within 30 minutes")
-    );
-    assert_eq!(
-        say.lines(),
-        vec![
-            READY,
-            COPY_SYSTEM,
-            COPY_CA,
-            CHECKING,
-            "progress: Waiting for Session Manager..."
-        ]
-    );
-}
-
-#[cfg(windows)]
-#[test]
-fn a_failed_build_fails_before_its_copy() {
-    let mut w = World::new("sync-build");
-    w.go = Some(exit_stand_in(w.dir.path(), "badgo", 2));
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::default(),
-    );
-    let failure = w.sync(&say, &aws, &remote).unwrap_err();
-    assert_eq!(
-        failure.message,
-        "agentspace: Building the localswim CLI failed."
-    );
-    assert_eq!(remote.lines().len(), 5);
-    assert_eq!(say.lines().last().unwrap(), BUILDING);
-}
-
-#[cfg(windows)]
-#[test]
-fn an_operator_folder_that_cannot_be_written_fails_with_fa16_before_the_copy() {
-    let w = World::new("sync-fa16");
-    let agentspace = w.operator_root().parent().unwrap().to_path_buf();
-    std::fs::create_dir_all(&agentspace).unwrap();
-    std::fs::write(w.operator_root(), "a file where the folder belongs").unwrap();
-    let remote = FakeRemote::default();
-    let failure = w
-        .sync(&FakeSay::default(), &FakeAws::default(), &remote)
-        .unwrap_err();
-    assert_eq!(
-        failure.message,
-        format!("agentspace: Cannot write {}.", w.operator_root().display())
-    );
-    // Only the staging folder's removal ran; nothing read the folder.
-    assert_eq!(remote.lines(), w.table()[..1].to_vec());
-}
-
-#[cfg(windows)]
-#[test]
 fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
     let w = World::new("deploy").with_deploy_files();
     w.seed_registry(Some("i-fedcba9876543210f"), &[]);
@@ -1124,7 +656,13 @@ fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
         FakeAws::default(),
         FakeRemote::default(),
     );
-    w.deploy(&say, &aws, &remote).unwrap();
+    // Its sync gets as far as its own connections: this world has no ssh to start.
+    let failure = w.deploy(&say, &aws, &remote).unwrap_err();
+    assert!(
+        failure
+            .message
+            .ends_with("ssh.exe is missing; install the Windows OpenSSH client.")
+    );
     let template = w.operator().join("agentspace.yaml");
     let calls = aws.calls.borrow().clone();
     // The existence check first, as a host's (D111). The stack exists, so the host's deploy passes
@@ -1154,8 +692,7 @@ fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
     );
     assert!(calls[4].starts_with("ec2 describe-instances"));
     assert!(calls[5].starts_with("ec2 describe-instances"));
-    // Then sync's patch wait.
-    assert_eq!(patch_calls(&calls[6..]), PATCH_CHECK.to_vec());
+    assert_eq!(calls.len(), 6);
     assert!(std::fs::read(&template).unwrap() == crate::embedded::TEMPLATE);
     // swimcoach's record holds the ID the stack gave, and the retired cache is never written.
     assert_eq!(w.box_instance_id().as_deref(), Some(ID));
@@ -1167,9 +704,7 @@ fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
     );
     assert_eq!(lines[1], "progress: Instance: i-1234567890abcdef0");
     assert_eq!(lines[2], READY);
-    // No CLAUDE.md in this home: seven of the table's nine remote calls, then the push.
-    assert_eq!(remote.lines().len(), 7);
-    assert_eq!(*w.pushed.borrow(), vec![ID.to_string()]);
+    assert!(remote.lines().is_empty() && w.pushed.borrow().is_empty());
 }
 
 #[test]
@@ -1222,32 +757,14 @@ fn a_stack_with_no_instance_id_output_leaves_no_cache() {
 
 #[cfg(windows)]
 #[test]
-fn deploy_fails_when_its_sync_fails() {
-    let w = World::new("deploy-sync").with_deploy_files();
-    let failure = w
-        .deploy(
-            &FakeSay::default(),
-            &FakeAws::default(),
-            &FakeRemote::failing(4, 1),
-        )
-        .unwrap_err();
-    assert_eq!(
-        failure.message,
-        "agentspace: Install on the instance failed."
-    );
-}
-
-#[cfg(windows)]
-#[test]
 fn deploys_messages_go_through_say_so_quiet_quiets_its_sync_too() {
     // Every line deploy and its sync print is a progress line through the one Say, which -Quiet
     // suppresses; none is written anywhere else.
     let w = World::new("deploy-say").with_deploy_files();
     let say = FakeSay::default();
-    w.deploy(&say, &FakeAws::default(), &FakeRemote::default())
-        .unwrap();
+    let _ = w.deploy(&say, &FakeAws::default(), &FakeRemote::default());
     assert!(say.lines().iter().all(|l| l.starts_with("progress: ")));
-    assert!(say.lines().contains(&COPY_SYSTEM.to_string()));
+    assert!(say.lines().contains(&READY.to_string()));
 }
 
 /// The operator's own seams, but for `go` and the localswim folder, which are this test's: a test
@@ -1525,7 +1042,7 @@ fn no_test_calls_the_pinned_pair_but_the_rigs_guarded_two() {
     assert!(named[1].starts_with("src/tests.rs:"), "{named:?}");
 }
 
-/// The library reads no environment variable but `PATH`, once, to find `go`, and
+/// The library reads no environment variable but `PATH`, once, to find `go`,
 /// `AGENTSPACE_SSH_DIR`, once, to find the ssh folder a host's operator alias goes in (operator.md,
 /// Environment variables); every other value comes from the `Context`. The scan is proven able to
 /// find a read by finding the ones that exist.
@@ -1647,43 +1164,6 @@ fn a_registry_that_is_not_valid_fails_sync_before_any_program_starts() {
     assert!(aws.calls.borrow().is_empty() && remote.lines().is_empty());
 }
 
-#[cfg(windows)]
-#[test]
-fn sync_all_syncs_ready_hosts_and_skips_the_others_with_their_line() {
-    let w = World::new("sync-all-hosts");
-    w.seed_registry(None, &[("agentspace", HostState::Creating)]);
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::default(),
-    );
-    w.sync_all(&say, &aws, &remote).unwrap();
-    assert_eq!(
-        say.lines(),
-        vec![
-            READY,
-            COPY_SYSTEM,
-            COPY_CA,
-            CHECKING,
-            PATCHED,
-            BUILDING,
-            COPY_CLI,
-            "progress: Skipping: the host is creating; its next provisioning run syncs it.",
-        ]
-    );
-    assert_eq!(
-        *w.pushes.borrow(),
-        vec!["agentspace-host.swimcoach swimcoach".to_string()]
-    );
-    // The skipped host's stack was never asked about.
-    assert!(
-        aws.calls
-            .borrow()
-            .iter()
-            .all(|c| !c.contains("agentspace-host-agentspace"))
-    );
-}
-
 #[test]
 fn sync_all_goes_on_past_a_failed_host_and_counts_the_failures() {
     let w = World::new("sync-all-fail");
@@ -1691,7 +1171,7 @@ fn sync_all_goes_on_past_a_failed_host_and_counts_the_failures() {
     let (say, aws, remote) = (
         FakeSay::default(),
         FakeAws::default(),
-        FakeRemote::failing(4, 1),
+        FakeRemote::default(),
     );
     let failure = w.sync_all(&say, &aws, &remote).unwrap_err();
     assert_eq!(failure.message, "agentspace: 1 of 2 hosts failed.");
@@ -1699,45 +1179,6 @@ fn sync_all_goes_on_past_a_failed_host_and_counts_the_failures() {
     assert_eq!(
         say.lines().last().unwrap(),
         "progress: Skipping: the host is failed; its next provisioning run syncs it."
-    );
-}
-
-#[cfg(windows)]
-#[test]
-fn sync_all_does_not_count_a_failed_patch_run_as_a_failed_host() {
-    let w = World::new("sync-all-patch-failed");
-    w.seed_registry(None, &[]);
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::default(),
-    );
-    *aws.answer.borrow_mut() = "failed";
-    w.sync_all(&say, &aws, &remote).unwrap();
-    assert!(say.lines().contains(&PATCH_FAILED.to_string()));
-    assert_eq!(
-        *w.pushes.borrow(),
-        vec!["agentspace-host.swimcoach swimcoach".to_string()]
-    );
-}
-
-#[cfg(windows)]
-#[test]
-fn the_sign_in_message_at_the_patch_waits_send_ends_sync_all_at_once() {
-    let w = World::new("sync-all-wait-sign-in");
-    w.seed_registry(None, &[("agentspace", HostState::Ready)]);
-    let aws = FakeAws::default();
-    *aws.send.borrow_mut() = Err(AwsError::SignIn);
-    let remote = FakeRemote::default();
-    let failure = w.sync_all(&FakeSay::default(), &aws, &remote).unwrap_err();
-    assert_eq!(failure.message, SIGN_IN_MESSAGE);
-    // swimcoach's rows 1 to 4, and nothing of the next host's.
-    assert_eq!(remote.lines().len(), 4);
-    assert!(
-        aws.calls
-            .borrow()
-            .iter()
-            .all(|c| !c.contains("agentspace-host-agentspace"))
     );
 }
 
@@ -6250,17 +5691,15 @@ mod host_deploy_and_provision {
         }
 
         /// A full run leaves its host's boot disk at the speed it was made with (D230 X1): it asks AWS
-        /// nothing about a volume, logs and warns nothing of a disk, and goes from its start to its set-up,
-        /// `step` in the log, which reaches the host with `calls` of [`Remote`]'s on Windows.
-        fn a_full_run_leaves_the_boot_disk_alone(platform: &str, step: &str, calls: usize) {
+        /// nothing about a volume, logs and warns nothing of a disk, and goes from its start to its set-up.
+        fn a_full_run_leaves_the_boot_disk_alone(platform: &str) {
             let w = World::new("full-run-cheap").with_deploy_files();
             let key = seed_on(&w, platform);
             let aws = ScriptedAws::new(vec![status("CREATE_COMPLETE"), outputs()]);
             let say = FakeSay::default();
-            // A Windows host's ends at `sync`'s install, the fourth call to the host, and a Linux host's at
-            // the set-up's own ssh, which is not there to start. Off Windows both end before the first
-            // connection, where no key can be made.
-            let remote = FakeRemote::failing(4, 1);
+            // It ends at the set-up's own ssh, which is not there to start, and off Windows before that, where
+            // no key can be made.
+            let remote = FakeRemote::default();
             w.run(|seams| {
                 crate::provision_keyed_using(
                     &w.ctx,
@@ -6273,14 +5712,11 @@ mod host_deploy_and_provision {
                 )
             })
             .unwrap_err();
-            assert_eq!(remote.lines().len(), if cfg!(windows) { calls } else { 0 });
+            assert!(remote.lines().is_empty());
             let lines = log_lines_of(&w, &key);
             assert_eq!(lines[..3], ["run begun", "deploy done", "start done"]);
             let failed = lines.last().unwrap();
-            assert!(
-                failed.starts_with(&format!("{step} failed reason=")),
-                "{lines:?}"
-            );
+            assert!(failed.starts_with("setup failed reason="), "{lines:?}");
             assert_eq!(lines.len(), 4, "{lines:?}");
             let calls = aws.calls();
             assert!(calls.iter().all(|c| !c.contains("volume")), "{calls:?}");
@@ -6290,12 +5726,12 @@ mod host_deploy_and_provision {
 
         #[test]
         fn a_full_run_of_a_linux_arm64_host_leaves_its_boot_disk_alone() {
-            a_full_run_leaves_the_boot_disk_alone("linux/arm64", "setup", 0);
+            a_full_run_leaves_the_boot_disk_alone("linux/arm64");
         }
 
         #[test]
         fn a_full_run_of_a_windows_host_leaves_its_boot_disk_alone() {
-            a_full_run_leaves_the_boot_disk_alone("windows/amd64", "sync", 4);
+            a_full_run_leaves_the_boot_disk_alone("windows/amd64");
         }
 
         /// A whole run gives a lease's disks the access `sync` prepares (D217 K3): the CA is checked and the
@@ -8190,62 +7626,6 @@ mod host_deploy_and_provision {
         }
     }
 
-    /// Step 6's patch wait running out on a Windows host, whose run still takes `sync`: the run logs `sync
-    /// failed` with the deadline's message as its reason, leaves a `ready` host `ready`, prints no sign-in
-    /// line, and runs no bootstrap.
-    #[cfg(windows)]
-    #[test]
-    fn a_patch_wait_that_runs_out_fails_step_6_with_its_message() {
-        let w = World::new("prov-deadline").with_deploy_files();
-        let key = seed_on(&w, "windows/amd64");
-        let home = home(&w);
-        crate::deploy::change_record(&home, &key, |r| {
-            r.state = HostState::Ready;
-            true
-        })
-        .unwrap();
-        let aws = FakeAws::default();
-        *aws.answer.borrow_mut() = "pending";
-        let say = FakeSay::default();
-        let f = w
-            .run(|seams| {
-                crate::provision_keyed_using(
-                    &w.ctx,
-                    &CaEnv::default(),
-                    &key,
-                    &say,
-                    &aws,
-                    &FakeRemote::default(),
-                    seams,
-                )
-            })
-            .unwrap_err();
-        let want = format!(
-            "{ID} did not finish its patch run within 30 minutes; check: ssh agentspace-host.example.windows-amd64 cat C:/ProgramData/agentspace/patch.log"
-        );
-        assert_eq!(f.message, format!("agentspace: {want}"));
-        // The record is `ready`, and the world's CA fingerprint is not of its form, so the run says its
-        // fingerprint could not be made (D162 R3).
-        assert_eq!(
-            log_lines_of(&w, &key),
-            vec![
-                "run begun".to_string(),
-                "quick skipped reason=The fingerprint could not be made: The CA's fingerprint is not of its form.".to_string(),
-                "deploy done".to_string(),
-                "start done".to_string(),
-                format!("sync failed reason={want}"),
-            ]
-        );
-        let hosts = agentspace_hosts::read(&home).unwrap();
-        let record = agentspace_hosts::host_for_keyed(&hosts, &key).unwrap();
-        assert_eq!(record.state, HostState::Ready);
-        assert!(
-            say.lines()
-                .iter()
-                .all(|l| !l.contains("gh in on this host once") && !l.contains("bootstrap"))
-        );
-    }
-
     #[test]
     fn a_held_run_lock_fails_with_one_log_line_and_no_record() {
         let w = World::new("prov-locked");
@@ -8547,10 +7927,10 @@ mod host_deploy_and_provision {
             }
         }
 
-        /// The ahead command's place in a whole full run: right after the start, and before the first sync,
-        /// which fails here at its first connection.
+        /// The ahead command's place in a whole full run: right after the start, and before the set-up,
+        /// which fails here before its first connection.
         #[test]
-        fn a_full_run_sends_the_ahead_command_between_its_start_and_its_first_sync() {
+        fn a_full_run_sends_the_ahead_command_between_its_start_and_its_set_up() {
             for (ready, held, want) in [
                 (true, false, Some("gpu ahead reason=Fetching")),
                 (
@@ -8579,7 +7959,7 @@ mod host_deploy_and_provision {
                         &key,
                         &FakeSay::default(),
                         &aws,
-                        &FakeRemote::failing(1, 255),
+                        &FakeRemote::default(),
                         seams,
                         &|_| None,
                     )
@@ -8594,7 +7974,7 @@ mod host_deploy_and_provision {
                     "{lines:?}"
                 );
                 assert!(
-                    lines[start + 1 + ahead.len()].starts_with("sync failed"),
+                    lines[start + 1 + ahead.len()].starts_with("setup failed"),
                     "{lines:?}"
                 );
                 assert_eq!(aws.sent(), ahead.len());
@@ -9900,40 +9280,6 @@ mod host_deploy_and_provision {
             }
         }
 
-        /// A remote that notes whether the host's `provision.lock` was held at each call.
-        #[cfg(windows)]
-        struct HeldRemote {
-            inner: FakeRemote,
-            home: PathBuf,
-            project: String,
-            calls: Cell<usize>,
-            held: Cell<usize>,
-        }
-
-        #[cfg(windows)]
-        impl Remote for HeldRemote {
-            fn ssh(&self, o: &[&str], c: Option<&str>) -> Result<i32, Failure> {
-                self.note();
-                self.inner.ssh(o, c)
-            }
-            fn scp(&self, a: &[&str]) -> Result<i32, Failure> {
-                self.note();
-                self.inner.scp(a)
-            }
-        }
-
-        #[cfg(windows)]
-        impl HeldRemote {
-            fn note(&self) {
-                self.calls.set(self.calls.get() + 1);
-                let free = agentspace_hosts::try_run_lock(&self.home, &self.project)
-                    .is_ok_and(|l| l.is_some());
-                if !free {
-                    self.held.set(self.held.get() + 1);
-                }
-            }
-        }
-
         fn typed(t: &str) -> Value {
             json!([{"ParameterKey": "InstanceType", "ParameterValue": t}])
         }
@@ -9973,6 +9319,19 @@ mod host_deploy_and_provision {
                     seams,
                 )
             })
+        }
+
+        /// [`person`], whose stack is deployed and recorded and whose sync then gets as far as its first
+        /// connection: this world has no ssh to start, and the library's test process starts no program
+        /// (D162 R2). `tests/deploy_records_type.rs` has the whole deploy, over a stand-in ssh.
+        #[cfg(windows)]
+        fn person_up_to_the_connection(w: &World, aws: &dyn Aws, instance_type: Option<&str>) {
+            let failed = person(w, aws, &FakeRemote::default(), "swimcoach", instance_type);
+            let message = failed.unwrap_err().message;
+            assert!(
+                message.ends_with("ssh.exe is missing; install the Windows OpenSSH client."),
+                "{message}"
+            );
         }
 
         fn deploy_call(calls: &[String]) -> String {
@@ -10098,14 +9457,7 @@ mod host_deploy_and_provision {
             // changes (pins P11 and P31; D128).
             let w = World::new("sized-seed").with_deploy_files();
             let aws = Probe::new(&w, "swimcoach", vec![]);
-            person(
-                &w,
-                &aws,
-                &FakeRemote::default(),
-                "swimcoach",
-                Some("m9g.2xlarge"),
-            )
-            .unwrap();
+            person_up_to_the_connection(&w, &aws, Some("m9g.2xlarge"));
             let text = aws.at("cloudformation deploy").hosts.unwrap();
             assert!(text.contains("\"project\":\"swimcoach\""), "{text}");
             assert!(!text.contains("instance_type"), "{text}");
@@ -10113,7 +9465,7 @@ mod host_deploy_and_provision {
             let w = World::new("sized-seed-plain").with_deploy_files();
             let before = registry_text(&w);
             let aws = Probe::new(&w, "swimcoach", vec![]);
-            person(&w, &aws, &FakeRemote::default(), "swimcoach", None).unwrap();
+            person_up_to_the_connection(&w, &aws, None);
             assert_eq!(aws.at("cloudformation deploy").hosts, before);
             // After a successful deploy the record holds what the stack reports, with the ID.
             let r = record(&w, "swimcoach");
@@ -10360,26 +9712,16 @@ mod host_deploy_and_provision {
             assert!(aws.calls().is_empty());
         }
 
+        /// Its sync's own calls to AWS are among them. That the lock is held at every ssh too is shown in
+        /// `tests/deploy_records_type.rs`, whose test process may start one.
         #[cfg(windows)]
         #[test]
-        fn a_deploy_holds_its_lock_through_every_call_and_its_sync_and_frees_it_at_the_end() {
+        fn a_deploy_holds_its_lock_through_every_aws_call_and_its_syncs_and_frees_it_at_the_end() {
             let w = World::new("sized-lock-life").with_deploy_files();
             let aws = Probe::new(&w, "swimcoach", vec![]);
-            let remote = HeldRemote {
-                inner: FakeRemote::default(),
-                home: home(&w),
-                project: "swimcoach".into(),
-                calls: Cell::new(0),
-                held: Cell::new(0),
-            };
-            person(&w, &aws, &remote, "swimcoach", Some("m9g.2xlarge")).unwrap();
-            assert!(remote.calls.get() > 0);
-            assert_eq!(
-                remote.held.get(),
-                remote.calls.get(),
-                "Held at every ssh and scp"
-            );
-            assert!(!aws.seen.borrow().is_empty());
+            person_up_to_the_connection(&w, &aws, Some("m9g.2xlarge"));
+            let is_syncs = |s: &Seen| s.call == "ec2 describe-instances";
+            assert!(aws.seen.borrow().iter().any(is_syncs));
             assert!(
                 aws.seen.borrow().iter().all(|s| !s.run_lock_free),
                 "Held at every AWS call"
@@ -11251,7 +10593,7 @@ fn swimcoach_hosts() -> agentspace_hosts::Hosts {
 /// `first`, `second` or `stray`, never an ID.
 mod ready_instance {
     use super::*;
-    use crate::syncing::{InstallWatch, Plan, Shared};
+    use crate::syncing::Plan;
     use agentspace_hosts::{Host, HostKey};
 
     /// The second host's made-up instance, and one no host here has.
@@ -11320,24 +10662,6 @@ mod ready_instance {
         }
     }
 
-    struct WatchedRemote<'a> {
-        seen: &'a Seen,
-        inner: FakeRemote,
-    }
-
-    impl Remote for WatchedRemote<'_> {
-        fn ssh(&self, options: &[&str], command: Option<&str>) -> Result<i32, Failure> {
-            self.seen.add("ssh");
-            self.inner.ssh(options, command)
-        }
-        fn scp(&self, args: &[&str]) -> Result<i32, Failure> {
-            // A download is the read-back of the install's warnings.
-            let down = matches!(args, [.., from, _] if from.contains(":/"));
-            self.seen.add(if down { "read-back" } else { "scp" });
-            self.inner.scp(args)
-        }
-    }
-
     /// `w`'s seams, its CA check and its push recording too; `after_ca` runs at each CA check, once
     /// it is recorded.
     fn watched<T>(w: &World, seen: &Seen, after_ca: &dyn Fn(), f: impl FnOnce(&Seams) -> T) -> T {
@@ -11385,12 +10709,6 @@ mod ready_instance {
         "aws send-command none",
         "aws get-command-invocation none",
     ];
-    /// The patch wait's calls after the install, each given nothing.
-    const PATCH_WAIT: [&str; 3] = [
-        "aws describe-instance-information none",
-        "aws send-command none",
-        "aws get-command-invocation none",
-    ];
 
     /// swimcoach's `ready` host as its record has it, its instance in it.
     fn swimcoach() -> Host {
@@ -11411,451 +10729,29 @@ mod ready_instance {
         agentspace_hosts::write(&home, &hosts, &held).unwrap();
     }
 
-    /// `sync`'s steps 2 to 8 on swimcoach's host, a resync's, with its warnings read back.
-    fn from_start(
-        w: &World,
-        seen: &Seen,
-        aws: &FakeAws,
-        remote: FakeRemote,
-    ) -> Result<crate::patch_wait::PatchOutcome, Failure> {
-        let remote = WatchedRemote {
-            seen,
-            inner: remote,
-        };
-        from_start_on(w, &swimcoach(), seen, aws, &remote, &FakeSay::default())
-    }
-
-    /// [`from_start`] on `host`, with the caller's own remote and say.
-    fn from_start_on(
-        w: &World,
-        host: &Host,
-        seen: &Seen,
-        aws: &FakeAws,
-        remote: &dyn Remote,
-        say: &FakeSay,
-    ) -> Result<crate::patch_wait::PatchOutcome, Failure> {
-        let places = crate::files::Places::new(&w.ctx);
-        let plan = Plan::for_record(&places, host);
-        let platform = plan.platform().unwrap();
-        let rows = platform.sync_plan().unwrap();
-        let copy = std::path::absolute(w.home()).unwrap().join("warnings");
-        // Step 4 reads the laptop's CA public key file, as `sync`'s CA check has passed it. A
-        // world with no CA of its own is given one here, with a comment and CR LF line endings.
-        let ca = w.home().join(".agentspace").join("ca");
-        if !ca.join("agentspace_ca.pub").exists() {
-            std::fs::create_dir_all(&ca).unwrap();
-            std::fs::write(
-                ca.join("agentspace_ca.pub"),
-                "ssh-ed25519 AAAAcakey agentspace-ca NAME 2026-11-20\r\n",
-            )
-            .unwrap();
-        }
-        let watch = InstallWatch {
-            copy: &copy,
-            line: &|_| {},
-            unread: &|| {},
-        };
-        let aws = Watched {
-            seen,
-            inner: aws,
-            refused: None,
-        };
-        // The localswim CLI counts as built, so that no `go` is started: its copy and its install are shown.
-        let built =
-            Shared::with_build(rows.localswim.file_name, w.dir.path().join("localswim-cli"));
-        watched(w, seen, &|| {}, |seams| {
-            crate::syncing::run_from_start(
-                &w.ctx,
-                &places,
-                &plan,
-                platform,
-                &rows,
-                FP,
-                say,
-                &aws,
-                remote,
-                seams,
-                &built,
-                Some(&watch),
-            )
-        })
-    }
-
-    /// `sync`'s own wait is given nothing, whatever was noted before it; every ssh and scp after it
-    /// is given the host's instance, the install's included; the warnings' read-back and the patch
-    /// wait are given nothing, since the install can have started a patch run; and what follows the
-    /// patch wait is given the instance again, however the patch run ended.
-    /// (plants ri8-sync-no-note, ri9-install-keeps, ri12-no-note-again, ri17-start-keeps)
+    /// The start of `sync` notes the instance once its wait succeeded, and is given nothing before that; one that
+    /// fails leaves nothing noted. (plants ri8-sync-no-note, ri17-start-keeps)
     #[test]
-    fn a_sync_gives_its_instance_to_each_program_after_its_wait_but_the_read_back() {
+    fn a_syncs_start_notes_its_instance_and_one_that_fails_leaves_none() {
         let _clean = Clean::start();
-        for outcome in ["patched", "failed"] {
-            let w = World::new("ready-order").with_claude_md();
+        for fails in [false, true] {
+            let w = World::new("ready-start");
             let seen = Seen::default();
             agentspace_run::note_ready_instance(STRAY);
-            let aws = young();
-            *aws.answer.borrow_mut() = outcome;
-            assert!(from_start(&w, &seen, &aws, FakeRemote::default()).is_ok());
-            let mut want: Vec<&str> = WAIT.to_vec();
-            // The staging folder's removal, box/system, the CA's key, the install.
-            want.extend(["ssh first", "scp first", "scp first", "ssh first"]);
-            want.push("read-back none");
-            want.extend(PATCH_WAIT);
-            // CLAUDE.md's folder and copy, Codex's rules, the localswim CLI's copy and install, the
-            // push.
-            want.extend(["ssh first", "scp first", "ssh first"]);
-            want.extend(["scp first", "ssh first"]);
-            want.push("push first");
-            assert_eq!(seen.take(), want, "{outcome}");
+            let inner = young();
+            let aws = Watched {
+                seen: &seen,
+                inner: &inner,
+                refused: fails.then_some(ID),
+            };
+            let plan = Plan::for_record(&crate::files::Places::new(&w.ctx), &swimcoach());
+            let platform = plan.platform().unwrap();
+            let say = FakeSay::default();
+            let started = crate::syncing::start_step(&w.ctx, &plan, platform, &aws, &say, &w.clock);
+            assert_eq!(started.is_err(), fails);
+            assert_eq!(seen.take(), WAIT[..if fails { 1 } else { WAIT.len() }]);
+            assert_eq!(given(), if fails { "none" } else { "first" });
         }
-    }
-
-    /// Row 6a's remote command (operator.md, sync), written out.
-    const RULES: &str = "/usr/local/bin/agentspace-codex-rules 2>/dev/null";
-    const RULES_LEFT: &str = "warning: agentspace: ~/.codex/AGENTS.md on the instance is not agentspace's, so it was left alone and Codex does not get the global rules there.";
-    const RULES_FAILED: &str = "warning: agentspace: Codex's rules on the instance could not be brought up to date; sync goes on without them. Check: ssh agentspace-host.swimcoach agentspace-codex-rules";
-
-    /// What a finished run did.
-    struct Rows {
-        /// Each ssh and scp after the install and its read-back, as `ssh <remote command>` or `scp
-        /// <target>`.
-        after_install: Vec<String>,
-        warnings: Vec<String>,
-        progress: Vec<String>,
-        /// How many pushes it made.
-        pushed: usize,
-    }
-
-    /// Runs `sync`'s steps 2 to 8 on `platform`'s host of swimcoach's, with row 6a answering as
-    /// `answer` says, and gives what it did. The run MUST succeed.
-    fn rows_with(name: &str, platform: &str, claude_md: bool, answer: Answer) -> Rows {
-        let mut w = World::new(name);
-        if claude_md {
-            w = w.with_claude_md();
-        }
-        let mut host = Host::new(&HostKey::new("swimcoach", platform), HostState::Ready);
-        host.instance_id = Some(ID.to_string());
-        let remote = RulesRemote {
-            answer,
-            inner: FakeRemote::default(),
-        };
-        let say = FakeSay::default();
-        let done = from_start_on(
-            &w,
-            &host,
-            &Seen::default(),
-            &FakeAws::default(),
-            &remote,
-            &say,
-        );
-        assert!(done.is_ok(), "{name}: sync MUST NOT fail on Codex's rules");
-        let calls = remote.inner.lines();
-        let install = calls
-            .iter()
-            .position(|c| c.starts_with("scp ") && c.contains("/install-warnings "))
-            .unwrap();
-        let (warnings, progress) = say
-            .lines()
-            .into_iter()
-            .partition(|l| l.starts_with("warning: "));
-        Rows {
-            after_install: calls[install + 1..]
-                .iter()
-                .map(|c| match c.split_once(" | ") {
-                    Some((_, command)) => format!("ssh {command}"),
-                    None => format!("scp {}", c.rsplit_once(' ').unwrap().1),
-                })
-                .collect(),
-            warnings,
-            progress,
-            pushed: w.pushed.borrow().len(),
-        }
-    }
-
-    /// How row 6a's ssh ends.
-    #[derive(Clone, Copy)]
-    enum Answer {
-        Exits(i32),
-        CannotStart,
-    }
-
-    /// A [`FakeRemote`] whose row 6a, found by its command, ends as `answer` says.
-    struct RulesRemote {
-        answer: Answer,
-        inner: FakeRemote,
-    }
-
-    impl Remote for RulesRemote {
-        fn ssh(&self, options: &[&str], command: Option<&str>) -> Result<i32, Failure> {
-            let code = self.inner.ssh(options, command)?;
-            if !command.is_some_and(|c| c.contains("agentspace-codex-rules")) {
-                return Ok(code);
-            }
-            match self.answer {
-                Answer::Exits(code) => Ok(code),
-                Answer::CannotStart => Err(Failure {
-                    message: "agentspace: ssh cannot be run.".into(),
-                    caller: CallerFailure::CouldNotReach,
-                }),
-            }
-        }
-        fn scp(&self, args: &[&str]) -> Result<i32, Failure> {
-            self.inner.scp(args)
-        }
-    }
-
-    /// The calls after the install on a Linux host, row 6a among them.
-    fn linux_rows_after_install(platform: &str, claude_md: bool) -> Vec<String> {
-        use agentspace_operator_api::HostPlatform;
-        let rows = agentspace_platforms::LINUX_ARM64.sync_plan().unwrap();
-        let alias = HostKey::new("swimcoach", platform).operator_alias();
-        let mut want = Vec::new();
-        if claude_md {
-            want.push(format!("ssh {}", rows.claude_folder_command));
-            want.push(format!("scp {alias}:.claude/CLAUDE.md"));
-        }
-        want.push(format!("ssh {RULES}"));
-        want.push(format!("scp {alias}:.agentspace-localswim"));
-        want.push(format!("ssh {}", rows.localswim_install_command));
-        want
-    }
-
-    /// Step 3's line names the folder of the host's own platform (#0556): `box/windows` for
-    /// `windows/amd64`, and `box/system` for both Linux platforms.
-    #[test]
-    fn step_3_names_the_folder_of_the_hosts_platform() {
-        let _clean = Clean::start();
-        for (platform, folder) in [
-            ("linux/arm64", "system"),
-            ("linux/amd64", "system"),
-            ("windows/amd64", "windows"),
-        ] {
-            let ran = rows_with("step-3-folder", platform, false, Answer::Exits(0));
-            let copying: Vec<&String> = ran
-                .progress
-                .iter()
-                .filter(|line| line.starts_with("progress: Copying box/"))
-                .collect();
-            let want = format!("progress: Copying box/{folder} to the instance...");
-            assert_eq!(copying, [&want], "{platform}");
-        }
-    }
-
-    /// Row 6a (D197 R3; #0530) runs once on both Linux platforms, right after the copy of
-    /// `CLAUDE.md`, with no line of its own; its ssh is every row's, `-o ClearAllForwardings=yes
-    /// <alias> <command>`.
-    /// (plant cr1-no-rules-step)
-    #[test]
-    fn codexs_rules_are_joined_right_after_claude_md_is_copied() {
-        let _clean = Clean::start();
-        for platform in ["linux/arm64", "linux/amd64"] {
-            let ran = rows_with("rules-copied", platform, true, Answer::Exits(0));
-            assert_eq!(
-                ran.after_install,
-                linux_rows_after_install(platform, true),
-                "{platform}"
-            );
-            assert_eq!(ran.warnings, Vec::<String>::new(), "{platform}");
-            assert!(
-                !ran.progress.iter().any(|l| l.contains("Codex")),
-                "{platform}: it prints no line of its own"
-            );
-            assert_eq!(ran.pushed, 1, "{platform}");
-        }
-        let remote = FakeRemote::default();
-        let rows =
-            agentspace_operator_api::HostPlatform::sync_plan(&agentspace_platforms::LINUX_ARM64)
-                .unwrap();
-        crate::syncing::codex_rules(&remote, "an-alias", &rows, &FakeSay::default());
-        assert_eq!(
-            remote.lines(),
-            [format!("ssh -o ClearAllForwardings=yes an-alias | {RULES}")]
-        );
-    }
-
-    /// With no `CLAUDE.md` on the laptop row 6a still runs, since the host may hold one from before
-    /// and its preface may be new.
-    /// (plant cr4-only-with-claude-md)
-    #[test]
-    fn codexs_rules_are_joined_with_no_claude_md_on_the_laptop() {
-        let _clean = Clean::start();
-        let ran = rows_with("rules-no-claude", "linux/arm64", false, Answer::Exits(0));
-        assert_eq!(
-            ran.after_install,
-            linux_rows_after_install("linux/arm64", false)
-        );
-        assert_eq!(ran.warnings, Vec::<String>::new());
-    }
-
-    /// Whatever row 6a's ssh does, `sync` succeeds, gives exactly one warning, and runs all that
-    /// follows: a general one for each failure, ssh's own 255 and an ssh that cannot be started
-    /// included.
-    /// (plant cr2-rules-fail-sync)
-    #[test]
-    fn a_failure_with_codexs_rules_is_one_warning_and_sync_goes_on() {
-        let _clean = Clean::start();
-        for (name, answer) in [
-            ("exit 1", Answer::Exits(1)),
-            ("exit 2", Answer::Exits(2)),
-            ("exit 127", Answer::Exits(127)),
-            ("exit 255", Answer::Exits(255)),
-            ("cannot start", Answer::CannotStart),
-        ] {
-            for claude_md in [true, false] {
-                let ran = rows_with("rules-fail", "linux/arm64", claude_md, answer);
-                assert_eq!(ran.warnings, [RULES_FAILED], "{name}");
-                assert_eq!(
-                    ran.after_install,
-                    linux_rows_after_install("linux/arm64", claude_md),
-                    "{name}"
-                );
-                assert_eq!(ran.pushed, 1, "{name}");
-            }
-        }
-    }
-
-    /// Exit 3 is a file of somebody else's, and has a warning of its own.
-    /// (plant cr3-foreign-as-failed)
-    #[test]
-    fn a_codex_rules_file_that_is_not_agentspaces_has_its_own_warning() {
-        let _clean = Clean::start();
-        let ran = rows_with("rules-foreign", "linux/arm64", true, Answer::Exits(3));
-        assert_eq!(ran.warnings, [RULES_LEFT]);
-        assert_eq!(
-            ran.after_install,
-            linux_rows_after_install("linux/arm64", true)
-        );
-        assert_eq!(ran.pushed, 1);
-    }
-
-    /// A failed copy of `CLAUDE.md` still ends `sync` before row 6a.
-    #[test]
-    fn a_failed_copy_of_claude_md_ends_sync_before_codexs_rules() {
-        let _clean = Clean::start();
-        let w = World::new("rules-after-copy").with_claude_md();
-        // Rows 1 to 4, the read-back, row 5, and the copy.
-        let remote = FakeRemote::failing(7, 1);
-        let failure = from_start_on(
-            &w,
-            &swimcoach(),
-            &Seen::default(),
-            &FakeAws::default(),
-            &remote,
-            &FakeSay::default(),
-        )
-        .err()
-        .unwrap();
-        assert_eq!(
-            failure.message,
-            "agentspace: Copying CLAUDE.md to the instance failed."
-        );
-        assert_eq!(remote.lines().len(), 7);
-        assert!(!remote.lines().iter().any(|l| l.contains("codex")));
-    }
-
-    /// Nothing runs for Codex's rules on a Windows host (D97), and nothing is said.
-    /// (plant cr5-rules-on-windows)
-    #[test]
-    fn a_windows_host_has_no_step_for_codexs_rules() {
-        let _clean = Clean::start();
-        for claude_md in [true, false] {
-            let ran = rows_with(
-                "rules-windows",
-                "windows/amd64",
-                claude_md,
-                Answer::Exits(1),
-            );
-            assert_eq!(ran.after_install.len(), if claude_md { 4 } else { 2 });
-            assert!(!ran.after_install.iter().any(|c| c.contains("codex")));
-            assert_eq!(ran.warnings, Vec::<String>::new());
-            assert_eq!(ran.pushed, 1);
-        }
-    }
-
-    /// Step 4 copies the derived line, never the laptop's file as it is: a file named
-    /// `agentspace_ca.pub` in the command's own folder, `<type> <base64>` and one line feed, whatever
-    /// the laptop's file has after its two words. (plant e1.10-t01-s01-ca-laptop-file)
-    #[test]
-    fn step_4_copies_the_derived_line_from_the_commands_own_folder() {
-        let _clean = Clean::start();
-        for (name, laptop) in [
-            ("comment-crlf", "ssh-ed25519 AAAAcakey a comment\r\n"),
-            (
-                "two-lines",
-                "ssh-ed25519 AAAAcakey\nssh-ed25519 AAAAother\n",
-            ),
-            ("padded", "  ssh-ed25519\tAAAAcakey  \r\n\r\n"),
-        ] {
-            let w = World::new(&format!("ca-line-{name}"));
-            let ca = w.home().join(".agentspace").join("ca");
-            std::fs::create_dir_all(&ca).unwrap();
-            std::fs::write(ca.join("agentspace_ca.pub"), laptop).unwrap();
-            let remote = FakeRemote::default();
-            let sources = remote.sources.clone();
-            assert!(
-                from_start(&w, &Seen::default(), &young(), remote).is_ok(),
-                "{name}"
-            );
-            let sources = sources.borrow();
-            let ours: Vec<_> = sources
-                .iter()
-                .filter(|(path, _)| path.file_name().is_some_and(|n| n == "agentspace_ca.pub"))
-                .collect();
-            assert_eq!(ours.len(), 1, "{name}: one copy of the CA's key");
-            let (path, bytes) = ours[0];
-            assert_eq!(bytes.as_slice(), b"ssh-ed25519 AAAAcakey\n", "{name}");
-            let folder = path.parent().unwrap();
-            assert_eq!(folder.parent().unwrap(), w.operator_root(), "{name}");
-            assert!(
-                crate::folder::is_command_folder_name(
-                    &folder.file_name().unwrap().to_string_lossy()
-                ),
-                "{name}: the command's own folder"
-            );
-            assert_ne!(
-                std::path::absolute(path).unwrap(),
-                std::path::absolute(ca.join("agentspace_ca.pub")).unwrap(),
-                "{name}: not the laptop's file"
-            );
-        }
-    }
-
-    /// A start that fails, and a patch wait that runs out, leave nothing noted.
-    /// (plants ri8-sync-no-note, ri9-install-keeps, ri17-start-keeps)
-    #[test]
-    fn a_sync_whose_wait_fails_leaves_no_instance_noted() {
-        let _clean = Clean::start();
-        let w = World::new("ready-start-fails");
-        let seen = Seen::default();
-        agentspace_run::note_ready_instance(STRAY);
-        let aws = FakeAws::default();
-        *aws.describe.borrow_mut() = Err(AwsError::Failed("no such instance".into()));
-        assert!(from_start(&w, &seen, &aws, FakeRemote::default()).is_err());
-        assert_eq!(seen.take(), ["aws describe-instances none"]);
-        assert_eq!(given(), "none");
-
-        let w = World::new("ready-patch-wait-fails");
-        // Old, so the start's wait is no wait, and only the patch wait asks.
-        let aws = FakeAws::default();
-        *aws.answer.borrow_mut() = "pending";
-        assert!(from_start(&w, &seen, &aws, FakeRemote::default()).is_err());
-        let events = seen.take();
-        assert!(events.contains(&"ssh first".to_string()));
-        assert!(!events.iter().any(|e| e.starts_with("push")));
-        assert_eq!(given(), "none");
-    }
-
-    /// An install that failed ends the part, nothing is read back, and the instance is forgotten all the
-    /// same, since the install may have started the patch run before it failed.
-    /// (plants ri8-sync-no-note, ri9-install-keeps, ri18-failed-keeps)
-    #[test]
-    fn a_failed_install_starts_nothing_more() {
-        let _clean = Clean::start();
-        let w = World::new("ready-install-fails");
-        let seen = Seen::default();
-        assert!(from_start(&w, &seen, &young(), FakeRemote::failing(4, 1)).is_err());
-        assert_eq!(seen.take().last().unwrap(), "ssh first");
-        assert_eq!(given(), "none");
     }
 
     /// `sync -All`: each host's part begins with nothing noted, so the programs before its own wait,
@@ -11899,60 +10795,8 @@ mod ready_instance {
         assert_eq!(checks, ["ca none", "ca none"]);
     }
 
-    /// The whole of `sync -All` on two hosts: each is given its own instance after its own wait, and
-    /// a second host whose wait fails is given nothing. (plant ri10-next-host-keeps)
-    #[cfg(windows)]
-    #[test]
-    fn sync_all_gives_each_host_its_own_instance_and_none_when_its_wait_fails() {
-        let _clean = Clean::start();
-        for refused in [None, Some(SECOND)] {
-            let w = World::new("ready-all-whole");
-            seed_two(&w);
-            let seen = Seen::default();
-            let inner = young();
-            let aws = Watched {
-                seen: &seen,
-                inner: &inner,
-                refused,
-            };
-            let remote = WatchedRemote {
-                seen: &seen,
-                inner: FakeRemote::default(),
-            };
-            let result = watched(&w, &seen, &|| {}, |seams| {
-                crate::sync_all_using(
-                    &w.ctx,
-                    &CaEnv::default(),
-                    &FakeSay::default(),
-                    &aws,
-                    &remote,
-                    seams,
-                )
-            });
-            assert_eq!(result.is_err(), refused.is_some());
-            let events = seen.take();
-            let parts: Vec<usize> = events
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| e.starts_with("ca "))
-                .map(|(n, _)| n)
-                .collect();
-            assert_eq!(parts.len(), 2, "{events:?}");
-            let (first, second) = events.split_at(parts[1]);
-            assert!(first.contains(&"push first".to_string()), "{first:?}");
-            assert!(!first.iter().any(|e| e.ends_with("second")), "{first:?}");
-            assert_eq!(second[0], "ca none");
-            assert!(!second.iter().any(|e| e.ends_with("first")), "{second:?}");
-            if refused.is_some() {
-                assert_eq!(second, ["ca none", "aws describe-instances none"]);
-            } else {
-                assert_eq!(second.last().unwrap(), "push second");
-            }
-        }
-    }
-
     /// `bootstrap` notes its host's instance once its own wait succeeded, and a wait that fails
-    /// leaves none, the earlier one included. (plant ri15-bootstrap-none)
+    /// leaves none, the earlier one included.
     #[test]
     fn bootstraps_programs_after_its_wait_are_given_its_instance() {
         let _clean = Clean::start();
@@ -11999,10 +10843,7 @@ mod ready_instance {
     /// A full provisioning run of swimcoach's host, which ends at the set-up's own ssh at the latest: the
     /// world has none to start.
     fn provision(w: &World, seen: &Seen, aws: &dyn Aws) -> Result<(), Failure> {
-        let remote = WatchedRemote {
-            seen,
-            inner: FakeRemote::failing(4, 1),
-        };
+        let remote = FakeRemote::default();
         watched(w, seen, &|| {}, |seams| {
             crate::provision_using(
                 &w.ctx,

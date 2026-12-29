@@ -46,7 +46,7 @@
 #      whole log of a good run, the calls, the connection's command, the archive on its input (its form, order and
 #      hashes, and no private key or token in it), the host's lines printed nowhere, and a patch run that failed.
 #      With `go` and C:\Projects\localswim: that the two connections are open at once, and the CLI that the second
-#      one is given. A windows/amd64 host is set up as before (section 5 and test-unmet-resync-warnings.ps1).
+#      one is given. A windows/amd64 host is set up in the same way (section 5 and test-unmet-resync-warnings.ps1).
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and
 # removes every AWS credential. Before any program that can reach AWS starts, the check confirms under
@@ -66,9 +66,9 @@ $hr = 'operator.md#the-host-registry-as-the-operator-uses-it'
 $stack = 'agentspace-host-agentspace'
 $alias = 'agentspace-host.agentspace'
 $signInLine = 'If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.'
-# A linux host is set up over two connections; a windows host keeps sync, bootstrap and the resync.
+# A host of either system is set up over two connections.
 $startSteps = $script:HpRunHead + ',place done placed=0,run done'
-$windowsSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=0,run done'
+$windowsSteps = $script:HpWindowsRunHead + ',place done placed=0,run done'
 
 # The record of the project at the registry snapshot of call $N.
 function Get-Rec($S, [int]$N) { Get-HpRecordFromText (Get-HpSnapshotText $S $N) 'agentspace' }
@@ -96,7 +96,7 @@ Invoke-HpInHome -Name "${sec}: the log's seconds" -Body {
   Initialize-HpHome -H $h
   $aws = Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId
   $aws['cloudformation deploy'] = @((New-HpStep "deploy-out`n" -Hook 'deploy'))
-  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)) }
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @() }
   $job = Start-HpOperatorJob -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
   $reached = Wait-HpHook -S $s -Name 'deploy' -Job $job
   if ($reached) {
@@ -231,7 +231,7 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
     $cli = @($log.Lines | Where-Object { $_.Step -ceq 'setup' -and $_.Outcome -ceq 'part' -and $_.Rest -cmatch '^ name=localswim seconds=\d+$' })
     if ($cli.Count -ne 1) { $p.Add("There are $($cli.Count) setup part name=localswim lines, not 1") }
     else {
-      $names = @($log.Lines | ForEach-Object { "$($_.Step) $($_.Outcome)" + $(if ($_.Rest -cmatch '^ name=([a-z]+) ') { " $($Matches[1])" } else { '' }) })
+      $names = @($log.Lines | ForEach-Object { "$($_.Step) $($_.Outcome)" + $(if ($_.Rest -cmatch '^ name=([a-z0-9-]+) ') { " $($Matches[1])" } else { '' }) })
       $at = [Array]::IndexOf($names, 'setup part localswim')
       if ($at -le [Array]::IndexOf($names, 'setup begun') -or $at -ge [Array]::IndexOf($names, 'setup done')) { $p.Add('The CLI''s part is not between setup begun and setup done') }
     }
@@ -477,7 +477,7 @@ foreach ($case in @(
       if ($cmd -cnotmatch 'mktemp -d \.agentspace-setup\.X{10}' -or $cmd -cnotmatch 'setup\.sh start') { $p.Add('The command does not make a new folder of the login user''s and run setup.sh start from it') }
       if ($cmd -match '[%"\x00-\x1f]' -or $cmd.EndsWith('\')) { $p.Add('The command holds a %, a double quote or a control character, or ends in a backslash (FA-15)') }
     }
-    Write-HpProblems "${sec}: a linux host's set-up is one ssh with forwards cleared, its command the pinned form, after step 5's start and wait, then the token push, with no scp and no patch wait from the laptop ($($c.Platform); step 7; #0647; plant tw14-resync-kept)" $p
+    Write-HpProblems "${sec}: a linux host's set-up is one ssh with forwards cleared, its command the pinned form, after step 5's start and wait, then the token push, with no scp and no patch wait from the laptop ($($c.Platform); step 7; #0647)" $p
 
     $p = New-HpProblems
     if ($setups.Count -eq 1) {

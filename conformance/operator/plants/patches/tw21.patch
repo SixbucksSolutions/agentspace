@@ -1,11 +1,10 @@
 diff --git a/crates/agentspace-sync/src/archive.rs b/crates/agentspace-sync/src/archive.rs
-index 049e11f..d6b79b4 100644
 --- a/crates/agentspace-sync/src/archive.rs
 +++ b/crates/agentspace-sync/src/archive.rs
-@@ -52,7 +52,7 @@ pub(crate) fn build(
-     let system = rows.files.iter();
-     entries.extend(system.map(|(name, bytes)| entry(&format!("system/{name}"), *bytes)));
-     entries.push(entry("system/agentspace_ca.pub", ca_line));
+@@ -58,7 +58,7 @@
+     let in_folder = |name: &str, bytes| entry(&format!("{}{name}", setup.files_folder), bytes);
+     entries.extend(rows.files.iter().map(|(name, b)| in_folder(name, *b)));
+     entries.push(in_folder("agentspace_ca.pub", ca_line));
 -    entries.extend(claude_md.map(|bytes| entry("CLAUDE.md", bytes)));
 +    let _ = claude_md;
  

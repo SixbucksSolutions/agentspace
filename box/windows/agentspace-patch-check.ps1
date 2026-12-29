@@ -1,5 +1,5 @@
 # agentspace-patch-check.ps1: the patch check of a Windows host (N6, D96), run as SYSTEM under
-# PowerShell 7 by Run Command for up's patch check and sync's patch wait (docs/operator.md, Windows
+# PowerShell 7 by setup.ps1's step patch, and by Run Command for up's patch check and the GPU setup's wait (docs/operator.md, Windows
 # hosts, The patch run and its restart rule; What up waits for). It prints one word, from the
 # patch task and this boot's markers, in this order:
 #   - patched, when patched exists and was written this boot;

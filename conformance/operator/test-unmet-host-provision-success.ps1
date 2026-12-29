@@ -32,7 +32,7 @@
 #      check lets the lock go, at or after `last_attempt_at` and at or after the moment `place done` was logged, with
 #      `run done` after it in the log and no other member changed (the file is the one at `place done` with the
 #      member inserted, byte for byte). From v1.06 (D162 Q2, Q3) the same write adds `full_run_at`, the same time,
-#      and the fingerprint the run's start computed, after `last_success_at`, since the run resynced: the check
+#      and the fingerprint the run's start computed, after `last_success_at`, since the run's set-up was done: the check
 #      reads the fingerprint's parts from the file and checks their forms (it cannot know the hashes), and the
 #      run's PATH finds no `go`, so its `localswim` is `absent`.
 #   3. None after a run that did not succeed (the `not succeeded` results): placing failed as a whole (the lease

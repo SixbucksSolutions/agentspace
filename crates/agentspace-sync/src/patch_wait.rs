@@ -1,16 +1,15 @@
-//! `sync`'s patch wait (docs/operator.md, sync, step 5, and The patch wait; D61's change, #0163;
-//! P13, P21).
+//! The GPU setup's patch wait, after its restart (docs/operator.md, The patch wait; The GPU setup; D61's change,
+//! #0163; P13, P21). A set-up and a `sync` wait for the patch run on the host itself.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **It runs right after the install (row 4) exited 0, and before row 5.** It starts no ssh or
-//!   scp: its calls are the AWS CLI's, through Session Manager's Run Command.
+//! - **It starts no ssh or scp**: its calls are the AWS CLI's, through Session Manager's Run Command.
 //! - **It asks `up`'s question, the platform seam's patch check row**
 //!   (`HostPlatform::patch_check_command`), through the seam's Session Manager document, with its
-//!   own comment, [`PATCH_COMMENT`], so Run Command's history tells `sync`'s questions from `up`'s.
+//!   own comment, [`PATCH_COMMENT`], so Run Command's history tells its questions from `up`'s.
 //!   Its `--parameters` is `commands=<question>` on `AWS-RunShellScript`, as before v0.12, and the
 //!   JSON value `{"commands":["<question>"]}` on every other document (pins P17 and P18 of
-//!   v0.12-T02), as `up`'s is. Its phase message and the command its deadline and warning name
+//!   v0.12-T02), as `up`'s is. Its phase message and the command its deadline names
 //!   are the seam's patch messages; on both Linux platforms each is today's, byte for byte.
 //! - **Only `patched` and `failed` end it**, each from an invocation that ended in `Success`.
 //!   Every other outcome is a check that was not ready: `pending`, `unknown`, an empty or
@@ -18,13 +17,12 @@
 //!   failed `ssm send-command` other than #0034's sign-in failure and one AWS refused, and a `send-command` answer that
 //!   is empty, is not JSON or has no `Command.CommandId`. It has none of the exceptions of
 //!   `up`'s wait.
-//! - **A `failed` answer MUST NOT fail `sync`**: it ends the wait at once with one warning, and
-//!   `sync` goes on (P21).
+//! - **A `failed` answer MUST NOT fail the run**: it ends the wait at once, and the caller warns and goes on
+//!   (P21).
 //! - **It fails at its 30-minute deadline**, with the host's alias in its log hint, and
 //!   on #0034's sign-in failure or a failed `ssm describe-instance-information` at once.
 //! - **It fails at its first check that AWS refused** (D195 R4), at the send or in the result, since
-//!   no later check would be answered either: the failure is `agentspace-box`'s message for it, and
-//!   `-All` goes on with the other hosts.
+//!   no later check would be answered either: the failure is `agentspace-box`'s message for it.
 //! - **Its timing is `up`'s wait's**: the first check at once, a pause of 5 seconds after each
 //!   check that was not ready, the deadline tested after each such check, and the last pause cut
 //!   short to end on it; the invocation polled at once and then each second, at most 20 times.
@@ -37,7 +35,7 @@ use serde_json::Value;
 
 use crate::step_failed;
 
-/// The comment `sync`'s question is sent with (operator.md, The patch wait, step 2).
+/// The comment the question is sent with (operator.md, The patch wait, step 2).
 pub(crate) const PATCH_COMMENT: &str = "agentspace sync: patch check";
 
 /// The wait's limit, from its start (P13).
@@ -56,7 +54,7 @@ const WAITING_FOR_SESSION_MANAGER: &str = "Waiting for Session Manager...";
 pub(crate) enum PatchOutcome {
     /// The host answered `patched`, and `Patched: <id>` was printed.
     Patched,
-    /// The host answered `failed`, and the warning was printed; `sync` goes on (P21).
+    /// The host answered `failed`, which the caller warns of and goes on from (P21).
     Failed,
 }
 
@@ -98,8 +96,7 @@ pub(crate) fn wait(
     )
 }
 
-/// The wait, for the host `id` of `platform`, whose alias `alias` the deadline's and the warning's
-/// hint names (`agentspace-host.<host name>`), with
+/// The wait, for the host `id` of `platform`, whose alias `alias` the deadline's hint names (`agentspace-host.<host name>`), with
 /// the platform's log command (`journalctl -u agentspace-patch` on Linux). A platform whose patch
 /// check fails ends the wait with that failure before any line or call. Every call is made in
 /// `region`, the host's (D183 R2).
@@ -133,12 +130,7 @@ pub(crate) fn wait_on(
                 say.progress(&format!("Patched: {id}"), None);
                 return Ok(PatchOutcome::Patched);
             }
-            Check::Failed => {
-                say.warning(&format!(
-                    "agentspace: The patch run on {id} failed; sync goes on without it. Check: ssh {alias} {log_command}"
-                ));
-                return Ok(PatchOutcome::Failed);
-            }
+            Check::Failed => return Ok(PatchOutcome::Failed),
             Check::NotOnline => WAITING_FOR_SESSION_MANAGER,
             Check::NotReady => question.phase.as_str(),
         };
@@ -186,7 +178,7 @@ fn check(
     });
     let sent = match sent {
         Ok(sent) => sent,
-        // #0034's sign-in failure fails `sync` at once, and ends `-All` too.
+        // #0034's sign-in failure fails the run at once.
         Err(AwsError::SignIn) => return Err(AwsError::SignIn.into()),
         // So does a command AWS refused, or whose role could not be taken (D195 R4).
         Err(error) if agentspace_box::refused_at_send(&error, through_profile) => {
@@ -254,7 +246,7 @@ fn check(
 
 /// `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON): online only
 /// when `InstanceInformationList[0].PingStatus` is `Online`, and an empty list is not online. A
-/// failed call fails `sync`, under AWS failures, as it fails `up`.
+/// failed call fails the run, under AWS failures, as it fails `up`.
 fn session_manager_online(aws: &dyn Aws, region: &str, id: &str) -> Result<bool, Failure> {
     let filter = format!("Key=InstanceIds,Values={id}");
     let answer = aws.call(&Call {
@@ -426,12 +418,6 @@ mod tests {
         format!("Patched: {ID}")
     }
 
-    fn warning(alias: &str) -> String {
-        format!(
-            "warning: agentspace: The patch run on {ID} failed; sync goes on without it. Check: ssh {alias} journalctl -u agentspace-patch"
-        )
-    }
-
     #[test]
     fn patched_ends_the_wait_with_its_line() {
         let aws = Script::new(asked(invocation("Success", " patched \n")));
@@ -458,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn the_calls_carry_their_arguments_in_order_with_syncs_comment() {
+    fn the_calls_carry_their_arguments_in_order_with_their_own_comment() {
         let aws = Script::new(asked(invocation("Success", "patched")));
         let f = fake();
         wait(&aws, &f, &f, ID, "agentspace").unwrap();
@@ -478,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_ends_the_wait_at_once_with_one_warning_naming_the_alias() {
+    fn failed_ends_the_wait_at_once_and_is_the_callers_to_warn_of() {
         for (first, alias) in [(true, "agentspace"), (false, "agentspace-host.demo")] {
             let mut answers = Vec::new();
             if !first {
@@ -492,7 +478,6 @@ mod tests {
             if !first {
                 want.push(PATCHING.to_string());
             }
-            want.push(warning(alias));
             assert_eq!(*f.lines.borrow(), want);
             // No further call after the `failed` answer.
             assert!(aws.answers.borrow().is_empty());
@@ -968,7 +953,7 @@ mod tests {
         fn remote_command(&self, script: &str) -> Result<String, Failure> {
             Ok(script.to_string())
         }
-        fn bootstrap(&self) -> Result<agentspace_operator_api::Bootstrap, Failure> {
+        fn host_setup(&self, _: &str) -> Result<agentspace_operator_api::HostSetup, Failure> {
             Err(step_failed("agentspace: not in this test."))
         }
         fn sync_plan(&self) -> Result<agentspace_operator_api::SyncPlan, Failure> {
@@ -999,8 +984,7 @@ mod tests {
     }
 
     /// On a PowerShell document the question goes as the JSON value of `--parameters`, never the
-    /// shorthand, and the phase, the warning and the deadline are the platform's (operator.md, sync
-    /// on a Windows host; pins P17 and P18 of v0.12-T02).
+    /// shorthand, and the phase and the deadline are the platform's (pins P17 and P18 of v0.12-T02).
     #[test]
     fn a_powershell_platform_is_asked_by_json_with_its_own_messages() {
         let alias = "agentspace-host.demo.windows-amd64";
@@ -1035,9 +1019,6 @@ mod tests {
             vec![
                 checking(),
                 "Patching Windows (Windows Update, restart if an update needs one)...".to_string(),
-                format!(
-                    "warning: agentspace: The patch run on {ID} failed; sync goes on without it. Check: ssh {alias} cat C:/ProgramData/agentspace/patch.log"
-                ),
             ]
         );
 

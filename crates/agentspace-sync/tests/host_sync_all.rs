@@ -10,15 +10,14 @@
 //! - **Only a `ready` host is synced**; any other is skipped with its progress line.
 //! - **A host that fails ends its own part only**, and the command ends with `<n> of <m> hosts
 //!   failed.`, `<m>` counting every record; **the sign-in message ends it at once**.
-//! - **`system\` is written and the localswim CLI built once**, and every later part copies the
-//!   same files.
+//! - **The localswim CLI is built once.** That every part is given the same bytes is `sync_and_bootstrap.rs`'s.
 #![cfg(windows)]
 
 mod common;
 mod hostcalls;
 
 use agentspace_operator_api::SIGN_IN_MESSAGE;
-use common::expect::command_folder_of;
+use common::expect::connections;
 use common::hosts::*;
 use common::*;
 
@@ -145,40 +144,20 @@ fn every_ready_host_is_synced_in_order_and_the_others_are_skipped_with_their_lin
             );
         }
 
-        // box/system written once, and every part copies the same folder.
-        let systems: Vec<String> = log
-            .calls("scp")
-            .iter()
-            .filter(|c| c.args.iter().any(|a| a == "-r"))
-            .filter_map(|c| c.args.get(4).cloned())
-            .collect();
+        // One connection of each kind for each ready host, and the localswim CLI built once.
+        let [archive, cli] = connections(&log, "ssh");
         rig.check(
-            systems.len() == 3
-                && systems.iter().all(|s| *s == systems[0])
-                && command_folder_of(&systems[0]).is_some(),
-            &format!("Each ready host MUST get the one box/system written in the command's own folder: {systems:?}"),
+            archive.len() == 3 && cli.len() == 3 && log.calls("scp").is_empty(),
+            "Each ready host MUST be given the archive and the CLI, each over one ssh",
         );
-
-        // The localswim CLI built once, and copied to each host from the one build.
         rig.check(
             log.calls("go").len() == 1,
             "The localswim CLI MUST be built once for the whole command",
         );
-        let count = |line: &str| progress.iter().filter(|l| *l == line).count();
+        let building = "Building the localswim CLI for linux/arm64...";
         rig.check(
-            count("Building the localswim CLI for linux/arm64...") == 1
-                && count("Copying the localswim CLI to the instance...") == 3,
-            "The build's message MUST print once, in the first part, and each part copies the CLI",
-        );
-        let clis: Vec<String> = log
-            .calls("scp")
-            .iter()
-            .filter(|c| c.args.last().is_some_and(|a| a.ends_with(":.agentspace-localswim")))
-            .filter_map(|c| c.args.get(3).cloned())
-            .collect();
-        rig.check(
-            clis.len() == 3 && clis.iter().all(|c| *c == clis[0]),
-            "Every part MUST copy the same build",
+            progress.iter().filter(|l| *l == building).count() == 1,
+            "The build's message MUST print once, in the first part",
         );
         rig.check(
             rig.command_folders().is_empty(),
@@ -213,7 +192,8 @@ fn the_host_lines_print_whatever_quiet_says() {
 #[test]
 fn a_failed_host_ends_its_own_part_and_the_count_closes_the_command() {
     let rig = all_rig(false);
-    rig.rule("ssh", 0, "agentspace-host.demo", 1, "", "");
+    let failed = setup_failed("install", "it broke");
+    rig.rule("ssh", 0, "agentspace-host.demo", 1, &failed, "");
     let Some(out) = rig.run(|rig| {
         let say = rig.say();
         let f = rig.failure(rig.do_sync_all(&say), "sync -All");
@@ -246,7 +226,7 @@ fn a_failed_host_ends_its_own_part_and_the_count_closes_the_command() {
     let lines: Vec<&str> = out.stderr.lines().collect();
     let at = |what: &str| lines.iter().position(|l| *l == what);
     let demo = at(&host_line("demo", "agentspace-host-demo", "ready"));
-    let failed = at("agentspace: Removing the old staging folder on the instance failed.");
+    let failed = at(&sync_message("install", "it broke"));
     let beta = at(&host_line("beta", "agentspace-host-beta", "creating"));
     assert!(
         demo.is_some() && failed.is_some() && beta.is_some() && demo < failed && failed < beta,

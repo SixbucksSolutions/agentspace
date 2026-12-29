@@ -1,0 +1,11 @@
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -904,7 +904,7 @@
+         if on.what == What::Bootstrap {
+             return Ok(localswim);
+         }
+-        let cli = match on.builds.clis.get(target.file_name) {
++        let cli = match None::<Sendable> {
+             Some(Ok(zipped)) => Cli::Made(zipped),
+             Some(Err(failure)) => {
+                 localswim.sent = Some(Sent::Failed(failure));

@@ -319,7 +319,7 @@ log](operator.md#provision)):
   - a run on a record that holds a fingerprint, whose choice could not take the lease state lock
     or read the lease state file or the registry ([operator.md, Its log](operator.md#provision)).
 
-  **A full run records the fingerprint only once it succeeded and its resync logged `resync
+  **A full run records the fingerprint only once it succeeded and its set-up logged `setup
   done`**, so a host whose last full run did not do both has none.
 
 ### A host's key and name

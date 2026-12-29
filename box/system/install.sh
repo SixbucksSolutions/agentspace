@@ -83,8 +83,8 @@ case $install_only in
 esac
 
 # The warnings file (D138 S1, "Ruled a third time for #0350"): every warning this run prints is
-# also appended to it, and a provisioning run's resync copies it back with one scp and logs each
-# line, since it reads no child's stderr through a pipe.
+# also appended to it, and box/setup.sh sends each to the laptop as a line of its own, since the
+# laptop reads no child's stderr through a pipe.
 # - It MUST be emptied as this run's first action, before any step and whatever
 #   AGENTSPACE_INSTALL_ONLY says, so it holds this run's warnings alone: made empty, mode 0644 and
 #   owned by the user this runs as (root on a host), its folder made when missing. The two exceptions
@@ -400,7 +400,7 @@ cloudwatch_step() {
 #   last act, a making or replacing stops before its first command (the unlisted file's rm, df,
 #   swapoff, fallocate and every write), with one warning. The readings, the refusals of a path that
 #   is not a regular file or is another user's, "already there" and "settings applied" come before
-#   that check and need no marker. provision's resync, after its bootstrap, makes the file.
+#   that check and need no marker. The set-up's step `swap`, after its bootstrap, makes the file.
 # - fallocate, mkswap and swapoff MUST be limited by timeout -k 10 60; swapon is not. A file that
 #   fallocate, chmod, mkswap or swapon failed on is removed, so nothing half-made is left, and the
 #   unit is written and enabled only after swapon succeeds.

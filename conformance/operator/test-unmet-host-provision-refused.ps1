@@ -507,7 +507,7 @@ if (Get-Selected 'E-next-run') {
       $aws['cloudformation deploy'] = @((New-RsDeploy 'An error occurred (ValidationError) when calling the CreateChangeSet operation: Stack is in ROLLBACK_COMPLETE state and can not be updated.'))
     }
     $aws['ec2 describe-instances'] = @((Get-RsRunning))
-    Set-RsScenario $h $s $aws @((Get-HpBootstrapRule))
+    Set-RsScenario $h $s $aws @()
     $next = Invoke-RsRun $h $s
 
     $p = New-HpProblems

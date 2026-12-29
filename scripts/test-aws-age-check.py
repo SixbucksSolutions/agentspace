@@ -77,6 +77,7 @@ NOT_AWS_WORDS = frozenset(
     [
         "release-49",  # A name of a release of the CLDR data, in agentspace-zone's table of zones.
         "run-refused",  # A cause word of the host's note.
+        "set-up",  # What a provisioning run does to its host, in agentspace-sync's messages.
     ]
 )
 

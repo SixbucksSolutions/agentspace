@@ -1,0 +1,12 @@
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -203,7 +203,8 @@
+     /// The archive for `on`'s platform.
+     fn archive(&self, on: &On<'_>, row: &HostSetup) -> Sendable {
+         let platform = on.platform.platform();
+-        self.archives.get(platform).unwrap_or_else(|| {
++        let first = self.archives.0.borrow().first().map(|(_, made)| made.clone());
++        first.unwrap_or_else(|| {
+             let made = archive_for(on, row).map(Arc::new);
+             self.archives.keep(platform, made.clone());
+             made

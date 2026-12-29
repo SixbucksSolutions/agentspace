@@ -20,8 +20,8 @@
 #   1. The order and the Host lines (`Host      <project> (<stack>), <state>`), the skips for a host
 #      that is not ready, every host's calls in one block and none for a skipped host, the closing
 #      count and exit code of a run that failed no host (none, 0).
-#   2. `system\` written and the localswim CLI built once: one `go`, one build message, one operator\<hex>\
-#      folder that every host's copies name, removed at the end; with no `go` the skip message once.
+#   2. One archive for each platform and one build of its localswim CLI, in one operator\<hex>\ folder that is
+#      removed at the end; with no `go` the skip message once (#0652's W10).
 #   3. A host that fails ends its part and the command goes on: the closing `agentspace: <n> of <m> hosts
 #      failed.` with <m> every record, exit 1; a build that fails fails every synced host's part with
 #      the same message and builds no more.
@@ -52,7 +52,7 @@ $aliasSwimcoach = 'agentspace-host.swimcoach'
 $aliasAlpha = 'agentspace-host.alpha'
 $aliasDelta = 'agentspace-host.delta'
 
-function Initialize-AllHome($H, $S, [hashtable]$Aws = @{ 'ec2 describe-instances' = @((New-HpDescribe)) }, $Rules = @(), $Go = @{}) {
+function Initialize-AllHome($H, $S, [hashtable]$Aws = @{ 'ec2 describe-instances' = @((New-HpDescribe)) }, $Setup = @(), $Go = @{}) {
   $records = @(
     (New-HpRecord 'alpha' 'ready' $script:HpIdA '2026-01-01T00:00:00Z'),
     (New-HpRecord 'beta' 'creating' '' '2026-01-02T00:00:00Z'),
@@ -60,7 +60,11 @@ function Initialize-AllHome($H, $S, [hashtable]$Aws = @{ 'ec2 describe-instances
     (New-HpRecord 'delta' 'ready' $script:HpHostId '2026-01-04T00:00:00Z'))
   Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records $records)
   New-HpClaudeMd $H
-  Set-HpScenario -H $H -S $S -Scenario @{ aws = $Aws; rules = @($Rules); go = $Go }
+  # The push is made only when the laptop holds a localswim receipt and Bot credential.
+  New-HpFakeLocalswim -H $H | Out-Null
+  $sc = @{ aws = $Aws; go = $Go }
+  if (@($Setup).Count -gt 0) { $sc['setup'] = @($Setup) }
+  Set-HpScenario -H $H -S $S -Scenario $sc
 }
 function Test-Same([string[]]$A, [string[]]$B) { $A.Count -eq $B.Count -and (($A -join [char]0) -ceq ($B -join [char]0)) }
 # The calls reduced to the host each one is for, consecutive repeats dropped: an AWS call by its
@@ -89,12 +93,11 @@ function Get-Blocks($Calls) {
   , @($out)
 }
 function Get-HostLineIndexes($Lines) { @($hostLines | ForEach-Object { [Array]::IndexOf($Lines, $_) }) }
-# Each synced host: its start and wait's calls, its ssh and scp up to the install (row 4), its patch wait's
-# three calls (operator.md, The patch wait: after row 4, before row 5), then the rest of its ssh and scp.
+# Each synced host: its start and wait's calls, then its connections through its own alias.
 $allBlocks = @(
-  "id:$($script:HpBoxId)", "alias:$aliasSwimcoach", "id:$($script:HpBoxId)", "alias:$aliasSwimcoach",
-  "id:$($script:HpIdA)", "alias:$aliasAlpha", "id:$($script:HpIdA)", "alias:$aliasAlpha",
-  "id:$($script:HpHostId)", "alias:$aliasDelta", "id:$($script:HpHostId)", "alias:$aliasDelta")
+  "id:$($script:HpBoxId)", "alias:$aliasSwimcoach",
+  "id:$($script:HpIdA)", "alias:$aliasAlpha",
+  "id:$($script:HpHostId)", "alias:$aliasDelta")
 
 # ---- 1 and 2. A run that fails no host --------------------------------------------------------------------------
 Invoke-HpInHome -Name "${sec}: sync -All over five records" -NeedsLocalswim -Body {
@@ -119,37 +122,29 @@ Invoke-HpInHome -Name "${sec}: sync -All over five records" -NeedsLocalswim -Bod
 
   $p = New-HpProblems
   $blocks = Get-Blocks $calls
-  if (-not (Test-Same $blocks $allBlocks)) { $p.Add("The calls are not one part per synced host in the registry's order (swimcoach, alpha, delta), each part its start and wait, its ssh and scp to the install, its patch wait and the rest of its ssh and scp, with no call for beta or gamma: $($blocks -join ' ')") }
-  foreach ($id in $script:HpBoxId, $script:HpIdA, $script:HpHostId) {
-    if (@($lines | Where-Object { $_ -ceq "Checking that $id has finished this boot's patch run..." }).Count -ne 1 -or @($lines | Where-Object { $_ -ceq "Patched: $id" }).Count -ne 1) { $p.Add('A synced host''s part does not print Checking that <id> has finished this boot''s patch run... and Patched: <id> once each'); break }
+  if (-not (Test-Same $blocks $allBlocks)) { $p.Add("The calls are not one part per synced host in the registry's order (swimcoach, alpha, delta), each part its start and wait and then its connections, with no call for beta or gamma: $($blocks -join ' ')") }
+  foreach ($al in $aliasSwimcoach, $aliasAlpha, $aliasDelta) {
+    foreach ($class in 'setup', 'localswim', 'push') {
+      if (@($calls | Where-Object { $_['kind'] -eq 'ssh' -and $_['alias'] -eq $al -and $_['class'] -ceq $class }).Count -ne 1) { $p.Add("The host of $al did not get exactly one $class connection"); break }
+    }
   }
-  Write-HpProblems "${sec}: sync -All syncs only the ready hosts, each host's calls together in its part through its own alias, with its patch wait after the install, each AWS call naming one instance, and no call for a creating or failed host (Every host at once; The patch wait; Calls by command)" $p
+  if (@($calls | Where-Object { $_['kind'] -eq 'scp' -or ($_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm') }).Count -ne 0) { $p.Add('An scp or a Session Manager call was made for a Linux host') }
+  Write-HpProblems "${sec}: sync -All syncs only the ready hosts, each host's calls together in its part through its own alias, its set-up connection, its localswim connection and its push, each AWS call naming one instance, and no call for a creating or failed host (Every host at once; W9)" $p
 
   $p = New-HpProblems
   $goCalls = @($calls | Where-Object { $_['kind'] -eq 'go' })
-  $scp = @($calls | Where-Object { $_['kind'] -eq 'scp' })
-  $systems = @($scp | Where-Object { $_['a'] -contains '-r' })
-  $cli = @($scp | Where-Object { [string]$_['a'][-1] -like '*:.agentspace-localswim' })
   if ($goCalls.Count -ne 1) { $p.Add("go was started $($goCalls.Count) times, not once") }
   if (@($lines | Where-Object { $_ -ceq $building }).Count -ne 1) { $p.Add('The build message is not printed once, in the first host''s part') }
   if ($lines -ccontains $skipGo) { $p.Add('The skip message was printed though go built') }
-  if ($systems.Count -ne 3 -or $cli.Count -ne 3) { $p.Add("There are $($systems.Count) system copies and $($cli.Count) localswim copies, not one of each for each of three hosts") }
-  else {
-    $sysPaths = @($systems | ForEach-Object { $_['a'][4] } | Select-Object -Unique)
-    $cliPaths = @($cli | ForEach-Object { $_['a'][3] } | Select-Object -Unique)
-    if ($sysPaths.Count -ne 1 -or $cliPaths.Count -ne 1) { $p.Add('The hosts do not all copy the same system folder and the same build') }
-    elseif ($null -eq (Get-HpOperatorHex $h $sysPaths[0]) -or (Get-HpOperatorHex $h $sysPaths[0]) -cne (Get-HpOperatorHex $h $cliPaths[0])) { $p.Add('The system folder and the build are not in one operator\<hex>\ folder') }
-    $map = Get-HpRepoSystemMap
-    foreach ($sc in $systems) {
-      $sys = @($sc['paths'])[0]
-      if ($null -eq $sys -or $sys['type'] -ne 'dir' -or (($sys['files'].Keys | Sort-Object) -join ',') -cne (($map.Keys | Sort-Object) -join ',')) { $p.Add('A host''s copy of the system folder was not box/system''s files at the time of the copy: it is written once and kept for every host'); break }
-    }
-    foreach ($sc in $cli) { $b = @($sc['paths'])[0]; if ($null -eq $b -or $b['type'] -ne 'file') { $p.Add('A host''s copy of the build was not a file at the time of the copy'); break } }
+  foreach ($class in 'setup', 'localswim') {
+    $sent = @(Get-HpSentBytes $s $calls -Class $class)
+    if ($sent.Count -ne 3) { $p.Add("There are $($sent.Count) $class connections, not one for each of three hosts"); continue }
+    if (@($sent | ForEach-Object { Get-HpSha256 $_ } | Select-Object -Unique).Count -ne 1) { $p.Add("The hosts do not all get the same bytes by their $class connection") }
   }
   $hexSeen = @($calls | ForEach-Object { $_['opdirs'].Keys } | Select-Object -Unique)
   if ($hexSeen.Count -ne 1) { $p.Add("The stand-ins saw $($hexSeen.Count) operator\<hex>\ folders, not the command's one") }
   if (@(Get-HpOperatorFolders $h).Count -ne 0) { $p.Add('A folder under operator\ was left after the command ended') }
-  Write-HpProblems "${sy}: sync -All writes system\ and builds the localswim CLI once, in one operator\<hex>\ folder that every host's copies name, the build message printed in the first part alone, and the folder removed at the end (Every host at once; The operator's folder, one per command)" $p
+  Write-HpProblems "${sy}: sync -All makes one archive and builds the localswim CLI once for a platform, every host gets the same bytes, the build message is printed in the first part alone and the folder is removed at the end (W10; Every host at once; The operator's folder, one per command; plant ya20-sync-all-builds-each)" $p
 
   $p = New-HpProblems
   foreach ($proj in 'swimcoach', 'alpha', 'delta') {
@@ -171,29 +166,30 @@ Invoke-HpInHome -Name "${sec}: sync -All with no go" -Body {
   Add-HpRunProblems $p $r 0
   if (@($lines | Where-Object { $_ -ceq $skipGo }).Count -ne 1) { $p.Add('The skip message is not printed once, in the first host''s part') }
   if (@($calls | Where-Object { $_['kind'] -eq 'go' }).Count -gt 0) { $p.Add('go was started') }
-  if (@($calls | Where-Object { $_['kind'] -eq 'scp' -and [string]$_['a'][-1] -like '*:.agentspace-localswim' }).Count -gt 0) { $p.Add('A localswim build was copied though none was made') }
+  if (@(Get-HpSetupCalls $calls 'localswim').Count -gt 0) { $p.Add('A localswim connection was made though nothing was built') }
   if (-not (Test-Same (Get-Blocks $calls) $allBlocks)) { $p.Add('The ready hosts were not all synced') }
-  Write-HpProblems "${sec}: with no go the skip message is printed once, in the first host's part, the hosts are all synced, and it is no failure (Every host at once; sync, step 7)" $p
+  Write-HpProblems "${sec}: with no go the skip message is printed once, in the first host's part, the hosts are all synced, and it is no failure (Every host at once; W9)" $p
 }
 
 # ---- 3. A host that fails ends its part and the run goes on --------------------------------------------------------
 Invoke-HpInHome -Name "${sec}: a host that fails" -NeedsLocalswim -Body {
   param($h, $s)
-  Initialize-AllHome $h $s -Rules @(@{ kind = 'ssh'; class = 'sync'; alias = $aliasAlpha; nth = 2; code = 1 })
+  # The set-up connections answer in order: swimcoach's, then alpha's, whose install fails, then delta's.
+  Initialize-AllHome $h $s -Setup @(@{}, @{ lines = @(Get-HpSetupLines -Kind sync -FailAt 'install' -Why 'it ended with exit code 9') }, @{})
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('sync', '-All') -WithGo
   $calls = @(Get-HpCalls $s)
   $lines = Get-HpLines $r.Stderr
   $p = New-HpProblems
   Add-HpRunProblems $p $r 1
   $idx = @(Get-HostLineIndexes $lines)
-  $iFail = [Array]::IndexOf($lines, 'agentspace: Install on the instance failed.')
+  $iFail = -1
+  for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i].StartsWith('agentspace: ') -and $lines[$i].Contains("'install'") -and $lines[$i].Contains('it ended with exit code 9')) { $iFail = $i; break } }
   if ($idx.Count -ne 5 -or ($idx | Where-Object { $_ -lt 0 }).Count -gt 0) { $p.Add('stderr lacks a Host line') }
-  elseif (-not ($idx[1] -lt $iFail -and $iFail -lt $idx[2])) { $p.Add('The failure is not printed in alpha''s part, between its Host line and the next') }
+  elseif (-not ($idx[1] -lt $iFail -and $iFail -lt $idx[2])) { $p.Add('The failure, naming the step install and its reason, is not printed in alpha''s part, between its Host line and the next') }
   if ($lines.Count -eq 0 -or $lines[-1] -cne 'agentspace: 1 of 5 hosts failed.') { $p.Add('The last line of stderr is not agentspace: 1 of 5 hosts failed., with 5 the number of records') }
-  $alphaCalls = @($calls | Where-Object { $_['alias'] -eq $aliasAlpha })
-  if ($alphaCalls.Count -ne 4) { $p.Add("alpha's part made $($alphaCalls.Count) ssh and scp calls, not the 4 up to and including its failed install") }
-  if (@($calls | Where-Object { $_['alias'] -eq $aliasDelta }).Count -lt 5) { $p.Add('The command did not go on to delta after alpha''s failure') }
-  Write-HpProblems "${sec}: a failure on one host ends that host's part and the command goes on to the next: the failure in its part, the last line agentspace: <n> of <m> hosts failed. with <m> the number of records, exit 1 (Every host at once; Exit codes)" $p
+  if (@($calls | Where-Object { $_['alias'] -eq $aliasAlpha -and $_['class'] -ceq 'push' }).Count -ne 0) { $p.Add('alpha''s token was pushed though its set-up failed at install') }
+  if (@($calls | Where-Object { $_['alias'] -eq $aliasDelta -and $_['class'] -ceq 'setup' }).Count -ne 1) { $p.Add('The command did not go on to delta after alpha''s failure') }
+  Write-HpProblems "${sec}: a failure on one host ends that host's part and the command goes on to the next: the failure in its part, the last line agentspace: <n> of <m> hosts failed. with <m> the number of records, exit 1 (Every host at once; Exit codes; plant ya21-sync-all-stops-at-failure)" $p
 }
 
 Invoke-HpInHome -Name "${sec}: a localswim build that fails" -NeedsLocalswim -Body {
@@ -208,7 +204,7 @@ Invoke-HpInHome -Name "${sec}: a localswim build that fails" -NeedsLocalswim -Bo
   if (@($lines | Where-Object { $_ -ceq $building }).Count -ne 1) { $p.Add('The build message is not printed once') }
   if (@($lines | Where-Object { $_ -ceq $buildFailed }).Count -ne 3) { $p.Add('The build''s failure is not the message of each of the three synced hosts'' parts, at the same step') }
   if ($lines -cnotcontains 'go build wrote this') { $p.Add('go''s own output did not pass through') }
-  if (@($calls | Where-Object { $_['kind'] -eq 'scp' -and [string]$_['a'][-1] -like '*:.agentspace-localswim' }).Count -gt 0) { $p.Add('A localswim build was copied though it failed') }
+  if (@(Get-HpSetupCalls $calls 'localswim').Count -gt 0) { $p.Add('A localswim connection was made though the build failed') }
   if ($lines.Count -eq 0 -or $lines[-1] -cne 'agentspace: 3 of 5 hosts failed.') { $p.Add('The last line of stderr is not agentspace: 3 of 5 hosts failed.') }
   $iFail = @(0..($lines.Count - 1) | Where-Object { $lines[$_] -ceq $buildFailed })
   $idx = @(Get-HostLineIndexes $lines)
@@ -243,18 +239,13 @@ Invoke-HpInHome -Name "${sec}: -Quiet" -NeedsLocalswim -Body {
   $p = New-HpProblems
   Add-HpRunProblems $p $r 0
   foreach ($l in $hostLines) { if ($lines -cnotcontains $l) { $p.Add('A Host line is not printed with -Quiet: it always prints'); break } }
-  if ($lines | Where-Object { $_ -like 'Skipping:*' -or $_ -like 'Building *' -or $_ -like 'Copying *' }) { $p.Add('-Quiet left a progress message') }
+  if ($lines | Where-Object { $_ -like 'Skipping:*' -or $_ -like 'Building *' -or $_ -like 'Syncing *' }) { $p.Add('-Quiet left a progress message') }
   Write-HpProblems "${sec}: -Quiet still prints the Host line of each host and suppresses the progress lines, the skips included (Messages)" $p
 }
 
 Invoke-HpInHome -Name "${sec}: sync -All starts a stopped ready host and stops none" -Body {
   param($h, $s)
-  $aws = @{
-    'ec2 describe-instances' = @((New-HpDescribe), (New-HpDescribe), (New-HpDescribe 'stopped'), (New-HpDescribe))
-    'ssm describe-instance-information' = @((New-HpStep '{"InstanceInformationList":[{"PingStatus":"Online"}]}'))
-    'ssm send-command' = @((New-HpStep '{"Command":{"CommandId":"c0ffee00-1111-4222-8333-abcdefabcdef"}}'))
-    'ssm get-command-invocation' = @((New-HpStep "{`"Status`":`"Success`",`"StandardOutputContent`":`"patched\n`"}"))
-  }
+  $aws = @{ 'ec2 describe-instances' = @((New-HpDescribe), (New-HpDescribe), (New-HpDescribe 'stopped'), (New-HpDescribe)) }
   Initialize-AllHome $h $s -Aws $aws
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('sync', '-All')
   $calls = @(Get-HpCalls $s)

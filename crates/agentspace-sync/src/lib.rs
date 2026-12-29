@@ -29,20 +29,18 @@
 //!
 //! # Rules
 //!
-//! - **`sync`'s order decides what reaches the host, and MUST be operator.md's steps 1 to 8**: the
-//!   CA check before the host is touched, the start-and-wait, then the ten calls of its table in
-//!   that order, each with its step's message, the first failure ending the command with nothing
-//!   after it run, but for row 6a, Codex's rules, which only warns (D197 R3). **Between rows 4 and 5
-//!   it waits for the host's patch run** (`patch_wait.rs`; The patch wait): `patched` goes on,
-//!   `failed` warns and goes on, and the 30-minute deadline fails the command.
+//! - **`sync`, `bootstrap` and a provisioning run's set-up take one way to a host**, `setup.rs`, over two
+//!   connections, and differ in the steps they name (#0652). **`sync`'s order before it MUST be operator.md's**:
+//!   the CA's check before the host is touched, the host's access, then the start and wait.
 //! - **The template is the repository's own, embedded at build time byte for byte** (D37's
 //!   addendum), and a host's files (`box\system`, or `box\windows`) are its platform's, from the
-//!   seam's sync row; each is written out under `%USERPROFILE%\.agentspace\operator` just before
-//!   the call that reads it. **Every remote command, script and host path a platform supplies is
+//!   seam's sync row. The template is written out under `%USERPROFILE%\.agentspace\operator` just before
+//!   the call that reads it, and the host's files travel in one archive (`archive.rs`). **Every remote command, script and host path a platform supplies is
 //!   the seam's**, and this crate keeps no second copy of any (D101): its own text is the steps'
 //!   order, their messages and their checks.
 //! - **Every program this crate starts gets its environment through `agentspace-run`'s
-//!   `prepare_child_env`**: the AWS CLI, ssh and scp through the pinned [`Aws`] and [`Remote`],
+//!   `prepare_child_env`**: the AWS CLI, ssh and scp through the pinned [`Aws`] and [`Remote`], a set-up's own ssh and scp
+//!   through `delivery.rs`,
 //!   `go` through this crate's build, and the push's ssh through `agentspace-push`.
 //! - **`sync` and `bootstrap` reach a host over its own alias**,
 //!   `agentspace-host.<host name>`, written with the operator's key and a fresh one-hour
@@ -57,7 +55,7 @@
 //!   `AGENTSPACE_SSH_DIR`, only to find the ssh folder, and, in [`fn@provision`] alone,
 //!   `AGENTSPACE_STATE_DIR`, `AGENTSPACE_SSH_DIR` and `AGENTSPACE_PROXY_COMMAND` for its last
 //!   step's driver context, and `AGENTSPACE_SSH_CMD` and `AGENTSPACE_CURL_CMD`, which name the two
-//!   programs of its `tailscale` step**, and takes every other path from the [`Context`]. It writes to stdout and stderr only through [`Say`] and the streams the spec
+//!   programs of its `tailscale` step, and `AGENTSPACE_SSH_CMD` and `AGENTSPACE_SCP_CMD`, which name a set-up's**, and takes every other path from the [`Context`]. It writes to stdout and stderr only through [`Say`] and the streams the spec
 //!   passes through (`sync -All`'s `Host` lines and its failed hosts' messages, and the passed-through
 //!   output of the programs it starts), and never panics on bad input.
 //! - **A test MUST NOT reach the real `go` or `C:\Projects\localswim`** (operator.md, The test
@@ -71,6 +69,7 @@ mod archive;
 mod bootstrap;
 mod capacity;
 mod console;
+mod delivery;
 mod deploy;
 mod deploy_events;
 pub mod disks;
@@ -130,6 +129,13 @@ pub use fingerprint::has_counted_change;
 #[doc(hidden)]
 pub use fingerprint::read_output;
 
+/// `sync`, `sync -All` and `bootstrap` with a host's access made by the test, for tests/two_connections.rs alone,
+/// which runs them off Windows, where none can be made.
+#[doc(hidden)]
+pub use bootstrap::run_key as bootstrap_with_access;
+#[doc(hidden)]
+pub use syncing::{Access, sync_all as sync_all_with_access, sync_key as sync_with_access};
+
 /// A run's set-up over two connections and its end, for tests/two_connections.rs alone, which starts programs and so
 /// is a binary of its own (D162 R2).
 #[doc(hidden)]
@@ -179,6 +185,15 @@ pub struct Seams<'a> {
     /// From v1.06 (D162 Q3): the SHA-256, in lowercase hex, of the running operator's own
     /// executable, or the failure's message. The operator's reads `current_exe`; a test gives it.
     pub operator_hash: &'a dyn Fn() -> Result<String, String>,
+}
+
+/// The CA's check and then a host's access, as `sync` and `bootstrap` make them.
+fn real_access<'a>(
+    ctx: &'a Context,
+    ca_env: &'a CaEnv,
+    seams: &'a Seams<'a>,
+) -> impl Fn(&HostKey, &dyn HostPlatform) -> Result<(), Failure> + 'a {
+    move |key, platform| lease_disks::prepare(ctx, ca_env, key, platform, seams)
 }
 
 /// The process's `PATH`, which `go` and `git` are found on: the one read of it.
@@ -260,8 +275,8 @@ impl Seams<'_> {
     }
 
     /// [`Seams::real_except_go`], with the clock it is given in place of the operator's own: the
-    /// clock of the start-and-wait step and of `sync`'s patch wait, whose 5-second pauses, 1-second
-    /// polls and 30-minute deadline a test can then pass without waiting. For tests alone.
+    /// clock of the start-and-wait step and of a set-up's new tries, whose pauses and limits a test can then
+    /// pass without waiting. For tests alone.
     #[doc(hidden)]
     pub fn real_except_go_and_clock<T>(
         find_go: &dyn Fn() -> Option<PathBuf>,
@@ -310,9 +325,11 @@ impl Seams<'_> {
     }
 }
 
-/// `operator sync` (docs/operator.md, sync): checks the CA, starts the host and waits for it,
-/// installs `box\system` and the CA's public key, copies `CLAUDE.md`, builds and installs the
-/// localswim CLI when the laptop can, and pushes the token, forced.
+/// `operator sync` (docs/operator.md, sync): checks the CA, starts the host and waits for it, then over two
+/// connections has it install its platform's files and the CA's public key, wait for its patch run and take
+/// `CLAUDE.md`, installs the localswim CLI when the laptop can build it, and pushes the token, forced.
+///
+/// `remote` is not used: the connections are the crate's own (`delivery.rs`), as [`fn@bootstrap`]'s are.
 ///
 /// `project` names the host (D49): the project's `linux/arm64` host. A host is reached over its own
 /// alias, `agentspace-host.<project>`, which `sync` writes with the operator's key and a fresh
@@ -329,8 +346,8 @@ pub fn sync(
 }
 
 /// `operator sync -All` (docs/operator.md, Every host at once): `sync` for every `ready` host in the
-/// registry, one at a time, in the file's order. It writes `box\system` and builds the localswim CLI
-/// once, prints `Host      <project> (<stack>), <state>` to stderr before each host, goes on past a
+/// registry, one at a time, in the file's order. It makes one archive and builds the localswim CLI
+/// once for each platform, prints `Host      <project> (<stack>), <state>` to stderr before each host, goes on past a
 /// host that failed, and ends with `agentspace: <n> of <m> hosts failed.` when any did; #0034's
 /// sign-in message ends it at once.
 pub fn sync_all(
@@ -350,10 +367,10 @@ pub fn sync_all_using(
     ca_env: &CaEnv,
     say: &dyn Say,
     aws: &dyn Aws,
-    remote: &dyn Remote,
+    _remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    syncing::sync_all(ctx, ca_env, say, aws, remote, seams)
+    syncing::sync_all(ctx, &real_access(ctx, ca_env, seams), say, aws, seams)
 }
 
 /// [`sync`] for `project` over [`Seams`].
@@ -364,10 +381,11 @@ pub fn sync_target_using(
     project: &str,
     say: &dyn Say,
     aws: &dyn Aws,
-    remote: &dyn Remote,
+    _remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    syncing::sync_target(ctx, ca_env, project, say, aws, remote, seams).map(|_| ())
+    let access = real_access(ctx, ca_env, seams);
+    syncing::sync_target(ctx, &access, project, say, aws, seams)
 }
 
 /// `operator deploy` (docs/operator.md, deploy): creates or updates the host's stack, refreshes the
@@ -449,8 +467,7 @@ pub fn deploy_target_sized_using(
 }
 
 /// `operator bootstrap` (docs/operator.md, bootstrap): runs the embedded toolchain bootstrap on
-/// the project's `linux/arm64` host (D46), over the host's alias, as the login user. The script is
-/// `box\bootstrap.sh`, embedded and sent on an ssh's stdin.
+/// the project's `linux/arm64` host (D46), over the host's alias, as the login user.
 pub fn bootstrap(
     ctx: &Context,
     ca_env: &CaEnv,
@@ -463,9 +480,6 @@ pub fn bootstrap(
 }
 
 /// [`bootstrap`] over [`Seams`].
-// The bootstrap's ssh is started inside this crate, since the pinned `Remote` has no stdin: found by
-// `agentspace_run::ssh_found`, given `prepare_child_env`'s environment, and started through
-// `agentspace_run::start_guarded` (the architect's ruling P7 for E0.10-T03-S03; bootstrap.rs).
 #[doc(hidden)]
 pub fn bootstrap_using(
     ctx: &Context,
@@ -476,12 +490,12 @@ pub fn bootstrap_using(
     remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    bootstrap::run(ctx, ca_env, project, say, aws, remote, seams)
+    let key = HostKey::linux_arm64(project);
+    bootstrap_keyed_using(ctx, ca_env, &key, say, aws, remote, seams)
 }
 
 /// `operator provision -Host <project>` (docs/operator.md, provision): the provisioning run
-/// (D46, D48, D55). Deploys the host's stack, starts it and waits, sets the host up (`setup.rs`, or
-/// `sync` and `bootstrap` on a platform with no set-up row), records it `ready`, and places the project's pending leases, under the host's run lock and
+/// (D46, D48, D55). Deploys the host's stack, starts it and waits, sets the host up (`setup.rs`), records it `ready`, and places the project's pending leases, under the host's run lock and
 /// logging to its `provision.log`. `project` is normalized, as the operator's `-Host` gives it.
 ///
 /// Step 9's driver context reads `AGENTSPACE_STATE_DIR`, `AGENTSPACE_SSH_DIR` and
@@ -579,10 +593,11 @@ pub fn sync_keyed_using(
     key: &HostKey,
     say: &dyn Say,
     aws: &dyn Aws,
-    remote: &dyn Remote,
+    _remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    syncing::sync_key(ctx, ca_env, key, say, aws, remote, seams).map(|_| ())
+    let access = real_access(ctx, ca_env, seams);
+    syncing::sync_key(ctx, &access, key, say, aws, seams)
 }
 
 /// [`deploy_with_instance_type`] for the host `key` names (D91, D94, D101): a stack it creates on a
@@ -630,8 +645,7 @@ pub fn deploy_keyed_using(
     sync_keyed_using(ctx, ca_env, key, say, aws, remote, seams)
 }
 
-/// [`fn@bootstrap`] for the host `key` names (D91, D101): the platform's bootstrap, on stdin on
-/// both Linux platforms, and copied with one `scp` then run by one ssh on `windows/amd64`
+/// [`fn@bootstrap`] for the host `key` names (D91, D101): the steps of the platform's bootstrap
 /// (operator.md, bootstrap on a Windows host). A `linux/arm64` key is today's.
 pub fn bootstrap_keyed(
     ctx: &Context,
@@ -652,10 +666,11 @@ pub fn bootstrap_keyed_using(
     key: &HostKey,
     say: &dyn Say,
     aws: &dyn Aws,
-    remote: &dyn Remote,
+    _remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    bootstrap::run_key(ctx, ca_env, key, say, aws, remote, seams)
+    let access = real_access(ctx, ca_env, seams);
+    bootstrap::run_key(ctx, &access, key, say, aws, seams)
 }
 
 /// [`fn@provision`] for the host `key` names (D91, D101): every step acts on that host alone, its
@@ -695,29 +710,6 @@ fn step_failed(message: &str) -> Failure {
     Failure {
         message: message.to_string(),
         caller: CallerFailure::CouldNotReach,
-    }
-}
-
-/// One ssh through `alias`, with forwards cleared, and its remote command as the last argument;
-/// `Ok(true)` when it exited 0.
-fn ssh_to(remote: &dyn Remote, alias: &str, remote_command: &str) -> Result<bool, Failure> {
-    let code = remote.ssh(&["-o", steps::CLEAR_FORWARDS, alias], Some(remote_command))?;
-    Ok(code == 0)
-}
-
-/// One scp with forwards cleared and `-q`, then `rest`; `Ok(true)` when it exited 0.
-fn scp(remote: &dyn Remote, rest: &[&str]) -> Result<bool, Failure> {
-    let mut args = vec!["-o", steps::CLEAR_FORWARDS, "-q"];
-    args.extend_from_slice(rest);
-    Ok(remote.scp(&args)? == 0)
-}
-
-/// Fails with `message` unless `ok`.
-fn check(ok: bool, message: &str) -> Result<(), Failure> {
-    if ok {
-        Ok(())
-    } else {
-        Err(step_failed(message))
     }
 }
 

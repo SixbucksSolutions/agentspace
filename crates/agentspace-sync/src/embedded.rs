@@ -35,10 +35,11 @@ mod tests {
     }
 
     fn bootstrap() -> &'static [u8] {
-        agentspace_platforms::LINUX_ARM64
-            .bootstrap()
-            .unwrap()
-            .script
+        let setup = agentspace_platforms::LINUX_ARM64
+            .host_setup("abcdefghij")
+            .unwrap();
+        let mut scripts = setup.scripts.iter();
+        scripts.find(|(name, _)| *name == "bootstrap.sh").unwrap().1
     }
 
     fn repo() -> PathBuf {

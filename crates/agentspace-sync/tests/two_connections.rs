@@ -1,5 +1,6 @@
 //! A provisioning run's set-up of a Linux host over two connections, and the end of its full run
-//! (`src/setup.rs`, `src/archive.rs`; docs/operator.md, provision; D244 B3, #0647).
+//! (`src/setup.rs`, `src/archive.rs`; docs/operator.md, provision; D244 B3, #0647). `sync` and `bootstrap` take the
+//! same way, and what is theirs is in `sync_and_bootstrap.rs`.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -504,7 +505,7 @@ fn a_host_is_set_up_over_two_connections_that_are_open_at_once() {
     assert_eq!(ended.signed, 1);
     assert!(ended.aws.is_empty(), "{:?}", ended.aws);
 
-    let setup = LINUX_ARM64.host_setup().unwrap().unwrap();
+    let setup = LINUX_ARM64.host_setup("abcdefghij").unwrap();
     for (name, command) in [
         ("setup-1", &setup.run_command),
         ("localswim-1", &setup.localswim_command),
@@ -563,8 +564,8 @@ fn the_systems_tar_unpacks_the_archive_and_its_hashes_are_right() {
     assert_eq!(manifest["format"], 1);
     let entries = manifest["entries"].as_array().unwrap();
     let files = LINUX_ARM64.sync_plan().unwrap().files;
-    // setup.sh, bootstrap.sh, the CA's line and CLAUDE.md.
-    assert_eq!(entries.len(), files.len() + 4);
+    // The steps, setup.sh, bootstrap.sh, the CA's line and CLAUDE.md.
+    assert_eq!(entries.len(), files.len() + 5);
     let list: String = entries
         .iter()
         .map(|e| {
@@ -589,6 +590,7 @@ fn the_systems_tar_unpacks_the_archive_and_its_hashes_are_right() {
         format!("{CA_LINE}\n").as_bytes()
     );
     assert_eq!(read("CLAUDE.md"), CLAUDE_MD);
+    assert_eq!(read("steps"), format!("{}\n", STEPS.join(" ")).as_bytes());
     for (name, bytes) in files {
         assert!(read(&format!("system/{name}")) == *bytes, "{name}");
     }
@@ -785,6 +787,25 @@ fn a_new_run_of_the_script_is_read_from_its_start() {
     assert_eq!(case.log(), good_log(inside));
 }
 
+/// Steps that overlap, as they do on Windows: a run lost in the middle of several names each, and the cause it
+/// leaves is of all of them. (plants sy01, sy03)
+#[test]
+fn a_run_lost_in_several_steps_names_them_all() {
+    let case = Case::with_no_go();
+    let open = [
+        "line step rules",
+        "line done rules 1",
+        "line step swap",
+        "exit 255",
+    ];
+    case.plan("setup", &strs(&until(1, "bootstrap", &open)));
+    let ended = case.run();
+    let message = "agentspace: The set-up of the host failed at its steps 'bootstrap' and 'swap': its connection was lost 4 times, and the last one ended with exit code 255. Its output is in /run/agentspace-setup/output on the host.";
+    case.assert_failed(&ended, message, SetupCause::Sync);
+    let reason = "setup lost reason=The connection ended with exit code 255, at the steps 'bootstrap' and 'swap'; the run connects again.";
+    assert_eq!(case.log().iter().filter(|l| *l == reason).count(), 3);
+}
+
 /// The fourth lost connection that gave a line is the last. (plant l07)
 #[test]
 fn four_lost_connections_fail_the_run_at_the_step_they_were_in() {
@@ -827,7 +848,8 @@ fn a_connection_lost_before_any_begun_counts_when_it_gave_a_line() {
 }
 
 /// A host that does not answer is tried for 10 minutes, however often that is. The time a connection was open
-/// and silent is not counted, as in a long patch run that ends in a restart. (plant l08)
+/// and silent is not counted, as in a long patch run that ends in a restart. The two connections that `sync` and
+/// `bootstrap` give such a host are not a provisioning run's. (plants l08, l38)
 #[test]
 fn a_host_that_says_nothing_is_given_up_after_ten_minutes_from_the_loss() {
     let mut case = Case::with_no_go();
@@ -851,6 +873,25 @@ fn a_host_that_says_nothing_is_given_up_after_ten_minutes_from_the_loss() {
     );
     case.plan("setup-2", &strs(&good(2)));
     case.assert_set_up(&case.run());
+}
+
+/// A host that waits for another archive's run says so, and that wait is of no 10 minutes: the first loss was 25
+/// minutes ago when this one's connection ends. (plant l37)
+#[test]
+fn a_connection_that_waits_behind_another_run_was_heard() {
+    let mut case = Case::with_no_go();
+    case.jump = Some((case.programs().join("waited"), Duration::from_secs(25 * 60)));
+    case.plan("setup-1", &["exit 255"]);
+    case.plan(
+        "setup-2",
+        &["read", "line waiting", "touch waited", "exit 255"],
+    );
+    case.plan("setup-3", &strs(&good(1)));
+    let ended = case.run();
+    case.assert_set_up(&ended);
+    assert_eq!(case.calls("setup"), 3);
+    // After the first loss alone: the host of the second was there a moment ago.
+    assert_eq!(ended.aws.len(), START_AND_WAIT.len());
 }
 
 /// The 10 minutes start again once a connection gave a line: here 8 minutes come before one and 6 after it.
@@ -884,7 +925,7 @@ fn a_start_and_wait_does_not_count_towards_the_ten_minutes() {
 fn a_localswim_cli_that_is_not_installed_fails_the_run_after_the_set_up() {
     const INSTALL: &str = "agentspace: Installing the localswim CLI failed.";
     const BUILD: &str = "agentspace: Building the localswim CLI failed.";
-    for (plan, act, message) in [("localswim", "exit 1", INSTALL), ("go", "exit 3", BUILD)] {
+    for (plan, act, message) in [("localswim", "exit 3", INSTALL), ("go", "exit 3", BUILD)] {
         let case = Case::new();
         case.plan("setup", &strs(&good(1)));
         case.plan(plan, &[act]);
@@ -912,6 +953,7 @@ fn a_lost_localswim_connection_is_made_again_three_times() {
     assert!(case.localswim_part());
     assert_eq!((case.calls("go"), case.calls("localswim")), (1, 2));
     assert_eq!(ended.signed, 2);
+    assert!(ended.aws.is_empty(), "The first new try is made at once");
     let same = case.stdin("localswim-1") == case.stdin("localswim-2");
     assert!(same, "The second connection is given the same bytes");
     // The part is in place only after the host's own last step.
@@ -921,6 +963,13 @@ fn a_lost_localswim_connection_is_made_again_three_times() {
         "{whole:?}"
     );
 
+    // An ssh whose host restarts can end with another code than its own 255, as 1 on a real host. (plant l40)
+    let case = Case::new();
+    case.plan("setup", &strs(&good(1)));
+    case.plan("localswim-1", &["exit 1"]);
+    case.assert_set_up(&case.run());
+    assert_eq!(case.calls("localswim"), 2);
+
     let case = Case::new();
     case.plan("setup", &strs(&good(1)));
     case.plan("localswim", &["exit 255"]);
@@ -928,6 +977,8 @@ fn a_lost_localswim_connection_is_made_again_three_times() {
     let message = "agentspace: Installing the localswim CLI failed.";
     case.assert_failed(&ended, message, SetupCause::Sync);
     assert_eq!((case.calls("localswim"), ended.signed), (4, 4));
+    // A host that restarts as its set-up ends is away for longer than the tries take. (plant l39)
+    assert_eq!(ended.aws, START_AND_WAIT.repeat(2));
 }
 
 /// A laptop with no Go sets the host up without the CLI, which counts as a whole set-up.

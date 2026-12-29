@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/syncing.rs b/crates/agentspace-sync/src/syncing.rs
+--- a/crates/agentspace-sync/src/syncing.rs
++++ b/crates/agentspace-sync/src/syncing.rs
+@@ -155,7 +155,7 @@
+         if let Err(failure) = run(ctx, access, &plan, say, aws, seams, &builds) {
+             // #0034's message ends the command at once: every later host's AWS call would fail the
+             // same way.
+-            if failure.message == SIGN_IN_MESSAGE {
++            if true || failure.message == SIGN_IN_MESSAGE {
+                 return Err(failure);
+             }
+             let _ = writeln!(std::io::stderr(), "{}", failure.message);

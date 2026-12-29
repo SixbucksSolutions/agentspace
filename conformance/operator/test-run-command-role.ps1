@@ -21,9 +21,10 @@
 # A command refused in its result is `Status` Failed with `StatusDetails` AccessDenied; one refused at the send is a
 # `send-command` that exits non-zero with the AWS CLI's words.
 #
-# The provisioning runs whose patch check is refused, and the one whose resync is, are of a windows/amd64 host (#0647):
-# only there does a full run still send its patch check from the laptop. A linux host is set up over two connections,
-# and its script waits for its own patch run. The quick start and the run that fails at its bootstrap stay linux ones.
+# The laptop sends a patch check from `up` (and the ProxyCommand), for a host launched a short while ago: a `sync` and
+# a provisioning run of either system set the host up over two connections, and the host's script waits for its own
+# patch run (#0647, #0652). So the profile, the refusals and what is not one are shown through `up`. A provisioning
+# run shows what is left of the note: a run that fails at its bootstrap writes one, and a healthy run removes it.
 #
 # The plants each result names, `rc1` to `rc19`, `rc37`, `rc38`, `rc41` and `rc42`, are in docs/conformance.md, "E1.13-T01-S05's cases and plants";
 # `sn1` and `sn2`, and what `rc5`, `rc11` and `rc12` now do, are in "E1.14-T01-S08's cases and plants".
@@ -152,13 +153,13 @@ function Add-NoteProblems($P, $H, [DateTime]$From, [DateTime]$To, [string]$Sente
 # ---- The homes -----------------------------------------------------------------------------------------------------
 # Both hosts ready, with a CLAUDE.md and a fake localswim receipt, and sync's scenario.
 function Initialize-RcHome {
-  param($H, $S, [object[]]$Send = @((New-Sent)), [object[]]$Get = @((New-Patched)), [string]$Launch = '2020-01-01T00:00:00+00:00')
+  param($H, $S, [object[]]$Send = @((New-Sent)), [object[]]$Get = @((New-Patched)), [string]$Launch = (Get-LaunchTime 2))
   Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $swId -Records @((New-HpRecord 'agentspace' 'ready' $hostId '2026-01-01T00:00:00Z')))
   New-HpClaudeMd $H
   New-HpFakeLocalswim -H $H | Out-Null
   Set-RcScenario $H $S $Send $Get $Launch
 }
-function Set-RcScenario($H, $S, [object[]]$Send, [object[]]$Get, [string]$Launch = '2020-01-01T00:00:00+00:00') {
+function Set-RcScenario($H, $S, [object[]]$Send, [object[]]$Get, [string]$Launch = (Get-LaunchTime 2)) {
   Set-HpScenario -H $H -S $S -Scenario @{ aws = @{
       'ec2 describe-instances'            = @((New-HpDescribe 'running' $Launch))
       'ssm describe-instance-information' = @((New-HpStep '{"InstanceInformationList":[{"PingStatus":"Online"}]}'))
@@ -169,7 +170,7 @@ function Set-RcScenario($H, $S, [object[]]$Send, [object[]]$Get, [string]$Launch
 }
 # The scenario of a provisioning run for the host `agentspace`, which is new unless -Ready.
 function Set-RcProvisionScenario {
-  param($H, $S, [object[]]$Send = @((New-Sent)), [object[]]$Get = @((New-Patched)), [switch]$Ready, [object[]]$Rules = @((Get-HpBootstrapRule)), [string]$Launch = '')
+  param($H, $S, [object[]]$Send = @((New-Sent)), [object[]]$Get = @((New-Patched)), [switch]$Ready, [object[]]$Rules = @(), [string]$Launch = '')
   $aws = Get-HpHostAws -Project 'agentspace' -Id $hostId -Exists:$Ready
   if ($Launch) { $aws['ec2 describe-instances'] = @((New-HpDescribe 'running' $Launch)) }
   $aws['ssm describe-instance-information'] = @((New-HpStep '{"InstanceInformationList":[{"PingStatus":"Online"}]}'))
@@ -185,32 +186,12 @@ function Initialize-RcProvisionHome {
   New-HpClaudeMd $H
   New-HpFakeLocalswim -H $H | Out-Null
 }
-# The windows/amd64 host of the runs whose patch check the laptop sends. Its record is `creating` and its stack is there,
-# so that a failed run records it `failed`.
-$winName = 'agentspace.windows-amd64'
-$winStack = 'agentspace-windows-amd64-host-agentspace'
-$winRun = @('provision', '-Host', 'agentspace', '-Platform', 'windows/amd64')
-$winHead = 'run begun,deploy done,start done,'
-function Initialize-RcWinHome($H) {
-  $record = '{"project":"agentspace","platform":"windows/amd64","stack":"' + $winStack + '","state":"creating","last_attempt_at":"2026-01-01T00:00:00Z"}'
-  Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $swId -Records @($record))
-  New-HpClaudeMd $H
-  New-HpFakeLocalswim -H $H | Out-Null
+# A person's nested `up`, which asks the host whether it has finished its patch run and makes no connection check.
+function Invoke-RcUp($H, $S, [hashtable]$Extra = @{}) {
+  $envir = @{ AGENTSPACE_NESTED = '1' }
+  foreach ($k in $Extra.Keys) { $envir[$k] = $Extra[$k] }
+  Invoke-HpOperator -H $H -S $S -Arguments @('up', '-Host', 'agentspace') -Extra $envir -Timeout 120
 }
-function Set-RcWinScenario {
-  param($H, $S, [object[]]$Send = @((New-Sent)), [object[]]$Get = @((New-Patched)), [object[]]$Rules = @())
-  $describe = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
-  $aws = @{
-    'cloudformation describe-stacks'    = @((New-HpStack $winStack 'UPDATE_COMPLETE' $hostId 'm8a.4xlarge'))
-    'cloudformation deploy'             = @((New-HpStep "deploy-out`n"))
-    'ec2 describe-instances'            = @($describe)
-    'ssm describe-instance-information' = @((New-HpStep '{"InstanceInformationList":[{"PingStatus":"Online"}]}'))
-    'ssm send-command'                  = $Send
-    'ssm get-command-invocation'        = $Get
-  }
-  Set-HpScenario -H $H -S $S -LockProject $winName -Scenario @{ aws = $aws; rules = $Rules }
-}
-function Invoke-Sync($H, $S, [string[]]$Arguments = @('sync', '-Host', 'agentspace'), [hashtable]$Extra = @{}) { Invoke-HpOperator -H $H -S $S -Arguments $Arguments -Extra $Extra }
 
 # ---- 1 to 3. The profile ---------------------------------------------------------------------------------------------
 if (Get-Selected 'profile-used') {
@@ -219,7 +200,7 @@ if (Get-Selected 'profile-used') {
     param($h, $s)
     Initialize-RcHome $h $s
     Set-RcSettings $h
-    $r = Invoke-Sync $h $s -Extra @{ AWS_PROFILE = 'conformance-other' }
+    $r = Invoke-RcUp $h $s -Extra @{ AWS_PROFILE = 'conformance-other' }
     $calls = @(Get-HpCalls $s)
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
@@ -237,13 +218,14 @@ if (Get-Selected 'profile-absent') {
     param($h, $s)
     Initialize-RcHome $h $s
     Set-RcSettings $h $otherText
-    $r = Invoke-Sync $h $s
+    $r = Invoke-RcUp $h $s
     $calls = @(Get-HpCalls $s)
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
     Add-ProfileProblems $p $calls
     $sends = @(Get-AwsOf $calls 'send-command')
-    $want = @(Get-HpPatchWaitCalls $hostId)[1]
+    # The question is `up`'s, so its comment is up's too.
+    $want = @(@(Get-HpPatchWaitCalls $hostId)[1] | ForEach-Object { $_ -creplace '^agentspace sync: patch check$', 'agentspace up: patch check' })
     if ($sends.Count -eq 1) {
       $got = @($sends[0]['a'])
       if ($got.Count -ne $want.Count -or ($got[0..($got.Count - 2)] -join "`n") -cne ($want[0..($want.Count - 2)] -join "`n")) { $p.Add('send-command does not have the arguments of Calls by command') }
@@ -257,7 +239,7 @@ if (Get-Selected 'profile-home') {
     param($h, $s)
     Initialize-RcHome $h $s
     Set-RcSettings $h $profileText '.aws\config'
-    $r = Invoke-Sync $h $s -Extra @{ AWS_CONFIG_FILE = $null }
+    $r = Invoke-RcUp $h $s -Extra @{ AWS_CONFIG_FILE = $null }
     $calls = @(Get-HpCalls $s)
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
@@ -272,7 +254,7 @@ if (Get-Selected 'profile-blank') {
     param($h, $s)
     Initialize-RcHome $h $s
     Set-RcSettings $h $blankText
-    $r = Invoke-Sync $h $s
+    $r = Invoke-RcUp $h $s
     $calls = @(Get-HpCalls $s)
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
@@ -281,76 +263,9 @@ if (Get-Selected 'profile-blank') {
   }
 }
 
-# ---- A refusal in a provisioning run ----------------------------------------------------------------------------------
-$forms = @(
-  @{ Key = 'provision-result'; Kind = 'result'; Role = $false; Send = $false; Say = 'in its result, without the profile'; Tag = '(plants rc4-result-not-refused, rc5-no-note, rc6-signin-first, sn2-step-before-refused)' }
-  @{ Key = 'provision-result-role'; Kind = 'result-role'; Role = $true; Send = $false; Say = 'in its result, through the profile'; Tag = '(plants rc4-result-not-refused, rc5-no-note, rc37-read-carries-role, sn2-step-before-refused)' }
-  @{ Key = 'provision-send'; Kind = 'send'; Role = $false; Send = $true; Say = 'at the send, without the profile'; Tag = '(plants rc5-no-note, rc7-send-not-refused, sn2-step-before-refused)' }
-  @{ Key = 'provision-send-role'; Kind = 'send-role'; Role = $true; Send = $true; Say = 'at the send, through the profile'; Tag = '(plants rc5-no-note, rc7-send-not-refused, rc38-plain-retry, sn2-step-before-refused)' }
-  @{ Key = 'provision-half-made'; Kind = 'send-role'; Role = $true; Send = $true; Half = $true; Say = "at the send, through a half-made profile, in AWS CLI v2's words that it found no credentials, which the log names the profile for and not a lost sign-in"; Tag = '(plants rc1-no-profile, rc5-no-note, rc7-send-not-refused, rc38-plain-retry, rc41-half-made-is-sign-in, sn2-step-before-refused)' }
-)
-foreach ($f in $forms) {
-  if (-not (Get-Selected $f.Key)) { continue }
-  $name = "${pv}: a patch check refused $($f.Say), fails the provisioning run of a windows/amd64 host at that first check with its own message, no second check and no bootstrap; the log's sync line is failed, the host is recorded failed, and run-refused holds the time and no AWS text or ID $($f.Tag)"
-  Invoke-HpInHome -Name $name -Body {
-    param($h, $s)
-    Initialize-RcWinHome $h
-    $words = if ($f.Half) { $halfWords } else { $denied }
-    if ($f.Half) { Set-RcSettings $h $halfText }
-    elseif ($f.Role) { Set-RcSettings $h }
-    if ($f.Send) { Set-RcWinScenario $h $s -Send @((New-SendFailure $words), (New-Sent)) }
-    else { Set-RcWinScenario $h $s -Get @((New-Refused), (New-Patched)) }
-    $t0 = [DateTime]::UtcNow
-    $r = Invoke-HpOperator -H $h -S $s -Arguments $winRun -Timeout 180
-    $t1 = [DateTime]::UtcNow
-    $calls = @(Get-HpCalls $s)
-    $lines = Get-HpLines $r.Stderr
-    $p = New-HpProblems
-    Add-HpRunProblems $p $r 1
-    Add-RefusalLineProblems $p $lines $hostId $f.Kind $words
-    Add-ProfileProblems $p $calls -Through:$f.Role
-    $sends = @(Get-AwsOf $calls 'send-command').Count
-    $reads = @(Get-AwsOf $calls 'get-command-invocation').Count
-    $wantReads = if ($f.Send) { 0 } else { 1 }
-    if ($sends -ne 1) { $p.Add("There were $sends send-command calls, not 1") }
-    if ($reads -ne $wantReads) { $p.Add("There were $reads get-command-invocation calls, not $wantReads") }
-    if (@($calls | Where-Object { $_['kind'] -eq 'scp' -and @($_['a'] | Where-Object { $_ -match 'bootstrap' }).Count -gt 0 }).Count -ne 0) { $p.Add('The run went on to bootstrap') }
-    $log = Read-HpLog $h $winName
-    if ((Get-HpLogShape $log) -cne "${winHead}sync failed") { $p.Add("The log's lines are not: ${winHead}sync failed") }
-    $rec = Get-HpRecord $h 'agentspace'
-    if ($null -eq $rec -or $rec['state'] -cne 'failed') { $p.Add('The host is not recorded failed') }
-    Add-NoteProblems $p $h $t0 $t1 -Name $winName
-    if ($f.Half) {
-      if (@($log.Lines | Where-Object { $_.Step -ceq 'sync' -and $_.Outcome -ceq 'failed' -and $_.Rest.Contains("through the $profileName profile") }).Count -ne 1) { $p.Add('The log''s sync failed line does not name the profile') }
-      if (@($log.Lines | Where-Object { $_.Rest.Contains('sign-in has expired') }).Count -ne 0) { $p.Add('The log holds the lost sign-in message') }
-      if ($r.Stderr.Contains('sign-in has expired')) { $p.Add('Stderr holds the lost sign-in message') }
-    }
-    Add-MarkerProblems $p $r.Stderr 'Stderr'
-    if ($null -ne $log.Bytes) { Add-MarkerProblems $p ([Text.Encoding]::UTF8.GetString($log.Bytes)) 'provision.log' }
-    Write-HpProblems $name $p
-  }
-}
-
-# ---- 8. sync -All goes on --------------------------------------------------------------------------------------------
-if (Get-Selected 'sync-all') {
-  $name = "${pw}: sync -All fails the host whose patch check was refused and goes on to the next, which it patches, and exits 1 (plant rc4-result-not-refused)"
-  Invoke-HpInHome -Name $name -Body {
-    param($h, $s)
-    Initialize-RcHome $h $s -Get @((New-Refused), (New-Patched))
-    $r = Invoke-HpOperator -H $h -S $s -Arguments @('sync', '-All') -Timeout 180
-    $lines = Get-HpLines $r.Stderr
-    $p = New-HpProblems
-    Add-HpRunProblems $p $r 1
-    if (@($lines | Where-Object { $_.Contains("AWS refused the patch check sent to $swId (AccessDenied).") }).Count -ne 1) { $p.Add('The first host''s refusal is not reported once') }
-    if ($lines -cnotcontains "Patched: $hostId") { $p.Add('The second host was not patched') }
-    if ($lines -ccontains "Patched: $swId") { $p.Add('The refused host is reported patched') }
-    Write-HpProblems $name $p
-  }
-}
-
 # ---- 9. Every wording of a role that cannot be taken ------------------------------------------------------------------------
 if (Get-Selected 'role-words') {
-  $name = "${af}: through the profile, each of the AWS CLI's ways to say the role cannot be taken fails sync at its first send with the CLI's words, and nothing is sent with the plain sign-in in its place (plants rc8-profile-words-missed, rc38-plain-retry)"
+  $name = "${af}: through the profile, each of the AWS CLI's ways to say the role cannot be taken gives up's one warning of a refusal at its first send with the CLI's words, then Ready, and nothing is sent with the plain sign-in in its place (plants rc8-profile-words-missed, rc38-plain-retry)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     $words = @(
@@ -368,9 +283,9 @@ if (Get-Selected 'role-words') {
     foreach ($w in $words) {
       $n++
       Set-RcScenario $h $s @((New-SendFailure $w), (New-Sent)) @((New-Patched))
-      $r = Invoke-HpOperator -H $h -S $s -Arguments @('sync', '-Host', 'agentspace') -Timeout 90
+      $r = Invoke-RcUp $h $s
       $calls = @(Get-HpCalls $s)
-      if ($r.TimedOut -or $r.ExitCode -ne 1) { $p.Add("Wording ${n}: sync did not exit 1 at once") }
+      if ($r.TimedOut -or $r.ExitCode -ne 0) { $p.Add("Wording ${n}: up did not exit 0") }
       $lines = Get-HpLines $r.Stderr
       if (@($lines | Where-Object { $_ -ceq (Get-SendRefused $hostId $w -Role) }).Count -ne 1) { $p.Add("Wording ${n}: stderr does not hold the line for a command refused at the send, once") }
       if (@(Get-AwsOf $calls 'send-command').Count -ne 1) { $p.Add("Wording ${n}: there was not exactly 1 send-command") }
@@ -382,52 +297,64 @@ if (Get-Selected 'role-words') {
 
 # ---- 10. What is not a refusal -----------------------------------------------------------------------------------------------
 if (Get-Selected 'not-refused') {
-  $name = "${pw}: a send that fails for another reason, and a command that ends Failed with StatusDetails Failed, are asked again as before, and sync exits 0 once the host answers patched (plant rc9-any-failed-refused)"
+  $name = "${uw}: a send that fails for another reason fails up after one send, and a command that ends Failed with StatusDetails Failed is no refusal: up reports none, prints Ready: <id> and exits 0 (plant rc9-any-failed-refused)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-RcHome $h $s -Send @((New-SendFailure $ordinary), (New-Sent)) -Get @((New-Invocation 'Failed' 'Failed'), (New-Patched))
+    Initialize-RcHome $h $s -Send @((New-SendFailure $ordinary))
     Set-RcSettings $h
-    $r = Invoke-Sync $h $s
-    $calls = @(Get-HpCalls $s)
-    $lines = Get-HpLines $r.Stderr
+    $r = Invoke-RcUp $h $s
     $p = New-HpProblems
+    Add-HpRunProblems $p $r 1
+    $lines = Get-HpLines $r.Stderr
+    if ($lines -ccontains "Ready: $hostId") { $p.Add('Ready: <id> was printed after a send that failed') }
+    if (@($lines | Where-Object { $_ -match 'AWS refused|could not be sent' }).Count -ne 0) { $p.Add('A failed send was reported as a refusal') }
+    if (@(Get-AwsOf @(Get-HpCalls $s) 'send-command').Count -ne 1) { $p.Add('There was not exactly 1 send-command call for the send that failed') }
+    # A new scenario starts the stand-in's call list again.
+    Set-RcScenario $h $s @((New-Sent)) @((New-Invocation 'Failed' 'Failed'))
+    $r = Invoke-RcUp $h $s
     Add-HpRunProblems $p $r 0
-    if ($lines -cnotcontains "Patched: $hostId") { $p.Add('Patched: <id> was not printed') }
-    if (@($lines | Where-Object { $_ -match 'AWS refused|could not be sent' }).Count -ne 0) { $p.Add('A refusal was reported') }
-    if (@(Get-AwsOf $calls 'send-command').Count -ne 3) { $p.Add('There were not 3 send-command calls') }
+    $lines = Get-HpLines $r.Stderr
+    if ($lines -cnotcontains "Ready: $hostId") { $p.Add('Ready: <id> was not printed after a command that ended Failed') }
+    if (@($lines | Where-Object { $_ -match 'AWS refused|could not be sent' }).Count -ne 0) { $p.Add('A command that ended Failed was reported as a refusal') }
+    if (@(Get-AwsOf @(Get-HpCalls $s) 'send-command').Count -ne 1) { $p.Add('There was not exactly 1 send-command call for the command that ended Failed') }
     Write-HpProblems $name $p
   }
 }
 if (Get-Selected 'words-without-profile') {
-  $name = "${af}: without the profile, a send that fails naming source_profile or the profile's name is no refusal: it is asked again (plant rc10-words-without-profile)"
+  $name = "${af}: without the profile, a send that fails naming source_profile or the profile's name is no refusal: up fails on it as on any other failed send (plant rc10-words-without-profile)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-RcHome $h $s -Send @((New-SendFailure 'The source profile "x" must have credentials.'), (New-SendFailure "The config profile ($profileName) could not be found"), (New-Sent))
-    $r = Invoke-Sync $h $s
-    $calls = @(Get-HpCalls $s)
+    Initialize-RcHome $h $s
+    $words = @('The source profile "x" must have credentials.', "The config profile ($profileName) could not be found")
     $p = New-HpProblems
-    Add-HpRunProblems $p $r 0
-    if (@(Get-AwsOf $calls 'send-command').Count -ne 3) { $p.Add('There were not 3 send-command calls') }
-    Add-ProfileProblems $p $calls
+    $n = 0
+    foreach ($w in $words) {
+      $n++
+      Set-RcScenario $h $s @((New-SendFailure $w)) @((New-Patched))
+      $r = Invoke-RcUp $h $s
+      $calls = @(Get-HpCalls $s)
+      if ($r.TimedOut -or $r.ExitCode -ne 1) { $p.Add("Wording ${n}: up did not exit 1") }
+      $lines = Get-HpLines $r.Stderr
+      if (@($lines | Where-Object { $_ -match 'AWS refused|could not be sent' }).Count -ne 0) { $p.Add("Wording ${n}: a refusal was reported") }
+      if (@(Get-AwsOf $calls 'send-command').Count -ne 1) { $p.Add("Wording ${n}: there was not exactly 1 send-command") }
+      else { Add-ProfileProblems $p $calls }
+    }
     Write-HpProblems $name $p
   }
 }
 
-# ---- 11 to 13. The note's life ------------------------------------------------------------------------------------------------
+# ---- 11 and 12. The note's life ------------------------------------------------------------------------------------
 if (Get-Selected 'note-removed') {
-  $name = "${pv}: the next provisioning run of a windows/amd64 host removes the run-refused note of the run before it (plants rc11-note-kept, rc5-no-note)"
+  $name = "${pv}: the next provisioning run that succeeds removes the run-refused note of the run before it (plant rc11-note-kept)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-RcWinHome $h
-    Set-RcWinScenario $h $s -Get @((New-Refused))
-    $r1 = Invoke-HpOperator -H $h -S $s -Arguments $winRun -Timeout 180
+    Initialize-RcProvisionHome $h $s
+    Write-HpFile -H $h -Path (Get-NotePath $h) -Text "2026-01-01T00:00:00Z AWS refused a command that sets this host up.`n"
+    Set-RcProvisionScenario $h $s
+    $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
     $p = New-HpProblems
-    Add-HpRunProblems $p $r1 1
-    if (-not (Test-Path -LiteralPath (Get-NotePath $h $winName) -PathType Leaf)) { $p.Add('The refused run wrote no note') }
-    Set-RcWinScenario $h $s
-    $r2 = Invoke-HpOperator -H $h -S $s -Arguments $winRun -Timeout 180
-    Add-HpRunProblems $p $r2 0
-    if (Test-Path -LiteralPath (Get-NotePath $h $winName)) { $p.Add('The note is still there after a run that succeeded') }
+    Add-HpRunProblems $p $r 0
+    if (Test-Path -LiteralPath (Get-NotePath $h)) { $p.Add('The note is still there after a run that succeeded') }
     Write-HpProblems $name $p
   }
 }
@@ -447,24 +374,6 @@ if (Get-Selected 'note-early') {
     Write-HpProblems $name $p
   }
 }
-if (Get-Selected 'note-resync') {
-  $name = "${pv}: a refusal in a windows/amd64 host's resync after bootstrap is logged as the resync's failure, ends nothing and writes no note: the run exits 0 with the host recorded ready (plant rc13-resync-writes-note)"
-  Invoke-HpInHome -Name $name -Body {
-    param($h, $s)
-    Initialize-RcWinHome $h
-    Set-RcWinScenario $h $s -Get @((New-Patched), (New-Refused))
-    $r = Invoke-HpOperator -H $h -S $s -Arguments $winRun -Timeout 180
-    $p = New-HpProblems
-    Add-HpRunProblems $p $r 0
-    $log = Read-HpLog $h $winName
-    if ((Get-HpLogShape $log) -cne "${winHead}sync done,bootstrap done,resync failed,record done,place done placed=0,run done") { $p.Add('The log does not hold resync failed between bootstrap done and record done') }
-    $rec = Get-HpRecord $h 'agentspace'
-    if ($null -eq $rec -or $rec['state'] -cne 'ready') { $p.Add('The host is not recorded ready') }
-    if (Test-Path -LiteralPath (Get-NotePath $h $winName)) { $p.Add('A run-refused note was written') }
-    Write-HpProblems $name $p
-  }
-}
-
 # ---- A quick start -------------------------------------------------------------------------------------------------------
 if (Get-Selected 'quick-refused') {
   $name = "${pv}: a quick start whose patch check is refused in its result, through the profile, goes on: it records the host ready, leaves no note, and its warning is one quick warning reason= line of the log (plants rc1-no-profile, rc4-result-not-refused, rc14-up-fails, rc37-read-carries-role, rc42-quick-warning-unlogged)"

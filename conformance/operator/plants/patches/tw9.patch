@@ -1,13 +1,11 @@
-diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
-index 1dfe174..245a023 100644
 --- a/crates/agentspace-sync/src/setup.rs
 +++ b/crates/agentspace-sync/src/setup.rs
-@@ -711,7 +711,7 @@ fn send(ssh: &Program, alias: &str, command: &str, zipped: Arc<Vec<u8>>) -> Sent
+@@ -1056,7 +1056,7 @@
+     };
      match ended {
          Some(0) => Sent::InPlace,
-         Some(SSH_LOST) => Sent::Lost(zipped),
--        _ => Sent::Failed(step_failed(LOCALSWIM_FAILED)),
-+        _ => Sent::InPlace,
+-        Some(NOT_IN_PLACE) => Sent::Failed(step_failed(LOCALSWIM_FAILED)),
++        Some(NOT_IN_PLACE) => Sent::InPlace,
+         // ssh's own 255, or the 1 that a real host's ssh gave as the host restarted.
+         _ => Sent::Lost(zipped),
      }
- }
- 

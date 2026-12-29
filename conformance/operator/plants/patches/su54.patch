@@ -1,0 +1,12 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -606,7 +606,7 @@
+     $limit = 'the set-up''s limit of ' + ($workLimitSeconds / 60) + ' minutes'
+     $running = @($steps | Where-Object { $_.State -eq 'running' })
+     [string[]]$left = @($PSScriptRoot) + @($running | Where-Object { $null -ne $_.Process -and -not $_.Process.HasExited } | ForEach-Object { $_.Print })
+-    try { [IO.File]::WriteAllLines($limitPath, $left) } catch { Write-AgentspaceWarning ('the next set-up cannot know which steps are still at work: ' + $_.Exception.GetBaseException().Message) }
++    try { $null = $left } catch { Write-AgentspaceWarning ('the next set-up cannot know which steps are still at work: ' + $_.Exception.GetBaseException().Message) }
+     if ($script:failure -cmatch '\Afailed (\S+) (\d+) (.*)\z') { Write-AgentspaceWarning ($Matches[1] + ' failed after ' + $Matches[2] + ' seconds: ' + $Matches[3]) }
+     foreach ($step in $running) {
+         $text = $step.Said

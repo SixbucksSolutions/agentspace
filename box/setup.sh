@@ -1,13 +1,17 @@
 #!/bin/bash
-# Sets a new Linux host up in one go, or an old one again: the install, the wait for this boot's patch run,
-# the bootstrap, the swap file and Codex's rules (D244 B3, D245 P2 and P3; #0647).
+# Sets a Linux host up, brings it up to date or gives it its tools, in one go: the install, the wait for this
+# boot's patch run, the bootstrap, the swap file and Codex's rules (D244 B3, D245 P2 and P3; #0647, #0652).
 # RFC 2119 keywords; the capitals are load-bearing.
 #
-#   setup.sh start <folder>          As root, by the provisioning run's first connection.
+#   setup.sh start <folder>          As root, by the first connection of a set-up, a sync or a bootstrap.
 #   setup.sh run <folder> <number>   As root, inside agentspace-setup.service alone.
 #
 # <folder> is the unpacked archive: ~/.agentspace-setup.<10 characters> of the login user, who is its
 # owner and is never taken from the environment. The remote command has checked every file in it.
+#
+# The archive's file `steps` names the steps to run: one line, one space between two names. Those alone are
+# run, in the order this script has them. One that is missing, empty or not in that form, that names a step
+# twice, or one that this script does not know, is `failed unpack 0 <why>` before any step.
 #
 # `start` prints lines that begin `agentspace-setup: ` on stdout and no other; HostSetup in
 # crates/agentspace-operator-api/src/platform.rs gives their form and the exit codes: 0 after `finished`,
@@ -16,17 +20,19 @@
 # - The work does not hang on the connection. `start` hands it to one systemd unit, and then only follows
 #   what that writes. So a connection that ends never stops apt half way, and two runs never overlap.
 # - A `start` that finds the unit running with the same archive follows it from its first line. With
-#   another archive it waits until that run has ended, then starts its own.
+#   another archive it says `waiting` once, waits until that run has ended, then starts its own.
 # - No program here MAY be sent a signal by this script. systemd ends a unit that has run for 90 minutes,
 #   so a step that hangs holds no later run for longer, and that step is then said to have failed.
-# - What an install only warns of is tried once more: the patch run when it failed, and the install after the
-#   bootstrap when it left a warning (#0647).
+# - A patch run that failed is started once more. An install that left a warning is run once more in the step
+#   `swap`, but only in a run that has the step `bootstrap` too: a `sync` runs its install once (#0647, #0652).
+# - A warning of this script's own is in `output` as well, since the laptop prints that and no `warning` line.
 # - The state is root's, in /run/agentspace-setup, which a restart of the host empties:
 #   `archive`, the SHA-256 of the running archive's manifest; `events`, the lines without their prefix;
 #   `output`, what the steps print; `lock`, held while a `start` looks and starts. Each run makes the first
 #   three anew, so a follower that has them open reads its own run's lines and never another's.
-# - The unit removes its folder before its last line, or as it ends. A `start` with no run under way
-#   removes the folders that earlier ones left.
+# - The unit removes its folder before its last line, or as it ends. A `start` that begins a run removes the
+#   folders of the home that are more than 2 hours old, and no younger one: another connection may still
+#   unpack its archive there, or wait with it.
 # - Each step can be run again. No `set -e`: every status that matters is tested where it arises.
 #
 # AGENTSPACE_SETUP_ROOT is for box/tests alone (D63): a folder put before each of this script's own
@@ -50,6 +56,9 @@ patch_limit=1800
 # The seconds a run may take. The patch run may take 30 minutes of them, and apt waits for its lock.
 run_limit=5400
 
+# Why the archive's steps were refused, or a failed step's own words, when it has some.
+why=""
+
 usage() {
   echo "setup.sh: Usage: setup.sh start <folder>, or setup.sh run <folder> <number>" >&2
   exit 2
@@ -64,6 +73,9 @@ remove_folder() {
   if is_folder "$1"; then rm -rf -- "$1"; fi
 }
 
+# Whether nothing was put into the folder for more than 2 hours.
+is_old() { [ -n "$(find "$1" -maxdepth 0 -mmin +120 2>/dev/null)" ]; }
+
 # The seconds since the host started, which no change of its clock moves.
 uptime_seconds() {
   local up=""
@@ -72,6 +84,45 @@ uptime_seconds() {
   if [[ ! $up =~ ^[0-9]+$ ]]; then up=$SECONDS; fi
   printf '%s' "$up"
 }
+
+# Every step there is, in the order they are run.
+known_steps=(install patch bootstrap swap rules)
+# The run's own steps, in the same order.
+steps=()
+
+# Sets `steps` from the file `steps` of the archive's folder $1. Otherwise it returns 1, and `why` says why.
+read_steps() {
+  local text="" name asked=" "
+  local form=$'^[a-z0-9-]+( [a-z0-9-]+)*\n$'
+  steps=()
+  if [ ! -f "$1/steps" ]; then
+    why="the archive has no steps"
+    return 1
+  fi
+  # It reads to the end of the file, which is no error here.
+  { IFS= read -r -d '' text <"$1/steps"; } 2>/dev/null
+  if [[ ! $text =~ $form ]]; then
+    why="the archive's steps are not one line of names"
+    return 1
+  fi
+  for name in $text; do
+    if [[ " ${known_steps[*]} " != *" $name "* ]]; then
+      why="the step '$name' is not one this host knows"
+      return 1
+    fi
+    if [[ $asked == *" $name "* ]]; then
+      why="the step '$name' is named twice"
+      return 1
+    fi
+    asked+="$name "
+  done
+  for name in "${known_steps[@]}"; do
+    if [[ $asked == *" $name "* ]]; then steps+=("$name"); fi
+  done
+}
+
+# Whether the run has the step $1.
+has_step() { [[ " ${steps[*]} " == *" $1 "* ]]; }
 
 # ---- start: the follower ----
 
@@ -145,7 +196,7 @@ follow() {
 begin() {
   local folder=$1 archive=$2 other number said rc=0 now
   for other in "${folder%/*}"/.agentspace-setup.*; do
-    if [ "$other" != "$folder" ]; then remove_folder "$other"; fi
+    if [ "$other" != "$folder" ] && is_folder "$other" && is_old "$other"; then remove_folder "$other"; fi
   done
   if ! { rm -f -- "$state/archive" "$state/events" "$state/output" && : >"$state/events" &&
     : >"$state/output" && printf '%s\n' "$archive" >"$state/archive"; } 2>/dev/null || ! open_run; then
@@ -180,7 +231,7 @@ begin() {
 }
 
 start() {
-  local folder=$1 archive theirs last tries=0 waited=0
+  local folder=$1 archive theirs last tries=0 waited=0 told=no
   is_folder "$folder" || usage
   owned=$folder
   trap end_start EXIT
@@ -189,6 +240,7 @@ start() {
   archive=$(sha256sum <"$folder/manifest.json") || archive=""
   archive=${archive%% *}
   if [[ ! $archive =~ ^[0-9a-f]{64}$ ]]; then refuse "the archive's manifest could not be read"; fi
+  read_steps "$folder" || refuse "$why"
   if ! { mkdir -p -- "$state" && [ ! -L "$state" ] && chmod 0700 -- "$state" &&
     exec 9>"$state/lock"; } 2>/dev/null; then
     refuse "the folder /run/agentspace-setup could not be made"
@@ -208,6 +260,10 @@ start() {
           remove_folder "$folder"
           owned=""
           follow
+        fi
+        if [ "$told" = no ]; then
+          say waiting
+          told=yes
         fi
         ;;
       1)
@@ -233,8 +289,6 @@ start() {
 # ---- run: inside the unit ----
 
 folder=""
-# A failed step's own words, when it has some.
-why=""
 warnings_sent=0
 warnings_unread=no
 # The step under way, and when the run and that step were started.
@@ -262,7 +316,7 @@ send_warnings() {
   local all=() line n=0
   if [ ! -f "$warnings" ] || ! { mapfile -t all <"$warnings"; } 2>/dev/null; then
     if [ "$warnings_unread" = no ]; then
-      event "warning The install's warnings could not be read back from the host."
+      warned "The install's warnings could not be read back from the host."
     fi
     warnings_unread=yes
     return 0
@@ -365,9 +419,10 @@ step_bootstrap() {
 
 step_swap() {
   local rc=0
-  # What the install could only warn of, such as a download that failed, is tried once more. Not on a host
-  # whose patch run failed, since the install would start that a third time.
-  if [ "$warnings_sent" -gt 0 ] && [ -e "$patched" ]; then
+  # What the install could only warn of, such as a download that failed, is tried once more in a set-up, and not
+  # in a `sync`, which a person runs again. Not on a host whose patch run failed, since the install would start
+  # that a third time.
+  if has_step bootstrap && [ "$warnings_sent" -gt 0 ] && [ -e "$patched" ]; then
     /bin/bash "$folder/system/install.sh" --no-swap || rc=$?
     warnings_sent=0
     if [ "$rc" -ne 0 ]; then warned "The install's second try ended with exit code $rc."; fi
@@ -394,8 +449,10 @@ step_rules() {
     3) warned "~/.codex/AGENTS.md on the instance is not agentspace's, so it was left alone and Codex does not get the global rules there." ;;
     *) warned "Codex's rules on the instance could not be brought up to date; the set-up goes on without them." ;;
   esac
-  # Codex is there now, so its settings are judged by starting it. The first install could not.
-  /bin/bash "$folder/system/install.sh" --codex-only || warned "Codex's settings could not be checked."
+  # A bootstrap has brought Codex, so its settings are judged by starting it. The install before it could not.
+  if has_step bootstrap; then
+    /bin/bash "$folder/system/install.sh" --codex-only || warned "Codex's settings could not be checked."
+  fi
   return 0
 }
 
@@ -441,7 +498,11 @@ run() {
   from=$(uptime_seconds)
   run_from=$from
   event "begun $number"
-  for name in install patch bootstrap swap rules; do run_step "$name"; done
+  if ! read_steps "$folder"; then
+    last_event "failed unpack 0 $why"
+    exit 1
+  fi
+  for name in "${steps[@]}"; do run_step "$name"; done
   last_event "finished $(($(uptime_seconds) - from))"
 }
 

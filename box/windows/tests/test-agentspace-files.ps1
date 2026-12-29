@@ -1522,19 +1522,16 @@ function Start-ScheduledTask {
     Assert-Wt ($t -match 'SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU') 'The AU policy key'
     Assert-Wt ($t.Contains('NoAutoUpdate') -and $t.Contains('NoAutoRebootWithLoggedOnUsers')) 'Both policy values'
   }
-  Test-WtCase 'Policy (text): The bootstrap sets the same Windows Update policy' {
-    $t = Read-WtScriptCode 'bootstrap.ps1'
-    Assert-Wt ($t -match 'SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU') 'The AU policy key'
-    Assert-Wt ($t.Contains('NoAutoUpdate') -and $t.Contains('NoAutoRebootWithLoggedOnUsers')) 'Both policy values'
+  Test-WtCase 'DefaultShell (text): The install writes DefaultShell under HKLM:\SOFTWARE\OpenSSH, and no DefaultShellCommandOption' {
+    $t = Read-WtScriptCode 'install.ps1'
+    Assert-Wt ($t -match '[''"]DefaultShell[''"]' -and $t -match 'SOFTWARE\\OpenSSH') 'install.ps1 MUST write DefaultShell under HKLM:\SOFTWARE\OpenSSH'
+    Assert-Wt ($t -notmatch 'DefaultShellCommandOption') 'install.ps1 MUST NOT write DefaultShellCommandOption'
+    Assert-Wt ($t -match '(?i)C:\\Program Files\\Git\\bin\\bash\.exe') 'install.ps1 MUST name Git Bash''s launcher'
+    Assert-Wt ($t -match '(?i)C:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe') 'install.ps1 MUST name Windows PowerShell 5.1 as the fallback'
   }
-  Test-WtCase 'DefaultShell (text): The install and the bootstrap write DefaultShell under HKLM:\SOFTWARE\OpenSSH, and no DefaultShellCommandOption' {
-    foreach ($n in @('install.ps1', 'bootstrap.ps1')) {
-      $t = Read-WtScriptCode $n
-      Assert-Wt ($t -match '[''"]DefaultShell[''"]' -and $t -match 'SOFTWARE\\OpenSSH') "$n MUST write DefaultShell under HKLM:\SOFTWARE\OpenSSH"
-      Assert-Wt ($t -notmatch 'DefaultShellCommandOption') "$n MUST NOT write DefaultShellCommandOption"
-      Assert-Wt ($t -match '(?i)C:\\Program Files\\Git\\bin\\bash\.exe') "$n MUST name Git Bash's launcher"
-      Assert-Wt ($t -match '(?i)C:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe') "$n MUST name Windows PowerShell 5.1 as the fallback"
-    }
+  Test-WtCase 'Policy, DefaultShell (text): The bootstrap, which runs one tool at a time beside the install, leaves both to it' {
+    $t = Read-WtScriptCode 'bootstrap.ps1'
+    foreach ($n in @('DefaultShell', 'WindowsUpdate', 'NoAutoUpdate', 'HKLM:')) { Assert-Wt (-not $t.Contains($n)) "bootstrap.ps1 MUST NOT name $n" }
   }
   Test-WtCase 'Tools (text): agentspace-tools.ps1 does not update PowerShell 7' {
     $t = Read-WtScriptCode 'agentspace-tools.ps1'
@@ -1752,7 +1749,7 @@ function Start-ScheduledTask {
     $call = Get-WtCwCall -Ast (Get-WtScriptAst -Name 'install.ps1')
     Assert-WtEqual ((@($call.CommandElements | Select-Object -Skip 1) | ForEach-Object { $_.Extent.Text }) -join ' ') $cwCallArgs 'install.ps1''s call'
   }
-  Test-WtCase 'CloudWatch (call) [W-PLACE]: the step''s one call is in Invoke-AgentspaceCloudWatchStep, which the whole install runs after step 9''s SSH step, and the patch run is started before both' {
+  Test-WtCase 'CloudWatch (call) [W-PLACE]: the step''s one call is in Invoke-AgentspaceCloudWatchStep, which -Only cloudwatch runs and then ends, no other part runs, and which waits for nothing of -Only host''s; -Only host starts the patch run before step 9''s SSH step' {
     $ast = Get-WtScriptAst -Name 'install.ps1'
     $holder = (Get-WtCwCall -Ast $ast).Parent
     while ($null -ne $holder -and -not ($holder -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $holder = $holder.Parent }
@@ -1760,8 +1757,12 @@ function Start-ScheduledTask {
     $top = @($ast.EndBlock.Statements | ForEach-Object { Format-WtPinText $_ })
     $patch = @(0..($top.Count - 1) | Where-Object { $top[$_].Contains("Start-ScheduledTask -TaskPath `$taskPath -TaskName 'agentspace-patch'") })
     $ssh = [Array]::IndexOf($top, 'Install-AgentspaceSshdConfig $hostSshdConfig ''''')
-    $step = [Array]::IndexOf($top, 'if ($only -ne ''host'') { Invoke-AgentspaceCloudWatchStep }')
-    Assert-Wt ($patch.Count -eq 1 -and $ssh -ge 0 -and $step -ge 0 -and $patch[0] -lt $ssh -and $ssh -lt $step) ('The patch run, the SSH step and step 10 MUST come in that order: statements {0}, {1} and {2}' -f ($patch -join ','), $ssh, $step)
+    $step = [Array]::IndexOf($top, 'if ($only -eq ''cloudwatch'') { Invoke-AgentspaceCloudWatchStep exit 0 }')
+    $ca = [Array]::IndexOf($top, 'Test-AgentspaceCaFile $caSource')
+    $runs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Invoke-AgentspaceCloudWatchStep' }, $true))
+    Assert-Wt ($runs.Count -eq 1 -and $step -ge 0) ('Step 10 MUST run in -Only cloudwatch alone, which ends there: {0} calls, statement {1}' -f $runs.Count, $step)
+    Assert-Wt ($step -lt $ca) ('Step 10 MUST come before step 2, the first of -Only host: statements {0} and {1}' -f $step, $ca)
+    Assert-Wt ($patch.Count -eq 1 -and $ssh -ge 0 -and $ca -lt $patch[0] -and $patch[0] -lt $ssh) ('The patch run and the SSH step MUST come in that order: statements {0} and {1}' -f ($patch -join ','), $ssh)
   }
   # D121's amended download, from the parse tree (Get-WtCwDownloadProblems): the base call 5.1 makes, the key PowerShell 7
   # adds, and the condition that keeps it from 5.1.

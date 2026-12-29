@@ -1,23 +1,20 @@
 # bootstrap.ps1: the toolchain bootstrap of a Windows host (D46, D96, D97; N20), the counterpart of
-# box/bootstrap.sh. agentspace-operator bootstrap copies it to <home>\.agentspace-bootstrap.ps1,
-# runs it as agent under Windows PowerShell 5.1 with -File, and removes it (docs/operator.md,
-# Windows hosts, bootstrap on a Windows host; The tools). It is written in Windows PowerShell 5.1's
+# box/bootstrap.sh. setup.ps1 runs it as agent under Windows PowerShell 5.1 with -File, once for each
+# tool, from the unpacked archive (docs/operator.md, Windows hosts, What setup.ps1 does; The tools). It is written in Windows PowerShell 5.1's
 # syntax, never asks for input, and is safe to run again: each tool is installed only when it is
 # missing.
 #
-#   bootstrap.ps1                Every tool, one after another, then DefaultShell's rule and the policy.
 #   bootstrap.ps1 -Tool <name>   One tool and nothing else, as setup.ps1 runs it, so that several run at
 #                                the same time: powershell-7, git, node, uv, claude-code or gh.
 #
-# Any other argument is one line on stderr and exit 1, before anything is done.
+# No argument, or any other, is one line on stderr and exit 1, before anything is done.
 #
 # agent-windows' tools (D97), each by winget where a package exists and winget answers in this
 # session, and by the tool's own installer otherwise: PowerShell 7, Git for Windows with Git Bash,
 # Node's newest LTS, uv, Claude Code and gh. PowerShell 7 is the one exception: it is always the
 # release $PowerShell7Version names, its x64 MSI checked against $PowerShell7MsiSha256, never by
-# winget, which installs the newest (D103). Not installed: Codex and Rust. After the tools, it
-# applies DefaultShell's rule, Git Bash now that Git is in place, and Windows Update's policy, as
-# the install does. It exits 1 when any tool could not be installed, after trying every one.
+# winget, which installs the newest (D103). Not installed: Codex and Rust. DefaultShell's rule and Windows
+# Update's policy are install.ps1's. It exits 1 when the tool could not be installed.
 #
 # RFC 2119 keywords; the capitals are load-bearing.
 # - A tool half installed MUST NOT read as there. Before an installer starts, a mark is written through
@@ -286,13 +283,13 @@ function Wait-AgentspaceMarkedInstaller([string]$MarkPath, [string]$Title, [int]
     }
 }
 
-# Installs one tool when it is missing, by winget or by its own installer. With -Tool, every other tool is
-# passed over. A tool whose mark is there is missing, whatever IsPresent finds, and is installed by its own
+# Installs one tool when it is missing, by winget or by its own installer. Every tool but the one that -Tool names
+# is passed over. A tool whose mark is there is missing, whatever IsPresent finds, and is installed by its own
 # installer: winget installs nothing over a package that it finds there. When the installer that is waited for
 # took the mark away itself, as the patch run's does once it is done, the tool is looked at again.
 function Install-AgentspaceTool([string]$Title, [scriptblock]$IsPresent, [string]$WingetId, [scriptblock]$OwnInstaller) {
     $name = $script:toolNames[$Title]
-    if (-not [string]::IsNullOrEmpty($script:onlyTool) -and $script:onlyTool -ne $name) { return }
+    if ($script:onlyTool -ne $name) { return }
     $markPath = Join-Path $script:markFolder ('installing-' + $name)
     Write-AgentspaceOut ('== ' + $Title)
     $cutOff = Test-Path -LiteralPath $markPath
@@ -333,18 +330,14 @@ function Install-AgentspaceTool([string]$Title, [scriptblock]$IsPresent, [string
     }
 }
 
-# The arguments: none, or -Tool and one tool's name.
-$onlyTool = ''
-if ($args.Count -gt 0) {
-    if ($args.Count -eq 2 -and [string]$args[0] -eq '-Tool' -and $toolNames.Values -contains [string]$args[1]) {
-        $onlyTool = ([string]$args[1]).ToLowerInvariant()
-    } else {
-        Write-AgentspaceError 'bootstrap.ps1: It takes no argument, or -Tool and one of powershell-7, git, node, uv, claude-code and gh; nothing was done'
-        exit 1
-    }
+# The arguments: -Tool and one tool's name.
+if ($args.Count -ne 2 -or [string]$args[0] -ne '-Tool' -or $toolNames.Values -notcontains [string]$args[1]) {
+    Write-AgentspaceError 'bootstrap.ps1: It takes -Tool and one of powershell-7, git, node, uv, claude-code and gh; nothing was done'
+    exit 1
 }
+$onlyTool = ([string]$args[1]).ToLowerInvariant()
 
-# winget, when it answers in this session; otherwise every tool takes its own installer. It is not asked for
+# winget, when it answers in this session; otherwise the tool takes its own installer. It is not asked for
 # the two tools that winget never installs here.
 $script:wingetWorks = $false
 if (@('powershell-7', 'claude-code') -notcontains $onlyTool) {
@@ -397,25 +390,6 @@ Install-AgentspaceTool 'Claude Code' { Test-AgentspaceCommand 'claude' } '' {
 Install-AgentspaceTool 'gh' { (Test-Path -LiteralPath $ghPath -PathType Leaf) -or (Test-AgentspaceCommand 'gh') } 'GitHub.cli' {
     $asset = Get-AgentspaceReleaseAsset 'cli/cli' '^gh_[0-9.]+_windows_amd64\.msi$'
     Install-AgentspaceMsi (Save-AgentspaceDownload $asset.browser_download_url $asset.name) @('ALLUSERS=1')
-}
-
-# With -Tool, neither of these two: install.ps1 does both, and setup.ps1 runs that too.
-if ($onlyTool -eq '') {
-    # DefaultShell's rule: Git Bash once Git is in place, its installer ended, and Windows PowerShell 5.1
-    # otherwise (pin P15).
-    Write-AgentspaceOut '== The login shell and Windows Update''s policy'
-    if ((Test-Path -LiteralPath $gitBashPath -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $markFolder 'installing-git'))) { $shellPath = $gitBashPath } else { $shellPath = $powershell51Path }
-    $openSshKey = 'HKLM:\SOFTWARE\OpenSSH'
-    if (-not (Test-Path -LiteralPath $openSshKey)) { New-Item -Path $openSshKey -Force | Out-Null }
-    New-ItemProperty -LiteralPath $openSshKey -Name 'DefaultShell' -PropertyType String -Value $shellPath -Force | Out-Null
-    Write-AgentspaceOut ('Installed: the login shell is ' + $shellPath)
-
-    # Windows Update installs nothing and schedules no restart by itself (N10).
-    $policyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
-    if (-not (Test-Path -LiteralPath $policyKey)) { New-Item -Path $policyKey -Force | Out-Null }
-    New-ItemProperty -LiteralPath $policyKey -Name 'NoAutoUpdate' -PropertyType DWord -Value 1 -Force | Out-Null
-    New-ItemProperty -LiteralPath $policyKey -Name 'NoAutoRebootWithLoggedOnUsers' -PropertyType DWord -Value 1 -Force | Out-Null
-    Write-AgentspaceOut 'Installed: Windows Update installs nothing and schedules no restart by itself'
 }
 
 if ($failures.Count -gt 0) {

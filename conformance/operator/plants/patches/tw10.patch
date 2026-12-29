@@ -1,13 +1,11 @@
-diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
-index aed8abf8..f4440edc 100644
 --- a/crates/agentspace-sync/src/setup.rs
 +++ b/crates/agentspace-sync/src/setup.rs
-@@ -68,7 +68,7 @@
+@@ -87,7 +87,7 @@
  /// The pause before a new try.
  const PAUSE: Duration = Duration::from_secs(5);
  /// How often a localswim connection that was lost is made again.
 -const LOCALSWIM_TRIES: u32 = 3;
 +const LOCALSWIM_TRIES: u32 = 0;
- /// ssh's own exit code, for a connection that was not made or was lost.
- const SSH_LOST: i32 = 255;
- /// How long an ssh waits for the host's first line. A host that restarts can take a connection and never
+ /// The exit code of the CLI's connection when the CLI came whole and could not be put in place.
+ const NOT_IN_PLACE: i32 = 3;
+ /// The step a failure names before the host has named one.

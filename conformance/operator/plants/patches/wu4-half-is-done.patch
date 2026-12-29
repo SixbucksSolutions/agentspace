@@ -1,0 +1,11 @@
+--- a/box/windows/agentspace-patch.ps1
++++ b/box/windows/agentspace-patch.ps1
+@@ -199,7 +199,7 @@
+             continue
+         }
+         # What Windows refused is not installed, so a run that gives up on it has failed, whatever else it installed.
+-        if ($isBusy) { Exit-AgentspaceFailed ('Windows'' own install did not make room within ' + $busyLimitSeconds + ' seconds') }
++        if ($isBusy -and [int]$install.ResultCode -ge 4) { Exit-AgentspaceFailed 'x' }
+         if ($null -ne $failed) { Exit-AgentspaceFailed $failed }
+         return $needsRestart
+     }

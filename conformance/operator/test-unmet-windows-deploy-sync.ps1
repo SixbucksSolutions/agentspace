@@ -3,7 +3,7 @@
 #
 # Conformance check of the operator's `deploy`, `bootstrap`, `sync`, `up` and `grow` on `windows/amd64`: W23 to
 # W27 of docs/conformance.md, "The operator's Windows cases" (docs/operator.md, "deploy", "bootstrap", "sync",
-# "The patch wait", "What up waits for", "grow", "The platform seam", "Windows hosts", "The remote command on
+# "What up waits for", "The set-up over two connections", "grow", "The platform seam", "Windows hosts", "The remote command on
 # Windows"; D44, D94, D96, D97). Card #0262 (E0.12-T04-S02), from #0253's plan.
 #
 #   W23  `deploy` for a stack that does not exist reads the image parameter once, then passes the stack
@@ -11,17 +11,15 @@
 #        and `InstanceType=m8a.4xlarge` last (the given type with `-InstanceType`), each one argument; for a
 #        stack that exists, no read and no parameter; a `stack-parameters.json` naming `HostOs` is refused; no
 #        line the operator prints holds the image ID.
-#   W24  `bootstrap` copies `bootstrap.ps1` by scp and runs it under Windows PowerShell 5.1 with `-File`, in one
-#        encoded remote command of at most 8,191 characters holding no line of the script; its failures.
-#   W25  `sync` builds the localswim CLI for windows/amd64, sends `box\windows` and the CA's public key to
-#        `.agentspace-system`, runs `install.ps1` with `-File`, waits for the patch, copies `CLAUDE.md` and the CLI,
-#        and pushes: nine rows in order. `sync -All` builds once for each platform present and sends each host
-#        its own platform's files and build. A step that fails says why in plain lines, never CLIXML; every step's
-#        script turns progress off and traps what nothing else catches; the copy's line names the host's own
-#        folder; and a row 1 that fails copies nothing (#0556).
-#   W26  `up`'s patch check and `sync`'s patch wait send the PowerShell document, its parameters one JSON
-#        argument, the command naming PowerShell 7 by its full path; the answers and the phase message; a Linux
-#        host is sent the shell document.
+#   W24  `bootstrap` sends the archive with the bootstrap's steps by one scp and runs it by one ssh in the encoded
+#        form of at most 8,191 characters, with an empty stdin and no second connection; a step that fails and an
+#        archive the host refuses fail it by name.
+#   W25  `sync` builds the localswim CLI for windows/amd64, sends box\windows, the CA's public key and CLAUDE.md
+#        with the sync's steps over one connection and the built CLI over a second, and pushes. `sync -All` builds
+#        once for each platform present and sends each host its own platform's files. A step that fails passes the
+#        host's lines on as they are, with no CLIXML, and a patch run that failed is one warning (#0556, #0652).
+#   W26  `up`'s patch check sends the PowerShell document, its parameters one JSON argument, the command naming
+#        PowerShell 7 by its full path; the answers and the phase message; a Linux host is sent the shell document.
 #   W27  `grow` on a Windows host: the same AWS calls with the host's own volume (100 GiB for a new one), its
 #        online step an encoded remote command that names no `growpart` or `resize2fs`, and the shared refusals.
 #
@@ -52,7 +50,12 @@ $ErrorActionPreference = 'Stop'
 
 Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
   param($fx)
+  # A Windows host's connection is one scp of the bytes, then one ssh that reads the copy (docs/operator.md, "The
+  # set-up over two connections"). The copy is removed from this laptop once it is made, so the scp stand-in keeps one.
+  $copyKept = 'if ($a.Count -ge 2 -and $a[$a.Count - 1] -cmatch '':\.agentspace-(setup|localswim)-[a-z0-9]{10}\.(tgz|gz)$'') { Copy-Item -LiteralPath $a[$a.Count - 2] -Destination (Join-Path $dir (($a[$a.Count - 1] -split '':'')[-1])) }'
+  $script:WnScpScript = $script:WnScpScript.Replace('$up = $env:USERPROFILE', "$copyKept`n`$up = `$env:USERPROFILE")
   $goDir = Initialize-WnStandIns
+
   Set-WnTokenNeedle $fx.Token
   $project = 'example'
   $wn = 'windows/amd64'
@@ -135,133 +138,159 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
     Set-ParamsFile (& $paramsWith $hostOsMembers)
   }
 
-  # ============ W24: bootstrap sends the script and runs it under Windows PowerShell 5.1 ============
+  # ============ W24 and W25: bootstrap and sync set the host up over two connections ============
+  # The scp calls of one connection's bytes, `setup` or `localswim`.
+  function Get-WsCopies([string]$Class) { @(Get-ScpCalls | Where-Object { [string]@($_.a)[-1] -cmatch ":\.agentspace-$Class-[a-z0-9]{10}\.(tgz|gz)`$" }) }
+  # The ssh calls whose script names the copy of one connection, so the push is neither.
+  function Get-WsConnections([string]$Class) { @(Get-SshCalls | Where-Object { [string](Get-WnScript (Get-WnRemote $_)) -cmatch "\.agentspace-$Class-[a-z0-9]{10}" }) }
+  # The bytes the copy of an scp call held.
+  function Get-WsBytes($Copy) {
+    $file = Join-Path $fx.Standins (([string]@($Copy.a)[-1] -split ':')[-1])
+    if (Test-Path -LiteralPath $file -PathType Leaf) { , [IO.File]::ReadAllBytes($file) } else { $null }
+  }
+  # What is wrong with the connections of one class: one scp with the options of every connection and then one ssh
+  # in the encoded form, which names the copy, with an empty stdin, after the scp.
+  function Get-WsConnectionProblems([string]$Class) {
+    $copies = @(Get-WsCopies $Class); $ssh = @(Get-WsConnections $Class)
+    if ($copies.Count -ne 1 -or $ssh.Count -ne 1) { return "There were $($copies.Count) scp and $($ssh.Count) ssh calls of the $Class connection, not 1 and 1" }
+    $ext = if ($Class -ceq 'setup') { 'tgz' } else { 'gz' }
+    $ca = @($copies[0].a)
+    if ($ca.Count -ne 7 -or ($ca[0..4] -join ' ') -cne '-o ClearAllForwardings=yes -o ConnectTimeout=120 -q') { "The $Class scp is not -o ClearAllForwardings=yes -o ConnectTimeout=120 -q <file> <alias>:<name>" ; return }
+    if ($ca[6] -cnotmatch "\A$([regex]::Escape($aliasW)):\.agentspace-$Class-(?<s>[a-z0-9]{10})\.$ext`$") { "The $Class scp does not copy to <alias>:.agentspace-$Class-<10 characters>.$ext"; return }
+    $stamp = $Matches.s
+    $l = $copies[0].locals[0]
+    if ($null -eq $l -or -not $l.exists -or $l.path -cnotmatch "\\\.agentspace\\operator\\[0-9a-f]{32}\\\.agentspace-$Class-$stamp\.$ext`$") { "The $Class copy is not sent from the command's own operator\<hex>\ folder" }
+    $a = @($ssh[0].a)
+    if ($a.Count -ne 6 -or ($a[0..3] -join ' ') -cne '-o ClearAllForwardings=yes -o ConnectTimeout=120' -or $a[4] -cne $aliasW) { "The $Class ssh is not -o ClearAllForwardings=yes -o ConnectTimeout=120 <alias> <remote command>"; return }
+    $cmd = Get-WnRemote $ssh[0]
+    foreach ($m in (Get-WnEncodedProblems $cmd "The $Class ssh")) { $m }
+    foreach ($m in (Get-WnLeakProblems $cmd "The $Class ssh")) { $m }
+    if (-not (Get-WnScript $cmd).Contains(".agentspace-$Class-$stamp")) { "The $Class ssh does not name the copy that was made" }
+    $in = Get-FileBytesOrNull (Join-Path $fx.Standins "ssh-stdin-$($ssh[0].n).bin")
+    if ($null -eq $in -or $in.Length -ne 0) { "The $Class ssh's stdin was not empty and closed" }
+    if ([long]$copies[0].t -ge [long]$ssh[0].t) { "The $Class copy did not come before its ssh" }
+    if ($ssh[0].tokenArg -or $ssh[0].tokenEnv -or $ssh[0].tokenFile) { "The token was within reach of the $Class ssh" }
+  }
+  # The entries of a gzip'd tar, by name in its order, or $null when the bytes are no gzip'd tar.
+  function Read-WsArchive([AllowNull()][byte[]]$Bytes) {
+    if ($null -eq $Bytes) { return $null }
+    try {
+      $plain = [IO.MemoryStream]::new()
+      $gz = [IO.Compression.GZipStream]::new([IO.MemoryStream]::new($Bytes), [IO.Compression.CompressionMode]::Decompress)
+      try { $gz.CopyTo($plain) } finally { $gz.Dispose() }
+      $plain.Position = 0
+      $tar = [System.Formats.Tar.TarReader]::new($plain)
+      $entries = [ordered]@{}
+      try {
+        while ($null -ne ($e = $tar.GetNextEntry($true))) {
+          $m = [IO.MemoryStream]::new()
+          if ($null -ne $e.DataStream) { $e.DataStream.CopyTo($m) }
+          $entries[$e.Name] = $m.ToArray()
+        }
+      } finally { $tar.Dispose() }
+      $entries
+    } catch { return $null }
+  }
+  # What is wrong with the archive of a Windows host: manifest.json and `steps` first, the steps of the kind of run,
+  # then box\windows' files but tests\, the CA's public key line and CLAUDE.md, all at the top, each the
+  # repository's own.
+  function Get-WsArchiveProblems([string[]]$Steps, [switch]$ClaudeMd) {
+    $entries = Read-WsArchive (Get-WsBytes @(Get-WsCopies 'setup')[0])
+    if ($null -eq $entries) { return 'The first connection''s copy is not a gzip''d tar' }
+    $names = @($entries.Keys)
+    if ($names.Count -lt 3 -or $names[0] -cne 'manifest.json' -or $names[1] -cne 'steps') { return 'The archive does not start with manifest.json and steps' }
+    $line = [Text.Encoding]::UTF8.GetString($entries['steps'])
+    if ($line -cnotmatch '\A[a-z0-9-]+( [a-z0-9-]+)*\n\z' -or (@($line.TrimEnd("`n") -split ' ' | Sort-Object) -join ' ') -cne (@($Steps | Sort-Object) -join ' ')) { "The steps of the archive are not $($Steps -join ' ')" }
+    $files = @(Get-ChildItem -LiteralPath (Join-Path $script:WnRepo 'box\windows') -File -Force | ForEach-Object { $_.Name })
+    $want = @($files) + 'agentspace_ca.pub' + $(if ($ClaudeMd) { 'CLAUDE.md' })
+    if ((@($names | Select-Object -Skip 2 | Sort-Object) -join ' ') -cne (@($want | Sort-Object) -join ' ')) { 'The archive''s other entries are not the files of box\windows but tests\, agentspace_ca.pub and CLAUDE.md, at the top' }
+    foreach ($f in $files) {
+      if ($entries.Contains($f) -and [BitConverter]::ToString([Security.Cryptography.SHA256]::HashData([byte[]]$entries[$f])).Replace('-', '').ToLowerInvariant() -cne (Get-WnRepoFileSha "box\windows\$f")) { "The archive's $f is not the repository's"; break }
+    }
+  }
+
   $s24 = 'operator.md#bootstrap'
-  $bootErr = 'agentspace: The toolchain bootstrap failed on the instance.'
   $bootstrap = @('bootstrap', '-Host', $project, '-Platform', $wn)
-  Test-HostCase "${s24}: W24 bootstrap -Host <project> -Platform windows/amd64 copies bootstrap.ps1 by scp, then runs it with -File in one encoded remote command that holds no line of the script, with an empty stdin, and prints Bootstrapped: <id>" $bootstrap @{
+  $bootstrapSteps = @('powershell-7', 'git', 'uv', 'claude-code', 'node', 'gh', 'tools')
+  Test-HostCase "${s24}: W24 bootstrap -Host <project> -Platform windows/amd64 sends the archive with the bootstrap's steps by one scp, runs it by one ssh in the encoded form with an empty stdin, makes no second connection and no push, and prints Bootstrapped: <id> (plant yb-bootstrap-takes-sync-steps)" $bootstrap @{
     Exit = 0; StderrLines = @('Running the toolchain bootstrap on the instance...', "Bootstrapped: $idW"); Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       $ssh = @(Get-SshCalls); $scp = @(Get-ScpCalls)
       if ($scp.Count -ne 1 -or $ssh.Count -ne 1) { return "There were $($scp.Count) scp and $($ssh.Count) ssh calls, not 1 and 1" }
-      $sa = @($scp[0].a)
-      if ($sa.Count -ne 5 -or $sa[0] -cne '-o' -or $sa[1] -cne 'ClearAllForwardings=yes' -or $sa[2] -cne '-q' -or $sa[4] -cne "${aliasW}:.agentspace-bootstrap.ps1") { 'The scp is not -o ClearAllForwardings=yes -q <bootstrap.ps1> <alias>:.agentspace-bootstrap.ps1' }
-      $l = $scp[0].locals[0]
-      if ($null -eq $l -or $l.leaf -cne 'bootstrap.ps1' -or -not $l.exists -or $l.isDir) { 'The scp does not send the file bootstrap.ps1' }
-      elseif ($l.path -cnotmatch '\\\.agentspace\\operator\\[0-9a-f]{32}\\bootstrap\.ps1$') { 'The script is not in the command''s own operator\<hex>\ folder' }
-      elseif ($l.sha -cne (Get-WnRepoFileSha 'box\windows\bootstrap.ps1')) { 'The file sent is not the repository''s box\windows\bootstrap.ps1' }
-      $a = @($ssh[0].a)
-      if ($a.Count -ne 4 -or $a[0] -cne '-o' -or $a[1] -cne 'ClearAllForwardings=yes' -or $a[2] -cne $aliasW) { 'The ssh is not -o ClearAllForwardings=yes <alias> <remote command>' }
-      if ($a -contains 'BatchMode=yes') { 'The ssh is the push''s' }
-      if (@($a | Where-Object { $_ -match '(?i)\bbash\b' }).Count -gt 0) { 'An ssh argument names bash' }
-      $cmd = Get-WnRemote $ssh[0]
-      foreach ($m in (Get-WnEncodedProblems $cmd 'The ssh')) { $m }
-      foreach ($m in (Get-WnLeakProblems $cmd 'The ssh' -LineOf 'bootstrap.ps1')) { $m }
-      $script1 = Get-WnScript $cmd
-      if ($null -eq $script1 -or -not $script1.Contains('.agentspace-bootstrap.ps1') -or -not $script1.Contains('-File')) { 'The script the ssh carries does not run .agentspace-bootstrap.ps1 with -File' }
-      $in = Get-FileBytesOrNull (Join-Path $fx.Standins 'ssh-stdin-1.bin')
-      if ($null -eq $in -or $in.Length -ne 0) { 'The ssh''s stdin was not empty and closed' }
-      if ([long]$scp[0].t -ge [long]$ssh[0].t) { 'The copy did not come before the run' }
-      if ($ssh[0].tokenArg -or $ssh[0].tokenEnv -or $ssh[0].tokenFile) { 'The token was within reach of the bootstrap''s ssh' } } } -Setup $seedWin
-  foreach ($code in 7, 255) {
-    $c = $code
-    Test-HostCase "${s24}: W24 an ssh that exits $c fails bootstrap with the toolchain bootstrap failure, exit 1, and no Bootstrapped line" $bootstrap @{
-      Exit = 1; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; StderrNot = @('Bootstrapped:')
-      Check = { param($run, $started) if (@($run.Stderr -split "`n" | Where-Object { $_ -ne '' } | Select-Object -Last 1)[0] -cne $bootErr) { 'The last line of stderr is not the toolchain bootstrap failure' } } } -Setup {
-      & $seedWin
-      Set-ProgramAnswer -Program ssh -Code $c
-    }
-  }
-  Test-HostCase "${s24}: W24 a failed copy fails bootstrap with the toolchain bootstrap failure, exit 1" $bootstrap @{
+      Get-WsConnectionProblems 'setup'
+      Get-WsArchiveProblems -Steps $bootstrapSteps } } -Setup $seedWin
+  $stepFailed = "agentspace-setup: begun 1`nagentspace-setup: step node`nagentspace-setup: failed node 3 it ended with exit code 100`n"
+  Test-HostCase "${s24}: W24 a step that fails on the host fails bootstrap with its name, its reason and the output file, exit 1, and no Bootstrapped line" $bootstrap @{
     Exit = 1; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; StderrNot = @('Bootstrapped:')
-    Check = { param($run, $started) if (@($run.Stderr -split "`n" | Where-Object { $_ -ne '' } | Select-Object -Last 1)[0] -cne $bootErr) { 'The last line of stderr is not the toolchain bootstrap failure' } } } -Setup {
+    StderrLines = @("agentspace: The bootstrap of the host failed at its step 'node': it ended with exit code 100. Its output is in C:\ProgramData\agentspace\setup\output on the host.") } -Setup {
     & $seedWin
-    Set-ProgramAnswer -Program scp -Code 1
+    Set-ProgramAnswer -Program ssh -Out $stepFailed -Code 1
+  }
+  Test-HostCase "${s24}: W24 an archive that the host refuses fails bootstrap at its step unpack, with no output file named" $bootstrap @{
+    Exit = 1; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; StderrNot = @('Bootstrapped:', 'setup\output')
+    StderrLines = @("agentspace: The bootstrap of the host failed at its step 'unpack': the archive has no manifest.") } -Setup {
+    & $seedWin
+    Set-ProgramAnswer -Program ssh -Out "agentspace-setup: failed unpack 0 the archive has no manifest`n" -Code 1
   }
 
   # ============ W25: sync builds the localswim CLI for windows/amd64 and sends box\windows ============
   $s25 = 'operator.md#sync'
   $localswimFolder = 'C:\Projects\localswim'
   $syncSetup = { & $seedWin; Set-WnClaudeMd }
+  $syncSteps = @('powershell-7', 'install', 'cloudwatch', 'tools', 'patch', 'rules')
+  $building = 'Building the localswim CLI for windows/amd64...'
   if (-not (Test-WnLocalswimFolder)) {
-    Write-ConformanceResult -Name "${s25}: W25 sync -Host <project> -Platform windows/amd64 builds and sends in its nine rows" -Status SKIPPED -Reason "The folder $localswimFolder does not exist on this machine, so sync's step 7 builds nothing and a case that shows the build cannot run"
-    Write-ConformanceResult -Name "${s25}: W25 sync -All over a Linux host and a Windows host builds once for each platform" -Status SKIPPED -Reason "The folder $localswimFolder does not exist on this machine, so sync's step 7 builds nothing and a case that shows the build cannot run"
+    Write-ConformanceResult -Name "${s25}: W25 sync -Host <project> -Platform windows/amd64 builds and sends over two connections" -Status SKIPPED -Reason "The folder $localswimFolder does not exist on this machine, so sync builds nothing and a case that shows the build cannot run"
+    Write-ConformanceResult -Name "${s25}: W25 sync -All over a Linux host and a Windows host builds once for each platform" -Status SKIPPED -Reason "The folder $localswimFolder does not exist on this machine, so sync builds nothing and a case that shows the build cannot run"
   } else {
-    $idBox = $script:IdBox
-    Test-HostCase "${s25}: W25 sync -Host <project> -Platform windows/amd64 prints the Windows build line, runs go build with GOOS=windows, GOARCH=amd64 and CGO_ENABLED=0, and sends box\windows, the CA's key, CLAUDE.md and the build, in the table's nine rows" @('sync', '-Host', $project, '-Platform', $wn) @{
+    Test-HostCase "${s25}: W25 sync -Host <project> -Platform windows/amd64 prints the Windows build line, runs go build with GOOS=windows, GOARCH=amd64 and CGO_ENABLED=0, sends box\windows with the sync's steps, the CA's key and CLAUDE.md over one connection and the built CLI gzip'd over a second, pushes, and sends Run Command nothing (plants yb-sync-takes-bootstrap-steps, yb-windows-no-claude-md)" @('sync', '-Host', $project, '-Platform', $wn) @{
       Exit = 0
-      StderrLines = @("Checking that $idW has finished this boot's patch run...", "Patched: $idW", 'Building the localswim CLI for windows/amd64...', 'Copying the localswim CLI to the instance...', 'Sending the localswim Bot token to the instance...')
-      Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
+      StderrLines = @('Syncing the host...', 'Syncing the host: install...', 'Syncing the host: patch...', 'Sending the localswim Bot token to the instance...')
+      StderrNot = @('Set up:', 'Patched:', 'Copying box/'); Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
       Check = { param($run, $started)
-        $tl = @(Get-WnTimeline)
-        $kinds = @($tl | ForEach-Object { $_.K }) -join ','
-        if ($kinds -cne 'ssh,scp,scp,ssh,ssh,scp,scp,ssh,ssh') { return "The ssh and scp calls are not rows 1 to 9 of the table, in order (ssh,scp,scp,ssh,ssh,scp,scp,ssh,ssh); there were $($tl.Count)" }
-        $row = { param([int]$N) $tl[$N - 1].C }
-        # Rows 1 and 4, 5 and 8 are remote commands of the encoded form; row 9 is the push's.
-        foreach ($n in 1, 4, 5, 8, 9) {
-          $call = & $row $n
-          $a = @($call.a)
-          $want = if ($n -eq 9) { @('-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', $aliasW) } else { @('-o', 'ClearAllForwardings=yes', $aliasW) }
-          if ($a.Count -ne $want.Count + 1 -or (($a | Select-Object -First $want.Count) -join [char]0) -cne ($want -join [char]0)) { "Row $n is not -o ClearAllForwardings=yes$(if ($n -eq 9) { ' -o BatchMode=yes' }) <alias> <remote command>" }
-          foreach ($m in (Get-WnEncodedProblems (Get-WnRemote $call) "Row $n")) { $m }
-        }
-        $install = Get-WnScript (Get-WnRemote (& $row 4))
-        if ($null -eq $install -or -not $install.Contains('install.ps1') -or -not $install.Contains('-File') -or -not $install.Contains('.agentspace-system')) { 'Row 4 does not run .agentspace-system\install.ps1 with -File' }
-        $s2 = & $row 2
-        $a = @($s2.a); $l = $s2.locals[0]
-        if ($a.Count -ne 6 -or (($a | Select-Object -First 4) -join ' ') -cne '-o ClearAllForwardings=yes -q -r' -or $a[5] -cne "${aliasW}:.agentspace-system") { 'Row 2 is not -o ClearAllForwardings=yes -q -r <folder> <alias>:.agentspace-system' }
-        elseif ($l.leaf -cne 'windows') { 'Row 2 does not send a folder named windows' }
-        else {
-          foreach ($m in (Get-WnFolderProblems $l 'box\windows' 'The folder row 2 sends' -Without 'tests')) { $m }
-          if ($l.path -cnotmatch '\\\.agentspace\\operator\\[0-9a-f]{32}\\windows$') { 'The folder row 2 sends is not in the command''s own operator\<hex>\ folder' }
-        }
-        $a = @((& $row 3).a)
-        if ($a.Count -ne 5 -or (($a | Select-Object -First 3) -join ' ') -cne '-o ClearAllForwardings=yes -q' -or $a[4] -cne "${aliasW}:.agentspace-system/agentspace_ca.pub" -or $a[3] -cnotmatch '\\\.agentspace\\operator\\[0-9a-f]{32}\\agentspace_ca\.pub$') { 'Row 3 is not -o ClearAllForwardings=yes -q <operator\<hex>\agentspace_ca.pub, the CA''s public key line alone> <alias>:.agentspace-system/agentspace_ca.pub' }
-        $a = @((& $row 6).a)
-        if ($a.Count -ne 5 -or (($a | Select-Object -First 3) -join ' ') -cne '-o ClearAllForwardings=yes -q' -or $a[4] -cne "${aliasW}:.claude/CLAUDE.md" -or $a[3] -cnotmatch '\\\.claude\\CLAUDE\.md$') { 'Row 6 is not -o ClearAllForwardings=yes -q <CLAUDE.md> <alias>:.claude/CLAUDE.md' }
-        $a = @((& $row 7).a)
-        if ($a.Count -ne 5 -or (($a | Select-Object -First 3) -join ' ') -cne '-o ClearAllForwardings=yes -q' -or $a[4] -cne "${aliasW}:.agentspace-localswim.exe" -or $a[3] -cnotmatch '\\\.agentspace\\operator\\[0-9a-f]{32}\\localswim-windows-amd64\.exe$') { 'Row 7 is not -o ClearAllForwardings=yes -q <operator\<hex>\localswim-windows-amd64.exe> <alias>:.agentspace-localswim.exe' }
+        foreach ($line in $building, 'Installed the localswim CLI.') { if (@($run.Stderr -split "`n" | Where-Object { $_ -ceq $line }).Count -ne 1) { "The line '$line' was not printed once" } }
+        $ssh = @(Get-SshCalls); $scp = @(Get-ScpCalls)
+        if ($scp.Count -ne 2 -or $ssh.Count -ne 3) { return "There were $($scp.Count) scp and $($ssh.Count) ssh calls, not 2 and 3 (two connections and the push)" }
+        Get-WsConnectionProblems 'setup'
+        Get-WsConnectionProblems 'localswim'
+        Get-WsArchiveProblems -Steps $syncSteps -ClaudeMd
+        $push = @($ssh | Where-Object { $_.a -contains 'BatchMode=yes' })
+        if ($push.Count -ne 1) { 'There is not one push' }
+        elseif (@(Get-WsConnections 'setup').Count -eq 1 -and [long]$push[0].t -le [long]@(Get-WsConnections 'setup')[0].t) { 'The push did not come after the first connection' }
+        if (@(Get-WnSends).Count -ne 0) { 'sync sent a Run Command; the patch run is waited for on the host' }
         $go = @(Get-WnGoCalls)
         if ($go.Count -ne 1) { return "go was started $($go.Count) times, not once" }
         $ga = @($go[0].a)
-        $i = [array]::IndexOf($ga, '-o')
-        if ($ga.Count -ne 6 -or $ga[0] -cne 'build' -or $ga[1] -cne '-trimpath' -or $ga[2] -cne '-ldflags=-s -w' -or $i -ne 3 -or $ga[5] -cne './cmd/localswim') { 'The build is not exactly go build -trimpath -ldflags=-s -w -o <out> ./cmd/localswim' }
+        if ($ga.Count -ne 6 -or $ga[0] -cne 'build' -or $ga[1] -cne '-trimpath' -or $ga[2] -cne '-ldflags=-s -w' -or $ga[3] -cne '-o' -or $ga[5] -cne './cmd/localswim') { 'The build is not exactly go build -trimpath -ldflags=-s -w -o <out> ./cmd/localswim' }
         elseif ($ga[4] -cnotmatch '\\\.agentspace\\operator\\[0-9a-f]{32}\\localswim-windows-amd64\.exe$') { 'The build''s output is not localswim-windows-amd64.exe in the command''s own folder' }
-        elseif ([IO.Path]::GetFullPath($ga[4]) -ine [IO.Path]::GetFullPath(@((& $row 7).a)[3])) { 'Row 7 does not copy the file the build wrote' }
         if ($go[0].goenv.GOOS -cne 'windows' -or $go[0].goenv.GOARCH -cne 'amd64' -or $go[0].goenv.CGO_ENABLED -cne '0') { 'The build is not run with GOOS=windows, GOARCH=amd64 and CGO_ENABLED=0' }
-        # The patch wait comes after row 4 and before row 5.
-        $send = @(Get-WnSends)
-        if ($send.Count -ne 1) { 'The patch wait did not send exactly one check' }
-        elseif ([long]$send[0].t -lt [long]$tl[3].T -or [long]$send[0].t -gt [long]$tl[4].T) { 'The patch wait did not run between rows 4 and 5' }
+        $sent = Get-WsBytes @(Get-WsCopies 'localswim')[0]
+        $text = ''
+        try { $gz = [IO.Compression.GZipStream]::new([IO.MemoryStream]::new([byte[]]$sent), [IO.Compression.CompressionMode]::Decompress); $m = [IO.MemoryStream]::new(); $gz.CopyTo($m); $gz.Dispose(); $text = [Text.Encoding]::UTF8.GetString($m.ToArray()) } catch { }
+        if ($text -cne 'fake localswim build') { 'The second copy is not the built file, gzip''d' }
         if ((Test-Path -LiteralPath $fx.OperatorDir) -and @(Get-ChildItem -LiteralPath $fx.OperatorDir -Force | Where-Object { $_.Name -cmatch '^[0-9a-f]{32}$' }).Count -gt 0) { 'A folder was left under operator\' } } } -Setup $syncSetup -Environment $withGo
     # sync -All over swimcoach's host, a Linux host and a Windows host.
-    $idLinux = $idA
-    Test-HostCase "${s25}: W25 sync -All over a Linux host and a Windows host builds once for each platform present, sends each host the files of its own platform, and copies each host the build of its own" @('sync', '-All') @{
+    Test-HostCase "${s25}: W25 sync -All over a Linux host and a Windows host builds once for each platform present, sends each Linux host its archive on stdin and the Windows host its own by scp, each with its platform's files (plant yb-archive-for-one-platform)" @('sync', '-All') @{
       Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
-      StderrLines = @('Building the localswim CLI for linux/arm64...', 'Building the localswim CLI for windows/amd64...')
       Check = { param($run, $started)
-        $go = @(Get-WnGoCalls)
-        $built = @($go | ForEach-Object { "$($_.goenv.GOOS)/$($_.goenv.GOARCH)" } | Sort-Object)
+        $built = @(Get-WnGoCalls | ForEach-Object { "$($_.goenv.GOOS)/$($_.goenv.GOARCH)" } | Sort-Object)
         if (($built -join ',') -cne 'linux/arm64,windows/amd64') { 'go was not run once for each platform present, linux/arm64 and windows/amd64' }
-        foreach ($line in 'Building the localswim CLI for linux/arm64...', 'Building the localswim CLI for windows/amd64...') {
+        foreach ($line in 'Building the localswim CLI for linux/arm64...', $building) {
           if (@($run.Stderr -split "`n" | Where-Object { $_ -ceq $line }).Count -ne 1) { "The line '$line' was not printed once" }
         }
         $scp = @(Get-ScpCalls)
-        $send = @($scp | Where-Object { $_.locals.Count -gt 0 -and $_.locals[0].isDir })
-        $win = @($send | Where-Object { $_.locals[0].leaf -ceq 'windows' })
-        $sys = @($send | Where-Object { $_.locals[0].leaf -ceq 'system' })
-        if ($win.Count -ne 1 -or $sys.Count -ne 2) { return "The folders sent were $($win.Count) windows and $($sys.Count) system, not 1 and 2" }
-        if (@($win[0].a)[-1] -cne "${aliasW}:.agentspace-system") { 'box\windows was sent to another alias than the Windows host''s' }
-        foreach ($m in (Get-WnFolderProblems $win[0].locals[0] 'box\windows' 'The Windows host''s folder' -Without 'tests')) { $m }
-        foreach ($s in $sys) {
-          if (@($s.a)[-1] -cnotmatch '^agentspace-host\.(example|swimcoach):\.agentspace-system$') { 'box\system was sent to something other than a Linux host''s staging folder' }
-          foreach ($m in (Get-WnFolderProblems $s.locals[0] 'box\system' 'A Linux host''s folder')) { $m }
+        if ($scp.Count -ne 2) { return "There were $($scp.Count) scp calls, not the Windows host's two" }
+        Get-WsConnectionProblems 'setup'
+        Get-WsArchiveProblems -Steps $syncSteps -ClaudeMd
+        $linux = 0
+        foreach ($c in @(Get-SshCalls | Where-Object { $_.a -notcontains 'BatchMode=yes' })) {
+          if (@($c.a)[-2] -cnotmatch '^agentspace-host\.(example|swimcoach)$' -or [string]@($c.a)[-1] -cnotmatch 'agentspace-setup') { continue }
+          $entries = Read-WsArchive (Get-FileBytesOrNull (Join-Path $fx.Standins "ssh-stdin-$($c.n).bin"))
+          if ($null -eq $entries) { continue }
+          $linux++
+          if (-not $entries.Contains('setup.sh') -or -not $entries.Contains('system/install.sh') -or $entries.Contains('setup.ps1')) { 'A Linux host was not sent setup.sh and system/' }
         }
-        $cli = @($scp | Where-Object { $_.locals.Count -gt 0 -and -not $_.locals[0].isDir -and $_.locals[0].leaf -like 'localswim-*' })
-        $winCli = @($cli | Where-Object { $_.locals[0].leaf -ceq 'localswim-windows-amd64.exe' })
-        $armCli = @($cli | Where-Object { $_.locals[0].leaf -ceq 'localswim-linux-arm64' })
-        if ($winCli.Count -ne 1 -or $armCli.Count -ne 2) { 'Each Linux host was not given the linux/arm64 build and the Windows host the windows/amd64 build' }
-        elseif (@($winCli[0].a)[-1] -cne "${aliasW}:.agentspace-localswim.exe") { 'The Windows build was copied to another alias than the Windows host''s' }
+        if ($linux -ne 2) { "$linux archives went to the Linux hosts on stdin, not 2" }
         $hostLines = @($run.Stderr -split "`n" | Where-Object { $_ -cmatch '^Host      ' })
         if ($hostLines.Count -ne 3 -or $hostLines[2] -cne "Host      $(Get-WnHostName $project $wn) ($stackW), ready") { 'The Host lines are not swimcoach''s host, the arm64 host and the Windows host, in the file''s order' }
       } } -Setup {
@@ -272,102 +301,26 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
     } -Environment $withGo
   }
 
-  # W25's steps say what went wrong (#0556). The ssh stand-in answers as the PowerShell it is sent to writes to a
-  # stderr that is a pipe (Set-WnPowerShellAnswer, windows-common.ps1), reading the script it was sent for progress off
-  # and for the trap. Every line a stand-in writes for a step is made up, or is the step's own line as the spec words
-  # it, so these show what the operator sends and passes on, never what a real host writes. None needs
-  # C:\Projects\localswim: each ends before step 7 or accepts that step's skip.
-  $copyWindows = 'Copying box/windows to the instance...'
-  $copySystem = 'Copying box/system to the instance...'
-  $lastLines = { param($run, [int]$Count) (@($run.Stderr -split "`n" | Where-Object { $_ -ne '' } | Select-Object -Last $Count)) -join "`n" }
+  # The host's own lines reach sync's stderr as they are, and what sync adds is one line (#0556).
   $installLine = 'A made-up line that the install wrote itself.'
   $installError = 'A made-up error of the install, in the install''s own words.'
-  $installFailed = 'agentspace: Install on the instance failed.'
-  # What every case of a failed row 4 reads: nothing follows it, and the call that was answered runs install.ps1.
-  $row4 = {
-    $ssh = @(Get-SshCalls); $scp = @(Get-ScpCalls)
-    if ($ssh.Count -ne 2 -or $scp.Count -ne 2) { return "There were $($ssh.Count) ssh and $($scp.Count) scp calls, not 2 and 2: nothing follows a failed row 4" }
-    if (-not $ssh[1].form) { 'The made-up answer was not given to row 4' }
-    $install = Get-WnScript (Get-WnRemote $ssh[1])
-    if ($null -eq $install -or -not $install.Contains('install.ps1')) { 'The call that was answered does not run install.ps1' }
-  }
-  Test-HostCase "${s25}: W25 a Windows sync whose install fails exits 1, passes the install's own lines on as they are, with no CLIXML, adds nothing to them and ends with the install's failure (plant ws2-progress-left-on)" @('sync', '-Host', $project, '-Platform', $wn) @{
-    Exit = 1; StderrNot = @('CLIXML', '<Objs', 'Starting the install failed'); Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
-    Check = { param($run, $started)
-      & $row4
-      if ((& $lastLines $run 3) -cne ($installLine, $installError, $installFailed -join "`n")) { 'The last three lines of stderr are not the install''s two lines and then its failure' } } } -Setup {
-    & $syncSetup
-    Set-WnPowerShellAnswer -Line $installLine, $installError -Progress -Code 1 -On 2
-  }
-  $cannotStart = "A made-up reason the program could not start,`nsaid over two lines."
-  $notStarted = 'Starting the install failed: A made-up reason the program could not start, said over two lines.'
-  Test-HostCase "${s25}: W25 a Windows sync whose install step meets an error that nothing catches exits 1, says 'Starting the install failed: <reason>' on one plain line, with no CLIXML, then ends with the install's failure (plants ws1-no-trap, ws6-reason-over-lines)" @('sync', '-Host', $project, '-Platform', $wn) @{
+  $healthy = @('begun 1', 'step install', 'failed install 3 it ended with exit code 1')
+  Test-HostCase "${s25}: W25 a Windows sync whose install fails exits 1, passes the install's own lines on as they are, with no CLIXML, and ends with one line that names the step and the output file" @('sync', '-Host', $project, '-Platform', $wn) @{
     Exit = 1; StderrNot = @('CLIXML', '<Objs'); Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
-    Check = { param($run, $started)
-      & $row4
-      if ((& $lastLines $run 2) -cne ($notStarted, $installFailed -join "`n")) { 'The last two lines of stderr are not the step''s one line and then the install''s failure' } } } -Setup {
+    StderrLines = @($installLine, $installError, "agentspace: The sync of the host failed at its step 'install': it ended with exit code 1. Its output is in C:\ProgramData\agentspace\setup\output on the host.") } -Setup {
     & $syncSetup
-    Set-WnPowerShellAnswer -ErrorText $cannotStart -Code 1 -On 2
-  }
-  $stepLine = 'A made-up line that a step wrote itself.'
-  Test-HostCase "${s25}: W25 a Windows sync whose every remote step has a progress record exits 0 with no CLIXML, each step's script turning progress off and trapping its errors (plants ws1-no-trap, ws2-progress-left-on, ws6-reason-over-lines)" @('sync', '-Host', $project, '-Platform', $wn) @{
-    Exit = 0; StderrNot = @('CLIXML', '<Objs'); Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
-    Check = { param($run, $started)
-      $ssh = @(Get-SshCalls)
-      $push = @($ssh | Where-Object { $_.a -contains 'BatchMode=yes' })
-      if ($push.Count -ne 1 -or $ssh.Count -lt 4) { return "There were $($ssh.Count) ssh calls, $($push.Count) of them the push's, not rows 1, 4, 5 and 9 at the least" }
-      if (@($ssh | Where-Object { -not $_.form }).Count -gt 0) { 'Not every remote step was given the progress record''s answer' }
-      $said = @($run.Stderr -split "`n" | Where-Object { $_ -ceq $stepLine }).Count
-      if ($said -ne $ssh.Count) { "The steps' own line is on stderr $said times, not once for each of the $($ssh.Count) ssh calls" }
-      $i = 0
-      foreach ($c in $ssh) {
-        $i++
-        foreach ($m in (Get-WnEncodedProblems (Get-WnRemote $c) "ssh call $i")) { $m }
-      } } } -Setup {
-    & $syncSetup
-    Set-WnPowerShellAnswer -Line $stepLine -Progress
-  } -Environment $withGo
-  Test-HostCase "${s25}: W25 sync of a Windows host prints Copying box/windows to the instance... once and names box/system nowhere (plant ws3-folder-named-system)" @('sync', '-Host', $project, '-Platform', $wn) @{
-    Exit = 0; StderrNot = @('box/system'); Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
-    Check = { param($run, $started)
-      $n = @($run.Stderr -split "`n" | Where-Object { $_ -ceq $copyWindows }).Count
-      if ($n -ne 1) { "The line '$copyWindows' was printed $n times, not once" } } } -Setup $syncSetup -Environment $noPush
-  Test-HostCase "${s25}: W25 sync -All over a Linux host and a Windows host names each host's own folder under its own Host line (plant ws3-folder-named-system)" @('sync', '-All') @{
-    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
-    Check = { param($run, $started)
-      $at = ''
-      $copies = @{}
-      foreach ($line in @($run.Stderr -split "`n")) {
-        if ($line -cmatch '^Host      (?<name>\S+) ') { $at = $Matches.name; $copies[$at] = @() }
-        elseif ($line -cmatch '^Copying box/') { $copies[$at] = @($copies[$at]) + $line }
-      }
-      if ((@($copies['swimcoach']) -join '|') -cne $copySystem) { "Under the Linux host's line the copy's line is not '$copySystem' alone" }
-      if ((@($copies[(Get-WnHostName $project $wn)]) -join '|') -cne $copyWindows) { "Under the Windows host's line the copy's line is not '$copyWindows' alone" } } } -Setup {
-    Remove-WnLeases
-    Set-HostsRecords @((New-BoxRecord), (New-WnRecord -Project $project -Platform $wn -State 'ready' -InstanceId $script:WnIdWin))
-    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:WnIdWin -Type (Get-WnType $wn)) (Get-HealthyAnswers -Id $script:IdBox))
-    Set-WnClaudeMd
+    Set-ProgramAnswer -Program ssh -Out (($healthy | ForEach-Object { "agentspace-setup: $_`n" }) -join '') -Err "$installLine`n$installError`n" -Code 1 -SetupOnly
   } -Environment $noPush
-  $clearSaid = 'Removing the old staging folder failed: it is still there'
-  $clearFailed = 'agentspace: Removing the old staging folder on the instance failed.'
-  Test-HostCase "${s25}: W25 a Windows sync whose row 1 fails passes the step's line on, then ends with the removal's failure, and copies nothing (plants ws4-clear-unchecked, ws5-clear-says-nothing, ws7-clear-reason-lines)" @('sync', '-Host', $project, '-Platform', $wn) @{
-    Exit = 1; StderrLines = @($clearSaid, $clearFailed); StderrNot = @('CLIXML', '<Objs'); Calls = 'any'; SshCalls = 'any'; ScpCalls = @()
-    Check = { param($run, $started)
-      $ssh = @(Get-SshCalls)
-      if ($ssh.Count -ne 1) { return "There were $($ssh.Count) ssh calls, not row 1's alone" }
-      $clear = Get-WnScript (Get-WnRemote $ssh[0])
-      if ($null -eq $clear -or -not $clear.Contains('.agentspace-system')) { return 'Row 1''s script cannot be read, or does not name .agentspace-system' }
-      # The trap writes a line with the same start, so the line looked for is one that is not the trap's.
-      $own = @($clear -split "`n" | Where-Object { $_ -cnotlike 'trap *' })
-      if (@($own | Where-Object { $_.Contains('[Console]::Error.WriteLine(''Removing the old staging folder failed: ''') }).Count -eq 0) { 'Row 1''s script does not say why its removal failed: no line but the trap''s writes its line by [Console]::Error.WriteLine' }
-      if (@($own | Where-Object { $_.Contains('it is still there') }).Count -eq 0) { 'Row 1''s script has no words for a failure Windows gave no reason for' }
-      if (@($own | Where-Object { $_.Contains('-replace ''\s+'', '' ''') }).Count -eq 0) { 'Row 1''s script does not make its reason one line' }
-      if ((& $lastLines $run 1) -cne $clearFailed) { 'The last line of stderr is not the removal''s failure' } } } -Setup {
+  $patchFailed = @('begun 1', 'step install', 'done install 1', 'step patch', 'patch-failed', 'done patch 1', 'finished 2')
+  Test-HostCase "${s25}: W25 a patch run that failed on a Windows host is one warning that names cat C:/ProgramData/agentspace/patch.log, and sync goes on and exits 0 (plant yb-patch-warning-names-journalctl)" @('sync', '-Host', $project, '-Platform', $wn) @{
+    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; StderrNot = @('journalctl')
+    StderrLines = @("agentspace: The patch run on $idW failed; sync goes on without it. Check: ssh $aliasW $logHint")
+    Check = { param($run, $started) if (@(Get-WnSends).Count -ne 0) { 'sync sent a Run Command' } } } -Setup {
     & $syncSetup
-    Set-WnPowerShellAnswer -Line $clearSaid -Code 1 -On 1
-  }
+    Set-ProgramAnswer -Program ssh -Out (($patchFailed | ForEach-Object { "agentspace-setup: $_`n" }) -join '') -Code 0 -SetupOnly
+  } -Environment $noPush
 
-  # ============ W26: up's patch check and sync's patch wait use the PowerShell document ============
+  # ============ W26: up's patch check uses the PowerShell document ============
   $s26 = 'operator.md#what-up-waits-for'
   $phase = 'Patching Windows (Windows Update, restart if an update needs one)...'
   $answer = { param([string]$Word) New-Step ('{"Status":"Success","StandardOutputContent":"' + $Word + '\n"}') }
@@ -430,22 +383,6 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
         "ec2 describe-instances $script:WnIdAmd" = @(New-Step (New-InstanceDoc -Id $script:WnIdAmd -Type (Get-WnType 'linux/amd64') -Launch (& $recentLaunch)))
       })
   } -Environment $noPush
-  $s26b = 'operator.md#the-patch-wait'
-  Test-HostCase "${s26b}: W26 sync's patch wait sends the same PowerShell document with the comment agentspace sync: patch check, prints the Windows phase message while pending, and Patched: <id> when done" @('sync', '-Host', $project, '-Platform', $wn) @{
-    Exit = 0; StderrLines = @("Checking that $idW has finished this boot's patch run...", $phase, "Patched: $idW"); StderrNot = @('Patching Ubuntu'); Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
-    Check = { param($run, $started) & $sendsProblems 'agentspace sync: patch check' 2 } } -Setup {
-    & $syncSetup
-    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:WnIdWin -Type (Get-WnType $wn)) @{ 'ssm get-command-invocation' = @((& $answer 'pending'), (& $answer 'patched')) })
-  } -Environment $noPush
-  Test-HostCase "${s26b}: W26 sync's patch wait ends at once on a failed answer with the warning that names cat C:/ProgramData/agentspace/patch.log, and sync goes on and exits 0" @('sync', '-Host', $project, '-Platform', $wn) @{
-    Exit = 0; StderrLines = @("Checking that $idW has finished this boot's patch run...", "agentspace: The patch run on $idW failed; sync goes on without it. Check: ssh $aliasW $logHint"); StderrNot = @("Patched: $idW"); Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
-    Check = { param($run, $started)
-      & $sendsProblems 'agentspace sync: patch check' 1
-      if (@(Get-SshCalls).Count -lt 3) { 'sync did not go on to its later rows' } } } -Setup {
-    & $syncSetup
-    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:WnIdWin -Type (Get-WnType $wn)) @{ 'ssm get-command-invocation' = @(& $answer 'failed') })
-  } -Environment $noPush
-
   # ============ W27: grow on a Windows host ============
   $s27 = 'operator.md#grow'
   $growMsg = { param([string]$Id, [long]$From, [long]$To) "Growing $(Get-VolumeOf $Id) from $From to $To GiB (AWS allows four changes of a volume in 24 hours, each once the one before has completed)..." }

@@ -1,11 +1,10 @@
 diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
-index 621f40f1..156dbddb 100644
 --- a/crates/agentspace-sync/src/setup.rs
 +++ b/crates/agentspace-sync/src/setup.rs
-@@ -508,7 +508,7 @@
-         }
+@@ -752,7 +752,7 @@
          Line::Done { name, seconds } => {
              note_part(on, &name, seconds);
+             run.open.retain(|open| *open != name);
 -            if name == PATCH_STEP {
 +            if name == PATCH_STEP && run.given.is_none() {
                  push(on, run);

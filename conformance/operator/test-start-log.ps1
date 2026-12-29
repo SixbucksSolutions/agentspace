@@ -34,7 +34,7 @@
 #   4. `up` starts nothing, so it writes no line: a running host, and a stopped host whose provision.lock is held
 #      (no plant: no planned plant touches either).
 #   5. A provisioning run on a stopped host, step 5's start (st3); a quick start, made by a second run of the same
-#      home once the first has recorded its fingerprint (st4); `sync -Host` (st5) and `bootstrap -Host` (st6) on a
+#      home once the first has recorded its fingerprint (st4); `sync -Host` and `bootstrap -Host` (st5) on a
 #      stopped host. Each has as many lines as the stand-in logged `ec2 start-instances` calls. A run on a running
 #      host, and a run that makes a new host (the start is CloudFormation's) write no line (no plant).
 #   6. start.log is a folder: the start still succeeds, through the ProxyCommand and through `up`, with the same exit
@@ -50,8 +50,7 @@
 #   st2-up           The operator's `up` start (the shared start-and-wait step) is not logged.
 #   st3-provision    A provisioning run's step 5 start is not logged.
 #   st4-quick        A quick start's start is not logged.
-#   st5-sync         `sync`'s start step is not logged.
-#   st6-bootstrap    `bootstrap`'s start is not logged.
+#   st5-sync         The start step of `sync` and `bootstrap` is not logged.
 #   st7-before-gate  The line is written before the start gate is asked, so a refusal writes one.
 #   st8-fails-start  A line that cannot be written fails the start.
 #   st9-alias        A lease's alias is logged as `host`.
@@ -491,7 +490,7 @@ $script:StHpLine = @{ Host = 'agentspace'; Program = $script:StOperatorName; Ali
 function Initialize-StHpHome($H, $S, [hashtable]$Aws) {
   Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @(New-HpRecord 'agentspace' 'ready' $script:HpHostId '2026-01-01T00:00:00Z'))
   New-HpClaudeMd $H
-  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $Aws; rules = @((Get-HpBootstrapRule)) }
+  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $Aws; rules = @() }
 }
 function Get-StHpAws([string[]]$States = @('running')) {
   $aws = Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists
@@ -509,7 +508,7 @@ function Test-StHpCase {
     param($h, $s)
     if ($NewHost) {
       Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId)
-      Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId); rules = @((Get-HpBootstrapRule)) }
+      Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId); rules = @() }
     } else {
       Initialize-StHpHome $h $s (Get-StHpAws $States)
     }
@@ -538,7 +537,7 @@ Invoke-HpInHome -Name $script:StQuickName -Body {
   elseif ($hostsText -cnotmatch '"full_run_at":"[^"]*","fingerprint":\{') { $p.Add('The first run recorded no full_run_at and fingerprint, so the case cannot make a quick start') }
   else {
     Remove-StHpLog $h
-    Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-StHpAws @('stopped', 'running')); rules = @((Get-HpBootstrapRule)) }
+    Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-StHpAws @('stopped', 'running')); rules = @() }
     $t0 = [DateTime]::UtcNow
     $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
     $t1 = [DateTime]::UtcNow
@@ -551,7 +550,7 @@ Invoke-HpInHome -Name $script:StQuickName -Body {
 }
 
 Test-StHpCase -Name "${secSt}: sync -Host on a stopped host gets a line for each start it makes, as many lines as ec2 start-instances calls (plants st5-sync, st12-state-dir, st14-above)" -Arguments @('sync', '-Host', 'agentspace') -Want $script:StHpLine -States @('stopped', 'running')
-Test-StHpCase -Name "${secSt}: bootstrap -Host on a stopped host gets a line for each start it makes, as many lines as ec2 start-instances calls (plants st6-bootstrap, st12-state-dir, st14-above)" -Arguments @('bootstrap', '-Host', 'agentspace') -Want $script:StHpLine -States @('stopped', 'running')
+Test-StHpCase -Name "${secSt}: bootstrap -Host on a stopped host gets a line for each start it makes, as many lines as ec2 start-instances calls (plants st5-sync, st12-state-dir, st14-above)" -Arguments @('bootstrap', '-Host', 'agentspace') -Want $script:StHpLine -States @('stopped', 'running')
 
 # Runs that start nothing: no line and no start.log.
 $script:StHpNone = @{ NoFile = $true; Starts = 0; Exit = 0 }

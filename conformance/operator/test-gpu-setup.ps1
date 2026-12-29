@@ -88,7 +88,7 @@ function Get-GsFrom($Calls) {
 
 # ---- All three parts there --------------------------------------------------------------------------------------------
 if (Get-Selected 'all-there') {
-  $name = "${gs}: a full run of a ready g6.4xlarge Windows host that no lease holds, whose three parts work, sends the ahead command that fetches alone, once, with 30 seconds to be delivered, after the deploy and before the first sync, asks for its end once, checks each part once, and the viewer once more after the Tailscale step, installs and restarts nothing of the setup, logs gpu ahead after start done and again after gpu begun gpu=l4, and records the host ready (plants gs11-no-gpu-step, gs21-no-ahead, gs22-ahead-installs-ready, gs37-ahead-delivery-300)"
+  $name = "${gs}: a full run of a ready g6.4xlarge Windows host that no lease holds, whose three parts work, sends the ahead command that fetches alone, once, with 30 seconds to be delivered, after the deploy and before the set-up, asks for its end once, checks each part once, and the viewer once more after the Tailscale step, installs and restarts nothing of the setup, logs gpu ahead after start done and again after gpu begun gpu=l4, and records the host ready (plants gs11-no-gpu-step, gs21-no-ahead, gs22-ahead-installs-ready, gs37-ahead-delivery-300)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s
@@ -107,7 +107,9 @@ if (Get-Selected 'all-there') {
     Add-GsShapeProblem $p $log.Lines $fullShape
     Add-GsRestProblem $p $log.Lines 'gpu' 'begun' ' gpu=l4'
     Add-GsRestProblem $p $log.Lines 'gpu' 'ahead' " reason=Fetching| reason=$aheadWords"
-    if (@(@(Get-GsFrom $calls) | Where-Object { $_['kind'] -ne 'aws' -and $_['class'] -cne 'tailscale' }).Count -eq 0) { $p.Add("No ssh or scp but the Tailscale step's followed the GPU setup, so the resync did not come after it. Found: $(Format-GsCalls (Get-GsFrom $calls))") }
+    $setUp = @(Get-HpSetupCalls $calls)
+    $first = @(Get-GsSends $calls) | Select-Object -First 1
+    if ($setUp.Count -ne 1 -or ($first -and $setUp[0]['n'] -gt $first['n'])) { $p.Add("The host was not set up once, before the GPU setup. Found: $(Format-GsCalls $calls)") }
     $rec = Get-GsRecord $h
     if ($null -eq $rec -or $rec['state'] -cne 'ready' -or $rec['instance_type'] -cne 'g6.4xlarge') { $p.Add("The host is not recorded ready at g6.4xlarge. Found: $(Format-GsRecord $rec)") }
     Add-GsNoNoteProblem $p $h
@@ -188,7 +190,7 @@ if (Get-Selected 'install-once') {
 function Add-GsFailedProblems($P, $H, $Run, $Calls, [string]$Message, [string]$Sentence) {
   Add-HpRunProblems $P $Run 1
   $log = Get-GsLog $H
-  $shape = 'run begun,deploy done,start done,gpu ahead,sync done,bootstrap done,gpu begun,gpu ahead,gpu failed'
+  $shape = 'run begun,deploy done,start done,gpu ahead,setup begun,setup done,gpu begun,gpu ahead,gpu failed'
   Add-GsShapeProblem $P $log.Lines $shape
   if ($Message) {
     Add-GsStderrProblem $P $Run $Message
@@ -269,7 +271,7 @@ if (Get-Selected 'held-fails') {
     Add-GsStderrProblem $p $r $message
     Add-GsAheadProblems $p @(Get-HpCalls $s) 'none'
     Add-GsAskedProblem $p $s 'driver check,desktop check,viewer check'
-    $shape = 'run begun,deploy done,start done,sync done,bootstrap done,gpu begun,place refused,place done placed=1,gpu failed'
+    $shape = 'run begun,deploy done,start done,setup begun,setup done,gpu begun,place refused,place done placed=1,gpu failed'
     Add-GsShapeProblem $p (Get-GsLog $h).Lines $shape
     Add-GsLeaseProblem $p $h $idHolds 'The lease that holds the host' 'ready'
     Add-GsLeaseProblem $p $h $idWaits 'The lease that waits for the GPU' 'unsatisfiable' 'no_capacity'
@@ -293,7 +295,7 @@ if (Get-Selected 'unheld-fails') {
     $r = Invoke-GsProvision $h $s
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
-    $shape = 'run begun,deploy done,start done,gpu ahead,sync done,bootstrap done,gpu begun,gpu ahead,gpu failed'
+    $shape = 'run begun,deploy done,start done,gpu ahead,setup begun,setup done,gpu begun,gpu ahead,gpu failed'
     Add-GsShapeProblem $p (Get-GsLog $h).Lines $shape
     Add-GsStderrProblem $p $r "agentspace: The GPU setup of $hostId failed at its desktop: its check ended with 1: The desktop script broke."
     Add-GsLeaseProblem $p $h $idWaits 'The lease that waits for the GPU' 'pending'
@@ -489,7 +491,7 @@ if (Get-Selected 'ahead-unended-restart') {
 }
 
 # The step's work and its end after an ahead command that was never taken, or not known to be: no end of it is asked
-# for, one gpu warning line stands between start done and sync done, and the step installs what does not work.
+# for, one gpu warning line stands between start done and setup begun, and the step installs what does not work.
 function Add-GsNoAheadProblems($P, $H, $S, $Run) {
   Add-HpRunProblems $P $Run 0
   Add-GsAskedProblem $P $S "$threeChecks,desktop install,$threeChecks,viewer check"
@@ -499,7 +501,7 @@ function Add-GsNoAheadProblems($P, $H, $S, $Run) {
   $steps = @($log.Lines | ForEach-Object { "$($_.Step) $($_.Outcome)" })
   $warnings = @($steps | Where-Object { $_ -ceq 'gpu warning' }).Count
   $at = [Array]::IndexOf($steps, 'gpu warning')
-  if ($warnings -ne 1 -or $at -lt [Array]::IndexOf($steps, 'start done') -or $at -gt [Array]::IndexOf($steps, 'sync done')) { $P.Add("The log does not hold one gpu warning line between start done and sync done. Found: $(Format-GsLog $log.Lines)") }
+  if ($warnings -ne 1 -or $at -lt [Array]::IndexOf($steps, 'start done') -or $at -gt [Array]::IndexOf($steps, 'setup begun')) { $P.Add("The log does not hold one gpu warning line between start done and setup begun. Found: $(Format-GsLog $log.Lines)") }
   Add-GsReadyProblem $P $H
   Add-GsNoNoteProblem $P $H
 }
@@ -627,12 +629,13 @@ if (Get-Selected 'quick-fails') {
       Add-HpRunProblems $p $r 0
       Add-GsAheadProblems $p @(Get-HpCalls $s) 'fetch'
       $new = @((Get-GsLog $h).Lines | Select-Object -Skip $before)
-      $steps = @($new | ForEach-Object { "$($_.Step) $($_.Outcome)" })
+      # The set-up's parts are left out, as Get-GsShape leaves them out.
+      $steps = @($new | Where-Object { -not ($_.Step -ceq 'setup' -and $_.Outcome -ceq 'part') } | ForEach-Object { "$($_.Step) $($_.Outcome)" })
       $failed = [Array]::IndexOf($steps, 'quick failed')
       if ($failed -lt 0) { $p.Add("The second run logs no quick failed line. Found: $(Format-GsLog $new)") }
       else {
         if ([Array]::IndexOf($steps, 'record done') -lt $failed) { $p.Add("The host was recorded before the quick start failed. Found: $(Format-GsLog $new)") }
-        $rest = 'deploy done,start done,gpu ahead,sync done,bootstrap done,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale skipped,resync done,record done,place done,run done'
+        $rest = 'deploy done,start done,gpu ahead,setup begun,setup done,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale skipped,record done,place done,run done'
         if ((@($steps | Select-Object -Skip ($failed + 1)) -join ',') -cne $rest) { $p.Add("The lines after quick failed are not: $rest. Found: $(Format-GsLog $new)") }
       }
       # The quick start's driver check, and then the full run's own.

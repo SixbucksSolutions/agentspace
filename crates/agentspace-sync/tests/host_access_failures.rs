@@ -133,8 +133,9 @@ fn a_proxy_program_that_is_not_beside_the_operator_fails_the_command_with_its_pa
 #[test]
 fn an_operator_folder_that_cannot_be_made_fails_the_command_naming_it() {
     // A file where the operator's folder has to be: the first folder that cannot be made is named
-    // itself (operator.md, What the prototype took from its checkout, FA-16).
-    let rig = sync_rig(false);
+    // itself (operator.md, What the prototype took from its checkout, FA-16). The one file a sync of a Linux
+    // host writes there is the CLI's build.
+    let rig = sync_rig(true);
     rig.write_home(".agentspace/operator", b"a file where a folder belongs");
     rig.run(|rig| {
         let say = rig.say();
@@ -147,8 +148,8 @@ fn an_operator_folder_that_cannot_be_made_fails_the_command_naming_it() {
         );
         let log = rig.log();
         rig.check(
-            log.calls("scp").is_empty() && log.calls("go").is_empty(),
-            "Nothing MUST be copied when the command's folder cannot be made",
+            log.remote_calls().is_empty(),
+            "Nothing MUST be built or sent when the command's folder cannot be made",
         );
     });
 }

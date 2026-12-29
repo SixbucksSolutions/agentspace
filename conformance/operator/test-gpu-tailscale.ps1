@@ -251,7 +251,7 @@ function Add-TjConfigProblem($P, [AllowNull()][byte[]]$Got, [string[]]$Want, [st
 }
 if (Get-Selected 'by-key') {
   $what = 'a GPU host that has not joined, with a client stored'
-  $name = "${ts}: ${what}: the host is asked for its address, installs Tailscale, a key is made by two requests, the host joins by it, the viewer is checked again after the join, and the log's four lines come before the resync (plants ts14-viewer-not-again, ts42-tailscale-by-run-command)"
+  $name = "${ts}: ${what}: the host is asked for its address, installs Tailscale, a key is made by two requests, the host joins by it, the viewer is checked again after the join, and the log's four lines come before the record (plants ts14-viewer-not-again, ts42-tailscale-by-run-command)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s
@@ -283,7 +283,7 @@ if (Get-Selected 'by-key') {
     for ($i = 0; $i -lt [Math]::Min(3, $hostCalls.Count); $i++) {
       $c = $hostCalls[$i]; $a = @($c['a'])
       if ($a[-1] -cne $commands[$i]) { $p.Add("Command $($i + 1) is not: $($commands[$i]) Found: $(Format-GsText $a[-1])") }
-      if ($others.Count -ne 1 -or $c['alias'] -cne $others[0]) { $p.Add("Command $($i + 1) does not go by the operator's alias of the host, as the sync's do") }
+      if ($others.Count -ne 1 -or $c['alias'] -cne $others[0]) { $p.Add("Command $($i + 1) does not go by the operator's alias of the host, as the set-up's does") }
       $in = [Text.Encoding]::UTF8.GetString([byte[]]@(Get-HpStdin $s $c['n']))
       if ($i -lt 2) { if ($in.Length -ne 0) { $p.Add("Command $($i + 1) was given $($in.Length) characters on its standard input, not none") } }
       elseif ($in -cne "$TsKey`n") { $p.Add("The join was not given the key as one line on its standard input, but $($in.Length) characters: $(Format-GsText $in)") }
@@ -417,7 +417,7 @@ function Test-TjViewerFails {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
     Add-TjAskedProblem $p $s 'address,install,token,key,join'
-    Add-GsShapeProblem $p $log.Lines 'run begun,deploy done,start done,gpu ahead,sync done,bootstrap done,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale done,gpu failed'
+    Add-GsShapeProblem $p $log.Lines 'run begun,deploy done,start done,gpu ahead,setup begun,setup done,gpu begun,gpu ahead,gpu done,tailscale begun,tailscale installed,tailscale done,gpu failed'
     Add-TjLinesProblem $p $log.Lines @($installed, "done reason=$joinedLine")
     Add-TjShownProblem $p $r $log
     $asked = @(Get-HpGpuAsked $s)
@@ -555,7 +555,7 @@ if (Get-Selected 'linux') {
     $p = New-HpProblems
     Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @((New-HpRecord 'agentspace' 'ready' $hostId)))
     Set-TjClient $h $s
-    Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $hostId -Exists); rules = @((Get-HpBootstrapRule)); tailscale = (Get-TjAnswers); secrets = $TsSecrets }
+    Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = (Get-HpHostAws -Project 'agentspace' -Id $hostId -Exists); tailscale = (Get-TjAnswers); secrets = $TsSecrets }
     $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
     Add-TjNothingProblems $p $s $r (Read-HpLog $h 'agentspace').Lines
     Write-HpProblems $name $p

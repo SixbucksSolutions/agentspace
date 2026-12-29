@@ -1,0 +1,11 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -629,7 +629,6 @@
+         }
+         Start-Sleep -Milliseconds 100
+     }
+-    Remove-AgentspaceFolder $PSScriptRoot
+     if ($null -ne $script:failure) { Write-AgentspaceEvent $script:failure } else { Write-AgentspaceEvent ('finished ' + (Get-AgentspaceSeconds $Watch)) }
+ }
+ 

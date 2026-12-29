@@ -1,0 +1,12 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -170,7 +170,7 @@
+ # in the order of their names.
+ function Get-AgentspaceArchive([string]$Folder) {
+     $root = $Folder.TrimEnd('\', '/')
+-    [string[]]$names = @([IO.Directory]::GetFiles($root, '*', [IO.SearchOption]::AllDirectories) | ForEach-Object { $_.Substring($root.Length + 1) })
++    [string[]]$names = @([IO.Directory]::GetFiles($root, '*', [IO.SearchOption]::AllDirectories) | Where-Object { [IO.Path]::GetFileName($_) -cne 'steps' } | ForEach-Object { $_.Substring($root.Length + 1) })
+     [Array]::Sort($names, [StringComparer]::Ordinal)
+     $sha = [System.Security.Cryptography.SHA256]::Create()
+     $lines = New-Object System.Text.StringBuilder

@@ -39,7 +39,7 @@ fn deploy_args(rig: &Rig) -> Vec<String> {
         Some(i) if i + 1 < actual.len() => actual[i + 1].clone(),
         _ => String::new(),
     };
-    let in_place = resolve(rig, &template, Folder::PerCommand, "The template file");
+    let in_place = resolve(rig, &template, "The template file");
     rig.same_path(
         "The template file named to the AWS CLI",
         &in_place,
@@ -115,7 +115,6 @@ fn deploy_makes_its_calls_in_order_and_runs_sync_last() {
     );
     let Some(out) = rig
         .run(|rig| {
-            let fp = fingerprint(rig);
             let say = rig.say();
             rig.succeeded(rig.do_deploy(&say), "deploy");
             let log = rig.log();
@@ -123,15 +122,10 @@ fn deploy_makes_its_calls_in_order_and_runs_sync_last() {
             // The AWS calls, in order, with their arguments (Calls by command; FB-07).
             let aws = log.calls("aws");
             // The existence check (D111), the deploy, the read of the stack's output, from v1.15 the
-            // host's name in the console (D210), sync's two `ec2 describe-instances`, and from v0.08
-            // the three calls of sync's patch wait (operator.md, The patch wait).
-            rig.check(aws.len() == 9, &format!("deploy and sync MUST make 9 AWS calls here, and made {}", aws.len()));
+            // host's name in the console (D210), and sync's two `ec2 describe-instances`. The host's patch run is
+            // waited for on the host, with no call of AWS's.
+            rig.check(aws.len() == 6, &format!("deploy and sync MUST make 6 AWS calls here, and made {}", aws.len()));
             rig.same_list("The call that names the host", &aws[3].args, &name_args());
-            rig.same_list(
-                "The calls of sync's patch wait, after its start-and-wait",
-                &aws[6..].iter().map(|c| format!("{} {}", c.args[0], c.args[1])).collect::<Vec<_>>(),
-                &svec(&["ssm describe-instance-information", "ssm send-command", "ssm get-command-invocation"]),
-            );
             rig.same_list(
                 "The existence check",
                 &aws[0].args,
@@ -175,7 +169,7 @@ fn deploy_makes_its_calls_in_order_and_runs_sync_last() {
                 snap.len() == 1 && snap[0].1 == want.len() as u64 && snap[0].2 == fnv(&want),
                 "The template file MUST exist, byte for byte the repository's infra/agentspace.yaml, when the deploy call starts",
             );
-            let in_place = resolve(rig, &snap[0].0, Folder::PerCommand, "The template file");
+            let in_place = resolve(rig, &snap[0].0, "The template file");
             rig.same_path("The template file named to the AWS CLI", &in_place, &template_path(rig));
 
             // The registry: swimcoach's record holds the new ID, and nothing else of it changed. The
@@ -200,7 +194,7 @@ fn deploy_makes_its_calls_in_order_and_runs_sync_last() {
             let deploy_call = pos(&|i| matches!(i, Item::Call(r) if r.name == "aws" && r.args.get(1).map(|s| s.as_str()) == Some("deploy")));
             let stacks_call = rpos(&|i| matches!(i, Item::Call(r) if r.name == "aws" && r.args.get(1).map(|s| s.as_str()) == Some("describe-stacks")));
             let instance = pos(&|i| matches!(i, Item::Say(k, t) if k == "progress" && *t == format!("Instance: {ID2}")));
-            let first_sync = pos(&|i| matches!(i, Item::Say(k, t) if k == "progress" && t.starts_with("Copying box/system")));
+            let first_sync = pos(&|i| matches!(i, Item::Say(k, t) if k == "progress" && t == SYNCING));
             rig.check(
                 matches!((deploying, deploy_call, stacks_call, instance, first_sync),
                     (Some(a), Some(b), Some(c), Some(d), Some(e)) if a < b && b < c && c < d && d < e),
@@ -208,11 +202,11 @@ fn deploy_makes_its_calls_in_order_and_runs_sync_last() {
             );
 
             rig.same_list(
-                "sync's messages and calls",
-                &timeline_of(&log, |_| true),
-                &expected_timeline(&fp, false, false),
+                "sync's messages",
+                &sync_lines(&say),
+                &expected_sync_lines("linux/arm64", false),
             );
-            check_calls(rig, &log, false, false);
+            check_sync(rig, &log, "agentspace-host.swimcoach", false);
             check_environment(rig, &log);
         })
         else { return };
@@ -358,32 +352,18 @@ fn the_pinned_deploy_is_that_deploy_when_no_go_is_on_path() {
     rig.make_ca();
     rig.with_deploy_inputs();
     rig.run(|rig| {
-        let fp = fingerprint(rig);
         let say = rig.say();
         rig.succeeded(rig.do_pinned_deploy(&say), "The pinned deploy");
         let log = rig.log();
         let aws = log.calls("aws");
         // The existence check (D111), the deploy, the read of the stack's output, from v1.15 the
-        // host's name in the console (D210), sync's two `ec2 describe-instances`, and from v0.08 the
-        // three calls of sync's patch wait (operator.md, The patch wait).
+        // host's name in the console (D210), and sync's two `ec2 describe-instances`.
         rig.check(
-            aws.len() == 9,
+            aws.len() == 6,
             &format!(
-                "The pinned deploy and its sync MUST make 9 AWS calls here, and made {}",
+                "The pinned deploy and its sync MUST make 6 AWS calls here, and made {}",
                 aws.len()
             ),
-        );
-        rig.same_list(
-            "The calls of its sync's patch wait, after its start-and-wait",
-            &aws[6..]
-                .iter()
-                .map(|c| format!("{} {}", c.args[0], c.args[1]))
-                .collect::<Vec<_>>(),
-            &svec(&[
-                "ssm describe-instance-information",
-                "ssm send-command",
-                "ssm get-command-invocation",
-            ]),
         );
         rig.same_list(
             "The cloudformation deploy call",
@@ -400,11 +380,11 @@ fn the_pinned_deploy_is_that_deploy_when_no_go_is_on_path() {
             "swimcoach's record MUST hold the new ID",
         );
         rig.same_list(
-            "Its sync's messages and calls",
-            &timeline_of(&log, |_| true),
-            &expected_timeline(&fp, false, false),
+            "Its sync's messages",
+            &sync_lines(&say),
+            &expected_sync_lines("linux/arm64", false),
         );
-        check_calls(rig, &log, false, false);
+        check_sync(rig, &log, "agentspace-host.swimcoach", false);
         check_environment(rig, &log);
     });
 }
@@ -480,14 +460,14 @@ fn step_6_deploy_fails_when_its_sync_fails_and_the_instance_id_stays_in_the_reco
     let rig = Rig::new(false);
     rig.make_ca();
     rig.with_deploy_inputs();
-    rig.rule("ssh", 1, "", 1, "", "");
+    rig.rule("ssh", 0, SETUP, 1, &setup_failed("install", "it broke"), "");
     rig.run(|rig| {
         let say = rig.say();
         let f = rig.failure(rig.do_deploy(&say), "deploy");
         rig.same(
             "deploy's failure is its sync's own",
             &f.message,
-            "agentspace: Removing the old staging folder on the instance failed.",
+            &sync_message("install", "it broke"),
         );
         rig.check(
             rig.record("swimcoach").instance_id.as_deref() == Some(ID2),
@@ -552,8 +532,8 @@ fn step_6_deploy_quiet_quiets_its_sync_step_too() {
     for text in [
         "Deploying stack",
         "Instance: ",
-        "Copying box/system",
-        "Copying the agentspace SSH CA",
+        SYNCING,
+        "Syncing the host: ",
         "Skipping the localswim CLI",
     ] {
         assert!(
@@ -577,7 +557,7 @@ fn step_6_deploy_gives_sync_the_say_it_was_given() {
         for want in [
             "Deploying stack 'agentspace-host-swimcoach' in us-east-2...".to_string(),
             format!("Instance: {ID2}"),
-            "Copying box/system to the instance...".to_string(),
+            SYNCING.to_string(),
         ] {
             rig.check(
                 lines.contains(&want),

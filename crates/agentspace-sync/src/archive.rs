@@ -1,11 +1,11 @@
-//! The archive a provisioning run sends a new host on its first connection (docs/operator.md, provision;
-//! D244 B3; its form is [`HostSetup`]'s).
+//! The archive a set-up, a `sync` and a `bootstrap` send a host on their first connection (docs/operator.md,
+//! provision; D244 B3; its form is [`HostSetup`]'s).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **It is one gzip'd tar**: `manifest.json` first, then the platform's scripts, each of the sync row's
-//!   files as `system/<name>`, the CA's line as `system/agentspace_ca.pub`, and the laptop's `CLAUDE.md`
-//!   when there is one.
+//! - **It is one gzip'd tar**: `manifest.json` first, then `steps`, the platform's scripts, each of the sync
+//!   row's files as the platform's files folder and its name, the CA's line as `agentspace_ca.pub` in the same
+//!   folder, and the laptop's `CLAUDE.md` when there is one.
 //! - **Every entry is a regular file of mode 0600**, in the ustar format, with no user, no group and one
 //!   fixed time, so nothing of the laptop but the files' own bytes is in it.
 //! - **A name that the format or the host's end would not take MUST fail, and MUST NOT be cut short**: one
@@ -23,6 +23,8 @@ use crate::step_failed;
 
 /// The manifest's name in the archive.
 const MANIFEST: &str = "manifest.json";
+/// The name of the entry that names the run's steps.
+const STEPS: &str = "steps";
 /// The most characters of an entry's name: what ustar's own name field holds.
 const NAME_LIMIT: usize = 100;
 /// A tar's block, which every header is and every file is filled up to.
@@ -36,10 +38,12 @@ struct Entry<'a> {
     bytes: &'a [u8],
 }
 
-/// The whole archive for a host whose rows are `setup` and `rows`. `ca_line` is the CA's derived public key
-/// line with its line feed, and `claude_md` the laptop's `CLAUDE.md`, or `None` when it has none.
+/// The whole archive for a host whose rows are `setup` and `rows`, which does `steps`. `ca_line` is the CA's
+/// derived public key line with its line feed, and `claude_md` the laptop's `CLAUDE.md`, or `None` when it has
+/// none.
 pub(crate) fn build(
     setup: &HostSetup,
+    steps: &[&str],
     rows: &SyncPlan,
     ca_line: &[u8],
     claude_md: Option<&[u8]>,
@@ -48,10 +52,12 @@ pub(crate) fn build(
         path: path.to_string(),
         bytes,
     };
-    let mut entries: Vec<Entry> = setup.scripts.iter().map(|(p, b)| entry(p, *b)).collect();
-    let system = rows.files.iter();
-    entries.extend(system.map(|(name, bytes)| entry(&format!("system/{name}"), *bytes)));
-    entries.push(entry("system/agentspace_ca.pub", ca_line));
+    let steps = format!("{}\n", steps.join(" "));
+    let mut entries = vec![entry(STEPS, steps.as_bytes())];
+    entries.extend(setup.scripts.iter().map(|(p, b)| entry(p, *b)));
+    let in_folder = |name: &str, bytes| entry(&format!("{}{name}", setup.files_folder), bytes);
+    entries.extend(rows.files.iter().map(|(name, b)| in_folder(name, *b)));
+    entries.push(in_folder("agentspace_ca.pub", ca_line));
     entries.extend(claude_md.map(|bytes| entry("CLAUDE.md", bytes)));
 
     let manifest = manifest(&entries)?;
@@ -145,7 +151,7 @@ fn header(path: &str, size: usize) -> [u8; BLOCK] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agentspace_operator_api::HostPlatform;
+    use agentspace_operator_api::{Delivery, HostPlatform};
     use std::io::Read;
 
     /// `linux/arm64`'s sync row with `files` for its own.
@@ -159,8 +165,14 @@ mod tests {
     fn setup(scripts: &'static [(&'static str, &'static [u8])]) -> HostSetup {
         HostSetup {
             scripts,
+            files_folder: "system/",
+            delivery: Delivery::Stdin,
             run_command: "run".to_string(),
             localswim_command: "localswim".to_string(),
+            steps: DO,
+            sync_steps: &["one"],
+            bootstrap_steps: &["two"],
+            output: "/an/output",
         }
     }
 
@@ -191,6 +203,8 @@ mod tests {
         files
     }
 
+    /// What the archive of a test asks for.
+    const DO: &[&str] = &["one", "two-2"];
     const SCRIPTS: &[(&str, &[u8])] = &[("setup.sh", b"one"), ("bootstrap.sh", b"")];
     const FILES: &[(&str, &[u8])] = &[("install.sh", b"two\n"), ("a/b.conf", b"\0\xff")];
 
@@ -199,6 +213,7 @@ mod tests {
     fn the_archive_holds_its_files_in_order_and_a_manifest_of_every_other_one() {
         let built = build(
             &setup(SCRIPTS),
+            DO,
             &rows(FILES),
             b"key line\n",
             Some(b"# Notes"),
@@ -210,6 +225,7 @@ mod tests {
             names,
             [
                 "manifest.json",
+                "steps",
                 "setup.sh",
                 "bootstrap.sh",
                 "system/install.sh",
@@ -225,7 +241,8 @@ mod tests {
             )
         };
         let want = format!(
-            "{{\"format\":1,\"entries\":[\n{},\n{},\n{},\n{},\n{},\n{}\n]}}\n",
+            "{{\"format\":1,\"entries\":[\n{},\n{},\n{},\n{},\n{},\n{},\n{}\n]}}\n",
+            line("steps", b"one two-2\n"),
             line("setup.sh", b"one"),
             line("bootstrap.sh", b""),
             line("system/install.sh", b"two\n"),
@@ -234,15 +251,39 @@ mod tests {
             line("CLAUDE.md", b"# Notes"),
         );
         assert_eq!(String::from_utf8(files[0].1.clone()).unwrap(), want);
-        assert_eq!(files[4].1, b"\0\xff");
-        assert_eq!(files[6].1, b"# Notes");
+        assert_eq!(files[1].1, b"one two-2\n");
+        assert_eq!(files[5].1, b"\0\xff");
+        assert_eq!(files[7].1, b"# Notes");
+    }
+
+    /// A platform with no files folder has every file at the archive's top. (plant sy07)
+    #[test]
+    fn a_flat_platforms_files_and_the_cas_line_are_at_the_top() {
+        let flat = HostSetup {
+            files_folder: "",
+            ..setup(&[])
+        };
+        let built = build(&flat, &["one"], &rows(FILES), b"key line\n", None).unwrap();
+        let files = files_of(&unzipped(&built));
+        let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "manifest.json",
+                "steps",
+                "install.sh",
+                "a/b.conf",
+                "agentspace_ca.pub"
+            ]
+        );
+        assert_eq!(files[1].1, b"one\n");
     }
 
     #[test]
     fn a_laptop_with_no_claude_md_sends_none() {
-        let built = build(&setup(SCRIPTS), &rows(FILES), b"key line\n", None).unwrap();
+        let built = build(&setup(SCRIPTS), DO, &rows(FILES), b"key line\n", None).unwrap();
         let files = files_of(&unzipped(&built));
-        assert_eq!(files.len(), 6);
+        assert_eq!(files.len(), 7);
         assert!(files.iter().all(|(name, _)| name != "CLAUDE.md"));
         assert!(
             !String::from_utf8(files[0].1.clone())
@@ -257,9 +298,10 @@ mod tests {
         const HUNDRED: &str = "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij";
         const LONGER: &str = "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijk";
         assert_eq!((HUNDRED.len(), LONGER.len()), (100, 101));
-        let built = build(&setup(&[(HUNDRED, b"x")]), &rows(FILES), b"k\n", None).unwrap();
-        assert_eq!(files_of(&unzipped(&built))[1].0, HUNDRED);
-        const BAD: [&[(&str, &[u8])]; 9] = [
+        let built = build(&setup(&[(HUNDRED, b"x")]), DO, &rows(FILES), b"k\n", None).unwrap();
+        assert_eq!(files_of(&unzipped(&built))[2].0, HUNDRED);
+        const BAD: [&[(&str, &[u8])]; 10] = [
+            &[("steps", b"x")],
             &[(LONGER, b"x")],
             &[("", b"x")],
             &[("/etc/x", b"x")],
@@ -272,7 +314,7 @@ mod tests {
         ];
         for scripts in BAD {
             let path = scripts.last().unwrap().0;
-            let failure = build(&setup(scripts), &rows(FILES), b"k\n", None).unwrap_err();
+            let failure = build(&setup(scripts), DO, &rows(FILES), b"k\n", None).unwrap_err();
             assert_eq!(
                 failure.message,
                 format!(
@@ -297,17 +339,16 @@ mod tests {
         assert_eq!(written, format!("{sum:06o}\0 ").as_bytes());
     }
 
-    /// Every file the real Linux rows send can be sent.
+    /// Every file that a platform's real rows send can be sent, for each kind of run.
     #[test]
-    fn every_linux_file_has_a_name_the_archive_takes() {
-        for platform in [
-            &agentspace_platforms::LINUX_ARM64 as &dyn HostPlatform,
-            &agentspace_platforms::LINUX_AMD64,
-        ] {
+    fn every_platforms_files_have_names_the_archive_takes() {
+        for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
+            let platform = agentspace_platforms::for_platform(platform).unwrap();
             let plan = platform.sync_plan().unwrap();
-            let own = platform.host_setup().unwrap();
-            let setup = own.unwrap_or_else(|| setup(SCRIPTS));
-            build(&setup, &plan, b"k\n", Some(b"x")).unwrap();
+            let own = platform.host_setup("abcdefghij").unwrap();
+            for steps in [own.steps, own.sync_steps, own.bootstrap_steps] {
+                build(&own, steps, &plan, b"k\n", Some(b"x")).unwrap();
+            }
         }
     }
 }

@@ -223,7 +223,7 @@ pub(crate) fn set_last_success_at_keyed(
 
 /// Sets the host `key`'s record's `last_success_at` and `full_run_at` to `at` and its
 /// `fingerprint` to `fingerprint`, in one write under `hosts.lock` alone, changing nothing else of
-/// any record (D162 Q2): the end of a full run that succeeded and whose resync logged `resync
+/// any record (D162 Q2): the end of a full run that succeeded and whose set-up logged `setup
 /// done`. A failure is the registry's message, as every other change's is.
 pub(crate) fn set_full_run_keyed(
     home: &Path,

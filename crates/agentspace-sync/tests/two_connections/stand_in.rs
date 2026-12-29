@@ -1,4 +1,5 @@
-//! The one stand-in program of `two_connections.rs`, for `ssh` and `go` (`stand_in.rs.txt`).
+//! The one stand-in program of `two_connections.rs` and `sync_and_bootstrap.rs`, for `ssh`, `scp` and `go`
+//! (`stand_in.rs.txt`).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!

@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
-index 621f40f1..ec874cbe 100644
 --- a/crates/agentspace-sync/src/setup.rs
 +++ b/crates/agentspace-sync/src/setup.rs
-@@ -359,7 +359,7 @@
+@@ -601,7 +601,7 @@
          let now = clock.now();
          if heard {
              away_since = None;
 -            lost += 1;
 +            lost += u32::from(run.given.is_some());
+         } else if lost == 0 {
+             unheard += 1;
          }
-         let since = *away_since.get_or_insert(now);
-         if lost >= LOST_LIMIT {

@@ -9,43 +9,6 @@
 //! crate, so a one-off check outside the workspace can include it as a module and compare each
 //! literal with the producer's own output.
 
-/// `agentspace-sync` `bootstrap.rs`, `REMOTE_COMMAND`.
-pub(crate) const BOOTSTRAP_REMOTE_COMMAND: &str = "bash -s";
-
-/// `agentspace-sync` `steps.rs`, `STAGING`. Changed under D181 H8 (#0489): the login user's home.
-pub(crate) const STAGING: &str = ".agentspace-system";
-
-/// `agentspace-sync` `steps.rs`, `REMOVE_STAGING`. Changed under D181 H8 (#0489): the login user's
-/// home.
-pub(crate) const REMOVE_STAGING: &str =
-    r"sudo -n rm -rf -- ~/.agentspace-system && test ! -e ~/.agentspace-system";
-
-/// `agentspace-sync` `steps.rs`, `INSTALL`. Changed under D181 H8 (#0489): the login user's home.
-pub(crate) const INSTALL: &str =
-    r"sudo -n bash ~/.agentspace-system/install.sh && sudo -n rm -rf -- ~/.agentspace-system";
-
-/// `agentspace-sync` `steps.rs`, `MAKE_CLAUDE_FOLDER` (pin P9 of v0.12-T03).
-pub(crate) const MAKE_CLAUDE_FOLDER: &str = "mkdir -p -- ~/.claude";
-
-/// `agentspace-sync` `syncing.rs`, step 6's scp target `{alias}:.claude/CLAUDE.md`, after the
-/// alias and its colon.
-pub(crate) const CLAUDE_MD_PATH: &str = ".claude/CLAUDE.md";
-
-/// Row 6a's command, added by E1.14-T02-S01 (D197 R3; #0530), written from its contract.
-pub(crate) const CODEX_RULES: &str = "/usr/local/bin/agentspace-codex-rules 2>/dev/null";
-
-/// `agentspace-sync` `steps.rs`, `LOCALSWIM_STAGING`, step 7's scp target after the alias and its
-/// colon (pin P9 of v0.12-T03). Changed under D181 H8 (#0489): the login user's home.
-pub(crate) const LOCALSWIM_STAGING: &str = ".agentspace-localswim";
-
-/// `install.sh`'s warnings file, which a provisioning run's resync copies back (D138 S1, "Ruled a
-/// third time for #0350"; pin P1 of E1.2-T03-S01).
-pub(crate) const INSTALL_WARNINGS: &str = "/var/lib/agentspace/install-warnings";
-
-/// `agentspace-sync` `steps.rs`, `INSTALL_LOCALSWIM`. Changed under D181 H8 (#0489): the login
-/// user's home.
-pub(crate) const INSTALL_LOCALSWIM: &str = r"sudo -n install -d -o root -g root -m 0755 /usr/local/lib/localswim && sudo -n install -o root -g root -m 0755 ~/.agentspace-localswim /usr/local/lib/localswim/localswim && sudo -n rm -f -- ~/.agentspace-localswim";
-
 /// The set-up's first remote command, added by E1.19-T01-S02 (D244 B3; #0647). Not one of today's steps.
 /// `box/tests/test_agentspace_setup.py` runs this text, so each command MUST stay on one line here.
 #[rustfmt::skip]
@@ -53,7 +16,7 @@ pub(crate) const SETUP_RUN: &str = r"umask 077; export LC_ALL=C; f=; m=manifest.
 
 /// The set-up's second remote command, the localswim CLI's, added by E1.19-T01-S02 (D244 B3; #0647).
 #[rustfmt::skip]
-pub(crate) const SETUP_LOCALSWIM: &str = r"umask 077; t=; n=; d=/usr/local/lib/localswim; trap 'rm -f -- $t; case $n in ?*) sudo -n rm -f -- $n;; esac' EXIT; trap 'exit 255' HUP INT TERM PIPE; cd ~ && rm -f -- .agentspace-localswim.* && t=$(mktemp .agentspace-localswim.XXXXXXXXXX) || exit 1; gzip -dc >$t && test -s $t || exit 255; sudo -n install -d -o root -g root -m 0755 $d || exit 1; sudo -n find $d -maxdepth 1 -name .agentspace-localswim.\* -delete; n=$d/$t; sudo -n install -o root -g root -m 0755 $t $n && sudo -n sync -d $n && sudo -n mv -fT -- $n $d/localswim || exit 1; n=";
+pub(crate) const SETUP_LOCALSWIM: &str = r"umask 077; t=; n=; d=/usr/local/lib/localswim; trap 'rm -f -- $t; case $n in ?*) sudo -n rm -f -- $n;; esac' EXIT; trap 'exit 255' HUP INT TERM PIPE; cd ~ && rm -f -- .agentspace-localswim.* && t=$(mktemp .agentspace-localswim.XXXXXXXXXX) || exit 3; gzip -dc >$t && test -s $t || exit 255; sudo -n install -d -o root -g root -m 0755 $d || exit 3; sudo -n find $d -maxdepth 1 -name .agentspace-localswim.\* -delete; n=$d/$t; sudo -n install -o root -g root -m 0755 $t $n && sudo -n sync -d $n && sudo -n mv -fT -- $n $d/localswim || exit 3; n=";
 
 /// `agentspace-sync` `go.rs`, the build's `GOOS` and `GOARCH`, and `files.rs`, `localswim_build`'s
 /// file name, today's for `linux/arm64`.

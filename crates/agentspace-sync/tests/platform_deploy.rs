@@ -27,14 +27,16 @@
 mod common;
 mod hostcalls;
 mod platformcalls;
-mod waitcalls;
 
 use agentspace_operator_api::SIGN_IN_MESSAGE;
 use common::hosts::PROJECT;
 use common::*;
 use hostcalls::setup::*;
 use platformcalls::*;
-use waitcalls::SIGN_IN_TEXT;
+
+/// The text the AWS CLI prints for an expired or missing sign-in (#0034; operator.md, AWS failures).
+const SIGN_IN_TEXT: &str =
+    "Unable to locate credentials. You can configure credentials by running \"aws login\".";
 
 /// The overrides of a stack `deploy` creates on `platform` (operator.md, deploy, "A stack it
 /// creates"): the key, the two members of the file, `HostName` and `CaPublicKey`, then the image,

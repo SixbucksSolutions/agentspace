@@ -70,6 +70,8 @@ REASONS = ("no_capacity", "unsupported_platform", "unsupported_size", "unsupport
 LIMIT = float(os.environ.get("FIRST_SETUP_LIMIT") or 1800)
 PAUSE = float(os.environ.get("FIRST_SETUP_PAUSE") or 1)
 
+# The parts of a set-up that a Windows host alone has. Its parts run side by side.
+WINDOWS_PARTS = {"powershell-7", "git", "uv", "claude-code", "node", "gh", "cloudwatch", "tools"}
 STEPS = ["deploy_s", "start_s", "boot_disk_s", "sync_s", "bootstrap_s", "gpu_s", "resync_s", "record_s", "place_s",
          "run_s"]
 COLUMNS = ["pair", "system", "arm", "project", "first_of_pair", "started", "ready_s", *STEPS, "volume_iops",
@@ -269,10 +271,12 @@ def read_log(path):
 def step_times(lines):
     """Each step's seconds, from the line before it, in whole seconds as the log has them.
 
-    A Linux host's full run writes `setup` lines where it wrote `sync`, `bootstrap` and `resync` ones before v1.19, and
-    where a Windows host's still does (#0647). Its part `patch` ends sync_s, its part `bootstrap` ends bootstrap_s, and
-    `setup done` ends resync_s. A part written twice, as after a lost connection, counts where it was last done. Such a
-    host has no GPU step."""
+    From v1.19 a full run writes `setup` lines where it wrote `sync`, `bootstrap` and `resync` ones before (#0647,
+    #0652). A part written twice, as after a lost connection, counts where it was last done.
+    - A Linux host's parts come one after another: `patch` ends sync_s, `bootstrap` ends bootstrap_s, and `setup done`
+      ends resync_s.
+    - A Windows host's overlap, so its log cannot tell the three apart, and sync_s, bootstrap_s and resync_s are empty.
+      Its gpu_s, or its record_s when it has no GPU, counts from `setup done`."""
     first, part = {}, {}
     for at, step, outcome, fields in lines:
         first.setdefault((step, outcome), at)
@@ -290,13 +294,19 @@ def step_times(lines):
     boot = at("boot-disk", "raised", "failed")
     synced, strapped = at("sync", "done"), at("bootstrap", "done")
     gpu, resynced = at("gpu", "done", "failed"), at("resync", "done", "failed")
+    # What the GPU step, and the record's, come after.
+    before_gpu, before_record = strapped, resynced
     if at("setup", "begun"):
-        synced, strapped, resynced = part.get("patch"), part.get("bootstrap"), at("setup", "done")
+        before_gpu = at("setup", "done")
+        before_record = gpu or before_gpu
+        synced, strapped, resynced = part.get("patch"), part.get("bootstrap"), before_gpu
+        if WINDOWS_PARTS & part.keys():
+            synced = strapped = resynced = None
     recorded, placed = at("record", "done"), at("place", "done")
     return {"deploy_s": took(begun, deployed), "start_s": took(deployed, started), "boot_disk_s": took(started, boot),
             "sync_s": took(boot or started, synced), "bootstrap_s": took(synced, strapped),
-            "gpu_s": took(strapped, gpu) if at("gpu", "begun") else "none",
-            "resync_s": took(gpu or strapped, resynced), "record_s": took(resynced, recorded),
+            "gpu_s": took(before_gpu, gpu) if at("gpu", "begun") else "none",
+            "resync_s": took(gpu or strapped, resynced), "record_s": took(before_record, recorded),
             "place_s": took(recorded, placed), "run_s": took(begun, at("run", "done"))}
 
 

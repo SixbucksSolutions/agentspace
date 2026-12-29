@@ -360,17 +360,24 @@ try {
     $problems = @(Get-WtOwnReach -Ast (Get-WtGhAst) -Function $gitHelperFunction)
     Assert-WtEqual ($problems -join '; ') '' 'What the step reaches by itself'
   }
-  Test-WtCase 'Call [W-ORDER]: install.ps1 calls each step once, the folder first, both before the sshd step (I1, I2)' {
+  Test-WtCase 'Call [W-ORDER]: install.ps1 calls each step once, the folder''s in -Only host before the sshd step, and the helper''s in -Only tools, which setup.ps1 starts once -Only host has ended (I1, I2)' {
     $ast = Get-WtGhAst
     $folderAt = (Get-WtGhCall -Ast $ast -Function $ghFolderFunction).Extent.StartOffset
-    # Two calls of the helper's step: -Only tools', which ends before the others begin, and the whole install's (#0649).
     $helperCalls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq $gitHelperStep }, $true) | Sort-Object { $_.Extent.StartOffset })
-    Assert-WtEqual $helperCalls.Count 2 'Calls of the helper''s step in install.ps1'
-    $helperAt = $helperCalls[1].Extent.StartOffset
+    Assert-WtEqual $helperCalls.Count 1 'Calls of the helper''s step in install.ps1'
+    $tools = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Clauses[0].Item1.Extent.Text -ceq '$only -eq ''tools''' })
+    Assert-WtEqual $tools.Count 1 'The statements of install.ps1 that are -Only tools'
+    $inTools = { param($At) $At -gt $tools[0].Extent.StartOffset -and $At -lt $tools[0].Extent.EndOffset }
+    Assert-Wt (& $inTools $helperCalls[0].Extent.StartOffset) 'The helper''s step MUST be in -Only tools'
+    Assert-Wt ($tools[0].Clauses[0].Item2.Statements[-1].Extent.Text -ceq 'exit 0') '-Only tools MUST end there'
     $sshd = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Install-AgentspaceSshdConfig' }, $true) | Where-Object { $_.Extent.Text.Contains('$hostSshdConfig') })
     Assert-Wt ($sshd.Count -eq 1) 'install.ps1 MUST call the sshd step on the host''s file exactly once'
-    Assert-Wt ($folderAt -lt $helperAt) 'The folder''s step MUST come before the helper''s'
-    Assert-Wt ($helperAt -lt $sshd[0].Extent.StartOffset) 'Both steps MUST come before the sshd step'
+    Assert-Wt ($folderAt -gt $tools[0].Extent.EndOffset) 'The folder''s step MUST be in -Only host'
+    Assert-Wt ($folderAt -lt $sshd[0].Extent.StartOffset) 'The folder''s step MUST come before the sshd step'
+    $errors = $null
+    $setup = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $resolvedDir 'setup.ps1'), [ref]$null, [ref]$errors)
+    $rows = @($setup.FindAll({ param($n) $n -is [System.Management.Automation.Language.HashtableAst] -and $n.Extent.Text.Contains('Name = ''tools''') }, $true) | ForEach-Object { $_.SafeGetValue() } | Where-Object { $_.Name -ceq 'tools' })
+    Assert-Wt ($rows.Count -eq 1 -and $rows[0].Arguments -ceq '-Only tools' -and $rows[0].After -ccontains 'install') 'setup.ps1 MUST start -Only tools once -Only host has ended'
   }
   Test-WtCase 'Call [W-PATHS]: install.ps1 gives the helper''s step Git''s and gh''s places on a host (I2)' {
     $ast = Get-WtGhAst
@@ -649,14 +656,15 @@ try {
   }
 
   # --- The install's warnings file (D138 S1, as on Linux) ----------------------------------------------
-  # The script's own top-level statements that name $installWarnings, run with a throwaway folder in place
-  # of $agentspaceDir, then its own two writers of stderr lines.
+  # The script's own top-level statement that names $installWarnings, run with a throwaway folder in place
+  # of $agentspaceDir, then its own two writers of stderr lines. setup.ps1 empties the file, which
+  # test-agentspace-setup.ps1 shows.
   $runWarnings = {
     param($Dir)
     $ast = Get-WtGhAst
     $statements = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Extent.Text.Contains('$installWarnings') } | ForEach-Object { $_.Extent.Text })
-    Assert-WtEqual $statements.Count 2 'The top-level statements that name $installWarnings'
-    Assert-WtEqual $statements[0] '$installWarnings = Join-Path $agentspaceDir ''install-warnings''' 'The first of them'
+    Assert-WtEqual $statements.Count 1 'The top-level statements that name $installWarnings: no part MAY empty the file, since the parts beside it write there too'
+    Assert-WtEqual $statements[0] '$installWarnings = Join-Path $agentspaceDir ''install-warnings''' 'The one statement'
     $lines = $statements + @(
       'Write-AgentspaceWarning "install.ps1: warning: one; the next sync tries again"'
       'Write-AgentspaceError "install.ps1: a failure that is no warning"'
@@ -666,12 +674,12 @@ try {
     Assert-WtEqual $r.ExitCode 0 'The exit code'
     Assert-WtEqual (@(Get-WtLines -Text $r.Stderr) -join '|') 'install.ps1: warning: one; the next sync tries again|install.ps1: a failure that is no warning|install.ps1: warning: two' 'Stderr'
   }
-  Test-WtCase 'Warnings [W-WARNFILE]: The file holds this run''s warning lines alone, in order' {
+  Test-WtCase 'Warnings [W-WARNFILE]: A part adds its warning lines alone to the file, in order, after those of the parts beside it' {
     $dir = New-WtCase -TestHome $testHome
     $file = Join-Path $dir 'install-warnings'
-    Write-WtText -TestHome $testHome -Path $file -Text "install.ps1: warning: of an earlier run`n"
+    Write-WtText -TestHome $testHome -Path $file -Text "install.ps1: warning: of another part`n"
     & $runWarnings $dir
-    Assert-WtEqual ([IO.File]::ReadAllText($file)) "install.ps1: warning: one; the next sync tries again`ninstall.ps1: warning: two`n" 'The warnings file'
+    Assert-WtEqual ([IO.File]::ReadAllText($file)) "install.ps1: warning: of another part`ninstall.ps1: warning: one; the next sync tries again`ninstall.ps1: warning: two`n" 'The warnings file'
   }
   Test-WtCase 'Warnings [W-WARNBLOCKED]: A file that cannot be written changes nothing else' {
     $dir = New-WtCase -TestHome $testHome

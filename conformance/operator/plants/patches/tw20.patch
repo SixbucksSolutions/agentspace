@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
-index 1dfe174..c7a3dce 100644
 --- a/crates/agentspace-sync/src/setup.rs
 +++ b/crates/agentspace-sync/src/setup.rs
-@@ -284,7 +284,7 @@ impl Run {
- 
- /// The cause that a failure at the step `step` leaves for a lease that waits.
- fn cause_at(step: &str) -> SetupCause {
--    if step == BOOTSTRAP_STEP {
-+    if step.is_empty() {
+@@ -534,7 +534,7 @@
+ fn cause_at(row: &HostSetup, steps: &[&str]) -> SetupCause {
+     let is_bootstraps =
+         |step: &&str| row.bootstrap_steps.contains(step) && !SYNC_CAUSES.contains(step);
+-    if steps.iter().all(is_bootstraps) {
++    if steps.iter().all(is_bootstraps) && steps.is_empty() {
          SetupCause::Bootstrap
      } else {
          SetupCause::Sync

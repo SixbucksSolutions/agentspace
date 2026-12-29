@@ -19,7 +19,7 @@ use common::*;
 
 use agentspace_box::AlwaysStart;
 use agentspace_operator_api::{
-    Bootstrap, CallerFailure, Failure as SeamFailure, HostPlatform, PatchMessages, SyncPlan,
+    CallerFailure, Failure as SeamFailure, HostPlatform, HostSetup, PatchMessages, SyncPlan,
 };
 use agentspace_platforms::{LINUX_AMD64, LINUX_ARM64};
 
@@ -70,7 +70,7 @@ impl HostPlatform for PowerShell {
     fn remote_command(&self, script: &str) -> Result<String, SeamFailure> {
         Ok(script.to_string())
     }
-    fn bootstrap(&self) -> Result<Bootstrap, SeamFailure> {
+    fn host_setup(&self, _: &str) -> Result<HostSetup, SeamFailure> {
         Err(PowerShell::failure())
     }
     fn sync_plan(&self) -> Result<SyncPlan, SeamFailure> {

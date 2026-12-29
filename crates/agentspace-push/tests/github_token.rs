@@ -15,7 +15,7 @@
 
 mod common;
 use agentspace_operator_api::{
-    Bootstrap, CallerFailure, Context, Failure, HostPlatform, Mode, PatchMessages, SyncPlan,
+    CallerFailure, Context, Failure, HostPlatform, HostSetup, Mode, PatchMessages, SyncPlan,
 };
 use agentspace_push::{
     COULD_NOT_READ, COULD_NOT_SEND, FileRead, Files, GITHUB_TOKEN_NOT_SENDABLE, GithubSeam,
@@ -239,8 +239,8 @@ impl HostPlatform for NoScript {
     fn remote_command(&self, script: &str) -> Result<String, Failure> {
         self.0.remote_command(script)
     }
-    fn bootstrap(&self) -> Result<Bootstrap, Failure> {
-        self.0.bootstrap()
+    fn host_setup(&self, stamp: &str) -> Result<HostSetup, Failure> {
+        self.0.host_setup(stamp)
     }
     fn sync_plan(&self) -> Result<SyncPlan, Failure> {
         self.0.sync_plan()

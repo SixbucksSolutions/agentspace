@@ -11,8 +11,8 @@ use agentspace_box::Clock;
 use agentspace_ca::CaEnv;
 use agentspace_hosts::HostKey;
 use agentspace_operator_api::{
-    Aws, AwsError, Bootstrap, Call, CallerFailure, CallerLine, Context, DiskStep, Failure,
-    HostPlatform, Mode, Output, PatchMessages, Remote, Say, SyncPlan,
+    Aws, AwsError, Call, CallerFailure, CallerLine, Context, DiskStep, Failure, HostPlatform,
+    HostSetup, Mode, Output, PatchMessages, Remote, Say, SyncPlan,
 };
 use serde_json::Value;
 
@@ -180,9 +180,7 @@ impl Clock for FakeClock {
     }
 }
 
-/// ssh and scp that record their arguments and exit as scripted. A download that exits 0
-/// (`<alias>:<path>` then a local path, as a resync's read-back of the host's install warnings
-/// makes; D138 S1) leaves the local file, empty, as a real scp of an empty file would.
+/// ssh and scp that exit as scripted, each ssh's arguments recorded.
 pub(crate) struct FakeRemote {
     pub(crate) calls: RefCell<Vec<(Vec<String>, Option<String>)>>,
     pub(crate) exit: i32,
@@ -208,15 +206,7 @@ impl Remote for FakeRemote {
         ));
         Ok(self.first.borrow_mut().pop_front().unwrap_or(self.exit))
     }
-    fn scp(&self, args: &[&str]) -> Result<i32, Failure> {
-        if let [.., from, to] = args
-            && self.exit == 0
-            && from.contains(':')
-            && !std::path::Path::new(from).is_absolute()
-            && std::path::Path::new(to).is_absolute()
-        {
-            let _ = std::fs::write(to, b"");
-        }
+    fn scp(&self, _: &[&str]) -> Result<i32, Failure> {
         Ok(self.exit)
     }
 }
@@ -291,7 +281,7 @@ impl HostPlatform for StandinSeam {
     fn remote_command(&self, script: &str) -> Result<String, Failure> {
         Ok(format!("remote-form[{script}]"))
     }
-    fn bootstrap(&self) -> Result<Bootstrap, Failure> {
+    fn host_setup(&self, _: &str) -> Result<HostSetup, Failure> {
         Err(unused())
     }
     fn sync_plan(&self) -> Result<SyncPlan, Failure> {

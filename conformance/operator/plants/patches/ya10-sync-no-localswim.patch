@@ -1,0 +1,11 @@
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -901,7 +901,7 @@
+             sent: None,
+             tools: tools.clone(),
+         };
+-        if on.what == What::Bootstrap {
++        if on.what != What::SetUp {
+             return Ok(localswim);
+         }
+         let cli = match on.builds.clis.get(target.file_name) {

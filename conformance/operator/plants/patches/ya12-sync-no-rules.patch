@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-platforms/src/lib.rs b/crates/agentspace-platforms/src/lib.rs
+--- a/crates/agentspace-platforms/src/lib.rs
++++ b/crates/agentspace-platforms/src/lib.rs
+@@ -124,7 +124,7 @@
+ 
+ /// The steps of a provisioning run, of `sync` and of `bootstrap` by hand, by the names `setup.sh` has for them.
+ const SETUP_STEPS: &[&str] = &["install", "patch", "bootstrap", "swap", "rules"];
+-const SYNC_STEPS: &[&str] = &["install", "patch", "swap", "rules"];
++const SYNC_STEPS: &[&str] = &["install", "patch", "swap"];
+ const BOOTSTRAP_STEPS: &[&str] = &["bootstrap"];
+ 
+ /// Where the sync row's files are in the archive, which is where `setup.sh` looks for them.

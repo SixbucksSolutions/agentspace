@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -1000,7 +1000,7 @@
+                     return Err(step_failed(BUILD_FAILED));
+                 }
+                 read(&out)
+-                    .and_then(|built| archive::gzip(&built))
++                    .and_then(|built| Ok::<Vec<u8>, Failure>(built))
+                     .map(Arc::new)
+             }
+         }

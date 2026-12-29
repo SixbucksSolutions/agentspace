@@ -1,0 +1,11 @@
+--- a/box/windows/agentspace-patch.ps1
++++ b/box/windows/agentspace-patch.ps1
+@@ -191,7 +191,7 @@
+             if ([int]$install.ResultCode -ge 4) { $failed = 'the install ended with result code ' + [int]$install.ResultCode }
+         }
+         $isBusy = @($codes | Where-Object { $busyCodes -contains $_ }).Count -gt 0
+-        if ($isBusy -and $watch.Elapsed.TotalSeconds -lt $busyLimitSeconds) {
++        if ($isBusy) {
+             Write-AgentspaceLog $logPath 'Windows is installing updates by itself; this run waits for that and searches again'
+             $since = $watch.Elapsed.TotalSeconds
+             do { Start-Sleep -Seconds $busyPauseSeconds } while ($installer.IsBusy -and $watch.Elapsed.TotalSeconds -lt $busyLimitSeconds)

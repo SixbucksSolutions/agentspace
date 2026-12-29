@@ -1,0 +1,13 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -624,8 +624,7 @@
+         }
+         if (@($steps | Where-Object { @('waiting', 'running') -contains $_.State }).Count -eq 0) { break }
+         if ($Watch.Elapsed.TotalSeconds -ge $workLimitSeconds) {
+-            Stop-AgentspaceAtLimit
+-            return
++            throw 'the set-up did not end within its limit'
+         }
+         Start-Sleep -Milliseconds 100
+     }

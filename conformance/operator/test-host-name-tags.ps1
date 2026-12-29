@@ -84,7 +84,7 @@ function Set-HnScenario($H, $S, [string]$Platform = 'linux/arm64', [switch]$Exis
   $aws = Get-HpHostAws -Project 'agentspace' -Id $hostId -Exists:$Exists
   $aws['cloudformation describe-stacks'] = if ($Exists) { @((New-HpStack $stack 'UPDATE_COMPLETE' $hostId $type)) } else { @((New-HpNoStack $stack), (New-HpStack $stack 'CREATE_COMPLETE' $hostId $type)) }
   if ($Naming.Count -gt 0) { $aws['ec2 create-tags'] = $Naming }
-  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)); locks = @{ leases = (Join-Path $H.StateDir 'leases.lock') } }
+  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @(); locks = @{ leases = (Join-Path $H.StateDir 'leases.lock') } }
 }
 # A home whose registry holds swimcoach's record and the one given, with the project list given, or none for $List empty, and what a sync copies,
 # so that nothing is said on stderr but what a case looks for.

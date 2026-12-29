@@ -32,7 +32,7 @@ Invoke-HpInHome -Name "${sec}: a provisioning run starts its own stopped host un
   $aws = Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists
   $aws['ec2 describe-instances'] = @((New-HpDescribe 'stopped'), (New-HpDescribe 'running'))
   Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @(New-HpRecord 'agentspace' 'ready' $script:HpHostId))
-  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)) }
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @() }
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
   $calls = @(Get-HpCalls $s)
   $log = Read-HpLog $h 'agentspace'

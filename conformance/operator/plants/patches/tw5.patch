@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
-index 621f40f1..51f07e53 100644
 --- a/crates/agentspace-sync/src/setup.rs
 +++ b/crates/agentspace-sync/src/setup.rs
-@@ -277,7 +277,7 @@
+@@ -477,7 +477,7 @@
      fn take(&mut self, raw: &[u8]) -> Option<Line> {
          let line = parse(raw.strip_prefix(PREFIX)?);
          if let Some(Line::Begun(number)) = &line {
@@ -10,4 +9,4 @@ index 621f40f1..51f07e53 100644
 +            if self.number.is_none() {
                  self.number = Some(number.clone());
                  self.read = 0;
-                 self.patch_failed = false;
+                 self.open.clear();

@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/archive.rs b/crates/agentspace-sync/src/archive.rs
+--- a/crates/agentspace-sync/src/archive.rs
++++ b/crates/agentspace-sync/src/archive.rs
+@@ -58,7 +58,7 @@
+     let in_folder = |name: &str, bytes| entry(&format!("{}{name}", setup.files_folder), bytes);
+     entries.extend(rows.files.iter().map(|(name, b)| in_folder(name, *b)));
+     entries.push(in_folder("agentspace_ca.pub", ca_line));
+-    entries.extend(claude_md.map(|bytes| entry("CLAUDE.md", bytes)));
++    entries.extend(claude_md.filter(|_| !setup.files_folder.is_empty()).map(|bytes| entry("CLAUDE.md", bytes)));
+ 
+     let manifest = manifest(&entries)?;
+     let mut tar = Vec::new();

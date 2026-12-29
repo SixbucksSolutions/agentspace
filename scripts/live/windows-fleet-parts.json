@@ -183,7 +183,7 @@
     "conformance/operator/test-unmet-start-paths.ps1": 113,
     "conformance/operator/test-unmet-status-going-away.ps1": 19,
     "conformance/operator/test-unmet-status-leases.ps1": 72,
-    "conformance/operator/test-unmet-sync-patch-wait.ps1": 453,
+    "conformance/operator/test-unmet-sync-patch-wait.ps1": 20,
     "conformance/operator/test-unmet-usage-help.ps1": 4,
     "conformance/operator/test-unmet-windows-deploy-sync.ps1": 154,
     "conformance/operator/test-unmet-windows-guard.ps1": 9,
@@ -207,13 +207,6 @@
       "seconds": [108, 79, 88, 84, 95, 92],
       "whole": 158,
       "names": "[\"']((?:\\$r\\d|deploy)[\\w-]*\\.[A-Z])[\"']"
-    },
-    "conformance/operator/test-unmet-sync-patch-wait.ps1": {
-      "flag": "-Case",
-      "parts": ["[a-e]*", "f*", "[i-o]*", "p*", "[q-s]*"],
-      "seconds": [105, 114, 59, 96, 89],
-      "whole": 39,
-      "on_request": ["deadline", "deadline-provision"]
     }
   }
 }

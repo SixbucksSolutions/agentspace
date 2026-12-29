@@ -1,0 +1,11 @@
+--- a/box/windows/agentspace-patch.ps1
++++ b/box/windows/agentspace-patch.ps1
+@@ -131,7 +131,7 @@
+ $lastRebootPath = Join-Path $stateDir 'last-patch-reboot'
+ # What Windows Update answers while another install is under way: WU_E_INSTALL_NOT_ALLOWED (0x80240016) and
+ # WU_E_OPERATIONINPROGRESS (0x80240009). Then how long a run goes on trying, and how long it waits between two looks.
+-$busyCodes = @(-2145124330, -2145124343)
++$busyCodes = @()
+ $busyLimitSeconds = 600
+ $busyPauseSeconds = 5
+ 

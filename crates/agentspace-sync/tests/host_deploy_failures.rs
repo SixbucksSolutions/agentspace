@@ -555,14 +555,14 @@ fn a_stack_with_no_instance_id_output_fails_and_leaves_the_record_with_none() {
 fn a_failed_sync_fails_deploy_with_the_syncs_message() {
     let rig = host_rig(true);
     rig.stack_status("CREATE_COMPLETE");
-    rig.rule("ssh", 1, "", 1, "", "");
+    rig.rule("ssh", 0, SETUP, 1, &setup_failed("install", "it broke"), "");
     rig.run(|rig| {
         let say = rig.say();
         let f = rig.failure(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         rig.same(
             "The failure message",
             &f.message,
-            "agentspace: Removing the old staging folder on the instance failed.",
+            &sync_message("install", "it broke"),
         );
         rig.check(
             rig.command_folders().is_empty(),

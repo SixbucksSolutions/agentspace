@@ -319,7 +319,7 @@ if (Get-Selected 'A-next-zone') {
       'cloudformation delete-stack' = @((New-HpStep ''))
       'cloudformation wait' = @((New-HpStep ''))
     }
-    Set-NcScenario $h $s $aws @((Get-HpBootstrapRule))
+    Set-NcScenario $h $s $aws @()
     $r = Invoke-NcProvision $h $s
     $calls = @(Get-HpCalls $s)
     $log = Read-HpLog $h 'agentspace'
@@ -385,7 +385,7 @@ if (Get-Selected 'A-shared-kept') {
       'cloudformation delete-stack' = @((New-HpStep ''))
       'cloudformation wait' = @((New-HpStep ''))
     }
-    Set-NcScenario $h $s $aws @((Get-HpBootstrapRule))
+    Set-NcScenario $h $s $aws @()
     $r = Invoke-NcProvision $h $s
     $calls = @(Get-HpCalls $s)
     $log = Read-HpLog $h 'agentspace'
@@ -530,7 +530,7 @@ if (Get-Selected 'E-no-network') {
       'cloudformation delete-stack' = @((New-HpStep ''))
       'cloudformation wait' = @((New-HpStep ''))
     }
-    Set-NcScenario $h $s $aws @((Get-HpBootstrapRule))
+    Set-NcScenario $h $s $aws @()
     $t0 = [DateTime]::UtcNow
     $r = Invoke-NcProvision $h $s
     $t1 = [DateTime]::UtcNow
@@ -835,7 +835,7 @@ function Initialize-NcQuick($P, $H, $S) {
   Initialize-Nc $H -State 'ready' -Leases @((New-NcLease)) -NoNetwork
   New-HpClaudeMd $H
   New-HpFakeLocalswim -H $H | Out-Null
-  Set-NcScenario $H $S (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists) @((Get-HpBootstrapRule))
+  Set-NcScenario $H $S (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists) @()
   $r = Invoke-NcProvision $H $S
   $text = if (Test-Path -LiteralPath (Get-HpHostsFile $H)) { [IO.File]::ReadAllText((Get-HpHostsFile $H)) } else { '' }
   if ($r.TimedOut -or $r.ExitCode -ne 0 -or $text -cnotmatch '"full_run_at":"[^"]*","fingerprint":\{') { $P.Add('The first run, a full run, did not leave what a quick start needs') }
@@ -844,7 +844,7 @@ function Set-NcQuickScenario($H, $S, [string]$Refusal) {
   $aws = Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists
   $aws['ec2 describe-instances'] = @((New-NcInstances @('us-east-2c') 'stopped' $typeM))
   $aws['ec2 start-instances'] = @((New-HpStep '' $Refusal 254))
-  Set-NcScenario $H $S $aws @((Get-HpBootstrapRule))
+  Set-NcScenario $H $S $aws @()
 }
 if (Get-Selected 'I-quick') {
   Invoke-HpInHome -Name "I: ${sec}: a quick start that AWS has no capacity for" -Body {

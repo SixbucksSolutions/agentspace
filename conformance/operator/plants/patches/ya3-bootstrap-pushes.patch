@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -340,7 +340,7 @@
+ /// The token push, once for each run of the host's script. It needs nothing that the bootstrap brings, so it
+ /// is made beside it, as soon as the patch run is over and no restart is due. `bootstrap` pushes none.
+ fn push(on: &On<'_>, run: &mut Run) {
+-    if on.what != What::Bootstrap && !std::mem::replace(&mut run.pushed, true) {
++    if !std::mem::replace(&mut run.pushed, true) {
+         let alias = on.key.operator_alias();
+         (on.seams.push)(on.ctx, on.say, on.id, &alias, &on.key.host_name());
+     }

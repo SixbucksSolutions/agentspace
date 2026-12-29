@@ -1,0 +1,11 @@
+--- a/crates/agentspace-sync/src/setup.rs
++++ b/crates/agentspace-sync/src/setup.rs
+@@ -83,7 +83,7 @@
+ /// How long the run tries to hear from a host again.
+ const AWAY_LIMIT: Duration = Duration::from_secs(10 * 60);
+ /// The connection that is the last of a `sync` or a `bootstrap` when none has given a line.
+-const UNHEARD_LIMIT: u32 = 2;
++const UNHEARD_LIMIT: u32 = 1000;
+ /// The pause before a new try.
+ const PAUSE: Duration = Duration::from_secs(5);
+ /// How often a localswim connection that was lost is made again.

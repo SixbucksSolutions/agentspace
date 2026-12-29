@@ -3133,7 +3133,7 @@ class SwapBeforeBootstrap(SwapBase):
 
     def test_the_marker_lets_the_next_run_make_it(self):
         # (plants ds04-wait-removed, ds07-wait-stdout) The run before the bootstrap warns; the one
-        # after it makes the file, as provision's resync does (D132).
+        # after it makes the file, as the set-up's step `swap` does (D132).
         self.no_marker()
         first_out, first_err = self.step()
         self.put_marker()
@@ -3332,7 +3332,7 @@ class SwapScript(unittest.TestCase):
 
 # The warnings file (D138 S1, "Ruled a third time for #0350"; pins P1 to P3 of E1.2-T03-S01): each
 # install.sh: warning: line is also appended to a file on the host, emptied as the run's first act,
-# which a provisioning run's resync copies back. Written from the ruling and the pins, never from
+# which box/setup.sh sends to the laptop. Written from the ruling and the pins, never from
 # the script's code. Each case's tag names the plants of docs/conformance.md that MUST fail it.
 
 

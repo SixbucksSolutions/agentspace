@@ -1,0 +1,12 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -650,7 +650,7 @@
+     $prints = @($left | Select-Object -Skip 1)
+     $whole = $true
+     try { $whole = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($eventsPath)) -cmatch '(?m)^(finished|failed) [^\n]*\n\z' } catch { }
+-    if (-not $whole) { $prints += [IO.Directory]::GetFiles($stateFolder, 'print-*') }
++    if ($true) { $prints += [IO.Directory]::GetFiles($stateFolder, 'print-*') }
+     $waited = [System.Diagnostics.Stopwatch]::StartNew()
+     foreach ($path in $prints) {
+         while ($waited.Elapsed.TotalSeconds -lt 300 -and (Test-AgentspaceHeld $path ([IO.FileShare]::None))) { Start-Sleep -Milliseconds 200 }

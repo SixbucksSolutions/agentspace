@@ -73,7 +73,7 @@ function Initialize-SeedHome($H, $S) {
   Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @($rec))
   Set-HpLeases $H (Get-SeedLeaseRecords)
   $aws = Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists
-  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)) }
+  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @() }
 }
 # The names in agentspace.d that are neither a stable alias nor a lease alias a case expects nor the host's operator alias.
 function Get-OtherNameProblems($H, [string[]]$LeaseAliases) {

@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-windows/src/lib.rs b/crates/agentspace-windows/src/lib.rs
+--- a/crates/agentspace-windows/src/lib.rs
++++ b/crates/agentspace-windows/src/lib.rs
+@@ -69,6 +69,7 @@
+ 
+ /// `bootstrap`'s, by hand.
+ const BOOTSTRAP_STEPS: &[&str] = &[
++    "rules",
+     "powershell-7",
+     "git",
+     "uv",

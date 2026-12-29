@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-sync/src/bootstrap.rs b/crates/agentspace-sync/src/bootstrap.rs
+--- a/crates/agentspace-sync/src/bootstrap.rs
++++ b/crates/agentspace-sync/src/bootstrap.rs
+@@ -49,7 +49,6 @@
+         seams,
+         &builds,
+     )?;
+-    say.progress(&format!("Bootstrapped: {id}"), None);
+     Ok(())
+ }
+ 
