@@ -942,7 +942,7 @@ function Set-DesktopSize($Wanted) {
         $listed = @(Get-DesktopScreenSizes $screen.Name)
         $takes = @($(if ($null -eq $takes) { $listed } else { $takes }) | Where-Object { $listed -ccontains $_ -and (Test-DesktopSizeRule (ConvertTo-DesktopSize $_)) })
     }
-    if ($null -ne $takes -and $takes -cnotcontains $Wanted.Text) { return 'the NVIDIA device''s screen does not take it. It takes ' + ($takes -join ', ') }
+    if ($null -ne $takes -and $takes -cnotcontains $Wanted.Text) { return 'the NVIDIA device''s screen does not take it. It takes ' + $(if ($takes.Count -gt 0) { $takes -join ', ' } else { 'no size that is allowed' }) }
 
     $textBefore = Read-DesktopKeptSize
     $layoutBefore = Read-DesktopDcvLayout
@@ -969,16 +969,18 @@ function Set-DesktopSize($Wanted) {
         if ($why -ceq '') { $why = 'the screen did not keep it' }
     } catch { $why = 'this failed with ' + (Format-DesktopError $_) }
 
-    $back = $false
+    # Each on its own, so that one that fails keeps no other from being put back.
+    $lost = $false
+    try { [void](Write-DesktopKeptSize $textBefore) } catch { $lost = $true }
+    try { if ($null -ne $layoutBefore -and (Read-DesktopDcvLayout) -cne $layoutBefore) { [void](Write-DesktopDcvLayout $layoutBefore) } } catch { $lost = $true }
+    $asBefore = Format-DesktopScreens $before
     try {
-        [void](Write-DesktopKeptSize $textBefore)
-        if ($null -ne $layoutBefore -and (Read-DesktopDcvLayout) -cne $layoutBefore) { [void](Write-DesktopDcvLayout $layoutBefore) }
-        $asBefore = Format-DesktopScreens $before
         if ((Format-DesktopScreens @(Get-DesktopRightScreens)) -cne $asBefore) {
             foreach ($screen in $before) { [void](Set-DesktopScreenSize $screen.Name $screen.Width $screen.Height (Get-DesktopScreenKind $screen)) }
         }
         $back = Wait-DesktopGoodLooks { (Format-DesktopScreens @(Get-DesktopRightScreens)) -ceq $asBefore }
     } catch { $back = $false }
+    if ($lost) { return $why + '. The size that is kept, or DCV''s setting, could not be put back as it was, so a size MUST be set again' }
     if ($back) { return $why + '. Everything is as it was before' }
     return $why + '. The desktop could not be put back as it was, so this host MUST be restarted to put it right'
 }
@@ -1000,7 +1002,7 @@ function Invoke-DesktopSize([string]$Asked) {
         [Console]::Out.Write($Asked + "`n")
         return 0
     } catch {
-        Write-DesktopSizeError ('The size could not be read or set: ' + (Format-DesktopError $_) + '.')
+        Write-DesktopSizeError ('The size could not be read or set: ' + (Format-DesktopError $_) + '. Nothing was changed.')
         return 1
     }
 }
@@ -1124,8 +1126,13 @@ try {
     if (-not (Test-DesktopSignedIn) -and (Get-DesktopScreenNote).State -cne 'none') { Write-DesktopLine ('The desktop is set up, and a restart is needed: agent was signed out.' + $also); exit 3010 }
     if (-not (Test-DesktopSignedIn)) { Write-DesktopLine ('The desktop was set up before this boot, and nobody was signed in within 5 minutes of it.' + $also); exit 1 }
     # A driver installed since the sign-in is seen by the next sign-in's step. A step that saw it work and could not
-    # set the screen would do no better after a restart, and neither would a kept size that cannot be read.
-    if ((Get-DesktopScreenNote).State -cne 'wrong' -and $null -eq (Get-DesktopKeptSize).Fault) { Write-DesktopLine ('The desktop is set up, and a restart is needed: ' + ($faults -join '; ') + '.' + $also); exit 3010 }
+    # set the screen would do no better after a restart, but for a size that a project chose: while DCV does not run, the
+    # NVIDIA device's screen may not take it, and only an answer of 3010 lets the run go on to DCV's own install, which
+    # mends DCV before the restart. A file that holds no size is all that is wrong when the note is right, and stays so.
+    $note = Get-DesktopScreenNote
+    $kept = Get-DesktopKeptSize
+    $again = $note.State -cne 'wrong' -or ($kept.Text -cne $defaultSize -and (Test-DesktopSizeFaultAlone $note.Words))
+    if ($again -and -not ($note.State -ceq 'right' -and $null -ne $kept.Fault)) { Write-DesktopLine ('The desktop is set up, and a restart is needed: ' + ($faults -join '; ') + '.' + $also); exit 3010 }
     Write-DesktopLine ('The desktop is set up and does not work: ' + ($faults -join '; ') + '.' + $also)
     exit 1
 } catch {

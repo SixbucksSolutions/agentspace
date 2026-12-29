@@ -1209,8 +1209,8 @@ agentspace-desktop -- pwsh -NoProfile -File build-and-check.ps1 > build.log 2>&1
     at 1920x1080**, so a project's own set-up SHOULD run the command.
   - **It SHOULD be set before the work starts, and not while pictures are taken.** A program that runs already may
     have to be told of the new size by itself, or started again.
-  - **When `agentspace-desktop size` alone is exit 1, the desktop has another size than the one that was asked for**, and a
-    person's connected viewer can be why. **No viewer has been tried with a chosen size.** At 1920x1080 the desktop kept its
+  - **When `agentspace-desktop size` alone prints a size and is exit 1, the desktop has another size than the one that was
+    asked for**, and a person's connected viewer can be why. The line on stderr says what else is wrong. **No viewer has been tried with a chosen size.** At 1920x1080 the desktop kept its
     size while a viewer opened, was open and closed (2026-12-26). Whether a resized viewer window or a second screen
     changes it has not been tried, so the viewer's window and its display settings SHOULD be left alone during a run
     that compares pictures.

@@ -110,11 +110,12 @@ function Set-DesktopScreenSize([string]$Name, [int]$Width, [int]$Height, [string
 # The kept size's file, and DCV's setting. A $null that goes into a [string] is empty, so an empty text deletes.
 function Read-DesktopKeptSize { return (Read-WtState).keptSize }
 function Write-DesktopKeptSize([string]$Text) {
+  if ((Read-WtState).keptFailsOn -ceq $Text) { throw 'The file is in use' }
   if ([string]::IsNullOrEmpty($Text)) { Add-WtLog 'set kept gone'; Edit-WtState 'keptSize' $null; return }
   Add-WtLog ('set kept ' + $Text.Replace("`n", '\n')); Edit-WtState 'keptSize' $Text
 }
 function Read-DesktopDcvLayout { return (Read-WtState).dcvLayout }
-function Write-DesktopDcvLayout([string]$Text) { Add-WtLog "set layout $Text"; Edit-WtState 'dcvLayout' $Text }
+function Write-DesktopDcvLayout([string]$Text) { if ((Read-WtState).layoutFailsOn -ceq $Text) { throw 'The setting was refused' }; Add-WtLog "set layout $Text"; Edit-WtState 'dcvLayout' $Text }
 function Enter-DesktopSizeTurn { if ((Read-WtState).turnBusy) { Add-WtLog 'turn refused'; return $false }; Add-WtLog 'turn taken'; return $true }
 function Exit-DesktopSizeTurn { Add-WtLog 'turn back' }
 function Disable-DesktopScreen([string]$Name, [string]$Keep) {
@@ -186,7 +187,7 @@ function New-WtSetup {
     registry = $registry; notes = @{ Screen = ('{0} right 1920 by 1080' -f ((Get-WtUnixNow) - 500)) }; uptime = 600; signedIn = $true; signedInFrom = 0; wrong = @(); stuck = ''
     screens = @(New-WtScreen 'L4'); offers = $true; offersFrom = 0; offCode = 0; comesBack = $false; gone = @(); arrivals = @(); adapterStays = $false
     listFrom = 0; sizeSlips = $false; sizeBack = @(); saverFails = 0
-    keptSize = $null; keptArrivals = @(); dcvLayout = $null; screenSizes = @{}; notSet = @(); setsAs = @{}; breaksAt = ''; broken = $false; turnBusy = $false
+    keptSize = $null; keptArrivals = @(); dcvLayout = $null; screenSizes = @{}; notSet = @(); setsAs = @{}; breaksAt = ''; broken = $false; turnBusy = $false; keptFailsOn = 'none'; layoutFailsOn = 'none'
     wallpaper = 'C:\Users\Public\own.jpg'; wallpaperStays = $false; config = ($configHead + $configFirst + $configLast + $configEnd); shortcut = $false
   }
   foreach ($k in $Change.Keys) { $s[$k] = $Change[$k] }
@@ -925,6 +926,59 @@ try {
     Assert-WtNotSized $r
     Assert-WtEqual (Get-WtKept $c) $kept 'What is there after it'
     Assert-Wt (-not ($r.Err -match 'restart')) ("A put-back that holds asks for no restart: {0}" -f $r.Err)
+  }
+  Test-WtCase 'Size [S-THROW] [S-BACK-EACH] [S-BACK-LOST]: A write that fails part way is put back too, and one put-back that fails keeps no other from being made' {
+    $was = @{ keptSize = "1280x720`n"; screens = @(New-WtScreen 'DCV' 1280 720); dcvLayout = (Get-WtLayout '1280x720') }
+    $c = New-WtDcvHost ($was + @{ layoutFailsOn = (Get-WtLayout '1720x1440') })
+    $kept = Get-WtKept $c
+    $r = Invoke-WtSize $c '1720x1440'
+    Assert-WtNotSized $r
+    Assert-Wt ($r.Sets -cmatch '^set kept 1720x1440') ("The file MUST have been written first: {0}" -f $r.Sets)
+    Assert-WtEqual (Get-WtKept $c) $kept 'What is there after a write that failed'
+    Assert-Wt ($r.Err -cmatch 'Everything is as it was before') $r.Err
+    $c = New-WtDcvHost ($was + @{ setsAs = @{ '1720x1440' = '1720x1438' }; keptFailsOn = "1280x720`n" })
+    $r = Invoke-WtSize $c '1720x1440'
+    Assert-WtNotSized $r
+    Assert-WtEqual (Get-WtKept $c) ('1720x1440\n | {0} | DCV 1280x720' -f (Get-WtLayout '1280x720')) 'DCV''s setting and the screen are put back all the same'
+    Assert-Wt ($r.Err -cmatch 'a size MUST be set again') ("The line MUST say what is left to do: {0}" -f $r.Err)
+  }
+  Test-WtCase 'Size [S-SCREEN-TRIES]: A screen that goes back each time is set 3 times and no more' {
+    $c = New-WtDcvHost @{ notSet = @('1720x1440') }
+    $r = Invoke-WtSize $c '1720x1440'
+    Assert-WtNotSized $r
+    Assert-WtEqual @($r.Log | Where-Object { $_ -ceq 'set size DCV 1720 1440' }).Count 3 'Tries'
+  }
+  Test-WtCase 'Install [S-DCV-LATE] [S-BAD-FILE] [S-BAD-DRIVER] [S-PLAIN-WRONG]: A chosen size that the NVIDIA screen refuses while DCV does not run asks for a restart, so that the run goes on to DCV; a bad file alone does not' {
+    $now = Get-WtUnixNow
+    $refused = "$now wrong the screen is 1920 by 1080 and not 1720 by 1440 (ChangeDisplaySettingsExW gave -2)"
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ keptSize = "1720x1440`n"; notes = @{ Screen = $refused } }) -Form '-Install') 3010 'a restart is needed'
+    $other = "$now wrong the screen is 1920 by 1080 and not 1720 by 1440 (ChangeDisplaySettingsExW gave -2); Windows' basic display adapter stays on"
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ keptSize = "1720x1440`n"; notes = @{ Screen = $other } }) -Form '-Install') 1 'does not work'
+    # As before this size could be chosen.
+    $plain = "$now wrong the screen is 1280 by 800 and not 1920 by 1080 (ChangeDisplaySettingsExW gave -2)"
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ notes = @{ Screen = $plain } }) -Form '-Install') 1 'does not work'
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ keptSize = "4096x480`n" }) -Form '-Install') 1 'desktop-size'
+    $driver = "$now waiting the NVIDIA device did not work at the sign-in"
+    Assert-WtAnswer (Invoke-WtSetup -Case (New-WtSetup @{ keptSize = "4096x480`n"; notes = @{ Screen = $driver } }) -Form '-Install') 3010 'a restart is needed'
+  }
+  Test-WtCase 'Size [S-SHOW-FILE] [S-SHOW-NONE]: -Size alone is exit 1 with a file that holds no size, which it names, and with no screen to read' {
+    $r = Invoke-WtSize (New-WtDcvHost @{ keptSize = "4096x480`n" })
+    Assert-WtEqual $r.ExitCode 1 'Exit code'
+    Assert-WtEqual $r.Out "1920x1080`n" 'stdout'
+    Assert-Wt ($r.Err.Contains('desktop-size')) $r.Err
+    Assert-WtNotSized (Invoke-WtSize (New-WtDcvHost @{ screens = @(New-WtScreen 'PLAIN' 800 600) }))
+    # Setting a size puts such a file right.
+    $c = New-WtDcvHost @{ keptSize = "4096x480`n" }
+    Assert-WtSized (Invoke-WtSize $c '1280x720') '1280x720'
+    Assert-WtSized (Invoke-WtSize $c) '1280x720'
+  }
+  Test-WtCase 'Real [K-DCV-KEY]: DCV''s setting is the one that DCV''s own script writes' {
+    $own = Read-WtText -Path (Join-Path (Split-Path -Parent $scriptPath) 'agentspace-dcv.ps1')
+    $mine = Read-WtText -Path $scriptPath
+    $key = [regex]::Match($mine, '(?m)^\s*\$dcvDisplayKey = ''([^'']+)\\display''').Groups[1].Value
+    $name = [regex]::Match($mine, '(?m)^\s*\$dcvLayoutName = ''([^'']+)''').Groups[1].Value
+    Assert-Wt ($key -cne '' -and $own.Contains("'" + $key + "\' + " + '$Key')) ("Its key: {0}" -f $key)
+    Assert-Wt ($name -cne '' -and $own.Contains("'display', '$name'")) ("Its name: {0}" -f $name)
   }
   Test-WtCase 'Size [S-RESTART]: A put-back that does not hold asks for a restart of the host' {
     $c = New-WtDcvHost @{ breaksAt = '1720x1440' }

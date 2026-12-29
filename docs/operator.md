@@ -13546,7 +13546,8 @@ twice and leaves no program running, and its last line says the result in words:
   `-SignIn`, looks every 5 seconds, and ends by itself 5 minutes after it started (P4). When it put something right in
   its last looks it goes on, for at most 60 seconds more and only until it has seen three good looks:
   - **Two kinds of screen are right, alone or together: the NVIDIA device's, and DCV's own "AWS Indirect Display
-    Device".** The step gives each that is on [the desktop's size](#the-desktops-size), read anew at each look, and MUST NOT turn DCV's off, nor the NVIDIA device's on
+    Device".** The step gives each that is on [the desktop's size](#the-desktops-size), read anew at each look, and MUST
+    NOT turn DCV's off, nor the NVIDIA device's on
     beside it. On a host with DCV the usual state is DCV's alone. After a viewer leaves, DCV's stays the only and primary
     one, and the NVIDIA device's does not come back by itself. DCV's costs no drawing speed that shows: 202.1 frames a
     second on it against 204.0 on the L4's own, uncapped (2026-12-25).
@@ -13599,13 +13600,23 @@ No lease, state file or operator command holds it.
 - **DCV's screen is set by `dcv.exe set-display-layout --session console <w>x<h>`**, ended after 8 seconds, and has the size
   within about a second after that command. 3840x2160, 1720x1440, 1280x720 and 1920x1080 were each set so. Since its 0 says
   nothing, a size counts as set only when the screen reads it.
-- **A size that does not hold within 30 seconds is put back**: the file, DCV's setting and the screen. When the screen does not
-  come back within 30 seconds more, the line says that the host MUST be restarted. The command never restarts DCV's server.
+- **A size that does not hold within 30 seconds is put back**: the file, DCV's setting and the screen, each on its own. When the
+  screen does not come back within 30 seconds more, the line says that the host MUST be restarted. The command never
+  restarts DCV's server. On the test host whose screen 4096 by 480 had turned off, a new start of that server did not
+  bring DCV's screen back at once, and a stop and a start of the host did.
 - **It holds over a sign-in, a restart, and a stop and a start:** DCV's server applies the setting at each of its starts, as
   3840x2160 showed over a restart, and the sign-in's step sets the kept size. A running server does not follow the
   setting. No setup, `sync` or install writes or deletes the file, which is on `C:`, so a host made anew starts at 1920 by 1080.
 - **A file that holds anything but such a size is a fault, never no file:** `-Check` is 10 and names it, `-Install` is 1, since
-  no restart puts it right, and the desktop has 1920 by 1080 meanwhile. Setting a size puts it right.
+  no restart puts it right, and the desktop has 1920 by 1080 meanwhile. So a full run fails and the lease does not become
+  `ready`, and nothing connects through such a lease. Only a hand edit makes such a file. **The project then asks
+  agentspace's keeper, who sets a size on the running host** with `agentspace-desktop size <w>x<h>` over the host's own name,
+  `ssh agentspace-host.<project>.windows-amd64`. That way over the laptop's name was not tried.
+- **A chosen size that the NVIDIA device's screen does not take is no reason to stop a run while DCV does not work:** `-Install`
+  answers 3010 then, so that the run goes on to DCV's own install before the restart. Any other fault of the screen that the
+  sign-in's step noted as wrong is still 1.
+- **A size that was refused can leave `-Check` at 10 until the next sign-in**, when the sign-in's step made its last look in
+  the seconds in which that size was tried. A good `size` puts it right too.
 - **`-Check` holds this boot's note to the kept size**, and names both when they differ. A size that was set changes the note
   too, but only one that was right, or wrong for the screen's size alone. `-Check`'s line speaks of the sign-in then as well.
 - **What DCV, Windows and the screens do was seen by hand on a GPU host, with nobody connected** (2026-12-28). Whether a viewer keeps, changes or refuses a
