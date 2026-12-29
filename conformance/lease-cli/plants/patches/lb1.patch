@@ -1,14 +1,14 @@
 diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
-index 2b367e6..e4c49e5 100644
+index 2af739b..c6d869d 100644
 --- a/crates/agentspace-values/src/lib.rs
 +++ b/crates/agentspace-values/src/lib.rs
-@@ -278,7 +278,8 @@ pub fn label(v: &str) -> Result<String, ValueError> {
-     let t = trim(v);
-     let digits = t.strip_prefix('#').unwrap_or(t);
-     if (1..=6).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) {
--        return Ok(format!("#{:0>4}", digits.trim_start_matches('0')));
+@@ -438,7 +438,8 @@ pub fn label(v: &str) -> Result<String, ValueError> {
+         && digits.bytes().all(|b| b.is_ascii_digit())
+         && word.is_none_or(is_keyword)
+     {
+-        let ticket = format!("#{:0>4}", digits.trim_start_matches('0'));
 +        let width = digits.len().min(4);
-+        return Ok(format!("#{:0>width$}", digits.trim_start_matches('0')));
++        let ticket = format!("#{:0>width$}", digits.trim_start_matches('0'));
+         return Ok(word.map_or_else(|| ticket.clone(), |word| format!("{ticket}-{word}")));
      }
-     let b = t.as_bytes();
-     if (1..=40).contains(&b.len())
+     Err(invalid(

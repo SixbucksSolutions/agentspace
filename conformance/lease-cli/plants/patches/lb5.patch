@@ -1,12 +1,16 @@
 diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
-index 2b367e6..d180a33 100644
+index 2af739b..d718c30 100644
 --- a/crates/agentspace-values/src/lib.rs
 +++ b/crates/agentspace-values/src/lib.rs
-@@ -280,6 +280,7 @@ pub fn label(v: &str) -> Result<String, ValueError> {
-     if (1..=6).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) {
-         return Ok(format!("#{:0>4}", digits.trim_start_matches('0')));
+@@ -426,8 +426,9 @@ pub fn disks_named_once(disks: &[Disk]) -> Result<(), ValueError> {
+ /// `label`.
+ pub fn label(v: &str) -> Result<String, ValueError> {
+     let t = trim(v);
+-    if is_keyword(t) {
+-        return Ok(t.to_owned());
++    let bare = t.strip_prefix('#').unwrap_or(t);
++    if is_keyword(bare) {
++        return Ok(bare.to_owned());
      }
-+    let t = digits;
-     let b = t.as_bytes();
-     if (1..=40).contains(&b.len())
-         && b[0].is_ascii_alphabetic()
+     let (ticket, word) = match t.split_once('-') {
+         Some((ticket, word)) => (ticket, Some(word)),

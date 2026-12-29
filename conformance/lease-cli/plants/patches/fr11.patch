@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+index c7e49fa..813bb4d 100644
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -216,7 +216,7 @@ fn request(
+         .transpose()?;
+     let disks = disks(cmd, &platform)?;
+     let for_project = flag(cmd, "for")
+-        .map(|v| check_value(v, "for", agentspace_values::for_project))
++        .map(|v| check_value(v, "for", |v| Ok(v.trim().to_ascii_lowercase())))
+         .transpose()?;
+     let label = flag(cmd, "label")
+         .map(|v| check_value(v, "label", agentspace_values::label))
