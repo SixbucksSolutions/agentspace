@@ -478,9 +478,10 @@ function New-WtIdle {
 }
 
 # --- A look that fails is no answer (D122; #0667) ---
-# What a cmdlet says when there is none, and when its question failed, for a stand-in.
-$script:WtLookNone = "Write-Error -Message 'None' -Category ObjectNotFound -ErrorAction Stop"
-$script:WtLookFails = "Write-Error -Message 'The question failed' -Category ConnectionError -ErrorAction Stop"
+# What a cmdlet says when there is none, and when its question failed, for a stand-in. Like a cmdlet it does what its
+# caller's -ErrorAction asks, so a caller that asks for silence gets it.
+$script:WtLookNone = 'Write-Error -Message ''None'' -Category ObjectNotFound -ErrorAction $ErrorAction'
+$script:WtLookFails = 'Write-Error -Message ''The question failed'' -Category ConnectionError -ErrorAction $ErrorAction'
 
 # Runs Call over the named functions of a script, taken from its parse tree alone, with a function in place of each
 # cmdlet that StandIn names, whose value is its body.
