@@ -822,7 +822,7 @@ function Search-SecretPlacesTree($State) {
 # The newest events of PowerShell's logs: each script block, and from the classic log the events 400 and 800, which hold
 # command lines.
 function Get-SecretPlacesLogTexts {
-  $texts = [Collections.Generic.List[object]]::new(); $total = [long]0; $cut = $false
+  $texts = [Collections.Generic.List[object]]::new(); $total = [long]0; $cut = $false; $absent = $false
   $logs = @{ Name = 'Microsoft-Windows-PowerShell/Operational'; Ids = 4104 },
     @{ Name = 'PowerShellCore/Operational'; Ids = 4104 },
     @{ Name = 'Windows PowerShell'; Ids = 400, 800; Classic = $true }
@@ -831,8 +831,10 @@ function Get-SecretPlacesLogTexts {
       $events = @(Get-WinEvent -FilterHashtable @{ LogName = $log.Name; Id = $log.Ids } -MaxEvents ($spMostEvents + 1))
     } catch {
       if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { continue }
-      # A host with no PowerShell 7 event source has no such log.
-      if ($log.Name -like 'PowerShellCore*' -and $_.FullyQualifiedErrorId -like 'NoMatchingLogsFound*') { continue }
+      # A host with no PowerShell 7 event source has no such log. That is no fault, and the document MUST say it.
+      if ($log.Name -like 'PowerShellCore*' -and $_.FullyQualifiedErrorId -like 'NoMatchingLogsFound*') {
+        $absent = $true; continue
+      }
       throw
     }
     if ($events.Count -gt $spMostEvents) { $cut = $true }
@@ -846,7 +848,7 @@ function Get-SecretPlacesLogTexts {
       $texts.Add(@{ text = $text; from = $from; classic = [bool]$log.Classic })
     }
   }
-  @{ texts = $texts; cut = $cut }
+  @{ texts = $texts; cut = $cut; absent = $absent }
 }
 
 # Each service's own variables, from its registry key.
@@ -1006,6 +1008,9 @@ function Invoke-SecretPlaces {
         foreach ($kind in @($have)) { Add-SecretPlacesFind $state $kind $place '' '' }
       }
       if ($log.cut) { Add-SecretPlacesUnread $state "PowerShell's script block log" 'read in part, its newest events alone' '' }
+      if ($log.absent) {
+        Add-SecretPlacesNote $state "The host has no PowerShellCore/Operational, PowerShell 7's log, so nothing of it was read"
+      }
       Add-SecretPlacesNote $state 'The other event logs, in C:\Windows\System32\winevt\Logs, were not read'
     }
   }
