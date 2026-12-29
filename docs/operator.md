@@ -13374,7 +13374,7 @@ PowerShell 5.1 as well.
 | `tests\test-agentspace-dcv.ps1` (E1.15-T01-S06) | Not installed | As the other tests of this table are | [The tests' seams](#the-tests-seams) |
 | `agentspace-desktop.ps1` | `C:\ProgramData\agentspace\bin\agentspace-desktop.ps1` | By an agent, as `agent`, from PowerShell; and by its task, as `agent`, on the desktop | Runs a command on the signed-in desktop of a GPU host ([The signed-in desktop](#the-signed-in-desktop)); PowerShell 7 alone |
 | `agentspace-desktop` | `C:\ProgramData\agentspace\bin\agentspace-desktop` | By an agent, as `agent`, from Git Bash | A bash script that runs `agentspace-desktop.ps1`, as `agentspace-touch` runs its own; LF line endings alone |
-| `agentspace-desktop-setup.ps1` | `C:\ProgramData\agentspace\agentspace-desktop-setup.ps1` | As SYSTEM or `agent`, with `-Check` or `-Install`; and by its task, as `agent`, at each sign-in | Makes and checks the signed-in desktop ([The signed-in desktop](#the-signed-in-desktop)) |
+| `agentspace-desktop-setup.ps1` | `C:\ProgramData\agentspace\agentspace-desktop-setup.ps1` | As SYSTEM or `agent`, with `-Check` or `-Install`; by its task, as `agent`, at each sign-in; and by `agentspace-desktop size` | Makes and checks the signed-in desktop, and sets its size ([The signed-in desktop](#the-signed-in-desktop)) |
 | `agentspace-tailscale.ps1` (E1.15-T01-S10) | `C:\ProgramData\agentspace\agentspace-tailscale.ps1` | On a GPU host, as SYSTEM or `agent` | Sets up Tailscale, joins the host to the tailnet and gives its address there ([The desktop's private route](#the-desktops-private-route)) |
 | `sshd_config.agentspace` | Its lines, at the top of `C:\ProgramData\ssh\sshd_config` | Read by the install and copied by the template | The agentspace lines of sshd's settings (D7, D96) |
 | `idle.conf` | `C:\ProgramData\agentspace\idle.conf` | Read by the idle check | The horizon's grace, as Linux's, alone: `HORIZON_GRACE_MINUTES=15` (N14; D156 T8 removed `IDLE_MINUTES` and `BUSY_CPU_SECONDS`) |
@@ -13397,6 +13397,7 @@ install writes `sshd_config`'s lines with its own.
 | `C:\ProgramData\agentspace\last-active` | The idle check | This boot's start, the first check's time (D156 T8); the `busy` file of earlier releases is no longer written, and the boot task still removes one left |
 | `C:\ProgramData\agentspace\alive` (empty; `BUILTIN\Users` may write it) | The install, then the boot task and every `agentspace-touch` | The proof file (D153 F12) ([The proof of life](#the-proof-of-life)) |
 | `C:\ProgramData\agentspace\desktop-password-set` | `agentspace-desktop-setup.ps1 -Install`, on a GPU host | The marker that `agent`'s password was set once; it holds no password ([The signed-in desktop](#the-signed-in-desktop)) |
+| `C:\ProgramData\agentspace\desktop-size` (from v1.19) | `agentspace-desktop size <w>x<h>`, on a GPU host, and nothing else | The size a project chose for the desktop: `<w>x<h>` and one LF. With no file it is 1920 by 1080 ([The desktop's size](#the-desktops-size)) |
 | The registry key `HKLM\SOFTWARE\agentspace-desktop-this-boot` | `agentspace-desktop-setup.ps1` | This boot's notes, the restart that is needed and the screen as the sign-in's step saw it; Windows drops the key when it stops |
 | `C:\Program Files\Tailscale\`, the service `Tailscale`, and the policies in `HKLM\SOFTWARE\Policies\Tailscale` | `agentspace-tailscale.ps1 -Install`, through `msiexec`, on a GPU host | Tailscale, at the pinned version ([The desktop's private route](#the-desktops-private-route)) |
 | `C:\ProgramData\agentspace\tailscale-join-key` (from E1.15-T02-S08) | `agentspace-tailscale.ps1 -Join -KeyStdin`, on a GPU host | One host's Tailscale key, which works once and for 10 minutes, for as long as its join takes; SYSTEM, Administrators and `agent` alone. The same script deletes it, and one a power cut or a cut-off join left at its next `-Install` or `-Join` ([The desktop's private route](#the-desktops-private-route)) |
@@ -13497,6 +13498,9 @@ programs run under PowerShell 7 alone.
   the environment and the arguments go over a pipe, and MUST NOT be written to disk or put on a command line of
   agentspace's.
 
+**`agentspace-desktop size [<w>x<h>]`** (from v1.19) reads the desktop's size, or sets it ([The desktop's
+size](#the-desktops-size)). `agentspace-desktop -- size` still runs a program of that name.
+
 **`agentspace-desktop-setup.ps1 -Check | -Install`** makes that desktop, as SYSTEM or as `agent`. Each is safe to run
 twice and leaves no program running, and its last line says the result in words:
 
@@ -13542,15 +13546,16 @@ twice and leaves no program running, and its last line says the result in words:
   `-SignIn`, looks every 5 seconds, and ends by itself 5 minutes after it started (P4). When it put something right in
   its last looks it goes on, for at most 60 seconds more and only until it has seen three good looks:
   - **Two kinds of screen are right, alone or together: the NVIDIA device's, and DCV's own "AWS Indirect Display
-    Device".** The step sets 1920 by 1080 on each that is on, and MUST NOT turn DCV's off, nor the NVIDIA device's on
+    Device".** The step gives each that is on [the desktop's size](#the-desktops-size), read anew at each look, and MUST NOT turn DCV's off, nor the NVIDIA device's on
     beside it. On a host with DCV the usual state is DCV's alone. After a viewer leaves, DCV's stays the only and primary
     one, and the NVIDIA device's does not come back by itself. DCV's costs no drawing speed that shows: 202.1 frames a
     second on it against 204.0 on the L4's own, uncapped (2026-12-25).
   - **Every other screen beside one of those is taken out.** A screen that is the only one is left on.
   - **A screen is taken out, or given its size, at most 3 times in one run**, counted by its device ID, since one that
     goes back each time would make the desktop flicker. One that stays, or keeps another size, is `-Check`'s 10, named
-    with the code that `ChangeDisplaySettingsExW` gave; 0 there means that Windows did it and it went back. A size that
-    Windows refuses changes nothing and does not count: it is asked for at each look.
+    with the code of what was asked, Windows' `ChangeDisplaySettingsExW` or, for the size of DCV's screen, `dcv.exe`. A 0 from
+    Windows means that it did it and it went back; a 0 from `dcv.exe` says nothing. A size that is refused changes nothing
+    and does not count: it is asked for at each look. A new size has 3 tries of its own.
   - **The screen saver is turned off at the first look that can.** While it cannot be, the rest goes on, and `-Check` is
     10 and names it.
   - **While the NVIDIA device works the step turns Windows' basic display adapter off.** While the device does not work,
@@ -13567,6 +13572,44 @@ twice and leaves no program running, and its last line says the result in words:
 - **`-Install` waits, on a host set up before this boot, until 5 minutes after the boot** for the sign-in and the
   screen, and exits 1 when nobody was signed in by then. When the driver came after the sign-in it answers 3010. It does
   so too when `agent` was signed in in this boot and is signed out, since Windows signs it in again only at a boot.
+
+#### The desktop's size
+
+**A project sets the size of its GPU host's desktop by a command on that host** (E1.19-T02-S02, #0653). RFC 2119 keywords.
+No lease, state file or operator command holds it.
+
+| Command | Exit | Means |
+|---|---|---|
+| `agentspace-desktop size` | 0 | The desktop has the size that is kept: `<w>x<h>` and one LF on stdout, read from its screens |
+| `agentspace-desktop size` | 1 | It has another size, which stdout gives, and the line on stderr names the one that was asked for; or `desktop-size` holds no size; or no screen is on to read |
+| `agentspace-desktop size <w>x<h>` | 0 | The desktop has the size, seen in three looks in a row; stdout is the size alone |
+| `agentspace-desktop size <w>x<h>` | 1 | It was not set, and the line on stderr says why; everything is as it was before, or the line says that the host MUST be restarted |
+| Either | 2 | Another shape, such as `1720X1440` or `1720 x 1440`, with the usage |
+
+- **It is a command on the desktop like any other**: `agentspace-desktop.ps1` runs `agentspace-desktop-setup.ps1 -Size`, with
+  `-To <w>x<h>` when a size is asked for. So it stamps the proof of life, and is exit 1 when nobody is signed in.
+- **Both numbers MUST be even, the width 640 to 4096 and the height 480 to 2160, and the shape no wider than 32 to 9.** Any
+  other size is refused before anything is touched, since DCV would not refuse it: `dcv.exe` rounds an odd number down, cuts
+  a larger or smaller one to those limits, and exits 0. 4096 by 480 turned DCV's screen off and the others on, twice of two.
+- **An NVIDIA device's screen that is on MUST list the size too**, or it is refused with the sizes it takes. Windows' list has
+  1280x720, 1920x1080 and 3840x2160 for it, and not 1720x1440. Windows lists for DCV's screen only the size it has now, and
+  its call takes no other there, so that list is not asked for DCV's.
+- **The size is kept in `desktop-size`.** The file is written first, then DCV's `console-session-default-layout` when DCV is
+  set up, then the screen is set. One change runs at a time on a host: another waits 30 seconds for it, and is then exit 1.
+- **DCV's screen is set by `dcv.exe set-display-layout --session console <w>x<h>`**, ended after 8 seconds, and has the size
+  within about a second after that command. 3840x2160, 1720x1440, 1280x720 and 1920x1080 were each set so. Since its 0 says
+  nothing, a size counts as set only when the screen reads it.
+- **A size that does not hold within 30 seconds is put back**: the file, DCV's setting and the screen. When the screen does not
+  come back within 30 seconds more, the line says that the host MUST be restarted. The command never restarts DCV's server.
+- **It holds over a sign-in, a restart, and a stop and a start:** DCV's server applies the setting at each of its starts, as
+  3840x2160 showed over a restart, and the sign-in's step sets the kept size. A running server does not follow the
+  setting. No setup, `sync` or install writes or deletes the file, which is on `C:`, so a host made anew starts at 1920 by 1080.
+- **A file that holds anything but such a size is a fault, never no file:** `-Check` is 10 and names it, `-Install` is 1, since
+  no restart puts it right, and the desktop has 1920 by 1080 meanwhile. Setting a size puts it right.
+- **`-Check` holds this boot's note to the kept size**, and names both when they differ. A size that was set changes the note
+  too, but only one that was right, or wrong for the screen's size alone. `-Check`'s line speaks of the sign-in then as well.
+- **What DCV, Windows and the screens do was seen by hand on a GPU host, with nobody connected** (2026-12-28). Whether a viewer keeps, changes or refuses a
+  size other than 1920 by 1080 was not tried.
 
 ### The desktop's private route
 
@@ -14516,7 +14559,7 @@ in the repository.
 | `session-management\automatic-console-session` | `owner` | `agent` | Whose session it is |
 | `display` | `target-fps` | 60 | A cap. With none the L4 was at 99% for the picture alone, and a viewer saw fewer frames, not more |
 | `display` | `enable-client-resize` | 0 | A viewer's window never changes the agents' screen |
-| `display` | `console-session-default-layout` | `[{'w':<1920>, 'h':<1080>, 'x':<0>, 'y':<0>}]` | One screen of 1920 by 1080 (P4). Without it, and the next, DCV turned Windows' basic display on beside the GPU's, at 800 by 600 |
+| `display` | `console-session-default-layout` | `[{'w':<1920>, 'h':<1080>, 'x':<0>, 'y':<0>}]` | One screen of 1920 by 1080 (P4), or of [the size that a project chose](#the-desktops-size), which `-Check` and `-Install` read from `desktop-size`; a file of another shape counts as none here. Without it, and the next, DCV turned Windows' basic display on beside the GPU's, at 800 by 600 |
 | `display` | `max-num-heads` | 1 | Never a second screen |
 | `security` | `authentication` | `none` | No user name and no password (V1). It MUST be written last |
 
@@ -14723,8 +14766,8 @@ which `-Check` fails.
   time, by the recovery alone.
 
 **A viewer left the desktop's size alone**, on another host with a GPU, 2026-12-26 (#0559): 1920 by 1080 in each of 790
-readings, 5 seconds apart, from before Terry's viewer connected until after it closed. A resized viewer window, another
-size and a second screen were not tried.
+readings, 5 seconds apart, from before Terry's viewer connected until after it closed. A resized viewer window, a desktop of
+another size and a second screen were not tried.
 
 **Not seen on a real host**: an msiexec that asks for a restart (3010), a viewer's connection lost to a restart for
 changed addresses, the stop of a server on another address, a real loss of power during an install, and a host whose

@@ -5,10 +5,13 @@
 # beside it. RFC 2119 keywords; the capitals are load-bearing. It runs under PowerShell 7 alone.
 #
 #   agentspace-desktop -- <command> [args...]
+#   agentspace-desktop size [<width>x<height>]
 #
 # - The command runs on agent's desktop in the caller's folder, with the caller's environment when the caller
 #   is agent (another caller's, SYSTEM's above all, is not passed), and without what PowerShell 7 adds to an
 #   environment. Its input, output and errors are the caller's, byte for byte, and its exit code is this program's.
+# - size prints the desktop's size, or sets it for good: the file agentspace-desktop-setup.ps1 in the folder above this
+#   one's is the command that is run, with -Size.
 # - 127 for a command that cannot be found or started, 2 for any other argument shape, and 1, with one line on
 #   stderr, when nobody is signed in or the desktop did not answer within 30 seconds.
 # - It stamps the proof of life when the command starts and every 5 minutes while it runs, by agentspace-touch's
@@ -279,12 +282,15 @@ if ($at -gt 0 -and $at -lt $raw.Length) {
     try { $own = [IO.Path]::GetFullPath($raw[$at]) -ieq [IO.Path]::GetFullPath($PSCommandPath) } catch { $own = $false }
 }
 if (-not $own) {
-    # PowerShell drops an unquoted -- before a script sees it.
+    # PowerShell drops an unquoted -- before a script sees it, so it is put back. The word size means another thing with
+    # none, and there the caller's own statement tells.
     $rest = @($args)
+    $dashes = $rest.Count -eq 0 -or [string]$rest[0] -cne 'size' -or [string]$MyInvocation.Statement -cmatch '(^|\s)--(\s|$)'
     if ($rest.Count -gt 0 -and [string]$rest[0] -ceq '--') { $rest = @($rest | Select-Object -Skip 1) }
     # PowerShell hands a script a,b as one array, and a program the word a,b.
     $rest = @($rest | ForEach-Object { if ($_ -is [array]) { $_ -join ',' } else { $_ } })
-    $self = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '--')
+    $self = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath)
+    if ($dashes) { $self += '--' }
     # What was piped to this script goes on to the command. The variable that holds it MUST NOT be written here by its
     # name after a dollar sign: PowerShell reads this process's own input up for any -File script that does so, and the
     # command would get none.
@@ -294,8 +300,14 @@ if (-not $own) {
 }
 $given = @($raw | Select-Object -Skip ($at + 1))
 
+# The size is a command like any other, run on the desktop, where alone the screens can be seen.
+if ($given.Count -in 1, 2 -and $given[0] -ceq 'size' -and ($given.Count -eq 1 -or $given[1] -cmatch '\A[1-9][0-9]{2,4}x[1-9][0-9]{2,4}\z')) {
+    $sizeCommand = @([Environment]::ProcessPath, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path (Split-Path -Parent $PSScriptRoot) 'agentspace-desktop-setup.ps1'), '-Size')
+    if ($given.Count -eq 2) { $sizeCommand += '-To', $given[1] }
+    $given = @('--') + $sizeCommand
+}
 if ($given.Count -lt 2 -or $given[0] -cne '--') {
-    [Console]::Error.WriteLine('Usage: agentspace-desktop -- <command> [args...]')
+    [Console]::Error.WriteLine('Usage: agentspace-desktop -- <command> [args...], or agentspace-desktop size [<width>x<height>]')
     exit 2
 }
 $commandName = $given[1]
