@@ -1,0 +1,13 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+index 2cb4fda..a636d92 100644
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -312,7 +312,7 @@ $steps = @(
+     @{ Name = 'gh'; Script = 'bootstrap.ps1'; Arguments = '-Tool gh'; Needs = @('powershell-7'); After = @() },
+     @{ Name = 'cloudwatch'; Script = 'install.ps1'; Arguments = '-Only cloudwatch'; Needs = @('powershell-7'); After = @() },
+     @{ Name = 'tools'; Script = 'install.ps1'; Arguments = '-Only tools'; Needs = @('powershell-7'); After = @('git', 'gh', 'node', 'install') },
+-    @{ Name = 'patch'; Script = 'agentspace-patch-check.ps1'; Arguments = ''; Needs = @('install'); After = @() }
++    @{ Name = 'patch'; Script = 'agentspace-patch-check.ps1'; Arguments = ''; Needs = @(); After = @() }
+ )
+ 
+ # Runs a block that works on a file until it does not fail, every 100 ms for 10 seconds at most: a worker that has

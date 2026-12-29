@@ -1,0 +1,13 @@
+diff --git a/box/windows/bootstrap.ps1 b/box/windows/bootstrap.ps1
+index 3a54dcd..0ddac9e 100644
+--- a/box/windows/bootstrap.ps1
++++ b/box/windows/bootstrap.ps1
+@@ -150,7 +150,7 @@ function Save-AgentspaceDownload([string]$Url, [string]$Name) {
+ 
+ function Install-AgentspaceMsi([string]$MsiPath, [string[]]$Properties) {
+     try {
+-        $code = Invoke-AgentspaceMsiexec 'C:\Windows\System32\msiexec.exe' (@('/i', $MsiPath, '/quiet', '/norestart') + $Properties)
++        $code = Invoke-AgentspaceProgram 'C:\Windows\System32\msiexec.exe' (@('/i', $MsiPath, '/quiet', '/norestart') + $Properties)
+     } finally {
+         Remove-Item -LiteralPath $MsiPath -Force -ErrorAction SilentlyContinue
+     }

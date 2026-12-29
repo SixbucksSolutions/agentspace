@@ -27,6 +27,7 @@ idle.conf
 install.ps1
 localswim
 localswim.ps1
+setup.ps1
 sshd_config.agentspace
 !tests/test-agentspace-boot.ps1
 !tests/test-agentspace-dcv.ps1
@@ -43,6 +44,7 @@ sshd_config.agentspace
 !tests/test-agentspace-install.ps1
 !tests/test-agentspace-patch-check.ps1
 !tests/test-agentspace-patch.ps1
+!tests/test-agentspace-setup.ps1
 !tests/test-agentspace-tailscale.ps1
 !tests/test-agentspace-touch.ps1
 !tests/windows-test-common.ps1

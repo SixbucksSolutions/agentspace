@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-boot.ps1 b/box/windows/agentspace-boot.ps1
+--- a/box/windows/agentspace-boot.ps1
++++ b/box/windows/agentspace-boot.ps1
+@@ -144,7 +144,7 @@
+     return (($next - $end) -lt $slack)
+ }
+ 
+-$nothingToGrow = $false
++$nothingToGrow = $true
+ try {
+     if ($underSeam) { $diskFacts = [IO.File]::ReadAllText((Join-Path $patchDir 'disk-facts.json')) | ConvertFrom-Json -ErrorAction Stop } else { $diskFacts = Read-AgentspaceDiskFacts }
+     $nothingToGrow = [bool](Test-AgentspaceNothingToGrow $diskFacts)

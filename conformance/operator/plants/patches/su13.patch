@@ -1,0 +1,13 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+index 2cb4fda..e7f7afa 100644
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -422,7 +422,7 @@ function Stop-AgentspaceStep([hashtable]$Step, [string]$Why) {
+     # A step comes after each that it needs, so one pass finds them all.
+     foreach ($other in $steps) {
+         if ($other.State -ne 'waiting' -or @($other.Needs | Where-Object { $without -contains $_ }).Count -eq 0) { continue }
+-        $other.State = 'not started'
++        $other.Needs = @()
+         $without += $other.Name
+         $left += $other.Name
+     }

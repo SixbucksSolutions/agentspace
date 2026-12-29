@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-tools.ps1 b/box/windows/agentspace-tools.ps1
+--- a/box/windows/agentspace-tools.ps1
++++ b/box/windows/agentspace-tools.ps1
+@@ -111,7 +111,7 @@
+ 
+ # Takes that mark away once the tool is installed, and only when it still is this process's.
+ function Clear-AgentspaceOwnMark([string]$MarkPath) {
+-    if ((Read-AgentspaceMarkText $MarkPath) -ceq $ownMark) { [IO.File]::Delete($MarkPath) }
++    [IO.File]::Delete($MarkPath)
+ }
+ 
+ # Quotes one argument for a Windows command line, as the C runtime reads it back.

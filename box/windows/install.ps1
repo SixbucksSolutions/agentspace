@@ -4,9 +4,19 @@
 #
 # It starts under Windows PowerShell 5.1, puts PowerShell 7 in place when it is missing, and runs
 # the rest of itself under PowerShell 7, so this whole file is written in Windows PowerShell 5.1's
-# syntax. In order:
+# syntax. RFC 2119 keywords; the capitals are load-bearing.
+#
+#   install.ps1                   Every step below, as every sync runs it.
+#   install.ps1 -Only host        Steps 1 to 9 and 11, but not what `tools` does. It leaves install-warnings as it
+#                                 is, but for the lines it adds, as the two forms below do.
+#   install.ps1 -Only cloudwatch  Step 10 alone. It MUST NOT need anything that `host` does.
+#   install.ps1 -Only tools       What waits for the tools: step 7, step 8's git half, and step 6 once more, for the
+#                                 folders of the tools that are there as well.
+#
+# The three forms are setup.ps1's, which runs them beside the bootstrap's. Any other argument is one line on
+# stderr and exit 1, before anything is done. In order:
 #   1. Under Windows PowerShell 5.1: installs PowerShell 7 when C:\Program Files\PowerShell\7\pwsh.exe
-#      is missing, from the release $PowerShell7Version names, its x64 MSI checked against
+#      is missing or its last install was cut off, from the release $PowerShell7Version names, its x64 MSI checked against
 #      $PowerShell7MsiSha256 before it runs, then runs itself again under PowerShell 7, by that full
 #      path, with the same arguments, and exits with that run's status.
 #   2. Fails at once if agentspace_ca.pub is missing or empty beside itself, or is not one
@@ -19,9 +29,9 @@
 #      BUILTIN\Users write it (D153 F12; D156 T9).
 #   5. Turns off Windows Update's own installs and restarts.
 #   6. Puts the tool folders on the machine PATH.
-#   7. Applies DefaultShell's rule.
-#   8. Stamps the proof of life's file, since a sync is somebody's work, and registers the scheduled tasks,
-#      the idle check's with a trigger that starts it a minute later. It starts agentspace-forwards.ps1, the
+#   7. Applies DefaultShell's rule. bash.exe counts as there only once Git's installer has ended.
+#   8. Registers the patch run's task and starts this boot's patch run (step 11). Stamps the proof of life's
+#      file, since a sync is somebody's work, and registers the other scheduled tasks, the idle check's with a trigger that starts it a minute later. It starts agentspace-forwards.ps1, the
 #      program that ends a dead session that holds the board's ports (D206 W6; #0557), after stopping one that
 #      runs an earlier script; its failure is one warning line. Then it has gh and git use the project's GitHub
 #      token, which the token push keeps in gh's own sign-in file, hosts.yml, in agent's
@@ -42,7 +52,9 @@
 #      object), its output sent to NUL; then the service is waited for at most 30 seconds to read
 #      Running. The MSI's install is never stopped, so msiexec's wait has no limit (D121, as
 #      amended).
-#  11. Starts this boot's patch run when it has not finished.
+#  11. This boot's patch run, when it has not finished. It is started in step 8, as soon as its task is
+#      registered, so that it runs beside the steps after it. A start that Task Scheduler refuses ends the run
+#      with exit 1 once those steps are done.
 # The Installed: and Patch run: lines go to stdout, and every install.ps1: line to stderr. It never
 # asks for input and never restarts the host.
 #
@@ -78,6 +90,10 @@ $seamNames = @('AGENTSPACE_INSTALL_ONLY', 'AGENTSPACE_SSHD_CONFIG', 'AGENTSPACE_
 $pwsh7Path = 'C:\Program Files\PowerShell\7\pwsh.exe'
 $powershell51Path = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $gitBashPath = 'C:\Program Files\Git\bin\bash.exe'
+$nodeExe = 'C:\Program Files\nodejs\node.exe'
+# The marks bootstrap.ps1 leaves while a tool is being installed: one that is there means that its tool is not.
+$pwsh7Mark = 'C:\ProgramData\agentspace\setup\installing-powershell-7'
+$gitMark = 'C:\ProgramData\agentspace\setup\installing-git'
 # Git and gh as the bootstrap installs them, each by its full path, never by name.
 $gitExe = 'C:\Program Files\Git\cmd\git.exe'
 $ghExe = 'C:\Program Files\GitHub CLI\gh.exe'
@@ -147,15 +163,35 @@ function ConvertTo-AgentspaceArgument([string]$Text) {
     return $built.ToString()
 }
 
-# Runs a program to its end with its output passed through, and returns its exit code.
+# Runs a program to its end with its output passed through, and returns its exit code. When the script has
+# set $onProgramStart, that block is given the process once it runs: bootstrap.ps1 marks an installer so,
+# and install.ps1 never sets it.
 function Invoke-AgentspaceProgram([string]$FilePath, [string[]]$ArgumentList) {
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
     $startInfo.FileName = $FilePath
     $startInfo.Arguments = (@($ArgumentList | ForEach-Object { ConvertTo-AgentspaceArgument $_ }) -join ' ')
     $startInfo.UseShellExecute = $false
     $process = [System.Diagnostics.Process]::Start($startInfo)
+    if ($null -ne $script:onProgramStart) { & $script:onProgramStart $process | Out-Null }
     $process.WaitForExit()
     return $process.ExitCode
+}
+
+# Runs msiexec to its end and returns its exit code. Windows Installer takes one package at a time: an
+# msiexec that exits 1618 found another at work and has installed nothing, so it is started again every
+# PauseSeconds, until LimitSeconds after its first 1618. No other code is tried again. There is no lock
+# between programs, since others than agentspace's use Windows Installer too.
+# install.ps1 and bootstrap.ps1 hold the same function, text for text.
+function Invoke-AgentspaceMsiexec([string]$MsiexecPath, [string[]]$ArgumentList, [double]$PauseSeconds = 3, [double]$LimitSeconds = 300) {
+    $busy = $null
+    while ($true) {
+        $code = Invoke-AgentspaceProgram $MsiexecPath $ArgumentList
+        if ($code -ne 1618) { return $code }
+        if ($null -eq $busy) { $busy = [System.Diagnostics.Stopwatch]::StartNew() }
+        $left = $LimitSeconds - $busy.Elapsed.TotalSeconds
+        if ($left -le 0) { throw ('another install kept Windows Installer busy for ' + $LimitSeconds + ' seconds') }
+        Start-Sleep -Milliseconds ([int][Math]::Ceiling(1000 * [Math]::Min($PauseSeconds, $left)))
+    }
 }
 
 # Runs a program with NUL for its stdin, stdout and stderr, waits at most LimitSeconds for it, and returns its
@@ -335,13 +371,29 @@ if (-not $underSeam -and -not (Test-AgentspaceHostAgent ([System.Security.Princi
     exit 1
 }
 
+# The arguments: none, or -Only and one part's name. $only is empty for the whole install.
+$only = ''
+if ($args.Count -gt 0) {
+    if ($args.Count -ne 2 -or [string]$args[0] -ne '-Only' -or @('host', 'cloudwatch', 'tools') -notcontains [string]$args[1]) {
+        Write-AgentspaceError 'install.ps1: It takes no argument, or -Only and one of host, cloudwatch and tools; nothing was done'
+        exit 1
+    }
+    $only = [string]$args[1]
+}
+
+# Every form adds its warnings to this file. Step 3 empties it, but only for the whole install.
+$installWarnings = Join-Path $agentspaceDir 'install-warnings'
+
 # Writes a warning, a line that starts `install.ps1: warning: `, to stderr and adds it to
-# $installWarnings, which step 3 sets. A line that cannot be added is on stderr alone, and changes
-# neither the install nor its exit status. It writes a file, so it MUST stay after the account guard,
-# and nothing before the guard MAY call it.
+# $installWarnings. Another form that runs beside this one may have the file open, so it is tried for
+# half a second. A line that cannot be added is on stderr alone, and changes neither the install nor its
+# exit status. It writes a file, so it MUST stay after the account guard, and nothing before the guard
+# MAY call it.
 function Write-AgentspaceWarning([string]$Text) {
     Write-AgentspaceError $Text
-    try { [IO.File]::AppendAllText($installWarnings, $Text + "`n") } catch { }
+    for ($i = 0; $i -lt 5; $i++) {
+        try { [IO.File]::AppendAllText($installWarnings, $Text + "`n"); return } catch { [System.Threading.Thread]::Sleep(100) }
+    }
 }
 
 # 1. PowerShell 7, then the rest of this file under it.
@@ -360,7 +412,7 @@ function Install-AgentspacePowerShell7([string]$Version, [string]$Sha256, [strin
     $msiPath = Join-Path ([IO.Path]::GetTempPath()) $msiName
     try {
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri $msiUrl -OutFile $msiPath
+            Invoke-WebRequest -UseBasicParsing -Uri $msiUrl -OutFile $msiPath -TimeoutSec 600
         } catch {
             throw ($msiName + ' could not be downloaded from release ' + $release + ', ' + $msiUrl + ': ' + $_.Exception.Message)
         }
@@ -368,7 +420,7 @@ function Install-AgentspacePowerShell7([string]$Version, [string]$Sha256, [strin
         if ($actual -cne $Sha256.ToLowerInvariant()) {
             throw ($msiName + ' from release ' + $release + ' has SHA-256 ' + $actual + ', not the pinned ' + $Sha256 + '; it was removed and nothing was installed')
         }
-        $code = Invoke-AgentspaceProgram $MsiexecPath @('/i', $msiPath, '/quiet', '/norestart', 'ALLUSERS=1', 'ADD_PATH=1', 'USE_MU=0', 'ENABLE_MU=0')
+        $code = Invoke-AgentspaceMsiexec $MsiexecPath @('/i', $msiPath, '/quiet', '/norestart', 'ALLUSERS=1', 'ADD_PATH=1', 'USE_MU=0', 'ENABLE_MU=0')
     } finally {
         Remove-Item -LiteralPath $msiPath -Force -ErrorAction SilentlyContinue
     }
@@ -376,10 +428,50 @@ function Install-AgentspacePowerShell7([string]$Version, [string]$Sha256, [strin
     if (-not (Test-Path -LiteralPath $Pwsh7Path -PathType Leaf)) { throw ($Pwsh7Path + ' is still missing after the install of release ' + $release) }
 }
 
-if (-not $underSeam -and $PSVersionTable.PSVersion.Major -lt 7) {
-    if (-not (Test-Path -LiteralPath $pwsh7Path -PathType Leaf)) {
+# Writes a mark whole and through to the disk, so that a power cut cannot leave a tool half installed with
+# no mark. A program that looks at it at that moment can have it open, so it is tried for two seconds.
+# install.ps1 and bootstrap.ps1 hold the same function, text for text.
+function Write-AgentspaceMark([string]$MarkPath, [string]$Text) {
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $MarkPath))
+    $bytes = [Text.Encoding]::ASCII.GetBytes($Text + "`n")
+    for ($i = 0; $true; $i++) {
         try {
+            $stream = New-Object System.IO.FileStream($MarkPath, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::Read, 4096, [IO.FileOptions]::WriteThrough)
+            try {
+                $stream.Write($bytes, 0, $bytes.Length)
+                $stream.Flush($true)
+            } finally {
+                $stream.Dispose()
+            }
+            return
+        } catch {
+            if ($i -ge 20) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
+# Takes a mark away, tried for two seconds as its writing is.
+# install.ps1 and bootstrap.ps1 hold the same function, text for text.
+function Remove-AgentspaceMark([string]$MarkPath) {
+    for ($i = 0; $true; $i++) {
+        try {
+            [IO.File]::Delete($MarkPath)
+            return
+        } catch {
+            if ($i -ge 20) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
+if (-not $underSeam -and $PSVersionTable.PSVersion.Major -lt 7) {
+    if (-not (Test-Path -LiteralPath $pwsh7Path -PathType Leaf) -or (Test-Path -LiteralPath $pwsh7Mark)) {
+        try {
+            # A cut in the middle MUST NOT leave a PowerShell 7 that reads as whole at the next start.
+            Write-AgentspaceMark $pwsh7Mark 'starting'
             Install-AgentspacePowerShell7 $PowerShell7Version $PowerShell7MsiSha256 $PowerShell7ReleaseBase 'C:\Windows\System32\msiexec.exe' $pwsh7Path
+            Remove-AgentspaceMark $pwsh7Mark
         } catch {
             Write-AgentspaceError ('install.ps1: PowerShell 7 could not be installed: ' + $_.Exception.Message)
             exit 1
@@ -473,13 +565,103 @@ function Set-AgentspaceUpdatePolicy {
     New-ItemProperty -LiteralPath $policyKey -Name 'NoAutoRebootWithLoggedOnUsers' -PropertyType DWord -Value 1 -Force | Out-Null
 }
 
-# DefaultShell: Git Bash when it is installed, Windows PowerShell 5.1 otherwise (N12, pin P15).
+# DefaultShell: Git Bash when it is installed, Windows PowerShell 5.1 otherwise (N12, pin P15). While Git's mark
+# is there its installer has not ended well, and bash.exe MUST NOT be the login shell: a connection opened then
+# would start a program that is half in place.
 function Set-AgentspaceDefaultShell {
-    if (Test-Path -LiteralPath $gitBashPath -PathType Leaf) { $shellPath = $gitBashPath } else { $shellPath = $powershell51Path }
+    if ((Test-Path -LiteralPath $gitBashPath -PathType Leaf) -and -not (Test-Path -LiteralPath $gitMark)) { $shellPath = $gitBashPath } else { $shellPath = $powershell51Path }
     $openSshKey = 'HKLM:\SOFTWARE\OpenSSH'
     if (-not (Test-Path -LiteralPath $openSshKey)) { New-Item -Path $openSshKey -Force | Out-Null }
     New-ItemProperty -LiteralPath $openSshKey -Name 'DefaultShell' -PropertyType String -Value $shellPath -Force | Out-Null
     return $shellPath
+}
+
+# agent's profile folder, from Windows' profile list, and this process's own when that does not say.
+function Get-AgentspaceAgentProfile {
+    $found = $null
+    try {
+        $agentSid = (New-Object System.Security.Principal.NTAccount('agent')).Translate([System.Security.Principal.SecurityIdentifier]).Value
+        $profileKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $agentSid
+        $found = (Get-ItemProperty -LiteralPath $profileKey -Name 'ProfileImagePath').ProfileImagePath
+    } catch {
+        $found = $null
+    }
+    if ([string]::IsNullOrEmpty($found)) { $found = $env:USERPROFILE }
+    return $found
+}
+
+# The three folders of agentspace's own that the machine PATH holds.
+function Get-AgentspaceToolFolders([string]$ProfilePath) {
+    return @((Join-Path $agentspaceDir 'bin'), (Join-Path $ProfilePath '.local\bin'), (Join-Path $ProfilePath 'AppData\Roaming\npm'))
+}
+
+# The folder of each installed tool that is there, as its installer puts it on the machine PATH. Installers that run at
+# the same time each read, change and write that PATH, so any entry can have been lost with no error.
+function Get-AgentspaceInstalledFolders {
+    return @(@($pwsh7Path, $gitExe, $nodeExe, $ghExe) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | ForEach-Object { Split-Path -Parent $_ })
+}
+
+# A PATH with each folder appended that is not already an entry of it, by its text or once its variables are
+# expanded, whatever its case and with or without a backslash at its end (N15, #0166's twin). The same text when
+# none is missing.
+function Join-AgentspacePath([string]$PathText, [string[]]$Folders) {
+    $entries = @($PathText -split ';')
+    $added = @()
+    foreach ($folder in $Folders) {
+        $want = $folder.TrimEnd('\')
+        $present = $false
+        foreach ($entry in ($entries + $added)) {
+            foreach ($form in @($entry, [Environment]::ExpandEnvironmentVariables($entry))) {
+                if ([string]::Equals($form.TrimEnd('\'), $want, [StringComparison]::OrdinalIgnoreCase)) { $present = $true }
+            }
+        }
+        if (-not $present) { $added += $folder }
+    }
+    if ($added.Count -eq 0) { return $PathText }
+    if ($PathText -eq '' -or $PathText.EndsWith(';')) { return ($PathText + ($added -join ';')) }
+    return ($PathText + ';' + ($added -join ';'))
+}
+
+# The same PATH with the folders of Order in that order among themselves: the first entry of each keeps its own text, and
+# they share the places that they had. Every other entry stays where it is. Installers that run at the same time end in
+# another order on every host, and the order says whose program is meant when two have one name (#0649).
+function Set-AgentspacePathOrder([string]$PathText, [string[]]$Order) {
+    $entries = @($PathText -split ';')
+    $places = @()
+    foreach ($folder in $Order) {
+        $want = $folder.TrimEnd('\')
+        for ($i = 0; $i -lt $entries.Count; $i++) {
+            if ([string]::Equals($entries[$i].TrimEnd('\'), $want, [StringComparison]::OrdinalIgnoreCase) -or [string]::Equals([Environment]::ExpandEnvironmentVariables($entries[$i]).TrimEnd('\'), $want, [StringComparison]::OrdinalIgnoreCase)) {
+                $places += $i
+                break
+            }
+        }
+    }
+    $texts = @($places | ForEach-Object { $entries[$_] })
+    $sorted = @($places | Sort-Object)
+    for ($i = 0; $i -lt $sorted.Count; $i++) { $entries[$sorted[$i]] = $texts[$i] }
+    return ($entries -join ';')
+}
+
+# Step 6: the machine PATH, read and written with its variables as they are, and its Installed: line, in which
+# What names the folders. With InOrder, the folders are put in their order too, in the same one write.
+function Update-AgentspaceMachinePath([string[]]$Folders, [string]$What, [bool]$InOrder = $false) {
+    $state = 'already there'
+    $envKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)
+    try {
+        $machinePath = [string]$envKey.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $newPath = Join-AgentspacePath $machinePath $Folders
+        if ($newPath -cne $machinePath) { $state = 'added' }
+        if ($InOrder) {
+            $ordered = Set-AgentspacePathOrder $newPath $Folders
+            if ($ordered -cne $newPath -and $state -ne 'added') { $state = 'put in order' }
+            $newPath = $ordered
+        }
+        if ($newPath -cne $machinePath) { $envKey.SetValue('Path', $newPath, [Microsoft.Win32.RegistryValueKind]::ExpandString) }
+    } finally {
+        $envKey.Close()
+    }
+    Write-AgentspaceOut ('Installed: the machine PATH holds ' + $What + ' (' + $state + ')')
 }
 
 # The idle check's two triggers, each repeating every 5 minutes with no end (D206 W1; #0553):
@@ -909,7 +1091,7 @@ function Install-AgentspaceCloudWatchAgent([string]$Version, [string]$Sha256, [s
             if ($actual -cne $Sha256.ToLowerInvariant()) {
                 throw ($msiName + ' from ' + $msiUrl + ' has SHA-256 ' + $actual + ', not the pinned ' + $Sha256 + '; it was removed and nothing was installed')
             }
-            $code = Invoke-AgentspaceProgram $MsiexecPath @('/i', $msiPath, '/qn', '/norestart')
+            $code = Invoke-AgentspaceMsiexec $MsiexecPath @('/i', $msiPath, '/qn', '/norestart')
         } finally {
             Remove-Item -LiteralPath $msiPath -Force -ErrorAction SilentlyContinue
         }
@@ -944,9 +1126,53 @@ function Install-AgentspaceCloudWatchAgent([string]$Version, [string]$Sha256, [s
     return ($doneLine + $how + ')')
 }
 
+# Step 10 as the whole install and -Only cloudwatch run it (D120, D121). A failure is one warning line on
+# stderr and changes nothing else, so the exit status stays the other steps' and the host stays usable without
+# memory in the console; the next sync tries again.
+function Invoke-AgentspaceCloudWatchStep {
+    try {
+        $cloudWatchLine = Install-AgentspaceCloudWatchAgent $CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot 'cloudwatch-agent.json') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds
+        Write-AgentspaceOut $cloudWatchLine
+    } catch {
+        Write-AgentspaceWarning ('install.ps1: warning: the CloudWatch agent was not set up: ' + $_.Exception.Message + '; memory is not reported, the host is usable, and the next sync tries again')
+    }
+}
+
+# Step 8's git half as the whole install and -Only tools run it. A failure is one warning line, as step 10's is.
+function Invoke-AgentspaceGitHelperStep {
+    try {
+        Write-AgentspaceOut (Set-AgentspaceGitHubHelper $gitExe $ghExe)
+    } catch {
+        Write-AgentspaceWarning ('install.ps1: warning: git was not set to ask gh for github.com''s credentials: ' + ($_.Exception.Message -replace '\s+', ' ') + '; git may not use the project''s GitHub token, the host is usable, and the next sync tries again')
+    }
+}
+
 # The seam's one step: nothing before or after it runs.
 if ($underSeam) {
     Install-AgentspaceSshdConfig $env:AGENTSPACE_SSHD_CONFIG $env:AGENTSPACE_SSHD_TEST_PROGRAM
+    exit 0
+}
+
+# -Only cloudwatch: step 10 and nothing else.
+if ($only -eq 'cloudwatch') {
+    Invoke-AgentspaceCloudWatchStep
+    exit 0
+}
+
+# -Only tools: what waits for the tools, agentspace's folders on the machine PATH once more among it.
+if ($only -eq 'tools') {
+    Write-AgentspaceOut ('Installed: the login shell is ' + (Set-AgentspaceDefaultShell))
+    Invoke-AgentspaceGitHelperStep
+    # The folder of npm's global packages: npx fails without it, and nothing else makes it when Claude Code's installer
+    # ran before npm was there.
+    $agentProfile = Get-AgentspaceAgentProfile
+    [void][IO.Directory]::CreateDirectory((Join-Path $agentProfile 'AppData\Roaming\npm'))
+    # PowerShell 7's first, then agentspace's three, Git's, Node's and gh's: the order that a host had when each was
+    # installed after the one before.
+    $installedFolders = @(Get-AgentspaceInstalledFolders)
+    $pwsh7Folder = Split-Path -Parent $pwsh7Path
+    $pathFolders = @($installedFolders | Where-Object { $_ -eq $pwsh7Folder }) + @(Get-AgentspaceToolFolders $agentProfile) + @($installedFolders | Where-Object { $_ -ne $pwsh7Folder })
+    Update-AgentspaceMachinePath $pathFolders 'agentspace''s, agent''s and the installed tools'' folders' $true
     exit 0
 }
 
@@ -959,9 +1185,9 @@ foreach ($folder in @($agentspaceDir, (Join-Path $agentspaceDir 'bin'), (Join-Pa
     if (-not (Test-Path -LiteralPath $folder -PathType Container)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
 }
 Set-AgentspaceFolderRules $agentspaceDir
-# This run's warnings alone: a file that cannot be emptied changes nothing else.
-$installWarnings = Join-Path $agentspaceDir 'install-warnings'
-try { [IO.File]::WriteAllText($installWarnings, '') } catch { }
+# The whole install's warnings are this run's alone: a file that cannot be emptied changes nothing else. A part
+# leaves the lines of the parts beside it.
+if (-not $only) { try { [IO.File]::WriteAllText($installWarnings, '') } catch { } }
 
 # 4. The host agent's files, each replaced; idle.conf only when it differs.
 $installs = @(
@@ -1012,46 +1238,15 @@ Write-AgentspaceOut 'Installed: proof of life, agentspace-touch and the proof fi
 # 5. Windows Update's own installs and restarts off again, for a policy changed by hand.
 Set-AgentspaceUpdatePolicy
 
-# 6. The machine PATH: agentspace's bin, then agent's .local\bin and AppData\Roaming\npm, each
-# appended when it is not already an entry (N15, #0166's twin).
-$agentProfile = $null
-try {
-    $agentSid = (New-Object System.Security.Principal.NTAccount('agent')).Translate([System.Security.Principal.SecurityIdentifier]).Value
-    $profileKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $agentSid
-    $agentProfile = (Get-ItemProperty -LiteralPath $profileKey -Name 'ProfileImagePath').ProfileImagePath
-} catch {
-    $agentProfile = $null
-}
-if ([string]::IsNullOrEmpty($agentProfile)) { $agentProfile = $env:USERPROFILE }
-$toolFolders = @((Join-Path $agentspaceDir 'bin'), (Join-Path $agentProfile '.local\bin'), (Join-Path $agentProfile 'AppData\Roaming\npm'))
-$envKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)
-$machinePath = [string]$envKey.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-$entries = @($machinePath -split ';')
-$added = @()
-foreach ($folder in $toolFolders) {
-    $want = $folder.TrimEnd('\')
-    $present = $false
-    foreach ($entry in ($entries + $added)) {
-        foreach ($form in @($entry, [Environment]::ExpandEnvironmentVariables($entry))) {
-            if ([string]::Equals($form.TrimEnd('\'), $want, [StringComparison]::OrdinalIgnoreCase)) { $present = $true }
-        }
-    }
-    if (-not $present) { $added += $folder }
-}
-if ($added.Count -gt 0) {
-    if ($machinePath -eq '') { $newPath = ($added -join ';') }
-    elseif ($machinePath.EndsWith(';')) { $newPath = $machinePath + ($added -join ';') }
-    else { $newPath = $machinePath + ';' + ($added -join ';') }
-    $envKey.SetValue('Path', $newPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
-    Write-AgentspaceOut 'Installed: the machine PATH holds agentspace''s and agent''s tool folders (added)'
-} else {
-    Write-AgentspaceOut 'Installed: the machine PATH holds agentspace''s and agent''s tool folders (already there)'
-}
-$envKey.Close()
+# 6. The machine PATH: agentspace's bin, then agent's .local\bin and AppData\Roaming\npm. The whole install looks for
+# the installed tools' folders too; -Only host runs beside their installers and leaves them to -Only tools.
+$agentProfile = Get-AgentspaceAgentProfile
+$pathFolders = @(Get-AgentspaceToolFolders $agentProfile)
+if ($only -eq '') { $pathFolders += @(Get-AgentspaceInstalledFolders) }
+Update-AgentspaceMachinePath $pathFolders 'agentspace''s and agent''s tool folders'
 
-# 7. DefaultShell's rule.
-$loginShell = Set-AgentspaceDefaultShell
-Write-AgentspaceOut ('Installed: the login shell is ' + $loginShell)
+# 7. DefaultShell's rule, which -Only host leaves to -Only tools.
+if ($only -ne 'host') { Write-AgentspaceOut ('Installed: the login shell is ' + (Set-AgentspaceDefaultShell)) }
 
 # 8. The scheduled tasks, each in \agentspace\, as SYSTEM with the highest privileges, starting
 # PowerShell 7 by its full path, and never a second instance while one runs (N21).
@@ -1065,12 +1260,40 @@ function New-AgentspaceTaskSettings([int]$LimitMinutes, [hashtable]$More = @{}) 
     return New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes $LimitMinutes) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries @More
 }
 $bootTrigger = New-ScheduledTaskTrigger -AtStartup
+Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch' -Action (New-AgentspaceTaskAction 'agentspace-patch.ps1') -Principal $principal -Settings (New-AgentspaceTaskSettings 20) -Force | Out-Null
+# 11. This boot's patch run, when it has not finished (#0163's twin), as soon as it can start: it takes about half a
+# minute, and nothing after this waits for it or changes what it does. A refusal is said here, and is the exit
+# status once the steps after it are done.
+$patchRefused = $false
+$patchedPath = Join-Path $agentspaceDir 'patched'
+$patchedThisBoot = $false
+if (Test-Path -LiteralPath $patchedPath -PathType Leaf) {
+    $patchedWrite = [DateTimeOffset]::new((Get-Item -LiteralPath $patchedPath -Force).LastWriteTimeUtc).ToUnixTimeSeconds()
+    $patchedThisBoot = ($patchedWrite -ge (Get-AgentspaceBootSeconds))
+}
+if ($patchedThisBoot) {
+    Write-AgentspaceOut 'Patch run: finished this boot; not started again'
+} else {
+    $patchBefore = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch').State
+    try {
+        Start-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch' -ErrorAction Stop
+    } catch {
+        Write-AgentspaceError 'install.ps1: Task Scheduler refused to start agentspace-patch; this boot''s patch run has not started'
+        $patchRefused = $true
+    }
+    if ($patchRefused) {
+        # Said above.
+    } elseif ($patchBefore -eq 'Running' -or $patchBefore -eq 'Queued') {
+        Write-AgentspaceOut 'Patch run: already running this boot; not started again'
+    } else {
+        Write-AgentspaceOut 'Patch run: started for this boot, as C:\ProgramData\agentspace\patched is missing'
+    }
+}
 # A sync is somebody's work, so it is proof of life (#0553). It is stamped before the idle task is registered,
 # which starts a check a minute later: on a host with no proof for an hour, that check would otherwise power the
 # host off under this sync.
 [IO.File]::SetLastWriteTimeUtc($aliveFile, [DateTime]::UtcNow)
 Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-boot' -Action (New-AgentspaceTaskAction 'agentspace-boot.ps1') -Trigger $bootTrigger -Principal $principal -Settings (New-AgentspaceTaskSettings 10) -Force | Out-Null
-Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch' -Action (New-AgentspaceTaskAction 'agentspace-patch.ps1') -Principal $principal -Settings (New-AgentspaceTaskSettings 20) -Force | Out-Null
 Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-idle' -Action (New-AgentspaceTaskAction 'agentspace-idle-check.ps1') -Trigger (New-AgentspaceIdleTriggers) -Principal $principal -Settings (New-AgentspaceTaskSettings 4) -Force | Out-Null
 # The loop that ends a dead session that holds the board's ports (D206 W6; #0557). A limit of 0 minutes is no limit
 # (PT0S), and priority 4 is an ordinary program's, without which a busy processor holds its looks up. The idle
@@ -1091,17 +1314,39 @@ try {
         for ($i = 0; $i -lt 60 -and [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop).State -eq 'Running'; $i++) { Start-Sleep -Milliseconds 500 }
         if ([string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop).State -eq 'Running') { throw 'The one that runs did not stop within 30 seconds' }
     }
-    Start-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop
-    for ($i = 0; $i -le 20; $i++) {
-        $forwardsState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop).State
-        if ($forwardsState -eq 'Running') { break }
-        if ($i -lt 20) { Start-Sleep -Milliseconds 500 }
-    }
-    if ($forwardsState -ne 'Running') { throw ('Its task reads ' + $forwardsState + ', not Running, 10 seconds after its start') }
-    # One that cannot be set up runs for a moment before it ends.
-    Start-Sleep -Seconds 5
+    # What it says for itself is looked for in the lines its log gets from here on, every 100 ms: `Started: `, or `Could
+    # not start (` when it cannot be set up. A log cut short since then is a new one, read from its start. No such line
+    # within 15 seconds is judged by the task's state. One that ran already is left as it is and says nothing.
+    $forwardsLog = Join-Path $agentspaceDir 'forwards.log'
+    $forwardsFrom = 0
+    if ([IO.File]::Exists($forwardsLog)) { $forwardsFrom = (New-Object System.IO.FileInfo($forwardsLog)).Length }
     $forwardsState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop).State
-    if ($forwardsState -ne 'Running') { throw ('Its task reads ' + $forwardsState + ' 5 seconds after it ran; its log, forwards.log, may say why') }
+    $forwardsSaid = ''
+    Start-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop
+    for ($i = 0; $i -lt 150 -and $forwardsState -ne 'Running' -and $forwardsSaid -eq ''; $i++) {
+        Start-Sleep -Milliseconds 100
+        if (-not [IO.File]::Exists($forwardsLog)) { continue }
+        try {
+            $forwardsStream = New-Object System.IO.FileStream($forwardsLog, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+        } catch {
+            # Another program has it open for itself; it is read at the next look.
+            continue
+        }
+        try {
+            if ($forwardsStream.Length -lt $forwardsFrom) { $forwardsFrom = 0 }
+            [void]$forwardsStream.Seek($forwardsFrom, [IO.SeekOrigin]::Begin)
+            $forwardsNew = (New-Object System.IO.StreamReader($forwardsStream)).ReadToEnd()
+        } finally {
+            $forwardsStream.Dispose()
+        }
+        if ($forwardsNew -cmatch '(?m)^\S+ (Started: |Could not start \([^)\r\n]*\))[^\r\n]*\r?\n') { $forwardsSaid = $Matches[1] }
+    }
+    if ($forwardsSaid.StartsWith('Could not start')) { throw ('Its log, forwards.log, says: ' + $forwardsSaid) }
+    $forwardsState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop).State
+    if ($forwardsState -ne 'Running') {
+        if ($forwardsSaid -ne '') { throw ('Its task reads ' + $forwardsState + ' after it started; its log, forwards.log, may say why') }
+        throw ('Its task reads ' + $forwardsState + ', not Running, 15 seconds after its start')
+    }
     [IO.File]::WriteAllText($forwardsRecord, $forwardsNow)
     Write-AgentspaceOut ('Installed: agentspace-forwards ends a dead session that holds the board''s ports (task ' + $forwardsState + ')')
 } catch {
@@ -1121,46 +1366,14 @@ try {
 } catch {
     Write-AgentspaceWarning ('install.ps1: warning: gh''s folder was not set up: ' + ($_.Exception.Message -replace '\s+', ' ') + '; gh may not use the project''s GitHub token, the host is usable, and the next sync tries again')
 }
-try {
-    Write-AgentspaceOut (Set-AgentspaceGitHubHelper $gitExe $ghExe)
-} catch {
-    Write-AgentspaceWarning ('install.ps1: warning: git was not set to ask gh for github.com''s credentials: ' + ($_.Exception.Message -replace '\s+', ' ') + '; git may not use the project''s GitHub token, the host is usable, and the next sync tries again')
-}
+if ($only -ne 'host') { Invoke-AgentspaceGitHelperStep }
 
 # 9. The CA's public key and sshd_config's agentspace lines.
 Install-AgentspaceSshdConfig $hostSshdConfig ''
 
-# 10. The CloudWatch agent (D120, D121). A failure is one warning line on stderr and changes nothing
-# else, so the exit status stays the other steps' and the host stays usable without memory in the
-# console; the next sync tries again.
-try {
-    $cloudWatchLine = Install-AgentspaceCloudWatchAgent $CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot 'cloudwatch-agent.json') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds
-    Write-AgentspaceOut $cloudWatchLine
-} catch {
-    Write-AgentspaceWarning ('install.ps1: warning: the CloudWatch agent was not set up: ' + $_.Exception.Message + '; memory is not reported, the host is usable, and the next sync tries again')
-}
+# 10. The CloudWatch agent, which -Only host leaves to -Only cloudwatch.
+if ($only -ne 'host') { Invoke-AgentspaceCloudWatchStep }
 
-# 11. Last, this boot's patch run, when it has not finished (#0163's twin).
-$patchedPath = Join-Path $agentspaceDir 'patched'
-$patchedThisBoot = $false
-if (Test-Path -LiteralPath $patchedPath -PathType Leaf) {
-    $patchedWrite = [DateTimeOffset]::new((Get-Item -LiteralPath $patchedPath -Force).LastWriteTimeUtc).ToUnixTimeSeconds()
-    $patchedThisBoot = ($patchedWrite -ge (Get-AgentspaceBootSeconds))
-}
-if ($patchedThisBoot) {
-    Write-AgentspaceOut 'Patch run: finished this boot; not started again'
-} else {
-    $patchBefore = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch').State
-    try {
-        Start-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch' -ErrorAction Stop
-    } catch {
-        Write-AgentspaceError 'install.ps1: Task Scheduler refused to start agentspace-patch; this boot''s patch run has not started'
-        exit 1
-    }
-    if ($patchBefore -eq 'Running' -or $patchBefore -eq 'Queued') {
-        Write-AgentspaceOut 'Patch run: already running this boot; not started again'
-    } else {
-        Write-AgentspaceOut 'Patch run: started for this boot, as C:\ProgramData\agentspace\patched is missing'
-    }
-}
+# Last, the status of step 11's start.
+if ($patchRefused) { exit 1 }
 exit 0

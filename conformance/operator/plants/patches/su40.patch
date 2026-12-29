@@ -1,0 +1,12 @@
+diff --git a/box/windows/bootstrap.ps1 b/box/windows/bootstrap.ps1
+--- a/box/windows/bootstrap.ps1
++++ b/box/windows/bootstrap.ps1
+@@ -304,7 +304,7 @@
+         if ($cutOff) {
+             Write-AgentspaceOut ('An earlier install did not end well, so it is installed again: ' + $Title)
+             Wait-AgentspaceMarkedInstaller $markPath $Title
+-            if (-not (Test-Path -LiteralPath $markPath) -and (& $IsPresent)) {
++            if ($false) {
+                 Write-AgentspaceOut ('Already installed: ' + $Title)
+                 return
+             }

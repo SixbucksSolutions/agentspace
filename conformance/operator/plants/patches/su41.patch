@@ -1,0 +1,12 @@
+diff --git a/box/windows/bootstrap.ps1 b/box/windows/bootstrap.ps1
+--- a/box/windows/bootstrap.ps1
++++ b/box/windows/bootstrap.ps1
+@@ -314,7 +314,7 @@
+         # that cannot be written again stays a mark, one that names no process.
+         $script:onProgramStart = { param($Process) try { Write-AgentspaceMark $markPath (Get-AgentspaceMarkText $Process) } catch { } }
+         try {
+-            if ($script:wingetWorks -and -not $cutOff -and -not [string]::IsNullOrEmpty($WingetId)) {
++            if ($script:wingetWorks -and -not [string]::IsNullOrEmpty($WingetId)) {
+                 Install-AgentspaceWinget $WingetId
+                 $how = 'winget ' + $WingetId
+             } else {

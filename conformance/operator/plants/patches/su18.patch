@@ -1,0 +1,13 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+index 2cb4fda..680f5e2 100644
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -563,7 +563,7 @@ function Invoke-AgentspaceWorker([string]$LastRun, [string]$Files) {
+         # The number is the clock's, in 100 ns, and past the last run's when the clock was set back.
+         $script:run = [string][DateTime]::UtcNow.Ticks
+         $before = Get-AgentspaceRunNumber $eventsPath
+-        if ($before -ne '' -and [decimal]$before -ge [decimal]$script:run) { $script:run = ([decimal]$before + 1).ToString('0', [Globalization.CultureInfo]::InvariantCulture) }
++        if ($before -ne '') { $script:run = $before }
+         Wait-AgentspaceOldSteps
+         # The old lines go first, so that no one reads them as this run's, and `begun` comes last, when the rest is there.
+         # Each old file is renamed, since a follower may still read it.

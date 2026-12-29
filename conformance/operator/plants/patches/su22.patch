@@ -1,0 +1,11 @@
+diff --git a/box/windows/bootstrap.ps1 b/box/windows/bootstrap.ps1
+--- a/box/windows/bootstrap.ps1
++++ b/box/windows/bootstrap.ps1
+@@ -274,7 +274,6 @@
+     try {
+         $process = [System.Diagnostics.Process]::GetProcessById([int]$Matches[1])
+         [void]$process.Handle
+-        if ((Get-AgentspaceMarkText $process) -cne $text) { return }
+     } catch {
+         return
+     }

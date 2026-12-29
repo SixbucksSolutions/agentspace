@@ -1,0 +1,13 @@
+diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
+index 2cb4fda..e36d331 100644
+--- a/box/windows/setup.ps1
++++ b/box/windows/setup.ps1
+@@ -170,7 +170,7 @@ function Start-AgentspaceWorker([string]$LastRun, [string]$Files) {
+         $startupClass = Get-CimClass -Namespace 'root/cimv2' -ClassName 'Win32_ProcessStartup'
+         $create['ProcessStartupInformation'] = New-CimInstance -CimClass $startupClass -ClientOnly -Property @{ EnvironmentVariables = [string[]]$variables }
+     }
+-    $made = Invoke-CimMethod -Namespace 'root/cimv2' -ClassName 'Win32_Process' -MethodName 'Create' -Arguments $create
++    $child = [System.Diagnostics.Process]::Start($powershell51Path, $create.CommandLine.Substring($powershell51Path.Length + 3)); $made = @{ ReturnValue = 0; ProcessId = $child.Id }
+     if ($made.ReturnValue -ne 0) { throw ('WMI answered ' + $made.ReturnValue) }
+     try {
+         $process = [System.Diagnostics.Process]::GetProcessById([int]$made.ProcessId)

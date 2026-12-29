@@ -1,0 +1,13 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+index b98130f..4dfe9b0 100644
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -186,7 +186,7 @@ function Invoke-AgentspaceMsiexec([string]$MsiexecPath, [string[]]$ArgumentList,
+     $busy = $null
+     while ($true) {
+         $code = Invoke-AgentspaceProgram $MsiexecPath $ArgumentList
+-        if ($code -ne 1618) { return $code }
++        return $code
+         if ($null -eq $busy) { $busy = [System.Diagnostics.Stopwatch]::StartNew() }
+         $left = $LimitSeconds - $busy.Elapsed.TotalSeconds
+         if ($left -le 0) { throw ('another install kept Windows Installer busy for ' + $LimitSeconds + ' seconds') }

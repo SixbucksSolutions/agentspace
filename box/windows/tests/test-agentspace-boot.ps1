@@ -10,6 +10,11 @@
 # #0431; D153 F11, F12; D156 T9): under the seam, `alive` in the patch state folder, made when missing and
 # its last write time set to now, with a failure logged and no change to the exit code.
 #
+# Whether C: has anything to grow (E1.19-T01-S04, #0649): under the seam the script reads what the machine would say of
+# its disks from disk-facts.json in the patch state folder, and boot.log's lines give the order. A plain answer that
+# there is nothing starts the patch run with no grow; a grow that is due comes before it; and an answer that cannot be
+# read, or is not plain, goes the grow's way. What a machine really says is a live check's.
+#
 # Seams (operator.md, The tests' seams): AGENTSPACE_IDLE_STATE and AGENTSPACE_PATCH_STATE, set
 # together. Under the seam the script touches nothing outside those two folders. The script's folder is
 # -ScriptDir (default: box/windows beside this folder).
@@ -126,6 +131,102 @@ try {
     Assert-WtEqual $r.ExitCode 0 'Exit code'
     Assert-Wt (-not (Test-Path -LiteralPath (Join-Path $c.Idle 'busy'))) 'busy MUST be removed'
     Assert-Wt (-not (Test-Path -LiteralPath (Join-Path $c.Patch 'patch-failed'))) 'patch-failed MUST be removed'
+  }
+
+  # --- Whether there is anything to grow (#0649) -------------------------------------------------------------------
+  # One disk as a host has it: a boot partition of 100 MiB, and C: after it to the disk's end, whose size reads 5 MiB less.
+  $mib = 1048576
+  $gib = 1073741824
+  function New-WtDiskFacts {
+    return @{
+      volume = 100 * $gib - 101 * $mib - 4096
+      holds = @(@{ disk = 0; partition = 1 })
+      partitions = @(@{ disk = 0; partition = 0; start = $mib; size = 100 * $mib }, @{ disk = 0; partition = 1; start = 101 * $mib; size = 100 * $gib - 101 * $mib })
+      disks = @(@{ disk = 0; size = 100 * $gib - 5 * $mib })
+    }
+  }
+  # One run with these facts, a hashtable or a text. Grew: whether it grew C:. Order: the lines of the grow and the patch.
+  function Invoke-WtGrow {
+    param([AllowNull()]$Facts)
+    $c = New-WtBoot -Seed
+    $file = Join-Path $c.Patch 'disk-facts.json'
+    if ($Facts -is [string]) { Write-WtText -TestHome $testHome -Path $file -Text $Facts } elseif ($null -ne $Facts) { Write-WtJson -TestHome $testHome -Path $file -Object $Facts }
+    $r = Invoke-WtBoot -Case $c
+    Assert-WtEqual $r.ExitCode 0 'Exit code'
+    $lines = @(Get-WtLines -Text (Read-WtText -Path (Join-Path $c.Patch 'boot.log')) | ForEach-Object { ($_ -split ' ', 2)[1] })
+    Assert-Wt (Test-Path -LiteralPath (Join-Path $c.Patch 'patch-started') -PathType Leaf) ('The patch task MUST be started. {0}' -f (Format-WtRun $r))
+    $order = @($lines | Where-Object { $_ -match '^(Grew C:|C: already fills|Started the patch task)' } | ForEach-Object { ($_ -split ',')[0] }) -join ' | '
+    return [pscustomobject]@{ Grew = (Test-Path -LiteralPath (Join-Path $c.Patch 'partition-grown')); Order = $order; Lines = $lines }
+  }
+  $grewFirst = 'Grew C: | Started the patch task'
+  Test-WtCase 'Grow (plant bg1-always): With C: at its disk''s end it grows nothing, says so, and starts the patch task' {
+    $g = Invoke-WtGrow (New-WtDiskFacts)
+    Assert-Wt (-not $g.Grew) 'partition-grown MUST NOT be written when there is nothing to grow'
+    Assert-WtEqual $g.Order 'C: already fills its volume | Started the patch task' 'boot.log'
+  }
+  Test-WtCase 'Grow (plants bg2-never, bg8-patch-first): On a disk that was made larger it grows C:, and starts the patch task only after that' {
+    $f = New-WtDiskFacts
+    $f.disks[0].size = 120 * $gib
+    $g = Invoke-WtGrow $f
+    Assert-Wt $g.Grew 'partition-grown MUST be written when the disk is larger'
+    Assert-WtEqual $g.Order $grewFirst 'boot.log'
+  }
+  Test-WtCase 'Grow (plant bg3-next): With another partition right after C:, room behind that one is nothing C: can take' {
+    $f = New-WtDiskFacts
+    $f.disks[0].size = 200 * $gib
+    $f.partitions += @{ disk = 0; partition = 2; start = 100 * $gib; size = 1 * $gib }
+    Assert-WtEqual (Invoke-WtGrow $f).Grew $false 'Whether it grew'
+    $f.partitions[2].start = 110 * $gib
+    Assert-WtEqual (Invoke-WtGrow $f).Grew $true 'Whether it grew, with 10 GiB between the two'
+  }
+  Test-WtCase 'Grow (plant bg4-filesystem): A partition whose filesystem is smaller goes the grow''s way, whose storage module decides' {
+    $f = New-WtDiskFacts
+    $f.volume = 60 * $gib
+    Assert-WtEqual (Invoke-WtGrow $f).Order $grewFirst 'boot.log'
+  }
+  Test-WtCase 'Grow (plant bg5-wrong-disk): With two disks, an answer that names the other one''s partition for C: is not believed' {
+    $f = New-WtDiskFacts
+    $f.partitions += @{ disk = 1; partition = 0; start = $mib; size = 500 * $gib - 2 * $mib }
+    $f.disks += @{ disk = 1; size = 500 * $gib }
+    Assert-WtEqual (Invoke-WtGrow $f).Grew $false 'Whether it grew, with C: named rightly'
+    $f.holds = @(@{ disk = 1; partition = 0 })
+    Assert-WtEqual (Invoke-WtGrow $f).Order $grewFirst 'boot.log, with the larger disk named for C:'
+    $f.partitions[2].size = 10 * $gib
+    $f.disks[1].size = 10 * $gib + $mib
+    Assert-WtEqual (Invoke-WtGrow $f).Order $grewFirst 'boot.log, with a smaller disk named for C:'
+  }
+  Test-WtCase 'Grow (plant bg7-first-disk): With C: on the second of two disks, that disk''s end decides and not the first one''s' {
+    $f = New-WtDiskFacts
+    foreach ($q in $f.partitions) { $q.disk = 1 }
+    $f.holds[0].disk = 1
+    $f.disks[0].disk = 1
+    $f.disks = @(@{ disk = 0; size = 900 * $gib }) + $f.disks
+    Assert-WtEqual (Invoke-WtGrow $f).Grew $false 'Whether it grew'
+    $f.disks[1].size = 120 * $gib
+    Assert-WtEqual (Invoke-WtGrow $f).Grew $true 'Whether it grew, once its own disk is larger'
+  }
+  $doubts = [ordered]@{
+    'no file' = $null
+    'a text that is no JSON' = 'not json'
+    'an empty object' = '{}'
+    'C: on no partition' = { $f = New-WtDiskFacts; $f.holds = @(); $f }
+    'C: on two partitions' = { $f = New-WtDiskFacts; $f.holds += @{ disk = 0; partition = 0 }; $f }
+    'a partition that is not listed' = { $f = New-WtDiskFacts; $f.partitions = @($f.partitions[0]); $f }
+    'a disk that is not listed' = { $f = New-WtDiskFacts; $f.disks[0].disk = 3; $f }
+    'a disk listed twice' = { $f = New-WtDiskFacts; $f.disks += $f.disks[0]; $f }
+    'a disk of size 0' = { $f = New-WtDiskFacts; $f.disks[0].size = 0; $f }
+    'a disk with no size' = { $f = New-WtDiskFacts; $f.disks[0].Remove('size'); $f }
+  }
+  foreach ($doubt in $doubts.Keys) {
+    $doubtCopy = $doubt
+    $plant = if (@('no file', 'a text that is no JSON') -contains $doubt) { 'bg6-doubt' } else { 'bg9-not-plain' }
+    Test-WtCase ('Grow (plant {1}): An answer that cannot be read goes the grow''s way, before the patch task ({0})' -f $doubt, $plant) {
+      $facts = $doubts[$doubtCopy]
+      if ($facts -is [scriptblock]) { $facts = & $facts }
+      $g = Invoke-WtGrow $facts
+      Assert-Wt $g.Grew 'partition-grown MUST be written when the answer cannot be read'
+      Assert-WtEqual $g.Order $grewFirst 'boot.log'
+    }
   }
 
   Test-WtCase 'Stand-ins: In place of growing C: it writes partition-grown in the patch state folder, one Unix time and LF' {

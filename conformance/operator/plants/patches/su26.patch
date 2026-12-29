@@ -1,0 +1,13 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+index b98130f..47ca253 100644
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1300,7 +1300,7 @@ if ($only -ne 'host') { Invoke-AgentspaceGitHelperStep }
+ Install-AgentspaceSshdConfig $hostSshdConfig ''
+ 
+ # 10. The CloudWatch agent, which -Only host leaves to -Only cloudwatch.
+-if ($only -ne 'host') { Invoke-AgentspaceCloudWatchStep }
++Invoke-AgentspaceCloudWatchStep
+ 
+ # Last, the status of step 11's start.
+ if ($patchRefused) { exit 1 }

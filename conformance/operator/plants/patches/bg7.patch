@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-boot.ps1 b/box/windows/agentspace-boot.ps1
+--- a/box/windows/agentspace-boot.ps1
++++ b/box/windows/agentspace-boot.ps1
+@@ -131,7 +131,8 @@
+     if (@($Facts.holds).Count -ne 1) { return $false }
+     $hold = @($Facts.holds)[0]
+     $own = @($Facts.partitions | Where-Object { $_.disk -eq $hold.disk -and $_.partition -eq $hold.partition })
+-    $disk = @($Facts.disks | Where-Object { $_.disk -eq $hold.disk })
++    $disk = @($Facts.disks)[0]
++    $disk = @($disk)
+     if ($own.Count -ne 1 -or $disk.Count -ne 1) { return $false }
+     if (-not ($own[0].size -gt 0 -and $disk[0].size -gt 0 -and $Facts.volume -gt 0)) { return $false }
+     $unfilled = [decimal]$own[0].size - [decimal]$Facts.volume

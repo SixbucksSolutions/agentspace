@@ -5,7 +5,7 @@
 # wrapper" and "What a Windows host is" that no seam of "The tests' seams" reaches (E0.12-T03-S07,
 # #0260; D96, D101; pins P9, P15, P16, P18), written from operator.md and not from the scripts.
 # - The file set, and no first-boot file.
-# - Windows PowerShell 5.1: bootstrap.ps1, localswim.ps1 and install.ps1 (whose first step runs under
+# - Windows PowerShell 5.1: bootstrap.ps1, localswim.ps1, setup.ps1 (#0649) and install.ps1 (whose first step runs under
 #   it, so the whole file is parsed by it) MUST parse under it and carry no #Requires for PowerShell 7.
 #   The scripts are parsed, never run, under Windows PowerShell 5.1.
 # - idle.conf's one setting (D156 T8); agentspace-touch's shim, as localswim's; localswim's line endings and its launch of PowerShell 7 by full path.
@@ -105,7 +105,7 @@ function Invoke-WtScriptBlock {
 # --- PowerShell 7's pinned release: the parse tree's parts ------------------------------------------------
 $pinNames = @('PowerShell7Version', 'PowerShell7MsiSha256', 'PowerShell7ReleaseBase')
 $pinFunction = 'Install-AgentspacePowerShell7'
-$pinHelpers = @('Install-AgentspacePowerShell7', 'Invoke-AgentspaceProgram', 'ConvertTo-AgentspaceArgument')
+$pinHelpers = @('Install-AgentspacePowerShell7', 'Invoke-AgentspaceMsiexec', 'Invoke-AgentspaceProgram', 'ConvertTo-AgentspaceArgument')
 $pinMsiexec = 'C:\Windows\System32\msiexec.exe'
 $pinCallArgs = '$PowerShell7Version $PowerShell7MsiSha256 $PowerShell7ReleaseBase ''C:\Windows\System32\msiexec.exe'' $pwsh7Path'
 $pinPresent = 'Test-Path -LiteralPath $pwsh7Path -PathType Leaf'
@@ -241,7 +241,7 @@ function Assert-WtPinRefused {
 # that no plant is meant to fail (target\runs\windows\plants\table.md lists both).
 $cwNames = @('CloudWatchAgentVersion', 'CloudWatchAgentMsiSha256', 'CloudWatchAgentBase')
 $cwFunction = 'Install-AgentspaceCloudWatchAgent'
-$cwHelpers = @('Install-AgentspaceCloudWatchAgent', 'Get-AgentspaceCloudWatchState', 'Invoke-AgentspaceProgram', 'Invoke-AgentspaceProgramLimited', 'ConvertTo-AgentspaceArgument', 'Test-AgentspaceSameBytes', 'Copy-AgentspaceFile', 'Write-AgentspaceOut', 'Write-AgentspaceError', 'Write-AgentspaceWarning')
+$cwHelpers = @('Install-AgentspaceCloudWatchAgent', 'Get-AgentspaceCloudWatchState', 'Invoke-AgentspaceMsiexec', 'Invoke-AgentspaceProgram', 'Invoke-AgentspaceProgramLimited', 'ConvertTo-AgentspaceArgument', 'Test-AgentspaceSameBytes', 'Copy-AgentspaceFile', 'Write-AgentspaceOut', 'Write-AgentspaceError', 'Write-AgentspaceWarning')
 $cwCallArgs = '$CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot ''cloudwatch-agent.json'') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds'
 $cwWarningBody = '{ Write-AgentspaceWarning (''install.ps1: warning: the CloudWatch agent was not set up: '' + $_.Exception.Message + ''; memory is not reported, the host is usable, and the next sync tries again'') }'
 $cwRuns = @{}
@@ -1110,7 +1110,7 @@ try {
 
   # --- The file set -----------------------------------------------------------------------------------------------
   Test-WtCase 'Files [W-LIST]: box/windows holds exactly the files operator.md lists and the tests folder' {
-    $want = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'sshd_config.agentspace')
+    $want = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'setup.ps1', 'sshd_config.agentspace')
     $got = @(Get-ChildItem -LiteralPath $resolvedDir -File -Force -Name | Sort-Object)
     $wantSorted = @($want | Sort-Object)
     Assert-WtEqual ($got -join ',') ($wantSorted -join ',') 'The files of box/windows'
@@ -1194,7 +1194,7 @@ try {
   Assert-Wt (Test-Path -LiteralPath $winPowerShell -PathType Leaf) 'Windows PowerShell 5.1 is not on this laptop'
   # install.ps1's two cases below fail on the plant W-51 (a PowerShell 7 operator in the CloudWatch step), and so
   # does the dedicated case among the CloudWatch ones; the other two scripts' pass it.
-  foreach ($name in @('bootstrap.ps1', 'localswim.ps1', 'install.ps1', 'agentspace-touch.ps1')) {
+  foreach ($name in @('bootstrap.ps1', 'localswim.ps1', 'install.ps1', 'setup.ps1', 'agentspace-touch.ps1')) {
     $nameCopy = $name
     Test-WtCase "Windows PowerShell 5.1: $nameCopy parses under it with no error" {
       $p = Join-Path $resolvedDir $nameCopy
@@ -1215,7 +1215,7 @@ try {
       Assert-Wt ($code -notmatch '-AsArray\b|-SchemaFile\b|-ErrorAction\s+Break') 'A PowerShell 7 parameter'
     }
   }
-  foreach ($name in @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')) {
+  foreach ($name in @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1', 'setup.ps1')) {
     $nameCopy = $name
     Test-WtCase "Parse: $nameCopy parses under PowerShell 7 with no error" {
       $p = Join-Path $resolvedDir $nameCopy
@@ -1338,18 +1338,18 @@ try {
     $define = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'New-AgentspaceTaskSettings' }, $true))
     Assert-WtEqual $define.Count 1 'Definitions of New-AgentspaceTaskSettings'
     $calls = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'New-AgentspaceTaskSettings' }, $true) | ForEach-Object { $_.Extent.Text })
-    Assert-WtEqual ($calls -join ' | ') 'New-AgentspaceTaskSettings 10 | New-AgentspaceTaskSettings 20 | New-AgentspaceTaskSettings 4 | New-AgentspaceTaskSettings 0 @{ Priority = 4 }' 'The settings of the four tasks'
+    Assert-WtEqual ($calls -join ' | ') 'New-AgentspaceTaskSettings 20 | New-AgentspaceTaskSettings 10 | New-AgentspaceTaskSettings 4 | New-AgentspaceTaskSettings 0 @{ Priority = 4 }' 'The settings of the four tasks'
     # Objects in memory, which register nothing, made by the install's own function.
     . ([scriptblock]::Create($define[0].Extent.Text))
     $made = @($calls | ForEach-Object { $s = & ([scriptblock]::Create($_)); "$($s.Priority) $($s.ExecutionTimeLimit) $($s.MultipleInstances)" })
-    Assert-WtEqual ($made -join ' | ') '7 PT10M IgnoreNew | 7 PT20M IgnoreNew | 7 PT4M IgnoreNew | 4 PT0S IgnoreNew' 'What each task gets'
+    Assert-WtEqual ($made -join ' | ') '7 PT20M IgnoreNew | 7 PT10M IgnoreNew | 7 PT4M IgnoreNew | 4 PT0S IgnoreNew' 'What each task gets'
   }
   # The install's own text for the task, run over stand-ins for every Task Scheduler cmdlet, under both PowerShells. The
   # script it finds installed holds `new`. Record is what forwards-started holds first, or nothing for no file, and each of
   # Faults is one install, over what the one before left. One line for each shell: what each install did, and the record.
   $forwardsHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes('new'))).ToLowerInvariant()
   $forwardsDriver = {
-    param([AllowNull()][string]$Record, [string[]]$Faults)
+    param([AllowNull()][string]$Record, [string[]]$Faults, [switch]$Slept)
     $ast = Get-WtScriptAst -Name 'install.ps1'
     $top = @($ast.EndBlock.Statements)
     $copy = @($top | Where-Object { $_ -is [Management.Automation.Language.ForEachStatementAst] -and $_.Condition.Extent.Text -ceq '$installs' })
@@ -1367,8 +1367,15 @@ Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility
 $PSModuleAutoLoadingPreference = 'None'
 $agentspaceDir = Split-Path -Parent $PSCommandPath
 $running = ($Fault -ne 'new host')
-$reads = 0
-$left = 99
+$started = $false
+$slept = 0
+$log = Join-Path $agentspaceDir 'forwards.log'
+$oldTime = '2026-01-01T00:00:00Z'
+$newTime = '2026-01-02T03:04:05Z'
+if ($Fault -eq 'old cannot') { [IO.File]::WriteAllText($log, "$oldTime Could not start (Old)`n") }
+if ($Fault -eq 'old started') { [IO.File]::WriteAllText($log, "$oldTime Started: watches ports 8811 and 53147`n") }
+if ($Fault -eq 'cut') { [IO.File]::WriteAllText($log, ("$oldTime Started: watches ports 8811 and 53147`n" * 20)) }
+function Add-StandInLine([string]$Text) { [IO.File]::AppendAllText($log, $Text) }
 $taskPath = '\agentspace\'
 $principal = 'system'
 function Write-AgentspaceOut([string]$Text) { [Console]::Out.WriteLine($Text) }
@@ -1379,26 +1386,36 @@ function New-ScheduledTaskTrigger { 'trigger' }
 function New-AgentspaceIdleTriggers { 'idle trigger 1'; 'idle trigger 2' }
 function New-TimeSpan { 5 }
 function Out-Null { }
-function Start-Sleep { }
+function Start-Sleep {
+  param($Milliseconds)
+  if (-not $script:started) { return }
+  $script:slept += $Milliseconds
+  if ($Fault -eq 'late' -and $script:slept -eq 3000) { Add-StandInLine "$newTime Started: watches ports 8811 and 53147`n" }
+}
 function Get-FileHash { throw 'A cmdlet that a Windows PowerShell 5.1 session may lack' }
 function Get-StandInRecord { if ([IO.File]::Exists((Join-Path $agentspaceDir 'forwards-started'))) { 'a record' } else { 'no record' } }
 function Register-ScheduledTask { [Console]::Out.WriteLine('register'); if ($Fault -eq 'register') { throw "Not`r`n  allowed" } }
 function Stop-ScheduledTask { [Console]::Out.WriteLine('stop, ' + (Get-StandInRecord)); if ($Fault -ne 'stop') { $script:running = $false } }
 function Get-ScheduledTask {
-  if ($script:running -and $script:reads -gt 0) { $script:reads--; return New-Object PSObject -Property @{ State = 'Queued' } }
-  if ($script:running) { $script:left--; if ($script:left -lt 0) { $script:running = $false } }
-  New-Object PSObject -Property @{ State = $(if ($script:running) { 'Running' } else { 'Ready' }) }
+  $state = 'Ready'
+  if ($script:running) {
+    $state = 'Running'
+    if ($script:started -and (($Fault -eq 'slow' -and $script:slept -lt 9000) -or ($Fault -eq 'too slow' -and $script:slept -lt 16000))) { $state = 'Queued' }
+  }
+  New-Object PSObject -Property @{ State = $state }
 }
 function Start-ScheduledTask {
   [Console]::Out.WriteLine('start, one runs: ' + $script:running + ', ' + (Get-StandInRecord))
   if ($Fault -eq 'start') { throw 'Refused' }
-  $script:running = ($Fault -ne 'ends')
-  if ($Fault -eq 'slow') { $script:reads = 20 }
-  if ($Fault -eq 'too slow') { $script:reads = 21 }
-  if ($Fault -eq 'dies') { $script:left = 1 }
+  $script:started = $true
+  $script:running = (@('ends', 'dies', 'old started') -notcontains $Fault)
+  if (@('none', 'new host', 'stop', 'dies') -contains $Fault) { Add-StandInLine "$newTime Started: watches ports 8811 and 53147`n" }
+  if ($Fault -eq 'cannot') { Add-StandInLine "$newTime Could not start (Win32Exception)`n" }
+  if ($Fault -eq 'partial') { Add-StandInLine "$newTime Could not start (Partial)" }
+  if ($Fault -eq 'cut') { [IO.File]::WriteAllText($log, "$newTime Could not start (Cut)`n") }
 }
 '@
-    $text += "`r`n" + $name[0].Extent.Text + "`r`n" + $block[0].Extent.Text + "`r`n[Console]::Out.WriteLine('went on')`r`n"
+    $text += "`r`n" + $name[0].Extent.Text + "`r`n" + $block[0].Extent.Text + "`r`n[Console]::Out.WriteLine('went on')`r`n[IO.File]::WriteAllText((Join-Path `$agentspaceDir 'slept'), [string]`$script:slept)`r`n"
     $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{}
     foreach ($shell in $winPowerShell, $script:WtPwsh) {
       $dir = New-WtCase -TestHome $testHome
@@ -1412,6 +1429,7 @@ function Start-ScheduledTask {
         "$($r.ExitCode)|" + (@(Get-WtLines -Text $r.Stdout) -join '|') + '|' + $r.Stderr.Trim()
         $holds = if ([IO.File]::Exists($kept)) { [IO.File]::ReadAllText($kept) } else { 'none' }
         if ($holds -ceq "$forwardsHash`n") { 'new' } else { $holds.TrimEnd() }
+        if ($Slept) { 'slept ' + [IO.File]::ReadAllText((Join-Path $dir 'slept')) }
       }
       $did -join ' '
     }
@@ -1424,7 +1442,7 @@ function Start-ScheduledTask {
   }
   Test-WtCase 'Forwards (run) (no plant: the case above has it): An install with no record, or whose record is of another script, stops the one that runs, waits for its end, starts it and records it' {
     foreach ($record in '', "$('0' * 64)`n", $forwardsHash) { foreach ($got in (& $forwardsDriver $record 'none')) { Assert-WtEqual $got $forwardsRestart 'What the install did' } }
-    # Up to 10 seconds are given to a task that is started and does not run yet.
+    # A task that is started and does not run yet is waited for, 15 seconds at most.
     foreach ($got in (& $forwardsDriver '' 'slow')) { Assert-WtEqual $got $forwardsRestart 'What an install did whose task was slow to run' }
   }
   Test-WtCase 'Forwards (run) (no plant: it is the control): An install on a host where none runs stops nothing, starts it and records it' {
@@ -1463,9 +1481,35 @@ function Start-ScheduledTask {
   Test-WtCase 'Forwards (run) (no plant: it is said and nothing stops): A failure is the one warning line, with nothing on stderr of PowerShell''s own, no record is written, and the install goes on' {
     foreach ($got in (& $forwardsDriver "$('0' * 64)`n" 'register')) { Assert-WtEqual $got ('0|register|' + (& $forwardsWarning 'Not allowed') + "|went on| $('0' * 64)") 'A registration that fails' }
     foreach ($fault in @(@('ends', 'Ready'), @('too slow', 'Queued'))) {
-      foreach ($got in (& $forwardsDriver '' $fault[0])) { Assert-WtEqual $got ('0|register|stop, no record|start, one runs: False, no record|' + (& $forwardsWarning "Its task reads $($fault[1]), not Running, 10 seconds after its start") + '|went on| none') 'A task that does not run' }
+      foreach ($got in (& $forwardsDriver '' $fault[0])) { Assert-WtEqual $got ('0|register|stop, no record|start, one runs: False, no record|' + (& $forwardsWarning "Its task reads $($fault[1]), not Running, 15 seconds after its start") + '|went on| none') 'A task that does not run' }
     }
-    foreach ($got in (& $forwardsDriver '' 'dies')) { Assert-WtEqual $got ('0|register|stop, no record|start, one runs: False, no record|' + (& $forwardsWarning 'Its task reads Ready 5 seconds after it ran; its log, forwards.log, may say why') + '|went on| none') 'A task that runs for a moment and ends' }
+    foreach ($got in (& $forwardsDriver '' 'dies')) { Assert-WtEqual $got ('0|register|stop, no record|start, one runs: False, no record|' + (& $forwardsWarning 'Its task reads Ready after it started; its log, forwards.log, may say why') + '|went on| none') 'A task that runs for a moment and ends' }
+  }
+  # The wait for what agentspace-forwards says of itself (E1.19-T01-S04, #0649): its log has a new line since the start,
+  # `Started: ` or `Could not start (`, looked for every 100 ms; with none within 15 seconds the task's state decides.
+  # `slept` is the sum of the stand-in Start-Sleep's milliseconds after the start.
+  $forwardsFirst = "0|register|stop, no record|start, one runs: False, no record|"
+  $forwardsSame = {
+    param([string]$Fault, [string]$Said, [string]$Kept, [int]$Slept)
+    foreach ($got in (& $forwardsDriver '' $Fault -Slept)) { Assert-WtEqual $got "$forwardsFirst$Said|went on| $Kept slept $Slept" "What the install did ($Fault)" }
+  }
+  Test-WtCase 'Forwards (wait) (plant su20-no-early-end): The wait ends as soon as the log has its new Started line' {
+    & $forwardsSame 'late' $forwardsLine 'new' 3000
+  }
+  Test-WtCase 'Forwards (wait) (no plant: the line''s two forms): A new Could not start line is the one warning line, at once' {
+    & $forwardsSame 'cannot' (& $forwardsWarning 'Its log, forwards.log, says: Could not start (Win32Exception)') 'none' 100
+  }
+  Test-WtCase 'Forwards (wait) (plant su19-reads-old-lines): A line that the log held before the start is not read, a Could not start and a Started alike' {
+    & $forwardsSame 'old cannot' $forwardsLine 'new' 15000
+    & $forwardsSame 'old started' (& $forwardsWarning 'Its task reads Ready, not Running, 15 seconds after its start') 'none' 15000
+  }
+  Test-WtCase 'Forwards (wait) (no plant: the fallback): With no new line, or with half a line, the task''s state after 15 seconds decides' {
+    & $forwardsSame 'silent' $forwardsLine 'new' 15000
+    & $forwardsSame 'partial' $forwardsLine 'new' 15000
+    & $forwardsSame 'ends' (& $forwardsWarning 'Its task reads Ready, not Running, 15 seconds after its start') 'none' 15000
+  }
+  Test-WtCase 'Forwards (wait) (no plant: a log that was cut short): A log shorter than it was is read from its start' {
+    & $forwardsSame 'cut' (& $forwardsWarning 'Its log, forwards.log, says: Could not start (Cut)') 'none' 100
   }
   Test-WtCase 'Forwards (text) (no plant: neither names the other): The program is no proof of life: the idle check reads nothing of it, and it names no proof file' {
     $idle = Read-WtScriptCode 'agentspace-idle-check.ps1'
@@ -1559,10 +1603,10 @@ function Start-ScheduledTask {
       Assert-WtEqual $got['bootstrap.ps1'][$i] $v[$i] ('bootstrap.ps1''s ${0}, against install.ps1''s' -f $pinNames[$i])
     }
   }
-  Test-WtCase 'PowerShell 7 (pin): Both scripts define Install-AgentspacePowerShell7 and the two helpers it calls once each, text for text the same' {
+  Test-WtCase 'PowerShell 7 (pin): Both scripts define Install-AgentspacePowerShell7 and the helpers it calls once each, the msiexec one that tries again at 1618 among them, text for text the same' {
     $ia = Get-WtScriptAst -Name 'install.ps1'
     $ba = Get-WtScriptAst -Name 'bootstrap.ps1'
-    foreach ($f in $pinHelpers) {
+    foreach ($f in ($pinHelpers + @('Write-AgentspaceMark', 'Remove-AgentspaceMark'))) {
       $it = Get-WtFunctionText -Ast $ia -Name 'install.ps1' -Function $f
       $bt = Get-WtFunctionText -Ast $ba -Name 'bootstrap.ps1' -Function $f
       Assert-Wt ($it -ceq $bt) ('{0} MUST be text for text the same in install.ps1 and bootstrap.ps1' -f $f)
@@ -1574,14 +1618,14 @@ function Start-ScheduledTask {
     Assert-Wt (-not ($ft -match '(?i)msiexec\.exe')) 'Install-AgentspacePowerShell7 MUST take msiexec''s path as a parameter'
     Assert-Wt (-not ($ft -match '(?i)pwsh\.exe')) 'Install-AgentspacePowerShell7 MUST take pwsh.exe''s path as a parameter'
   }
-  Test-WtCase 'PowerShell 7 (pin): install.ps1 calls it once, with its constants and msiexec by full path, only when pwsh.exe is missing, and fails by its own message' {
+  Test-WtCase 'PowerShell 7 (pin): install.ps1 calls it once, with its constants and msiexec by full path, only when pwsh.exe is missing or its install was cut off, and fails by its own message' {
     $ast = Get-WtScriptAst -Name 'install.ps1'
     $call = Get-WtPinCall -Ast $ast -Name 'install.ps1'
     Assert-WtEqual ((@($call.CommandElements | Select-Object -Skip 1) | ForEach-Object { $_.Extent.Text }) -join ' ') $pinCallArgs 'install.ps1''s call'
     $guard = $call.Parent
     while ($null -ne $guard -and -not ($guard -is [System.Management.Automation.Language.IfStatementAst])) { $guard = $guard.Parent }
     Assert-Wt ($null -ne $guard) 'The call MUST sit inside an if'
-    Assert-WtEqual (Format-WtPinText $guard.Clauses[0].Item1) ('-not (' + $pinPresent + ')') 'The condition the call sits under (a PowerShell 7 in place is kept)'
+    Assert-WtEqual (Format-WtPinText $guard.Clauses[0].Item1) ('-not (' + $pinPresent + ') -or (Test-Path -LiteralPath $pwsh7Mark)') 'The condition the call sits under (a PowerShell 7 in place is kept, one half installed is not)'
     $try = $call.Parent
     while ($null -ne $try -and -not ($try -is [System.Management.Automation.Language.TryStatementAst])) { $try = $try.Parent }
     Assert-Wt ($null -ne $try -and @($try.CatchClauses).Count -eq 1) 'The call MUST sit inside a try with one catch'
@@ -1708,14 +1752,16 @@ function Start-ScheduledTask {
     $call = Get-WtCwCall -Ast (Get-WtScriptAst -Name 'install.ps1')
     Assert-WtEqual ((@($call.CommandElements | Select-Object -Skip 1) | ForEach-Object { $_.Extent.Text }) -join ' ') $cwCallArgs 'install.ps1''s call'
   }
-  Test-WtCase 'CloudWatch (call) [W-PLACE]: the step''s one call comes after step 9''s SSH step and before this boot''s patch run is started' {
+  Test-WtCase 'CloudWatch (call) [W-PLACE]: the step''s one call is in Invoke-AgentspaceCloudWatchStep, which the whole install runs after step 9''s SSH step, and the patch run is started before both' {
     $ast = Get-WtScriptAst -Name 'install.ps1'
-    $call = Get-WtCwCall -Ast $ast
-    $text = (Read-WtScriptText 'install.ps1')
-    $ssh = $text.IndexOf('Install-AgentspaceSshdConfig $hostSshdConfig', [StringComparison]::Ordinal)
-    $at = $call.Extent.StartOffset
-    $patch = $text.IndexOf('Start-ScheduledTask -TaskPath $taskPath -TaskName ''agentspace-patch''', [StringComparison]::Ordinal)
-    Assert-Wt ($ssh -ge 0 -and $ssh -lt $at -and $patch -gt $at) ('The step MUST come after the SSH step and before the patch run is started: SSH step at {0}, the step at {1}, the patch run at {2}' -f $ssh, $at, $patch)
+    $holder = (Get-WtCwCall -Ast $ast).Parent
+    while ($null -ne $holder -and -not ($holder -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $holder = $holder.Parent }
+    Assert-Wt ($null -ne $holder -and $holder.Name -ceq 'Invoke-AgentspaceCloudWatchStep') 'The call MUST be in Invoke-AgentspaceCloudWatchStep'
+    $top = @($ast.EndBlock.Statements | ForEach-Object { Format-WtPinText $_ })
+    $patch = @(0..($top.Count - 1) | Where-Object { $top[$_].Contains("Start-ScheduledTask -TaskPath `$taskPath -TaskName 'agentspace-patch'") })
+    $ssh = [Array]::IndexOf($top, 'Install-AgentspaceSshdConfig $hostSshdConfig ''''')
+    $step = [Array]::IndexOf($top, 'if ($only -ne ''host'') { Invoke-AgentspaceCloudWatchStep }')
+    Assert-Wt ($patch.Count -eq 1 -and $ssh -ge 0 -and $step -ge 0 -and $patch[0] -lt $ssh -and $ssh -lt $step) ('The patch run, the SSH step and step 10 MUST come in that order: statements {0}, {1} and {2}' -f ($patch -join ','), $ssh, $step)
   }
   # D121's amended download, from the parse tree (Get-WtCwDownloadProblems): the base call 5.1 makes, the key PowerShell 7
   # adds, and the condition that keeps it from 5.1.
@@ -1777,11 +1823,15 @@ function Start-ScheduledTask {
     Assert-WtEqual $calls.Count 1 'The step''s calls of Invoke-AgentspaceProgramLimited'
     Assert-WtEqual $calls[0] 'Invoke-AgentspaceProgramLimited $PowerShellPath @(''-NoProfile'', ''-NonInteractive'', ''-ExecutionPolicy'', ''Bypass'', ''-File'', $CtlPath, ''-a'', ''fetch-config'', ''-m'', ''ec2'', ''-s'', ''-c'', (''file:'' + $ConfigSource)) $CtlLimitSeconds' 'The ctl''s call'
   }
-  Test-WtCase 'CloudWatch (call) [W-MSILIMIT]: msiexec is run by Invoke-AgentspaceProgram, once, by its exact call, whose wait has no limit and no kill' {
+  Test-WtCase 'CloudWatch (call) [W-MSILIMIT]: msiexec is run by Invoke-AgentspaceMsiexec, once, by its exact call, and the wait for each msiexec has no limit and no kill' {
     $ast = Get-WtScriptAst -Name 'install.ps1'
-    $calls = @(Get-WtCwStepCalls -Ast $ast -Command 'Invoke-AgentspaceProgram')
-    Assert-WtEqual $calls.Count 1 'The step''s calls of Invoke-AgentspaceProgram'
-    Assert-WtEqual $calls[0] 'Invoke-AgentspaceProgram $MsiexecPath @(''/i'', $msiPath, ''/qn'', ''/norestart'')' 'msiexec''s call'
+    Assert-WtEqual @(Get-WtCwStepCalls -Ast $ast -Command 'Invoke-AgentspaceProgram').Count 0 'The step''s own calls of Invoke-AgentspaceProgram'
+    $calls = @(Get-WtCwStepCalls -Ast $ast -Command 'Invoke-AgentspaceMsiexec')
+    Assert-WtEqual $calls.Count 1 'The step''s calls of Invoke-AgentspaceMsiexec'
+    Assert-WtEqual $calls[0] 'Invoke-AgentspaceMsiexec $MsiexecPath @(''/i'', $msiPath, ''/qn'', ''/norestart'')' 'msiexec''s call'
+    $again = Get-WtFunctionText -Ast $ast -Name 'install.ps1' -Function 'Invoke-AgentspaceMsiexec'
+    Assert-Wt ($again.Contains('Invoke-AgentspaceProgram $MsiexecPath $ArgumentList')) 'Invoke-AgentspaceMsiexec MUST run msiexec by Invoke-AgentspaceProgram'
+    Assert-Wt (-not ($again -match '(?i)kill|taskkill|Stop-Process')) 'Invoke-AgentspaceMsiexec MUST NOT stop msiexec'
     $wait = Get-WtFunctionText -Ast $ast -Name 'install.ps1' -Function 'Invoke-AgentspaceProgram'
     Assert-WtEqual ([regex]::Matches($wait, 'WaitForExit').Count) 1 'The waits in Invoke-AgentspaceProgram'
     Assert-Wt ($wait.Contains('$process.WaitForExit()')) 'Invoke-AgentspaceProgram MUST wait with no limit: $process.WaitForExit()'

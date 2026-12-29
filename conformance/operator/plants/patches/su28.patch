@@ -1,0 +1,13 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+index b98130f..c6acfc0 100644
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -530,7 +530,7 @@ function Set-AgentspaceUpdatePolicy {
+ # is there its installer has not ended well, and bash.exe MUST NOT be the login shell: a connection opened then
+ # would start a program that is half in place.
+ function Set-AgentspaceDefaultShell {
+-    if ((Test-Path -LiteralPath $gitBashPath -PathType Leaf) -and -not (Test-Path -LiteralPath $gitMark)) { $shellPath = $gitBashPath } else { $shellPath = $powershell51Path }
++    if (Test-Path -LiteralPath $gitBashPath -PathType Leaf) { $shellPath = $gitBashPath } else { $shellPath = $powershell51Path }
+     $openSshKey = 'HKLM:\SOFTWARE\OpenSSH'
+     if (-not (Test-Path -LiteralPath $openSshKey)) { New-Item -Path $openSshKey -Force | Out-Null }
+     New-ItemProperty -LiteralPath $openSshKey -Name 'DefaultShell' -PropertyType String -Value $shellPath -Force | Out-Null
