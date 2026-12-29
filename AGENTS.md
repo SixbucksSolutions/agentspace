@@ -1035,7 +1035,8 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
     err on time >> money", where ">>" is "1+ order of magnitude more important").
     - **The layout MUST ask for them before the key is turned,** and MUST say what sets the pace and what more would buy, from measured times.
     - **Terry SHOULD be the long pole:** no work MAY wait for a machine that money could have had there in time.
-    - **Reckless is what buys no time:** a machine past the point where the longest single piece sets the end, or one that runs with nothing to do. It MUST NOT be asked for.
+    - **Prudent means within reason, and it is a heuristic with no number to it** (Terry, the same day: "I don't have or WANT a hard metric here"). His two marks: "Spending $10 to save 10% wall clock on a task is a no brainer. Spending $1000 to knock 60 seconds off a two hour plan is reckless".
+      The architect MUST weigh it by those and MUST NOT make a threshold of them. A machine that buys no time at all, or that runs with nothing to do, MUST NOT be asked for.
   - **Room for bursts counts as speed** (Terry, 2026-12-23, 8:42am Eastern, during v1.13-T01, asked by
     the architect about `l` against `xl`: "an extra $0.25 an hour for burst capacity > 8 is totes worth
     it"). Its six dev leads averaged 6.6 of 16 cores busy from 8:30am to 8:40am, with bursts of 8 to 10.
