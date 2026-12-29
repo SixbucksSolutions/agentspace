@@ -365,11 +365,13 @@ try {
     Assert-Wt ($r.Stderr.Contains(" cannot be read as the test's facts; nothing was done")) ("stderr MUST say the facts cannot be read: {0}" -f $r.Stderr)
     Assert-WtEqual (Get-WtSnapshot -Path $c.Dir) $before 'The case folder'
   }
-  Test-WtCase 'D122 [W-FAILEDCOUNT]: Session Manager sessions that cannot be counted are one, so the run does not restart on a guess, and none is none' {
+  Test-WtCase 'D122 [W-FAILEDCOUNT]: Session Manager sessions that cannot be counted are no number, which is a reason against the restart, and none is none' {
     $count = { param($body) Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceAnswer', 'Get-AgentspaceSessionCount' -Call 'Get-AgentspaceSessionCount' -StandIn @{ 'Get-Process' = $body } }
     Assert-WtEqual (& $count $script:WtLookNone) 0 'With none'
     Assert-WtEqual (& $count '1; 2') 2 'With two'
-    Assert-WtEqual (& $count $script:WtLookFails) 1 'When the question fails'
+    Assert-Wt ($null -eq (& $count $script:WtLookFails)) 'When the question fails there MUST be no number'
+    $line = @([IO.File]::ReadAllLines($scriptPath) | Where-Object { $_.Contains("'the Session Manager sessions could not be counted'") })
+    Assert-Wt ($line.Count -eq 1 -and $line[0].Contains('if ($null -eq $workerCount) { $why +=')) 'No number MUST be a reason against the restart'
   }
   Test-WtCase 'Seam: Nothing was written outside the throwaway home (plant lk3-leak-ignored)' { Assert-WtRealMarkUnchanged -Before $realBefore }
 } finally {

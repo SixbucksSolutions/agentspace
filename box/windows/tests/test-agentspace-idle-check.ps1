@@ -594,6 +594,16 @@ try {
     $said = try { [void](Invoke-WtLook -Call 'Test-AgentspacePatching' -StandIn @{ 'Get-ScheduledTask' = $broken }); 'an answer' } catch { 'an error' }
     Assert-WtEqual $said 'an error' 'With one that cannot be read'
   }
+  Test-WtCase 'D122 [W-NOPROFILE]: A user whose profile entry names no folder has none, and only a question that fails is an error' {
+    $path = { param($item) try { Invoke-WtLook -Call 'Get-AgentspaceProjectsPath' -StandIn @{ 'New-Object' = '[pscustomobject]@{} | Add-Member ScriptMethod Translate { [pscustomobject]@{ Value = ''S-1-5-21-1'' } } -PassThru'; 'Get-Item' = $item } } catch { 'an error' } }
+    $entry = '[pscustomobject]@{ ProfileImagePath = VALUE } | Add-Member ScriptMethod GetValue { param($Name) $this.$Name } -PassThru'
+    Assert-Wt ($null -eq (& $path $entry.Replace('VALUE', '$null'))) 'An entry with no folder MUST be none'
+    Assert-Wt ($null -eq (& $path $none)) 'No entry MUST be none'
+    Assert-WtEqual (& $path $entry.Replace('VALUE', '''C:\one''')) 'C:\one\.claude\projects' 'An entry with one'
+    Assert-WtEqual (& $path $broken) 'an error' 'When the question fails'
+    # Windows' own key, which has no such value.
+    Assert-Wt ($null -eq (Get-Item -LiteralPath 'HKCU:\Software' -ErrorAction Stop).GetValue('agentspace-test-none')) 'A value that is not there MUST be none'
+  }
   Test-WtCase 'D122 [W-FAILEDSESSION]: Past the horizon plus the grace, a look at the sessions that failed holds the host, and stderr says which' {
     $c = New-WtIdle -TestHome $testHome
     Set-WtAlive -TestHome $testHome -Case $c -SecondsAgo 0

@@ -13349,7 +13349,7 @@ twice and leaves no program running, and its last line says the result in words:
   ended**. The step before this one, which noted it a look earlier, had `-Check` answer 0 between 65 and 76 seconds
   after a boot on a `g6.xlarge` (2026-12-25); this one's time was not measured.
 - **`-Install` waits, on a host set up before this boot, until 5 minutes after the boot** for the sign-in and the
-  screen, and exits 1 when nobody was signed in by then. When the driver came after the sign-in it answers 3010. It does
+  screen, and exits 1 when nobody was signed in by then. A look that fails in that time does not end the wait (#0667). When the driver came after the sign-in it answers 3010. It does
   so too when `agent` was signed in in this boot and is signed out, since Windows signs it in again only at a boot.
   **A screen that was noted as wrong has the sign-in's step run once more, with the script that is there now** (from
   v1.19), and its answer within 90 seconds counts. An older script may not have been able to set the screen, as v1.18's
@@ -13694,8 +13694,9 @@ run, as SYSTEM:
    - **No login has reached sshd since this boot's start**: sshd's `OpenSSH/Operational` event log
      holds no accepted login after it, the spike's `Accepted publickey for agent from ::1 ...`
      events among the kind it reads;
-   - **No `ssm-session-worker` process is running**, so no Session Manager session is open. When that cannot be read, one
-     counts as open, since the run MUST NOT restart the host on a guess (#0667); and
+   - **No `ssm-session-worker` process is running**, so no Session Manager session is open. When that cannot be read,
+     the run MUST NOT restart the host on a guess, and its reason is `the Session Manager sessions could not be counted`
+     (#0667); and
    - **`last-patch-reboot` is missing, or names a time 15 minutes or more ago**, so the run never
      restarts more than once per 15 minutes, as Linux's does not. **The 15 minutes since the last
      patch restart is what stops a restart loop** (pin P16): an update that asks for a restart
@@ -13780,8 +13781,9 @@ UTC and to its stdout, and either does nothing more or powers the host off with 
 setting and the order of its rules are [The idle check and the lease
 horizon](#the-idle-check-and-the-lease-horizon)'s, byte for byte**, `Active: Patching`, `No proof
 of life`, `Proof of life`, `Past lease horizon` and `Invalid HORIZON_GRACE_MINUTES` lines included,
-and only what it measures differs. **The `Proof unreadable: <what>` line is the one exception**: its
-`Proof unreadable: ` is Linux's, and its `<what>` names no path on Windows (`the Claude projects
+and only what it measures differs. **The lines for a look that failed are the exception**: `Proof unreadable: <what>`,
+and the `Sessions unreadable`, `Patch run unreadable` and `Boot time unreadable` lines below (#0667). `Proof unreadable: ` is
+Linux's, and its `<what>` names no path on Windows (`the Claude projects
 folder cannot be read as a folder`, `the transcripts under the Claude projects folder could not be
 listed`, `a transcript under the Claude projects folder could not be read`, `the login user's profile folder could not be
 read` or `the proof file's time could not be read`). Each run, in this
@@ -13804,10 +13806,12 @@ order:
    - **A patch run under way**: the patch task's state is running.
    - **A look that fails is no answer, and MUST NOT be taken for "none"** (D122; #0667). Only Windows' own word that there
      is none, an error of the category `ObjectNotFound` from a cmdlet that is there, counts as none. Each failed look is one line on stderr and in
-     `idle.log`. `Sessions unreadable: <what>`, whose words are Linux's, counts as a session: `the SSH sessions could not be
+     `idle.log`. `Sessions unreadable: <what>`, written only when no session was found, holds the horizon stop as a session does: `the SSH sessions could not be
      listed`, after which the workers are not looked at, `the Session Manager workers could not be listed`, `the Session
      Manager sessions could not be listed` or `a Session Manager worker's programs could not be listed`. `Patch run
-     unreadable: the patch task could not be read` counts as a patch run under way.
+     unreadable: the patch task could not be read` counts as a patch run under way. When Windows does not say when it
+     booted, the check writes `Boot time unreadable: Windows gave no answer, so nothing was decided` and exits 1, and the
+     host stays up.
 3. **A patch run under way holds both stops off**: it writes `Active: Patching` and stops.
 4. **The horizon stop** (D57), as Linux's: with no session, when there is a horizon it can use
    and the time now is at or after the horizon plus 60 times the grace, it writes the `Past lease

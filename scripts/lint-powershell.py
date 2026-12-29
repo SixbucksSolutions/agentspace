@@ -45,6 +45,7 @@ import time
 
 HOME = pathlib.Path(__file__).resolve().parent.parent
 LINT = HOME / "scripts" / "lint"
+VERSION = "1.25.0"
 SUFFIXES = {".ps1", ".psm1", ".psd1"}
 # These start under Windows PowerShell 5.1, before PowerShell 7 is there.
 OLD_POWERSHELL = {f"box/windows/{name}.ps1" for name in ("bootstrap", "install", "setup", "localswim")}
@@ -277,6 +278,9 @@ def run(
     manifest = module.resolve() / "PSScriptAnalyzer.psd1"
     if not manifest.is_file():
         raise CannotRunError("PSScriptAnalyzer is not in the folder that --module names")
+    version = re.search(r"^\s*ModuleVersion\s*=\s*['\"]([^'\"]*)", manifest.read_text(encoding="utf-8", errors="replace"), re.MULTILINE)
+    if not version or version[1] != VERSION:
+        raise CannotRunError(f"The folder that --module names holds PSScriptAnalyzer {version[1] if version else 'of no version'}, and not {VERSION}")
     if not pwsh:
         found = shutil.which("pwsh")
         if not found:

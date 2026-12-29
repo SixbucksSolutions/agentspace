@@ -18,7 +18,7 @@
     'PSAlignAssignmentStatement'                    # Taste, and each new line would move its neighbours.
     'PSAvoidLongLines'                              # Taste. The names of our tests are long on purpose.
     'PSAvoidUsingDoubleQuotesForConstantString'     # Taste.
-    'PSAvoidUsingEmptyCatchBlock'                   # The 49 in the host's scripts were read, and none is a mistake.
+    'PSAvoidUsingEmptyCatchBlock'                   # Those of box/windows/*.ps1 were read, and none is a mistake. Those of the tests and tools were not.
     'PSAvoidUsingPositionalParameters'              # Our own helpers take two or three plain arguments.
     'PSAvoidUsingWriteHost'                         # Test results and process tools print for a person.
     'PSPlaceCloseBrace'                             # Layout, and no formatter is used.

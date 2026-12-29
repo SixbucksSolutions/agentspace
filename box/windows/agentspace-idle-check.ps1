@@ -179,9 +179,10 @@ function Get-AgentspaceProjectsPath {
         throw
     }
     $profileKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $agentSid
-    $entry = Get-AgentspaceAnswer { Get-ItemProperty -LiteralPath $profileKey -Name 'ProfileImagePath' -ErrorAction Stop }
-    if ($null -eq $entry -or [string]::IsNullOrEmpty($entry.ProfileImagePath)) { return $null }
-    return (Join-Path $entry.ProfileImagePath '.claude\projects')
+    # The key as a whole, since a value that it lacks is told as an error of another kind than a key that is not there.
+    $entry = Get-AgentspaceAnswer { Get-Item -LiteralPath $profileKey -ErrorAction Stop }
+    if ($null -eq $entry -or [string]::IsNullOrEmpty($entry.GetValue('ProfileImagePath'))) { return $null }
+    return (Join-Path $entry.GetValue('ProfileImagePath') '.claude\projects')
 }
 
 # The seam: every variable set, or none.
@@ -269,7 +270,15 @@ if ($underSeam) {
 
 # The host's own probes.
 if (-not $underSeam) {
-    $bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime
+    # Nothing can be judged without it, so the host stays up, and idle.log says why.
+    try {
+        $bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
+    } catch {
+        $line = 'Boot time unreadable: Windows gave no answer, so nothing was decided'
+        Write-AgentspaceError $line
+        Write-AgentspaceLog $logPath $line
+        exit 1
+    }
     $bootSeconds = [DateTimeOffset]::new($bootTime.ToUniversalTime()).ToUnixTimeSeconds()
 
     $sessions = Get-AgentspaceSessions

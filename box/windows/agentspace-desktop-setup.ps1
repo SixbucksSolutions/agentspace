@@ -463,7 +463,11 @@ public static class AgentspaceDisplays
 
     # It throws when that cannot be read, since "nobody" can ask for a restart.
     function Test-DesktopSignedIn {
-        return @(Get-AgentspaceAnswer { Get-Process -Name explorer -IncludeUserName -ErrorAction Stop } | Where-Object { $_.SessionId -gt 0 -and $_.UserName -like '*\agent' }).Count -gt 0
+        $shells = @(Get-AgentspaceAnswer { Get-Process -Name explorer -IncludeUserName -ErrorAction Stop } | Where-Object { $_.SessionId -gt 0 })
+        if (@($shells | Where-Object { $_.UserName -like '*\agent' }).Count -gt 0) { return $true }
+        # Windows gives no error for a process whose user it cannot tell, only no name.
+        if (@($shells | Where-Object { [string]::IsNullOrEmpty($_.UserName) }).Count -gt 0) { throw 'Whose desktop is signed in could not be read' }
+        return $false
     }
 
     # It throws when that cannot be read, since a wrong task is made anew and asks for a restart.
@@ -1064,6 +1068,11 @@ function Get-DesktopFaults {
     return , $faults
 }
 
+# The same for the waits of -Install, which one look that fails MUST NOT end: it is a fault, and the wait looks again.
+function Get-DesktopFaultsNow {
+    try { return , (Get-DesktopFaults) } catch { return , @('what works could not be read, by ' + (Format-DesktopError $_)) }
+}
+
 # --- The password, once ---------------------------------------------------------------------------------------------------
 
 # Returns the words of a refusal, or $null when the password is in place. A refusal beside a marker changed nothing.
@@ -1138,10 +1147,10 @@ try {
     $step = 'the check'
     if ($null -ne (Read-DesktopBootNote 'RestartNeeded')) { Write-DesktopLine ('The desktop is set up, and a restart is needed before agent is signed in with it.' + $also); exit 3010 }
     # Set up before this boot: the sign-in and its step have until 5 minutes after the boot.
-    $faults = Get-DesktopFaults
+    $faults = Get-DesktopFaultsNow
     while ($faults.Count -gt 0 -and (Get-DesktopUptime) -lt $signInSeconds) {
         Start-DesktopWait 10
-        $faults = Get-DesktopFaults
+        $faults = Get-DesktopFaultsNow
     }
     # A wrong screen may be one that an older script could not set, which the step that is there now can. So it runs
     # once more, with no restart, and its note is the one that counts.
@@ -1152,7 +1161,7 @@ try {
         $ends = (Get-DesktopUptime) + $againSeconds
         while ($faults.Count -gt 0 -and (Get-DesktopUptime) -lt $ends) {
             Start-DesktopWait 5
-            $faults = Get-DesktopFaults
+            $faults = Get-DesktopFaultsNow
         }
     }
     if ($faults.Count -eq 0) { Write-DesktopLine ('The desktop is set up and works.' + $also); exit 0 }

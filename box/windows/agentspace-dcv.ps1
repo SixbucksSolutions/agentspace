@@ -1468,7 +1468,10 @@ function Get-AgentspaceInstallAnswer {
     }
 
     # 4. DCV's own inbound rule. Nothing of the host's is open to the network (D208 S6).
-    $rules = Remove-AgentspaceHostFirewallRule
+    # What fails from here on ends this only once the lists of addresses are written, below.
+    $fault = $null
+    $rules = 0
+    try { $rules = Remove-AgentspaceHostFirewallRule } catch { $fault = $_ }
     if ($rules -gt 0) { Write-AgentspaceLog $logPath ('Removed the firewall rule NICE DCV Server (In) (' + $rules + ')') }
 
     # 5. The settings, with the server stopped, and what the next boot starts it by. The order MUST stay so: a
@@ -1478,20 +1481,21 @@ function Get-AgentspaceInstallAnswer {
     $unsafe = @($endpointNames | Where-Object { $null -eq (Get-AgentspaceListAddress $_) })
     $wrong = @(Get-AgentspaceWrongSettings)
     $service = Get-AgentspaceHostService $dcvService
-    if ($unsafe.Count + $wrong.Count -gt 0 -and $null -ne $service -and $service.State -cne 'Stopped') { Stop-AgentspaceServer 'changed settings' (Get-AgentspaceConnections) }
-    $manualFailed = $null
+    if ($unsafe.Count + $wrong.Count -gt 0 -and $null -ne $service -and $service.State -cne 'Stopped') {
+        try { Stop-AgentspaceServer 'changed settings' (Get-AgentspaceConnections) } catch { $fault ??= $_ }
+    }
     if ($null -ne $service -and $service.StartMode -cne 'Manual') {
         try {
             Set-AgentspaceHostManualStart
             Write-AgentspaceLog $logPath 'Set the service to start Manual'
         } catch {
-            $manualFailed = $_
+            $fault ??= $_
         }
     }
     foreach ($name in $unsafe) { Set-AgentspaceHostSetting 'connectivity' $name 'String' (Get-AgentspaceEndpoints '') }
     if ($unsafe.Count -gt 0) { Write-AgentspaceLog $logPath ('Wrote loopback alone as the listen addresses: ' + ($unsafe -join ', ')) }
     # Only now: the lists come before anything that can end this.
-    if ($null -ne $manualFailed) { throw $manualFailed }
+    if ($null -ne $fault) { throw $fault }
     foreach ($setting in $dcvSettings) {
         if (-not (Test-AgentspaceSetting $setting[0] $setting[1] $setting[2] $setting[3])) { Set-AgentspaceHostSetting $setting[0] $setting[1] $setting[2] $setting[3] }
     }

@@ -2101,7 +2101,7 @@ function Start-ScheduledTask {
     Assert-Wt ($uses.Count -ge 1) 'The check MUST write the line through Write-AgentspaceUnreadable'
     $t = Read-WtScriptCode 'agentspace-idle-check.ps1'
     Assert-Wt ($t.Contains("`$logPath = 'C:\ProgramData\agentspace\idle.log'")) 'Without its seam the check''s log MUST be C:\ProgramData\agentspace\idle.log'
-    Assert-WtEqual ([regex]::Matches($t, "'Proof unreadable: '").Count) 1 'The places that build the Proof unreadable line'
+    Assert-WtEqual ([regex]::Matches($t, "' unreadable: '").Count) 1 'The places that build an unreadable line'
   }
 
   # --- PowerShell 7's pinned release, from its zip (D247) ----------------------------------------------------------------

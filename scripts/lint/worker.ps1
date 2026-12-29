@@ -7,7 +7,7 @@
 #   names   For the search for a variable that nothing sets: those that the file sets, those that it uses, the scripts that it
 #           dot-sources, those that it takes a piece of, as in `. ([scriptblock]::Create((Get-Piece 'install.ps1')))`, and its
 #           exemptions from that rule.
-# Its first line says that it is ready. Everything it writes is ASCII, so that no console's code page can change it.
+# Its first line says that it is ready, once the linter has found what a text of its own breaks. Everything it writes is ASCII, so that no console's code page can change it.
 using namespace System.Management.Automation.Language
 param([string]$Module, [string]$Settings, [string]$OldSettings, [string]$Rules)
 $ErrorActionPreference = 'Stop'
@@ -116,15 +116,25 @@ function Get-NameOf([string]$File) {
 
 Import-Module $Module
 $setting = @{ $false = Get-Setting $false; $true = Get-Setting $true }
+# A module of rules that does not load is no error to the linter, which then goes on without it and finds nothing.
+$known = "function Get-Known(`$Unread) { gci }"
+$said = @((Invoke-ScriptAnalyzer -ScriptDefinition $known -Settings $setting[$false] -ErrorAction SilentlyContinue).RuleName)
+foreach ($rule in 'AgentspaceUnreadParameter', 'PSAvoidUsingCmdletAliases') {
+  if ($rule -notin $said) {
+    [Console]::Out.WriteLine("$rule did not find what a text of the check's own breaks")
+    exit 1
+  }
+}
 Write-Answer @{ ready = $true }
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $asked = ConvertFrom-Json -InputObject $line
   $answer = @{ name = $asked.name; finds = @(); crash = ''; names = $null }
   try {
     if ($asked.lint) {
+      # -Path is a pattern, and one that matches nothing is no error. So a name with brackets is escaped.
       # A rule that fails is an error of the linter, which then goes on without it. So its errors are read, and none is lost.
       $wrong = $null
-      $found = Invoke-ScriptAnalyzer -Path $asked.path -Settings $setting[$asked.old] -ErrorAction SilentlyContinue -ErrorVariable wrong
+      $found = Invoke-ScriptAnalyzer -Path ([WildcardPattern]::Escape($asked.path)) -Settings $setting[$asked.old] -ErrorAction SilentlyContinue -ErrorVariable wrong
       $finds = [Collections.Generic.List[object]]::new()
       foreach ($find in $found) { $finds.Add(@([int]$find.Line, $find.RuleName, $find.Message)) }
       foreach ($message in $wrong | ForEach-Object { "$_" } | Select-Object -Unique) {

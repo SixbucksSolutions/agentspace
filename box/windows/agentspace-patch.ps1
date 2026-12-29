@@ -79,12 +79,12 @@ function Get-AgentspaceAnswer([scriptblock]$Question) {
     }
 }
 
-# How many Session Manager sessions are open. When that cannot be read it is one: the run MUST NOT restart on a guess.
+# How many Session Manager sessions are open, or $null when that cannot be read: the run MUST NOT restart on a guess.
 function Get-AgentspaceSessionCount {
     try {
         return @(Get-AgentspaceAnswer { Get-Process -Name 'ssm-session-worker' -ErrorAction Stop }).Count
     } catch {
-        return 1
+        return $null
     }
 }
 
@@ -268,7 +268,7 @@ if ($restartNeeded) {
         $workerCount = Get-AgentspaceSessionCount
     }
     if ($logins -gt 0) { $why += 'a login has reached sshd since this boot''s start' }
-    if ($workerCount -gt 0) { $why += 'a Session Manager session is open' }
+    if ($null -eq $workerCount) { $why += 'the Session Manager sessions could not be counted' } elseif ($workerCount -gt 0) { $why += 'a Session Manager session is open' }
     $lastText = $null
     try {
         if (Test-Path -LiteralPath $lastRebootPath -PathType Leaf) { $lastText = ([IO.File]::ReadAllText($lastRebootPath)).Trim() }

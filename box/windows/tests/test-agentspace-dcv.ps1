@@ -850,15 +850,20 @@ try {
     [void](Assert-WtDcvRun -Case $c -Argument '-Install' -Exit 0 -Last "DCV install: done; DCV runs and listens on $both; the server was restarted for changed settings, and no viewer was connected; $pinned was installed")
     Assert-WtEqual (Get-WtActs $c) "stop|manual|$setAddresses|$setAll|recovery|task|$setAddresses|start" 'The changes, in order'
   }
-  Test-WtDcvCase 'Install [W-OPEN]: Cut off at the Manual start, on a new host and on one whose lists are absent or open, it leaves lists by which the next start, by Windows itself, listens on loopback alone' {
-    $c = New-WtDcv -Fresh -Change @{ manual_fails = $true }
-    $after = Get-Content -LiteralPath (Join-Path $c.Dir 'host-after.json') -Raw | ConvertFrom-Json -AsHashtable
-    $after.services.dcvserver.StartMode = 'Automatic'
-    Write-WtJson -TestHome $testHome -Path (Join-Path $c.Dir 'host-after.json') -Object $after
+  Test-WtDcvCase 'Install [W-OPEN]: Cut off at the Manual start or at DCV''s own firewall rule, on a new host and on one whose lists are absent or open, it leaves lists by which the next start, by Windows itself, listens on loopback alone' {
     $automatic = [ordered]@{ dcvserver = @{ State = 'Running'; StartMode = 'Automatic' }; Tailscale = @{ State = 'Running'; StartMode = 'Automatic' } }
-    $cases = @(, @($c, $setAddresses))
-    foreach ($stale in @($null, @('String', "['0.0.0.0:8443', '[::]:8443']"), @('String', (Get-WtEndpoints @('127.0.0.1', '10.0.0.4'))), @('String', "['127.0.0.1:8443', '${tail}:8444']"))) {
-      $cases += , @((New-WtDcv -Settings @{ $tcp = $stale; $udp = $stale; 'security\authentication' = $null } -Change @{ manual_fails = $true; services = $automatic }), "stop|$setAddresses")
+    $cases = @()
+    foreach ($fault in 'manual_fails', 'rule_fails') {
+      # A run that the firewall rule ends has set the Manual start by then.
+      $manual = $(if ($fault -ceq 'rule_fails') { 'manual|' } else { '' })
+      $c = New-WtDcv -Fresh -Change @{ $fault = $true }
+      $after = Get-Content -LiteralPath (Join-Path $c.Dir 'host-after.json') -Raw | ConvertFrom-Json -AsHashtable
+      $after.services.dcvserver.StartMode = 'Automatic'
+      Write-WtJson -TestHome $testHome -Path (Join-Path $c.Dir 'host-after.json') -Object $after
+      $cases += , @($c, "$manual$setAddresses")
+      foreach ($stale in @($null, @('String', "['0.0.0.0:8443', '[::]:8443']"), @('String', (Get-WtEndpoints @('127.0.0.1', '10.0.0.4'))), @('String', "['127.0.0.1:8443', '${tail}:8444']"))) {
+        $cases += , @((New-WtDcv -Settings @{ $tcp = $stale; $udp = $stale; 'security\authentication' = $null } -Change @{ $fault = $true; services = $automatic }), "stop|$manual$setAddresses")
+      }
     }
     foreach ($row in $cases) {
       [void](Assert-WtDcvRun -Case $row[0] -Argument '-Install' -Exit 1 -Last 'DCV install: failed; Access is denied')

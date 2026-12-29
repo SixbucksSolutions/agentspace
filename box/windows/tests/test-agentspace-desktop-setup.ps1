@@ -74,7 +74,7 @@ function Start-DesktopWait([int]$Seconds) {
   if ($s.gone.Count) { Edit-WtState 'screens' @(@($s.screens) + @($s.gone)); Edit-WtState 'gone' @() }
   foreach ($a in $s.arrivals) { if ($a.At -gt $s.uptime -and $a.At -le $now) { Edit-WtState 'screens' @($a.Screens) } }
 }
-function Test-DesktopSignedIn { $s = Read-WtState; return $s.signedIn -and $s.uptime -ge $s.signedInFrom }
+function Test-DesktopSignedIn { $s = Read-WtState; if ($s.uptime -lt $s.unreadUntil) { throw 'The question failed' }; return $s.signedIn -and $s.uptime -ge $s.signedInFrom }
 
 function Test-DesktopPart([string]$Part) { return (Read-WtState).wrong -notcontains $Part }
 function Set-DesktopPart([string]$Part) { Add-WtLog "set part $Part"; $s = Read-WtState; if ($s.stuck -cne $Part) { Edit-WtState 'wrong' @($s.wrong | Where-Object { $_ -cne $Part }) } }
@@ -187,7 +187,7 @@ function New-WtSetup {
   foreach ($r in $rows) { $registry[$r[0]] = $r[1] }
   $s = @{
     gpu = 'works'; gpuFrom = 0; basic = 'off'; secret = 'works'; afterPassword = 'works'; passwordFails = $false; password = ('Pw-' + [guid]::NewGuid().ToString('N')); marker = $true
-    registry = $registry; notes = @{ Screen = ('{0} right 1920 by 1080' -f ((Get-WtUnixNow) - 500)) }; uptime = 600; signedIn = $true; signedInFrom = 0; wrong = @(); stuck = ''
+    registry = $registry; notes = @{ Screen = ('{0} right 1920 by 1080' -f ((Get-WtUnixNow) - 500)) }; uptime = 600; signedIn = $true; signedInFrom = 0; unreadUntil = 0; wrong = @(); stuck = ''
     screens = @(New-WtScreen 'L4'); offers = $true; offersFrom = 0; offCode = 0; comesBack = $false; gone = @(); arrivals = @(); adapterStays = $false
     listFrom = 0; sizeSlips = $false; sizeBack = @(); saverFails = 0
     keptSize = $null; keptArrivals = @(); dcvLayout = $null; screenSizes = @{}; notSet = @(); setsAs = @{}; breaksAt = ''; broken = $false; turnBusy = $false; stepFrom = 0; stepSays = 'wrong the screen is 1280 by 800 and not 1920 by 1080 (ChangeDisplaySettingsExW gave -2)'; keptFailsOn = 'none'; layoutFailsOn = 'none'
@@ -332,6 +332,9 @@ try {
     Assert-WtEqual (& $signedIn '[pscustomobject]@{ SessionId = 1; UserName = ''HOST\agent'' }') $true 'With agent''s'
     Assert-WtEqual (& $signedIn '[pscustomobject]@{ SessionId = 1; UserName = ''HOST\other'' }') $false 'With another''s'
     Assert-WtEqual (& $signedIn $script:WtLookFails) 'an error' 'When the question fails'
+    Assert-WtEqual (& $signedIn '[pscustomobject]@{ SessionId = 1; UserName = $null }') 'an error' 'With one whose user Windows does not tell'
+    Assert-WtEqual (& $signedIn '[pscustomobject]@{ SessionId = 0; UserName = $null }') $false 'With one of no desktop'
+    Assert-WtEqual (& $signedIn '[pscustomobject]@{ SessionId = 1; UserName = $null }; [pscustomobject]@{ SessionId = 2; UserName = ''HOST\agent'' }') $true 'With one beside agent''s'
     # The same of a task: one of agentspace's that is not right asks for a restart, and Server Manager's that is none is right.
     $right = { param($part, $body) try { Invoke-WtHostLook -ScriptPath $scriptPath -Names 'Get-AgentspaceAnswer', 'Test-DesktopTask', 'Test-DesktopPart' -Call "`$desktopTasks = @{ 'screen-task' = @{ Name = 'one' } }; Test-DesktopPart '$part'" -StandIn @{ 'Get-ScheduledTask' = $body } } catch { 'an error' } }
     foreach ($row in @(@('screen-task', $false), @('server-manager', $true))) {
@@ -574,6 +577,14 @@ try {
     $c = New-WtSetup @{ uptime = 100; signedIn = $false; notes = @{} }
     $r = Invoke-WtSetup -Case $c -Form '-Install'
     Assert-WtAnswer $r 1 'nobody was signed in within 5 minutes'
+    Assert-WtEqual (Read-WtSetup $c).uptime 300 'When it gave up'
+  }
+  Test-WtCase 'D122 [S-FAILEDWAIT]: A look at the sign-in that fails does not end the wait for it, and one that fails to the end is a failure and asks for no restart' {
+    $c = New-WtSetup @{ uptime = 100; unreadUntil = 130 }
+    Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Install') 0 'is set up and works'
+    Assert-WtEqual (Read-WtSetup $c).uptime 130 'When it was done'
+    $c = New-WtSetup @{ uptime = 100; unreadUntil = 100000 }
+    Assert-WtAnswer (Invoke-WtSetup -Case $c -Form '-Install') 1 'The desktop was not set up: this failed with error 0x'
     Assert-WtEqual (Read-WtSetup $c).uptime 300 'When it gave up'
   }
   Test-WtCase 'Restart [S-SIGNED-OUT]: When agent was signed in in this boot and is no longer, whatever the sign-in noted, a restart is asked for' {

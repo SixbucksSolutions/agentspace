@@ -118,6 +118,7 @@ PLANTS: dict[str, tuple[str, str, list[tuple[int, str]]]] = {
     "an alias": ("a/alias.ps1", "gci\n", [(1, "PSAvoidUsingCmdletAliases")]),
     "$null on the right": ("a/right.ps1", "$a = @(1)\nif ($a -eq $null) { 1 }\n", [(2, "PSPossibleIncorrectComparisonWithNull")]),
     "Invoke-Expression": ("a/expression.ps1", "Invoke-Expression '1'\n", [(1, "PSAvoidUsingInvokeExpression")]),
+    "a file whose name is a pattern": ("a/one[1].ps1", "gci\n", [(1, "PSAvoidUsingCmdletAliases")]),
     "a space at a line's end": ("a/space.ps1", "1 \n", [(1, "PSAvoidTrailingWhitespace")]),
     "a global variable": ("scripts/global.ps1", "$global:a = 1\n$global:a\n", [(1, "PSAvoidGlobalVars"), (2, "PSAvoidGlobalVars")]),
     "a global variable of a test": ("conformance/x/global.ps1", "$global:a = 1\n$global:a\n", []),
@@ -190,20 +191,32 @@ class RuleTests(Folder):
         lines = lint.problems(self.root, ["b/user.ps1"], MODULE)
         self.assertEqual([line.split(": ")[1] for line in lines], ["PSUseDeclaredVarsMoreThanAssignments"], lines)
 
-    def test_a_rule_that_fails(self) -> None:
-        """A rule of our own that throws is no clean file."""
-        write(self.root, {"a.ps1": "1\n"})
+    def lint_with_rules(self, old: str, new: str) -> list[str]:
+        """The finds of one file, by a copy of our rules with a fault planted in it."""
+        write(self.root, {"a.ps1": "'Planted'\n"})
         copy = self.root / "lint"
-        shutil.copytree(lint.LINT, copy)
+        shutil.copytree(lint.LINT, copy, dirs_exist_ok=True)
         rules = copy / "rules.psm1"
         text = rules.read_text(encoding="utf-8")
-        self.assertEqual(text.count("  $file = $TestToken[0].Extent.File\n"), 1)
-        rules.write_text(text.replace("  $file = $TestToken[0].Extent.File\n", "  throw 'A planted fault'\n"), encoding="utf-8")
+        self.assertEqual(text.count(old), 1)
+        rules.write_text(text.replace(old, new), encoding="utf-8")
         real, lint.LINT = lint.LINT, copy
         try:
-            lines = lint.problems(self.root, ["a.ps1"], MODULE)
+            return lint.problems(self.root, ["a.ps1"], MODULE)
         finally:
             lint.LINT = real
+
+    def test_rules_that_do_not_load(self) -> None:
+        """Our rules with a mistake in them that the linter passes over in silence are no clean run."""
+        exported = "Export-ModuleMember -Function Measure-AgentspaceRule"
+        for name, new in {"a mistake": exported + "\n}", "another name": exported + "s"}.items():
+            with self.subTest(name), self.assertRaisesRegex(lint.CannotRunError, "did not start.*AgentspaceUnreadParameter did not find"):
+                self.lint_with_rules(exported, new)
+
+    def test_a_rule_that_fails(self) -> None:
+        """A rule of our own that throws is no clean file."""
+        old = "  $file = $TestToken[0].Extent.File\n"
+        lines = self.lint_with_rules(old, old + "  if ($TestToken[0].Text -eq \"'Planted'\") { throw 'A planted fault' }\n")
         self.assertEqual(len(lines), 1, lines)
         self.assertIn("NoAnswer", lines[0])
         self.assertIn("A planted fault", lines[0])
@@ -215,7 +228,7 @@ class RunnerTests(Folder):
     def setUp(self) -> None:
         """Writes the stand-in, and keeps each process that the runner starts."""
         super().setUp()
-        write(self.root, {"tool/pwsh.py": STAND_IN, "tool/PSScriptAnalyzer.psd1": ""})
+        write(self.root, {"tool/pwsh.py": STAND_IN, "tool/PSScriptAnalyzer.psd1": "@{\nModuleVersion = '1.25.0'\n}\n"})
         self.started: list[subprocess.Popen] = []
         real = subprocess.Popen
 
@@ -293,6 +306,9 @@ class CommandTests(Folder):
         self.assertEqual(self.command(*module, "none.ps1")[0], 2)
         self.assertEqual(self.command(*module, "../x.ps1")[0], 2)
         self.assertEqual(self.command("--module", str(self.root))[0], 2)
+        write(self.root, {"other/PSScriptAnalyzer.psd1": "@{\nModuleVersion = '1.24.0'\n}\n"})
+        code, lines = self.command("--module", str(self.root / "other"), "a.ps1")
+        self.assertEqual((code, lines), (2, ["Nothing was checked: The folder that --module names holds PSScriptAnalyzer 1.24.0, and not 1.25.0"]))
 
 
 if __name__ == "__main__":
