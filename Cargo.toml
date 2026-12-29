@@ -69,8 +69,8 @@ unused_qualifications = "allow"
 # For a library that strangers use. Ours are used by us alone.
 missing_copy_implementations = "allow"
 missing_docs = "allow"
-# Its finds are the seams and the settings that hold one, whose parts have no Debug. A type that holds a key
-# or a token has its own, which hides it.
+# Its finds are the seams and the settings that hold one, whose parts have no Debug, and types that hold what
+# MUST NOT be printed. A key or a token that has a Debug has its own, which hides it.
 missing_debug_implementations = "allow"
 # Mended in a copy, 190 lines, it brought no dead code to light.
 unreachable_pub = "allow"
@@ -113,7 +113,7 @@ match_wild_err_arm = "allow"
 # later too. An arm that acts MUST name what it is for.
 wildcard_enum_match_arm = "allow"
 # A value is read otherwise on purpose: a handle, an address, a struct's size, a character, an HRESULT, the
-# order of a number's bytes. None of 126 in the programs loses anything.
+# order of a number's bytes. None in the programs loses anything.
 as_conversions = "allow"
 big_endian_bytes = "allow"
 cast_possible_wrap = "allow"
@@ -246,6 +246,7 @@ cast_possible_truncation = "allow"
 cast_precision_loss = "allow"
 cast_ptr_alignment = "allow"
 clone_on_ref_ptr = "allow"
+disallowed_methods = "allow"
 exit = "allow"
 expect_used = "allow"
 float_arithmetic = "allow"

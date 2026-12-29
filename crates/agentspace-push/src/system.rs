@@ -230,8 +230,8 @@ fn survives_the_command_line(arg: &str) -> bool {
 
 /// Stops a child that was started and cannot be used, or that reached the limit: its whole tree,
 /// the ssh last. The push then ends at once (operator.md, What the laptop sends, step 4): nothing
-/// waits for the terminated processes to finish ending, and the 10 seconds of step 5 never apply
-/// after a kill. `false` when one of them may still run.
+/// waits for the terminated processes to finish ending, but for those that Windows refused to end, and
+/// the 10 seconds of step 5 never apply after a kill. `false` when one of them may still run.
 #[must_use]
 fn abandon(child: &mut Child) -> bool {
     platform::terminate_tree(child)

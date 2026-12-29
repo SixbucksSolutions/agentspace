@@ -3987,7 +3987,9 @@ of one lease is proof for every lease of its host
     removed from its environment**, though the caller had them, since a connection that carried
     `AGENTSPACE_NO_PROOF` would be no proof, as the host's `sshrc` says. An `AGENTSPACE_NO_START` the
     caller had is left, as it is the caller's own choice.
-  - **It ends at 90 seconds at the latest, and its whole process tree with it.**
+  - **It is ended at 90 seconds at the latest, and its whole process tree with it.** Where Windows
+    refuses that, the command takes up to 4 seconds more, and the warning says that the ssh may still
+    run (#0672).
   - **A host that cannot be reached fails nothing.** The touch's record, document and exit code are
     those of one that reached the host, and one warning line is written to stderr
     ([Output](#output)): `agentspace lease touch: warning: The lease's host could not be reached:

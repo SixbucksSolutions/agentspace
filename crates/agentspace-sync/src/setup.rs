@@ -732,10 +732,7 @@ fn connect(
     }
     if code.is_none() {
         // This ssh has nothing more to give. It is this function's own child, and is ended by it alone.
-        // One that the system refuses to end is not waited for, since that wait has no end.
-        if child.kill().is_ok() {
-            let _ = child.wait();
-        }
+        agentspace_run::end_or_leave(&mut child);
     }
     Ok(match last {
         Some(Last::Finished) => End::Finished,
@@ -1406,6 +1403,7 @@ mod tests {
         let unguarded = crate::bootstrap::tests::unguarded_starts(source);
         assert_eq!(unguarded, Vec::<&str>::new());
         // The one program that is ended is a child that this module holds.
-        assert_eq!(code.matches(".kill()").count(), 1);
+        assert_eq!(code.matches("end_or_leave(").count(), 1);
+        assert_eq!(code.matches(".kill()").count(), 0);
     }
 }

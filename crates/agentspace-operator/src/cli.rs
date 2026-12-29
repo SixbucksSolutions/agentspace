@@ -807,15 +807,15 @@ pub fn parse(args: &[String]) -> Parsed {
                     // Any argument, with no form of its own to check (operator.md, Command line).
                     Param::Confirm => confirm = Some(value.clone()),
                     Param::Alias => alias = Some(value.clone()),
-                    // None of these takes a value.
+                    // None of these comes here: a switch takes no value, and the last two are refused above.
                     Param::Quiet
                     | Param::All
                     | Param::Unleased
                     | Param::DiscardWork
-                    | Param::Iops
-                    | Param::Mbps
                     | Param::Join
-                    | Param::Check => {}
+                    | Param::Check
+                    | Param::Iops
+                    | Param::Mbps => {}
                 }
             }
         } else if arg.starts_with('-') {

@@ -108,7 +108,7 @@ fn not_ended(
         }
         if Instant::now() >= until {
             return Some(match asked {
-                Ok(()) => format!("{what}: Task Scheduler says that it runs"),
+                Ok(()) => format!("{what}: Task Scheduler does not say that it has ended"),
                 Err(error) => describe(what, &error),
             });
         }
@@ -444,8 +444,8 @@ mod tests {
         assert_eq!(
             not_ended(Ok(()), || Ok(TaskState::Running), limit).as_deref(),
             Some(
-                "The task could not be ended, so its program may still run: Task Scheduler says \
-                 that it runs"
+                "The task could not be ended, so its program may still run: Task Scheduler does \
+                 not say that it has ended"
             )
         );
         let said = not_ended(denied(), || Ok(TaskState::Running), limit).expect("It is told");

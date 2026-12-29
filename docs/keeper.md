@@ -3685,12 +3685,12 @@ keeper's process MUST still be stopped by its PID, checked as step 3 of a real i
 **A task that Task Scheduler refuses to end is unregistered all the same**, and the installer says
 so on stderr, with exit 0: `Warning: The task could not be ended, so its program may still run:
 <error>`, then `Get-Process agentspace-keeper, agentspace-keeper-task shows whether it does.`
-(#0672). `<error>` is Task Scheduler's own, or `Task Scheduler says that it runs` when it gave none:
-the task's state decides, read for up to 5 seconds after the task was asked to end, so a task that was
-not running is no such failure.
+(#0672). `<error>` is Task Scheduler's own, or `Task Scheduler does not say that it has ended` when it gave
+none, or why the task's state could not be read: that state decides, read for up to 5 seconds after the
+task was asked to end, so a task that was not running is no such failure.
 
 **A removal of the prototype's launcher can fail on a launcher still exiting (unobserved).** The
-installer removes it right after it ends the task, without waiting for the launcher's process to
+installer removes it once the task is unregistered, without waiting for the launcher's process to
 exit, and a launcher still exiting holds its file. Running `-Uninstall` again then removes it
 ([Q21](#open-questions)). The prototype's own `-Uninstall` deletes its launcher the same way.
 

@@ -94,7 +94,10 @@ pub fn wait_for_exit(child: &mut Child, deadline: Instant) -> bool {
 /// the killed process, so that it does not linger as a zombie. `false` when it did not end.
 #[must_use]
 pub fn terminate_tree(child: &mut Child) -> bool {
-    // One that is not killed is seen by the wait.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "One that is not killed is seen by the wait, which has an end"
+    )]
     let _ = child.kill();
     wait_for_exit(child, Instant::now() + Duration::from_secs(1))
 }

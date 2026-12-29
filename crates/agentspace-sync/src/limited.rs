@@ -87,8 +87,8 @@ impl Started {
 
 impl Drop for Started {
     fn drop(&mut self) {
-        if !matches!(self.0.try_wait(), Ok(Some(_))) && self.0.kill().is_ok() {
-            let _ = self.0.wait();
+        if !matches!(self.0.try_wait(), Ok(Some(_))) {
+            agentspace_run::end_or_leave(&mut self.0);
         }
     }
 }

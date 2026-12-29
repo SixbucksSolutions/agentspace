@@ -252,10 +252,9 @@ impl ProcessIdleRunner {
     }
 }
 
-/// How long the kill waits for the job's processes to have ended, then for the child to be reaped:
-/// up to 15 seconds in all (keeper.md, When it runs).
+/// How long the kill waits for the job's processes to have ended. The child is then waited for, by
+/// [`agentspace_run::end_or_leave`]: up to 15 seconds in all (keeper.md, When it runs).
 const JOB_END_WAIT: Duration = Duration::from_secs(10);
-const REAP_WAIT: Duration = Duration::from_secs(5);
 
 /// The child's job, on Windows; nothing elsewhere.
 #[cfg(windows)]
@@ -301,20 +300,14 @@ fn join_job(job: &Job, child: &mut Child) -> Result<(), IdleRunError> {
 fn kill_tree(job: &Job, child: &mut Child) {
     #[cfg(windows)]
     {
+        // A process that is left is left, as keeper.md says, and the job's own end tries again.
         let _ = job.terminate(JOB_END_WAIT);
     }
     #[cfg(not(windows))]
     {
         let _ = (job, JOB_END_WAIT);
     }
-    let _ = child.kill();
-    let until = Instant::now() + REAP_WAIT;
-    while Instant::now() < until {
-        if !matches!(child.try_wait(), Ok(None)) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    agentspace_run::end_or_leave(child);
 }
 
 /// How often the runner looks whether its child has ended.
