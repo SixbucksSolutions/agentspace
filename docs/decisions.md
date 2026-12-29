@@ -12218,7 +12218,7 @@ story of #0660's turn T00a (D247), with a dev lead of its own.
 - **V2, it is said outright by whoever makes the host,** and no program guesses it from a project's name (D210 Y7 stands).
 - **V3, both programs that make throwaway hosts say it,** `windows-fleet.py` and `new-host-times.py`, at every lease.
 - **V4, nothing else in AWS changes,** the tag `project` among it. When a project can have several hosts (#0615, v1.23) this way is looked at again.
-- **V5, a pending lease names its host too** (the architect's, on dev lead 3's find): with no `ready` lease that says it, the newest live `pending` one of the host's project and platform does. A host that is being made would else show another name for minutes, and for good if its set-up fails. This changes D210 Y9.
+- **V5, a pending lease names its host too** (the architect's, on dev lead 3's find): with no live `ready` lease on the host at all, the newest live `pending` one of its project and platform does. A host in use is never named by a lease that waits. A host that is being made would else show another name for minutes, and for good if its set-up fails. This changes D210 Y9.
 - **V6, the words are `agentspace lease create --for <project>` and a `--label` that takes a ticket with a word behind it,** `0660-win-11`, kept as `#0660-win-11`. Terry, 2026-12-29: "yeah it should inherit keyword for project used in CLI lease". Once a lease holds either, no build before this one MAY be installed.
 
 ## D249: the smallest Windows host is set by data
