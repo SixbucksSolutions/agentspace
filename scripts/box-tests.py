@@ -7,6 +7,7 @@
     uv run scripts/box-tests.py [<word> ...]        all, or the files whose name holds one of the words, such as `idle`
 
 A file with many classes is run in six parts, and the parts of all files at the same time, one for each processor at most.
+A warning of Python's own fails its part (D250 K4).
 It prints what a failed part said, then one line with the counts. Linux alone. Through scripts/heavy-gate.sh it takes
 `--slots 2`. Exit 0: every part passed. 1: one did not. 2: there was nothing to run.
 """
@@ -31,7 +32,7 @@ print(*dict.fromkeys(type(test).__name__ for group in found for test in group))"
 def run(*words: str) -> tuple[int, str]:
     """Runs this Python in the tests' folder, and gives its exit code and all that it said."""
     done = subprocess.run(
-        [sys.executable, *words],
+        [sys.executable, "-W", "error", *words],
         cwd=TESTS,
         env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"),
         stdin=subprocess.DEVNULL,
@@ -63,11 +64,16 @@ def main() -> int:
     tests = skipped = failed = 0
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         parts = [part for of_file in pool.map(parts_of, files) for part in of_file]
-        for part, (code, said) in zip(parts, pool.map(lambda part: run("-m", "unittest", *part), parts), strict=True):
+
+        def unittest_of(part: list[str]) -> tuple[int, str]:
+            return run("-m", "unittest", *part)
+
+        for part, (code, said) in zip(parts, pool.map(unittest_of, parts), strict=True):
             ran = re.findall(r"^Ran (\d+) tests? in", said, re.M)
             tests += int(ran[-1]) if ran else 0
             skipped += sum(map(int, re.findall(r"^OK \(skipped=(\d+)\)", said, re.M)))
-            if code or not ran:
+            # A file that is left open is told when it is thrown away, where no error can fail a test.
+            if code or not ran or "Exception ignored" in said:
                 failed += 1
                 print(f"FAILED: {' '.join(part)}\n{said}")
     print(f"{tests} tests in {len(parts)} parts of {len(files)} files, {skipped} skipped, {failed} parts failed")

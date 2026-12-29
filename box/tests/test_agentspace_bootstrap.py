@@ -82,6 +82,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.environ.get(
@@ -421,14 +422,12 @@ class BootstrapBase(unittest.TestCase):
         env = self.run_env()
         if on_stdin:
             with open(copy, "rb") as fh:
-                feed = {"input": fh.read()}
+                feed: dict[str, Any] = {"input": fh.read()}
             argv = [bash, "-s"]
         else:
             feed = {"stdin": subprocess.DEVNULL}
             argv = [bash, copy]
-        r = subprocess.run(
-            argv, env=env, cwd=self.home, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120, **feed
-        )
+        r = subprocess.run(argv, env=env, cwd=self.home, capture_output=True, timeout=120, **feed)
         self.out = r.stdout.decode("utf-8", "replace")
         self.err = r.stderr.decode("utf-8", "replace")
         return r.returncode
@@ -1050,7 +1049,7 @@ class BootstrapRows(RowsBase):
         for name in names:
             self.on(name, "cat > %s\n" % sh_quote(os.path.join(self.root, "read-by-" + name)))
         rc = self.run_bootstrap(on_stdin=True)
-        self.assertEqual({n: self.read(self.root, "read-by-" + n)[:200] for n in names}, {n: "" for n in names})
+        self.assertEqual({n: self.read(self.root, "read-by-" + n)[:200] for n in names}, dict.fromkeys(names, ""))
         self.check_sound(rc)
 
     def test_codex_is_installed_with_the_node_the_same_run_made(self):
@@ -1200,7 +1199,7 @@ class BootstrapRunThatIsWatchedOrCut(RowsBase):
                 )
         finally:
             os.close(held)
-        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.stdout.close)  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
         return proc
 
     def check_all_ended(self):
@@ -1208,7 +1207,7 @@ class BootstrapRunThatIsWatchedOrCut(RowsBase):
         self.assertEqual(ready, [self.alive], "A program of the run is still there after 30 seconds")
         self.assertEqual(os.read(self.alive, 1), b"")
 
-    def lines_until(self, proc, start):
+    def lines_until(self, proc, start):  # noqa: RET503  # fail() does not return
         lines = []
         for raw in proc.stdout:
             lines.append(raw.decode("utf-8", "replace").rstrip("\n"))
@@ -1230,7 +1229,7 @@ class BootstrapRunThatIsWatchedOrCut(RowsBase):
         self.assertRegex(line, r"\A== Row uv: done after [1-9]\d* s\Z")
         self.mark("go")
         self.lines_until(proc, "== All rows ended after ")
-        proc.stdout.read()
+        proc.stdout.read()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
         self.assertEqual(proc.wait(timeout=60), 0)
 
     def check_cut(self, cut, *also):
@@ -1291,10 +1290,10 @@ class BootstrapRunThatIsWatchedOrCut(RowsBase):
         fcntl.flock(home, fcntl.LOCK_EX)
         proc = self.start()
         time.sleep(0.5)
-        self.assertEqual((proc.poll(), select.select([proc.stdout], [], [], 0)[0]), (None, []))
+        self.assertEqual((proc.poll(), select.select([proc.stdout], [], [], 0)[0]), (None, []))  # pyright: ignore[reportArgumentType]  # It was started with a pipe
         fcntl.flock(home, fcntl.LOCK_UN)
         self.lines_until(proc, "== All rows ended")
-        proc.stdout.read()
+        proc.stdout.read()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
         self.assertEqual(proc.wait(timeout=30), 0)
 
     def test_a_run_that_waited_in_vain_says_so(self):

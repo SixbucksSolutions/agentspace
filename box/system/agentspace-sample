@@ -46,6 +46,8 @@ import sys
 import threading
 import time
 import traceback
+from types import FrameType
+from typing import Any, TypeGuard
 
 VERSION = "agentspace-sample 4"
 
@@ -220,6 +222,13 @@ ENVIRON_DIGITS_RE = re.compile(rb"[0-9]{1,10}")
 THREAD_KEY = b"CODEX_THREAD_ID="
 UNREAD = object()  # The answer for an environment that could not be read, which is never a "no".
 
+# A process or a session: its PID and start ticks.
+Key = tuple[int, int]
+# What read_stat() gives.
+Stat = tuple[int, int, int, int, int, int, bytes, int]
+# What an environment said: a value of the asker's own type, None for none, or UNREAD when that is not known.
+Said = Any  # Any: UNREAD is a bare object, which no narrower type can tell from a value
+
 # A session's transcript (D177, M5): the most of ~/.claude/sessions/<PID>.json read, and the one
 # shape its sessionId MAY have.
 SESSION_FILE_MAX = 65536
@@ -265,23 +274,23 @@ class WriteFailed(Exception):
 # Times and paths
 
 
-def now_local():
+def now_local() -> datetime.datetime:
     return datetime.datetime.now().astimezone()
 
 
-def iso(dt):
+def iso(dt: datetime.datetime) -> str:
     """ISO 8601 with milliseconds and the box's UTC offset, as the record pins."""
     return dt.isoformat(timespec="milliseconds")
 
 
-def clock_hm(dt):
+def clock_hm(dt: datetime.datetime) -> str:
     """h:mm plus am or pm alone, in the box's zone (D32)."""
     dt = dt.astimezone()
     hour = dt.hour % 12 or 12
     return "%d:%02d%s" % (hour, dt.minute, "am" if dt.hour < 12 else "pm")
 
 
-def clock(dt):
+def clock(dt: datetime.datetime) -> str:
     """A time for a human: h:mm plus am or pm, in the box's zone (D32)."""
     dt = dt.astimezone()
     text = clock_hm(dt)
@@ -293,44 +302,44 @@ def clock(dt):
     return text
 
 
-def home_dir():
+def home_dir() -> str:
     return os.environ.get("HOME") or os.path.expanduser("~")
 
 
-def samples_dir():
+def samples_dir() -> str:
     return os.path.join(home_dir(), "agentspace-samples")
 
 
-def record_path(folder, run):
+def record_path(folder: str, run: str) -> str:
     return os.path.join(folder, run + ".jsonl")
 
 
-def stop_path(folder, run):
+def stop_path(folder: str, run: str) -> str:
     return os.path.join(folder, run + ".stop")
 
 
-def error_path(folder, run):
+def error_path(folder: str, run: str) -> str:
     return os.path.join(folder, run + ".error")
 
 
-def dumps(obj):
+def dumps(obj: object) -> str:
     return json.dumps(obj, separators=(",", ":"))
 
 
-def plural_samples(n):
+def plural_samples(n: int) -> str:
     return "%d sample%s" % (n, "" if n == 1 else "s")
 
 
-def errname(err):
+def errname(err: OSError) -> str:
     """The errno's symbolic name, such as ENOSPC, or the bare number when it has none."""
-    return errno.errorcode.get(err.errno, str(err.errno))
+    return errno.errorcode.get(err.errno, str(err.errno))  # pyright: ignore[reportArgumentType, reportCallIssue, reportUnknownVariableType]  # None gets the text
 
 
-def strerror(err):
+def strerror(err: OSError) -> str:
     if err.strerror:
         return err.strerror
     try:
-        return os.strerror(err.errno)
+        return os.strerror(err.errno)  # pyright: ignore[reportArgumentType]  # The TypeError of a None is caught
     except (TypeError, ValueError):
         return "Unknown error"
 
@@ -339,7 +348,7 @@ def strerror(err):
 # /proc readers. Each one raises OSError (or ValueError) when the process has gone.
 
 
-def read_stat(pid):
+def read_stat(pid: int) -> Stat:
     """Returns (ppid, utime, stime, cutime, cstime, starttime, state, sid) from /proc/<pid>/stat."""
     with open("/proc/%d/stat" % pid, "rb") as f:
         data = f.read()
@@ -357,7 +366,7 @@ def read_stat(pid):
     )
 
 
-def environ_value(pid, name, shape):
+def environ_value(pid: int, name: bytes, shape: re.Pattern[bytes]) -> Said:
     """The value of name (b"KEY=") in /proc/<pid>/environ when the whole of it has the shape, or None;
     UNREAD when the environment could not be read, came back empty, or is longer than what is read and
     the answer is not whole in that part.
@@ -371,7 +380,7 @@ def environ_value(pid, name, shape):
     try:
         fd = os.open("/proc/%d/environ" % pid, os.O_RDONLY | os.O_CLOEXEC)
         try:
-            data = b""
+            data: bytes | None = b""
             while len(data) < ENVIRON_MAX:
                 chunk = os.read(fd, ENVIRON_MAX - len(data))
                 if not chunk:
@@ -395,11 +404,11 @@ def environ_value(pid, name, shape):
         value = data[begin:] if end < 0 else data[begin:end]
         data = None
         return value if shape.fullmatch(value) is not None else None
-    except BaseException:
+    except BaseException:  # noqa: BLE001  # No exception may carry the environment's bytes out
         return UNREAD
 
 
-def claude_pid_of(pid):
+def claude_pid_of(pid: int) -> Said:
     """The CLAUDE_PID in /proc/<pid>/environ as an int; None when it holds none, and UNREAD when that is
     not known (tier D: pin 5, ruling R2; D197, M1)."""
     # Digits only, checked before int(), never a bare int() of the value.
@@ -407,7 +416,7 @@ def claude_pid_of(pid):
     return digits if digits is None or digits is UNREAD else int(digits)
 
 
-def codex_thread_of(pid):
+def codex_thread_of(pid: int) -> Said:
     """True when /proc/<pid>/environ has a CODEX_THREAD_ID that is a UUID, False when it has none, and
     UNREAD when that is not known (tier D: D197, M1). The ID itself is not kept: it names a
     conversation and no process."""
@@ -415,7 +424,7 @@ def codex_thread_of(pid):
     return UNREAD if thread is UNREAD else thread is not None
 
 
-def transcript_id_of(pid, start_ticks):
+def transcript_id_of(pid: int, start_ticks: int) -> str | None:
     """The transcript's ID from ~/.claude/sessions/<pid>.json, a UUID, or None (D177, M5).
 
     Claude Code writes that file, which is undocumented, and a file there outlives its process. So
@@ -432,7 +441,7 @@ def transcript_id_of(pid, start_ticks):
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 return None
-            data = b""
+            data: bytes | None = b""
             while len(data) <= SESSION_FILE_MAX:
                 chunk = os.read(fd, SESSION_FILE_MAX + 1 - len(data))
                 if not chunk:
@@ -454,18 +463,18 @@ def transcript_id_of(pid, start_ticks):
         if type(found) is not str or UUID_RE.fullmatch(found) is None:
             return None
         return found
-    except BaseException:
+    except BaseException:  # noqa: BLE001  # As in environ_value
         return None
 
 
-def read_cmdline(pid):
+def read_cmdline(pid: int) -> list[str]:
     """The command line's arguments, without the final terminator; [""] for a process with none."""
     with open("/proc/%d/cmdline" % pid, "rb") as f:
         data = f.read()
     return data.rstrip(b"\0").decode("utf-8", "replace").split("\0")
 
 
-def codex_kind(argv):
+def codex_kind(argv: list[str]) -> str | None:
     """What a Codex process is, by its command line alone; None for a process that is not Codex's.
 
     "own" is a session of its own, "background" the program every terminal shares or its updater,
@@ -474,6 +483,8 @@ def codex_kind(argv):
     """
     if argv[0].rsplit("/", 1)[-1] != "codex":
         return None  # The common case, without reading the arguments.
+    words: list[str]
+    options: dict[str, str]
     words, options = [], {}
     i = 1
     while i < len(argv) and argv[i] != "--":  # What follows a "--" is a prompt.
@@ -507,7 +518,7 @@ def codex_kind(argv):
     return "own" if any(name in options for name in CODEX_ALONE_OPTIONS) else "terminal"
 
 
-def read_kib(path, key):
+def read_kib(path: str, key: bytes) -> int:
     """The value of a 'Key:   123 kB' line, or 0 when the file has no such line."""
     with open(path, "rb") as f:
         for line in f:
@@ -516,7 +527,7 @@ def read_kib(path, key):
     return 0
 
 
-def read_mem(pid):
+def read_mem(pid: int) -> tuple[int, int]:
     """(pss_kib, rss_kib) for one process. Each one that cannot be read counts 0."""
     try:
         pss = read_kib("/proc/%d/smaps_rollup" % pid, b"Pss:")
@@ -529,8 +540,8 @@ def read_mem(pid):
     return pss, rss
 
 
-def read_meminfo():
-    out = {}
+def read_meminfo() -> dict[bytes, int]:
+    out: dict[bytes, int] = {}
     with open(os.environ.get(SEAM_MEMINFO) or "/proc/meminfo", "rb") as f:
         for line in f:
             parts = line.split()
@@ -539,7 +550,7 @@ def read_meminfo():
     return out
 
 
-def swap_members(mem):
+def swap_members(mem: dict[bytes, int]) -> dict[str, int]:
     """The host line's two swap members from read_meminfo's dict, or none when a line is missing."""
     total, free = mem.get(b"SwapTotal"), mem.get(b"SwapFree")
     if total is None or free is None:
@@ -547,7 +558,7 @@ def swap_members(mem):
     return {"swap_total_kib": total, "swap_used_kib": total - free}
 
 
-def read_host_cpu():
+def read_host_cpu() -> tuple[float, float]:
     """(busy_s, total_s) summed over every CPU, from /proc/stat's first line."""
     with open("/proc/stat", "rb") as f:
         fields = [int(x) for x in f.readline().split()[1:]]
@@ -559,12 +570,12 @@ def read_host_cpu():
     return busy / CLK_TCK, total / CLK_TCK
 
 
-def read_load1():
+def read_load1() -> float:
     with open("/proc/loadavg", "rb") as f:
         return float(f.read().split()[0])
 
 
-def proc_alive(pid, start_ticks):
+def proc_alive(pid: int, start_ticks: int) -> bool:
     """True when <pid> is running and is the same process that started at <start_ticks>."""
     try:
         st = read_stat(pid)
@@ -573,7 +584,7 @@ def proc_alive(pid, start_ticks):
     return st[5] == start_ticks and st[6] != b"Z"
 
 
-def is_own_invocation(argv):
+def is_own_invocation(argv: str) -> bool:
     """True when a command line runs this script's start, stop, status or _sample.
 
     That is the script run directly or by a python3 interpreter, or a shell's -c command (such
@@ -606,23 +617,23 @@ def is_own_invocation(argv):
 # Record and marker readers, for start, stop and status
 
 
-def marker_pid(folder):
+def marker_pid(folder: str) -> int | None:
     """The PID the marker names, alive or not, or None when there is no readable marker."""
     try:
-        with open(os.path.join(folder, MARKER_NAME), "r", encoding="utf-8") as f:
+        with open(os.path.join(folder, MARKER_NAME), encoding="utf-8") as f:
             return int(json.load(f)["pid"])
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
-def read_marker(folder):
+def read_marker(folder: str) -> dict[str, Any] | None:
     """The running sampler's marker, or None when no sampler is running.
 
     A marker left by a sampler that was killed is stale: its PID is gone, or belongs to another
     process, and it reads as no sampler running.
     """
     try:
-        with open(os.path.join(folder, MARKER_NAME), "r", encoding="utf-8") as f:
+        with open(os.path.join(folder, MARKER_NAME), encoding="utf-8") as f:
             marker = json.load(f)
         pid = int(marker["pid"])
         ticks = int(marker["start_ticks"])
@@ -631,7 +642,7 @@ def read_marker(folder):
     return marker if proc_alive(pid, ticks) else None
 
 
-def tail_lines(path, limit=65536):
+def tail_lines(path: str, limit: int = 65536) -> list[Any]:
     """The record's last complete lines, parsed, newest first."""
     with open(path, "rb") as f:
         f.seek(0, os.SEEK_END)
@@ -641,7 +652,7 @@ def tail_lines(path, limit=65536):
     lines = data.split(b"\n")
     if size > limit:
         lines = lines[1:]  # The first may be cut.
-    out = []
+    out: list[Any] = []
     for line in reversed(lines):
         if not line.strip():
             continue
@@ -652,7 +663,7 @@ def tail_lines(path, limit=65536):
     return out
 
 
-def end_line(path):
+def end_line(path: str) -> dict[str, Any] | None:
     """The record's end line, or None when it has none or the record is gone."""
     try:
         lines = tail_lines(path, 4096)
@@ -664,7 +675,7 @@ def end_line(path):
     return None
 
 
-def samples_so_far(path):
+def samples_so_far(path: str) -> int:
     for obj in tail_lines(path):
         if "seq" in obj:
             return int(obj["seq"])
@@ -677,17 +688,17 @@ def samples_so_far(path):
 # Argument parsing. argparse is not used: its messages start in lower case.
 
 
-def parse_run(value):
+def parse_run(value: str | None) -> str:
     if value is None or RUN_RE.fullmatch(value) is None:
         raise UsageError("The run name %r is refused: it must match ^[a-z0-9][a-z0-9-]{0,63}$." % (value,))
     return value
 
 
-def parse_interval(value):
+def parse_interval(value: str) -> float:
     try:
         seconds = float(value)
     except ValueError:
-        raise UsageError("The --interval %r is not a number of seconds." % (value,))
+        raise UsageError("The --interval %r is not a number of seconds." % (value,)) from None
     if not math.isfinite(seconds) or seconds < MIN_INTERVAL_S or seconds > MAX_INTERVAL_S:
         raise UsageError(
             "The --interval %r is refused: it must be from %g to %g seconds." % (value, MIN_INTERVAL_S, MAX_INTERVAL_S)
@@ -695,7 +706,7 @@ def parse_interval(value):
     return seconds
 
 
-def parse_for(value):
+def parse_for(value: str) -> int:
     m = FOR_RE.fullmatch(value)
     if m is None:
         raise UsageError("The --for %r is refused: give a whole number followed by s, m or h, such as 30m." % (value,))
@@ -707,22 +718,23 @@ def parse_for(value):
     return seconds
 
 
-def parse_match(value):
+def parse_match(value: str) -> str:
     if value == "":
         raise UsageError("The --match regex is refused: it is empty, and would match everything.")
     try:
         re.compile(value)
     except re.error as e:
-        raise UsageError("The --match regex %r does not compile: %s." % (value, e))
+        raise UsageError("The --match regex %r does not compile: %s." % (value, e)) from None
     return value
 
 
-def parse_start(args):
-    opts = {"interval": DEFAULT_INTERVAL_S, "for": DEFAULT_FOR_S, "match": DEFAULT_MATCH}
+def parse_start(args: list[str]) -> dict[str, Any]:
+    opts: dict[str, Any] = {"interval": DEFAULT_INTERVAL_S, "for": DEFAULT_FOR_S, "match": DEFAULT_MATCH}
     run = None
     i = 0
     while i < len(args):
         arg = args[i]
+        value: str | None
         name, value = arg, None
         if arg.startswith("--") and "=" in arg:
             name, value = arg.split("=", 1)
@@ -751,7 +763,7 @@ def parse_start(args):
     return opts
 
 
-def parse_one_run(command, args):
+def parse_one_run(command: str, args: list[str]) -> str:
     if len(args) != 1 or args[0].startswith("-"):
         raise UsageError("%s takes exactly one run name." % command.capitalize())
     return parse_run(args[0])
@@ -761,7 +773,7 @@ def parse_one_run(command, args):
 # start
 
 
-def own_early_end(folder, run, record, code):
+def own_early_end(folder: str, run: str, record: str, code: int | None) -> str | None:
     """What start says of its own sampler, which wrote its start line, when it has ended early.
 
     None when the sampler runs on (no exit code) or ended as asked, which is no failure (D180 N5).
@@ -792,7 +804,7 @@ def own_early_end(folder, run, record, code):
     return "%s\nThe record %s is partial%s." % (text, record, ": the sampler ended early" + at if at else "")
 
 
-def signal_name(signum):
+def signal_name(signum: int) -> str:
     """The signal's name, such as SIGKILL, or "signal 40" for one that has none."""
     try:
         return signal.Signals(signum).name
@@ -800,7 +812,7 @@ def signal_name(signum):
         return "signal %d" % signum
 
 
-def cmd_start(args):
+def cmd_start(args: list[str]) -> int:
     opts = parse_start(args)
     folder = samples_dir()
     os.makedirs(folder, exist_ok=True)
@@ -909,7 +921,7 @@ def cmd_start(args):
             return 1
         time.sleep(0.05)
 
-    deadline = datetime.datetime.fromisoformat(start["deadline"])
+    deadline = datetime.datetime.fromisoformat(start["deadline"])  # pyright: ignore[reportOptionalSubscript, reportUnknownArgumentType]  # The loop ends on a start line
     print("Started sampler PID %d for run %s." % (child.pid, opts["run"]))
     print("Record: %s" % record)
     print(
@@ -919,7 +931,7 @@ def cmd_start(args):
     return 0
 
 
-def first_line(path):
+def first_line(path: str) -> Any:  # Any: the line's JSON, as read, or None
     try:
         with open(path, "rb") as f:
             line = f.readline()
@@ -933,17 +945,17 @@ def first_line(path):
         return None
 
 
-def see_error(folder, run):
+def see_error(folder: str, run: str) -> str:
     path = error_path(folder, run)
     return "; see %s" % path if os.path.exists(path) else ""
 
 
-def see_error_or_journal(folder, run):
+def see_error_or_journal(folder: str, run: str) -> str:
     """The .error file when there is one, else the journal (pin 1)."""
     return see_error(folder, run) or "; the journal may say why (%s)" % JOURNAL_HINT
 
 
-def print_ended(text, end):
+def print_ended(text: str, end: dict[str, Any]) -> None:
     """Prints stop's line for an ended sampler, and for an early end, that the record is partial.
 
     Stop MUST exit 0 for an early end (ruling R2, Q3); the second line says the record is partial.
@@ -953,7 +965,7 @@ def print_ended(text, end):
         print("The record is partial: the sampler ended early%s." % at_end_time(end))
 
 
-def at_end_time(end):
+def at_end_time(end: Any) -> str:  # Any: an end line as read, or None
     """The text ", at <h:mmam>" from an end line, or "" with no line or no readable time."""
     try:
         return ", at %s" % clock_hm(datetime.datetime.fromisoformat(end["t"]))
@@ -965,7 +977,7 @@ def at_end_time(end):
 # stop and status
 
 
-def cmd_stop(args):
+def cmd_stop(args: list[str]) -> int:
     run = parse_one_run("stop", args)
     folder = samples_dir()
     record = record_path(folder, run)
@@ -1036,7 +1048,7 @@ def cmd_stop(args):
     return 1
 
 
-def cmd_status(args):
+def cmd_status(args: list[str]) -> int:
     if args:
         raise UsageError("Status takes no arguments.")
     folder = samples_dir()
@@ -1066,7 +1078,7 @@ class KeyState:
 
     __slots__ = ("session", "root", "raw", "cut", "parent", "pending", "absorbed", "foreign")
 
-    def __init__(self, session, root):
+    def __init__(self, session: Key, root: bool) -> None:
         # The session's key. A process leaves its session only when a session is made of it or of one
         # above it (hand_over), it goes to the shared session (settle_shared), or its session is
         # dropped.
@@ -1076,15 +1088,15 @@ class KeyState:
         # shared session, which can have several (D197, M1).
         self.root = root
         # utime + stime + cutime + cstime, less foreign, at its last sample; None before one.
-        self.raw = None
-        self.cut = None  # cutime + cstime at its last sample.
-        self.parent = None  # Its parent's key at its last sample, when the parent was readable.
+        self.raw: Any = None  # Any: an int, and None before its first sample
+        self.cut: Any = None  # Any: cutime + cstime at its last sample, an int, and None before one
+        self.parent: Key | None = None  # Its parent's key at its last sample, when the parent was readable.
         # The two short pools of pin 6, oldest first. An entry lives the sample it arose in and the
         # next. A pending entry is [seq, ticks, departed]: when it is matched, its ticks come off
         # the departed sum if departed is true, and go into foreign if not. An absorbed entry is
         # [seq, ticks].
-        self.pending = []
-        self.absorbed = []
+        self.pending: list[list[int]] = []
+        self.absorbed: list[list[int]] = []
         # The ticks in its own times that are counted under another session: those of a nested
         # session it reaped, or its own from when it was one (D177, M3).
         self.foreign = 0
@@ -1110,7 +1122,7 @@ class SessionState:
         "transcript_id",
     )
 
-    def __init__(self, key, agent):
+    def __init__(self, key: Key, agent: str) -> None:
         # (pid, start ticks) of its process. The shared session's is that of its first one, which can
         # end before it, so that key MUST NOT be used as a live process.
         self.key = key
@@ -1122,27 +1134,27 @@ class SessionState:
         self.departed = 0
         # Tier C's lineages (pin 5): {leader pid: leader start ticks} for each attributed
         # process seen as a session leader.
-        self.lineages = {}
+        self.lineages: dict[int, int] = {}
         # True from the first sample whose sessions it is not among; false again if it returns.
         self.ended = False
         # {key: ticks} moved into the departed sum for a process that went with a nested `claude` and
         # could be counted here again. They come off the sum if it is.
-        self.handed = {}
+        self.handed: dict[Key, int] = {}
         # The shared session's alone: what `self` holds beside its live processes' own times. It is
         # the own time of those that ended, less what one had used as a tool, counted as such.
         self.self_moved = 0
         # A Codex session's alone: {key: claude_pid_of} for each process of its own that runs
         # commands, those that ended included. Such a process hands its CLAUDE_PID on to every one.
-        self.carried = {}
+        self.carried: dict[Key, Said] = {}
         self.codex_seq = -1  # The last sample at which a Codex that runs alone was in its tools.
         # For the ended line, each as last read while the session was live.
         self.self_ticks = 0  # Its own utime + stime.
         self.cwd = ""
-        self.transcript_id = None
+        self.transcript_id: str | None = None
 
 
 class Sampler:
-    def __init__(self, config):
+    def __init__(self, config: dict[str, Any]) -> None:  # Any: the settings' JSON, as read
         self.run = config["run"]
         self.interval = float(config["interval_s"])
         self.for_s = int(config["for_s"])
@@ -1155,8 +1167,8 @@ class Sampler:
         self.stop_file = stop_path(self.folder, self.run)
         self.marker = os.path.join(self.folder, MARKER_NAME)
         self.signalled = False
-        self.fd = None
-        self.lock_fd = None
+        self.fd: int | None = None
+        self.lock_fd: int | None = None
         self.seq = 0
         # The end line is written once, by the main thread or the watchdog, whichever is first.
         self.write_lock = threading.Lock()
@@ -1167,19 +1179,19 @@ class Sampler:
         self.writes = 0
         self.written = 0
         self.line_open = False
-        self.floor_free = None
+        self.floor_free: int | None = None
         # Attribution (pins 5, 6).
-        self.sessions_state = {}
-        self.keys = {}
-        self.env_cache = {}
+        self.sessions_state: dict[Key, SessionState] = {}
+        self.keys: dict[Key, KeyState] = {}
+        self.env_cache: dict[Key, Said] = {}
         # Codex's part (D197, M1): {key: whether it has a CODEX_THREAD_ID} for each process asked, the
         # orphans that could be two sessions', and {pid: kind} for this sample's Codex processes.
-        self.threads = {}
-        self.refused = set()
-        self.codex = {}
-        self.live = set()
-        self.children = {}
-        self.nested = set()
+        self.threads: dict[Key, Said] = {}
+        self.refused: set[Key] = set()
+        self.codex: dict[int, str] = {}
+        self.live: set[Key] = set()
+        self.children: dict[int, list[int]] = {}
+        self.nested: set[Key] = set()
         # The test seams (pin 4), read only from this process's environment. Inert in production:
         # with none set, each path below is the real one.
         self.seams = sorted(name for name in SEAMS if os.environ.get(name))
@@ -1188,16 +1200,16 @@ class Sampler:
         self.fail_write = int(fail) if DECIMAL_RE.fullmatch(fail) and int(fail) > 0 else None
         self.log_path = os.environ.get(SEAM_LOG) or JOURNAL_SOCKET
 
-    def on_signal(self, signum, frame):
+    def on_signal(self, signum: int, frame: FrameType | None) -> None:  # noqa: ARG002  # signal() passes both
         self.signalled = True
 
-    def on_alarm(self, signum, frame):
+    def on_alarm(self, signum: int, frame: FrameType | None) -> None:  # noqa: ARG002  # signal() passes both
         if not self.ending:
-            raise DeadlineOverrun()
+            raise DeadlineOverrun
 
     # --- The journal (pin 1) ------------------------------------------------------------------
 
-    def journal(self, pri, text):
+    def journal(self, pri: int, text: str) -> None:
         """Sends one syslog datagram, <PRI>agentspace-sample[<pid>]: <text>, to the journal.
 
         A failed send MUST be ignored: nothing else is tried, and nothing goes to the record's disk.
@@ -1209,10 +1221,10 @@ class Sampler:
                 sock.sendto(data, socket.MSG_DONTWAIT, self.log_path)
             finally:
                 sock.close()
-        except Exception:
+        except Exception:  # noqa: BLE001, S110  # The journal MUST NOT stop it
             pass
 
-    def journal_write_failed(self, err):
+    def journal_write_failed(self, err: OSError) -> None:
         self.journal(
             PRI_ERR,
             "Run %s: a write to its record failed after %s: %s (%s). The "
@@ -1220,14 +1232,14 @@ class Sampler:
             % (self.run, plural_samples(self.written), strerror(err), errname(err)),
         )
 
-    def journal_end_failed(self, err):
+    def journal_end_failed(self, err: OSError) -> None:
         self.journal(
             PRI_ERR,
             "Run %s: its end line could not be written either: %s (%s). The "
             "record has no end line." % (self.run, strerror(err), errname(err)),
         )
 
-    def journal_floor(self, free):
+    def journal_floor(self, free: int) -> None:
         self.journal(
             PRI_WARNING,
             "Run %s: the record's disk has %d MiB free, under the floor of "
@@ -1235,21 +1247,21 @@ class Sampler:
             "once the disk has room." % (self.run, free // 1048576, plural_samples(self.written)),
         )
 
-    def journal_start_floor(self, free):
+    def journal_start_floor(self, free: int) -> None:
         self.journal(
             PRI_WARNING,
             "Run %s: the record's disk has %d MiB free, under the floor of "
             "128 MiB. The sampler did not start." % (self.run, free // 1048576),
         )
 
-    def journal_start_write(self, err):
+    def journal_start_write(self, err: OSError) -> None:
         self.journal(
             PRI_ERR,
             "Run %s: the sampler could not write its files before its start "
             "line: %s (%s). The sampler did not start." % (self.run, strerror(err), errname(err)),
         )
 
-    def journal_crash(self, exc):
+    def journal_crash(self, exc: BaseException) -> None:
         # The exception's type only, never its message.
         self.journal(
             PRI_ERR,
@@ -1259,7 +1271,7 @@ class Sampler:
 
     # --- The disk floor (pin 3) ---------------------------------------------------------------
 
-    def free_bytes(self):
+    def free_bytes(self) -> int | None:
         """Free bytes on the record's disk, or None when unknown, which is never under the floor."""
         if self.seam_free is not None:
             try:
@@ -1275,13 +1287,13 @@ class Sampler:
         return st.f_bavail * st.f_frsize
 
     @staticmethod
-    def under_floor(free):
+    def under_floor(free: int | None) -> TypeGuard[int]:
         # Strictly under: exactly FLOOR_BYTES free keeps sampling.
         return free is not None and free < FLOOR_BYTES
 
     # --- Writing the record (pin 2) -----------------------------------------------------------
 
-    def put(self, data):
+    def put(self, data: bytes) -> None:
         """One record write: every byte of data, a short write continued. Raises OSError."""
         self.writes += 1
         if self.fail_write is not None and self.writes == self.fail_write:
@@ -1290,16 +1302,16 @@ class Sampler:
             raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
         self.put_all(data)
 
-    def put_all(self, data):
+    def put_all(self, data: bytes) -> None:
         view = memoryview(data)
-        while len(view):
-            n = os.write(self.fd, view)
+        while view:
+            n = os.write(self.fd, view)  # pyright: ignore[reportArgumentType]  # setup() opened it
             if n <= 0:
                 raise OSError(errno.EIO, os.strerror(errno.EIO))
             self.line_open = view[n - 1] != 0x0A
             view = view[n:]
 
-    def put_or_end(self, data):
+    def put_or_end(self, data: bytes) -> None:
         """A record write under the write lock. A failure ends the run with reason write-failed.
 
         On an OSError: J-WRITE to the journal, one attempt at the write-failed end line (after a
@@ -1328,16 +1340,16 @@ class Sampler:
                 self.put((b"\n" if self.line_open else b"") + end.encode("utf-8"))
             except OSError as err2:
                 self.journal_end_failed(err2)
-            raise WriteFailed()
+            raise WriteFailed from None
 
-    def write_sample(self, data):
+    def write_sample(self, data: bytes) -> None:
         with self.write_lock:
             if self.ended:
                 return
             self.put_or_end(data)
             self.written += 1
 
-    def write_end(self, reason):
+    def write_end(self, reason: str) -> bool:
         """Writes the end line unless one was written. Returns True when this call wrote it.
 
         Raises WriteFailed when the end line could not be written; put_or_end has then made its
@@ -1347,7 +1359,12 @@ class Sampler:
             if self.ended:
                 return False
             self.ended = True
-            obj = {"kind": "end", "t": iso(now_local()), "reason": reason, "samples": self.written}
+            obj: dict[str, Any] = {
+                "kind": "end",
+                "t": iso(now_local()),
+                "reason": reason,
+                "samples": self.written,
+            }  # Any: a line
             if reason == "disk-floor":
                 obj["free_bytes"] = self.floor_free
                 obj["floor_bytes"] = FLOOR_BYTES
@@ -1356,7 +1373,7 @@ class Sampler:
             self.put_or_end(data)
             return True
 
-    def watchdog(self, at_mono):
+    def watchdog(self, at_mono: float) -> None:
         """Ends a run whose main thread is blocked in the kernel past its deadline (R5)."""
         time.sleep(max(0.0, at_mono - time.monotonic()))
         try:
@@ -1368,7 +1385,7 @@ class Sampler:
             self.cleanup()
             os._exit(code)
 
-    def excluded(self, pid, start_ticks, argv):
+    def excluded(self, pid: int, start_ticks: int, argv: str) -> bool:
         """True for the sampler's own processes, which MUST NOT be a session or counted in one.
 
         That is this process, the start that launched it, and any invocation of this script
@@ -1378,7 +1395,7 @@ class Sampler:
             return True
         return is_own_invocation(argv)
 
-    def setup(self):
+    def setup(self) -> int | None:
         """Takes the lock, checks the floor, creates the record. Returns an exit code or None.
 
         An OSError is raised to main, which MUST end with CHILD_WRITE_FAILED (pin 2). Every code it
@@ -1406,7 +1423,7 @@ class Sampler:
             pass
         return None
 
-    def write_marker(self, deadline):
+    def write_marker(self, deadline: datetime.datetime) -> None:
         marker = {
             "pid": self.pid,
             "start_ticks": read_stat(self.pid)[5],
@@ -1420,13 +1437,13 @@ class Sampler:
             f.write(dumps(marker) + "\n")
         os.replace(tmp, self.marker)
 
-    def cleanup(self):
+    def cleanup(self) -> None:
         try:
             os.unlink(self.stop_file)
         except OSError:
             pass
         try:
-            with open(self.marker, "r", encoding="utf-8") as f:
+            with open(self.marker, encoding="utf-8") as f:
                 mine = int(json.load(f).get("pid", -1)) == self.pid
             if mine:
                 os.unlink(self.marker)
@@ -1435,16 +1452,16 @@ class Sampler:
 
     # --- One sample ---------------------------------------------------------------------------
 
-    def scan(self):
+    def scan(self) -> tuple[dict[int, Stat], dict[int, list[int]], set[int]]:
         """One pass over /proc: {pid: stat tuple}, children by parent, and the matching PIDs.
 
         PIDs are read in ascending order, so a parent is most often read before its children. It also
         sets self.codex, {pid: kind} for the matching PIDs that are Codex's (D197, M1).
         """
         self.codex = {}
-        procs = {}
-        children = {}
-        matching = set()
+        procs: dict[int, Stat] = {}
+        children: dict[int, list[int]] = {}
+        matching: set[int] = set()
         for pid in sorted(int(name) for name in os.listdir("/proc") if name.isdigit()):
             try:
                 st = read_stat(pid)
@@ -1472,11 +1489,11 @@ class Sampler:
             children.setdefault(ppid, []).append(pid)
         return procs, children, matching
 
-    def shared_key(self):
+    def shared_key(self) -> Key | None:
         """The key of Codex's shared session, live or ended, or None when none is held."""
         return next((key for key, state in self.sessions_state.items() if state.shared), None)
 
-    def sessions(self, procs, matching, pid_key):
+    def sessions(self, procs: dict[int, Stat], matching: set[int], pid_key: dict[int, Key]) -> list[int]:
         """The PIDs of this sample's session processes: the outermost matching ones, each a match with
         no matching ancestor.
 
@@ -1495,17 +1512,17 @@ class Sampler:
         shared = self.shared_key()
         alive = {ks.session for key, ks in self.keys.items() if ks.root and key in self.live and key[0] in matching}
 
-        def held(pid):
+        def held(pid: int) -> bool:
             ks = self.keys.get(pid_key[pid])
             return ks is not None and ks.session in alive
 
-        out = []
+        out: list[int] = []
         for pid in matching:
             ks = self.keys.get(pid_key[pid])
             if self.codex.get(pid) == "background" or (ks is not None and ks.root and ks.session == shared):
                 out.append(pid)
                 continue
-            if held(pid) and not ks.root:
+            if held(pid) and not ks.root:  # pyright: ignore[reportOptionalMemberAccess]  # A held one has its state
                 continue
             ancestor = procs[pid][0]
             seen = 0
@@ -1522,7 +1539,7 @@ class Sampler:
         self.nested = alive - {shared} - {pid_key[pid] for pid in out}
         return sorted(out)
 
-    def claim_tree(self, root_pid, session, children, pid_key):
+    def claim_tree(self, root_pid: int, session: Key, children: dict[int, list[int]], pid_key: dict[int, Key]) -> None:
         """Attributes to session every live descendant of root_pid by ppid that no other session
         holds; a subtree another session holds stays that session's (first owner wins)."""
         stack = list(children.get(root_pid, ()))
@@ -1537,24 +1554,24 @@ class Sampler:
                 continue
             stack.extend(children.get(pid, ()))
 
-    def claim(self, key, session, children, pid_key):
+    def claim(self, key: Key, session: Key, children: dict[int, list[int]], pid_key: dict[int, Key]) -> None:
         self.keys[key] = KeyState(session, key == session)
         self.env_cache.pop(key, None)
         self.claim_tree(key[0], session, children, pid_key)
 
-    def record_lineages(self, procs, sessions):
+    def record_lineages(self, procs: dict[int, Stat]) -> None:
         """Tier C's lineages: each attributed process seen as a session leader (sid = pid)."""
         for key, ks in self.keys.items():
             if key in self.live and procs[key[0]][7] == key[0]:
                 self.sessions_state[ks.session].lineages.setdefault(key[0], key[1])
 
-    def drop(self, session):
+    def drop(self, session: Key) -> None:
         """Forgets a session and every process it holds."""
         del self.sessions_state[session]
         for key in [k for k, ks in self.keys.items() if ks.session == session]:
             del self.keys[key]
 
-    def settle_sessions(self, children, pid_key, sessions):
+    def settle_sessions(self, children: dict[int, list[int]], pid_key: dict[int, Key], sessions: list[Key]) -> None:
         """Marks each session live or ended, and makes the new ones (D177, M1 and M3). `sessions` is
         the keys of the processes that sessions() found."""
         shared = self.shared_key()
@@ -1592,17 +1609,19 @@ class Sampler:
                 self.ask_carried(state, key)
 
     @staticmethod
-    def ask_carried(state, key):
+    def ask_carried(state: SessionState, key: Key) -> None:
         """Reads the CLAUDE_PID that a Codex session's own process carries, once it can be read."""
         if state.carried.get(key, UNREAD) is UNREAD:
             state.carried[key] = claude_pid_of(key[0])
 
-    def carried_by(self, session, start):
+    def carried_by(self, session: Key, start: int) -> set[Said]:
         """What the own processes of a Codex session that started no later than this carry: the set of
         their CLAUDE_PIDs, with None and UNREAD as claude_pid_of gives them."""
         return {said for key, said in self.sessions_state[session].carried.items() if key[1] <= start}
 
-    def settle_shared(self, shared, roots, children, pid_key):
+    def settle_shared(
+        self, shared: Key | None, roots: list[Key], children: dict[int, list[int]], pid_key: dict[int, Key]
+    ) -> None:
         """Makes the shared session, or finds the one held, and gives it its own processes, `roots`
         (D197, M1). It takes each from the session that holds it, with its live descendants, as a
         nested `claude` is taken. A shared session held before has lines already, so what such a
@@ -1635,7 +1654,7 @@ class Sampler:
                 self.ask_carried(state, root)
 
     @staticmethod
-    def start_over(state, ks, root):
+    def start_over(state: SessionState, ks: KeyState, root: bool) -> None:
         """Counts ks's process in state's session from its last sample on, when what it had used by
         then is in a departed sum already."""
         used = ks.raw + ks.foreign
@@ -1645,13 +1664,15 @@ class Sampler:
         if root:
             state.self_moved -= ks.raw
 
-    def hand_over(self, root, holder, children, pid_key):
+    def hand_over(
+        self, root: Key, holder: Key, children: dict[int, list[int]], pid_key: dict[int, Key]
+    ) -> dict[Key, KeyState]:
         """Takes a process that is now a session's own, a nested `claude` or one of the shared
         session's, and its live descendants from the session that holds them (D177, M3; D197, M1).
         What each had used by its last sample stays in that session's departed sum. Returns what was
         kept for each, {key: KeyState}."""
         state = self.sessions_state[holder]
-        taken = {}
+        taken: dict[Key, KeyState] = {}
         stack = [root]
         while stack:
             key = stack.pop()
@@ -1671,7 +1692,7 @@ class Sampler:
             stack.extend(pid_key[pid] for pid in children.get(key[0], ()))
         return taken
 
-    def ended_session_of(self, pid, start_ticks):
+    def ended_session_of(self, pid: int, start_ticks: int) -> Key | None:
         """The ended session whose PID a CLAUDE_PID names, for a PID no live process has and an
         orphan started at start_ticks: the latest to start that is no younger than the orphan, or
         None (D177, M2). It is never a Codex session, whose PID no CLAUDE_PID holds."""
@@ -1685,7 +1706,7 @@ class Sampler:
             default=None,
         )
 
-    def heir_of(self, parent, gone):
+    def heir_of(self, parent: Key | None, gone: set[Key]) -> KeyState | None:
         """The KeyState of the nearest process still live on a parent chain that starts at parent,
         walking through processes that also went; None when no session holds it."""
         hops = 0
@@ -1694,7 +1715,7 @@ class Sampler:
             hops += 1
         return self.keys.get(parent) if parent in self.live else None
 
-    def watch_new(self, heir, ks):
+    def watch_new(self, heir: KeyState, ks: KeyState) -> None:
         """Lets a process at its first sample here absorb what it owes for ks's process, when either
         is Codex's: a terminal can be reaped before its reaper was ever counted (D197, M1). With
         Claude Code alone such a process is counted whole, as before (D177, M3)."""
@@ -1704,7 +1725,7 @@ class Sampler:
         ):
             heir.cut = 0
 
-    def drop_finished(self, procs):
+    def drop_finished(self, procs: dict[int, Stat]) -> None:
         """Drops each ended session that holds no process that is alive and not a zombie, its own
         processes aside (D177, M1). The latest to start goes first, since a nested one's own process
         can go back to the session around it."""
@@ -1719,7 +1740,7 @@ class Sampler:
             # session holds, which is to reap it. It goes to that session with all it has used so
             # far as foreign, so that only what it uses from here on is counted there.
             for _, key, ks in held:
-                holder = self.keys.get(ks.parent)
+                holder = self.keys.get(ks.parent)  # pyright: ignore[reportArgumentType]  # None finds nothing
                 if holder is None:
                     continue
                 left = self.keys[key] = KeyState(holder.session, False)
@@ -1728,7 +1749,14 @@ class Sampler:
                 if procs[key[0]][6] != b"Z":
                     busy.add(holder.session)
 
-    def attribute(self, seq, procs, children, pid_key, sessions):
+    def attribute(
+        self,
+        seq: int,
+        procs: dict[int, Stat],
+        children: dict[int, list[int]],
+        pid_key: dict[int, Key],
+        sessions: list[Key],
+    ) -> None:
         """Pin 5's tiers A to D, then the re-check and pin 6's departed sum.
 
         On return, self.sessions_state holds the live sessions and the ended ones whose work goes
@@ -1763,9 +1791,9 @@ class Sampler:
         # itself as a leader, and P started no earlier than that leader. A lineage is dropped
         # once no live process has its sid, or its PID is alive as a leader with another start
         # time (PID reuse).
-        self.record_lineages(procs, sessions)
+        self.record_lineages(procs)
         live_sids = {st[7] for st in procs.values()}
-        by_sid = {}
+        by_sid: dict[int, tuple[Key, int]] = {}
         for s in holders:
             lineages = self.sessions_state[s].lineages
             for leader, leader_start in list(lineages.items()):
@@ -1798,7 +1826,7 @@ class Sampler:
         # long as it lives too.
         codex = [key for key in holders if self.sessions_state[key].agent == "codex"]
         for pid, kind in self.codex.items():
-            ks = self.keys.get(pid_key.get(pid))
+            ks = self.keys.get(pid_key.get(pid))  # pyright: ignore[reportArgumentType]  # None finds nothing
             if kind == "own" and ks is not None and not ks.root:
                 self.sessions_state[ks.session].codex_seq = seq
         if holders:
@@ -1858,13 +1886,13 @@ class Sampler:
                         session = choices[0]
                 if session is not None:
                     self.claim(key, session, children, pid_key)
-        self.record_lineages(procs, sessions)
+        self.record_lineages(procs)
 
         # The re-check: a counted process reaped during the scan, after its parent's stat was
         # read, is treated as gone at this sample, so its CPU is never counted both in its own
         # stat and in its parent's cutime and cstime. A session's own process stays as it was
         # read, and is only kept in reaped, for a session around it whose process reaped it.
-        reaped = set()
+        reaped: set[Key] = set()
         for key in self.keys:
             if key not in self.live:
                 continue
@@ -1923,7 +1951,7 @@ class Sampler:
         # and matched against what it owes, oldest first. A match comes off the departed sum, or
         # goes into foreign, since that CPU is now in this process's own term. An absorbed entry is
         # only matched by a pending entry of the same or an earlier sample, so the sum never drops.
-        own_ticks = {}
+        own_ticks: dict[Key, int] = {}
         for key, ks in self.keys.items():
             st = procs[key[0]]
             cut = st[3] + st[4]
@@ -1962,7 +1990,7 @@ class Sampler:
                 state.self_ticks = state.self_moved + ticks
         self.drop_finished(procs)
 
-    def sample(self, seq, free):
+    def sample(self, seq: int, free: int | None) -> None:
         t = iso(now_local())
         busy, total = read_host_cpu()
         mem = read_meminfo()  # The memory and the swap are one reading (D177, M4).
@@ -1974,7 +2002,7 @@ class Sampler:
         sessions = [pid_key[pid] for pid in self.sessions(procs, matching, pid_key)]
         self.attribute(seq, procs, children, pid_key, sessions)
         own = os.times()
-        lines = [
+        lines: list[dict[str, Any]] = [  # Any: the record's lines
             {
                 "kind": "host",
                 "t": t,
@@ -1998,15 +2026,15 @@ class Sampler:
         # One sample is one write of all its lines (pin 2).
         self.write_sample("".join(dumps(obj) + "\n" for obj in lines).encode("utf-8"))
 
-    def names_of(self, key):
+    def names_of(self, key: Key) -> dict[str, str | bool]:
         """The members that say which session a line is of, and whose (D197, M1)."""
         state = self.sessions_state[key]
-        names = {"session": "%d-%d" % key, "agent": state.agent}
+        names: dict[str, str | bool] = {"session": "%d-%d" % key, "agent": state.agent}
         if state.shared:
             names["shared"] = True
         return names
 
-    def session_line(self, t, seq, key, children):
+    def session_line(self, t: str, seq: int, key: Key, children: dict[int, list[int]]) -> dict[str, Any] | None:
         """A live session's line, or None when its process went, or all of the shared session's own
         did, while it was read."""
         state = self.sessions_state[key]
@@ -2027,7 +2055,7 @@ class Sampler:
         elif cwd:
             state.cwd = cwd
         mem = [read_mem(pid) for pid in roots]
-        line = {
+        line: dict[str, Any] = {  # Any: a line of the record
             "kind": "session",
             "t": t,
             "seq": seq,
@@ -2047,10 +2075,10 @@ class Sampler:
                 line["transcript_id"] = state.transcript_id = transcript_id
         return line
 
-    def ended_line(self, t, seq, key):
+    def ended_line(self, t: str, seq: int, key: Key) -> dict[str, Any]:
         """An ended session's line, while its work goes on (D177, M1)."""
         state = self.sessions_state[key]
-        line = {
+        line: dict[str, Any] = {  # Any: a line of the record
             "kind": "session",
             "t": t,
             "seq": seq,
@@ -2068,7 +2096,7 @@ class Sampler:
             line["transcript_id"] = state.transcript_id
         return line
 
-    def tools_ticks(self, key):
+    def tools_ticks(self, key: Key) -> int:
         """A session's tools.cpu_s in ticks, live or ended (pin 6): the departed sum, the cutime and
         cstime of the session's own process, or processes, while each is there (the sum holds them
         after), and every other live counted process's utime, stime, cutime and cstime. The
@@ -2079,11 +2107,11 @@ class Sampler:
                 ticks += ks.cut - ks.foreign if ks.root else ks.raw
         return ticks
 
-    def tools_of(self, key, children):
+    def tools_of(self, key: Key, children: dict[int, list[int]]) -> dict[str, float]:
         """The tools of a session's line, live or ended. Memory that cannot be read counts 0."""
         # The live tree, for orphan_procs: every live descendant by ppid of a process of S's own. An
         # ended S whose process is gone has none, whatever process has its PID now.
-        tree = set()
+        tree: set[int] = set()
         stack = [
             pid for own, ks in self.keys.items() if ks.root and ks.session == key for pid in children.get(own[0], ())
         ]
@@ -2111,7 +2139,7 @@ class Sampler:
             "orphan_procs": orphans,
         }
 
-    def loop(self, mono0, deadline_mono):
+    def loop(self, mono0: float, deadline_mono: float) -> str:
         """Samples until a signal, the stop file, the deadline or the floor. Returns the reason."""
         next_sample = mono0
         while True:
@@ -2148,7 +2176,7 @@ class Sampler:
         self.ending = True
         return reason
 
-    def main(self):
+    def main(self) -> int:
         for signum in END_SIGNALS:
             signal.signal(signum, self.on_signal)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
@@ -2161,7 +2189,7 @@ class Sampler:
         except OSError as err:
             self.journal_start_write(err)
             return CHILD_WRITE_FAILED
-        except BaseException as exc:
+        except BaseException as exc:  # noqa: BLE001  # crash() writes it to its file and the journal
             self.crash(exc)
             return 1
         if code is not None:
@@ -2174,7 +2202,7 @@ class Sampler:
             deadline = started + datetime.timedelta(seconds=self.for_s)
             deadline_mono = mono0 + self.for_s
             mem = read_meminfo()
-            start = {
+            start: dict[str, Any] = {  # Any: the start line
                 "kind": "start",
                 "t": iso(started),
                 "run": self.run,
@@ -2211,12 +2239,12 @@ class Sampler:
             signal.alarm(0)
 
             if reason == "disk-floor":
-                self.journal_floor(self.floor_free)
+                self.journal_floor(self.floor_free)  # pyright: ignore[reportArgumentType]  # Set with that reason
             self.write_end(reason)
             return CHILD_ENDED_EARLY if reason == "disk-floor" else 0
         except WriteFailed:
             return CHILD_ENDED_EARLY  # Only a write after the start line raises it.
-        except BaseException as exc:
+        except BaseException as exc:  # noqa: BLE001  # crash() writes it to its file and the journal
             self.crash(exc)
             return crash_code
         finally:
@@ -2229,7 +2257,7 @@ class Sampler:
                 except OSError:
                     pass
 
-    def crash(self, exc):
+    def crash(self, exc: BaseException) -> None:
         """An unexpected failure: the traceback beside the record when it can be written, since
         stderr is /dev/null, and J-CRASH to the journal."""
         try:
@@ -2240,7 +2268,7 @@ class Sampler:
         self.journal_crash(exc)
 
 
-def cmd_internal():
+def cmd_internal() -> int:
     raw = os.environ.pop(CONFIG_ENV, None)
     if raw is None:
         print("The %s command is internal; use start." % INTERNAL_COMMAND, file=sys.stderr)
@@ -2251,7 +2279,7 @@ def cmd_internal():
 # ---------------------------------------------------------------------------------------------
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     if not argv:
         sys.stderr.write(USAGE)
         return 2

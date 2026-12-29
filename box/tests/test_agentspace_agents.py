@@ -160,6 +160,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.environ.get("AGENTSPACE_AGENTS") or os.path.join(HERE, "..", "system", "agentspace-agents")
@@ -201,7 +202,7 @@ def md_notes(out):
 
 
 def parse_time(s):
-    return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    return datetime.datetime.fromisoformat(s)
 
 
 NOTES = {
@@ -229,7 +230,7 @@ NOTES = {
 
 
 def by_session(j):
-    return dict((s["session"], s) for s in j["sessions"])
+    return {s["session"]: s for s in j["sessions"]}
 
 
 def md_table(out, heading):
@@ -248,7 +249,7 @@ def md_table(out, heading):
         cells = [c.strip() for c in s.strip("|").split("|")]
         if not all(re.fullmatch(r"-+", c) for c in cells):
             rows.append(cells)
-    return [dict(zip(rows[0], r)) for r in rows[1:]]
+    return [dict(zip(rows[0], r, strict=True)) for r in rows[1:]]
 
 
 def lowercase_starts(text):
@@ -406,7 +407,7 @@ class Division(Base):
         self.assertEqual(self.j["host"]["subagents_peak"], 2)
         self.assertEqual(
             parse_time(self.j["host"]["subagents_peak_at"]),
-            datetime.datetime(2026, 11, 18, 9, 0, 4, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 11, 18, 9, 0, 4, tzinfo=datetime.UTC),
         )
         self.assertEqual(self.s["subagents_peak"], 2)
 
@@ -460,7 +461,7 @@ class Join(Base):
     @classmethod
     def setUpClass(cls):
         cls.j = summarize("join")
-        cls.by = dict((s["session"], s) for s in cls.j["sessions"])
+        cls.by = {s["session"]: s for s in cls.j["sessions"]}
 
     def test_sessions_in_order_of_first_appearance(self):
         self.assertEqual([s["session"] for s in self.j["sessions"]], ["1001-1", "1002-2", "1003-3", "1004-4", "1005-5"])
@@ -495,7 +496,7 @@ class Join(Base):
         # seen is the sample at 6 s, 09:00:06Z. (In Division the start falls on a sample, so both readings agree.)
         self.assertEqual(
             parse_time(self.j["host"]["subagents_peak_at"]),
-            datetime.datetime(2026, 11, 18, 9, 0, 6, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 11, 18, 9, 0, 6, tzinfo=datetime.UTC),
         )
         self.assertEqual(self.j["host"]["sessions_peak"], 5)
 
@@ -610,7 +611,7 @@ class JoinWorktree(Base):
     @classmethod
     def setUpClass(cls):
         cls.j = summarize("worktree")
-        cls.by = dict((s["session"], s) for s in cls.j["sessions"])
+        cls.by = {s["session"]: s for s in cls.j["sessions"]}
 
     def test_the_checkout_session_joins_the_checkout_transcript(self):
         # 7001-1 stays in /home/ubuntu/proj, which no worktree of the session's names.
@@ -639,7 +640,7 @@ class JoinWorktree(Base):
         self.assertIsNotNone(self.j["host"]["subagents_peak_at"])
         self.assertEqual(
             parse_time(self.j["host"]["subagents_peak_at"]),
-            datetime.datetime(2026, 11, 29, 14, 40, 30, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 11, 29, 14, 40, 30, tzinfo=datetime.UTC),
         )
 
     def test_the_worktree_session_interval_counts(self):
@@ -774,7 +775,7 @@ class Subagents(Base):
         self.assertEqual(self.j["host"]["subagents_peak"], 2)
         self.assertEqual(
             parse_time(self.j["host"]["subagents_peak_at"]),
-            datetime.datetime(2026, 11, 18, 9, 0, 4, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 11, 18, 9, 0, 4, tzinfo=datetime.UTC),
         )
         self.assertEqual(self.s["subagents"], 2)
         self.assertEqual(self.s["subagents_peak"], 2)
@@ -806,7 +807,7 @@ class NamedVisit(Base):
     @classmethod
     def setUpClass(cls):
         cls.j = summarize("visit")
-        cls.by = dict((s["session"], s) for s in cls.j["sessions"])
+        cls.by = {s["session"]: s for s in cls.j["sessions"]}
 
     def test_the_worktree_session_joins_the_transcript_its_lines_name(self):
         self.assertEqual(self.by["8002-2"]["transcript"], "bbbbbbbb-0300-4000-8000-000000000002.jsonl")
@@ -825,7 +826,7 @@ class NamedVisit(Base):
         self.assertEqual(self.j["host"]["subagents_peak"], 3)
         self.assertEqual(
             parse_time(self.j["host"]["subagents_peak_at"]),
-            datetime.datetime(2026, 12, 17, 9, 0, 30, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 12, 17, 9, 0, 30, tzinfo=datetime.UTC),
         )
 
     def test_nothing_is_noted(self):
@@ -845,7 +846,7 @@ class EndedSession(Base):
     @classmethod
     def setUpClass(cls):
         cls.j = summarize("late")
-        cls.by = dict((s["session"], s) for s in cls.j["sessions"])
+        cls.by = {s["session"]: s for s in cls.j["sessions"]}
         cls.s = cls.by["8101-1"]
 
     def test_it_joins_its_own_transcript_not_the_one_that_overlaps_its_ended_lines(self):
@@ -886,7 +887,7 @@ class EndedSession(Base):
         self.assertEqual(self.j["host"]["subagents_peak"], 2)
         self.assertEqual(
             parse_time(self.j["host"]["subagents_peak_at"]),
-            datetime.datetime(2026, 12, 17, 9, 1, 2, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 12, 17, 9, 1, 2, tzinfo=datetime.UTC),
         )
 
     def test_host_figures_count_every_sample(self):
@@ -921,7 +922,7 @@ class NamedJoin(Base):
     @classmethod
     def setUpClass(cls):
         cls.j = summarize("named")
-        cls.by = dict((s["session"], s) for s in cls.j["sessions"])
+        cls.by = {s["session"]: s for s in cls.j["sessions"]}
 
     def test_the_one_most_lines_name_is_joined(self):
         # 8201-1 names a, b, b, b, c, c, a: b, neither the first nor the last named. It is two hours before the
@@ -958,7 +959,7 @@ class NamedJoin(Base):
             except (OSError, NotImplementedError) as err:
                 self.skipTest("This system makes no symbolic link: %s" % type(err).__name__)
             j = summarize("named", folder=folder)
-        by = dict((s["session"], s) for s in j["sessions"])
+        by = {s["session"]: s for s in j["sessions"]}
         self.assertEqual(by["8204-4"]["transcript"], self.t("4"))
         self.assertEqual(j["notes"]["transcripts_unread"], [self.t("2")])
         self.assertIn(
@@ -972,7 +973,7 @@ class NamedJoin(Base):
         self.assertEqual(s["subagents"], 1)
         self.assertEqual(s["subagents_peak"], 1)
         self.intervals(s, 3, 3)
-        rows = dict((r["Session"], r) for r in md_table(markdown("named"), "## Sessions"))
+        rows = {r["Session"]: r for r in md_table(markdown("named"), "## Sessions")}
         self.assertEqual(rows["named 8205-5"]["Transcript"], self.t("1") + " (missing; its subagents only)")
 
     def test_ill_typed_members_are_read_as_absent(self):
@@ -994,7 +995,7 @@ class NamedJoin(Base):
     def test_only_the_windows_lines_name(self):
         # Up to 0 s, 8201-1 has one line, naming a, and 8203-3 one, naming 3.
         j = summarize("named", "--to", "2026-12-17T01:00:00-08:00")
-        by = dict((s["session"], s) for s in j["sessions"])
+        by = {s["session"]: s for s in j["sessions"]}
         self.assertEqual(by["8201-1"]["transcript"], self.t("a"))
         self.assertEqual(j["notes"]["sessions_named_several"], [])
         self.assertIn(
@@ -1150,7 +1151,7 @@ class Barred(Base):
         self.assertEqual(self.j["host"]["subagents_peak"], 2)
         self.assertEqual(
             parse_time(self.j["host"]["subagents_peak_at"]),
-            datetime.datetime(2026, 12, 17, 9, 0, 4, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 12, 17, 9, 0, 4, tzinfo=datetime.UTC),
         )
 
     def test_another_candidate_is_taken(self):
@@ -1227,8 +1228,10 @@ class Barred(Base):
             md_notes(markdown("barred")),
             [
                 "- Joined to no transcript, so given self figures only: 8601-1, 8610-10, 8616-16, 8613-13.",
-                "- Named no transcript in the record, so looked for by working directory and time: 8601-1, 8605-5, "
-                "8606-6, 8610-10, 8616-16, 8609-9.",
+                (
+                    "- Named no transcript in the record, so looked for by working directory and time: 8601-1, 8605-5, "
+                    "8606-6, 8610-10, 8616-16, 8609-9."
+                ),
                 "- Every transcript named is missing, unreadable or without a time, so looked for by working directory and "
                 "time: session 8613-13, which names %s." % self.t("9"),
                 barred + "8601-1, not %s, %s." % (self.t("a"), self.t("b")),
@@ -1254,7 +1257,7 @@ class Shared(Base):
 
     def test_each_keeps_it(self):
         self.assertEqual(
-            dict((sid, s["transcript"][0]) for sid, s in self.by.items()),
+            {sid: s["transcript"][0] for sid, s in self.by.items()},
             {"8701-1": "a", "8702-2": "a", "8703-3": "a", "8704-4": "b", "8705-5": "b", "8706-6": "c", "8707-7": "c"},
         )
 
@@ -1346,7 +1349,7 @@ class Cleared(Base):
         self.assertEqual(self.j["host"]["subagents_peak"], 1)
         self.assertEqual(
             parse_time(self.j["host"]["subagents_peak_at"]),
-            datetime.datetime(2026, 12, 17, 9, 0, 4, tzinfo=datetime.timezone.utc),
+            datetime.datetime(2026, 12, 17, 9, 0, 4, tzinfo=datetime.UTC),
         )
 
     def test_notes_exactly(self):
@@ -1484,7 +1487,7 @@ class NamedTwice(Base):
     @classmethod
     def setUpClass(cls):
         cls.j = summarize("twice")
-        cls.by = dict((s["session"], s) for s in cls.j["sessions"])
+        cls.by = {s["session"]: s for s in cls.j["sessions"]}
 
     def test_the_joins_rules_choose_among_those_alone(self):
         # 8301-1 is in twiceB and names a. twiceB's a (4 to 20 s, overlap 16 s) is the one candidate by cwd; twiceA's
@@ -1558,7 +1561,7 @@ class LiveAgain(Base):
     @classmethod
     def setUpClass(cls):
         cls.j = summarize("again")
-        cls.by = dict((s["session"], s) for s in cls.j["sessions"])
+        cls.by = {s["session"]: s for s in cls.j["sessions"]}
 
     def test_the_interval_over_ended_lines_is_left_out(self):
         # 8401-1: (4,10] is 6 s, not longer than three intervals, so it would be kept, at 0 cores and clamped (50 -
@@ -1609,7 +1612,7 @@ class LiveAgain(Base):
         # From 6 s, 8401-1's live lines, 10 to 14 s, are all in againB, whose transcript overlaps them by 2 s; the
         # ended ones before them are in againA, whose transcript overlaps by 4 s.
         j = summarize("again", "--from", "2026-12-17T01:00:06-08:00")
-        s = dict((s["session"], s) for s in j["sessions"])["8401-1"]
+        s = {s["session"]: s for s in j["sessions"]}["8401-1"]
         self.assertEqual(s["cwd"], "/home/ubuntu/againB")
         self.assertEqual(s["transcript"], "bbbbbbbb-0486-4000-8000-000000000002.jsonl")
         # That transcript's subagent, [9, 9.5], ended before the first live line, at 10 s.
@@ -1768,7 +1771,7 @@ class Markdown(Base):
 
 MANIFEST = os.path.join(HERE, "fixtures", "readers-before-4.sha256")
 EPOCH = 1798189200  # 2026-12-25T09:00:00Z, the start of every version 4 record here
-UTC = datetime.timezone.utc
+UTC = datetime.UTC
 
 
 def local4(s):
@@ -1855,7 +1858,9 @@ def codex_notes(out):
     return [line for line in md_notes(out) if "Codex" in line or "source" in line or "kind is not known" in line]
 
 
-def meta4(n, made=0, source="vscode", cwd="/home/ubuntu/proj", parent=None, main=None, **more):
+def meta4(
+    n, made=0, source: object = "vscode", cwd="/home/ubuntu/proj", parent=None, main=None, **more
+) -> dict[str, Any]:
     """A session_meta line. A thread with a parent is a subagent."""
     payload = {"id": cx(n), "session_id": cx(main or parent or n), "source": source, "cwd": cwd, "timestamp": z4(made)}
     if parent is not None:
@@ -1865,7 +1870,7 @@ def meta4(n, made=0, source="vscode", cwd="/home/ubuntu/proj", parent=None, main
     return {"timestamp": z4(made), "type": "session_meta", "payload": payload}
 
 
-def event4(at, kind, **more):
+def event4(at, kind, **more) -> dict[str, Any]:
     return {"timestamp": z4(at), "type": "event_msg", "payload": dict(more, type=kind)}
 
 
@@ -1891,19 +1896,20 @@ def rollout4(folder, label, lines):
     os.makedirs(day, exist_ok=True)
     path = os.path.join(day, "rollout-2026-12-25T04-00-00-%s.jsonl" % label)
     with open(path, "w", newline="\n") as f:
-        for line in lines:
-            f.write((line if isinstance(line, str) else json.dumps(line)) + "\n")
+        f.writelines((line if isinstance(line, str) else json.dumps(line)) + "\n" for line in lines)
     return path
 
 
-def sess4(sid, first=0, last=120, cwd="", agent="codex", shared=False, **more):
+def sess4(sid, first=0, last=120, cwd="", agent: str | None = "codex", shared=False, **more) -> dict[str, Any]:
     """One session of a built record: live from first to last second."""
     return dict(sid=sid, first=first, last=last, cwd=cwd, agent=agent, shared=shared, more=more)
 
 
 def record4(path, sessions, samples=13, sampler="agentspace-sample 4"):
     """A record of samples 10 s apart, each session at 1 core of tools and 100 MiB."""
-    lines = [{"kind": "start", "t": local4(0), "run": "built4", "interval_s": 10, "cpus": 4, "sampler": sampler}]
+    lines: list[dict[str, Any]] = [
+        {"kind": "start", "t": local4(0), "run": "built4", "interval_s": 10, "cpus": 4, "sampler": sampler}
+    ]
     for k in range(samples):
         s = 10 * k
         lines.append(
@@ -2172,8 +2178,10 @@ class CodexExec(Base4):
         self.assertEqual(
             notes,
             [
-                "- Joined to a Codex thread by working directory and time, which is a guess: 9301-300001, "
-                "9302-300002, 9303-300003, 9304-300004.",
+                (
+                    "- Joined to a Codex thread by working directory and time, which is a guess: 9301-300001, "
+                    "9302-300002, 9303-300003, 9304-300004."
+                ),
                 "- Belongs to no session, so counted in the host's Codex agents alone: 1 Codex thread: %s." % cx(103),
             ],
         )
@@ -2527,8 +2535,10 @@ class CodexFolders(Base4):
         self.assertEqual(
             md_notes(out),
             [
-                "- Joined to no Codex thread, so given self figures only: 9100-100001. A terminal started with --enable "
-                "or --disable can be one: its commands are then in the shared session's row."
+                (
+                    "- Joined to no Codex thread, so given self figures only: 9100-100001. A terminal started with --enable "
+                    "or --disable can be one: its commands are then in the shared session's row."
+                )
             ],
         )
 
@@ -2590,8 +2600,10 @@ class CodexTerminal(Base4):
         self.assertEqual(
             md_notes(md4("codex-term", "codex-term")),
             [
-                "- Joined to no Codex thread, so given self figures only: 9701-700008. A terminal started with --enable "
-                "or --disable can be one: its commands are then in the shared session's row."
+                (
+                    "- Joined to no Codex thread, so given self figures only: 9701-700008. A terminal started with --enable "
+                    "or --disable can be one: its commands are then in the shared session's row."
+                )
             ],
         )
 
@@ -3620,7 +3632,9 @@ class BeforeVersion4(unittest.TestCase):
             got = (str(p.returncode),) + tuple(
                 hashlib.sha256(out_bytes.replace(b"\r\n", b"\n")).hexdigest() for out_bytes in (p.stdout, p.stderr)
             )
-            what = [name for name, a, b in zip(("exit", "stdout", "stderr"), got, (code, out, err)) if a != b]
+            what = [
+                name for name, a, b in zip(("exit", "stdout", "stderr"), got, (code, out, err), strict=True) if a != b
+            ]
             if what:
                 differ.append("%s (%s): %s" % (record, form, ", ".join(what)))
         self.assertEqual(differ, [])

@@ -36,6 +36,8 @@ import signal
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
+from typing import IO
 
 NAME = "agentspace-answer"
 USAGE = "Usage: agentspace-answer <thread> < answer.txt"
@@ -71,16 +73,16 @@ class Refused(Exception):
 class Queueing:
     """Whether Codex may have the answer: set just before codex is started."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.may_have_queued = False
 
-    def ending(self):
+    def ending(self) -> str:
         if self.may_have_queued:
             return "the answer may have been queued"
         return "nothing was queued"
 
 
-def read_wait(environ):
+def read_wait(environ: Mapping[str, str]) -> float:
     value = environ.get(SEAM_SECONDS, "")
     if not value:
         return WAIT_S
@@ -89,9 +91,9 @@ def read_wait(environ):
     return float(value)
 
 
-def read_text():
+def read_text() -> bytes:
     """The answer on stdin as bytes, whole and unchanged, or a refusal."""
-    chunks = []
+    chunks: list[bytes] = []
     size = 0
     try:
         while size <= MAX_TEXT:
@@ -116,7 +118,7 @@ def read_text():
     return data
 
 
-def login_home(environ):
+def login_home(environ: Mapping[str, str]) -> str:
     home = environ.get("HOME", "")
     if home:
         return home
@@ -126,7 +128,7 @@ def login_home(environ):
         return ""
 
 
-def find_codex(home, path):
+def find_codex(home: str, path: str) -> str | None:
     """The codex to run, as an absolute path, or None."""
     candidates = [os.path.join(home, CODEX_IN_HOME)]
     candidates += [os.path.join(folder, "codex") for folder in path.split(os.pathsep)]
@@ -137,7 +139,7 @@ def find_codex(home, path):
     return None
 
 
-def output_of(file):
+def output_of(file: IO[bytes]) -> str:
     """What codex wrote to `file`: all of it, or its two ends when it is long."""
     size = os.fstat(file.fileno()).st_size
     file.seek(0)
@@ -150,7 +152,7 @@ def output_of(file):
     return data.decode("utf-8", "replace")
 
 
-def end_process(process):
+def end_process(process: subprocess.Popen[bytes]) -> None:
     """Ends the one process this program started."""
     process.terminate()
     try:
@@ -164,7 +166,9 @@ def end_process(process):
         pass
 
 
-def run_codex(codex, thread, message, home, wait_s, queueing):
+def run_codex(
+    codex: str, thread: str, message: bytes, home: str, wait_s: float, queueing: Queueing
+) -> tuple[int, str, str]:
     """Runs codex once. Returns its return code, its stdout and its stderr."""
     environment = dict(os.environ)
     environment["HOME"] = home
@@ -192,7 +196,7 @@ def run_codex(codex, thread, message, home, wait_s, queueing):
         return code, output_of(out), output_of(err)
 
 
-def detail(out, err):
+def detail(out: str, err: str) -> str:
     """The last line of codex's stderr that is not empty, else of its stdout, made fit to print."""
     lines = [line for output in (out, err) for line in output.splitlines() if line.strip()]
     errors = [line for line in err.splitlines() if line.strip()]
@@ -204,7 +208,7 @@ def detail(out, err):
     return line.strip()[:DETAIL_CHARS]
 
 
-def answer(thread, queueing):
+def answer(thread: str, queueing: Queueing) -> tuple[int, str]:
     """Hands the answer to Codex. Returns the exit code and the line that says what came of it."""
     wait_s = read_wait(os.environ)
     data = read_text()
@@ -236,7 +240,7 @@ def answer(thread, queueing):
     return 0, "The answer is in the session's queue, and the session was resumed."
 
 
-def say(descriptor, line):
+def say(descriptor: int, line: str) -> None:
     """One line, written past Python's buffers, so a reader that has gone away is no traceback."""
     try:
         os.write(descriptor, (line + "\n").encode("utf-8", "replace"))
@@ -244,7 +248,7 @@ def say(descriptor, line):
         pass
 
 
-def main(arguments):
+def main(arguments: list[str]) -> int:
     if len(arguments) == 1 and arguments[0] in ("-h", "--help"):
         say(1, USAGE)
         return 0
@@ -258,7 +262,7 @@ def main(arguments):
         code, line = 1, refusal.args[0]
     except KeyboardInterrupt:
         code, line = 1, f"It was interrupted; {queueing.ending()}."
-    except Exception:  # Nothing of it is shown, since its text could hold the thread.
+    except Exception:  # noqa: BLE001  # Nothing of it is shown, since its text could hold the thread.
         code, line = 1, f"It failed in a way it does not know; {queueing.ending()}."
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     say(1 if code == 0 else 2, f"{NAME}: {line}")

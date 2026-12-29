@@ -1,4 +1,4 @@
-"""Tests for box/system/install.sh's /etc/environment edit (E0.12-T02-S03, card #0252, gap #0193).
+r"""Tests for box/system/install.sh's /etc/environment edit (E0.12-T02-S03, card #0252, gap #0193).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -35,7 +35,7 @@ each case asserts every call exactly, in order. The timeout stand-in records its
 starts the rest, so the ctl's call is asserted with its `timeout -k 10 120` prefix (D121 as
 amended, P4's bound), and answers 124 or 137 when a case asks, as timeout does when the limit runs
 out. Nothing is fetched, installed or started. Each case names, in a comment, the
-plants of target\\runs\\linux\\plants it is meant to fail on.
+plants of target\runs\linux\plants it is meant to fail on.
 
 The CA check (E1.10-T01-S01, #0487; D181 H2) is tested by CaCheck. Its seam is
 AGENTSPACE_INSTALL_ONLY=ca, which runs that check alone in the script's own folder, prints nothing
@@ -56,7 +56,7 @@ The bootstrap's marker (E1.0-T05-S02, #0303; D132's pins P3 and P4) is tested by
 which runs the swap step with no /var/lib/agentspace/bootstrapped under the swap root, and by
 BootstrapMarker, text checks of box/bootstrap.sh. SwapBase puts the marker in every case unless the
 case removes it. Each of their cases names, in a comment, the plant of the story's ds table it MUST
-fail on, as `(plant <id>-<name>)`, the form scripts\\plant-verdict.ps1 reads once
+fail on, as `(plant <id>-<name>)`, the form scripts\plant-verdict.ps1 reads once
 conformance/new-host/plants/tag-results.ps1 has put the tag on the case's result line.
 
 The sshd step (E1.10-T01-S02, #0488; D181 H3, H4, H5 and H7) is tested by the classes from
@@ -101,6 +101,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from typing import IO
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -195,8 +196,7 @@ class InstallBase(unittest.TestCase):
             env=env,
             cwd=self.cwd,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
@@ -519,7 +519,7 @@ class RefusedValue(InstallBase):
 
     def test_a_refusal_names_the_file_as_etc_environment_whatever_the_seam_names(self):
         self.write_env(path_line('"/usr/bin'))
-        code, out, err = self.run_install()
+        code, _out, err = self.run_install()
         self.assertEqual(code, 1)
         self.assertIn("of /etc/environment sets PATH", err)
         self.assertNotIn(self.root, err)
@@ -562,7 +562,7 @@ class NothingElse(InstallBase):
 
     def test_a_refused_run_writes_nothing_but_leaves_the_file(self):
         self.write_env(path_line('"/usr/bin'))
-        code, out, err = self.run_install()
+        code, _out, err = self.run_install()
         self.assertEqual(code, 1)
         # The refusal itself, so a run that stops for any other reason does not pass.
         self.assertEqual(err.splitlines(), [refused_message(1)], "stderr")
@@ -580,7 +580,7 @@ class NothingElse(InstallBase):
 
     def test_the_run_prints_one_installed_line_and_no_other_step_s_line(self):
         self.write_env(b"LANG=en_US.UTF-8\n")
-        code, out, err = self.run_install()
+        _code, out, _err = self.run_install()
         self.assertEqual(len(out.splitlines()), 1)
         self.assertTrue(out.startswith("Installed: "))
 
@@ -630,8 +630,7 @@ class WithNoSeam(unittest.TestCase):
             env=env,
             cwd=root,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         after = sorted(os.path.relpath(os.path.join(d, f), root) for d, _, files in os.walk(root) for f in files)
@@ -657,7 +656,7 @@ def keygen(case, folder, name, kind, comment="a comment"):
     args = ["ssh-keygen", "-q", "-t", kind, "-N", "", "-C", comment, "-f", path]
     if kind == "rsa":
         args[4:4] = ["-b", "2048"]
-    r = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+    r = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     case.assertEqual(r.returncode, 0, "ssh-keygen MUST make the throwaway key")
     return path
 
@@ -702,8 +701,7 @@ class CaCheck(unittest.TestCase):
         r = subprocess.run(
             ["ssh-keygen", "-y", "-f", private],
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         self.assertEqual(r.returncode, 0)
@@ -735,8 +733,7 @@ class CaCheck(unittest.TestCase):
             env=self.env(),
             cwd=self.elsewhere,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
@@ -1211,8 +1208,7 @@ class CloudWatchBase(unittest.TestCase):
             env=env,
             cwd=self.cwd,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
@@ -1359,7 +1355,7 @@ class CloudWatchHashRefused(CloudWatchBase):
 
     def test_the_seams_run_exits_0(self):
         # Plant: L-EXIT.
-        code, out, err = self.run_step()
+        code, _out, _err = self.run_step()
         self.assertEqual(code, 0)
 
     def test_the_other_architectures_pin_is_refused_too(self):
@@ -1568,7 +1564,7 @@ class CloudWatchFailures(CloudWatchBase):
     def test_a_ctl_that_outlasts_the_limit_leaves_the_seams_exit_0(self):
         # Plant: L-EXIT.
         self.stub_file("timeout-exit", "124\n")
-        code, out, err = self.run_step()
+        code, _out, _err = self.run_step()
         self.assertEqual(code, 0)
 
     def test_a_ctl_that_fails_leaves_the_record_unwritten(self):
@@ -1683,9 +1679,11 @@ class CloudWatchSeam(CloudWatchBase):
                 1,
                 "",
                 [
-                    "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the "
-                    "ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, "
-                    "codex, disk and journal"
+                    (
+                        "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the "
+                        "ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, "
+                        "codex, disk and journal"
+                    )
                 ],
                 [],
             ),
@@ -1734,8 +1732,8 @@ def operator_section(heading):
 
 def operator_table(section):
     """operator.md's version, Debian version, and each .deb's URL and hash, as the page gives them."""
-    version = re.search(r"\*\*The pinned version is `([^`]*)`\*\*", section).group(1)
-    deb_version = re.search(r"dpkg records the \.deb as version `([^`]*)`", section).group(1)
+    version = re.search(r"\*\*The pinned version is `([^`]*)`\*\*", section).group(1)  # pyright: ignore[reportOptionalMemberAccess]  # A page without it fails here
+    deb_version = re.search(r"dpkg records the \.deb as version `([^`]*)`", section).group(1)  # pyright: ignore[reportOptionalMemberAccess]  # The same
     rows = {}
     for arch in ("arm64", "amd64"):
         row = [ln for ln in section.split("\n") if ln.startswith("| Ubuntu %s .deb |" % arch)]
@@ -1933,8 +1931,10 @@ class CloudWatchScript(unittest.TestCase):
         # Proof of the checker: each planted line, a timeout before apt-get or dpkg, is found.
         planted = [
             "timeout 600 apt-get install -y x\n",
-            "    DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -q --allow-downgrades \\\n"
-            '      -o DPkg::Lock::Timeout=300 "$deb" </dev/null >/dev/null 2>&1 || rc=$?\n',
+            (
+                "    DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -q --allow-downgrades \\\n"
+                '      -o DPkg::Lock::Timeout=300 "$deb" </dev/null >/dev/null 2>&1 || rc=$?\n'
+            ),
             "timeout -k 5 300 dpkg -i x.deb\n",
             'arch=$(timeout 5 dpkg --print-architecture 2>/dev/null) || arch=""\n',
         ]
@@ -2455,8 +2455,7 @@ class SwapBase(unittest.TestCase):
             env=env,
             cwd=self.cwd,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
@@ -2653,7 +2652,7 @@ class SwapRepair(SwapBase):
         # Plant: S-SYSCTL-ALWAYS (sysctl -w run though swappiness already reads 10).
         self.already_there()
         os.remove(self.conf)
-        out, err, calls = self.outcome()
+        _out, _err, calls = self.outcome()
         self.assertEqual(calls, SW_READINGS + SW_CHECK)
 
     def test_a_unit_put_right_leaves_the_sysctl_file_alone(self):
@@ -2670,7 +2669,7 @@ class SwapRepair(SwapBase):
         # Plant: S-REWRITE-UNIT (the unit written without its cmp, and daemon-reload run).
         self.already_there()
         os.remove(self.conf)
-        out, err, calls = self.outcome()
+        _out, _err, calls = self.outcome()
         self.assertEqual(calls, SW_READINGS + SW_CHECK)
 
     def test_an_unlisted_file_at_the_pin_is_made_again(self):
@@ -2812,7 +2811,7 @@ class SwapDisk(SwapBase):
     def test_past_the_line_makes_nothing(self):
         # Plants: S-DISK. 7 GiB used of 10 is 90% with the 2 GiB file.
         self.disk(7 * GIB)
-        out, err, calls = self.outcome()
+        out, _err, calls = self.outcome()
         self.assertEqual(
             (
                 out,
@@ -3683,8 +3682,7 @@ class InstallWarnings(SwapBase):
             ["bash", "-c", script],
             env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LC_ALL": "C", "AGENTSPACE_INSTALL_WARNINGS": self.warnings},
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         want = (first + "\n" + second + "\n").encode()
@@ -3695,7 +3693,7 @@ class InstallWarnings(SwapBase):
         # (plant is-not-emptied)
         with open(self.warnings, "wb") as fh:
             fh.write(b"install.sh: warning: an earlier run's\n")
-        code, out, err = self.run_step()
+        code, _out, err = self.run_step()
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.read_warnings(), b"")
 
@@ -3728,8 +3726,7 @@ class InstallWarnings(SwapBase):
             env=env,
             cwd=self.cwd,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         self.assertEqual((r.returncode, r.stderr), (0, b""))
@@ -3773,13 +3770,12 @@ class SwapArguments(SwapBase):
             env=env,
             cwd=self.cwd,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         return r.returncode, r.stdout.decode(), r.stderr.decode()
 
-    def warned(self):
+    def warned(self):  # pyright: ignore[reportIncompatibleMethodOverride]  # What its base asks for is not used here
         with open(self.warnings, "rb") as fh:
             return fh.read()
 
@@ -3808,8 +3804,10 @@ class SwapArguments(SwapBase):
                 1,
                 "refused",
                 "",
-                "install.sh: warning: Codex's settings are not as pinned: refused; the host is "
-                "usable, and the next sync tries again\n",
+                (
+                    "install.sh: warning: Codex's settings are not as pinned: refused; the host is "
+                    "usable, and the next sync tries again\n"
+                ),
             ),
         ):
             with self.subTest(code):
@@ -3848,8 +3846,10 @@ class SwapArguments(SwapBase):
                         (
                             2,
                             "",
-                            "install.sh: Usage: install.sh, install.sh --no-swap, install.sh --swap-only "
-                            "or install.sh --codex-only\n",
+                            (
+                                "install.sh: Usage: install.sh, install.sh --no-swap, install.sh --swap-only "
+                                "or install.sh --codex-only\n"
+                            ),
                         ),
                     )
         self.assertEqual(self.warned(), self.EARLIER)
@@ -3889,8 +3889,7 @@ class SwapArguments(SwapBase):
                 env={"PATH": self.stubs + ":/usr/bin:/bin", "LC_ALL": "C"},
                 cwd=self.cwd,
                 stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                capture_output=True,
                 timeout=60,
             )
             self.assertEqual((r.returncode, r.stderr), (0, b""), mode)
@@ -4134,8 +4133,7 @@ class AliveBase(unittest.TestCase):
             env=env,
             cwd=self.cwd,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
@@ -4371,14 +4369,14 @@ class AliveFailures(AliveBase):
 
     def test_a_warning_is_also_in_the_warnings_file(self):
         open(os.path.join(self.stubs, "enable-fails"), "w").close()
-        code, out, err = self.run_step()
+        _code, _out, err = self.run_step()
         self.assertEqual(self.read_warnings(), err)
 
     def test_a_warning_of_a_run_is_not_kept_by_the_next_run(self):
         open(os.path.join(self.stubs, "enable-fails"), "w").close()
         self.run_step()
         os.remove(os.path.join(self.stubs, "enable-fails"))
-        code, out, err = self.run_step()
+        code, _out, err = self.run_step()
         self.assertEqual((code, err, self.read_warnings()), (0, "", ""))
 
 
@@ -4406,8 +4404,7 @@ class AliveScript(unittest.TestCase):
         r = subprocess.run(
             [keygen, "-q", "-t", "ed25519", "-N", "", "-f", key],
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         self.assertEqual(r.returncode, 0)
@@ -4422,8 +4419,7 @@ class AliveScript(unittest.TestCase):
         r = subprocess.run(
             [sshd, "-T", "-f", cfg],
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         if r.returncode != 0:
@@ -4446,7 +4442,7 @@ class AliveScript(unittest.TestCase):
         self.assertIn("sshd_check_failed ", after)
         body = re.search(r"^sshd_check_failed\(\) \{\n(.*?)\n\}$", text, re.S | re.M)
         self.assertIsNotNone(body)
-        self.assertEqual(body.group(1).rstrip().splitlines()[-1].strip(), "exit 1")
+        self.assertEqual(body.group(1).rstrip().splitlines()[-1].strip(), "exit 1")  # pyright: ignore[reportOptionalMemberAccess]  # Asserted above
 
     def test_the_drop_ins_are_still_one_transaction_with_the_new_keyword_in_the_same_file(self):
         # The keyword is in 51-agentspace-logins.conf, which the transaction backs up, installs and puts
@@ -4920,7 +4916,7 @@ class SshdBase(unittest.TestCase):
     def warnings_text(self):
         return self.read(self.warnings)
 
-    def run_step(self, only="sshd", stdin=subprocess.DEVNULL):
+    def run_step(self, only="sshd", stdin: int | IO[str] = subprocess.DEVNULL):
         env = {
             "PATH": self.stubs + ":/usr/local/bin:/usr/bin:/bin",
             "HOME": self.home,
@@ -4935,8 +4931,7 @@ class SshdBase(unittest.TestCase):
             env=env,
             cwd=self.cwd,
             stdin=stdin,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
@@ -5163,7 +5158,7 @@ class SshdTransaction(SshdBase):
     def test_a_failed_sshd_t_writes_no_kept_set_and_leaves_an_earlier_one(self):
         # (plant ss11-kept-before-sshd-t)
         # The kept set of an earlier run stays, byte for byte.
-        old = self.put_old()
+        self.put_old()
         good = {SSHD_PUB: b"good pub\n", SSHD_CA: b"good ca\n", SSHD_LOGINS: b"good logins\n"}
         self.put_kept(good)
         self.age_kept()
@@ -5187,7 +5182,7 @@ class SshdTransaction(SshdBase):
 
     def test_a_failed_reload_stops_the_step_before_any_check_or_purge(self):
         self.stub_file("reload-exit", "1\n")
-        code, out, err = self.run_step()
+        code, _out, _err = self.run_step()
         self.assertNotEqual(code, 0)
         self.assertEqual([c[0] for c in self.calls() if c[0] in ("apt-get", "dpkg-query")], [])
         self.assertNotIn(CALL_SSHD_TC, self.calls())
@@ -5467,12 +5462,12 @@ class SshdInstanceConnect(SshdBase):
 
     def test_a_purge_that_exits_100_warns_on_stderr_and_leaves_the_exit_status_0(self):
         self.set_purge_exit(100)
-        code, out, err = self.run_step()
+        code, _out, err = self.run_step()
         self.assertEqual((code, err.splitlines()), (0, [sshd_purge_warning(100)]))
 
     def test_a_failed_purge_prints_no_purged_line_and_every_other_line(self):
         self.set_purge_exit(100)
-        code, out, err = self.run_step()
+        _code, out, _err = self.run_step()
         want = self.lines()
         want.remove(SSHD_IC_PURGED)
         self.assertEqual(out.splitlines(), want)
@@ -5485,7 +5480,7 @@ class SshdInstanceConnect(SshdBase):
 
     def test_the_warning_names_the_exit_status_it_got(self):
         self.set_purge_exit(7)
-        code, out, err = self.run_step()
+        code, _out, err = self.run_step()
         self.assertEqual((code, err.splitlines()), (0, [sshd_purge_warning(7)]))
 
     def test_a_failed_purge_does_not_skip_the_unit_check(self):
@@ -5530,14 +5525,14 @@ class SshdExecStart(SshdBase):
         # Exactly `/usr/sbin/sshd -D $SSHD_OPTS`.
         argv = "/usr/sbin/sshd -D"
         self.set_exec(sshd_exec_text(argv))
-        code, out, err = self.run_step()
+        code, _out, err = self.run_step()
         self.assertEqual((code, err.splitlines()), (1, [sshd_exec_refused(argv)]))
 
     def test_an_argv_with_a_different_path_fails(self):
         # (plant ss14-execstart-fail-restores)
         argv = "/opt/sshd -D $SSHD_OPTS"
         self.set_exec(sshd_exec_text(argv))
-        code, out, err = self.run_step()
+        code, _out, err = self.run_step()
         self.assertEqual((code, err.splitlines()), (1, [sshd_exec_refused(argv)]))
 
     def test_two_entries_fail(self):
@@ -5558,14 +5553,14 @@ class SshdExecStart(SshdBase):
         # systemd prints `ExecStart={ ... } { ... }` entries separated by a line each; a reader that
         # takes every argv on a line MUST still refuse two.
         self.set_exec(SSHD_EXEC_PLAIN + " " + SSHD_EXEC_PLAIN)
-        code, out, err = self.run_step()
+        code, out, _err = self.run_step()
         self.assertEqual(code, 1)
         self.assertNotIn(SSHD_L_G, out.splitlines())
 
     def test_an_empty_answer_fails(self):
         # No entry is not exactly one.
         self.set_exec("")
-        code, out, err = self.run_step()
+        code, out, _err = self.run_step()
         self.assertEqual(code, 1)
         self.assertNotIn(SSHD_L_G, out.splitlines())
 
@@ -5664,7 +5659,7 @@ class SshdListener(SshdBase):
         # Another pid whose title is bad, while 4242's is good.
         self.stub_file("mainpid", "4343\n")
         self.set_title("sshd: /usr/sbin/sshd -D -o Foo=bar [listener] 0 of 10-100 startups", "4343")
-        code, out, err = self.run_step()
+        code, _out, err = self.run_step()
         self.assertEqual((code, err.splitlines()), (1, [sshd_listener_refused("/usr/sbin/sshd -D -o Foo=bar")]))
 
     def test_a_listener_that_is_exactly_dash_D_passes_with_a_different_count_of_startups(self):
@@ -5688,7 +5683,7 @@ class SshdListener(SshdBase):
         self.set_purge_exit(100)
         self.set_exec(SSHD_EXEC_EIC)
         self.set_title("sshd: " + SSHD_ARGV_EIC.replace(" $SSHD_OPTS", "") + " [listener] 0 of 10-100 startups")
-        code, out, err = self.run_step()
+        code, out, _err = self.run_step()
         want = self.lines(last=SSHD_L_G_EIC)
         want.remove(SSHD_IC_PURGED)
         self.assertEqual((code, out.splitlines()), (0, want))
@@ -5709,7 +5704,7 @@ class SshdListener(SshdBase):
         self.set_purge_exit(100)
         argv = SSHD_ARGV_EIC.replace(" $SSHD_OPTS", " -o Foo=bar $SSHD_OPTS")
         self.set_exec(sshd_exec_text(argv))
-        code, out, err = self.run_step()
+        code, _out, err = self.run_step()
         self.assertEqual(code, 1)
         self.assertIn(sshd_exec_refused(argv), err.splitlines())
 
@@ -5719,7 +5714,7 @@ class SshdListener(SshdBase):
         self.set_purge_exit(100)
         argv = "/usr/sbin/sshd -D -o Foo=bar $SSHD_OPTS"
         self.set_exec(sshd_exec_text(argv))
-        code, out, err = self.run_step()
+        code, _out, err = self.run_step()
         self.assertEqual(code, 1)
         self.assertIn(sshd_exec_refused(argv), err.splitlines())
 
@@ -5820,8 +5815,10 @@ class SshdBadCheckRestore(SshdBase):
             ),
             (
                 ("acceptenv", "acceptenv lang"),
-                "install.sh: sshd does not list AcceptEnv "
-                "AGENTSPACE_NO_PROOF; another setting overrides 51-agentspace-logins.conf",
+                (
+                    "install.sh: sshd does not list AcceptEnv "
+                    "AGENTSPACE_NO_PROOF; another setting overrides 51-agentspace-logins.conf"
+                ),
             ),
         ]
         for (key, line), message in cases:
@@ -5829,7 +5826,7 @@ class SshdBadCheckRestore(SshdBase):
                 self.fresh_tree()
                 good = self.good_run_then_bad_staged_allowusers()
                 self.tc_with(key, line)
-                code, out, err = self.run_step()
+                code, _out, err = self.run_step()
                 self.assertEqual((code, err.splitlines()), (1, [message, SSHD_RESTORED, SSHD_PUT_BACK]))
                 self.assertEqual(self.root_files(), good)
                 self.assertEqual(self.calls().count(CALL_SSHD_RESTART), 1)
@@ -5950,7 +5947,7 @@ class SshdBadCheckRestore(SshdBase):
         self.put_kept({SSHD_LOGINS: b"older logins\n"})
         os.remove(os.path.join(self.kept, "absent"))
         self.tc_with("allowusers", "allowusers daemon")
-        code, out, err = self.run_step()
+        code, _out, err = self.run_step()
         self.assertEqual(
             (code, err.splitlines()), (1, [sshd_reports("allowusers daemon ", SSHD_LOGINS), SSHD_NOTHING_KEPT])
         )
@@ -5979,7 +5976,7 @@ class SshdBadCheckRestore(SshdBase):
         self.put_old()
         argv = "/usr/sbin/sshd -D -o Foo=bar $SSHD_OPTS"
         self.set_exec(sshd_exec_text(argv))
-        code, out, err = self.run_step()
+        code, _out, err = self.run_step()
         self.assertEqual((code, err.splitlines()), (1, [sshd_exec_refused(argv)]))
         self.assertTrue(os.path.isfile(os.path.join(self.kept, "absent")))
         self.assertNotIn(CALL_SSHD_RESTART, self.calls())
@@ -5992,7 +5989,7 @@ class SshdBadCheckRestore(SshdBase):
         # Ruling 2, for the running sshd's title.
         self.put_old()
         self.set_title("sshd: /usr/sbin/sshd -D -o Foo=bar [listener] 0 of 10-100 startups")
-        code, out, err = self.run_step()
+        code, _out, err = self.run_step()
         self.assertEqual((code, err.splitlines()), (1, [sshd_listener_refused("/usr/sbin/sshd -D -o Foo=bar")]))
         self.assertNotIn(CALL_SSHD_RESTART, self.calls())
         self.assertEqual(self.calls().count(CALL_SSHD_T), 1)
@@ -6166,8 +6163,7 @@ class JournalBase(unittest.TestCase):
             env=env,
             cwd=self.cwd,
             input=b"a line no program may be handed\n",
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")

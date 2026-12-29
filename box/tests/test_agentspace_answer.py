@@ -294,7 +294,7 @@ class Base(unittest.TestCase):
             stderr=subprocess.PIPE,
             start_new_session=True,
         )
-        process.log = log
+        process.log = log  # pyright: ignore[reportAttributeAccessIssue]  # The case reads it back from the process
         return process
 
     def finish(self, process, stdin, began):
@@ -324,7 +324,7 @@ class Base(unittest.TestCase):
         self.assertEqual(os.listdir(self.work), self.in_work, "A file left in the working folder")
         return result
 
-    def answer(self, text=TEXT, args=(THREAD,), env=None):
+    def answer(self, text: str | bytes = TEXT, args=(THREAD,), env=None):
         data = text if isinstance(text, bytes) else text.encode("utf-8")
         began = time.monotonic()
         return self.finish(self.launch(args, self.environment(env)), data, began)
@@ -385,8 +385,7 @@ class Harness(Base):
         r = subprocess.run(
             [sys.executable, "-I", "-B", "-c", GUARD, log, self.root, self.pwhome, probe],
             env={},
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=30,
         )
         self.assertEqual(r.stdout.decode().split(), ["pwhome", "pwhome", "guard", "guard", "guard", "guard"])
@@ -502,11 +501,11 @@ class Stdin(Base):
         began, total, wrote = time.monotonic(), 64 * 1024 * 1024, 0
         try:
             while wrote < total:
-                wrote += os.write(process.stdin.fileno(), b"a" * 65536)
+                wrote += os.write(process.stdin.fileno(), b"a" * 65536)  # pyright: ignore[reportOptionalMemberAccess]  # Piped
         except BrokenPipeError:
             pass
         try:
-            process.stdin.close()
+            process.stdin.close()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
         except BrokenPipeError:
             pass
         process.stdin = None

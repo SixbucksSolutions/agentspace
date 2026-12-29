@@ -19,7 +19,6 @@ an hour ago first and reads it back with os.stat, so a stamp that did nothing is
 """
 
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -66,7 +65,12 @@ class TouchBase(unittest.TestCase):
         return os.stat(self.alive).st_mtime_ns
 
     def env(self, **extra):
-        env = {"PATH": SAFE_PATH, "HOME": self.root, "LC_ALL": "C", "AGENTSPACE_ALIVE_FILE": self.alive}
+        env: dict[str, str | None] = {
+            "PATH": SAFE_PATH,
+            "HOME": self.root,
+            "LC_ALL": "C",
+            "AGENTSPACE_ALIVE_FILE": self.alive,
+        }
         env.update(extra)
         return {k: v for k, v in env.items() if v is not None}
 
@@ -75,8 +79,7 @@ class TouchBase(unittest.TestCase):
             argv_for(TOUCH) + list(args),
             env=env if env is not None else self.env(),
             input=stdin,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             cwd=self.work,
             timeout=timeout,
             preexec_fn=sigint_default,
@@ -108,7 +111,7 @@ class TouchPlain(TouchBase):
 
     def test_it_prints_nothing_on_stdout_when_it_fails_too(self):
         # T9: sshrc runs it on every connection; a byte on stdout would corrupt scp and sftp.
-        code, out, err = self.run_touch(env=self.env(AGENTSPACE_ALIVE_FILE=os.path.join(self.root, "none")))
+        _code, out, _err = self.run_touch(env=self.env(AGENTSPACE_ALIVE_FILE=os.path.join(self.root, "none")))
         self.assertEqual(out, "")
 
     def test_a_missing_file_as_a_user_is_exit_1_with_one_line_on_stderr_and_no_file_made(self):
@@ -196,7 +199,7 @@ class TouchCommand(TouchBase):
 
     def test_a_command_that_cannot_be_started_is_exit_127(self):
         self.old_alive()
-        code, out, err = self.run_touch("--", "agentspace-no-such-command-1")
+        code, out, _err = self.run_touch("--", "agentspace-no-such-command-1")
         self.assertEqual((code, out), (127, ""))
 
     def test_a_command_that_cannot_be_executed_is_exit_126(self):
@@ -205,14 +208,14 @@ class TouchCommand(TouchBase):
         with open(path, "w") as fh:
             fh.write("#!/bin/sh\n")
         os.chmod(path, 0o644)
-        code, out, err = self.run_touch("--", path)
+        code, out, _err = self.run_touch("--", path)
         self.assertEqual((code, out), (126, ""))
 
     def test_the_first_stamp_is_made_before_the_command_runs(self):
         before = self.old_alive()
         marker = os.path.join(self.work, "seen")
         script = 'stat -c %%Y "%s" > "%s"' % (self.alive, marker)
-        code, out, err = self.run_touch("--", "sh", "-c", script)
+        code, _out, err = self.run_touch("--", "sh", "-c", script)
         self.assertEqual(code, 0, err)
         with open(marker) as fh:
             seen = int(fh.read().strip())
@@ -226,7 +229,7 @@ class TouchCommand(TouchBase):
 
     def test_the_commands_arguments_arrive_whole(self):
         self.old_alive()
-        code, out, err = self.run_touch("--", "sh", "-c", 'printf "%s|" "$@"', "arg0", "a b", "", "$HOME *")
+        code, out, _err = self.run_touch("--", "sh", "-c", 'printf "%s|" "$@"', "arg0", "a b", "", "$HOME *")
         self.assertEqual((code, out), (0, "a b||$HOME *|"))
 
     def test_the_commands_stdin_is_this_programs(self):
@@ -254,7 +257,7 @@ class TouchCommand(TouchBase):
         self.old_alive()
         record = os.path.join(self.work, "times")
         script = 'for i in 1 2 3 4; do sleep 0.5; stat -c %%y "%s" >> "%s"; done' % (self.alive, record)
-        code, out, err = self.run_touch("--", "bash", "-c", script)
+        code, _out, _err = self.run_touch("--", "bash", "-c", script)
         self.assertEqual(code, 0)
         with open(record) as fh:
             seen = {ln.strip() for ln in fh if ln.strip()}
@@ -265,7 +268,7 @@ class TouchCommand(TouchBase):
             self.old_alive()
             record = os.path.join(self.work, "times-%d" % abs(hash(value)))
             script = 'for i in 1 2 3; do sleep 0.5; stat -c %%y "%s" >> "%s"; done' % (self.alive, record)
-            code, out, err = self.run_touch("--", "bash", "-c", script, env=self.env(AGENTSPACE_TOUCH_SECONDS=value))
+            code, _out, _err = self.run_touch("--", "bash", "-c", script, env=self.env(AGENTSPACE_TOUCH_SECONDS=value))
             self.assertEqual(code, 0, value)
             with open(record) as fh:
                 seen = {ln.strip() for ln in fh if ln.strip()}
@@ -307,7 +310,7 @@ class TouchCommand(TouchBase):
         )
         sid = p.pid
         self.addCleanup(self.kill_session, sid)
-        out, err = p.communicate(timeout=30)
+        _out, _err = p.communicate(timeout=30)
         self.assertEqual(p.returncode, 6)
         left = subprocess.run(["pgrep", "-s", str(sid)], stdout=subprocess.PIPE, text=True)
         self.assertEqual((left.returncode, left.stdout), (1, ""), "Processes left in its session")
@@ -408,7 +411,7 @@ class TouchSignals(TouchBase):
         self.old_alive()
         p = self.start(name, code)
         p.send_signal(sig)
-        out, err = p.communicate(timeout=20)
+        _out, err = p.communicate(timeout=20)
         self.assertEqual(p.returncode, code, err.decode("utf-8", "replace"))
         left = subprocess.run(["pgrep", "-s", str(p.pid)], stdout=subprocess.PIPE, text=True)
         self.assertEqual(left.returncode, 1, "Processes left in its session")
@@ -465,8 +468,7 @@ class SshrcBase(TouchBase):
             [shell, self.copy_with(program)],
             env=env,
             input=stdin,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             cwd=self.work,
             timeout=60,
             preexec_fn=sigint_default,

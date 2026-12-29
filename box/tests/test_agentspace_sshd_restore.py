@@ -1,4 +1,4 @@
-"""Tests for box/system/agentspace-sshd-restore (E1.10-T01-S02, card #0488; D181 H7).
+r"""Tests for box/system/agentspace-sshd-restore (E1.10-T01-S02, card #0488; D181 H7).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -26,7 +26,7 @@ with one. The real /etc and ssh.service are never read or touched, the classes s
 test MUST NOT print the values of the environment it builds.
 
 Every test asserts the exit code, stdout, stderr and the calls. A plant a test is shown to fail on is
-named in a comment of its body as `(plant ssNN-<name>)`, the form scripts\\plant-verdict.ps1 reads,
+named in a comment of its body as `(plant ssNN-<name>)`, the form scripts\plant-verdict.ps1 reads,
 by the reviewer who builds the plant; the numbers continue those of test_agentspace_install.py's sshd
 classes.
 """
@@ -193,8 +193,7 @@ class RestoreBase(unittest.TestCase):
             env=env,
             cwd=self.cwd,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=60,
         )
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
@@ -205,7 +204,7 @@ class RestoreKept(RestoreBase):
 
     def test_the_kept_files_are_put_back_byte_for_byte_with_their_modes(self):
         # (plant ss07-restore-no-putback)
-        code, out, err = self.run_program()
+        code, _out, err = self.run_program()
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.files()[PUB], (self.older[PUB], 0o600))
         self.assertEqual(self.files()[CA], (self.older[CA], 0o640))
@@ -259,7 +258,7 @@ class RestoreKept(RestoreBase):
         # The set is still there to be put back, and again restores it.
         self.run_program()
         self.write(self.path_of(PUB), b"changed after the first run\n", 0o644)
-        code, out, err = self.run_program()
+        code, _out, err = self.run_program()
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.files()[PUB], (self.older[PUB], 0o600))
 
@@ -397,13 +396,13 @@ class RestoreSystemctlFails(RestoreBase):
     def test_the_message_names_the_status_it_got(self):
         # (plant ss09-restore-no-reload)
         self.stub_file("restart-exit", "5\n")
-        code, out, err = self.run_program()
+        code, _out, err = self.run_program()
         self.assertEqual((code, err.splitlines()), (1, [systemctl_failed(5)]))
 
     def test_it_prints_no_restored_line(self):
         # (plant ss09-restore-no-reload)
         self.stub_file("restart-exit", "3\n")
-        code, out, err = self.run_program()
+        _code, out, _err = self.run_program()
         self.assertNotIn("Restored:", out)
 
 

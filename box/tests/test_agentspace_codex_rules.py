@@ -119,7 +119,7 @@ class Case(unittest.TestCase):
         write(path, ("#!/bin/bash\n" + text).encode(), 0o755)
 
     def env(self, **changes):
-        env = {"HOME": self.home, SEAM: self.root, "PATH": self.stubs + ":/usr/bin:/bin"}
+        env: dict[str, str | None] = {"HOME": self.home, SEAM: self.root, "PATH": self.stubs + ":/usr/bin:/bin"}
         env.update(changes)
         return {k: v for k, v in env.items() if v is not None}
 

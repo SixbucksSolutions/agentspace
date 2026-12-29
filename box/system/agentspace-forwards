@@ -42,7 +42,8 @@ import socket
 import subprocess
 import sys
 import time
-from typing import NamedTuple
+from collections.abc import Mapping
+from typing import NamedTuple, NoReturn
 
 NAME = "agentspace-forwards"
 HOLDER = "sshd-session"
@@ -73,6 +74,9 @@ DIGITS_RE = re.compile(r"[0-9]{1,18}")
 USER_RE = re.compile(r'\("(.*?)",pid=([0-9]{1,10}),fd=[0-9]+\)')
 UNSAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]")
 
+# The users of one socket, as ss names them: (name, PID) each.
+Users = list[tuple[str, int]]
+
 
 class BadSeam(Exception):
     """A test seam that is not of its form; the message says which."""
@@ -84,7 +88,7 @@ class LookFailed(Exception):
 
 class Settings(NamedTuple):
     sshd_port: int
-    ports: tuple
+    ports: tuple[int, ...]
     look_s: float
 
 
@@ -100,7 +104,7 @@ class Session(NamedTuple):
 class Probe:
     """What this program has done about one silent session."""
 
-    def __init__(self, first):
+    def __init__(self, first: float) -> None:
         self.first = first  # When its first probe was made (time.monotonic).
         self.signalled = False
         self.repeat_said = False
@@ -109,12 +113,12 @@ class Probe:
 class State:
     """What is kept from one look to the next."""
 
-    def __init__(self):
-        self.probes = {}  # (PID, peer address) to Probe, for the sessions now silent.
-        self.said = {}  # Port to the line last printed for it, until its look gives another.
+    def __init__(self) -> None:
+        self.probes: dict[tuple[int, str], Probe] = {}  # (PID, peer address) to Probe, for the sessions now silent.
+        self.said: dict[int, str | None] = {}  # Port to the line last printed for it, until its look gives another.
 
 
-def say(line):
+def say(line: str) -> None:
     """Prints one journal line. A stdout that is gone MUST NOT end the loop."""
     try:
         print(line, flush=True)
@@ -122,13 +126,13 @@ def say(line):
         pass
 
 
-def read_port(text, seam):
+def read_port(text: str, seam: str) -> int:
     if not PORT_RE.fullmatch(text) or not 1 <= int(text) <= 65535:
         raise BadSeam(f"{seam} holds a port that is not 1 to 65535 in digits")
     return int(text)
 
 
-def read_settings(environ):
+def read_settings(environ: Mapping[str, str]) -> Settings:
     """The real values with no seam set; the seams' values, each checked, otherwise."""
     sshd, ports, look = (environ.get(seam, "") for seam in (SEAM_SSHD_PORT, SEAM_PORTS, SEAM_LOOK))
     if not (sshd or ports or look):
@@ -147,7 +151,7 @@ def read_settings(environ):
     return Settings(sshd_port, board, look_s)
 
 
-def run_ss(settings):
+def run_ss(settings: Settings) -> str:
     """One run of ss over the sshd port and the board's ports: its output, or LookFailed."""
     ports = (settings.sshd_port, *settings.ports)
     where = "( " + " or ".join(f"sport = :{port}" for port in ports) + " )"
@@ -163,14 +167,14 @@ def run_ss(settings):
         # Its output is not read after the kill: a child of its own could hold the pipe open.
         ss.kill()
         ss.wait()
-        ss.stdout.close()
+        ss.stdout.close()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
         raise LookFailed(f"ss did not finish within {SS_LIMIT_S} seconds") from None
     if ss.returncode != 0:
         raise LookFailed(f"ss exited {ss.returncode}")
     return output.decode("utf-8", "replace")
 
 
-def parse_users(rest):
+def parse_users(rest: str) -> tuple[Users | None, str]:
     """What follows a socket's five fields, as its users, [(name, PID)], and its TCP info. The
     users are None when the line has no users: part. One it cannot read whole is LookFailed."""
     unreadable = LookFailed("ss printed a line that could not be read")
@@ -178,7 +182,7 @@ def parse_users(rest):
         if "users:" in rest:
             raise unreadable
         return None, rest
-    users = []
+    users: Users = []
     at = len("users:(")
     while True:
         user = USER_RE.match(rest, at)
@@ -194,11 +198,11 @@ def parse_users(rest):
             raise unreadable
 
 
-def parse_silence(info):
+def parse_silence(info: str) -> int | None:
     """How long a connection has received nothing, in milliseconds, or None when its TCP info does
     not say. ss leaves lastrcv out when it is 0, so its absence beside bytes_received MUST read as
     just received (F2)."""
-    values = {"bytes_received": [], "lastrcv": []}
+    values: dict[str, list[str]] = {"bytes_received": [], "lastrcv": []}
     for word in info.split():
         key, colon, value = word.partition(":")
         if colon and key in values:
@@ -211,12 +215,12 @@ def parse_silence(info):
     return int(last[0]) if last else 0
 
 
-def parse(output, settings):
+def parse(output: str, settings: Settings) -> tuple[dict[int, list[Users | None]], list[tuple[str, Users, str]]]:
     """One look's sockets: {port: the users of each listener on 127.0.0.1:<port>} and the sshd
     port's established connections, [(peer, users, info)]. Any other socket is ignored."""
-    listeners = {port: [] for port in settings.ports}
+    listeners: dict[int, list[Users | None]] = {port: [] for port in settings.ports}
     by_address = {f"127.0.0.1:{port}": port for port in settings.ports}
-    connections = []
+    connections: list[tuple[str, Users, str]] = []
     lines = output.split("\n")
     if lines[-1] == "":
         lines.pop()
@@ -234,13 +238,13 @@ def parse(output, settings):
     return listeners, connections
 
 
-def judge(listening, connections):
+def judge(listening: list[Users | None], connections: list[tuple[str, Users, str]]) -> Session | str | None:
     """Who holds one port: None when nothing does, its Session, or, as text, why it is left."""
     if not listening:
         return None
     if None in listening:
         return "who holds it could not be read."
-    holders = [user for users in listening for user in users]
+    holders = [user for users in listening for user in users]  # pyright: ignore[reportOptionalIterable]  # None returned above
     pids = {pid for _, pid in holders}
     if len(pids) != 1 or any(name != HOLDER for name, _ in holders):
         name = UNSAFE_NAME_RE.sub("?", holders[0][0])
@@ -256,23 +260,23 @@ def judge(listening, connections):
     return Session(pid, peer, silence_ms)
 
 
-def read_ports(settings):
+def read_ports(settings: Settings) -> dict[int, Session | str | None]:
     """One read: {port: judge's answer}, in the ports' order."""
     listeners, connections = parse(run_ss(settings), settings)
     return {port: judge(listeners[port], connections) for port in settings.ports}
 
 
-def sessions_of(found):
+def sessions_of(found: dict[int, Session | str | None]) -> dict[Session, list[int]]:
     """The sessions of one read, each with the ports it holds. Two ports held by one PID have one
     Session in one read, so it is judged once."""
-    sessions = {}
+    sessions: dict[Session, list[int]] = {}
     for port, answer in found.items():
         if isinstance(answer, Session):
             sessions.setdefault(answer, []).append(port)
     return sessions
 
 
-def say_left(found, state):
+def say_left(found: dict[int, Session | str | None], state: State) -> None:
     """Prints why each port is left, unless its last look gave the same line."""
     for port, answer in found.items():
         line = f"Left 127.0.0.1:{port}: {answer}" if isinstance(answer, str) else None
@@ -281,7 +285,7 @@ def say_left(found, state):
         state.said[port] = line
 
 
-def probe(port):
+def probe(port: int) -> None:
     """Opens one connection to a held port, sends nothing and closes it. A failure is ignored: the
     silence alone says whether the client answered."""
     try:
@@ -290,7 +294,7 @@ def probe(port):
         pass
 
 
-def end(session, record, settings):
+def end(session: Session, record: Probe, settings: Settings) -> None:
     """Sends the session SIGTERM when a second read, made after its pidfd is open, shows the same
     process still holding a board port over the same connection, still silent. The pidfd is what
     keeps a PID used again in between from being signalled."""
@@ -299,7 +303,7 @@ def end(session, record, settings):
     except ProcessLookupError:
         return
     try:
-        for now, ports in sessions_of(read_ports(settings)).items():
+        for now, ports in sessions_of(read_ports(settings)).items():  # noqa: B007  # `ports` is read after it
             if (now.pid, now.peer) == (session.pid, session.peer) and now.silence_ms >= END_MS:
                 break
         else:
@@ -322,7 +326,7 @@ def end(session, record, settings):
         say(f"Left 127.0.0.1:{ports[0]}: {HOLDER} {now.pid} still holds it after SIGTERM, which is sent again.")
 
 
-def look(settings, state):
+def look(settings: Settings, state: State) -> float | None:
     """One look, and what it calls for. Returns when the next end falls due, or None."""
     found = read_ports(settings)
     now = time.monotonic()
@@ -333,7 +337,7 @@ def look(settings, state):
         if session.silence_ms >= PROBE_MS
     }
     state.probes = {key: record for key, record in state.probes.items() if key in silent}
-    due = []
+    due: list[float] = []
     for key, (session, ports) in silent.items():
         record = state.probes.get(key)
         # Something came after the first probe, unseen by any look, so the count starts again.
@@ -348,7 +352,7 @@ def look(settings, state):
     return min(due, default=None)
 
 
-def watch(settings):
+def watch(settings: Settings) -> NoReturn:
     """Looks for ever. Whatever a look does, the next one MUST come."""
     state = State()
     failure = None
@@ -359,7 +363,7 @@ def watch(settings):
             reason = None
         except LookFailed as failed:
             reason = str(failed)
-        except Exception as failed:  # pylint: disable=broad-exception-caught
+        except Exception as failed:  # noqa: BLE001  # Whatever a look does, the next one MUST come
             reason = f"the look failed ({type(failed).__name__})"
         if reason and reason != failure:
             say(f"Left every port: {reason}.")
@@ -370,7 +374,7 @@ def watch(settings):
         time.sleep(wait_s)
 
 
-def main():
+def main() -> int:
     if len(sys.argv) > 1:
         print(f"{NAME}: It takes no arguments", file=sys.stderr)
         return 2

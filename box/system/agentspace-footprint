@@ -39,12 +39,15 @@ figures stop at the last whole sample, the end line's "samples".
 """
 
 import argparse
+import itertools
 import json
 import math
 import re
 import sys
-from datetime import datetime
+from collections.abc import Callable, Iterable
+from datetime import datetime, tzinfo
 from decimal import ROUND_HALF_UP, Context, Decimal
+from typing import Any, NoReturn, TypeGuard, cast
 
 GAP_FACTOR = 3
 
@@ -53,30 +56,45 @@ EARLY_REASONS = ("disk-floor", "write-failed")
 
 SAMPLER = re.compile(r"agentspace-sample 0*([0-9]*)")
 
+# A well-formed line of a record: its kind, its JSON object and its time.
+Line = tuple[str, dict[str, Any], datetime]
+# A host line in the window, and its time.
+Host = tuple[dict[str, Any], datetime]
+# When a session was first and last seen live, and last seen ended.
+Times = tuple[datetime | None, datetime | None, datetime | None]
+# Why and when a sampler ended early.
+Early = tuple[str, datetime]
 
-def die(message):
+
+def die(message: str) -> NoReturn:
     sys.stderr.write("agentspace-footprint: %s\n" % message)
     sys.exit(2)
 
 
 class Parser(argparse.ArgumentParser):
-    def error(self, message):
+    def error(self, message: str) -> NoReturn:
         die(message)
 
 
 class Formatter(argparse.HelpFormatter):
     """Help whose every line starts with a capital: no wrapping, and a capital usage prefix."""
 
-    def __init__(self, prog, **kwargs):
+    def __init__(self, prog: str, **kwargs: Any) -> None:  # Any: argparse's own, passed on as they come
         kwargs["width"] = 10000
         kwargs["max_help_position"] = 30
         super().__init__(prog, **kwargs)
 
-    def add_usage(self, usage, actions, groups, prefix=None):
+    def add_usage(
+        self,
+        usage: str | None,
+        actions: Iterable[argparse.Action],
+        groups: Iterable[Any],  # Any: argparse gives its groups' class no public name
+        prefix: str | None = None,  # noqa: ARG002  # argparse passes it
+    ) -> None:
         super().add_usage(usage, actions, groups, "Usage: ")
 
 
-def parse_time(text):
+def parse_time(text: object) -> datetime | None:
     """An ISO 8601 time with a UTC offset, or None."""
     if not isinstance(text, str):
         return None
@@ -91,26 +109,27 @@ def parse_time(text):
     return value
 
 
-def is_num(value):
+def is_num(value: object) -> TypeGuard[float]:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def is_int(value):
+def is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def is_str(value):
+def is_str(value: object) -> TypeGuard[str]:
     return isinstance(value, str)
 
 
-def has(obj, key, check):
+def has(obj: Any, key: str, check: Callable[[object], bool]) -> bool:  # Any: a JSON object, or a part of one
     return key in obj and check(obj[key])
 
 
-def valid_line(obj):
+def valid_line(obj: object) -> str | None:
     """The line's kind when it is well formed, else None. Unknown keys are ignored."""
     if not isinstance(obj, dict):
         return None
+    obj = cast("dict[str, Any]", obj)  # A JSON object's names are strings
     kind = obj.get("kind")
     if kind == "start":
         ok = (
@@ -152,13 +171,13 @@ def valid_line(obj):
     return kind if ok else None
 
 
-def read_record(path):
+def read_record(path: str) -> tuple[list[Line], int]:
     """Return (lines, skipped): the well-formed lines in order, each with its parsed time."""
     try:
-        handle = open(path, "r", encoding="utf-8-sig", errors="replace", newline=None)
+        handle = open(path, encoding="utf-8-sig", errors="replace", newline=None)
     except OSError as err:
         die("cannot read %s: %s" % (path, err.strerror or err))
-    lines = []
+    lines: list[Line] = []
     skipped = 0
     with handle:
         try:
@@ -172,32 +191,32 @@ def read_record(path):
                 if kind is None:
                     skipped += 1
                     continue
-                lines.append((kind, obj, parse_time(obj["t"])))
+                lines.append((kind, obj, cast("datetime", parse_time(obj["t"]))))  # valid_line has read it
         except OSError as err:
             die("cannot read %s: %s" % (path, err.strerror or err))
     return lines, skipped
 
 
-def rank(sorted_values, p):
+def rank(sorted_values: list[float], p: int) -> float:
     """Nearest rank: value[ceil(p/100 * N) - 1], in integer arithmetic."""
     n = len(sorted_values)
     index = -((-p * n) // 100) - 1
     return sorted_values[max(index, 0)]
 
 
-def stats(values):
+def stats(values: list[float]) -> dict[str, float | None]:
     if not values:
         return {"peak": None, "p95": None, "p50": None}
     ordered = sorted(values)
     return {"peak": ordered[-1], "p95": rank(ordered, 95), "p50": rank(ordered, 50)}
 
 
-def is_ended(obj):
+def is_ended(obj: dict[str, Any]) -> bool:
     """An ended session's line: only an "ended" member that is exactly true says so."""
     return obj.get("ended") is True
 
 
-def names_agents(start):
+def names_agents(start: dict[str, Any]) -> bool:
     """Whether the record is from "agentspace-sample 4" or later, whose lines say whose a session is."""
     sampler = start.get("sampler")
     found = SAMPLER.fullmatch(sampler) if is_str(sampler) else None
@@ -205,13 +224,13 @@ def names_agents(start):
     return found is not None and (len(found.group(1)) > 1 or found.group(1) >= "4")
 
 
-def whose(obj):
+def whose(obj: dict[str, Any]) -> tuple[str, bool]:
     """A session line's (agent, shared), in a record that names agents (D197, M1)."""
     codex = obj.get("agent") == "codex"
     return "codex" if codex else "claude", codex and obj.get("shared") is True
 
 
-def swap_kib(obj):
+def swap_kib(obj: dict[str, Any]) -> tuple[float, float] | None:
     """A host line's (total, used) swap in KiB, or None when either member is absent or not a number."""
     total, used = obj.get("swap_total_kib"), obj.get("swap_used_kib")
     if is_num(total) and is_num(used):
@@ -219,28 +238,28 @@ def swap_kib(obj):
     return None
 
 
-def clock(value, tz):
+def clock(value: datetime, tz: tzinfo | None) -> str:
     """h:mm plus am or pm, in the record's own UTC offset (D32)."""
     local = value.astimezone(tz)
     hour = local.hour % 12 or 12
     return "%d:%02d%s" % (hour, local.minute, "am" if local.hour < 12 else "pm")
 
 
-def offset_text(value):
-    seconds = int(value.utcoffset().total_seconds())
+def offset_text(value: datetime) -> str:
+    seconds = int(value.utcoffset().total_seconds())  # pyright: ignore[reportOptionalMemberAccess]  # It has an offset
     sign = "-" if seconds < 0 else "+"
     seconds = abs(seconds)
     return "%s%02d:%02d" % (sign, seconds // 3600, seconds % 3600 // 60)
 
 
 class Notes:
-    def __init__(self):
+    def __init__(self) -> None:
         self.skipped = 0
         self.clamped = 0
         self.gaps = 0
         self.missing_end = False
 
-    def diff(self, new, old):
+    def diff(self, new: float, old: float) -> float:
         """A counter's difference, clamped to 0 and counted when negative."""
         value = new - old
         if value < 0:
@@ -249,7 +268,9 @@ class Notes:
         return value
 
 
-def summarize(lines, skipped, window_from, window_to):
+def summarize(
+    lines: list[Line], skipped: int, window_from: datetime | None, window_to: datetime | None
+) -> tuple[dict[str, Any], tzinfo | None, list[Host], list[Times], Early | None]:
     notes = Notes()
     notes.skipped = skipped
     start = None
@@ -273,22 +294,22 @@ def summarize(lines, skipped, window_from, window_to):
     run = start["run"]
     interval = float(start["interval_s"])
     cpus = start["cpus"]
-    start_time = parse_time(start["t"])
+    start_time = cast("datetime", parse_time(start["t"]))  # valid_line has read it
     tz = start_time.tzinfo
     limit = GAP_FACTOR * interval
     named = names_agents(start)
 
     # A sample's time is its host line's "t". A session line is kept or dropped with its sample;
     # only one whose seq has no host line is judged by its own "t".
-    sample_time = {}
+    sample_time: dict[int, datetime] = {}
     for kind, obj, when in lines:
         if kind == "host":
             sample_time.setdefault(obj["seq"], when)
 
-    hosts = []
-    sessions = {}
-    order = []
-    by_seq = {}
+    hosts: list[Host] = []
+    sessions: dict[str, list[Host]] = {}
+    order: list[str] = []
+    by_seq: dict[int, list[dict[str, Any]]] = {}
     for kind, obj, when in lines:
         if kind not in ("host", "session"):
             continue
@@ -308,8 +329,8 @@ def summarize(lines, skipped, window_from, window_to):
             by_seq.setdefault(obj["seq"], []).append(obj)
 
     # The host: CPU over intervals, memory over samples.
-    host_cpu = []
-    for (prev, t0), (cur, t1) in zip(hosts, hosts[1:]):
+    host_cpu: list[float] = []
+    for (prev, t0), (cur, t1) in itertools.pairwise(hosts):
         dt = (t1 - t0).total_seconds()
         if dt <= 0:
             continue
@@ -336,15 +357,15 @@ def summarize(lines, skipped, window_from, window_to):
 
     # Sessions: each one from its own lines only. Self figures come from live lines, tools figures from
     # every line (D177, M7).
-    tools_cpu_at = {}  # seq -> sum of the sessions' tools CPU over their intervals ending there
-    session_rows = []
+    tools_cpu_at: dict[int, float] = {}  # seq -> sum of the sessions' tools CPU over their intervals ending there
+    session_rows: list[dict[str, Any]] = []
     for sid in order:
         rows = sessions[sid]
         live = [(o, w) for o, w in rows if not is_ended(o)]
         ended = [(o, w) for o, w in rows if is_ended(o)]
-        self_cpu = []
-        tools_cpu = []
-        for (prev, t0), (cur, t1) in zip(rows, rows[1:]):
+        self_cpu: list[float] = []
+        tools_cpu: list[float] = []
+        for (prev, t0), (cur, t1) in itertools.pairwise(rows):
             dt = (t1 - t0).total_seconds()
             if dt <= 0:
                 continue
@@ -360,7 +381,7 @@ def summarize(lines, skipped, window_from, window_to):
         first = rows[0][0]
         cwd = first.get("cwd")
         folder = (cwd.rstrip("/").rsplit("/", 1)[-1] or cwd) if cwd else "?"
-        members = {}
+        members: dict[str, str | bool] = {}
         if named:
             members["agent"], members["shared"] = whose(live[0][0] if live else first)
             if members["shared"]:
@@ -397,7 +418,7 @@ def summarize(lines, skipped, window_from, window_to):
     conc_pss = [sum(o["tools"]["pss_kib"] for o in by_seq.get(obj["seq"], [])) / 1024 for obj, _w in hosts]
     sessions_peak = max((sum(1 for o in group if not is_ended(o)) for group in by_seq.values()), default=0)
 
-    result = {
+    result: dict[str, Any] = {  # Any: the JSON object that is printed
         "run": {
             "run": run,
             "start": hosts[0][0]["t"] if hosts else None,
@@ -427,14 +448,14 @@ def summarize(lines, skipped, window_from, window_to):
             "missing_end": notes.missing_end,
         },
     }
-    times = []
+    times: list[Times] = []
     for row in session_rows:
         times.append(row.pop("_times"))
         result["sessions"].append(row)
     return result, tz, hosts, times, early
 
 
-def half_up(value, places):
+def half_up(value: float, places: int) -> str:
     """A float to places decimals, a tie rounding up (away from zero), as text.
 
     The tie is judged on the decimal the arithmetic meant, not on the float's binary form: 21/200 is
@@ -445,7 +466,7 @@ def half_up(value, places):
     return str(exact.quantize(Decimal(10) ** -places, rounding=ROUND_HALF_UP, context=Context(prec=400)))
 
 
-def fmt(value, integer=False):
+def fmt(value: float | None, integer: bool = False) -> str:
     if value is None:
         return "-"
     if integer:
@@ -453,28 +474,30 @@ def fmt(value, integer=False):
     return half_up(value, 2)
 
 
-def plural(count, word):
+def plural(count: int, word: str) -> str:
     return "%d %s%s" % (count, word, "" if count == 1 else "s")
 
 
-def table(headers, rows):
+def table(headers: list[str], rows: list[list[str]]) -> list[str]:
     out = ["| " + " | ".join(headers) + " |", "|" + "|".join(" --- " for _ in headers) + "|"]
     for row in rows:
         out.append("| " + " | ".join(row) + " |")
     return out
 
 
-def three(group):
+def three(group: dict[str, float | None]) -> list[str]:
     return [fmt(group["peak"]), fmt(group["p95"]), fmt(group["p50"])]
 
 
-def agent_name(row):
+def agent_name(row: dict[str, Any]) -> str:
     if row["agent"] == "claude":
         return "Claude Code"
     return "Codex, shared" if row["shared"] else "Codex"
 
 
-def markdown(result, tz, hosts, times, early=None):
+def markdown(
+    result: dict[str, Any], tz: tzinfo | None, hosts: list[Host], times: list[Times], early: Early | None = None
+) -> str:
     info = result["run"]
     out = ["# Footprint of run %s" % info["run"], ""]
     if hosts:
@@ -532,9 +555,9 @@ def markdown(result, tz, hosts, times, early=None):
             for stat in ("peak", "p95", "p50"):
                 head.append("%s %s %s %s" % (who, what, unit, stat))
         head.append("Tools procs peak")
-        rows = []
-        for row, (t0, t1, _last_ended) in zip(result["sessions"], times):
-            seen = "%s to %s" % (clock(t0, tz), clock(t1, tz)) if t0 is not None else "-"
+        rows: list[list[str]] = []
+        for row, (t0, t1, _last_ended) in zip(result["sessions"], times, strict=True):
+            seen = "%s to %s" % (clock(t0, tz), clock(t1, tz)) if t0 is not None else "-"  # pyright: ignore[reportArgumentType]  # t1 is set when t0 is
             cells = [row["label"].replace("|", "\\|")] + ([agent_name(row)] if named else [])
             cells += [seen, str(row["samples"])]
             cells += three(row["self"]["cpu_cores"]) + three(row["self"]["pss_mib"])
@@ -564,7 +587,7 @@ def markdown(result, tz, hosts, times, early=None):
     out.append("## Notes")
     out.append("")
     notes = result["notes"]
-    lines = []
+    lines: list[str] = []
     if notes["skipped_lines"]:
         lines.append("Skipped %s." % plural(notes["skipped_lines"], "malformed line"))
     if notes["clamped"]:
@@ -576,8 +599,8 @@ def markdown(result, tz, hosts, times, early=None):
     if notes["missing_end"]:
         lines.append("No end line: the record was summarized up to its last complete line.")
     went_on = [
-        "%s (%s, last seen at %s)" % (row["label"], plural(row["ended_samples"], "sample"), clock(last_ended, tz))
-        for row, (_t0, _t1, last_ended) in zip(result["sessions"], times)
+        "%s (%s, last seen at %s)" % (row["label"], plural(row["ended_samples"], "sample"), clock(last_ended, tz))  # pyright: ignore[reportArgumentType]  # Ended samples set it
+        for row, (_t0, _t1, last_ended) in zip(result["sessions"], times, strict=True)
         if row["ended_samples"]
     ]
     if went_on:
@@ -599,8 +622,8 @@ def markdown(result, tz, hosts, times, early=None):
     return "\n".join(out) + "\n"
 
 
-def main(argv):
-    extra = {"color": False} if sys.version_info >= (3, 14) else {}
+def main(argv: list[str]) -> int:
+    extra: dict[str, Any] = {"color": False} if sys.version_info >= (3, 14) else {}  # Any: a keyword that 3.14 adds
     parser = Parser(
         prog="agentspace-footprint",
         usage="%(prog)s <record.jsonl> [--from <ISO 8601>] [--to <ISO 8601>] [--json]",
@@ -622,7 +645,7 @@ def main(argv):
     options.add_argument("-h", "--help", action="help", help="Show this help and exit")
     args = parser.parse_args(argv)
 
-    window = []
+    window: list[datetime | None] = []
     for flag, text in (("--from", args.start), ("--to", args.end)):
         if text is None:
             window.append(None)
@@ -637,7 +660,7 @@ def main(argv):
     lines, skipped = read_record(args.record)
     result, tz, hosts, times, early = summarize(lines, skipped, window[0], window[1])
     try:
-        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]  # An AttributeError is caught
     except (AttributeError, ValueError):
         pass
     if args.json:

@@ -23,6 +23,7 @@ import sys
 import tempfile
 import unittest
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.environ.get("AGENTSPACE_FOOTPRINT") or os.path.join(HERE, "..", "system", "agentspace-footprint")
@@ -60,11 +61,7 @@ NO_SWAP_NOTE = "No swap figures: no sample read here holds the host's swap."
 
 def note_lines(md):
     """The Markdown's note lines, each without its bullet."""
-    return [
-        l.strip()[2:] if l.strip().startswith("- ") else l.strip()
-        for l in sections(md)["notes"].splitlines()
-        if l.strip()
-    ]
+    return [l.strip().removeprefix("- ") for l in sections(md)["notes"].splitlines() if l.strip()]
 
 
 class Base(unittest.TestCase):
@@ -1136,8 +1133,7 @@ def built(lines, *extra):
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "built.jsonl")
         with open(path, "w") as f:
-            for obj in lines:
-                f.write(json.dumps(obj) + "\n")
+            f.writelines(json.dumps(obj) + "\n" for obj in lines)
         as_json, as_md = run(path, "--json", *extra), run(path, *extra)
     for p in (as_json, as_md):
         assert p.returncode == 0, "exit %d, stderr %r" % (p.returncode, p.stderr)
@@ -1151,8 +1147,7 @@ def built_once(lines, *extra):
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "built.jsonl")
         with open(path, "w") as f:
-            for obj in lines:
-                f.write(json.dumps(obj) + "\n")
+            f.writelines(json.dumps(obj) + "\n" for obj in lines)
         return run(path, *extra)
 
 
@@ -1266,7 +1261,7 @@ class SomeSamplesLackSwap(Base):
 
     def record(self, seqs, partial=()):
         """Hosts 1..max(seqs): swap in the given seqs, only a total in the partial ones, none elsewhere."""
-        lines = [b_start()]
+        lines: list[dict[str, Any]] = [b_start()]
         for i in range(1, max(seqs) + 1):
             if i in self.SWAPS and i in seqs:
                 lines.append(b_host(i, swap=self.SWAPS[i]))
@@ -1652,7 +1647,14 @@ class EndedMember(Base):
         # on the ended line. The first five are live: 4 intervals of 1 s over 2 s = 0.5 cores, and the ended
         # line's interval counts for neither self figure: peak, p95 and p50 are all 0.5.
         lines = [b_start()] + [b_host(i) for i in range(1, 7)]
-        members = [{}, {"ended": False}, {"ended": 1}, {"ended": "true"}, {"ended": None}, {"ended": True}]
+        members: list[dict[str, Any]] = [
+            {},
+            {"ended": False},
+            {"ended": 1},
+            {"ended": "true"},
+            {"ended": None},
+            {"ended": True},
+        ]
         sessions = [b_session(i + 1, "3000-3", 10 + i if i < 5 else 30, 100 + i, **m) for i, m in enumerate(members)]
         lines = sorted(lines + sessions, key=lambda o: (o.get("seq", 0), o["kind"] == "session"))
         j, _md = built(lines)
@@ -1787,8 +1789,10 @@ class EndedWorkNote(Base):
         self.assertEqual(
             note_lines(markdown("ended")),
             [
-                "Work went on after its session ended: proj 4242-100 (3 samples, last seen at 3:08pm); "
-                "mid 6363-300 (2 samples, last seen at 3:03pm).",
+                (
+                    "Work went on after its session ended: proj 4242-100 (3 samples, last seen at 3:08pm); "
+                    "mid 6363-300 (2 samples, last seen at 3:03pm)."
+                ),
                 NO_SWAP_NOTE,
             ],
         )
@@ -1869,10 +1873,10 @@ CLAUDE_4, CODEX_4, SHARED_4 = "4100-100001", "4200-200002", "4300-300003"
 LABELS_4 = ["built 4100-100", "built 4200-200", "Codex shared 4300-300"]
 
 
-def four(sampler="agentspace-sample 4"):
+def four(sampler: object = "agentspace-sample 4"):
     """Four samples 2 s apart: a Claude Code session, a `codex exec` and Codex's shared session, whose cwd is ""
     and whose last line is an ended one. Each session's tools use 1, 2 and 3 cores."""
-    lines = [dict(b_start(), sampler=sampler)]
+    lines: list[dict[str, Any]] = [dict(b_start(), sampler=sampler)]
     for seq in range(1, 5):
         lines.append(b_host(seq, swap=(1048576, 0)))
         lines.append(b_session(seq, CLAUDE_4, 1.0 + seq, 10.0 + 2 * seq, agent="claude"))
@@ -1915,7 +1919,7 @@ class Version4(Base):
         self.assertEqual(list(rows[0])[:4], ["Session", "Agent", "Seen", "Samples"])
         self.assertEqual(
             [(r["Session"], r.get("Agent")) for r in rows],
-            list(zip(LABELS_4, ["Claude Code", "Codex", "Codex, shared"])),
+            list(zip(LABELS_4, ["Claude Code", "Codex", "Codex, shared"], strict=True)),
         )
 
     def test_the_label_is_the_one_in_the_notes_too(self):
@@ -1927,13 +1931,13 @@ class Version4(Base):
 
     def test_nothing_else_changes_in_the_json(self):
         j = json.loads(json.dumps(self.j))
-        for s, label in zip(j["sessions"], [s["label"] for s in self.old_j["sessions"]]):
+        for s, label in zip(j["sessions"], [s["label"] for s in self.old_j["sessions"]], strict=True):
             s.pop("agent", None)
             s.pop("shared", None)
             s["label"] = label
         self.assertEqual(j, self.old_j)
         # 2 s of tools CPU over each 2 s interval is 1 core, and so on: 1, 2 and 3.
-        for s, cores in zip(self.j["sessions"], (1.0, 2.0, 3.0)):
+        for s, cores in zip(self.j["sessions"], (1.0, 2.0, 3.0), strict=True):
             self.stat(s["tools"]["cpu_cores"], cores, cores, cores, s["session"])
 
     def test_nothing_else_changes_in_the_markdown(self):
@@ -2038,7 +2042,7 @@ class Version4EndedLinesOnly(Base):
     of its own. Their live lines, at seq 1 and 2, are before the window. A Claude Code session is live throughout."""
 
     def test_the_rows_are_still_marked_and_the_shared_one_labeled(self):
-        lines = [dict(b_start(), sampler="agentspace-sample 4")]
+        lines: list[dict[str, Any]] = [dict(b_start(), sampler="agentspace-sample 4")]
         for seq in range(1, 5):
             more = {"ended": True} if seq >= 3 else {}
             lines.append(b_host(seq))
@@ -2084,7 +2088,9 @@ class BeforeVersion4(unittest.TestCase):
             got = (str(p.returncode),) + tuple(
                 hashlib.sha256(out_bytes.replace(b"\r\n", b"\n")).hexdigest() for out_bytes in (p.stdout, p.stderr)
             )
-            what = [name for name, a, b in zip(("exit", "stdout", "stderr"), got, (code, out, err)) if a != b]
+            what = [
+                name for name, a, b in zip(("exit", "stdout", "stderr"), got, (code, out, err), strict=True) if a != b
+            ]
             if what:
                 differ.append("%s (%s): %s" % (record, form, ", ".join(what)))
         self.assertEqual(differ, [])
@@ -2176,7 +2182,7 @@ def table_dicts(text):
     """The first table of a section as a list of {column header: cell}, one per data row."""
     rows = [split_unescaped(l) for l in text.splitlines() if l.strip().startswith("|")]
     rows = [r for r in rows if not all(re.fullmatch(r":?-{2,}:?", c) for c in r)]
-    return [dict(zip(rows[0], r)) for r in rows[1:]]
+    return [dict(zip(rows[0], r, strict=True)) for r in rows[1:]]
 
 
 def figure(row, pattern):
@@ -2223,7 +2229,7 @@ def without_story_members_md(md):
     lines = md.split("\n")
     host = lines.index("## Host")
     want = [list(SWAP_COLUMNS), ["---"] * 4, ["-"] * 4]
-    for offset, tail in zip((2, 3, 4), want):
+    for offset, tail in zip((2, 3, 4), want, strict=True):
         cells = lines[host + offset][2:-2].split(" | ")
         assert cells[-4:] == tail, (offset, cells)
         lines[host + offset] = "| " + " | ".join(cells[:-4]) + " |"
