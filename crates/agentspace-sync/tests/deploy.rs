@@ -483,9 +483,8 @@ fn step_6_deploy_fails_with_the_ca_check_when_there_is_no_ca_after_the_stack_is_
     rig.run(|rig| {
         let say = rig.say();
         let f = rig.failure(rig.do_deploy(&say), "deploy");
-        let want = match agentspace_ca::check_for_sync(&rig.ctx(), &ca_env()) {
-            Err(w) => w,
-            Ok(_) => panic!("The CA check passed, so this case is not a CA failure"),
+        let Err(want) = agentspace_ca::check_for_sync(&rig.ctx(), &ca_env()) else {
+            panic!("The CA check passed, so this case is not a CA failure");
         };
         rig.same("deploy's failure is its sync's CA check", &f.message, &want.message);
         let log = rig.log();

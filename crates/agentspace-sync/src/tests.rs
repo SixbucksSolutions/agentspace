@@ -8950,9 +8950,7 @@ mod host_deploy_and_provision {
                     full_host("note-killed", HostState::Ready)
                 };
                 let hook = |operation: &str| {
-                    if operation == "describe-instances" {
-                        panic!("The run is killed here");
-                    }
+                    assert!(operation != "describe-instances", "The run is killed here");
                 };
                 let aws = Hooked {
                     inner: sound(),

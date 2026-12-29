@@ -3,7 +3,10 @@
 //! steps and bounds are tested with a fake system in src/handshake.rs.
 
 #![cfg(windows)]
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "The tests put processes in jobs of their own, which only Windows calls do"
+)]
 
 mod impl_support;
 
@@ -50,7 +53,7 @@ impl Job {
             let ok = SetInformationJobObject(
                 job,
                 JobObjectExtendedLimitInformation,
-                (&info as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+                (&raw const info).cast(),
                 std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
             );
             assert_ne!(ok, 0);

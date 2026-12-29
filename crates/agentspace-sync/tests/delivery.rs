@@ -10,7 +10,10 @@
 #![cfg(unix)]
 
 #[path = "../src/delivery.rs"]
-#[allow(dead_code)]
+#[expect(
+    dead_code,
+    reason = "The library finds the real scp with the rest of it, and this program is given a stand-in"
+)]
 mod delivery;
 
 /// What the module takes from its crate.

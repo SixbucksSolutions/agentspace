@@ -266,7 +266,7 @@ fn execute_with(
     let leases_path = input.state_dir.join("leases.json");
     // `agentspace_state::read` reads a missing file as no leases, so its absence is checked first:
     // agentspace never deletes the file, so one found here is still there for the read.
-    if matches!(std::fs::metadata(&leases_path), Err(ref e) if e.kind() == std::io::ErrorKind::NotFound)
+    if matches!(std::fs::metadata(&leases_path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
     {
         let f = leases_failure(&leases_path, "the file does not exist");
         return Err(run.ends("leases", f));

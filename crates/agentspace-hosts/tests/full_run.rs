@@ -61,7 +61,7 @@ fn record(t: &TempHome, project: &str) -> agentspace_hosts::Host {
 
 #[test]
 fn the_sample_is_read_with_both_members_and_written_back_byte_for_byte() {
-    let h: Hosts = read_doc(SAMPLE);
+    let h = read_doc(SAMPLE);
     let first = &h.hosts[0];
     assert_eq!(first.full_run_at.as_deref(), Some("2026-12-13T18:41:07Z"));
     assert_eq!(first.full_run_at, first.last_success_at);

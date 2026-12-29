@@ -124,7 +124,10 @@ impl PatchCheck {
 /// platform seam). On both Linux platforms every call and message is today's, byte for byte. A
 /// platform whose patch check fails ends the step with that failure before any call. The
 /// deadline's message names `alias`, the host's operator alias. `gate` is asked before each start.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `start_and_wait_on` takes, with the instance itself in place of the cache and the stack it is found by"
+)]
 pub fn start_and_wait_for_on(
     aws: &dyn Aws,
     region: &str,
@@ -156,7 +159,10 @@ pub fn start_and_wait_for_on(
 /// step skips the launch time's read and the wait for that instance alone, and only when the state
 /// it has just read is `running`.** Every other instance and every other state goes as with `None`,
 /// the gate's questions included, and the state's own read is always made.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `start_and_wait_for_on` takes, with the patch check read already and the instance that needs no wait"
+)]
 pub(crate) fn start_and_wait_with(
     aws: &dyn Aws,
     region: &str,
@@ -450,7 +456,7 @@ fn say_refused(say: &dyn Say, message: &str) {
 mod tests {
     use super::*;
     use crate::gate::AlwaysStart;
-    use agentspace_operator_api::{AwsError, Mode};
+    use agentspace_operator_api::AwsError;
     use serde_json::json;
     use std::cell::{Cell, RefCell};
     use std::collections::VecDeque;
@@ -548,7 +554,6 @@ esac\n";
     /// path that holds `System32`, `Windows` or `WindowsApps`, where `bash.exe` is WSL's, whose
     /// start leaves a virtual machine running after the test (architect, 2026-11-22, for
     /// v0.08-T03).
-    #[cfg_attr(not(windows), allow(dead_code))]
     fn acceptable_bash(root: &std::path::Path, bash: &std::path::Path) -> bool {
         let barred = |p: &std::path::Path| {
             p.components().any(|c| {

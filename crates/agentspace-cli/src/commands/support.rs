@@ -329,7 +329,7 @@ pub fn context(
     sub: Sub,
     purpose: Purpose,
 ) -> Result<Context, LeaseError> {
-    let home: PathBuf = home_dir(paths, sub)?.to_path_buf();
+    let home = home_dir(paths, sub)?.to_path_buf();
     let ssh_dir = match purpose {
         Purpose::Renew => home.join(".ssh"),
         Purpose::Place | Purpose::Release => paths

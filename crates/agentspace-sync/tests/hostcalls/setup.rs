@@ -4,7 +4,10 @@
 //! (the existence check, steps 1 to 5, and the AWS calls of Calls by command), The operator's
 //! folder, one per command, and Which host a command acts on.
 #![cfg(windows)]
-#![allow(dead_code)]
+#![expect(
+    dead_code,
+    reason = "A test program makes only the kinds of host that its own command meets"
+)]
 
 use std::fs;
 use std::path::PathBuf;

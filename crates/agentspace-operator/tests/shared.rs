@@ -4,7 +4,6 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. `common/standin_src.rs` stands in for the AWS
 //! CLI in a throwaway home. Every ID, name and key here is made up, and no case prints one.
-#![allow(dead_code)]
 
 #[path = "common/cli.rs"]
 mod cli;

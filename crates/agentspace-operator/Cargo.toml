@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The operator's front: command line, help, usage errors and messages (docs/operator.md; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_operator"
 path = "src/lib.rs"

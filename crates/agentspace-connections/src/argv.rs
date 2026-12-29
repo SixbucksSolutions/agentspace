@@ -679,7 +679,7 @@ mod tests {
         assert_eq!(proxy_alias(&args).as_deref(), Some(A));
         let args = split_command_line(&format!(r#""C:\a b\agentspace-ssh-proxy.exe" "{A}""#));
         assert_eq!(proxy_alias(&args).as_deref(), Some(A));
-        let args = split_command_line(&format!(r#"agentspace-ssh-proxy.exe {A}  "#));
+        let args = split_command_line(&format!(r"agentspace-ssh-proxy.exe {A}  "));
         assert_eq!(proxy_alias(&args).as_deref(), Some(A));
     }
 

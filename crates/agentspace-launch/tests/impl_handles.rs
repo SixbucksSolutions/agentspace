@@ -3,7 +3,10 @@
 //! which a child that another test started at the same time would also inherit.
 
 #![cfg(windows)]
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "The test makes a handle inheritable, which only a Windows call does"
+)]
 
 mod impl_support;
 

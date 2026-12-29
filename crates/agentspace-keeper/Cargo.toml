@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The keeper's program: its front, its pass and its wiring (docs/keeper.md; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_keeper"
 path = "src/lib.rs"

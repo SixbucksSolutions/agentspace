@@ -62,11 +62,8 @@ pub fn run(
 
     // A holder needs its working folder, so USERPROFILE is needed whether or not
     // AGENTSPACE_STATE_DIR is set (architect, 2026-11-19, gaps FA-18 and FB-19).
-    let paths = match agentspace_state::resolve_paths(env.var, env.cwd) {
-        Ok(p) => p,
-        Err(_) => {
-            return before_first_pass(stderr, "The folders could not be found.");
-        }
+    let Ok(paths) = agentspace_state::resolve_paths(env.var, env.cwd) else {
+        return before_first_pass(stderr, "The folders could not be found.");
     };
     let (Some(profile), Some(state_dir)) = (paths.home, paths.state_dir) else {
         return before_first_pass(

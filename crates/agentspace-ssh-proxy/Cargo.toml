@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The ProxyCommand, agentspace-ssh-proxy.exe (docs/operator.md, The ProxyCommand; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_ssh_proxy"
 path = "src/lib.rs"

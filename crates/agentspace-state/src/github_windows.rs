@@ -10,12 +10,16 @@
 //!   none is followed.
 //! - **Rules are set only in a create call**, by the security descriptor given to it, so a folder
 //!   or a file never exists with rules it inherited; nothing here changes an existing one's rules.
-//! - **Echo is turned off only on a console stdin, and restored on every path**, a panic's
-//!   included ([`with_stdin_echo_off`]).
+//! - **The console's mode is only read and set here.** When it is set, and what a failure means, is
+//!   [`crate::echo`]'s.
 //! - **A plaintext buffer the system allocated is zeroed and freed before a function returns**, and
 //!   the copy handed back zeroes itself when dropped.
 
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "DPAPI, a create that sets the rules and a console's mode are Windows' own calls"
+)]
+#![warn(unused_results)]
 
 use std::ffi::c_void;
 use std::fs::File;
@@ -25,7 +29,7 @@ use std::os::windows::fs::MetadataExt;
 use std::os::windows::io::FromRawHandle;
 use std::path::Path;
 use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::{GENERIC_WRITE, INVALID_HANDLE_VALUE, LocalFree};
+use windows_sys::Win32::Foundation::{GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, LocalFree};
 use windows_sys::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
@@ -38,7 +42,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_SHARE_READ, FILE_SHARE_WRITE,
 };
 use windows_sys::Win32::System::Console::{
-    CONSOLE_MODE, ENABLE_ECHO_INPUT, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE, SetConsoleMode,
+    CONSOLE_MODE, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE, SetConsoleMode,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -54,7 +58,8 @@ impl Drop for LocalMem {
             // SAFETY: the pointer came from an API documented to return LocalAlloc memory, and it
             // is freed once, here.
             unsafe {
-                LocalFree(self.0);
+                // A descriptor that could not be freed is a few bytes until the program ends.
+                let _ = LocalFree(self.0);
             }
         }
     }
@@ -123,7 +128,8 @@ pub fn protect(plain: &[u8], entropy: &[u8]) -> Option<Vec<u8>> {
         None
     };
     // SAFETY: allocated by the call above, freed with `LocalFree` as documented, once.
-    unsafe { LocalFree(output.pbData.cast()) };
+    // A failure is left: the block holds only the encrypted bytes.
+    let _ = unsafe { LocalFree(output.pbData.cast()) };
     blob
 }
 
@@ -163,7 +169,8 @@ pub fn unprotect(blob: &[u8], entropy: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
         None
     };
     // SAFETY: allocated by the call above, freed with `LocalFree` as documented, once.
-    unsafe { LocalFree(output.pbData.cast()) };
+    // A failure is left: the block is zeroed already.
+    let _ = unsafe { LocalFree(output.pbData.cast()) };
     plain
 }
 
@@ -194,6 +201,10 @@ fn owner_only_descriptor(inherit: &str) -> io::Result<LocalMem> {
 /// and is not changed.
 pub fn create_owner_only_dir(path: &Path) -> io::Result<()> {
     let descriptor = owner_only_descriptor("OICI")?;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "SECURITY_ATTRIBUTES is 24 bytes"
+    )]
     let attributes = SECURITY_ATTRIBUTES {
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: descriptor.0,
@@ -214,6 +225,10 @@ pub fn create_owner_only_dir(path: &Path) -> io::Result<()> {
 /// with `ErrorKind::AlreadyExists`.
 pub fn create_owner_only_file(path: &Path) -> io::Result<File> {
     let descriptor = owner_only_descriptor("")?;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "SECURITY_ATTRIBUTES is 24 bytes"
+    )]
     let attributes = SECURITY_ATTRIBUTES {
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: descriptor.0,
@@ -239,40 +254,96 @@ pub fn create_owner_only_file(path: &Path) -> io::Result<File> {
     Ok(unsafe { File::from_raw_handle(handle) })
 }
 
-/// The console's input mode as it was, put back when this drops.
-struct EchoRestore {
-    handle: windows_sys::Win32::Foundation::HANDLE,
-    mode: CONSOLE_MODE,
-}
-
-impl Drop for EchoRestore {
-    fn drop(&mut self) {
-        // SAFETY: `handle` is the process's stdin console handle, read when the mode was saved;
-        // a failure to restore is ignored, as nothing else can be done.
-        unsafe {
-            SetConsoleMode(self.handle, self.mode);
-        }
-    }
-}
-
-/// Runs `f` with echo off on the process's stdin when it is a console, and puts the console's
-/// mode back afterwards on every path, a panic's included; when stdin is not a console (a pipe or
-/// a file), `f` runs as it is.
-pub fn with_stdin_echo_off<T>(f: impl FnOnce() -> T) -> T {
+/// The process's stdin, whatever it is; null or `INVALID_HANDLE_VALUE` when there is none.
+fn stdin_handle() -> HANDLE {
     // SAFETY: GetStdHandle takes a constant and returns a handle or INVALID_HANDLE_VALUE/NULL.
-    let handle = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+    unsafe { GetStdHandle(STD_INPUT_HANDLE) }
+}
+
+/// The input mode of the console that stdin is, or `None` when it is none.
+pub fn stdin_console_mode() -> Option<CONSOLE_MODE> {
     let mut mode: CONSOLE_MODE = 0;
-    // SAFETY: `mode` is a valid local; the call fails for a handle that is not a console.
-    let console = !handle.is_null()
-        && handle != INVALID_HANDLE_VALUE
-        && unsafe { GetConsoleMode(handle, &mut mode) } != 0;
-    if !console {
-        return f();
+    // SAFETY: `mode` is a valid local; the call fails for a handle that is not a console's.
+    (unsafe { GetConsoleMode(stdin_handle(), &mut mode) } != 0).then_some(mode)
+}
+
+/// Sets the input mode of the console that stdin is, and gives whether Windows did it.
+pub fn set_stdin_console_mode(mode: CONSOLE_MODE) -> bool {
+    // SAFETY: the call takes no pointer, and fails for a handle that is not a console's.
+    unsafe { SetConsoleMode(stdin_handle(), mode) != 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{EchoStays, SystemConsole, with_stdin_echo_off};
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    use windows_sys::Win32::Foundation::GENERIC_READ;
+    use windows_sys::Win32::Storage::FileSystem::OPEN_EXISTING;
+    use windows_sys::Win32::System::Console::{ENABLE_ECHO_INPUT, SetStdHandle};
+
+    /// Set for this test program run again, with a console of its own.
+    const AGAIN: &str = "AGENTSPACE_TEST_ECHO_CONSOLE";
+    /// `CREATE_NO_WINDOW`: a console of its own that nobody sees, so the test needs none and changes
+    /// nobody's.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    /// Makes this process's console its stdin, by a handle with `access`.
+    fn console_is_stdin(access: u32) {
+        let name: Vec<u16> = "CONIN$\0".encode_utf16().collect();
+        // SAFETY: `name` ends with a zero and outlives the call, and the other pointers MAY be null.
+        // The handle stays open for the rest of the process, which ends with this test.
+        let done = unsafe {
+            let handle = CreateFileW(
+                name.as_ptr(),
+                access,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                null(),
+                OPEN_EXISTING,
+                0,
+                null_mut(),
+            );
+            handle != INVALID_HANDLE_VALUE && SetStdHandle(STD_INPUT_HANDLE, handle) != 0
+        };
+        assert!(
+            done,
+            "The console did not open: {}",
+            io::Error::last_os_error()
+        );
     }
-    let _restore = EchoRestore { handle, mode };
-    // SAFETY: `handle` is a console input handle, as GetConsoleMode just showed.
-    unsafe {
-        SetConsoleMode(handle, mode & !ENABLE_ECHO_INPUT);
+
+    #[test]
+    fn a_real_console_hides_what_is_typed_and_then_is_as_it_was() {
+        if std::env::var_os(AGAIN).is_none() {
+            let name =
+                "github_windows::tests::a_real_console_hides_what_is_typed_and_then_is_as_it_was";
+            let again = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--nocapture"])
+                .env(AGAIN, "1")
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&again.stdout);
+            assert!(
+                again.status.success() && said.contains("1 passed"),
+                "{said}{}",
+                String::from_utf8_lossy(&again.stderr)
+            );
+            return;
+        }
+        console_is_stdin(GENERIC_READ | GENERIC_WRITE);
+        let before = stdin_console_mode().expect("The console has a mode");
+        assert_ne!(before & ENABLE_ECHO_INPUT, 0, "A new console shows it");
+        let hidden = with_stdin_echo_off(&SystemConsole, stdin_console_mode).unwrap();
+        assert_eq!(hidden.read, Some(before & !ENABLE_ECHO_INPUT));
+        assert!(hidden.put_back);
+        assert_eq!(stdin_console_mode(), Some(before));
+
+        // Windows sets no mode by a handle that only reads, and that is a console's all the same.
+        console_is_stdin(GENERIC_READ);
+        assert_eq!(stdin_console_mode(), Some(before));
+        let shown = with_stdin_echo_off(&SystemConsole, || panic!("It was read"));
+        assert_eq!(shown.err(), Some(EchoStays));
     }
-    f()
 }

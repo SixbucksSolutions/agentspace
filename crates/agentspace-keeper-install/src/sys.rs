@@ -2,6 +2,13 @@
 //! and the clock, in UTC. Neither is a COM call. This module and [`crate::scheduler`] are the only ones
 //! that use `unsafe`.
 
+#![expect(
+    unsafe_code,
+    reason = "The account's full name and the clock's parts come from Windows calls into buffers of ours"
+)]
+// An answer dropped here says so by `let _`, since a Windows call can fail and nothing else tells.
+#![warn(unused_results)]
+
 use crate::clock::{Now, Parts, now_from_parts};
 use windows_sys::Win32::Foundation::{FILETIME, GetLastError, SYSTEMTIME};
 use windows_sys::Win32::Security::Authentication::Identity::{GetUserNameExW, NameSamCompatible};
@@ -16,6 +23,10 @@ const ERROR_MORE_DATA: u32 = 234;
 pub fn current_user() -> Result<String, String> {
     let mut buffer: Vec<u16> = vec![0; 256];
     for _ in 0..2 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "The buffer starts at 256 and grows once, to the length of an account's name"
+        )]
         let mut size = buffer.len() as u32;
         // SAFETY: `buffer` is valid for `size` u16 values, and `size` is a valid pointer; the
         // call writes at most `size` values and sets `size` to the count written (without the

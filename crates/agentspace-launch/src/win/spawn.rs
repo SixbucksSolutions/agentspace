@@ -76,6 +76,10 @@ const SW_HIDE: u16 = 0;
 /// Opens a file with an inheritable handle, or `None`.
 fn open_inheritable(path: &str, access: u32, share: u32, disposition: u32) -> Option<Owned> {
     let attributes = SECURITY_ATTRIBUTES {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "A SECURITY_ATTRIBUTES is 24 bytes long"
+        )]
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: std::ptr::null_mut(),
         bInheritHandle: 1,
@@ -106,7 +110,8 @@ impl HandleList {
     fn new(handles: [HANDLE; 2]) -> Result<HandleList, String> {
         let mut size: usize = 0;
         // SAFETY: a call with no list only gives the size one needs.
-        unsafe { InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut size) };
+        // It always fails, as Windows documents, and a size it did not give fails the next call.
+        let _ = unsafe { InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut size) };
         let mut buffer = vec![0u64; size.div_ceil(8) + 1];
         // SAFETY: the buffer is ours and at least `size` bytes.
         let ok = unsafe {
@@ -180,7 +185,8 @@ impl Drop for NoErrorBoxes {
     fn drop(&mut self) {
         if let Some(old) = self.old {
             // SAFETY: sets this thread's own error mode back; no old mode is asked for.
-            unsafe { SetThreadErrorMode(old, std::ptr::null_mut()) };
+            // One that is not put back leaves this thread without message boxes, as it just ran.
+            let _ = unsafe { SetThreadErrorMode(old, std::ptr::null_mut()) };
         }
     }
 }
@@ -220,7 +226,12 @@ pub(crate) fn spawn(request: &LaunchRequest) -> Result<Made, String> {
 
     // SAFETY: an all-zero STARTUPINFOEXW is its documented empty value.
     let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
-    startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "A STARTUPINFOEXW is 112 bytes long"
+    )]
+    let size = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+    startup.StartupInfo.cb = size;
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
     startup.StartupInfo.wShowWindow = SW_HIDE;
     startup.StartupInfo.hStdInput = nul.0;
@@ -327,7 +338,8 @@ impl Drop for Suspended {
     fn drop(&mut self) {
         if !self.runs {
             // SAFETY: the process is ours and has never run.
-            unsafe { TerminateProcess(self.process.0, 1) };
+            // Not looked at: the start has failed already, and its own error is the one that is told.
+            let _ = unsafe { TerminateProcess(self.process.0, 1) };
         }
     }
 }
@@ -402,7 +414,7 @@ mod tests {
         std::thread::spawn(|| {
             for before in [0, SEM_NOGPFAULTERRORBOX] {
                 // SAFETY: sets this thread's own error mode; no old mode is asked for.
-                unsafe { SetThreadErrorMode(before, std::ptr::null_mut()) };
+                let _ = unsafe { SetThreadErrorMode(before, std::ptr::null_mut()) };
                 {
                     let _guard = NoErrorBoxes::new();
                     // SAFETY: reads this thread's own error mode.
@@ -425,7 +437,7 @@ mod tests {
     fn no_error_boxes_puts_back_the_mode_when_a_panic_unwinds_through_it() {
         std::thread::spawn(|| {
             // SAFETY: sets this thread's own error mode; no old mode is asked for.
-            unsafe { SetThreadErrorMode(0, std::ptr::null_mut()) };
+            let _ = unsafe { SetThreadErrorMode(0, std::ptr::null_mut()) };
             let unwound = std::panic::catch_unwind(|| {
                 let _guard = NoErrorBoxes::new();
                 panic!("A panic inside the guard.");

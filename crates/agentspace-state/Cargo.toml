@@ -4,6 +4,9 @@ version = "0.5.0"
 edition.workspace = true
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 # preserve_order keeps members in the order they are inserted, so a document's members appear in
 # the order lease-api.md lists them (Output).

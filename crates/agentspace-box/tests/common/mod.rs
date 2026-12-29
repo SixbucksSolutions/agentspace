@@ -6,7 +6,10 @@
 //! agentspace-box's own API, which the pin does not fix, is in the `api` section below, and
 //! nowhere else: when the implementation names things differently, only that section changes, and
 //! no assertion does.
-#![allow(dead_code)]
+#![expect(
+    dead_code,
+    reason = "Every test program of this crate takes the whole file, and each needs only some of the fakes and answers"
+)]
 
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
@@ -14,7 +17,10 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "The names that a test program finds here at once. Some of the programs use them all, the others only some"
+)]
 pub use agentspace_operator_api::{
     Aws, AwsError, Call, CallerFailure, CallerLine, Failure, Mode, Output, SIGN_IN_MESSAGE, Say,
 };

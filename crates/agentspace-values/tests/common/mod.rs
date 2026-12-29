@@ -1,6 +1,9 @@
 // Shared helpers for the integration tests of agentspace-values. Each test file uses some of them,
 // so an unused helper in one file is not a defect.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Each value is tested by a program of its own, with the samples that it needs"
+)]
 
 use agentspace_values::{ValueCode, ValueError};
 
@@ -40,7 +43,7 @@ pub fn string_values() -> Vec<(&'static str, StringFn, &'static str)> {
     ]
 }
 
-pub fn code_name(c: &ValueCode) -> &'static str {
+pub fn code_name(c: ValueCode) -> &'static str {
     match c {
         ValueCode::InvalidValue => "invalid_value",
         ValueCode::OutOfRange => "out_of_range",
@@ -53,7 +56,7 @@ pub fn ok<T>(r: Result<T, ValueError>, input: &str) -> T {
         Ok(v) => v,
         Err(e) => panic!(
             "{input:?} must be accepted, but was refused as {} for {:?}: {:?}",
-            code_name(&e.code),
+            code_name(e.code),
             e.field,
             e.message
         ),
@@ -74,7 +77,7 @@ pub fn invalid<T>(r: Result<T, ValueError>, input: &str, field: &str) -> String 
     assert!(
         matches!(e.code, ValueCode::InvalidValue),
         "{input:?} must be invalid_value, was {}: {:?}",
-        code_name(&e.code),
+        code_name(e.code),
         e.message
     );
     assert_eq!(e.field, field, "field of the error for {input:?}");
@@ -88,7 +91,7 @@ pub fn out_of_range<T>(r: Result<T, ValueError>, input: &str, field: &str) -> St
     assert!(
         matches!(e.code, ValueCode::OutOfRange),
         "{input:?} must be out_of_range, was {}: {:?}",
-        code_name(&e.code),
+        code_name(e.code),
         e.message
     );
     assert_eq!(e.field, field, "field of the error for {input:?}");

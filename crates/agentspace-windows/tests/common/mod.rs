@@ -3,7 +3,10 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Each row of the seam is tested by a program of its own, and few decode a whole script"
+)]
 
 use agentspace_operator_api::{Failure, HostPlatform};
 
@@ -32,9 +35,9 @@ pub fn utf16le(text: &str) -> Vec<u8> {
 pub fn base64_encode(bytes: &[u8]) -> String {
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
-        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let b0 = u32::from(chunk[0]);
+        let b1 = u32::from(*chunk.get(1).unwrap_or(&0));
+        let b2 = u32::from(*chunk.get(2).unwrap_or(&0));
         let word = (b0 << 16) | (b1 << 8) | b2;
         out.push(ALPHABET[(word >> 18) as usize & 63] as char);
         out.push(ALPHABET[(word >> 12) as usize & 63] as char);

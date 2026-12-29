@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The token push: its portable half, and its Windows half (docs/operator.md, The token push; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_push"
 path = "src/lib.rs"

@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The programs the operator starts: the AWS CLI, ssh and scp (docs/operator.md; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_run"
 path = "src/lib.rs"

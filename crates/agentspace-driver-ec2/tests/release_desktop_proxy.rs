@@ -429,7 +429,10 @@ fn refs(args: &[String]) -> Vec<&str> {
 /// in it before it starts anything, and every process it starts, and every process those start,
 /// is in it from its creation, so the count needs no process ID and lists no other process. Ending
 /// the job ends them all, which is how a case never leaves one behind.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "Only a job object of Windows holds every process that a node starts, whenever it does"
+)]
 mod job {
     use std::ffi::c_void;
 
@@ -501,7 +504,7 @@ mod job {
                 QueryInformationJobObject(
                     self.0,
                     JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION,
-                    (&mut info as *mut Accounting).cast(),
+                    (&raw mut info).cast(),
                     size_of::<Accounting>() as u32,
                     std::ptr::null_mut(),
                 )
@@ -518,7 +521,7 @@ mod job {
                 QueryInformationJobObject(
                     self.0,
                     JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION,
-                    (&mut info as *mut Accounting).cast(),
+                    (&raw mut info).cast(),
                     size_of::<Accounting>() as u32,
                     std::ptr::null_mut(),
                 )

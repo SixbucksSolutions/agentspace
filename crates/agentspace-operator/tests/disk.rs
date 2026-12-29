@@ -17,8 +17,10 @@
 //! (`a_detach_never_read_as_finished_is_not_followed_by_a_delete`); the other cases take seconds.
 //!
 //! Every ID here is made up in AWS's shapes, and no case prints an environment's values.
-// `common/cli.rs` and `common/rig.rs` each load `common/host_given.rs`.
-#![allow(dead_code, clippy::duplicate_mod)]
+#![allow(
+    clippy::duplicate_mod,
+    reason = "`common/cli.rs` and `common/rig.rs` each load `common/host_given.rs`. The second is Windows' alone"
+)]
 
 #[path = "common/cli.rs"]
 mod cli;
@@ -1689,6 +1691,13 @@ impl Nix {
         )
     }
 
+    #[cfg_attr(
+        not(windows),
+        expect(
+            dead_code,
+            reason = "Only the cases that run on Windows alone ask for it"
+        )
+    )]
     fn create_call(self, letter: &str, size: u32) -> Vec<String> {
         create_call(letter, size)
             .into_iter()

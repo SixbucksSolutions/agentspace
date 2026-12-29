@@ -219,9 +219,8 @@ fn a_refusal_at_step_1_writes_no_note_while_another_run_holds_the_lock() {
     old_note(&rig);
     rig.list_projects(&["other"]);
     rig.run(|rig| {
-        let held = match agentspace_hosts::try_run_lock(&rig.home, PROJECT) {
-            Ok(Some(lock)) => lock,
-            _ => panic!("The throwaway run lock could not be taken"),
+        let Ok(Some(held)) = agentspace_hosts::try_run_lock(&rig.home, PROJECT) else {
+            panic!("The throwaway run lock could not be taken");
         };
         let say = rig.say();
         rig.failure(rig.do_provision(&say, PROJECT), "provision");
@@ -239,9 +238,8 @@ fn held_lock_case(kind: Kind) {
     old_note(&rig);
     rig.run(|rig| {
         let before = rig.hosts_bytes();
-        let held = match agentspace_hosts::try_run_lock(&rig.home, PROJECT) {
-            Ok(Some(lock)) => lock,
-            _ => panic!("The throwaway run lock could not be taken"),
+        let Ok(Some(held)) = agentspace_hosts::try_run_lock(&rig.home, PROJECT) else {
+            panic!("The throwaway run lock could not be taken");
         };
         let say = rig.say();
         let f = rig.failure(rig.do_provision(&say, PROJECT), "provision");
@@ -335,9 +333,8 @@ fn a_registry_whose_lock_is_held_fails_the_run_at_step_3_after_the_locks_30_seco
         let before = rig.hosts_bytes();
         // Held here, in the run's own process, for the whole call: the lock is a file opened with
         // no sharing, so a second open fails whoever holds it.
-        let held = match agentspace_hosts::lock(&rig.home) {
-            Ok(lock) => lock,
-            Err(_) => panic!("The throwaway registry lock could not be taken"),
+        let Ok(held) = agentspace_hosts::lock(&rig.home) else {
+            panic!("The throwaway registry lock could not be taken");
         };
         let say = rig.say();
         let f = rig.failure(rig.do_provision(&say, PROJECT), "provision");

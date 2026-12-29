@@ -7,7 +7,10 @@
 //! stand-in for ssh of its own, a tripwire, so none can reach the real ssh configuration (D172 K7), and
 //! stand-ins for the AWS CLI, so no sign-in check can reach AWS (`aws_stand_in.rs`; #0502).
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Each test program of the lease CLI has this file in it, and uses some of its helpers"
+)]
 
 pub mod aws_stand_in;
 pub mod ssh_stand_in;

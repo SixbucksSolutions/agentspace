@@ -57,7 +57,13 @@ const UNOPENED: &str =
 /// What one create call of the launcher gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 // Off Windows the create always throws, so `Returned` is made only on Windows and in tests.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(
+    not(windows),
+    expect(
+        dead_code,
+        reason = "Only Windows makes a launcher and says with what code"
+    )
+)]
 pub(crate) enum Create {
     /// The call returned this code; 0 is a launcher created.
     Returned(u32),
@@ -161,6 +167,10 @@ fn handshake(
     // Step 1. The deadline is taken just before the request is written, and every later bound of
     // the start counts from it: `begun` is the same moment on the clock the waits use.
     let begun = clock.monotonic();
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "`DEADLINE` is a constant of some seconds"
+    )]
     let deadline_ms = clock
         .utc_now_ms()
         .saturating_add(DEADLINE.as_millis() as i64);
@@ -329,7 +339,6 @@ mod tests {
         HolderMatcher, parse_claim, parse_launch_request, serialize_launch_result,
     };
     use std::cell::{Cell, RefCell};
-    use std::path::PathBuf;
 
     const UTC_MS: i64 = 1_795_061_136_456;
     const START: Duration = Duration::from_secs(1000);
@@ -429,7 +438,7 @@ mod tests {
         fn hex(&self) -> String {
             HEX.to_string()
         }
-        fn means(&self) -> &str {
+        fn means(&self) -> &'static str {
             "Win32_Process.Create"
         }
         fn create(&self, command_line: &str, directory: &Path) -> Create {

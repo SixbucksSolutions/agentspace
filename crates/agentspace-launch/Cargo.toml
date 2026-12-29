@@ -5,6 +5,9 @@ edition.workspace = true
 description = "Starting a holder: the launch handshake, WMI and the launcher (docs/keeper.md; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_launch"
 path = "src/lib.rs"

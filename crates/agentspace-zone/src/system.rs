@@ -4,7 +4,15 @@
 //! RFC 2119 keywords, and the capitals are load-bearing. This is the only module of the crate that
 //! calls Windows, and so the only one with `unsafe`.
 
-#![allow(unsafe_code)]
+#![cfg_attr(
+    windows,
+    expect(
+        unsafe_code,
+        reason = "The zone and its rule come from Windows calls into structures of ours"
+    )
+)]
+// An answer dropped here says so by `let _`, since a Windows call can fail and nothing else tells.
+#![warn(unused_results)]
 
 /// The Windows ID of the zone the laptop is set to at this moment, such as `Pacific Standard
 /// Time`, or `None` when the system does not give one (and always on any other system).
@@ -61,6 +69,10 @@ pub fn local_utc_offset(unix: i64) -> Option<i32> {
     }
     let ticks = ticks as u64;
     let universal = FILETIME {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "A FILETIME takes the low half here and the high half in its next field"
+        )]
         dwLowDateTime: ticks as u32,
         dwHighDateTime: (ticks >> 32) as u32,
     };

@@ -5,4 +5,7 @@ edition.workspace = true
 description = "The pinned boundary of the keeper's crates (docs/keeper.md; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]

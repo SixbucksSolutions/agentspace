@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The keeper's processes and locks on Windows (docs/keeper.md; docs/state.md; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_keeper_win"
 path = "src/lib.rs"

@@ -5,7 +5,10 @@
 //! operator's `ca`, run in process through `agentspace_ca::ca` with a context that names only the
 //! throwaway home (architect, 2026-11-20, for E0.06-T06-S01).
 #![cfg(windows)]
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Each disk test of the credential builds this file into itself, and uses some of it"
+)]
 
 use std::fs;
 use std::path::{Path, PathBuf};

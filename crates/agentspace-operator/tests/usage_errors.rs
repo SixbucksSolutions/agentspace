@@ -439,7 +439,7 @@ fn a_message_with_a_control_character_in_it_is_still_one_line() {
     assert_eq!(r.code, Some(1));
     let err = r.err();
     assert_eq!(err.matches('\n').count(), 1, "{err:?}");
-    assert!(err.ends_with("\n"));
+    assert!(err.ends_with('\n'));
     assert!(!err.contains('\r'));
 }
 

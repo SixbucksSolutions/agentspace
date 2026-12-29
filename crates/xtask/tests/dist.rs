@@ -106,19 +106,19 @@ fn the_file_list_is_the_programs_table_and_the_forwarder() {
         "agentspace-keeper-install.exe",
         "agentspace-ssh-proxy.cmd",
     ];
-    expected.sort();
+    expected.sort_unstable();
     let mut actual = DIST_FILES.to_vec();
-    actual.sort();
+    actual.sort_unstable();
     assert_eq!(actual, expected);
     // Each program of the table is one of them, built from its own package and binary.
     let mut files: Vec<&str> = PROGRAMS.iter().map(|p| p.file).collect();
-    files.sort();
+    files.sort_unstable();
     let mut programs: Vec<&str> = DIST_FILES
         .iter()
         .copied()
         .filter(|f| f.ends_with(".exe"))
         .collect();
-    programs.sort();
+    programs.sort_unstable();
     assert_eq!(files, programs);
     for program in PROGRAMS {
         assert_eq!(program.file, format!("{}.exe", program.binary));
@@ -424,6 +424,10 @@ fn find_sh() -> Option<PathBuf> {
 fn wrapper_passes_arguments_and_the_exit_code_through_a_real_sh() {
     let Some(sh) = find_sh() else {
         // Git for Windows is expected on the laptop, so a missing sh there is a failure, not a pass.
+        #[expect(
+            clippy::manual_assert,
+            reason = "An assert on `cfg!` is one on a constant, which another rule refuses"
+        )]
         if cfg!(windows) {
             panic!(
                 "No sh was found: Git for Windows is expected on this machine, so the wrapper \

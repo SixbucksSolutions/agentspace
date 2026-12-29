@@ -446,7 +446,10 @@ impl<'a> Who<'a> {
 /// One host's turn (keeper.md, The order of a pass, step 8): v0.06's pass for that host alone,
 /// on its record and its leases, and whether it could not read the record. `unread_before` is the
 /// passes in a row before this one that could not read it (D138, K2).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "One host's turn needs all that the pass has found out about it"
+)]
 fn turn(
     ctx: &PassContext,
     deps: &Deps,
@@ -518,7 +521,10 @@ fn held(
 }
 
 /// The turn of a host whose record was read: missing, not valid or valid.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "It is the second half of `turn`, with the record that was read added"
+)]
 fn decide(
     ctx: &PassContext,
     deps: &Deps,

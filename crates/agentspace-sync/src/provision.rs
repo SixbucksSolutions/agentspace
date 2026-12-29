@@ -1422,7 +1422,10 @@ fn record_full_run_alone(home: &Path, key: &HostKey, log: &Log, print: &Fingerpr
 }
 
 /// The run, steps 1 to 10, for `project`'s `linux/arm64` host: [`run_keyed`] of its key.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `run_keyed` takes, in its order, with the project's name where that has the key of a host"
+)]
 pub(crate) fn run(
     ctx: &Context,
     ca_env: &CaEnv,
@@ -1448,7 +1451,10 @@ pub(crate) fn run(
 /// The run, steps 1 to 10, for the host `key` (operator.md, provision; D91): every step acts on
 /// that host alone, its record, its folder's log and lock, its stack, its leases on its platform,
 /// and the steps its platform's seam supplies.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "The whole of a run starts here, so all that it reaches the world through comes in, one thing each"
+)]
 pub(crate) fn run_keyed(
     ctx: &Context,
     ca_env: &CaEnv,
@@ -1655,7 +1661,6 @@ pub(crate) fn run_keyed(
 
 /// Steps 8 and 9 of a full run on the host whose instance is `id`: its record made `ready`, then
 /// [`finish_full_run`], whose cause for the run's note is the answer.
-#[allow(clippy::too_many_arguments)]
 fn record_and_finish(
     ctx: &Context,
     env: Env<'_>,
@@ -1693,7 +1698,6 @@ fn fail_step(at: &Failing<'_>, word: &str, step: SetupCause, f: Failure) -> Fail
 /// Steps 6 and 7: the host's access, then [`crate::setup::set_up`], each of its lines a `setup` line of the
 /// run's log, and the failure of either logged, recorded and noted. `sign` is what makes the host's access good,
 /// and `id` its instance, which is noted ready.
-#[allow(clippy::too_many_arguments)]
 fn set_host_up(
     ctx: &Context,
     at: &Failing<'_>,
@@ -1728,7 +1732,10 @@ fn set_host_up(
 /// starts programs and so is a binary of its own (D162 R2), and which cannot run the whole of [`run_keyed`]
 /// off Windows, where no host's access can be made: `sign` stands in for that.
 #[doc(hidden)]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "A test calls it in place of a whole run, and gives one by one what the run has found out by then"
+)]
 pub fn set_up_and_finish(
     ctx: &Context,
     key: &HostKey,
@@ -2073,7 +2080,10 @@ fn resized(
 /// own reading under the lease state lock writes no `quick` line, and the run goes on in full,
 /// whose step 4 reads the same files. A record that cannot be made `ready` ends the run as step 8
 /// does.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "It is a step of `run_keyed` put in a function of its own, and takes what that has at hand there"
+)]
 fn quick_start(
     ctx: &Context,
     env: Env<'_>,
@@ -2134,7 +2144,10 @@ fn quick_start(
 /// `record` the choice was made from, or, after a resize, as [`resized`] left it. **`Ok(true)` when it ended
 /// the run, and `Ok(false)` when the run goes on in full**; it fails as [`quick_start`] does. `tools` is what
 /// a lease's disks are reached with, and holds the host's platform.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `quick_start` takes, but for the two that the choice was made by, and the record that it chose"
+)]
 fn start_quickly(
     ctx: &Context,
     env: Env<'_>,
@@ -2220,7 +2233,10 @@ fn start_quickly(
 /// [`start_quickly`] for the test's `record` of the host `key`, with a log of its own opened as a run
 /// opens it: the quick start past its choice, which [`crate::quick`] makes and tests by itself.
 #[cfg(test)]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `start_quickly` takes, but for the home and the log, which it makes for the test"
+)]
 pub(crate) fn start_quickly_of(
     ctx: &Context,
     key: &HostKey,
@@ -2238,7 +2254,6 @@ pub(crate) fn start_quickly_of(
 
 /// [`start_gpu_ahead`] for the host `key`, with a log of its own opened as a run opens it.
 #[cfg(test)]
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn start_gpu_ahead_of(
     ctx: &Context,
     key: &HostKey,
@@ -2264,7 +2279,10 @@ pub(crate) fn start_gpu_ahead_of(
 /// [`set_desktop_up`] for the host `key`, with no ahead command, with `tailscale`'s tools and a log of its own
 /// opened as a run opens it.
 #[cfg(test)]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "The step takes a host and its reach as one struct each, and a test names what they are made of"
+)]
 pub(crate) fn set_desktop_up_of(
     ctx: &Context,
     key: &HostKey,
@@ -2327,7 +2345,10 @@ pub(crate) fn set_gpu_up_of(
 
 /// [`set_tailscale_up`] for the host `key`, with `tools` and a log of its own opened as a run opens it.
 #[cfg(test)]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "As for the desktop's: a test names the parts, and the structs of the step are made of them here"
+)]
 pub(crate) fn set_tailscale_up_of(
     ctx: &Context,
     key: &HostKey,

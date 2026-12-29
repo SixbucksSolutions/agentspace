@@ -3,7 +3,10 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Every function is a text function: no
 //! CloudFormation, no AWS and no program is run.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Four test programs read the template with it, and only one of them uses the whole file"
+)]
 
 use std::fs;
 use std::path::PathBuf;

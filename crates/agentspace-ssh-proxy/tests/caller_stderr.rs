@@ -215,7 +215,7 @@ mod win_calls {
     pub fn protect(plain: &[u8]) -> Vec<u8> {
         let input = CRYPT_INTEGER_BLOB {
             cbData: plain.len() as u32,
-            pbData: plain.as_ptr() as *mut u8,
+            pbData: plain.as_ptr().cast_mut(),
         };
         let mut out = CRYPT_INTEGER_BLOB {
             cbData: 0,

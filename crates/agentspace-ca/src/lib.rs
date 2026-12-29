@@ -41,7 +41,7 @@ mod keys;
 mod place;
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "The one module that calls Windows")]
 #[path = "win.rs"]
 mod platform;
 
@@ -590,7 +590,10 @@ fn check(
 }
 
 /// A UTC date, `YYYY-MM-DD`: the local date where the platform has none of its own.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(
+    all(windows, not(test)),
+    expect(dead_code, reason = "Windows gives the local date itself")
+)]
 pub(crate) fn utc_date(now: std::time::SystemTime) -> String {
     let seconds = now
         .duration_since(std::time::UNIX_EPOCH)

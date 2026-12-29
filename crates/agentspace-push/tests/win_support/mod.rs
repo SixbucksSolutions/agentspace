@@ -12,8 +12,14 @@
 //!
 //! **A test MUST NOT print a captured environment's values, nor the token.** Every helper here
 //! reports a mismatch by name or count.
-#![allow(dead_code)]
-#![allow(unsafe_code)]
+#![expect(
+    dead_code,
+    reason = "Each of the tests from the spec takes this whole file, and none makes use of every stand-in in it"
+)]
+#![expect(
+    unsafe_code,
+    reason = "It writes the credential with DPAPI and reads when a process began, and Windows has no safe call for either"
+)]
 
 use std::ffi::OsString;
 use std::fs;
@@ -835,7 +841,7 @@ pub fn utf16le_with_mark(text: &str) -> Vec<u8> {
 pub fn try_protect(plain: &[u8]) -> Option<Vec<u8>> {
     let input = CRYPT_INTEGER_BLOB {
         cbData: plain.len() as u32,
-        pbData: plain.as_ptr() as *mut u8,
+        pbData: plain.as_ptr().cast_mut(),
     };
     let mut out = CRYPT_INTEGER_BLOB {
         cbData: 0,
@@ -857,7 +863,7 @@ pub fn try_protect(plain: &[u8]) -> Option<Vec<u8>> {
             return None;
         }
         let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-        LocalFree(out.pbData as *mut core::ffi::c_void);
+        LocalFree(out.pbData.cast());
         Some(bytes)
     }
 }

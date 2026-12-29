@@ -56,11 +56,7 @@ fn corpus() -> Vec<Vec<&'static str>> {
 fn the_exit_code_is_zero_or_one_and_nothing_else() {
     for args in corpus() {
         let r = run(&args);
-        assert!(
-            matches!(r.code, Some(0) | Some(1)),
-            "{args:?}: {:?}",
-            r.code
-        );
+        assert!(matches!(r.code, Some(0 | 1)), "{args:?}: {:?}", r.code);
     }
 }
 

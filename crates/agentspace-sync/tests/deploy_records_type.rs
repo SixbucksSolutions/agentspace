@@ -265,17 +265,17 @@ fn recording_the_type_waits_for_the_registry_lock() {
         let home = rig.home.clone();
         let (ready, held) = std::sync::mpsc::channel();
         let holder = std::thread::spawn(move || {
-            let lock = match agentspace_hosts::lock(&home) {
-                Ok(lock) => lock,
-                Err(_) => panic!("The throwaway registry lock could not be taken"),
+            let Ok(lock) = agentspace_hosts::lock(&home) else {
+                panic!("The throwaway registry lock could not be taken");
             };
             let _ = ready.send(());
             std::thread::sleep(Duration::from_millis(1500));
             drop(lock);
         });
-        if held.recv().is_err() {
-            panic!("The holder of the registry lock never took it");
-        }
+        assert!(
+            held.recv().is_ok(),
+            "The holder of the registry lock never took it"
+        );
         let start = Instant::now();
         let say = rig.say();
         let done = rig.do_deploy_sized(&say, PROJECT, Some(AFTER));
@@ -712,9 +712,8 @@ fn held_message(project: &str) -> String {
 /// once, with no AWS call, no other lock, no file written and no line in `provision.log`.
 fn refused_while_held(rig: &Rig, project: &str, instance_type: Option<&str>) {
     let before = rig.hosts_bytes();
-    let held = match agentspace_hosts::try_run_lock(&rig.home, project) {
-        Ok(Some(lock)) => lock,
-        _ => panic!("The throwaway run lock could not be taken"),
+    let Ok(Some(held)) = agentspace_hosts::try_run_lock(&rig.home, project) else {
+        panic!("The throwaway run lock could not be taken");
     };
     let entries_before = rig.operator_entries();
     let say = rig.say();

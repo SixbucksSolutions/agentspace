@@ -5,7 +5,10 @@
 //! is refused with Windows error 5. The store takes that for the file in use and waits it out,
 //! every 20 milliseconds for up to 10 seconds, as it does a file held without sharing delete.
 #![cfg(windows)]
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "Only a call of Windows marks an open file for deletion and leaves it there"
+)]
 
 mod common;
 mod disk_support;

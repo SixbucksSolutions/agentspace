@@ -5,7 +5,10 @@
 //! the operator's `ca`, run in process through `agentspace_ca::ca` with a context that names only
 //! the throwaway home (architect, 2026-11-20, for E0.06-T06-S01).
 #![cfg(windows)]
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "Every Windows test of the driver has this file in it, for the few helpers that it names"
+)]
 
 #[path = "../../../agentspace-cli/tests/common/name_in.rs"]
 mod name_in;

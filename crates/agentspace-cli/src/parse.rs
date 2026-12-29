@@ -54,6 +54,10 @@ impl<'a> Arg<'a> {
         self.units.starts_with(&[MINUS, MINUS])
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "A unit is narrowed only once it is known to be below 128"
+    )]
     fn eq_ignore_case(&self, text: &str) -> bool {
         self.units.len() == text.len()
             && self
@@ -137,6 +141,10 @@ struct FlagArg {
 
 /// Reads an argument as a flag of the subcommand: `--` and the flag's name in ASCII letters, in any
 /// case, then optionally `=` and a value. Anything else is not a flag of it.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "A name with a unit of 128 or more is refused, and is so before the name is read"
+)]
 fn as_flag(arg: &Arg<'_>, sub: Sub) -> Option<FlagArg> {
     if !arg.starts_with_double_dash() {
         return None;

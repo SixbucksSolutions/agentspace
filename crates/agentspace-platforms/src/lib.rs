@@ -346,13 +346,13 @@ fn push_script(zone: &str) -> String {
     );
     // The last guard: only a zone that passes the zone check is ever put on the host's command
     // line (operator.md, The time zone), whoever calls this.
-    if !agentspace_zone::is_valid_zone(zone) {
-        cmd.push_str(" exit 0");
-    } else {
+    if agentspace_zone::is_valid_zone(zone) {
         cmd.push_str(&format!(
             " if timeout -k 1 5 sudo -n timedatectl set-timezone {zone} </dev/null >/dev/null 2>&1; \
              then echo zone {zone}; else echo zone-failed; fi; exit 0"
         ));
+    } else {
+        cmd.push_str(" exit 0");
     }
     cmd
 }

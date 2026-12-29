@@ -23,7 +23,7 @@ pub enum OpenFailure {
 
 #[cfg(windows)]
 mod imp {
-    use super::*;
+    use super::{File, OpenFailure, OpenOptions, Path, io};
     use std::os::windows::fs::OpenOptionsExt;
 
     /// ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION: another process holds the file.
@@ -60,7 +60,7 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use super::*;
+    use super::{File, OpenFailure, OpenOptions, Path, io};
     use std::fs::TryLockError;
 
     /// Opens a lock file for reading and writing and takes an advisory lock on it, let go when the

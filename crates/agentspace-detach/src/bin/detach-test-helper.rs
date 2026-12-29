@@ -55,7 +55,10 @@ fn main() {
 
 /// The `ctrlc` mode's one Windows call pair, the helper's only unsafe code.
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "The console is told of Ctrl+C by calls that Rust has no safe form of"
+)]
 mod console {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};

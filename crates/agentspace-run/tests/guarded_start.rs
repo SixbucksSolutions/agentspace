@@ -15,7 +15,10 @@
 //! and waits for OK. The start runs on a thread of its own, and the test fails when it has not
 //! answered within [`BOUND`]; the process then ends, and the waiting thread with it.
 #![cfg(windows)]
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "The case is about Windows' error mode, which only an unsafe call reads and sets"
+)]
 
 use std::path::Path;
 use std::process::{Command, Stdio};

@@ -14,10 +14,10 @@ fn the_extractor_finds_every_level_in_the_doc() {
     // Proves the extractor can find something before any test trusts it (Terry's global rule).
     let blocks = help_blocks();
     let mut found: Vec<&str> = blocks.keys().map(String::as_str).collect();
-    found.sort();
+    found.sort_unstable();
     let mut want: Vec<&str> = COMMANDS.to_vec();
     want.push("top");
-    want.sort();
+    want.sort_unstable();
     assert_eq!(found, want, "one help block per level of docs/operator.md");
     for (level, text) in blocks {
         assert!(
@@ -96,7 +96,7 @@ fn each_help_text_is_the_doc_text_with_a_line_feed_after_every_line() {
         assert_eq!(r.code, Some(0));
         let out = r.out();
         assert!(
-            out.ends_with("\n"),
+            out.ends_with('\n'),
             "{level}: the last line ends in a line feed"
         );
         assert!(

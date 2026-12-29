@@ -373,11 +373,10 @@ fn same_for(actual: impl AsRef<str>, expected: impl AsRef<str>, what: impl std::
         what => format!("{what} "),
     };
     let (shown, wanted) = (masked(actual), masked(expected));
-    if shown == wanted {
-        panic!(
-            "{what}The two texts differ only in what is hidden: a name or a path of this machine's."
-        );
-    }
+    assert!(
+        shown != wanted,
+        "{what}The two texts differ only in what is hidden: a name or a path of this machine's."
+    );
     panic!("{what}The text is not the one expected.\n  Actual:   {shown}\n  Expected: {wanted}");
 }
 

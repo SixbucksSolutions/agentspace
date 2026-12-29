@@ -196,9 +196,7 @@ impl Driver for Fake {
             ctx.ssh_dir.file_name()
         ));
         (self.on_check)();
-        if self.check_panics {
-            panic!("check_pending panics");
-        }
+        assert!(!self.check_panics, "check_pending panics");
         (self.on_pending)()
     }
     fn check_sign_in(

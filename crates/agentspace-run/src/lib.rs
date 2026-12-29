@@ -107,7 +107,7 @@
 /// The only module with `unsafe` code: the error mode every start runs under (#0191), and
 /// execution-speed throttling turned off (D161 P1).
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "Windows has no safe call for either")]
 mod win;
 
 mod session;
@@ -189,6 +189,7 @@ impl Runner {
     /// **By default that stderr is withheld**, as the ProxyCommand's caller mode requires (What a
     /// caller sees). The operator's program MUST opt in for a person's command, and the
     /// ProxyCommand MUST NOT.
+    #[must_use]
     pub fn passing_ignored_stderr(mut self) -> Self {
         self.pass_ignored_stderr = true;
         self
@@ -585,7 +586,7 @@ impl Throttling {
 
     /// Whether execution-speed throttling is off under the process's own control:
     /// [`Throttling::EXECUTION_SPEED`] set in the control mask and clear in the state mask.
-    pub fn execution_speed_off(&self) -> bool {
+    pub fn execution_speed_off(self) -> bool {
         self.control_mask & Self::EXECUTION_SPEED != 0
             && self.state_mask & Self::EXECUTION_SPEED == 0
     }

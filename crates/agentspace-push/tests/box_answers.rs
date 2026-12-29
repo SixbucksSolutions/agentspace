@@ -675,7 +675,7 @@ fn the_stamp_file_alone_is_written_and_no_temporary_file_is_left() {
     assert_eq!(
         {
             let mut n = names.clone();
-            n.sort();
+            n.sort_unstable();
             n
         },
         vec![

@@ -7,7 +7,7 @@
 
 use std::sync::LazyLock;
 
-pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
+pub(crate) const TOP: &str = r"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -103,7 +103,7 @@ or a Tailscale secret on the command line is refused, by every command.
 Exit codes:
   0  Success
   1  Failure or usage error; the message on stderr says which
-"##;
+";
 
 /// `deploy`'s help. A new host is made in the current region, which is
 /// [`DEFAULT_REGION`](agentspace_operator_api::DEFAULT_REGION) unless `region -Set` chose another
@@ -112,19 +112,19 @@ Exit codes:
 pub(crate) static DEPLOY: LazyLock<String> = LazyLock::new(|| {
     let default = agentspace_operator_api::DEFAULT_REGION;
     [
-        r##"Usage: agentspace-operator deploy -Host <project> [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]
+        r"Usage: agentspace-operator deploy -Host <project> [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]
 
 Creates or updates a host's CloudFormation stack in the host's region from its
 template, records the host's instance type in ~/.agentspace/hosts.json, then
 runs sync. It deploys the stack of -Host's project's host: when there is
-none, it creates it in the current region (region shows it; "##,
+none, it creates it in the current region (region shows it; ",
         default,
-        r##" unless
+        r" unless
 region -Set chose another), in the zone with the fewest agentspace hosts that
 offers the platform's whole size ladder, with that region's network's subnet
-and VPC, or, with no network listed for "##,
+and VPC, or, with no network listed for ",
         default,
-        r##", the SubnetId and VpcId in
+        r", the SubnetId and VpcId in
 ~/.agentspace/stack-parameters.json, whose InstanceType is ignored, your
 ~/.ssh/id_ed25519.pub and the SSH CA's public key; when there is one, it
 keeps every parameter but -InstanceType's as it was.
@@ -144,12 +144,12 @@ Never change the template's ImageId on a live stack: it replaces the instance
 and its disk.
 
 Exit codes: 0 success, 1 failure.
-"##,
+",
     ]
     .concat()
 });
 
-pub(crate) const UP: &str = r##"Usage: agentspace-operator up -Host <project> [-Platform <os/arch>] [-Alias <alias>] [-Quiet]
+pub(crate) const UP: &str = r"Usage: agentspace-operator up -Host <project> [-Platform <os/arch>] [-Alias <alias>] [-Quiet]
 
 Starts a host if it is stopped, waits until its boot-time patch run has
 finished, and sends the localswim Bot token and the laptop's time zone if
@@ -167,9 +167,9 @@ Writes nothing to stdout, so it is safe inside an SSH ProxyCommand.
 A failed token push warns and still exits 0.
 
 Exit codes: 0 the host is ready, 1 failure.
-"##;
+";
 
-pub(crate) const SYNC: &str = r##"Usage: agentspace-operator sync (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
+pub(crate) const SYNC: &str = r"Usage: agentspace-operator sync (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
 
 Checks the agentspace SSH CA, then installs box/system and the CA's public
 key on a host, waits until the host has finished this boot's patch run,
@@ -183,9 +183,9 @@ Fails before touching a host if the CA is missing, half-made, mismatched or
 readable by anyone else.
 
 Exit codes: 0 success, 1 failure.
-"##;
+";
 
-pub(crate) const BOOTSTRAP: &str = r##"Usage: agentspace-operator bootstrap -Host <project> [-Platform <os/arch>] [-Quiet]
+pub(crate) const BOOTSTRAP: &str = r"Usage: agentspace-operator bootstrap -Host <project> [-Platform <os/arch>] [-Quiet]
 
 Runs the agent toolchain's bootstrap on a host as its login user: gh, Node
 through fnm, Claude Code, Codex, uv, build-essential, and Rust through
@@ -193,9 +193,9 @@ rustup. Starts the host first if it is stopped. Safe to run again. It needs
 -Host; -Platform picks the host's platform (default: linux/arm64).
 
 Exit codes: 0 success, 1 failure.
-"##;
+";
 
-pub(crate) const PROVISION: &str = r##"Usage: agentspace-operator provision -Host <project> [-Platform <os/arch>] [-Quiet]
+pub(crate) const PROVISION: &str = r"Usage: agentspace-operator provision -Host <project> [-Platform <os/arch>] [-Quiet]
 
 Makes a project's host, or makes it again: deploys its stack, starts it and
 waits, runs sync and bootstrap, records it ready in ~/.agentspace/hosts.json,
@@ -210,9 +210,9 @@ Lease commands start a run on their own when a lease needs a host; you can
 also run it yourself.
 
 Exit codes: 0 the host is ready, 1 failure.
-"##;
+";
 
-pub(crate) const CA: &str = r##"Usage: agentspace-operator ca [-Quiet]
+pub(crate) const CA: &str = r#"Usage: agentspace-operator ca [-Quiet]
 
 Creates the agentspace SSH CA (ed25519, no passphrase) in
 %USERPROFILE%\.agentspace\ca the first time, locked to the current user.
@@ -223,9 +223,9 @@ A half-made, mismatched or loosened CA fails with what is wrong. ca never
 repairs or overwrites a CA. Run it without "Run as administrator".
 
 Exit codes: 0 the CA exists and is sound, 1 failure.
-"##;
+"#;
 
-pub(crate) const DOWN: &str = r##"Usage: agentspace-operator down (-Host <project> [-Unleased] | -All) [-Platform <os/arch>] [-Quiet]
+pub(crate) const DOWN: &str = r"Usage: agentspace-operator down (-Host <project> [-Unleased] | -All) [-Platform <os/arch>] [-Quiet]
 
 Stops a host, or with -All every host. Does not wait for it to stop. Open
 sessions on it end. A connection starts it again only while a lease of its
@@ -239,9 +239,9 @@ holds the host; otherwise it stops nothing, exits 0 and says why on stderr,
 release asks for this stop.
 
 Exit codes: 0 the stop was requested, or none was needed; 1 failure.
-"##;
+";
 
-pub(crate) const STATUS: &str = r##"Usage: agentspace-operator status (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
+pub(crate) const STATUS: &str = r"Usage: agentspace-operator status (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
 
 Shows a host's instance ID, state, type, root disk size and volume, and
 whether Session Manager can reach it; with -All, each host's, after lines
@@ -258,9 +258,9 @@ sign in there, and again after an hour. Sign in under a live lease of the
 project on that platform, created first, or the guard stops the host.
 
 Exit codes: 0 success, 1 failure.
-"##;
+";
 
-pub(crate) const GROW: &str = r##"Usage: agentspace-operator grow -Host <project> [-Platform <os/arch>] [-GiB <n>] [-Quiet]
+pub(crate) const GROW: &str = r"Usage: agentspace-operator grow -Host <project> [-Platform <os/arch>] [-GiB <n>] [-Quiet]
 
 Grows a host's root volume by -GiB, a whole number of 1 or more (default 2),
 and, if the host is running, its filesystem online; a stopped host grows its
@@ -269,9 +269,9 @@ changes of one in 24 hours, each once the one before has completed. It needs
 -Host; -Platform picks the host's platform (default: linux/arm64).
 
 Exit codes: 0 success, 1 failure.
-"##;
+";
 
-pub(crate) const GUARD: &str = r##"Usage: agentspace-operator guard [-Quiet]
+pub(crate) const GUARD: &str = r"Usage: agentspace-operator guard [-Quiet]
 
 Stops every running host that no live lease explains, once 15 minutes have
 passed since the later of its start and its project's last lease end, and
@@ -284,9 +284,9 @@ The keeper runs it every 5 minutes; you can also run it yourself. A guard
 that finds another one running exits at once.
 
 Exit codes: 0 success, or another guard is running; 1 failure.
-"##;
+";
 
-pub(crate) const RETIRE: &str = r##"Usage: agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm <host name> [-Quiet]
+pub(crate) const RETIRE: &str = r"Usage: agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm <host name> [-Quiet]
 
 Destroys a host for good: deletes its CloudFormation stack in the host's
 region, which deletes the host's instance and its root volume, waits for the
@@ -308,9 +308,9 @@ disks cannot be read; disk -Remove removes one. A host with no record has
 nothing to retire. Run it again to finish a retire that stopped part way.
 
 Exit codes: 0 retired, or nothing to retire; 1 failure.
-"##;
+";
 
-pub(crate) const GITHUB_TOKEN: &str = r##"Usage: agentspace-operator github-token -Project <project> [-Remove] [-Quiet]
+pub(crate) const GITHUB_TOKEN: &str = r#"Usage: agentspace-operator github-token -Project <project> [-Remove] [-Quiet]
 
 Stores the GitHub token of a project's hosts on this laptop, in
 %USERPROFILE%\.agentspace\github\<project>.json, encrypted with DPAPI for this
@@ -330,9 +330,9 @@ Refuses a token that does not start with github_pat_, and a token given on
 the command line, by every command. The token is never printed.
 
 Exit codes: 0 stored or removed, or nothing to remove; 1 failure.
-"##;
+"#;
 
-pub(crate) const REGION: &str = r##"Usage: agentspace-operator region [-Set <region>] [-Quiet]
+pub(crate) const REGION: &str = r"Usage: agentspace-operator region [-Set <region>] [-Quiet]
 
 Shows the current region, the one a new host's stack is made in, and each
 region that has a network in %USERPROFILE%\.agentspace\regions.json, by its
@@ -348,9 +348,9 @@ when it is retired and made again. No VPC or subnet ID is ever printed.
 Makes no AWS call and changes no host.
 
 Exit codes: 0 success; 1 failure.
-"##;
+";
 
-pub(crate) const NETWORK: &str = r##"Usage: agentspace-operator network -Region <region> [-Quiet]
+pub(crate) const NETWORK: &str = r"Usage: agentspace-operator network -Region <region> [-Quiet]
 
 Makes agentspace's network in a region that has none: deploys the
 CloudFormation stack agentspace-network in <region>, with one VPC, an
@@ -368,9 +368,9 @@ regions.json, and before the deploy a region with no available zone or with
 more than six. No VPC or subnet ID is ever printed.
 
 Exit codes: 0 success; 1 failure.
-"##;
+";
 
-pub(crate) const SHARED: &str = r##"Usage: agentspace-operator shared -Region <region> [-Quiet]
+pub(crate) const SHARED: &str = r"Usage: agentspace-operator shared -Region <region> [-Quiet]
 
 Makes what every new host of <region> shares, or brings it up to date: the
 CloudFormation stack agentspace-shared, with an IAM role and an instance
@@ -388,9 +388,9 @@ agentspace-shared a new host gets a role and a security group of its own.
 No VPC, security group or role is ever named in its own lines.
 
 Exit codes: 0 success; 1 failure.
-"##;
+";
 
-pub(crate) const DISK: &str = r##"Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
+pub(crate) const DISK: &str = r"Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
 
 Lists, adds, grows, renames or removes the disks a project adds to its host,
 up to four. Each is an EBS volume of its own, encrypted, gp3, and stays when
@@ -442,9 +442,9 @@ disk that holds anything is never formatted. retire refuses a host that still
 has a disk.
 
 Exit codes: 0 success, or no disk to remove; 1 failure.
-"##;
+";
 
-pub(crate) const DESKTOP: &str = r##"Usage: agentspace-operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
+pub(crate) const DESKTOP: &str = r"Usage: agentspace-operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
 
 Opens the desktop of a project's Windows GPU host in Amazon DCV's viewer on
 this laptop: over Tailscale when the host has joined it, and through an ssh
@@ -470,9 +470,9 @@ of life, so the host does not stop for idleness. Closing the viewer ends it
 and changes nothing on the desktop.
 
 Exit codes: 0 the viewer was closed; 1 failure, or the connection was lost.
-"##;
+";
 
-pub(crate) const TAILSCALE_CLIENT: &str = r##"Usage: agentspace-operator tailscale-client [-Remove] [-Quiet]
+pub(crate) const TAILSCALE_CLIENT: &str = r"Usage: agentspace-operator tailscale-client [-Remove] [-Quiet]
 
 Stores the secret of a Tailscale OAuth client on this laptop, in
 %USERPROFILE%\.agentspace\tailscale-client.json, encrypted with DPAPI for this
@@ -491,9 +491,9 @@ given on the command line, by every command. The secret is never printed, and
 Tailscale is not asked whether it is good.
 
 Exit codes: 0 stored or removed, or nothing to remove; 1 failure.
-"##;
+";
 
-pub(crate) const AWS_ROLES: &str = r##"Usage: agentspace-operator aws-roles [-Check | [-Remove] [-Confirm agentspace-stacks]] [-Quiet]
+pub(crate) const AWS_ROLES: &str = r"Usage: agentspace-operator aws-roles [-Check | [-Remove] [-Confirm agentspace-stacks]] [-Quiet]
 
 Makes the two AWS roles agentspace works through, agentspace-run-command and
 agentspace-stacks, and a profile of the same name for each in your AWS
@@ -516,4 +516,4 @@ it changes nothing.
 
 Exit codes: 0 success, or nothing to change; 1 failure, no yes, or -Check
 found something that differs.
-"##;
+";

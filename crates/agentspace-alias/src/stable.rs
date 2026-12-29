@@ -439,7 +439,7 @@ mod tests {
     use super::*;
     use crate::{host_owner_mark, owner_mark};
 
-    fn lease<'a>(id: &'a str, expires_at: i64, created_at: i64) -> StableLease<'a> {
+    fn lease(id: &str, expires_at: i64, created_at: i64) -> StableLease<'_> {
         StableLease {
             id,
             project: "p",

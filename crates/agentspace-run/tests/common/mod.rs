@@ -2,7 +2,10 @@
 //!
 //! Every call into `agentspace-run` beyond the pinned `agentspace-operator-api` is in the
 //! "Adapters" section below, so the dev lead can adapt the tests without touching an assertion.
-#![allow(dead_code)]
+#![expect(
+    dead_code,
+    reason = "Each test program takes this whole file, for its rig and stand-ins, and calls only some of them"
+)]
 
 use agentspace_operator_api::{Aws, Context, Failure, Remote};
 use std::collections::HashMap;

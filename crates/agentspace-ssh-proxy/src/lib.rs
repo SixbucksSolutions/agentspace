@@ -63,7 +63,10 @@ pub mod host;
 // system `other.rs` stands in, which is NOT THE CONTRACT'S: it exists so that the crate builds and
 // its portable logic is tested on Linux.
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "Windows has no safe call for the standard output handle, the console's mode or the process's own PATH"
+)]
 #[path = "win.rs"]
 mod platform;
 #[cfg(not(windows))]
@@ -269,7 +272,6 @@ fn report(say: &Printer, failure: &Failure) {
 ///
 /// The push is unforced whether or not the host was started: its stamp alone decides whether it
 /// is due (operator.md, The stamp; #0167). Its ssh's stderr goes to `push_stderr`.
-#[allow(clippy::too_many_arguments)]
 fn up(
     ctx: &Context,
     say: &dyn Say,
@@ -303,7 +305,10 @@ fn up(
 /// or `agentspace-host.<project>.<os>-<arch>` off `linux/arm64`, which its deadline's hint names
 /// (operator.md, Starting a host and waiting for it, "At the deadline"; D144 C1): a lease alias
 /// MUST NOT reach it, and under `AGENTSPACE_DIAGNOSTIC` [`report`] prints that hint as it stands.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `up` takes, and the AWS CLI and the two clocks, which a test gives its own of"
+)]
 fn up_over(
     ctx: &Context,
     say: &dyn Say,
@@ -517,7 +522,6 @@ pub fn run(args: &[OsString], env: Env, stderr: Box<dyn Write + Send>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
 
     #[derive(Clone, Default)]
     struct Capture(Arc<Mutex<Vec<u8>>>);

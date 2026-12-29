@@ -1492,7 +1492,7 @@ mod tests {
         assert!(latest_families_on("").is_empty());
         // Every type a platform's column holds is in one of that platform's families, and in none
         // of another architecture's.
-        for (platform, column) in COLUMNS.iter() {
+        for (platform, column) in &COLUMNS {
             for instance_type in column.iter().flatten() {
                 assert!(
                     is_latest_family_on(platform, family(instance_type)),

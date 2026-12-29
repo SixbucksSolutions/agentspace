@@ -1,7 +1,10 @@
 //! Helpers for the on-disk tests: throwaway folders, a child process that holds a file open, and a
 //! guard that restores an access rule. Windows only; every file lives under the temp folder.
 #![cfg(windows)]
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "One test needs a child that holds a file, the next a rule put back, and none needs all"
+)]
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};

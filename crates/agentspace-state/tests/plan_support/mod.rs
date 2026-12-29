@@ -1,7 +1,10 @@
 //! Fixtures for the plan-record and sized_for tests (docs/state.md, What a plan lease adds;
 //! docs/lease-api.md, Fields). Fixtures only ever name made-up values. The records are built in
 //! the order docs/state.md writes them: `sized_for` right after `size`, `plan` last.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "The tests of a plan's record and of `sized_for` share these, and each uses its own half"
+)]
 
 use crate::common::{pending, ready, released_from_ready, unsatisfiable, with};
 use serde_json::{Map, Value, json};

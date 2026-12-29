@@ -209,7 +209,10 @@ fn hex(bytes: &[u8]) -> String {
 
 /// Windows' data protection, as localswim protects a token: `CryptProtectData`, user scope (no
 /// machine flag), with the entropy given or none. The only module of this file that calls Windows.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "A token as localswim keeps it is made by Windows' own data protection alone"
+)]
 mod dpapi {
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::Foundation::LocalFree;
@@ -238,7 +241,7 @@ mod dpapi {
             CryptProtectData(
                 &input,
                 null(),
-                entropy_blob.as_ref().map_or(null(), |b| b as *const _),
+                entropy_blob.as_ref().map_or(null(), std::ptr::from_ref),
                 null(),
                 null(),
                 CRYPTPROTECT_UI_FORBIDDEN,
@@ -4877,7 +4880,7 @@ fn a_board_leases_record_keeps_its_plan_and_where_it_came_from_and_no_output_pri
         "plan_source holds the three members and no more, in this order"
     );
     assert!(
-        tail[end + 1..].starts_with("}"),
+        tail[end + 1..].starts_with('}'),
         "plan_source is the last member of its record"
     );
     // The commands that keep it.

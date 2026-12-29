@@ -21,6 +21,10 @@
 //!   most, so that nothing outlives a test that was killed.
 
 #![forbid(unsafe_code)]
+#![expect(
+    clippy::exit,
+    reason = "It is a program of the tests, and its watching thread has to end the whole of it"
+)]
 
 use std::io::Read;
 use std::path::{Path, PathBuf};

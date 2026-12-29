@@ -223,7 +223,7 @@ mod tests {
             b"null",
             b"[]",
             b"\"i-0123456789abcdef0\"",
-            br#"{}"#,
+            br"{}",
             br#"{"version":0}"#,
             br#"{"instance_id":"i-0123456789abcdef0"}"#,
             br#"{"version":1,"instance_id":"i-0123456789abcdef0"}"#,

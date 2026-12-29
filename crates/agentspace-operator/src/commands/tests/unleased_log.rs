@@ -6,7 +6,7 @@
 //! Each plant `ul1` to `ul12` (conformance/operator/plants/README.md) fails the tests its row names.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use super::*;

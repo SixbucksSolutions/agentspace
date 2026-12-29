@@ -46,9 +46,8 @@ fn a_ca_that_fails_its_check_ends_a_hosts_sync_before_anything_is_touched() {
     rig.run(|rig| {
         let say = rig.say();
         let f = rig.failure(rig.do_sync_target(&say, PROJECT), "sync -Host");
-        let want = match agentspace_ca::check_for_sync(&rig.ctx(), &ca_env()) {
-            Err(w) => w,
-            Ok(_) => panic!("The CA check passed, so this case is not a CA failure"),
+        let Err(want) = agentspace_ca::check_for_sync(&rig.ctx(), &ca_env()) else {
+            panic!("The CA check passed, so this case is not a CA failure");
         };
         rig.same("The failure message", &f.message, &want.message);
         rig.check(

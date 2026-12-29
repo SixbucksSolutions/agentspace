@@ -297,7 +297,7 @@ fn build(
     check_unencrypted(&on_disk).map_err(|_| ISSUE_FAILED)?;
 
     let public_bytes = with_line_ending(&key.public_line);
-    write_new(made, PUB_FILE, &public_bytes).map_err(|_| ISSUE_FAILED)?;
+    write_new(made, PUB_FILE, &public_bytes).map_err(|()| ISSUE_FAILED)?;
 
     let issue_unix = now_unix().ok_or(ISSUE_FAILED)?;
     let line = sign_certificate(
@@ -309,7 +309,7 @@ fn build(
         ttl_seconds,
     )
     .map_err(|_| ISSUE_FAILED)?;
-    write_new(made, CERT_FILE, &with_line_ending(&line)).map_err(|_| ISSUE_FAILED)?;
+    write_new(made, CERT_FILE, &with_line_ending(&line)).map_err(|()| ISSUE_FAILED)?;
     issue_unix
         .checked_add(i64::from(ttl_seconds))
         .ok_or(ISSUE_FAILED)

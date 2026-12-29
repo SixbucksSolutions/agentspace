@@ -6,6 +6,12 @@
 //! holds open, and every handle it opens is an `OwnedHandle`, closed when dropped. Nothing it reads
 //! (a command line, an image path, a user) leaves it but to `walk`, which keeps it in memory.
 
+#![warn(unused_results)]
+#![expect(
+    unsafe_code,
+    reason = "The one module that calls Windows, each call with what makes it sound"
+)]
+
 use crate::walk::{Access, ERROR_INVALID_PARAMETER, Entry, Look, ProcessTable};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::time::Duration;
@@ -162,6 +168,10 @@ fn unicode_string_text(buf: &[u64]) -> Option<String> {
     if at % 2 != 0 || len % 2 != 0 || at.checked_add(len)? > bytes {
         return None;
     }
+    #[expect(
+        clippy::cast_ptr_alignment,
+        reason = "`at` is even, and `buf` starts at a multiple of 8"
+    )]
     // SAFETY: the `len` bytes at offset `at` lie inside `buf`, as checked just above, and `at` is
     // even in a buffer aligned to 8 bytes, so they are `len / 2` aligned UTF-16 units. They are
     // read through `buf`'s own pointer, never through the one Windows wrote.

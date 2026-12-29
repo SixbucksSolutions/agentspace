@@ -85,14 +85,26 @@
 
 #![deny(unsafe_code)]
 // Off Windows only `NoDetach` is built, and the checks and the command line go unused.
-#![cfg_attr(not(windows), allow(dead_code))]
+#![cfg_attr(
+    not(windows),
+    expect(
+        dead_code,
+        reason = "The checks and the command line serve the Windows start alone"
+    )
+)]
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "Windows Management Instrumentation is reached through COM, whose calls are all unsafe"
+)]
 pub mod wmi;
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "The logon environment comes as a raw block of memory that Windows owns"
+)]
 mod logon;
 
 use std::ffi::{OsStr, OsString};

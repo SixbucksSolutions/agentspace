@@ -19,11 +19,16 @@
 mod limited;
 #[path = "tailscale_step/provision.rs"]
 mod provision;
-// What only the library itself calls is unused here.
-#[allow(dead_code)]
+#[expect(
+    dead_code,
+    reason = "What only the library itself calls is unused here"
+)]
 #[path = "../src/tailscale.rs"]
 mod tailscale;
-#[allow(dead_code)]
+#[expect(
+    dead_code,
+    reason = "The library alone gives a request its whole time, and a test gives one its own"
+)]
 #[path = "../src/tailscale_key.rs"]
 mod tailscale_key;
 

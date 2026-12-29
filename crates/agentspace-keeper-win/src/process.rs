@@ -3,7 +3,13 @@
 //!
 //! It is portable, so its rules are tested with a fake on every platform; `sys` gives it Windows.
 
-#![cfg_attr(not(windows), allow(dead_code))]
+#![cfg_attr(
+    not(windows),
+    expect(
+        dead_code,
+        reason = "Only `sys` calls it, and that module is built for Windows alone"
+    )
+)]
 
 use crate::time::filetime_text;
 use agentspace_keeper_api::{HolderRecord, Matcher, ProcessInfo, Query, Stopped};

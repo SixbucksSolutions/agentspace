@@ -142,7 +142,10 @@ use agentspace_operator_api::Mode;
 ///
 /// `region` is the host's region, its record's (`agentspace_hosts::Host::region`), which every AWS
 /// call of the step names (D183 R2).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "A test stands in for five of them, and the other three name one host. No struct holds either set"
+)]
 pub fn start_and_wait(
     aws: &dyn Aws,
     region: &str,
@@ -180,7 +183,10 @@ pub fn start_and_wait(
 /// (operator.md, Starting a host and waiting for it, "At the deadline"; D144 C1). It is never the
 /// lease alias a connection was made through. `gate` is asked before each start, as in
 /// [`start_and_wait`].
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `start_and_wait` takes, in its order, and the platform whose patch check is asked"
+)]
 pub fn start_and_wait_on(
     aws: &dyn Aws,
     region: &str,
@@ -208,7 +214,10 @@ pub fn start_and_wait_on(
 ///
 /// **A caller MUST pass one only when it is nested** (`AGENTSPACE_NESTED`), since only then was the
 /// value given by the command that made the wait.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "What `start_and_wait_on` takes, in its order, and the instance that needs no wait"
+)]
 pub fn start_and_wait_known_ready_on(
     aws: &dyn Aws,
     region: &str,

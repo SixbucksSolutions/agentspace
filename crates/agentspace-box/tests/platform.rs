@@ -19,7 +19,7 @@ use common::*;
 
 use agentspace_box::AlwaysStart;
 use agentspace_operator_api::{
-    CallerFailure, Failure as SeamFailure, HostPlatform, HostSetup, PatchMessages, SyncPlan,
+    Failure as SeamFailure, HostPlatform, HostSetup, PatchMessages, SyncPlan,
 };
 use agentspace_platforms::{LINUX_AMD64, LINUX_ARM64};
 

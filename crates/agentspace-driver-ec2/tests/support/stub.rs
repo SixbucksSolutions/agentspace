@@ -62,9 +62,8 @@ fn main() {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let child = match command.spawn() {
-            Ok(c) => c,
-            Err(_) => exit(4),
+        let Ok(child) = command.spawn() else {
+            exit(4);
         };
         if let Some(path) = env::var_os("ASDRV_STUB_PIDS")
             && !append(&PathBuf::from(path), &format!("{}\n", child.id()))

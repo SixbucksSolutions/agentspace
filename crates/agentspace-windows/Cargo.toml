@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The windows/amd64 platform seam: its rows of the seam the operator and sync take a host's steps from (docs/operator.md, The platform seam, Windows hosts; D95 to D97, D101)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_windows"
 path = "src/lib.rs"

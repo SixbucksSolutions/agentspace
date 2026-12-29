@@ -5,6 +5,9 @@ edition.workspace = true
 description = "The laptop's time zone as an IANA name, the zone check, and the laptop's clock time at an instant (docs/operator.md, The time zone, status and guard; D42)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "agentspace_zone"
 path = "src/lib.rs"

@@ -1,6 +1,10 @@
 //! The launch files on the disk (docs/state.md, A holder's launch files): the claim, made in
 //! create-new mode, and a whole read of the request or the result.
 
+// The options that open a launch file give themselves again, and a whole read's length is that of the
+// bytes.
+#![warn(unused_results)]
+
 use agentspace_keeper_files::{Claim, serialize_claim};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -20,11 +24,11 @@ const SHARE_ALL: u32 = 0x7;
 /// written once the file is made is still won, since the file's existence is the claim.
 pub(crate) fn create_claim(path: &Path, claim: Claim) -> io::Result<()> {
     let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
+    let _ = options.write(true).create_new(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.share_mode(SHARE_READ);
+        let _ = options.share_mode(SHARE_READ);
     }
     let mut file = options.open(path)?;
     let _ = file.write_all(&serialize_claim(claim));
@@ -35,15 +39,15 @@ pub(crate) fn create_claim(path: &Path, claim: Claim) -> io::Result<()> {
 /// rename or the pass's removal.
 pub(crate) fn read_whole(path: &Path) -> io::Result<Vec<u8>> {
     let mut options = OpenOptions::new();
-    options.read(true);
+    let _ = options.read(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.share_mode(SHARE_ALL);
+        let _ = options.share_mode(SHARE_ALL);
     }
     let mut file: File = options.open(path)?;
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
+    let _ = file.read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 

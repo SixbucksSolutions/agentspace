@@ -9,6 +9,8 @@
 //! file, the error log, and only when it fails.
 
 #![forbid(unsafe_code)]
+// The keeper's command gives itself again; no other answer is dropped in this crate.
+#![warn(unused_results)]
 
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
@@ -187,11 +189,11 @@ pub fn run(args: &[OsString], own_exe: io::Result<PathBuf>, env: &Env) -> i32 {
     };
     let keeper = dir.join(name);
     let mut command = Command::new(&keeper);
-    command.args(args);
+    let _ = command.args(args);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(CREATE_NO_WINDOW);
+        let _ = command.creation_flags(CREATE_NO_WINDOW);
     }
     let mut child = match command.spawn() {
         Ok(child) => child,

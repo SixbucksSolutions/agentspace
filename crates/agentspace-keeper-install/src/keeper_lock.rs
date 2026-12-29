@@ -4,6 +4,9 @@
 //! it. It never reads `AGENTSPACE_STATE_DIR` and never matches a command line (FB-27): the caller
 //! passes the folder, which is `%USERPROFILE%\.agentspace`.
 
+// The options that open the lock file give themselves again; nothing else is dropped here.
+#![warn(unused_results)]
+
 use agentspace_keeper_files::KEEPER_LOCK_FILE;
 use std::fs::{File, OpenOptions};
 use std::path::Path;
@@ -32,11 +35,11 @@ const HELD_ERRORS: [i32; 2] = [32, 33];
 /// creating it.
 fn open_as_a_keeper(path: &Path) -> std::io::Result<File> {
     let mut options = OpenOptions::new();
-    options.read(true).write(true);
+    let _ = options.read(true).write(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.share_mode(FILE_SHARE_READ);
+        let _ = options.share_mode(FILE_SHARE_READ);
     }
     options.open(path)
 }
@@ -45,11 +48,11 @@ fn open_as_a_keeper(path: &Path) -> std::io::Result<File> {
 /// Opens the lock file as a reader of its PID does: for reading, sharing read and write.
 fn open_to_read_the_pid(path: &Path) -> std::io::Result<File> {
     let mut options = OpenOptions::new();
-    options.read(true);
+    let _ = options.read(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
+        let _ = options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
     }
     options.open(path)
 }

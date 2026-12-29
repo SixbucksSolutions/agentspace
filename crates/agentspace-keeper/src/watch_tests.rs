@@ -345,9 +345,7 @@ impl Locks for W {
 /// The guard's start: it records each try and start, and starts nothing.
 impl GuardStarter for W {
     fn try_lock(&self, _: &Path) -> GuardLockTry {
-        if self.0.guard_panics.get() {
-            panic!("The guard's lock fell over.");
-        }
+        assert!(!self.0.guard_panics.get(), "The guard's lock fell over.");
         self.0.guard_tries.borrow_mut().push(self.0.second());
         let mut locks = self.0.guard_locks.borrow_mut();
         if locks.is_empty() {
@@ -386,9 +384,10 @@ impl GuardStarter for W {
 impl crate::IdleChecks for W {
     fn start(&self, _: &crate::IdleSetup) {
         self.0.order.borrow_mut().push("idle start");
-        if self.0.idle_panics.get() {
-            panic!("The idle check's start fell over.");
-        }
+        assert!(
+            !self.0.idle_panics.get(),
+            "The idle check's start fell over."
+        );
         let mut starts = self.0.idle_starts.borrow_mut();
         let takes = self.0.idle_takes.borrow().get(starts.len()).copied();
         starts.push(self.0.second());
@@ -413,9 +412,7 @@ impl crate::IdleChecks for W {
 impl crate::SignInChecks for W {
     fn start(&self, setup: &crate::IdleSetup) {
         self.0.order.borrow_mut().push("sign-in start");
-        if self.0.sign_in_panics.get() {
-            panic!("The read's start fell over.");
-        }
+        assert!(!self.0.sign_in_panics.get(), "The read's start fell over.");
         if let Some(real) = self.0.sign_in.borrow().as_ref() {
             real.start(setup);
         }
@@ -433,9 +430,7 @@ impl crate::SignInChecks for W {
     }
     fn end(&self) {
         self.0.order.borrow_mut().push("sign-in end");
-        if self.0.sign_in_panics.get() {
-            panic!("The read's end fell over.");
-        }
+        assert!(!self.0.sign_in_panics.get(), "The read's end fell over.");
         if let Some(real) = self.0.sign_in.borrow().as_ref() {
             real.end();
         }

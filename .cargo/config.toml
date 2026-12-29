@@ -1,3 +1,9 @@
 # The alias for the build-output tool, `cargo xtask dist` (D38).
 [alias]
 xtask = "run --package xtask --"
+
+# A compiler's or Clippy's warning stops a build, a test and a check (docs/decisions.md, D250 K4).
+# The one way out is CARGO_BUILD_WARNINGS=allow in the environment: for trying something out, and for a
+# planted build, which MUST have it (docs/conformance.md), since a build that stops shows nothing of a plant.
+[build]
+warnings = "deny"

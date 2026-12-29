@@ -2,7 +2,10 @@
 //! folder is a throwaway one under the temp folder, every child gets a throwaway home, and every
 //! process stopped here is one these tests started, checked by its creation time.
 
-#![allow(dead_code, unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "A process is told from a later one of the same ID by the time that Windows gives for it"
+)]
 
 use agentspace_keeper_files::{LaunchRequest, launch_request_file, serialize_launch_request};
 use std::fs;

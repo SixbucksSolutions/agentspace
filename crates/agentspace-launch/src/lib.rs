@@ -57,7 +57,10 @@ mod launcher;
 mod time;
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "The holder is created suspended and with two handles alone, which only Windows' own call can do"
+)]
 mod win;
 
 #[cfg(test)]
@@ -243,7 +246,7 @@ impl handshake::Pass for SystemPass {
         format!("{:032x}", random_bits())
     }
 
-    fn means(&self) -> &str {
+    fn means(&self) -> &'static str {
         "Win32_Process.Create"
     }
 

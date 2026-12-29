@@ -8,7 +8,13 @@
 //! `unsafe`. Nothing here writes to standard output or standard error, and no result, error or
 //! `Debug` output holds a command line, an image path or a user.
 
-#![cfg_attr(not(windows), allow(dead_code))]
+#![cfg_attr(
+    not(windows),
+    expect(
+        dead_code,
+        reason = "Only `windows` starts a walk, and it is built on Windows alone"
+    )
+)]
 
 pub mod argv;
 pub mod line;

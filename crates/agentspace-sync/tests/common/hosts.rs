@@ -18,7 +18,10 @@
 //! - **What a stand-in sees of the registry and the locks** (`watch_file`, `probe_lock`): a stand-in
 //!   records a watched file's content and whether a lock is held at each call, which is how a test
 //!   learns what a record said while a step ran.
-#![allow(dead_code)]
+#![expect(
+    dead_code,
+    reason = "Each test program has it through `common`, and sets the registry and the locks up in its own way"
+)]
 
 use std::fs;
 use std::path::PathBuf;

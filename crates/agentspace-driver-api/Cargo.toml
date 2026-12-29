@@ -5,4 +5,7 @@ edition.workspace = true
 description = "The boundary between the lease CLI and a driver (docs/driver.md; D38)"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]

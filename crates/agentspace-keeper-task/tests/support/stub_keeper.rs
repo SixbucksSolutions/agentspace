@@ -14,6 +14,10 @@
 //! - `var.<NAME>`: the value of each variable the tests name below, or `<unset>`.
 
 #![deny(unsafe_code)]
+#![expect(
+    clippy::use_debug,
+    reason = "The record holds the arguments with their quotes, so that a test sees where each ends"
+)]
 
 mod envdigest;
 
@@ -38,7 +42,10 @@ const NAMED: [&str; 6] = [
 /// The one Windows call, in a module of its own.
 #[cfg(windows)]
 mod console {
-    #![allow(unsafe_code)]
+    #![expect(
+        unsafe_code,
+        reason = "Only Windows can say whether a process has a console window"
+    )]
 
     /// Whether this process has a console window.
     pub fn has_window() -> Option<bool> {
@@ -56,9 +63,8 @@ mod console {
 }
 
 fn main() {
-    let exe = match std::env::current_exe() {
-        Ok(exe) => exe,
-        Err(_) => exit(98),
+    let Ok(exe) = std::env::current_exe() else {
+        exit(98)
     };
     let dir: PathBuf = match exe.parent() {
         Some(dir) => dir.to_path_buf(),

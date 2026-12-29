@@ -31,7 +31,10 @@
 //! `release:pass`, `self_check`, `query:<pid>`, `stop:<pid>`, `start:<lease id>` and
 //! `sleep:<seconds>`.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "A test of one pass needs less of this world than a test of a long watch"
+)]
 
 // The shared harness, for its stand-in guard, its one place that runs the keeper in process, and
 // its helpers (AGENTS.md: every check that runs a keeper names a stand-in guard).

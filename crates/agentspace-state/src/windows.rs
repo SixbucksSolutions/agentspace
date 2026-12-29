@@ -2,7 +2,11 @@
 //! them (The lease state lock, Replacing a file). This is the one module of the crate that calls
 //! Windows, and so the one that holds `unsafe`.
 
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "A rename that replaces a file in use, and a file's attributes, are Windows' own calls"
+)]
+#![warn(unused_results)]
 
 use crate::sys::{OpenFailure, ReplaceFailure};
 use std::ffi::c_void;
@@ -192,7 +196,8 @@ fn target_attributes(path: &Path) -> Option<u32> {
         if find == INVALID_HANDLE_VALUE {
             return None;
         }
-        FindClose(find);
+        // The attributes are read already, and a search that did not close goes with the process.
+        let _ = FindClose(find);
         Some(data.dwFileAttributes)
     }
 }
@@ -236,6 +241,14 @@ fn posix_rename(temp: &File, to: &Path) -> Result<(), u32> {
     };
     let mut buf = vec![0u64; total.div_ceil(8)];
     let base = buf.as_mut_ptr().cast::<u8>();
+    #[expect(
+        clippy::cast_ptr_alignment,
+        reason = "`buf` is made of u64, and `FileName` is at an even place in the struct"
+    )]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "`total`, which is larger, was just shown to fit a u32"
+    )]
     // SAFETY: `buf` is zeroed, 8-byte aligned and at least `total` bytes, which holds the fixed part
     // of FILE_RENAME_INFO at `offset` bytes and then the name's UTF-16 units (the struct's own
     // FileName unit covers the NUL). `temp`'s
@@ -724,7 +737,10 @@ mod tests {
                 for entry in entries.flatten() {
                     if let Ok(meta) = entry.metadata() {
                         let mut perms = meta.permissions();
-                        #[allow(clippy::permissions_set_readonly_false)]
+                        #[expect(
+                            clippy::permissions_set_readonly_false,
+                            reason = "On Windows this clears one mark, so that the folder can be removed"
+                        )]
                         perms.set_readonly(false);
                         let _ = fs::set_permissions(entry.path(), perms);
                     }

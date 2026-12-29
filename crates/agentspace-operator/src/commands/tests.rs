@@ -2131,7 +2131,6 @@ impl Reach for Zoned {
     ) -> Result<(), Failure> {
         self.inner.sync_all(ctx, env, say, aws, remote)
     }
-    #[allow(clippy::too_many_arguments)]
     fn deploy(
         &self,
         ctx: &Context,
