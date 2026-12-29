@@ -12208,6 +12208,8 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by the architect on 2
 - **R3, the old MSI's record goes too,** at the start after the swap, since a later uninstall of it would delete the new version's files by their names.
 - **R4, a profile and a `powershell.config.json` that somebody put into the `7` folder are carried over.** `Set-ExecutionPolicy -Scope LocalMachine` writes there.
 - **R5, the queue of renames is Windows' own and is shared:** it is added to and never written over. Until the next start other installers can read it as a pending restart, and the user guide says so.
+- **R6, the live check (Z4) passed on 2026-12-29, at bbe8ac4e, whose tree `main` has as d98d2db0.** Three new Windows hosts and one with a GPU answer 7.7.1 and have no MSI's record. A host that v1.19 made was synced in 26.7 seconds with its programs running, had the one warning, and ran 7.7.1 after a stop and a start, with its data disk's file the same by hash.
+  **"No later than its twin" did not hold in every pair:** 202.3 against 197.1 seconds, 218.2 against 382.8 and 387.2 against 375.8. The late ones waited for Windows' own Defender update or for AWS to start the machine, which met hosts of both versions, and PowerShell's own step took no longer than before. Three hosts and the GPU one met a zone with no machine free, and each went on to the next by itself.
 
 ## D248: a throwaway host's name in EC2 says whom it is for and what it is
 
