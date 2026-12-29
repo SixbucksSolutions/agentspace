@@ -870,7 +870,7 @@ function Get-WtLimitProblems {
   if ($adds.Count -eq 1 -and @($adds[0].CommandElements).Count -eq 3 -and $adds[0].CommandElements[1].Extent.Text -ceq '-TypeDefinition' -and $adds[0].CommandElements[2] -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $source = $adds[0].CommandElements[2] }
   else { $problems += 'The script MUST make one type, by Add-Type -TypeDefinition and one constant string' }
 
-  # What install.ps1's PowerShell may not name, in any token of code but the C#'s, and the one Kill it may call.
+  # What install.ps1's PowerShell may not name, in any token of code but the C#'s, and the two Kills it may call.
   $code = @($tokens | Where-Object { $_.Kind -ne [System.Management.Automation.Language.TokenKind]::Comment -and ($null -eq $source -or $_.Extent.StartOffset -ne $source.Extent.StartOffset) })
   foreach ($word in @('taskkill', 'tskill', 'wmic', 'Stop-Process', 'GetProcessById', 'OpenProcess', 'Terminate')) {
     $named = @($code | Where-Object { $_.Text -match ('(?i)(?<![a-z])' + $word + '(?![a-z])') })
@@ -879,10 +879,14 @@ function Get-WtLimitProblems {
   $aliases = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in 'spps', 'kill' }, $true))
   if ($aliases.Count -gt 0) { $problems += ('No code MAY run an alias of Stop-Process, and ' + $aliases[0].GetCommandName() + ' is run') }
   $kills = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text.Trim("'", '"') -ieq 'Kill' }, $true))
-  $mine = @($def.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text -ceq '$process.Kill()' }, $true))
-  $started = @($def.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ieq '$process' }, $true) | ForEach-Object { $_.Right.Extent.Text })
-  if ($kills.Count -ne 1 -or $mine.Count -ne 1 -or ($started -join ', ') -cne '[System.Diagnostics.Process]::Start($startInfo)') {
-    $problems += ('The one Kill MUST be $process.Kill() of the program the plain start started, and called are: ' + (@($kills | ForEach-Object { Format-WtPinText $_ }) -join ', ') + ', $process being ' + ($started -join ', '))
+  # That of the program with a limit, and that of the PowerShell 7 that is asked for its version (#0672): each of $process,
+  # which that same function started, and given to it once.
+  $asks = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Test-AgentspacePowerShell7' }, $true))
+  $mine = @(@($def) + $asks | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text -ceq '$process.Kill()' }, $true) })
+  $started = @(@($def) + $asks | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ieq '$process' }, $true) } | ForEach-Object { $_.Right.Extent.Text })
+  $start = '[System.Diagnostics.Process]::Start($startInfo)'
+  if ($asks.Count -ne 1 -or $kills.Count -ne 2 -or $mine.Count -ne 2 -or ($started -join ', ') -cne "$start, $start") {
+    $problems += ('The two Kills MUST be $process.Kill() of the program that the same function started, and called are: ' + (@($kills | ForEach-Object { Format-WtPinText $_ }) -join ', ') + ', $process being ' + ($started -join ', '))
   }
   $waits = @($def.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ieq 'WaitForExit' }, $true) | ForEach-Object { $_.Extent.Text }) -join ', '
   if ($waits -cne '$process.WaitForExit($LimitSeconds * 1000), $process.WaitForExit(10000)') { $problems += ('The plain start MUST wait for its limit and then for 10 seconds, and waits by: ' + $waits) }
