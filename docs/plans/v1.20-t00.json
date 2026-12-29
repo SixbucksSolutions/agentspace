@@ -1,0 +1,65 @@
+{
+ "name": "v1.20-T00",
+ "turns": [
+  {
+   "name": "T00a",
+   "budget_minutes": 150,
+   "stories": [
+    {
+     "name": "E1.20-T00a-S01",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.20-T00a-S02",
+     "subagents": [
+      {
+       "name": "runner",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "mender",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "reader",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "runner",
+        "mender",
+        "reader"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

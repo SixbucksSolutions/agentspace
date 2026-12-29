@@ -12170,3 +12170,34 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29:** "Let's 
   `/aws/service/ami-windows-latest/Windows_Server-2028`.
 - **T5, the numbers:** #0641 stays v1.20 and #0658 is v1.21. Then #0640 is v1.22, #0615 v1.23, #0643 v1.24, #0614 v1.25, #0338 v1.26, #0626 v1.27, #0645 v1.28, #0337 v1.29, #0642 v1.30, #0622 v1.31 and #0659 v1.32. Every text of before this decision names
   those from #0640 to #0622 one lower.
+
+## D247: #0660's design and layout: PowerShell 7.7.1 from its zip, on every Windows host and on the laptop
+
+RFC 2119 keywords; the capitals are load-bearing. Laid out by the architect on 2026-12-29, as D241 says, once v1.19 was in Completed that day. The goal is Terry's (D246 T2): the latest stable PowerShell that Windows 11 and Server 2025 both support, on the laptop and on EC2, before v1.20.
+
+**What Microsoft says** (its own pages, read that day): 7.7 is generally available, as the "Standard Term Support" line, and 7.6 is the long-term one. From 7.7 on there is no MSI, and winget installs the MSIX alone. The MSIX has no install for all users, and SYSTEM and services cannot start it; for those a team member names the
+7.6 MSI "until then". The zip is among the installs that Microsoft supports. No page names the versions of Windows that 7.7 supports.
+
+- **Y1, the version is 7.7.1.** What Microsoft holds against 7.7 on a server is the MSIX, which we do not take. If the whole Windows check shows a fault of 7.7.1 that cannot be got round, it is 7.6.11, the newest that has an MSI.
+- **Y2, the form is the zip,** with its published digest checked before anything of it runs. The rule of the pin stays: a version, a digest and a base address, moved by a pull request alone.
+- **Y3, the path of today stays,** `C:\Program Files\PowerShell\7\pwsh.exe`, since ten scripts, three crates and Run Command name it. Each version is unpacked into a folder of its own, and `7` leads to the one in use. The dev lead tries that first, and MAY take another way that keeps the path.
+- **Y4, a host that is there moves too,** at a set-up or a `sync`. **No running program is ended for it:** where the old one is in use the change waits for the next start, with one warning.
+- **Y5, a host is never without a PowerShell 7 that works,** a power cut included.
+- **Y6, everything of ours is run on 7.7.1 before any host gets it:** the whole Windows check, three times, on test hosts that have it by hand. What is mended runs on both, since the laptop changes last.
+- **Y7, the laptop takes the same zip** and not winget's MSIX, which would be Terry's alone and at another path.
+- **Y8, Windows PowerShell 5.1 is not touched.** That is v1.21 (#0658).
+
+**The layout:**
+
+| Story | Card | Turn | Dev lead | Estimate | Waits on |
+|---|---|---|---|---|---|
+| E1.20-T00a-S01, every Windows host gets it | #0661 | T00a | 1, EC2 | 2.5 h | Nothing |
+| E1.20-T00a-S02, everything of ours runs on it | #0662 | T00a | 2, EC2 | 2.5 h | Nothing |
+| E1.20-T00b-S01, the laptop gets it | #0663 | T00b | The keeper, laptop | 30 min | Both, and the install |
+
+- **Z1, the two of T00a own different files,** and #0662 puts 7.7.1 on its hosts by hand, so neither waits for the other. The plan is [plans/v1.20-t00.json](plans/v1.20-t00.json): 7 agents at once.
+- **Z2, the lease is an `xl` with 64 GiB** (D221: `m` holds the plan by its count, one size up is `l`, and Rust is built in both stories, so one more), with a data disk `0660-build-output` of 64 GiB, for the run alone.
+- **Z3, the hosts:** 16 Windows test hosts, `v0660-win-11` to `-26`, and up to 8 throwaway ones at a time, `v0660-new-<n>` and `v0660-gpu-<n>`, at most 2 with a GPU. Each is retired by 4 hours after it was made.
+- **Z4, the live check after T00a's last merge,** with `main`'s programs: three new Windows hosts beside three of v1.19's, a GPU host, and a host that v1.19 made brought up to date while a program of the old PowerShell runs. All answer 7.7.1, and a new host is `ready` no later than its twin.
+- **Z5, then the install, then T00b** at a moment that Terry names. #0660 goes to Ready For Review with #0663.
+- **Z6, not tested by it:** Windows Server Core, and Server 2028, which EC2 does not have.
