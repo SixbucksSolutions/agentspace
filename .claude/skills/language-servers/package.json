@@ -1,0 +1,10 @@
+{
+  "name": "agentspace-language-servers",
+  "private": true,
+  "dependencies": {
+    "bash-language-server": "5.8.1",
+    "pyright": "1.1.414",
+    "vscode-json-languageserver": "1.3.4",
+    "yaml-language-server": "2.0.0"
+  }
+}

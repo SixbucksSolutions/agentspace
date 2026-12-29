@@ -1,0 +1,5 @@
+{
+  "name": "language-servers",
+  "version": "1.0.0",
+  "description": "A language server for every language of this repository, one for each checkout, behind one router"
+}

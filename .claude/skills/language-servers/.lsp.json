@@ -1,0 +1,22 @@
+{
+  "agentspace": {
+    "command": "uv",
+    "args": ["run", "--quiet", "--script", "${CLAUDE_PLUGIN_ROOT}/router.py"],
+    "extensionToLanguage": {
+      ".rs": "rust",
+      ".ps1": "powershell",
+      ".psm1": "powershell",
+      ".psd1": "powershell",
+      ".py": "python",
+      ".sh": "shellscript",
+      ".bash": "shellscript",
+      ".yml": "yaml",
+      ".yaml": "yaml",
+      ".json": "json",
+      ".toml": "toml",
+      ".md": "markdown"
+    },
+    "requestTimeout": 150000,
+    "shutdownTimeout": 15000
+  }
+}
