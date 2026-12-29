@@ -4,10 +4,11 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 
-#![allow(
-    unsafe_code,
-    reason = "The module that calls Windows, and on another system it makes no such call"
+#![cfg_attr(
+    windows,
+    expect(unsafe_code, reason = "The one module that calls Windows")
 )]
+#![warn(unused_results)]
 
 use std::fs::Metadata;
 use std::io;

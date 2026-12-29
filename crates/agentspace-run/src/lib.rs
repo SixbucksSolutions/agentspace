@@ -586,7 +586,7 @@ impl Throttling {
 
     /// Whether execution-speed throttling is off under the process's own control:
     /// [`Throttling::EXECUTION_SPEED`] set in the control mask and clear in the state mask.
-    pub fn execution_speed_off(&self) -> bool {
+    pub fn execution_speed_off(self) -> bool {
         self.control_mask & Self::EXECUTION_SPEED != 0
             && self.state_mask & Self::EXECUTION_SPEED == 0
     }

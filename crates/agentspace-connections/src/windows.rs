@@ -6,6 +6,7 @@
 //! holds open, and every handle it opens is an `OwnedHandle`, closed when dropped. Nothing it reads
 //! (a command line, an image path, a user) leaves it but to `walk`, which keeps it in memory.
 
+#![warn(unused_results)]
 #![expect(
     unsafe_code,
     reason = "The one module that calls Windows, each call with what makes it sound"

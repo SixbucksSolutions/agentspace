@@ -1,6 +1,8 @@
 //! Whether the program is at a console: its stdin and its stderr are both one (lease-api.md,
 //! `agentspace project create`; D191 P6). Only this module and `disk` use `unsafe`.
 
+#![warn(unused_results)]
+
 /// Whether stdin and stderr are both a console: `GetConsoleMode` answers for each handle. An msys
 /// pipe, which `IsTerminal` takes for a terminal, is none, since its echo cannot be turned off.
 #[cfg(windows)]

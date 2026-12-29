@@ -4,8 +4,8 @@
 //!
 //! - **A secret MUST NOT be read while the console shows it**, so nothing is read when the system
 //!   does not take the echo away.
-//! - **The console's mode is put back on every path**, a panic's included, and a caller is told when
-//!   the system did not do it.
+//! - **The console's mode is put back on every path of the program**, a panic's included, and a caller
+//!   is told when the system did not do it. Ctrl+C ends the program before it can.
 //!
 //! What it does to the console goes through [`StdinConsole`], so that a test can stand in for one that
 //! refuses.
@@ -98,7 +98,8 @@ pub fn with_stdin_echo_off<T>(
         mode,
         done: false,
     };
-    if !console.set_mode(mode & !ECHO_INPUT) {
+    // Asked again too, so that a console that says yes and goes on showing it is told from one that did it.
+    if !console.set_mode(mode & !ECHO_INPUT) || console.mode().is_none_or(|m| m & ECHO_INPUT != 0) {
         return Err(EchoStays);
     }
     let read = read();
@@ -173,6 +174,24 @@ mod tests {
         let read = with_stdin_echo_off(&console, || panic!("It was read"));
         assert_eq!(read, Err::<Unseen<()>, _>(EchoStays));
         assert_eq!(console.mode(), Some(7));
+    }
+
+    /// One that says yes to every mode, and stays as it is.
+    struct Deaf;
+
+    impl StdinConsole for Deaf {
+        fn mode(&self) -> Option<u32> {
+            Some(7)
+        }
+        fn set_mode(&self, _: u32) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn a_console_that_says_yes_and_goes_on_showing_it_is_not_believed() {
+        let read = with_stdin_echo_off(&Deaf, || panic!("It was read"));
+        assert_eq!(read, Err::<Unseen<()>, _>(EchoStays));
     }
 
     #[test]

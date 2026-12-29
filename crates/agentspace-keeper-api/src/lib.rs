@@ -55,6 +55,10 @@ pub enum Stopped {
     /// It could not be opened with the right to terminate it, and still runs; the Windows error.
     CannotOpenToStop(u32),
     /// Nothing stopped for another reason, and it still runs: `<why>`.
+    #[expect(
+        clippy::enum_variant_names,
+        reason = "It says the opposite of the enum's name, and no shorter word does"
+    )]
     NotStopped(String),
     /// The stop met an error: `<error>`.
     Error(String),

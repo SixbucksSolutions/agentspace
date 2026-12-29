@@ -2,6 +2,8 @@
 //! and so never a device such as `CON` or `NUL`, or a pipe (lease-api.md, Plan; architect, 2026-11-24,
 //! for v0.10-T01, pin P7). Only this module and `console` use `unsafe`.
 
+#![warn(unused_results)]
+
 use std::fs::File;
 
 /// Whether `file` is a file on a disk: `GetFileType` says `FILE_TYPE_DISK`.

@@ -266,19 +266,31 @@ impl<'a> Input<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     /// A console that shows what is typed, and refuses to set `refused`.
     struct Console {
         refused: u32,
+        mode: Cell<u32>,
+    }
+
+    fn console(refused: u32) -> Console {
+        Console {
+            refused,
+            mode: Cell::new(7),
+        }
     }
 
     impl StdinConsole for Console {
         fn mode(&self) -> Option<u32> {
-            Some(7)
+            Some(self.mode.get())
         }
         fn set_mode(&self, mode: u32) -> bool {
-            mode != self.refused
+            let done = mode != self.refused;
+            if done {
+                self.mode.set(mode);
+            }
+            done
         }
     }
 
@@ -335,7 +347,7 @@ mod tests {
     fn nothing_is_read_or_stored_when_the_console_goes_on_showing_what_is_typed() {
         for (line, secret, what) in READERS {
             assert_eq!(
-                typed(line, secret, Some(&Console { refused: 3 })),
+                typed(line, secret, Some(&console(3))),
                 (
                     Err(format!(
                         "agentspace: What you type could not be hidden, so nothing was read. Pipe the {what} to this command instead. Nothing was stored."
@@ -356,7 +368,7 @@ mod tests {
                 assert!(said.is_empty());
                 assert_eq!(stored, cfg!(windows) && typed_line == secret);
                 assert_eq!(
-                    typed(line, typed_line, Some(&Console { refused: 7 })),
+                    typed(line, typed_line, Some(&console(7))),
                     (
                         result.clone(),
                         vec!["agentspace: This console does not show what you type any more, since its setting could not be put back. Open another one.".to_string()],
@@ -365,7 +377,7 @@ mod tests {
                     )
                 );
                 assert_eq!(
-                    typed(line, typed_line, Some(&Console { refused: 0 })),
+                    typed(line, typed_line, Some(&console(0))),
                     (result, Vec::new(), left, stored)
                 );
             }

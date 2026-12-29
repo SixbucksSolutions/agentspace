@@ -8,6 +8,8 @@
 //! alone, and MUST NOT read a command line, a path or a user. Nothing here fails: a table that cannot
 //! be taken is an empty one, which gives no names.
 
+#![warn(unused_results)]
+
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use windows_sys::Win32::Foundation::{

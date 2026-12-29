@@ -7644,9 +7644,9 @@ refuses a line that holds a GitHub token**, whatever the command.
 3. **It reads one line from stdin**: up to the first LF, with that LF dropped and a CR right before
    it dropped too, and nothing else trimmed; at most 4096 bytes are read, so a longer line is no
    token. **When stdin is a Windows console, its echo is off while the line is read**, and the
-   console's mode is put back afterwards on every path, so the token is never shown. A pipe or a
-   file is read as it is.
-   - **When Windows does not take the echo away, nothing is read**, and the command fails with
+   console's mode is put back afterwards, so the token is never shown. A pipe or a file is read as it
+   is. Ctrl+C at this prompt ends the command before it can put the mode back.
+   - **When Windows does not take the echo away, or says so and the console still has it, nothing is read**, and the command fails with
      `agentspace: What you type could not be hidden, so nothing was read. Pipe the token to this
      command instead. Nothing was stored.` (one line).
    - **When the mode cannot be put back**, the command goes on as it would have, and says on stderr,

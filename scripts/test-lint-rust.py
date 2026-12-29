@@ -24,6 +24,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 
@@ -156,7 +157,7 @@ class Lint(unittest.TestCase):
 
     def test_a_crate_that_does_not_take_the_rules_fails(self):
         self.write("crates/tiny/Cargo.toml", MANIFEST)
-        self.assert_check(1, "crates/tiny/Cargo.toml MUST have", loosened=(', pool.submit(without_rules, cargo, root)]', "]"))
+        self.assert_check(1, "crates/tiny/Cargo.toml MUST have", loosened=(', pool.submit(without_rules, cargo, root)', ""))
 
     def test_a_warning_of_cargo_itself_fails(self):
         self.write("crates/tiny/Cargo.toml", MANIFEST + "colour = 1\n" + LINTS)
@@ -166,9 +167,34 @@ class Lint(unittest.TestCase):
         self.stand_in("cargo", "echo planted-words >&2; exit 9")
         self.assert_check(2, "cargo fmt, exit 9: planted-words", without=["Clean"], loosened=("return 2 if failed else 0", "return 0"))
 
-    def test_a_target_that_is_not_here_is_named(self):
+    def test_a_target_that_is_not_here_is_no_pass(self):
         self.stand_in("rustup", "true")
-        self.assert_check(0, "Not run: x86_64-pc-windows-msvc", loosened=("for t in [WINDOWS] if t not in installed", "for t in []"))
+        self.assert_check(2, "COULD NOT RUN: x86_64-pc-windows-msvc", without=["Clean"], loosened=("for t in [WINDOWS] if t not in installed", "for t in []"))
+
+    def test_flags_in_the_environment_turn_nothing_off(self):
+        self.write("crates/tiny/src/lib.rs", LIB + UNWRAP.replace("pub fn", "#[cfg(not(windows))]\npub fn"))
+        for name, value in (("RUSTFLAGS", "--cap-lints=allow"), ("CARGO_ENCODED_RUSTFLAGS", "-Awarnings"), ("CARGO_BUILD_RUSTFLAGS", "-Awarnings"),
+                            ("CARGO_BUILD_TARGET", "x86_64-pc-windows-msvc"), ("CLIPPY_ARGS", "-Aclippy::all")):
+            with self.subTest(name), mock.patch.dict(os.environ, {name: value}):
+                code, said = self.ran(CHECK)
+                self.assertEqual(code, 1, said)
+                self.assertIn("1 clippy::unwrap_used", said)
+        with mock.patch.dict(os.environ, RUSTFLAGS="--cap-lints=allow"):
+            self.assert_check(1, "1 clippy::unwrap_used", loosened=(" if not UNHEARD.fullmatch(k)", ""))
+
+    def test_flags_in_cargos_own_settings_are_seen_since_the_known_faults_are_not_found(self):
+        self.write("crates/tiny/src/lib.rs", LIB + UNWRAP)
+        self.write(".cargo/config.toml", '[build]\nrustflags = ["--cap-lints=allow"]\n')
+        self.assert_check(2, without=["Clean"], loosened=("    if blind:", "    if False:"))
+
+    def test_a_clippy_that_says_nothing_is_no_pass(self):
+        real = shutil.which("cargo")
+        self.stand_in("cargo", f'if [ "$1" = clippy ]; then exit 0; fi; exec {real} "$@"')
+        self.assert_check(2, without=["Clean"], loosened=("    if blind:", "    if False:"))
+
+    def test_an_allow_for_a_whole_file_of_a_program_fails(self):
+        self.write("crates/tiny/src/lib.rs", '#![allow(clippy::unwrap_used, reason = "Planted")]\n' + LIB + UNWRAP)
+        self.assert_check(1, "crates/tiny/src/lib.rs:1 MUST say", loosened=(", pool.submit(whole_file_allows, root)", ""))
 
     def test_the_rules_for_programs_are_the_same_in_the_settings(self):
         """A rule that Cargo.toml says is on for the programs, and that the check does not name, would be on nowhere."""

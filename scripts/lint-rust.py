@@ -12,11 +12,17 @@ RFC 2119 keywords; the capitals are load-bearing. Which rule is on or off, and w
 
 - It runs `cargo fmt --all --check`, and Clippy twice for each target: over the programs (`--lib --bins`) with the rules
   of PROGRAMS added, and over everything (`--all-targets`). The targets are this machine's own and Windows, since each
-  has code that the other never compiles. One that rustup does not have here is not run, and is named.
+  has code that the other never compiles. Where rustup does not have the Windows one, the check fails. On Windows
+  Linux's own code cannot be checked, and the check says so.
 - Every crate MUST take the workspace's rules, by `[lints] workspace = true` in its Cargo.toml. One that does not is a find.
 - All run at once, and each run of Clippy keeps a target folder of its own, below `lint-rust` in the target folder.
   Two trees MUST NOT share one through CARGO_TARGET_DIR: cargo takes what it found in the first for the second.
 - A find that several runs give is printed once.
+- **It does not take silence for "clean".** Each run of Clippy also reads a small crate of its own, below target/lint-rust-proof,
+  that has known faults, and when those are not found nothing that the run says counts. Flags in the environment that could turn
+  rules off, or send it to another target, are not handed on.
+- An exemption for a whole file of a program is `#![expect(...)]`: Clippy's rule on `allow` does not see `#![allow(...)]`, so
+  the check looks for that by itself.
 - It reads the finds from Clippy's JSON and not from cargo's exit: cargo ends that with 0 though there are warnings, even
   where .cargo/config.toml denies them.
 
@@ -29,6 +35,7 @@ import concurrent.futures
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -57,27 +64,33 @@ PROGRAMS = {
     "unsafe_code": "Each module that calls Windows says so once, and no other has any",
 }
 
+# In the environment these can turn every rule off, or have one target read twice and the other never, without a word.
+UNHEARD = re.compile(r"(CARGO_(ENCODED_|BUILD_|TARGET_\w+_)?)?RUSTFLAGS|CARGO_BUILD_TARGET|CLIPPY_ARGS|(CARGO_BUILD_)?RUSTC(_WORKSPACE)?(_WRAPPER)?")
+# A crate with three faults: the compiler, Clippy's own rules, and a rule for the programs alone each find one.
+FAULTY = "const UNREAD: u32 = 1;\n\npub fn sure(n: Option<u32>) -> u32 {\n    return n.unwrap();\n}\n"
+FAULTS = ["dead_code", "clippy::needless_return", "clippy::unwrap_used"]
+
 
 def run(command, root, **more):
     """A command's exit, stdout and stderr. One that cannot be started has the exit None."""
+    env = {k: v for k, v in os.environ.items() if not UNHEARD.fullmatch(k)}
     try:
-        done = subprocess.run(command, cwd=root, stdin=subprocess.DEVNULL, capture_output=True, env=dict(os.environ, **more))
+        done = subprocess.run(command, cwd=root, stdin=subprocess.DEVNULL, capture_output=True, env=env | more)
     except OSError as e:
         return None, "", f"{command[0]} could not be started: {type(e).__name__}"
     return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
 
 
 def targets(root):
-    """This machine's own target and Windows: those that can be run, and the lines that name the others."""
+    """This machine's own target and Windows: those that can be run, what could not, and what this machine never can."""
     code, said, error = run(["rustc", "--version", "--verbose"], root)
     host = next((x.removeprefix("host: ").strip() for x in said.splitlines() if x.startswith("host: ")), None)
     if not host:
-        return None, [], [f"rustc did not say what this machine is, exit {code}: {error.strip()}"]
+        return None, [], [f"rustc did not say what this machine is, exit {code}: {error.strip()}"], []
     installed = {host, *run(["rustup", "target", "list", "--installed"], root)[1].split()}
-    missing = [f"Not run: {t}, which rustup does not have here (`rustup target add {t}`)" for t in [WINDOWS] if t not in installed]
-    if host == WINDOWS:
-        missing.append("Not run: Linux, whose own code Windows cannot check")
-    return host, [t for t in dict.fromkeys([host, WINDOWS]) if t in installed], missing
+    missing = [f"{t}, which rustup does not have here (`rustup target add {t}`)" for t in [WINDOWS] if t not in installed]
+    never = ["Not run: Linux, whose own code Windows cannot check"] if host == WINDOWS else []
+    return host, [t for t in dict.fromkeys([host, WINDOWS]) if t in installed], missing, never
 
 
 def layout(cargo, root):
@@ -107,12 +120,36 @@ def without_rules(cargo, root):
     return finds, []
 
 
-def clippy(cargo, root, target, host, programs):
+def whole_file_allows(root):
+    """`#![allow(...)]` in a file of a program. Clippy's rule on `allow` finds the form without `!` alone."""
+    finds = {}
+    for file in sorted(root.glob("crates/*/src/**/*.rs")):
+        if "test" in file.relative_to(root / "crates").as_posix().split("/", 1)[1]:
+            continue
+        for number, line in enumerate(file.read_text("utf-8").splitlines(), 1):
+            if re.match(r"\s*#!\[(cfg_attr\(.*\b)?allow\(", line):
+                where = place(file, root)
+                finds["allow", where, number, 1, ""] = f"warning: {where}:{number} MUST say `expect` and not `allow` for a whole file\n"
+    return finds, []
+
+
+def unproven(cargo, root, target, programs, kind):
+    """The known faults that this run of Clippy does not find. It reads the same settings of cargo as the real one."""
+    folder = root / "target" / "lint-rust-proof" / f"{target}-{kind}"
+    (folder / "src").mkdir(parents=True, exist_ok=True)
+    (folder / "Cargo.toml").write_text('[package]\nname = "proof"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\n', "utf-8")
+    (folder / "src" / "lib.rs").write_text(FAULTY, "utf-8")
+    command = [cargo, "clippy", "--message-format=json", "--target", target, "--", *(["-W", FAULTS[2]] if programs else [])]
+    said = run(command, folder, CARGO_TARGET_DIR=str(folder / "target"))[1]
+    return [rule for rule in (FAULTS if programs else FAULTS[:2]) if f'"code":"{rule}"' not in said]
+
+
+def clippy(cargo, root, target, programs):
     """One run of Clippy: its finds, by rule, place and words, and why it could not run."""
     kind = "programs" if programs else "everything"
     folder = pathlib.Path(root, os.environ.get("CARGO_TARGET_DIR") or "target") / "lint-rust" / f"{target}-{kind}"
     command = [cargo, "clippy", "--workspace", "--locked", "--keep-going", "--message-format=json"]
-    command += ["--target", target] if target != host else []
+    command += ["--target", target]
     command += ["--lib", "--bins", "--", *[x for rule in PROGRAMS for x in ("-W", rule)]] if programs else ["--all-targets"]
     code, said, error = run(command, root, CARGO_TARGET_DIR=str(folder), CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0")
     finds, stopped = {}, False
@@ -129,25 +166,28 @@ def clippy(cargo, root, target, host, programs):
         if line.startswith("warning: ") and not line.startswith("warning: build failed"):
             finds["cargo", "", 0, 0, line] = line + "\n"
     failed = [] if code == 0 or stopped else [f"cargo clippy for {target}, {kind}, exit {code}: {error.strip()[-2000:]}"]
+    blind = unproven(cargo, root, target, programs, kind)
+    if blind:
+        failed.append(f"cargo clippy for {target}, {kind}: it does not find {', '.join(blind)} where it is, so what it says shows nothing")
     return finds, failed
 
 
 def check(root):
-    """All finds and all that could not be run, and the lines that name a target that is not here."""
+    """All finds, all that could not be run, and what this machine never can."""
     cargo = shutil.which("cargo")
     if not cargo:
         return {}, ["cargo is not on PATH"], []
-    host, here, missing = targets(root)
+    host, here, missing, never = targets(root)
     if not host:
         return {}, missing, []
-    with concurrent.futures.ThreadPoolExecutor(2 + 2 * len(here)) as pool:
-        jobs = [pool.submit(layout, cargo, root), pool.submit(without_rules, cargo, root)]
-        jobs += [pool.submit(clippy, cargo, root, t, host, programs) for t in here for programs in (True, False)]
+    with concurrent.futures.ThreadPoolExecutor(3 + 2 * len(here)) as pool:
+        jobs = [pool.submit(layout, cargo, root), pool.submit(without_rules, cargo, root), pool.submit(whole_file_allows, root)]
+        jobs += [pool.submit(clippy, cargo, root, t, programs) for t in here for programs in (True, False)]
         done = [job.result() for job in jobs]
     finds = {}
     for found, _ in done:
         finds |= found
-    return finds, [line for _, failed in done for line in failed], missing
+    return finds, missing + [line for _, failed in done for line in failed], never
 
 
 def main():
@@ -155,12 +195,12 @@ def main():
     ap.add_argument("--root", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parent.parent,
                     help="the workspace to check (default: the one that this file is in)")
     root = ap.parse_args().root.resolve()
-    finds, failed, missing = check(root)
+    finds, failed, never = check(root)
     for key in sorted(finds, key=lambda k: (k[1], *k[2:4], k[0], k[4])):
         print(finds[key])
     for line in failed:
         print(f"COULD NOT RUN: {line}")
-    for line in missing:
+    for line in never:
         print(line)
     if finds:
         print(f"FAILED: {len(finds)} finds")
