@@ -1045,6 +1045,9 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
     needs no word of his when the one who asks says that it gets work to production faster** (Terry, the same evening: "if they swear they can get stuff to prod faster for <= 30% per hour, fuck it, cook my dude"). **At 50% or more** the request MUST say what it buys and why nothing cheaper does: "It isn't an auto no, but i know I need to explore more when some agent asks for it".
   - **Price MUST NOT decide a turn's size** (Terry, 2026-12-25, on v1.14's lease: "I am more time sensitive than money", 11:11am
     Eastern, then "prices are a non factor", 11:12am). The architect recommends the size that finishes soonest, and says what else limits the turn.
+- **A lease Terry asks for MUST be `linux/arm64` unless he names another system or architecture** (Terry, standing
+  order, 2026-12-29: "a lease request from Terry has default OS linux and default arch arm64. if I fail to specify,
+  it's because I am expecting defaults"). The keeper MUST NOT ask him which.
 - **A host SHOULD be `linux/arm64` unless the work needs `linux/amd64`** (Terry, 2026-12-23: "I'm fine with amd64
   whenever needed, but prefer 20% savings on arm64 when it doesn't matter"). It covers a throwaway host for a live
   check, too. `linux/amd64` MAY be used without asking him where the work needs it, and the request MUST say why.
