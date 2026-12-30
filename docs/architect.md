@@ -234,6 +234,8 @@ was sent.
 5. **About half a minute later the other five go out.** `list_sessions` with `linked` said by then that two of the first five had ended, and three were still ending.
 6. **Then each gets its "GO" by `SendMessage`, to its session ID.** A message is no start, so the limit does not count it, and all ten work at once.
 
+7. **After its "GO", a lead at work MUST be written to by its name,** as `ListAgents` prints it, never by its session ID. The desktop app holds a message to an ID until that session's whole turn has ended, which is hours for a dev lead, and says only "queued". One to a name is read at the lead's next step. On 2026-12-30 every ruling of the first ten minutes went by ID and none arrived; the leads asked again, and that showed it. The same rulings by name were there within a minute.
+
 **Seen once.** Which of these steps the app needs was not tried one by one, nor were more than ten.
 
 ## A turn that writes specs

@@ -132,7 +132,7 @@ These are the last architect's opinions, not rulings.
 - **First of all, `uv run scripts/versions.py`** (D251 N5). What it names goes into T01. On 2026-12-29 flate2 1.2.0, jsonschema 0.68.0 and rumdl 0.4.5 waited for their third day.
 - **The keeper** is "Agentspace Inception keeper (laptop)", `local_271e2d3e-c324-4194-8869-10b1cb7e90a5`. Dev leads are started by you, on this host, at Opus/high.
 - **The board's lanes:** Backlog `6979a096-70c6-441e-8afe-9abcf93064a6`, Ready For Work `bc3e1f28-4a82-4aac-a10e-9c0b391658a6`, In Progress `29e4255d-16c5-4d43-886a-a698a2b010c5`, Ready For Review `9fbed82c-b62b-4650-a229-847de2b2de08`.
-- **On this host `~/.rustup/toolchains` and `~/.cargo/registry` are links** to `/data/d/tool-caches` since that evening, since the system disk is 11 GiB.
+- **On this host `~/.rustup/toolchains`, `~/.rustup/tmp` (since 2026-12-30, else rustup can add no component) and `~/.cargo/registry` are links** to `/data/d/tool-caches` since that evening, since the system disk is 11 GiB.
 - **The logs of #0660** are in `/data/d/briefs/v0660`, outside the repository, with `notes.md` as the running log.
 
 ## What #0660 changed that you will meet
