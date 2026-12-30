@@ -187,9 +187,11 @@ mod tests {
                 while !done.load(std::sync::atomic::Ordering::SeqCst) {
                     let _ = fs::remove_file(folder.join("provision.lock"));
                     let _ = fs::remove_dir(&folder);
+                    // Each is one retire's end. One after the other with no pause, no folder would ever stand.
+                    std::thread::sleep(Duration::from_millis(1));
                 }
             });
-            let tries: Vec<_> = (0..500)
+            let tries: Vec<_> = (0..3000)
                 .map(|_| try_run_lock(t.path(), "agentspace").map(drop_it))
                 .collect();
             done.store(true, std::sync::atomic::Ordering::SeqCst);
