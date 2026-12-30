@@ -463,10 +463,6 @@ fn a_log_that_cannot_be_read_says_nothing_until_it_can_be() {
 /// Makes `attention.log` a file that can be read and not appended to.
 fn read_only(path: &Path, on: bool) {
     let mut permissions = std::fs::metadata(path).unwrap().permissions();
-    #[expect(
-        clippy::permissions_set_readonly_false,
-        reason = "The file is one of this test's own, in a throwaway folder that goes with it"
-    )]
     permissions.set_readonly(on);
     std::fs::set_permissions(path, permissions).unwrap();
 }

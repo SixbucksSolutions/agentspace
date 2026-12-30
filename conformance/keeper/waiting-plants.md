@@ -45,7 +45,7 @@ on `linux/arm64`, and MUST fail at least the tests named.
 | `kw4-waiting-at-14-minutes` | `waiting_tests::a_lease_that_has_waited_900_seconds_is_said` |
 | `kw5-ended-lease-asked` | `waiting_tests::only_pending_leases_are_asked_for_in_the_files_order`, `waiting_tests::a_lease_that_ended_between_two_looks_is_not_asked_for_again`, and 4 more |
 | `kw6-young-pending-released` | `idle_tests::untouched_a_pending_lease_is_kept_under_the_hour_and_released_at_it`, and 2 more |
-| `kw7-pending-waits-for-status` | KW7_TESTS |
+| `kw7-pending-waits-for-status` | `idle_tests::untouched_a_pending_lease_goes_whatever_its_host_is`, `idle_tests::untouched_a_pending_lease_goes_beside_a_touched_ready_one`, and 4 more |
 | `kw8-no-over` | `attention_tests::the_two_lines_are_exact`, `waiting_tests::a_waiting_lease_that_is_ready_or_has_ended_is_over`, and 11 more |
 | `kw9-stopped-host-said` | `waiting_tests::a_stopped_host_is_never_said_to_have_no_board`, and 2 more |
 | `kw10-lease-not-read-again` | `waiting_tests::a_lease_that_ended_between_two_gets_is_never_asked_for` |
