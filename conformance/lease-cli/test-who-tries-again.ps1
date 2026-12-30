@@ -61,7 +61,7 @@ function Add-WtRuns {
   $least = if ($Ends) { 0 } else { 4 }
   $under = if ($Ends) { 25 } else { 40 }
   $how = if ($Ends) { "ends at once, far before its bound of $bound seconds," } else { "runs to its bound of $bound seconds" }
-  $say = if ($Key) { "the one line of '$Key'" } else { 'no line' }
+  $line = if ($Key) { "the one line of '$Key'" } else { 'no line' }
   foreach ($command in @('get', 'get --wait') + @(if ($Create) { 'create --wait' })) {
     $want = if ($Key) { @{ Line = $(if ($command -ceq 'create --wait') { 'create' } else { 'get' }); Key = $Key } } else { @{} }
     $before = Get-LpSnapshot $Lab
@@ -77,7 +77,7 @@ function Add-WtRuns {
     }
     if ($command -cne 'get') { Add-RrSeconds $p $run $least $under }
     $what = if ($command -ceq 'get') { 'get prints' } else { "$command $how and prints" }
-    $Results["$Say, $what the lease pending, exit 0, with $say $(if ($command -ceq 'get') { $Tag } else { $WaitTag })"] = $p
+    $Results["$Say, $what the lease pending, exit 0, with $line $(if ($command -ceq 'get') { $Tag } else { $WaitTag })"] = $p
   }
 }
 
