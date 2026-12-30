@@ -1,7 +1,8 @@
 """Tests for box/system/agentspace-disk, the program that sets up, lets go of and mounts at boot the
 data disks a project adds to a Linux host, for its unit and for install.sh's step that installs them
 (E1.15-T02-S09, #0567; D209 X3 to X15; D206 E2 to E6), for disks with a name (E1.16-T01-S07, #0607;
-D219 N1 to N4) and for giving a disk that is there a new name (E1.16-T02-S04, #0611; D219 N5, N6, N8).
+D219 N1 to N4), for giving a disk that is there a new name (E1.16-T02-S04, #0611; D219 N5, N6, N8),
+and for fast scratch (E1.22-T02-S02, #0711; D257 F7 to F10 and R3; D258 P4).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -19,7 +20,7 @@ environment is built: it always sets AGENTSPACE_DISK_ROOT to a throwaway folder,
 the case's stand-in folder alone. The program MUST NOT be run without that seam.
 
 - **A disk** is a sparse regular file at <root>/dev/<name>, with <root>/sys/block/<name>/ made to
-  match. A new one holds random bytes where the rule reads, its first and last 4 KiB zero.
+  match. A new one holds noise, with zero ends of 4 KiB on EBS and 16 KiB on instance storage.
 - **mkfs.ext4, blkid, e2fsck and resize2fs are the real ones**, run over that file, behind a stand-in
   that records each call.
 - **mount, umount and chattr are stand-ins.** A remount changes the mount's options and the file
@@ -193,6 +194,7 @@ except OSError:
 record = {"tool": NAME, "args": ARGS, "stdin": stdin, "t": time.monotonic(),
           "places": {x: place(x) for x in {*"defg", *listed("data")}},
           "records": records(), "lock": lock_held(),
+          "scratch_mark": os.path.lexists(os.path.join(ROOT, "var", "lib", "agentspace", "fast-scratch")),
           "mounts": [[m["dev"], m["point"], m["opts"]] for m in mounts()]}
 with open(os.path.join(STATE, "calls"), "a") as fh:
     fh.write(json.dumps(record) + "\n")
@@ -223,6 +225,10 @@ def act(action):
     elif kind == "sys":
         with open(os.path.join(ROOT, "sys", "block", action[1], action[2]), "w") as fh:
             fh.write(action[3])
+    elif kind == "raw-open":
+        folder = os.path.join(ROOT, "proc", "123", "fd")
+        os.makedirs(folder)
+        os.symlink(ARGS[-1] if NAME == "mkfs.ext4" else ARGS[-2], os.path.join(folder, "0"))
     elif kind == "mountinfo":
         with open(MOUNTINFO, "a") as fh:
             fh.write(action[1] + "\n")
@@ -4113,6 +4119,592 @@ class RenameCutOff(RenameCase):
         self.assertEqual((r.mounted(REPO), r.record("d")), ((r.dev(), "rw"), VOL_D + "\n"))
         self.refused(lambda: self.rename(THIRD), "/data/" + REPO)
         self.finishes("d", REPO)
+
+
+# ---------------------------------------------------------------------------------------------
+# Fast scratch (D257 F7 to F10 and R3, D258 P4)
+# ---------------------------------------------------------------------------------------------
+
+FAST_SCRATCH = "fast-scratch"
+INSTANCE_MODEL = "Amazon EC2 NVMe Instance Storage"
+INSTANCE_SERIAL = "AWS0123456789abcDEF0"
+EBS_MODEL = "Amazon Elastic Block Store"
+
+
+class ScratchCase(DiskCase):
+    def setUp(self):
+        super().setUp()
+        # install.sh creates the state folder with mode 0755, regardless of the caller's umask.
+        os.makedirs(os.path.dirname(self.mark), mode=0o755)
+
+    def opt_in(self):
+        self.rig.write(self.mark, "")
+        os.chmod(self.mark, 0o644)
+
+    @property
+    def mark(self):
+        return os.path.join(self.rig.root, "var", "lib", "agentspace", FAST_SCRATCH)
+
+    def disk(self, name="nvme1n1", *, model=INSTANCE_MODEL, serial=INSTANCE_SERIAL, **more):
+        device = self.rig.disk(name=name, serial=serial, **more)
+        patch(device, 0, bytes(16384))
+        patch(device, SIZE - 16384, bytes(16384))
+        self.rig.sys_write(name, "device/model", model + "\n")
+        return device
+
+    def scratch(self, *args):
+        return self.rig.run("scratch", *args)
+
+    def make_labelled_ext4(self, device, label=FAST_SCRATCH, tool="/usr/sbin/mkfs.ext4"):
+        subprocess.run(
+            [tool, "-q", "-F", "-L", label, device],
+            stdin=subprocess.DEVNULL,
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+
+    def assert_scratch_ready(self, result, device):
+        self.assertEqual(result.code, 0)
+        self.assertEqual(result.err, "")
+        self.assertEqual(len(result.outs()), 1)
+        self.assertIn("/data/fast-scratch", result.out)
+        self.assertEqual(self.rig.mounted(FAST_SCRATCH), (device, "rw"))
+        self.assertTrue(os.path.isfile(self.mark))
+
+    def assert_refusal(self, devices, reason):
+        r = self.rig
+        before = [digest(device) for device in devices]
+        tree = r.tree("run")
+        tree.pop(".")
+        result = self.scratch()
+        self.assert_one_error(result)
+        self.assertRegex(result.err.casefold(), reason)
+        self.assertNotIn(r.top, result.err, "The error exposed a test path")
+        self.assertNotIn(INSTANCE_SERIAL, result.err, "The error exposed an instance serial")
+        self.assertFalse(os.path.lexists(self.mark))
+        after = r.tree("run")
+        after.pop(".")
+        self.assertTrue(after == tree, "The refusal changed the host")
+        self.assertEqual([digest(device) for device in devices], before)
+        for tool in ("mkfs.ext4", "mount", "umount", "e2fsck", "resize2fs", "chattr"):
+            self.assertEqual(len(r.calls(tool)), 0, "The refusal called " + tool)
+
+
+class ScratchIdentity(ScratchCase):
+    def test_usage_rejects_an_extra_word_without_changing_anything(self):
+        r = self.rig
+        device = self.disk()
+        before = digest(device)
+        result = self.scratch("--force")
+        self.assertEqual(result.code, 2)
+        self.assertEqual(result.out, "")
+        self.assertEqual(len(result.errs()), 1)
+        self.assertIn("usage", result.err.casefold())
+        self.assertEqual(digest(device), before)
+        self.assertFalse(os.path.lexists(self.mark))
+        self.assertEqual(r.calls(), [])
+
+    def test_an_ebs_disk_with_zero_ends_is_never_scratch(self):
+        device = self.disk(model=EBS_MODEL, serial=VOL_D.replace("-", ""))
+        self.assert_refusal([device], r"no|not (present|found|available)")
+
+    def test_both_model_and_full_serial_are_required(self):
+        cases = (
+            ("EBS model with an instance serial", EBS_MODEL, INSTANCE_SERIAL),
+            ("Similar model with an instance serial", INSTANCE_MODEL + " Extra", INSTANCE_SERIAL),
+            ("Instance model with an EBS serial", INSTANCE_MODEL, VOL_D.replace("-", "")),
+            ("Instance serial too short", INSTANCE_MODEL, INSTANCE_SERIAL[:-1]),
+            ("Instance serial too long", INSTANCE_MODEL, INSTANCE_SERIAL + "0"),
+            ("Instance serial with a non-hex digit", INSTANCE_MODEL, INSTANCE_SERIAL[:-1] + "g"),
+            ("Instance serial with the wrong prefix", INSTANCE_MODEL, "Other" + INSTANCE_SERIAL[3:]),
+        )
+        for description, model, serial in cases:
+            with self.subTest(case=description):
+                self.rig = Rig(self)
+                ordinary = self.disk(name="nvme7n1")
+                disputed = self.disk(name="nvme3n1", model=model, serial=serial)
+                self.assert_refusal([ordinary, disputed], r"identity|model|serial|disagree|ambiguous|mismatch")
+
+    def test_two_genuine_instance_disks_are_ambiguous(self):
+        first = self.disk(name="nvme2n1")
+        second = self.disk(name="nvme8n1", serial="AWS11111111111111111")
+        self.assert_refusal([first, second], r"multiple|more than one|two|ambiguous")
+
+    def test_two_devices_with_the_same_instance_serial_are_ambiguous(self):
+        self.assert_refusal([self.disk(), self.disk(name="nvme5n1")], r"multiple|more than one|two|ambiguous")
+
+    def test_it_uses_the_instance_disk_beside_an_ebs_disk_of_the_same_size(self):
+        r = self.rig
+        ebs = self.disk(model=EBS_MODEL, serial=VOL_D.replace("-", ""))
+        device = self.disk(name="nvme7n1")
+        before = digest(ebs)
+        self.assert_scratch_ready(self.scratch(), device)
+        self.assertEqual([call["args"][-1] for call in r.mkfs_calls()], [device])
+        self.assertEqual(digest(ebs), before)
+
+
+class ScratchContents(ScratchCase):
+    def test_nonzero_at_either_end_is_refused(self):
+        for offset in (16383, SIZE - 16384):
+            with self.subTest(offset=offset):
+                self.rig = Rig(self)
+                device = self.disk()
+                patch(device, offset, b"\x01")
+                self.assert_refusal([device], r"blank|zero|unrecognized|unrecognised|unknown")
+
+    def test_it_checks_exactly_sixteen_kib_at_each_end(self):
+        device = self.disk()
+        patch(device, 16384, b"\x01")
+        patch(device, SIZE - 16385, b"\x02")
+        self.assert_scratch_ready(self.scratch(), device)
+
+    def test_written_blocks_inside_either_noise_span_are_refused(self):
+        for offset in (16384, HEAD - 4096, SIZE - TAIL, SIZE - 16384 - 4096):
+            with self.subTest(offset=offset):
+                self.rig = Rig(self)
+                device = self.disk()
+                patch(device, offset, b"X" * 4096)
+                self.assert_refusal([device], "not noise")
+
+    def test_a_wiped_instance_disk_is_refused(self):
+        device = self.disk()
+        patch(device, 0, bytes(HEAD))
+        patch(device, SIZE - TAIL, bytes(TAIL))
+        self.assert_refusal([device], "all zero")
+
+    def test_a_short_read_does_not_make_a_disk_blank(self):
+        device = self.disk()
+        self.rig.sys_write("nvme1n1", "size", f"{(SIZE + 4096) // 512}\n")
+        self.assert_refusal([device], r"read|size|short")
+
+    def test_a_partition_or_a_holder_refuses_before_format(self):
+        for path in ("nvme1n1p1", "holders/dm-0"):
+            with self.subTest(entry=path):
+                self.rig = Rig(self)
+                device = self.disk()
+                os.mkdir(os.path.join(self.rig.root, "sys", "block", "nvme1n1", path))
+                self.assert_refusal([device], r"partition|holder|in use|busy")
+
+    def test_a_probed_partition_table_refuses_even_before_the_kernel_has_partitions(self):
+        device = self.disk()
+        self.rig.rule("blkid", code=0, stdout="PTTYPE=gpt\n")
+        self.assert_refusal([device], r"partition|signature")
+
+    def test_only_ext4_with_our_label_is_reused(self):
+        for tool, label in (("mkfs.ext4", "other-work"), ("mkfs.ext2", FAST_SCRATCH)):
+            with self.subTest(filesystem=tool):
+                self.rig = Rig(self)
+                device = self.disk()
+                self.make_labelled_ext4(device, label=label, tool="/usr/sbin/" + tool)
+                self.assert_refusal([device], r"file.?system|ext4|label|signature")
+
+    def test_a_failed_file_system_probe_is_not_evidence_of_blank_media(self):
+        device = self.disk()
+        self.rig.rule("blkid", code=8, stderr="Blkid returned an ambiguous result.\n")
+        self.assert_refusal([device], r"blkid|probe|ambiguous|signature|read")
+
+    def test_a_program_holding_the_raw_device_blocks_format_without_a_signal(self):
+        device = self.disk()
+        r = self.rig
+        with open(device, "rb") as handle:
+            holder = subprocess.Popen(
+                ["/usr/bin/sleep", "30"],
+                stdin=handle,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                cwd=r.top,
+                env=r.env(),
+            )
+        self.addCleanup(r.stop, holder)
+        os.symlink(f"/proc/{holder.pid}", os.path.join(r.root, "proc", str(holder.pid)))
+        self.assert_refusal([device], r"open|holder|in use|busy")
+        self.assertIsNone(holder.poll())
+
+    def test_a_device_mounted_elsewhere_is_left_where_it_is(self):
+        r = self.rig
+        device = self.disk()
+        self.make_labelled_ext4(device)
+        r.make_place("other-work")
+        r.run_tool("mount", "-t", "ext4", device, r.place("other-work"))
+        r.forget()
+        self.assert_refusal([device], r"mounted elsewhere|mounted at .*other-work")
+
+    def test_a_different_instance_disk_at_the_same_path_before_format_is_refused(self):
+        r = self.rig
+        device = self.disk()
+        before = digest(device)
+        r.rule("chattr", do=[["sys", "nvme1n1", "device/serial", "AWS" + "a" * 17]])
+        self.assert_one_error(self.scratch(), "changed")
+        self.assertEqual(len(r.calls("chattr")), 1)
+        self.assertEqual(r.mkfs_calls() + r.mounts_made(), [])
+        self.assertEqual(digest(device), before)
+        self.assertFalse(os.path.lexists(self.mark))
+
+
+class ScratchSetup(ScratchCase):
+    def test_a_brief_open_after_format_or_mount_only_retries_the_probe(self):
+        for tool in ("mkfs.ext4", "mount"):
+            with self.subTest(tool=tool):
+                r = self.rig = Rig(self)
+                device = self.disk()
+                fd = os.path.join(r.root, "proc", "123", "fd", "0")
+                r.rule(tool, **{"then" if tool == "mkfs.ext4" else "do": [["raw-open"]]})
+                start = time.monotonic()
+                child = r.start("scratch")
+                while not os.path.islink(fd) and child.poll() is None and time.monotonic() - start < 30:
+                    time.sleep(0.02)
+                self.assertTrue(os.path.islink(fd))
+                time.sleep(0.4)
+                self.assertIsNone(child.poll())
+                self.assertFalse(os.path.lexists(self.mark))
+                os.unlink(fd)
+                self.assert_scratch_ready(r.finish(child, start), device)
+                self.assertEqual(len(r.mkfs_calls()), 1)
+                self.assertEqual(len(r.mounts_made()), 1)
+
+    def test_a_persistent_open_after_format_refuses_without_mounting_or_marking(self):
+        r = self.rig
+        self.disk()
+        r.rule("mkfs.ext4", then=[["raw-open"]])
+        self.assert_one_error(self.scratch(), "in use")
+        self.assertEqual(len(r.mkfs_calls()), 1)
+        self.assertEqual(r.mounts_made(), [])
+        self.assertFalse(os.path.lexists(self.mark))
+
+    def test_a_fresh_disk_gets_the_label_and_a_protected_backing_directory(self):
+        r = self.rig
+        device = self.disk()
+        fstab = os.path.join(r.root, "etc", "fstab")
+        r.write(fstab, "# Fixture fstab\n")
+        self.assert_scratch_ready(self.scratch(), device)
+        (format_call,) = r.mkfs_calls()
+        place = format_call["places"][FAST_SCRATCH]
+        self.assertEqual(place, {"exists": True, "dir": True, "immutable": True, "entries": 0})
+        options = " ".join(format_call["args"])
+        self.assertIn("root_owner=%d:%d" % (os.getuid(), os.getgid()), options)
+        labelled = subprocess.run(
+            ["/usr/sbin/blkid", "-p", "-s", "LABEL", "-o", "value", device],
+            stdin=subprocess.DEVNULL,
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(labelled.stdout, b"fast-scratch\n")
+        (mount_call,) = r.mounts_made()
+        self.assertFalse(format_call["scratch_mark"])
+        self.assertFalse(mount_call["scratch_mark"])
+        self.assertIsNone(r.record(FAST_SCRATCH))
+        self.assertEqual(read_text(fstab), "# Fixture fstab\n")
+        r.run_tool("umount", r.place(FAST_SCRATCH))
+        self.assert_place_shut(FAST_SCRATCH)
+
+    def test_existing_labelled_ext4_and_its_files_are_reused(self):
+        r = self.rig
+        device = self.disk()
+        self.make_labelled_ext4(device)
+        r.populate(lambda folder: r.write(os.path.join(folder, "keep.txt"), "Keep this.\n"), letter=FAST_SCRATCH)
+        before = digest(device)
+        self.assert_scratch_ready(self.scratch(), device)
+        self.assertEqual(read_text(os.path.join(r.place(FAST_SCRATCH), "keep.txt")), "Keep this.\n")
+        self.assertEqual(digest(device), before)
+        self.assertEqual(r.mkfs_calls() + r.calls("resize2fs"), [])
+        r.forget()
+        self.assert_scratch_ready(self.scratch(), device)
+        self.assertEqual(r.mkfs_calls() + r.calls("mount") + r.calls("umount"), [])
+        self.assertEqual(digest(device), before)
+
+    def test_a_nonempty_place_is_refused_before_its_contents_are_hidden(self):
+        r = self.rig
+        device = self.disk()
+        existing = os.path.join(r.place(FAST_SCRATCH), "keep.txt")
+        r.write(existing, "Keep this.\n")
+        self.assert_refusal([device], r"empty|contains|holds")
+        self.assertEqual(read_text(existing), "Keep this.\n")
+
+    def test_a_link_at_the_place_is_refused(self):
+        r = self.rig
+        device = self.disk()
+        place = r.place(FAST_SCRATCH)
+        os.makedirs(os.path.dirname(place))
+        outside = os.path.join(r.top, "outside")
+        os.symlink(outside, place)
+        self.assert_refusal([device], r"link|directory|folder")
+        self.assertEqual(os.readlink(place), outside)
+        self.assertEqual(os.listdir(outside), [])
+
+    def test_an_ebs_mount_at_the_place_is_not_mistaken_for_scratch(self):
+        r = self.rig
+        device = self.disk()
+        ebs = self.disk(name="nvme2n1", model=EBS_MODEL, serial=VOL_D.replace("-", ""))
+        self.make_labelled_ext4(ebs)
+        r.make_place(FAST_SCRATCH)
+        r.run_tool("mount", "-t", "ext4", ebs, r.place(FAST_SCRATCH))
+        r.forget()
+        self.assert_refusal([device, ebs], r"mount|in use|busy|occupied")
+
+    def assert_chattr_failure_is_safe(self):
+        r = self.rig
+        device = self.disk()
+        r.rule("chattr", code=1, stderr="No immutable flag.\n")
+        before = digest(device)
+        self.assert_one_error(self.scratch(), "closed")
+        self.assertEqual(len(r.calls("chattr")), 1)
+        self.assertEqual(r.mkfs_calls() + r.mounts_made(), [])
+        self.assertEqual(digest(device), before)
+        self.assertFalse(os.path.lexists(self.mark))
+        self.assertFalse(os.path.lexists(r.place(FAST_SCRATCH)))
+
+    def test_a_failed_chattr_leaves_no_writable_place_or_mark(self):
+        self.assert_chattr_failure_is_safe()
+
+    def test_a_failed_chattr_also_removes_a_replacement_folder(self):
+        r = self.rig
+        os.makedirs(r.place(FAST_SCRATCH), mode=0o700)
+        self.assert_chattr_failure_is_safe()
+
+    def test_a_mount_without_a_mark_cannot_prove_the_underlying_folder_is_protected(self):
+        r = self.rig
+        device = self.disk()
+        self.make_labelled_ext4(device)
+        os.makedirs(r.place(FAST_SCRATCH))
+        r.run_tool("mount", "-t", "ext4", device, r.place(FAST_SCRATCH))
+        r.forget()
+        self.assert_refusal([device], "mount")
+
+    def test_a_failed_mount_leaves_the_empty_place_immutable_and_no_mark(self):
+        r = self.rig
+        self.disk()
+        r.rule("mount", code=32, stderr="Mount refused in the fixture.\n")
+        self.assert_one_error(self.scratch())
+        self.assertFalse(os.path.lexists(self.mark))
+        self.assert_place_shut(FAST_SCRATCH)
+
+    def test_a_mount_that_did_not_happen_leaves_no_mark(self):
+        r = self.rig
+        self.disk()
+        r.rule("mount", skip=True)
+        self.assert_one_error(self.scratch())
+        self.assertFalse(os.path.lexists(self.mark))
+        self.assert_place_shut(FAST_SCRATCH)
+
+
+class ScratchAndEbs(ScratchCase):
+    def test_a_legacy_ebs_record_keeps_its_place_and_scratch_refuses_the_collision(self):
+        r = self.rig
+        r.set_up_state(letter=FAST_SCRATCH, mount=False)
+        ebs = r.dev()
+        scratch = self.disk(name="nvme8n1")
+        self.assert_refusal([ebs, scratch], r"ebs|record|reserved|occupied|assigned")
+        self.assertEqual(r.record(FAST_SCRATCH), VOL_D + "\n")
+        result = r.check(FAST_SCRATCH)
+        self.assertEqual((result.code, result.out, result.err), (0, "", ""))
+        self.assert_done(r.set_up(letter=FAST_SCRATCH), FAST_SCRATCH)
+        self.assertEqual(r.mounted(FAST_SCRATCH), (ebs, "rw"))
+
+    def test_a_legacy_ebs_record_boots_even_when_the_scratch_mark_is_present(self):
+        r = self.rig
+        r.set_up_state(letter=FAST_SCRATCH, mount=False)
+        scratch = self.disk(name="nvme7n1")
+        before = digest(scratch)
+        self.opt_in()
+        result = r.boot()
+        self.assertEqual(r.mounted(FAST_SCRATCH), (r.dev(), "rw"))
+        self.assertEqual(r.record(FAST_SCRATCH), VOL_D + "\n")
+        self.assertEqual(digest(scratch), before)
+        self.assertEqual(r.mkfs_calls(), [])
+        self.assertTrue(os.path.isfile(self.mark))
+        self.assertEqual(len(result.outs()), 1)
+
+    def test_a_legacy_ebs_record_can_be_renamed_away_from_the_reserved_place(self):
+        r = self.rig
+        r.set_up_state(letter=FAST_SCRATCH)
+        scratch = self.disk(name="nvme7n1")
+        before = digest(scratch)
+        result = r.run("rename", "--volume", VOL_D, "--to", REPO)
+        self.assertEqual(result.code, 0)
+        self.assertEqual(r.mounted(REPO), (r.dev(), "rw"))
+        self.assertEqual(r.record(REPO), VOL_D + "\n")
+        self.assertIsNone(r.record(FAST_SCRATCH))
+        self.assertEqual(digest(scratch), before)
+        self.assertEqual(r.mkfs_calls(), [])
+
+    def test_a_legacy_ebs_record_can_be_released(self):
+        r = self.rig
+        r.set_up_state(letter=FAST_SCRATCH)
+        scratch = self.disk(name="nvme7n1")
+        before = digest(scratch)
+        result = r.release(letter=FAST_SCRATCH)
+        self.assertEqual(result.code, 0)
+        self.assertIsNone(r.record(FAST_SCRATCH))
+        self.assertIsNone(r.mounted(FAST_SCRATCH))
+        self.assertEqual(digest(scratch), before)
+        self.assertEqual(r.mkfs_calls(), [])
+
+    def test_a_retry_after_a_lost_discard_reply_leaves_the_new_scratch_disk_alone(self):
+        r = self.rig
+        r.set_up_state(letter=FAST_SCRATCH)
+        device = self.disk(name="nvme7n1")
+        self.assertEqual(r.release(letter=FAST_SCRATCH, discard=True).code, 0)
+        self.assert_scratch_ready(self.scratch(), device)
+        r.forget()
+        self.assertEqual(r.release(letter=FAST_SCRATCH, discard=True).code, 0)
+        self.assertEqual(r.mounted(FAST_SCRATCH), (device, "rw"))
+        self.assertTrue(os.path.isfile(self.mark))
+        self.assertEqual(r.calls(), [])
+
+    def test_a_discard_retry_with_a_partition_is_refused(self):
+        r = self.rig
+        r.disk(holds="zero")
+        os.mkdir(os.path.join(r.root, "sys", "block", "nvme1n1", "nvme1n1p1"))
+        self.assert_one_error(r.release(letter=FAST_SCRATCH, discard=True), "partition")
+        self.assertEqual(r.calls(), [])
+
+    def test_ebs_commands_cannot_claim_or_change_the_scratch_mount(self):
+        r = self.rig
+        device = self.disk(name="nvme7n1")
+        r.set_up_state(letter=REPO)
+        self.assert_scratch_ready(self.scratch(), device)
+        before = digest(device)
+        mountinfo = read_text(r.mountinfo)
+        r.forget()
+        for args in (
+            ("set-up", "--volume", VOL_D, "--name", FAST_SCRATCH, "--gib", "1"),
+            ("release", "--volume", VOL_D, "--name", FAST_SCRATCH),
+            ("check", "--name", FAST_SCRATCH),
+            ("rename", "--volume", VOL_D, "--to", FAST_SCRATCH),
+        ):
+            with self.subTest(command=args[0]):
+                result = r.run(*args)
+                self.assertIn(result.code, (1, 2))
+                self.assertIsNone(r.record(FAST_SCRATCH))
+                self.assertEqual(r.record(REPO), VOL_D + "\n")
+                self.assertTrue(os.path.isfile(self.mark))
+                self.assertEqual(read_text(r.mountinfo), mountinfo)
+                self.assertEqual(digest(device), before)
+        self.assertEqual(r.mkfs_calls() + r.calls("mount") + r.calls("umount"), [])
+
+    def test_releasing_an_ebs_disk_does_not_look_for_git_work_on_scratch(self):
+        r = self.rig
+        device = self.disk(name="nvme7n1")
+        r.set_up_state(letter=REPO)
+        self.assert_scratch_ready(self.scratch(), device)
+        work = r.repo(os.path.join(r.place(FAST_SCRATCH), "proj"))
+        dirty = os.path.join(work, "loose.txt")
+        r.write(dirty, "Untracked work.\n")
+        r.forget()
+        result = r.release(letter=REPO)
+        self.assertEqual(result.code, 0)
+        self.assertIsNone(r.record(REPO))
+        self.assertEqual(r.mounted(FAST_SCRATCH), (device, "rw"))
+        self.assertEqual(read_text(dirty), "Untracked work.\n")
+        self.assertTrue(os.path.isfile(self.mark))
+        self.assertEqual(len(r.calls("umount")), 1)
+
+    def test_broken_ebs_does_not_prevent_boot_from_mounting_scratch(self):
+        r = self.rig
+        scratch = self.disk(name="nvme7n1")
+        self.opt_in()
+        r.set_record(VOL_GONE)
+        result = r.boot()
+        self.assertEqual(r.mounted(FAST_SCRATCH), (scratch, "rw"))
+        self.assertIsNone(r.mounted("d"))
+        self.assertEqual(len(result.errs()), 1)
+
+
+class ScratchBoot(ScratchCase):
+    def test_a_group_writable_mark_does_not_authorize_a_format(self):
+        r = self.rig
+        self.disk()
+        self.opt_in()
+        os.chmod(self.mark, 0o664)
+        self.assert_one_error(r.boot(), "mark")
+        self.assertIsNone(r.mounted(FAST_SCRATCH))
+        self.assertEqual(r.mkfs_calls(), [])
+
+    def test_each_kind_mounts_while_the_other_lock_is_held(self):
+        for lock, ready in (("disks.lock", FAST_SCRATCH), ("fast-scratch.lock", "d")):
+            with self.subTest(lock=lock):
+                r = self.rig = Rig(self)
+                os.makedirs(os.path.dirname(self.mark), mode=0o755)
+                self.opt_in()
+                self.make_labelled_ext4(self.disk(name="nvme7n1"))
+                r.set_up_state(letter="d", mount=False)
+                locks = os.path.join(r.root, "run", "agentspace")
+                os.makedirs(locks)
+                with open(os.path.join(locks, lock), "w") as held:
+                    fcntl.flock(held, fcntl.LOCK_EX)
+                    start = time.monotonic()
+                    child = r.start("boot")
+                    while not r.mounted(ready) and time.monotonic() - start < 5:
+                        time.sleep(0.02)
+                    first = r.mounted(ready)
+                result = r.finish(child, start)
+                self.assertIsNotNone(first)
+                self.assertEqual((result.code, result.err), (0, ""))
+                self.assertEqual(len(result.outs()), 2)
+
+    def test_boot_leaves_an_unmarked_instance_disk_raw(self):
+        r = self.rig
+        device = self.disk()
+        before = digest(device)
+        result = r.boot()
+        self.assertEqual((result.code, result.out, result.err), (0, "", ""))
+        self.assertFalse(os.path.lexists(r.place(FAST_SCRATCH)))
+        self.assertFalse(os.path.lexists(self.mark))
+        self.assertEqual(r.calls(), [])
+        self.assertEqual(digest(device), before)
+
+    def test_boot_with_a_mark_and_only_ebs_is_silent_and_keeps_the_mark(self):
+        r = self.rig
+        device = self.disk(model=EBS_MODEL, serial=VOL_D.replace("-", ""))
+        self.opt_in()
+        before = digest(device)
+        result = r.boot()
+        self.assertEqual((result.code, result.out, result.err), (0, "", ""))
+        self.assertIsNone(r.mounted(FAST_SCRATCH))
+        self.assertTrue(os.path.isfile(self.mark))
+        self.assertEqual(r.mkfs_calls() + r.calls("mount"), [])
+        self.assertEqual(digest(device), before)
+
+    def test_boot_remounts_the_disk_from_an_earlier_success_and_keeps_its_files(self):
+        r = self.rig
+        device = self.disk()
+        self.assert_scratch_ready(self.scratch(), device)
+        keep = os.path.join(r.place(FAST_SCRATCH), "keep.txt")
+        r.write(keep, "Keep this.\n")
+        r.run_tool("umount", r.place(FAST_SCRATCH))
+        r.forget()
+        before = digest(device)
+        result = r.boot()
+        self.assertEqual((result.code, result.err), (0, ""))
+        self.assertEqual(r.mounted(FAST_SCRATCH), (device, "rw"))
+        self.assertEqual(read_text(keep), "Keep this.\n")
+        self.assertEqual(digest(device), before)
+        self.assertEqual(r.mkfs_calls(), [])
+
+    def test_boot_formats_replacement_blank_media_when_already_marked(self):
+        r = self.rig
+        device = self.disk(name="nvme9n1")
+        self.opt_in()
+        result = r.boot()
+        self.assertEqual((result.code, result.err), (0, ""))
+        self.assertEqual(r.mounted(FAST_SCRATCH), (device, "rw"))
+        self.assertEqual([call["args"][-1] for call in r.mkfs_calls()], [device])
+
+    def test_broken_scratch_does_not_prevent_mounting_an_ebs_record(self):
+        r = self.rig
+        scratch = self.disk(name="nvme4n1")
+        patch(scratch, 0, b"\xff")
+        self.opt_in()
+        r.set_up_state(letter="d", mount=False)
+        result = r.boot()
+        self.assertEqual(r.mounted("d"), (r.dev(), "rw"))
+        self.assertIsNone(r.mounted(FAST_SCRATCH))
+        self.assertTrue(os.path.isfile(self.mark))
+        self.assertEqual(r.mkfs_calls(), [])
+        self.assertEqual(len(result.errs()), 1)
+        self.assertIn(FAST_SCRATCH, result.err)
 
 
 # ---------------------------------------------------------------------------------------------
