@@ -86,6 +86,18 @@ Other commands on the EC2 host:
 | `parts [--at <sha>]` | Checks the parts table against the files' text |
 | `here --at <sha> --out <dir> --name <nnn-what>` | The crates' tests on the EC2 host itself, through the heavy gate |
 
+## Running a check on another PowerShell
+
+The [PowerShell rehearsal](new-powershell.md) gives `check` the option `--powershell VERSION SHA256`
+for its candidate. Both arguments MUST come from the pushed pin. On each test host the test user
+fetches the official Windows x64 zip, checks its digest before extraction and runs the new executable
+to verify its version. A failure leaves the check without a usable build. The zip is temporary.
+The extracted folder belongs to this run and goes away with the host.
+
+Each script runs by the private executable's full path. That folder comes first on the search path
+for scripts and Rust tests, and each result records the verified version. The relay and the host's
+own installation keep their usual PowerShell. A check without this option uses the installed one.
+
 ## The fleet's life
 
 Each host is one project, `v<card>-win-<nn>`, with an `xl` lease. The programs refuse a fleet file

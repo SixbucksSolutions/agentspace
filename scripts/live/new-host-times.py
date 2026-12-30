@@ -12,7 +12,7 @@ On the laptop, by agentspace's keeper:
     uv run scripts\live\new-host-times.py here status | retire --all
 On agentspace's EC2 host, by a dev lead or the architect:
     uv run scripts/live/new-host-times.py make --card 0647 --system arm --commit <new> --against <old> [--first-work]
-    uv run scripts/live/new-host-times.py size | restart | update | first-work | script | times | status | retire ...
+    uv run scripts/live/new-host-times.py size | restart | update | sync | first-work | script | times | status | retire ...
 
 - The relay takes jobs from the spool on the EC2 host by the way of windows-fleet.py: its feed, its mask and its lanes. This
   program changes neither of the two files.
@@ -34,6 +34,7 @@ Exit 0: all done. 1: a host failed, each named. 2: refused before anything was d
 
 import argparse
 import base64
+import concurrent.futures
 import contextlib
 import datetime
 import hashlib
@@ -45,6 +46,7 @@ import pathlib
 import re
 import shutil
 import stat
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -54,6 +56,7 @@ import urllib.request
 import uuid
 import zipfile
 from collections.abc import Callable, Generator, Sequence
+from decimal import Decimal
 from types import ModuleType
 from typing import IO, Any, TypeGuard, cast
 
@@ -410,7 +413,7 @@ class Hosts:
             self.write(hosts)
             return hosts[name]
 
-    def reserve(self, wanted: list[Wanted]) -> list[str]:
+    def reserve(self, wanted: list[Wanted], rehearsal: str | None = None) -> list[str]:
         """Names for new hosts, `wanted` being (card, system, letter, commit, size, bare, disks), all or none."""
         with self.alone():
             hosts = self.hosts()
@@ -442,6 +445,8 @@ class Hosts:
                     "state": "making",
                     "made": now,
                 }
+                if rehearsal:
+                    hosts[name]["rehearsal"] = rehearsal
                 names.append(name)
             self.write(hosts)
             return names
@@ -1058,7 +1063,7 @@ class Work:
             for s in systems
             for n, c in enumerate(commits)
         ]
-        names = self.all.reserve(wanted)
+        names = self.all.reserve(wanted, job.get("rehearsal"))
 
         def work(name: str, together: Together) -> Row:
             host = Host(self.all, self.builds, name)
@@ -1080,18 +1085,40 @@ class Work:
         size, commit = cast("str", job.get("size")), cast("str", job.get("commit"))
         if act == "size" and size not in SIZES:
             raise Refused(f"A size is one of {', '.join(SIZES)}")
-        if act == "update":
+        if act in ("update", "sync"):
             self.builds.bin(commit)
 
         def work(name: str, together: Together) -> Row:
             host = Host(self.all, self.builds, name)
             if host.host["bare"]:
                 raise Refused("A bare host has no lease")
-            if act == "update" and host.refused_by(self.builds.bin(commit)):
+            if act in ("update", "sync") and host.refused_by(self.builds.bin(commit)):
                 raise Refused(
                     f"The programs of {commit[:8]} are older than v1.20 and could not read this host's leases, so it was "
                     "left as it is. Make a new host at that commit"
                 )
+            if act == "sync":
+                # The old pwsh stays in use until restart. Like update, this changes which programs do the next job.
+                if host.host["state"] != "made" or host.state() != "running":
+                    raise Refused("A sync needs a running host")
+                together(600)
+                host.bin = self.builds.bin(commit)
+                try:
+                    said = host.operator("sync", "-Host", name, "-Platform", host.platform, seconds=6000)
+                except Trouble:
+                    raise Trouble("The operator's sync failed") from None
+                self.all.change(name, commit=commit)
+                # Only the pinned warning's form can leave the relay. Count every other install warning against it.
+                warnings: list[str] = []
+                for line in said.splitlines():
+                    if line.startswith(("install.ps1: warning:", "setup.ps1: warning:")):
+                        match = re.fullmatch(
+                            r"install\.ps1: warning: (This host has PowerShell 7\.[0-9]+\.[0-9]+ until its next start, "
+                            r"which puts 7\.[0-9]+\.[0-9]+ in its place)",
+                            line,
+                        )
+                        warnings.append(match[1] if match else "Other warning")
+                return {"warnings": warnings}
             stop = host.stopped()
             if act == "size":
                 self.all.change(name, size=size)
@@ -1157,6 +1184,23 @@ class Work:
     def do(self, job: dict[str, Any]) -> tuple[int, str]:
         """The exit and the text of one job."""
         act = job.get("act")
+        if "rehearsal" in job:
+            batch = job["rehearsal"]
+            if not isinstance(batch, str) or not re.fullmatch("[0-9a-f]{32}", batch):
+                raise Refused("The rehearsal mark is invalid")
+            # A lost make answer can leave the caller with no names. Retire the marked hosts alone, even then.
+            ours = [n for n, h in self.all.hosts().items() if h.get("rehearsal") == batch]
+            # A relay from before this command MUST refuse a marked make. It cannot find the hosts after a lost reply.
+            if act == "rehearse-make":
+                act = "make"
+            elif act == "retire":
+                if not ours:
+                    return 0, 'NEW-HOSTS {"act":"retire","rows":[]}\n'
+                job = job | {"hosts": ours}
+            else:
+                names = [job.get("name")] if act == "script" else job.get("hosts")
+                if not is_list(names) or not names or any(n not in ours for n in names):
+                    raise Refused("This rehearsal made no such host")
         if act == "status":
             return 0, "\n".join(self.status()) + "\n"
         if act == "script":
@@ -1166,7 +1210,7 @@ class Work:
             return 0, f"The programs of {job['commit'][:8]} are there\n"
         if act == "make":
             rows = self.make(job)
-        elif act in ("size", "restart", "update"):
+        elif act in ("size", "restart", "update", "sync"):
             rows = self.again(job, act)
         elif act == "first-work":
             rows = self.first_work(job.get("hosts"))
@@ -1304,6 +1348,274 @@ def ask(spool: pathlib.Path, job: dict[str, Any], timeout: float) -> tuple[int |
     return code, text
 
 
+# ---- The new hosts of a PowerShell rehearsal (#0702) ---------------------------------------------------------------------
+
+# These scripts are only for hosts made by this run. Nothing read there is sent back but the version, the boot's
+# event number, the presence of the old folder and the hashes. The changed settings are still valid JSON.
+PROBE = r"""$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+    $result = @{ version = $PSVersionTable.PSVersion.ToString() }
+    @CHECK@
+    'REHEARSAL ' + (ConvertTo-Json -Compress -InputObject $result)
+} catch {
+    'The PowerShell probe could not finish.'
+    exit 2
+}
+"""
+CHECK_FILES = r"""
+    $boot = @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-General'; Id = 12 }
+    $result.boot = (Get-WinEvent -FilterHashtable $boot -MaxEvents 1).RecordId
+    $result.old = Test-Path -LiteralPath (Join-Path (Split-Path -Parent $PSHOME) 'agentspace-old')
+    $files = @{
+        profile = @((Join-Path $PSHOME 'profile.ps1'), (Join-Path $PSHOME 'Microsoft.PowerShell_profile.ps1'))
+        settings = @((Join-Path $PSHOME 'powershell.config.json'))
+        data = @('D:\rehearsal-a.bin', 'D:\rehearsal-b.bin')
+    }
+    @SEED@
+    foreach ($key in $files.Keys) {
+        $hashes = foreach ($path in $files[$key]) {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+                'REHEARSAL missing ' + $key
+                exit 1
+            }
+            (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash
+        }
+        $bytes = [Text.Encoding]::ASCII.GetBytes(($hashes -join ''))
+        $result[$key] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+    }
+"""
+SEED_FILES = r"""
+    foreach ($path in $files.profile) {
+        [IO.File]::AppendAllText($path, [Environment]::NewLine + '# PowerShell rehearsal ' + [Guid]::NewGuid())
+    }
+    $settings = $files.settings[0]
+    if (-not [IO.File]::Exists($settings)) { [IO.File]::WriteAllText($settings, '{}') }
+    [IO.File]::AppendAllText($settings, [Environment]::NewLine + '  ')
+    foreach ($path in $files.data) {
+        [IO.File]::WriteAllBytes($path, [Security.Cryptography.RandomNumberGenerator]::GetBytes(4096))
+    }
+"""
+
+
+def measured(seconds: object) -> bool:
+    return isinstance(seconds, int | float) and not isinstance(seconds, bool) and 0 < seconds <= 24 * 3600
+
+
+class Rehearsal:
+    """One make, its checks and its retire. Each has its own mark, including beside another run for the same card."""
+
+    def __init__(self, spool: pathlib.Path, card: str, system: str, label: str) -> None:
+        self.spool, self.label = spool, label
+        self.card, self.system = card, system
+        self.batch = uuid.uuid4().hex
+        self.step = "make"
+        self.lock, self.code, self.notes = threading.Lock(), 0, list[str]()
+        self.names: list[str] = []
+
+    def note(self, text: str, code: int = 0) -> None:
+        with self.lock:
+            self.code = max(self.code, code)
+            self.notes.append(f"{self.label} — {text}")
+
+    def owned_name(self, name: object) -> bool:
+        return isinstance(name, str) and bool(NAME.fullmatch(name)) and name.startswith(f"v{self.card}-{self.system}-")
+
+    def rows(self, act: str, **fields: Any) -> list[Row]:
+        """Never relay an error's text. The only job data that go in the report are checked names and measurements."""
+        self.step = act
+        job = {"act": "rehearse-make" if act == "make" else act, "rehearsal": self.batch, **fields}
+        code, text = ask(self.spool, job, 3 * 3600)
+        if type(code) is not int or code not in (0, 1) or not text.startswith("NEW-HOSTS "):
+            raise ValueError
+        document: Any = json.loads(text.removeprefix("NEW-HOSTS "))
+        if not is_object(document) or document.get("act") != act or not is_list(document.get("rows")):
+            raise ValueError
+        rows: list[Row] = document["rows"]
+        if not all(is_object(row) and self.owned_name(row.get("name")) for row in rows):
+            raise ValueError
+        names = [row["name"] for row in rows]
+        if len(set(names)) != len(names):
+            raise ValueError
+        if act == "make":
+            self.names = names
+        elif act == "retire":
+            if not set(self.names) <= set(names):
+                raise ValueError
+        elif names != self.names:
+            raise ValueError
+        errors = [r["name"] for r in rows if "error" in r]
+        if code and not errors:
+            raise ValueError
+        if errors:
+            message = "Could not retire" if act == "retire" else f"The {act} job failed for"
+            self.note(f"{message} {', '.join(errors)}.", 1)
+        return rows
+
+    def probe(self, name: str, version: str, stage: str, *, files: bool = False, seed: bool = False) -> Row | None:
+        self.step = f"the probe {stage}"
+        check = CHECK_FILES.replace("@SEED@", SEED_FILES if seed else "") if files else ""
+        script = base64.b64encode(PROBE.replace("@CHECK@", check).encode()).decode()
+        job = {"act": "script", "name": name, "script": script, "timeout": 180, "rehearsal": self.batch}
+        code, text = ask(self.spool, job, 180)
+        what = f"{name} {stage}"
+        replies = [line.removeprefix("REHEARSAL ") for line in text.splitlines() if line.startswith("REHEARSAL ")]
+        if (
+            type(code) is int
+            and code == 1
+            and len(replies) == 1
+            and replies[0] in ("missing profile", "missing settings", "missing data")
+        ):
+            self.note(f"{what} has a {replies[0]} file.", 1)
+            return None
+        if type(code) is not int or code != 0 or len(replies) != 1:
+            self.note(f"No complete PowerShell probe for {what}.", 2)
+            return None
+        answer: Any = json.loads(replies[0])
+        if not is_object(answer) or not isinstance(answer.get("version"), str) or not answer["version"]:
+            raise ValueError
+        if answer["version"] != version:
+            self.note(f"{what} did not answer PowerShell {version}.", 1)
+        else:
+            self.note(f"{what} answered PowerShell {version}.")
+        if files:
+            if (
+                type(answer.get("boot")) is not int
+                or answer["boot"] <= 0
+                or type(answer.get("old")) is not bool
+                or not all(
+                    isinstance(answer.get(k), str) and re.fullmatch("[0-9a-fA-F]{64}", answer[k])
+                    for k in ("profile", "settings", "data")
+                )
+            ):
+                self.note(f"No complete file and boot evidence for {what}.", 2)
+                return None
+            if answer["old"]:
+                self.note(f"The old PowerShell folder is still there on {what}.", 1)
+        return answer
+
+    def upgrade(self, candidate: str, old: str, new: str) -> None:
+        name = self.names[0]
+        before = self.probe(name, old, "before sync", files=True, seed=True)
+        if not before:
+            return
+        sync = self.rows("sync", hosts=self.names, commit=candidate)[0]
+        if "error" in sync:
+            return
+        if sync.get("commit") != candidate or not is_list(sync.get("warnings")):
+            raise ValueError
+        expected = f"This host has PowerShell {old} until its next start, which puts {new} in its place"
+        if sync["warnings"] != [expected]:
+            self.note("Sync did not give exactly the one expected PowerShell warning.", 1)
+        else:
+            self.note(f"One sync warning. {expected}.")
+        after = self.probe(name, old, "after sync", files=True)
+        if after and after["boot"] != before["boot"]:
+            self.note("The host restarted during sync.", 1)
+        restart = self.rows("restart", hosts=self.names)[0]
+        if "error" in restart:
+            return
+        if (
+            restart.get("commit") != candidate
+            or not measured(restart.get("stop_s"))
+            or not measured(restart.get("ready_s"))
+        ):
+            raise ValueError
+        final = self.probe(name, new, "after restart", files=True)
+        if final and final["boot"] == before["boot"]:
+            self.note("The stop and start did not give a new boot.", 1)
+        for when, reading in (("sync", after), ("restart", final)):
+            if reading:
+                for key in ("profile", "settings", "data"):
+                    if reading[key] != before[key]:
+                        self.note(f"The {key} hash changed after {when}.", 1)
+        if not self.code:
+            self.note(
+                f"The boot changed only at restart. Stop took {restart['stop_s']:g} s and start to ready took "
+                f"{restart['ready_s']:g} s. Both profiles, settings and both D: files matched by SHA-256. "
+                "The old folder was gone."
+            )
+
+    def compare(self, rows: list[Row], old: str, new: str) -> None:
+        if any(r.get("build_beside") for r in rows):
+            self.note("The laptop ran a build beside the timing, so the comparison is inconclusive.", 2)
+        seconds = [Decimal(str(r["ready_s"])) for r in rows]  # A difference of exactly 10% passes.
+        candidate, main = statistics.median(seconds[::2]), statistics.median(seconds[1::2])
+        self.note(
+            f"Median seconds to ready were {candidate:.2f} for the candidate and {main:.2f} for main "
+            f"({(candidate / main - 1) * 100:+.2f}%)."
+        )
+        if candidate * 10 > main * 11:
+            self.note("The candidate was more than 10% slower to ready.", 1)
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            list(pool.map(self.probe, self.names, [new, old] * 2, ["at ready"] * 4))
+
+    def make(self, main: str, candidate: str, old: str, new: str, *, upgrade: bool) -> None:
+        commits = [main] if upgrade else [candidate] if self.system == "gpu" else [candidate, main] * 2
+        rows = self.rows(
+            "make", systems=[self.system], card=self.card, commits=commits, disks=["D:32"] if upgrade else []
+        )
+        if len(rows) != len(commits):
+            raise ValueError
+        for i, (row, commit) in enumerate(zip(rows, commits, strict=True)):
+            if row["name"] != self.names[0][:-1] + "abcd"[i] or row.get("commit") != commit or row.get("bare"):
+                raise ValueError
+            if "error" not in row:
+                if not measured(row.get("ready_s")):
+                    raise ValueError
+                self.note(f"{row['name']} ({commit[:8]}) was ready in {row['ready_s']:g} s.")
+        if self.code:
+            return
+        if upgrade:
+            self.upgrade(candidate, old, new)
+        elif self.system == "gpu":
+            self.probe(self.names[0], new, "at ready")
+        else:
+            self.compare(rows, old, new)
+
+    def run(self, main: str, candidate: str, old: str, new: str, *, upgrade: bool) -> tuple[int, list[str]]:
+        try:
+            self.make(main, candidate, old, new, upgrade=upgrade)
+        except Exception:  # noqa: BLE001  # A lost reply or a damaged one is never printed and still needs a retire
+            self.note(f"The relay gave no usable evidence for {self.step}.", 2)
+        finally:
+            try:
+                rows = self.rows("retire", hosts=self.names)
+                if not any("error" in r for r in rows):
+                    if rows:
+                        self.note("Retired " + ", ".join(r["name"] for r in rows) + ".")
+                    else:
+                        self.note("The relay found no marked hosts to retire.")
+            except Exception:  # noqa: BLE001  # A damaged reply can itself carry secrets
+                which = ", ".join(self.names) or f"any {self.system} hosts made for #{self.card} here"
+                self.note(f"Could not confirm retirement of {which}. Check the relay's status.", 2)
+        return self.code, self.notes
+
+
+def rehearse(
+    spool: pathlib.Path, card: str, main: str, candidate: str, old: str, new: str, gpu: bool
+) -> tuple[int, list[str]]:
+    """The two pairs share one start barrier. The upgrade and optional GPU each run and retire independently."""
+    if (
+        not re.fullmatch("[0-9]{4}", card)
+        or not all(SHA.fullmatch(c) for c in (main, candidate))
+        or not all(re.fullmatch(r"7\.[0-9]+\.[0-9]+", v) for v in (old, new))
+        or main == candidate
+        or old == new
+    ):
+        return 2, ["The rehearsal needs a card and two distinct commits and PowerShell versions."]
+    parts = [("win", "New Windows hosts", False), ("win", "Windows upgrade", True)]
+    if gpu:
+        parts.append(("gpu", "New GPU host", False))
+    with concurrent.futures.ThreadPoolExecutor(len(parts)) as pool:
+        jobs = [
+            pool.submit(Rehearsal(spool, card, system, label).run, main, candidate, old, new, upgrade=upgrade)
+            for system, label, upgrade in parts
+        ]
+        results = [job.result() for job in jobs]
+    return max(code for code, _ in results), [note for _, notes in results for note in notes]
+
+
 # The rows of a table that are not the log's, in their order.
 TOP = (
     ("Stop, before the start", "stop_s"),
@@ -1385,6 +1697,13 @@ def told(spool: pathlib.Path, text: str) -> None:
     if document["act"] == "retire":
         print("\n".join(f"{r['name']}: {'NOT RETIRED. ' + r['error'] if r.get('error') else 'Retired'}" for r in rows))
         return
+    if document["act"] == "sync":
+        for r in rows:
+            if "error" in r:
+                print(f"{r['name']}: FAILED. {r['error']}")
+            else:
+                print(f"{r['name']}: Synced. " + (", ".join(r["warnings"]) or "No warnings"))
+        return
     stamp, kept = time.strftime("%Y%m%dT%H%M%S"), {"act": document["act"], "run": uuid.uuid4().hex[:8]}
     for r in rows:
         spool_of.put_json(spool / "times" / f"{r['name']}.{document['act']}.{stamp}.json", r | kept, indent=1)
@@ -1440,7 +1759,7 @@ def ec2(a: argparse.Namespace) -> int:
         job |= {"hosts": a.hosts}
         if a.command == "size":
             job["size"] = a.size
-        if a.command == "update":
+        if a.command in ("update", "sync"):
             job["commit"] = spool_of.commit(a.repo, a.commit)
     code, text = ask(spool, job, timeout)
     if a.command == "script":
@@ -1508,6 +1827,9 @@ def main() -> int:
     command("update", "Stops hosts and times their start with another commit's programs", hosts=True).add_argument(
         "--commit", required=True
     )
+    command(
+        "sync", "Syncs running hosts with another commit's programs, leaving them running", hosts=True
+    ).add_argument("--commit", required=True)
     command("first-work", "Times a clone of agentspace on hosts and its first build (Windows: its fetch)", hosts=True)
     command("retire", "Destroys hosts with their disks", hosts=True)
     command("times", "Prints the kept timings of hosts, side by side", hosts=True)

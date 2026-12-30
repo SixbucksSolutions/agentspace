@@ -1767,7 +1767,9 @@ class Feed(Lab):
             self.assertEqual(os.listdir(os.path.join(self.spool, folder)), [], "Left in " + folder)
 
 
-PWSH_PATH = "/snap/bin:/usr/bin:/bin"
+_SNAP = "/snap/powershell/current/opt/powershell/pwsh"
+PWSH = _SNAP if os.path.exists(_SNAP) else (shutil.which("pwsh") or "/snap/bin/pwsh")
+PWSH_PATH = os.path.dirname(PWSH) + ":/usr/bin:/bin"
 HOST_PROGRAMS = ("agentspace", "agentspace-operator", "agentspace-ssh-proxy", "agentspace-keeper")
 VARIABLES = ("AGENTSPACE_CMD", "AGENTSPACE_OPERATOR_CMD", "AGENTSPACE_SSH_PROXY_CMD", "AGENTSPACE_KEEPER_CMD")
 
@@ -1839,6 +1841,84 @@ class Host(Lab):
         while time.monotonic() < end:
             self.assertTrue(condition(), message)
             time.sleep(0.05)
+
+    def test_private_shell_checks_the_zip_before_running_the_version_probe(self):
+        sha, version = "a" * 40, "7.7.0"
+        archive = self.path("made-up.zip")
+        with zipfile.ZipFile(archive, "w") as release:
+            release.writestr(
+                "pwsh.exe",
+                "#!/usr/bin/python3 -I\nimport sys\nassert sys.argv[1:] == ['-Version']\n"
+                "open(%r, 'a').write('probed\\n')\nprint('PowerShell 7.7.0')\n" % self.events,
+            )
+        with open(archive, "rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        self.program(
+            "fake/pwsh",
+            "#!/usr/bin/python3 -I\nimport os, shutil, sys\n"
+            "assert '/v7.7.0/PowerShell-7.7.0-win-x64.zip' in sys.argv[-1]\n"
+            "shutil.copy(%r, os.environ['FLEET_ZIP'])\n" % archive,
+        )
+        # Windows runs an extracted .exe as it is. Linux needs its execute bit.
+        wrapper = (
+            "import os, runpy, sys, zipfile\n"
+            "extract = zipfile.ZipFile.extractall\n"
+            "def unpack(self, path):\n"
+            "    extract(self, path)\n"
+            "    os.chmod(os.path.join(path, 'pwsh.exe'), 0o700)\n"
+            "zipfile.ZipFile.extractall = unpack\n"
+            "sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')\n"
+        )
+        for name in HOST_PROGRAMS:
+            self.write("root/src/aaaaaaaa/target/dist/" + name, "made up")
+        hashes = dict.fromkeys(HOST_PROGRAMS, hashlib.sha256(b"made up").hexdigest().upper())
+        self.write(
+            "root/src/aaaaaaaa.json",
+            json.dumps({"sha": sha, "patch": hashlib.sha256(b"").hexdigest(), "hashes": hashes}),
+        )
+        for marker, given, expected in (("b", "f" * 64, 2), ("c", digest, 0)):
+            run = marker * 32
+            argv = self.host_argv("tree", "--name", sha[:8], "--sha", sha, "--powershell", version, given, run)
+            code, said = self.run_program(
+                [*argv[:2], "-c", wrapper, *argv[2:]], env=self.env(PATH=self.path("fake") + ":/usr/bin:/bin")
+            )
+            self.assertEqual(code, expected, said)
+            if expected:
+                self.assertIn("wrong SHA-256", said)
+                self.assertEqual(self.noted(), [])
+            else:
+                self.assertEqual(self.noted(), ["probed"])
+                self.assertEqual(json.loads(self.read("root/pwsh-" + run + "/verified.json")), [version, digest, run])
+
+    def test_serve_selects_the_verified_shell_for_this_run_only(self):
+        run = "b" * 32
+        shell = ["7.7.0", "c" * 64, run]
+        for name in HOST_PROGRAMS:
+            self.write("root/src/aaaaaaaa/target/dist/" + name, "made up")
+        self.write("root/src/aaaaaaaa/test-shell.ps1", "# Test input")
+        self.write("root/pwsh-" + run + "/verified.json", json.dumps(shell))
+        self.program(
+            "root/pwsh-" + run + "/pwsh.exe",
+            "#!/usr/bin/python3 -I\nimport os, sys\n"
+            "assert os.path.dirname(sys.argv[0]) == os.environ['PATH'].split(os.pathsep)[0]\n"
+            "print('3 passed, 0 failed, 0 skipped')\n",
+        )
+        for name, asked in (("good", run), ("wrong", "d" * 32)):
+            self.entry(
+                {
+                    "name": name,
+                    "kind": "file",
+                    "tree": "aaaaaaaa",
+                    "file": "test-shell.ps1",
+                    "powershell": shell,
+                    "run": asked,
+                }
+            )
+        self.serve()
+        good, wrong = self.piece("good"), self.piece("wrong")
+        self.assertEqual((good["passed"], good["powershell"]), (3, "7.7.0"))
+        self.assertNotEqual(wrong["exit"], 0)
+        self.assertNotIn("powershell", wrong)
 
     def test_serve_takes_entries_in_name_order_and_nothing_passes_one_that_does_not_fit(self):
         self.write("root/most.txt", "2\n")
@@ -2426,6 +2506,16 @@ def missing_piece_problem(report, code, file):
 
 
 class Check(Repo):
+    def test_check_requests_one_private_shell_for_the_build_and_all_pieces(self):
+        self.up()
+        code, said = self.check(["crates", PLAIN_FILES[0]], more=("--powershell", "7.7.0", "c" * 64))
+        self.assertEqual(code, 0, said)
+        wanted = ["7.7.0", "c" * 64, self.plan_of("t1")["run"]]
+        entries = [row["entry"] for row in self.queued()]
+        self.assertCountEqual([entry["kind"] for entry in entries], ["tree", "tree", "crates", "file"])
+        for entry in entries:
+            self.assertEqual(entry["powershell"], wanted)
+
     def test_check_a_clean_run_of_the_whole_list_says_clean(self):
         self.up()
         # The whole list: every test file of the five folders, the cut one in its parts, and the crates.
@@ -2640,7 +2730,7 @@ class Check(Repo):
             "  if ($errors) { \"BAD $($f.Name): $($errors[0].Message)\" }\n}\n'READ'\n",
         )
         code, said = self.run_program(
-            ["/snap/bin/pwsh", "-NoProfile", "-NonInteractive", "-File", reader, self.path("stand/raw")],
+            [PWSH, "-NoProfile", "-NonInteractive", "-File", reader, self.path("stand/raw")],
             env=self.env(PATH="/usr/bin:/bin"),
         )
         self.assertEqual((code, said.split()), (0, ["READ"]), said)
@@ -2839,8 +2929,6 @@ class Here(Lab):
         self.assertTrue(os.path.isfile(kept), "A folder that was there was taken or deleted")
         self.assertFalse(os.path.exists(self.path("out/003-taken.start")), "A refused run started")
 
-
-PWSH = "/snap/bin/pwsh"
 
 # Functions that shadow Windows' commands. What they are given is kept OUTSIDE the root and the home, in $env:OUTSIDE.
 STAND_INS = r"""

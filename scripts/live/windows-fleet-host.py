@@ -317,13 +317,60 @@ def pwsh() -> str:
     return found
 
 
+def shell_folder(root: pathlib.Path, version: str, digest: str, run: str) -> pathlib.Path:
+    if not (
+        re.fullmatch(r"7[.][0-9]+[.][0-9]+", version)
+        and re.fullmatch(r"[0-9a-f]{64}", digest)
+        and re.fullmatch(r"[0-9a-f]{32}", run)
+    ):
+        raise Refused("The PowerShell release, zip digest or run name is invalid")
+    return root / f"pwsh-{run}"
+
+
+def prepare_shell(root: pathlib.Path, version: str, digest: str, run: str) -> None:
+    """Only the plain test user runs this. A separate folder per run keeps other pieces on their own version."""
+    folder = shell_folder(root, version, digest, run)
+    folder.mkdir()
+    url = f"https://github.com/PowerShell/PowerShell/releases/download/v{version}/PowerShell-{version}-win-x64.zip"
+    with tempfile.TemporaryDirectory(dir=root) as temp:
+        archive = pathlib.Path(temp) / "release.zip"
+        fetch = f"$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Invoke-WebRequest '{url}' -OutFile $env:FLEET_ZIP -MaximumRetryCount 3 -RetryIntervalSec 5"
+        subprocess.run(
+            [pwsh(), "-NoProfile", "-NonInteractive", "-Command", fetch],
+            env=dict(os.environ, FLEET_ZIP=str(archive)),
+            stdin=subprocess.DEVNULL,
+            check=True,
+        )
+        with archive.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                raise Refused("The PowerShell zip has the wrong SHA-256")
+            stream.seek(0)
+            with zipfile.ZipFile(stream) as release:
+                release.extractall(folder)
+    reply = subprocess.run(
+        [str(folder / "pwsh.exe"), "-Version"], capture_output=True, stdin=subprocess.DEVNULL, check=True
+    )
+    if reply.stdout.strip() != f"PowerShell {version}".encode():
+        raise Refused("The PowerShell zip runs a different version")
+    put_json(folder / "verified.json", [version, digest, run])
+
+
 def piece_command(
     root: pathlib.Path, name: str, entry: dict[str, Any]
 ) -> tuple[list[str], pathlib.Path, dict[str, str]]:
     """What an entry runs: the command, its folder and its environment."""
     kind, myself = entry.get("kind"), [sys.executable, "-I", str(pathlib.Path(__file__).resolve()), "--root", str(root)]
+    env = cargo_env(root) if kind != "file" else dict(os.environ)
+    private = None
+    if kind in ("file", "crates") and "powershell" in entry:
+        version, digest, run = entry["powershell"]
+        private = shell_folder(root, version, digest, run)
+        if entry["run"] != run or json.loads((private / "verified.json").read_bytes()) != entry["powershell"]:
+            raise Refused("This run has no verified PowerShell")
+        env["PATH"] = str(private) + os.pathsep + env.get("PATH", "")
+        entry["verified"] = version
     if kind == "file":
-        tree, env = the_tree(root, entry), dict(os.environ)
+        tree = the_tree(root, entry)
         for variable, program in PROGRAMS.items():
             path = tree / "target" / "dist" / (program + EXE)
             if not path.is_file():
@@ -333,7 +380,14 @@ def piece_command(
         if ".." in file.parts or not file.is_file():
             raise Refused("The tree has no such file")
         return (
-            [pwsh(), "-NoProfile", "-NonInteractive", "-File", str(file), *map(str, entry.get("args") or [])],
+            [
+                str(private / "pwsh.exe") if private else pwsh(),
+                "-NoProfile",
+                "-NonInteractive",
+                "-File",
+                str(file),
+                *map(str, entry.get("args") or []),
+            ],
             tree,
             env,
         )
@@ -353,9 +407,11 @@ def piece_command(
         packages: list[Any] = entry.get("packages") or []
         for package in packages:
             command += ["-p", str(package)]
-        return command + (["--test", str(entry["test"])] if entry.get("test") else []), root, cargo_env(root)
+        return command + (["--test", str(entry["test"])] if entry.get("test") else []), root, env
     if kind == "tree":
         command = myself + ["tree", "--name", str(entry["tree"]), "--sha", str(entry["sha"])]
+        if "powershell" in entry:
+            command += ["--powershell", *entry["powershell"]]
         if entry.get("patch"):
             patch = root / "run" / f"{name}.patch"
             patch.write_bytes(base64.b64decode(entry["patch"], validate=True))
@@ -395,6 +451,8 @@ def result_of(
         "summary": False,
         "lines": [],
     }
+    if entry.get("verified") and not refusal:
+        result["powershell"] = entry["verified"]
     if entry.get("run"):
         result["run"] = entry["run"]  # The run that asked for it, so that no other run of the same tag counts it.
     try:
@@ -625,6 +683,8 @@ def tree(root: pathlib.Path, a: argparse.Namespace) -> int:
     target = root / f"target-{a.name}"
     touched(target)
     make_room(root, a.name)
+    if a.powershell:
+        prepare_shell(root, *a.powershell)
     patch = pathlib.Path(a.patch).read_bytes() if a.patch else b""
     whole, made_of = root / "src" / f"{a.name}.json", {"sha": a.sha, "patch": hashlib.sha256(patch).hexdigest()}
     folder = root / "src" / a.name
@@ -967,6 +1027,7 @@ def main() -> int:
     t.add_argument("--name", required=True)
     t.add_argument("--sha", required=True)
     t.add_argument("--patch")
+    t.add_argument("--powershell", nargs=3, metavar=("VERSION", "SHA256", "RUN"))
     c = commands.add_parser("crates", help="builds and runs every crate's test programs")
     for flag in ("--tree", "--target", "--out"):
         c.add_argument(flag, required=True)
