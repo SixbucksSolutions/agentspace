@@ -12,7 +12,8 @@ Terry runs it, on the laptop, in a terminal of his own:
 
 - An agent MUST NOT run it without --check: a sign-in is a person's. With --check it only says who is signed in.
 - It takes each Linux host with a ready lease, or those of the projects named, and asks it whether each program is
-  signed in. One that is, is left alone.
+  signed in. It shows project.hostname for a named host and the project alone for a lease with no host field.
+  One that is signed in is left alone.
 - For one that is not, it starts the program's own sign-in on the host over ssh, shows what that prints, and opens the
   link it gives in this computer's browser. For Codex the browser's answer goes back to the host through that same ssh
   connection, on port 1455 of this computer, as Codex's own sign-in has it, so there is no code. With that port in use,
@@ -57,7 +58,7 @@ ESCAPES = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-
 LINK = re.compile(r"https://[^\s\"'<>\x00-\x1f]+")
 
 
-def ready_hosts(projects: list[str]) -> list[tuple[tuple[str, str], str]] | None:
+def ready_hosts(projects: list[str]) -> list[tuple[tuple[str, str, str], str]] | None:
     answer = subprocess.run(
         [AGENTSPACE, "lease", "list"],
         stdin=subprocess.DEVNULL,
@@ -69,11 +70,12 @@ def ready_hosts(projects: list[str]) -> list[tuple[tuple[str, str], str]] | None
     )
     if answer.returncode != 0:
         return None
-    hosts: dict[tuple[str, str], str] = {}
+    hosts: dict[tuple[str, str, str], str] = {}
     for one in json.loads(answer.stdout)["leases"]:
         if one["state"] == "ready" and one["platform"].startswith("linux/"):
             if not projects or one["project"] in projects:
-                hosts.setdefault((one["project"], one["platform"]), one["ssh"]["host_alias"])
+                key = (one["project"], one["platform"], one.get("host", ""))
+                hosts.setdefault(key, one["ssh"]["host_alias"])
     return sorted(hosts.items())
 
 
@@ -154,16 +156,17 @@ def main() -> int:
     if hosts is None:
         print("The leases could not be read")
         return 2
-    missing = set(given.projects) - {project for (project, _), _ in hosts}
+    missing = set(given.projects) - {project for (project, _, _), _ in hosts}
     for project in sorted(missing):
         print(f"{project}: no Linux host with a ready lease")
     if not hosts:
         print("No host is up to sign in on")
         return 2
     left = [f"{project}: its host is not up" for project in sorted(missing)]
-    for (project, platform), alias in hosts:
+    for (project, platform, hostname), alias in hosts:
+        host = f"{project}.{hostname}" if hostname else project
         for program in [given.only] if given.only else sorted(PROGRAMS, reverse=True):
-            name = f"{project} ({platform}), {program}"
+            name = f"{host} ({platform}), {program}"
             state = signed_in(alias, program)
             if state is False and not given.check:
                 print(f"\n=== {name}: signing in ===", flush=True)

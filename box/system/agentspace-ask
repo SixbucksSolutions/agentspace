@@ -85,6 +85,7 @@ SEAM_URL_RE = re.compile(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})")
 SEAM_SECONDS_RE = re.compile(r"[0-9]{1,2}(\.[0-9]{1,6})?")
 
 PROJECT = r"([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)"
+HOSTNAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{1,28}[a-z0-9]")
 # The name of a host's stack. The first form is tried first, since the second also fits a linux/arm64
 # project named like "a-host-b".
 ARM64_STACK_RE = re.compile(rf"agentspace-host-{PROJECT}")
@@ -384,14 +385,25 @@ def member(value: dict[str, Any], name: str, pattern: re.Pattern[str] = OPAQUE_R
 
 def project_and_host(stack: str, source: str) -> tuple[str, str]:
     """The project and the host's name, from its stack's name. `source` says where that was read."""
-    match = ARM64_STACK_RE.fullmatch(stack)
-    if match is not None:
-        return match.group(1), match.group(1)
-    match = OTHER_STACK_RE.fullmatch(stack)
-    if match is not None:
-        system, architecture, project = match.groups()
-        return project, f"{project}.{system}-{architecture}"
-    raise Refused(f"The host's name could not be read from its {source}; nothing was sent.")
+    refused = Refused(f"The host's name could not be read from its {source}; nothing was sent.")
+    # Split first. A short project and hostname together can fit the old project pattern (D259 H7).
+    base, separator, hostname = stack.partition("--")
+    if separator and ("--" in hostname or HOSTNAME_RE.fullmatch(hostname) is None):
+        raise refused
+
+    if base.startswith("agentspace-host-"):
+        match = ARM64_STACK_RE.fullmatch(base)
+        if match is None:
+            raise refused
+        project = match.group(1)
+        return project, f"{project}.linux-arm64.{hostname}" if separator else project
+
+    match = OTHER_STACK_RE.fullmatch(base)
+    if match is None:
+        raise refused
+    system, architecture, project = match.groups()
+    host = f"{project}.{system}-{architecture}"
+    return project, f"{host}.{hostname}" if separator else host
 
 
 def read_metadata(settings: Settings, deadline: float) -> tuple[str, str, str, Credentials]:
