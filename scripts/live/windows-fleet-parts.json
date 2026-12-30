@@ -124,6 +124,7 @@
     "conformance/operator/test-gpu-host-zone.ps1": 112,
     "conformance/operator/test-gpu-setup.ps1": 302,
     "conformance/operator/test-gpu-tailscale.ps1": 1518,
+    "conformance/operator/test-guard-again.ps1": 60,
     "conformance/operator/test-host-name-tags.ps1": 334,
     "conformance/operator/test-instance-type-class.ps1": 13,
     "conformance/operator/test-lease-disks.ps1": 347,

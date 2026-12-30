@@ -52,10 +52,7 @@ fn fragment(text: &str) -> String {
 /// though the lease CLI reads it so: `agentspace_state::read` says it is, so this checks first.
 pub(crate) fn read_leases(state_dir: &Path, now: i64) -> Result<LeaseView, String> {
     let path = state_dir.join(LEASES_FILE);
-    let missing = matches!(
-        std::fs::metadata(&path),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound
-    );
+    let missing = matches!(agentspace_state::is_there(&path), Ok(false));
     match read(state_dir) {
         Err(
             StoreError::Unreadable(why)

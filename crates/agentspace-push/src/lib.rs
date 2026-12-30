@@ -457,7 +457,7 @@ fn unique_hex() -> String {
 }
 
 pub(crate) fn read_file(path: &Path) -> FileRead {
-    match std::fs::read(path) {
+    match agentspace_state::read_state(path) {
         Ok(bytes) => FileRead::Bytes(bytes),
         Err(e) => match e.kind() {
             std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {

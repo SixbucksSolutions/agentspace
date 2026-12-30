@@ -110,7 +110,7 @@ fn load(home: &Path) -> Result<Option<Hosts>, HostsError> {
     }
     let path = hosts_path(home);
     let unreadable = |why: Failure| HostsError::Unreadable(why);
-    let mut file = match sys::open_read(&path) {
+    let mut file = match agentspace_state::open_state(&path) {
         Ok(f) => f,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(_) if path.is_dir() => return Err(unreadable(Failure::NotAFile)),
@@ -389,6 +389,23 @@ mod tests {
                 last_attempt_at: None,
             }],
         }
+    }
+
+    /// On Windows a file that is being replaced is not there for a moment, with the writer's temporary file
+    /// beside it: a file that could not be read, and never a registry with no hosts.
+    #[test]
+    fn a_registry_that_is_being_replaced_is_never_one_with_no_hosts() {
+        let t = tempfile::tempdir().unwrap();
+        fs::create_dir(agentspace_dir(t.path())).unwrap();
+        let temporary =
+            agentspace_dir(t.path()).join("hosts.json.0123456789abcdef0123456789abcdef.tmp");
+        fs::write(&temporary, b"{}").unwrap();
+        assert_eq!(
+            read(t.path()).unwrap_err(),
+            HostsError::Unreadable(Failure::CannotOpen)
+        );
+        fs::remove_file(temporary).unwrap();
+        assert!(read(t.path()).unwrap().hosts.is_empty());
     }
 
     #[test]

@@ -279,7 +279,7 @@ fn missing(e: &io::Error) -> bool {
 /// - **Bytes that are not UTF-8 JSON valid against the schema, or that break a rule of the file:**
 ///   [`RegionsFailure::NotValid`].
 pub fn read_regions(home: &Path) -> Result<Regions, RegionsFailure> {
-    let bytes = match std::fs::read(regions_path(home)) {
+    let bytes = match crate::read_state(&regions_path(home)) {
         Ok(bytes) => bytes,
         Err(e) if missing(&e) => return Ok(Regions::default()),
         Err(_) => return Err(RegionsFailure::Unreadable),
@@ -348,6 +348,24 @@ mod tests {
 
     fn samples() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/state/samples")
+    }
+
+    /// As the lease state file (store.rs): the regions file is never missing while it is being replaced, or a
+    /// new host would be made in the default region.
+    #[test]
+    fn a_regions_file_that_is_being_replaced_is_never_a_missing_one() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(".agentspace");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(
+            folder.join("regions.json.0123456789abcdef0123456789abcdef.tmp"),
+            b"{}",
+        )
+        .unwrap();
+        assert!(matches!(
+            read_regions(home.path()),
+            Err(RegionsFailure::Unreadable)
+        ));
     }
 
     #[test]

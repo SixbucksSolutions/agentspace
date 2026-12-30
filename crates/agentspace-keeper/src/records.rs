@@ -46,7 +46,7 @@ impl Records for FileRecords {}
 /// A host's record file, read tolerantly, as the record of a host of `host`'s platform, giving
 /// one of the answers of [`RecordRead`] (D134, R1).
 pub(crate) fn read_file(state_dir: &Path, host: &HostKey) -> RecordRead {
-    match std::fs::read(state_dir.join(holder_record_file_keyed(host))) {
+    match agentspace_state::read_state(&state_dir.join(holder_record_file_keyed(host))) {
         Ok(bytes) => match parse_holder_record_keyed(&bytes, host) {
             Some(record) => RecordRead::Valid(record),
             None => RecordRead::NotValid,

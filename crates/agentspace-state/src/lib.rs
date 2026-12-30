@@ -21,6 +21,7 @@ mod github;
 mod github_windows;
 mod live;
 mod paths;
+mod present;
 mod regions;
 mod schemas;
 mod store;
@@ -42,6 +43,7 @@ pub use github::{
 };
 pub use live::{is_live, last_lease_end, lease_end, lease_horizon, live_count};
 pub use paths::{Paths, resolve_paths};
+pub use present::{is_there, open_state, read_state};
 pub use regions::{
     DEFAULT_CURRENT, Network, Regions, RegionsFailure, Subnet, is_region, is_subnet_id, is_vpc_id,
     is_zone_of, read_regions, regions_path, write_regions,

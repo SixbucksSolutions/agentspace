@@ -148,6 +148,79 @@ struct SentHorizon {
 /// `agentspace_platforms::for_platform` and nothing else (D101). A test MAY pass a stand-in.
 type Pick<'a> = &'a dyn Fn(&str) -> Option<&'static dyn HostPlatform>;
 
+/// The lease state file's records as they are now. `Err` is the `<reason>` of the message about a file that is
+/// missing, cannot be read or is not valid: **none of the three is "no leases"** (operator.md, guard, step 3).
+fn read_leases(state_dir: &Path) -> Result<Vec<agentspace_state::Record>, String> {
+    // `agentspace_state::read` reads a missing file as no leases, so its absence is checked first:
+    // agentspace never deletes the file, so one found here is still there for the read.
+    if matches!(
+        agentspace_state::is_there(&state_dir.join("leases.json")),
+        Ok(false)
+    ) {
+        return Err("the file does not exist".to_string());
+    }
+    agentspace_state::read(state_dir)
+        .map(|file| file.leases)
+        .map_err(|e| store_reason(&e))
+}
+
+fn store_reason(e: &StoreError) -> String {
+    match e {
+        StoreError::Unreadable(why)
+        | StoreError::NotValid(why)
+        | StoreError::CannotLock(why)
+        | StoreError::Unwritable(why) => why.replace(['\r', '\n'], " "),
+        StoreError::Busy => "the file is in use".to_string(),
+    }
+}
+
+/// Decides a host that is due once more, right before its stop, from both files as they are then, **read under
+/// the lease state lock**, so that no write of a lease is under way (operator.md, guard, step 6; #0682). The lock
+/// is waited for as every program waits for it, and MUST be let go before the stop, which is a call to AWS.
+///
+/// EC2's answer and the run's time are the ones the run decided with. A host that is not in the registry any
+/// more, or has another instance there, is left alone. `Err` says why the lock could not be had or a file could
+/// not be read, and then nothing MAY be stopped.
+fn decide_again(
+    input: &Input,
+    host: &HostOnPlatform,
+    by_region: &[(Vec<usize>, Vec<Described>)],
+    provision_held: &dyn Fn(&HostKey) -> ProvisionLock,
+) -> Result<Action, String> {
+    let held = agentspace_state::lock(input.state_dir).map_err(|e| match e {
+        StoreError::Busy => "another program holds the lease state lock".to_string(),
+        other => store_reason(&other),
+    })?;
+    let leases = read_leases(input.state_dir)?;
+    let hosts = agentspace_hosts::read(&input.ctx.home).map_err(|e| hosts_reason(&e))?;
+    drop(held);
+    // A `ready` record with no ID has its stack's, as step 4 found it.
+    let same = hosts.hosts.iter().any(|h| {
+        h.is_for(&host.key)
+            && h.instance_id
+                .as_ref()
+                .is_none_or(|id| *id == host.instance_id)
+    });
+    let described = by_region
+        .iter()
+        .map(|(_, described)| described)
+        .find(|all| all.iter().any(|d| d.id == host.instance_id));
+    let (true, Some(described)) = (same, described) else {
+        return Ok(Action::Nothing {
+            project: host.key.project.clone(),
+            instance_id: host.instance_id.clone(),
+        });
+    };
+    let mut actions = decide_on(
+        std::slice::from_ref(host),
+        &leases,
+        described,
+        provision_held,
+        input.now,
+    );
+    Ok(actions.remove(0))
+}
+
 /// The run's state: its streams, its log, and the hosts whose part failed.
 struct Run<'a> {
     say: &'a dyn Say,
@@ -264,26 +337,8 @@ fn execute_with(
 
     // Step 3: the lease state file, without its lock. A missing file is not "no leases".
     let leases_path = input.state_dir.join("leases.json");
-    // `agentspace_state::read` reads a missing file as no leases, so its absence is checked first:
-    // agentspace never deletes the file, so one found here is still there for the read.
-    if matches!(std::fs::metadata(&leases_path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
-    {
-        let f = leases_failure(&leases_path, "the file does not exist");
-        return Err(run.ends("leases", f));
-    }
-    let leases = match agentspace_state::read(input.state_dir) {
-        Ok(file) => file.leases,
-        Err(e) => {
-            let why = match &e {
-                StoreError::Unreadable(why)
-                | StoreError::NotValid(why)
-                | StoreError::CannotLock(why)
-                | StoreError::Unwritable(why) => why.replace(['\r', '\n'], " "),
-                StoreError::Busy => "the file is in use".to_string(),
-            };
-            return Err(run.ends("leases", leases_failure(&leases_path, &why)));
-        }
-    };
+    let leases = read_leases(input.state_dir)
+        .map_err(|why| run.ends("leases", leases_failure(&leases_path, &why)))?;
     let now = input.now;
 
     // Step 4: each host's instance ID, in the registry's order.
@@ -373,9 +428,32 @@ fn execute_with(
     let (mut running, mut stopped, mut unexplained) = (0usize, 0usize, 0usize);
     // Each running host the run did not stop, for step 7: its registry index, ID, horizon.
     let mut sends: Vec<(usize, String, i64)> = Vec::new();
-    for (&index, action) in decided.iter().zip(actions) {
+    // Why the leases could not be read again, once they could not: this run then stops no host at all.
+    let mut unread_again: Option<String> = None;
+    for (n, action) in actions.into_iter().enumerate() {
+        let index = decided[n];
         // The host's name in every message and log line of its part.
         let host = names[index].as_str();
+        let action = if matches!(action, Action::Stop { .. }) {
+            let again = match unread_again.clone() {
+                Some(why) => Err(why),
+                None => decide_again(input, &to_decide[n], &by_region, &provision_held),
+            };
+            match again {
+                Ok(action) => action,
+                Err(why) => {
+                    running += 1;
+                    let message = format!(
+                        "It is not stopped, since its leases could not be read again right before: {why}."
+                    );
+                    run.host_failed(index, host, "leases", &message);
+                    unread_again = Some(why);
+                    continue;
+                }
+            }
+        } else {
+            action
+        };
         match action {
             Action::Nothing { .. } => {}
             Action::NotFound { instance_id, .. } => {
@@ -1219,6 +1297,147 @@ mod flow_tests {
             "Z host=swimcoach stopped since={}",
             format_time(NOW - 3600)
         )));
+    }
+
+    /// `alpha`'s host of [`IDS`], live by a lease that this gives, as another program writes it.
+    fn live_lease() -> String {
+        json!({"version": 0, "leases": [{"id": "5eedc0de-0000-4000-8000-000000000001",
+            "project": "alpha", "state": "pending", "platform": "linux/arm64",
+            "profile": "agent-linux@3", "size": "m", "ttl_seconds": 3600,
+            "created_at": format_time(NOW - 5), "driver": "ec2"}]})
+        .to_string()
+    }
+
+    /// `alpha` and `beta`, both due, and an AWS that runs `meanwhile` as it answers the one
+    /// `describe-instances`, after the run has read both files.
+    fn two_due(meanwhile: impl Fn(&Path) + 'static) -> (World, FakeAws) {
+        let w = World::new();
+        w.write_hosts(&[("alpha", IDS[0]), ("beta", IDS[1])]);
+        let state_dir = w.state_dir();
+        let answer = move |line: &str| {
+            if line.starts_with("ec2 describe-instances") {
+                meanwhile(&state_dir);
+                let instances: Vec<Value> = IDS[..2]
+                    .iter()
+                    .map(|id| {
+                        json!({"InstanceId": id, "State": {"Name": "running"},
+                            "LaunchTime": format_time(NOW - 3600)})
+                    })
+                    .collect();
+                return Ok(json!({"Reservations": [{"Instances": instances}]}));
+            }
+            if line.starts_with("ec2 stop-instances") {
+                let lock = agentspace_state::lock(&state_dir);
+                assert!(lock.is_ok(), "The lease state lock is let go before a stop");
+            }
+            Ok(json!({}))
+        };
+        let aws = FakeAws {
+            calls: RefCell::default(),
+            answer: Box::new(answer),
+        };
+        (w, aws)
+    }
+
+    fn stops(aws: &FakeAws) -> Vec<String> {
+        let calls = aws.calls.borrow();
+        let stops = calls.iter().filter(|c| c.contains("stop-instances"));
+        stops
+            .map(|c| c.rsplit(' ').next().unwrap().to_string())
+            .collect()
+    }
+
+    /// No single read of the leases stops a host (#0682): one that says none, as a file that was being replaced
+    /// did, or that is older than a lease made since, is read again right before.
+    #[test]
+    fn a_due_host_whose_lease_is_there_at_the_second_read_is_not_stopped() {
+        let (w, aws) =
+            two_due(|dir| std::fs::write(dir.join("leases.json"), live_lease()).unwrap());
+        let say = FakeSay::default();
+        let report = w.run(&say, &aws).unwrap();
+        assert_eq!(stops(&aws), [IDS[1]], "The other host is stopped as before");
+        assert_eq!(
+            (
+                report.running,
+                report.stopped,
+                report.unexplained,
+                report.failed
+            ),
+            (2, 1, 0, 0)
+        );
+        // It is explained now, so it is sent its horizon and nothing is logged of it.
+        assert_eq!(calls_for(&aws, IDS[0]), ["ssm send-command"]);
+        let log = w.log();
+        assert_eq!(log.len(), 1, "{log:?}");
+        assert!(log[0].contains(" host=beta stopped since="));
+    }
+
+    #[test]
+    fn leases_that_cannot_be_read_again_stop_no_host_in_that_run() {
+        type Fault = fn(&Path);
+        let faults: [(Fault, &str); 4] = [
+            (
+                |dir| std::fs::write(dir.join("leases.json"), "not json").unwrap(),
+                "",
+            ),
+            (
+                |dir| std::fs::remove_file(dir.join("leases.json")).unwrap(),
+                ": the file does not exist.",
+            ),
+            (
+                |dir| std::fs::create_dir(dir.join("leases.lock")).unwrap(),
+                ": the lock file could not be opened.",
+            ),
+            (
+                |dir| std::fs::write(dir.join("hosts.json"), "not json").unwrap(),
+                "",
+            ),
+        ];
+        for (fault, why) in faults {
+            let (w, aws) = two_due(fault);
+            let say = FakeSay::default();
+            let report = w.run(&say, &aws).unwrap();
+            assert_eq!(stops(&aws), Vec::<String>::new());
+            assert_eq!((report.running, report.stopped, report.failed), (2, 0, 2));
+            let sent = aws
+                .calls
+                .borrow()
+                .iter()
+                .any(|c| c.contains("send-command"));
+            assert!(
+                !sent,
+                "Nor a horizon that is made from leases it could not read again"
+            );
+            let warnings = say.warnings.borrow();
+            for (said, host) in warnings.iter().zip(["alpha", "beta"]) {
+                let head = format!(
+                    "agentspace: Host '{host}': It is not stopped, since its leases could not be read again right before: "
+                );
+                assert!(said.starts_with(&head) && said.ends_with(why), "{said}");
+            }
+            let log = w.log();
+            assert_eq!(log.len(), 2, "{log:?}");
+            assert!(log[0].contains(" host=alpha failed step=leases reason=It is not stopped, "));
+            assert!(log[1].contains(" host=beta failed step=leases reason=It is not stopped, "));
+        }
+    }
+
+    #[test]
+    fn a_due_host_that_left_the_registry_or_has_another_instance_there_is_left_alone() {
+        for hosts in [
+            vec![("beta", IDS[1])],
+            vec![("alpha", IDS[2]), ("beta", IDS[1])],
+        ] {
+            let text = |w: &World| {
+                w.write_hosts(&hosts);
+                std::fs::read(w.state_dir().join("hosts.json")).unwrap()
+            };
+            let bytes = text(&World::new());
+            let (w, aws) =
+                two_due(move |dir| std::fs::write(dir.join("hosts.json"), &bytes).unwrap());
+            w.run(&FakeSay::default(), &aws).unwrap();
+            assert_eq!(stops(&aws), [IDS[1]]);
+        }
     }
 
     #[cfg(windows)]

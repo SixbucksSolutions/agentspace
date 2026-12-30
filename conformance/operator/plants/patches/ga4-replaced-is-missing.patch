@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-state/src/present.rs b/crates/agentspace-state/src/present.rs
+--- a/crates/agentspace-state/src/present.rs
++++ b/crates/agentspace-state/src/present.rs
+@@ -83,7 +83,7 @@ fn settled_within<T>(
+             Err(e) if e.kind() == ErrorKind::NotFound => e,
+             other => return other,
+         };
+-        if is_being_replaced(path, timing.stale) {
++        if false && is_being_replaced(path, timing.stale) {
+             if from.elapsed() >= timing.wait {
+                 return Err(io::Error::new(
+                     ErrorKind::TimedOut,

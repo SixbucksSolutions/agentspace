@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/run.rs
+--- a/crates/agentspace-guard/src/run.rs
++++ b/crates/agentspace-guard/src/run.rs
+@@ -434,7 +434,7 @@ fn execute_with(
+         let index = decided[n];
+         // The host's name in every message and log line of its part.
+         let host = names[index].as_str();
+-        let action = if matches!(action, Action::Stop { .. }) {
++        let action = if false && matches!(action, Action::Stop { .. }) {
+             let again = match unread_again.clone() {
+                 Some(why) => Err(why),
+                 None => decide_again(input, &to_decide[n], &by_region, &provision_held),

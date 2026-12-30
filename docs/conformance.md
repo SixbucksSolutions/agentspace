@@ -9039,6 +9039,24 @@ its README, "The v1.20 retire together plants".
 it takes a connection and says nothing, removes its disk with `-DiscardWork`, with a live lease and with none, and retires all
 eight at the same moment. Its own tests are `scripts/test-retires-together.py`. It MUST NOT be run without the architect's word.
 
+### E1.20-T01-S11's cases and plants
+
+**RFC 2119 keywords again.** E1.20-T01-S11 takes a file that is being replaced for one that could not be read, never for a
+missing one, and has the guard read the leases again, under their lock, right before it stops a host.
+**A build older than this story's fails most of the results below, and a v1.20 build MUST pass every result line.**
+
+| File | What it holds | Spec section |
+|---|---|---|
+| `conformance/operator/test-guard-again.ps1`, new | 6 results, `A1` to `A3`, the second read, and `B1` to `B3`, a missing file with a writer's temporary file beside it: its header says what each shows | [operator.md, guard](operator.md#guard), steps 3 and 6; [state.md, A file that is being replaced](state.md#a-file-that-is-being-replaced) |
+| `conformance/operator/host-guard-common.ps1`, changed | Every guard case fails when `leases.lock` was held as a stand-in `aws` ran, or is held after the run, in place of when it was made. `hosts.lock` MUST still never be made | [state.md, The guard's lock](state.md#the-guards-lock) |
+
+**The plants**, `ga1` to `ga5`, are in `conformance/operator/plants/patches`, and their table with the tagged results is in
+its README, "The v1.20 guard read plants".
+
+**What no case shows:** the rename itself, which no check outside the program can hold open. A test of `agentspace-state`
+replaces a file without a pause under three readers for each processor, and
+[state.md](state.md#a-file-that-is-being-replaced) has what was measured before the change.
+
 ### E1.20-T01-S04's cases and plants
 
 **RFC 2119 keywords again.** E1.20-T01-S04 (#0681; D252 A9 and A10, D253) stops, at a provisioning run's end, a host that no

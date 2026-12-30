@@ -39,8 +39,6 @@
 //!   record and beside a live lease, which is how every run that a lease asked for ends.
 
 use std::cell::OnceCell;
-use std::fs;
-use std::io::ErrorKind;
 use std::time::Duration;
 
 use agentspace_hosts::{HostKey, HostsError, RunLock, SetupCause, host_for_keyed};
@@ -234,8 +232,8 @@ fn down_unleased(parts: &Parts, key: &HostKey, asker: Asker) -> Result<End, Fail
     // `leases.lock` and no state folder behind (as `retire`'s step 4).
     let state_dir = parts.reach.lease_state_dir(parts.ctx);
     if matches!(
-        fs::metadata(state_dir.join("leases.json")),
-        Err(e) if e.kind() == ErrorKind::NotFound
+        agentspace_state::is_there(&state_dir.join("leases.json")),
+        Ok(false)
     ) {
         return Err(fail(status::unreadable_message(
             &state_dir,

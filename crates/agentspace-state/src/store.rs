@@ -160,7 +160,7 @@ pub fn read(state_dir: &Path) -> Result<StateFile, StoreError> {
         return Err(StoreError::Unreadable(WHY_STATE_FOLDER_FILE.to_string()));
     }
     let path = state_path(state_dir);
-    let mut file = match sys::open_read(&path) {
+    let mut file = match crate::open_state(&path) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             // A missing file is no leases, and so is a missing folder.
@@ -323,6 +323,18 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .filter(|n| n.ends_with(".tmp"))
             .collect()
+    }
+
+    /// The moment of a replace on Windows, made to last: the writer's temporary file is there, and the file is
+    /// not. It is a file that could not be read, and never no leases.
+    #[test]
+    fn a_state_file_that_is_being_replaced_is_never_no_leases() {
+        let t = tempfile::tempdir().unwrap();
+        let temporary = "leases.json.0123456789abcdef0123456789abcdef.tmp";
+        fs::write(t.path().join(temporary), b"{}").unwrap();
+        assert!(matches!(read(t.path()), Err(StoreError::Unreadable(_))));
+        fs::remove_file(t.path().join(temporary)).unwrap();
+        assert_eq!(read(t.path()).unwrap().leases, []);
     }
 
     #[test]

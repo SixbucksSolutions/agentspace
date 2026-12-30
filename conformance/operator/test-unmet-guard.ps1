@@ -539,7 +539,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   }
 
   # ============ What the guard never does ============
-  Test-GuardCase -Name "${g}: the guard starts no ssh and no scp, makes no operator folder, writes no key, certificate or alias with no CA in the home, takes neither hosts.lock nor leases.lock, and leaves hosts.json and leases.json as they were, over a run that stops a host and sends a horizon" -Expect @{
+  Test-GuardCase -Name "${g}: the guard starts no ssh and no scp, makes no operator folder, writes no key, certificate or alias with no CA in the home, takes no hosts.lock and leaves leases.lock free, and leaves hosts.json and leases.json as they were, over a run that stops a host and sends a horizon" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressStopping 'alpha' $i1), (Get-GdClosing 3 2 1 0)))
     Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2)), (Get-CallStop $i1), (Get-GdCallSend $i2), (Get-GdCallRead $i2))

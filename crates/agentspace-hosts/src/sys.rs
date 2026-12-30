@@ -1,4 +1,4 @@
-//! Opening the lock files, reading, and writing in place, the way docs/state.md says (The host
+//! Opening the lock files, and writing in place, the way docs/state.md says (The host
 //! registry lock, The provisioning run's lock, Replacing a file, Agentspace's host keys). Everything here is safe std: on Windows the share
 //! mode is `OpenOptionsExt::share_mode`, and elsewhere an advisory lock, which is not the contract's
 //! (docs/state.md, D8). std opens every handle non-inheritable: on Windows a program a process
@@ -31,8 +31,6 @@ mod imp {
     const LOCK_VIOLATION: i32 = 33;
     /// ERROR_ACCESS_DENIED: also what a file gives that another program is just removing.
     const ACCESS_DENIED: i32 = 5;
-    /// FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE.
-    const SHARE_ALL: u32 = 1 | 2 | 4;
     /// FILE_SHARE_READ | FILE_SHARE_WRITE: no program removes, renames or replaces the file.
     const SHARE_NO_DELETE: u32 = 1 | 2;
 
@@ -50,15 +48,6 @@ mod imp {
                 _ if e.kind() == io::ErrorKind::NotFound => OpenFailure::Missing,
                 _ => OpenFailure::Other,
             })
-    }
-
-    /// Opens a file for reading sharing read, write and delete, so that a reader never blocks a
-    /// writer's rename.
-    pub fn open_read(path: &Path) -> io::Result<File> {
-        OpenOptions::new()
-            .read(true)
-            .share_mode(SHARE_ALL)
-            .open(path)
     }
 
     /// Opens a file that is there for reading and writing in place, sharing read and write and not
@@ -120,11 +109,6 @@ mod imp {
         }
     }
 
-    /// Opens a file for reading. There is no share mode here.
-    pub fn open_read(path: &Path) -> io::Result<File> {
-        File::open(path)
-    }
-
     /// Opens a file that is there for reading and writing in place. With no share mode here,
     /// nothing stops a rename over it.
     pub fn open_in_place(path: &Path) -> io::Result<File> {
@@ -142,4 +126,4 @@ mod imp {
     }
 }
 
-pub use imp::{is_held, may_be_going, open_in_place, open_lock, open_read};
+pub use imp::{is_held, may_be_going, open_in_place, open_lock};

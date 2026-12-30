@@ -6986,10 +6986,11 @@ platform and its names](#a-hosts-platform-and-its-names)):
   P12 and P44).
 
 **What it MUST NOT do:**
-- **Write the host registry or the lease state file, or take `hosts.lock` or the lease state
-  lock** (D56). It reads both files without their locks, as the keeper and the ProxyCommand do,
-  and so never waits on the driver, a provisioning run or a lease command, and never makes them
-  wait. **A missing instance ID it reads from the host's stack is not written back**
+- **Write the host registry or the lease state file, or take `hosts.lock`** (D56). It reads both files
+  without their locks, as the keeper and the ProxyCommand do, and so never waits on the driver, a
+  provisioning run or a lease command, and never makes them wait. **From v1.20 it takes the lease state lock
+  for one thing**, the second read right before a stop (step 6; E1.20-T01-S11), and MUST NOT hold it over a call
+  to AWS. **A missing instance ID it reads from the host's stack is not written back**
   (architect, 2026-11-21, for v0.08-T01, S01 batch). **A host it stops stays `ready` in the registry** (D45, D56).
 - **Sign a certificate, make a key or write an alias for any host**, as `down -All` signs none
   ([Every host at once](#every-host-at-once--all)), so the guard never fails on the CA's trouble.
@@ -7053,6 +7054,8 @@ checks ([Command line](#command-line)):
    registry's message: one sentence fragment naming the first problem found, or the system's own
    error text, with no line break (architect, 2026-11-21, for v0.08-T01, S01 batch); for a
    missing file it is `the file does not exist` (architect, 2026-11-21, for v0.08-T01, pin P24).
+   **A file that is being replaced as the run reads it is not a missing one**
+   ([state.md, A file that is being replaced](state.md#a-file-that-is-being-replaced)).
    - **Then it reads the run's time, once**, the UTC clock to the whole second, and uses it as the
      reading's time for every lease of the run (P1) and for every comparison with the grace
      (architect, 2026-11-21, for v0.08-T01, S01 batch). Each log line carries the time it is written, as `provision.log`'s
@@ -7122,7 +7125,20 @@ checks ([Command line](#command-line)):
          path: not a free lock ([What it MUST NOT do](#guard), above). The host fails its part with
          `Cannot try <path>: <error>.`, and is not stopped. `<error>` is as for `guard.lock`'s
          message in step 1.
-       - **Free: the host is stopped**, as `down -Host` stops it but with no certificate or alias
+       - **Free: the host is decided once more, right before its stop** (E1.20-T01-S11). The guard takes the
+         lease state lock, waited for as every program waits for it, for up to 30 seconds; reads the lease
+         state file and then the host registry again; lets the lock go; and decides the host from them by this
+         step's rules, its `provision.lock` tried again, with the run's own time and EC2's answer of step 5.
+         - **Whatever it decides then is what is done**, so a host with a lease that the first read did not
+           show is explained, and is sent that lease's horizon. A host whose record is gone by then, or
+           names another instance, is left alone, with no line and no horizon.
+         - **A lock it cannot have, or a file that is missing, cannot be read or is not valid, stops no host
+           in that run.** Every host that is due from there on fails its part with `It is not stopped, since
+           its leases could not be read again right before: <why>.`, logged with `step=leases`, and is sent
+           no horizon. The lock is waited for once in a run. `<why>` for a lock that another holds is
+           `another program holds the lease state lock`.
+         - **Why:** a stop ends every session on the host, so no single read of the leases MAY be its cause.
+       - **Still due: the host is stopped**, as `down -Host` stops it but with no certificate or alias
          (D56, D63): one `ec2 stop-instances` for its instance, which asks EC2 to stop it and does
          not wait. Once the request is accepted, it logs the host `stopped`, and prints
          `Stopping the host of '<project>' (<id>): no live lease explains it.` A stop that fails
@@ -7236,8 +7252,9 @@ guard its own state folder (P4, architect, 2026-11-21, for v0.08-T01), so the gu
 keeper's holders read the same leases.
 
 **A lease made during a run** (architect, 2026-11-21, for v0.08-T01, S01 batch): a lease created, or a released host's next
-lease's first connection, between the guard's read of the lease state file and its stop of that
-project's host, is not seen by that run. The host is stopped, and the lease's next connection
+lease's first connection, between the guard's last read of the lease state file and its stop of that
+project's host, is not seen by that run. **From v1.20 that last read is the one right before the stop** (step 6), so the
+time between them is that of the one call to AWS. The host is stopped, and the lease's next connection
 starts it again (D56: start-on-connect is unchanged), as for any stopped host.
 
 **A provision started by hand while the guard stops its host is safe** (architect, 2026-11-21, for
@@ -7311,8 +7328,8 @@ created at its first line, and never rotated or removed by agentspace (P2).
     file's bytes stay [state.md, The guard's log](state.md#the-guards-log)'s.
   - **`<step>`** on a host's line is one of `instance` (step 4's stack read, or step 5's answer
     for that host: not found, or a member missing, a running instance's `LaunchTime` among
-    them), `lock` (the provisioning lock not tried),
-    `stop` and `horizon`. On the run's line it is one of `lock` (`guard.lock` not taken), `hosts`,
+    them), `lock` (the provisioning lock not tried), from v1.20 `leases` (a due host whose leases could not be
+    read again, step 6), `stop` and `horizon`. On the run's line it is one of `lock` (`guard.lock` not taken), `hosts`,
     `leases`, `describe`, and, for #0034's sign-in message, the step of the call that met it:
     `instance`, `describe`, `stop` or `horizon`.
   - **`reason`** is the last field and runs to the end of the line: the failure's message without
