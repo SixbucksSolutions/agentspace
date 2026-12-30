@@ -122,7 +122,9 @@ uv run scripts\live\no-room.py prepare <host> --minutes 10
   `%USERPROFILE%` in the profile's place, so that no user name is shown. The minutes begin at once.
 - The host has to be stopped for a start to be asked at all. One with a data disk is refused, since `show` asks for none.
 - The lease and the host are left as they are, for the host's retire.
-- Its tests, `scripts/test-no-room.py`, run it against stand-ins, on Linux. They do not show what Windows does with the two `.cmd` files.
+- Its tests, `scripts/test-no-room.py`, run it against stand-ins, on Linux. On 2026-12-30 it ran once from the laptop, on a
+  `linux/arm64` host: 11 tries, each about a minute after the last, and the lease was `ready` 30 seconds after the first try
+  past the 10 minutes. `prepare` has not run on the laptop, and no Windows host has been shown with either.
 
 ## How a table is read
 

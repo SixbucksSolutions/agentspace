@@ -8887,8 +8887,8 @@ The numbers' plants are not in the lane: each is caught by a Rust test in which 
 ### E1.20-T01-S02's cases and plants
 
 **RFC 2119 keywords again.** E1.20-T01-S02 (#0679; D252 A1 to A5) has a pending lease say what stands in the way, and
-who tries again. A refused note of `stack-stuck` or of `no-network <region>` has its own line, which ends a wait at
-once. The lines of no room, of a step, of a disk and of a try that could not be started say when agentspace tries
+who tries again. A `run-refused` note of `stack-stuck` or of `no-network <region>` has its own line, which ends a wait
+at once. The lines of no room, of a step, of a disk and of a try that could not be started say when agentspace tries
 again. A try is due 1 minute after one whose own note says `no-capacity`, and 5 minutes after one otherwise. A
 provisioning run leaves `no-network <region>` for a region with no network. **A build before #0679 fails every result
 that expects one of these, and a build with it MUST pass every result line.** No case reaches AWS, and every ID is
@@ -8923,26 +8923,25 @@ why it has none.
 | `ta13-ask-again-once-right` | The lines of what a person puts right keep the old end | 3 |
 | `ta14-ask-again-later` | The two lines of a disk that AWS will not change yet keep the old end | 2 |
 
-**Also fails**, in the older files, results that carry no tag of these plants, as counted on `linux/arm64`:
+**Also fails**, in the older files, results that carry no tag of these plants. `notes`, `disks` and `cause` are
+`test-setup-cause-notes.ps1`, `test-setup-cause-disks.ps1` and `test-setup-cause.ps1`, `refused` is
+`test-run-refused-note.ps1`, and `pending` is `test-unmet-pending-get-list-release.ps1`:
 
-| Plant | `test-setup-cause-notes.ps1` | `test-setup-cause-disks.ps1` | `test-setup-cause.ps1` | `test-run-refused-note.ps1` |
-|---|---|---|---|---|
-| `ta5-no-room-every-5-minutes` | 7 | 0 | 0 | 0 |
-| `ta6-later-names-nobody` | 17 | 6 | 9 | 3 |
-| `ta8-every-failure-one-minute` | 30 | 18 | 3 | 5 |
+| Plant | `notes` | `disks` | `cause` | `refused` | `pending` |
+|---|---|---|---|---|---|
+| `ta5-no-room-every-5-minutes` | 7 | 0 | 0 | 0 | 0 |
+| `ta6-later-names-nobody` | 17 | 6 | 9 | 3 | 2 |
+| `ta8-every-failure-one-minute` | 30 | 18 | 2 | 5 | 0 |
+| `ta13-ask-again-once-right` | 6 | 0 | 19 | 7 | 4 |
+| `ta14-ask-again-later` | 0 | 10 | 0 | 0 | 0 |
 
-The other CLI plants failed none in those four files. `test-unmet-pending-get-list-release.ps1` was not run under a plant.
+The other CLI plants failed none in those files, and no plant failed one of `test-unmet-pending-due-after-success.ps1`.
 
-**What was run:** On `linux/arm64`, which the harness skips, in a throwaway copy of the lanes that is not in the
-repository: stand-ins run by the shell, and builds that start a stand-in and answer the access checks built for Windows
-alone as owner-only. With the story's code, `test-who-tries-again.ps1` passed 45 of 45,
-`test-run-note-no-network.ps1` 3 of 3, `test-setup-cause-notes.ps1` 75 of 75, `test-setup-cause-disks.ps1` 47 of 47,
-`test-run-refused-note.ps1` 39 of 39, `test-unmet-pending-due-after-success.ps1` 19 of 19, `test-setup-cause.ps1` 34
-of 36 and `test-unmet-pending-get-list-release.ps1` 24 of 37: the other 15 need stand-ins that the copy did not make,
-and fail against `main` too. Against `main`'s code the same files passed 24 of 45, 1 of 3, 51 of 75, 41 of 47, 36 of
-39, 19 of 19, 25 of 36 and 22 of 37. Each plant failed every result of the two new files that carries its tag, and no
-other result of them. **None of these files has been run on Windows**; that run is the turn's Windows
-runner's.
+**What was run:** On four Windows test hosts, 2026-12-30, at 50586d5f: each plant with the file or files above. In the two
+new files each failed every result that carries its tag, and no other. With no plant, at 3b52253f, the whole lane passed
+4,339 of 4,339, and `test-run-note-no-network.ps1` 3 of 3. Against `main`'s code of before the story, on `linux/arm64` in a
+throwaway copy of the lanes, the first 45 results of `test-who-tries-again.ps1` had 24 passed, and
+`test-run-note-no-network.ps1` 1 of 3.
 
 **What no case shows:** The exact 59, 60, 299 and 300 seconds of when a try is due, which the Rust tests hold, and a
 real region or stack.
