@@ -4383,7 +4383,7 @@ class ScratchSetup(ScratchCase):
         r.forget()
         self.assert_refusal([device, ebs], r"mount|in use|busy|occupied")
 
-    def test_a_failed_chattr_leaves_no_writable_place_or_mark(self):
+    def assert_chattr_failure_is_safe(self):
         r = self.rig
         device = self.disk()
         r.rule("chattr", code=1, stderr="No immutable flag.\n")
@@ -4394,6 +4394,14 @@ class ScratchSetup(ScratchCase):
         self.assertEqual(digest(device), before)
         self.assertFalse(os.path.lexists(self.mark))
         self.assertFalse(os.path.lexists(r.place(FAST_SCRATCH)))
+
+    def test_a_failed_chattr_leaves_no_writable_place_or_mark(self):
+        self.assert_chattr_failure_is_safe()
+
+    def test_a_failed_chattr_also_removes_a_replacement_folder(self):
+        r = self.rig
+        os.makedirs(r.place(FAST_SCRATCH), mode=0o700)
+        self.assert_chattr_failure_is_safe()
 
     def test_a_mount_without_a_mark_cannot_prove_the_underlying_folder_is_protected(self):
         r = self.rig
@@ -4483,6 +4491,13 @@ class ScratchAndEbs(ScratchCase):
         self.assertEqual(r.release(letter=FAST_SCRATCH, discard=True).code, 0)
         self.assertEqual(r.mounted(FAST_SCRATCH), (device, "rw"))
         self.assertTrue(os.path.isfile(self.mark))
+        self.assertEqual(r.calls(), [])
+
+    def test_a_discard_retry_with_a_partition_is_refused(self):
+        r = self.rig
+        r.disk(holds="zero")
+        os.mkdir(os.path.join(r.root, "sys", "block", "nvme1n1", "nvme1n1p1"))
+        self.assert_one_error(r.release(letter=FAST_SCRATCH, discard=True), "partition")
         self.assertEqual(r.calls(), [])
 
     def test_ebs_commands_cannot_claim_or_change_the_scratch_mount(self):

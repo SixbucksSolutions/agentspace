@@ -380,8 +380,8 @@ def own_mount(disk: Disk, name: str) -> Mount | None:
     return checked_mount(disk, name, f"Volume {disk.volume}")
 
 
-def checked_mount(disk: Disk, name: str, named: str) -> Mount | None:
-    """Checks partitions, holders and mounts after the caller has verified the disk's identity."""
+def check_whole_disk(disk: Disk, name: str, named: str) -> None:
+    """No partition or dependent device, including when a release is tried again."""
     folder = f"{SYS_BLOCK}/{disk.name}"
     if any(entry.startswith(disk.name) for entry in os.listdir(folder)):
         if name == SCRATCH:
@@ -393,6 +393,11 @@ def checked_mount(disk: Disk, name: str, named: str) -> Mount | None:
         )
     if os.path.isdir(folder + "/holders") and os.listdir(folder + "/holders"):
         raise Refused(f"{named} is in use by another device of this host, so nothing was changed.")
+
+
+def checked_mount(disk: Disk, name: str, named: str) -> Mount | None:
+    """Checks partitions, holders and mounts after the caller has verified the disk's identity."""
+    check_whole_disk(disk, name, named)
     place = place_of(name)
     mounts = disk.mounts()
     for mount in mounts:
@@ -549,15 +554,23 @@ def make_place(name: str) -> None:
         now = os.lstat(place)
         if now.st_uid != os.geteuid() or stat.S_IMODE(now.st_mode) != 0o755:
             os.rmdir(place)
-    if not is_folder(place):
+    created = not is_folder(place)
+    if created:
         os.mkdir(place)
-    must(
-        "chattr",
-        "+i",
-        place,
-        limit_s=SHORT_S,
-        words=f"{shown(place)} could not be closed to writes, so no disk was mounted there",
-    )
+    try:
+        must(
+            "chattr",
+            "+i",
+            place,
+            limit_s=SHORT_S,
+            words=f"{shown(place)} could not be closed to writes, so no disk was mounted there",
+        )
+    except (Refused, OSError):
+        # rmdir cannot take a nonempty directory, a link, an immutable folder or a mount.
+        if created and name == SCRATCH:
+            with contextlib.suppress(OSError):
+                os.rmdir(place)
+        raise
     check_place(name)
 
 
@@ -818,6 +831,9 @@ def release(volume: str, name: str, discard_work: bool) -> None:
         if name == SCRATCH and discard_work and read_record(name) is None and disk is not None:
             # A lost reply can bring a second release after the old EBS record is gone.
             # A retry MUST NOT remove the place, which can now belong to scratch.
+            if find(volume) != disk:
+                raise Refused("The EBS disk changed while its release was being retried.")
+            check_whole_disk(disk, name, "The EBS disk")
             if not disk.mounts() and not is_held(disk) and all(read_record(n) != volume for n in recorded()[0]):
                 say(1, f"{shown(place_of(name))} is let go of.")
                 return
@@ -1354,15 +1370,9 @@ def prepare_scratch(disk: Disk, *, marked: bool) -> str:
         raise Refused("The disk is already mounted without a mark. Unmount it so the empty folder can be protected.")
     blank = probe(expect_mount=there)
     if not there:
-        existed = is_folder(place)
         try:
             make_place(SCRATCH)
         except (Refused, OSError):
-            # Leave no new writable folder behind if chattr failed. rmdir cannot take a
-            # nonempty directory, a link, an immutable folder or a mount.
-            if not existed:
-                with contextlib.suppress(OSError):
-                    os.rmdir(place)
             raise Refused("The empty folder at /data/fast-scratch could not be closed to writes.") from None
         if probe(expect_mount=False) != blank:
             raise Refused("The instance disk changed while the mount point was made.")
