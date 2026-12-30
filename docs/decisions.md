@@ -12454,3 +12454,8 @@ The times saved are the architect's estimates.
 - **L6, the versions** that `uv run scripts/versions.py` names on the day of the key go into S04. On 2026-12-30 none was behind, and flate2 1.2.0, jsonschema 0.68.0, rumdl 0.4.5 and tombi 1.12.11 waited for their third day.
 - **L7, not tested by it:** Windows Server Core, Server 2028, the laptop's own move by `-Next`, which waits for a real new version, and a power cut in the middle of Windows' two renames.
 - **When to reopen:** when S01 or S02 does not fit its Claude turn. S02's push is then a story of its own.
+**Rulings during T01:**
+- **R1, the six dev leads run on Astra/high, in Codex, for this turn.** Terry, 2026-12-30, after the key: "start the dev leads as Astra/high -- let's test some cross-lab agent work", and on its fast tier. It replaces Opus/high in the staffing table for this turn alone, and Sonnet/high there is Sol/high. The architect stays Opus/high, so each pull request is read by another lab's model. The model used is GPT-6.3-Astra.
+  - Each lead is a `codex exec` session in Codex's own sandbox, with the build disk, the briefs and the spool of new hosts to write in. They and the architect talk by files, since Claude's session messages do not reach Codex.
+  - agentspace's own host has `pwsh` as a snap, and a snap does not start in that sandbox. The leads start the same program without the snap's wrapper.
+- **R2, S02's hosts take 7.7.0 where its card names 7.6.10** (P7): no LTS version is put on a host. That 7.6.10 answers the same is not tried.
