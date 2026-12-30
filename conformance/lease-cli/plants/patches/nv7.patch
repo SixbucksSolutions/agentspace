@@ -1,0 +1,24 @@
+diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
+--- a/crates/agentspace-sync/src/zone.rs
++++ b/crates/agentspace-sync/src/zone.rs
+@@ -220,7 +220,7 @@
+             .iter()
+             .copied()
+             .filter(|(zone, _)| {
+-                offers(offerings, zone, size_asked)
++                (!ladder.contains(&size_asked) || offers(offerings, zone, size_asked))
+                     && wanted.iter().all(|t| offers(offerings, zone, t))
+             })
+             .collect();
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -601,7 +601,7 @@
+     if platform == WINDOWS_AMD64 {
+         return agentspace_driver_ec2::is_mapped_on(platform, value);
+     }
+-    latest_family_type(platform, value)
++    latest_family_type(platform, value) && !value.starts_with("m9gd.")
+ }
+
+ /// The refusal of `value`, which [`takes_instance_type`] does not take on `platform`. The types and

@@ -482,7 +482,7 @@ pub(crate) fn host_stack_creating(
         }
         Existence::Update => {
             if let Some(t) = instance_type
-                && agentspace_driver_ec2::has_fast_scratch_on(&key.platform, t)
+                && agentspace_driver_ec2::needs_zone_check(&key.platform, t)
             {
                 zone::host_zone_offers(aws, region, &stack, t)?;
             }

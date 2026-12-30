@@ -1785,8 +1785,8 @@ story gives them:
     build from before D206 G4b.
 
 **From v1.15 a judgment of a lease MUST take the GPU and the class it asks for beside its size** (D206 G5,
-G4c), **and from v1.16 its memory** (D217 M2), and the crate gives these for it, each comparing exactly. **`Asks` is all four
-as one value**, `size`, `gpu`, `class` and `memory_gib`, made from a record or a place request, so that no caller can leave
+G4c), **from v1.16 its memory** (D217 M2) **and from v1.22 its request for fast scratch** (D257 F3).
+**`Asks` is all five as one value**, `size`, `gpu`, `class`, `memory_gib` and `fast_scratch`, made from a record or a place request, so that no caller can leave
 one out:
 
 - **`gpu_type_on(<platform>, <gpu>, <size>)`** is the GPU table's type, or none where it has none,
@@ -1804,7 +1804,7 @@ one out:
 - **`lease_type_on(<platform>, <asks>)`** is the type a lease asks for: `gpu_type_on`'s when it asks for a GPU,
   `class_type_on`'s when it asks for a class, else `instance_type_on`'s. **When it asks for more memory than that type
   has**, it is the first of the C, M and R types with the same vCPUs that has it, and none when none has or when it asks for a
-  GPU.
+  GPU. If fast scratch is requested, the last step takes the NVMe twin of the type selected above.
 - **`meets_lease_on(<platform>, <instance type>, <asks>)`** is, for a lease that asks for no GPU, whether the type has at
   least the size's vCPUs and at least the memory asked, and never less than the size's own or the class's, a GPU type
   included, each with its own memory (D206 G4c, G4f; D217 M2). It is false for a lease that has no type:
@@ -1818,12 +1818,14 @@ one out:
   **No type without a GPU meets a lease that asks for one. A lease that asks for one is met only by a type of its own
   model at or after its size, with the memory it asks**: no plain type and no type of the other model meets it, however large.
 - **`is_mapped_on(<platform>, <instance type>)`** is whether the map holds the type for the platform,
-  in its column, in the class table or in the GPU table.
+  in its column, in the class or GPU table or among the NVMe twins. A manual Linux deploy also checks the
+  zone for other sizes of an NVMe family, which cannot meet a lease.
 - **`sizes_on(<platform>)`** is the sizes the platform's column has a type for, smallest first;
   **`gpu_sizes_on(<platform>, <gpu>)`** is the sizes the GPU table has a type of that model for, and
   **`class_sizes_on(<platform>, <class>)`** those the class has one for, the same
   way; and **`types_on(<platform>)`** is every type the map holds for the platform, its column's, then
-  `memory_ladder_on`'s and then each model's, each once, sixteen on `windows/amd64` and eighteen on each Linux platform. Each is empty for a platform with none. **A message or a check that names
+  `memory_ladder_on`'s, then each GPU model's and finally the non-GPU NVMe twins, each once. From v1.22 there are
+  26 on `windows/amd64` and 36 on each Linux platform. Each is empty for a platform with none. **A message or a check that names
   the sizes or the types a platform takes MUST read them from here**, so a size added to the map
   is one row (D206 G4b).
 - **From v1.20 `smallest_size_on(<platform>, <gpu>, <class>)`** is the size of a lease that names none, the first of

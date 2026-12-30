@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/parse.rs b/crates/agentspace-cli/src/parse.rs
+--- a/crates/agentspace-cli/src/parse.rs
++++ b/crates/agentspace-cli/src/parse.rs
+@@ -156,7 +156,7 @@
+
+ /// Whether a flag of a subcommand is a switch, which takes no value.
+ fn is_switch(name: &str) -> bool {
+-    [SWITCH, WAIT, YES, FORCE, QUIET, FAST_SCRATCH].contains(&name)
++    [SWITCH, WAIT, YES, FORCE, QUIET].contains(&name)
+ }
+
+ /// The `field` of an error about the flag `name`: the name itself, and none for `--yes`, `--force` and

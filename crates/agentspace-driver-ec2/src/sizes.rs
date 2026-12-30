@@ -395,6 +395,17 @@ fn without_scratch<'a>(platform: &str, ty: &'a str) -> &'a str {
         .map_or(ty, |(plain, _)| *plain)
 }
 
+/// Whether an update MUST check the existing host's zone before deploying this type (D257 F4).
+/// A manual Linux deploy accepts a whole family, even sizes outside the lease table (D138 O2).
+pub fn needs_zone_check(platform: &str, instance_type: &str) -> bool {
+    if platform == GPU_PLATFORM {
+        return has_fast_scratch_on(platform, instance_type);
+    }
+    instance_type
+        .split_once('.')
+        .is_some_and(|(family, _)| twins(platform).iter().any(|row| row.scratch == family))
+}
+
 /// Whether a mapped type has local NVMe, including either GPU model on Windows. A run also
 /// checks that its host's zone offers such a type before changing it (D206 G6, D257 F4).
 pub fn has_fast_scratch_on(platform: &str, instance_type: &str) -> bool {

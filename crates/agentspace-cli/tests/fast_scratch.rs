@@ -173,10 +173,32 @@ fn the_flag_rejects_values_and_duplicates_before_asking_the_driver() {
         assert_eq!(run.code, 2);
         assert!(run.stdout.is_empty());
         let doc: Value = serde_json::from_slice(&run.stderr).expect("Stderr holds an error");
+        assert!(schema_problems("error.output.schema.json", &doc).is_empty());
         assert_eq!(doc["code"], "usage");
         assert_eq!(doc["field"], "fast-scratch");
         assert!(driver.calls().is_empty());
         assert!(lab.state_bytes().is_none());
+    }
+}
+
+#[test]
+fn the_create_schema_accepts_the_switch_and_reserves_the_disk_name() {
+    let valid = |doc: &Value| schema_problems("lease-create.input.schema.json", doc).is_empty();
+    let mut request = json!({
+        "project": PROJECT, "platform": "linux/amd64", "size": "m",
+        "disks": [{"name": "build-cache", "gib": 64}],
+    });
+    assert!(valid(&request));
+    for switch in [json!(false), json!(null), json!(true)] {
+        request["fast_scratch"] = switch;
+        assert!(valid(&request));
+    }
+    request["fast_scratch"] = json!("true");
+    assert!(!valid(&request));
+    request["fast_scratch"] = json!(true);
+    for name in ["fast-scratch", " Fast-Scratch "] {
+        request["disks"][0]["name"] = json!(name);
+        assert!(!valid(&request));
     }
 }
 

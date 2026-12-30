@@ -15,13 +15,13 @@
 # types the driver's map holds there, and from v1.20 (D249 W1; #0685) those are sixteen: m8a.2xlarge, m8a.4xlarge,
 # c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.2xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge,
 # g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge and g6e.16xlarge, exactly, since no smaller type is a Windows host's,
-# and its refusal lists them, in that order, in place of the families. The Linux rule and refusals are unchanged.
+# and its refusal lists them, in that order, in place of the families. From v1.22 the ten non-GPU NVMe twins follow them.
 #
 # What it does: each case runs the operator in a throwaway home with the stand-ins of
 # conformance/operator/host-commands-common.ps1, which log every call to `aws`, `ssh` and `scp`.
 #   1. A refused type with -Host <project>, -Host swimcoach (a host like any other, D128) and with no -Host:
 #      exit 1, nothing on stdout, exactly one line on stderr that starts with `agentspace: ` and holds
-#      `-InstanceType`, the type as given, `linux/arm64` and its families c9g, m9g and r9g, which are the
+#      `-InstanceType`, the type as given, `linux/arm64` and its families c9g, m9g and r9g and their NVMe twins, which are the
 #      rule, and none of the amd64 families; the
 #      fake aws recorded NO call, no ssh or scp started, hosts.json is byte for byte as it was, and no
 #      hosts\ or operator\ folder was made. The types: t3.micro, m8g.large (the previous generation of m9g),
@@ -30,11 +30,11 @@
 #      one are refused, naming that platform and c8a, m8a and r8a and none of c9g, m9g and r9g; with
 #      -Platform windows/amd64 such a type is refused with that platform's message, byte for byte; m8a.large on linux/arm64, given or by default, is refused naming c9g, m9g and r9g;
 #      each makes no AWS call and writes nothing.
-#   1c. On windows/amd64 a type that is not one of the sixteen, the smaller ones the map held before (m8a.large,
+#   1c. On windows/amd64 a type that is not one of the twenty-six, the smaller ones the map held before (m8a.large,
 #      m8a.xlarge, g6.xlarge, g6.2xlarge, g6e.xlarge, g6e.2xlarge), a latest-generation type
 #      outside the map (c8a.4xlarge, r8a.xlarge, r8a.12xlarge), and g6.12xlarge, g6.large, g6e.large and g5.xlarge, is
 #      refused with that platform's message, byte for byte.
-#   1d. On linux/amd64 and linux/arm64 two of the sixteen, g6.4xlarge and g6e.4xlarge, are refused with those
+#   1d. On linux/amd64 and linux/arm64 two of the twenty-six, g6.4xlarge and g6e.4xlarge, are refused with those
 #      platforms' messages, byte for byte as they were.
 #   1b. Order: `up`, `status` and `grow` given -InstanceType with a refused value, m7i.metal-24xl and
 #      t3.micro among them, report that it applies to deploy alone, never the family.
@@ -43,7 +43,7 @@
 #   3. An accepted type reaches the AWS stand-in as it did before: m9g.large, c9g.large, r9g.12xlarge and
 #      m9g.2xlarge with -Host <project>, and m9g.large with -Host swimcoach, make the existence check, the
 #      deploy with InstanceType=<type> last, and the read of the stack, and the refusal's text is nowhere
-#      on stderr. On linux/amd64, m8a.large, c8a.large and r8a.12xlarge, and on windows/amd64 the sixteen types,
+#      on stderr. On linux/amd64, m8a.large, c8a.large and r8a.12xlarge, and on windows/amd64 the original sixteen types,
 #      are accepted too: the registry holds no host there, so the next message is that the project has no
 #      host on that platform, with no AWS call, and the refusal's text is nowhere on stderr.
 # The message's own wording is the build's: the check does not pin it beyond what 1 lists, so that a

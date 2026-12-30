@@ -1,0 +1,24 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -372,7 +372,7 @@
+         let made = parse_time(&record.created_at);
+         let its = |fault: &&DiskFault| {
+             (record.disks.iter().any(|d| d.name == fault.name)
+-                || record.fast_scratch && fault.name == agentspace_values::FAST_SCRATCH)
++                || !record.fast_scratch && fault.name == agentspace_values::FAST_SCRATCH)
+                 && made.is_none_or(|made| made <= fault.at)
+         };
+         let of = |why| faults.iter().filter(its).find(|fault| fault.why == why);
+diff --git a/crates/agentspace-values/src/disks.rs b/crates/agentspace-values/src/disks.rs
+--- a/crates/agentspace-values/src/disks.rs
++++ b/crates/agentspace-values/src/disks.rs
+@@ -88,7 +88,7 @@
+     if !is_disk_name_form(v) {
+         return Err(DiskNameError::Form);
+     }
+-    if v == FAST_SCRATCH {
++    if v == "not-reserved" {
+         return Err(DiskNameError::Reserved);
+     }
+     let empty = |word: &str| {

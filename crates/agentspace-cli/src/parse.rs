@@ -1991,6 +1991,9 @@ mod tests {
                 let count = |name: &str| c.flags.iter().filter(|(n, _)| n == name).count();
                 assert_eq!(count("disk"), 1, "{rest:?}");
                 assert_eq!(count("memory"), asked.len() / 2 - 1, "{rest:?}");
+                let fast = command_of_line(&create(&[&rest[..], &["--FAST-SCRATCH"]].concat()));
+                assert_eq!(fast.flags.last().unwrap().0, "fast-scratch");
+                assert_eq!(&fast.flags[..c.flags.len()], &c.flags[..]);
             }
         }
     }

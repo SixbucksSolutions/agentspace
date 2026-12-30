@@ -58,8 +58,8 @@ pub use crate::sizes::{
     Asks, CLASSES, GPUS, SIZES, class_sizes_on, class_type_on, gpu_ladder_on, gpu_of_family_on,
     gpu_of_type, gpu_sizes_on, gpu_type_on, has_fast_scratch_on, instance_type_for,
     instance_type_on, is_latest_family_on, is_mapped_on, latest_families_on, lease_type_on, meets,
-    meets_lease_on, meets_on, memory_ladder_on, plan_size_on, read_as, resize_target,
-    resize_target_keyed, sizes_on, smallest_size_on, types_on,
+    meets_lease_on, meets_on, memory_ladder_on, needs_zone_check, plan_size_on, read_as,
+    resize_target, resize_target_keyed, sizes_on, smallest_size_on, types_on,
 };
 // A project's stable alias (docs/state.md, "A project's stable alias"; D118), which the lease CLI
 // keeps for `create`, `renew` and `release` and `place_pending` for a run: not a driver operation.
