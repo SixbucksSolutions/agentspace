@@ -1689,7 +1689,7 @@ about, leaving every other record's members and values as it read them. The writ
 **Who writes it**, each under its lock and each only as [Its states](#its-states) and
 [The instance ID](#the-instance-id) say:
 - **The driver**, in `create` and in `get`'s `check_pending`: it adds a listed project's record,
-  from v0.12 the record of the lease's project on the lease's platform when the project list
+  from v1.23 the record of the lease's project, platform and hostname when the project list
   approves that platform for it (D91; [The project list](#the-project-list)), and
   records the start of a run, removing `last_success_at` in the same write (architect, 2026-11-24,
   for v0.10-T01, pin P24; [driver.md](driver.md#where-it-places-a-lease)). `get` writes nothing
@@ -1698,7 +1698,7 @@ about, leaving every other record's members and values as it read them. The writ
   its outcome, the instance ID, and from v0.10 `last_success_at`, at the end of a run that
   succeeded ([The last success](#the-last-success); pins P22 and P23;
   [operator.md](operator.md#provision)); it refuses a project with no record that is not on [the project list](#the-project-list), and writes nothing ([operator.md](operator.md#provision)).
-  **From v0.12 it acts on one host, its project on its platform** (D91), and refuses a host with no
+  **It acts on one host, by its whole key** (D259), and refuses a host with no
   record whose platform the project list does not approve for its project, before any AWS call,
   writing nothing, with a message naming the project and the platform that operator.md writes
   (architect, 2026-11-26, for v0.12-T01, pin P44).
@@ -1740,7 +1740,7 @@ about, leaving every other record's members and values as it read them. The writ
   record.
 - **From v0.12-T06, `agentspace-operator retire`** (D104; [operator.md, retire](operator.md#retire)):
   under this lock, within the lease state lock, it removes the host's record's `instance_type`
-  once no live lease of its project on its platform exists, so that no lease is placed `ready` on a
+  once no live lease on that host exists, so that no lease is placed `ready` on a
   host whose stack it deletes ([The instance type](#the-instance-type); its step 5; architect,
   2026-11-28, for v0.12-T06, pin P16); then, once the stack is gone and the host's laptop files
   are removed, it removes
@@ -1912,16 +1912,13 @@ D91's own form, since CloudFormation allows no `.` in a stack's name. **The orig
   provisioning run's lock message and `status -All`'s host column ([operator.md](operator.md)),
   each owned by the doc named. A `linux/arm64` host's field is its project, as before.
 
-- **Every name stays inside its limit** (D91): a project is at most 32 characters, so the longest
-  stack is 62 characters of CloudFormation's 128, and the longest operator alias,
-  `agentspace-host.` with 32 and `.windows-amd64`, is 62.
-- **No name of one host equals another host's**: D91 shows it for the stack, whose platform goes
-  before `-host-`, where no `linux/arm64` stack has anything, and the `.` shows it for every name
-  that holds `<host name>`.
+- **The original stacks and operator aliases are at most 62 characters** (D91). A stack with
+  `--` and a 30-character hostname is at most 94 characters on a supported platform. The
+  Tailscale name for a second host is at most 63, including the hyphen.
 
-**In code a host is D101's `agentspace_hosts::HostKey { project: String, platform: String }`**,
-with its stack, operator alias, host-key and folder names as methods, and every function other
-crates call today keeps its signature and means `linux/arm64` (E0.12-T02-S01).
+**In code a host is `agentspace_hosts::HostKey { project, platform, host }`** (D259, D260 P1).
+Its methods give the stack, operator alias, host-key and folder names. The two-argument
+constructor selects the original host of the given project and platform.
 
 **Its form, and programs built before v0.12** (D91):
 - **The member is optional, and `null` is never accepted for it**, as for every optional member
@@ -1963,7 +1960,7 @@ what each writer records.
   `failed` apply only to a host that was never `ready`**, and a run on a `ready` host, and the
   driver that starts it, write only `last_attempt_at` at its start, removing `last_success_at` in
   the same write (architect, 2026-11-20, for v0.07-T01; D48; architect, 2026-11-24, for v0.10-T01,
-  pin P24). A host that is not `ready` has its project's ready leases on its platform refused,
+  pin P24). A host that is not `ready` has its own ready leases refused,
   with no tunnel, on every platform (architect, 2026-11-26, for v0.12-T01, pin P13; D128;
   [Which host a connection reaches](#which-host-a-connection-reaches)).
 - **`instance_type` is not a state, and no row of the table writes it.** A `deploy`,
@@ -2033,7 +2030,7 @@ pins P11, P26 and P30):
   ([operator.md, deploy](operator.md#deploy); [operator.md, provision](operator.md#provision)).
   Nothing else changes it (architect, 2026-11-23, for v0.09-T01, pin P12), **but from v0.12-T06
   `agentspace-operator retire`, which only removes it**, in the same hold of the lease state lock
-  in which it found no live lease of the host's project on its platform, with this registry's lock
+  in which it found no live lease on that host, with this registry's lock
   taken inside it, and before any call to AWS (D104; [operator.md, retire](operator.md#retire),
   step 5; architect, 2026-11-28, for v0.12-T06, pin P16). **Why:** the EC2 driver's place answers
   a lease whose size the host's type meets exactly `ready`, whether or not a run holds the host's
@@ -2141,13 +2138,9 @@ it:
   5. **Once the stack's deploy has succeeded, it writes the type `describe-stacks` reads back**,
      under the host registry lock alone, as every `deploy` does (above; pins P11 and P23).
 
-  **From v0.12 the project's leases in these steps and the rest of this section are its host's: the run's project's leases on
-  the run's platform alone** (D91: "a resize counts the project's leases on that platform alone"),
-  as [Live leases and the lease horizon](#live-leases-and-the-lease-horizon) defines a host's
-  leases, so a `linux/amd64` lease neither holds nor sizes a `linux/arm64` host.
-
-  The driver starts the run as before, with no new argument but `-Platform` for a host that is not
-  `linux/arm64`'s (pin P30), so a run that `get` starts and one that `create` starts agree, and
+  **From v1.23 only a lease on the host of this run can hold it or size it** (D259 H1,
+  [Live leases and the lease horizon](#live-leases-and-the-lease-horizon)). The driver MUST
+  name the host as [the key requires](#a-hosts-platform-and-names) in both `get` and `create`, and
   the platform `check_pending` passes is the one stored in the lease record, never re-read from a
   flag (architect, 2026-11-26, for v0.12-T01, pin P32). **A resize runs
   provision's steps entire** (D71), each safe to
@@ -2222,8 +2215,8 @@ it:
 
 ### The last success
 
-**From v0.12 a project in this section means one host: the project on one platform, its
-`provision.lock` that host's, and its leases those on that platform** (D91;
+**A project in this section means one host by its whole key**, with its own
+`provision.lock` and only its own leases (D259 H1,
 [Live leases and the lease horizon](#live-leases-and-the-lease-horizon)).
 
 **A record's `last_success_at` says that the host's last provisioning run succeeded, and when it
@@ -2326,11 +2319,9 @@ the files on this page** (D49, D55; architect, 2026-11-20, for v0.07-T01, the de
   stored `ready` whose `ssh.host_alias` it is, both compared exactly. **The lease's state is judged
   at one reading of the clock**: a record stored `ready` is `expired` when that reading is at or
   after its `expires_at`. Then:
-  - **A `ready` lease reaches its `project`'s host**, if that project's record in the host
-    registry is `ready`: the record of its `project` on its `platform`, both as the lease record
-    stores them (D91). **There is no fallback to another host on any platform** (pin P13; D128): a `ready`
-    lease whose project has no `ready` record on its platform is refused, with exit 1 and no
-    tunnel, as a lease that is not `ready` is refused (#0229).
+  - **A `ready` lease reaches only a `ready` record matching its whole key** (D259 H1).
+    The ProxyCommand MUST refuse any other match with exit 1 and no tunnel, even when a
+    second host of the project is ready on the same platform.
   - **A lease that is `released`, `expired`, `unsatisfiable` or `pending` reaches no host**: the
     ProxyCommand refuses the connection before it reads the host registry.
   - **An alias that is no record's, or a missing lease state file, reaches no host**, and is
@@ -2358,9 +2349,8 @@ the files on this page** (D49, D55; architect, 2026-11-20, for v0.07-T01, the de
 D55), and from v0.12 the platforms each MAY have a host made on (D91).** A host costs money while
 it exists, so a mistyped project MUST NOT make one: no `lease` command ever adds a project, and from
 v1.13 `agentspace project create` alone does (D191 P2). It governs only
-making a host: a project that has a record in [the host registry](#the-host-registry) is placed by
-that record, listed or not, and from v0.12 a project that has a record on a lease's platform is
-placed on that platform by that record, whatever the list approves
+making a host. A matching record in [the host registry](#the-host-registry) places a lease
+on that host, whatever the list approves. A sibling's record gives no such approval
 (D54; architect, 2026-11-26, for v0.12-T01, pin P3). Its schema is
 [`schemas/state/projects.state.schema.json`](../schemas/state/projects.state.schema.json), draft
 2020-12 and strict (D20), carried inside every program that reads it, and where this section and
@@ -5520,8 +5510,8 @@ MUST NOT wait for an earlier one, so no two programs wait for each other.
 
 ### What two commands at once can see
 
-**From v0.12 every row below that names a project, its host or its leases means one host: that
-project on one platform, and the project's leases on that platform** (D91). Two hosts of one
+**Each row below that names a project, its host or its leases means one host and the
+leases that match its whole key** (D259 H1). Two hosts of one
 project have separate records, folders, `provision.lock`s and runs, so a run or a command on one
 never waits for the other's lock.
 

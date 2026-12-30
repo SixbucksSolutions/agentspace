@@ -631,7 +631,7 @@ mod tests {
             h.project = name;
             let bytes = host_alias_file_bytes(&h).unwrap();
             let text = std::str::from_utf8(&bytes).unwrap();
-            assert!(text.contains(&format!("Host agentspace-host.{name}\n User {user}\n")));
+            assert!(text.contains(&format!("Host agentspace-host.{name}\n  User {user}\n")));
             assert!(text.contains(&format!("HostKeyAlias agentspace-host.{name}\n")));
         }
     }
