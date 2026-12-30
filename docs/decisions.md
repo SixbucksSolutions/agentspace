@@ -8197,7 +8197,7 @@ apply D153 F3; U1 narrows it.
 - **U3, a failed release step asks nothing:** the stop is asked only after a release step that
   succeeded. A retry of a lease already `released` succeeds, and asks again when no live lease
   remains, which `-Unleased` makes harmless.
-- **U4, P6's text says that both limits are agentspace's own:** 32 GiB at the least, and at the most 512 on Linux and 16,384 on Windows.
+- **U4, `-Unleased`'s protocol,** as `retire` takes its locks, in the order of the locks (state.md):
   it needs `-Host`, and with `-All` is a usage error; it tries the host's `provision.lock` without
   waiting and holds it for its life, and finding it held stops nothing; it then waits for the lease
   state lock, reads the lease state file, and with a live lease of the project on the platform
@@ -11352,7 +11352,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27: "Yes. Lay
 - **U1, `agentspace-operator aws-roles`** makes both roles, `agentspace-run-command` and `agentspace-stacks`, and their profiles, from the policies built into it. It replaces README's steps by hand. A repeat changes nothing. `-Check` changes nothing and says what differs, and `-Remove` takes the profiles out first, then the roles.
 - **U2, it prints every change and asks for a typed yes before the first one.** With no console it fails and changes nothing, so no agent can make a role by itself. `-Check` needs no console. **Changed during T01** (Terry, 2026-12-27: "Can we take me out of the loop, Can you or keeper do it, at least with my explicit go ahead?"): `-Confirm agentspace-stacks` stands for the typed yes, as `retire -Confirm` does, so the keeper can run it. A session MUST NOT give it without his explicit word for these roles.
 - **U3, the settings file is Terry's.** The command MUST change its own two profiles alone, keep every other byte, and write through a temporary file in the same folder, with a copy of the old one kept.
-- **U4, P6's text says that both limits are agentspace's own:** 32 GiB at the least, and at the most 512 on Linux and 16,384 on Windows.
+- **U4, it prints no account ID, ARN or user name** but in the changes it asks a yes for.
 
 **A refusal says what it is (#0542):**
 - **R1, a new cause, `stack-refused`,** in the host's note and in the lease's one line, when AWS refused a stack for want of a right or of a valid token, or when the role could not be taken. It names `agentspace-operator aws-roles -Check`, then `aws login --remote`. It MUST NOT claim that the sign-in is old, which the text cannot show.
