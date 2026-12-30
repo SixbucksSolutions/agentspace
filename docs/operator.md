@@ -12785,6 +12785,7 @@ UTF-8 that are not all white space.
   `agentspace-host-demo--build` names `demo.linux-arm64.build`. It shares the FIFO group `demo`
   with every other host of that project. The first two rows keep the names of the original hosts.
 
+  Only `linux-amd64` and `windows-amd64` spell out the platform in a named stack.
   The reader tries the `agentspace-host-` prefix first, since a project name can contain `-host-`.
   It refuses a stack that fits none of the four forms or has more than one `--` separator.
   A hostname has 3 to 30 lowercase letters, digits or single hyphens, with no hyphen at either end.

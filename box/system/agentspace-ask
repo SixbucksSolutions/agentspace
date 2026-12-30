@@ -402,7 +402,11 @@ def project_and_host(stack: str, source: str) -> tuple[str, str]:
     if match is None:
         raise refused
     system, architecture, project = match.groups()
-    host = f"{project}.{system}-{architecture}"
+    # Only the two amd64 platforms spell out the platform on a named stack (D259 H7).
+    platform = f"{system}-{architecture}"
+    if separator and platform not in ("linux-amd64", "windows-amd64"):
+        raise refused
+    host = f"{project}.{platform}"
     return project, f"{host}.{hostname}" if separator else host
 
 

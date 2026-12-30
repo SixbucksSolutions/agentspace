@@ -1191,6 +1191,11 @@ class HostName(Base):
                     self.assertEqual(sum(q.target == PROJECT_TAG for q in self.metadata.requests), int(shared))
 
     def test_a_broken_pair_never_falls_back_to_a_project_or_another_source(self):
+        stacks = [
+            "agentspace-linux-arm64-host-demo--build",
+            "agentspace-windows-arm64-host-demo--build",
+            f"agentspace-{'a' * 70}-amd64-host-demo--build",
+        ]
         for pair in (
             "--build",
             "demo--",
@@ -1204,20 +1209,20 @@ class HostName(Base):
             f"{self.LONG}x--build",
             f"demo--{'b' * 31}",
         ):
-            for prefix in ("agentspace-host-", "agentspace-linux-amd64-host-"):
-                stack = prefix + pair
-                with self.subTest(stack=stack):
-                    self.fresh(profile=f"{stack}-InstanceProfile-A1")
-                    self.metadata.project_tag = "agentspace-host-demo"
-                    r = self.ask()
-                    self.assert_failure(r)
-                    self.assertIn("name could not be read from its instance profile", r.err)
-                    self.assertFalse(any(q.target == PROJECT_TAG for q in self.metadata.requests))
-                    self.assertEqual(self.sns.connections, 0, "Nothing is sent")
-                    r = self.shared(stack)
-                    self.assert_failure(r)
-                    self.assertIn("name could not be read from its project tag", r.err)
-                    self.assertEqual(self.sns.connections, 0, "Nothing is sent")
+            stacks.extend((f"agentspace-host-{pair}", f"agentspace-linux-amd64-host-{pair}"))
+        for stack in stacks:
+            with self.subTest(stack=stack):
+                self.fresh(profile=f"{stack}-InstanceProfile-A1")
+                self.metadata.project_tag = "agentspace-host-demo"
+                r = self.ask()
+                self.assert_failure(r)
+                self.assertIn("name could not be read from its instance profile", r.err)
+                self.assertFalse(any(q.target == PROJECT_TAG for q in self.metadata.requests))
+                self.assertEqual(self.sns.connections, 0, "Nothing is sent")
+                r = self.shared(stack)
+                self.assert_failure(r)
+                self.assertIn("name could not be read from its project tag", r.err)
+                self.assertEqual(self.sns.connections, 0, "Nothing is sent")
 
     def test_any_other_name_is_refused_and_nothing_is_sent(self):
         # Plants: a match not anchored at either end, `$` that lets a newline through, an upper case
