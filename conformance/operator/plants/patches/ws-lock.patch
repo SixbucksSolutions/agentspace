@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -400,7 +400,7 @@
+     $turn = [Threading.Mutex]::new($false, $name)
+     $held = $false
+     try {
+-        try { $held = $turn.WaitOne($waitMs) } catch [Threading.AbandonedMutexException] { $held = $true }
++        try { $held = $true } catch [Threading.AbandonedMutexException] { $held = $true }
+         if (-not $held) { Stop-Scratch 'Another fast scratch set-up is still running.' }
+         SetUp-Scratch
+     } finally {

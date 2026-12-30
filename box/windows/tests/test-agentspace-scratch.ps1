@@ -67,6 +67,7 @@ function Get-Volume {
         DriveLetter = $part.DriveLetter
         FileSystem = $part.FileSystem
         UniqueId = "Fixture-$($part.DiskNumber)"
+        HealthStatus = if ($global:ScratchFixture.Fault -eq 'Unhealthy') { 'Warning' } else { 'Healthy' }
         FileSystemType = $part.FileSystem
         FileSystemLabel = $part.FileSystemLabel
       }
@@ -110,7 +111,7 @@ function Get-VirtualDisk {
 
 function Find-ScratchDisk([int]$Number) {
   $disk = @($global:ScratchFixture.Disks | Where-Object { $_.Number -eq $Number })
-  if ($disk.Count -ne 1) { throw 'The disk argument must select one fixture disk.' }
+  if ($disk.Count -ne 1) { throw 'The disk argument MUST select one fixture disk.' }
   return $disk[0]
 }
 
@@ -118,7 +119,7 @@ function Find-ScratchPartition([int]$DiskNumber, [int]$PartitionNumber) {
   $part = @($global:ScratchFixture.Partitions | Where-Object {
     $_.DiskNumber -eq $DiskNumber -and $_.PartitionNumber -eq $PartitionNumber
   })
-  if ($part.Count -ne 1) { throw 'The partition argument must select one fixture partition.' }
+  if ($part.Count -ne 1) { throw 'The partition argument MUST select one fixture partition.' }
   return $part[0]
 }
 
@@ -166,7 +167,7 @@ function Format-Volume {
   [CmdletBinding(SupportsShouldProcess)]
   param($Partition, [string]$FileSystem, [string]$NewFileSystemLabel)
   Add-ScratchOperation "Format-Volume $($Partition.DiskNumber)"
-  if ($PSBoundParameters['Confirm'] -ne $false) { throw 'The format must be non-interactive.' }
+  if ($PSBoundParameters['Confirm'] -ne $false) { throw 'The format MUST be non-interactive.' }
   if ($global:ScratchFixture.Fault -eq 'FormatRefused') { throw 'The storage provider refused to format the volume.' }
   $part = Find-ScratchPartition $Partition.DiskNumber $Partition.PartitionNumber
   $part.FileSystem = $FileSystem
@@ -218,7 +219,7 @@ function New-VirtualDisk {
   )
   Add-ScratchOperation 'New-VirtualDisk'
   if ($StoragePoolFriendlyName -ne $global:ScratchFixture.Pool.FriendlyName -or -not $UseMaximumSize) {
-    throw 'The virtual disk must select the fixture pool and use its maximum size.'
+    throw 'The virtual disk MUST select the fixture pool and use its maximum size.'
   }
   $global:ScratchFixture.Virtual = @{
     FriendlyName = $FriendlyName; ResiliencySettingName = $ResiliencySettingName
@@ -282,7 +283,8 @@ function New-WtScratchCase {
     [hashtable[]]$OtherVolumes = @(), [string]$NamedDrive = '', [string]$Fault = '',
     [int[]]$NonzeroEdges = @(), [switch]$NoEdgeRead, [switch]$Wiped, [int]$WriteAt = -1
   )
-  $dir = New-WtCase -TestHome $testHome
+  $parent = New-WtCase -TestHome $testHome
+  $dir = New-WtFolder -TestHome $testHome -Path (Join-Path $parent ([IO.Path]::GetRandomFileName()))
   $state = @{
     Disks = $Disks; Partitions = $Partitions; OtherVolumes = $OtherVolumes; NamedDrive = $NamedDrive
     Pool = $null; Virtual = $null; Fault = $Fault; Changes = @()
@@ -332,9 +334,9 @@ function Assert-WtScratchReady($Case, $Result) {
   Assert-WtEqual $Result.ExitCode 0 'Scratch exit code'
   $lines = @(Get-WtLines -Text $Result.Stdout)
   Assert-WtEqual $lines.Count 1 'Success stdout lines'
-  Assert-Wt ($lines[0] -match 'S:') 'The success line must identify S:.'
+  Assert-Wt ($lines[0] -match 'S:') 'The success line MUST identify S:.'
   Assert-WtEqual @(Get-WtLines -Text $Result.Stderr).Count 0 'Success stderr lines'
-  Assert-Wt (Test-Path -LiteralPath $Case.Marker -PathType Leaf) 'The ready mark must be present.'
+  Assert-Wt (Test-Path -LiteralPath $Case.Marker -PathType Leaf) 'The ready mark MUST be present.'
   $ready = @((Get-WtScratchState $Case).Partitions | Where-Object { $_.DriveLetter -eq 'S' })
   Assert-WtEqual $ready.Count 1 'Partitions at S:'
   Assert-WtEqual $ready[0].FileSystem 'NTFS' 'File system at S:'
@@ -347,17 +349,34 @@ function Assert-WtScratchRefused {
   Assert-WtEqual @(Get-WtLines -Text $Result.Stdout).Count 0 'Refusal stdout lines'
   $lines = @(Get-WtLines -Text $Result.Stderr)
   Assert-WtEqual $lines.Count 1 'Refusal stderr lines'
-  Assert-Wt ($lines[0] -match $Reason) 'The refusal line must give the expected reason.'
-  Assert-Wt (-not (Test-Path -LiteralPath $Case.Marker)) 'A refusal must leave no ready mark.'
+  Assert-Wt (-not (Test-Path -LiteralPath $Case.Marker)) 'A refusal MUST leave no ready mark.'
   $changes = @((Get-WtScratchState $Case).Changes)
-  Assert-Wt (@($changes | Where-Object { $_ -like 'Forbidden *' }).Count -eq 0) 'No forbidden storage command may be called.'
+  Assert-Wt (@($changes | Where-Object { $_ -like 'Forbidden *' }).Count -eq 0) 'No forbidden storage command MAY be called.'
   if (-not $AfterChange) { Assert-WtEqual $changes.Count 0 'Storage changes after refusal' }
+  Assert-Wt ($lines[0] -match $Reason) 'The refusal line MUST give the expected reason.'
 }
 
 $testHome = New-WtHome
 try {
   $realBefore = Get-WtRealMark
   Assert-WtScriptExists -Path $scriptPath
+
+  Test-WtCase 'Scratch (plant ws-lock): A second caller refuses while setup owns the mutex' {
+    $case = New-WtScratchCase
+    $name = 'Global\agentspace-fast-scratch-test-' + [IO.Path]::GetFileName($case.Dir)
+    $held = [Threading.Mutex]::new($true, $name)
+    try {
+      Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'still running'
+    } finally {
+      $held.ReleaseMutex()
+      $held.Dispose()
+    }
+  }
+
+  Test-WtCase 'Scratch (plant ws-health): A labelled but unhealthy volume is left alone' {
+    $case = New-WtScratchCase -Disks @((New-WtScratchDisk -PartitionStyle GPT)) -Partitions @((New-WtScratchPartition -Letter S)) -Fault Unhealthy
+    Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'healthy'
+  }
 
   Test-WtCase 'Scratch (plant ws-missing): No instance disk is a one-line refusal with no ready mark' {
     $case = New-WtScratchCase -Disks @()
@@ -530,8 +549,8 @@ try {
     $state = Get-WtScratchState $case
     Assert-WtEqual $state.Changes.Count 0 'Reuse mutations'
     Assert-WtEqual $state.Partitions[0].Payload 'Fixture user data' 'Reused data'
-    Assert-Wt ([IO.File]::GetLastWriteTimeUtc($case.Marker) -eq $timeBefore) 'Reuse must leave the mark timestamp alone.'
-    Assert-Wt (Test-WtBytesEqual -Left (Read-WtBytes -Path $case.Marker) -Right $markBefore) 'Reuse must leave the mark content alone.'
+    Assert-Wt ([IO.File]::GetLastWriteTimeUtc($case.Marker) -eq $timeBefore) 'Reuse MUST leave the mark timestamp alone.'
+    Assert-Wt (Test-WtBytesEqual -Left (Read-WtBytes -Path $case.Marker) -Right $markBefore) 'Reuse MUST leave the mark content alone.'
   }
 
   Test-WtCase 'Scratch (plant ws-changed): A foreign volume discovered after partitioning is left untouched' {
@@ -560,7 +579,7 @@ try {
     $case = New-WtScratchCase -Fault LostLetter
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'verify|read|letter|ready|S:|volume' -AfterChange
     $changes = (Get-WtScratchState $case).Changes
-    Assert-Wt ($changes -contains 'Set-Partition 7') 'The case must have reached the letter assignment call.'
+    Assert-Wt ($changes -contains 'Set-Partition 7') 'The case MUST have reached the letter assignment call.'
   }
 
   Test-WtCase 'Scratch (plant ws-stripe): Two raw instance disks form one fixed two-column simple stripe' {

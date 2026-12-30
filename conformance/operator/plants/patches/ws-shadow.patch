@@ -1,7 +1,7 @@
 diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
 --- a/box/windows/agentspace-scratch.ps1
 +++ b/box/windows/agentspace-scratch.ps1
-@@ -321,7 +321,7 @@
+@@ -324,7 +324,7 @@
      $holders = @(Get-Partition -ErrorAction Stop | Where-Object { [string]$_.DriveLetter -eq 'S' })
      $volumes = @(Get-Volume -ErrorAction Stop | Where-Object { [string]$_.DriveLetter -eq 'S' })
      $mounted = @(Get-Volume -FilePath 'S:\' -ErrorAction Stop)

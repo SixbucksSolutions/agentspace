@@ -1,7 +1,7 @@
 diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
 --- a/box/windows/agentspace-scratch.ps1
 +++ b/box/windows/agentspace-scratch.ps1
-@@ -369,5 +369,5 @@
+@@ -372,5 +372,5 @@
      $mark = Join-Path $stateDir $label
      if (-not [IO.File]::Exists($mark)) {
 -        [IO.File]::Open($mark, 'CreateNew', 'Write').Dispose()

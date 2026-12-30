@@ -1,7 +1,7 @@
 diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
 --- a/box/windows/agentspace-scratch.ps1
 +++ b/box/windows/agentspace-scratch.ps1
-@@ -314,6 +314,7 @@
+@@ -317,6 +317,7 @@
          Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -NewDriveLetter S -ErrorAction Stop | Out-Null
      }
 

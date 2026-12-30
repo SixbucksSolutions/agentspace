@@ -296,6 +296,9 @@ function Get-ScratchPartition($Target) {
     if ($volume.FileSystem -ne 'NTFS' -or $volume.FileSystemLabel -cne $label) {
         Stop-Scratch 'The partition does not have the fast-scratch NTFS file system and label. It was left alone.'
     }
+    if ($volume.HealthStatus -ne 'Healthy') {
+        Stop-Scratch 'Windows does not report a healthy fast scratch volume. It was left alone.'
+    }
     if ([string]$volume.DriveLetter -ne [string]$parts[0].DriveLetter) {
         Stop-Scratch 'Windows disagrees about the drive letter of the fast scratch volume.'
     }
@@ -388,10 +391,16 @@ try {
         $doing = 'Waiting for another fast scratch set-up'
     }
     # The boot task and a request over ssh can arrive on the same start.
-    $turn = [Threading.Mutex]::new($false, 'Global\agentspace-fast-scratch')
+    $name = 'Global\agentspace-fast-scratch'
+    $waitMs = 120000
+    if ($testDir) {
+        $name += '-test-' + [IO.Path]::GetFileName($testDir)
+        $waitMs = 1000
+    }
+    $turn = [Threading.Mutex]::new($false, $name)
     $held = $false
     try {
-        try { $held = $turn.WaitOne(120000) } catch [Threading.AbandonedMutexException] { $held = $true }
+        try { $held = $turn.WaitOne($waitMs) } catch [Threading.AbandonedMutexException] { $held = $true }
         if (-not $held) { Stop-Scratch 'Another fast scratch set-up is still running.' }
         SetUp-Scratch
     } finally {

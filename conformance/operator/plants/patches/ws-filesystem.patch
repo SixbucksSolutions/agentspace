@@ -9,4 +9,4 @@ diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch
 +    if ($false -or $volume.FileSystemLabel -cne $label) {
          Stop-Scratch 'The partition does not have the fast-scratch NTFS file system and label. It was left alone.'
      }
-     if ([string]$volume.DriveLetter -ne [string]$parts[0].DriveLetter) {
+     if ($volume.HealthStatus -ne 'Healthy') {

@@ -1,7 +1,7 @@
 diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
 --- a/box/windows/agentspace-scratch.ps1
 +++ b/box/windows/agentspace-scratch.ps1
-@@ -344,7 +344,7 @@
+@@ -347,7 +347,7 @@
          $disk = Get-ScratchStripe $pool $serials
      } else {
          $disks = @(Get-Disk -ErrorAction Stop | Where-Object { Test-InstanceStorage $_ })
