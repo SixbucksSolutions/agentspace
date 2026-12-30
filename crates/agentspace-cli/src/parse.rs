@@ -74,6 +74,7 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
     match sub {
         Sub::Create => &[
             "project",
+            "host",
             "platform",
             "profile",
             "plan",
@@ -656,7 +657,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
         }
         return Parsed::Error(error);
     }
-    // 4. A missing command, subcommand, lease ID, `--project` or project name.
+    // 4. A missing command, subcommand, lease ID, `--project`, `--host` or project name.
     match level {
         Level::Top => Parsed::Error(usage(
             "No command given. Run 'agentspace --help' for the commands.".to_owned(),
@@ -686,6 +687,12 @@ pub fn parse(args: &[OsString]) -> Parsed {
                     "Option --project is required. Run 'agentspace lease create --help'."
                         .to_owned(),
                     Some("project"),
+                ));
+            }
+            if sub == Sub::Create && !flags.iter().any(|(n, _)| n == "host") {
+                return Parsed::Error(usage(
+                    "Option --host is required. Run 'agentspace lease create --help'.".to_owned(),
+                    Some("host"),
                 ));
             }
             if sub == Sub::Create

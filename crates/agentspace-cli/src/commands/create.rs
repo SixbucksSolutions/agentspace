@@ -34,6 +34,7 @@ pub const MAX_DRAWS: usize = 100;
 /// The values of a `create`, normalized, with their defaults.
 struct Request {
     project: String,
+    host: String,
     platform: String,
     profile: String,
     /// The size given, the smallest the lease can have ([`smallest_size_on`]; D249 W3;
@@ -163,7 +164,7 @@ impl Planned {
 const PLAN_LARGEST_SIZE: &str = "xl";
 
 /// The values in lease-api.md's order for `create` (Exit codes and errors, "When several errors
-/// apply", step 2; pins P13 and P20): the forms of project, platform and profile; the `--plan` file
+/// apply", step 2; pins P13 and P20): the forms of project, host, platform and profile; the `--plan` file
 /// read and checked; the forms of board, epic and turn; size, then the GPU (D206 G1) or the class (D206
 /// G4c), which are never both given, then the memory, each disk in line order and a disk named twice
 /// (D217), then whom the host is for (D248) and the label (D210 Y9), then the TTL's form and range; the board
@@ -185,6 +186,11 @@ fn request(
             ));
         }
     };
+    let host = check_value(
+        flag(cmd, "host").unwrap_or_default(),
+        "host",
+        agentspace_values::host,
+    )?;
     let platform = match flag(cmd, "platform") {
         Some(v) => check_value(v, "platform", agentspace_values::platform)?,
         None => "linux/arm64".to_owned(),
@@ -270,6 +276,7 @@ fn request(
         .unwrap_or(default_ttl);
     Ok(Request {
         project,
+        host,
         platform,
         profile,
         size,
@@ -403,7 +410,7 @@ fn record_of(
         project: req.project.clone(),
         state: String::new(),
         platform: req.platform.clone(),
-        host: None,
+        host: Some(req.host.clone()),
         profile: req.profile.clone(),
         size: req.size.clone(),
         ttl_seconds: i64::from(req.ttl_seconds),
@@ -609,7 +616,7 @@ fn create_once(
     confirm(cmd, world, &req)?;
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Create)?;
-    known_project::check(world, &paths, &req.project, &req.platform, None)?;
+    known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
     sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
     let checked = flag(cmd, WAIT).map(|_| (world.now)());
     let held = lock(dir).map_err(store_error)?;
@@ -650,7 +657,7 @@ fn create_once(
                     id: &id,
                     project: &req.project,
                     platform: &req.platform,
-                    host: None,
+                    host: Some(&req.host),
                     profile: &req.profile,
                     size: &req.size,
                     ttl_seconds: req.ttl_seconds,
@@ -671,6 +678,7 @@ fn create_once(
         ctx: &ctx,
         id: &id,
         project: &req.project,
+        host: &req.host,
         platform: &req.platform,
         ready,
     };
@@ -741,6 +749,7 @@ struct Undo<'a> {
     ctx: &'a Context,
     id: &'a str,
     project: &'a str,
+    host: &'a str,
     platform: &'a str,
     ready: bool,
 }
@@ -761,7 +770,7 @@ impl Undo<'_> {
             id: self.id,
             project: self.project,
             platform: self.platform,
-            host: None,
+            host: Some(self.host),
         };
         let tail = match self.driver.release(self.ctx, &lease) {
             // lease-api.md's "Records unwritable after a ready place (`create`), its undo leaving

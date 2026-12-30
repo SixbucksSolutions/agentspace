@@ -49,7 +49,8 @@ Exit codes:
   4  The lease's state does not allow the subcommand
 ";
 
-pub const CREATE: &str = r"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
+pub const CREATE: &str = r"Usage: agentspace lease create --project <name> --host <name>
+                               [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                [--gpu <model> | --class <class>] [--turn <name>]
                                [--memory <GiB>] [--disk <name>:<GiB>]... [--fast-scratch]
@@ -68,6 +69,10 @@ An unsatisfiable lease lists its reasons. Nothing was issued, and the exit code 
 
 Options:
   --project <name>      Required. Letters, digits and '-', up to 32; lowercased.
+  --host <name>         Required. Name the host for its work, as in architect or
+                        0789-win-test-01. Use 3 to 30 lowercase letters, digits and
+                        single hyphens, with no hyphen first or last. A new name
+                        makes a new host. Each name has one platform in a project.
   --platform <os/arch>  Default linux/arm64. Also accepts aarch64 for arm64,
                         and x86_64 for amd64.
   --profile <name>      Default agent-linux, or agent-windows on windows/amd64.
