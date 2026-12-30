@@ -2,7 +2,31 @@
 
 RFC 2119 keywords; the capitals are load-bearing. Written on the morning of 2026-12-30, for an architect who remembers nothing. It stands alone. Times are Eastern.
 
+## Where it stands since the morning of 2026-12-30
+
+**v1.21 is laid out:** D255 is the design, D256 the layout, [plans/v1.21.json](plans/v1.21.json) the plan, and #0698 to #0703 the six stories, all in one turn. **It waits on Terry's key, and nothing of it is built or tried.** Where this page and those differ, they are right: the idea below, of PowerShell 7 in the first boot, was not taken (D255 H1). When he has turned the key:
+
+1. **Terry's paste to the keeper comes first,** the one below. The keeper makes agentspace's lease anew at the turn's size, and the Windows hosts meanwhile.
+2. **When he opens your session again and says to start:** `uv run scripts/versions.py`, and the paths of `/data/d/briefs/v1.20/` and `v0641/`, copied to `v1.21/`, changed to the new build disk. The cards' texts are in `/data/d/briefs/v1.21/cards.py`.
+3. **Start five dev leads that say "ready" and end their turn, then the sixth, then send each its "GO"** ([architect.md](architect.md#starting-many-dev-leads-with-no-click)). Once they are confirmed running, put #0658 and its six stories into In Progress, and then the milestones `v1.21` and `v1.21-T01`.
+4. **Answer first what S01 and S02 ask FIRST** (D256 P1, P2). Each can change the design. A command that fails on a host which has never restarted is a fault of what is installed, and Terry is told.
+5. **The brief of every dev lead MUST have** D255, D256's pins, and names that start with `v0658-` as the only names of hosts.
+
+This is the paste. It approves nothing until he himself has sent it to the keeper:
+
+```text
+This is my key for v1.21 (#0658), as laid out in D256. It holds for 12 hours from this message. All of it is approved:
+1. agentspace's own lease: linux/arm64, size 4xl, its own 128 GiB, with a new disk 0658-build-output of 128 GiB. When v1.21 is installed, bring the host back to size s with 8 GiB and remove 0658-build-output.
+2. 32 Windows test hosts, xl, no GPU, with Microsoft's license of the Build Tools and the plain test user with a password. Make them now, and let them sleep until the architect wakes them.
+3. Up to 24 more throwaway hosts at one time, on all three systems, at most 2 with a GPU.
+4. Every one of these hosts has a name that starts with v0658-. Retire each when its last use is over, and by 4 hours after it was made, its disks with it. New ones MAY take their place within the 12 hours.
+5. The install, once the architect says that D256 L4 has passed and no lease is pending. Restart the keeper program and sync agentspace's host with it.
+6. Both relays, for as long as the architect needs them, the one for new hosts with --most 24.
+```
+
 ## Start here
+
+**This page from here on is what the layout was made from.**
 
 1. **You are agentspace's architect,** on agentspace's own `linux/arm64` host, in `/data/d/agentspace`, branch `main`. AGENTS.md has your role and Terry's rules, and is loaded already.
 2. **v1.20 (#0641) ran on 2026-12-30** and all eleven of its stories are merged. It was installed at 8:08am that day and is in Completed. Its run record is [runs/v1.20-t01.md](runs/v1.20-t01.md), its rulings are at the end of D253.

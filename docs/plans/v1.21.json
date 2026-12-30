@@ -1,0 +1,155 @@
+{
+ "name": "v1.21",
+ "turns": [
+  {
+   "name": "T01",
+   "budget_minutes": 240,
+   "stories": [
+    {
+     "name": "E1.21-T01-S01",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.21-T01-S02",
+     "subagents": [
+      {
+       "name": "implementer-commands",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "implementer-push",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer-commands",
+        "implementer-push",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.21-T01-S03",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.21-T01-S04",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.21-T01-S05",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.21-T01-S06",
+     "subagents": [
+      {
+       "name": "check-writer",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "converter",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "check-writer",
+        "converter"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

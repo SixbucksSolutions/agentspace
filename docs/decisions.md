@@ -12329,3 +12329,128 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-30:** "add a 
 - **Until PowerShell 7.8 is generally available, D246 holds:** the laptop and every Windows host run the latest stable version, 7.7.1 today, and its patches.
 - **From 7.8 on they MUST run the latest stable (GA) LTS version, and no other.** Each new LTS replaces the one before it by D246 T3's way, and a version that is not LTS is passed over. The move is #0692, P5, which stays in Backlog by itself until 7.8 is out, in no release.
 - **What Microsoft says,** read the same day: "An LTS release of PowerShell is an LTS release of .NET", and even-numbered .NET releases are LTS. 7.7 is on .NET 11, which is not one and has support until 2028-11-14. **No page names 7.8 or .NET 12 yet,** so that 7.8 is an LTS follows from the pattern, and MUST be read again at its release.
+
+## D255: v1.21's design: one door in Windows PowerShell 5.1, PowerShell 7 behind it, and a new version rehearsed before it moves in
+
+RFC 2119 keywords; the capitals are load-bearing. The architect's, 2026-12-30, for #0658, whose goal is Terry's (D246): the newest stable PowerShell soon after it is out, and nothing of ours that needs the old one where the new one can do it. **It was made by reading `main` at 3326964f, AWS's and Microsoft's own sources. Nothing of it has been tried.**
+
+**The handoff's first idea is not taken.** It put PowerShell 7 into the template's first boot. A change of a machine's user data has CloudFormation stop and start each Windows host that is there, at its next stack update (D183 M3, D244 B1). The pin would stand in that text, so every move of the version would cost every project a restart, and an early adopter moves it about once a month.
+
+- **H1, the first boot stays as it is, byte for byte.** It runs in 5.1, since EC2Launch starts it so and nothing else is on the machine.
+- **H2, the door.** The first connection of a set-up, a `sync` or a `bootstrap` runs one script in 5.1, as today. It unpacks the archive and checks it. **Then it sees to PowerShell 7, and starts `setup.ps1` in it.**
+  - **PowerShell 7 is put in place by one new file, `box/windows/powershell-7.ps1`,** which holds the pin and every function for PowerShell 7 that two files hold today, text for text. It runs in 5.1 and in 7 alike.
+  - **It has two uses:** `-Now`, for a host with no PowerShell 7, with a mark of an install that was cut off, or with one that does not start; and `-Next`, which has the pinned version take its place at the next start (D247 R2). The door calls the first, `install.ps1 -Only tools` the second, and the laptop too (H11).
+  - **Two doors MUST take turns.** A connection can be lost in the middle of the download, and its door may live on beside the next one. The second waits for the first.
+  - **A host whose PowerShell 7 is whole passes in no time that matters:** the door looks, and starts nothing for it but the one `pwsh -Version` that is asked today.
+- **H3, `setup.ps1`, `install.ps1` and `bootstrap.ps1` run in PowerShell 7 alone,** and what they hold for 5.1 alone goes, the second start of `install.ps1` among it. The step `powershell-7` stays in the run's log, with its seconds.
+- **H4, every other command of the laptop's runs in PowerShell 7:** the localswim install, the token's push, `grow`, `disk` and the desktop's certificate.
+  - **A command names PowerShell 7 by its place, never by `PATH`.** docs/operator.md says that a service which started before a host's first install keeps the `PATH` that it had. The touch, the keeper program's read, the desktop's proof and Tailscale's three commands say `pwsh` by name today. **By reading, they can fail on a host that has not restarted since it was made.** It is asked first (D256 P2).
+  - **The three lines of `plain_errors` do not all go.** PowerShell 7 writes no XML with `-OutputFormat Text`, but a step that fails MUST still say why in one line (D206 W5b). So the trap stays, and the rest goes where a test shows that it may.
+  - **The push is written anew where 5.1's .NET differs,** since the calls that make a file with its rights already on it are others in PowerShell 7. A token's file MUST be born with its rules, as today.
+- **H5, the localswim install waits for the first line of the first connection.** Both connections open at once, and its copy takes longer than PowerShell 7 does. That line is only written once PowerShell 7 is there.
+- **H6, Run Command stays in 5.1, and that is AWS's choice, not ours.** The Session Manager agent has the path of `powershell.exe` written into its source, with no setting for another. What we send that way starts PowerShell 7 by its full path, or writes the horizon. **Each such text MUST run the same in both,** by a test, so nothing of it changes on the day that AWS starts another one.
+- **H7, the login shell of a host with no Git Bash stays 5.1.** A login shell that is not there locks everybody out, and 5.1 is the one that no install of ours can take away.
+- **H8, what is left in 5.1, each with its reason in operator.md, and held by a check** that fails when a new place names it, or when a listed one is gone:
+
+  | What | Why |
+  |---|---|
+  | The first boot | Nothing else is there |
+  | The door and `powershell-7.ps1 -Now` | It is what puts PowerShell 7 there, or right again |
+  | The few lines around a Run Command | AWS starts them |
+  | The login shell until Git Bash is there | H7 |
+  | `localswim.ps1` and `agentspace-touch.ps1`, in both | A project MAY call them from its own 5.1 |
+  | The tests of all these | They show it |
+
+  Amazon's own script that sets the CloudWatch agent, and the installers of uv and Claude Code, go to PowerShell 7 if they work there. One that does not joins the table with its reason.
+- **H9, there is no way back to 5.1 for the other commands, and none is needed.** On a host whose PowerShell 7 is broken the idle check, the proof of life, the disk's step and the board's ports have failed since long before this release. The push and `grow` join them. **What mends such a host is the door, which needs nothing of PowerShell 7,** at any `sync` or full run. It is shown on a host broken on purpose.
+- **H10, no new Windows host is slower than today.** By one host's numbers of 2026-12-30 the longest way through the set-up is PowerShell 7, the install and the patch run, 10, 9 and 62 seconds, and it does not change. Git, uv and Claude Code start 10 seconds later than now, and take 23 to 36. What is not known is what ten starts of PowerShell 7 cost a machine that has never run it. So it is measured first (D256 P1).
+- **H11, a new version arrives in days.** Microsoft brings one about once a month.
+  - **It is seen within a day:** the keeper's session follows `scripts/watch-versions.py`, which asks once a day and says each new version once. PowerShell's own `tools/metadata.json` names the latest stable and the latest LTS release, so D254's rule is read and not guessed.
+  - **It waits 3 days** (D251 N2), unless it mends a fault of security.
+  - **It is moved by one command,** `scripts/move-powershell.py <version>`, which takes the digest from the release's record and from its own list of digests, and stops when they differ, when the zip is not there or when D254 passes the version over.
+  - **It is rehearsed by one command,** `scripts/live/rehearse-powershell.py`, on throwaway hosts: new ones, one with the old version that gets the new one at its next start, and the whole Windows check on hosts that run it. Its last line says whether it may go in. **A pin MUST NOT be merged without it.**
+  - **The laptop takes it last,** by the same `powershell-7.ps1 -Next`, at its next restart, with one admin click of Terry's.
+  - **Terry's part is one word for each version,** a card in Needs Terry with the paste: it makes hosts and it installs. Whether a patch MAY go in with no word of his is asked once the way has been shown, not before.
+- **What comes to the projects: nothing.** 5.1 stays on every Windows host, and a project MAY use it.
+- **Windows Server 2028** (#0659) has 5.1 in its preview, deprecated. A Windows without it would need another first boot and another door, and nothing else of ours.
+- **When to reopen:** when AWS's image has PowerShell 7 in it, when AWS's agent starts it, or when Microsoft names the day that 5.1 goes.
+
+## D256: v1.21's layout: six stories at once, in one turn
+
+RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's words of 2026-12-30: "Push it, and make the cards. Do not ask me whether to", and "Build nothing and start no machines". D255 is the design.
+
+| Story | Card | Carries | Estimate | Dev lead |
+|---|---|---|---|---|
+| E1.21-T01-S01, PowerShell 7 comes first, and the whole set-up runs in it | #0698 | H2, H3, H10 | 4 h | 1 |
+| E1.21-T01-S02, every command from the laptop runs in PowerShell 7 | #0699 | H4, H5, H9 | 4 h | 2 |
+| E1.21-T01-S03, what others start for us | #0700 | H6, H7, H8's last lines | 2 h | 3 |
+| E1.21-T01-S04, a new version is seen within a day and moved by one command | #0701 | H11 | 2.5 h | 4 |
+| E1.21-T01-S05, a new version is rehearsed on real hosts by one command | #0702 | H11 | 3.5 h | 5 |
+| E1.21-T01-S06, a check holds what is left, and our own tests leave 5.1 | #0703 | H8 | 2.5 h | 6 |
+
+**The work graph.** None of the six waits on another, so there is no second turn. All are on the `linux/arm64` host: what needs Windows runs on test hosts, and no story needs the laptop to be built.
+
+**The pins:**
+- **P1, S01's first step is the measurement of H10.** As soon as the door and `setup.ps1` run at all, eight new `l` hosts of its pushed commit start beside eight of `main`'s, at the same moment. What is compared is the set-up from its first line to its last, less the time of the patch run, which waits for Windows' own updater. **The middle of the eight differences MUST NOT be over 5 seconds.** If it is, S01 comes to the architect with the time of each step before it writes more.
+- **P2, S02's first step is a question to a real host that has never restarted:** which one line starts PowerShell 7 by its place, under 5.1 and under Git Bash as the login shell alike, and does `pwsh` by name work there. `C:/Progra~1/PowerShell/7/pwsh.exe` is the first to try. If no one line does it, the architect settles the form. A command that fails there by its name today is told to him at once, since it is a fault of what is installed.
+- **P3, one owner a file,** by each card's "Owns". Where a file is wanted by two, the function's owner is here:
+
+  | File | Who has what |
+  |---|---|
+  | `box/windows/bootstrap.ps1` | S01 the PowerShell 7 functions, its tool and the head's words. S03 how each other tool is installed |
+  | `box/windows/install.ps1` | S01 all that has PowerShell 7 in its name, and the start in it. S03 the CloudWatch step and the login shell |
+  | `crates/agentspace-windows/src/scripts.rs` | S01 `setup_run`. S02 all else but the texts for Run Command, which stay as they are |
+  | `crates/agentspace-windows/src/lib.rs` | S01 the lists of steps. S02 the rest |
+  | `scripts/lint-powershell.py`, its list of files for 5.1 | S01 |
+  | `scripts/live/new-host-times.py`, `windows-fleet*.py` | S05 |
+  | `conformance/operator/` | S06 the stand-ins' own `.cmd` lines. S02 what a case expects a command to be |
+  | `docs/operator.md` | S01 "What setup.ps1 does" and "Which PowerShell 7 a host gets" down to its last part. S02 "The remote command on Windows" and the push. S03 "The tools", the horizon and the CloudWatch agent. S04 "Moving the pin". S06 a new section, "What still runs in Windows PowerShell 5.1" |
+
+- **P4, the names that others use:** the file `box/windows/powershell-7.ps1`, its constants `$PowerShell7Version`, `$PowerShell7ZipSha256` and `$PowerShell7ReleaseBase` with the names and the form that they have today, and its two uses `-Now` and `-Next`. **S04 and S05 find the constants in every file of `box/windows`,** so they work before S01's merge and after it.
+- **P5, the lines of the set-up stay as they are.** The door writes none of its own but a `failed` one. `setup.ps1` says `step powershell-7` and `done powershell-7 <seconds>` right after `begun`, with the door's seconds. So S02's reader on the laptop needs no change for S01.
+- **P6, S06 pushes its check first, with the places of today,** and merges early. Each other story takes its own places off the list as it rebases, and the check says so when one is forgotten.
+- **P7, S05 rehearses with 7.6.11 as the "new" version,** the other one that is published and whole, unless a later one is out by then. Its commit is a scratch one and MUST NOT be merged.
+- **P8, the order of the merges is the order they are ready in.** Each lead rebases on `main` before the architect's own check.
+- **P9, a new host for a try is made by the pushed commit's own programs,** never the installed ones, and never on a project's host. Every host's name begins with `v0658-` (D245 R15).
+
+**The staffing.** Each dev lead is Opus/high, 18 agents in all at the worst:
+
+| Story | Agents, each with its model and effort | Why it is split so |
+|---|---|---|
+| S01 | Implementer, Opus/high; test-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | The page of what the door does is pinned, so its tests need not wait: about 45 minutes of 4.5 hours |
+| S02 | Implementer-commands and implementer-push, Opus/high; test-writer, Sonnet/high, beside them; reviewer, Opus/high, after all three | The push is a script of its own, and a token is in it: about 1 hour of 5 |
+| S03 | Implementer, Opus/high; reviewer, Opus/high, after it | Four questions to a real host, then small changes |
+| S04 | Implementer, Opus/high; test-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 30 minutes of 3 hours |
+| S05 | Implementer, Opus/high; test-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 40 minutes of 4 hours |
+| S06 | Check-writer, Opus/high; converter, Sonnet/high, beside it; reviewer, Opus/high, after both | The check and the 12 files of stand-ins are apart: about 45 minutes of 3 hours |
+
+The times saved are the architect's estimates.
+
+**What sets the pace,** by v1.20's night: the architect's reading and its own check of each pull request, then the laptop, which builds one commit at a time for new hosts, about 5 minutes each. This release leans on new Windows hosts more than any before it. So each lead asks its build ahead, and S01's and S02's go before the others'.
+
+| What | How much | What it buys |
+|---|---|---|
+| Windows test hosts | **32,** `xl`, no GPU: four for each lead, eight for the architect | A whole check is 13 minutes on 4 hosts. Nobody queues, and the architect checks two pull requests at once |
+| New hosts to try | **Up to 24 at one time,** two of them with a GPU | S01's eight pairs are 16, and S02, S03 and S05 ask theirs meanwhile. With 16 they would wait for S01 |
+| agentspace's own host | `4xl`, 64 vCPUs and its own 128 GiB | Ten leads loaded a `4xl` to 78 at the worst, so six are about 47: a `2xl` has 32 |
+| Its disk for builds | `0658-build-output`, 128 GiB | Ten leads had 256. Three of these six build little Rust |
+
+**The memory is by data, not by D221's doubling:** ten leads used 22 GiB at the most by readings of 5 minutes. That fits 32, one step up is 64, and a `4xl` has 128 without being asked. So `--memory` is left out.
+
+**The rest:**
+- **L1, the estimate is 4 hours for the turn, and 1.5 for the check after it.** They are no cap. The plan is [plans/v1.21.json](plans/v1.21.json). Sessions are `Agentspace Inception v1.21 T01 dev lead <n> (EC2)`.
+- **L2, the key has two parts, some 5 minutes apart** (D253 L2). Terry's paste to the keeper comes first: agentspace's lease grows, which ends the architect's program. Then he opens the architect's session again, and his word there starts the six. Five start, say "ready" and end their turn, then the sixth, then each gets its "GO". Nothing waits on him after that.
+- **L3, the hosts' life:** the test hosts are made at the key and sleep until the first check. Each host is retired when its last use is over, and by 4 hours after it was made.
+- **L4, the live check after the last merge,** with `main`'s programs on throwaway hosts:
+  - **Eight new `l` hosts beside eight of v1.20's,** and one pair with a GPU, by P1's measure. Every host answers the pinned version.
+  - **What a new host started in 5.1, from its first boot to `ready`,** by Windows' own log of each start of 5.1, is H8's table and nothing else.
+  - **A host broken on purpose, three ways:** no folder `7`, a file of it gone, and an install cut off in the middle. A `sync` mends each. Before it, each command says why in one line and none hangs.
+  - **A connection cut in the middle of the door's download,** and two set-ups at the same moment.
+  - **A host that v1.20 made** takes the new files by a `sync`, then a push, a touch, a `grow`, a disk, a stop and a start, with the files on its data disk the same by hash.
+  - **A host that has never restarted** answers every command of the laptop's.
+  - **The rehearsal, whole, with P7's version,** and once with a digest that is wrong, which MUST be refused.
+  - The whole Windows check at `main` twice, and every Rust test on Linux.
+- **L5, the install,** on Terry's word given ahead: L4 has passed and no lease is `pending`. The keeper installs, restarts the keeper program, syncs agentspace's host and starts the watch of H11. Each Windows host of a project takes the new files at its next full run, with no restart for it.
+- **L6, the versions** that `uv run scripts/versions.py` names on the day of the key go into S04. On 2026-12-30 none was behind, and flate2 1.2.0, jsonschema 0.68.0, rumdl 0.4.5 and tombi 1.12.11 waited for their third day.
+- **L7, not tested by it:** Windows Server Core, Server 2028, the laptop's own move by `-Next`, which waits for a real new version, and a power cut in the middle of Windows' two renames.
+- **When to reopen:** when S01 or S02 does not fit its Claude turn. S02's push is then a story of its own.

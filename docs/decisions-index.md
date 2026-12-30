@@ -187,8 +187,8 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D46] **Changed by [D191], [D244].** Hosts are set up by `box/system` and `box/bootstrap.sh`, not from an image of our own; bootstrap reruns safely. **Before you** add a tool or a setup step.
 - [D50] **Holds.** The time zone and Terry's `CLAUDE.md` go to every host. **Before you** change what a sync copies to a host.
 - [D61] **Changed by [D244].** A sync starts this boot's patch run; `/etc/environment`'s `PATH` adds cargo and fnm. **Before you** change patching or `PATH`.
-- [D96] **Changed by [D245], [D247].** `box/windows/`, sent by `sync`: 5.1 for first boot and bootstrap, then 7; patching, tools, laptop's zone, `CLAUDE.md`. **Before you** change anything a Windows host is given.
-- [D103] **Changed by [D247].** PowerShell 7 on a host is a pinned version with its SHA-256 checked first, never the newest release. **Before you** change how a host gets PowerShell 7.
+- [D96] **Changed by [D245], [D247], [D255].** `box/windows/`, sent by `sync`: 5.1 for first boot and bootstrap, then 7; patching, tools, laptop's zone, `CLAUDE.md`. **Before you** change anything a Windows host is given.
+- [D103] **Changed by [D247], [D255].** PowerShell 7 on a host is a pinned version with its SHA-256 checked first, never the newest release. **Before you** change how a host gets PowerShell 7.
 - [D120] **Changed by [D121].** Every host runs the pinned CloudWatch agent: memory, swap and disk each 60 s; it never keeps a host awake. **Before you** change the telemetry a host sends.
 - [D121] Q1 to Q4, P4 **Changed by [D244].** Its version and hashes, never `latest`, step time limits; the step never kills the package install, though on Linux the set-up's time limit can. **Before you** move the CloudWatch agent's pin or its install.
 - [D127] **Changed by [D132], [D244].** Every Linux host has a 2 to 4 GiB swap file, made by `install.sh`; this text is under [D128]'s heading. **Before you** change swap on a Linux host.
@@ -203,18 +203,21 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D197] S1 to S4 **Holds.** Hosts get bubblewrap and a marked `/etc/codex/config.toml`, set aside if it breaks Codex; `~/.codex/config.toml` is left. **Before you** edit it.
 - [D206] N1, N2, N4, N5 **Holds.** GRID driver pinned by version and SHA-256; each GPU part has `-Check` 0/10, `-Install` 0/3010/1. **Before you** edit a GPU host script.
 - [D206] W1a, W2, W2a **Holds.** The Windows idle task has a second trigger at registration; Defender's updates are never held back. **Before you** change tasks or updates.
-- [D206] W5 to W5c **Holds.** Scripts over ssh send plain text, progress off; no 5.1 error record reaches stderr; a failed step says why. **Before you** send a script.
+- [D206] W5 to W5c **Changed by [D255].** Scripts over ssh send plain text, progress off; no 5.1 error record reaches stderr; a failed step says why. **Before you** send a script.
 - [D207] L9 **Holds.** The GPU driver's file is fetched to each host from AWS, and no copy is kept in the repository. **Before you** ship a driver another way.
 - [D209] X16 **Holds.** `install.sh` caps the systemd journal at 200 MiB on every Linux host. **Before you** change what grows on a Linux boot disk.
 - [D244] B5 **Changed by [D245].** Windows fetches what it can side by side; Windows Installer packages install one at a time; one restart. **Before you** edit the set-up.
-- [D245] R5, R6, R12 **Holds.** Windows starts Git, uv and Claude Code at once, fixed PATH order, Defender on; patch run waits 10 min for its updater. **Before you** reorder it.
+- [D245] R5, R6, R12 **Changed by [D255].** Windows starts Git, uv and Claude Code at once, fixed PATH order, Defender on; patch run waits 10 min for its updater. **Before you** reorder it.
 - [D245] R7, R11 **Holds.** GPU tools install early only if the record was not `ready`; `install.ps1` and `bootstrap.ps1` run one named part, and have no form without one. **Before you** split them.
 - [D246] T3 **Holds.** A pin with a checksum stays; a new version is tried and moved in within days, never taken by a host by itself. **Before you** pin or unpin a tool.
 - [D254] **Holds.** The latest stable PowerShell until 7.8 is out (#0692), and only the latest stable LTS from then on. **Before you** move to a new PowerShell.
+- [D255] H1, H2, H7 **Holds.** From v1.21 the first boot and the set-up's first script alone run in Windows PowerShell 5.1; the first boot never holds the pin. **Before you** move PowerShell 7 earlier.
+- [D255] H3, H6, H8, H9 **Holds.** From v1.21 all else of ours on a Windows host runs in PowerShell 7, held by a check, with no way back to 5.1. **Before you** write a script that starts 5.1.
+- [D255] H11 **Holds.** From v1.21 a new PowerShell is seen within a day, moved by one command and rehearsed by one before its pin is merged. **Before you** move the pin.
 - [D251] N1 to N4 **Holds.** What a host gets is the latest stable version, at least 3 days old and pinned, and moves only after a trial on a throwaway host of its kind. **Before you** move a host's pin.
 - [D247] Y1 to Y3, Y5, R1 to R5 **Holds.** Windows PowerShell 7 comes from its zip, digest checked, into a real `7` folder, swapped at start. **Before you** change pwsh.
-- [D247] Y4, Y8 **Holds.** A host's new pwsh waits for its next start, ending no program; Windows PowerShell 5.1 is left to #0658. **Before you** upgrade a live host.
-- [D246] T6 **Holds.** #0658, not built, leaves nothing of ours that needs Windows PowerShell 5.1 where PowerShell 7 can do it. **Before you** write a script that needs 5.1.
+- [D247] Y4, Y8 **Changed by [D255].** A host's new pwsh waits for its next start, ending no program; Windows PowerShell 5.1 is left to #0658. **Before you** upgrade a live host.
+- [D246] T6 **Changed by [D255].** #0658, laid out by [D255], leaves nothing of ours that needs Windows PowerShell 5.1 where PowerShell 7 can do it. **Before you** write a script that needs 5.1.
 - [D252] A16, A17 **Holds.** From v1.20 each `apt-get update` waits up to 10 minutes for the lists' lock; a full boot disk is tried on purpose. **Before you** add an apt step.
 - [D253] T8 **Holds.** From v1.20 `agentspace-patch` keeps 256 MiB of the boot disk for root at each boot, and patches nothing with under 1 GiB free. **Before you** edit the patch run.
 - [D253] T14 **Holds.** From v1.20 a set-up with under 1 GiB free leaves Node, Codex and Rust alone when they run, since npm can take a tool away. **Before you** edit the bootstrap.
@@ -260,6 +263,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D225] V4 **Holds.** With multi-host (#0615), names become `<hostname>[.<why>].<project>.project.agentspace` and `host-001` goes. **Before you** design host names.
 - [D245] R10 **Holds.** Windows gets its files by one scp and one ssh a connection, since a binary file on ssh's stdin never ended. **Before you** pipe to Windows.
 - [D252] A11 **Changed by [D253].** From v1.20 a retire marks its host's lines in `known_hosts` with a `#` in place, and `ssh-keygen -R` is never run. **Before you** write `known_hosts`.
+- [D255] H4, H5 **Holds.** From v1.21 each command to a Windows host names PowerShell 7 by its place, never by `PATH`; the localswim install waits for the first line. **Before you** send a command.
 - [D253] T4, T5 **Holds.** From v1.20 the ProxyCommand's token push proves no life; a run looks for the host's key in `known_hosts` before it records `ready`, 5 tries. **Before you** edit either.
 
 ## Keeping a host up, stopping it and giving it back
@@ -527,7 +531,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D245] P5, R15 **Holds.** A new-host try uses the pushed commit's programs in their own state folder, on a name Terry approved. **Before you** try a host.
 - [D245] R8 **Holds.** Comparing two hosts, a package or kernel in another version is a fault; only tools fetched at their newest are told as moved. **Before you** edit `compare-hosts.py`.
 - [D250] K1 to K7 **Holds.** All languages are linted and type-checked; `uv run check.py` before every push; exemptions say why; use the LSP. **Before you** push.
-- [D251] N1 to N5 **Holds.** Tools and direct deps are the latest stable, pinned, after 3 days; `uv run scripts/versions.py` names laggards. **Before you** pin.
+- [D251] N1 to N5 **Changed by [D255].** Tools and direct deps are the latest stable, pinned, after 3 days; `uv run scripts/versions.py` names laggards. **Before you** pin.
 - [D252] A12, A18 **Holds.** From v1.20 an error keeps its number and prints no new path or value; `docs/decisions-index.md` indexes the decisions. **Before you** edit an error.
 - [D253] P6, P8 **Holds.** "No room" is shown by a stand-in AWS CLI on a real lease; a try's host is never a project's. **Before you** fake AWS or make a host.
 - [D253] T10 **Holds.** `check.workspace` is on for Rust's language server, since with it off a mistake in another crate was lost or never told. **Before you** change its settings.
@@ -561,6 +565,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D241] P1, P2, P6 **Holds.** What is in a release and their order are the architect's; starts, installs, retires and money stay Terry's. **Before you** reorder.
 - [D243] S6 **Holds.** A change of what agentspace owes goes into the guide's contract first and to each project's keeper before it takes effect. **Before you** change it.
 - [D253] P1 to P8, L1 to L9 **Holds.** v1.20's one owner a file, merge order, key, live check and install, while that turn is built. **Before you** edit its files.
+- [D256] P1 to P9, L1 to L7 **Holds.** v1.21's one owner a file, its two first questions, key, live check and install, while that turn is built. **Before you** edit its files.
 
 ## Which release holds what, and their order
 
@@ -949,3 +954,5 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 [D252]: decisions.md#d252-v120s-design-a-waiting-lease-is-tried-by-itself-nothing-runs-that-nobody-holds-and-terry-is-told-in-the-session
 [D253]: decisions.md#d253-v120s-layout-ten-stories-at-once-in-one-turn
 [D254]: decisions.md#d254-powershell-78-when-it-is-out-and-the-latest-stable-lts-from-then-on
+[D255]: decisions.md#d255-v121s-design-one-door-in-windows-powershell-51-powershell-7-behind-it-and-a-new-version-rehearsed-before-it-moves-in
+[D256]: decisions.md#d256-v121s-layout-six-stories-at-once-in-one-turn
