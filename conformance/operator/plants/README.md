@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04, E1.19-T02-S01, E1.20-T00a-S03, E1.20-T00c-S01, E1.20-T01-S01, E1.20-T01-S04 and E1.20-T01-S05
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04, E1.19-T02-S01, E1.20-T00a-S03, E1.20-T00c-S01, E1.20-T01-S01, E1.20-T01-S04, E1.20-T01-S05 and E1.20-T01-S11
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -43,7 +43,8 @@ and E1.20-T00c-S01's, `ua1` to `ua13`, [The v1.20 unheard answer plants](#the-v1
 and E1.20-T00c-S01's, `rs30` to `rs41`, [The v1.20 rescue plants](#the-v120-rescue-plants),
 and E1.20-T01-S01's, `sk1` to `sk31`, [The v1.20 stuck stack plants](#the-v120-stuck-stack-plants),
 and E1.20-T01-S04's, `ne1` to `ne6`, [The v1.20 run's end plants](#the-v120-runs-end-plants),
-and E1.20-T01-S05's, `rk1` to `rk7`, [The v1.20 retire together plants](#the-v120-retire-together-plants).
+and E1.20-T01-S05's, `rk1` to `rk7`, [The v1.20 retire together plants](#the-v120-retire-together-plants),
+and E1.20-T01-S11's, `ga1` to `ga5`, [The v1.20 guard read plants](#the-v120-guard-read-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -1875,6 +1876,20 @@ and [`test-unmet-host-retire.ps1`](../test-unmet-host-retire.ps1).
 | rk5 | `rk5-silent-wait` | The wait says nothing | `W`'s first result and `X3`'s two held locks |
 | rk6 | `rk6-wait-5s` | The wait ends after 5 seconds, not 60 | `X3`'s and `X6`'s held locks |
 | rk7 | `rk7-old-left` | A `known_hosts.old` that is there is left | `T1`, `T2`: nothing beside `known_hosts`; `X6`'s file with a `known_hosts.old` |
+
+## The v1.20 guard read plants
+
+**RFC 2119 keywords again.** E1.20-T01-S11 (#0691) has the guard read the leases again, under their lock, right before it stops a
+host, and every reader take a file that is being replaced for one that could not be read. Each patch is named by the
+plant's whole tag, which is on results of [`test-guard-again.ps1`](../test-guard-again.ps1).
+
+| Plant | File | The fault | Tagged results |
+|---|---|---|---|
+| ga1-stops-by-one-read | `agentspace-guard/src/run.rs` | A due host is stopped by the first read alone, as before v1.20 | `A1`, `A2`, `A3` |
+| ga2-stops-unread | `agentspace-guard/src/run.rs` | A host whose leases could not be read again is stopped as first decided | `A2`, `A3` |
+| ga3-takes-no-lock | `agentspace-guard/src/run.rs` | A lease state lock that cannot be had is passed over | `A3` |
+| ga4-replaced-is-missing | `agentspace-state/src/present.rs` | A writer's temporary file is not looked for | `B1`, `B2` |
+| ga5-stale-counts | `agentspace-state/src/present.rs` | A temporary file counts for a day, not a minute | `B3` |
 
 ## The v1.20 run's end plants
 

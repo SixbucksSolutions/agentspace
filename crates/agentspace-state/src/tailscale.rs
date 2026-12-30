@@ -180,7 +180,7 @@ fn parse(bytes: &[u8]) -> Option<(i64, Vec<u8>)> {
 /// the user's alone and decrypts, then a client's secret, each with its own failure.
 pub fn tailscale_client(home: &Path) -> Result<Option<TailscaleClient>, TailscaleFailure> {
     let path = tailscale_client_path(home);
-    match std::fs::symlink_metadata(&path) {
+    match crate::present::settled(&path, || std::fs::symlink_metadata(&path)) {
         Ok(_) => read_existing(&path).map(Some),
         Err(e) if missing(&e) => Ok(None),
         Err(_) => Err(TailscaleFailure::Unreadable),
@@ -199,7 +199,7 @@ fn read_existing(path: &Path) -> Result<TailscaleClient, TailscaleFailure> {
     if !win::owner_only(path) {
         return Err(TailscaleFailure::NotOwnerOnly);
     }
-    let bytes = std::fs::read(path).map_err(|_| TailscaleFailure::Unreadable)?;
+    let bytes = crate::read_state(path).map_err(|_| TailscaleFailure::Unreadable)?;
     let (stored_at, blob) = parse(&bytes).ok_or(TailscaleFailure::NotValid)?;
     // A machine-scoped blob is refused before it is decrypted.
     if !user_scoped(&blob) {
@@ -426,6 +426,19 @@ mod tests {
         std::fs::write(&path, b"x").unwrap();
         assert_eq!(remove_tailscale_client(home.path()), Ok(true));
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_client_that_is_being_replaced_is_never_no_client() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(".agentspace");
+        std::fs::create_dir(&folder).unwrap();
+        let temporary = "tailscale-client.json.0123456789abcdef0123456789abcdef.tmp";
+        std::fs::write(folder.join(temporary), b"x").unwrap();
+        assert!(matches!(
+            tailscale_client(home.path()),
+            Err(TailscaleFailure::Unreadable)
+        ));
     }
 
     #[test]

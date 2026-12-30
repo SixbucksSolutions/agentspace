@@ -52,10 +52,7 @@ fn fragment(text: &str) -> String {
 /// though the lease CLI reads it so: `agentspace_state::read` says it is, so this checks first.
 pub(crate) fn read_leases(state_dir: &Path, now: i64) -> Result<LeaseView, String> {
     let path = state_dir.join(LEASES_FILE);
-    let missing = matches!(
-        std::fs::metadata(&path),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound
-    );
+    let missing = matches!(agentspace_state::is_there(&path), Ok(false));
     match read(state_dir) {
         Err(
             StoreError::Unreadable(why)
@@ -542,6 +539,15 @@ mod tests {
         // Nor is a state folder that does not exist.
         let error = read_leases(&folder.0.join("no-such-folder"), NOW).unwrap_err();
         assert_eq!(error, "the file does not exist");
+    }
+
+    #[test]
+    fn a_file_that_is_being_replaced_is_neither_missing_nor_no_leases() {
+        let folder = Folder::new("replaced");
+        let temporary = "leases.json.0123456789abcdef0123456789abcdef.tmp";
+        std::fs::write(folder.0.join(temporary), b"x").unwrap();
+        let error = read_leases(&folder.0, NOW).unwrap_err();
+        assert_ne!(error, "the file does not exist");
     }
 
     #[test]

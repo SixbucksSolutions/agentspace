@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/run.rs
+--- a/crates/agentspace-guard/src/run.rs
++++ b/crates/agentspace-guard/src/run.rs
+@@ -459,6 +459,7 @@ fn execute_with(
+                     running += usize::from(matches!(again, Action::Nothing { .. }));
+                     again
+                 }
++                Err(_) if !host.is_empty() => action,
+                 Err(why) => {
+                     running += 1;
+                     let message = format!(

@@ -509,6 +509,32 @@ state file's are its `<why>` ([lease-api.md, Messages](lease-api.md#messages)). 
 each**, the lease store's writer of the lease state file among them, which keeps its own bounds,
 every 20 milliseconds for up to 10 seconds (the architect, 2026-11-30, ruling R9 of v1.0-T02).
 
+#### A file that is being replaced
+
+**On Windows a file is not there for a moment while it is replaced** (E1.20-T01-S11, #0691, 2026-12-30). The rename of step 2 is
+one step to its writer, and not to a reader: an open, or a question whether the file is there, that falls into it is
+answered "not found". On Windows Server 2025 that was about 160 of 1.9 million opens beside a program that replaced
+the file without a pause, in 6 of 14 runs with 16 to 48 readers, for 22 to 99 ms, and never with 4 readers. No open
+gave another error, and none read a part of a file. In every one of 156 such answers the writer's temporary file was in the folder.
+Old and new readers were then run side by side on eight hosts, 48 to a file and six files at once: 363 of 16.0 million
+looks the old way were answered "not found", for up to 113 ms, and none of 16.0 million by the rules below.
+
+**So a program MUST NOT take "not found" for a missing file while a writer's new temporary file is beside it:**
+- **The temporary file is one named `<file>.<32 hex digits>.tmp`** in the file's folder. One that was last written a
+  minute ago or longer counts as none, since a writer that was killed leaves it for good. One whose time cannot be
+  read, or lies ahead of the clock, counts as new, and so does a folder that is there and cannot be listed.
+- **With one there, the reader MUST look again**, every 5 ms for at most 2 seconds a look. If the file is still not
+  there, it **could not be read**, and MUST NOT be taken for a missing or an empty one. Each reader says it in its own
+  words for a file that cannot be opened; the keeper's holder record alone says `the file is being replaced`. A program that asks
+  whether a file is there and then reads it MAY wait twice.
+- **With none there, the reader looks once more**, since the rename may have ended between its two looks, and the file
+  is then missing, said at once. A reader waits for nothing when no writer is at work.
+- **It holds for every read of a state file that `agentspace-state` replaces, and for every question whether one is
+  there**, and not for the AWS CLI's settings file: `leases.json`, `hosts.json`, `projects.json`, `regions.json`, the GitHub token, the Tailscale client, and
+  the keeper's and the operator's small records. In the code it is `agentspace_state::open_state`, `read_state` and `is_there`,
+  and a new reader MUST go through one of them.
+- **A reader that holds the file's lock cannot meet it**, and MAY rely on that. The same functions serve it.
+
 #### Opening the file first
 
 **On Windows, once the temporary file is flushed and before the first try of the rename, the writer
@@ -597,7 +623,8 @@ reads them.
 
 **A process killed between steps 1 and 3 leaves its temporary file behind.** No reader ever takes
 one for the file it stands in for, and nothing in the prototype removes it later
-([Q4](#open-questions)).
+([Q4](#open-questions)). From v1.20 it counts for its first minute: a file that is not there beside it could not be
+read until then, and is missing after it ([A file that is being replaced](#a-file-that-is-being-replaced)).
 
 **A replace never creates a folder** (architect, 2026-11-19, for E0.06-T01-S07). The writer
 creates the folder first where its section says it does (the state folder, `%USERPROFILE%\.agentspace`
@@ -615,7 +642,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | Path | What it is | Written by | Read by | Removed |
 |---|---|---|---|---|
 | `%USERPROFILE%\.agentspace\` | The agentspace folder (D21) | The first writer | Everything below | Never |
-| `<state folder>\leases.json` | [The lease state file](#the-lease-state-file) | `create`, `renew`, `release`; a provisioning run, through `place_pending`, which from v0.09 also writes a `pending` lease `unsatisfiable` (pin P1) | Every lease command; the keeper; the ProxyCommand; a provisioning run; the guard and `status -All`, read-only and without the lock (architect, 2026-11-21, for v0.08-T01, pin P18); from v0.09 the EC2 driver's place, read-only under its caller's lock, and a provisioning run's deploy step, read-only under the lock, which it takes itself (architect, 2026-11-23, for v0.09-T01, pin P26); from v0.12-T06 `agentspace-operator retire`, read-only under the lock, which it takes itself (D104; [operator.md, retire](operator.md#retire), step 4); from v1.15 the naming of a host in the EC2 console, read-only and without the lock, by the lease CLI and by the operator (#0586; [What a label adds](#what-a-label-adds)) | Never |
+| `<state folder>\leases.json` | [The lease state file](#the-lease-state-file) | `create`, `renew`, `release`; a provisioning run, through `place_pending`, which from v0.09 also writes a `pending` lease `unsatisfiable` (pin P1) | Every lease command; the keeper; the ProxyCommand; a provisioning run; the guard and `status -All`, read-only and without the lock (architect, 2026-11-21, for v0.08-T01, pin P18), and the guard from v1.20 once more under it, right before a stop; from v0.09 the EC2 driver's place, read-only under its caller's lock, and a provisioning run's deploy step, read-only under the lock, which it takes itself (architect, 2026-11-23, for v0.09-T01, pin P26); from v0.12-T06 `agentspace-operator retire`, read-only under the lock, which it takes itself (D104; [operator.md, retire](operator.md#retire), step 4); from v1.15 the naming of a host in the EC2 console, read-only and without the lock, by the lease CLI and by the operator (#0586; [What a label adds](#what-a-label-adds)) | Never |
 | `<state folder>\leases.lock` | [The lease state lock](#the-lease-state-lock) | Every lease command that changes leases; a provisioning run, through `place_pending` and, from v0.09, at its deploy step (pin P26), and, from v1.15, in its GPU setup (#0550); from v0.12-T06 `retire`, for its read (D104) | None; it is held, not read | Never |
 | `<state folder>\leases.json.<hex>.tmp` | The state file's temporary file | The same | None | At once |
 | `<state folder>\release.log` | [The release log](#the-release-log) (D59, D63; pin P16; architect, 2026-11-21, for v0.08-T01) | The EC2 driver's `release`, from v1.08 `agentspace-operator down -Unleased` (D175 K14, #0478), and from v1.20 `agentspace-operator provision` once its run has ended (D252 A9, #0681); each appends to it through the driver's one writer, and nobody else writes it | People | Never |
@@ -963,7 +990,8 @@ opened, is not a missing file** (architect, 2026-11-19, gap FB-21). Every lease 
 ([lease-api.md](lease-api.md#messages)), and changes nothing. A changing command finds that before
 it asks any driver anything.
 
-**A missing file means no leases**, to every reader but the guard and `status -All` (below). The
+**A missing file means no leases**, to every reader but the guard and `status -All` (below), and never while the file is
+being replaced ([A file that is being replaced](#a-file-that-is-being-replaced)). The
 first command that changes leases creates the state folder, if needed, and the file. No command deletes the file, and no command forgets a lease in v0
 ([lease-api.md](lease-api.md#states)). **Access rules:** inherited.
 
@@ -982,7 +1010,8 @@ to find the type its project's leases need, and releases the lock before any cal
 replaces pin P13's read without the lock). Unlike the guard, it takes a missing file for no
 leases; like the guard, it MUST NOT take a file that is not valid, or that cannot be read, for no
 leases, and fails its step instead.
-**From v0.08 the guard and `status -All` read it too, read-only and without the lock**, as the
+**From v0.08 the guard and `status -All` read it too, read-only and without the lock** (the guard, from v1.20, once
+more under it before it stops a host: [operator.md, guard](operator.md#guard), step 6), as the
 keeper does, to find which leases are live ([Live leases and the lease
 horizon](#live-leases-and-the-lease-horizon); architect, 2026-11-21, for v0.08-T01, pin P18).
 **The guard and `status -All` MUST NOT take a file that is not valid, or that cannot be read, for
@@ -1488,7 +1517,8 @@ program calls them.
   (architect, 2026-11-21, for v0.08-T01, pin P18; D36). A laptop that lost its `leases.json` MUST
   NOT cost a working agent its host. So the functions are not called for a missing file either,
   and:
-  - **The guard stops nothing, sends no horizon, logs one failed line and exits 1.**
+  - **The guard stops nothing, sends no horizon, logs one failed line and exits 1.** At its second read, right
+    before a stop, it stops no host, and each host that is due fails its part ([operator.md, guard](operator.md#guard), step 6).
   - **`status -All` prints its host lines without `Leases` and `Guard`, and says why once.**
 
   What the guard logs and `status -All` prints are operator.md's words
@@ -4910,7 +4940,7 @@ are cited "architect, 2026-11-21, for v0.08-T01".**
   horizon](#live-leases-and-the-lease-horizon)).
 - **The guard reads `hosts.json` and the lease state file, and never writes either**
   (D56; architect, 2026-11-21, for v0.08-T01, pin P18), and takes neither file's lock to read it, as the keeper does not
-  ([Concurrency](#concurrency)). **A host it stops stays `ready` in the registry**, which records
+  ([Concurrency](#concurrency)), but for the lease state lock right before a stop, from v1.20 (E1.20-T01-S11). **A host it stops stays `ready` in the registry**, which records
   whether a host is made and never whether it runs (D45, D56).
 
 ### The guard's log
@@ -5312,9 +5342,12 @@ stay `pending`.
   and refuse a missing file then, so that the refusal leaves no `leases.lock` and no state folder
   behind; **it MUST read the file again under the lock**, and refuse there too a file that has
   vanished since (architect, 2026-11-28, for v0.12-T06, pin P24).
-- **`get` and `list` MUST NOT take it, and the keeper, the ProxyCommand, the guard and
-  `status -All` MUST NOT take it either** (the guard and `status -All` from v0.08; architect,
+- **`get` and `list` MUST NOT take it, and the keeper, the ProxyCommand and
+  `status -All` MUST NOT take it either** (`status -All` from v0.08; architect,
   2026-11-21, for v0.08-T01, pin P18).
+- **From v1.20 the guard takes it right before it stops a host** (E1.20-T01-S11; [operator.md, guard](operator.md#guard),
+  step 6), and at no other time: for one read of the lease state file and the host registry, let go before any call to
+  AWS. It waits for it as every program does, and a run that does not get it stops nothing.
 
 ### The host registry lock
 
@@ -5456,10 +5489,11 @@ MUST NOT wait for an earlier one, so no two programs wait for each other.
   - **It tries each host's provisioning run's lock without waiting, and releases it at once if it
     got it**, as the driver does, to learn whether a run is running on that host
     ([operator.md, guard](operator.md#guard)). It never waits for it.
-  - **It reads `hosts.json` and the lease state file without their locks**, as the keeper does, so
-    it takes neither the host registry lock nor the lease state lock, and never writes either
-    file.
-  - **So a guard waits for no lock of this page**, and no holder of one waits for the guard's.
+  - **It reads `hosts.json` and the lease state file without their locks**, as the keeper does, and never writes
+    either file. It never takes the host registry lock.
+  - **From v1.20 it waits for one lock of this page, the lease state lock** (E1.20-T01-S11), right before a stop, and
+    holds no other of them while it waits or while it has it: a host's provisioning run's lock is tried once more only
+    after it is let go. No holder of a lock of this page waits for the guard's, so nothing can deadlock.
     The keeper tries the guard's lock and releases it at once, and takes none of the three above,
     so the keeper's rule above stands.
 
@@ -5489,7 +5523,7 @@ never waits for the other's lock.
 | A person's `deploy`, and a `create` that places a lease of the same host (v0.09) | `create` reads the record under the host registry lock, so it sees `instance_type` as it was before one of `deploy`'s writes or as it is after it. From a removal to the write it sees none, which meets no size, and answers `pending` as place does for such a record (pin P2); a `deploy` that passes `InstanceType` removes it before `cloudformation deploy` runs (pin P11), so no `create` reads a type the deploy is changing ([The instance type](#the-instance-type); [driver.md, On a `ready` host](driver.md#on-a-ready-host)) |
 | Commands with different `AGENTSPACE_STATE_DIR` values, from v0.07 | One host registry, one lock on it, one project list and one folder per host, but separate lease state files. A run places only the pending leases of the state file of the command that started it ([The provisioning run's start](#the-provisioning-runs-start)) |
 | A guard run, and a second guard run | The second finds [the guard's lock](#the-guards-lock) held, exits 0 at once and logs nothing, whether a keeper or a person started either. One guard runs at a time on the machine |
-| A guard run, and `create`, `renew`, `release` or a provisioning run's `place_pending` | The guard reads the lease state file without its lock, so it sees it as it was before a change or as it is after, never part of either ([Replacing a file](#replacing-a-file)), and never makes a change wait. A lease created or released an instant after the guard read the file is seen by the next run, about 5 minutes later, while a keeper runs ([keeper.md, When the keeper starts it](keeper.md#when-the-keeper-starts-it)) |
+| A guard run, and `create`, `renew`, `release` or a provisioning run's `place_pending` | The guard reads the lease state file without its lock, so it sees it as it was before a change or as it is after, never part of either ([Replacing a file](#replacing-a-file)). **From v1.20 it reads it again under the lock right before a stop** (E1.20-T01-S11), so a change waits for that one read, the guard waits for a change, and a lease recorded by then keeps its host. A lease created or released an instant after the guard last read the file is seen by the next run, about 5 minutes later, while a keeper runs ([keeper.md, When the keeper starts it](keeper.md#when-the-keeper-starts-it)) |
 | A guard run, and a provisioning run on a host | The guard tries the host's [provisioning run's lock](#the-provisioning-runs-lock) and releases it at once, and what it does when the lock is held is operator.md's ([operator.md, guard](operator.md#guard)). It never waits for the run, and the run never waits for the guard |
 | A guard run, and the keeper | The keeper tries the guard's lock and releases it at once. A guard a person starts during that try finds it held and exits 0, and the next run does the work (the keeper's try is a hint, [The guard's lock](#the-guards-lock)). Neither waits for the other |
 | Two `agentspace project create`s, or one and a `create` of a lease (v1.13) | Each takes [the host registry lock](#the-host-registry-lock) before it reads the project list to act on it, so the second sees the first's entry: two of one project add it once, and two of two projects add both. A lease's `create` first checks, without the lock, that the project is known, and reads the list as it was before or after the change: beside a `project create` of its own project it MAY fail with `unknown_project`, and works when it is run again. A person's change by hand takes no lock, so it MUST NOT be made while a `project create` runs |

@@ -8,7 +8,6 @@ use crate::json;
 use crate::key::LINUX_ARM64;
 use crate::paths::{agentspace_dir, projects_path};
 use crate::registry::{HostsLock, REPLACE_WAIT, Writer};
-use crate::sys;
 use agentspace_state::{parse_time, validate_schema};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -181,7 +180,7 @@ fn read_bytes(home: &Path) -> Result<Option<Vec<u8>>, Failure> {
         return Err(Failure::FolderIsAFile);
     }
     let path = projects_path(home);
-    let mut file = match sys::open_read(&path) {
+    let mut file = match agentspace_state::open_state(&path) {
         Ok(f) => f,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(_) if path.is_dir() => return Err(Failure::NotAFile),
@@ -288,6 +287,23 @@ mod tests {
     fn put(home: &Path, bytes: &[u8]) {
         fs::create_dir_all(agentspace_dir(home)).unwrap();
         fs::write(projects_path(home), bytes).unwrap();
+    }
+
+    /// On Windows a file that is being replaced is not there for a moment, with the writer's temporary file
+    /// beside it: a file that could not be read, and never a list with no projects.
+    #[test]
+    fn a_list_that_is_being_replaced_is_never_one_with_no_projects() {
+        let t = tempfile::tempdir().unwrap();
+        fs::create_dir(agentspace_dir(t.path())).unwrap();
+        let temporary =
+            agentspace_dir(t.path()).join("projects.json.0123456789abcdef0123456789abcdef.tmp");
+        fs::write(&temporary, b"{}").unwrap();
+        assert_eq!(
+            read_projects(t.path()).unwrap_err(),
+            HostsError::Unreadable(Failure::CannotOpen)
+        );
+        fs::remove_file(temporary).unwrap();
+        assert!(read_projects(t.path()).unwrap().projects.is_empty());
     }
 
     #[test]

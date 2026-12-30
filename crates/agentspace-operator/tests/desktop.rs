@@ -1131,6 +1131,19 @@ fn refuses_without_a_ready_lease_and_writes_nothing() {
     }
 }
 
+/// While it is being replaced the file is not there, and that is not "no lease" (#0691).
+#[test]
+fn a_lease_file_that_is_being_replaced_is_not_no_lease() {
+    let case = Case::new("replaced");
+    let leases = case.state().join("leases.json");
+    let temporary = leases.with_file_name("leases.json.0123456789abcdef0123456789abcdef.tmp");
+    fs::rename(&leases, temporary).expect("moved");
+    let done = case.run_desktop();
+    assert!(done.err.contains("cannot be read: "), "{}", done.err);
+    assert!(!done.err.contains(NO_LEASE), "{}", done.err);
+    assert!(!done.err.contains("does not exist"), "{}", done.err);
+}
+
 #[test]
 fn refuses_an_unreadable_lease_file_in_status_words() {
     let case = Case::new("an unreadable lease file");

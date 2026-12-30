@@ -1228,6 +1228,10 @@ fn std_files_reads_tell_missing_from_unreadable() {
     assert_eq!(StdFiles.read(&t.0.join("none")), FileRead::Missing);
     assert_eq!(StdFiles.read(&file.join("under-a-file")), FileRead::Missing);
     assert_eq!(StdFiles.read(&t.0), FileRead::Unreadable);
+    // A file that is being replaced is not a missing one (#0691).
+    let temporary = "none.0123456789abcdef0123456789abcdef.tmp";
+    std::fs::write(t.0.join(temporary), b"x").unwrap();
+    assert_eq!(StdFiles.read(&t.0.join("none")), FileRead::Unreadable);
 }
 
 #[test]

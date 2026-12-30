@@ -1360,7 +1360,7 @@ names](#a-hosts-platform-and-its-names)).
 | `%USERPROFILE%\.agentspace\ca\agentspace_ca.pub` | `ca`, `sync`; `deploy`, when it creates a host's stack | `ca`, once | The CA's public key, which `sync` sends to every host, and `deploy -Host` passes as `CaPublicKey` to every stack it creates |
 | `%USERPROFILE%\.ssh\id_ed25519.pub` | `deploy` | Never | The user's own public key, passed as `SshPublicKey` to a host's stack when it is created ([deploy](#deploy), step 1) |
 | `%USERPROFILE%\.ssh\config` | The ssh client, for the user's own entries and, through the `Include` line, agentspace's aliases | Never, but for agentspace's `Include` line, which every command that writes a host's operator alias, and `provision`'s `place_pending`, add when it is missing, as `create` does ([state.md, The `Include` line](state.md#the-include-line)) | [The `agentspace` SSH entry](#the-agentspace-ssh-entry) |
-| `<state folder>\leases.json`, and its lock `leases.lock` beside it | The ProxyCommand, without the lock, to find a lease alias's lease, refusing one that is not `ready` from v0.11, and its host ([From the ProxyCommand](#from-the-proxycommand)); `status -All` and `guard`, without the lock, for each project's live leases ([status](#status); [guard](#guard)); from v0.12-T06 `retire`, under the lock, which it releases before any call to AWS, for a live lease of its host's project on its platform ([retire](#retire), step 4); from v1.05 `down -Unleased`, under the lock, which it releases before any call to AWS, for the same ([down](#down)), and from v1.20 `provision` once its run has ended, in the same way; `provision`'s deploy step, under the lock, which it takes and releases before any call to AWS, for the instance type its project's leases need ([provision](#provision), step 4; architect, 2026-11-23, for v0.09-T01, pin P26); `provision`'s `place_pending`, under the lock; from v1.15 `deploy` and `provision`, without the lock, for the label the host is named by ([The host's name in the EC2 console](#the-hosts-name-in-the-ec2-console); #0586) | `provision`'s `place_pending`, which writes a placed lease's record `ready`, and from v0.09 a `pending` lease the host does not meet `unsatisfiable` when a live `ready` lease holds the host (pin P1), one lease per hold of the lock ([provision](#provision), step 9) | The lease state file ([state.md, The lease state file](state.md#the-lease-state-file)), which the lease CLI owns |
+| `<state folder>\leases.json`, and its lock `leases.lock` beside it | The ProxyCommand, without the lock, to find a lease alias's lease, refusing one that is not `ready` from v0.11, and its host ([From the ProxyCommand](#from-the-proxycommand)); `status -All` and `guard`, without the lock, for each project's live leases ([status](#status); [guard](#guard)), and `guard` from v1.20 once more under the lock, right before it stops a host; from v0.12-T06 `retire`, under the lock, which it releases before any call to AWS, for a live lease of its host's project on its platform ([retire](#retire), step 4); from v1.05 `down -Unleased`, under the lock, which it releases before any call to AWS, for the same ([down](#down)), and from v1.20 `provision` once its run has ended, in the same way; `provision`'s deploy step, under the lock, which it takes and releases before any call to AWS, for the instance type its project's leases need ([provision](#provision), step 4; architect, 2026-11-23, for v0.09-T01, pin P26); `provision`'s `place_pending`, under the lock; from v1.15 `deploy` and `provision`, without the lock, for the label the host is named by ([The host's name in the EC2 console](#the-hosts-name-in-the-ec2-console); #0586) | `provision`'s `place_pending`, which writes a placed lease's record `ready`, and from v0.09 a `pending` lease the host does not meet `unsatisfiable` when a live `ready` lease holds the host (pin P1), one lease per hold of the lock ([provision](#provision), step 9) | The lease state file ([state.md, The lease state file](state.md#the-lease-state-file)), which the lease CLI owns |
 | `%USERPROFILE%\.agentspace\leases\<id>\` and the key and certificate in it | The ssh client, through a lease alias | `provision`'s `place_pending`, for each lease it places, after removing a killed placement's leftovers | A placed lease's folder ([state.md, The lease folder](state.md#the-lease-folder)) |
 | `<ssh folder>\agentspace.d\<alias>`, a lease's alias file | The ssh client | `provision`'s `place_pending`, for each lease it places; never the operator's own commands | A placed lease's alias ([state.md, The alias file](state.md#the-alias-file); [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host)) |
 | `%USERPROFILE%\.claude\CLAUDE.md` | `sync` | Never | The user's global instructions for Claude Code, copied to each host |
@@ -2786,7 +2786,7 @@ state folder, with times set relative to the real clock, and never reads Terry's
 | A stop that fails: `failed step=stop`, the run going on, the host sent its horizon, exit 1, and `agentspace: <n> of <m> hosts failed.` last; #0034's sign-in text from the stand-in at each call in turn (stack read, `describe-instances`, a stop, a send): its message, one `failed step=<step>` line with no `host=`, no later call, exit 1, a stop already requested left standing | Conformance case, E0.08-T04-S01 |
 | `guard.log`'s bytes: UTF-8 without a byte order mark, LF endings, each line's exact form and field order, `host=` on host lines alone, `<time>`, `since=` and `stops=` in UTC whole seconds, `reason=` last with control characters as `?`; nothing for an explained host or a sent horizon; `guard.log` that cannot be written (a folder at its path): the run's stops and sends made as without it, the "Cannot write the guard's log" message once, exit 1 | Conformance case, E0.08-T04-S01 |
 | `guard`'s stdout always empty; its progress lines and closing line on stderr without `-Quiet`, `<h:mm><am\|pm>` in the laptop's zone; none of them with `-Quiet`, the failures and the count line still printed, the log the same either way | Conformance case, E0.08-T04-S01 |
-| What the guard never does: no ssh or scp started (a stand-in `ssh` set and never called), no `operator\` folder, no key, certificate or alias written with no CA in the throwaway home, no `hosts.lock` or `leases.lock` created, `leases.json` unchanged | Conformance case, E0.08-T04-S01 |
+| What the guard never does: no ssh or scp started (a stand-in `ssh` set and never called), no `operator\` folder, no key, certificate or alias written with no CA in the throwaway home, no `hosts.lock` created, `leases.lock` held over no call and free after the run (from v1.20; never created before), `leases.json` unchanged | Conformance case, E0.08-T04-S01 |
 | The keeper starting `guard` at its first pass and at most once every 300 seconds, never while `guard.lock` is held, with the environment P4 gives, `AGENTSPACE_GUARD_CMD` naming the program | Conformance case of the keeper, E0.08-T04-S03, with a stand-in guard program that records the names of the variables it got and the values of the named ones alone (AGENTS.md) ([keeper.md, Starting the guard](keeper.md#starting-the-guard)) |
 | A `sync`'s set-up in its place: the CA check, the access, the start, then the two connections and the push after the `patch` step, on both systems, with the archive's steps and no Run Command of its own | Conformance cases, `test-unmet-host-bootstrap-sync.ps1` and `test-unmet-windows-deploy-sync.ps1` (#0652), through the stand-ins |
 | The host's wait for its patch run: `patched`, a run that failed started once more, one that fails again reported as `patch-failed`, and the 30-minute limit that fails the step | `box/tests/test_agentspace_setup.py` on Linux and `box/windows/tests/test-agentspace-setup.ps1` on Windows |
@@ -6986,10 +6986,11 @@ platform and its names](#a-hosts-platform-and-its-names)):
   P12 and P44).
 
 **What it MUST NOT do:**
-- **Write the host registry or the lease state file, or take `hosts.lock` or the lease state
-  lock** (D56). It reads both files without their locks, as the keeper and the ProxyCommand do,
-  and so never waits on the driver, a provisioning run or a lease command, and never makes them
-  wait. **A missing instance ID it reads from the host's stack is not written back**
+- **Write the host registry or the lease state file, or take `hosts.lock`** (D56). It reads both files
+  without their locks, as the keeper and the ProxyCommand do, and so never waits on the driver, a
+  provisioning run or a lease command, and never makes them wait. **From v1.20 it takes the lease state lock
+  for one thing**, the second read right before a stop (step 6; E1.20-T01-S11), and MUST NOT hold it over a call
+  to AWS. **A missing instance ID it reads from the host's stack is not written back**
   (architect, 2026-11-21, for v0.08-T01, S01 batch). **A host it stops stays `ready` in the registry** (D45, D56).
 - **Sign a certificate, make a key or write an alias for any host**, as `down -All` signs none
   ([Every host at once](#every-host-at-once--all)), so the guard never fails on the CA's trouble.
@@ -7053,6 +7054,8 @@ checks ([Command line](#command-line)):
    registry's message: one sentence fragment naming the first problem found, or the system's own
    error text, with no line break (architect, 2026-11-21, for v0.08-T01, S01 batch); for a
    missing file it is `the file does not exist` (architect, 2026-11-21, for v0.08-T01, pin P24).
+   **A file that is being replaced as the run reads it is not a missing one**
+   ([state.md, A file that is being replaced](state.md#a-file-that-is-being-replaced)).
    - **Then it reads the run's time, once**, the UTC clock to the whole second, and uses it as the
      reading's time for every lease of the run (P1) and for every comparison with the grace
      (architect, 2026-11-21, for v0.08-T01, S01 batch). Each log line carries the time it is written, as `provision.log`'s
@@ -7122,7 +7125,21 @@ checks ([Command line](#command-line)):
          path: not a free lock ([What it MUST NOT do](#guard), above). The host fails its part with
          `Cannot try <path>: <error>.`, and is not stopped. `<error>` is as for `guard.lock`'s
          message in step 1.
-       - **Free: the host is stopped**, as `down -Host` stops it but with no certificate or alias
+       - **Free: the host is decided once more, right before its stop** (E1.20-T01-S11). The guard takes the
+         lease state lock, waited for as every program waits for it, for up to 30 seconds; reads the lease
+         state file and then the host registry again; lets the lock go; and decides the host from them by this
+         step's rules, its `provision.lock` tried again, with the run's own time and EC2's answer of step 5.
+         - **Whatever it decides then is what is done**, so a host with a lease that the first read did not
+           show is explained, and is sent that lease's horizon. A host whose record is gone by then, or
+           names another instance, is left alone, with no line and no horizon, and still counts as `running`.
+         - **A lock it cannot have, or a file that is missing, cannot be read or is not valid, stops no host
+           in that run.** Every host that is due from there on fails its part with `It is not stopped, since
+           its leases could not be read again right before: <why>.`, logged with `step=leases`, and is sent
+           no horizon. The lock is waited for once in a run. `<why>` for a lock that another holds is
+           `another program holds the lease state lock`, and for the host registry it begins with
+           `the host registry cannot be read: `.
+         - **Why:** a stop ends every session on the host, so no single read of the leases MAY be its cause.
+       - **Still due: the host is stopped**, as `down -Host` stops it but with no certificate or alias
          (D56, D63): one `ec2 stop-instances` for its instance, which asks EC2 to stop it and does
          not wait. Once the request is accepted, it logs the host `stopped`, and prints
          `Stopping the host of '<project>' (<id>): no live lease explains it.` A stop that fails
@@ -7236,8 +7253,9 @@ guard its own state folder (P4, architect, 2026-11-21, for v0.08-T01), so the gu
 keeper's holders read the same leases.
 
 **A lease made during a run** (architect, 2026-11-21, for v0.08-T01, S01 batch): a lease created, or a released host's next
-lease's first connection, between the guard's read of the lease state file and its stop of that
-project's host, is not seen by that run. The host is stopped, and the lease's next connection
+lease's first connection, between the guard's last read of the lease state file and its stop of that
+project's host, is not seen by that run. **From v1.20 that last read is the one right before the stop** (step 6), so the
+time between them is that of the one call to AWS. The host is stopped, and the lease's next connection
 starts it again (D56: start-on-connect is unchanged), as for any stopped host.
 
 **A provision started by hand while the guard stops its host is safe** (architect, 2026-11-21, for
@@ -7311,8 +7329,8 @@ created at its first line, and never rotated or removed by agentspace (P2).
     file's bytes stay [state.md, The guard's log](state.md#the-guards-log)'s.
   - **`<step>`** on a host's line is one of `instance` (step 4's stack read, or step 5's answer
     for that host: not found, or a member missing, a running instance's `LaunchTime` among
-    them), `lock` (the provisioning lock not tried),
-    `stop` and `horizon`. On the run's line it is one of `lock` (`guard.lock` not taken), `hosts`,
+    them), `lock` (the provisioning lock not tried), from v1.20 `leases` (a due host whose leases could not be
+    read again, step 6), `stop` and `horizon`. On the run's line it is one of `lock` (`guard.lock` not taken), `hosts`,
     `leases`, `describe`, and, for #0034's sign-in message, the step of the call that met it:
     `instance`, `describe`, `stop` or `horizon`.
   - **`reason`** is the last field and runs to the end of the line: the failure's message without

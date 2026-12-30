@@ -251,7 +251,7 @@ fn finish(state_dir: &Path, clock: &dyn Clock, last: &Mutex<Option<i64>>, line: 
 /// The record's time, in Unix seconds, or `None` for a file that is missing, cannot be read or is
 /// not of its form.
 pub(crate) fn read_record(state_dir: &Path) -> Option<i64> {
-    let bytes = std::fs::read(state_dir.join(READ_FILE)).ok()?;
+    let bytes = agentspace_state::read_state(&state_dir.join(READ_FILE)).ok()?;
     let value: Value = serde_json::from_slice(&bytes).ok()?;
     let object = value.as_object()?;
     if object.len() != 2 || object.get("version")?.as_u64() != Some(0) {

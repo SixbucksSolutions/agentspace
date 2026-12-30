@@ -343,8 +343,8 @@ pub(crate) fn refuse_a_live_lease(
 ) -> Result<agentspace_state::LockGuard, Failure> {
     let state_dir = parts.reach.lease_state_dir(parts.ctx);
     if matches!(
-        fs::metadata(state_dir.join("leases.json")),
-        Err(e) if e.kind() == ErrorKind::NotFound
+        agentspace_state::is_there(&state_dir.join("leases.json")),
+        Ok(false)
     ) {
         return Err(fail(status::unreadable_message(
             &state_dir,

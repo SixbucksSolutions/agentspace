@@ -319,9 +319,10 @@ fn ready_alias(parts: &Parts, key: &HostKey) -> Result<String, Failure> {
         ))
     };
     let folder = parts.reach.lease_state_dir(parts.ctx);
-    let missing = std::fs::metadata(folder.join("leases.json"))
-        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
-    if missing {
+    if matches!(
+        agentspace_state::is_there(&folder.join("leases.json")),
+        Ok(false)
+    ) {
         return Err(no_lease());
     }
     let now = unix_seconds(parts.clock.utc_now());

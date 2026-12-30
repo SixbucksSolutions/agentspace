@@ -319,7 +319,7 @@ pub(crate) fn members_of(bytes: &[u8], names: &[&str]) -> Option<Vec<(String, Va
 ///   [`is_github_token`] accepts, else [`StateFailure::NotValid`].
 pub fn github_token(home: &Path, project: &str) -> Result<Option<GithubToken>, StateFailure> {
     let path = github_token_path(home, project).ok_or(StateFailure::NotValid)?;
-    match std::fs::symlink_metadata(&path) {
+    match crate::present::settled(&path, || std::fs::symlink_metadata(&path)) {
         Ok(_) => {}
         Err(e) if missing(&e) => return Ok(None),
         Err(_) => return Err(StateFailure::Unreadable),
@@ -348,7 +348,7 @@ fn read_existing(path: &Path, project: &str) -> Result<Option<GithubToken>, Stat
     if !win::owner_only(folder) || !win::owner_only(path) {
         return Err(StateFailure::NotOwnerOnly);
     }
-    let bytes = std::fs::read(path).map_err(|_| StateFailure::Unreadable)?;
+    let bytes = crate::read_state(path).map_err(|_| StateFailure::Unreadable)?;
     let parsed = parse(&bytes, project).ok_or(StateFailure::NotValid)?;
     // A machine-scoped blob is refused before it is decrypted.
     if !user_scoped(&parsed.blob) {
@@ -769,6 +769,19 @@ mod tests {
         std::fs::create_dir_all(home.path().join(".agentspace").join("github")).unwrap();
         assert!(matches!(github_token(home.path(), "p"), Ok(None)));
         assert_eq!(remove_github_token(home.path(), "p"), Ok(false));
+    }
+
+    #[test]
+    fn a_token_that_is_being_replaced_is_never_no_token() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(".agentspace").join("github");
+        std::fs::create_dir_all(&folder).unwrap();
+        let temporary = "p.json.0123456789abcdef0123456789abcdef.tmp";
+        std::fs::write(folder.join(temporary), b"x").unwrap();
+        assert!(matches!(
+            github_token(home.path(), "p"),
+            Err(StateFailure::Unreadable)
+        ));
     }
 
     #[test]

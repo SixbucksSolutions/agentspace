@@ -46,7 +46,7 @@ impl Records for FileRecords {}
 /// A host's record file, read tolerantly, as the record of a host of `host`'s platform, giving
 /// one of the answers of [`RecordRead`] (D134, R1).
 pub(crate) fn read_file(state_dir: &Path, host: &HostKey) -> RecordRead {
-    match std::fs::read(state_dir.join(holder_record_file_keyed(host))) {
+    match agentspace_state::read_state(&state_dir.join(holder_record_file_keyed(host))) {
         Ok(bytes) => match parse_holder_record_keyed(&bytes, host) {
             Some(record) => RecordRead::Valid(record),
             None => RecordRead::NotValid,
@@ -117,6 +117,16 @@ mod tests {
 
     fn valid(r: HolderRecord) -> RecordRead {
         RecordRead::Valid(r)
+    }
+
+    /// #0691: with a writer's new temporary file beside it, a record that is not found is not missing.
+    #[test]
+    fn a_record_that_is_being_replaced_is_never_missing() {
+        let dir = state();
+        let temporary = "board-holder.swimcoach.json.0123456789abcdef0123456789abcdef.tmp";
+        std::fs::write(dir.path().join(temporary), b"x").unwrap();
+        let read = FileRecords::new().read_host(dir.path(), &swim());
+        assert!(matches!(read, RecordRead::Unreadable(_)), "{read:?}");
     }
 
     /// D134, R1: a file that is not found, in a state folder that is there or not, is missing.

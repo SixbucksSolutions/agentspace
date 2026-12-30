@@ -1089,6 +1089,25 @@ fn record_samples(sub: &str) -> Vec<(String, Vec<u8>)> {
     samples
 }
 
+/// #0691: a record that is being replaced is waited for, so the day's read is not made again.
+#[test]
+fn a_record_that_is_being_replaced_is_read_when_it_is_there_again() {
+    let p = Place::bare();
+    let path = p.state.join(READ_FILE);
+    let temporary = p
+        .state
+        .join(format!("{READ_FILE}.0123456789abcdef0123456789abcdef.tmp"));
+    let text = r#"{"version":0,"read_at":"2026-12-30T10:00:00Z"}"#;
+    std::fs::write(&temporary, text).unwrap();
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        std::fs::rename(temporary, path).unwrap();
+    });
+    let read = read_record(&p.state);
+    writer.join().unwrap();
+    assert_eq!(read, agentspace_state::parse_time("2026-12-30T10:00:00Z"));
+}
+
 /// What a keeper reads from a record of these bytes.
 fn read_of(bytes: &[u8]) -> Option<i64> {
     let p = Place::bare();

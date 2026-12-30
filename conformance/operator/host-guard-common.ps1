@@ -21,7 +21,7 @@
 #     the exact forms of operator.md, a check of the log's bytes, and a check of the command each
 #     `ssm send-command` carries (the horizon as one word, and no comma, bracket or equals sign).
 #   - The checks every guard run is held to: it wrote neither the host registry nor the lease state
-#     file, took neither `hosts.lock` nor `leases.lock`, started no ssh or scp, made no `operator\`
+#     file, took no `hosts.lock`, held `leases.lock` over no call and not after its end, started no ssh or scp, made no `operator\`
 #     folder, and wrote no key, certificate or alias (the home's CA is moved away for every run).
 #
 # SAFETY. Every write and delete this file makes calls Assert-ConformancePath at the call, through
@@ -32,6 +32,7 @@
 $script:GdHolds = [System.Collections.Generic.List[IO.FileStream]]::new()
 $script:GdBefore = @{ Hosts = $null; Leases = $null }
 $script:GdLeaseN = 0
+$script:GdLeaseLockHeldByCase = $false  # A case that holds the lock itself sets it, and a held one then says nothing.
 $script:GdSignIn = "AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
 $script:GdSignInStandIn = 'Unable to locate credentials. You can configure credentials by running "aws login".'
 
@@ -335,7 +336,9 @@ function Get-GdNeverProblems {
   if (-not (Test-SameBytes (Get-FileBytesOrNull (Get-GdLeasesPath)) $script:GdBefore.Leases)) { $p.Add('The lease state file was changed') }
   if (Test-Path -LiteralPath $fx.OperatorDir) { $p.Add('An operator folder was made') }
   if (Test-Path -LiteralPath $fx.HostsLock) { $p.Add('hosts.lock was made') }
-  if (Test-Path -LiteralPath (Join-Path $fx.H.StateDir 'leases.lock')) { $p.Add('leases.lock was made') }
+  # From v1.20 a run takes the lease state lock before a stop, and holds it over no call and not after its end.
+  if (-not (Test-GdFree (Join-Path $fx.H.StateDir 'leases.lock'))) { $p.Add('leases.lock is still held') }
+  if (@(Get-AwsCalls | Where-Object { $_.llHeld }).Count -gt 0 -and -not $script:GdLeaseLockHeldByCase) { $p.Add('The lease state lock was held over a call to AWS') }
   if (Test-Path -LiteralPath $fx.HostsDir) {
     if (@(Get-ChildItem -LiteralPath $fx.HostsDir -Recurse -File -Force -Filter 'id_ed25519*' -ErrorAction SilentlyContinue).Count -gt 0) { $p.Add('A key or a certificate was written for a host') }
   }
