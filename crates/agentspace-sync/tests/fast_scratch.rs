@@ -71,12 +71,14 @@ fn scratch_ssh_uses_one_connection_and_only_exit_zero_is_ready() {
 
 #[test]
 fn scratch_ssh_times_out_even_if_the_host_would_succeed() {
-    let mut delayed = Said::ok("Ready.\n");
-    delayed.wait_ms = 60_000;
+    let mut delayed = Said::ok("Still checking.\n");
+    delayed.after_ms = 60_000;
     let ssh = StandIn::new("scratch-timeout", &[delayed]);
     let start = Instant::now();
     let result = ask(&ssh.program(), "test-host", "check", Duration::from_secs(2));
-    assert!(matches!(result, Err(Problem::Failed(line)) if line.contains("within 2 seconds")));
+    assert!(
+        matches!(result, Err(Problem::Failed(line)) if line.starts_with("Still checking.") && line.contains("within 2 seconds"))
+    );
     assert!(start.elapsed() < Duration::from_secs(30));
     assert_eq!(ssh.runs(), 1);
 }

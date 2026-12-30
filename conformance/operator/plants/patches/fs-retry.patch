@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -755,3 +755,3 @@
+             if faults.iter().any(|f| f.name == scratch::NAME));
+-        Self::Quick { previous_fault }
++        Self::Quick { previous_fault: false }
+     }

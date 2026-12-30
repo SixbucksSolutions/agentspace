@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -2382,5 +2382,5 @@
+@@ -2400,5 +2400,5 @@
          region: record.region(),
      };
 -    let cause = place_and_record_for(ctx, env, home, &on, log, None);

@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
+--- a/crates/agentspace-sync/src/lease_disks.rs
++++ b/crates/agentspace-sync/src/lease_disks.rs
+@@ -266,5 +266,5 @@
+                 // A new lease without scratch that the placing just saw MUST NOT be
+                 // held up by scratch. Include it even if its volume is shared.
+-                if granted.iter().any(|l| l.scratch) {
++                if granted.is_empty() {
+                     let early = waiting
+                         .iter()

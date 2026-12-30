@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
 --- a/crates/agentspace-sync/src/lease_disks.rs
 +++ b/crates/agentspace-sync/src/lease_disks.rs
-@@ -234,5 +234,5 @@
-                     failed[lease].push(name.to_string());
+@@ -252,5 +252,5 @@
+                     return true;
                  }
--                if left[lease] == 0 && failed[lease].is_empty() {
-+                if left[lease] == 0 {
-                     self.ready.insert(granted[lease].lease_id.to_string());
-                 }
+-                if lease.failed.is_empty() {
++                if lease.failed.is_empty() || lease.failed.iter().any(|d| d == FAST_SCRATCH) {
+                     self.ready.insert(lease.lease_id.clone());
+                 } else {

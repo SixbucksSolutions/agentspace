@@ -1,9 +1,10 @@
 diff --git a/crates/agentspace-sync/src/scratch.rs b/crates/agentspace-sync/src/scratch.rs
 --- a/crates/agentspace-sync/src/scratch.rs
 +++ b/crates/agentspace-sync/src/scratch.rs
-@@ -40,4 +40,5 @@
-     let ran = limited::run(ssh, &args, None, limit).map_err(Problem::Failed)?;
-     let Ran::Ended { code, stdout, .. } = ran else {
-+        if !limit.is_zero() { return Ok(()); }
-         return Err(Problem::Failed(format!(
-             "The fast scratch command did not finish within {} seconds.",
+@@ -46,5 +46,5 @@
+                 limit.as_secs()
+             );
+-            return Err(Problem::Failed(with_host_line(&stdout, &timeout)));
++            return Ok(());
+         }
+     };

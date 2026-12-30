@@ -37,7 +37,7 @@ pub(crate) enum Ran {
         cut: bool,
     },
     /// It had not ended by the limit, and was ended.
-    NoAnswer,
+    NoAnswer { stdout: Zeroizing<Vec<u8>> },
 }
 
 /// The last bytes a program said.
@@ -143,7 +143,13 @@ pub(crate) fn run(
     }
 
     let Some(status) = started.ended_within(limit) else {
-        return Ok(Ran::NoAnswer);
+        // Stop the program before reading what it had flushed. Its child might still
+        // hold the pipe, so the reader is never joined, even here.
+        drop(started);
+        let mut said = said.lock().unwrap_or_else(PoisonError::into_inner);
+        return Ok(Ran::NoAnswer {
+            stdout: std::mem::take(&mut said.bytes),
+        });
     };
     let _ = stdout_closed.recv_timeout(SETTLE);
     let mut said = said.lock().unwrap_or_else(PoisonError::into_inner);

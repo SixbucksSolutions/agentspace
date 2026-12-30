@@ -2,7 +2,7 @@
 // `stand_in.rs` and linked under a name of its own for each case.
 //
 // Its run n (from 1) reads `<its path>.<n>.plan`: a first line `<exit code> <milliseconds to wait>
-// <bytes to add>`, and then, as they are, the bytes it says on stdout; the bytes to add are `x`s said
+// <bytes to add> <milliseconds after flush>`, and then, as they are, the bytes it says on stdout; the bytes to add are `x`s said
 // before them. It records its arguments in `<its path>.<n>.args`, one a line, and its stdin in
 // `<its path>.<n>.stdin`, and writes `<its path>.<n>.leak` when a name or a value of its environment
 // holds the tests' marker. On stderr it says the marker, which nobody MAY show.
@@ -57,5 +57,6 @@ fn main() {
     let _ = out.write_all(&vec![b'x'; first[2] as usize]);
     let _ = out.write_all(&plan[end + 1..]);
     let _ = out.flush();
+    std::thread::sleep(std::time::Duration::from_millis(first[3]));
     std::process::exit(first[0] as i32);
 }

@@ -38,23 +38,26 @@ pub fn ask(ssh: &Program, alias: &str, command: &str, limit: Duration) -> Result
         command,
     ];
     let ran = limited::run(ssh, &args, None, limit).map_err(Problem::Failed)?;
-    let Ran::Ended { code, stdout, .. } = ran else {
-        return Err(Problem::Failed(format!(
-            "The fast scratch command did not finish within {} seconds.",
-            limit.as_secs()
-        )));
+    let (code, stdout) = match ran {
+        Ran::Ended { code, stdout, .. } => (code, stdout),
+        Ran::NoAnswer { stdout } => {
+            let timeout = format!(
+                "The fast scratch command did not finish within {} seconds.",
+                limit.as_secs()
+            );
+            return Err(Problem::Failed(with_host_line(&stdout, &timeout)));
+        }
     };
     if code == Some(0) {
         return Ok(());
     }
     let output = String::from_utf8_lossy(&stdout);
-    let last = output.lines().rev().map(str::trim).find(|s| !s.is_empty());
     let line = match code {
         Some(255) | None => {
             let lost = "The connection to the host was lost during fast scratch setup.";
-            last.map_or_else(|| lost.to_string(), |line| format!("{line} {lost}"))
+            with_host_line(&stdout, lost)
         }
-        Some(exit) => last.map_or_else(
+        Some(exit) => last_line(&output).map_or_else(
             || format!("The fast scratch command exited with code {exit}."),
             str::to_owned,
         ),
@@ -64,4 +67,13 @@ pub fn ask(ssh: &Program, alias: &str, command: &str, limit: Duration) -> Result
     } else {
         Problem::Failed(line)
     })
+}
+
+fn last_line(output: &str) -> Option<&str> {
+    output.lines().rev().map(str::trim).find(|s| !s.is_empty())
+}
+
+fn with_host_line(stdout: &[u8], reason: &str) -> String {
+    last_line(&String::from_utf8_lossy(stdout))
+        .map_or_else(|| reason.to_string(), |line| format!("{line} {reason}"))
 }

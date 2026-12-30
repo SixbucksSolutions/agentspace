@@ -171,7 +171,15 @@ fn lease(n: u32, (platform, ..): On1, state: &str, disks: &[(&str, i32)]) -> Rec
         gpu: None,
         class: None,
         memory_gib: None,
-        disks: requested_disks(disks),
+        disks: disks
+            .iter()
+            .map(|(name, gib)| agentspace_state::Disk {
+                name: name.to_string(),
+                gib: *gib,
+                iops: None,
+                mbps: None,
+            })
+            .collect(),
         for_project: None,
         label: None,
         sized_for: None,
@@ -1266,6 +1274,53 @@ fn quick_and_full_runs_place_a_plain_lease_before_scratch_and_log_the_host_line(
             assert!(case.volumes().is_empty());
         }
     }
+}
+
+#[test]
+fn a_late_ebs_only_lease_gets_its_shared_volume_before_scratch() {
+    let case = Case::new(LINUX, vec![], vec![]);
+    let mixed = disk_lease(1, &[("git-repo", 64), (SCRATCH, 0)]);
+    let first = disk_lease(2, &[("build-cache", 32)]);
+    let late = disk_lease(3, &[("git-repo", 32)]);
+    let placed = Cell::new(false);
+    let place = |ready: &HashSet<String>| {
+        assert!(ready.contains(&first.lease_id));
+        assert!(!ready.contains(&mixed.lease_id));
+        if ready.contains(&late.lease_id) {
+            placed.set(true);
+            Some(vec![mixed.clone()])
+        } else {
+            Some(vec![mixed.clone(), late.clone()])
+        }
+    };
+    let check = || {
+        assert!(
+            placed.get(),
+            "The late lease is placed before the host can block"
+        );
+        Ok(())
+    };
+    let mut progress = Progress::default();
+    let lines = make_scratch(
+        &case,
+        &mut progress,
+        &[mixed.clone(), first.clone()],
+        &check,
+        &place,
+    );
+    assert_eq!(
+        lines,
+        [
+            "begun build-cache",
+            "done build-cache",
+            "begun git-repo",
+            "done git-repo",
+            "begun fast-scratch",
+            "done fast-scratch"
+        ]
+    );
+    assert_eq!(case.volumes()[1].figures.0, 64);
+    assert_eq!(progress.ready().len(), 3);
 }
 
 #[test]

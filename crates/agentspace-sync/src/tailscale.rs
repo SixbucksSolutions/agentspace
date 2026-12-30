@@ -307,7 +307,10 @@ impl Ran {
     /// The script's own answer. `Err` is what came in place of one, `limit` being its limit in words.
     fn ended(self, limit: &str) -> Result<Answer, String> {
         match self {
-            Ran::NoAnswer => Err(format!("it did not end within {limit}.")),
+            Ran::NoAnswer { stdout } => {
+                drop(stdout); // A partial answer can hold a key.
+                Err(format!("it did not end within {limit}."))
+            }
             // 255 is ssh's own.
             Ran::Ended {
                 code: None | Some(255),

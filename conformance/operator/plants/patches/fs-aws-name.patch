@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
 --- a/crates/agentspace-sync/src/lease_disks.rs
 +++ b/crates/agentspace-sync/src/lease_disks.rs
-@@ -362,5 +362,5 @@
+@@ -384,5 +384,5 @@
      ) -> Result<(), DiskWhy> {
          (told.note)("begun", name, None);
 -        match disks.make_or_raise(instance, &Asked { name, gib }) {

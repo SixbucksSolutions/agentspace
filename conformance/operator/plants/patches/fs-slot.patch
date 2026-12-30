@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
 --- a/crates/agentspace-sync/src/lease_disks.rs
 +++ b/crates/agentspace-sync/src/lease_disks.rs
-@@ -296,5 +296,5 @@
+@@ -320,5 +320,5 @@
                  .filter(|name| !is_there(name) && !names.contains(name))
                  .collect();
 -            if !more.is_empty() && names.len() + more.len() > MOST_DISKS {
 +            if !more.is_empty() && names.len() + more.len() + usize::from(lease.scratch) > MOST_DISKS {
                  let message = no_room(&more, &names);
-                 self.not_refused |= !(told.refuse)(lease.lease_id, &message);
+                 self.not_refused |= !(told.refuse)(&lease.lease_id, &message);
