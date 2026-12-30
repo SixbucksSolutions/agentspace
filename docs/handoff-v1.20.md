@@ -6,11 +6,24 @@ RFC 2119 keywords; the capitals are load-bearing. Written on the evening of 2026
 
 **v1.20 is laid out:** D252 is the design, D253 the layout, [plans/v1.20.json](plans/v1.20.json) the plan, and #0678 to #0687 the ten stories, all in one turn. **It waits on Terry's key, and nothing of it is built or tried.** When he has turned it:
 
-1. **Terry's paste to the keeper comes first.** agentspace's lease grows, which ends your program, and the keeper makes the Windows hosts meanwhile.
+1. **Terry's paste to the keeper comes first,** the one below. The keeper makes agentspace's lease anew at the turn's size, and the Windows hosts meanwhile.
 2. **When he opens your session again and says to start:** `uv run scripts/versions.py`, and the paths of `/data/d/briefs/v1.20/` changed from v0660 to the new build disk. Put #0641 and its ten stories into In Progress once the dev leads are confirmed running, and then the milestones `v1.20` and `v1.20-T01`.
 3. **Start five dev leads that say "ready" and end their turn, then the other five, then send all ten their "GO"** (D253 L2). Whether the app takes that was not tried.
 4. **Answer first what each story asks FIRST:** its card says so. S01's, S04's and S06's first step can end a part of the story.
 5. **The brief of every dev lead MUST have** D252, D253's pins, names that start with `v0641-` as the only names of hosts, never a story's own number (D245 R15), and D250's rules for a linter's exemption.
+
+**Work stopped for the night at Terry's word on 2026-12-29** ("Drop your lease for the night, we will pick this up tomorrow over coffee"), and agentspace's lease was asked to be released. **He has not turned the key.** This is the paste he was given for it, and it approves nothing until he himself has sent it to the keeper:
+
+```text
+This is my key for v1.20 (#0641), as laid out in D253. It holds for 12 hours from this message. All of it is approved:
+1. agentspace's own lease: linux/arm64, size 4xl, memory 256, with a new disk 0641-build-output of 256 GiB. Remove the disk 0660-build-output. When v1.20 is installed, bring the host back to xl with 64 GiB and remove 0641-build-output.
+2. 32 Windows test hosts, xl, no GPU, with Microsoft's license of the Build Tools and the plain test user with a password. Make them now, and let them sleep until the architect wakes them.
+3. Up to 16 more throwaway hosts at one time, on all three systems, at most 2 with a GPU.
+4. Every one of these hosts has a name that starts with v0641-. Retire each when its last use is over, and by 4 hours after it was made, its disks with it. New ones MAY take their place within the 12 hours.
+5. One more right for the role agentspace-stacks: cloudformation:ContinueUpdateRollback, on agentspace's own stacks alone. Apply it with aws-roles -Confirm when the architect asks.
+6. The install, once the architect says that D253 L5 has passed, every project's keeper has been told, and no lease is pending. Restart the keeper program and sync agentspace's host with it.
+7. Both relays, for as long as the architect needs them.
+```
 
 The cards' texts are in `/data/d/briefs/v1.20/cards.py`. **What follows is what the layout was made from,** and stays right where D252 and D253 say nothing else.
 
