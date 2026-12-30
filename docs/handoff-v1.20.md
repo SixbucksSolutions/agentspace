@@ -10,7 +10,7 @@ RFC 2119 keywords; the capitals are load-bearing. Written on the evening of 2026
 2. **When he opens your session again and says to start:** `uv run scripts/versions.py`, and the paths of `/data/d/briefs/v1.20/` changed from v0660 to the new build disk. Put #0641 and its ten stories into In Progress once the dev leads are confirmed running, and then the milestones `v1.20` and `v1.20-T01`.
 3. **Start five dev leads that say "ready" and end their turn, then the other five, then send all ten their "GO"** (D253 L2). Whether the app takes that was not tried.
 4. **Answer first what each story asks FIRST:** its card says so. S01's, S04's and S06's first step can end a part of the story.
-5. **The brief of every dev lead MUST have** D252, D253's pins, `v0641-win-<n>`, `v0641-new-<n>` and `v0641-gpu-<n>` as the only names of hosts (D245 R15), and D250's rules for a linter's exemption.
+5. **The brief of every dev lead MUST have** D252, D253's pins, names that start with `v0641-` as the only names of hosts, never a story's own number (D245 R15), and D250's rules for a linter's exemption.
 
 The cards' texts are in `/data/d/briefs/v1.20/cards.py`. **What follows is what the layout was made from,** and stays right where D252 and D253 say nothing else.
 
