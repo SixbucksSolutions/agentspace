@@ -51,8 +51,8 @@ Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arc
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
-made in, and the disks a project adds to its host. A project has a host on
-each platform it uses. Every command but ca, guard, github-token, region,
+made in, and the disks a project adds to each host. A project can have
+several hosts on one platform. Every command but ca, guard, github-token, region,
 network, shared, tailscale-client and aws-roles names its host with -Host, or
 every host with -All.
 
@@ -92,8 +92,9 @@ Commands:
              settings, after a yes; check them; or remove them
 
 Parameters:
-  -Host <project>  The project whose host to act on; every command but ca
-                   and guard needs it, or -All where -All applies
+  -Host <project>.<hostname>
+                   Select one host. With just <project>, select the
+                   platform's default host even if others exist
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64, the one desktop is for and
@@ -110,8 +111,8 @@ Parameters:
                    For retire: the host's name, typed out; for disk
                    -Remove: <host name>:<disk>; for aws-roles:
                    agentspace-stacks
-  -Unleased        For down: stop the host only if no live lease of the
-                   project on its platform exists and no run is making it
+  -Unleased        For down: stop the host only if it has no live lease
+                   and no run is making it
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
