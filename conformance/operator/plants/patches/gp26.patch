@@ -3,7 +3,7 @@ diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/d
 +++ b/crates/agentspace-sync/src/deploy.rs
 @@ -484,7 +484,7 @@
              if let Some(t) = instance_type
-                 && agentspace_driver_ec2::gpu_of_type(&key.platform, t).is_some()
+                 && agentspace_driver_ec2::has_fast_scratch_on(&key.platform, t)
              {
 -                zone::host_zone_offers(aws, region, &stack, t)?;
 +                let _ = t;
@@ -16,7 +16,7 @@ diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/d
      remove_before_deploy(&home, key, instance_type, holds_full_run, writes_region)?;
 +    if existing == Existence::Update
 +        && let Some(t) = instance_type
-+        && agentspace_driver_ec2::gpu_of_type(&key.platform, t).is_some()
++        && agentspace_driver_ec2::has_fast_scratch_on(&key.platform, t)
 +    {
 +        zone::host_zone_offers(aws, region, &stack, t)?;
 +    }

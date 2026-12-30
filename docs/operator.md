@@ -325,15 +325,13 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   AGENTS.md, "Sizing a host before it runs agents"), **and from v1.15 on `windows/amd64` it MUST be one of
   the types agentspace's own map holds there** (D206 G4b, G7; #0573; the end of this item). **The family is the part of the value before
   its dot.** **`-Platform` decides which families are accepted**, defaulting as everywhere to
-  `linux/arm64`: **`c9g`, `m9g` and `r9g` on `linux/arm64`, and `c8a`, `m8a` and `r8a` on
+  `linux/arm64`: **`c9g`, `m9g`, `r9g`, `c9gd`, `m9gd` and `r9gd` on `linux/arm64`, and `c8a`, `m8a`, `r8a`, `c8id`, `m8id` and `r8id` on
   `linux/amd64`**, and on `windows/amd64` until v1.15, the C, M and R classes of the generation the driver's map of
   sizes to types uses for that platform ([driver.md, Sizes and
   instance types](driver.md#sizes-and-instance-types)). So `m9g.large` is refused with
   `-Platform linux/amd64`, `m8a.large` is refused on `linux/arm64`, given or by default, and
   `m8a.large` is accepted with `-Platform linux/amd64`. **Each platform's set MUST be derived from
-  its column of that map**, never restated: the families of the column's types, each with its
-  class's letter replaced by `c`, `m` and `r`, so a new generation in a column is accepted here with
-  no other change. **The check is made after the check that `-InstanceType` applies to `deploy`
+  its column of that map and the fast scratch families (D257 F3)**. The operator MUST NOT keep a second list. **The check is made after the check that `-InstanceType` applies to `deploy`
   alone (host check 5, below) and before any AWS call, on a value of the form alone**, wherever
   `-Platform` stands on the line: a flag given to the wrong command is reported as that, whatever
   its value, so `status -InstanceType t3.micro` says `-InstanceType applies to deploy alone.`, and
@@ -343,7 +341,8 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   `r8a.2xlarge`, `r8a.4xlarge`, `r8a.8xlarge` and `r8a.16xlarge`, then `g6.4xlarge`, `g6.8xlarge` and
   `g6.16xlarge`, and `g6e.4xlarge`, `g6e.8xlarge` and `g6e.16xlarge` ([driver.md, Sizes
   and instance types](driver.md#sizes-and-instance-types); D206 G4b to G4d, G4f, G7), since no smaller type is a
-  Windows host's (D249 W1). They too MUST be read from the map, never restated. No other type of any family
+  Windows host's (D249 W1). From v1.22 the ten types without a GPU also have twins with local storage.
+  Those twins follow the GPU types in the same order as the first ten, with `8id` in place of `8a` (D257 F3). They too MUST be read from the map, never restated. No other type of any family
   is accepted there, `m8a.xlarge`, `c8a.4xlarge` and `g6.12xlarge` among them, nor any GPU type on a Linux platform. A
   value of the form that its platform does not accept, T class (`t3.micro`, `t4g.small`) and an older generation
   (`m8g.large`, `m7i.metal-24xl`) among them, is a usage error with the message in the table
@@ -397,7 +396,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   | A `-Platform` value that the lease CLI's parser accepts and that is not a supported platform (architect, 2026-11-26, for v0.12-T01, pins P2 and P9) | `agentspace: Platform '<platform>' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64.` |
   | A `-Platform` value that the lease CLI's parser refuses as not an `os/arch` pair (architect, 2026-11-26, for v0.12-T01, pin P54) | `agentspace: Platform '<arg>' is not an os/arch pair. Give one as in 'linux/arm64'.` |
   | An `-InstanceType` value that is not of the form above | `agentspace: -InstanceType MUST be an EC2 instance type such as m9g.xlarge, not '<arg>'.` |
-  | `deploy` given an `-InstanceType` value of the form above whose family is not one of its platform's: `c9g`, `m9g` and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` (from v1.2; D138, O2); or from v1.15, on `windows/amd64`, that is not one of the driver's own types there (D206 G4b to G4d, G4f, G7) | On a Linux platform, `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for <platform> (<families>; never T class), not '<arg>'.` On `windows/amd64`, from v1.15, `agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.2xlarge, m8a.4xlarge, c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.2xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge or g6e.16xlarge, not '<arg>'.` Here `<platform>` is the platform as normalized, `linux/arm64` when none was given, and `<families>` its three families joined as `c9g, m9g or r9g` or `c8a, m8a or r8a`. |
+  | `deploy` given an `-InstanceType` value of the form above whose family is not one of its platform's: `c9g`, `m9g`, `r9g`, `c9gd`, `m9gd` and `r9gd` on `linux/arm64`; `c8a`, `m8a`, `r8a`, `c8id`, `m8id` and `r8id` on `linux/amd64` (from v1.2; D138, O2); or from v1.15, on `windows/amd64`, that is not one of the driver's own types there (D206 G4b to G4d, G4f, G7) | On a Linux platform, `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for <platform> (<families>; never T class), not '<arg>'.` On `windows/amd64`, from v1.15, `agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.2xlarge, m8a.4xlarge, c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.2xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge, g6e.16xlarge, m8id.2xlarge, m8id.4xlarge, c8id.8xlarge, c8id.16xlarge, m8id.8xlarge, m8id.16xlarge, r8id.2xlarge, r8id.4xlarge, r8id.8xlarge or r8id.16xlarge, not '<arg>'.` Here `<platform>` is the platform as normalized, `linux/arm64` when none was given, and `<families>` its six families joined as `c9g, m9g, r9g, c9gd, m9gd or r9gd` or `c8a, m8a, r8a, c8id, m8id or r8id`. |
 
   `<name>` is the parameter as this page spells it (`-GiB`, `-Alias`, `-Host`, `-InstanceType`,
   `-Platform`, `-Confirm`, `-All`, `-Quiet`, `-Unleased`, `-Project`, `-Remove`, `-Set`, `-Region`,
@@ -558,6 +557,9 @@ passes them runs `disk`, after the home and the system folder; no other check be
      `agentspace: <name> MUST be a disk's letter, D, E, F or G, not '<arg>'.`
    - **On a Linux platform, a text that is neither a letter nor in a name's form**, with
      `agentspace: <name> MUST be a disk's name, not '<arg>': it MUST be 3 to 40 lower-case letters, digits and single hyphens, of two words or more.`
+   - **On Linux, `-Add fast-scratch` and `-Name fast-scratch`** fail with
+     `agentspace: <name> MUST be a disk's name, not 'fast-scratch': it is reserved for --fast-scratch.`
+     An existing disk of that name can still be renamed, grown or removed (D219 N2, D257 F2).
    - **On a Linux platform, for `-Add` and `-Name` alone, a name whose every word says nothing**, with
      `agentspace: <name> MUST be a disk's name, not '<arg>': it says nothing of what is on the disk, as a number, a single letter or a word such as data, disk or new does not.`
      The words are `data`, `disk`, `disks`, `drive`, `drives`, `ebs`, `extra`, `mount`, `new`, `storage`,
@@ -3824,9 +3826,9 @@ was in one zone, and that zone's outage stopped them all.
 - **Only a creation chooses a zone** (Z4). **A host's stack `deploy` updates MUST be given no
   `SubnetId` and no `VpcId`**, so a host is never moved: an update passes no parameter but
   `InstanceType`, and only with `-InstanceType` (step 4), and makes neither read below. From v1.15
-  one that passes a GPU type makes two reads of its own
+  one that passes a GPU or local NVMe type makes two reads of its own
   ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host)). **Not checked:** an update that
-  gives a host a type with no GPU that its zone does not offer fails in CloudFormation. That can be a `c8a`, an `r8a` or a
+  gives a host a type with neither GPU nor local NVMe that its zone does not offer fails in CloudFormation. That can be a `c8a`, an `r8a` or a
   larger `m8a` type on `windows/amd64`, a platform's `16xlarge` type in the zone of a host made before v1.15
   (D206 G4d, G4f), or from v1.16 a C or an R type on a Linux platform, in the zone of a host made before then (D217). In a provisioning run the lease that asked for that type then stays `pending`, and every later run
   fails the same way, so a plain `xl` lease that waits beside it stays `pending` too. The way out is to release
@@ -3909,7 +3911,9 @@ was in one zone, and that zone's outage stopped them all.
      its zone** (D193 X5). **From v1.15 the same holds of `4xl`'s, the `16xlarge` one** (D206 G4d). **From v1.15, when the size asked is a GPU type** of `windows/amd64`,
      `<types>` MUST be the ladder, its class types included, and then that model's types, three of them, smallest first (D206 G6, G4b), so
      that the host can later take any size, with the GPU or without it. For a plain type no GPU type
-     is asked about, and the call is as before. A type a zone lacks is absent from the answer, which is no failure.
+     is asked about, and the call is as before. **From v1.22 a request for a non-GPU NVMe type adds
+     that exact type alone to the ordinary ladder** (D257 F4). Every fallback MUST still offer the requested
+     type. A plain request adds no NVMe type. A type a zone lacks is absent from the answer, which is no failure.
   3. **The candidates** (Z2): **a zone with no subnet in the network MUST NOT be one.** Of the rest, the
      zones that offer every type asked about; with none, from v1.15, the zones that offer every one but those with more memory
      (D206 G4c, G4f), so that where no zone has them all a host goes where it would with none asked: on Windows a zone
@@ -3958,7 +3962,8 @@ was in one zone, and that zone's outage stopped them all.
     `no_capacity`, by the driver ([driver.md, Unsatisfiable
     requests](driver.md#unsatisfiable-requests)), one `place refused lease=<id>` line each. **From
     v1.15, when the size asked is a GPU type, the leases answered are instead those that ask for its
-    model, whatever their size, and no other** (D206 G6). **A lease that asks for a class is judged by that
+    model, whatever their size, and no other** (D206 G6). For a non-GPU NVMe target, the run MUST instead
+    answer only the waiting non-GPU leases asking for fast scratch (D257 F4). **A lease that asks for a class is judged by that
     class's own type** (D206 G4c), so a class `r` lease stays `pending` where its type is offered and the
     plain one is not, and is answered where the plain one is offered and its own is not. **So is a lease that asks for
     memory, from v1.16, on every platform** (D217 M2). **When the size asked is a type
@@ -3977,7 +3982,7 @@ was in one zone, and that zone's outage stopped them all.
 
 #### A host that becomes a GPU host
 
-**From v1.15, before `deploy` gives a GPU type to a host whose stack exists, it MUST ask whether the
+**From v1.15, before `deploy` gives a GPU type (from v1.22 any local NVMe type) to a host whose stack exists, it MUST ask whether the
 host's zone offers that type** (D206 G6; #0545), since a host never changes its zone and not every
 zone has every GPU type. RFC 2119 keywords; the capitals are load-bearing. This holds for a person's
 `deploy` and for a provisioning run's deploy step.
@@ -3998,7 +4003,8 @@ zone has every GPU type. RFC 2119 keywords; the capitals are load-bearing. This 
   change nothing, make no other call, and fail, exit 1, with exactly
   `agentspace: Zone '<zone>', where the host is, does not offer instance type '<type>'; nothing was changed.`
 - **A provisioning run first answers its leases** ([provision](#provision), step 4.4): each `pending`
-  lease that asks for that type's model, whatever its size, and no other, by the EC2 driver's
+  lease that asks for that GPU model, whatever its size, or for a non-GPU NVMe target each pending
+  non-GPU lease asking for fast scratch, and no other, by the EC2 driver's
   `refuse_gpu_unoffered_keyed` ([driver.md, Unsatisfiable
   requests](driver.md#unsatisfiable-requests)).
 - **An update that passes a plain type, or none, MUST make neither read.** Whether a zone that offers a

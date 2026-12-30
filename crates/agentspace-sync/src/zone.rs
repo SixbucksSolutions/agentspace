@@ -8,15 +8,16 @@
 //!
 //! - **Only a creation chooses a zone.** A stack `deploy` updates is given no subnet, ever (Z4), so a
 //!   host is never moved.
-//! - **An update that passes a GPU type MUST be refused, before anything is changed, when the host's
-//!   zone does not offer that type** (D206 G6; [`host_zone_offers`]). One that passes a plain type, or
+//! - **An update that passes a GPU or NVMe type MUST be refused, before anything is changed, when the host's
+//!   zone does not offer that type** (D206 G6, D257 F4; [`host_zone_offers`]). One that passes a plain type, or
 //!   none, makes no read here.
 //! - **With no network listed for the region, the subnet and VPC are `stack-parameters.json`'s**,
 //!   read and checked exactly as before v1.11, and neither read below is made (Z3).
 //! - **With a network, the candidates are its zones alone** (a zone with one of its subnets): those
 //!   that offer every type of the platform's ladder and the size asked (Z2); with none, those that offer
 //!   every plain size's type and the size asked (D206 G4e, D217 M2); with none, those that offer the size
-//!   asked; with none of those, no zone, and no stack is made.
+//!   asked; with none of those, no zone, and no stack is made. An NVMe twin is required only when
+//!   asked for, at every step, and never changes a plain host's choices (D257 F4).
 //! - **Among the candidates, the zone holding the fewest agentspace hosts wins** (Z1), counted from
 //!   one `ec2 describe-instances` made only when there is a candidate; a tie goes to the first zone
 //!   in the byte order of its name. A run puts zones the last run found full last. After a shortage it
@@ -496,7 +497,7 @@ pub(crate) fn creation_placement(
     Ok((places, vpc.to_string()))
 }
 
-/// D206 G6 for a host that exists: whether the zone it is in offers `instance_type`, the GPU type an
+/// D206 G6 and D257 F4 for an existing host. Its zone MUST offer `instance_type`, the GPU or NVMe type an
 /// update is to give it. Two reads in `region`, the host's: [`read_zones`] of `stack`'s own instances,
 /// then the offerings of `instance_type` alone, judged for that zone alone.
 ///
@@ -693,6 +694,39 @@ mod tests {
             assert_eq!(creation_ladder(platform, asked), ladder(platform));
         }
         assert!(ladder("windows/arm64").is_empty());
+    }
+
+    #[test]
+    fn a_twin_is_required_at_every_fallback_only_when_asked_for() {
+        for (platform, plain, twin) in [
+            (ARM, "c9g.xlarge", "c9gd.xlarge"),
+            ("linux/amd64", "r8a.2xlarge", "r8id.2xlarge"),
+            ("windows/amd64", "m8a.4xlarge", "m8id.4xlarge"),
+        ] {
+            let all = ladder(platform);
+            assert!(!asked_types(&all, plain).contains(&twin));
+            assert!(asked_types(&all, twin).contains(&twin));
+            let mut offers = offered(&all, &["us-east-2a"]);
+            let zones = |ty: &str, offerings: &[(String, String)]| {
+                candidates(
+                    &creation_ladder(platform, ty),
+                    &memory_ladder_on(platform),
+                    ty,
+                    &three(),
+                    offerings,
+                )
+                .into_iter()
+                .map(|(zone, _)| zone)
+                .collect::<Vec<_>>()
+            };
+            assert!(zones(twin, &offers).is_empty());
+            offers.extend(offered(&[twin], &["us-east-2b"]));
+            assert_eq!(zones(twin, &offers), ["us-east-2b"]);
+            assert_eq!(zones(plain, &offers), ["us-east-2a"]);
+            offers.extend(offered(&all, &["us-east-2c"]));
+            offers.extend(offered(&[twin], &["us-east-2c"]));
+            assert_eq!(zones(twin, &offers), ["us-east-2c"]);
+        }
     }
 
     #[test]

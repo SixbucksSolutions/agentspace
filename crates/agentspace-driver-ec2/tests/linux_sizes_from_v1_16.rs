@@ -404,7 +404,7 @@ fn every_linux_size_asks_for_the_type_written_out() {
 
 /// The 18 types of each platform: its own sizes' first, then the M types, then the R types.
 #[test]
-fn the_linux_types_are_the_eighteen_written_out() {
+fn the_linux_types_are_the_eighteen_written_out_and_their_nvme_twins() {
     for (platform, c, m, r) in [
         ("linux/arm64", "c9g", "m9g", "r9g"),
         ("linux/amd64", "c8a", "m8a", "r8a"),
@@ -416,7 +416,14 @@ fn the_linux_types_are_the_eighteen_written_out() {
             let types = |f: &&str| names.map(|n| format!("{f}.{n}"));
             families.iter().flat_map(types).collect()
         };
-        assert_eq!(types_on(platform), of(&[c, m, r]));
+        let twins = if platform == "linux/arm64" {
+            ["c9gd", "m9gd", "r9gd"]
+        } else {
+            ["c8id", "m8id", "r8id"]
+        };
+        let mut all = of(&[c, m, r]);
+        all.extend(of(&twins));
+        assert_eq!(types_on(platform), all);
         assert_eq!(memory_ladder_on(platform), of(&[m, r]));
     }
 }

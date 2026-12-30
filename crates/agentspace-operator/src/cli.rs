@@ -620,7 +620,7 @@ fn instance_type_refused(platform: &str, value: &str) -> String {
     )
 }
 
-/// `names` as a refusal lists them: `c9g, m9g or r9g`.
+/// `names` as a refusal lists them: `c9g, m9g, r9g, c9gd, m9gd or r9gd`.
 fn one_of<T: AsRef<str>>(names: &[T]) -> String {
     let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
     match names.split_last() {
@@ -1225,7 +1225,7 @@ pub fn parse(args: &[String]) -> Parsed {
 
 /// The disk that `param`'s value names on `platform` (D206 E2, D219 N1): a letter, held in upper case,
 /// or, on a Linux platform, a name. A letter passes there with `-Add` too, since a disk that is there may
-/// have one. A name whose words say nothing is refused for `-Add` alone, which can make the disk.
+/// have one. A reserved or uninformative name can identify an old disk but cannot name a new one.
 fn disk_of(param: Param, value: &str, platform: &str) -> Result<String, String> {
     if let Some(letter) = disk_letter(value) {
         return Ok(letter.to_string());
@@ -1238,7 +1238,9 @@ fn disk_of(param: Param, value: &str, platform: &str) -> Result<String, String> 
         ));
     }
     let name = match disk_name(value) {
-        Err(DiskNameError::SaysNothing) if param != Param::Add => Ok(value.to_string()),
+        Err(DiskNameError::SaysNothing | DiskNameError::Reserved) if param != Param::Add => {
+            Ok(value.to_string())
+        }
         name => name,
     };
     name.map_err(|why| not_a_name(param, value, why))
@@ -1830,7 +1832,7 @@ mod tests {
     fn an_instance_type_of_another_family_is_refused_with_the_rule() {
         let arm = |bad: &str| {
             format!(
-                "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for linux/arm64 (c9g, m9g or r9g; never T class), not '{bad}'."
+                "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for linux/arm64 (c9g, m9g, r9g, c9gd, m9gd or r9gd; never T class), not '{bad}'."
             )
         };
         let amd = |platform: &str, bad: &str| {
@@ -1838,7 +1840,7 @@ mod tests {
                 return windows_types_message(bad);
             }
             format!(
-                "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for {platform} (c8a, m8a or r8a; never T class), not '{bad}'."
+                "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for {platform} (c8a, m8a, r8a, c8id, m8id or r8id; never T class), not '{bad}'."
             )
         };
         for bad in [
@@ -1929,6 +1931,15 @@ mod tests {
             amd("windows/amd64", "r9g.large")
         );
         for (platform, good) in [
+            ("linux/arm64", "c9gd.large"),
+            ("linux/arm64", "m9gd.xlarge"),
+            ("linux/arm64", "r9gd.4xlarge"),
+            ("linux/amd64", "c8id.large"),
+            ("linux/amd64", "m8id.xlarge"),
+            ("linux/amd64", "r8id.4xlarge"),
+            ("windows/amd64", "m8id.2xlarge"),
+            ("windows/amd64", "c8id.8xlarge"),
+            ("windows/amd64", "r8id.4xlarge"),
             ("linux/amd64", "m8a.large"),
             ("linux/amd64", "c8a.xlarge"),
             ("windows/amd64", "m8a.8xlarge"),
@@ -1961,12 +1972,15 @@ mod tests {
         );
         // The lists the messages give are the size map's own, per platform.
         let families = |platform| one_of(&agentspace_driver_ec2::latest_families_on(platform));
-        assert_eq!(families("linux/arm64"), "c9g, m9g or r9g");
-        assert_eq!(families("linux/amd64"), "c8a, m8a or r8a");
-        assert_eq!(families("windows/amd64"), "c8a, m8a or r8a");
+        assert_eq!(families("linux/arm64"), "c9g, m9g, r9g, c9gd, m9gd or r9gd");
+        assert_eq!(families("linux/amd64"), "c8a, m8a, r8a, c8id, m8id or r8id");
+        assert_eq!(
+            families("windows/amd64"),
+            "c8a, m8a, r8a, c8id, m8id or r8id"
+        );
         assert_eq!(
             agentspace_driver_ec2::latest_families_on("linux/arm64"),
-            ["c9g", "m9g", "r9g"]
+            ["c9g", "m9g", "r9g", "c9gd", "m9gd", "r9gd"]
         );
         // One name, and none, list as themselves.
         assert_eq!(one_of(&["a"]), "a");
@@ -1977,7 +1991,7 @@ mod tests {
     /// code (D206 G4b).
     fn windows_types_message(bad: &str) -> String {
         format!(
-            "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.2xlarge, m8a.4xlarge, c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.2xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge or g6e.16xlarge, not '{bad}'."
+            "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.2xlarge, m8a.4xlarge, c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.2xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge, g6e.16xlarge, m8id.2xlarge, m8id.4xlarge, c8id.8xlarge, c8id.16xlarge, m8id.8xlarge, m8id.16xlarge, r8id.2xlarge, r8id.4xlarge, r8id.8xlarge or r8id.16xlarge, not '{bad}'."
         )
     }
 
@@ -2026,8 +2040,8 @@ mod tests {
                     "{value}"
                 );
                 for (platform, families) in [
-                    ("linux/arm64", "c9g, m9g or r9g"),
-                    ("linux/amd64", "c8a, m8a or r8a"),
+                    ("linux/arm64", "c9g, m9g, r9g, c9gd, m9gd or r9gd"),
+                    ("linux/amd64", "c8a, m8a, r8a, c8id, m8id or r8id"),
                 ] {
                     assert_eq!(
                         on(platform, &value),
@@ -3235,6 +3249,23 @@ mod tests {
             disk_fails(&["-Add", REPO, "-GiB", "64"]),
             "agentspace: -Add MUST be a disk's letter, D, E, F or G, not 'agentspace-git-repo'."
         );
+    }
+
+    #[test]
+    fn fast_scratch_is_reserved_for_new_disks_only() {
+        for (platform, _) in LINUX {
+            for args in [
+                ["-Add", "fast-scratch", "-GiB", "64"],
+                ["-Rename", REPO, "-Name", "fast-scratch"],
+            ] {
+                assert!(matches!(linux_disk(platform, &args), Parsed::Failure(m)
+                    if m.contains("reserved for --fast-scratch")));
+            }
+            assert!(matches!(
+                linux_disk(platform, &["-Rename", "fast-scratch", "-Name", REPO]),
+                Parsed::Run(r) if matches!(r.disk, Some(DiskAction::Rename { .. }))
+            ));
+        }
     }
 
     /// D219 N5: `-Rename` and its `-Name`, a Linux host's alone.

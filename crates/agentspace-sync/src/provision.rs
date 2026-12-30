@@ -912,9 +912,10 @@ fn refuse_unoffered_for(ctx: &Context, env: Env<'_>, key: &HostKey, log: &Log, o
     });
 }
 
-/// [`refuse_unoffered_for`] when the run decided a GPU type (D206 G6): the EC2 driver's
+/// [`refuse_unoffered_for`] for a GPU or fast scratch type (D206 G6, D257 F4). The driver's
 /// `refuse_gpu_unoffered_keyed`, which answers `unsatisfiable` every `pending` lease of the key that
-/// asks for the model of `instance_type`, and no other. `host_zone` is the zone the host is in, or
+/// asks for the model of `instance_type` or, for a non-GPU target, fast scratch without a GPU.
+/// `host_zone` is the zone the host is in, or
 /// `None` when no zone of the region could take a new one. Its lines are the same.
 fn refuse_gpu_for(
     ctx: &Context,
@@ -1319,7 +1320,8 @@ fn full_start(at: &Failing<'_>, failure: &Failure) -> Option<SetupCause> {
 /// zone for the host (D183 Z2) first answers `unsatisfiable` each `pending` lease whose type no
 /// zone offers** ([`refuse_unoffered_for`], one `place` line each), and no stack was made. **From
 /// v1.15 one at a GPU type, and an update whose host's zone does not offer its GPU type, answer every
-/// `pending` lease of that model and no other** ([`refuse_gpu_for`]; D206 G6). Then, for every
+/// `pending` lease of that model and no other** ([`refuse_gpu_for`]; D206 G6). For a non-GPU
+/// type with local storage, only leases asking for fast scratch are refused (D257 F4). Then, for every
 /// failure, `deploy failed[ type=<type>] reason=<message>` and the record's failure, as
 /// before v1.11. Returns the failure the run ends with: a no zone's is
 /// [`NoZone::failure`](crate::zone::NoZone::failure)'s, and a host zone's
@@ -1334,7 +1336,7 @@ fn deploy_failed(
     match &failed {
         Creation::NoZone(no_zone) => {
             let asked = no_zone.instance_type.as_str();
-            if agentspace_driver_ec2::gpu_of_type(&at.key.platform, asked).is_some() {
+            if agentspace_driver_ec2::has_fast_scratch_on(&at.key.platform, asked) {
                 refuse_gpu_for(ctx, env, at.key, at.log, asked, None);
             } else {
                 refuse_unoffered_for(ctx, env, at.key, at.log, &no_zone.offered);

@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index 462aff9..0282f33 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -132,7 +132,7 @@ pub fn show(
-         let ends = heard.poll(answers);
-         // The wait goes on, or the command ends here with the lease still `pending`.
-         let Some(wait) = wait.filter(|w| !ends && now.saturating_sub(w.begun) <= w.bound) else {
--            if let Some(line) = heard.line(sub) {
-+            if let Some(line) = heard.line(sub).filter(|_| wait.is_some()) {
+@@ -139,7 +139,7 @@
+             // With a GPU the same machine serves both requests, so leaving the switch out
+             // could not help AWS find room (D257 F3).
+             let can_drop_scratch = doc.get("fast_scratch").is_some() && doc.get("gpu").is_none();
+-            if let Some(line) = heard.line(sub, can_drop_scratch) {
++            if let Some(line) = heard.line(sub, can_drop_scratch).filter(|_| wait.is_some()) {
                  crate::run::warn(line);
              }
              return Ok(doc);

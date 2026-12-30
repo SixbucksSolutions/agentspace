@@ -2147,11 +2147,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn fast_scratch_adds_only_true_to_each_record_and_document() {
+        for mut r in each_kind() {
+            let before = text_of(&one(r.clone()));
+            let doc = lease_document(&r, at(CREATED)).to_string();
+            assert!(!before.contains("fast_scratch") && !doc.contains("fast_scratch"));
+            r.fast_scratch = true;
+            let file = one(r.clone());
+            let stored = text_of(&file);
+            let member = r#""fast_scratch":true,"#;
+            assert!(stored.contains(member));
+            assert!(stored.replace(member, "") == before);
+            assert!(parse(stored.as_bytes()).unwrap() == file);
+            let lease = lease_document(&r, at(CREATED));
+            assert!(validate_output(OutputKind::Lease, &lease));
+            assert!(lease.to_string().replace(member, "") == doc);
+            let list = list_document(&file, None, &[], at(CREATED));
+            assert!(validate_output(OutputKind::LeaseList, &list));
+            assert_eq!(list["leases"][0]["fast_scratch"], true);
+            for bad in [json!(false), json!(null), json!(1), json!("true")] {
+                let broken = stored.replace(member, &format!(r#""fast_scratch":{bad},"#));
+                assert!(parse(broken.as_bytes()).is_err());
+                let mut bad_doc = lease.clone();
+                bad_doc["fast_scratch"] = bad;
+                assert!(!validate_output(OutputKind::Lease, &bad_doc));
+            }
+        }
+    }
+
     /// A stored name is held to its form alone, never to what its words say: a word that `create` takes
     /// to say nothing, one added later among them, MUST NOT make a file that holds it unreadable.
     #[test]
     fn a_stored_disk_name_that_says_nothing_is_read_and_written_back() {
-        for name in ["data-disk", "disk-2", "a-b", "9876-5432"] {
+        for name in ["data-disk", "disk-2", "a-b", "9876-5432", "fast-scratch"] {
             let before = one(Record {
                 disks: vec![disk(name, 64, None, None)],
                 ..ready(plain())

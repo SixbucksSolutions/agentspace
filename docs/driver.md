@@ -343,7 +343,7 @@ under.
 
 | Operation | Called by | Asked of the driver for | Called only when |
 |---|---|---|---|
-| [Place a lease](#place-a-lease) | `create` | A lease ID, project, platform, profile, size, TTL and, from v1.15, GPU and class | The CLI has chosen an ID whose alias no kept lease uses |
+| [Place a lease](#place-a-lease) | `create` | A lease ID, project, platform, profile, size, TTL and, from v1.15, GPU and class, from v1.16 memory and disks and from v1.22 fast scratch | The CLI has chosen an ID whose alias no kept lease uses |
 | [Renew a lease](#renew-a-lease) | `renew` | A lease's new certificate | The lease is `ready` |
 | [Release a lease](#release-a-lease) | `release`, and `create` when it fails after a `ready` place | In two steps: a check that the alias's place holds no other lease's file, then the lease's connections on the caller's machine ended and its local credential and alias gone | The lease's stored state is `ready` or `released`, or `pending` with a `driver`, or it has just been placed |
 | [Check the project](#check_project) | `create` | Whether agentspace knows the project | Before the sign-in is checked and the lease records are read; from v1.13 |
@@ -369,6 +369,7 @@ credential, makes the lease reachable, and says how.**
 | Class | `c`, `m`, `r` or none, a normalized [class](lease-api.md#class) | From v1.15 (D206 G4c, #0574; `r` by D206 G4f, #0594): the class the lease asks for, from the record's `class` or `create --class`, never re-derived, and never beside a GPU. None is judged by the size's own minimum on the platform, not as `m`. |
 | Memory | A whole number of GiB, 1 to 65536, or none, a normalized memory ([lease-api.md](lease-api.md#fields)) | From v1.16 (D217 M2; #0606): `memory_gib`, what the lease asks for, from the record's `memory_gib` or `create --memory`, never re-derived, and never beside a class. None says that the lease asks for its size's own. |
 | Disks | A list of 0 to 4 disks, each a name and GiB, in the order given | From v1.16 (D217 K1, D219; #0606): `disks`, from the record's `disks` or `create --disk`, normalized and never re-derived. Each name is a letter where the platform's OS part is `windows`, and a slug on every other. From v1.17 a disk has a size alone (D230 X3; #0625): the `iops` and `mbps` of a record made before then are not in the request. |
+| Fast scratch | A Boolean | From v1.22 (D257 F2), true exactly when `create` was given `--fast-scratch`. A stored lease without `fast_scratch` asks for none. |
 | TTL | A whole number of seconds, from 60 to 86400 | The CLI has refused anything else. A driver MUST NOT clamp it. |
 | OpenSSH client folder | Optional text | The caller's `AGENTSPACE_SSH_DIR` when it is set and not empty, and otherwise absent. The folder whose configuration the alias is added to. For tests and worktrees ([lease-api.md](lease-api.md#environment)). |
 | Transport override | Optional text | The caller's `AGENTSPACE_PROXY_COMMAND` when it is set and not empty, and otherwise absent. Replaces the driver's own way to reach the host ([Reachability](#reachability)). For tests and worktrees. |
@@ -1351,8 +1352,12 @@ Memory of <n> GiB is more than any size has with GPU '<gpu>': the most is <max> 
 ```
 
 **Every other reason that applies MUST be listed with it**, in the order `unsupported_platform`, `unsupported_profile`,
-`unsupported_size`, `unsupported_memory`. **A plan that no size holds is still `plan_too_large` alone**, which `create`
+`unsupported_size`, `unsupported_memory`, `unsupported_fast_scratch`. **A plan that no size holds is still `plan_too_large` alone**, which `create`
 answers without asking a driver ([Place a lease](#place-a-lease)). Its record keeps `memory_gib` and `disks`.
+
+**A supported platform left out by the build measurements MUST answer a fast scratch request with
+`unsupported_fast_scratch`** (D258 P6). The message lists the platforms that have a twin. An unknown platform
+gets the ordinary platform reason. A plan too large for any size keeps its one reason in either case.
 
 **From v1.16 a request MAY ask for disks too** (#0609; D217 K1 to K4, D219). Place never answers `unsupported_disk`: how
 many disks the host has is not known without a call to AWS, which place makes none of. **The run that sets the disks up
@@ -1442,6 +1447,17 @@ by its project's host on the lease's platform
 ([Where it places a lease](#where-it-places-a-lease)).
 
 ### Sizes and instance types
+
+**Fast scratch changes only the family** (v1.22, D257 F3 to F6). After the ordinary choice of size,
+memory, class and GPU, a run with any counted lease asking for fast scratch MUST take the corresponding
+NVMe type with the same suffix, vCPUs and GiB. On `linux/arm64` the twins of `c9g`, `m9g` and `r9g` are
+`c9gd`, `m9gd` and `r9gd`. On both `amd64` platforms the twins of `c8a`, `m8a` and `r8a` are `c8id`,
+`m8id` and `r8id`. The GPU families `g6` and `g6e` already have local NVMe. The platform's ordinary
+size limits still apply. With no such request the next resize MUST take the ordinary type.
+
+A twin meets every lease its ordinary type meets. Only a host with local NVMe can meet a lease that asks
+for fast scratch. On a held host without it, the driver MUST answer `no_capacity` when row 5 applies.
+A missing GPU takes precedence. Even on a held twin the lease MUST wait for its disk check (row 8).
 
 **The map from a size to an instance type is the EC2 driver's alone** (D67). lease-api.md names a
 size by its vCPUs and memory and never by a type ([lease-api.md, Size](lease-api.md#size); D1), and
@@ -2019,7 +2035,7 @@ applies, and by nothing else:**
 | 5 | Smaller, and another live `ready` lease of the project exists | `unsatisfiable`, with one reason, `no_capacity`, and the message below | Nothing | Nothing |
 | 6 | Larger or smaller, and no other live `ready` lease | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A resizing run, when one is due |
 | 7 | Exactly or larger, and another live `ready` lease of the project exists, the lease asks for a GPU, and the record holds no `full_run_at` (from v1.15) | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A provisioning run, when one is due |
-| 8 | Exactly or larger, and another live `ready` lease of the project exists, and the lease asks for a disk (from v1.16) | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A provisioning run, when one is due |
+| 8 | Exactly or larger, and another live `ready` lease of the project exists, and the lease asks for a disk (from v1.16) or fast scratch (from v1.22) | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A provisioning run, when one is due |
 
 **Row 8 takes its lease from rows 3a and 4, as row 7 does** (#0609; D217 K3): only a run can say whether a disk is on the
 host, by asking the host, and place asks neither AWS nor the host for anything. The run most often makes a quick start,
@@ -2647,6 +2663,10 @@ states what the driver's functions decide in it, and what place sees of it:
    v1.15 the deploy step of a run that gives a GPU type to a host whose stack exists first asks
    whether the host's zone offers it**, and with a zone that does not, changes nothing, answers that
    model's leases and fails ([Unsatisfiable requests](#unsatisfiable-requests); D206 G6).
+   **From v1.22 the same check applies to a non-GPU NVMe target** (D257 F4). If the host's zone lacks
+   that type, or no eligible zone offers it for a new host, the driver MUST answer only the waiting non-GPU
+   scratch requests with `no_capacity`, naming an existing host's zone. Ordinary requests stay pending.
+   A run that checked only ordinary types MUST leave a later scratch request for the next run.
 5. **Once the stack's deploy has succeeded, it writes the type `describe-stacks` reads back** as
    the record's `instance_type`, under `hosts.lock`, holding no lock during the AWS calls but
    the run's `provision.lock` (D67, D71; architect, 2026-11-23, for v0.09-T01, pins P11, P23 and
@@ -2727,6 +2747,10 @@ project's leases on that platform** (D91): the run that calls it passes its own 
 that ask for no GPU. It takes the same steps for those leases alone. It MUST pass over every lease
 that asks for a GPU, at step 2 and at step 3: that lease's record is left byte for byte, and the
 result does not name it.
+
+**Fast scratch counts as a disk for this check** (D257 F6). The waiting list for each such lease MUST end with
+one entry named `fast-scratch`, of 0 GiB and no IOPS or throughput, even with four ordinary disks. This entry
+exists only in the handoff to the run. Only the run can confirm that the disk is ready.
 
 **From v1.16 it passes over a lease that asks for a disk until the run says that its disks are there** (#0609; D217 K3).
 The run gives the call the IDs of the leases whose disks it has seen on the host, none at first, and step 2 passes over

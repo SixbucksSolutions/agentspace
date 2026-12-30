@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -765,7 +765,7 @@
-     types_on(platform)
-         .into_iter()
-         .filter(|t| gpu_of_type(platform, t) == model && meets_all(t))
+@@ -962,7 +962,7 @@
+                 && has_fast_scratch_on(platform, t) == scratch
+                 && meets_all(t)
+         })
 -        .min_by_key(|t| holds(platform, t))
 +        .min_by_key(|t| holds(platform, t).map(|(vcpus, gib)| (vcpus, if platform == CLASS_PLATFORM { u32::MAX - gib } else { gib })))
          .or_else(|| lease_type_on(platform, at_the_largest))

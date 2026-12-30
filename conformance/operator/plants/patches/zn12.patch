@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
 --- a/crates/agentspace-driver-ec2/src/pending.rs
 +++ b/crates/agentspace-driver-ec2/src/pending.rs
-@@ -373,7 +373,7 @@
-     let platform = key.platform.as_str();
+@@ -417,7 +417,7 @@
      let unoffered = |r: &Record| {
          r.gpu.is_none()
+             && !r.fast_scratch
 -            && lease_type_on(platform, r.into()).is_some_and(|t| !offered.iter().any(|o| o == t))
 +            && lease_type_on(platform, r.into()).is_some_and(|t| !offered.iter().any(|o| o == t) || true)
      };

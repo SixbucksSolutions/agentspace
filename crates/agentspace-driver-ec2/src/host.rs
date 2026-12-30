@@ -87,13 +87,13 @@ use agentspace_state::{Record as Lease, format_time, is_live, now, parse_time};
 use crate::ops::{self, HostLines};
 use crate::reasons::{reasons_of, supported};
 use crate::sizes::{
-    Asks, gpu_of_type, is_mapped_on, is_smaller_on, lease_type_on, meets_lease_on,
-    resize_target_keyed,
+    Asks, gpu_of_type, has_fast_scratch_on, is_mapped_on, is_smaller_on, lease_type_on,
+    meets_lease_on, resize_target_keyed,
 };
 use crate::text::{
     OPERATOR_NAMED_MISSING, OPERATOR_NO_INTERPRETER, OPERATOR_NOT_BESIDE, failure,
     host_lookup_failed, no_capacity_at_size, no_capacity_less_memory, no_capacity_less_than_asked,
-    no_capacity_on_platform, no_capacity_without_gpu,
+    no_capacity_on_platform, no_capacity_without_gpu, no_capacity_without_scratch,
 };
 
 /// The detached start the driver holds, shared with the thread that bounds a start.
@@ -277,7 +277,9 @@ fn on_ready(
     let held = holds_host(leases, key, now);
     let waits_for_its_disk = |l: &Lease| {
         let met = |have| meets_lease_on(platform, have, l.into());
-        held && l.state == "pending" && !l.disks.is_empty() && instance_type.is_some_and(met)
+        held && l.state == "pending"
+            && (l.fast_scratch || !l.disks.is_empty())
+            && instance_type.is_some_and(met)
     };
     // Row 1: a `pending` lease a run would place is `resize_target_keyed`'s selection (pins P2,
     // P18 and P20; D91), so the project's every new lease on the platform is `pending` while one
@@ -328,7 +330,7 @@ fn on_ready(
 /// leases; one that cannot be read or does not validate fails the place with `internal`, before
 /// anything is written or started.
 ///
-/// **A lease that asks for a disk is never [`OnReady::Ready`]** (D217 K3): it is `pending` where the table
+/// **A lease asking for a disk, including fast scratch, MUST wait for its run** (D217 K3, D257 F6). It is `pending` where the table
 /// would place it, and a run makes its disks and places it.
 fn decide_on_ready(
     ctx: &Context,
@@ -346,7 +348,7 @@ fn decide_on_ready(
         now(),
     );
     Ok(match answer {
-        OnReady::Ready if !req.disks.is_empty() => OnReady::Pending,
+        OnReady::Ready if req.fast_scratch || !req.disks.is_empty() => OnReady::Pending,
         answer => answer,
     })
 }
@@ -354,7 +356,8 @@ fn decide_on_ready(
 /// The `no_capacity` message for a lease that a host of `instance_type` on `platform` does not meet
 /// while another live `ready` lease holds it: place's row 5 and `place_pending`'s step 3.4 both take
 /// it from here. It is D206 G5's when the lease asks for a GPU and the host has none or the other
-/// model. When the host has the vCPUs of its size, so that what it lacks is memory, it is D206 G4f's, which
+/// model. A missing fast scratch disk is next (D257 F4).
+/// When the host has the vCPUs of its size, so that what it lacks is memory, it is D206 G4f's, which
 /// names the class, for a lease that asks for one, and D217 M2's, which names the memory, for one that asks
 /// for that. It is D66's otherwise, a GPU lease that is larger than a host of its own model included. A
 /// lease that asks for its size alone gets D66's alone, since every host with its vCPUs meets it.
@@ -369,6 +372,9 @@ pub(crate) fn no_capacity_held(
     match (asks.gpu, asks.class, asks.memory_gib) {
         (Some(gpu), ..) if gpu_of_type(platform, instance_type) != Some(gpu) => {
             no_capacity_without_gpu(project, size, gpu)
+        }
+        _ if asks.fast_scratch && !has_fast_scratch_on(platform, instance_type) => {
+            no_capacity_without_scratch(project, size)
         }
         (None, Some(class), _) if has_the_vcpus => no_capacity_less_memory(project, size, class),
         (_, None, Some(gib)) if has_the_vcpus => no_capacity_less_than_asked(project, size, gib),
@@ -2314,6 +2320,48 @@ mod tests {
                 assert_eq!(got, want, "{size}, {} disks", disks.len());
             }
         }
+    }
+
+    #[test]
+    fn fast_scratch_waits_for_a_disk_check_even_on_a_held_twin() {
+        let f = fx();
+        let key = HostKey::linux_arm64("other");
+        let mut host = Host::new(&key, HostState::Ready);
+        host.instance_type = Some("c9gd.xlarge".to_string());
+        let held = Lease {
+            expires_at: Some(ago(-600)),
+            ..holding("other")
+        };
+        let file = agentspace_state::StateFile { leases: vec![held] };
+        let text = agentspace_state::serialize(&file).unwrap();
+        f.write("leases.json", std::str::from_utf8(&text).unwrap());
+        let mut req = request("other");
+        assert_eq!(
+            decide_on_ready(&f.ctx, &req, &host, &key).unwrap(),
+            OnReady::Ready
+        );
+        req.fast_scratch = true;
+        assert_eq!(
+            decide_on_ready(&f.ctx, &req, &host, &key).unwrap(),
+            OnReady::Pending
+        );
+        host.instance_type = Some("m9g.xlarge".to_string());
+        assert_eq!(
+            decide_on_ready(&f.ctx, &req, &host, &key).unwrap(),
+            OnReady::Refused
+        );
+        assert_eq!(
+            no_capacity_held("linux/arm64", "m9g.xlarge", "other", (&req).into()),
+            "No capacity for project 'other' at size 'm' with fast scratch. Its host is serving other leases without a fast scratch disk. Release them first."
+        );
+        // The disk check alone does not keep a second ordinary lease waiting on a held host.
+        let waits = Lease {
+            fast_scratch: true,
+            ..waiting("p", "m")
+        };
+        let pair = [holding("p"), waits];
+        assert_eq!(decide("m", Some("m9gd.xlarge"), &pair), OnReady::Ready);
+        assert_eq!(decide("m", Some("m9g.xlarge"), &pair), OnReady::Pending);
     }
 
     /// D217 M2 and K3 together: a lease that asks for memory and a disk is refused for the memory on a held

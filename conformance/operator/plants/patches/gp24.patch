@@ -1,10 +1,9 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index 5fc32ab..94a2a2a 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -367,7 +367,7 @@ pub(crate) fn host_stack_creating(
+@@ -484,7 +484,7 @@
              if let Some(t) = instance_type
-                 && agentspace_driver_ec2::gpu_of_type(&key.platform, t).is_some()
+                 && agentspace_driver_ec2::has_fast_scratch_on(&key.platform, t)
              {
 -                zone::host_zone_offers(aws, region, &stack, t)?;
 +                zone::host_zone_offers(aws, DEFAULT_REGION, &stack, t)?;

@@ -3,6 +3,8 @@
 
 use std::ffi::OsString;
 
+use agentspace_values::FAST_SCRATCH;
+
 use crate::help;
 use crate::osx::{from_units, units};
 use crate::quote::quote_os;
@@ -71,8 +73,27 @@ impl<'a> Arg<'a> {
 fn flags_of(sub: Sub) -> &'static [&'static str] {
     match sub {
         Sub::Create => &[
-            "project", "platform", "profile", "plan", "board", "epic", "turn", "size", GPU, CLASS,
-            MEMORY, DISK, FOR, LABEL, "ttl", SWITCH, WAIT, YES, FORCE, QUIET,
+            "project",
+            "platform",
+            "profile",
+            "plan",
+            "board",
+            "epic",
+            "turn",
+            "size",
+            GPU,
+            CLASS,
+            MEMORY,
+            DISK,
+            FAST_SCRATCH,
+            FOR,
+            LABEL,
+            "ttl",
+            SWITCH,
+            WAIT,
+            YES,
+            FORCE,
+            QUIET,
         ],
         Sub::Get => &[WAIT],
         Sub::Release => &[],
@@ -135,7 +156,7 @@ const SHORT: [(&str, &str); 3] = [("-y", YES), ("-f", FORCE), ("-q", QUIET)];
 
 /// Whether a flag of a subcommand is a switch, which takes no value.
 fn is_switch(name: &str) -> bool {
-    [SWITCH, WAIT, YES, FORCE, QUIET].contains(&name)
+    [SWITCH, WAIT, YES, FORCE, QUIET, FAST_SCRATCH].contains(&name)
 }
 
 /// The `field` of an error about the flag `name`: the name itself, and none for `--yes`, `--force` and
@@ -151,7 +172,7 @@ struct FlagArg {
     equals_value: Option<Vec<u32>>,
 }
 
-/// Reads an argument as a flag of the subcommand: `--` and the flag's name in ASCII letters, in any
+/// Reads an argument as a flag of the subcommand: `--` and the flag's name in ASCII letters and hyphens, in any
 /// case, then optionally `=` and a value, or for `create` one of [`SHORT`]'s, in any case, alone. Anything
 /// else is not a flag of it.
 fn as_flag(arg: &Arg<'_>, sub: Sub) -> Option<FlagArg> {
@@ -169,7 +190,7 @@ fn as_flag(arg: &Arg<'_>, sub: Sub) -> Option<FlagArg> {
     let eq = rest.iter().position(|&u| u == EQUALS);
     let lower: String = rest[..eq.unwrap_or(rest.len())]
         .iter()
-        .map(|&u| char::from_u32(u).filter(char::is_ascii_alphabetic))
+        .map(|&u| char::from_u32(u).filter(|c| c.is_ascii_alphabetic() || *c == '-'))
         .map(|letter| letter.map(|c| c.to_ascii_lowercase()))
         .collect::<Option<_>>()?;
     let name = flags_of(sub).iter().find(|&&f| f == lower)?;

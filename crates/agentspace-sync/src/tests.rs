@@ -4971,6 +4971,60 @@ mod host_deploy_and_provision {
             }
 
             #[test]
+            fn fast_scratch_creation_needs_the_twin_and_prefers_the_plain_ladder_too() {
+                let (w, key) = world("scratch-zone", HostState::Creating, None);
+                let twin = "m8id.4xlarge";
+                let answer = by_zone(&PLAIN, &both(&PLAIN, &[twin]), &[twin]);
+                let aws = GpuAws::new(vec![missing(), outputs()], answer);
+                gpu_stack(&w, &key, &aws, Some(twin)).unwrap();
+                assert_eq!(aws.calls()[1], format!("{PLAIN_CALL},{twin}"));
+                let deployed = aws.deploy_call();
+                assert!(deployed.contains(&format!(" | SubnetId={SUBNET_2B} | ")));
+                assert!(deployed.ends_with(" | InstanceType=m8id.4xlarge"));
+            }
+
+            #[test]
+            fn fast_scratch_unoffered_refuses_only_the_scratch_lease_before_deploy() {
+                for update in [false, true] {
+                    let (w, key) = if update {
+                        world("scratch-update", HostState::Ready, Some("m8a.4xlarge"))
+                    } else {
+                        world("scratch-create", HostState::Creating, None)
+                    };
+                    let plain = waits(1, "xl", None);
+                    let mut scratch = waits(2, "xl", None);
+                    scratch.fast_scratch = true;
+                    write_leases(
+                        &home(&w).join(".agentspace"),
+                        vec![plain.clone(), scratch.clone()],
+                    );
+                    let (stack, offers, why) = if update {
+                        (
+                            status("UPDATE_COMPLETE"),
+                            by_zone(&["m8id.4xlarge"], &PLAIN, &[]),
+                            "Its host is in zone 'us-east-2b', which does not offer the requested machine with fast scratch.",
+                        )
+                    } else {
+                        (
+                            missing(),
+                            by_zone(&PLAIN, &PLAIN, &PLAIN),
+                            "No zone of agentspace's current region offers the requested machine with fast scratch.",
+                        )
+                    };
+                    let aws = GpuAws::new(vec![stack], offers);
+                    let remote = FakeRemote::default();
+                    let failure = run(&w, &key, &aws, &remote);
+                    assert!(failure.message.contains("m8id.4xlarge"));
+                    assert_eq!(aws.names().len(), if update { 3 } else { 2 });
+                    assert!(remote.lines().is_empty() && w.pushed.borrow().is_empty());
+                    let message = format!(
+                        "No capacity for project 'example' at size 'xl' with fast scratch. {why}"
+                    );
+                    assert!(leases(&w) == [plain, refused(&scratch, &message)]);
+                }
+            }
+
+            #[test]
             fn a_new_plain_windows_host_asks_for_what_it_asked_before() {
                 for instance_type in [None, Some("m8a.4xlarge")] {
                     let (w, key) = world("gpu-plain-create", HostState::Creating, None);

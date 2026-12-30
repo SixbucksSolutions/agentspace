@@ -3,7 +3,7 @@
 #
 # Conformance check of O2 (D138; card #0314; story #0348, E1.2-T01-S03): `deploy -InstanceType <type>`
 # refuses a type whose family (the part before the dot) is not one of the latest-generation C, M or R
-# families of the command's platform in the lease's size map: c9g, m9g and r9g on linux/arm64, the
+# families (including their NVMe twins from D257 F3) of the command's platform in the lease's size map: c9g, m9g and r9g on linux/arm64, the
 # default, and c8a, m8a and r8a on linux/amd64 and windows/amd64. `-Platform` decides, so m9g.large is
 # refused on linux/amd64 and m8a.large on linux/arm64. T class is among the refused, and so is a previous
 # generation such as m8g, m7i or c6g. The refusal is a usage error that names the rule and the platform,
@@ -25,7 +25,7 @@
 #      rule, and none of the amd64 families; the
 #      fake aws recorded NO call, no ssh or scp started, hosts.json is byte for byte as it was, and no
 #      hosts\ or operator\ folder was made. The types: t3.micro, m8g.large (the previous generation of m9g),
-#      c6g.12xlarge, m7i.metal-24xl, m9gd.large (a family that only starts like a listed one) and a.b.
+#      c6g.12xlarge, m7i.metal-24xl, m9gdx.large (a family that only starts like a listed one) and a.b.
 #   1a. The platform decides: with -Platform linux/amd64 a Graviton type (m9g.large, c9g.large) and a T class
 #      one are refused, naming that platform and c8a, m8a and r8a and none of c9g, m9g and r9g; with
 #      -Platform windows/amd64 such a type is refused with that platform's message, byte for byte; m8a.large on linux/arm64, given or by default, is refused naming c9g, m9g and r9g;
@@ -84,13 +84,13 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
     $script:Before = Get-FileBytesOrNull $fx.HostsFile
   }
 
-  # windows/amd64's refusal, byte for byte (D206 G4b, G4c, G4d, G4f; D249 W1): the types are the map's sixteen.
-  function Get-WindowsRefusal([string]$Type) { "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.2xlarge, m8a.4xlarge, c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.2xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge or g6e.16xlarge, not '$Type'." }
+  # windows/amd64's refusal, byte for byte (D206 G4b, G4c, G4d, G4f; D249 W1): the types are the map's twenty-six.
+  function Get-WindowsRefusal([string]$Type) { "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.2xlarge, m8a.4xlarge, c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.2xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge, g6e.16xlarge, m8id.2xlarge, m8id.4xlarge, c8id.8xlarge, c8id.16xlarge, m8id.8xlarge, m8id.16xlarge, r8id.2xlarge, r8id.4xlarge, r8id.8xlarge or r8id.16xlarge, not '$Type'." }
 
   # The problems of a type refusal: one line, the rule named, nothing called, nothing written.
   function Get-RefusalProblems($Run, [string]$Type, [string]$Platform = 'linux/arm64') {
-    $mine = if ($Platform -ceq 'linux/arm64') { @('c9g', 'm9g', 'r9g') } else { @('c8a', 'm8a', 'r8a') }
-    $other = if ($Platform -ceq 'linux/arm64') { @('c8a', 'm8a', 'r8a') } else { @('c9g', 'm9g', 'r9g') }
+    $mine = if ($Platform -ceq 'linux/arm64') { @('c9g', 'm9g', 'r9g', 'c9gd', 'm9gd', 'r9gd') } else { @('c8a', 'm8a', 'r8a', 'c8id', 'm8id', 'r8id') }
+    $other = if ($Platform -ceq 'linux/arm64') { @('c8a', 'm8a', 'r8a', 'c8id', 'm8id', 'r8id') } else { @('c9g', 'm9g', 'r9g', 'c9gd', 'm9gd', 'r9gd') }
     $lines = @($Run.Stderr -split "`n" | Where-Object { $_ -ne '' })
     if ($lines.Count -ne 1) { "Stderr has $($lines.Count) lines, not the one usage message" }
     elseif ($lines[0] -cnotlike 'agentspace: *') { 'The message does not start with agentspace: ' }
@@ -109,7 +109,7 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
   }
 
   # ---- 1. Refused types ----
-  foreach ($type in @('t3.micro', 'm8g.large', 'c6g.12xlarge', 'm7i.metal-24xl', 'm9gd.large', 'a.b')) {
+  foreach ($type in @('t3.micro', 'm8g.large', 'c6g.12xlarge', 'm7i.metal-24xl', 'm9gdx.large', 'a.b')) {
     foreach ($case in @(
         @('with -Host <project>', @('deploy', '-Host', 'agentspace', '-InstanceType', $type)),
         @('with -InstanceType before -Host', @('deploy', '-InstanceType', $type, '-Host', 'agentspace'))
@@ -138,7 +138,7 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
     Check = { param($run, $started) Get-RefusalProblems $run 'm9g.large' 'linux/amd64' } } -Setup $baseSetup
 
   # ---- 1c, 1d. Types that are refused, with the message byte for byte (D206 G4b, G7) ----
-  $families = @{ 'linux/arm64' = 'c9g, m9g or r9g'; 'linux/amd64' = 'c8a, m8a or r8a' }
+  $families = @{ 'linux/arm64' = 'c9g, m9g, r9g, c9gd, m9gd or r9gd'; 'linux/amd64' = 'c8a, m8a, r8a, c8id, m8id or r8id' }
   $small = '(plants ct3-class-type-not-listed, gp29-gpu-types-not-named, wt2-deploy-windows-families, wt4-refusal-old-text, xt7-gpu-4xl-gets-8xlarge, rt1-win-2xl-plain-m8a, rt4-class-ladder-holds-plain)'
   $anyG = '(plants ct3-class-type-not-listed, gp29-gpu-types-not-named, gp30-any-g6-type-taken, wt4-refusal-old-text, xt7-gpu-4xl-gets-8xlarge, rt1-win-2xl-plain-m8a, rt4-class-ladder-holds-plain)'
   $other = '(plants ct3-class-type-not-listed, gp29-gpu-types-not-named, wt4-refusal-old-text, xt7-gpu-4xl-gets-8xlarge, rt1-win-2xl-plain-m8a, rt4-class-ladder-holds-plain)'

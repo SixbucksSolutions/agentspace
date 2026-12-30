@@ -89,7 +89,7 @@ pub(crate) struct Inputs<'a> {
     pub(crate) now: i64,
 }
 
-/// Whether the EC2 driver's map holds `instance_type` for `platform`, a GPU type and a class's on
+/// Whether the EC2 driver's map holds `instance_type` for `platform`, including its NVMe twins, a GPU type and a class's on
 /// `windows/amd64` (D206 G4, G4c) and a Linux platform's M and R types (D217 M2) included.
 fn is_mapped(platform: &str, instance_type: &str) -> bool {
     agentspace_driver_ec2::is_mapped_on(platform, instance_type)
@@ -386,6 +386,8 @@ mod tests {
             ("c9g.xlarge", "m9g.xlarge"),
             ("m9g.xlarge", "c9g.xlarge"),
             ("c9g.large", "r9g.8xlarge"),
+            ("c9g.xlarge", "c9gd.xlarge"),
+            ("c9gd.xlarge", "c9g.xlarge"),
         ] {
             let mut h = record();
             h.instance_type = Some(have.to_string());

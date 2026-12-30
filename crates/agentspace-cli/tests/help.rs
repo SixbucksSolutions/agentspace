@@ -336,7 +336,7 @@ const CREATE_HELP_PARTS: [&[&str]; 8] = [
         "Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]",
         "                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]",
         "                               [--gpu <model> | --class <class>] [--turn <name>]",
-        "                               [--memory <GiB>] [--disk <name>:<GiB>]...",
+        "                               [--memory <GiB>] [--disk <name>:<GiB>]... [--fast-scratch]",
         "                               [--for <project>] [--label <text>]",
         "                               [--ttl <duration>] [--resident] [--wait]",
         "                               [--yes | --force] [--quiet]",
@@ -388,6 +388,9 @@ const CREATE_HELP_PARTS: [&[&str]; 8] = [
         "                        ready only once each disk is on its host, at /data/<name> on",
         "                        Linux. A disk stays when the lease ends, for the next one that",
         "                        names it.",
+        "  --fast-scratch        A fast scratch disk at /data/fast-scratch on Linux or S: on",
+        "                        Windows. It is empty at every start of the host. Keep only",
+        "                        files you can make again there. Its size depends on the host.",
         // The `--plan` row of the architect's ruling R7 (D131's floor of `m` for 3 or more agents).
         "  --plan <file>         Size the lease for a plan: a JSON file of turns, stories and",
         "                        subagents. Picks the smallest size that holds its busiest turn,",

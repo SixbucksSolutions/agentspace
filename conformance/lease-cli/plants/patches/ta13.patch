@@ -1,10 +1,9 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index dae717d5..7a3ade70 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -227,7 +227,7 @@ impl Heard {
+@@ -230,7 +230,7 @@
      /// comes MUST say who starts it** (D252 A5).
-     fn line(&self, sub: Sub) -> Option<String> {
+     fn line(&self, sub: Sub, can_drop_scratch: bool) -> Option<String> {
          const AGAIN: &str =
 -            "The lease stays pending, and agentspace tries again by itself once that is put right.";
 +            "The lease stays pending; ask again once that is put right.";

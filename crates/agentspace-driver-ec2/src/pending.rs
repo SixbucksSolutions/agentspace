@@ -57,12 +57,13 @@ use agentspace_state::{Reason, Record, Ssh, StoreError, format_time, now};
 use crate::host::{holds_host, no_capacity_held, registry_why};
 use crate::ops::{self, HostLines};
 use crate::sizes::{
-    asks_past_its_own_memory, gpu_of_type, is_mapped_on, is_runs, lease_type_on, meets_lease_on,
-    size_of_type,
+    asks_past_its_own_memory, gpu_of_type, has_fast_scratch_on, is_mapped_on, is_runs,
+    lease_type_on, meets_lease_on, size_of_type,
 };
 use crate::text::{
     failure, no_capacity_gpu_host_zone, no_capacity_gpu_no_zone, no_capacity_no_place,
-    no_capacity_no_place_for_memory, no_capacity_without_gpu, with_leftovers,
+    no_capacity_no_place_for_memory, no_capacity_scratch_zone, no_capacity_without_gpu,
+    with_leftovers,
 };
 use crate::{DiskLease, PendingFailure, PendingPlaced, Unplaced};
 
@@ -400,9 +401,9 @@ fn place_those(
 ///   leaves it `pending`, named as a failure, and stops no other.
 /// - **A lease whose type is offered, or that has no type on the platform, is left as it is**,
 ///   and so is every other record. It reads no host record, starts nothing and calls no backend.
-/// - **A lease that asks for a GPU is left as it is** (D206 G6): a run that calls this decided a type
-///   with no GPU, so the GPU lease came after its decision and its own type was never asked for. The
-///   run asks for every type with no GPU whatever it decided, so a class lease, or one that asks for
+/// - **A lease that asks for a GPU or fast scratch stays pending** (D206 G6, D257 F4). This run
+///   decided an ordinary type before that lease arrived and never asked for its type. The
+///   run asks for every ordinary type, so a class lease, or one that asks for
 ///   memory, that came after is judged.
 ///
 /// The result names each lease it answered or could not answer, in the order it judged them. The
@@ -415,6 +416,7 @@ pub fn refuse_unoffered(
     let platform = key.platform.as_str();
     let unoffered = |r: &Record| {
         r.gpu.is_none()
+            && !r.fast_scratch
             && lease_type_on(platform, r.into()).is_some_and(|t| !offered.iter().any(|o| o == t))
     };
     refuse_each(ctx, key, &unoffered, &|r| match r
@@ -434,7 +436,8 @@ pub fn refuse_unoffered(
 /// that type, since it, and not the lease's own, is what was asked for.
 ///
 /// A plain lease stays `pending`, and so does one of the other model, and the next run judges those.
-/// So does a lease no run could place. A type with no GPU refuses nothing. Each lease is answered as
+/// So does a lease no run could place. For a non-GPU NVMe target the same rule applies to
+/// non-GPU leases that ask for fast scratch (D257 F4). Each lease is answered as
 /// [`refuse_unoffered`] answers one, and the call fails as a whole as it does.
 pub fn refuse_gpu_unoffered(
     ctx: &Context,
@@ -443,6 +446,16 @@ pub fn refuse_gpu_unoffered(
     host_zone: Option<&str>,
 ) -> Result<Vec<Unplaced>, Failure> {
     let platform = key.platform.as_str();
+    if gpu_of_type(platform, instance_type).is_none()
+        && has_fast_scratch_on(platform, instance_type)
+    {
+        let asks = |r: &Record| {
+            r.fast_scratch && r.gpu.is_none() && lease_type_on(platform, r.into()).is_some()
+        };
+        return refuse_each(ctx, key, &asks, &|r| {
+            no_capacity_scratch_zone(&r.project, &r.size, host_zone)
+        });
+    }
     let (Some(gpu), Some(asked)) = (
         gpu_of_type(platform, instance_type),
         size_of_type(platform, instance_type),
@@ -2005,6 +2018,45 @@ mod tests {
             );
         }
         assert_eq!(fs::read(&path).unwrap(), written);
+    }
+
+    #[test]
+    fn a_zone_that_lacks_a_twin_refuses_only_the_leases_that_need_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let key = HostKey::new("other", WIN);
+        let fast = |lease: String| {
+            lease.replace(r#""ttl_seconds""#, r#""fast_scratch":true,"ttl_seconds""#)
+        };
+        let seed = [
+            waits(A, "xl", None),
+            fast(waits(B, "xl", None)),
+            fast(waits(E, "xl", Some("l4"))),
+        ];
+        for (zone, why) in [
+            (
+                None,
+                "No zone of agentspace's current region offers the requested machine with fast scratch.",
+            ),
+            (
+                Some("us-east-2a"),
+                "Its host is in zone 'us-east-2a', which does not offer the requested machine with fast scratch.",
+            ),
+        ] {
+            let path = write_state(&c, &seed);
+            let before = records(&path);
+            // A run that looked for ordinary types only knows nothing about the other two.
+            assert!(
+                refuse_unoffered(&c, &key, &["m8a.4xlarge".to_string()])
+                    .unwrap()
+                    .is_empty()
+            );
+            let done = refuse_gpu_unoffered(&c, &key, "m8id.4xlarge", zone).unwrap();
+            assert!(matches!(done.as_slice(), [Unplaced::Refused { lease_id }] if lease_id == B));
+            let message =
+                format!("No capacity for project 'other' at size 'xl' with fast scratch. {why}");
+            assert!(records(&path) == answered_with(&before, &[(B, &message)]));
+        }
     }
 
     /// The architect's P3 case, through two decisions: a plain `2xl` beside an `l4` `xl` asks for

@@ -128,6 +128,9 @@ same way, `class` ([What a class lease adds](#what-a-class-lease-adds)).
 member in the same way, `label` ([What a label adds](#what-a-label-adds)). **From v1.20 (D248, #0664) one created with
 `create --for` keeps `for`** ([What `for` adds](#what-for-adds)).
 
+**A lease with fast scratch (v1.22, D257, #0710).** Only a lease created with `--fast-scratch` keeps
+[`fast_scratch`](#what-fast-scratch-adds), including one that could not be placed.
+
 **A lease with memory or disks (v1.16, D217, D219, #0606).** A lease created with `create --memory`, `create --disk` or,
 from #0608, a plan keeps one or two more members in the same way, `memory_gib` and `disks`
 ([What a lease's memory and disks add](#what-a-leases-memory-and-disks-add)).
@@ -796,6 +799,7 @@ differences:
   ([lease-api.md](lease-api.md#fields)), `c`, `m` or `r`, on the record of every lease created with
   `create --class`, in every state, and on no other (D206 G4c). Its rules are in
   [What a class lease adds](#what-a-class-lease-adds).
+- **`fast_scratch`** is [what fast scratch adds](#what-fast-scratch-adds), from v1.22.
 - **`memory_gib`** and **`disks`**, from v1.16, are the lease document's members of those names
   ([lease-api.md](lease-api.md#fields)), on the record of every lease created with `create --memory` or `create --disk`,
   in every state, and `memory_gib` on that of a lease created with a plan too, but one that is `plan_too_large`, and on no
@@ -854,7 +858,7 @@ pin P7). **Nor is `touched_at`, from v1.05**: any record MAY carry it, in every 
 ([What a recorded touch adds](#what-a-recorded-touch-adds)). **Nor is `gpu`, from v1.15**: a GPU lease's
 record carries it in every state ([What a GPU lease adds](#what-a-gpu-lease-adds)), **nor is `class`**, a class
 lease's ([What a class lease adds](#what-a-class-lease-adds)), **nor is `label`**, on a record of any kind
-([What a label adds](#what-a-label-adds)), **nor is `for`, from v1.20** ([What `for` adds](#what-for-adds)), **nor are `memory_gib` and `disks`, from v1.16**, on a record of any kind
+([What a label adds](#what-a-label-adds)), **nor is `for`, from v1.20** ([What `for` adds](#what-for-adds)), **nor is `fast_scratch`, from v1.22**, **nor are `memory_gib` and `disks`, from v1.16**, on a record of any kind
 ([What a lease's memory and disks add](#what-a-leases-memory-and-disks-add)). **An `unsatisfiable` record whose
 `reasons` hold `plan_too_large` has rules of its own**
 ([What a plan lease adds](#what-a-plan-lease-adds)).
@@ -885,7 +889,7 @@ point (2026-11-18):
 **How each command changes it:**
 - **`create`** appends one record. It writes `id`, `project`, `state`, `platform`, `profile`,
   `size`, then, from v0.10, `sized_for` for a lease created with a plan, then, from v1.2,
-  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then, from v1.16, `memory_gib` for a lease created with `--memory` or with a plan that a size holds, and `disks` for one created with `--disk`, then, from v1.20, `for` for a lease created with `--for`, then, from v1.15, `label` for a lease created with `--label`, then
+  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then, from v1.16, `memory_gib` for a lease created with `--memory` or with a plan that a size holds, and `disks` for one created with `--disk`, then `fast_scratch` for one created with `--fast-scratch`, then, from v1.20, `for` for a lease created with `--for`, then, from v1.15, `label` for a lease created with `--label`, then
   `ttl_seconds` and
   `created_at`, then `expires_at` and `ssh` for a `ready` lease or `reasons` for an `unsatisfiable`
   one, then `driver`, then, from v0.10, `plan` for a lease created with a plan
@@ -916,7 +920,7 @@ point (2026-11-18):
   v0.10, `sized_for` and `plan` (architect, 2026-11-24, for v0.10-T01, pin P17), from v0.11
   `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident`
   (architect, 2026-12-05, for v1.2-T04, pin P7), from v1.05 `touched_at` (D156 T10), and from v1.15
-  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), from v1.16 `memory_gib` and `disks` (D217), and from v1.20 `for` (D248).
+  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), from v1.16 `memory_gib` and `disks` (D217), from v1.22 `fast_scratch` (D257) and from v1.20 `for` (D248).
   **A record
   that is not `pending` when the run re-reads the file for it under the lock is skipped, and never
   changed by the run**, so a lease released meanwhile is never placed. Which leases it places, and in what steps, is
@@ -929,7 +933,7 @@ point (2026-11-18):
   `unsatisfiable` and adds `reasons`, in one write, and keeps every other member as it was, `driver`
   included, from v0.10 `sized_for` and `plan` (pin P17), from v0.11 `plan_source` (architect,
   2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7), and
-  from v1.15 `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), from v1.16 `memory_gib` and `disks` (D217), and from v1.20 `for` (D248); it adds no
+  from v1.15 `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), from v1.16 `memory_gib` and `disks` (D217), from v1.22 `fast_scratch` (D257) and from v1.20 `for` (D248); it adds no
   `expires_at` and no `ssh`. A record that is not `pending` at that re-read is
   skipped, as above. Which leases it answers so, and the reason's message, are
   [driver.md](driver.md#place_pending)'s; the files it removes for such a lease are its own
@@ -941,7 +945,7 @@ point (2026-11-18):
   TTL used, and from v1.05 `touched_at` to the time it runs (D156 T10), and changes nothing else,
   `sized_for` and `plan` included (pin P17), from v0.11 `plan_source` (architect, 2026-11-25, for
   v0.11-T01, pin P7), from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7), and from v1.15
-  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), from v1.16 `memory_gib` and `disks` (D217), and from v1.20 `for` (D248).
+  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9), from v1.16 `memory_gib` and `disks` (D217), from v1.22 `fast_scratch` (D257) and from v1.20 `for` (D248).
   Without `--ttl` the TTL used is the record's own `ttl_seconds`, a resident lease's included.
 - **`lease touch`**, from v1.05, sets `touched_at` to the time it runs, on a `ready` record that
   has not expired or a `pending` one, and changes nothing else (D153 F11, D156 T10). On any other
@@ -955,7 +959,7 @@ point (2026-11-18):
   were** (pin P17), **from v0.11 `plan_source`** (architect, 2026-11-25, for v0.11-T01, pin
   P7), **from v1.2 `resident`** (architect, 2026-12-05, for v1.2-T04, pin P7), **from v1.05
 `touched_at`** (D156 T10), **from v1.15 `gpu`** (D206 G2), **`class`** (D206 G4c) **and `label`** (D210 Y9), **from v1.16
-`memory_gib` and `disks`** (D217), **and from v1.20 `for`** (D248).
+`memory_gib` and `disks`** (D217), **from v1.22 `fast_scratch`** (D257) **and from v1.20 `for`** (D248).
 - **`get` and `list` MUST NOT write it, and the keeper, the ProxyCommand and the guard MUST NOT
   write it either** (the guard's: D56). `get`'s `check_pending` MAY start a provisioning run, which writes it later in a
   process of its own ([driver.md](driver.md#check_pending)); `get` itself never does (card #0143,
@@ -1337,7 +1341,7 @@ wrote, byte for byte.
   digits, `.`, `_` and `-` that starts with a letter, which is a word's rule too. `null` and any other value make the file not valid ([The lease state file](#the-lease-state-file)). **A reader MUST read a
   missing member as no label given.**
 - **It stands right before `ttl_seconds`**, after `size` and after `sized_for`, `resident`, `gpu` or `class`, from
-  v1.16 `memory_gib` and `disks`, and from v1.20 `for`, when the record has one. This fixes a record's bytes; a reader MUST NOT depend on member order.
+  v1.16 `memory_gib` and `disks`, from v1.22 `fast_scratch` and from v1.20 `for`, when the record has one. This fixes a record's bytes; a reader MUST NOT depend on member order.
 - **A record of any kind MAY hold it**, beside every other member.
 - **Only `create` writes it, once, in the record it appends**, and every other command keeps it as it does
   `gpu`. A run that places the lease or answers it `unsatisfiable` keeps it too, and none adds it.
@@ -1408,7 +1412,7 @@ wrote, byte for byte.
 
 **Both members:**
 - **They stand after `size`** and after `sized_for`, `resident`, `gpu` or `class` when the record has one,
-  `memory_gib` and then `disks`, before `for`, `label` and `ttl_seconds`. This fixes a record's bytes; a reader MUST NOT
+  `memory_gib` and then `disks`, before `fast_scratch`, `for`, `label` and `ttl_seconds`. This fixes a record's bytes; a reader MUST NOT
   depend on member order.
 - **A record of any kind and in any state MAY hold them**, a plan lease's and a resident lease's among them, save
   `memory_gib` beside `class`. A `plan_too_large` record keeps what was asked.
@@ -1423,6 +1427,20 @@ program MUST be running on a build that knows them before the first lease with e
 included, since it is recorded too, and a build that does not know them MUST NOT be installed again while any record
 holds one** ([operator.md, A lease state file that holds a GPU
 lease](operator.md#a-lease-state-file-that-holds-a-gpu-lease)).
+
+### What fast scratch adds
+
+**From v1.22 a lease made with `--fast-scratch` MUST keep `"fast_scratch":true` in every state** (D257 F2,
+D258 P4, #0710). The writer puts it after `disks` and before `for`, in the record and in every lease document.
+Without the flag it MUST omit the member, even on a host that has local NVMe. A reader MUST reject any other
+value, including `false` or `null`. A record without the member keeps its meaning and its bytes.
+
+The file stays at version `0` and the lease contract at v3. A program built before #0710 rejects a file that
+holds the new member. **The keeper MUST run the new build before the first such request, and an older build
+MUST NOT be installed while any such record remains**, including a released or unsatisfiable one (D206 G2).
+The run's extra entry for `fast-scratch` at 0 GiB is internal to [placement](driver.md#place_pending).
+It MUST NOT go in the record's `disks` or count against the four data disks. An older data disk of that name
+keeps its meaning on read.
 
 ## Live leases and the lease horizon
 
@@ -1601,7 +1619,7 @@ schema disagree, both are wrong and MUST be fixed together.
 | `instance_type` | No | The instance type of the host's stack, its `InstanceType` parameter as `cloudformation describe-stacks` read it back after the last `deploy` that recorded it (D67, D71): `^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$(?!\n)`, at most 64 characters, the form operator.md gives `-InstanceType`'s value ([operator.md, Command line](operator.md#command-line); architect, 2026-11-23, for v0.09-T01, pin P14). Absent until a `deploy` of v0.09 or later has recorded it, and while a provisioning run's deploy step, or a `deploy` that changes it, is under way ([The instance type](#the-instance-type)) |
 | `last_attempt_at` | No | The start time of the host's last provisioning run, UTC, in the contract's form `YYYY-MM-DDTHH:MM:SSZ` ([lease-api.md](lease-api.md#times)). Absent while no run has been started |
 | `last_success_at` | No | From v0.10: the time the host's last provisioning run that succeeded ended, UTC, in the same form as `last_attempt_at` (D77). Written only by that run, at its end, and removed by every write that sets `last_attempt_at` (architect, 2026-11-24, for v0.10-T01, pins P22 to P24). Absent while no run has succeeded since the last start ([The last success](#the-last-success)) |
-| `full_run_at` | No | From v1.06: the end of the host's last full provisioning run that succeeded by D77 and whose set-up logged `setup done`, UTC, in `last_attempt_at`'s form, the same string that run wrote as `last_success_at` (D162 Q2). From v1.16 also the end of one that failed by a lease's disk alone, which writes no `last_success_at` (#0609). Every writer writes and removes it with `fingerprint`, in one write; a reader that finds one without the other makes no quick start from it. A quick start keeps it, so a later `last_success_at` may follow it, and from v1.19 a run that only changes the host's size puts back the same string (D244 B4). From v1.15 the EC2 driver's place reads whether it is there, for a lease that asks for a GPU alone (D206 N3; [driver.md, On a `ready` host](driver.md#on-a-ready-host), row 7) |
+| `full_run_at` | No | From v1.06: the end of the host's last full provisioning run that succeeded by D77 and whose set-up logged `setup done`, UTC, in `last_attempt_at`'s form, the same string that run wrote as `last_success_at` (D162 Q2). From v1.16 also the end of one that failed by a lease's disk alone, which writes no `last_success_at` (#0609). Every writer writes and removes it with `fingerprint`, in one write; a reader that finds one without the other makes no quick start from it. A quick start keeps it except for the missing scratch command described below, so a later `last_success_at` may follow it, and from v1.19 a run that only changes the host's size puts back the same string (D244 B4). From v1.15 the EC2 driver's place reads whether it is there, for a lease that asks for a GPU alone (D206 N3; [driver.md, On a `ready` host](driver.md#on-a-ready-host), row 7) |
 | `fingerprint` | No | From v1.06: what that full run sent the host, an object of exactly these five strings, in this order (D162 Q2, Q3): `system`, the SHA-256 of the platform's host files sorted by name, `^[0-9a-f]{64}$(?!\n)`; `ca`, the CA's fingerprint as `sync`'s CA check gives it, `^SHA256:[A-Za-z0-9+/]{43}$(?!\n)`; `claude_md`, the SHA-256 of the laptop's `CLAUDE.md`, or `absent` when it has none, `^([0-9a-f]{64}\|absent)$(?!\n)`; `localswim`, the localswim checkout's commit, one space and `go version`'s output, or `absent` when `sync` skips the localswim CLI, `^(absent\|[0-9a-f]{40} go[^\r\n]+)$(?!\n)`; `operator`, the SHA-256 of the running operator's own executable, `^[0-9a-f]{64}$(?!\n)`. A run on a host whose record was `ready` makes a quick start, or from v1.19 changes the host's size and nothing else, only while all five equal what a full run would send now ([operator.md, provision](operator.md#provision)) |
 
 `(?!\n)` after `$` means the value MUST NOT end in a line feed, which a bare `$` would allow; each
@@ -1765,8 +1783,13 @@ program built before v0.10 refuses a file that holds `last_success_at` as not va
 and so never drops it, and a program built against this page MUST read it and write it back
 unchanged.
 
+**From v1.22 a quick run that cannot find the scratch command or gets its usage exit 2 MUST clear
+`full_run_at` and `fingerprint` together**, unless the preceding run note already names `fast-scratch` (#0713).
+This clears no `instance_type`. A full run records its fingerprint as for any disk failure, even if the command
+is still missing.
+
 **Every writer keeps `full_run_at` and `fingerprint` exactly as it read them, but for these**: a
-full run's step 4.2, its write at its end, a person's `deploy`, and from v1.19 a run that only changes the
+quick run as just described, a full run's step 4.2, its write at its end, a person's `deploy`, and from v1.19 a run that only changes the
 host's size, each as the item above says (D162 Q2, D244 B4). A run's record of its own start, the driver's, a quick start's records of `ready` and of
 its success, an operator command that caches an instance ID, and the ProxyCommand keep both. **A
 program that cannot keep them, because it does not know them, MUST NOT write the file**: a program

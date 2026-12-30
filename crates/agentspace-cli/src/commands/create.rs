@@ -53,6 +53,8 @@ struct Request {
     /// The disks each `--disk` asked for, in line order, at most 4 and each name once, by a name and a
     /// size alone (lease-api.md, `create`; D219 N1, D230 X2). They go with every other flag.
     disks: Vec<Disk>,
+    /// Whether the host MUST have its own fast scratch disk, beside any data disks (D257 F2).
+    fast_scratch: bool,
     /// The project `--for` says the lease's host is for, normalized, or `None` without it (lease-api.md,
     /// `create`; D248). It goes with every other flag, is not looked up, and no driver is told it.
     for_project: Option<String>,
@@ -275,6 +277,7 @@ fn request(
         class,
         memory_gib,
         disks,
+        fast_scratch: flag(cmd, agentspace_values::FAST_SCRATCH).is_some(),
         for_project,
         label,
         ttl_seconds,
@@ -391,7 +394,7 @@ fn record_of(
         // and a resident one included (docs/state.md, What a lease's memory and disks add; D217 M4).
         memory_gib: req.memory_gib,
         disks: req.disks.clone(),
-        fast_scratch: false,
+        fast_scratch: req.fast_scratch,
         // The same for whom the host is for, and what it is for (docs/state.md, What `for` adds, D248,
         // and What a label adds, D210 Y9).
         for_project: req.for_project.clone(),
@@ -448,6 +451,7 @@ fn reading(req: &Request) -> String {
         gpu: req.gpu.as_deref(),
         class: req.class.as_deref(),
         memory_gib: req.memory_gib,
+        fast_scratch: req.fast_scratch,
     };
     let (vcpus, memory) = match read_as(&req.platform, asks) {
         Some((vcpus, gib)) => (vcpus.to_string(), format!("{gib} GiB")),
@@ -455,8 +459,13 @@ fn reading(req: &Request) -> String {
     };
     let (os, arch) = req.platform.split_once('/').unwrap_or((&req.platform, ""));
     let gpu = req.gpu.as_deref().unwrap_or("none");
+    let scratch = match (req.fast_scratch, os) {
+        (false, _) => "",
+        (true, "windows") => " Fast scratch at S: is empty at every start of the host.",
+        (true, _) => " Fast scratch at /data/fast-scratch is empty at every start of the host.",
+    };
     format!(
-        "That request is parsed as CPU: {vcpus}, mem: {memory}, OS: {os}, arch: {arch}, GPU: {gpu}."
+        "That request is parsed as CPU: {vcpus}, mem: {memory}, OS: {os}, arch: {arch}, GPU: {gpu}.{scratch}"
     )
 }
 
@@ -647,7 +656,7 @@ fn create_once(
                     class: req.class.as_deref(),
                     memory_gib: req.memory_gib,
                     disks: &disks,
-                    fast_scratch: false,
+                    fast_scratch: req.fast_scratch,
                 },
             )
             .map_err(|f| driver_failure(Sub::Create, &f))?,

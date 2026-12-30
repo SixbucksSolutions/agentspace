@@ -9,6 +9,9 @@ use std::fmt;
 /// The platform whose disks have letters.
 const WINDOWS_AMD64: &str = "windows/amd64";
 
+/// Reserved for the host's own disk, requested with `--fast-scratch` (D257 F2).
+pub const FAST_SCRATCH: &str = "fast-scratch";
+
 /// The smallest disk, which is agentspace's own limit (D234 P6).
 pub const DISK_MIN_GIB: i32 = 32;
 
@@ -42,6 +45,8 @@ pub enum DiskNameError {
     Form,
     /// Every word of it is one that says nothing.
     SaysNothing,
+    /// The host's own disk already has that name.
+    Reserved,
 }
 
 impl fmt::Display for DiskNameError {
@@ -50,6 +55,7 @@ impl fmt::Display for DiskNameError {
             DiskNameError::Form => {
                 "MUST be 3 to 40 lower-case letters, digits and single hyphens, of two words or more"
             }
+            DiskNameError::Reserved => "is reserved for --fast-scratch",
             DiskNameError::SaysNothing => {
                 "says nothing of what is on the disk, as a number, a single letter or a word such as data, disk or new does not"
             }
@@ -81,6 +87,9 @@ pub fn is_disk_name_form(v: &str) -> bool {
 pub fn disk_name(v: &str) -> Result<String, DiskNameError> {
     if !is_disk_name_form(v) {
         return Err(DiskNameError::Form);
+    }
+    if v == FAST_SCRATCH {
+        return Err(DiskNameError::Reserved);
     }
     let empty = |word: &str| {
         word.len() == 1 || word.bytes().all(|b| b.is_ascii_digit()) || EMPTY_WORDS.contains(&word)
