@@ -272,8 +272,7 @@ S
     pwsh -NoProfile -File "$ps1" -HostStack agentspace-host-made -Region us-east-2 "$@" >"$FAKE_AWS/said" 2>&1 </dev/null
   }
   export FAKE_ANSWER=$work/answer
-  # shellcheck disable=SC2028  # JSON has its \n as two characters.
-  echo '{"Status":"Success","StandardOutputContent":"root-sample: sampling\n"}' >"$FAKE_ANSWER"
+  printf '%s\n' '{"Status":"Success","StandardOutputContent":"root-sample: sampling\n"}' >"$FAKE_ANSWER"
   FAKE_NONE=2 FAKE_UNREACHABLE=2 laptop a -Step start
   check "start waits until the host can be reached" 0 $?
   check "it says that the host is sampling" 1 "$(tail -1 "$work/a/said" | grep -c 'root-sample: sampling')"
@@ -296,16 +295,14 @@ S
   check "with the error's code" 1 "$(grep -c 'send-command failed: AccessDeniedException' "$work/d/said")"
   laptop e -Step report -Out "$work/none/other"
   check "a folder that is not there is refused before AWS is asked" "1 no" "$? $([ -e "$work/e/describe" ] && echo yes || echo no)"
-  # shellcheck disable=SC2028  # JSON has its \n as two characters.
-  echo '{"Status":"Success","StandardOutputContent":"root-sample: sampling\n"}' >"$FAKE_ANSWER"
+  printf '%s\n' '{"Status":"Success","StandardOutputContent":"root-sample: sampling\n"}' >"$FAKE_ANSWER"
   FAKE_BLIP=2 laptop f -Step start
   check "start goes on after AWS fails to answer" 0 $?
   FAKE_THROTTLED=2 laptop g -Step start
   check "start goes on after AWS refuses a send" 0 $?
   check "and says the code once" 1 "$(grep -c ThrottlingException "$work/g/said")"
   export FAKE_FAILURE=$work/failure
-  # shellcheck disable=SC2028  # JSON has its \n as two characters.
-  failed() { echo "{\"Status\":\"Failed\",\"StatusDetails\":\"Failed\",\"StandardErrorContent\":\"root-sample: $1\\n\"}" >"$FAKE_FAILURE"; }
+  failed() { printf '%s\n' "{\"Status\":\"Failed\",\"StatusDetails\":\"Failed\",\"StandardErrorContent\":\"root-sample: $1\\n\"}" >"$FAKE_FAILURE"; }
   failed 'systemctl daemon-reload failed'
   FAKE_FAILED=1 laptop h -Step start
   check "start goes on after the host's own failure" "0 2" "$? $(cat "$work/h/send")"

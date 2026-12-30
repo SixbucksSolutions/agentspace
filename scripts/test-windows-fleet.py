@@ -262,6 +262,7 @@ def fake_host(project, seen):
                                                               "failed": 0, "ignored": 1, "result": True}])
             if entry["kind"] == "tree":
                 own = settings.get("own_hashes") and project
+                result["cleared"] = settings.get("cleared") or []
                 result.update(passed=0, summary=False, hashes={
                     "agentspace.exe": hashlib.sha256(b"agentspace").hexdigest().upper(),
                     "agentspace-keeper.exe": hashlib.sha256((own or "keeper").encode()).hexdigest().upper()})
@@ -2045,6 +2046,60 @@ class Host(Lab):
             archive(**{bad: "x"})
             self.assertEqual(tree("a1b2c3d4-bad")[0], 2, bad)
 
+    def make_room(self, free, folders, name="a1b2c3d4", held=""):
+        """Runs `tree` for a tree that cannot be fetched, on a disk where each build folder takes 10 GB and `free` GB are
+        left. `folders` gives each one's age in hours, and `held` one that a program has open. What it said, and what is
+        left."""
+        for folder, hours in folders.items():
+            path = self.write("root/%s/file" % folder, "built")
+            then = time.time() - hours * 3600
+            os.utime(os.path.dirname(path), (then, then))
+        self.program("fake/pwsh", "#!/bin/sh\nexit 1\n")
+        count = "sum(n.startswith(('target-', 'clearing-')) for n in os.listdir(%r))" % self.root
+        there = len(folders) + (0 if "target-" + name in folders else 1)
+        wrapper = (
+            "import os, runpy, shutil, sys, types\n"
+            "shutil.disk_usage = lambda _: types.SimpleNamespace(free=(%d + 10 * (%d - %s)) * 2**30)\n"
+            "rename = os.rename\n"
+            "def refuse(a, b, **more):\n"
+            "    if %r and str(a).endswith(%r):\n        raise PermissionError('held')\n"
+            "    return rename(a, b, **more)\n"
+            "os.rename = refuse\n"
+            "sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')\n"
+        ) % (free, there, count, held, held)
+        code, said = self.run_program(
+            [PYTHON, "-I", "-c", wrapper, *self.host_argv("tree", "--name", name, "--sha", name + "0" * 32)[2:]],
+            env=self.env(PATH=self.path("fake") + ":/usr/bin:/bin"),
+        )
+        left = sorted(n for n in os.listdir(self.root) if n.startswith(("target-", "clearing-")))
+        for folder in left:
+            shutil.rmtree(os.path.join(self.root, folder))
+        return code, said, left
+
+    def test_tree_clears_the_oldest_builds_until_there_is_room_and_none_that_a_run_uses(self):
+        self.entry({"name": "a", "kind": "crates", "tree": "queued"})
+        self.entry({"name": "b", "kind": "crates", "tree": "running-p"}, "run")
+        self.write("root/q/broken.json", "{")
+        ages = {"target-queued": 9, "target-running-p": 8, "target-old": 7, "target-older": 9, "target-new": 0.5}
+        # None of the ones that are left MAY go, though there is still no room.
+        code, said, left = self.make_room(20, ages)
+        self.assertEqual(code, 1, said)
+        self.assertEqual(left, ["target-a1b2c3d4", "target-new", "target-queued", "target-running-p"])
+        first, second = said.index("Cleared target-older, 10 GB. C: has 30 GB free"), said.index("Cleared target-old, ")
+        self.assertLess(first, second)
+        # It ends as soon as there is room, and clears nothing when there is.
+        self.assertEqual(self.make_room(50, ages)[2].count("target-old"), 1)
+        self.assertNotIn("Cleared", self.make_room(60, ages)[1])
+        # The tree's own folder stays, however old it is, and so does one that Windows does not let go.
+        code, said, left = self.make_room(20, {"target-a1b2c3d4": 99, "target-old": 7, "target-held": 8}, held="held")
+        self.assertEqual(left, ["target-a1b2c3d4", "target-held"], said)
+        self.assertIn("target-held could not be cleared: PermissionError", said)
+        # What a run left that was cut off goes first.
+        self.assertEqual(self.make_room(70, {"clearing-old": 0})[2], ["target-a1b2c3d4"])
+        code, said, left = self.make_room(5, {"target-new": 0})
+        self.assertEqual((code, left), (2, ["target-a1b2c3d4", "target-new"]))
+        self.assertIn("C: has only 5 GB free, and no old build is left to clear", said)
+
 
 ENVS_TEST = r"""
 #[test]
@@ -2496,6 +2551,14 @@ class Check(Repo):
         for file in BAD_FILES[:2]:
             self.assertIn(file, section(report, "No result:"))
         self.assertIn("**Verdict: NOT CLEAN: 2 of 3 pieces.**", report)
+
+    def test_check_says_what_a_host_cleared(self):
+        self.up()
+        self.configure(cleared=["Cleared target-0a1b2c3d, 9 GB. C: has 62 GB free"])
+        code, said = self.check([PLAIN_FILES[0]])
+        self.assertEqual(code, 0, said)
+        for host in (11, 12):
+            self.assertIn("%d: Cleared target-0a1b2c3d, 9 GB. C: has 62 GB free\n" % host, said)
 
     def test_check_no_wait_then_wait_and_hosts_that_built_differently(self):
         self.up()

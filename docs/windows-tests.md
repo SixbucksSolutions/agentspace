@@ -46,7 +46,9 @@ count for it. A head pushed after the comment needs a new run
    uv run scripts/live/windows-fleet-run.py check 32-34 --at <sha> --tag <tag> --list whole
    ```
    It builds the head on each host from GitHub's archive of that commit, spreads the list, waits and
-   reports. `--wake` wakes the hosts first. If it ends with exit 3, go on with `wait <tag>`.
+   reports. A host with less than 60 GB free on C: first clears old build folders, `C:\t\target-<tree>`, the oldest
+   first, and says each. It MUST NOT clear one that a waiting or running piece names, or that was used in the last hour.
+   `--wake` wakes the hosts first. If it ends with exit 3, go on with `wait <tag>`.
 5. **Read the last line** ([How to read a result](#how-to-read-a-result)).
 6. **Put the report in the pull request:**
    ```

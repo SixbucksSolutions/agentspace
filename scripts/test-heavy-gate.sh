@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2312  # A case compares what a substitution gives, so a command that fails there fails the case.
+# shellcheck disable=SC2312  # A case compares what a substitution gives; where it expects nothing, new_case made the folder that is read.
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # Tests scripts/heavy-gate.sh (D139 E5; #0358). Self-contained: every case uses a gate folder and an
@@ -174,7 +174,6 @@ start_run() {
   local -a how=(--slots "$slots")
   [ "$slots" != alone ] || how=(--alone)
   LABELS+=("$label")
-  # shellcheck disable=SC2016  # The command's script is meant to expand in its own shell.
   "${RUN_GATE:-$GATE}" --out "$CASE_DIR/out" --name "${label}-run" "${how[@]}" -- bash -c '
     m=$1 label=$2 mode=$3 secs=$4
     echo $$ > "$m/$label.cmdpid"
@@ -374,10 +373,8 @@ case6() {
   rc=$?
   [ "$rc" -eq 7 ] || why="$why the exit code was $rc, not 7;"
   [ "$(sed -n 1p "$o/601-seven.exit")" = exit=7 ] || why="$why .exit did not say exit=7;"
-  # shellcheck disable=SC2016  # The command's script is meant to expand in its own shell.
   "$GATE" --out "$o" --name 602-env -- bash -c 'echo "$CARGO_PROFILE_DEV_DEBUG $CARGO_PROFILE_TEST_DEBUG"' >/dev/null 2>&1
   [ "$(cat "$o/602-env.out")" = '0 0' ] || why="$why the debug defaults were '$(cat "$o/602-env.out")', not '0 0';"
-  # shellcheck disable=SC2016  # The command's script is meant to expand in its own shell.
   CARGO_PROFILE_DEV_DEBUG=1 CARGO_PROFILE_TEST_DEBUG=2 "$GATE" --out "$o" --name 603-env -- bash -c 'echo "$CARGO_PROFILE_DEV_DEBUG $CARGO_PROFILE_TEST_DEBUG"' >/dev/null 2>&1
   [ "$(cat "$o/603-env.out")" = '1 2' ] || why="$why the caller's debug values were not kept ('$(cat "$o/603-env.out")');"
   # A hold exits 0 after its time, and holds its slots meanwhile.
@@ -517,7 +514,6 @@ count_size() {
   new_case "case10-$name"
   size "$cores" "$kib"
   local m=$CASE_DIR/mark
-  # shellcheck disable=SC2016  # The command's script is meant to expand in its own shell.
   gate_now --out "$CASE_DIR/out" --name 100-alone --alone -- bash -c '
     n=0
     for f in "$1"/slot-*.lock; do flock -n -x "$f" true || n=$((n + 1)); done
@@ -638,7 +634,6 @@ case11() {
   touch "$m/114.release"
   # A process that a command leaves behind holds none of the slots: the next --alone starts though it
   # still runs.
-  # shellcheck disable=SC2016  # The command's script is meant to expand in its own shell.
   gate_now --out "$CASE_DIR/out" --name 115-leaves --alone -- bash -c 'sleep 60 & echo $! >"$1"' _ "$m/left.cmdpid" >/dev/null 2>&1 ||
     why="$why the --alone run that leaves a process behind failed;"
   gate_now --out "$CASE_DIR/out" --name 116-after --alone -- true >/dev/null 2>&1 ||

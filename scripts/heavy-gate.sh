@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2312  # Its substitutions fill messages and time stamps (date, gib, gate_time), and one asks stat of a path just found.
+# shellcheck disable=SC2312  # Its substitutions fill messages and time stamps (date, gib, gate_time) or name a file's folder, and one asks stat of a path just found.
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # The host's heavy-run gate (D139 E5; architect.md, "Checking that it still works"), the Linux

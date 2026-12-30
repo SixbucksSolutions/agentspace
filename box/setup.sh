@@ -208,9 +208,8 @@ begin() {
   owned=""
   # What an ssh command has and a unit does not by default: SIGPIPE ends a program, and a program that
   # runs out of memory does not take the whole unit with it.
-  # shellcheck disable=SC2248  # The limit is this script's own number.
   said=$(systemd-run --quiet --collect --unit="$unit" --property=Type=exec \
-    --property=IgnoreSIGPIPE=no --property=OOMPolicy=continue --property=RuntimeMaxSec=$run_limit \
+    --property=IgnoreSIGPIPE=no --property=OOMPolicy=continue --property=RuntimeMaxSec="$run_limit" \
     --setenv=HOME="${HOME:-/root}" --setenv=PATH="$PATH" \
     /bin/bash "$folder/setup.sh" run "$folder" "$number" 2>&1 </dev/null 3<&- 4<&- 9>&-) || rc=$?
   if [ "$rc" -eq 0 ]; then return 0; fi
@@ -371,7 +370,6 @@ read_login() {
   as_login=(runuser -u "$login" -- env -i "HOME=$home" "USER=$login" "LOGNAME=$login"
     "SHELL=${shell:-/bin/bash}" "PATH=$path")
   if [ -n "$lang" ]; then as_login+=("LANG=$lang"); fi
-  # shellcheck disable=SC2016  # The script in quotes is the new shell's, which expands it.
   as_login+=(/bin/bash -c 'umask 0002 && cd && unset OLDPWD && exec "$@"' agentspace-setup)
 }
 
@@ -411,7 +409,6 @@ step_bootstrap() {
   read_login || return 1
   # ~/.config holds the board's token later, so it is the user's alone: uv would make it for all to read.
   # What an ssh session has under /run/user, fnm among others, goes to a folder that ends with the archive's.
-  # shellcheck disable=SC2016  # The script in quotes is the new shell's, which expands it.
   "${as_login[@]}" /bin/bash -c 'mkdir -p -m 0700 -- "$1" && { mkdir -m 0700 ~/.config 2>/dev/null || [ -d ~/.config ]; }' \
     agentspace-setup "$own" || rc=$?
   if [ "$rc" -ne 0 ]; then

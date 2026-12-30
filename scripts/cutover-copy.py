@@ -1426,7 +1426,7 @@ def compare(tree: Tree, plan: GitPlan, target: str, allow_owner: bool) -> Compar
     in_parallel(
         check_attributes,
         [e for e in tree.of(*COPIED_KINDS) if e.rel in copy.entries and copy.entries[e.rel].kind == e.kind],
-        lambda e: 0,
+        lambda _: 0,
     )
     if plan.stores or plan.works:
         both = concurrent.futures.ThreadPoolExecutor(2)

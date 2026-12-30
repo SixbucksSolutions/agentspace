@@ -28,8 +28,8 @@ if [ -f /run/reboot-required ]; then
   # Reboot at most once per 15 minutes, so a package that always asks for a
   # reboot cannot loop the box.
   last=$(cat /var/lib/agentspace/last-patch-reboot 2>/dev/null || echo 0)
-  # shellcheck disable=SC2312  # date does not fail.
-  if [ $(( $(date +%s) - last )) -gt 900 ]; then
+  now=$(date +%s)
+  if [ $(( now - last )) -gt 900 ]; then
     # shellcheck disable=SC2312  # A list that cannot be read only leaves the message short.
     echo "Rebooting for: $(tr '\n' ' ' < /run/reboot-required.pkgs 2>/dev/null)"
     date +%s > /var/lib/agentspace/last-patch-reboot

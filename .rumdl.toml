@@ -21,7 +21,7 @@ disable = [
     "MD076",  # Some lists have a blank line between two of their entries. They look the same.
     "MD080",  # GitHub gives the second heading of a name an address of its own, and `cargo xtask anchors` checks each link.
     "MD082",  # A chapter MAY begin with its first part.
-    "MD088",  # Its one finding is the name of a choice, A′.
+    "MD088",  # Its two findings are the name of a choice, A′.
     "MD093",  # A heading MAY name a file or a command as code.
     "MD097",  # So MAY the head of a table.
 ]

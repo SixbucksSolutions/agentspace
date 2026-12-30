@@ -4895,6 +4895,12 @@ def sshd_squeezed(calls):
 
 SSHD_HEAD = STANDIN_HEAD
 SSHD_STANDINS = {
+    # A key is looked at by the real one. Any other text passes for a key here, but not an empty file or one that says NOKEY.
+    "ssh-keygen": r"""f=${@: -1}
+if grep -qs '^ssh-ed25519 ' "$f"; then exec /usr/bin/ssh-keygen "$@"; fi
+if [ ! -s "$f" ] || grep -qs NOKEY "$f"; then echo "$f is not a public key file." >&2; exit 255; fi
+exit 0
+""",
     # -t exits `sshd-t-exit-<n>` for the nth -t call when that file is there, else `sshd-t-exit`,
     # and prints nothing. -T prints `sshd-TC` when -C is among its arguments and `sshd-T` when it is
     # not: the plain -T always prints lines that pass every check, so only the calls file can tell

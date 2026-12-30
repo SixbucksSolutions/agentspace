@@ -1,5 +1,5 @@
 #!/bin/bash
-# shellcheck disable=SC2312  # Its substitutions are date, which does not fail.
+# shellcheck disable=SC2312  # date does not fail, and a stat that fails counts as 0.
 # The architect's 10-minute watchdog on a dev lead, for a host without PowerShell (AGENTS.md,
 # "The architect's watchdog on a dev lead"; handoff-v1.0-architect.md, Running T01, step 4).
 # Usage, under the Monitor tool: scripts/watchdog.sh <stamp file>. Reset: touch the stamp on every

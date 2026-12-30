@@ -27,6 +27,7 @@ import ast
 import contextlib
 import fnmatch
 import functools
+import importlib.util
 import io
 import json
 import os
@@ -495,9 +496,9 @@ for _op in (  # noqa: SIM905  # A block of words is easier to read than a list o
     "update-role"
 ).split():
     PINNED["iam " + _op] = (SIGN_IN, 1)
-for _op in "delete-message get-queue-url receive-message".split():  # noqa: SIM905  # A block of words is easier to read than a list of them
+for _op in ("delete-message", "get-queue-url", "receive-message"):
     PINNED["sqs " + _op] = (SIGN_IN, 1)
-for _op in "describe-instance-information get-command-invocation get-parameter start-session".split():  # noqa: SIM905  # A block of words is easier to read than a list of them
+for _op in ("describe-instance-information", "get-command-invocation", "get-parameter", "start-session"):
     PINNED["ssm " + _op] = (SIGN_IN, 1)
 
 
@@ -1848,8 +1849,6 @@ def drive(check, argv):
     """The check at `check`, with its calls answered in its own process. It makes some hundred calls, and a
     process for each is most of a run's time, above all on Windows. Everything else is the check's own. A call
     that a fault makes wait is still a process, since only one can be waited for, cut or left behind."""
-    import importlib.util
-
     spec = importlib.util.spec_from_file_location("aws_age_check", check)
     assert spec and spec.loader
     module: Any = importlib.util.module_from_spec(spec)  # Any: the check, one of whose functions is put aside
@@ -2228,8 +2227,6 @@ def leaks(result):
 
 def load_check(path=CHECK) -> Any:  # Any: the check as a module
     """The check as a module, for what is asked of it without a run. Importing it does nothing."""
-    import importlib.util
-
     spec = importlib.util.spec_from_file_location("aws_age_check", path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)

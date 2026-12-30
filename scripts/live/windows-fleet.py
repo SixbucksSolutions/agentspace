@@ -229,7 +229,7 @@ class Fleet:
     def hosts(self) -> dict[str, Any]:
         return read_fleet(self.path)["hosts"]
 
-    def write(self, fleet: dict[str, Any]) -> None:  # noqa: RET503  # The last turn returns or raises
+    def write(self, fleet: dict[str, Any]) -> None:
         part = self.path.with_name(f"{self.path.name}.{uuid.uuid4().hex[:8]}.part")
         with open(part, "w", encoding="utf-8") as f:
             json.dump(fleet, f, indent=1)
@@ -237,7 +237,8 @@ class Fleet:
             os.fsync(f.fileno())
         for left in range(50, -1, -1):
             try:
-                return os.replace(part, self.path)
+                os.replace(part, self.path)
+                return
             except PermissionError:  # On Windows, somebody reads it at this moment.
                 if not left:
                     raise
@@ -556,8 +557,8 @@ class Relay:
     def write(self, document: dict[str, Any]) -> int | None:
         with self.lock:
             try:
-                self.feed.stdin.write((json.dumps(document) + "\n").encode())  # pyright: ignore[reportOptionalMemberAccess]  # AttributeError is caught: no connection
-                self.feed.stdin.flush()  # pyright: ignore[reportOptionalMemberAccess]  # AttributeError is caught below
+                self.feed.stdin.write((json.dumps(document) + "\n").encode())  # pyright: ignore[reportOptionalMemberAccess]  # With no connection, the AttributeError is caught below
+                self.feed.stdin.flush()  # pyright: ignore[reportOptionalMemberAccess]  # The same
                 return self.connection
             except OSError, ValueError, AttributeError:
                 return None  # The connection is gone. The next one sends it.

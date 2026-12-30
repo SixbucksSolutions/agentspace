@@ -12,5 +12,3 @@ disable=SC2310
 disable=SC2311
 # Each case with no default means that any other word does nothing.
 disable=SC2249
-# [ "${name+x}" ] is a plain test of whether a name is defined.
-disable=SC2244

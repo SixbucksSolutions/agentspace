@@ -72,7 +72,7 @@ exec /usr/bin/ln "$@" """,
     "dpkg-query": "/usr/bin/grep SigIgn /proc/self/status >$d/unheard; exit 1",
     "apt-get": "exit 97",
 }
-WRAPPED = ("mv", "rm", "install", "sync", "mkdir", "mktemp", "cmp", "flock", *STUBS)
+WRAPPED = ("mv", "rm", "install", "sync", "mkdir", "mktemp", "cmp", "flock", "ssh-keygen", *STUBS)
 
 
 class Host:
@@ -107,7 +107,7 @@ class Host:
         if kept is not None:
             os.mkdir(self.kept, 0o700)
             for name in kept:
-                self.write(self.kept + "/" + name, "kept " + name + "\n")
+                self.write(self.kept + "/" + name, (self.key + " " if name == PUB else "") + "kept " + name + "\n")
             self.write(self.kept + "/absent", "".join(n + "\n" for n in NAMES if n not in kept))
 
     def write(self, path, text, mode=0o644):

@@ -68,6 +68,7 @@ USAGE = (
     "agentspace-sshd-restore: Usage: agentspace-sshd-restore, agentspace-sshd-restore --change <set> or "
     "agentspace-sshd-restore --keep"
 )
+NO_KEY = "agentspace-sshd-restore: agentspace_ca.pub holds no key, which counts as a refusal"
 SETTLED_TAIL = "the files from right before the last change are back, and ssh.service is reloaded"
 NEW_REJECTED = (
     "agentspace-sshd-restore: sshd -t rejected the new sshd files; put back the files that were there and did not reload "
@@ -108,6 +109,12 @@ d="$(cd "$(dirname "$0")" && pwd)"
 record() { { printf '%s' "$1"; shift; for a in "$@"; do printf '\t%s' "$a"; done; printf '\n'; } >> "$d/calls"; }
 """
 STANDINS = {
+    # A key is looked at by the real one. Any other text passes for a key here, but not an empty file or one that says NOKEY.
+    "ssh-keygen": r"""f=${@: -1}
+if grep -qs '^ssh-ed25519 ' "$f"; then exec /usr/bin/ssh-keygen "$@"; fi
+if [ ! -s "$f" ] || grep -qs NOKEY "$f"; then echo "$f is not a public key file." >&2; exit 255; fi
+exit 0
+""",
     "sshd": r"""record sshd "$@"
 if [ ! -d "$AGENTSPACE_SSHD_ROOT/run/sshd" ]; then echo "Missing privilege separation directory: /run/sshd" >&2; exit 255; fi
 if [ "$*" = "-t" ]; then
@@ -689,6 +696,26 @@ class RestoreChange(OpenBase):
                 said = "agentspace-sshd-restore: the new %s is empty; nothing was changed\n" % name
                 self.assertEqual(self.run_program("--change", self.staged), (1, "", said))
                 self.assertEqual((self.files(), self.left()), (before, ["sshd-previous"]))
+
+    def test_a_new_key_that_is_none_is_refused_and_the_old_one_comes_back(self):
+        # sshd -t says nothing of it, and every certificate would be refused.
+        before = self.files()
+        self.put_set(self.staged, {**self.new, PUB: b"NOKEY\n"})
+        self.assertEqual(self.run_program("--change", self.staged), (1, "", NO_KEY + "\n" + NEW_REJECTED + "\n"))
+        self.assertEqual((self.files(), self.left()), (before, ["sshd-previous"]))
+
+    def test_a_live_key_that_is_none_is_replaced_and_never_kept(self):
+        self.write(self.path_of(PUB), b"NOKEY\n", 0o644)
+        kept = self.tree(self.kept)
+        self.assertEqual(self.run_program("--change", self.staged), (0, "", ""))
+        self.assertEqual(self.run_program("--keep"), (0, "kept earlier\n", OLD_REFUSED + "\n"))
+        self.assertEqual((self.tree(self.kept), self.left()), (kept, ["sshd-previous"]))
+
+    def test_a_kept_key_that_is_none_is_not_put_in_place(self):
+        self.write(os.path.join(self.kept, PUB), b"NOKEY\n", 0o600)
+        before = self.files()
+        self.assertEqual(self.run_program(), (1, "", NO_KEY + "\n" + T_REJECTED + "\n"))
+        self.assertEqual((self.files(), self.left()), (before, ["sshd-previous"]))
 
     def test_an_open_change_that_is_not_whole_is_not_used(self):
         # Only a hand or a damaged disk can make one: it names no file as absent.
