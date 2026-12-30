@@ -206,6 +206,13 @@
     "crates": 422
   },
   "cut": {
+    "conformance/operator/test-failed-launch.ps1": {
+      "flag": "-Case",
+      "parts": ["once", "second", "second-full", "refused", "person", "codes", "stale", "one-look", "settled", "creation", "continue"],
+      "seconds": [66, 64, 64, 78, 44, 75, 44, 47, 37, 31, 75],
+      "whole": 15,
+      "names": "Invoke-FlCase '([^']+)'"
+    },
     "conformance/operator/test-gpu-tailscale.ps1": {
       "flag": "-Case",
       "parts": ["v*", "[a-b]*", "c*", "[h-i]*", "j*", "k*", "[l-r]*", "t*"],
