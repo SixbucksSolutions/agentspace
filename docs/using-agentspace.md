@@ -635,6 +635,10 @@ lease on it released by agentspace's keeper, and stops itself, whatever a lease'
 There is no warning, and a resident lease is no exception. An hour with no proof means the work
 that was directed has landed.
 
+**A `pending` lease is judged by its own last touch alone, from v1.20** (D252 A2): one that nobody has touched for
+an hour is released, whatever its host does and whoever works there. `agentspace lease touch <id>` keeps it. `agentspace
+lease get <id>`, with `--wait` or without, does not.
+
 **What counts as proof**, for a host, any of (D153 F11, F12;
 [operator.md, The proof of life](operator.md#the-proof-of-life);
 [keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)):

@@ -30,6 +30,7 @@
     "conformance/keeper/test-unmet-keeper-guard.ps1": 100,
     "conformance/keeper/test-unmet-keeper-idle.ps1": 197,
     "conformance/keeper/test-unmet-keeper-sign-in.ps1": 72,
+    "conformance/keeper/test-unmet-keeper-waiting.ps1": 160,
     "conformance/keeper/test-unmet-launch-request-full-paths.ps1": 2,
     "conformance/keeper/test-unmet-platform-holders.ps1": 19,
     "conformance/lease-cli/test-board-plan.ps1": 64,

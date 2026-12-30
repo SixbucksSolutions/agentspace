@@ -1,0 +1,18 @@
+diff --git a/crates/agentspace-keeper/src/idle.rs b/crates/agentspace-keeper/src/idle.rs
+index 2655ed9..b2e83b4 100644
+--- a/crates/agentspace-keeper/src/idle.rs
++++ b/crates/agentspace-keeper/src/idle.rs
+@@ -1479,7 +1479,12 @@ impl Check<'_> {
+         let leases = self.read_leases()?;
+ 
+         // 2. The leases that wait and that nobody has touched for an hour, whatever their host does.
+-        let leases = self.release_untouched(leases, now)?;
++        let waits = leases.iter().any(|r| is_untouched(r, now));
++        let leases = if waits && self.status_all().is_err() {
++            leases
++        } else {
++            self.release_untouched(leases, now)?
++        };
+ 
+         // 2 and 3. The live leases by host. A host whose records prove life within the hour is
+         // kept with no program started: records first (D156 T10).

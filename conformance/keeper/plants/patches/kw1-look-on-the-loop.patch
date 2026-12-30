@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-keeper/src/waiting.rs b/crates/agentspace-keeper/src/waiting.rs
+index 7cbd87d..335abdf 100644
+--- a/crates/agentspace-keeper/src/waiting.rs
++++ b/crates/agentspace-keeper/src/waiting.rs
+@@ -147,6 +147,9 @@ impl WaitingChecks for ThreadWaitingChecks {
+         if thread.is_some() {
+             return;
+         }
++        let tracked = || boards.to_vec();
++        let ending = &self.shared.ending;
++        Look::new().run(setup, &*self.clock, &*self.runner, ending, &tracked);
+         let own = setup.clone();
+         let (runner, clock) = (Arc::clone(&self.runner), Arc::clone(&self.clock));
+         let shared = Arc::clone(&self.shared);

@@ -32,6 +32,12 @@
 //! day, on a thread of its own. It changes no host's state, hold-off or exit code. A keeper that
 //! ends by `-MaxPasses` ends that read before it ends its check.
 //!
+//! **A keeper looks once a minute at the leases that wait and at the boards** (D252 A1, A19): just
+//! after each look at its holders, and before the wait that one may earn, it tells `waiting` which
+//! holders it tracks, and the first call starts the looks, on a thread of their own. They change no
+//! host's state, hold-off or exit code. A keeper that ends by `-MaxPasses` ends them before it ends its
+//! check.
+//!
 //! **No error ends the loop** (keeper.md, Watching): the look, the guard's start, the pass and the
 //! wait each run on their own, and a panic that escapes one is caught, logged as a keeper's
 //! `failed` line with the matching reason of keeper.md's Reasons, and the loop goes on as for any
@@ -47,6 +53,7 @@ use crate::guard::{self, GuardSetup, Outcome};
 use crate::idle::{self, IdleSetup, IdleState, guarded};
 use crate::log::{Logger, PORTS_REFUSED_REASON, pass_line, ports_refused_since};
 use crate::pass::{Action, PassContext, Tracking, Turn, run_pass_hosts};
+use crate::waiting::Board;
 use agentspace_hosts::HostKey;
 use agentspace_keeper_api::{HolderRecord, Query, Taken};
 use std::collections::HashMap;
@@ -394,7 +401,14 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
     loop {
         // 1. The look, before the pass, at each host the keeper tracks a holder on, and the wait
         // it may earn at once.
-        if look(keeping, deps, stdout, &mut state) {
+        let set_any = look(keeping, deps, stdout, &mut state);
+
+        // 1a. The looks at the leases that wait and at the boards, which run on beside the loop (D252
+        // A1, A19). The first call starts them, and each one tells them which holders are tracked now. It
+        // MUST come before the wait, which can take minutes: a holder that the look found gone would be
+        // taken for a board connection all that time. A panic in the call ends nothing.
+        let _ = guarded(|| deps.waiting.start(&keeping.idle, &boards(&state)));
+        if set_any {
             wait_after_look(keeping, deps, stdout, &mut state);
         }
 
@@ -501,11 +515,12 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
             }
         }
 
-        // 5. `-MaxPasses` passes have run. The read of the sign-in's end is ended first, then the
-        // check: a read under way at once, a lease release under way at its own end or bound (D172
-        // K8).
+        // 5. `-MaxPasses` passes have run. The read of the sign-in's end is ended first, then the looks
+        // at the leases that wait, then the check: a read or a `lease get` under way at once, a lease
+        // release under way at its own end or bound (D172 K8).
         if options.max_passes.is_some_and(|max| passes >= max) {
             let _ = guarded(|| deps.sign_in.end());
+            let _ = guarded(|| deps.waiting.end());
             let _ = guarded(|| deps.idle.end());
             return 0;
         }
@@ -518,6 +533,20 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         // 7. The wait. Every iteration waits at least `-IntervalSeconds`, on every path.
         wait_after_pass(keeping, deps, stdout, &mut state, options.interval_seconds);
     }
+}
+
+/// The holders the keeper tracks now, one a host, for the looks at the boards.
+fn boards(state: &State) -> Vec<Board> {
+    state
+        .hosts
+        .iter()
+        .filter_map(|(key, h)| {
+            h.tracked.as_ref().map(|t| Board {
+                host: key.host_name(),
+                since: t.since,
+            })
+        })
+        .collect()
 }
 
 /// The wait after a look that set a hold-off (keeper.md, The keeper's wait): until the first of

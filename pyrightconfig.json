@@ -58,10 +58,12 @@
     "scripts/live/no-room.py",
     "scripts/live/secret-places-linux.py",
     "scripts/live/secret-places.py",
+    "scripts/live/waiting-lease.py",
     "scripts/live/windows-fleet-host.py",
     "scripts/live/windows-fleet-run.py",
     "scripts/live/windows-fleet.py",
     "scripts/sign-in-hosts.py",
+    "scripts/test-waiting-lease.py",
     "scripts/versions.py"
   ]
 }

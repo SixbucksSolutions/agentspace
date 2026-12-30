@@ -35,6 +35,10 @@
 //! - [`SignInChecks`]: the keeper's seam for the read of when the AWS sign-in ends, at most once a
 //!   day, beside the loop (D215 E1 to E3); [`ThreadSignInChecks`] is the real one, over an
 //!   [`IdleRunner`] and the keeper's clock. A test of the loop gives one that starts nothing.
+//! - [`WaitingChecks`]: the keeper's seam for its looks at the leases that wait, which it asks for once
+//!   a minute, and at the hosts that run with no board connection (D252 A1, A19); [`ThreadWaitingChecks`]
+//!   is the real one, over an [`IdleRunner`] and the keeper's clock. A test of the loop gives one that
+//!   starts nothing.
 //! - [`GuardStarter`]: the keeper's seam for the guard's start, the try of `guard.lock` and the
 //!   detached start (keeper.md, Starting the guard; D56, D63); [`DetachGuard`] is the real one,
 //!   over `agentspace-detach`, and a test gives its own, which starts nothing.
@@ -45,6 +49,7 @@
 #![forbid(unsafe_code)]
 
 mod args;
+mod attention;
 mod front;
 mod guard;
 mod hosts;
@@ -53,6 +58,7 @@ mod log;
 mod pass;
 mod records;
 mod sign_in;
+mod waiting;
 mod watch;
 
 use agentspace_hosts::HostKey;
@@ -60,6 +66,7 @@ use agentspace_keeper_api::{Clock, HolderRecord, Locks, Matcher, Processes, Star
 use std::path::Path;
 
 pub use args::{Options, PROGRAM, USAGE, WatchOptions, parse_args};
+pub use attention::ATTENTION_AFTER;
 pub use front::{Env, run};
 pub use guard::{DetachGuard, GUARD_CMD, GuardLockTry, GuardStarter, START_BOUND};
 pub use idle::{
@@ -70,6 +77,9 @@ pub use idle::{
 pub use pass::{Action, PassContext, PassReport, run_pass};
 pub use records::FileRecords;
 pub use sign_in::{SignInChecks, ThreadSignInChecks};
+pub use waiting::{
+    BOARD_ASK_EVERY, BOARD_HELD, Board, GET_BOUND, TRY_EVERY, ThreadWaitingChecks, WaitingChecks,
+};
 
 /// The holder records: `<state folder>\board-holder.<host name>.json` for each host (state.md,
 /// Another host's holder), whose host name is its project on `linux/arm64` and
@@ -173,13 +183,21 @@ pub struct Deps<'a> {
     /// (`-Watch`) uses it, before each pass and at its end. A test MUST give a fake that starts no
     /// real program unless it means to.
     pub sign_in: &'a dyn SignInChecks,
+    /// The looks at the leases that wait and at the board's connections, which run beside the loop
+    /// (D252 A1, A19). Only a keeper (`-Watch`) uses it, before each pass and at its end. A
+    /// test MUST give a fake that starts no real program unless it means to.
+    pub waiting: &'a dyn WaitingChecks,
 }
 
+#[cfg(test)]
+mod attention_tests;
 #[cfg(test)]
 mod idle_tests;
 #[cfg(test)]
 mod sign_in_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod waiting_tests;
 #[cfg(test)]
 mod watch_tests;

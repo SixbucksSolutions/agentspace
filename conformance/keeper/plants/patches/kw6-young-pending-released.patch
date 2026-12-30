@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper/src/idle.rs b/crates/agentspace-keeper/src/idle.rs
+index 2655ed9..21deb80 100644
+--- a/crates/agentspace-keeper/src/idle.rs
++++ b/crates/agentspace-keeper/src/idle.rs
+@@ -1087,7 +1087,7 @@ fn recorded_proof(r: &agentspace_state::Record) -> Option<i64> {
+ /// Whether a lease has been `pending` with nobody touching it for an hour, by its own record alone
+ /// (D252 A2). A record whose time cannot be read, which a valid file never holds, is not one.
+ fn is_untouched(r: &agentspace_state::Record, now_ms: i64) -> bool {
+-    r.state == "pending" && recorded_proof(r).is_some_and(|p| !fresh(now_ms, p))
++    r.state == "pending" && recorded_proof(r).is_some_and(|p| now_ms.saturating_sub(p) >= 3_000_000)
+ }
+ 
+ /// The live leases, `ready` with `expires_at` after `now_ms` or `pending`, resident or not alike

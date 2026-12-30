@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-keeper/src/waiting.rs b/crates/agentspace-keeper/src/waiting.rs
+index 7cbd87d..7f29ceb 100644
+--- a/crates/agentspace-keeper/src/waiting.rs
++++ b/crates/agentspace-keeper/src/waiting.rs
+@@ -388,9 +388,7 @@ fn tries(at: &Check) -> Option<HashMap<String, String>> {
+     let mut reasons = HashMap::new();
+     for lease in read_leases(at.setup)?.into_iter().filter(is_pending) {
+         let mut current = read_leases(at.setup)?.into_iter();
+-        if !current.any(|r| r.id == lease.id && is_pending(&r)) {
+-            continue;
+-        }
++        let _ = current.next();
+         let reason = match at.lease_get(&lease.id) {
+             Ok(run) => reason_of(&run),
+             Err(NoAnswer::Failed(why)) => why,

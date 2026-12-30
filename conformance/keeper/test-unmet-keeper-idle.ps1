@@ -25,7 +25,9 @@
 # idle-lease-stub.cmd and idle-ssh-stub.cmd, copied into the case's home. Each prints to the stream the real program prints to (the operator's
 # report to stderr, the lease CLI's document to stdout, ssh's remote output to stdout), records the time and the raw argument text of each call
 # to a file of its own beside it (op-calls.txt, lease-calls.txt, ssh-calls.txt) and to order.txt, which the three share, and exits with the
-# code the case scripted in a file beside it. The ssh stand-in finds its answer by the host alias, the ninth argument since D156 T11 added the
+# code the case scripted in a file beside it. The lease stand-in records a `lease get`, which the keeper asks for each pending lease from
+# v1.20-T01-S03 (#0680; test-unmet-keeper-waiting.ps1), to get-calls.txt alone, so no record a case of this file reads holds one.
+# The ssh stand-in finds its answer by the host alias, the ninth argument since D156 T11 added the
 # fourth `-o` pair. The case reads each call's arguments from the raw text with the argument rules of the C runtime, so a check asserts the
 # program and every argument, never the quoting (keeper.md, "Its programs"). Each also records to no-start.txt whether AGENTSPACE_NO_START is 1,
 # is unset or is something else, never its value. As the real operator, the operator stand-in refuses a status -Host value that holds a
@@ -40,11 +42,12 @@
 # program is read.
 #
 # Cases (one result line per check, each named `keeper.md#the-idle-backstop (A<n>): <text> (plant <id>-<name>)`, or `(no plant: <why>)`):
-#   A1  (T1) Host p running; a ready, a released and a pending lease, recorded 2026-11-17; a transcript time 2 hours ago and a proof file 90
-#       minutes old: the ready and the pending lease released in the file's order, then `alive acted project=p platform=linux/arm64 last=<the
-#       proof file's time> released=2 of=2`; no down; the line holds no lease ID, alias or path.
-#   A2  (T2) As A1, but a transcript time 10 minutes ago: no line, no release.
-#   A3  (T3) As A1, but the proof file 10 minutes old and the transcript time 3 hours ago: no line, no release.
+#   A1  (T1) Host p running; a ready and a released lease recorded 2026-11-17 and a pending one recorded an hour before them; a transcript
+#       time 2 hours ago and a proof file 90 minutes old: the pending lease released first, before status -All, with its own line `alive acted
+#       project=p platform=linux/arm64 last=2026-11-17T07:00:00Z released=1 of=1` (v1.20-T01-S03, #0680), then the ready lease, with `alive acted
+#       project=p platform=linux/arm64 last=<the proof file's time> released=1 of=1`; no down; no line holds a lease ID, alias or path.
+#   A2  (T2) As A1, but a transcript time 10 minutes ago: the pending lease's line alone, and the ready lease is never released.
+#   A3  (T3) As A1, but the proof file 10 minutes old and the transcript time 3 hours ago: the same as A2.
 #   A4  (T4) A lease touched 10 minutes ago: no line and no stand-in started; the control, a touch 2 hours old, is released.
 #   A5  (T5) A resident and a plain lease on host p, stale: both released, released=2 of=2.
 #   A6  (T6) Hosts alpha and beta running, a lease each, stale; ssh to alpha exits 255: `idle failed step=host host=alpha reason=ssh exited
@@ -703,10 +706,24 @@ function Invoke-RealTouch([string]$Id, [string]$SshStandIn = '', [string]$AwsSta
   $proc.ExitCode
 }
 
-# A1 to A3: host p running, a ready, a released and a pending lease recorded 2026-11-17, and the host's read as each case scripts it.
+# A1 to A3: host p running, a ready and a released lease recorded 2026-11-17 and a pending one recorded an hour before them, and the host's
+# read as each case scripts it. The pending lease, stale by its own record, is released before status -All, with a line of its own (#0680).
+$pendingProof = [DateTime]::new(2026, 11, 17, 7, 0, 0, [DateTimeKind]::Utc)
+$pendingLine = 'alive acted project=p platform=linux/arm64 last=2026-11-17T07:00:00Z released=1 of=1'
 function Write-StaleThree {
-  Write-Leases @((New-IdleRecord 'a'), (New-IdleRecord 'b' -State 'released'), (New-IdleRecord 'c' -State 'pending'))
+  Write-Leases @((New-IdleRecord 'a'), (New-IdleRecord 'b' -State 'released'), (New-IdleRecord 'c' -State 'pending' -CreatedAt $pendingProof))
 }
+# Whether the calls are those of checks that release the pending lease c, then read host p and keep it: c's release, status -All, the
+# host's status -Host and ssh, repeated, at least two whole checks; the last group MAY be part of a third.
+function Test-PendingThenReads($Calls) {
+  $four = @("cli lease release $(Get-TestId 'c')", 'op status -All', 'op status -Host p -Quiet', 'ssh')
+  $texts = @(Get-CallShapes $Calls)
+  $ok = $texts.Count -ge 8
+  for ($i = 0; $ok -and $i -lt $texts.Count; $i++) { if ($texts[$i] -cne $four[$i % 4]) { $ok = $false } }
+  $ok
+}
+# Whether idle.log holds at least two lines and every one is the pending lease's.
+function Test-PendingLinesAlone($Snapshot) { $Snapshot.Entries.Count -ge 2 -and @($Snapshot.Entries | Where-Object { (Get-LineText $_) -cne $pendingLine }).Count -eq 0 }
 
   # A1 (T1). Every proof older than the hour: a transcript time 2 hours ago, a proof file 90 minutes old, the records of 2026-11-17.
   if (Test-Selected 'A1') { Invoke-IdleCase 'A1' {
@@ -714,24 +731,26 @@ function Write-StaleThree {
     Write-StaleThree
     Set-HostRead 'p' -Time $base.AddHours(-2) -Alive $base.AddMinutes(-90)
     $p = Start-IdleKeeper 60
-    $null = Wait-ForLines 1 $p
+    $null = Wait-ForLines 2 $p
     $snap = Get-ActSnapshot
     $noStart = @(Read-NoStart 'cli')
     Stop-Watch $p
-    $first = if ($snap.Entries.Count -ge 1) { $snap.Entries[0] } else { $null }
-    $want = "alive acted project=p platform=linux/arm64 last=$(Format-IdleTime $base.AddMinutes(-90)) released=2 of=2"
-    Add-IdleCheck ($null -ne $first -and (Get-LineText $first) -ceq $want) 'The first line is alive acted project=p platform=linux/arm64 last=<the proof file''s time> released=2 of=2' -Plants 'ka1-stale-kept', 'ka3-alive-ignored' -Why (Get-IdleLogReason)
+    $texts = @($snap.Entries | Select-Object -First 2 | ForEach-Object { Get-LineText $_ })
+    $readyLine = "alive acted project=p platform=linux/arm64 last=$(Format-IdleTime $base.AddMinutes(-90)) released=1 of=1"
+    Add-IdleCheck (($texts -join '|') -ceq "$pendingLine|$readyLine") 'The first lines are the pending lease''s alive acted line, then the ready lease''s with last=<the proof file''s time> released=1 of=1' -Plants 'ka1-stale-kept', 'ka3-alive-ignored' -Why (Get-IdleLogReason)
     $calls = @($snap.Calls)
-    $wantCalls = @('op status -All', 'op status -Host p -Quiet', 'ssh', "cli lease release $(Get-TestId 'a')", "cli lease release $(Get-TestId 'c')")
-    $got = @($calls | Select-Object -First 5 | ForEach-Object { if ($_.Prog -ceq 'ssh') { 'ssh' } else { Format-Call $_ } })
-    Add-IdleCheck (($got -join '|') -ceq ($wantCalls -join '|')) 'The check runs status -All, status -Host p -Quiet and ssh, then releases the ready and the pending lease in the file''s order' -Plants 'ka1-stale-kept' -Why "Calls: $($calls.Count)."
-    Add-IdleCheck (Test-NoStart $noStart 'unset') 'lease release is not given AGENTSPACE_NO_START' -Plants 'ka1-stale-kept', 'ka19-no-start-everywhere' -Why "Releases recorded: $($noStart.Count); with it unset: $(@($noStart | Where-Object { $_ -ceq 'unset' }).Count)."
+    $wantCalls = @("cli lease release $(Get-TestId 'c')", 'op status -All', 'op status -Host p -Quiet', 'ssh', "cli lease release $(Get-TestId 'a')")
+    $got = @(Get-CallShapes @($calls | Select-Object -First 5))
+    Add-IdleCheck (($got -join '|') -ceq ($wantCalls -join '|')) 'The check releases the pending lease, then runs status -All, status -Host p -Quiet and ssh, then releases the ready lease' -Plants 'ka1-stale-kept' -Why "Calls: $($calls.Count)."
+    $readyReleased = @(Get-Releases $calls | Where-Object { (Format-Call $_) -ceq "cli lease release $(Get-TestId 'a')" }).Count
+    Add-IdleCheck ($readyReleased -ge 1 -and (Test-NoStart $noStart 'unset')) 'lease release is not given AGENTSPACE_NO_START, for the ready lease or the pending one' -Plants 'ka1-stale-kept', 'ka19-no-start-everywhere' -Why "Releases recorded: $($noStart.Count); with it unset: $(@($noStart | Where-Object { $_ -ceq 'unset' }).Count); of the ready lease: $readyReleased."
     Add-IdleCheck ((Get-Downs $calls).Count -eq 0) 'No host is stopped: the check only releases' -NoPlant 'no plant of the table adds a down' -Why "down calls: $((Get-Downs $calls).Count)."
-    Add-IdleCheck ($snap.Lines.Count -ge 1 -and @(Get-IdentityLines $snap.Lines).Count -eq 0) 'No line holds a lease ID, an alias or a path' -Plants 'ka1-stale-kept' -Why "Lines: $($snap.Lines.Count); lines holding an ID, an alias or a path: $(@(Get-IdentityLines $snap.Lines).Count)."
+    $readySaid = @($snap.Entries | Where-Object { (Get-LineText $_) -ceq $readyLine }).Count
+    Add-IdleCheck ($readySaid -ge 1 -and @(Get-IdentityLines $snap.Lines).Count -eq 0) 'No line holds a lease ID, an alias or a path' -Plants 'ka1-stale-kept' -Why "Lines: $($snap.Lines.Count); lines holding an ID, an alias or a path: $(@(Get-IdentityLines $snap.Lines).Count)."
     Add-IdleTripwires
   } }
 
-  # A2 (T2). As A1, but a transcript time 10 minutes ago, of any origin: the host is kept.
+  # A2 (T2). As A1, but a transcript time 10 minutes ago, of any origin: the host is kept. The pending lease goes all the same.
   if (Test-Selected 'A2') { Invoke-IdleCase 'A2' {
     $base = Get-WholeNow
     Write-StaleThree
@@ -741,8 +760,8 @@ function Write-StaleThree {
     $snap = Get-ActSnapshot
     Stop-Watch $p
     $calls = @($snap.Calls)
-    Add-IdleCheck ($two -and $snap.Lines.Count -eq 0) 'No line is written: the transcript time keeps the host' -Plants 'ka2-transcript-ignored' -Why (Get-IdleLogReason)
-    Add-IdleCheck ($two -and (Test-ReadTriples $calls)) 'Each check runs status -All, status -Host p -Quiet and ssh, and nothing else: no release' -Plants 'ka2-transcript-ignored' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
+    Add-IdleCheck ($two -and (Test-PendingLinesAlone $snap)) 'The only lines are the pending lease''s: the transcript time keeps the host''s ready lease' -Plants 'ka2-transcript-ignored' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($two -and (Test-PendingThenReads $calls)) 'Each check releases the pending lease, then runs status -All, status -Host p -Quiet and ssh, and nothing else' -Plants 'ka2-transcript-ignored' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
     Add-IdleTripwires
   } }
 
@@ -756,8 +775,8 @@ function Write-StaleThree {
     $snap = Get-ActSnapshot
     Stop-Watch $p
     $calls = @($snap.Calls)
-    Add-IdleCheck ($two -and $snap.Lines.Count -eq 0) 'No line is written: the proof file keeps the host' -Plants 'ka3-alive-ignored' -Why (Get-IdleLogReason)
-    Add-IdleCheck ($two -and (Test-ReadTriples $calls)) 'Each check runs status -All, status -Host p -Quiet and ssh, and nothing else: no release' -Plants 'ka3-alive-ignored' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
+    Add-IdleCheck ($two -and (Test-PendingLinesAlone $snap)) 'The only lines are the pending lease''s: the proof file keeps the host''s ready lease' -Plants 'ka3-alive-ignored' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($two -and (Test-PendingThenReads $calls)) 'Each check releases the pending lease, then runs status -All, status -Host p -Quiet and ssh, and nothing else' -Plants 'ka3-alive-ignored' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
     Add-IdleTripwires
   } }
 

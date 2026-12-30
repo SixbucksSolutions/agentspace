@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper/src/waiting.rs b/crates/agentspace-keeper/src/waiting.rs
+index 7cbd87d..838b7df 100644
+--- a/crates/agentspace-keeper/src/waiting.rs
++++ b/crates/agentspace-keeper/src/waiting.rs
+@@ -288,7 +288,7 @@ impl Look {
+         for r in leases.iter().filter(|r| r.state == "pending") {
+             let long = agentspace_state::parse_time(&r.created_at).is_some_and(|created| {
+                 let age = now.saturating_sub(created.saturating_mul(1000));
+-                u64::try_from(age).is_ok_and(|age| Duration::from_millis(age) >= ATTENTION_AFTER)
++                u64::try_from(age).is_ok_and(|age| Duration::from_millis(age) >= Duration::from_secs(840))
+             });
+             // One with no answer in this look, such as one made while it ran, is the next look's.
+             let Some(reason) = reasons.get(&r.id).filter(|_| long) else {

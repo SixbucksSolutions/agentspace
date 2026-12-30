@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-keeper/src/attention.rs b/crates/agentspace-keeper/src/attention.rs
+index af6680e..ed3eeeb 100644
+--- a/crates/agentspace-keeper/src/attention.rs
++++ b/crates/agentspace-keeper/src/attention.rs
+@@ -221,6 +221,7 @@ impl Attention {
+             return;
+         };
+         if let Some(i) = position(open, word, key)
++            && false
+             && write(state_dir, clock, &open[i].text(OVER, reason))
+         {
+             drop(open.remove(i));

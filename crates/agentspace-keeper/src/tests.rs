@@ -173,6 +173,7 @@ impl World {
             guard: self,
             idle: self,
             sign_in: self,
+            waiting: self,
         }
     }
 }
@@ -180,6 +181,12 @@ impl World {
 /// The read of the sign-in's end: it starts nothing.
 impl crate::SignInChecks for World {
     fn start(&self, _: &crate::IdleSetup) {}
+    fn end(&self) {}
+}
+
+/// The looks at the waiting leases: they start nothing.
+impl crate::WaitingChecks for World {
+    fn start(&self, _: &crate::IdleSetup, _: &[crate::Board]) {}
     fn end(&self) {}
 }
 

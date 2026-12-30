@@ -21,8 +21,11 @@
 //! **One check, in order** (D156 T10):
 //! 1. `leases.json`, read without a lock; not readable or not valid: one `step=leases` line, and
 //!    nothing more.
-//! 2. The live leases: stored `ready` with `expires_at` after now, and stored `pending`, resident
-//!    or not alike (D153 F10). None: the check ends, with no line and no program.
+//! 2. **Each `pending` lease that nobody has touched for an hour is released** (D252 A2), judged by its
+//!    own recorded proof alone, `touched_at` or else `created_at`, whatever its host is or does. The
+//!    file is read again just before each release, so a touch or a release made meanwhile is not
+//!    lost. Then the live leases of what is left: stored `ready` with `expires_at` after now, and stored
+//!    `pending`, resident or not alike (D153 F10). None: the check ends, with no more programs.
 //! 3. The hosts, in the file's order of first appearance, each with its recorded proof: the newest
 //!    `touched_at`, or `created_at` where it is absent, of its live leases (D156 T10). A host whose
 //!    recorded proof is under an hour old is kept, with no program started.
@@ -62,17 +65,21 @@
 //!
 //! **The lines go to `idle.log` in the keeper's state folder (P3)**, never to `board-holder.log`
 //! or stdout, and carry UTC times, counts and project, platform or host names only: never a lease
-//! ID, an alias or a path.
+//! ID, an alias or a path. **A host that no check could read for 15 minutes is also said in
+//! `attention.log`** ([`Unreadable`]; D252 A19), whose lines do hold a lease ID.
 
 // The answers dropped here are builders, of a command and of open options: each gives itself again.
 #![warn(unused_results)]
 
 use crate::args::is_batch;
+use crate::attention::{ATTENTION_AFTER, Attention, Thing, Word};
 use crate::guard::{NO_INTERPRETER, full, non_empty};
 use crate::log::reason_text;
+use crate::waiting::GET_BOUND;
 use agentspace_keeper_api::Clock;
 use agentspace_operator_api::SIGN_IN_MESSAGE;
 use std::any::Any;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
@@ -156,7 +163,7 @@ pub(crate) const SSH_OPTIONS: &[&str] = &[
 /// other program of the check is given it, and the keeper's own environment is never changed.
 pub(crate) const SSH_ENV: &[(&str, &str)] = &[("AGENTSPACE_NO_START", "1")];
 
-/// An open of `idle.log` that fails is tried up to 5 times, 50 ms apart (P3).
+/// An open of `idle.log` or `attention.log` that fails is tried up to 5 times, 50 ms apart (P3).
 const OPEN_TRIES: u32 = 5;
 const OPEN_GAP: Duration = Duration::from_millis(50);
 
@@ -170,6 +177,8 @@ pub(crate) enum Step {
     Check,
     /// The read of the sign-in's end (`sign_in`), whose failed line is this module's form.
     SignIn,
+    /// The tries of the leases that wait, and the watch over the boards (`waiting`).
+    Waiting,
 }
 
 impl Step {
@@ -181,6 +190,7 @@ impl Step {
             Step::Release => "release",
             Step::Check => "check",
             Step::SignIn => "sign-in",
+            Step::Waiting => "waiting",
         }
     }
 }
@@ -601,7 +611,7 @@ impl IdleSetup {
     /// The program to start and the arguments before the call's own, or the reason it cannot be
     /// found. A `.cmd` or `.bat` runs through `%SystemRoot%\System32\cmd.exe /d /c`, as the guard's
     /// does.
-    fn program(&self, source: &Source) -> Result<(PathBuf, Vec<String>), String> {
+    fn program(&self, source: &Source) -> Result<Program, String> {
         let path = match source {
             Source::Named { var, path } => {
                 if !path.is_file() {
@@ -625,10 +635,7 @@ impl IdleSetup {
 
     /// What to start for the program file at `path`: the file itself, or for a `.cmd` or `.bat`
     /// the command interpreter with the file among the arguments before the call's own.
-    pub(crate) fn through_interpreter(
-        &self,
-        path: &Path,
-    ) -> Result<(PathBuf, Vec<String>), String> {
+    pub(crate) fn through_interpreter(&self, path: &Path) -> Result<Program, String> {
         if !is_batch(&path.to_string_lossy()) {
             return Ok((path.to_path_buf(), Vec::new()));
         }
@@ -695,13 +702,22 @@ pub(crate) fn fresh(now_ms: i64, proof_ms: i64) -> bool {
 // ---------------------------------------------------------------------------------------------
 // The lines (P3; D156 T10).
 
-/// Appends one line to `idle.log`, with the current second as its time: UTF-8 without a byte
-/// order mark, one LF, the whole line in one write at the end of the file, opened sharing read,
-/// write and delete, as `guard.log` is. An open that fails is tried 5 times, 50 ms apart, and then
-/// the line is dropped. Says whether it was written.
+/// Appends one line to `idle.log`, with the current second as its time. Says whether it was written.
 pub(crate) fn write_line(state_dir: &Path, clock: &dyn Clock, text: &str) -> bool {
-    let line = format!("{} {text}\n", time_text(clock.utc_now_ms()));
-    let path = state_dir.join(IDLE_LOG);
+    append(state_dir, IDLE_LOG, clock, &stamped(clock, text))
+}
+
+/// A line of either of the check's logs: the current second, a space, `text` and one LF.
+pub(crate) fn stamped(clock: &dyn Clock, text: &str) -> String {
+    format!("{} {text}\n", time_text(clock.utc_now_ms()))
+}
+
+/// Appends `line` to the log named `file` in the state folder: UTF-8 without a byte order mark, all of it
+/// in one write at the end of the file, opened sharing read, write and delete, as `guard.log` is. An
+/// open that fails is tried 5 times, 50 ms apart, and then the line is dropped. Says whether it was
+/// written.
+pub(crate) fn append(state_dir: &Path, file: &str, clock: &dyn Clock, line: &str) -> bool {
+    let path = state_dir.join(file);
     let mut tries = 0;
     let mut file = loop {
         tries += 1;
@@ -1068,6 +1084,12 @@ fn recorded_proof(r: &agentspace_state::Record) -> Option<i64> {
     agentspace_state::parse_time(at).and_then(|s| s.checked_mul(1000))
 }
 
+/// Whether a lease has been `pending` with nobody touching it for an hour, by its own record alone
+/// (D252 A2). A record whose time cannot be read, which a valid file never holds, is not one.
+fn is_untouched(r: &agentspace_state::Record, now_ms: i64) -> bool {
+    r.state == "pending" && recorded_proof(r).is_some_and(|p| !fresh(now_ms, p))
+}
+
 /// The live leases, `ready` with `expires_at` after `now_ms` or `pending`, resident or not alike
 /// (D153 F10), grouped by host in the file's order of first appearance (D156 T10, S2).
 pub(crate) fn live_hosts(leases: &[agentspace_state::Record], now_ms: i64) -> Vec<HostLeases> {
@@ -1109,7 +1131,7 @@ pub(crate) fn live_hosts(leases: &[agentspace_state::Record], now_ms: i64) -> Ve
 }
 
 /// Why a call of the check gave nothing.
-enum NoAnswer {
+pub(crate) enum NoAnswer {
     /// The keeper is ending: the check stops here, and writes no line for it (D172 K8).
     Ending,
     /// It failed, with the reason its line gives.
@@ -1123,7 +1145,7 @@ impl From<String> for NoAnswer {
 }
 
 /// What a call that gave no run means, with the words its failure is said with.
-fn no_answer(what: &str, bound: Duration, e: &IdleRunError) -> NoAnswer {
+pub(crate) fn no_answer(what: &str, bound: Duration, e: &IdleRunError) -> NoAnswer {
     match e {
         IdleRunError::CannotStart(why) => {
             NoAnswer::Failed(format!("{what} could not be started: {why}"))
@@ -1167,12 +1189,24 @@ fn platform_refused(platform: &str, reported: Option<&str>) -> Option<&'static s
     (reported != expected).then_some(OTHER_PLATFORM)
 }
 
-/// The check's context: the setup, the clock and the runner, and whether the keeper is ending.
-struct Check<'a> {
-    setup: &'a IdleSetup,
-    clock: &'a dyn Clock,
-    runner: &'a dyn IdleRunner,
-    ending: &'a AtomicBool,
+/// What a check that ended found of the hosts with a live lease.
+pub(crate) struct Checked {
+    /// The hosts that still have a live lease at the check's end.
+    live: Vec<HostLeases>,
+    /// Those the check could not read, in its order, each with the reason of its line.
+    unread: Vec<(HostLeases, String)>,
+}
+
+/// A program to start, and the arguments before a call's own.
+type Program = (PathBuf, Vec<String>);
+
+/// The context of a check, and of a look of `waiting`: the setup, the clock and the runner, and whether
+/// the keeper is ending.
+pub(crate) struct Check<'a> {
+    pub setup: &'a IdleSetup,
+    pub clock: &'a dyn Clock,
+    pub runner: &'a dyn IdleRunner,
+    pub ending: &'a AtomicBool,
 }
 
 impl Check<'_> {
@@ -1185,11 +1219,17 @@ impl Check<'_> {
         );
     }
 
-    /// One read: a `status -All`, a `status -Host` or the ssh read, with `env` beside the keeper's
-    /// own environment. A keeper that is ending ends it at once.
+    /// Leaves a host that cannot be read, with its line.
+    fn leave(&self, checked: &mut Checked, host: &HostLeases, reason: &str) {
+        self.failed(Step::Host, Some(&host.name), reason);
+        checked.unread.push((host.clone(), reason.to_string()));
+    }
+
+    /// One read: a `status -All`, a `status -Host`, the ssh read or a `lease get`, with `env` beside
+    /// the keeper's own environment. A keeper that is ending ends it at once.
     fn read(
         &self,
-        program: &(PathBuf, Vec<String>),
+        program: &Program,
         args: &[&str],
         env: &[(&str, &str)],
         bound: Duration,
@@ -1201,7 +1241,7 @@ impl Check<'_> {
     /// is started once the keeper is ending (D172 K8).
     fn run(
         &self,
-        program: &(PathBuf, Vec<String>),
+        program: &Program,
         args: &[&str],
         env: &[(&str, &str)],
         bound: Duration,
@@ -1222,6 +1262,40 @@ impl Check<'_> {
         })
     }
 
+    /// One `status -All`: the operator it was asked of, and the hosts it reports.
+    pub(crate) fn status_all(&self) -> Result<(Program, Vec<ReportedHost>), NoAnswer> {
+        let operator = self.setup.program(&self.setup.operator)?;
+        match self.read(&operator, &["status", "-All"], &[], STATUS_ALL_BOUND) {
+            Ok(r) => Ok((operator, judged(&r)?)),
+            Err(e) => Err(no_answer("status -All", STATUS_ALL_BOUND, &e)),
+        }
+    }
+
+    /// One `lease get <id>`, which starts a try at the lease's host when one is due.
+    pub(crate) fn lease_get(&self, id: &str) -> Result<IdleRun, NoAnswer> {
+        let cli = self.setup.program(&self.setup.lease)?;
+        self.read(&cli, &["lease", "get", id], &[], GET_BOUND)
+            .map_err(|e| no_answer("lease get", GET_BOUND, &e))
+    }
+
+    /// One `lease release <id>`, which a keeper's end never cuts short (D172 K8).
+    fn release_lease(&self, id: &str) -> Result<(), NoAnswer> {
+        let cli = self.setup.program(&self.setup.lease)?;
+        match self.run(&cli, &["lease", "release", id], &[], RELEASE_BOUND, None) {
+            // 3 is `not_found`: nothing left to release (lease-api.md, release).
+            Ok(r) if r.exit == 0 || r.exit == 3 => Ok(()),
+            Ok(r) => Err(format!("lease release exited {}.", r.exit).into()),
+            Err(e) => Err(no_answer("lease release", RELEASE_BOUND, &e)),
+        }
+    }
+
+    /// The `alive acted` line of a host. A line that cannot be written is dropped (keeper.md, The idle
+    /// backstop).
+    fn acted(&self, host: &HostLeases, last_ms: i64, released: usize, of: usize) {
+        let text = alive_acted_text(&host.project, &host.platform, last_ms, released, of);
+        let _ = write_line(&self.setup.state_dir, self.clock, &text);
+    }
+
     /// A running host's read (D156 T10, S4 and S5; D206 W3): `status -Host <project> -Quiet`, with
     /// `-Platform <os/arch>` before `-Quiet` off `linux/arm64`, which signs the operator's
     /// certificate for the host and writes its alias, then one ssh read through that alias. **The
@@ -1229,11 +1303,7 @@ impl Check<'_> {
     /// holds a `.`, as the name of every host off `linux/arm64` does. The ssh read alone has
     /// [`SSH_ENV`], so it starts no host (D171 G2). The reason the host is unreadable otherwise, or
     /// that the keeper is ending.
-    fn read_host(
-        &self,
-        operator: &(PathBuf, Vec<String>),
-        host: &HostLeases,
-    ) -> Result<HostRead, NoAnswer> {
+    fn read_host(&self, operator: &Program, host: &HostLeases) -> Result<HostRead, NoAnswer> {
         let remote = remote_for(&host.platform)?;
         let mut status = vec!["status", "-Host", &host.project];
         if host.platform != LINUX_ARM64 {
@@ -1285,12 +1355,69 @@ impl Check<'_> {
     }
 
     /// `host` as the lease state file holds it now, judged against the check's `now`: `Ok(None)`
-    /// when no live lease of it is left, `Err(())` when the file cannot be read, its line written.
+    /// when no live lease of it is left, `Err(())` when the file cannot be read, its line written. A
+    /// `pending` lease that step 2 was to release is not one of them, as in the steps before.
     fn host_again(&self, host: &HostLeases, now: i64) -> Result<Option<HostLeases>, ()> {
-        let leases = self.read_leases().ok_or(())?;
+        let mut leases = self.read_leases().ok_or(())?;
+        leases.retain(|r| !is_untouched(r, now));
         Ok(live_hosts(&leases, now)
             .into_iter()
             .find(|h| h.name == host.name))
+    }
+
+    /// Releases each `pending` lease that nobody has touched for an hour (step 2; D252 A2), host by host
+    /// in the file's order of first appearance, and gives the leases that are left to judge. A release
+    /// that fails writes one `step=release` line, and that host's later ones are not tried. What was
+    /// released on a host has one `alive acted` line, `of=` counting the same leases.
+    ///
+    /// `None` when the check ends here: the keeper is ending, or the lease state file could not be read
+    /// just before a release, its line written.
+    fn release_untouched(
+        &self,
+        mut leases: Vec<agentspace_state::Record>,
+        now: i64,
+    ) -> Option<Vec<agentspace_state::Record>> {
+        let untouched: Vec<agentspace_state::Record> = leases
+            .iter()
+            .filter(|r| is_untouched(r, now))
+            .cloned()
+            .collect();
+        for host in live_hosts(&untouched, now) {
+            let mut proofs: Vec<i64> = Vec::new();
+            let mut ends = false;
+            for id in &host.ids {
+                let Some(again) = self.read_leases() else {
+                    ends = true;
+                    break;
+                };
+                leases = again;
+                let still = leases.iter().find(|r| r.id == *id && is_untouched(r, now));
+                let Some(proof) = still.and_then(recorded_proof) else {
+                    continue;
+                };
+                match self.release_lease(id) {
+                    Ok(()) => proofs.push(proof),
+                    Err(NoAnswer::Ending) => {
+                        ends = true;
+                        break;
+                    }
+                    Err(NoAnswer::Failed(why)) => {
+                        self.failed(Step::Release, Some(&host.name), &why);
+                        break;
+                    }
+                }
+            }
+            if let Some(last) = proofs.iter().max() {
+                self.acted(&host, *last, proofs.len(), proofs.len());
+            }
+            if ends {
+                return None;
+            }
+        }
+        // One whose release failed goes too: a lease that nobody waits for MUST NOT hold its host's
+        // other leases.
+        leases.retain(|r| !is_untouched(r, now));
+        Some(leases)
     }
 
     /// Releases a stale host's live leases (step 6), `proof` the newest proof the check found for
@@ -1309,104 +1436,76 @@ impl Check<'_> {
     /// Says whether the check goes on: it does not once the keeper is ending, nor past a state file
     /// that cannot be read at that point, which writes one `step=leases` line, and the check
     /// releases nothing more (D153 F13: no act on a guess).
-    fn release(&self, host: &HostLeases, proof: i64, now: i64) -> bool {
+    fn release(&self, checked: &mut Checked, host: &HostLeases, proof: i64, now: i64) -> bool {
         let current = match self.host_again(host, now) {
             Ok(Some(current)) => current,
-            Ok(None) => return true,
+            Ok(None) => {
+                checked.live.retain(|h| h.name != host.name);
+                return true;
+            }
             Err(()) => return false,
         };
         let Some(recorded) = current.recorded_ms else {
-            self.failed(Step::Host, Some(&host.name), RECORD_TIME);
+            self.leave(checked, host, RECORD_TIME);
             return true;
         };
         let last_ms = proof.max(recorded);
         if fresh(now, last_ms) {
             return true;
         }
-        let host = &current;
-        let cli = match self.setup.program(&self.setup.lease) {
-            Ok(p) => p,
-            Err(why) => {
-                self.failed(Step::Release, Some(&host.name), &why);
-                return true;
+        for id in &current.ids {
+            match self.release_lease(id) {
+                Ok(()) => {}
+                Err(NoAnswer::Ending) => return false,
+                Err(NoAnswer::Failed(why)) => {
+                    self.failed(Step::Release, Some(&host.name), &why);
+                    return true;
+                }
             }
-        };
-        let mut released = 0;
-        for id in &host.ids {
-            let args = ["lease", "release", id.as_str()];
-            let failure = match self.run(&cli, &args, &[], RELEASE_BOUND, None) {
-                // 3 is `not_found`: nothing left to release (lease-api.md, release).
-                Ok(r) if r.exit == 0 || r.exit == 3 => None,
-                Ok(r) => Some(format!("lease release exited {}.", r.exit)),
-                Err(e) => match no_answer("lease release", RELEASE_BOUND, &e) {
-                    NoAnswer::Ending => return false,
-                    NoAnswer::Failed(why) => Some(why),
-                },
-            };
-            if let Some(why) = failure {
-                self.failed(Step::Release, Some(&host.name), &why);
-                return true;
-            }
-            released += 1;
         }
-        // A line that cannot be written is dropped (keeper.md, The idle backstop).
-        let _ = write_line(
-            &self.setup.state_dir,
-            self.clock,
-            &alive_acted_text(
-                &host.project,
-                &host.platform,
-                last_ms,
-                released,
-                host.ids.len(),
-            ),
-        );
+        checked.live.retain(|h| h.name != host.name);
+        self.acted(&current, last_ms, current.ids.len(), current.ids.len());
         true
     }
 
-    /// The whole check (D156 T10, S2 to S7).
-    fn check(&self) {
+    /// The whole check (D156 T10, S2 to S7; D252 A2). `None` when it did not come to its end: the lease
+    /// state file could not be read, or the keeper is ending.
+    fn check(&self) -> Option<Checked> {
         // The check's time: the current UTC second when it begins, read once; every host is
         // judged against it.
         let now = whole_second(self.clock.utc_now_ms());
 
         // 1. The lease state, read without a lock.
-        let Some(leases) = self.read_leases() else {
-            return;
-        };
+        let leases = self.read_leases()?;
+
+        // 2. The leases that wait and that nobody has touched for an hour, whatever their host does.
+        let leases = self.release_untouched(leases, now)?;
 
         // 2 and 3. The live leases by host. A host whose records prove life within the hour is
         // kept with no program started: records first (D156 T10).
-        let stale: Vec<HostLeases> = live_hosts(&leases, now)
-            .into_iter()
+        let mut checked = Checked {
+            live: live_hosts(&leases, now),
+            unread: Vec::new(),
+        };
+        let stale: Vec<HostLeases> = checked
+            .live
+            .iter()
             .filter(|h| !h.recorded_ms.is_some_and(|r| fresh(now, r)))
+            .cloned()
             .collect();
         if stale.is_empty() {
-            return;
+            return Some(checked);
         }
 
         // 4. One status -All for every stale host. One that gives no report to judge: every stale host
         // is left.
-        let operator = match self.setup.program(&self.setup.operator) {
-            Ok(p) => p,
-            Err(why) => {
+        let (operator, reported) = match self.status_all() {
+            Ok(answer) => answer,
+            Err(NoAnswer::Ending) => return None,
+            Err(NoAnswer::Failed(why)) => {
                 self.failed(Step::Status, None, &why);
-                return;
-            }
-        };
-        let reported = match self.read(&operator, &["status", "-All"], &[], STATUS_ALL_BOUND) {
-            Ok(r) => match judged(&r) {
-                Ok(hosts) => hosts,
-                Err(why) => {
-                    self.failed(Step::Status, None, &why);
-                    return;
-                }
-            },
-            Err(e) => {
-                if let NoAnswer::Failed(why) = no_answer("status -All", STATUS_ALL_BOUND, &e) {
-                    self.failed(Step::Status, None, &why);
-                }
-                return;
+                checked.unread = stale.into_iter().map(|h| (h, why.clone())).collect();
+                return Some(checked);
             }
         };
 
@@ -1414,35 +1513,35 @@ impl Check<'_> {
         // the others are still checked.
         for host in &stale {
             let Some(recorded) = host.recorded_ms else {
-                self.failed(Step::Host, Some(&host.name), RECORD_TIME);
+                self.leave(&mut checked, host, RECORD_TIME);
                 continue;
             };
             let Some(report) = reported.iter().find(|r| r.name == host.name) else {
-                self.failed(Step::Host, Some(&host.name), NOT_REPORTED);
+                self.leave(&mut checked, host, NOT_REPORTED);
                 continue;
             };
             let read = match report.state {
                 // A stopped host has no proof beyond its records (D153 F14's catch-up).
                 Reported::Stopped => HostRead::default(),
                 Reported::Missing => {
-                    self.failed(Step::Host, Some(&host.name), NO_STATE);
+                    self.leave(&mut checked, host, NO_STATE);
                     continue;
                 }
                 Reported::Other => {
-                    self.failed(Step::Host, Some(&host.name), NOT_RUNNING_OR_STOPPED);
+                    self.leave(&mut checked, host, NOT_RUNNING_OR_STOPPED);
                     continue;
                 }
                 Reported::Running => {
                     if let Some(why) = platform_refused(&host.platform, report.platform.as_deref())
                     {
-                        self.failed(Step::Host, Some(&host.name), why);
+                        self.leave(&mut checked, host, why);
                         continue;
                     }
                     match self.read_host(&operator, host) {
                         Ok(read) => read,
-                        Err(NoAnswer::Ending) => return,
+                        Err(NoAnswer::Ending) => return None,
                         Err(NoAnswer::Failed(reason)) => {
-                            self.failed(Step::Host, Some(&host.name), &reason);
+                            self.leave(&mut checked, host, &reason);
                             continue;
                         }
                     }
@@ -1457,28 +1556,83 @@ impl Check<'_> {
                 continue;
             }
             // 6. Its records again, then its releases; a state file unreadable there ends the check.
-            if !self.release(host, proof, now) {
-                return;
+            if !self.release(&mut checked, host, proof, now) {
+                return None;
             }
         }
+        Some(checked)
     }
 }
 
-/// One check (D156 T10), on the calling thread, until it ends or `ending` is set (D172 K8). A panic
-/// in it escapes: [`run_check`] catches it and logs it as step `check`.
+/// One check (D156 T10), on the calling thread, until it ends or `ending` is set (D172 K8), and what it
+/// found when it came to its end. A panic in it escapes: [`run_check`] catches it and logs it as step
+/// `check`.
 pub(crate) fn check(
     setup: &IdleSetup,
     clock: &dyn Clock,
     runner: &dyn IdleRunner,
     ending: &AtomicBool,
-) {
+) -> Option<Checked> {
     Check {
         setup,
         clock,
         runner,
         ending,
     }
-    .check();
+    .check()
+}
+
+// ---------------------------------------------------------------------------------------------
+// The hosts that no check could read (D252 A19).
+
+/// The reason of an `unreadable over` line whose host has a live lease.
+const READABLE: &str = "The host is no longer unreadable.";
+/// The reason of one whose host has none.
+const NO_LEASE: &str = "The host has no live lease any more.";
+
+/// Since when each host has been left unread by every check, and what `attention.log` says of it. The
+/// first lives in the keeper's process alone, so a new keeper counts from its own first check.
+pub(crate) struct Unreadable {
+    /// The end of the first check of the run of checks that left the host unread, by the host's name.
+    since: HashMap<String, Duration>,
+    said: Attention,
+}
+
+impl Unreadable {
+    pub(crate) fn new() -> Unreadable {
+        Unreadable {
+            since: HashMap::new(),
+            said: Attention::new(&[Word::Unreadable]),
+        }
+    }
+
+    /// Takes what a check that ended at `at`, on the monotonic clock, found.
+    fn note(&mut self, state_dir: &Path, clock: &dyn Clock, checked: &Checked, at: Duration) {
+        let known = self.said.load(state_dir);
+        let is_unread = |name: &str| checked.unread.iter().any(|(h, _)| h.name == name);
+        self.since.retain(|name, _| is_unread(name));
+        for thing in self.said.open(Word::Unreadable) {
+            if !is_unread(&thing.host) {
+                let is_live = checked.live.iter().any(|h| h.name == thing.host);
+                let why = if is_live { READABLE } else { NO_LEASE };
+                self.said
+                    .over(state_dir, clock, Word::Unreadable, &thing.host, why);
+            }
+        }
+        for (host, reason) in &checked.unread {
+            let since = *self.since.entry(host.name.clone()).or_insert(at);
+            if !known || at.saturating_sub(since) < ATTENTION_AFTER {
+                continue;
+            }
+            let thing = Thing {
+                word: Word::Unreadable,
+                lease: host.ids.first().cloned().unwrap_or_default(),
+                project: host.project.clone(),
+                host: host.name.clone(),
+            };
+            self.said.begin(state_dir, clock, &thing, reason);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1510,16 +1664,24 @@ pub(crate) fn check_failed(state_dir: &Path, clock: &dyn Clock, reason: &str) {
 }
 
 /// One whole check, as its thread runs it: [`check`], a panic in it caught and logged as one line of
-/// step `check`; then the monotonic time of its end, or of its beginning when the clock cannot be
-/// read at its end.
+/// step `check`, then what it found given to `unreadable`; then the monotonic time of its end, or of its
+/// beginning when the clock cannot be read at its end. A check that did not come to its end changes
+/// nothing in `unreadable`, which is locked only once every program has ended.
 pub(crate) fn run_check(
     setup: &IdleSetup,
     clock: &dyn Clock,
     runner: &dyn IdleRunner,
     ending: &AtomicBool,
+    unreadable: &Mutex<Unreadable>,
 ) -> Duration {
     let began = guarded(|| clock.monotonic()).unwrap_or_default();
-    if let Err(message) = guarded(|| check(setup, clock, runner, ending)) {
+    let noted = guarded(|| {
+        let checked = check(setup, clock, runner, ending);
+        if let (Some(checked), Ok(at)) = (checked, guarded(|| clock.monotonic())) {
+            locked(unreadable).note(&setup.state_dir, clock, &checked, at);
+        }
+    });
+    if let Err(message) = noted {
         check_failed(&setup.state_dir, clock, &panic_reason(&message));
     }
     guarded(|| clock.monotonic()).unwrap_or(began)
@@ -1561,6 +1723,7 @@ pub struct ThreadIdleChecks {
     clock: Arc<dyn Clock + Send + Sync>,
     ending: Arc<AtomicBool>,
     state: Arc<Mutex<IdleState>>,
+    unreadable: Arc<Mutex<Unreadable>>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -1580,6 +1743,7 @@ impl ThreadIdleChecks {
             clock,
             ending: Arc::new(AtomicBool::new(false)),
             state: Arc::new(Mutex::new(IdleState::Never)),
+            unreadable: Arc::new(Mutex::new(Unreadable::new())),
             thread: Mutex::new(None),
         }
     }
@@ -1608,10 +1772,11 @@ impl IdleChecks for ThreadIdleChecks {
         let own = setup.clone();
         let (runner, clock) = (Arc::clone(&self.runner), Arc::clone(&self.clock));
         let (ending, state) = (Arc::clone(&self.ending), Arc::clone(&self.state));
+        let unreadable = Arc::clone(&self.unreadable);
         let started = std::thread::Builder::new()
             .name("agentspace-keeper-idle-check".to_string())
             .spawn(move || {
-                let at = run_check(&own, &*clock, &*runner, &ending);
+                let at = run_check(&own, &*clock, &*runner, &ending, &unreadable);
                 *locked(&state) = IdleState::Ended(at);
             });
         match started {

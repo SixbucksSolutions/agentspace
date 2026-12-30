@@ -274,7 +274,7 @@ starts; unset or empty means the default. What each means to the lease CLI is
 | Variable | Moves | Does not move |
 |---|---|---|
 | `USERPROFILE` | Everything on this page under `%USERPROFILE%`: `.agentspace` and all in it, and `.ssh`; and `.aws`, which the AWS CLI reads, and from #0297 until #0432 `.claude\projects`, which the keeper's idle backstop read ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | The checkout; `%LOCALAPPDATA%`; and where a program finds agentspace's other programs, which is its own folder ([operator.md](operator.md#how-each-program-finds-the-others)) |
-| `AGENTSPACE_STATE_DIR` | The lease state file and its lock, the release log ([The release log](#the-release-log); architect, 2026-11-21, for v0.08-T01), and every keeper file but the task's launcher program, the task launcher's error log included, as the task's logon environment sets it ([The keeper's logs](#the-keepers-logs)), and another host's holder record and holder log among them ([Another host's holder](#another-hosts-holder)); from #0297 `idle.log` and the `milestones\` folder with every copy in it ([The milestones copies](#the-milestones-copies)); from #0605 `sign-in-read.json` ([The record of the sign-in's read](#the-record-of-the-sign-ins-read)) | The lease folders, the CA, every host's push stamp, the host registry and its lock, the guard's log and lock (D63), `start.log` ([The start log](#the-start-log)), the project list, every host's folder, agentspace's `known_hosts`, the retired instance-ID cache, the stack parameters file, the operator's folder, the install folder with the task's launcher in it, the prototype's `BoardHolderLauncher.exe`, and the project tooling, which stay under `%USERPROFILE%\.agentspace` |
+| `AGENTSPACE_STATE_DIR` | The lease state file and its lock, the release log ([The release log](#the-release-log); architect, 2026-11-21, for v0.08-T01), and every keeper file but the task's launcher program, the task launcher's error log included, as the task's logon environment sets it ([The keeper's logs](#the-keepers-logs)), and another host's holder record and holder log among them ([Another host's holder](#another-hosts-holder)); from #0297 `idle.log` and the `milestones\` folder with every copy in it ([The milestones copies](#the-milestones-copies)); from #0605 `sign-in-read.json` ([The record of the sign-in's read](#the-record-of-the-sign-ins-read)); from #0680 `attention.log` | The lease folders, the CA, every host's push stamp, the host registry and its lock, the guard's log and lock (D63), `start.log` ([The start log](#the-start-log)), the project list, every host's folder, agentspace's `known_hosts`, the retired instance-ID cache, the stack parameters file, the operator's folder, the install folder with the task's launcher in it, the prototype's `BoardHolderLauncher.exe`, and the project tooling, which stay under `%USERPROFILE%\.agentspace` |
 | `AGENTSPACE_SSH_DIR` | `config`, its backups, `agentspace.d` and the alias files, for `create` and `release`, and `config`, its backups and `agentspace.d` for the operator; a host's operator alias and its temporary file, for the operator's commands that write it ([A host's operator alias](#a-hosts-operator-alias)); and from v1.0-T00 a project's stable alias and its temporary file, for `create`, `renew`, `release` and a provisioning run's `place_pending` ([A project's stable alias](#a-projects-stable-alias); D118) | The user's `known_hosts`, agentspace's `known_hosts`, and the user's own key; ssh itself reads neither variable |
 | `LOCALAPPDATA` | The localswim receipt, which the operator reads ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | Anything agentspace writes |
 
@@ -668,7 +668,8 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<state folder>\board-holder-launcher-errors.log` | [The task launcher's error log](#the-keepers-logs) | The task's launcher | People | Never |
 | `<state folder>\sign-in-read.json` | [The record of the sign-in's read](#the-record-of-the-sign-ins-read), from #0605 (D215 E1) | A keeper's read of the sign-in's end, which replaces it | A keeper | Never by agentspace |
 | `<state folder>\sign-in-read.json.<hex>.tmp` | Its temporary file | The keeper | None | At once |
-| `<state folder>\idle.log` | [The idle backstop's log](#the-keepers-logs), from #0297 (D130) | A keeper's idle backstop check, and from #0605 its read of the sign-in's end, which append to it, and nobody else | People, and the keeper session's follower ([docs/handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)) | Never |
+| `<state folder>\idle.log` | [The idle backstop's log](#the-keepers-logs), from #0297 (D130) | A keeper's idle backstop check, from #0605 its read of the sign-in's end, and from #0680 its looks at the waiting leases, which append to it, and nobody else | People, and the keeper session's follower ([docs/handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)) | Never |
+| `<state folder>\attention.log` | [The log of what needs a look](#the-keepers-logs), from #0680 (D252 A19) | A keeper's looks at the waiting leases and its idle backstop check, which append to it, and nobody else | A keeper, once for each of the two; people, and the keeper session's follower ([docs/handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)) | Never |
 | `<state folder>\milestones\` | [The milestones copies](#the-milestones-copies)' folder, from #0297 (D130) | The first writer of a copy, which creates it | A keeper's idle backstop check listed it until #0432; nothing of agentspace's from it (D156 T10) | Never |
 | `<state folder>\milestones\<project>.json` | [A milestones copy](#the-milestones-copies): a verbatim copy of one project's `milestones.json` | agentspace's `scripts\report-milestones.ps1` for `agentspace.json`, at every pass; another project's keeper for its own | A keeper's idle backstop check, read-only, until #0432; nothing of agentspace's from it (D156 T10) | Never by agentspace |
 | `<state folder>\milestones\<project>.json.<hex>.tmp` | A copy's temporary file | Its writer | None | At once |
@@ -1198,7 +1199,9 @@ byte for byte.
 
 **Who reads it:** the keeper's proof-of-life check, which takes the newest `touched_at` (or
 `created_at` where it is absent) of a host's live leases as that host's recorded proof
-([keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)). Nothing else reads it.
+([keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)). From #0680 (D252 A2) it first
+judges each `pending` lease by that lease's own alone ([keeper.md, A check](keeper.md#a-check), step 2).
+Nothing else reads it.
 
 **What a touch or a renew also does from v1.08, and what it does not** (D171 G4, D172 K6; E1.08-T01-S02,
 #0469): the time above is recorded on the caller's machine, and a `lease touch` or a `lease renew`
@@ -4459,7 +4462,8 @@ file as a file: its path, format, bytes, access rules, share modes, writer, read
 state file, so `AGENTSPACE_STATE_DIR` moves them with it. From #0297 that includes `idle.log`
 ([The keeper's logs](#the-keepers-logs)) and the `milestones\` folder the keeper reads
 ([The milestones copies](#the-milestones-copies)), and from #0605 `sign-in-read.json`
-([The record of the sign-in's read](#the-record-of-the-sign-ins-read)). The keeper creates the folder if it is
+([The record of the sign-in's read](#the-record-of-the-sign-ins-read)), and from #0680 `attention.log`
+([The keeper's logs](#the-keepers-logs)). The keeper creates the folder if it is
 missing. **Access rules, for every keeper file:** inherited; the keeper sets none.
 
 **Every JSON file the keeper or its launcher writes:**
@@ -4687,8 +4691,8 @@ says, and it takes the last of a member named twice.
 ### The keeper's logs
 
 **Each is a text log, appended to and never rewritten in place; the form of every line, and the
-rotation of `board-holder-ssh.log`, are [keeper.md#log-lines](keeper.md#log-lines)'s.** None of
-these is read by agentspace. From #0514 a keeper reads a host's own `board-holder-ssh.<host name>.log`,
+rotation of `board-holder-ssh.log`, are [keeper.md#log-lines](keeper.md#log-lines)'s.** Of these
+agentspace reads `attention.log` alone, below. From #0514 a keeper reads a host's own `board-holder-ssh.<host name>.log`,
 once a holder it started there is gone ([keeper.md, The holder's log](keeper.md#the-holders-log); D191 F7).
 
 | File | Written by | Its bytes | Lifetime |
@@ -4697,7 +4701,8 @@ once a holder it started there is gone ([keeper.md, The holder's log](keeper.md#
 | `board-holder-ssh.log` | The holder, through the handle the launcher gives it (stdout and stderr together) | The holder's raw output, in the console's code page | Renamed to `.log.1` by the keeper's rotation ([keeper.md#log-lines](keeper.md#log-lines)) |
 | `board-holder-ssh.log.1` | The rotation | As above | Replaced by the next rotation |
 | `board-holder-launcher-errors.log` | The task's launcher, only when it refuses its arguments or cannot start the keeper | UTF-8 without a BOM, one line per entry, each ending in CR LF | Never removed |
-| `idle.log`, from #0297 | A keeper's idle backstop check, and from #0605 its read of the sign-in's end, never a pass or a one-pass run ([keeper.md, Its log](keeper.md#its-log), [The sign-in's end](keeper.md#the-sign-ins-end); D130, pin P3) | UTF-8 without a BOM, one line per entry, each ending in LF, as [the guard's log](#the-guards-log) | Never rotated or removed by agentspace |
+| `idle.log`, from #0297 | A keeper's idle backstop check, from #0605 its read of the sign-in's end, and from #0680 its looks at the waiting leases, never a pass or a one-pass run ([keeper.md, Its log](keeper.md#its-log), [The sign-in's end](keeper.md#the-sign-ins-end), [Waiting leases](keeper.md#waiting-leases); D130, pin P3) | UTF-8 without a BOM, one line per entry, each ending in LF, as [the guard's log](#the-guards-log) | Never rotated or removed by agentspace |
+| `attention.log`, from #0680 | A keeper's looks at the waiting leases and its idle backstop check, never a pass or a one-pass run ([keeper.md, The attention log](keeper.md#the-attention-log); D252 A19) | As `idle.log` | Never rotated or removed by agentspace |
 
 **`idle.log` is the guard's log's twin in bytes and sharing** (D130, pin P3), and differs from it
 only in where it is and who writes it:
@@ -4720,6 +4725,18 @@ only in where it is and who writes it:
   the reasons keeper.md pins only ([keeper.md, Its log](keeper.md#its-log)), and, in the sign-in
   read's lines, the date and time of the sign-in's end in the laptop's zone
   ([keeper.md, The sign-in's end](keeper.md#the-sign-ins-end)).
+
+**`attention.log` is `idle.log`'s twin in its place, bytes and sharing** (#0680, D252 A19), and in when it
+is created, a follower that creates it empty included. It differs in three ways:
+- **A keeper reads it back, since it is the only record of what has been said**: whole, sharing read,
+  write and delete, until one read succeeds, once in a keeper's life for the looks and once for the check.
+  What has begun there and is not over is what a new keeper goes on from
+  ([keeper.md, The attention log](keeper.md#the-attention-log)). **A person who removes it or a line of it makes a keeper
+  started later say again what still holds.** The keeper that runs goes by what it wrote itself.
+- **A line that follows one with no LF**, as a power loss can leave it, begins with a LF of its own, in the
+  same write.
+- **It holds lease IDs, project names and host names.** It MUST NOT hold an alias, a path, an ID of AWS's
+  or a secret.
 
 **Share modes:**
 - **`board-holder.log` is opened for append, sharing read and write**, so two writers and any
