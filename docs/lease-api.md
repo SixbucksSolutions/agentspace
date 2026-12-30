@@ -4015,7 +4015,7 @@ of one lease is proof for every lease of its host
   - **A stopped Windows host has 4 minutes because it takes longer to start than a Linux one** (D206 W4a, D252
     A14, #0589). MEASURED-STARTS. The 4 minutes MUST be at least half as long again as the slowest start measured.
   - **A host that needs longer still is started all the same**, since the connection has begun its start. So
-    the warning says to touch it again in a minute, and that touch finds it up. **Until one has reached the host, the
+    the warning says to touch it again in a minute, when it has had longer to come up. **Until one has reached the host, the
     proof is on the caller's machine alone.**
   - **A caller's own time limit for a `touch` or a `renew` MUST be over these times**, 5 minutes for a Windows lease.
     The command also waits up to 30 seconds for another command, and it checks the AWS sign-in first.
