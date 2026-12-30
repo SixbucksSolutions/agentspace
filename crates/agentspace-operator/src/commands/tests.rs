@@ -31,6 +31,11 @@ fn volume(size: i64) -> Value {
     json!({"Volumes": [{"Size": size}]})
 }
 
+/// What `cloudformation describe-stacks` answers for a stack in `status`.
+fn stack(status: &str) -> Value {
+    json!({"Stacks": [{"StackStatus": status}]})
+}
+
 fn ping(status: &str) -> Value {
     json!({"InstanceInformationList": [{"PingStatus": status}]})
 }
@@ -1296,13 +1301,19 @@ fn grow_of_a_running_host_changes_the_volume_waits_and_grows_the_filesystem_over
         &home,
         false,
         false,
-        vec![ok(instance("running")), ok(volume(8)), ok(json!({}))],
+        vec![
+            ok(instance("running")),
+            ok(stack("CREATE_COMPLETE")),
+            ok(volume(8)),
+            ok(json!({})),
+        ],
     );
     rig.run(&request(Command::Grow)).unwrap();
     assert_eq!(
         rig.aws.calls(),
         vec![
             format!("ec2 describe-instances --instance-ids {ID}"),
+            "cloudformation describe-stacks --stack-name agentspace-host-swimcoach".to_string(),
             format!("ec2 describe-volumes --volume-ids {VOLUME}"),
             format!("ec2 modify-volume --volume-id {VOLUME} --size 10"),
         ]
@@ -1336,12 +1347,17 @@ fn grow_reads_the_modify_answer_no_further_than_its_exit_code() {
         &home,
         false,
         false,
-        vec![ok(instance("stopped")), ok(volume(8)), ok(Value::Null)],
+        vec![
+            ok(instance("stopped")),
+            ok(stack("CREATE_COMPLETE")),
+            ok(volume(8)),
+            ok(Value::Null),
+        ],
     );
     rig.run(&request(Command::Grow)).unwrap();
     assert_eq!(
         rig.aws.outputs(),
-        vec![Output::Json, Output::Json, Output::Checked]
+        vec![Output::Json, Output::Json, Output::Json, Output::Checked]
     );
 }
 
@@ -1366,11 +1382,16 @@ fn grow_says_when_aws_is_still_making_the_volumes_last_change() {
             &home,
             false,
             false,
-            vec![ok(instance("running")), ok(volume(8)), refused],
+            vec![
+                ok(instance("running")),
+                ok(stack("CREATE_COMPLETE")),
+                ok(volume(8)),
+                refused,
+            ],
         );
         let failure = rig.run(&request(Command::Grow)).unwrap_err();
         assert_eq!(failure.message, message);
-        assert_eq!(rig.aws.calls().len(), 3);
+        assert_eq!(rig.aws.calls().len(), 4);
         assert!(rig.remote.calls.borrow().is_empty());
         assert!(rig.reach.calls().is_empty());
     }
@@ -1383,13 +1404,18 @@ fn grow_adds_the_given_gib_to_the_size() {
         &home,
         false,
         false,
-        vec![ok(instance("stopped")), ok(volume(20)), ok(json!({}))],
+        vec![
+            ok(instance("stopped")),
+            ok(stack("CREATE_COMPLETE")),
+            ok(volume(20)),
+            ok(json!({})),
+        ],
     );
     let mut req = request(Command::Grow);
     req.gib = 7;
     rig.run(&req).unwrap();
     assert_eq!(
-        rig.aws.calls()[2],
+        rig.aws.calls()[3],
         format!("ec2 modify-volume --volume-id {VOLUME} --size 27")
     );
 }
@@ -1403,6 +1429,7 @@ fn grow_passes_a_size_that_is_not_larger_to_aws_to_refuse() {
         false,
         vec![
             ok(instance("stopped")),
+            ok(stack("CREATE_COMPLETE")),
             ok(volume(8)),
             Err(AwsError::Failed("Not larger.".to_string())),
         ],
@@ -1411,7 +1438,7 @@ fn grow_passes_a_size_that_is_not_larger_to_aws_to_refuse() {
     req.gib = 0;
     let failure = rig.run(&req).unwrap_err();
     assert_eq!(
-        rig.aws.calls()[2],
+        rig.aws.calls()[3],
         format!("ec2 modify-volume --volume-id {VOLUME} --size 8")
     );
     assert_eq!(failure.message, "agentspace: Not larger.");
@@ -1425,7 +1452,12 @@ fn grow_of_a_stopped_box_starts_no_ssh_and_says_it_grows_at_boot() {
         &home,
         false,
         false,
-        vec![ok(instance("stopped")), ok(volume(8)), ok(json!({}))],
+        vec![
+            ok(instance("stopped")),
+            ok(stack("CREATE_COMPLETE")),
+            ok(volume(8)),
+            ok(json!({})),
+        ],
     );
     rig.run(&request(Command::Grow)).unwrap();
     assert_eq!(
@@ -1464,7 +1496,12 @@ fn every_call_about_a_host_names_its_records_region() {
         let grow = run(
             "region-grow",
             Command::Grow,
-            vec![ok(instance("stopped")), ok(volume(8)), ok(json!({}))],
+            vec![
+                ok(instance("stopped")),
+                ok(stack("CREATE_COMPLETE")),
+                ok(volume(8)),
+                ok(json!({})),
+            ],
         );
         let down = run("region-down", Command::Down, vec![ok(json!({}))]);
         let up = run(
@@ -1480,7 +1517,7 @@ fn every_call_about_a_host_names_its_records_region() {
         );
         for (command, regions, calls) in [
             ("status", status, 3),
-            ("grow", grow, 3),
+            ("grow", grow, 4),
             ("down", down, 1),
             ("up", up, 5),
         ] {
@@ -1498,7 +1535,12 @@ fn a_failed_online_grow_fails_grow_and_says_the_volume_stands() {
             &home,
             false,
             false,
-            vec![ok(instance("running")), ok(volume(8)), ok(json!({}))],
+            vec![
+                ok(instance("running")),
+                ok(stack("CREATE_COMPLETE")),
+                ok(volume(8)),
+                ok(json!({})),
+            ],
             exit,
         );
         let failure = rig.run(&request(Command::Grow)).unwrap_err();
@@ -1516,7 +1558,12 @@ fn quiet_grow_prints_nothing_but_still_waits() {
         &home,
         true,
         false,
-        vec![ok(instance("running")), ok(volume(8)), ok(json!({}))],
+        vec![
+            ok(instance("running")),
+            ok(stack("CREATE_COMPLETE")),
+            ok(volume(8)),
+            ok(json!({})),
+        ],
     );
     rig.run(&request(Command::Grow)).unwrap();
     assert!(rig.say.lines().is_empty());
@@ -1536,9 +1583,141 @@ fn grow_does_not_read_the_instance_type() {
         &home,
         false,
         false,
-        vec![ok(answer), ok(volume(8)), ok(json!({}))],
+        vec![
+            ok(answer),
+            ok(stack("CREATE_COMPLETE")),
+            ok(volume(8)),
+            ok(json!({})),
+        ],
     );
     rig.run(&request(Command::Grow)).unwrap();
+}
+
+/// D252 A8: `grow` changes nothing while the host's stack changes or its machine starts, or when nobody can
+/// tell, and any other host is grown as before.
+#[test]
+fn grow_changes_nothing_while_the_stack_changes_or_the_machine_starts() {
+    let changing = |status: &str| {
+        format!(
+            "agentspace: The stack of host 'swimcoach' is changing ({status}), so no disk was changed; run the same command again once it has finished."
+        )
+    };
+    let starting = "agentspace: Host 'swimcoach' is starting, so no disk was changed; run the same command again once it runs.";
+    let failed = |text: &str| Err(AwsError::Failed(text.to_string()));
+    for (state, answer, message) in [
+        (
+            "running",
+            ok(stack("UPDATE_IN_PROGRESS")),
+            changing("UPDATE_IN_PROGRESS"),
+        ),
+        (
+            "stopped",
+            ok(stack("UPDATE_ROLLBACK_IN_PROGRESS")),
+            changing("UPDATE_ROLLBACK_IN_PROGRESS"),
+        ),
+        (
+            "pending",
+            ok(stack("CREATE_COMPLETE")),
+            starting.to_string(),
+        ),
+        (
+            "running",
+            failed("Rate exceeded"),
+            "agentspace: Rate exceeded".to_string(),
+        ),
+    ] {
+        let home = home_with_cache("grow-gate");
+        // A change, were one made, would find its answers.
+        let answers = vec![ok(instance(state)), answer, ok(volume(8)), ok(json!({}))];
+        let rig = Rig::new(&home, false, false, answers);
+        let failure = rig.run(&request(Command::Grow)).unwrap_err();
+        assert_eq!(failure.message, message, "{state}");
+        assert_eq!(
+            rig.aws.calls(),
+            vec![
+                format!("ec2 describe-instances --instance-ids {ID}"),
+                "cloudformation describe-stacks --stack-name agentspace-host-swimcoach".to_string(),
+            ],
+            "{state}"
+        );
+        assert!(rig.say.lines().is_empty() && rig.remote.calls.borrow().is_empty());
+        assert!(rig.reach.calls().is_empty(), "Nothing is signed");
+        assert!(swimcoach_lock_is_free(&rig));
+    }
+    let gone = failed(
+        "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-host-swimcoach does not exist",
+    );
+    for (state, answer) in [
+        ("running", ok(stack("UPDATE_ROLLBACK_FAILED"))),
+        ("stopping", ok(stack("UPDATE_COMPLETE"))),
+        ("running", gone),
+    ] {
+        let home = home_with_cache("grow-gate-open");
+        let answers = vec![ok(instance(state)), answer, ok(volume(8)), ok(json!({}))];
+        let rig = Rig::new(&home, false, false, answers);
+        rig.run(&request(Command::Grow)).unwrap();
+        assert_eq!(rig.aws.calls().len(), 4, "{state}");
+    }
+}
+
+/// D252 A8: no run, deploy or `disk` works on the host beside a `grow`, from before its first read of AWS
+/// to the end of its step on the host.
+#[test]
+fn grow_holds_the_hosts_provision_lock_to_its_end_and_is_refused_while_another_has_it() {
+    let home = home_with_cache("grow-lock");
+    let rig = Rig::new(&home, false, false, vec![]);
+    let held = hold_swimcoach_lock(&rig);
+    let failure = rig.run(&request(Command::Grow)).unwrap_err();
+    assert_eq!(
+        failure.message,
+        "agentspace: A provisioning run or deploy for 'swimcoach' is already running; no disk was changed."
+    );
+    assert!(rig.aws.calls().is_empty() && rig.reach.calls().is_empty());
+    drop(held);
+
+    /// The AWS CLI and ssh, each call of which shows that the lock is held.
+    struct Held<'a>(&'a Rig);
+    impl Aws for Held<'_> {
+        fn call(&self, call: &Call) -> Result<Value, AwsError> {
+            assert!(!swimcoach_lock_is_free(self.0), "{}", call.operation);
+            self.0.aws.call(call)
+        }
+    }
+    impl Remote for Held<'_> {
+        fn ssh(&self, options: &[&str], command: Option<&str>) -> Result<i32, Failure> {
+            assert!(!swimcoach_lock_is_free(self.0), "ssh");
+            self.0.remote.ssh(options, command)
+        }
+        fn scp(&self, _: &[&str]) -> Result<i32, Failure> {
+            panic!("No scp was expected");
+        }
+    }
+    let rig = Rig::new(
+        &home,
+        false,
+        false,
+        vec![
+            ok(instance("running")),
+            ok(stack("CREATE_COMPLETE")),
+            ok(volume(8)),
+            ok(json!({})),
+        ],
+    );
+    let held = Held(&rig);
+    let parts = Parts {
+        ctx: &rig.ctx,
+        ca_env: &rig.ca_env,
+        say: &rig.say,
+        report: &rig.say,
+        aws: &held,
+        remote: &held,
+        clock: &rig.clock,
+        reach: &rig.reach,
+    };
+    done(dispatch(&request(Command::Grow), &parts)).unwrap();
+    assert_eq!(rig.aws.calls().len(), 4);
+    assert_eq!(rig.remote.calls.borrow().len(), 1);
+    assert!(swimcoach_lock_is_free(&rig), "It is let go at the end");
 }
 
 // ---- ca, sync, deploy ----
@@ -1832,7 +2011,12 @@ fn grow_of_another_host_signs_before_its_ssh_and_names_the_hosts_alias() {
         &home,
         false,
         false,
-        vec![ok(instance("running")), ok(volume(8)), ok(json!({}))],
+        vec![
+            ok(instance("running")),
+            ok(stack("CREATE_COMPLETE")),
+            ok(volume(8)),
+            ok(json!({})),
+        ],
     );
     rig.run(&host_request(Command::Grow, "agentspace")).unwrap();
     assert_eq!(rig.reach.calls(), vec!["access agentspace".to_string()]);
@@ -1851,7 +2035,12 @@ fn grow_of_a_host_that_is_not_running_still_signs_and_a_failure_leaves_the_volum
         &home,
         false,
         false,
-        vec![ok(instance("stopped")), ok(volume(8)), ok(json!({}))],
+        vec![
+            ok(instance("stopped")),
+            ok(stack("CREATE_COMPLETE")),
+            ok(volume(8)),
+            ok(json!({})),
+        ],
     );
     rig.run(&host_request(Command::Grow, "agentspace")).unwrap();
     assert_eq!(rig.reach.calls(), vec!["access agentspace".to_string()]);
@@ -1862,7 +2051,12 @@ fn grow_of_a_host_that_is_not_running_still_signs_and_a_failure_leaves_the_volum
         &home,
         false,
         false,
-        vec![ok(instance("running")), ok(volume(8)), ok(json!({}))],
+        vec![
+            ok(instance("running")),
+            ok(stack("CREATE_COMPLETE")),
+            ok(volume(8)),
+            ok(json!({})),
+        ],
     );
     rig.reach =
         FakeReach::default().failing("access", "agentspace: The CA does not exist; run ca.");
@@ -1873,7 +2067,7 @@ fn grow_of_a_host_that_is_not_running_still_signs_and_a_failure_leaves_the_volum
         failure.message,
         "agentspace: The CA does not exist; run ca."
     );
-    assert!(rig.aws.calls()[2].starts_with("ec2 modify-volume"));
+    assert!(rig.aws.calls()[3].starts_with("ec2 modify-volume"));
     assert!(rig.remote.calls.borrow().is_empty());
 }
 
@@ -3059,7 +3253,12 @@ fn grow_of_a_windows_host_runs_its_seams_online_grow_in_its_remote_form_over_its
         &home,
         false,
         false,
-        vec![ok(instance("running")), ok(volume(30)), ok(json!({}))],
+        vec![
+            ok(instance("running")),
+            ok(stack("CREATE_COMPLETE")),
+            ok(volume(30)),
+            ok(json!({})),
+        ],
     );
     rig.reach = FakeReach::default().with_seam(StandinSeam {
         platform: "windows/amd64",
@@ -3098,7 +3297,12 @@ fn a_windows_seams_failed_online_grow_fails_grow_after_the_volume_change() {
         &home,
         false,
         false,
-        vec![ok(instance("running")), ok(volume(30)), ok(json!({}))],
+        vec![
+            ok(instance("running")),
+            ok(stack("CREATE_COMPLETE")),
+            ok(volume(30)),
+            ok(json!({})),
+        ],
     );
     rig.reach = FakeReach::default().with_seam(StandinSeam {
         platform: "windows/amd64",
@@ -3109,7 +3313,7 @@ fn a_windows_seams_failed_online_grow_fails_grow_after_the_volume_change() {
         .run(&on(Command::Grow, "agentspace", "windows/amd64"))
         .unwrap_err();
     assert_eq!(failure.message, crate::testing::STANDIN_GROW_FAILS);
-    assert!(rig.aws.calls()[2].starts_with("ec2 modify-volume"));
+    assert!(rig.aws.calls()[3].starts_with("ec2 modify-volume"));
     assert!(rig.remote.calls.borrow().is_empty(), "No ssh");
 }
 
@@ -3121,7 +3325,12 @@ fn grow_of_a_linux_amd64_host_takes_todays_remote_step_from_its_seam() {
         &home,
         false,
         false,
-        vec![ok(instance("running")), ok(volume(8)), ok(json!({}))],
+        vec![
+            ok(instance("running")),
+            ok(stack("CREATE_COMPLETE")),
+            ok(volume(8)),
+            ok(json!({})),
+        ],
     );
     rig.run(&on(Command::Grow, "agentspace", "linux/amd64"))
         .unwrap();
@@ -3150,7 +3359,12 @@ fn grow_of_a_linux_host_runs_whatever_its_seam_gives_and_keeps_no_copy_of_its_ow
             &home,
             false,
             false,
-            vec![ok(instance("running")), ok(volume(8)), ok(json!({}))],
+            vec![
+                ok(instance("running")),
+                ok(stack("CREATE_COMPLETE")),
+                ok(volume(8)),
+                ok(json!({})),
+            ],
         );
         rig.reach = FakeReach::default().with_seam(StandinSeam {
             platform,

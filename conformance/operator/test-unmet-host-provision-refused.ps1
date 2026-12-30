@@ -560,7 +560,8 @@ Test-RsRefused @{
 }
 
 # ---- G: a refused update ----
-$updateCalls = @($callStack, 'cloudformation deploy', $callEvents)
+# An update of a ready host reads that host's instance, by the ID its record holds, right before the deploy (D252 A6).
+$updateCalls = @($callStack, "ec2 describe-instances --instance-ids $($script:HpHostId)", 'cloudformation deploy', $callEvents)
 $updateExisting = {
   param($Deploy, $Events)
   @{

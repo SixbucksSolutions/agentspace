@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/machine_look.rs b/crates/agentspace-sync/src/machine_look.rs
+--- a/crates/agentspace-sync/src/machine_look.rs
++++ b/crates/agentspace-sync/src/machine_look.rs
+@@ -263,7 +263,7 @@
+             }
+             return;
+         }
+-        if !is_new {
++        if !is_new && failed.launched.is_empty() {
+             self.tell_not_started(&failed, "That start was before this deploy.");
+             return;
+         }

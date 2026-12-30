@@ -298,6 +298,7 @@ fn every_command_given_a_host_signs_swimcoachs_included_and_neither_all_nor_a_ne
     let Some(s) = Signing::new() else { return };
     // Commands that sign for the host they are given.
     s.rig.instance("stopped");
+    s.rig.stack_is("CREATE_COMPLETE");
     for line in [
         vec!["down", "-Host", "agentspace"],
         vec!["status", "-Host", "agentspace"],
@@ -537,6 +538,7 @@ fn grow_for_a_running_host_goes_through_the_hosts_alias_after_signing() {
     let Some(s) = Signing::new() else { return };
     s.rig
         .answer("ssh", None, Some("DF-OUTPUT\n"), None, Some(0));
+    s.rig.stack_is("CREATE_COMPLETE");
     let out = s.run(&["grow", "-Host", "agentspace", "-GiB", "3"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.out(), "DF-OUTPUT\n");
@@ -544,6 +546,7 @@ fn grow_for_a_running_host_goes_through_the_hosts_alias_after_signing() {
         s.rig.keys(),
         [
             "ec2-describe-instances",
+            "cloudformation-describe-stacks",
             "ec2-describe-volumes",
             "ec2-modify-volume",
             "ssh"
@@ -566,7 +569,7 @@ fn grow_for_a_running_host_goes_through_the_hosts_alias_after_signing() {
     );
     assert!(s.cert().is_file(), "signed before the online step");
     assert!(
-        s.rig.calls()[2].args.contains(&"11".to_string()),
+        s.rig.calls()[3].args.contains(&"11".to_string()),
         "8 GiB plus 3"
     );
 }

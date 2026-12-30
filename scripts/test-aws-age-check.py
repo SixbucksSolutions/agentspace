@@ -83,7 +83,9 @@ NOT_AWS_WORDS = frozenset(
         "release-49",  # A name of a release of the CLDR data, in agentspace-zone's table of zones.
         "run-refused",  # A cause word of the host's note.
         "set-up",  # What a provisioning run does to its host, in agentspace-sync's messages.
-        "start-failed",  # The cause word of a note of a machine that AWS could not start.
+        "start-again",  # A word of a provisioning run's log, as the next two are.
+        "start-failed",  # The cause word of a note of a machine that AWS could not start, too.
+        "start-refused",
     ]
 )
 
@@ -438,8 +440,8 @@ def source_problems(root, listed):
 # They are held against all the files together, since a call MAY move to another file.
 BY_HAND = (
     """
-    cloudformation delete-stack, cloudformation deploy, cloudformation describe-stack-events,
-    cloudformation describe-stacks, cloudformation wait stack-delete-complete, ec2 attach-volume,
+    cloudformation continue-update-rollback, cloudformation delete-stack, cloudformation deploy,
+    cloudformation describe-stack-events, cloudformation describe-stacks, cloudformation wait stack-delete-complete, ec2 attach-volume,
     ec2 create-tags, ec2 create-volume, ec2 delete-tags, ec2 delete-volume, ec2 describe-availability-zones,
     ec2 describe-instance-type-offerings, ec2 describe-instances, ec2 describe-volumes,
     ec2 detach-volume, ec2 modify-volume, ec2 start-instances, ec2 stop-instances,
@@ -463,6 +465,10 @@ STACKS, RUN_ROUTE, SIGN_IN, SETTINGS = (
 )
 
 PINNED = {
+    "cloudformation continue-update-rollback": (
+        STACKS,
+        ["asked of a stack that is not stuck, since this check cannot make a stuck one"],
+    ),
     "cloudformation delete-stack": (STACKS, ["a host's stack", "the requests stack", "a network's stack"]),
     "cloudformation deploy": (
         STACKS,
@@ -708,6 +714,7 @@ SPECS = {
     "cloudformation describe-stack-events": spec(
         "stack-name:1", "max-items:1 cli-connect-timeout:1 cli-read-timeout:1"
     ),
+    "cloudformation continue-update-rollback": spec("stack-name:1"),
     "cloudformation delete-stack": spec("stack-name:1"),
     "cloudformation wait": spec("stack-name:1"),
     "ec2 describe-availability-zones": spec("", "filters:+"),
@@ -1320,6 +1327,18 @@ class StandIn:
         if not stack:
             raise self.no_stack("describe-stack-events", one["stack-name"])
         return {"StackEvents": stack["events"]}
+
+    def do_cloudformation_continue_update_rollback(self, region, one, options, fault):
+        name, stack = self.find_stack(one["stack-name"])
+        if not stack:
+            raise self.no_stack("continue-update-rollback", one["stack-name"])
+        if fault and fault.get("do") == "taken":
+            return
+        raise aws_error(
+            "ValidationError",
+            "continue-update-rollback",
+            "Stack {} is in {} state and cannot continue a rollback".format(name, stack["status"]),
+        )
 
     def do_cloudformation_delete_stack(self, region, one, options, fault):
         name, stack = self.find_stack(one["stack-name"])
@@ -2235,13 +2254,20 @@ def load_check(path=CHECK) -> Any:  # Any: the check as a module
     return module
 
 
+# The kinds that run in a session of the stacks' role.
+STACK_KINDS = (
+    "cloudformation deploy",
+    "cloudformation delete-stack",
+    "cloudformation continue-update-rollback",
+)
+
 # ---------------------------------------------------------------------------------------------
 # Conditions. Each is a case's own assertion, so that a plant can be shown to fail it.
 # ---------------------------------------------------------------------------------------------
 
 
 def stack_calls(bench):
-    return [e for e in bench.calls() if e["kind"] in ("cloudformation deploy", "cloudformation delete-stack")]
+    return [e for e in bench.calls() if e["kind"] in STACK_KINDS]
 
 
 def no_fallback_problems(result):
@@ -2737,7 +2763,7 @@ class WholeRunTests(Base):
         # A session of its own for every stack call of the role's, and no other call with one.
         sessions = []
         for at, e in enumerate(log):
-            stack_call = e["kind"] in ("cloudformation deploy", "cloudformation delete-stack")
+            stack_call = e["kind"] in STACK_KINDS
             if stack_call and not e["stack"].endswith("-control"):
                 self.assertEqual(e["vars"], list(SESSION_VARS), e["args"][:2])
                 self.assertEqual(e["mixed"], [], "Nothing is mixed into the session")
@@ -3406,6 +3432,24 @@ class HalfMadeTests(Base):
         self.assertEqual(result.verdict("cloudformation delete-stack", "a host's stack"), ["Refused"], result.brief())
         self.nothing_left(result)
 
+    def test_a_rollback_is_asked_of_a_stack_that_is_not_stuck(self):
+        """AWS's word that the stack is in no state for it shows that the call is allowed. A refusal, a rollback
+        that AWS took, and any other failure are no such thing."""
+        kind = "cloudformation continue-update-rollback"
+        for fault, verdict in (
+            (None, "Worked"),
+            ({"do": "error", "code": "AccessDenied", "message": "no"}, "Refused"),
+            ({"do": "error", "code": "Throttling", "message": "Rate exceeded"}, "Failed"),
+            ({"do": "taken"}, "Failed"),
+        ):
+            bench = Bench(self, faults=[{"kind": kind, **fault}] if fault else [])
+            result = bench.run()
+            self.assertEqual(result.verdict(kind), [verdict], result.brief())
+            self.assertEqual(result.code, 0 if verdict == "Worked" else 1, result.brief())
+            asked = [e["args"][-2:] for e in bench.calls(kind)]
+            self.assertEqual(asked, [["--stack-name", result.name("-host")]])
+            self.nothing_left(result)
+
     def test_a_volume_that_will_not_go(self):
         result = self.stuck_volume(Bench(self, faults=[self.VOLUME_FAULT]))
         self.assertEqual(not_removed_problems(result, result.name("-disk")), [], result.brief())
@@ -3852,7 +3896,7 @@ class ProfileTests(Base):
         self.assertEqual([e["vars"] for e in bench.calls() if e["vars"]], [])
         cases, _ = result.cases()
         for (kind, _case), rows in cases.items():
-            if kind in ("cloudformation deploy", "cloudformation delete-stack"):
+            if kind in STACK_KINDS:
                 self.assertEqual((rows[0][0], rows[0][2]), ("Worked", "as the sign-in"), result.brief())
         self.nothing_left(result)
 

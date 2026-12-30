@@ -523,7 +523,8 @@ function Test-StHpCase {
 }
 $secSt = $script:StSec
 
-Test-StHpCase -Name "${secSt}: A provisioning run on a stopped host gets one line for step 5's start: program=agentspace-operator, alias=-, nested=no, as many lines as ec2 start-instances calls (plants st3-provision, st12-state-dir, st14-above)" -Arguments @('provision', '-Host', 'agentspace') -Want $script:StHpLine -States @('stopped', 'running')
+# The first answer is that of the read before the deploy (D252 A6), and the next two are the start step's.
+Test-StHpCase -Name "${secSt}: A provisioning run on a stopped host gets one line for step 5's start: program=agentspace-operator, alias=-, nested=no, as many lines as ec2 start-instances calls (plants st3-provision, st12-state-dir, st14-above)" -Arguments @('provision', '-Host', 'agentspace') -Want $script:StHpLine -States @('stopped', 'stopped', 'running')
 
 # A quick start: a second run on the home the first left, when the first recorded its fingerprint.
 $script:StQuickName = "${secSt}: A quick start gets one line for its start, as many lines as ec2 start-instances calls (plants st4-quick, st12-state-dir, st14-above)"

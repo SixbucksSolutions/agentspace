@@ -1,14 +1,13 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 89d221c..956c288 100644
+index 196de12..7edb997 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -840,7 +840,8 @@ fn end_deploy(
-             return end(failed, SetupCause::Deploy);
-         }
-         let Some(creation) = &attempt.creation else {
--            let cause = full_host(at, "deploy", attempt.instance_type.as_deref());
-+            let passed = attempt.instance_type.as_deref();
-+            let cause = passed.and_then(|t| full_host(at, "deploy", Some(t)));
-             return end(failed, cause.unwrap_or(SetupCause::Deploy));
-         };
-         // A creation always has its type.
+@@ -1277,7 +1277,7 @@ fn full_update(
+         (operation.reason.as_str(), attempt.instance_type.as_deref())
+     };
+     capacity::is_no_capacity(reason)
+-        .then(|| full_host(at, "deploy", passed))
++        .then(|| passed.and_then(|t| full_host(at, "deploy", Some(t))))
+         .flatten()
+ }
+ 

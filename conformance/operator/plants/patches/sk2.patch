@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -541,7 +541,7 @@
+         region,
+         service: "cloudformation",
+         operation: "continue-update-rollback",
+-        args: &["--stack-name", stack],
++        args: &["--stack-name", stack, "--resources-to-skip", "Instance"],
+         output: Output::Checked,
+     });
+     let ended = match asked {

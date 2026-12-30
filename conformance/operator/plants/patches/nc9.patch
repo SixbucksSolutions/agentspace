@@ -1,15 +1,13 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 89d221c..51814a7 100644
+index 196de12..4dcf3af 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -836,7 +836,9 @@ fn end_deploy(
-             return end(failed, SetupCause::Deploy);
+@@ -1109,7 +1109,7 @@ fn end_deploy(
+             };
+             return end(failed, cause.unwrap_or(SetupCause::Deploy));
          };
-         log.line("deploy", "aws", Some(&operation.reason));
 -        if !capacity::is_no_capacity(&operation.reason) || operation.rollback_failed {
-+        if (attempt.creation.is_none() && !capacity::is_no_capacity(&operation.reason))
-+            || operation.rollback_failed
-+        {
++        if operation.rollback_failed {
              return end(failed, SetupCause::Deploy);
          }
-         let Some(creation) = &attempt.creation else {
+         // A creation always has its type.

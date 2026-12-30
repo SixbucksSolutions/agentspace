@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -545,7 +545,12 @@
+         output: Output::Checked,
+     });
+     let ended = match asked {
+-        Ok(_) => wait_for_rollback(at, aws, seams, &mut || look.look())?,
++        Ok(_) => {
++            if false {
++                wait_for_rollback(at, aws, seams, &mut || look.look())?;
++            }
++            Rollback::Done
++        }
+         Err(AwsError::Failed(text)) => Rollback::Failed(STUCK.to_string(), Some(text)),
+         Err(other) => return Err(Failure::from(other)),
+     };

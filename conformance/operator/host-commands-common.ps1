@@ -510,6 +510,11 @@ function Get-HealthyAnswers {
     "ssm describe-instance-information $Id" = @(New-Step (New-SsmDoc -Id $Id -Ping $Ping))
   }
 }
+# The answer of a host's stack with nothing under way, which `grow` asks for before it changes the volume
+# (docs/operator.md, grow; D252 A8). Added to a scenario as those are.
+function Get-QuietStack([string]$Stack = 'agentspace-host-swimcoach') {
+  @{ "cloudformation describe-stacks $Stack" = @(New-Step (New-StackDoc -StackName $Stack)) }
+}
 
 # ---- Reading what the stand-ins logged ----
 function Read-JsonLog([string]$Path) {

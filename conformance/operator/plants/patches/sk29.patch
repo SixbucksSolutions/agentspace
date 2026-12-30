@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -821,7 +821,7 @@
+             // A provisioning run does, and a person's `deploy` MUST NOT (D252 A7).
+             let next = if s == STUCK {
+                 format!(
+-                    " A lease on the host, or 'agentspace-operator provision -Host {project}', goes on with it."
++                    "{project:.0}"
+                 )
+             } else {
+                 String::new()

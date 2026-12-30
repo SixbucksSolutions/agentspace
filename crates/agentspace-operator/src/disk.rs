@@ -8,6 +8,8 @@
 //!   command's own: the list, `-Grow`, `-Rename`, `-Remove` and `retire`'s refusal.
 //! - **Everything but the list holds the host's `provision.lock`**, one try, to its end, so it never
 //!   runs beside a provisioning run, a deploy, a retire or another `disk`.
+//! - **No form but the list changes a disk while the host's stack changes or its machine starts** (D252
+//!   A8), which it asks right before its first change, the host's own step among those.
 //! - **A grow adds, so one whose host step failed is finished by an add of the size the disk then has**,
 //!   and its failure says so.
 //! - **A rename is the host's first and AWS's second** (D219 N5), so a volume that AWS calls by the new
@@ -27,6 +29,7 @@ use std::time::Duration;
 use agentspace_box::instance_id_from_stack;
 use agentspace_hosts::HostKey;
 use agentspace_operator_api::{CallerFailure, DiskStep, Failure};
+use agentspace_sync::disk_gate::may_change_disks;
 use agentspace_sync::disks::{
     AGAIN, Asked, Disk, HostDisks, Instance, PAUSE, Place, command_line, label, read, remove_line,
 };
@@ -44,16 +47,23 @@ const ASK_AGAIN: Duration = Duration::from_secs(15);
 /// forces a stop that takes its system too long.
 const STOP_DEADLINE: Duration = Duration::from_secs(10 * 60);
 
-/// The host's instance, once it is known to be running; otherwise the refusal of an add or a grow,
-/// before anything is changed.
+/// The refusal of a change of the host's disks while its stack changes or its instance, in `state`, starts.
+fn may_change(parts: &Parts, host: &HostRef, state: Option<&str>) -> Result<(), Failure> {
+    let name = host.host_name();
+    may_change_disks(parts.aws, &host.region, &host.stack, &name, state)
+}
+
+/// The host's instance, once it is known to be running and its disks may be changed; otherwise the refusal
+/// of an add, a grow or a rename, before anything is changed.
 fn running(parts: &Parts, host: &HostRef, disks: &HostDisks) -> Result<Instance, Failure> {
     let instance = disks.instance(&instance_id(parts, host)?)?;
-    if instance.state != "running" {
+    if !matches!(instance.state.as_str(), "running" | "pending") {
         return Err(fail(format!(
             "agentspace: Host '{}' is not running, so no disk was changed; take a lease first, then run this again.",
             host.host_name()
         )));
     }
+    may_change(parts, host, Some(&instance.state))?;
     Ok(instance)
 }
 
@@ -334,13 +344,17 @@ fn remove(
         });
     }
     let held = disk.attachment.as_ref().filter(|a| !a.leaving());
-    if let Some(attachment) = held
-        && disks.instance(&attachment.instance)?.state == "running"
+    let state = held.map(|a| disks.instance(&a.instance)).transpose()?;
+    let state = state.map(|instance| instance.state);
+    let runs = state.as_deref() == Some("running");
+    // This host's step cannot make another instance let go of it.
+    if let Some(attachment) = held.filter(|_| runs || state.as_deref() == Some("pending"))
+        && attachment.instance != instance_id(parts, host)?
     {
-        // This host's step cannot make another instance let go of it.
-        if attachment.instance != instance_id(parts, host)? {
-            return Err(held_elsewhere(&name, &label));
-        }
+        return Err(held_elsewhere(&name, &label));
+    }
+    may_change(parts, host, state.as_deref())?;
+    if runs {
         let step = DiskStep::Release {
             volume: &disk.id,
             name: which,
@@ -358,6 +372,7 @@ fn remove(
     delete(disks, &disk, AGAIN)
 }
 
+/// The refusal of a disk that another instance has, which runs or is about to.
 fn held_elsewhere(name: &str, label: &str) -> Failure {
     fail(format!(
         "agentspace: Disk {label} of '{name}' is attached to another instance, which is running, so it was not removed; detach it from that one first."
@@ -424,6 +439,7 @@ fn let_go_on_linux(
     let state = if discard_work && disk.detached() {
         // Only a disk that nothing has can be one whose host is gone.
         let Some(state) = own_state(parts, host, disks)? else {
+            may_change(parts, host, None)?;
             parts.say.progress(
                 &format!("Host '{name}' has no instance any more, so nothing was asked of it."),
                 None,
@@ -434,7 +450,8 @@ fn let_go_on_linux(
     } else {
         let own = instance_id(parts, host)?;
         if let Some(other) = held.filter(|a| a.instance != own) {
-            if disks.instance(&other.instance)?.state == "running" {
+            let state = disks.instance(&other.instance)?.state;
+            if matches!(state.as_str(), "running" | "pending") {
                 return Err(held_elsewhere(&name, &label));
             }
             if !discard_work {
@@ -443,13 +460,14 @@ fn let_go_on_linux(
         }
         disks.instance(&own)?.state
     };
-    if state != "running" {
-        if discard_work {
-            return Ok(());
-        }
+    if !discard_work && !matches!(state.as_str(), "running" | "pending") {
         return Err(fail(format!(
             "agentspace: Host '{name}' is not running, so nobody can look for work on disk {label} and it was not removed. Take a lease, then run this again; or give -DiscardWork to delete it with no look."
         )));
+    }
+    may_change(parts, host, Some(&state))?;
+    if state != "running" {
+        return Ok(());
     }
     let step = DiskStep::Release {
         volume: &disk.id,

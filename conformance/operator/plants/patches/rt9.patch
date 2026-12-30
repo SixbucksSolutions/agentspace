@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 67231e8..93e7a1b 100644
+index 196de12..cfc0428 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1610,7 +1610,21 @@ pub(crate) fn run_keyed(
+@@ -1611,7 +1611,21 @@ pub(crate) fn run_keyed(
      let instance_id = loop {
          // Its type found in steps 4.1 to 4.4, then deploy's existence check and steps 1 to 5 (never its
          // `sync`) with `-InstanceType` when a type was found, and none otherwise (D68, D71; pin P26).
@@ -24,4 +24,4 @@ index 67231e8..93e7a1b 100644
 +            .filter(|_| kept.is_none());
          let unshared = |line: &str| log.line("deploy", "unshared", Some(line));
          let deployed = deploy::host_stack_creating(
-             ctx, ca_env, key, platform, found, say, &unshared, aws, seams,
+             ctx,

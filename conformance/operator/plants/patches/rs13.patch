@@ -1,5 +1,5 @@
 diff --git a/crates/agentspace-run/src/session.rs b/crates/agentspace-run/src/session.rs
-index 7eccb35..d36c01e 100644
+index c957e86..bead2f7 100644
 --- a/crates/agentspace-run/src/session.rs
 +++ b/crates/agentspace-run/src/session.rs
 @@ -34,8 +34,6 @@ const SET: [&str; 3] = [
@@ -10,4 +10,4 @@ index 7eccb35..d36c01e 100644
 -    "AWS_ACCOUNT_ID",
  ];
  
- /// Whether `call` runs in a session of the role: `cloudformation deploy` and `cloudformation
+ /// Whether `call` runs in a session of the role: `cloudformation deploy`, `cloudformation delete-stack` and

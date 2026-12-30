@@ -1053,8 +1053,8 @@ fn the_library_reads_no_environment_variable_but_path_and_the_ssh_folder() {
     for entry in std::fs::read_dir(&src).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        // The tests' own modules.
-        if name.ends_with("tests.rs") {
+        // The tests' own modules, and the folder of this one's.
+        if name.ends_with("tests.rs") || name == "tests" {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
@@ -1426,6 +1426,9 @@ fn the_commands_folder_is_removed_as_the_command_ends() {
 mod host_deploy_and_provision {
     use super::*;
     use agentspace_hosts::HostState;
+
+    /// While the stack waits: the look at the machine, and a rollback that is gone on with (D252 A6, A7).
+    mod stack_waits;
 
     /// Answers `describe-stacks` of a host's stack from a queue, first to last, and every other call as
     /// [`FakeAws`] does; records each call as one line.
@@ -3305,7 +3308,7 @@ mod host_deploy_and_provision {
                 }
             }
 
-            /// A resize whose rollback failed too, which a person has to put right, and one past the vCPU
+            /// A resize whose rollback failed too, and not for want of a free host, and one past the vCPU
             /// limit, which no other time or zone cures, stay the `deploy` step's, with no more read.
             #[test]
             fn a_resize_not_rolled_back_or_past_the_vcpu_limit_stays_the_steps() {
@@ -7043,18 +7046,20 @@ mod host_deploy_and_provision {
                 assert_eq!(log_lines(&w), want_lines, "{want}");
                 assert_eq!(members(&host_of(&w, &arm())), members(&before));
 
-                // The resize's calls are step 4's and then that quick start's own.
+                // The resize's calls are step 4's, the look's one read before its deploy among them (D252 A6),
+                // and then that quick start's own.
                 let calls = aws.names();
                 assert_eq!(
-                    calls[..4],
+                    calls[..5],
                     [
                         "cloudformation describe-stacks",
+                        "ec2 describe-instances",
                         "cloudformation deploy",
                         "cloudformation describe-stacks",
                         "ec2 create-tags",
                     ]
                 );
-                assert_eq!(calls[4..], next.names());
+                assert_eq!(calls[5..], next.names());
                 assert!(calls.contains(&"ec2 start-instances".to_string()));
             }
         }
@@ -7084,16 +7089,17 @@ mod host_deploy_and_provision {
             let seen = seen.borrow();
             let large = Some("c9g.2xlarge".to_string());
             assert_eq!(
-                seen[..4],
+                seen[..5],
                 [
                     ("describe-stacks".to_string(), false, None),
+                    ("describe-instances".to_string(), false, None),
                     ("deploy".to_string(), false, None),
                     ("describe-stacks".to_string(), false, None),
                     ("create-tags".to_string(), false, large.clone()),
                 ]
             );
-            assert!(seen.len() > 4);
-            for (operation, both, instance_type) in &seen[4..] {
+            assert!(seen.len() > 5);
+            for (operation, both, instance_type) in &seen[5..] {
                 assert!(both, "{operation}");
                 assert_eq!(*instance_type, large, "{operation}");
             }
@@ -7288,6 +7294,7 @@ mod host_deploy_and_provision {
             let w = host("resize-start-failed", "c9g.xlarge", "l");
             let before = members(&host_of(&w, &arm()));
             let at_deploy = RefCell::new(Vec::new());
+            let after_the_stack = Cell::new(false);
             let aws = Cloud::new(
                 "c9g.xlarge",
                 Box::new(|call| match call.operation {
@@ -7296,8 +7303,17 @@ mod host_deploy_and_provision {
                         at_deploy.borrow_mut().push(host_of(&w, &arm()));
                         None
                     }
+                    "describe-stacks" => {
+                        after_the_stack.set(true);
+                        None
+                    }
+                    "create-tags" => {
+                        after_the_stack.set(false);
+                        None
+                    }
                     "describe-instances" => {
-                        if at_deploy.borrow().len() == 1 {
+                        // The look's read before a deploy (D252 A6) comes right after the existence check.
+                        if at_deploy.borrow().len() == 1 && !after_the_stack.get() {
                             // The quick start's: both are back. The next deploy is of another size.
                             assert_eq!(members(&host_of(&w, &arm())), before);
                             write_leases(&w, vec![pending(&arm(), "xl", None)]);

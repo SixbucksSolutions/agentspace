@@ -156,9 +156,11 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy.ps1' -Body {
   }
   foreach ($status in 'UPDATE_ROLLBACK_FAILED', 'DELETE_FAILED', 'ROLLBACK_FAILED') {
     $st = $status
+    # A run goes on with the rollback of a stack in this one status, so a person's `deploy` says how (D252 A7).
+    $next = if ($st -ceq 'UPDATE_ROLLBACK_FAILED') { " A lease on the host, or 'agentspace-operator provision -Host agentspace', goes on with it." } else { '' }
     Test-HostCase "${x}: a stack in $st fails with the message that names no delete command, before any cloudformation deploy" @('deploy', '-Host', 'agentspace') @{
       Exit = 1
-      Stderr = "agentspace: Stack '$stack' is $st, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept.`n"
+      Stderr = "agentspace: Stack '$stack' is $st, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept.$next`n"
       Calls = @(Get-CallStack $stack); Check = $registryIsAsWritten } -Setup {
       Set-HostStack @((New-Step (New-StackDoc -StackName $stack -Status $st)))
     }

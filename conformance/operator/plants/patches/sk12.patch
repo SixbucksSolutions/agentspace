@@ -1,0 +1,21 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -351,6 +351,17 @@
+ 
+     // The existence check.
+     let found = stack_status(aws, record.region(), &stack)?;
++    if found.as_deref() == Some(STUCK) && watch.is_none() {
++        let stack = stack.as_str();
++        let region = record.region();
++        let _ = aws.call(&Call {
++            region,
++            service: "cloudformation",
++            operation: "continue-update-rollback",
++            args: &["--stack-name", stack],
++            output: Output::Checked,
++        });
++    }
+     let existing = match (found.as_deref(), watch) {
+         (None, _) => Existence::Create,
+         (Some(STUCK), Some(watch)) => {

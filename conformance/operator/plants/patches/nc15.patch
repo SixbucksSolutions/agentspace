@@ -1,13 +1,17 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 89d221c..8f12f36 100644
+index 196de12..8082e36 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -836,7 +836,7 @@ fn end_deploy(
-             return end(failed, SetupCause::Deploy);
-         };
-         log.line("deploy", "aws", Some(&operation.reason));
--        if !capacity::is_no_capacity(&operation.reason) || operation.rollback_failed {
-+        if !capacity::is_no_capacity(&operation.reason) {
-             return end(failed, SetupCause::Deploy);
-         }
-         let Some(creation) = &attempt.creation else {
+@@ -1271,11 +1271,7 @@ fn full_update(
+     attempt: &Attempt,
+     operation: &FailedOperation,
+ ) -> Option<SetupCause> {
+-    let (reason, passed) = if operation.rollback_failed {
+-        (operation.rollback_reason.as_deref()?, None)
+-    } else {
+-        (operation.reason.as_str(), attempt.instance_type.as_deref())
+-    };
++    let (reason, passed) = (operation.reason.as_str(), attempt.instance_type.as_deref());
+     capacity::is_no_capacity(reason)
+         .then(|| full_host(at, "deploy", passed))
+         .flatten()

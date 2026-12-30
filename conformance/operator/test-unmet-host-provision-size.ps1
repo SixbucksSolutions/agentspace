@@ -203,8 +203,10 @@ function Test-SzType($C) {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
     # The deploy makes the existence check first, and a stack the run creates is given its platform's image, read once
-    # after the check (pin L2). A deploy that succeeded is followed by the call that names the host.
-    $wantSeq = if ($kind -eq 'new') { @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag, $dsc) } else { @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag, $dsc) }
+    # after the check (pin L2). One that is there, with an instance ID in the host's record, has that instance read
+    # once before the deploy (D252 A6). A deploy that succeeded is followed by the call that names the host.
+    $look = @(if ($kind -eq 'swimcoach' -or ($kind -eq 'exists' -and $C.Seed -eq 'ready')) { $script:HpLookCall })
+    $wantSeq = if ($kind -eq 'new') { @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag, $dsc) } else { @('aws cloudformation describe-stacks') + $look + @('aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag, $dsc) }
     if ($C.Stopped) { $wantSeq += 'aws ec2 stop-instances' }
     if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not the deploy's and the start's up to its failure$(if ($C.Stopped) { ', then the stop of a host that no lease wants' }) ($($calls.Count) calls)") }
     foreach ($m in (Get-HpSharedReadProblems $calls $(if ($kind -eq 'new') { 'Create' } else { 'Update' }))) { $p.Add($m) }
@@ -466,7 +468,7 @@ foreach ($fc in @(@{ N = 'with a type found'; Want = 'c9g.2xlarge'; Leases = { @
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
     if ($lines.Count -eq 0 -or $lines[-1] -cne "agentspace: $deployFailed") { $p.Add('The last line of stderr is not the deploy''s failure message') }
-    if ((Get-HpSequence $calls) -join ',' -cne 'aws cloudformation describe-stacks,aws cloudformation deploy,aws cloudformation describe-stack-events') { $p.Add('The calls are not the existence check, the deploy and the read of the stack''s events') }
+    if ((Get-HpSequence $calls) -join ',' -cne "aws cloudformation describe-stacks,$($script:HpLookCall),aws cloudformation deploy,aws cloudformation describe-stack-events") { $p.Add('The calls are not the existence check, the read of the instance, the deploy and the read of the stack''s events') }
     foreach ($m in (Get-SzDeployProblems $calls 'exists' $fc.Want $h)) { $p.Add($m) }
     Write-HpProblems "failed: a failed cloudformation deploy, $($fc.N): exit 1 with the deploy's message last, and the deploy was passed $(if ($fc.Want) { "InstanceType=$($fc.Want)" } else { 'no InstanceType' })" $p
 
@@ -544,7 +546,7 @@ function Test-SzReason($C) {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
     if ($lines.Count -eq 0 -or $lines[-1] -cne "agentspace: $deployFailed") { $p.Add('The last line of stderr is not the deploy''s failure message') }
-    $wantSeq = @('aws cloudformation describe-stacks') + @(if ($new) { 'aws ssm get-parameter', 'aws cloudformation describe-stacks' }) + @('aws cloudformation deploy', 'aws cloudformation describe-stack-events')
+    $wantSeq = @('aws cloudformation describe-stacks') + @(if ($new) { 'aws ssm get-parameter', 'aws cloudformation describe-stacks' } else { $script:HpLookCall }) + @('aws cloudformation deploy', 'aws cloudformation describe-stack-events')
     if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not the existence check$(if ($new) { ', the image read' }), the deploy and one read of the stack's events ($($calls.Count) calls)") }
     else {
       $wantArgs = "cloudformation describe-stack-events --region us-east-2 --output json --stack-name $stack --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10"
@@ -683,7 +685,7 @@ function Test-SzPlace($C) {
 
     if ($C.Full) {
       $p = New-HpProblems
-      $wantSeq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag) + @($dsc, $dsc, 'ssh:setup') + @($tag)
+      $wantSeq = @('aws cloudformation describe-stacks', $script:HpLookCall, 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag) + @($dsc, $dsc, 'ssh:setup') + @($tag)
       if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not every step of the run: the deploy, the start and the set-up's one ssh, with the call that names the host after the deploy and again after the lease was placed ($($calls.Count) calls)") }
       foreach ($call in $calls) {
         $sn = Get-HpSnapshotText $s $call['n']

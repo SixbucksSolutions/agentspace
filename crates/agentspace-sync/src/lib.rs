@@ -20,6 +20,8 @@
 //! - [`LoggedStart`], the start gate of every program of agentspace's, which leaves a line in
 //!   `start.log` for each start its inner gate allows (D171 G3).
 //! - [`disks`]: a host's extra disks, for the operator's `disk` and a lease's setup (D217, D219).
+//! - [`disk_gate`]: whether a host's disks may be changed now, for those two and the operator's `grow`
+//!   (D252 A8).
 //! - `sync_target_using` and `deploy_target_sized_using`, the same over `Seams`, and
 //!   `Seams::real_except_go`, which
 //!   gives them the operator's own clock, CA check and push with a `go` finder and a localswim
@@ -72,6 +74,7 @@ mod console;
 mod delivery;
 mod deploy;
 mod deploy_events;
+pub mod disk_gate;
 pub mod disks;
 mod embedded;
 mod files;
@@ -86,6 +89,7 @@ pub mod host_key;
 mod lease_disks;
 mod limited;
 mod logged_start;
+mod machine_look;
 mod params;
 mod patch_wait;
 mod provision;

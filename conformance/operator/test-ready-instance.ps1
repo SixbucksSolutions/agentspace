@@ -217,7 +217,8 @@ function Test-RiyConnection {
 }
 
 # ---- 1, 1g and 1h. A host's set-up ----
-$stackCalls = @(@('aws cloudformation describe-stacks', 'none'), @('aws cloudformation deploy', 'none'), @('aws cloudformation describe-stacks', 'none'), @('aws ec2 create-tags', 'none'))
+# Step 4 of a ready host's run: with the stack, the read of its instance before the deploy (D252 A6), which is given none.
+$stackCalls = @(@('aws cloudformation describe-stacks', 'none'), @($script:HpLookCall, 'none'), @('aws cloudformation deploy', 'none'), @('aws cloudformation describe-stacks', 'none'), @('aws ec2 create-tags', 'none'))
 $waitCalls = @($script:RiyWaited | ForEach-Object { , @($_, 'none') })
 Invoke-HpInHome -Name "${sw}: what a linux host's set-up gives its connections" -Body {
   param($h, $s)

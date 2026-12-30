@@ -6,7 +6,8 @@
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! - **Only a provisioning run reads it**, once after each of its step 4's `cloudformation deploy`
-//!   calls that failed with AWS's own refusal; a person's `deploy` MUST NOT make the call.
+//!   calls that failed with AWS's own refusal, and once after a rollback it went on with that failed
+//!   ([`rollback_reason`]; D252 A7); a person's `deploy` MUST NOT make the call.
 //! - **The read is best effort.** A call that fails, or an answer that is not of its form, gives no
 //!   reason and MUST NOT change the run's failure.
 //! - **The run acts on two reasons alone, that AWS refused the stack** ([`mod@crate::stack_refusal`];
@@ -62,9 +63,12 @@ pub(crate) struct FailedOperation {
     /// Whether it began no earlier than the run started its deploy, by the run's own wall clock and with
     /// no allowance for its difference from AWS's. One that did not can be somebody else's.
     pub began_since: bool,
-    /// Whether the stack's own newest event is `UPDATE_ROLLBACK_FAILED`, which only a person can put
-    /// right.
+    /// Whether the stack's own newest event is `UPDATE_ROLLBACK_FAILED`, which the next run goes on with
+    /// (D252 A7).
     pub rollback_failed: bool,
+    /// Why its rollback failed, in AWS's words, by [`failed_rollback`]'s rule. `None` for one that did not fail, or
+    /// whose events say nothing.
+    pub rollback_reason: Option<String>,
 }
 
 /// One `cloudformation describe-stack-events --stack-name <stack>` (JSON) in `region`, the region
@@ -76,18 +80,63 @@ pub(crate) fn read(
     stack: &str,
     started: SystemTime,
 ) -> Option<FailedOperation> {
+    failed_operation(&events(aws, region, stack)?, started)
+}
+
+/// The same read, for why a rollback that the run went on with at `called` failed ([`failed_rollback`]).
+pub(crate) fn rollback_reason(
+    aws: &dyn Aws,
+    region: &str,
+    stack: &str,
+    called: SystemTime,
+) -> Option<String> {
+    failed_rollback(&events(aws, region, stack)?, called)
+}
+
+/// The one read both are made from.
+fn events(aws: &dyn Aws, region: &str, stack: &str) -> Option<Value> {
     let mut args = vec!["--stack-name", stack];
     args.extend(LIMITS);
-    let answer = aws
-        .call(&Call {
-            region,
-            service: "cloudformation",
-            operation: "describe-stack-events",
-            args: &args,
-            output: Output::Json,
-        })
-        .ok()?;
-    failed_operation(&answer, started)
+    aws.call(&Call {
+        region,
+        service: "cloudformation",
+        operation: "describe-stack-events",
+        args: &args,
+        output: Output::Json,
+    })
+    .ok()
+}
+
+/// Why the rollback that was gone on with at `called` failed, from `describe-stack-events`' answer: the reason
+/// of the oldest `_FAILED` event newer than the stack's own newest `UPDATE_ROLLBACK_IN_PROGRESS`, which began it,
+/// or with none the refusal on that event itself ([`refusal_on`]). `None`
+/// when no event says so, when the event that began it is not in the answer or is not of that call
+/// ([`is_since`]), and when `StackEvents` is no list or an event up to that one has no `ResourceStatus`.
+/// **The reading stops at the newest beginning event**: what is older is the rollback that failed before.
+pub(crate) fn failed_rollback(answer: &Value, called: SystemTime) -> Option<String> {
+    let mut oldest = None;
+    for event in answer.get("StackEvents")?.as_array()? {
+        let status = member(event, "ResourceStatus")?;
+        if is_the_stacks_own(event) && status == "UPDATE_ROLLBACK_IN_PROGRESS" {
+            return oldest
+                .or_else(|| refusal_on(event))
+                .filter(|_| is_since(event, called, CLOCK_DIFFERENCE))
+                .map(str::to_string);
+        }
+        oldest = failure_on(event, status).or(oldest);
+    }
+    None
+}
+
+/// The reason `event` gives when its `status` ends `_FAILED` and it has one that is not empty.
+fn failure_on<'a>(event: &'a Value, status: &str) -> Option<&'a str> {
+    member(event, "ResourceStatusReason")
+        .filter(|reason| status.ends_with("_FAILED") && !reason.is_empty())
+}
+
+/// The reason `event`, one that began a rollback, gives when it is a refusal.
+fn refusal_on(event: &Value) -> Option<&str> {
+    member(event, "ResourceStatusReason").filter(|reason| is_stack_refusal(reason))
 }
 
 /// The operation of the deploy started at `started`, which failed, from `describe-stack-events`'
@@ -102,6 +151,8 @@ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<Fa
     let mut oldest = None;
     let mut rolled_back = None;
     let mut newest_own = None;
+    // Known once the event that began the newest rollback is met: every event before it here is newer.
+    let mut rollback_reason = None;
     for event in answer.get("StackEvents")?.as_array()? {
         let status = member(event, "ResourceStatus")?;
         if is_the_stacks_own(event) {
@@ -116,21 +167,21 @@ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<Fa
                     created: created.map(str::to_string),
                     began_since: is_since(event, started, Duration::ZERO),
                     rollback_failed: newest_own == Some("UPDATE_ROLLBACK_FAILED"),
+                    rollback_reason: rollback_reason
+                        .flatten()
+                        .filter(|_| newest_own == Some("UPDATE_ROLLBACK_FAILED"))
+                        .map(str::to_string),
                 });
             }
             if matches!(
                 status,
                 "ROLLBACK_IN_PROGRESS" | "UPDATE_ROLLBACK_IN_PROGRESS"
             ) {
-                rolled_back = member(event, "ResourceStatusReason").filter(|r| is_stack_refusal(r));
+                rolled_back = refusal_on(event);
+                rollback_reason.get_or_insert(oldest.or(rolled_back));
             }
         }
-        if status.ends_with("_FAILED")
-            && let Some(reason) = member(event, "ResourceStatusReason")
-            && !reason.is_empty()
-        {
-            oldest = Some(reason);
-        }
+        oldest = failure_on(event, status).or(oldest);
     }
     None
 }
@@ -286,6 +337,87 @@ mod tests {
             None,
         );
         assert_eq!(of(&[nested], "UPDATE_IN_PROGRESS"), (None, false));
+    }
+
+    /// D252 A7: why a rollback failed, in an update's events and in those of a rollback gone on with: the oldest
+    /// failure since the newest event that began one, and never an older one's.
+    #[test]
+    fn a_rollbacks_reason_is_the_oldest_failure_since_it_began() {
+        let began = || stack("UPDATE_ROLLBACK_IN_PROGRESS", Some("Named alone"));
+        let stuck = || stack("UPDATE_ROLLBACK_FAILED", Some("The last"));
+        let of_rollback =
+            |events: &[Value]| failed_rollback(&json!({"StackEvents": events}), started());
+        let of_update = |events: &[Value]| {
+            failed_operation(&json!({"StackEvents": events}), started()).map(|o| o.rollback_reason)
+        };
+        let update = [
+            instance("UPDATE_FAILED", Some(VCPU)),
+            stack("UPDATE_IN_PROGRESS", None),
+        ];
+        for (newest, reason) in [
+            (
+                vec![
+                    stuck(),
+                    instance("UPDATE_FAILED", Some("Later")),
+                    instance("UPDATE_FAILED", Some("First")),
+                    instance("UPDATE_FAILED", Some("")),
+                    instance("UPDATE_FAILED", None),
+                    began(),
+                ],
+                Some("First"),
+            ),
+            (vec![stuck(), began()], Some("The last")),
+            // A rollback that was gone on with before: the newest one's alone.
+            (
+                vec![
+                    stuck(),
+                    began(),
+                    instance("UPDATE_FAILED", Some("Older")),
+                    began(),
+                ],
+                Some("The last"),
+            ),
+            (vec![stack("UPDATE_ROLLBACK_FAILED", None), began()], None),
+            (
+                vec![
+                    stack("UPDATE_ROLLBACK_FAILED", None),
+                    stack("UPDATE_ROLLBACK_IN_PROGRESS", Some(DENIED)),
+                ],
+                Some(DENIED),
+            ),
+        ] {
+            let events = [newest, update.to_vec()].concat();
+            assert_eq!(of_rollback(&events).as_deref(), reason);
+            assert_eq!(of_update(&events), Some(reason.map(str::to_string)));
+        }
+        // One that did not fail has no reason, whatever failed as it went on.
+        let went_well = [
+            stack("UPDATE_ROLLBACK_COMPLETE", None),
+            instance("UPDATE_FAILED", Some("Tried again")),
+            began(),
+        ];
+        assert_eq!(of_update(&[&went_well[..], &update].concat()), Some(None));
+
+        // The event that began it is of the call: no older than 60 seconds before it.
+        for (timestamp, is_read) in [
+            (json!("2026-12-24T17:11:34+00:00"), true),
+            (json!("2026-12-24T17:11:33.999000+00:00"), false),
+            (Value::Null, false),
+        ] {
+            let mut began = began();
+            began["Timestamp"] = timestamp;
+            assert_eq!(of_rollback(&[stuck(), began]).is_some(), is_read);
+        }
+        // A nested stack's begins none, and an answer that is not of its form says nothing.
+        let nested = event(
+            "AWS::CloudFormation::Stack",
+            NESTED_ID,
+            "UPDATE_ROLLBACK_IN_PROGRESS",
+            None,
+        );
+        assert_eq!(of_rollback(&[stuck(), nested]), None);
+        assert_eq!(of_rollback(&[stuck(), json!({}), began()]), None);
+        assert_eq!(failed_rollback(&json!({}), started()), None);
     }
 
     /// D206 W7a: a creation stamped within the 60 seconds before the deploy gives its reason and is not

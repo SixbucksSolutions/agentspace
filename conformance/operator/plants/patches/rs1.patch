@@ -1,12 +1,16 @@
 diff --git a/crates/agentspace-run/src/session.rs b/crates/agentspace-run/src/session.rs
-index ee57b4e..8bd6179 100644
+index c957e86..a6fe80f 100644
 --- a/crates/agentspace-run/src/session.rs
 +++ b/crates/agentspace-run/src/session.rs
-@@ -40,7 +40,8 @@ const REMOVED: &[&str] = &[
- /// Whether `call` runs in a session of the role: `cloudformation deploy` and `cloudformation
- /// delete-stack`, and no other (D215 S2). Reading a stack and waiting for one MUST NOT.
+@@ -42,11 +42,8 @@ const REMOVED: &[&str] = &[
+ /// `cloudformation continue-update-rollback`, and no other (D215 S2, D252 A7). Reading a stack and waiting for
+ /// one MUST NOT.
  fn takes_session(call: &Call) -> bool {
--    call.service == "cloudformation" && matches!(call.operation, "deploy" | "delete-stack")
+-    call.service == "cloudformation"
+-        && matches!(
+-            call.operation,
+-            "deploy" | "delete-stack" | "continue-update-rollback"
+-        )
 +    let _ = call;
 +    false
  }

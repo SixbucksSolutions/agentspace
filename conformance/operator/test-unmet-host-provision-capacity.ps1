@@ -99,7 +99,7 @@ function Get-NcStackId([int]$N, [string]$Name = $stack) {
 # before it. $Begin is the status of the event that began it, `CREATE_IN_PROGRESS` or `UPDATE_IN_PROGRESS`.
 # -RollbackFailed leaves the stack's newest own event UPDATE_ROLLBACK_FAILED.
 function New-NcEvents {
-  param([Parameter(Mandatory)][string]$StackId, [Parameter(Mandatory)][string]$Reason, [string]$Begin = 'CREATE_IN_PROGRESS', [switch]$Old, [switch]$JustBefore, [switch]$RollbackFailed, [string]$Name = $stack)
+  param([Parameter(Mandatory)][string]$StackId, [Parameter(Mandatory)][string]$Reason, [string]$Begin = 'CREATE_IN_PROGRESS', [switch]$Old, [switch]$JustBefore, [switch]$RollbackFailed, [string]$RollbackReason = 'Made up: the rollback could not start the instance.', [string]$Name = $stack)
   # -JustBefore is a time before the run starts its deploy, and within the 60 seconds a reason is told for.
   $at = if ($Old) { [DateTime]::UtcNow.AddHours(-6) } elseif ($JustBefore) { [DateTime]::UtcNow.AddSeconds(-1) } else { [DateTime]::UtcNow.AddMinutes(10) }
   $stamp = $at.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'+00:00'", [Globalization.CultureInfo]::InvariantCulture)
@@ -107,7 +107,7 @@ function New-NcEvents {
   $rows = @()
   if ($RollbackFailed) {
     $rows += , @($true, 'UPDATE_ROLLBACK_FAILED', 'The following resource(s) failed to update: [Instance].')
-    $rows += , @($false, 'UPDATE_FAILED', 'Made up: the rollback could not start the instance.')
+    $rows += , @($false, 'UPDATE_FAILED', $RollbackReason)
     $rows += , @($true, 'UPDATE_ROLLBACK_IN_PROGRESS', 'The following resource(s) failed to update: [Instance].')
   } elseif ($verb -ceq 'CREATE') {
     $rows += , @($true, 'ROLLBACK_COMPLETE', '')
@@ -234,6 +234,8 @@ $callImage = "ssm get-parameter --name $($script:HpArmImageParameter)"
 $callShared = 'cloudformation describe-stacks --stack-name agentspace-shared'
 $callEvents = "cloudformation describe-stack-events --stack-name $stack --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10"
 $callWhere = "ec2 describe-instances --filters Name=tag:project,Values=$stack $stateFilter"
+# The read of a ready host's own instance, by the ID its record holds, right before the deploy of its stack (D252 A6).
+$callLook = "ec2 describe-instances --instance-ids $($script:HpHostId)"
 function Get-NcCallById([string]$Id) { "cloudformation describe-stacks --stack-name $Id" }
 function Get-NcCallDelete([string]$Id) { "cloudformation delete-stack --stack-name $Id" }
 function Get-NcCallWait([string]$Id) { "cloudformation wait stack-delete-complete --stack-name $Id" }
@@ -698,7 +700,7 @@ Test-NcLeft @{
 
 # ==== G: a resize =======================================================================================
 # $C: Key, N, Lease, Type (passed by the deploy, or '' for none), Events (a scriptblock), Where (the answer of the
-# instance read, or none for no read), Full (the log's full line's rest, or $null for no full line), Sentence, CallTag
+# instance reads, or none for no read after the events), Full (the log's full line's rest, or $null for no full line), Sentence, CallTag
 # (the calls' result's) and Tag (the note's result's).
 function Test-NcResize($C) {
   if (-not (Get-Selected $C.Key)) { return }
@@ -723,8 +725,8 @@ function Test-NcResize($C) {
     Add-HpRunProblems $p $r 1
     Add-NcLastLineProblem $p $r $deployFailed
     $texts = @($calls | ForEach-Object { if ((Get-HpCallName $_) -ceq 'aws cloudformation deploy') { 'cloudformation deploy' } else { Get-NcText $_ } })
-    $want = @($callStack, 'cloudformation deploy', $callEvents) + @(if ($C.ContainsKey('Where')) { $callWhere })
-    if (($texts -join "`n") -cne ($want -join "`n")) { $p.Add("The calls are not the existence check, the deploy, the events read$(if ($C.ContainsKey('Where')) { ' and one read of the host''s instance by its stack''s tag' }), with no delete and no other; the calls: $(Get-NcNames $calls)") }
+    $want = @($callStack, $callLook, 'cloudformation deploy', $callEvents) + @(if ($C.ContainsKey('Where')) { $callWhere })
+    if (($texts -join "`n") -cne ($want -join "`n")) { $p.Add("The calls are not the existence check, the read of the instance by its ID, the deploy, the events read$(if ($C.ContainsKey('Where')) { ' and one read of the host''s instance by its stack''s tag' }), with no delete and no other; the calls: $(Get-NcNames $calls)") }
     Add-NcRegionProblem $p $calls
     $dc = @(Get-NcDeploys $calls)
     if ($dc.Count -eq 1) {
@@ -766,21 +768,30 @@ Test-NcResize @{
   Sentence = $deploySentence; CallTag = '(plant nc13-vcpu-is-capacity)'; Tag = '(plant nc13-vcpu-is-capacity)'
 }
 Test-NcResize @{
-  Key = 'G-rollback-failed'; N = 'a resize with no capacity whose stack is left UPDATE_ROLLBACK_FAILED keeps the cause deploy, since a person must act'; Lease = { New-NcLease 'l' }; Type = $typeL
+  Key = 'G-rollback-failed'; N = 'a resize with no capacity whose stack is left UPDATE_ROLLBACK_FAILED for a reason that is not capacity keeps the cause deploy'; Lease = { New-NcLease 'l' }; Type = $typeL
   Events = { param($id) New-NcEvents -StackId $id -Reason (Get-NcSufficient $typeL 'us-east-2b') -Begin 'UPDATE_IN_PROGRESS' -RollbackFailed }; Full = $null
   Sentence = $deploySentence; CallTag = '(plant nc15-rollback-failed-unread)'; Tag = '(plant nc15-rollback-failed-unread)'
 }
+# A rollback that failed is judged by why it did, since the next run goes on with it; the type is then the instance's
+# own, which the rollback was putting back.
+Test-NcResize @{
+  Key = 'G-rollback-full'; N = 'a resize whose rollback then failed for want of a free host ends no-capacity, with the type of the instance'; Lease = { New-NcLease 'l' }; Type = $typeL
+  Events = { param($id) New-NcEvents -StackId $id -Reason (Get-NcSufficient $typeL 'us-east-2b') -Begin 'UPDATE_IN_PROGRESS' -RollbackFailed -RollbackReason (Get-NcSufficient $typeM 'us-east-2b') }
+  Where = (New-NcInstances @('us-east-2b') 'running' $typeM); Full = " type=$typeM zone=us-east-2b"
+  Sentence = (Get-NcSentence $typeM @('us-east-2b')); CallTag = '(plants nc14-resize-stays-deploy, nc22-type-of-deploy-only)'; Tag = '(plants nc14-resize-stays-deploy, nc15-rollback-failed-unread, nc20-note-without-zones, nc22-type-of-deploy-only)'
+}
 
 # ==== H: a start, on a full run =========================================================================
-# $C: Key, N, Start (the refusal of start-instances), Where (the second answer of describe-instances, or none when
-# no second read is made), Full (the rest of the start full line, or $null for none), Sentence, CallTag (the calls'
+# $C: Key, N, Start (the refusal of start-instances), Where (the third answer of describe-instances, or none when
+# the start step's read is the last), Full (the rest of the start full line, or $null for none), Sentence, CallTag (the calls'
 # result's) and Tag (the note's result's).
 function Test-NcStart($C) {
   if (-not (Get-Selected $C.Key)) { return }
   Invoke-HpInHome -Name "$($C.Key): ${sec}: $($C.N)" -Body {
     param($h, $s)
     Initialize-Nc $h -State 'ready' -Leases @((New-NcLease)) -NoNetwork
-    $describe = @((New-NcInstances @('us-east-2c') 'stopped' $typeL))
+    # The host is stopped at the read before the deploy (D252 A6), and at the start step's read after it.
+    $describe = @((New-NcInstances @('us-east-2c') 'stopped' $typeL), (New-NcInstances @('us-east-2c') 'stopped' $typeL))
     if ($C.ContainsKey('Where')) { $describe += $C.Where }
     $aws = Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists
     $aws['ec2 describe-instances'] = $describe

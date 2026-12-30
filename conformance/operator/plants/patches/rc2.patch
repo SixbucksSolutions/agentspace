@@ -1,14 +1,13 @@
 diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
-index 5eb4d26..0b0ca02 100644
+index 499d4e6..e2e8891 100644
 --- a/crates/agentspace-run/src/lib.rs
 +++ b/crates/agentspace-run/src/lib.rs
-@@ -798,8 +798,7 @@ impl Aws for Runner {
-     /// The settings file is looked at for this answer here, once a call and only for `ssm
-     /// send-command`, so the answer and the call's arguments are one decision (D195 R3).
-     fn call_routed(&self, call: &Call) -> (Result<Value, AwsError>, bool) {
--        let through_profile =
--            is_run_command(call) && has_profile(RUN_COMMAND_PROFILE, &*self.lookup);
-+        let through_profile = is_run_command(call);
-         (self.call_with(call, through_profile), through_profile)
+@@ -837,7 +837,7 @@ impl Aws for Runner {
+ impl Runner {
+     /// Whether `call` goes through [`RUN_COMMAND_PROFILE`], as the settings file is now.
+     fn is_through_profile(&self, call: &Call) -> bool {
+-        is_run_command(call) && has_profile(RUN_COMMAND_PROFILE, &*self.lookup)
++        is_run_command(call)
      }
- }
+ 
+     /// One call of the AWS CLI, through [`RUN_COMMAND_PROFILE`] when `through_profile`, and in a new

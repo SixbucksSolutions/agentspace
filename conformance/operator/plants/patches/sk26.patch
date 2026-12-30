@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/commands.rs b/crates/agentspace-operator/src/commands.rs
+--- a/crates/agentspace-operator/src/commands.rs
++++ b/crates/agentspace-operator/src/commands.rs
+@@ -1117,7 +1117,7 @@
+ /// **It holds the host's `provision.lock` to its end, and changes nothing while the host's stack changes or
+ /// its machine starts** (D252 A8), as `disk` does. A host that is stopped is grown all the same.
+ pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
+-    let _lock = take_run_lock(&parts.ctx.home, &host.key, "no disk was changed")?;
++    let _ = take_run_lock(&parts.ctx.home, &host.key, "no disk was changed");
+     let id = instance_id(parts, host)?;
+     let instance = describe_instance(parts.aws, &host.region, &id, false)?;
+     // `grow` needs the root volume in every state: one that is missing fails it, as before #0278.

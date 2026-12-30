@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-sync/src/machine_look.rs b/crates/agentspace-sync/src/machine_look.rs
+--- a/crates/agentspace-sync/src/machine_look.rs
++++ b/crates/agentspace-sync/src/machine_look.rs
+@@ -185,6 +185,7 @@
+         id: Option<&'w str>,
+         wait: Wait,
+     ) -> Look<'w> {
++        self.started_from.replace(None);
+         let machine = id.and_then(|id| {
+             let machine = read_machine(aws, region, id)?;
+             Some(Baseline {

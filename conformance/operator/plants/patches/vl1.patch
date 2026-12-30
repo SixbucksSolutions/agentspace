@@ -1,11 +1,11 @@
 diff --git a/crates/agentspace-sync/src/deploy_events.rs b/crates/agentspace-sync/src/deploy_events.rs
-index eaba145..fab536e 100644
+index 47bdb45..a8ef1a0 100644
 --- a/crates/agentspace-sync/src/deploy_events.rs
 +++ b/crates/agentspace-sync/src/deploy_events.rs
-@@ -102,21 +102,15 @@ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<Fa
-     let mut oldest = None;
-     let mut rolled_back = None;
+@@ -153,25 +153,15 @@ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<Fa
      let mut newest_own = None;
+     // Known once the event that began the newest rollback is met: every event before it here is newer.
+     let mut rollback_reason = None;
 +    let mut created = None;
 +    let mut began_since = false;
      for event in answer.get("StackEvents")?.as_array()? {
@@ -22,6 +22,10 @@ index eaba145..fab536e 100644
 -                    created: created.map(str::to_string),
 -                    began_since: is_since(event, started, Duration::ZERO),
 -                    rollback_failed: newest_own == Some("UPDATE_ROLLBACK_FAILED"),
+-                    rollback_reason: rollback_reason
+-                        .flatten()
+-                        .filter(|_| newest_own == Some("UPDATE_ROLLBACK_FAILED"))
+-                        .map(str::to_string),
 -                });
 +            if status == "CREATE_IN_PROGRESS" {
 +                created = created.or(member(event, "StackId"));
@@ -29,9 +33,9 @@ index eaba145..fab536e 100644
              }
              if matches!(
                  status,
-@@ -132,7 +126,12 @@ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<Fa
-             oldest = Some(reason);
+@@ -183,7 +173,13 @@ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<Fa
          }
+         oldest = failure_on(event, status).or(oldest);
      }
 -    None
 +    Some(FailedOperation {
@@ -39,6 +43,7 @@ index eaba145..fab536e 100644
 +        created: created.map(str::to_string),
 +        began_since,
 +        rollback_failed: newest_own == Some("UPDATE_ROLLBACK_FAILED"),
++        rollback_reason: rollback_reason.flatten().map(str::to_string),
 +    })
  }
  

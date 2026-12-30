@@ -59,7 +59,7 @@ function Test-HomeUnchanged {
 }
 function Set-TwoHosts {
   Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
-  Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdBox -State 'stopped') (Get-HealthyAnswers -Id $script:IdA -State 'stopped'))
+  Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdBox -State 'stopped') (Get-HealthyAnswers -Id $script:IdA -State 'stopped') (Get-QuietStack))
   Save-HomeTree
 }
 
@@ -90,7 +90,7 @@ Invoke-HostFile -FileName 'test-unmet-grow-zero.ps1' -Body {
   Test-HostCase "${g}: grow -GiB 1 is not refused: it asks EC2 for the volume's size plus 1 (21 for a 20 GiB volume), and a stopped host grows its filesystem at next boot" @('grow', '-Host', 'swimcoach', '-GiB', '1') @{
     Exit = 0
     Stderr = (Join-Lines @("Growing $(Get-VolumeOf $idBox) from 20 to 21 GiB (AWS allows four changes of a volume in 24 hours, each once the one before has completed)...", 'The filesystem grows on its own at next boot.'))
-    Calls = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallModify $idBox 21)) } -Setup { Set-TwoHosts }
+    Calls = @((Get-CallDescribe $idBox), (Get-CallStack 'agentspace-host-swimcoach'), (Get-CallVolumes $idBox), (Get-CallModify $idBox 21)) } -Setup { Set-TwoHosts }
 
   # ============ The refusal's place in the order of checks ============
   Test-HostCase "${c}: -Alias is found before the refusal: grow -Alias x -GiB 0 gives -Alias applies to up alone., and no AWS call" @('grow', '-Host', 'swimcoach', '-Alias', 'x', '-GiB', '0') @{

@@ -467,8 +467,8 @@ foreach ($case in @(
 
     $p = New-HpProblems
     $seq = @(Get-HpSequence $calls) -join ','
-    $want = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags', 'aws ec2 describe-instances', 'aws ec2 describe-instances', 'ssh:setup', 'ssh:push') -join ','
-    if ($seq -cne $want) { $p.Add("The calls are not the stack's, the start and wait's two, the set-up's one connection and the push (they are: $seq)") }
+    $want = @('aws cloudformation describe-stacks', $script:HpLookCall, 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags', 'aws ec2 describe-instances', 'aws ec2 describe-instances', 'ssh:setup', 'ssh:push') -join ','
+    if ($seq -cne $want) { $p.Add("The calls are not the stack's, with the read of the instance before its deploy, the start and wait's two, the set-up's one connection and the push (they are: $seq)") }
     if ($setups.Count -ne 1) { $p.Add("There were $($setups.Count) set-up connections, not 1") }
     else {
       $a = @($setups[0]['a'])

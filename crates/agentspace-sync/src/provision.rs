@@ -46,6 +46,10 @@
 //! - **A deploy AWS refused, or whose role could not be taken, ends the run with a cause of its own**,
 //!   and no other zone is tried ([`refused_stack`]; D215 R1, R3). A creation's empty stack is removed by the
 //!   same rules, and an update removes nothing.
+//! - **A stack in `UPDATE_ROLLBACK_FAILED` is gone on with, once a run, and a machine that AWS could not start
+//!   while its stack waits is started once more, once a run** (D252 A6, A7; [`mod@crate::deploy`],
+//!   [`mod@crate::machine_look`]). A machine that does not start then leaves the run's note at once, while the
+//!   deploy is still under way. **A step 4 that goes on with a stack is as any other**, for the record too.
 //! - **A run that fails leaves the host's `run-refused` note, with its cause** (D195 R4; from v1.14 for
 //!   every cause, D197 W1): `refused` for a step that ended on a command AWS refused, `no-capacity`
 //!   for a deploy or a start AWS has no host free for (D206 W7), `stack-refused` for a refused deploy
@@ -101,6 +105,7 @@ use crate::deploy_events::FailedOperation;
 use crate::fingerprint::NoFingerprint;
 use crate::gpu;
 use crate::lease_disks;
+use crate::machine_look::RunWatch;
 use crate::quick::{Choice, Inputs};
 use crate::zone::Creation;
 use crate::{Seams, stack_refusal, step_failed};
@@ -1030,8 +1035,11 @@ struct Failing<'a> {
 ///   one whose removal was asked for and not seen to end is logged `deploy unremoved` in the same form
 ///   ([`remove_stack`]). No other zone is then tried, and the run ends as for any other failed deploy, or
 ///   `stack-refused` when the removal is what AWS refused.
-/// - An update ends the run `no-capacity`, unless its rollback failed too, which a person MUST put
-///   right.
+/// - An update ends the run `no-capacity`, one whose rollback failed too for the same want included, since
+///   the next run goes on with it ([`full_update`]; D252 A7).
+///
+/// **When `watch` knows the cause of a failed update, the run ends with it** and not with `deploy`: its machine
+/// did not start, or its stack is stuck (D252 A6, A7). A refusal comes before it.
 fn end_deploy(
     ctx: &Context,
     env: Env<'_>,
@@ -1039,10 +1047,16 @@ fn end_deploy(
     found: Option<&str>,
     mut deployed: Result<String, Creation>,
     again: &dyn Fn(Attempt) -> Result<String, Creation>,
+    watch: &RunWatch<'_>,
 ) -> Result<String, (Failure, SetupCause)> {
     // A step 4 that failed before it found a type logs no `type` field (pin P24).
     let type_field = found.map(|t| format!("type={}", log_field(t)));
     let end = |failed: Creation, cause: SetupCause| {
+        // What the run saw of its machine, or of a stack that was stuck, says more than the step's own word.
+        let cause = match cause {
+            SetupCause::Deploy => watch.cause().unwrap_or(cause),
+            cause => cause,
+        };
         Err((
             deploy_failed(ctx, env, at, type_field.as_deref(), failed),
             cause,
@@ -1053,6 +1067,7 @@ fn end_deploy(
     loop {
         let failed = match deployed {
             Ok(instance_id) => {
+                watch.forget_cause();
                 log.line_with("deploy", "done", type_field.as_deref(), None);
                 return Ok(instance_id);
             }
@@ -1091,13 +1106,16 @@ fn end_deploy(
             return end(failed, SetupCause::Deploy);
         };
         log.line("deploy", "aws", Some(&operation.reason));
+        let Some(creation) = &attempt.creation else {
+            let cause = match watch.cause() {
+                None => full_update(at, &attempt, &operation),
+                known => known,
+            };
+            return end(failed, cause.unwrap_or(SetupCause::Deploy));
+        };
         if !capacity::is_no_capacity(&operation.reason) || operation.rollback_failed {
             return end(failed, SetupCause::Deploy);
         }
-        let Some(creation) = &attempt.creation else {
-            let cause = full_host(at, "deploy", attempt.instance_type.as_deref());
-            return end(failed, cause.unwrap_or(SetupCause::Deploy));
-        };
         // A creation always has its type.
         let instance_type = attempt.instance_type.clone().unwrap_or_default();
         tell_full(at, "deploy", &instance_type, creation.zone.as_deref());
@@ -1203,7 +1221,7 @@ fn tell_kept(at: &Failing<'_>, stack: &str, why: &str) {
 }
 
 /// The `stack` field of a log line, which holds the stack's name and never its ID.
-fn stack_field(stack: &str) -> String {
+pub(crate) fn stack_field(stack: &str) -> String {
     format!("stack={}", log_field(stack))
 }
 
@@ -1247,6 +1265,24 @@ fn full_host(at: &Failing<'_>, step: &str, passed: Option<&str>) -> Option<Setup
         instance_type,
         zones: zone.into_iter().collect(),
     })
+}
+
+/// [`full_host`] for `attempt`, an update that failed as `operation` tells, or `None` when that is not for want
+/// of a free host. **One whose rollback failed is judged by why the rollback did**, which is what the next run
+/// meets, and its type is then the instance's own, which the rollback had put back.
+fn full_update(
+    at: &Failing<'_>,
+    attempt: &Attempt,
+    operation: &FailedOperation,
+) -> Option<SetupCause> {
+    let (reason, passed) = if operation.rollback_failed {
+        (operation.rollback_reason.as_deref()?, None)
+    } else {
+        (operation.reason.as_str(), attempt.instance_type.as_deref())
+    };
+    capacity::is_no_capacity(reason)
+        .then(|| full_host(at, "deploy", passed))
+        .flatten()
 }
 
 /// [`full_host`] for a start and its wait that failed with `failure`, or `None` when that is not for
@@ -1566,6 +1602,15 @@ pub(crate) fn run_keyed(
         Quick::Resize(chosen) => Some(chosen),
     };
 
+    let tell = |outcome: &str, field: Option<&str>, reason: Option<&str>| {
+        log.line_with("deploy", outcome, field, reason);
+    };
+    let full = || full_host(&at, "deploy", None);
+    let note = |cause: Option<SetupCause>| settle_note(&home, key, cause, &log);
+    // Of the whole run: its one start of the machine and its one continued rollback (D252 A6, A7).
+    let last = agentspace_hosts::read_run_note(&home, key).map(|note| note.cause);
+    let watch = RunWatch::new(&tell, &full, &note, last);
+
     // Step 4, twice only when a resize's quick start failed: that run goes on in full from here (D162
     // Q6), with no resize left to try (D244 B4).
     let instance_id = loop {
@@ -1574,11 +1619,21 @@ pub(crate) fn run_keyed(
         let found = find_type_for(ctx, env, &home, key).map_err(|f| fail(SetupCause::Deploy, f))?;
         let unshared = |line: &str| log.line("deploy", "unshared", Some(line));
         let deployed = deploy::host_stack_creating(
-            ctx, ca_env, key, platform, found, say, &unshared, aws, seams,
+            ctx,
+            ca_env,
+            key,
+            platform,
+            found,
+            say,
+            &unshared,
+            aws,
+            seams,
+            Some(&watch),
         );
-        let again = |attempt: Attempt| deploy::make(ctx, key, attempt, say, aws, seams);
+        let again =
+            |attempt: Attempt| deploy::make(ctx, key, attempt, say, aws, seams, Some(&watch));
         let instance_id =
-            end_deploy(ctx, env, &at, found, deployed, &again).map_err(|(f, cause)| {
+            end_deploy(ctx, env, &at, found, deployed, &again, &watch).map_err(|(f, cause)| {
                 leave_note(&home, key, cause, &log);
                 f
             })?;
@@ -3846,6 +3901,7 @@ mod tests {
                     instance_type: Some("m9g.8xlarge".to_string()),
                     creation: None,
                     overrides: None,
+                    machine: None,
                 },
             }))
         };
@@ -3869,9 +3925,10 @@ mod tests {
                 say: &Unheard,
             };
             let again = |_: Attempt| panic!("An update is not made again");
+            let watch = RunWatch::new(&|_, _, _| {}, &|| None, &|_| {}, None);
+            let found = Some("m9g.8xlarge");
             let (f, cause) =
-                end_deploy(&ctx, &no_env, &at, Some("m9g.8xlarge"), Err(failed), &again)
-                    .unwrap_err();
+                end_deploy(&ctx, &no_env, &at, found, Err(failed), &again, &watch).unwrap_err();
             assert_eq!(cause, SetupCause::Deploy);
             drop(log);
             let lines = std::fs::read_to_string(&path)

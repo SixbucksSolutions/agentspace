@@ -119,11 +119,19 @@ fn no_update_case(status: &'static str) {
         move |rig| rig.stack_status(status),
         move |rig, f, log| {
             let (stack, _) = names();
+            // A run goes on with this one's rollback, so a person's `deploy` says how (D252 A7).
+            let next = if status == "UPDATE_ROLLBACK_FAILED" {
+                format!(
+                    " A lease on the host, or 'agentspace-operator provision -Host {PROJECT}', goes on with it."
+                )
+            } else {
+                String::new()
+            };
             rig.same(
                 "The failure message",
                 &f.message,
                 &format!(
-                    "agentspace: Stack '{stack}' is {status}, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept."
+                    "agentspace: Stack '{stack}' is {status}, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept.{next}"
                 ),
             );
             rig.check(

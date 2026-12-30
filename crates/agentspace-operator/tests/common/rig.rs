@@ -736,6 +736,17 @@ impl Rig {
         .expect("a pause");
     }
 
+    /// The stack of [`stack_json`] in `status`, for a command that asks whether the host's stack changes.
+    /// [`Rig::standard_answers`]' own has no status.
+    pub fn stack_is(&self, status: &str) {
+        let answer = stack_json(ID).replacen(
+            "\"StackName\":",
+            &format!("\"StackStatus\":\"{status}\",\"StackName\":"),
+            1,
+        );
+        self.ok("cloudformation-describe-stacks", &answer);
+    }
+
     pub fn standard_answers(&self) {
         self.ok("cloudformation-describe-stacks", &stack_json(ID));
         self.instance("running");

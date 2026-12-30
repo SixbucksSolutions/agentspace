@@ -1264,6 +1264,12 @@ function Get-HpHostAws {
   $ds = if ($Exists) { @((New-HpStack $stack $Status $Id)) } else { @((New-HpNoStack $stack), (New-HpStack $stack 'CREATE_COMPLETE' $Id)) }
   @{ 'cloudformation describe-stacks' = $ds; 'cloudformation deploy' = @((New-HpStep "deploy-out`n")); 'ec2 describe-instances' = @((New-HpDescribe)) }
 }
+# The read of the host's machine that a provisioning run makes right before the `cloudformation deploy` of a stack that
+# is there, for a host whose record holds an instance ID: the baseline of the look while the stack waits (D252 A6;
+# docs/operator.md, deploy, "A machine that AWS could not start"). Its name as Get-HpSequence gives it, and its
+# arguments as one text, without the program's name.
+$script:HpLookCall = 'aws ec2 describe-instances'
+function Get-HpLookArguments([string]$Id = $script:HpHostId, [string]$Region = 'us-east-2') { "ec2 describe-instances --region $Region --output json --instance-ids $Id" }
 # The names of every call in order, with an ssh as ssh:<class>.
 function Get-HpSequence($Calls) {
   @($Calls | ForEach-Object { if ($_['kind'] -eq 'ssh') { 'ssh:' + $_['class'] } elseif ($_['kind'] -eq 'scp' -and $_['class'] -cin 'setup', 'localswim') { 'scp:' + $_['class'] } else { Get-HpCallName $_ } })

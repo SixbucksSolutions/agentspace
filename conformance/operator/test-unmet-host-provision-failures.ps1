@@ -65,10 +65,11 @@ $deployFailed = 'Stack deploy failed; see the stack events in the console.'
 $signInReason = $script:HpSignIn.Substring('agentspace: '.Length)
 # A stack that does not exist is created: the existence check, the read of the linux/arm64 image's public parameter
 # (dev lead, 2026-11-28, for v1.0-T00, pin L2), the deploy and the read of the stack. One that exists is updated, with
-# no read of the image. Either deploy, once it has succeeded, is followed by the call that names the host in the EC2 console
+# no read of the image, and with the instance that the host's record names read once before the deploy (D252 A6).
+# Either deploy, once it has succeeded, is followed by the call that names the host in the EC2 console
 # (E1.15-T02-S14, #0585).
 $stackNew = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags')
-$stackOld = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags')
+$stackOld = @('aws cloudformation describe-stacks', $script:HpLookCall, 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags')
 $dsc = 'aws ec2 describe-instances'
 # The one read a provisioning run makes after its cloudformation deploy failed with AWS's refusal (D193 X6). The
 # stand-in answers it with nothing unless a case answers it, so no `deploy aws` line is written here; the line is
@@ -238,7 +239,7 @@ Test-FailedStep @{
 Test-FailedStep @{
   N = 'a failed deploy, for a ready host'; Seed = 'ready'
   Aws = @{ 'cloudformation deploy' = @((New-HpStep '' '' 255)) }
-  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', $dse); Shape = 'run begun,deploy failed'
+  Rules = @(); Seq = @('aws cloudformation describe-stacks', $script:HpLookCall, 'aws cloudformation deploy', $dse); Shape = 'run begun,deploy failed'
   Msg = $deployFailed; Id = $script:HpHostId
 }
 # A ready record that holds an instance_type: step 4.2 removes it before any call to AWS, and a deploy that then
@@ -246,7 +247,7 @@ Test-FailedStep @{
 Test-FailedStep @{
   N = 'a failed deploy, for a ready host whose record held an instance_type, which step 4.2 removed'; Seed = 'ready-typed'
   Aws = @{ 'cloudformation deploy' = @((New-HpStep '' '' 255)) }
-  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', $dse); Shape = 'run begun,deploy failed'
+  Rules = @(); Seq = @('aws cloudformation describe-stacks', $script:HpLookCall, 'aws cloudformation deploy', $dse); Shape = 'run begun,deploy failed'
   Msg = $deployFailed; Id = $script:HpHostId
   Extra = {
     param($calls, $h, $p)
@@ -268,7 +269,7 @@ Test-FailedStep @{
 Test-FailedStep @{
   N = 'an expired sign-in at cloudformation deploy, after which the stack''s events are not read'; Seed = 'ready'
   Aws = @{ 'cloudformation deploy' = @((New-HpStep '' "Unable to locate credentials. You can configure credentials by running `"aws login`".`r`n" 255)) }
-  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy'); Shape = 'run begun,deploy failed'
+  Rules = @(); Seq = @('aws cloudformation describe-stacks', $script:HpLookCall, 'aws cloudformation deploy'); Shape = 'run begun,deploy failed'
   Msg = $signInReason; Id = $script:HpHostId
 }
 Test-FailedStep @{

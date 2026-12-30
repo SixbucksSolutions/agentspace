@@ -1,6 +1,7 @@
 {
   "v": 1,
   "calls": [
+    {"kind": "cloudformation continue-update-rollback", "route": "agentspace-stacks", "cases": ["asked of a stack that is not stuck, since this check cannot make a stuck one"]},
     {"kind": "cloudformation delete-stack", "route": "agentspace-stacks", "cases": ["a host's stack", "the requests stack", "a network's stack"]},
     {"kind": "cloudformation deploy", "route": "agentspace-stacks", "cases": ["a network's stack made", "a network's stack changed", "a host's stack made", "a host's stack changed, its role and its type", "the requests stack made"]},
     {"kind": "cloudformation describe-stack-events", "route": "sign-in", "cases": ["a host's stack"]},

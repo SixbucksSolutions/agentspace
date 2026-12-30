@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -659,7 +659,7 @@
+     }
+     let known = watch.cause().filter(is_full);
+     let full = find(capacity::is_no_capacity);
+-    if known.is_some() || full.is_some() {
++    if known.is_some() {
+         if let Some(why) = full {
+             aws_line(why);
+         }

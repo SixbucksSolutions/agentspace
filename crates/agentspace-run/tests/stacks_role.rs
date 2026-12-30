@@ -352,6 +352,11 @@ const DELETE: Call = Call {
     ..DEPLOY
 };
 const DELETED: &str = "cloudformation delete-stack --region us-east-2 --output json --stack-name agentspace-host-made-up";
+const CONTINUE: Call = Call {
+    operation: "continue-update-rollback",
+    ..DELETE
+};
+const CONTINUED: &str = "cloudformation continue-update-rollback --region us-east-2 --output json --stack-name agentspace-host-made-up";
 
 /// Every other call agentspace makes of a stack, one of each other service, and what each sends.
 fn other_calls() -> Vec<(Call<'static>, &'static str)> {
@@ -420,12 +425,12 @@ fn plain(one: &Seen) -> bool {
         .any(|word| word == "first" || word == "second")
 }
 
-/// (plants rs1-no-session, rs2-delete-plain, rs3-reads-too)
+/// A continued rollback too (D252 A7). (plants rs1-no-session, rs2-delete-plain, rs3-reads-too)
 #[test]
 fn a_deploy_and_a_delete_run_in_a_session_and_no_other_call_does() {
     let (rig, standin) = rig(true);
     let runner = rig.runner();
-    for (call, sent) in [(DEPLOY, DEPLOYED), (DELETE, DELETED)] {
+    for (call, sent) in [(DEPLOY, DEPLOYED), (DELETE, DELETED), (CONTINUE, CONTINUED)] {
         // The Run Command profile's word stays its own: no `--profile` was passed.
         assert_eq!(runner.call_routed(&call), (Ok(Value::Null), false));
         let seen = standin.seen();
@@ -436,6 +441,11 @@ fn a_deploy_and_a_delete_run_in_a_session_and_no_other_call_does() {
             ["first", "first", "first", "unset", "unset", "unset"]
         );
     }
+    // A watched deploy is no other call than a deploy (D252 A6).
+    assert_eq!(runner.call_watched(&DEPLOY, &mut || ()), Ok(Value::Null));
+    let seen = standin.seen();
+    assert_eq!(args_of(&seen), [GET, &assume("us-east-2"), DEPLOYED]);
+    assert_eq!(seen[2].env[..3], ["first", "first", "first"]);
     for (call, sent) in other_calls() {
         assert_eq!(
             runner.call_routed(&call),
@@ -452,7 +462,7 @@ fn a_deploy_and_a_delete_run_in_a_session_and_no_other_call_does() {
 fn with_no_such_profile_every_call_is_as_it_was() {
     let (rig, standin) = rig(false);
     let runner = rig.runner();
-    for (call, sent) in [(DEPLOY, DEPLOYED), (DELETE, DELETED)]
+    for (call, sent) in [(DEPLOY, DEPLOYED), (DELETE, DELETED), (CONTINUE, CONTINUED)]
         .into_iter()
         .chain(other_calls())
     {

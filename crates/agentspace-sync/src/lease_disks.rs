@@ -22,6 +22,7 @@ use agentspace_hosts::{DiskFault, DiskWhy, HostKey};
 use agentspace_operator_api::{Aws, CallerFailure, Context, Failure, HostPlatform, Remote, Say};
 
 use crate::Seams;
+use crate::disk_gate::may_change_disks;
 use crate::disks::{Asked, Disk, DiskCause, HostDisks, Instance};
 use crate::files::Places;
 
@@ -307,10 +308,11 @@ impl Progress {
     }
 }
 
-/// The host's instance, which MUST be running, and its disks.
+/// The host's instance, which MUST be running, and its disks, once they may be changed ([`crate::disk_gate`]):
+/// a run that was cut off can have left the stack at a change.
 fn look(disks: &HostDisks<'_>, id: &str) -> Result<(Instance, Vec<Disk>), Failure> {
     let instance = disks.instance(id)?;
-    if instance.state != "running" {
+    if !matches!(instance.state.as_str(), "running" | "pending") {
         return Err(Failure {
             message: format!(
                 "agentspace: Host '{}' is not running, so no disk was changed.",
@@ -319,6 +321,13 @@ fn look(disks: &HostDisks<'_>, id: &str) -> Result<(Instance, Vec<Disk>), Failur
             caller: CallerFailure::Same,
         });
     }
+    may_change_disks(
+        disks.aws,
+        disks.region,
+        &disks.key.stack_name(),
+        &disks.key.host_name(),
+        Some(&instance.state),
+    )?;
     let there = disks.read()?;
     Ok((instance, there))
 }

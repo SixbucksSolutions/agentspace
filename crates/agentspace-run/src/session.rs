@@ -38,10 +38,15 @@ const REMOVED: &[&str] = &[
     "AWS_ACCOUNT_ID",
 ];
 
-/// Whether `call` runs in a session of the role: `cloudformation deploy` and `cloudformation
-/// delete-stack`, and no other (D215 S2). Reading a stack and waiting for one MUST NOT.
+/// Whether `call` runs in a session of the role: `cloudformation deploy`, `cloudformation delete-stack` and
+/// `cloudformation continue-update-rollback`, and no other (D215 S2, D252 A7). Reading a stack and waiting for
+/// one MUST NOT.
 fn takes_session(call: &Call) -> bool {
-    call.service == "cloudformation" && matches!(call.operation, "deploy" | "delete-stack")
+    call.service == "cloudformation"
+        && matches!(
+            call.operation,
+            "deploy" | "delete-stack" | "continue-update-rollback"
+        )
 }
 
 /// The three values of one session, for one process.
@@ -241,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn two_calls_alone_take_a_session() {
+    fn three_calls_alone_take_a_session() {
         let takes = |service, operation| {
             takes_session(&Call {
                 region: DEFAULT_REGION,
@@ -253,10 +258,13 @@ mod tests {
         };
         assert!(takes("cloudformation", "deploy"));
         assert!(takes("cloudformation", "delete-stack"));
+        assert!(takes("cloudformation", "continue-update-rollback"));
         for (service, operation) in [
             ("cloudformation", "describe-stacks"),
             ("cloudformation", "describe-stack-events"),
             ("cloudformation", "wait"),
+            ("cloudformation", "rollback-stack"),
+            ("ec2", "continue-update-rollback"),
             ("cloudformation", "Deploy"),
             ("ec2", "deploy"),
             ("ec2", "stop-instances"),

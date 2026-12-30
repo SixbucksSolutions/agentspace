@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-sync/src/machine_look.rs b/crates/agentspace-sync/src/machine_look.rs
+--- a/crates/agentspace-sync/src/machine_look.rs
++++ b/crates/agentspace-sync/src/machine_look.rs
+@@ -333,6 +333,7 @@
+             let text = Failure::from(e).message;
+             let why = stack_refusal::without_ids(&text, self.stack);
+             self.watch.log("start-refused", None, Some(&why));
++            self.watch.started_from.replace(None);
+             self.give_up(&failed.code, capacity::is_no_capacity(&text));
+         }
+     }

@@ -283,11 +283,13 @@ fn up_with_a_host_and_an_alias_acts_on_the_host_and_still_checks_the_alias() {
 #[test]
 fn grow_for_a_running_host_changes_its_volume_and_signs_before_its_online_step() {
     let rig = two_hosts("ready");
+    rig.stack_is("CREATE_COMPLETE");
     let out = rig.run(&["grow", "-Host", "agentspace", "-GiB", "4"]);
     assert_eq!(
         rig.keys(),
         [
             "ec2-describe-instances",
+            "cloudformation-describe-stacks",
             "ec2-describe-volumes",
             "ec2-modify-volume"
         ],
@@ -295,7 +297,7 @@ fn grow_for_a_running_host_changes_its_volume_and_signs_before_its_online_step()
     );
     assert_eq!(rig.calls()[0].args, describe_args(OTHER_ID));
     assert_eq!(
-        rig.calls()[2].args,
+        rig.calls()[3].args,
         aws_args(
             "ec2",
             "modify-volume",
@@ -323,11 +325,13 @@ fn grow_for_a_stopped_host_still_signs_after_the_volume_change() {
     // signs a fresh certificate, after step 2".
     let rig = two_hosts("ready");
     rig.instance("stopped");
+    rig.stack_is("CREATE_COMPLETE");
     let out = rig.run(&["grow", "-Host", "agentspace"]);
     assert_eq!(
         rig.keys(),
         [
             "ec2-describe-instances",
+            "cloudformation-describe-stacks",
             "ec2-describe-volumes",
             "ec2-modify-volume"
         ]
@@ -347,6 +351,7 @@ fn grow_of_swimcoach_grows_its_own_volume_and_signs_for_it() {
         return;
     };
     rig.instance("stopped");
+    rig.stack_is("CREATE_COMPLETE");
     let out = rig.run(&["grow", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
@@ -386,8 +391,10 @@ fn host_swimcoach_in_any_spelling_is_the_same_host_for_every_command() {
             return;
         };
         if plain[0] == "grow" {
-            one.instance("stopped");
-            two.instance("stopped");
+            for rig in [&one, &two] {
+                rig.instance("stopped");
+                rig.stack_is("CREATE_COMPLETE");
+            }
         }
         let a = one.run(&plain);
         let b = two.run(&named);

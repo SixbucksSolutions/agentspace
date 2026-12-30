@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/machine_look.rs b/crates/agentspace-sync/src/machine_look.rs
+--- a/crates/agentspace-sync/src/machine_look.rs
++++ b/crates/agentspace-sync/src/machine_look.rs
+@@ -375,7 +375,9 @@
+         return None;
+     }
+     let launched = member(machine, "/LaunchTime")?;
+-    let code = member(machine, "/StateReason/Code").filter(|c| !c.is_empty() && !is_a_stop(c))?;
++    let code = member(machine, "/StateReason/Code")
++        .filter(|c| !c.is_empty())
++        .map(|c| if is_a_stop(&c) { "Server.InternalError".to_string() } else { c })?;
+     let message = member(machine, "/StateReason/Message").unwrap_or_default();
+     // AWS's message begins with the code, which is said once.
+     let words = message.strip_prefix(&code).unwrap_or(&message);

@@ -38,6 +38,7 @@ const REFUSED: [&str; 9] = [
 fn rig_with_a_box() -> Option<Rig> {
     let rig = Rig::signed()?;
     rig.write_box_id(ID);
+    rig.stack_is("CREATE_COMPLETE");
     Some(rig)
 }
 
