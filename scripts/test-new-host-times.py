@@ -1364,6 +1364,26 @@ class Rehearsal(Lab):
         self.assertEqual(self.job("scratch-down", hosts=[ARM], rehearsal=batch)[0], 1)
         self.assertEqual(self.job("retire", rehearsal=batch)[0], 0)
 
+    def test_a_mixed_pair_waits_for_both_stops_then_asks_only_the_first_for_scratch(self):
+        self.relay()
+        batch = "d" * 32
+        for act in ("scratch-rehearse-make", "rehearse-make"):
+            self.assertEqual(self.job(act, card=CARD, systems=["arm"], commits=[NEW], rehearsal=batch)[0], 0)
+        plain = f"v{CARD}-arm-02a"
+        args = {"size": "xl", "hosts": [ARM, plain], "pair": True}
+        self.assertEqual(self.job("scratch-size", **args)[0], 2)
+        self.assertEqual(self.job("scratch-size", rehearsal="c" * 32, **args)[0], 2)
+        self.assertEqual(self.job("scratch-size", rehearsal=batch, hosts=[ARM], size="xl", pair=True)[0], 2)
+        mark = len(self.lines())
+        code, answer = self.job("scratch-size", rehearsal=batch, **args)
+        self.assertEqual(code, 0)
+        rows = json.loads(answer.removeprefix("NEW-HOSTS "))["rows"]
+        self.assertEqual([r.get("fast_scratch") for r in rows], [True, None])
+        calls = self.lines()[mark:]
+        first = next(i for i, c in enumerate(calls) if c["args"][:2] == ["lease", "create"])
+        self.assertEqual({c["host"] for c in calls[:first] if c["args"][0] == "status"}, {ARM, plain})
+        self.assertEqual(self.job("retire", rehearsal=batch)[0], 0)
+
     def test_the_probe_reads_both_profiles_the_settings_and_both_data_files(self):
         # Real pwsh, replacing only the Windows folders and the Windows boot event. No file of the interpreter is read.
         timer = self.imported()

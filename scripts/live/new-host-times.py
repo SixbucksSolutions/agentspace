@@ -1110,6 +1110,17 @@ class Work:
         fast = job.get("fast_scratch", False)
         if not isinstance(fast, bool) or (fast and act != "size"):
             raise Refused("Only size can add fast scratch to the next lease")
+        # Only the timed comparison uses a mixed pair. Both members belong to this rehearsal
+        # (checked by do), so they can share the barrier after both stops, before either start.
+        pair = job.get("pair", False)
+        if pair is not False and (
+            pair is not True
+            or not fast
+            or "rehearsal" not in job
+            or not is_list(job.get("hosts"))
+            or len(job["hosts"]) != 2
+        ):
+            raise Refused("A comparison needs a marked pair of hosts")
         if act == "size" and size not in SIZES:
             raise Refused(f"A size is one of {', '.join(SIZES)}")
         if act in ("update", "sync"):
@@ -1172,7 +1183,9 @@ class Work:
             host = Host(self.all, self.builds, name)
             together(1200)
             return {"stop_s": stop} | host.lease(
-                host.host["size"], "l4" if host.host["system"] == "gpu" else "", fast=fast
+                host.host["size"],
+                "l4" if host.host["system"] == "gpu" else "",
+                fast=fast and (not pair or name == job["hosts"][0]),
             )
 
         return self.on(job.get("hosts"), act, work)
