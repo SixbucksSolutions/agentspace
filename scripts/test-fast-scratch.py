@@ -254,6 +254,11 @@ class Rehearsal(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     script(system, "foreign", nonce)
         foreign = script("gpu", "foreign", nonce)
+        self.assertIn(
+            "The partition does not have the fast-scratch NTFS file system and label. It was left alone.", foreign
+        )
+        self.assertIn("$errorLine.Result -cne ($expected + [Environment]::NewLine)", foreign)
+        self.assertEqual(foreign.count("New-Partition "), 1)
         for guard in ("Assert-ProofStore $now", "$now.PartitionStyle -ne 'RAW'", "Nonblank disk"):
             self.assertLess(foreign.index(guard), foreign.index("Initialize-Disk"))
         self.assertLess(foreign.index("Assert-ProofStore $target"), foreign.index("Format-Volume"))

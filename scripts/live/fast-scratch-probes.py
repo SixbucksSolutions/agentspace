@@ -180,7 +180,7 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as release:
         refused = subprocess.run(setup, capture_output=True)
         require(refused.returncode == 1 and not refused.stdout)
         reason, = refused.stderr.splitlines()
-        require(re.search(rb"in use|held|busy|open|another program", reason, re.I))
+        require(b"The instance disk is in use" in reason)
         closed()
         require(held())
     finally:
@@ -380,8 +380,20 @@ public static class ScratchProof {
     Assert-ProofStore $fresh (600 * 1e9)
     if ($fresh.SerialNumber -cne $store.SerialNumber -or $fresh.PartitionStyle -ne 'GPT') { throw 'Disk changed' }
     $part = New-Partition -DiskNumber $fresh.Number -UseMaximumSize -DriveLetter T
+    # Windows may need a few seconds to publish the new volume. Never repeat the partition command.
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        try {
+            $volumes = @(Get-Volume -Partition $part -ErrorAction Stop)
+            if ($volumes.Count -eq 1) { break }
+            if ($volumes.Count -gt 1) { throw 'Ambiguous volume' }
+        } catch {
+            if ($_.CategoryInfo.Category -ne [Management.Automation.ErrorCategory]::ObjectNotFound) { throw }
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    if ($attempt -eq 10) { throw 'Missing volume' }
     $target = Get-ProofDisk T
-    $before = Get-Volume -Partition $part
+    $before = $volumes[0]
     if ($before.FileSystem -notin @('', 'RAW', $null) -or $before.FileSystemLabel) { throw 'Volume is not blank' }
     Assert-ProofStore $target (600 * 1e9)
     if ($target.SerialNumber -cne $store.SerialNumber -or $target.Number -ne $part.DiskNumber -or
@@ -401,8 +413,9 @@ public static class ScratchProof {
         $output = $child.StandardOutput.ReadToEndAsync()
         $errorLine = $child.StandardError.ReadToEndAsync()
         $child.WaitForExit()
+        $expected = 'The partition does not have the fast-scratch NTFS file system and label. It was left alone.'
         if ($child.ExitCode -ne 1 -or $output.Result.Length -or
-            $errorLine.Result -notmatch '\A[^\r\n]*(file system|filesystem|partition|label|foreign|belongs|another|already|project)[^\r\n]*\r?\n?\z') {
+            $errorLine.Result -cne ($expected + [Environment]::NewLine)) {
             throw 'Missing refusal or reason'
         }
     } finally { $child.Dispose() }
