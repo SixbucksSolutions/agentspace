@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-windows/src/scripts.rs b/crates/agentspace-windows/src/scripts.rs
+--- a/crates/agentspace-windows/src/scripts.rs
++++ b/crates/agentspace-windows/src/scripts.rs
+@@ -504,7 +504,7 @@
+ $resultCode = [string]$child.ExitCode
+ foreach ($path in $outPath, $errPath) {
+ if ($line -eq '') {
+-foreach ($text in @(Get-Content -LiteralPath $path -Encoding UTF8 -Tail 100 -ErrorAction SilentlyContinue)) {
++foreach ($text in @(Get-Content -LiteralPath $path -Tail 100 -ErrorAction SilentlyContinue)) {
+ $piece = (([string]$text -replace '\x1b\[[0-9;]*[A-Za-z]', '') -replace '[\x00-\x1f\x7f-\x9f]', ' ' -replace '[^\x20-\x7e]', '?').Trim()
+ if ($piece -ne '') { $line = $piece }
+ }
