@@ -100,6 +100,14 @@ function Get-ConformanceSuccessProblems {
   return , $p
 }
 
+# The frozen schemas know nothing of host (D259 H15). Take out only that member in its
+# specified place, directly after project, before testing them. The checks of v3 see the original.
+# A negative control MUST still fail the old schema for its own reason, even without host.
+function Get-ConformanceBeforeHost {
+  param([AllowEmptyString()][string]$Text)
+  return $Text.TrimEnd("`n") -creplace '("project":"[a-z0-9-]+",)"host":"(?:architect|architect-amd64|gpu-desktop|unsupported-platform)",', '$1'
+}
+
 # The problems with a run that was meant to fail (lease-api.md#exit-codes-and-errors): the exit code of
 # its error code, nothing on stdout, one compact error document on stderr that validates against the
 # error schema, and the code, field, lease_id and state expected. An empty $Field means the error

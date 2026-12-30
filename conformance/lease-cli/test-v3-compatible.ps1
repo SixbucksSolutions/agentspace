@@ -13,6 +13,9 @@
 # harness, in a throwaway home, with a stand-in provisioning run and a host registry the check seeds, as
 # test-v2-compatible.ps1 does. Every expectation is taken from docs/lease-api.md, never from a program's output.
 #
+# From v1.23 only v3 sees the new host member (D259 H15). The controls check the older
+# schemas without it, so a refusal still proves that they reject the member under test.
+#
 # Groups:
 #   Without --resident   Lines that give no `--resident`, in a state file that holds no resident lease: a lease in each
 #                        state (ready, pending, expired, released, unsatisfiable), a plan lease, `plan_too_large`, lists,
@@ -138,7 +141,7 @@ function Test-V3Line {
     }
     if ($null -ne $doc) {
       $script:V3Docs++
-      $older = $text.TrimEnd("`n")
+      $older = Get-ConformanceBeforeHost $text
       $leases = @()
       if ($Kind -ceq 'lease') { $leases = @($doc) }
       elseif ($Kind -ceq 'list') { $leases = @($doc['leases']) }
@@ -386,8 +389,9 @@ try {
       if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
       else {
         if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V3)) { $p.Add("The document does not validate against $($pair.V3), contract v3's schema") }
+        $older = Get-ConformanceBeforeHost $text
         foreach ($v in 'V2', 'V1', 'V0') {
-          if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for gpu") }
+          if (Test-ConformanceSchema -Json $older -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for gpu") }
         }
       }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }
@@ -417,8 +421,9 @@ try {
       if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
       else {
         if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V3)) { $p.Add("The document does not validate against $($pair.V3), contract v3's schema") }
+        $older = Get-ConformanceBeforeHost $text
         foreach ($v in 'V2', 'V1', 'V0') {
-          if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for class") }
+          if (Test-ConformanceSchema -Json $older -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for class") }
         }
       }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }
@@ -447,8 +452,9 @@ try {
       if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
       else {
         if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V3)) { $p.Add("The document does not validate against $($pair.V3), contract v3's schema") }
+        $older = Get-ConformanceBeforeHost $text
         foreach ($v in 'V2', 'V1', 'V0') {
-          if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for label") }
+          if (Test-ConformanceSchema -Json $older -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for label") }
         }
       }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }
@@ -477,8 +483,9 @@ try {
       if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
       else {
         if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V3)) { $p.Add("The document does not validate against $($pair.V3), contract v3's schema") }
+        $older = Get-ConformanceBeforeHost $text
         foreach ($v in 'V2', 'V1', 'V0') {
-          if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for for") }
+          if (Test-ConformanceSchema -Json $older -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for for") }
         }
       }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }
@@ -510,8 +517,9 @@ try {
       if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
       else {
         if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V3)) { $p.Add("The document does not validate against $($pair.V3), contract v3's schema") }
+        $older = Get-ConformanceBeforeHost $text
         foreach ($v in 'V2', 'V1', 'V0') {
-          if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for what it holds") }
+          if (Test-ConformanceSchema -Json $older -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for what it holds") }
         }
       }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }

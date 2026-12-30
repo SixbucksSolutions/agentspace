@@ -15,6 +15,9 @@
 # board, and reads none: no line below gives `--board` with a value that names a board it could reach, and every line
 # with `--board` is refused before any request is made.
 #
+# From v1.23 the frozen schemas see each lease without the new host member (D259 H15).
+# The current schema still sees the whole document.
+#
 # Groups:
 #   Plan-less    The lines of test-v1-compatible.ps1, so v2 shows it keeps what v1 kept of v0: validated against v2's,
 #                v1's and v0's schemas. A lease MUST NOT hold `sized_for` or `plan_too_large`, and an error MUST NOT
@@ -141,7 +144,7 @@ function Get-VkProblems {
   elseif ($Kind -ceq 'list') { $leases = @($doc['leases']) }
   # From v1.16 a plan's lease holds memory_gib (D217 M4), which only v3's schemas have: a document with one MUST fail
   # v2's and v1's, and pass them once that member alone is taken out.
-  $older = $text.TrimEnd("`n")
+  $older = Get-ConformanceBeforeHost $text
   $asked = $false
   foreach ($l in $leases) {
     if ($l -isnot [hashtable]) { continue }
@@ -557,7 +560,7 @@ try {
       if ($run.ExitCode -ne $c.Exit) { $p.Add("Exit $($run.ExitCode), not $($c.Exit)") }
       if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
       else {
-        $older = $text.TrimEnd("`n")
+        $older = Get-ConformanceBeforeHost $text
         if ($c.Memory) {
           if ($older -cnotmatch '"memory_gib":6,') { $p.Add('The document does not hold the memory_gib of a plan of 2 agents, 6') }
           elseif (Test-ConformanceSchema -Json $older -Schema $schemas.V2) { $p.Add("The document validates against $($schemas.V2), which has no place for memory_gib") }

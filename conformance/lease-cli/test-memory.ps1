@@ -485,10 +485,11 @@ try {
 
   # ===== A lease with neither flag, and a ready one whose record holds both members =====
 
+  $start = if (Test-ConformanceHostFlag -ConformanceHome $lab) { 'id,project,host' } else { 'id,project' }
   $plainNames = @{
-    unsatisfiable = 'id,project,state,platform,profile,size,ttl_seconds,created_at,reasons'
-    ready = 'id,project,state,platform,profile,size,ttl_seconds,created_at,expires_at,ssh'
-    pending = 'id,project,state,platform,profile,size,ttl_seconds,created_at'
+    unsatisfiable = "$start,state,platform,profile,size,ttl_seconds,created_at,reasons"
+    ready = "$start,state,platform,profile,size,ttl_seconds,created_at,expires_at,ssh"
+    pending = "$start,state,platform,profile,size,ttl_seconds,created_at"
   }
   # The problems with a lease with neither flag: its document and its record have today's members, in today's order, and
   # neither word appears anywhere in either. A record also holds `driver` and `touched_at`, which no document prints.

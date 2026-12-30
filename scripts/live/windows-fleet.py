@@ -8,8 +8,8 @@ RFC 2119 keywords; the capitals are load-bearing. Process tool, not product. doc
 
     uv run scripts\live\windows-fleet.py <command> --fleet <file> ...
 
-- It reaches only the hosts that its fleet file names, and refuses the whole file when a project in it is not exactly
-  v<card>-win-<nn>. So no fleet file can name a project that somebody works in.
+- Only <card>-win-<nn>-tests of agentspace-tests or, on older builds, the project v<card>-win-<nn> is a fleet host.
+  Every action MUST use the same name for the lease, its release, ssh and the operator.
 - It starts ssh, `agentspace` and, in retire alone, `agentspace-operator`. No scp, no aws and no shell.
 - relay passes PowerShell scripts from agentspace's EC2 host to the fleet's hosts, and wakes and puts them to sleep. It
   runs nothing on the laptop for it, copies no key, and masks every answer before it leaves. Nothing that comes over it
@@ -59,6 +59,8 @@ OPTIONS = [
     "ConnectTimeout=60",
 ]
 PLATFORM = "windows/amd64"
+TEST_PROJECT = "agentspace-tests"
+TEST_PLATFORMS = (PLATFORM, "linux/arm64")
 READY_SECONDS, ANSWER_SECONDS, TOO_OLD = 30 * 60, 8 * 60, 4 * 3600
 STATES = ("named", "made", "set up", "retired")
 MOST_TEXT = 3_000_000
@@ -119,6 +121,8 @@ MASKS = [
         ),
         (BEFORE + r"AAAA[BCE][A-Za-z0-9+/=]{40,}", 0, "<ssh key>"),
         (BEFORE + r"agentspace-[a-z0-9-]+-[0-9a-f]{8}" + AFTER, re.I, "<alias>"),
+        (BEFORE + r"[a-z0-9-]+\.[a-z0-9-]+\.project\.agentspace" + AFTER, re.I, "<alias>"),
+        (BEFORE + r"agentspace-host\.[a-z0-9.-]+" + AFTER, re.I, "<alias>"),
         (BEFORE + r"host-\d+(?:\.[a-z0-9-]+)+\.agentspace" + AFTER, re.I, "<alias>"),
         (r"\barn:aws[a-z-]*:[^\s\"'\\<>]+", re.I, "<arn>"),
         (BEFORE + r"(?:AKIA|ASIA|AROA|AIDA|AGPA|ANPA|AIPA|ABIA|ACCA)[A-Z0-9]{12,}" + AFTER, 0, "<access key>"),
@@ -180,6 +184,50 @@ def text_of(path: pathlib.Path) -> str:
     return path.read_text("utf-8")
 
 
+def named(help_text: str) -> bool:
+    """Whether this build takes the flag, as a word of its own."""
+    return bool(re.search(r"(?:^|[\s\[])--host(?=[\s\]]|$)", help_text))
+
+
+class Target:
+    """One test host, known by the same three names from its first lease to its retire (D259 H4, H5, H7, H12)."""
+
+    def __init__(self, project: str, platform: str, hostname: str = "") -> None:
+        if hostname and not re.fullmatch(r"[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*", hostname):
+            raise Refused("A test host's name must start with a ticket and a hyphen")
+        if project == "agentspace":
+            raise Refused("The project agentspace cannot be used for test hosts")
+        if project == TEST_PROJECT and not hostname:
+            raise Refused("A host of agentspace-tests needs a test name")
+        self.project, self.platform, self.hostname = project, platform, hostname
+        self.original = {"linux/arm64": "architect", "linux/amd64": "architect-amd64", "windows/amd64": "gpu-desktop"}[
+            platform
+        ]
+        self.key = project
+        if hostname or platform != "linux/arm64":
+            self.key += "." + platform.replace("/", "-")
+        if hostname:
+            self.key += "." + hostname
+        self.operator = f"{project}.{hostname}" if hostname else project
+        first = f"{project}-{hostname}" if hostname else "host-001"
+        self.alias = f"{first}.{project}.project.agentspace"
+
+    def matches(self, entry: dict[str, Any], *, record: bool = False) -> bool:
+        """An older record with no host belongs to H5 alone. It can never identify a ticket host."""
+        return (
+            entry.get("project") == self.project
+            and entry.get("platform", "linux/arm64" if record else None) == self.platform
+            and entry.get("host", self.original) == (self.hostname or self.original)
+        )
+
+    def host_args(self, help_text: str) -> list[str]:
+        if named(help_text):
+            return ["--host", self.hostname or self.original]
+        if self.hostname:
+            raise Refused("These programs cannot address a host with a name")
+        return []
+
+
 def read_fleet(path: pathlib.Path) -> dict[str, Any]:
     try:
         fleet: Any = json.loads(text_of(path))
@@ -190,7 +238,11 @@ def read_fleet(path: pathlib.Path) -> dict[str, Any]:
         for number, host in hosts.items():
             if (
                 not re.fullmatch(r"[0-9]{2,3}", number)
-                or host["project"] != f"v{card}-win-{number}"
+                or (host["project"], host.get("host"))
+                not in (
+                    (f"v{card}-win-{number}", None),
+                    (TEST_PROJECT, f"{card}-win-{number}-tests"),
+                )
                 or host["state"] not in STATES
             ):
                 raise ValueError
@@ -226,12 +278,28 @@ class Fleet:
                 raise Refused("A card is four digits")
             if not self.path.exists():
                 self.write({"card": new_card, "hosts": {}})
-        self.card = read_fleet(self.path)["card"]
+        initial = read_fleet(self.path)
+        self.card = initial["card"]
+        self.known: dict[str, tuple[str, str | None]] = {}
+        self.check(initial)
         if new_card not in (None, self.card):
             raise Refused(f"This fleet file is card {self.card}'s")
 
+    def check(self, fleet: dict[str, Any]) -> None:
+        """Another process can add numbers. It cannot redirect a running relay's jobs for a number it knows."""
+        if fleet["card"] != self.card:
+            raise Refused("The fleet file's card has changed")
+        for number, entry in fleet["hosts"].items():
+            if entry["state"] != "retired":
+                pair = (entry["project"], entry.get("host"))
+                if self.known.setdefault(number, pair) != pair:
+                    raise Refused(f"Host {number} has changed identity in the fleet file")
+
     def hosts(self) -> dict[str, Any]:
-        return read_fleet(self.path)["hosts"]
+        with self.lock:
+            fleet = read_fleet(self.path)
+            self.check(fleet)
+            return fleet["hosts"]
 
     def write(self, fleet: dict[str, Any]) -> None:
         part = self.path.with_name(f"{self.path.name}.{uuid.uuid4().hex[:8]}.part")
@@ -260,15 +328,34 @@ class Fleet:
 
                 fcntl.flock(other, fcntl.LOCK_EX)
             fleet = read_fleet(self.path)
-            before = fleet["hosts"].get(number) or {"project": self.project(number), "made": None, "state": "named"}
+            self.check(fleet)
+            before = fleet["hosts"].get(number)
+            if not before or before["state"] == "retired":
+                if what.get("state") != "named":
+                    raise Refused(f"Host {number} is no longer in the fleet")
+                before = {"project": self.project(number), "made": None, "state": "named"}
+            elif what.get("state") == "named":
+                raise Refused(f"Host {number} has already been added")
             fleet["hosts"][number] = before | what
+            self.check(fleet)
             self.write(fleet)
 
     def project(self, number: str) -> str:
         return f"v{self.card}-win-{number}"
 
-    def alias(self, number: str) -> str:
-        return f"host-001.{self.project(number)}.project.agentspace"
+    def target(self, number: str) -> Target:
+        """The recorded identity survives a change of programs. A v1.22 host is always H5's."""
+        entry = self.hosts().get(number)
+        if not entry or entry["state"] == "retired":
+            raise Refused(f"Host {number} is no longer in the fleet")
+        return Target(entry["project"], PLATFORM, entry.get("host") or "")
+
+    def add(self, number: str, help_text: str) -> None:
+        """Write the identity before another process (including a relay) can see even a reservation."""
+        if named(help_text):
+            self.change(number, state="named", made=None, project=TEST_PROJECT, host=f"{self.card}-win-{number}-tests")
+        else:
+            self.change(number, state="named", made=None)
 
     def refuse_strangers(self, numbers: Iterable[str]) -> None:
         """One that is not in the file, or is retired, refuses them all."""
@@ -322,12 +409,49 @@ def agentspace(what: str, *args: str, seconds: float = 120) -> Any:
     raise Trouble(f"{what}: {'No end in time' if code is None else f'Exit {code}'}: {mask(why)}")
 
 
-def leases(project: str) -> list[dict[str, Any]]:
-    document = agentspace("Lease list", "lease", "list", "--project", project)
+def check_test_project(cli: str) -> None:
+    """D211 R4. Check before every make or wake, even when a lease is ready. No console can ask for a token.
+    A token that cannot be used also gives "missing", but with a different warning (D191 P7). Fail closed.
+    """
+    code, out, err = run(
+        [
+            cli,
+            "project",
+            "create",
+            TEST_PROJECT,
+            *[value for system in TEST_PLATFORMS for value in ("--platform", system)],
+            "--repository",
+            f"SixbucksSolutions/{TEST_PROJECT}",
+        ]
+    )
+    try:
+        entry = json.loads(out)
+    except ValueError:
+        entry = None
+    if (
+        code != 0
+        or not is_object(entry)
+        or entry.get("name") != TEST_PROJECT
+        or entry.get("github_token") != "missing"
+        # Our own tool alone checks this warning (D260 P6). Unreadable also says "missing", so changed words MUST refuse.
+        or err.splitlines()
+        != [
+            (
+                f"agentspace project create: The GitHub token of {TEST_PROJECT} is not stored. A lease works without it; "
+                "gh and git over https on the project's hosts wait for it. To store it, a person runs this "
+                f"at a console: agentspace-operator github-token -Project {TEST_PROJECT}"
+            )
+        ]
+    ):
+        raise Refused("Cannot confirm that agentspace-tests has no GitHub token. No test host was requested")
+
+
+def leases(target: Target) -> list[dict[str, Any]]:
+    document = agentspace("Lease list", "lease", "list", "--project", target.project)
     found: Any = document.get("leases") if is_object(document) else None
     if not is_list(found) or any(not is_object(x) or not x.get("id") or not x.get("state") for x in found):
         raise Trouble("Lease list: The answer has no leases in it")
-    return found
+    return [x for x in found if target.matches(x)]
 
 
 NOT_WHOLE = "The programs that ask for its lease are older than v1.20, so its name in EC2 will not be whole"
@@ -351,22 +475,24 @@ def whose(help_text: str, card: str, host: str) -> list[str]:
     return ["--label", card] if re.search(r"^ *--label <", help_text, re.M) else []
 
 
-def leased(fleet: Fleet, number: str, ttl: str) -> None:
-    """A ready lease of the host's project: the one that is there, one that is on its way, or a new one."""
-    project = fleet.project(number)
+def leased(target: Target, help_text: str, ttl: str) -> None:
+    """A ready lease of this host only: one that is there, on its way, or new."""
     until = time.monotonic() + READY_SECONDS
-    there = leases(project)
+    said = target.host_args(help_text)
+    there = leases(target)
     lease = next((x for state in ("ready", "pending") for x in there if x["state"] == state), None)
     if lease is None:
-        said = whose(helped(*run([AGENTSPACE, "lease", "create", "--help"])), fleet.card, f"win-{number}")
+        stem = target.hostname.removesuffix("-tests") or target.project[1:]
+        card, rest = stem.split("-", 1)
+        said += whose(help_text, card, rest)
         if "--for" not in said:
-            say(f"{clock()} {number}: {NOT_WHOLE}")
+            say(f"{clock()} {rest.removeprefix('win-')}: {NOT_WHOLE}")
         lease = agentspace(
             "Lease create",
             "lease",
             "create",
             "--project",
-            project,
+            target.project,
             "--platform",
             PLATFORM,
             "--size",
@@ -377,7 +503,11 @@ def leased(fleet: Fleet, number: str, ttl: str) -> None:
             "--wait",
             seconds=READY_SECONDS + 300,
         )
-    while lease.get("state") == "pending":
+    while True:
+        if not target.matches(lease):
+            raise Trouble("The lease answer belongs to a different host")
+        if lease.get("state") != "pending":
+            break
         if time.monotonic() > until:
             raise Trouble("Its lease was not ready within 30 minutes")
         time.sleep(PAUSE)
@@ -406,67 +536,84 @@ def answers(alias: str) -> None:
 
 
 def wake(fleet: Fleet, number: str, ttl: str = "8h") -> str:
-    leased(fleet, number, ttl)
-    answers(fleet.alias(number))
+    target = fleet.target(number)
+    if target.hostname:
+        check_test_project(AGENTSPACE)
+    leased(target, helped(*run([AGENTSPACE, "lease", "create", "--help"])), ttl)
+    if target.hostname:
+        check_test_project(AGENTSPACE)
+    answers(target.alias)
     return "Awake"
 
 
-def release(fleet: Fleet, number: str) -> str:
-    for lease in leases(fleet.project(number)):
+def release(target: Target) -> str:
+    for lease in leases(target):
         if lease["state"] != "released":
             agentspace("Lease release", "lease", "release", lease["id"], seconds=300)
     return "Its leases are released, so it stops"
 
 
-def set_up(fleet: Fleet, number: str) -> str:
+def set_up(fleet: Fleet, number: str, target: Target, *, wait: bool = False) -> str:
+    if target.hostname:  # Direct setup, and the first connection after a possibly long make.
+        check_test_project(AGENTSPACE)
+    if wait:
+        answers(target.alias)
     for name, seconds in (("windows-fleet-tools.ps1", 3000), ("windows-fleet-user.ps1", 600)):
-        code, text = on_host(fleet.alias(number), (HERE / name).read_bytes(), seconds)
+        code, text = on_host(target.alias, (HERE / name).read_bytes(), seconds)
         if code != 0:
             last = " | ".join([x.strip() for x in text.splitlines() if x.strip()][-4:])
             raise Trouble(
-                f"{name}: {'No end in time' if code is None else f'Exit {code}'}: {mask(last, [fleet.alias(number)])[:600]}"
+                f"{name}: {'No end in time' if code is None else f'Exit {code}'}: {mask(last, [target.alias])[:600]}"
             )
     fleet.change(number, state="set up")
     return "Set up"
 
 
 def make(fleet: Fleet, number: str, ttl: str, awake: bool) -> str:
-    host = fleet.hosts()[number]
-    if host["state"] == "set up":
+    host = fleet.hosts().get(number)
+    if host and host["state"] == "set up":
         return "It is set up already, and was left alone"
-    project = fleet.project(number)
+    help_text = helped(*run([AGENTSPACE, "lease", "create", "--help"]))
+    if not host or host["state"] == "retired":
+        if named(help_text):
+            check_test_project(AGENTSPACE)
+        fleet.add(number, help_text)
+        host = fleet.hosts()[number]
+    elif host.get("host"):
+        check_test_project(AGENTSPACE)
+    target = fleet.target(number)
     if host["state"] == "named":
-        agentspace(
-            "Project create",
-            "project",
-            "create",
-            project,
-            "--platform",
-            PLATFORM,
-            "--repository",
-            f"SixbucksSolutions/{project}",
-        )
+        if not target.hostname:
+            agentspace(
+                "Project create",
+                "project",
+                "create",
+                target.project,
+                "--platform",
+                PLATFORM,
+                "--repository",
+                f"SixbucksSolutions/{target.project}",
+            )
         if not host["made"]:  # It costs from here on, whatever becomes of it.
             fleet.change(number, made=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
-    leased(fleet, number, ttl)
+    leased(target, help_text, ttl)
     fleet.change(number, state="made")
     say(f"{clock()} {number}: Made")
     try:
-        answers(fleet.alias(number))
-        set_up(fleet, number)
-    except Trouble as e:
+        set_up(fleet, number, target, wait=True)
+    except (Trouble, Refused) as e:
         raise Trouble(f"{e}. It is still awake: run make again, or put it to sleep") from None
     if awake:
         return "Set up, and awake"
-    release(fleet, number)
+    release(target)
     return "Set up, and asleep"
 
 
 def retire(fleet: Fleet, number: str) -> str:
-    release(fleet, number)
-    project = fleet.project(number)
+    target = fleet.target(number)
+    release(target)
     code, out, err = run(
-        [OPERATOR, "retire", "-Host", project, "-Platform", PLATFORM, "-Confirm", f"{project}.windows-amd64"],
+        [OPERATOR, "retire", "-Host", target.operator, "-Platform", PLATFORM, "-Confirm", target.key],
         seconds=3600,
     )
     if code != 0:
@@ -505,9 +652,8 @@ def every(
         while any(t.is_alive() for t in threads):
             time.sleep(0.05)
     if failed:
-        say(
-            f"Failed: {', '.join(fleet.project(n) for n in numbers if n in failed)}. Done: {len(numbers) - len(failed)} of {len(numbers)}"
-        )
+        names = [fleet.known.get(n, ("", None))[1] or fleet.project(n) for n in numbers if n in failed]
+        say(f"Failed: {', '.join(names)}. Done: {len(numbers) - len(failed)} of {len(numbers)}")
     return 1 if failed else 0
 
 
@@ -525,9 +671,9 @@ def status(fleet: Fleet) -> int:
         lease = "-"
         if host["state"] != "retired":
             try:
-                states = {x["state"] for x in leases(host["project"])}
+                states = {x["state"] for x in leases(fleet.target(number))}
                 lease = "ready" if "ready" in states else "pending" if "pending" in states else "asleep"
-            except (Trouble, OSError) as e:
+            except (Trouble, Refused, OSError) as e:
                 bad.append(number)
                 lease = f"not known ({mask(str(e))})"
         old = "  PAST 4 HOURS" if age is not None and age > TOO_OLD and host["state"] != "retired" else ""
@@ -631,13 +777,16 @@ class Relay:
         if act is not None:
             if act not in ("wake", "sleep"):
                 return -2, "The relay runs a script, a wake or a sleep, and nothing else\n"
-            return 0, (wake(self.fleet, number) if act == "wake" else release(self.fleet, number)) + "\n"
+            return 0, (wake(self.fleet, number) if act == "wake" else release(self.fleet.target(number))) + "\n"
         try:
             script = base64.b64decode(job["script"], validate=True)
             seconds = min(max(float(job.get("timeout", 600)), 1), 6 * 3600)
         except KeyError, ValueError, TypeError:
             return -2, "The job holds no script that can be read\n"
-        code, text = on_host(self.fleet.alias(number), script, seconds)
+        target = self.fleet.target(number)
+        if target.hostname:  # SSH itself can refresh credentials, even without a wake.
+            check_test_project(AGENTSPACE)
+        code, text = on_host(target.alias, script, seconds)
         if code is None:
             return -1, text + "\n[No end in time. The script MAY still run on the host]\n"
         return code, text
@@ -736,15 +885,13 @@ def main() -> int:
             return Relay(fleet, a.source, a.feed_command or f"python3 -I {a.ec2_script} feed").serve()
         if not adding:
             fleet.refuse_strangers(numbers)
-        there = {
-            n: h for n, h in fleet.hosts().items() if h["state"] != "retired"
-        }  # A retired number MAY be made again.
-        for number in numbers if adding else []:
-            if a.command == "adopt":
-                fleet.change(number, state="set up", made=there.get(number, {}).get("made"))
-            elif number not in there:
-                fleet.change(number, state="named", made=None)
         if a.command == "adopt":
+            adopt_help = helped(*run([AGENTSPACE, "lease", "create", "--help"]))
+            there = fleet.hosts()
+            for number in numbers:
+                if number not in there or there[number]["state"] == "retired":
+                    fleet.add(number, adopt_help)
+                fleet.change(number, state="set up")
             say(f"Named {len(numbers)} hosts as set up")
             return 0
         if a.command == "make":
@@ -753,8 +900,14 @@ def main() -> int:
             if a.confirm != fleet.card:
                 raise Refused(f"--confirm is not this fleet's card, {fleet.card}, and nothing was retired")
             return every(fleet, numbers, lambda n: retire(fleet, n), at_once=1)
-        work = {"setup": set_up, "wake": wake, "sleep": release}[a.command]
-        return every(fleet, numbers, lambda n: work(fleet, n))
+        if a.command == "setup":
+            return every(fleet, numbers, lambda n: set_up(fleet, n, fleet.target(n)))
+        if a.command == "wake":
+            return every(fleet, numbers, lambda n: wake(fleet, n))
+        return every(fleet, numbers, lambda n: release(fleet.target(n)))
+    except Trouble as e:
+        print(f"Failed: {e}.", file=sys.stderr)
+        return 1
     except Refused as e:
         print(f"Refused: {e}.", file=sys.stderr)
         return 2

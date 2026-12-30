@@ -342,6 +342,9 @@ for index, argument in enumerate(ARGS):
     if argument == "ec2-fake":
         note("calls.jsonl", args=ARGS)
         fake_feed()
+    named = re.fullmatch(r"(?:\w+@)?agentspace-tests-([0-9]{4}-win-[0-9]{2,3}-tests)\.agentspace-tests\.project\.agentspace", argument)
+    if named:
+        host(named[1])
     found = HOST.match(argument)
     if found:
         host(found.group(1))
@@ -363,10 +366,12 @@ def fail(what):
     sys.exit(1)
 
 
-def lease(number, project, state):
+def lease(number, project, state, row=None):
     document = {"id": "a1b2c3d4-5678-4abc-8def-%012d" % number, "project": project, "state": state,
                 "platform": "windows/amd64", "profile": "agent-windows", "size": "xl", "ttl_seconds": 28800,
                 "created_at": "2026-01-01T00:00:00Z", "label": "windows-tests"}
+    if row and row.get("host"):
+        document.update(host=row["host"], platform=row["platform"])
     if state == "ready":
         document.update(expires_at="2099-01-01T00:00:00Z",
                         ssh={"host_alias": "agentspace-%s-%08x" % (project, number), "user": "agent"})
@@ -389,6 +394,7 @@ HELP = {
     "old": "Usage: agentspace lease create --project <name>\n\n  --ttl <duration>      How long.\n",
 }
 
+HELP["host"] = HELP["for"] + "  --host <name>         The required hostname.\n"
 settings = config()
 if ARGS == ["lease", "create", "--help"]:
     # Not in calls.jsonl, whose lease creates are the leases that were asked for.
@@ -407,10 +413,21 @@ if ARGS[:2] == ["project", "create"]:
     note("calls.jsonl", args=ARGS, start=True, stdin_is_empty_pipe=pipe and given == b"")
     if name in settings.get("fail_project", []):
         fail("project create")
+    if name == "agentspace-tests":
+        status = settings.get("github", "missing")
+        if status != "stored":
+            why = "is not stored" if status == "missing" else "cannot be used"
+            print("agentspace project create: The GitHub token of agentspace-tests " + why + ". A lease works without it; "
+                  "gh and git over https on the project's hosts wait for it. To store it, a person runs this "
+                  "at a console: agentspace-operator github-token -Project agentspace-tests", file=sys.stderr)
+        done({"name": name, "platforms": ["windows/amd64","linux/arm64"], "repository": value("--repository"),
+              "github_token": "stored" if status == "stored" else "missing"})
     done({"name": name, "platforms": ["windows/amd64"], "repository": value("--repository"), "github_token": "missing"})
 note("calls.jsonl", args=ARGS, start=True)
 if ARGS[:2] == ["lease", "create"]:
     project = value("--project")
+    if (settings.get("cli") == "host") != ("--host" in ARGS):
+        fail("lease create host")
     if settings.get("hold_create"):
         wait_file(p(settings["hold_create"]))
     if project in config().get("fail_create", []):
@@ -421,9 +438,10 @@ if ARGS[:2] == ["lease", "create"]:
         leases = load("leases.json", [])
         number = len(leases) + 1
         state = "pending" if settings.get("pending_gets") else "ready"
-        leases.append({"number": number, "project": project, "state": state, "gets": 0})
+        leases.append({"number": number, "project": project, "state": state, "gets": 0,
+                       "host": value("--host"), "platform": value("--platform")})
         save("leases.json", leases)
-        return lease(number, project, state)
+        return lease(number, project, state, leases[-1])
 
     done(locked(make))
 if ARGS[:2] in (["lease", "get"], ["lease", "release"]):
@@ -443,7 +461,7 @@ if ARGS[:2] in (["lease", "get"], ["lease", "release"]):
                 if one["gets"] >= settings.get("pending_gets", 1) or "--wait" in ARGS:
                     one["state"] = "ready"
             save("leases.json", leases)
-            return lease(one["number"], one["project"], one["state"])
+            return lease(one["number"], one["project"], one["state"], one)
         return None
 
     document = locked(act)
@@ -453,7 +471,7 @@ if ARGS[:2] in (["lease", "get"], ["lease", "release"]):
 if ARGS[:2] == ["lease", "list"]:
     project, states = value("--project"), value("--state")
     leases = locked(lambda: load("leases.json", []))
-    done({"leases": [lease(one["number"], one["project"], one["state"]) for one in leases
+    done({"leases": [lease(one["number"], one["project"], one["state"], one) for one in leases
                      if project in (None, one["project"]) and (not states or one["state"] in states.split(","))]})
 fail("that")
 """
@@ -1263,6 +1281,114 @@ class LeaseNames(Lab):
     def said_of_the_name(self, said):
         return [line for line in said.split("\n") if "EC2" in line and "name" in line.lower()]
 
+    def test_named_fleet_leaves_every_other_lease_alone(self):
+        self.configure(cli="host", pending_gets=1)
+        name = f"{CARD}-win-11-tests"
+        # A sibling on the same platform, a lease without a host, and the right name on a different platform.
+        others = [
+            {"host": f"{CARD}-win-12-tests", "platform": "windows/amd64"},
+            {},
+            {"host": name, "platform": "linux/arm64"},
+        ]
+        self.write(
+            "stand/leases.json",
+            json.dumps(
+                [
+                    dict(row, number=i, project="agentspace-tests", state="ready", gets=0)
+                    for i, row in enumerate(others, 1)
+                ]
+            ),
+        )
+        fleet = self.path("fleet.json")
+        code, said = self.laptop("make", "--fleet", fleet, "--card", CARD, "--hosts", "11", "--license-accepted")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.lease_states(), [("agentspace-tests", "ready")] * 3 + [("agentspace-tests", "released")])
+        self.relay(fleet)
+        self.give({"id": "w", "host": self.host_value(11), "act": "wake"})
+        self.assertEqual(self.result("w")["exit"], 0)
+        self.assertEqual(len(self.agentspace_calls("lease", "create")), 2)
+        for call in self.agentspace_calls("lease", "create"):
+            flags = dict(pairs(call["args"][2:]))
+            self.assertEqual(
+                (flags["--project"], flags["--platform"], flags["--host"]), ("agentspace-tests", "windows/amd64", name)
+            )
+            self.assertEqual(self.name_flags(flags), {"--for": "agentspace", "--label": f"{CARD}-win-11"})
+        checks = self.agentspace_calls("project", "create")
+        self.assertEqual(len(checks), 4)  # Before each lease and its first SSH.
+        for check in checks:
+            self.assertTrue(check["stdin_is_empty_pipe"])
+            self.assertEqual(
+                check["args"][2:],
+                [
+                    "agentspace-tests",
+                    "--platform",
+                    "windows/amd64",
+                    "--platform",
+                    "linux/arm64",
+                    "--repository",
+                    "SixbucksSolutions/agentspace-tests",
+                ],
+            )
+        self.assertEqual({row["project"] for row in self.lines("host.jsonl")}, {name})
+        code, said = self.laptop("retire", "--fleet", fleet, "--hosts", "11", "--confirm", CARD)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(
+            self.lease_states(), [("agentspace-tests", "ready")] * 3 + [("agentspace-tests", "released")] * 2
+        )
+        (retire,) = self.calls("agentspace-operator")
+        self.assertEqual(
+            dict(pairs(retire["args"][1:])),
+            {
+                "-Host": f"agentspace-tests.{name}",
+                "-Platform": "windows/amd64",
+                "-Confirm": f"agentspace-tests.windows-amd64.{name}",
+            },
+        )
+
+    def test_a_stored_or_unreadable_token_stops_make_and_wake_before_the_first_lease_or_connection(self):
+        self.configure(cli="host")
+        fleet = self.fleet(
+            {12: {"project": "agentspace-tests", "host": f"{CARD}-win-12-tests", "made": None, "state": "set up"}}
+        )
+        self.relay(fleet)
+        for status in ("stored", "unreadable"):
+            self.configure(github=status)
+            for action, number, extra in (
+                ("make", "11", ["--card", CARD, "--license-accepted"]),
+                ("wake", "12", []),
+                ("setup", "12", []),
+            ):
+                code, text = self.laptop(action, "--fleet", fleet, "--hosts", number, *extra)
+                self.assertNotEqual(code, 0)
+                self.assertIn("GitHub token", text)
+            self.assertNotIn("11", json.loads(self.read(fleet))["hosts"])
+            self.job(status, 12)
+            self.assertIn("GitHub token", self.result(status)["text"])
+        self.assertEqual(len(self.agentspace_calls("project", "create")), 8)
+        self.assertFalse([c for c in self.calls() if c["args"][:1] == ["lease"]])
+        self.assertFalse(self.lines("host.jsonl"))
+
+    def test_a_fleet_file_cannot_redirect_a_sleep(self):
+        live = self.fleet(
+            {11: {"project": "agentspace", "host": f"{CARD}-win-11-tests", "made": None, "state": "set up"}}
+        )
+        self.assertNotEqual(self.laptop("sleep", "--fleet", live, "--hosts", "11")[0], 0)
+        for hostname in ("architect", "gpu-desktop", "111-win-11-tests", f"{CARD}-win-12-tests", None):
+            fleet = self.fleet({11: {"project": "agentspace-tests", "host": hostname, "made": None, "state": "set up"}})
+            self.assertNotEqual(self.laptop("sleep", "--fleet", fleet, "--hosts", "11")[0], 0)
+        self.assertFalse(self.calls())
+
+    def test_the_relay_refuses_a_changed_identity_even_on_the_same_card(self):
+        self.relay(self.fleet({11: "set up"}))
+        self.give({"id": "first", "host": self.host_value(11), "act": "sleep"})
+        self.assertEqual(self.result("first")["exit"], 0)
+        self.fleet(
+            {11: {"project": "agentspace-tests", "host": f"{CARD}-win-11-tests", "made": None, "state": "set up"}}
+        )
+        self.give({"id": "second", "host": self.host_value(11), "act": "sleep"})
+        self.assertNotEqual(self.result("second")["exit"], 0)
+        self.assertEqual(len(self.agentspace_calls("lease", "list")), 1)
+
     def test_name_every_wake_says_agentspace_and_the_host_on_the_laptop_and_over_the_relay(self):
         fleet = self.fleet({11: "set up", 12: "set up", 13: "set up"})
         code, said = self.laptop("wake", "--fleet", fleet, "--hosts", "11-12")
@@ -1313,7 +1439,7 @@ class LeaseNames(Lab):
         self.assertEqual(len(self.said_of_the_name(said)), 1, said)
 
     def test_name_a_help_that_cannot_be_read_fails_its_host_and_asks_for_no_lease(self):
-        # A host that has a lease already is used as it is, whatever the help does.
+        # A failed lookup gives no authority to guess which host owns an existing lease.
         fleet = self.fleet({11: "set up", 12: "set up"})
         self.leases((11, "ready"))
         self.configure(cli="fail")
@@ -1321,7 +1447,7 @@ class LeaseNames(Lab):
         self.assertEqual(code, 1, said)
         self.assert_named_as_failed(said, 12)
         self.assertRegex(said, r"(?im)^.*\b12: FAILED.*help", "The failure does not say that it is the help")
-        self.assertNotRegex(said, r"\b11: FAILED")
+        self.assert_named_as_failed(said, 11)
         self.assertEqual(self.agentspace_calls("lease", "create"), [], "A lease was asked for with no help read")
 
 

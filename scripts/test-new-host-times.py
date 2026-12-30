@@ -305,6 +305,8 @@ HELP = {
              "  --label <text>        What the lease is for.\n  --ttl <duration>      How long.\n",
     "old": "Usage: agentspace lease create --project <name>\n\n  --ttl <duration>      How long.\n",
 }
+HELP["host"] = HELP["for"] + "  --host <name>         The required hostname.\n  --fast-scratch\n"
+modern = conf.get("help", {}).get(COMMIT[:1]) == "host"
 if NAME == "agentspace" and ARGS == ["lease", "create", "--help"]:
     # Not in calls.jsonl, whose lease creates are the leases that were asked for.
     note("helps.jsonl", args=ARGS, commit=COMMIT, host=me)
@@ -330,7 +332,7 @@ def read(name, default):
 
 def held():
     leases = read("leases.json", {"leases": []})["leases"]
-    if any("for" in x for x in leases) and conf.get("help", {}).get(COMMIT[:1], "for") != "for":
+    if any("for" in x for x in leases) and conf.get("help", {}).get(COMMIT[:1], "for") not in ("for", "host"):
         # As a program does that was built before #0664 (docs/state.md, What `for` adds), whatever it is asked to do.
         print(json.dumps({"code": "internal", "message": "The lease records could not be read: the state file is not valid."}),
               file=sys.stderr)
@@ -352,11 +354,16 @@ def option(word):
 
 
 def stack_of(platform):
+    if modern and read("hostname.json", None):
+        return me + "." + platform.replace("/", "-") + "." + read("hostname.json", "")
     return me if platform == "linux/arm64" else me + "." + platform.replace("/", "-")
 
 
 def record(platform):
-    write("hosts.json", {"hosts": [{"project": me, "stack": "agentspace-" + stack_of(platform), "region": "us-east-2"}]})
+    entry = {"project": me, "stack": "agentspace-" + stack_of(platform), "region": "us-east-2", "platform": platform}
+    if read("hostname.json", None):
+        entry["host"] = read("hostname.json", "")
+    write("hosts.json", {"hosts": [entry]})
 
 
 def log(platform, steps):
@@ -470,6 +477,11 @@ elif ARGS[:2] == ["lease", "get"]:
     write("leases.json", {"version": 0, "leases": leases})
     print(json.dumps(leases[-1]))
 elif ARGS[:2] == ["lease", "create"]:
+    if modern != ("--host" in ARGS) or option("--project") != me:
+        fail("Wrong project or missing hostname")
+    if modern and option("--host") not in ("architect", "architect-amd64", "gpu-desktop"):
+        write("hostname.json", option("--host"))
+    pause(conf.get("lease_seconds", 0))
     if named("sleep_lease"):
         wait_file("go-lease")
     platform = option("--platform")
@@ -484,9 +496,11 @@ elif ARGS[:2] == ["lease", "create"]:
     write("disks.json", [ARGS[n + 1].split(":")[0] for n, x in enumerate(ARGS) if x == "--disk"])
     log(platform, steps())
     leases = held()
-    leases.append({"id": str(len(leases)), "state": "pending" if conf.get("pending_first") else "ready"}
+    leases.append({"id": str(len(leases)), "state": "pending" if conf.get("pending_first") else "ready",
+                   "project": me, "platform": platform}
                   | ({"fast_scratch":True} if "--fast-scratch" in ARGS and not conf.get("omit_fast") else {})
-                  | ({"for": option("--for")} if "--for" in ARGS else {}))
+                  | ({"for": option("--for")} if "--for" in ARGS else {})
+                  | ({"host": option("--host")} if modern else {}))
     write("leases.json", {"version": 0, "leases": leases})
     print(json.dumps(leases[-1]))
 else:
@@ -1712,6 +1726,84 @@ class LeaseNames(Lab):
             len(self.lines("helps.jsonl")), 7, "The help was not read before each lease, and before an update's stop"
         )
 
+    def test_named_hosts_use_only_the_commit_home_even_on_restart_and_retire(self):
+        self.conf(help={"a": "host"})
+        self.relay()
+        self.make("--fast-scratch", "--disk", "scratch-proof:32")
+        name = ARM[1:] + "-tests"
+        for action in ("update", "sync"):
+            self.assertEqual(self.ec2(action, ARM, "--commit", OLD)[0], 1)
+        self.assertFalse(self.calls("lease", "release"))
+        for args in (("restart", ARM), ("size", ARM, "--size", "xl"), ("retire", ARM)):
+            code, text = self.ec2(*args)
+            self.assertEqual(code, 0, text)
+        self.assertTrue(self.retired(ARM))
+        leases = self.calls("lease", "create")
+        self.assertEqual(len(leases), 3)
+        for call in leases:
+            args = call["args"]
+            for flag, expected in (("--project", ARM), ("--host", name), ("--for", "agentspace")):
+                self.assertEqual(args[args.index(flag) + 1], expected)
+        self.assertTrue(all(c["args"][2] == ARM for c in self.calls("project", "create")))
+        self.assertTrue(self.calls("disk"))
+        self.assertTrue(self.calls("retire"))
+        for call in self.calls(program="agentspace-operator"):
+            args = call["args"]
+            if "-Host" in args:
+                self.assertEqual(args[args.index("-Host") + 1], f"{ARM}.{name}")
+                self.assertEqual(args[args.index("-Platform") + 1], "linux/arm64")
+            if args[0] == "retire":
+                self.assertEqual(args[args.index("-Confirm") + 1], f"{ARM}.linux-arm64.{name}")
+        probes = [c["args"][0] for c in self.calls(program="ssh", host=ARM) if c["args"][-1] == "probe"]
+        self.assertTrue(probes and all(alias == f"{ARM}-{name}.{ARM}.project.agentspace" for alias in probes))
+
+    def test_old_home_keeps_its_original_host_through_a_cli_upgrade(self):
+        self.conf(help={"a": "host"})
+        self.relay()
+        self.make(commit=OLD)
+        code, text = self.ec2("update", ARM, "--commit", NEW)
+        self.assertEqual(code, 0, text)
+        before, after = (c["args"] for c in self.calls("lease", "create"))
+        self.assertNotIn("--host", before)
+        self.assertEqual(after[after.index("--host") + 1], "architect")
+        self.assertEqual(self.ec2("retire", ARM)[0], 0)
+
+    def test_live_checks_reach_the_strict_cli_through_the_relay_and_commit_home(self):
+        # The scratch check requires both durations to stay positive after rounding to tenths.
+        self.conf(help={"a": "host"}, lease_seconds=0.1, probe_seconds=0.1)
+        self.relay()
+        self.make()
+        # The two checks of a pending lease deliberately stop at a ready answer. Only their creates are under test.
+        check = """
+import pathlib, runpy, sys
+here, work, name, spool, commit = sys.argv[1:]
+def load(file):
+    return runpy.run_path(here + "/" + file + ".py")
+subject = load("nobody-holds")["Subject"](work, name)
+host = subject.host
+assert subject.ask()
+new = load("new-host-times")
+import types
+programs = types.SimpleNamespace(**new)
+assert load("no-room")["show"](programs, host, host.home / "unused") == 1
+wait = load("waiting-lease")["Run"](programs, host, host.home / "unused")
+assert wait.shown("m", False) == ["the lease was not pending"]
+scratch = load("fast-scratch")["Check"](pathlib.Path(spool), commit, "arm")
+scratch.lease("Make", fast=True, make=True)
+"""
+        code, _ = self.run_program(
+            [PYTHON, "-I", "-c", check, LIVE, self.work, ARM, self.path("spool"), NEW], self.env()
+        )
+        self.assertEqual(code, 0, "A live check did not reach its expected answer")
+        creates = self.calls("lease", "create")
+        self.assertEqual(len(creates), 5)
+        for call in creates:
+            args = call["args"]
+            self.assertEqual(args[args.index("--host") + 1], call["host"][1:] + "-tests")
+            self.assertEqual(self.name_flags(args), {"--for": "agentspace", "--label": call["host"][1:]})
+        self.assertTrue(creates[-1]["host"].startswith("v0640-"))
+        self.assertIn("--fast-scratch", creates[-1]["args"])
+
     def test_name_two_hosts_of_one_job_each_get_their_own_letter(self):
         self.relay()
         self.make("--against", OLD)
@@ -1766,6 +1858,18 @@ class LeaseNames(Lab):
         said = self.make("--against", OLD, code=1)
         self.assertRegex(said, "(?im)^.*%s: FAILED.*help" % ARM_B, "The failure does not say that it is the help")
         self.assertEqual(self.asked(ARM_B), [], "A lease was asked for with no help read")
+
+    def test_legacy_lease_without_optional_members_still_probes_before_an_update(self):
+        self.conf(help={"a": "old", "b": "fail"})
+        self.relay()
+        self.make()
+        for action in ("update", "sync"):
+            code, text = self.ec2(action, ARM, "--commit", OLD)
+            self.assertEqual(code, 1)
+            self.assertIn("help", text)
+        self.assertFalse(self.calls("lease", "release"))
+        self.assertFalse(self.calls("sync"))
+        self.assertEqual(self.ec2("restart", ARM)[0], 0)
 
     def test_name_the_help_is_read_before_the_clock_starts(self):
         self.relay()

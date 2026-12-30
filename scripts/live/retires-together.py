@@ -57,8 +57,6 @@ Trouble, Refused = hosts.Trouble, hosts.Refused
 PLATFORM, DISK = "linux/arm64", "s05-scratch-disk"
 NAMES = [f"v0641-s05-{n:02d}" for n in range(1, 9)]
 LAST = NAMES[-1]
-OF_LAST = ("disk", "-Host", LAST, "-Platform", PLATFORM)
-REMOVE = (*OF_LAST, "-Remove", DISK, "-Confirm", f"{LAST}:{DISK}", "-DiscardWork")
 WAITS = "Another command is working on host"
 SILENT = "does not answer, so its machine is being stopped"
 KEYGEN = os.environ.get("RETIRES_KEYGEN") or r"C:\Windows\System32\OpenSSH\ssh-keygen.exe"  # A test's seam alone.
@@ -83,6 +81,19 @@ class Home:
         self.env |= {"USERPROFILE": str(folder), "AGENTSPACE_SSH_DIR": str(ssh), "AWS_PAGER": ""}
         if not hosts.WINDOWS or "HOME" in self.env:
             self.env["HOME"] = str(folder)
+        cli = [self.bin / f"agentspace{end}", "lease", "create", "--help"]
+        self.help = hosts.fleet.helped(*run(cli, self.env, self.folder))
+        self.targets = {
+            name: hosts.fleet.Target(name, PLATFORM, f"{name[1:]}-tests" if hosts.fleet.named(self.help) else "")
+            for name in NAMES
+        }
+        last = self.targets[LAST]
+        self.of_last = ("disk", "-Host", last.operator, "-Platform", PLATFORM)
+        self.remove = (*self.of_last, "-Remove", DISK, "-Confirm", f"{last.key}:{DISK}", "-DiscardWork")
+
+    def retire_args(self, name: str) -> tuple[str, ...]:
+        target = self.targets[name]
+        return ("retire", "-Host", target.operator, "-Platform", PLATFORM, "-Confirm", target.key)
 
     def say(self, text: str) -> None:
         hosts.say(f"{clock()} +{time.monotonic() - self.began:.0f}s {mask(text)}")
@@ -151,19 +162,22 @@ class Home:
         return json.loads(out)
 
     def leases(self, name: str) -> list[Any]:
-        return self.lease("lease", "list", "--project", name)["leases"]
+        listed = self.lease("lease", "list", "--project", name)["leases"]
+        return [x for x in listed if self.targets[name].matches(x)]
 
     def ready(self, name: str) -> None:
-        cli = [self.bin / f"agentspace{end}", "lease", "create", "--help"]
         card, rest = name[1:].split("-", 1)
-        said = hosts.fleet.whose(hosts.fleet.helped(*run(cli, self.env, self.folder)), card, rest)
+        target = self.targets[name]
+        said = [*target.host_args(self.help), *hosts.fleet.whose(self.help, card, rest)]
         disk = ["--disk", f"{DISK}:32"] if name == LAST else []
         asked = ["--project", name, "--platform", PLATFORM, "--size", "m", "--ttl", "4h", *disk, *said]
         lease = self.lease("lease", "create", *asked, "--wait")
         until = time.monotonic() + 2700
-        while lease["state"] == "pending" and time.monotonic() < until:
+        while target.matches(lease) and lease["state"] == "pending" and time.monotonic() < until:
             lease = self.lease("lease", "get", lease["id"], "--wait")
             time.sleep(2 * hosts.PAUSE)
+        if not target.matches(lease):
+            raise Trouble(f"{name}: The lease belongs to a different host")
         if lease["state"] != "ready":
             raise Trouble(f"{name}: Its lease is {lease['state']}")
 
@@ -182,7 +196,7 @@ class Home:
 
     def state(self, name: str) -> str:
         """Asked of AWS itself, since the operator's own look connects to a host that runs."""
-        record = next(r for r in self.records() if r["project"] == name)
+        record = next(r for r in self.records() if self.targets[name].matches(r, record=True))
         ask = [hosts.AWS, "ec2", "describe-instances", "--instance-ids", record["instance_id"]]
         ask += ["--region", record.get("region", "us-east-2"), "--output", "text"]
         ask += ["--query", "Reservations[0].Instances[0].State.Name"]
@@ -202,13 +216,15 @@ class Home:
         return (self.ours / "known_hosts").read_bytes().splitlines(keepends=True)
 
     def has_key(self, name: str) -> bool:
-        ask = [KEYGEN, "-F", f"agentspace-host.{name}", "-f", self.ours / "known_hosts"]
+        ask = [KEYGEN, "-F", f"agentspace-host.{self.targets[name].key}", "-f", self.ours / "known_hosts"]
         return run(ask, self.env, self.folder)[0] == 0
 
     def pause_sshd(self, name: str) -> None:
-        self.sound("status", "-Host", name)  # A new certificate for the operator's own alias, which needs no lease.
+        self.sound(
+            "status", "-Host", self.targets[name].operator, "-Platform", PLATFORM
+        )  # A new certificate for the operator's own alias, which needs no lease.
         given = PAUSE_SSHD.encode() + b"#fleet-end"
-        ask = [hosts.fleet.SSH, *hosts.fleet.OPTIONS, f"agentspace-host.{name}", hosts.BASH]
+        ask = [hosts.fleet.SSH, *hosts.fleet.OPTIONS, f"agentspace-host.{self.targets[name].key}", hosts.BASH]
         code, out, err = run(ask, self.env, self.folder, given=given, seconds=300)
         if code != 0:
             raise Trouble(f"The sshd of {name} was not paused: {hosts.ended(code)}: {last_line(err, out)}")
@@ -237,7 +253,7 @@ def host_that_is_silent(home: Home) -> None:
     home.pause_sshd(LAST)
     home.say(f"B {LAST}: Its sshd is paused, and its lease is live")
     began = time.monotonic()
-    code, said = home.operator(*REMOVE)
+    code, said = home.operator(*home.remove)
     took = time.monotonic() - began
     refused = code == 1 and "release the lease first" in said and SILENT not in said
     home.look(refused, f"B With a live lease it refuses, {hosts.ended(code)} after {took:.0f} s: {last_line(said)}")
@@ -245,11 +261,11 @@ def host_that_is_silent(home: Home) -> None:
     home.look(state == "running", f"B The machine is {state} after that refusal")
     home.release(LAST)
     home.stopped(LAST)
-    home.sound("up", "-Host", LAST)
+    home.sound("up", "-Host", home.targets[LAST].operator, "-Platform", PLATFORM)
     home.pause_sshd(LAST)
     home.say(f"B {LAST}: It runs again with no lease, and its sshd is paused")
     began = time.monotonic()
-    code, said = home.operator(*REMOVE)
+    code, said = home.operator(*home.remove)
     took = time.monotonic() - began
     for line in said.splitlines():
         if not line.startswith("agentspace-ssh-proxy"):
@@ -257,20 +273,20 @@ def host_that_is_silent(home: Home) -> None:
     home.look(
         code == 0 and said.count(SILENT) == 1, f"B With no lease it goes on, {hosts.ended(code)} after {took:.0f} s"
     )
-    listed = home.sound(*OF_LAST)
+    listed = home.sound(*home.of_last)
     home.look(DISK not in listed, "B Its disk is gone")
 
 
 def retires_at_once(home: Home) -> None:
     before = home.known()
-    mine = {n: f"agentspace-host.{n} ".encode() for n in NAMES}
+    mine = {n: f"agentspace-host.{home.targets[n].key} ".encode() for n in NAMES}
     failed = at_once(NAMES[:-1], home.release)
     home.look(not failed, f"A Seven leases are released{': ' + '; '.join(failed.values()) if failed else ''}")
     ends: dict[str, tuple[int | None, str, float]] = {}
 
     def retire(name: str) -> None:
         began = time.monotonic()
-        code, said = home.operator("retire", "-Host", name, "-Confirm", name)
+        code, said = home.operator(*home.retire_args(name))
         ends[name] = code, said, time.monotonic() - began
 
     home.say("A Eight retires start now")
@@ -295,15 +311,15 @@ def take_apart(home: Home) -> bool:
     """Retires each host that the home has a record of. True when none is left."""
     for record in home.records():
         name = record["project"]
-        if name not in NAMES:
+        if name not in NAMES or not home.targets[name].matches(record, record=True):
             home.say(f"FAIL {name} is no host of this program, and was left alone")
             continue
         home.say(f"The end: {name} is still there, and is retired")
         try:
             home.release(name)
             if name == LAST:
-                home.patiently(*REMOVE)
-            home.patiently("retire", "-Host", name, "-Confirm", name)
+                home.patiently(*home.remove)
+            home.patiently(*home.retire_args(name))
         except Trouble as e:
             home.say(f"FAIL {name}: {e}")
     left = [r["project"] for r in home.records()]
@@ -319,13 +335,14 @@ def the_run(work: pathlib.Path, commit: str) -> int:
     ssh = hosts.real_home() / ".ssh"
     if not hosts.has_include(ssh / "config"):
         raise Refused("The ssh configuration has no line of agentspace's, and this program MUST NOT have it written")
-    there = [n for n in NAMES if (ssh / "agentspace.d" / f"agentspace-host.{n}").exists()]
-    if there:
-        raise Refused(f"{', '.join(there)}: an earlier run left them. Retire them first, with `retire --home`")
     programs = hosts.Builds(work).bin(commit)
     stamp = datetime.datetime.now().astimezone().strftime("%m%d-%H%M%S")
-    home = Home(work / "t" / f"s05-{stamp}-{uuid.uuid4().hex[:4]}", programs)
-    home.folder.mkdir(parents=True)  # Before anything that takes a home apart, which MUST be this run's own.
+    folder = work / "t" / f"s05-{stamp}-{uuid.uuid4().hex[:4]}"
+    folder.mkdir(parents=True)  # Before starting a program there or putting any link into it.
+    home = Home(folder, programs)
+    there = [n for n in NAMES if (ssh / "agentspace.d" / f"agentspace-host.{home.targets[n].key}").exists()]
+    if there:
+        raise Refused(f"{', '.join(there)}: an earlier run left them. Retire them first, with `retire --home`")
     hosts.say(f"{clock()} The home is {home.folder.name}, below {work.name}\\t")
     try:
         home.make()

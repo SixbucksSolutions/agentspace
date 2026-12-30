@@ -137,7 +137,12 @@ Use-PvLab -Name "W9 ($size; D249 W3): With ready hosts of the project on windows
     foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
     if ($run.Json -is [hashtable]) {
       $members = @($run.Json.Keys | Sort-Object) -join ','
-      $want = @(@('id', 'project', 'state', 'platform', 'profile', 'size', 'ttl_seconds', 'created_at', 'expires_at', 'ssh') | Sort-Object) -join ','
+      $keys = @('id', 'project', 'state', 'platform', 'profile', 'size', 'ttl_seconds', 'created_at', 'expires_at', 'ssh')
+      if (Test-ConformanceHostFlag -ConformanceHome $lab) {
+        $keys += 'host'
+        if ($run.Json['host'] -cne (Get-ConformanceHostName $c.Plat)) { $p.Add('The document names another host') }
+      }
+      $want = @($keys | Sort-Object) -join ','
       if ($members -cne $want) { $p.Add("The document's members are not those of a lease with no gpu and no resident: $members") }
     }
     $results["create --platform $($c.Plat) --yes with no --size $($c.What) $($c.Tag)"] = $p

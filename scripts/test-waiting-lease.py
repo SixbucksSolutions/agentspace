@@ -73,6 +73,7 @@ class WaitingLease(unittest.TestCase):
         def lease_cli(*args: str) -> Any:
             self.assertEqual(args[:2], ("lease", "create"))
             self.assertNotIn("--wait", args)
+            self.assertEqual(args[args.index("--host") + 1], "0680-arm-tests")
             leases.write_text(json.dumps({"leases": [{"id": "made-up", "state": "pending"}]}))
             return {"id": "made-up", "state": "pending"}
 
@@ -82,11 +83,17 @@ class WaitingLease(unittest.TestCase):
         def text_of(path: pathlib.Path) -> str:
             return path.read_text()
 
+        def whose(folder: pathlib.Path, *, named_only: bool) -> list[str]:
+            self.assertEqual(folder, self.home)
+            self.assertTrue(named_only)
+            return ["--host", "0680-arm-tests"]
+
         host = SimpleNamespace(
             home=self.home,
             bin=self.home,
             env={"PATH": "/usr/bin:/bin"},
             name="p",
+            whose=whose,
             platform="linux/arm64",
             lease_cli=lease_cli,
             release=release,

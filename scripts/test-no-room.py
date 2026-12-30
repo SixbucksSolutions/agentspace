@@ -50,7 +50,7 @@ LEASE = (
     + """
 state = HERE / "state"
 if sys.argv[2] == "create":
-    assert sys.argv[-5:] == ["1h", "--for", "made-up", "--gpu", "l4"]
+    assert sys.argv[-7:] == ["1h", "--for", "made-up", "--host", "0678-gpu-tests", "--gpu", "l4"]
     assert sys.argv[sys.argv.index("--size") + 1] == "l"
     state.write_text("pending")
 else:
@@ -185,7 +185,7 @@ class NoRoom(unittest.TestCase):
             lease_cli=lease_cli,
             log_length=lambda: 0,
             host={"size": "l", "system": "gpu"},
-            whose=lambda _bin: ["--for", "made-up"],
+            whose=lambda _bin: ["--for", "made-up", "--host", "0678-gpu-tests"],
         )
         new = SimpleNamespace(PAUSE=0.02, END="", run=run, mask=str, ended=str, Trouble=RuntimeError)
         with contextlib.redirect_stdout(io.StringIO()) as out:

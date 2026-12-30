@@ -229,8 +229,10 @@ function Invoke-RqcAtConsole {
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $Lab -Path $dir) | Out-Null
   $specPath = Join-Path $dir 'spec.json'
   $resultPath = Join-Path $dir 'result.json'
+  $program = Get-ConformanceProgram -Variable 'AGENTSPACE_CMD'
+  $line = Get-ConformanceLeaseArguments -ConformanceHome $Lab -Arguments (@('lease', 'create', '--project', $script:RqcProject) + $Extra)
   Write-PvText -Lab $Lab -Path $specPath -Text ([ordered]@{
-      program = (Get-ConformanceProgram -Variable 'AGENTSPACE_CMD'); arguments = @('lease', 'create', '--project', $script:RqcProject) + $Extra
+      program = $program; arguments = $line
       type = $Type; answer = $Answer; result = $resultPath; pipe_error = $PipeError
     } | ConvertTo-Json -Compress)
 
@@ -287,6 +289,10 @@ function Test-RqcCase {
     param($lab)
     Set-ConformanceListedElsewhere -ConformanceHome $lab -Name $script:RqcProject
     $p = [System.Collections.Generic.List[string]]::new()
+    if (Test-ConformanceHostFlag -ConformanceHome $lab) {
+      $hostname = if ($sub.Extra -contains 'windows/amd64') { 'gpu-desktop' } else { 'architect' }
+      $sub.Line += " Host $hostname of $script:RqcProject is new, and is made for this lease."
+    }
     $found = Invoke-RqcAtConsole -Lab $lab -Extra $sub.Extra -Type $sub.Asks -Answer $sub.Answer -PipeError $sub.PipeError -Problems $p
     if ($null -eq $found) { return , $p }
     if ($found['error']) { $p.Add('The child failed') }

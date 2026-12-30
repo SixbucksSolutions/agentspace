@@ -15,7 +15,8 @@ The keeper runs it on the laptop, once the draft's programs are built:
 
 - A word is a pair: w is windows/amd64 at xl, a linux/arm64 at m, x linux/amd64 at m, and a number 1 to 9. Its two
   projects are v117-0624-<word>-raise, set up by the installed programs, and v117-0624-<word>-plain, set up by the
-  draft's. No other project is ever touched: any other word is exit 2.
+  draft's. Both MUST agree on --host support before they share a state file. Where they have it they name
+  0624-<word>-<arm>-tests. No other project is ever touched: any other word is exit 2.
 - --draft is the folder that holds the draft's programs. Each arm's lease commands are its own folder's agentspace,
   which starts the agentspace-operator beside it.
 - --check does every refusal and makes nothing.
@@ -37,6 +38,7 @@ import argparse
 import concurrent.futures
 import csv
 import datetime
+import importlib.util
 import json
 import os
 import pathlib
@@ -48,6 +50,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
+from types import ModuleType
 from typing import Any, NoReturn, TypeGuard
 
 WINDOWS = os.name == "nt"
@@ -171,8 +174,18 @@ def installed() -> pathlib.Path:
     return pathlib.Path(os.environ.get("FIRST_SETUP_BIN") or home() / ".agentspace" / "bin")
 
 
-def host_name(project: str, platform: str) -> str:
-    return project if platform == "linux/arm64" else f"{project}.{platform.replace('/', '-')}"
+def shared() -> ModuleType:
+    """The fleet's host names and check of the CLI's help."""
+    spec = importlib.util.spec_from_file_location("windows_fleet", pathlib.Path(__file__).with_name("windows-fleet.py"))
+    if not spec or not spec.loader:
+        raise ImportError("Missing Windows fleet program")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+sys.dont_write_bytecode = True
+fleet = shared()
 
 
 def run(arguments: Sequence[object], seconds: float, words: str, stoppable: bool = True) -> tuple[int, str, str]:
@@ -253,14 +266,15 @@ def lease(folder: pathlib.Path, arguments: list[str], seconds: float, stoppable:
 class Host:
     """One host of a pair."""
 
-    def __init__(self, word: str, arm: str, folder: pathlib.Path, keep: bool, first: bool) -> None:
+    def __init__(self, word: str, arm: str, folder: pathlib.Path, keep: bool, first: bool, named: bool) -> None:
         self.word, self.arm, self.folder, self.keep, self.first = word, arm, folder, keep, first
         self.platform, self.size = SYSTEMS[word[0]]
         self.project = f"v117-0624-{word}-{arm}"
         if not PROJECT.fullmatch(self.project):
             raise Refused("A project's name is not of this test's form")
         self.name = f"{word}-{arm}"
-        self.log = home() / ".agentspace" / "hosts" / host_name(self.project, self.platform) / "provision.log"
+        self.target = fleet.Target(self.project, self.platform, f"0624-{self.name}-tests" if named else "")
+        self.log = home() / ".agentspace" / "hosts" / self.target.key / "provision.log"
         self.lease_asked = False
         self.ready = False
         self.released = False
@@ -319,7 +333,7 @@ def listed(name: str, member: str) -> list[dict[str, Any]]:
 
 def host_record(host: Host) -> dict[str, Any] | None:
     for record in listed("hosts.json", "hosts"):
-        if record.get("project") == host.project and record.get("platform", "linux/arm64") == host.platform:
+        if host.target.matches(record, record=True):
             return record
     return None
 
@@ -537,6 +551,11 @@ def wait_ready(host: Host, begun: float) -> str | None:
         "create",
         "--project",
         host.project,
+        *(
+            ["--host", host.target.hostname, "--for", "agentspace", "--label", f"0624-{host.name}"]
+            if host.target.hostname
+            else []
+        ),
         "--platform",
         host.platform,
         "--size",
@@ -551,6 +570,8 @@ def wait_ready(host: Host, begun: float) -> str | None:
     identity = answer.get("id")
     while True:
         state = answer.get("state")
+        if state in ("pending", "ready") and not host.target.matches(answer):
+            raise Missed("the lease answer belongs to a different host")
         if state == "ready":
             return identity
         if state != "pending":
@@ -597,7 +618,7 @@ def release(host: Host, identity: str | None = None, stoppable: bool = True) -> 
         else [
             one["id"]
             for one in lease(host.folder, ["list", "--project", host.project], 300, stoppable).get("leases", [])
-            if one.get("project") == host.project and one.get("state") in ("ready", "pending", "expired")
+            if host.target.matches(one) and one.get("state") in ("ready", "pending", "expired")
         ]
     )
     for one in held:
@@ -830,11 +851,22 @@ def preflight(given: argparse.Namespace) -> list[Host]:
     if not aws_program():
         raise Refused("The AWS CLI was not found")
 
+    def names_hosts(folder: pathlib.Path) -> bool:
+        try:
+            result = run([program(folder, "agentspace"), "lease", "create", "--help"], 120, "lease create --help")
+            return fleet.named(fleet.helped(*result))
+        except fleet.Trouble, Missed:
+            raise Refused("The help of lease create could not be read") from None
+
+    named = names_hosts(old)
+    if names_hosts(new) != named:
+        raise Refused("Only one build takes --host, so the two cannot share their lease state")
     hosts: list[Host] = []
     for number, word in enumerate(words):
         order = ARMS if number % 2 == 0 else ARMS[::-1]
         hosts += [
-            Host(word, arm, old if arm == "raise" else new, f"{word}-{arm}" in kept, arm == order[0]) for arm in order
+            Host(word, arm, old if arm == "raise" else new, f"{word}-{arm}" in kept, arm == order[0], named)
+            for arm in order
         ]
     try:
         records, projects = listed("hosts.json", "hosts"), listed("projects.json", "projects")
