@@ -3935,7 +3935,7 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 | `unreadable` | Step 1: the host registry or the project list cannot be read |
 | `log` | Step 2: the run's log cannot be opened, or its lock cannot be for a reason other than another holder |
 | `record` | Step 3, or step 8, a quick start's included: the host registry cannot be changed |
-| `deploy` | Step 4, finding the host's type included, but for a deploy AWS refused, which was this word's too until v1.16, and the three words of v1.20, which were until then |
+| `deploy` | Step 4, finding the host's type included, but for what the next four words say. It was this word too, until v1.16 for a deploy that AWS refused, and until v1.20 for the three words of v1.20 |
 | `stack-refused` | From v1.16: step 4, since AWS refused the host's stack for want of a right or of a valid token, or the role agentspace makes stacks with could not be taken ([operator.md, A refused stack](operator.md#a-refused-stack); #0542, D215 R1), which wins over `no-capacity`. It carries nothing |
 | `stack-stuck` | From v1.20: step 4, since the host's stack is stuck in AWS and the run could not free it (D252 A7). It carries nothing |
 | `no-network` | From v1.20: step 4, before any call that changes anything, since the run was to make a new host and the current region has no network ([operator.md, Where a new host goes](operator.md#where-a-new-host-goes); D252 A4). It carries that region |

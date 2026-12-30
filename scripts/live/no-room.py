@@ -6,13 +6,13 @@ r"""Shows on a real host what a lease says while AWS has no room for it, and tha
 Process tool, not product.
 
 RFC 2119 keywords; the capitals are load-bearing. On the laptop, by agentspace's keeper, for a host that new-host-times.py made:
-    uv run scripts\live\no-room.py show <host> [--minutes 10] [--size m]
+    uv run scripts\live\no-room.py show <host> [--minutes 10]
     uv run scripts\live\no-room.py prepare <host> [--minutes 10]
 
 - "No room" cannot be ordered from AWS. So `ec2 start-instances` alone is answered here for some minutes, with AWS's own words
   and exit code of a shortage (#0565), and every other AWS call goes to the real AWS CLI as it came. After those minutes the start
   goes to AWS too. AWS makes no charge for a start that it never saw.
-- `show` stops the host, asks for a lease as a project does, reads it with `lease get` every 10 seconds, prints each new line and
+- `show` stops the host, asks for a lease at the host's own size and GPU, reads it with `lease get` every 10 seconds, prints each new line and
   each new try, and ends when the lease is `ready`. It leaves the lease and the host for the retire that every such host gets.
 - `prepare` writes the same two files and prints the variable that a program of the case's own MUST be started with, for a check
   in which something else asks for the lease. The minutes begin then.
@@ -70,13 +70,18 @@ def write_program(path: pathlib.Path, windows: str, other: str) -> pathlib.Path:
     return path
 
 
+def words(host: Any, real: str) -> list[str]:
+    """The stand-in's command. Each path here goes into a .cmd file, which cmd.exe reads by the console's own code page."""
+    found = [sys.executable, "-I", str(HERE / "no-room.py"), "aws", str(host.home / UNTIL), real]
+    if any(c in word or not word.isascii() for word in (*found, str(host.bin)) for c in "\"%'\n"):
+        raise ValueError("A path here holds a quote, a percent sign or a letter outside ASCII")
+    return found
+
+
 def prepare(host: Any, real: str, minutes: float) -> pathlib.Path:
     """The stand-in for the AWS CLI, and the program for AGENTSPACE_PROVISION_CMD that gives it to the host's own operator."""
     (host.home / UNTIL).write_text(str(time.time() + minutes * 60), encoding="ascii")
-    words = [sys.executable, "-I", str(HERE / "no-room.py"), "aws", str(host.home / UNTIL), real]
-    if any(c in word for word in (*words, str(host.bin)) for c in "\"%'\n"):
-        raise SystemExit("Refused: a path here holds a quote or a percent sign.")
-    line = " ".join(f'"{word}"' for word in words)
+    line = " ".join(f'"{word}"' for word in words(host, real))
     program = write_program(
         host.home / "no-room-aws", f"@{line} %*\r\n@exit /b %errorlevel%\r\n", f'#!/bin/sh\nexec {line} "$@"\n'
     )
@@ -88,14 +93,14 @@ def prepare(host: Any, real: str, minutes: float) -> pathlib.Path:
     )
 
 
-def show(new: ModuleType, host: Any, provision: pathlib.Path, size: str) -> int:
+def show(new: ModuleType, host: Any, provision: pathlib.Path) -> int:
     """Asks for the lease and reads it until it is ready, and says what was seen, each line once with its seconds."""
     host.env["AGENTSPACE_PROVISION_CMD"] = str(provision)
     skip, tries = host.log_length(), 0
     began, said = time.monotonic(), None
-    lease: Any = host.lease_cli(
-        "lease", "create", "--project", host.name, "--platform", host.platform, "--size", size, "--ttl", "1h"
-    )
+    asked = ["--project", host.name, "--platform", host.platform, "--size", host.host["size"], "--ttl", "1h"]
+    asked += [*host.whose(host.bin), *(["--gpu", "l4"] if host.host["system"] == "gpu" else [])]
+    lease: Any = host.lease_cli("lease", "create", *asked)
     seen: list[str] = []
 
     def tell(text: str) -> None:
@@ -134,7 +139,6 @@ def main() -> int:
     ap.add_argument("what", choices=("show", "prepare"))
     ap.add_argument("host", metavar="HOST")
     ap.add_argument("--minutes", type=float, default=10, help="how long AWS seems to have no room (default 10)")
-    ap.add_argument("--size", default="m")
     new = times()
     ap.add_argument("--work", default=str(new.real_home() / "as-new-hosts"), help="new-host-times.py's folder")
     a = ap.parse_args()
@@ -142,17 +146,24 @@ def main() -> int:
         ap.error("--minutes is more than 0 and at most 30")
     try:
         work = new.Work(a.work)
-        if work.all.one(a.host)["bare"]:
-            raise new.Refused("A bare host has no lease")
+        found = work.all.one(a.host)
+        if found["bare"] or found.get("disks"):
+            raise new.Refused("A bare host has no lease, and one with a data disk is not shown here")
         with work.all.taken(a.host, "it is shown with no room"):
             host = new.Host(work.all, work.builds, a.host)
+            try:
+                words(host, new.AWS)
+            except ValueError as e:
+                raise new.Refused(str(e)) from None
             if a.what == "show":
                 host.stopped()
             provision = prepare(host, new.AWS, a.minutes)
             if a.what == "prepare":
-                print(f"AGENTSPACE_PROVISION_CMD={provision}")
+                # Without the profile's own path, which holds the user's name.
+                shown = str(provision).replace(str(new.real_home()), "%USERPROFILE%" if WINDOWS else "~")
+                print(f"AGENTSPACE_PROVISION_CMD={shown}")
                 return 0
-            return show(new, host, provision, a.size)
+            return show(new, host, provision)
     except new.Refused as e:
         print(f"Refused: {e}.", file=sys.stderr)
         return 2

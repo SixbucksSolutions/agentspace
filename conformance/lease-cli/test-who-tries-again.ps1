@@ -22,7 +22,7 @@
 # a try that found no room.
 #
 # Timing. A wait polls every 5 seconds and ends at its first poll past its bound, so a bound of 3 seconds lets it
-# run to its second poll. A time 45 or 70 seconds ago is seeded just before the command that reads it.
+# run to its second poll. A time 20 or 70 seconds ago is seeded just before the command that reads it.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home. No check starts a
 # real run: every command here is given AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records what
@@ -204,14 +204,14 @@ function Invoke-WtDue {
 }
 
 $notDue = '(no plant: none makes a run due this early)'
-Invoke-WtDue -Attempt 45 -Word $script:WtFull -Say 'a no-capacity note of that try' -Tag $notDue
+Invoke-WtDue -Attempt 20 -NoteAgo 10 -Word $script:WtFull -Say 'a no-capacity note of that try' -Tag $notDue
 Invoke-WtDue -Attempt 70 -Word $script:WtFull -Starts -Say 'a no-capacity note of that try' -Tag '(plant ta7-no-room-waits-5-minutes)'
 Invoke-WtDue -Attempt 70 -Word 'deploy' -Say 'a deploy note of that try' -Tag '(plant ta8-every-failure-one-minute)'
 Invoke-WtDue -Attempt 270 -Word 'deploy' -Say 'a deploy note of that try' -Tag '(plant ta8-every-failure-one-minute)'
 Invoke-WtDue -Attempt 310 -Word 'deploy' -Starts -Say 'a deploy note of that try' -Tag '(no plant: 5 minutes are up under every plant)'
 Invoke-WtDue -Attempt 70 -Word $script:WtFull -NoteAgo 100 -Say 'a no-capacity note older than that try' -Tag '(plant ta9-older-note-counts)'
 Invoke-WtDue -Attempt 70 -Say 'no note' -Tag '(no plant: none made for a missing note)'
-Invoke-WtDue -Command 'create' -Attempt 45 -Word $script:WtFull -Say 'a no-capacity note of that try' -Tag $notDue
+Invoke-WtDue -Command 'create' -Attempt 20 -NoteAgo 10 -Word $script:WtFull -Say 'a no-capacity note of that try' -Tag $notDue
 Invoke-WtDue -Command 'create' -Attempt 70 -Word $script:WtFull -Starts -Say 'a no-capacity note of that try' -Tag '(plant ta7-no-room-waits-5-minutes)'
 
 Exit-ConformanceRun

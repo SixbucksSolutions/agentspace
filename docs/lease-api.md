@@ -1909,7 +1909,9 @@ the guide a project follows:
   [`touch`](#agentspace-lease-touch), `create` and `renew` write
   ([docs/keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)). A long
   command during which no session writes MUST run under `agentspace-touch --` on the host
-  ([docs/using-agentspace.md, Proof of life](using-agentspace.md#proof-of-life)).
+  ([docs/using-agentspace.md, Proof of life](using-agentspace.md#proof-of-life)). **From v1.20 a `pending` lease is
+  judged by its own proof alone** (D252 A2): it is released an hour after its `create` or its last `touch`, whatever its
+  host or another lease of it does, so that agentspace never tries for a lease that nobody waits for.
 - **The host stops itself 60 minutes after its newest proof of life** (D153 F14), with the laptop
   on or off, whatever its leases' `expires_at` is, when no patch run is under way. That proof is
   only what is on the host: its
@@ -3992,8 +3994,9 @@ agentspace lease touch <id>
 **Records proof of life for a live lease's host, and prints the lease** (from v1.05; D153 F11,
 D156 T10). Every live lease of a host whose newest proof of life is an hour old or more is released
 by agentspace's keeper (D153 F10, F13). Work by any session on the host is proof too, and a `touch`
-of one lease is proof for every lease of its host
-([keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)).
+of one lease is proof for every `ready` lease of its host. From v1.20 a `pending` lease has its own `touch` alone
+(D252 A2; [A host's life follows its leases](#a-hosts-life-follows-its-leases);
+[keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)).
 - **It records the time it runs as the lease's proof of life**, in the lease's record and in no
   output: its `touched_at`, to the whole second as [Times](#times) says, the time read once the
   lease records are locked

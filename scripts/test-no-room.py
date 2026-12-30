@@ -50,6 +50,8 @@ LEASE = (
     + """
 state = HERE / "state"
 if sys.argv[2] == "create":
+    assert sys.argv[-5:] == ["1h", "--for", "made-up", "--gpu", "l4"]
+    assert sys.argv[sys.argv.index("--size") + 1] == "l"
     state.write_text("pending")
 else:
     now, last = state.read_text(), HERE / "last"
@@ -182,10 +184,12 @@ class NoRoom(unittest.TestCase):
             steps=steps,
             lease_cli=lease_cli,
             log_length=lambda: 0,
+            host={"size": "l", "system": "gpu"},
+            whose=lambda _bin: ["--for", "made-up"],
         )
         new = SimpleNamespace(PAUSE=0.02, END="", run=run, mask=str, ended=str, Trouble=RuntimeError)
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = module.show(new, host, module.prepare(host, str(self.there / "aws"), minutes), "m")
+            code = module.show(new, host, module.prepare(host, str(self.there / "aws"), minutes))
         return code, out.getvalue()
 
     def test_a_lease_says_no_room_and_is_ready_by_a_later_try(self) -> None:
@@ -195,6 +199,14 @@ class NoRoom(unittest.TestCase):
         self.assertIn("Try 2 began", said)
         self.assertRegex(said, r"The lease is ready, after [2-9] tries")
         self.assertEqual(self.calls(), [[["ec2", "start-instances"], "", None]])
+
+    def test_a_path_that_a_cmd_file_cannot_hold_is_refused(self) -> None:
+        module = load()
+        for name in ('a"b', "a%b", "a'b", "caf\u00e9"):
+            host = SimpleNamespace(home=self.there / name, bin=self.there)
+            with self.assertRaises(ValueError):
+                module.words(host, "aws")
+        module.words(SimpleNamespace(home=self.there, bin=self.there), "aws")
 
     def test_a_ready_lease_with_no_line_shows_nothing(self) -> None:
         code, said = self.shown(0.03, says="")

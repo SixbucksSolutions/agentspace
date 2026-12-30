@@ -672,7 +672,8 @@ that was directed has landed.
   is its proof file, the agent transcripts it reads ([Claude Code and
   Codex](#claude-code-and-codex)) and its boot. A touch needs a
   live lease: a `ready` one not past its `expires_at`, or a `pending` one. Any other state is
-  `invalid_state`, exit 4. One touch is proof for every lease of the host
+  `invalid_state`, exit 4. One touch is proof for every `ready` lease of the host, and from v1.20 a
+  `pending` lease has its own touch alone (D252 A2)
   ([lease-api.md, `touch`](lease-api.md#agentspace-lease-touch)).
   1. **A `lease touch` that reached no host holds off the keeper's release, and not the host's own
      proof stop.** A host whose only proof for an hour is such a touch stops itself, while its

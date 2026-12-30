@@ -115,13 +115,14 @@ uv run scripts\live\no-room.py show <host> --minutes 10
 uv run scripts\live\no-room.py prepare <host> --minutes 10
 ```
 
-- `show` stops the host, asks for a lease, reads it every 10 seconds, and prints each new line and each try with its seconds.
+- `show` stops the host, asks for a lease at the size and GPU it was made with, reads it every 10 seconds, and prints each new line and each try with its seconds.
   Exit 0 is a lease that said that AWS has no room and was then `ready`. 1 is anything else, and 2 is refused.
 - `prepare` stops nothing and asks for nothing. It prints `AGENTSPACE_PROVISION_CMD=<path>`, for a check in which another
-  program starts the tries. That program, and whatever asks for the lease, MUST be given that variable. The minutes begin at once.
-- The host has to be stopped for a start to be asked at all, and has to have no data disk, since `show` asks for none.
+  program starts the tries. That program, and whatever asks for the lease, MUST be given that variable. The path is printed with
+  `%USERPROFILE%` in the profile's place, so that no user name is shown. The minutes begin at once.
+- The host has to be stopped for a start to be asked at all. One with a data disk is refused, since `show` asks for none.
 - The lease and the host are left as they are, for the host's retire.
-- Its tests run it against stand-ins, on Linux. They do not show what Windows does with the two `.cmd` files.
+- Its tests, `scripts/test-no-room.py`, run it against stand-ins, on Linux. They do not show what Windows does with the two `.cmd` files.
 
 ## How a table is read
 
