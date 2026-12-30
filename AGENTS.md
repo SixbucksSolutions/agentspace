@@ -599,8 +599,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.19 is in Completed** (Terry, on the board, by 11:49am Eastern, 2026-12-29): #0639 and its eight stories, all installed.
 - **From v1.19's install, every new host of us-east-2 is made on the stack `agentspace-shared`, and no build before v1.19 MAY be installed** once a host is on it (D245 R4). After a release that changes `infra/agentspace-shared.yaml` the keeper MUST run
   `agentspace-operator shared -Region us-east-2` before the first new host.
-- **v1.20 (#0641), a lease gets its host or says at once why not, is laid out** (2026-12-29, on Terry's "Lay it out without asking me whether to"; its design D252, its layout D253): ten stories, #0678 to #0687, in Ready For Work, as one turn, T01, 4 hours, on agentspace's EC2 host with a dev lead each. Its plan is
-  [docs/plans/v1.20.json](docs/plans/v1.20.json). The keeper program tries a waiting lease again by itself, no host runs that nobody holds, and #0665's smallest Windows host is in it. **It runs since 2:41am Eastern, 2026-12-30,** on Terry's one word, ten dev leads on a `4xl`, with 40 Windows test hosts. **The architect who goes on with it reads [docs/handoff-v1.20.md](docs/handoff-v1.20.md) first, then D252 and D253**; where they differ, D252 and D253 are right.
+- **v1.20 (#0641), a lease gets its host or says at once why not, ran 2:41am to 6:32am Eastern, 2026-12-30,** on Terry's one word, as one turn, T01, of ten dev leads on agentspace's EC2 host, a `4xl`, with 40 Windows test hosts and then 24 more (its design D252, its layout D253). It merged eleven stories, #0678 to #0687 and #0691,
+  the last as d58622f4. Its rulings are D253's T1 to T17, and its run record is [docs/runs/v1.20-t01.md](docs/runs/v1.20-t01.md). The live check (D253 L5) passed that morning, and **v1.20 is in Completed** (Terry, on the board, by 8:08am: #0641 and its eleven stories), so `milestones.json` holds none.
+- **v1.20 was installed on the laptop at 8:08am Eastern that day,** the keeper program restarted on it with both of its holders kept, built from 83d3e06f (8 files, all hashes equal), and agentspace's host synced at 8:10am. The role `agentspace-stacks` has `cloudformation:ContinueUpdateRollback` since 3:20am. **A `create` that names no platform or no size makes no lease** ([Sizing](#sizing-a-host-before-it-runs-agents)); each project's keeper was told
+  before the install. **The architect who lays out v1.21 (#0658) reads [docs/handoff-v1.21.md](docs/handoff-v1.21.md) first**; it stands alone.
+- **PowerShell 7.8 waits for its release in late 2027** (#0692, P5, in Backlog by itself), and from it on only the latest stable LTS is taken (D254).
 - **A preparation comes before v1.20 and blocks it: #0660, the laptop and every Windows host on the latest stable PowerShell** (Terry, 2026-12-29: "latest _stable/GA_"; D246). **It is laid out since that day** (D247): #0661 and #0662 as turn T00a on agentspace's EC2 host, 2.5 hours, then #0663 on the laptop, its plan [docs/plans/v1.20-t00.json](docs/plans/v1.20-t00.json). Two releases are new that day too:
   v1.21 (#0658), nothing of ours needs the old Windows PowerShell, and v1.32 (#0659), Windows Server 2028, which starts as soon as EC2 has an image. The others from v1.21 on moved down one, and D246 T5 has every number.
 - **#0660 ran 11:59am to 8:09pm Eastern, 2026-12-29,** on Terry's one word, four dev leads on agentspace's EC2 host, 15 to 16 Windows test hosts and the keeper. It grew on his word that day (D246 to D251): a throwaway host's name in EC2 (#0664), every language linted with a language server
@@ -1039,10 +1042,10 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   fits the measured load best: CPU from the p95, memory from the peak (D127). **The one exception,
   from v1.15 (D206 G4), is a lease that asks for a GPU, on `windows/amd64` alone**: its host is `g6`
   for `l4` and `g6e` for `l40s`, `4xlarge` for `xl`, `8xlarge` for `2xl` and `16xlarge` for `4xl`.
-- **Every Windows host MUST have at least 16 vCPUs, 64 GiB of memory and a C: of 100 GiB, with a GPU or without** (Terry, 2026-12-26: "no let's set 64 GB as smallest RAM
-  for any Windows instances, GPU or not", then "Let's make the following minimums on Windows"; D206 G4b, E1). So a Windows lease is `xl`, `2xl` or `4xl`, and `xl` when it names no size.
-  **It is replaced by a minimum set by data once #0665 (v1.20) is installed** (Terry, 2026-12-29; D249): 8 vCPUs and 32 GiB without a GPU, 16 and 64 with one, and the smallest size, on every platform, when none is named, said back by `create` before it makes anything.
-  **A size there is a minimum, 16 vCPUs and 64 GiB, 32 and 64, or 64 and 128, and `--memory <GiB>` asks for more memory**, or `--class m` or `--class r`, never both (Terry: "tshirt sets CPU count and memory floor"; D206 G4f, D217 M5). `--memory` MUST NOT lower the 64 GiB.
+- **Every Windows host MUST have at least 8 vCPUs, 32 GiB of memory and a C: of 100 GiB, and one with a GPU at least 16 vCPUs and 64 GiB** (Terry, 2026-12-29: "please set minimums for vCPU and memory on Windows hosts to what you recommend based on authoritative best practices"; D249 W1, W2, D253 T17; the C: is D206 E1). So a Windows lease is `l`, `xl`, `2xl` or `4xl`, and `l` never with a GPU.
+  **A size there is a minimum: 8 vCPUs and 32 GiB, 16 and 64, 32 and 64, or 64 and 128.** `--memory <GiB>` asks for more memory, or `--class m` or `--class r`, never both (D206 G4f, D217 M5). `--memory` MUST NOT lower a size's own.
+- **Every lease that agentspace's own sessions ask for MUST name its `--platform`, and its `--size` or its plan** (D249 W3, W6, W8). **A line that leaves one out makes no lease without a yes**: with no terminal, as every session here has none, it fails with exit 2. `--yes` or `--force` takes the smallest, `xs` on Linux and `l` on Windows, so it MUST NOT stand in for a size that the work needs.
+  **`create` says how it read the request in the first line of stderr**, before a failure's error document too. `-q` leaves the line out and is not a yes.
 - **Cents an hour SHOULD NOT outweigh speed or Terry's time** (Terry, 2026-11-30: "We're messing
   around at single digit cents per hour and I'm spending $200/month on claude so I need to
   remember my time literally is money."). Between two sizes that both fit, the one that keeps
@@ -1075,22 +1078,22 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
     Eastern, then "prices are a non factor", 11:12am). The architect recommends the size that finishes soonest, and says what else limits the turn.
 - **A lease Terry asks for MUST be `linux/arm64` unless he names another system or architecture** (Terry, standing
   order, 2026-12-29: "a lease request from Terry has default OS linux and default arch arm64. if I fail to specify,
-  it's because I am expecting defaults"). The keeper MUST NOT ask him which.
+  it's because I am expecting defaults"). The keeper MUST NOT ask him which, and writes `--platform linux/arm64` into the line itself, with the size he named or the one the work needs (D249 W6).
 - **A host SHOULD be `linux/arm64` unless the work needs `linux/amd64`** (Terry, 2026-12-23: "I'm fine with amd64
   whenever needed, but prefer 20% savings on arm64 when it doesn't matter"). It covers a throwaway host for a live
   check, too. `linux/amd64` MAY be used without asking him where the work needs it, and the request MUST say why.
-- **A turn's lease MUST ask with `agentspace lease create --plan <file>`** (agentspace's own releases by D221 instead, `--size` and `--memory` named), a plan document holding
+- **A turn's lease MUST ask with `agentspace lease create --platform <os/arch> --plan <file>`** (agentspace's own releases by D221 instead, `--size` and `--memory` named), a plan document holding
   the turn (D74): its stories, each story's subagents with their model, effort and `after`. The CLI
   counts each turn's agents at once as D27 does, the sum of its stories' peaks plus 1 for its dev
   lead, and picks the smallest size that holds the busiest turn by F1 (D131): `s` (2 vCPUs)
   up to 2 agents, `m` (4) up to 12, `l`
-  (8) up to 28 and `xl` (16) up to 32. **A plan of 3 or more agents
+  (8) up to 28 and `xl` (16) up to 32. On `windows/amd64` a plan gets `l` at the least, and `xl` from 29 agents (D249 W3). **A plan of 3 or more agents
   at once MUST get at least `m`** (D131), since build turns of 3 or 4 agents ran slower on 2 vCPUs.
   Its type is the first C, M or R type of that size with the memory the plan asks for (D217 M2, M4). The lease's `sized_for` names the turn and its agents.
 - **`xs`, 2 vCPUs and 4 GiB, is a resident lease's size** (D131): `c9g.large` on `linux/arm64` and
   `c8a.large` on `linux/amd64`, for a long-lived lease whose sessions build nothing, such as a
-  resident architect's between turns. A plan MUST NOT be sized `xs`, and `windows/amd64` answers it
-  `unsatisfiable` with `unsupported_size`. A resident lease MAY also take `m` (D139 E2, amending
+  resident architect's between turns. A plan MUST NOT be sized `xs`, and `windows/amd64` answers `xs`, `s` and `m`
+  `unsatisfiable` with `unsupported_size`. **A resident lease MUST name `--size xs` or `--size m`** (D249 W6); on `windows/amd64` it gives `--yes` and no size, and is `xl` (D253 T9). A resident lease MAY also take `m` (D139 E2, amending
   D138's R1), which is the architect's size during Terry's work sessions. From v1.16's install a plain `m` has 8 GiB.
 - **The size is asked through the lease, never set by hand for a turn** (D69). The lease resizes the
   host when no ready lease holds it (D66, D68), which stops and starts the instance and keeps the
@@ -1113,14 +1116,14 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   writes no code. The architect MUST NOT merge such a PR before that comment. Only a story with no
   Linux-testable part MAY be laid out on the laptop.
 - **The architect's resident lease is made at `m` when Terry's work session starts** (D139 E2), **and from v1.16's install it
-  MUST ask `--memory 16` too** (`--resident --size m --memory 16`; D217 M4, M6), so
+  MUST ask `--memory 16` too** (`--platform linux/arm64 --resident --size m --memory 16`; D217 M4, M6; D249 W6), so
   a turn's plan of `m` or smaller is placed on the same host with no resize. Held at 8 GiB, a plan of 3 agents or more is
   refused with `no_capacity`. A plan sized `l` or
   `xl` resizes the host, which restarts it and ends the architect's session's program, so such a turn MUST be
   brought to Terry before its lease is asked. Opened again, the session has its history (seen 2026-12-27 and 2026-12-28).
 - **Each use is sized for its own peak**: the next lease at a smaller size brings the host back down
   once the larger lease is released. A lease whose sessions run no agents on the host, such as a
-  live check from the laptop, asks `--size m`, the default, with no plan.
+  live check from the laptop, asks `--size m` by name, or `--size l` on `windows/amd64`, with no plan.
 - **Shown live:** in v0.09-T05 ([docs/runs/e0.09-t05-s01.md](docs/runs/e0.09-t05-s01.md)), `l`
   resized agentspace's host to `m9g.2xlarge` in about 3 minutes, and the default brought it back to
   `m9g.xlarge` in about 4. In v0.10-T05 ([docs/runs/e0.10-t05-s01.md](docs/runs/e0.10-t05-s01.md)),
@@ -1208,6 +1211,10 @@ resident rules, which end at that install. RFC 2119 keywords; the capitals are l
   F14, the idle check on the host), whatever the keeper does.
 - **A resident lease is a lease like any other** (D153 F10). The architect's resident lease lives
   while its own session writes, and an hour of silence on its host releases it and stops the host.
+- **A `pending` lease is judged by its own last touch alone, from v1.20** (D252 A2, D253 T2): one that nobody touched for an hour is released, whatever its host does, and a `--wait` is no touch. The keeper program tries it again by itself, once a minute, whether or not anybody asks.
+- **No host runs that nobody holds, from v1.20** (D252 A9, A10, D253 T6): a run whose lease is gone at its end stops its host, and a host that stopped is started again only by a session's connection or a lease, never by the board's.
+- **`attention.log` says what needs a look, from v1.20** (D252 A19): a lease that waits for 15 minutes, a host that runs for 15 minutes with no board connection, and when each is over. **The keeper session MUST follow it under a Monitor**, tell the project's keeper, and bring Terry only what is his, by a line in the session or a card in Needs Terry.
+- **The guard reads the leases again, under their lock, right before it stops a host, from v1.20** (D253 T16). Before that one read that found no file could have stopped every host.
 - **It MUST NOT act on a guess** (D122, kept): a host whose proof cannot be read is left, with one
   `idle failed` line, and a lease state file that cannot be read leaves everything.
 - **A long command with no session writing MUST run under `agentspace-touch --`**, which stamps
