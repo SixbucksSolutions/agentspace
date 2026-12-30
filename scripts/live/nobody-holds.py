@@ -63,7 +63,7 @@ class Subject:
         self.all = hosts.Hosts(work)
         self.host = hosts.Host(self.all, hosts.Builds(self.all.work), name)
         self.folder: pathlib.Path = self.host.home / ".agentspace"
-        self.where = ("-Host", name, "-Platform", self.host.platform)
+        self.where = ("-Host", self.host.target.operator, "-Platform", self.host.platform)
         self.began = time.monotonic()
 
     def say(self, text: str) -> None:
@@ -90,7 +90,7 @@ class Subject:
                 time.sleep(5)
 
     def aws_once(self) -> tuple[str, str]:
-        record = next(r for r in self.host.records() if r["project"] == self.host.name)
+        record = next(r for r in self.host.records() if self.host.target.matches(r, record=True))
         code, out, err = run(
             [
                 hosts.AWS,

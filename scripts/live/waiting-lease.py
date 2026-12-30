@@ -101,7 +101,17 @@ class Run:
         """What was not seen, each in words."""
         host, new = self.host, self.new
         lease = host.lease_cli(
-            "lease", "create", "--project", host.name, "--platform", host.platform, "--size", size, "--ttl", "2h"
+            "lease",
+            "create",
+            "--project",
+            host.name,
+            "--platform",
+            host.platform,
+            "--size",
+            size,
+            "--ttl",
+            "2h",
+            *host.whose(host.bin, named_only=True),
         )
         self.tell(f"The lease is {lease['state']}, and nothing here asks for it again")
         if lease["state"] != "pending":

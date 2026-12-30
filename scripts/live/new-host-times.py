@@ -18,6 +18,8 @@ On agentspace's EC2 host, by a dev lead or the architect:
   program changes neither of the two files.
 - It knows only the hosts that it made, by names of its own form, v<card>-<arm|amd|win|gpu>-<nn><letter>, in a file of its own.
   Any other name is refused. So no job can name a project that somebody works in.
+- A project of its own keeps a commit's host apart from every installed host (D260 P8). With --host the name is
+  <card>-<system>-<number><letter>-tests. A host made before the flag stays on its original name on an upgrade.
 - Each host has a home of its own on the laptop, with its own leases, hosts, projects and CA. No commit's program reads or
   writes the laptop's real ones, and the installed guard and keeper do not know these hosts. SO NOTHING BUT THIS PROGRAM ENDS
   THEM: it retires a host 4 hours after it was made, while its relay runs, and refuses every other work on it from then on.
@@ -308,15 +310,6 @@ def last_line(*texts: str) -> str:
 # ---- The hosts' file --------------------------------------------------------------------------------------------------
 
 
-def host_name(host: Record) -> str:
-    """The host's name as the operator writes it (docs/state.md, A host's platform and names)."""
-    return (
-        host["project"]
-        if host["platform"] == "linux/arm64"
-        else f"{host['project']}.{host['platform'].replace('/', '-')}"
-    )
-
-
 def fits(platform: str, disk: object) -> bool | re.Match[str] | None:
     """Whether a disk is told as a host of the platform names it: <two words>:<GiB> on Linux, a letter's on Windows."""
     return (
@@ -364,6 +357,7 @@ class Hosts:
                     if (
                         not NAME.fullmatch(name)
                         or host["project"] != name
+                        or ("host" in host and host["host"] != f"{name[1:]}-tests")
                         or host["platform"] != SYSTEMS[host["system"]][0]
                         or name.split("-", maxsplit=2)[1] != host["system"]
                         or host["state"] not in ("making", "made", "retired")
@@ -581,7 +575,9 @@ class Host:
         self.hosts, self.name, self.host = hosts, name, hosts.hosts()[name]
         self.home = hosts.work / "h" / name
         self.bin = builds.bin(self.host["commit"])
-        self.platform, self.stack = self.host["platform"], host_name(self.host)
+        self.platform = self.host["platform"]
+        self.target = fleet.Target(name, self.platform, self.host.get("host", ""))
+        self.helps: dict[pathlib.Path, str] = {}
         self.ssh = real_home() / ".ssh"
         ours = ("AGENTSPACE_", "NEW_HOSTS_", "WINDOWS_FLEET_")
         self.env = {k: v for k, v in os.environ.items() if not k.upper().startswith(ours)}
@@ -633,29 +629,51 @@ class Host:
         code, out, err = run([self.bin / f"agentspace{END}", *args], env=self.env, cwd=self.home, seconds=seconds)
         try:
             if code == 0:
-                return json.loads(out)
+                answer = json.loads(out)
+                if (
+                    args[:2] in (("lease", "create"), ("lease", "get"))
+                    and answer.get("state") in ("pending", "ready")
+                    and not self.target.matches(answer)
+                ):
+                    raise Trouble("The lease answer belongs to a different host")
+                return answer
             why = json.loads(err.strip().splitlines()[-1])["error"]["message"]
         except ValueError, KeyError, IndexError, TypeError:
             why = "the answer is no JSON document" if code == 0 else last_line(err, out)
         raise Trouble(f"{words}: {ended(code)}: {mask(why)}")
 
     def lease_help(self, folder: pathlib.Path) -> str:
-        program = folder / f"agentspace{END}"
-        return fleet.helped(*run([program, "lease", "create", "--help"], env=self.env, cwd=self.home))
+        if folder not in self.helps:
+            program = folder / f"agentspace{END}"
+            self.helps[folder] = fleet.helped(*run([program, "lease", "create", "--help"], env=self.env, cwd=self.home))
+        return self.helps[folder]
 
-    def whose(self, folder: pathlib.Path) -> list[str]:
+    def name_for_make(self) -> None:
+        """Keep the first build's choice with the reservation before anything can make a host."""
+        if fleet.named(self.lease_help(self.bin)):
+            self.target = fleet.Target(self.name, self.platform, f"{self.name[1:]}-tests")
+            self.host = self.hosts.change(self.name, host=self.target.hostname)
+
+    def whose(self, folder: pathlib.Path, *, named_only: bool = False) -> list[str]:
         """What a lease of this host says it is for, as far as the programs in the folder know it (D248)."""
         card, rest = self.name[1:].split("-", 1)  # This program made the name, from just these.
-        return fleet.whose(self.lease_help(folder), card, rest)
+        help_text = self.lease_help(folder)
+        flags = self.target.host_args(help_text)
+        if named_only and not flags:  # The waiting-lease probe gave neither label nor owner before --host.
+            return []
+        return [*flags, *fleet.whose(help_text, card, rest)]
 
     def refused_by(self, folder: pathlib.Path) -> bool:
         """Whether the programs in the folder are too old for this host. Its leases' file keeps every lease it had, and a program
         that does not know `for` refuses the whole file (docs/state.md, What `for` adds), so it could not even retire the host."""
         try:
-            leases = json.loads(fleet.text_of(self.home / ".agentspace" / "leases.json"))["leases"]
+            leases: list[Record] = json.loads(fleet.text_of(self.home / ".agentspace" / "leases.json"))["leases"]
         except FileNotFoundError:
-            return False
-        if any("fast_scratch" in x for x in leases) and "--fast-scratch" not in self.lease_help(folder):
+            leases = []
+        help_text = self.lease_help(folder)  # Before even an older host without optional lease fields is stopped.
+        if (self.target.hostname or any("host" in x for x in leases)) and not fleet.named(help_text):
+            raise Refused("The requested programs cannot read leases with a host name")
+        if any("fast_scratch" in x for x in leases) and "--fast-scratch" not in help_text:
             raise Refused("The requested programs cannot read this host's fast scratch leases")
         return any("for" in x for x in leases) and "--for" not in self.whose(folder)
 
@@ -663,7 +681,7 @@ class Host:
         found: Any = self.lease_cli("lease", "list", "--project", self.name).get("leases")
         if not is_list(found):
             raise Trouble("lease list: The answer has no leases in it")
-        return found
+        return [x for x in found if self.target.matches(x)]
 
     def release(self) -> None:
         for lease in self.leases():
@@ -671,7 +689,7 @@ class Host:
                 self.lease_cli("lease", "release", lease["id"])
 
     def state(self) -> str:
-        said = self.operator("status", "-Host", self.name, "-Platform", self.platform, words="status")
+        said = self.operator("status", "-Host", self.target.operator, "-Platform", self.platform, words="status")
         found = re.search(r"^State\s+(\S+)", said, re.M)
         return found[1] if found else "not known"
 
@@ -679,7 +697,7 @@ class Host:
         """Wait for a confirmed stop. The connection check keeps its lease so only ssh can start the host."""
         began = time.monotonic()
         if keep_lease:
-            self.operator("down", "-Host", self.name, "-Platform", self.platform)
+            self.operator("down", "-Host", self.target.operator, "-Platform", self.platform)
         else:
             self.release()
         while (state := self.state()) != "stopped":
@@ -692,7 +710,7 @@ class Host:
 
     @property
     def log(self) -> pathlib.Path:
-        return self.home / ".agentspace" / "hosts" / self.stack / "provision.log"
+        return self.home / ".agentspace" / "hosts" / self.target.key / "provision.log"
 
     def steps(self, skip: int = 0) -> list[dict[str, Any]]:
         """The log's lines past the first `skip`, each with the seconds since the one before."""
@@ -819,7 +837,7 @@ class Host:
             self.operator(
                 "provision",
                 "-Host",
-                self.name,
+                self.target.operator,
                 "-Platform",
                 self.platform,
                 seconds=READY_SECONDS,
@@ -850,8 +868,11 @@ class Host:
     def events(self) -> list[list[object]]:
         """What AWS did for its stack: the seconds since the first, the resource and its state. A look, so it fails nothing."""
         try:
-            hosts = json.loads(fleet.text_of(self.home / ".agentspace" / "hosts.json"))["hosts"]
-            stack, region = next((h["stack"], h.get("region", "us-east-2")) for h in hosts if h["project"] == self.name)
+            stack, region = next(
+                (h["stack"], h.get("region", "us-east-2"))
+                for h in self.records()
+                if self.target.matches(h, record=True)
+            )
             code, out, _ = run(
                 [
                     AWS,
@@ -889,11 +910,11 @@ class Host:
     def ssh_run(self, command: str, given: bytes = b"", seconds: float = 600) -> tuple[int | None, str, str]:
         if self.host["bare"]:
             self.operator(
-                "status", "-Host", self.name, "-Platform", self.platform, words="status"
+                "status", "-Host", self.target.operator, "-Platform", self.platform, words="status"
             )  # A new certificate.
-            alias = f"agentspace-host.{self.stack}"
+            alias = f"agentspace-host.{self.target.key}"
         else:
-            alias = f"host-001.{self.name}.project.agentspace"
+            alias = self.target.alias
         return run(
             [fleet.SSH, *fleet.OPTIONS, alias, command], env=self.env, cwd=self.home, given=given, seconds=seconds
         )
@@ -935,8 +956,11 @@ class Host:
         never got a record has no stack."""
         if (self.home / ".agentspace" / "leases.json").exists():
             self.release()
-        if any(r.get("project") == self.name for r in self.records()):
-            here = ("-Host", self.name, "-Platform", self.platform)
+        records = self.records()
+        if records and not all(self.target.matches(r, record=True) for r in records):
+            raise Trouble("This home's registry has a different host, so it was not retired")
+        if records:
+            here = ("-Host", self.target.operator, "-Platform", self.platform)
             if self.host.get("disks"):
                 try:
                     self.stopped()  # A host that runs or stops may not let go of a disk.
@@ -945,8 +969,8 @@ class Host:
             disks: list[str] = self.host.get("disks", [])
             for disk in (d.split(":")[0] for d in disks):  # The operator retires no host that has one.
                 look = ("-DiscardWork",) if self.platform.startswith("linux/") else ()
-                self.patiently("disk", *here, "-Remove", disk, "-Confirm", f"{self.stack}:{disk}", *look)
-            self.patiently("retire", *here, "-Confirm", self.stack)
+                self.patiently("disk", *here, "-Remove", disk, "-Confirm", f"{self.target.key}:{disk}", *look)
+            self.patiently("retire", *here, "-Confirm", self.target.key)
         for link in self.LINKS:
             drop_link(self.home / link)
         (self.home / self.CLIENT).unlink(missing_ok=True)  # This name alone. The laptop's own stays.
@@ -1089,6 +1113,7 @@ class Work:
             host = Host(self.all, self.builds, name)
             host.make_home()
             together(600)
+            host.name_for_make()
             say(f"{clock()} {name}: " + ("Its bare run starts" if bare else "Its lease is asked for"))
             gpu = "l4" if host.host["system"] == "gpu" else ""
             row = (
@@ -1160,7 +1185,9 @@ class Work:
                 together(600)
                 host.bin = self.builds.bin(commit)
                 try:
-                    said = host.operator("sync", "-Host", name, "-Platform", host.platform, seconds=6000)
+                    said = host.operator(
+                        "sync", "-Host", host.target.operator, "-Platform", host.platform, seconds=6000
+                    )
                 except Trouble:
                     raise Trouble("The operator's sync failed") from None
                 self.all.change(name, commit=commit)

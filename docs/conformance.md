@@ -934,12 +934,31 @@ to show, and its variable went with it.
 
 ### The harness
 
-**`conformance/lease-cli/harness.ps1` is dot-sourced by every lease CLI check, and it is the only
-code that starts the program under test.** A check makes each home it needs with
+**Every lease CLI check dot-sources `conformance/lease-cli/harness.ps1`.** A check makes each home it needs with
 `New-ConformanceHome`, removes it in a `finally`, and ends with `Exit-ConformanceRun`. The helpers
 the checks share, which start no program of their own, are in `conformance/lease-cli/lease-cli-common.ps1`.
 
-**One case is the named exception to that rule: R7 of
+**Naming the host (D259 H5, D260 P5, #0722).** Before the first eligible `lease create`, the harness
+reads `lease create --help` in the throwaway home, once per CLI path in that runspace. Unreadable
+help fails the check. With a CLI that lists `--host`, `Get-ConformanceLeaseArguments` supplies
+`architect` for Linux arm64 or an omitted platform, `architect-amd64` for Linux amd64 and
+`gpu-desktop` for Windows amd64. Earlier programs receive the original arguments. An explicit
+host, a help request or a case without `--project` keeps its line intact. A case testing a missing
+host with a project MUST pass `-OmitHost`. The reading on stderr can now include the host and the
+fast scratch sentence. Checks of the original text use `RawStderr`.
+
+The current schema sees the full lease. The v0 to v2 compatibility checks remove only the new
+`host` member immediately after `project` before applying their previous checks. In operator cases
+`Test-HostCase` compares the previous status report after removing the platform's expected
+`Hostname` and the optional `Last used` in their specified positions. A case checking those lines
+themselves MUST compare the original text.
+
+**Two reading checks start the CLI directly** to exercise a silent pipe (`Invoke-RqSilent`) and a
+Windows console (`Invoke-RqcAtConsole`). Both MUST use the same argument helper and child environment.
+On Linux, `uv run scripts/test-conformance-host.py` gives all four launch paths a CLI that rejects
+the wrong syntax. It checks the console arguments before launch. The console itself runs on Windows.
+
+**R7 of
 `conformance/lease-cli/test-unmet-release-ends-connections.ps1`** (E0.08-T04-S02, #0183;
 [driver.md, Conformance cases for v0.08](driver.md#conformance-cases-for-v008); architect,
 2026-11-22, for v0.08-T04). R7's row requires the `release` to be the child of a stand-in
@@ -955,7 +974,7 @@ guarantees by hand:**
   the stand-in's `gate` line go; it then waits at most 60 seconds for the release's exit code to be
   whole in `rel.exit`. The stand-in's child is ended by its recorded PID, checked first against
   the creation time recorded, as every process a stand-in recorded is.
-- **No other case starts the program under test outside the harness.** A new one MUST NOT, until
+- **A new case MUST NOT start the program outside the harness** until
   the architect names it here.
 
 **A throwaway home MUST NOT be inside a git working tree** (D37): `ca` refuses a CA folder with a
@@ -969,7 +988,7 @@ check this: a home that was inside one would fail at the CA step, with the opera
 | `New-ConformanceHomeRoot -Root <p>` | Runs the run's sweep, once per process, then makes the `Root` through `Assert-ConformanceHomeRoot` at the call and its owner lock, `agentspace-conformance.lock`, as the first thing in it, through `Assert-ConformancePath` at the call, and keeps the lock open for the run. It records the `Root` as this process's only once the `Root`'s `New-Item`, which MUST carry `-ErrorAction Stop`, has returned without an error, and before the lock (`Test-ConformanceHomeMade -Root <p>` is then true). When the `Root` cannot be made, a folder of its name already existing among the causes, it prints `FAIL New-ConformanceHomeRoot: The home's root could not be made, or a folder of its name already exists, so the run stops and removes nothing`, counts it and throws, whatever the caller's `$ErrorActionPreference`, and the folder is never recorded, so no caller's removal takes it. When the lock cannot be made it prints one fixed `FAIL New-ConformanceHomeRoot` line, counts it and throws, and removes nothing itself: its caller's own removal MUST then take the folder (`New-ConformanceHome` and `New-WtHome` through `Remove-ConformanceHome`, a keeper file through `Remove-KeeperRunHome`; [The owner lock and the sweep](#the-owner-lock-and-the-sweep)). `New-ConformanceHome`, the keeper suite's `Initialize-KeeperRun` and `box/windows/tests`' `New-WtHome` make their roots through it (E1.4-T04-S03, #0411; D147 E3) |
 | `Invoke-ConformanceHomeSweep` | Sweeps the conformance homes directly under `%TEMP%` ([The owner lock and the sweep](#the-owner-lock-and-the-sweep)) and returns the counts `Removed`, `NoLock`, `Held`, `Refused` and `Partial`. It prints nothing; `Format-ConformanceSweepLine` gives the count line |
 | `Test-ConformanceHomeLockFile -Path <p>` | True when the path is a home's owner lock: the lock's file name directly in a folder whose name is one of the two exact forms. A check that reads or hashes every file of a home MUST skip it, because the run holds it open with no sharing (`test-board-plan.ps1`, `test-unmet-proxy-not-ready.ps1` and `Get-WtSnapshot` do) |
-| `Invoke-AgentspaceCli -ConformanceHome <h> -Arguments <string[]> [-InputJson <string>] [-Environment <hashtable>]` | Runs the program `AGENTSPACE_CMD` names as a separate process, inside the home. Returns `ExitCode`, `Stdout`, `Stderr`, `Json` (stdout parsed with every time kept as a string, or null), `ErrorJson` (stderr parsed, or null), `StdoutBytes`, `StderrBytes` and `TimedOut`. `-Environment` adds or removes variables for that one run, and a null value removes one. **It refuses an override of `USERPROFILE`, `HOME`, `LOCALAPPDATA` or `APPDATA`, and an override of `AGENTSPACE_STATE_DIR` or `AGENTSPACE_SSH_DIR` to a path that is not under the home's `Root`.** A refusal throws, and the check reports it as FAIL. `-InputJson` is written to stdin |
+| `Invoke-AgentspaceCli -ConformanceHome <h> -Arguments <string[]> [-InputJson <string>] [-Environment <hashtable>] [-OmitHost]` | Runs the program `AGENTSPACE_CMD` names as a separate process, inside the home. Returns `ExitCode`, `Stdout`, `Stderr`, `Json` (stdout parsed with every time kept as a string, or null), `ErrorJson` (stderr parsed, or null), `StdoutBytes`, `StderrBytes` and `TimedOut`. `-Environment` adds or removes variables for that one run, and a null value removes one. **It refuses an override of `USERPROFILE`, `HOME`, `LOCALAPPDATA` or `APPDATA`, and an override of `AGENTSPACE_STATE_DIR` or `AGENTSPACE_SSH_DIR` to a path that is not under the home's `Root`.** A refusal throws, and the check reports it as FAIL. `-InputJson` is written to stdin |
 | `Invoke-ConformanceProgram -Variable <name> ...` | The same for any program a conformance variable names, such as `AGENTSPACE_OPERATOR_CMD` |
 | `Test-ConformanceSchema -Json <string> -Schema <file>` | True when the document validates against a schema under `schemas/` (`state/leases.state.schema.json` is allowed), by PowerShell 7's `Test-Json -SchemaFile`. False when it does not validate or is not JSON |
 | `Write-ConformanceResult -Name <check> -Status PASS\|FAIL\|SKIPPED [-Reason <text>]` | Prints one result line and counts it |

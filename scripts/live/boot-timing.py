@@ -12,8 +12,9 @@ that the change is `completed`:
 
     uv run scripts\live\boot-timing.py --out <folder> [--rounds 5] [--at-once 4] [--until 21:00] <host> ...
 
-- A host is a throwaway project named v0620-<w or l>-<iops>-<mibs>, with -b for a second one of the same speed. An
-  older one is given with its speed: v116-0620=w-3000-125. No other host is ever touched: any other name is exit 2.
+- Each name is v0620-<w or l>-<iops>-<mibs>, with -b for a second one of the same speed. An older one is given with
+  its speed: v116-0620=w-3000-125. No other name is accepted. With --host these name ticket hosts of agentspace-tests,
+  such as 0620-w-3000-125-tests and 0620-v116-tests. Before it they name the throwaway project.
 - One restart is: release its lease, wait until it is stopped, ask for a lease with --wait, then ssh until it answers.
   Then two reads on the host: how much its boot disk had read by then, and how long the first `claude --version` takes.
 - Every round runs the hosts in a new random order, --at-once at a time, so that the laptop's own load and the time of
@@ -30,6 +31,7 @@ import concurrent.futures
 import csv
 import datetime
 import functools
+import importlib.util
 import json
 import os
 import pathlib
@@ -39,7 +41,8 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from types import ModuleType
 from typing import Any
 
 WINDOWS = os.name == "nt"
@@ -114,15 +117,41 @@ def lease(*arguments: str, seconds: float = 120) -> dict[str, Any]:
     return json.loads(answer.stdout)
 
 
-def leases_of(host: str) -> list[str]:
-    return [
-        one["id"] for one in lease("list")["leases"] if one["project"] == host and one["state"] in ("ready", "pending")
-    ]
+def shared() -> ModuleType:
+    """The fleet's host names and check of the CLI's help."""
+    spec = importlib.util.spec_from_file_location("windows_fleet", pathlib.Path(__file__).with_name("windows-fleet.py"))
+    if not spec or not spec.loader:
+        raise ImportError("Missing Windows fleet program")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-def release_all(host: str) -> None:
-    for one in leases_of(host):
-        lease("release", one)
+sys.dont_write_bytecode = True
+fleet = shared()
+
+
+@functools.cache
+def create_help() -> str:
+    try:
+        result = run([BIN / f"agentspace{END}", "lease", "create", "--help"], 120, "lease create --help")
+        return fleet.helped(result.returncode, result.stdout, result.stderr)
+    except fleet.Trouble, OSError:
+        raise Missed("The help of lease create could not be read") from None
+
+
+def target_of(host: str, system: str) -> Any:
+    platform, _ = SYSTEMS[system]
+    if not fleet.named(create_help()):
+        return fleet.Target(host, platform)
+    stem = host[1:] if OWN.fullmatch(host) else host.replace("v116-0620", "0620-v116")
+    return fleet.Target(fleet.TEST_PROJECT, platform, f"{stem}-tests")
+
+
+def release_all(target: Any) -> None:
+    for one in lease("list")["leases"]:
+        if target.matches(one) and one["state"] in ("ready", "pending"):
+            lease("release", one["id"])
 
 
 def wait_stopped(host: str, platform: str) -> None:
@@ -144,18 +173,40 @@ def ssh(alias: str, command: str, seconds: float) -> subprocess.CompletedProcess
     return run([SSH, "-o", "BatchMode=yes", "-o", "ConnectTimeout=30", alias, command], seconds, "ssh")
 
 
-def restart(host: str, system: str) -> dict[str, float | str]:
+def restart(host: str, system: str, remember: Callable[[str, Any], None]) -> dict[str, float | str]:
     platform, size = SYSTEMS[system]
-    release_all(host)
-    wait_stopped(host, platform)
+    target = target_of(host, system)
+    flags = target.host_args(create_help())
+    if target.hostname:
+        try:
+            fleet.check_test_project(str(BIN / f"agentspace{END}"))
+        except fleet.Refused as why:
+            raise Missed(str(why)) from None
+        flags += ["--for", "agentspace", "--label", target.hostname.removesuffix("-tests")]
+    remember(host, target)
+    release_all(target)
+    wait_stopped(target.operator, platform)
     start = time.monotonic()
     made = lease(
-        "create", "--project", host, "--platform", platform, "--size", size, "--ttl", "1h", "--wait", seconds=1500
+        "create",
+        "--project",
+        target.project,
+        *flags,
+        "--platform",
+        platform,
+        "--size",
+        size,
+        "--ttl",
+        "1h",
+        "--wait",
+        seconds=1500,
     )
     ready = time.monotonic() - start
     if made["state"] != "ready":
         raise Missed(f"the lease is {made['state']}")
-    alias = made["ssh"]["host_alias"]
+    if not target.matches(made):
+        raise Missed("The lease answer belongs to a different host")
+    alias = target.alias if target.hostname else made["ssh"]["host_alias"]
     end = time.monotonic() + 300
     while True:
         try:
@@ -223,7 +274,9 @@ def main() -> int:
         if len({host[0] for host in hosts}) != len(hosts):
             raise SystemExit2("A host is given twice")
         until = stop_at(given.until, datetime.datetime.now().astimezone())
-    except (SystemExit2, ValueError) as why:
+        create_help.cache_clear()
+        create_help()  # Before any releases, and shared by the restarts and the final releases.
+    except (SystemExit2, ValueError, Missed) as why:
         print(why)
         return 2
     given.out.mkdir(parents=True, exist_ok=True)
@@ -231,6 +284,12 @@ def main() -> int:
     new = not path.exists()
     lock = threading.Lock()
     missed: list[str] = []
+    started: dict[str, Any] = {}
+
+    def remember(name: str, target: Any) -> None:
+        with lock:
+            started[name] = target
+
     with open(path, "a", newline="", encoding="utf-8") as file:
         table = csv.DictWriter(file, COLUMNS)
         if new:
@@ -250,7 +309,7 @@ def main() -> int:
                 "at": datetime.datetime.now().astimezone().strftime("%H:%M:%S"),
             }
             try:
-                row |= restart(name, system)
+                row |= restart(name, system, remember)
             except Missed as why:
                 row["result"] = str(why)
             except Exception as why:  # noqa: BLE001  # Its text could hold an ID or a path: its kind alone is told
@@ -272,11 +331,12 @@ def main() -> int:
                 with concurrent.futures.ThreadPoolExecutor(given.at_once) as pool:
                     list(pool.map(functools.partial(one, number), order))
         finally:
-            for host in hosts:
+            # A refused or unstarted round MUST NOT release a lease it never touched.
+            for name, target in started.items():
                 try:
-                    release_all(host[0])
+                    release_all(target)
                 except Exception:  # noqa: BLE001  # The other hosts' leases MUST still be released
-                    missed.append(f"{host[0]}: its lease was NOT released")
+                    missed.append(f"{name}: its lease was NOT released")
     for line in missed:
         print(f"Not measured: {line}")
     print(f"{len(hosts)} hosts, {given.rounds} rounds, {len(missed)} not measured")

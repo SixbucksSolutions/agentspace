@@ -183,7 +183,7 @@ def log_lines(arm, todo):
     return out
 
 
-def make_host(project, platform, arm, todo, ready):
+def make_host(project, platform, arm, todo, ready, hostname):
     """What the product leaves on the laptop: the host's record and its log."""
     made = {"instance": "i-0abc" + number(project), "volume": "vol-0abc" + number(project), "arm": arm}
 
@@ -201,21 +201,25 @@ def make_host(project, platform, arm, todo, ready):
                   "instance_id": made["instance"]}
         if platform != "linux/arm64":
             record["platform"] = platform
+        if hostname:
+            record["host"] = hostname
         document["hosts"].append(record)
         save(path, document)
 
     locked(write)
     shown = project if platform == "linux/arm64" else project + "." + platform.replace("/", "-")
+    if hostname:
+        shown = project + "." + platform.replace("/", "-") + "." + hostname
     log = os.path.join(home, ".agentspace", "hosts", shown)
     os.makedirs(log, exist_ok=True)
     with open(os.path.join(log, "provision.log"), "w", encoding="utf-8") as handle:
         handle.write("".join(line + "\n" for line in log_lines(arm, todo)))
 
 
-def keep_lease(identity, project, told):
+def keep_lease(identity, project, told, **fields):
     def write():
         leases = load("leases.json", {})
-        leases[identity] = {"id": identity, "project": project, "state": told}
+        leases[identity] = {**leases.get(identity, {}), "id": identity, "project": project, "state": told, **fields}
         save(os.path.join(state, "leases.json"), leases)
     locked(write)
 
@@ -239,6 +243,12 @@ def error(code):
 
 
 def agentspace():
+    modern = folder in os.environ.get("NAMED_PROGRAMS", "").split(",")
+    if args == ["lease", "create", "--help"]:
+        if os.environ.get("BAD_HELP"):
+            return error(1)
+        print("Usage: agentspace lease create --project <name>" + (" --host <name>\n  --host <name>" if modern else ""))
+        return 0
     call(args)
     flags = dict(zip(args[2::2], args[3::2]))
     if args[:2] == ["project", "create"]:
@@ -262,6 +272,10 @@ def agentspace():
     if args[:2] == ["lease", "create"]:
         flags = {a: args[n + 1] for n, a in enumerate(args) if a.startswith("--") and a != "--wait"}
         project, platform = flags["--project"], flags["--platform"]
+        hostname = flags.get("--host")
+        if modern != bool(hostname) or not project.startswith("v117-0624-"):
+            return error(2)
+        fields = {"platform": platform} | ({"host": hostname} if hostname else {})
         arm = project.rsplit("-", 1)[1]
         todo = plan(project)
         identity = "%LEASE%" + number(project)
@@ -271,14 +285,14 @@ def agentspace():
         if kind == "unsatisfiable":
             answer(identity, project, "unsatisfiable", reasons=[{"code": "no_capacity", "message": PRIVATE}])
             return 0
-        keep_lease(identity, project, "pending")
+        keep_lease(identity, project, "pending", **fields)
         if kind == "hang":
             wait_long()
         time.sleep(todo.get("seconds", 0))
-        make_host(project, platform, arm, todo, kind == "ready")
+        make_host(project, platform, arm, todo, kind == "ready", hostname)
         if kind == "ready":
             keep_lease(identity, project, "ready")
-        answer(identity, project, "ready" if kind == "ready" else "pending")
+        answer(identity, project, "ready" if kind == "ready" else "pending", **fields)
         print("still pending " + PRIVATE, file=sys.stderr)
         return 0
     leases = load("leases.json", {})
@@ -287,7 +301,8 @@ def agentspace():
         todo = plan(lease["project"])
         told = "ready" if todo.get("create") == "later" else "pending"
         keep_lease(args[2], lease["project"], told)
-        answer(args[2], lease["project"], told)
+        fields = {k: lease[k] for k in ("host", "platform") if k in lease}
+        answer(args[2], lease["project"], told, **fields)
         return 0
     if args[:2] == ["lease", "release"]:
         lease = leases[args[2]]
@@ -401,6 +416,26 @@ class Case(unittest.TestCase):
 
 
 class RunTests(Case):
+    def test_both_builds_use_the_ticket_and_their_own_projects(self):
+        self.env["NAMED_PROGRAMS"] = "installed,draft"
+        done = self.run_script("a1", "w1")
+        # A single pair per system leaves the timing verdict open, even with every host counted.
+        self.assertIn("4 of 4 hosts of this run counted", done.stdout)
+        created = [c["args"] for c in self.calls("lease", "create")]
+        self.assertEqual(len(created), 4)
+        for args in created:
+            project = args[args.index("--project") + 1]
+            self.assertEqual(args[args.index("--host") + 1], project.removeprefix("v117-") + "-tests")
+        self.assertEqual(list(self.states().values()), ["released"] * 4)
+
+    def test_shared_state_refuses_mixed_builds_and_unreadable_help_before_writing(self):
+        for setting in ({"NAMED_PROGRAMS": "draft"}, {"BAD_HELP": "yes"}):
+            self.env.update(setting)
+            done = self.run_script("w1")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertFalse(self.calls())
+            self.env.pop(next(iter(setting)))
+
     def test_both_arms_are_timed_checked_and_released(self):
         words = ["w1", "w2", "w3", "a1", "a2", "a3"]
         self.scenario({f"{w}-{arm}": {"seconds": 0.5} for w in words for arm in ("raise", "plain")})

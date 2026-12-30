@@ -17,10 +17,9 @@
 #   `plan_too_large`, and an error MUST NOT name the field `plan`, since no plan was given.
 # - Since contract v2 (D87, D89) the schemas at the top level of `schemas/` are v2's, so this file's pairs are v1's
 #   under `schemas/v1/` for v1 and v0's under `schemas/v0/` for v0, each by its path under `schemas/`. v2's own
-#   promise, that it keeps v1 and v0, is test-v2-compatible.ps1's. A lease and a list are validated against the v1
-#   schema by Get-ConformanceSuccessProblems, and an error against it by this file itself: the helper's error test
-#   reads the top level's error schema, which is v2's, so the error's v1 pair is checked here beside it. From contract v3
-#   (D138 R3, ruled for #0352) the top level is v3's and v2's are under `schemas/v2/`; nothing else here changes.
+#   promise, that it keeps v1 and v0, is test-v2-compatible.ps1's. Get-ConformanceSuccessProblems and
+#   Get-ConformanceErrorProblems check today's schema first. From v1.23 the older schemas are checked
+#   without the new host member (D259 H15), in this file and the other compatibility checks.
 # - A last group of controls makes the check show it can fail (conformance.md, "Running the suite": a check is proved
 #   able to fail): a lease made with `--plan` and an error that names the field `plan` MUST validate against v1's
 #   schema and MUST NOT validate against v0's, because v0's schemas allow no member and no field they did not have.
@@ -109,8 +108,10 @@ function Get-VcProblems {
     # The helper above reads the top level's error schema, which is v3's: v1's is this file's pair, checked here.
     if ($null -ne $Run.ErrorJson -and -not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas.V1)) { $p.Add("The document does not validate against $($schemas.V1), contract v1's schema") }
   } else {
-    foreach ($x in (Get-ConformanceSuccessProblems -Run $Run -Schema $schemas.V1)) { $p.Add($x) }
-    $text = [string]$Run.Stdout
+    $current = if ($Kind -ceq 'list') { 'lease-list.output.schema.json' } else { 'lease.output.schema.json' }
+    foreach ($x in (Get-ConformanceSuccessProblems -Run $Run -Schema $current)) { $p.Add($x) }
+    $text = Get-ConformanceBeforeHost $Run.Stdout
+    if (-not (Test-ConformanceSchema -Json $text -Schema $schemas.V1)) { $p.Add("The document does not validate against $($schemas.V1), contract v1's schema") }
     $doc = $Run.Json
   }
   if ($null -eq $doc) { return , $p }
@@ -407,7 +408,7 @@ try {
       if ($run.ExitCode -ne $want) { $p.Add("Exit $($run.ExitCode), not $want") }
       if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
       else {
-        $older = $text.TrimEnd("`n")
+        $older = Get-ConformanceBeforeHost $text
         # A plan's memory_gib, which only contract v3 has, is taken out before v1's schema, which MUST refuse it.
         if ($c.Memory) {
           if ($older -cnotmatch '"memory_gib":6,') { $p.Add('The document does not hold the memory_gib of a plan of 2 agents, 6') }
@@ -415,7 +416,7 @@ try {
           $older = $older -replace '"memory_gib":[0-9]+,', ''
         }
         if (-not (Test-ConformanceSchema -Json $older -Schema $schemas.V1)) { $p.Add("The document does not validate against $($schemas.V1)") }
-        if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas.V0) { $p.Add("The document validates against $($schemas.V0), which has no place for what v1 added") }
+        if (Test-ConformanceSchema -Json $older -Schema $schemas.V0) { $p.Add("The document validates against $($schemas.V0), which has no place for what v1 added") }
       }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }
     Complete-VcCheck -Name $name -Problems $p

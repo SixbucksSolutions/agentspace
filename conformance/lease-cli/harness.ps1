@@ -35,7 +35,8 @@
 #   Get-ConformanceAwsStandInCalls, Get-ConformanceAwsStandInChildPath, Get-ConformanceMissingAws and
 #   Get-ConformanceAwsMistakes, and gives every lease CLI run a default AGENTSPACE_AWS_CMD (below).
 #   E1.20-T01-S08 (#0685; D249 W5) has Invoke-ConformanceProgram take the line that says how a `create` was read off
-#   stderr (below).
+#   stderr (below). E1.23-T01-S03 (#0722, D260 P5) adds --host where the CLI takes it, except for
+#   help and cases of a missing project or host. A direct start MUST use Get-ConformanceLeaseArguments too.
 #
 # THE READING LINE (lease-api.md, Output; D249 W5). From v1.20 a `lease create` whose values are valid writes one line to
 # stderr first. So that every check of stderr keeps its meaning, Invoke-ConformanceProgram, for a `lease create` of the
@@ -628,7 +629,9 @@ function ConvertFrom-ConformanceJson {
 
 # The form of the line a `create` writes first, which says how it read the request, with its line feed and no question
 # (lease-api.md, Output; D249 W5). A check that means the line byte for byte compares Reading or RawStderr itself.
-$script:ConformanceReadingForm = '\A(That request is parsed as CPU: (?:[0-9]+|unknown), mem: (?:[0-9]+ GiB|unknown), OS: [^,\r\n]*, arch: [^,\r\n]*, GPU: (?:none|l4|l40s)\.)\n'
+$script:ConformanceReadingForm = '\A(That request is parsed as CPU: (?:[0-9]+|unknown), mem: (?:[0-9]+ GiB|unknown), OS: [^,\r\n]*, arch: [^,\r\n]*, GPU: (?:none|l4|l40s)\.' +
+  '(?: Host [a-z0-9-]{3,30} of [a-z0-9-]{1,32} is (?:there already|new, and is made for this lease)\.)?' +
+  '(?: Fast scratch at (?:S:|/data/fast-scratch) is empty at every start of the host\.)?)\n'
 
 # Adds Reading and RawStderr to a run's result, and takes the reading line off Stderr and StderrBytes when $Create says
 # that the run was a `lease create` and stderr's first line is that line (see the header, "THE READING LINE").
@@ -651,6 +654,59 @@ function Split-ConformanceReading {
   $Run | Add-Member -NotePropertyName RawStderr -NotePropertyValue $raw
 }
 
+# D260 P5. A lane can run against the installed programs or the build it names. Ask each CLI once in
+# this runspace, with the same isolation as the create. A failed probe MUST NOT select the older syntax.
+$script:ConformanceHostFlag = [System.Collections.Generic.Dictionary[string,bool]]::new([StringComparer]::Ordinal)
+function Test-ConformanceHostFlag {
+  param([Parameter(Mandatory)]$ConformanceHome)
+  $program = Get-ConformanceProgram -Variable 'AGENTSPACE_CMD'
+  if (-not $program) { throw 'No CLI was found for the lease create help.' }
+  if (-not $script:ConformanceHostFlag.ContainsKey($program)) {
+    $help = Invoke-ConformanceProgram -Variable 'AGENTSPACE_CMD' -ConformanceHome $ConformanceHome -Arguments @('lease', 'create', '--help') -TimeoutSeconds 30
+    if ($help.TimedOut -or $help.ExitCode -ne 0 -or -not $help.Stdout.Contains('--project <')) {
+      throw "The help of lease create could not be read (exit $($help.ExitCode))."
+    }
+    $script:ConformanceHostFlag[$program] = $help.Stdout -cmatch '(?<!\S)--host(?=\s|$)'
+  }
+  return $script:ConformanceHostFlag[$program]
+}
+
+# D259 H5, including the platform spellings the CLI accepts. A test of an unsupported platform
+# needs a separate name, so it never asks for an existing host on another platform.
+function Get-ConformanceHostName {
+  param([AllowEmptyString()][string]$Platform = 'linux/arm64')
+  switch -Regex ($Platform.Trim()) {
+    '\Alinux/(?:aarch64|arm64)(?:/v8)?\z' { return 'architect' }
+    '\Alinux/(?:amd64|x86[-_]64)\z' { return 'architect-amd64' }
+    '\Awindows/(?:amd64|x86[-_]64)\z' { return 'gpu-desktop' }
+    default { return 'unsupported-platform' }
+  }
+}
+
+# Returns the whole line, including lease create. A help request MUST keep the line as given.
+# The usage, plan and compatibility cases without --project omit --host on purpose. They check
+# that the missing project or an earlier usage error wins. With a project, a test of a missing
+# host MUST pass -OmitHost.
+function Get-ConformanceLeaseArguments {
+  param(
+    [Parameter(Mandatory)]$ConformanceHome,
+    [string[]]$Arguments = @(),
+    [switch]$OmitHost
+  )
+  if ($OmitHost -or $Arguments.Count -lt 3 -or $Arguments[0] -ine 'lease' -or $Arguments[1] -ine 'create' -or
+      ($Arguments -imatch '\A(?:-h\z|--help\z|--host(?:=|\z))') -or -not ($Arguments -imatch '\A--project(?:=|\z)')) {
+    return , $Arguments
+  }
+  if (-not (Test-ConformanceHostFlag -ConformanceHome $ConformanceHome)) { return , $Arguments }
+  $platform = 'linux/arm64'
+  for ($i = 2; $i -lt $Arguments.Count; $i++) {
+    if ($Arguments[$i] -ieq '--platform' -and $i + 1 -lt $Arguments.Count) { $platform = $Arguments[$i + 1]; break }
+    if ($Arguments[$i] -imatch '\A--platform=(.*)\z') { $platform = $Matches[1]; break }
+  }
+  # Insert before the options, preserving even a trailing flag whose missing value the case checks.
+  return , ([string[]]@($Arguments[0], $Arguments[1], '--host', (Get-ConformanceHostName $platform)) + $Arguments[2..($Arguments.Count - 1)])
+}
+
 # Runs the program a conformance variable names, as a separate process inside a throwaway home.
 # Returns ExitCode, Stdout, Stderr, Json (stdout parsed, or $null), ErrorJson (stderr parsed, or
 # $null), StdoutBytes, StderrBytes, TimedOut, Reading and RawStderr (see the header, "THE READING LINE").
@@ -661,7 +717,8 @@ function Invoke-ConformanceProgram {
     [string[]]$Arguments = @(),
     [string]$InputJson,
     [hashtable]$Environment = @{},
-    [int]$TimeoutSeconds = 180
+    [int]$TimeoutSeconds = 180,
+    [switch]$OmitHost
   )
   $program = Get-ConformanceProgram -Variable $Variable
   if (-not $program) {
@@ -688,6 +745,9 @@ function Invoke-ConformanceProgram {
   }
   foreach ($key in $Environment.Keys) { $runEnvironment[$key] = $Environment[$key] }
   $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $ConformanceHome -Override $runEnvironment
+  if ($Variable -ceq 'AGENTSPACE_CMD') {
+    $Arguments = Get-ConformanceLeaseArguments -ConformanceHome $ConformanceHome -Arguments $Arguments -OmitHost:$OmitHost
+  }
   $splat = @{ FilePath = $program; Arguments = $Arguments; ChildEnvironment = $childEnv; TimeoutSeconds = $TimeoutSeconds }
   if ($PSBoundParameters.ContainsKey('InputJson')) { $splat['InputText'] = $InputJson }
   $r = Start-ConformanceProcess @splat
@@ -1313,16 +1373,17 @@ function Clear-ConformanceHosts {
   if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path) -Force }
 }
 
-# Runs the lease CLI, the program AGENTSPACE_CMD names, inside a throwaway home. $Arguments reach it
-# unchanged. Returns ExitCode, Stdout, Stderr, Json and ErrorJson (see Invoke-ConformanceProgram).
+# Runs the lease CLI inside a throwaway home, adding the host as Get-ConformanceLeaseArguments says.
+# Returns ExitCode, Stdout, Stderr, Json and ErrorJson (see Invoke-ConformanceProgram).
 function Invoke-AgentspaceCli {
   param(
     [Parameter(Mandatory)]$ConformanceHome,
     [string[]]$Arguments = @(),
     [string]$InputJson,
-    [hashtable]$Environment = @{}
+    [hashtable]$Environment = @{},
+    [switch]$OmitHost
   )
-  $splat = @{ Variable = 'AGENTSPACE_CMD'; ConformanceHome = $ConformanceHome; Arguments = $Arguments; Environment = $Environment }
+  $splat = @{ Variable = 'AGENTSPACE_CMD'; ConformanceHome = $ConformanceHome; Arguments = $Arguments; Environment = $Environment; OmitHost = $OmitHost }
   if ($PSBoundParameters.ContainsKey('InputJson')) { $splat['InputJson'] = $InputJson }
   Invoke-ConformanceProgram @splat
 }

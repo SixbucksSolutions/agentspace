@@ -901,6 +901,19 @@ function Get-StatusLines([string]$Id, [string]$State = 'running', [string]$Type 
   Join-Lines @("Instance  $Id", "State     $State", "Type      $Type", "Disk      $Size GiB gp3 ($(Get-VolumeOf $Id))", "SSM       $Ssm")
 }
 
+# D259 H5, H13. An exact check of the old report sees just that report. Only the new lines in
+# their specified place and form, with this platform's name, come out. RawStderr keeps both.
+function Get-StatusBeforeHostNames {
+  param([AllowEmptyString()][string]$Text, [switch]$All)
+  $begin = if ($All) { '^Host      [^\r\n]+\n' } else { '\A' }
+  $when = '(?:now|never|(?:[1-9]|1[0-2]):[0-5][0-9](?:am|pm), [0-9]{4}-[0-9]{2}-[0-9]{2})'
+  $part = '(?m)(' + $begin + '(?:Platform  (linux/amd64|windows/amd64)\n)?)Hostname  ([a-z0-9-]+)\n(?:Last used ' + $when + '\n)?'
+  return $Text -creplace $part, {
+    $platform = if ($_.Groups[2].Success) { $_.Groups[2].Value } else { 'linux/arm64' }
+    if ($_.Groups[3].Value -ceq (Get-ConformanceHostName $platform)) { $_.Groups[1].Value } else { $_.Value }
+  }
+}
+
 # Runs the operator once with the stand-ins and reports one result. $Expect holds:
 #   Exit       The exit code (required).
 #   Stdout     The exact stdout (default empty).
@@ -924,6 +937,10 @@ function Test-HostCase {
     Reset-HostCase
     & $Setup
     $r = Invoke-HostRun -Arguments $Arguments -Environment $Environment -Timeout $Timeout
+    if ($Arguments[0] -ieq 'status') {
+      $r.Stderr = Get-StatusBeforeHostNames $r.Stderr -All:($Arguments -icontains '-All')
+      $r.StderrBytes = [Text.Encoding]::UTF8.GetBytes($r.Stderr)
+    }
     $started = $r.Started
     $p = [System.Collections.Generic.List[string]]::new()
     if ($r.TimedOut) { $p.Add('It timed out') }

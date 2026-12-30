@@ -50,8 +50,10 @@ $win = 'windows/amd64'
 # --- The line and the messages, byte for byte ---------------------------------------------------------------------
 
 function Get-RqLine {
-  param([Parameter(Mandatory)][string]$Cpu, [Parameter(Mandatory)][string]$Memory, [string]$Os = 'linux', [string]$Arch = 'arm64', [string]$Gpu = 'none')
-  return "That request is parsed as CPU: $Cpu, mem: $Memory, OS: $Os, arch: $Arch, GPU: $Gpu."
+  param([Parameter(Mandatory)][string]$Cpu, [Parameter(Mandatory)][string]$Memory, [string]$Os = 'linux', [string]$Arch = 'arm64', [string]$Gpu = 'none', [string]$Project = $script:RqProject)
+  $line = "That request is parsed as CPU: $Cpu, mem: $Memory, OS: $Os, arch: $Arch, GPU: $Gpu."
+  if ($script:RqNamesHost) { $line += " Host $(Get-ConformanceHostName "$Os/$Arch") of $Project is new, and is made for this lease." }
+  return $line
 }
 
 # The error of a line that leaves its size or its platform out, with no yes (lease-api.md, Messages): its document,
@@ -69,6 +71,7 @@ function Get-RqLeftOutDocument {
 # on any other platform is unsatisfiable, and a stand-in for a provisioning run.
 function Set-RqHome {
   param([Parameter(Mandatory)]$Lab)
+  $script:RqNamesHost = Test-ConformanceHostFlag -ConformanceHome $Lab
   Set-ConformanceListedElsewhere -ConformanceHome $Lab -Name $script:RqProject
   return (New-PvStandIn -Lab $Lab -Name 'run')
 }
@@ -92,7 +95,8 @@ function Invoke-RqSilent {
   $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $Lab -Override $override
   $psi = [Diagnostics.ProcessStartInfo]::new()
   $psi.FileName = Get-ConformanceProgram -Variable 'AGENTSPACE_CMD'
-  foreach ($a in (@('lease') + $Arguments)) { $psi.ArgumentList.Add($a) }
+  $line = Get-ConformanceLeaseArguments -ConformanceHome $Lab -Arguments (@('lease') + $Arguments)
+  foreach ($a in $line) { $psi.ArgumentList.Add($a) }
   $psi.UseShellExecute = $false
   $psi.RedirectStandardInput = $true
   $psi.RedirectStandardOutput = $true
@@ -232,7 +236,7 @@ Use-PvLab -NoCa -Name "RQ2 ($out; D249 W5): A create that fails after its values
   $results = [ordered]@{}
 
   $run = Invoke-RqCreate -Lab $lab -Extra $named -StandIn $standIn -Project 'rqnone'
-  $p = Get-RqLineProblems -Run $run -Line $line
+  $p = Get-RqLineProblems -Run $run -Line (Get-RqLine 4 '8 GiB' -Project 'rqnone')
   foreach ($x in (Get-ConformanceUnknownProjectProblems -Run $run -Project 'rqnone')) { $p.Add($x) }
   $results['for a project agentspace does not know writes the line, then the unknown_project document as stderr''s last line (plant rq2-line-after-checks)'] = $p
 

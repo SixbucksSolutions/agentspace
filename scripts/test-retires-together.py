@@ -32,10 +32,13 @@ import fcntl, json, os, pathlib, sys, time
 H = pathlib.Path(os.environ["USERPROFILE"]) / ".agentspace"
 a = sys.argv[1:]
 broken = os.environ.get("STAND_IN_BREAKS", "")
+modern = os.environ.get("NAMED_HOSTS") == "yes"
 """
 LEASES = r"""
 def opt(n): return a[a.index(n) + 1]
-if "--help" in a: print("--project <p>\n  --for <x>\n  --label <y>"); sys.exit()
+if "--help" in a:
+    print("--project <p>\n  --for <x>\n  --label <y>" + ("\n  --host <name>" if modern else ""))
+    sys.exit()
 with open(H / "stand-in.lock", "a") as l:
     fcntl.flock(l, fcntl.LOCK_EX)
     f, r, out = H / "stand-in.json", H / "hosts.json", {}
@@ -43,11 +46,16 @@ with open(H / "stand-in.lock", "a") as l:
     if a[:2] == ["lease", "create"]:
         p = opt("--project")
         if broken == "create " + p: print("no", file=sys.stderr); sys.exit(1)
-        d[p] = out = {"id": "L" + p, "state": "ready"}
+        assert p.startswith("v0641-s05-") and modern == ("--host" in a)
+        host = p[1:] + "-tests"
+        if modern: assert opt("--host") == host
+        key = f"{p}.linux-arm64.{host}" if modern else p
+        fields = {"project": p, "platform": "linux/arm64"} | ({"host":host} if modern else {})
+        d[p] = out = {"id": "L" + p, "state": "ready", **fields}
         j = json.loads(r.read_text()) if r.exists() else {"hosts": []}
-        j["hosts"].append({"project": p, "instance_id": "i-0123456789abcdef0"})
+        j["hosts"].append({**fields, "instance_id": "i-0123456789abcdef0"})
         r.write_text(json.dumps(j))
-        with open(H / "known_hosts", "ab") as k: k.write(f"agentspace-host.{p} ssh-ed25519 AAAA\r\n".encode())
+        with open(H / "known_hosts", "ab") as k: k.write(f"agentspace-host.{key} ssh-ed25519 AAAA\r\n".encode())
         (H / f"state-{p}").write_text("running")
     elif a[:2] == ["lease", "list"]: out = {"leases": [d[opt("--project")]] if opt("--project") in d else []}
     elif a[:2] == ["lease", "release"]:
@@ -60,7 +68,14 @@ print(json.dumps(out))
 OPERATOR = r"""
 def say(t): print(t, file=sys.stderr)
 if a[0] in ("ca", "status"): sys.exit()
-p = a[a.index("-Host") + 1]
+p, _, host = a[a.index("-Host") + 1].partition(".")
+key = p
+if modern:
+    assert host == p[1:] + "-tests"
+    key = f"{p}.linux-arm64.{host}"
+    assert a[a.index("-Platform") + 1] == "linux/arm64"
+    if a[0] == "retire": assert a[a.index("-Confirm") + 1] == key
+    if "-Remove" in a: assert a[a.index("-Confirm") + 1] == key + ":s05-scratch-disk"
 live = json.loads((H / "stand-in.json").read_text()).get(p, {}).get("state") == "ready"
 if a[0] == "up": (H / f"state-{p}").write_text("running")
 elif a[0] == "disk" and "-Remove" in a:
@@ -77,7 +92,7 @@ elif a[0] == "retire":
         j = json.loads(r.read_text())
         j["hosts"] = [h for h in j["hosts"] if h["project"] != p]
         r.write_text(json.dumps(j))
-        text = k.read_bytes().replace(f"agentspace-host.{p} ".encode(), f"#gentspace-host.{p} ".encode())
+        text = k.read_bytes().replace(f"agentspace-host.{key} ".encode(), f"#gentspace-host.{key} ".encode())
         k.write_bytes(text.replace(b"AAAA", b"AAAB", 1) if broken == "a byte" else text)
     say(f"Retired '{p}'.")
 """
@@ -107,7 +122,7 @@ class Retires(unittest.TestCase):
             path.write_text(text)
             path.chmod(0o755)
 
-    def start(self, *args: str, breaks: str = "") -> tuple[int, str]:
+    def start(self, *args: str, breaks: str = "", modern: bool = False) -> tuple[int, str]:
         env = {
             "PATH": os.environ["PATH"],
             "HOME": str(self.home),
@@ -116,6 +131,7 @@ class Retires(unittest.TestCase):
             "RETIRES_KEYGEN": "/usr/bin/ssh-keygen",
             "NEW_HOSTS_PAUSE": "0.01",
             "STAND_IN_BREAKS": breaks,
+            "NAMED_HOSTS": "yes" if modern else "no",
         }
         command = [sys.executable, "-I", str(PROGRAM), "--work", str(self.work), *args]
         done = subprocess.run(command, env=env, capture_output=True, text=True, timeout=100, check=False)
@@ -128,6 +144,11 @@ class Retires(unittest.TestCase):
     def the_laptops_own_is_there(self) -> None:
         for kept in (".aws/config", "go/kept"):
             self.assertEqual((self.home / kept).read_text(), "The laptop's own")
+
+    def test_named_hosts_retire_by_their_exact_disk_and_host_keys(self) -> None:
+        code, said = self.start("run", "--commit", COMMIT, modern=True)
+        self.assertEqual((code, said.count("FAIL")), (0, 0), said)
+        self.assertEqual(said.count(": exit 0 after"), 8)
 
     def test_a_whole_run_holds_and_leaves_no_host_and_no_link(self) -> None:
         code, said = self.start("run", "--commit", COMMIT)
