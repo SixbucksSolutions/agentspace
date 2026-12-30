@@ -12544,6 +12544,10 @@ RFC 2119 keywords; the capitals are load-bearing. The architect's, 2026-12-30, f
 
   **So "all zero is not new" (D209 X10) is the rule for an EBS volume alone.** On the machine's own disk all zero is what new looks like. Only those 8 KiB of it were read.
 
+**Rulings during T02, 2026-12-30:**
+- **R4 (S04), the run gives the host's command 10 minutes, the connection included,** and leases that ask for no fast scratch disk are placed before it. **A quick start that finds the command missing, or that is answered with exit 2, takes `full_run_at` and the fingerprint off the host's record,** so that the next run is a full one, though the fingerprint matched. It changes D162 Q2 and Q4 for this alone. It does so once: when the last run's note names `fast-scratch` already, or a full run ends with the command still missing, the record stays and the lease's line says why. So no host that other leases use gets a full run every 5 minutes.
+- **R5 (S02, S04), an EBS disk that is already named `fast-scratch` stays one,** for its own commands and for a lease of before v1.22, which holds its GiB. The machine's own disk is the name with 0 GiB. On a host with both, the machine's is refused, in words that say so. **There is none:** the keeper read every volume in the three regions with any, 110 in all.
+
 ## D258: v1.22's layout: the answer and the mend first, then five stories at once
 
 RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's words of 2026-12-30: "Lay v1.22 out by yourself, stories, turns, staffing and hosts, and push it. Do not ask me whether to. Build nothing and start no machines." D257 is the design.

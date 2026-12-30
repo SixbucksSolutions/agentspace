@@ -137,7 +137,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D153] F1 **Changed by [D156], [D187], [D206], [D217].** `ready` means the host takes SSH now; a project's first live lease on a platform is `pending` and starts a run. **Before you** answer a lease `ready` or start a run.
 - [D156] T4 **Changed by [D160], [D162], [D244].** That start is the ordinary `provision -Host` run, never `up`; it starts the host, sets it up in full unless a quick start will do, and places. **Before you** change what a first lease starts.
 - [D160] Q30 **Changed by [D162], [D171], [D206], [D217], [D244].** A quick start only while the host's fingerprint matches and its full run is under 7 days old. **Before you** add something a full run sends, or skip a step.
-- [D162] Q1, Q3, Q4, Q6, R1, R3 **Changed by [D171], [D206], [D217], [D244].** A ready host with the same fingerprint, under 7 days, gets a quick start. **Before you** change what a run sends.
+- [D162] Q1, Q3, Q4, Q6, R1, R3 **Changed by [D171], [D206], [D217], [D244], [D257].** A ready host with the same fingerprint, under 7 days, gets a quick start. **Before you** change what a run sends.
 - [D171] G7, G8 **Changed by [D172].** A nested `up` skips the wait for the instance just found ready; an untracked path Go never builds keeps a run quick. **Before you** edit the run.
 - [D172] K10, K13 **Holds.** Localswim changes are read by `git status --porcelain -z`; `AGENTSPACE_READY_INSTANCE` names the ready instance. **Before you** change either read.
 - [D183] R6, R7 **Changed by [D225], [D252].** A region switch moves no host: a project keeps one host a platform where it was made until it is retired. **Before you** move a host.
@@ -418,7 +418,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D147] E8 **Holds.** `find_first_name` makes its name absolute before the long form, as the rename and fallback do. **Before you** add a Windows call that takes a path.
 - [D153] L4 **Holds.** A change under `box/` means every program that embeds it is rebuilt and installed. **Before you** install a change to a host's files.
 - [D161] P1, P2 **Changed by [D171].** The operator, the ProxyCommand and each child of `agentspace-run` turn Windows power throttling off. **Before you** start a child.
-- [D162] Q2, Q5, Q8 **Changed by [D217], [D244].** `hosts.json` holds `full_run_at` and a five-string `fingerprint`; only runs, deploy, retire write. **Before you** write it.
+- [D162] Q2, Q5, Q8 **Changed by [D217], [D244], [D257].** `hosts.json` holds `full_run_at` and a five-string `fingerprint`; only runs, deploy, retire write. **Before you** write it.
 - [D171] G3, G10 **Changed by [D172], [D239].** Every `start-instances` is logged in `start.log`; `release.log` says when the last walk looked. **Before you** edit logs.
 - [D172] K11, K12 **Changed by [D239].** Forms of `start.log`'s line and of `release.log`'s ` last-look=` field, with their readers. **Before you** change either line.
 - [D175] K14 **Holds.** `release.log` has two writers, each line one append; a line that cannot be written is ignored. **Before you** write `release.log`.
