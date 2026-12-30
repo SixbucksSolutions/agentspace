@@ -1,0 +1,22 @@
+diff --git a/crates/agentspace-keeper/src/waiting.rs b/crates/agentspace-keeper/src/waiting.rs
+index 7cbd87d..b39a7fd 100644
+--- a/crates/agentspace-keeper/src/waiting.rs
++++ b/crates/agentspace-keeper/src/waiting.rs
+@@ -348,7 +348,7 @@ impl Look {
+                 .find(|r| r.name == host.name)
+                 .map(|r| r.state)
+             {
+-                Some(Reported::Running) => {
++                Some(Reported::Running | Reported::Stopped) => {
+                     let since = self.boardless.get(&host.name).copied();
+                     if since.is_some_and(|s| answered.saturating_sub(s) >= ATTENTION_AFTER) {
+                         let thing = Thing {
+@@ -362,7 +362,7 @@ impl Look {
+                 }
+                 // A call for this host failed, so the report says nothing of it.
+                 Some(Reported::Missing) => {}
+-                Some(Reported::Stopped | Reported::Other) | None => {
++                Some(Reported::Other) | None => {
+                     self.said
+                         .over(dir, at.clock, Word::NoBoard, &host.name, NOT_RUNNING);
+                     let _ = self.boardless.insert(host.name.clone(), answered);

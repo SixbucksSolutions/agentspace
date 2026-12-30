@@ -52,6 +52,8 @@ in [decisions.md](decisions.md), cited as `D<n>`.
 - [Watching](#watching) (card #0068)
 - [The idle backstop](#the-idle-backstop) (#0297, D130; from #0432, D153 F10, F11, F13, D156 T10, T11)
 - [The sign-in's end](#the-sign-ins-end) (#0605, D215 E1 to E3, D216 P7)
+- [Waiting leases](#waiting-leases) (#0680, D252 A1, A2)
+- [The attention log](#the-attention-log) (#0680, D252 A19)
 - [Locks](#locks)
 - [Log lines](#log-lines)
 - [The installed task](#the-installed-task)
@@ -119,6 +121,10 @@ in [decisions.md](decisions.md), cited as `D<n>`.
     keeper starts the AWS CLI itself and reads its answers, at most once a day, on a thread of its
     own and never in a one-pass run ([The sign-in's end](#the-sign-ins-end)). The AWS CLI makes the
     one AWS call of it, and the keeper opens no connection of its own.
+  - **And the looks at the waiting leases and the boards, from #0680 (D252 A1, A19).** For them, and
+    for nothing else, a keeper starts `lease get <id>` for each `pending` lease once a minute, and
+    `status -All` at most once every 5 minutes, on a thread of their own and never in a one-pass run
+    ([Waiting leases](#waiting-leases)).
 - **A host's platform is a parameter of the contract (D4).** Nothing here depends on the host's OS,
   with one exception, marked "v0.06's box" where it appears: the default release grace is derived
   from the sshd keepalive settings measured there, which every host gets from `sync`
@@ -199,14 +205,16 @@ share modes and access rules. This table says only what the keeper does with it.
 | `guard.lock`, the guard's lock | Beside `hosts.json`, so in `%USERPROFILE%\.agentspace` and never moved by `AGENTSPACE_STATE_DIR` ([state.md, The guard's lock](state.md#the-guards-lock)). A keeper tries it, and closes it at once if it got it, only to learn whether a guard runs, before each attempt of the guard's start. It never holds it beyond that try, its try never creates it or its folder, and it never writes or removes it ([guard.lock: tried, never held](#guardlock-tried-never-held)). A one-pass run never opens it. |
 | `guard.log`, the guard's log | Never opened, read, written or removed by the keeper. The guard writes it ([state.md, The guard's log](state.md#the-guards-log); [operator.md, guard](operator.md#guard)). |
 | `idle.log`, the idle backstop's log | In the state folder. A keeper appends the check's lines to it, and from #0605 the lines of the sign-in's read, and never reads, rotates or removes it; a one-pass run never opens it ([Its log](#its-log); [The sign-in's end](#the-sign-ins-end); [state.md, The keeper's logs](state.md#the-keepers-logs)). |
+| `attention.log`, the log of what needs a look | In the state folder, from #0680. A keeper appends one line when a thing begins and one when it is over. **A keeper reads it back**, whole, once for its looks at the waiting leases and once for its check, so that a new keeper says nothing twice. It never rotates or removes it; a one-pass run never opens it ([The attention log](#the-attention-log); [state.md, The keeper's logs](state.md#the-keepers-logs)). |
 | `sign-in-read.json`, the record of the sign-in's read | In the state folder, from #0605. A keeper reads it while its process holds no time of a last read, and replaces it at the end of each read; a one-pass run never opens it ([The sign-in's end](#the-sign-ins-end); [state.md, The record of the sign-in's read](state.md#the-record-of-the-sign-ins-read)). |
 | `milestones\`, the milestones copies | A folder in the state folder. From #0432 a keeper never reads, lists, writes, creates or removes it or a file in it (D156 T10, S6); until then its check read every `.json` file in it ([Terry's input](#terrys-input); [state.md, The milestones copies](state.md#the-milestones-copies)). |
 | Claude Code's transcripts, `<home>\.claude\projects\` | From #0432 never read, listed, written, created or removed by a keeper (D156 T10, S6); until then its check read them ([Terry's input](#terrys-input); [state.md, Files agentspace reads and never writes](state.md#files-agentspace-reads-and-never-writes)). `<home>` is the keeper's `USERPROFILE`. A running host's transcripts are read through ssh ([A running host's read](#a-running-hosts-read)). |
 
 **The keeper keeps no file for the idle backstop's state either.** Whether a check is under way, and
 the time the last one ended, live in the keeper's process alone ([When it runs](#when-it-runs)); `idle.log` is written for
-people and is never read back. **The one record kept is that of the sign-in's read**,
-`sign-in-read.json`, which holds the time of the last read and nothing else.
+people and is never read back. **Two things are kept.** One is the record of the sign-in's read,
+`sign-in-read.json`, which holds the time of the last read and nothing else. The other is what
+`attention.log` says has begun and is not over ([The attention log](#the-attention-log)).
 
 **The keeper keeps no file for the guard's start.** The time of its last attempt lives in the
 keeper's process alone ([When the keeper starts it](#when-the-keeper-starts-it)), and the guard
@@ -464,6 +472,13 @@ keeps one holder running on that host through a ready lease's alias
 - **A keeper says a week ahead when the AWS sign-in ends (D215 E1 to E3)**: it reads that end at
   most once a day, beside the passes, and writes its line to `idle.log`
   ([The sign-in's end](#the-sign-ins-end)). A one-pass run does not.
+- **A keeper tries each waiting lease again (D252 A1)**: once a minute it asks `lease get` for each
+  `pending` lease, beside the passes, and that call starts a try at the lease's host when one is due
+  ([Waiting leases](#waiting-leases)). A one-pass run does not.
+- **A keeper says what needs a look (D252 A19)**: a lease that has waited for 15 minutes, a host that
+  could not be read for as long, and a host that runs with no board connection for as long, each with
+  one line in `attention.log` when it begins and one when it is over
+  ([The attention log](#the-attention-log)). A one-pass run does not.
 - **It MUST NOT stop a process it did not start.** A recorded PID is trusted only when the
   process's start time and command line match the record ([Trusting the record](#trusting-the-record)).
 - **The holder MUST outlive whatever started it**: the pass, the keeper, an agent's tool call and
@@ -634,7 +649,8 @@ pass ran and logged what happened; the next pass tries again.
   program the check runs is ever the keeper's ([What a check changes](#what-a-check-changes)). A
   check the keeper's end cuts short changes none either ([The keeper's end](#the-keepers-end)).
 - **The read of the sign-in's end never changes an exit code** either, whether it fails, writes a
-  line or is cut short ([The sign-in's end](#the-sign-ins-end)).
+  line or is cut short ([The sign-in's end](#the-sign-ins-end)). Nor does a look at the waiting
+  leases ([Waiting leases](#waiting-leases)).
 - **An error before the first pass, such as a state folder that cannot be created, ends any run
   with exit 1 and nothing logged**, since there may be nowhere to log. The prototype then prints its
   runtime's error record on stderr; the rewrite SHOULD print one line starting with its own name
@@ -659,7 +675,8 @@ pass ran and logged what happened; the next pass tries again.
   ([Log lines](#log-lines)). Usage errors go to stderr only. Nothing else is written to either.
   **The idle backstop's lines, and the sign-in read's, go to `idle.log` alone**, never to stdout or
   to `board-holder.log` ([Its log](#its-log)), so a check that reads a keeper's stdout or
-  `board-holder.log` line for line sees no line of either.
+  `board-holder.log` line for line sees no line of either. The lines of `attention.log` go there
+  alone too ([The attention log](#the-attention-log)).
   Under the installed task, the keeper's stdout and stderr reach no one, so `board-holder.log` is
   the only record of what it did ([The task's launcher](#the-tasks-launcher)).
 - **The keeper reads no stdin.**
@@ -1824,7 +1841,8 @@ field of [Log lines](#log-lines) and, from v0.08, the guard's start and its line
 and, from #0297, the idle backstop's check (step 2; [The idle backstop](#the-idle-backstop)), which
 writes to `idle.log` alone and changes no look, pass or line of `board-holder.log`, and, from
 #0605, the read of the sign-in's end (step 2; [The sign-in's end](#the-sign-ins-end)), which writes
-to `idle.log` alone too.
+to `idle.log` alone too, and, from #0680, the looks at the waiting leases (step 2;
+[Waiting leases](#waiting-leases)), which write to `attention.log` and `idle.log` alone.
 
 1. **The look**, before the pass, at each host on which the keeper tracks a holder
    and then the others in the order their turns took in the keeper's last pass, which is
@@ -1866,6 +1884,11 @@ to `idle.log` alone too.
    iteration, just before the pass, and it starts a read only when one is due, at most once a day.
    The keeper goes on at once. It changes no host's state, no hold-off and no exit code
    ([The sign-in's end](#the-sign-ins-end)).
+   **Then the looks at the waiting leases** (#0680; D252 A1, A19): once in every iteration, just before
+   the pass, the keeper gives them the holders it tracks now, each with the time from which it is
+   tracked. The first time, it starts them too, on a thread of their own, which then looks once a
+   minute whatever the loop does. The keeper goes on at once. They change no host's state, no hold-off
+   and no exit code ([Waiting leases](#waiting-leases)).
 3. **The pass**, with the pass time taken now ([A pass](#a-pass)). It counts toward `-MaxPasses`
    whether or not it ran to the end. A host whose hold-off is still running gets its turn, but no
    holder is started on it ([The order of a pass](#the-order-of-a-pass)).
@@ -1895,8 +1918,8 @@ it has worked out its hosts** (`skipped`, or failed before or in step 7 of
 A pass that logged `skipped`, or failed before any host's turn, changes no host's state; a pass
 that worked out its hosts still resets K2's count, as the paragraph above says.
 
-5. **If `-MaxPasses` passes have run, end the read of the sign-in's end and then the check under
-   way, if any, then exit 0** ([The keeper's end](#the-keepers-end)).
+5. **If `-MaxPasses` passes have run, end the read of the sign-in's end, then the looks at the waiting
+   leases, then the check under way, if any, then exit 0** ([The keeper's end](#the-keepers-end)).
 6. **The hold-offs the pass set**, each counted from the end of the pass, one per host whose turn
    calls for one, logged in the order of the turns:
 
@@ -1962,7 +1985,9 @@ the loop when the error is in the check's start. **Every iteration MUST wait at 
 path, the error paths included**, so no failure can make a tight loop (D14). A wait whose line
 cannot be logged still waits its full time. An error that escapes the read of the sign-in's end is
 written to `idle.log` as `idle failed step=sign-in`, and counts as the day's read
-([The sign-in's end](#the-sign-ins-end)).
+([The sign-in's end](#the-sign-ins-end)). One that escapes a look at the waiting leases is written there
+as `idle failed step=waiting`, and the next look comes when it would have
+([Waiting leases](#waiting-leases)).
 
 **The keeper's state lives only in its process.** Each host's count of fast failures, tracked
 holder, proof and hold-off start empty in a new keeper, and so does the time of its last attempt
@@ -1972,14 +1997,20 @@ backstop's checks, the one under way and the end of the last, so a new keeper's 
 starts a check ([When it runs](#when-it-runs)). What a new keeper inherits is the
 records, and its first pass adopts the holder each host's record names, if it is trusted. It
 inherits the time of the last read of the sign-in's end as well, from `sign-in-read.json`, so it
-does not read again within the day ([The sign-in's end](#the-sign-ins-end)).
+does not read again within the day ([The sign-in's end](#the-sign-ins-end)). And it inherits what
+`attention.log` says has begun and is not over, but none of the counts behind it, so a new keeper
+counts its 15 minutes for a host from its own first check or look
+([The attention log](#the-attention-log)).
 
 ### The keeper's end
 
-**A keeper that has run `-MaxPasses` passes ends the read of the sign-in's end, and then its idle
-backstop's check, before it exits** (#0470, D171 G5, D172 K8; #0605). **A read under way** is ended
-at once with its program's tree, starts no further program, and writes no line and no record. With
-no check under way it then exits at once. With one under way:
+**A keeper that has run `-MaxPasses` passes ends the read of the sign-in's end, then its looks at the
+waiting leases, and then its idle backstop's check, before it exits** (#0470, D171 G5, D172 K8; #0605;
+#0680). **A read under way** is ended at once with its program's tree, starts no further program, and
+writes no line and no record. **A look under way ends the same way**: its `lease get` or `status -All`
+is ended at once with its tree, no other is started, and nothing is written for it. A thread that waits
+for its next look is woken at once. With no check under way the keeper then exits at once. With one
+under way:
 - **No further program is started**, of any of the check's four kinds
   ([Its programs](#its-programs)).
 - **A `status -All`, a `status -Host` or an ssh read under way is ended at once**, with its whole
@@ -2240,6 +2271,8 @@ pass also logs a line for every other host it acts on.
 | A guard is still running when the start falls due | No line; the start comes at the next point at which no guard holds `guard.lock` |
 | The guard's program is missing, or `guard.lock` cannot be opened | `failed lease=- alias=- pid=- reason=The guard could not be started: ...` about every 300 seconds, and every host's lines as before |
 | From #0432, a host none of whose proof is under an hour old while a lease on it is live, a resident lease included | No line in `board-holder.log` for it. In `idle.log`, one `alive acted` line for the host at the first check that finds it stale; the release ends its holder, and `board-holder.log` shows the grace after it as for any release ([The idle backstop](#the-idle-backstop)) |
+| From #0680, a `pending` lease that nobody has touched for an hour | No line in `board-holder.log` for it. In `idle.log`, one `alive acted` line for its host at the next check, whatever the host is or does ([A check](#a-check), step 2) |
+| From #0680, a lease that has waited for 15 minutes, or a host that could not be read, or that runs with no board connection, for as long | No line in `board-holder.log` for it. In `attention.log`, one `begun` line, and one `over` line when it ends ([The attention log](#the-attention-log)) |
 | From #0605, the AWS sign-in ends within 8 days, or has ended | No line in `board-holder.log`. In `idle.log`, one `sign-in ends` or `sign-in ended` line a day ([The sign-in's end](#the-sign-ins-end)) |
 
 **Passes are spaced by the wait plus the pass's own time**, so a keeper notices a holder's end up
@@ -2268,6 +2301,10 @@ writer's pins of D130 that still hold, as "D130, pin Pn".
   host no live lease explains, within 25 minutes of its last lease's end (D56). **A resident lease is a
   lease like any other** (D153 F10): it is released when its host is stale, and kept when its host
   is alive.
+- **A `pending` lease is judged by its own hour as well** (D252 A2, #0680): one that nobody has touched
+  for an hour is released whatever its host is or does, and whether or not a session is at work there.
+  Until #0680 a host's proof kept its `pending` leases too, and one whose host was not in
+  `status -All`'s report was never released.
 - **It MUST NOT act on a guess** (D122, kept by D156 T10, S4). A host whose proof cannot be read is
   left with one `idle failed` line, and the other hosts are still checked; a lease state file that
   cannot be read, or a `status -All` that gives no report to judge, leaves everything it would have
@@ -2278,7 +2315,8 @@ writer's pins of D130 that still hold, as "D130, pin Pn".
   `windows/amd64`. Until #0554 a running host off `linux/arm64` was always left, so its leases lasted
   until something else ended them.
 - **It pushes nothing to Terry** (D130, R2 on pin P3). Its lines go to `idle.log`, and the keeper
-  session's follower relays them to him (handoff-v1.0-keeper.md, AGENTS.md).
+  session's follower relays them to him (handoff-v1.0-keeper.md, AGENTS.md). A host that it could not
+  read for 15 minutes is said in `attention.log` as well ([The attention log](#the-attention-log)).
 - **Nothing here changes a pass, a holder, the guard's start, a lock, `board-holder.log` or an exit
   code** ([What a check changes](#what-a-check-changes)). A one-pass run never runs a check.
 
@@ -2329,7 +2367,9 @@ whole second:
 **A host here is a host key's host** ([A host's key and name](#a-hosts-key-and-name)): the live
 leases whose project and platform name it, whatever the registry says of it. **The live leases**
 are every record stored `ready` whose `expires_at` is strictly after `now`, and every record stored
-`pending`, of any project, resident or not.
+`pending`, of any project, resident or not. A `pending` lease that nobody has touched for an hour is
+released before the hosts are judged, and is not one of its host's live leases there
+([A check](#a-check), step 2).
 
 ### A running host's read
 
@@ -2487,13 +2527,15 @@ check's one-pass run beside the keeper never starts a program for it.
   P0): at most each bound, plus the kill of a tree that reaches it (up to 15 seconds): 120 seconds
   for `status -All`, 150 for each running host read and 120 for each release
   ([Its programs](#its-programs)). Passes go on meanwhile, at their own times. **The records come
-  first** (D156 T10, S2), so a check in which every host's recorded proof is fresh starts no program
-  at all.
+  first** (D156 T10, S2), so a check in which every host's recorded proof is fresh, and no `pending`
+  lease has gone an hour without a touch, starts no program at all.
 - **`-MaxPasses` counts passes alone**, never checks, and the keeper's end ends a check under way
   ([The keeper's end](#the-keepers-end)).
 - **Whether a check is under way, and the end of the last one, live in the keeper's process alone**
-  (pin P8), as the time of the guard's last attempt does. A new keeper starts with none, and a check keeps nothing from one
-  check to the next.
+  (pin P8), as the time of the guard's last attempt does. A new keeper starts with none. **From one check
+  to the next a keeper keeps one thing** (#0680): for each host that the last check could not read, when
+  the first check of that unbroken run of checks ended
+  ([A host that could not be read](#a-host-that-could-not-be-read)).
 
 ### A check
 
@@ -2506,10 +2548,25 @@ second when step 1 begins**, and every host is judged against it, as a pass uses
    ([Which leases are ready](#which-leases-are-ready)). A missing file is no leases. One that
    cannot be read or is not valid: one `idle failed step=leases` line, and the check ends with
    nothing done.
-2. **Work out the live leases by host** ([A host's proof of life](#a-hosts-proof-of-life)): the
-   hosts in the file's order of their first live lease, each with its live leases in the file's
-   order and its recorded proof. **With no live lease, the check ends here, with no line and no
-   program started.**
+2. **Release each `pending` lease that nobody has touched for an hour** (D252 A2, #0680): one whose own
+   recorded proof, its `touched_at` or its `created_at` where it has none, is an hour old or more at
+   `now`, whatever its host is or does. One a second younger is kept.
+   - **They go host by host**, in the file's order of each host's first such lease, and within a host in
+     the file's order, each by `"<cli>" lease release <id>`. An exit of 0 or 3 counts as released, as
+     in step 8.
+   - **The lease state file is read again just before each release**, and a lease that is no longer
+     `pending`, or was touched, is left. A file that cannot be read or is not valid at that point: one
+     `idle failed step=leases` line, and the check ends there.
+   - **A release that fails is one `idle failed step=release host=<host name>` line**, and that host's
+     later ones are not tried in this check. The rest of the check goes on.
+   - **What was released on a host has one `alive acted` line**, `last=` the newest recorded proof of
+     those leases, and `released=` and `of=` both their number, whether or not a later one failed.
+
+   **Then work out the live leases by host** ([A host's proof of life](#a-hosts-proof-of-life)) of what
+   is left: the hosts in the file's order of their first live lease, each with its live leases in the
+   file's order and its recorded proof. A lease that this step was to release is none of them, one whose
+   release failed included. A younger `pending` lease is, and is proof for its host as before. **With no
+   live lease, the check ends here, with no further program started.**
 3. **Keep every host whose recorded proof is under an hour old**, with no program started and no
    line (D156 T10, S2). **With every host kept, the check ends here.** The others are the stale
    hosts.
@@ -2578,8 +2635,9 @@ and the check counts as one for the next due time.
 
 ### What a check changes
 
-**Only what its steps say: its lines in `idle.log` and the leases it releases through the lease
-CLI** (D156 T10, S6). It stops no host and runs no `down`. The lease CLI's last release of a host
+**Only what its steps say: its lines in `idle.log`, the leases it releases through the lease CLI
+(D156 T10, S6), and from #0680 its lines in `attention.log`
+([A host that could not be read](#a-host-that-could-not-be-read)).** It stops no host and runs no `down`. The lease CLI's last release of a host
 stops it by D153 F3, from E1.05-T02-S01's install (#0430, 2026-12-12), and the guard still stops a
 host no live lease explains, within 25 minutes of its last lease's end (D56).
 - **No host's state in the keeper changes for it**: no tracked holder, proof, count of fast
@@ -2605,6 +2663,15 @@ P2 and P7; D156 T10, T11; D171 G5):
 | 2 | `"<op>" status -Host <project> -Quiet`, with `-Platform <os/arch>` before `-Quiet` for a host off `linux/arm64` | Its exit only | 60 seconds |
 | 3 | `"<ssh>" -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30 -o SetEnv=AGENTSPACE_NO_PROOF=1 agentspace-host.<host name> "<remote>"`, the remote by the host's platform ([A running host's read](#a-running-hosts-read)) | Its stdout and exit; stderr discarded | 90 seconds |
 | 4 | `"<cli>" lease release <id>` | Its exit only; stdout, the lease's document, is discarded and never logged | 120 seconds |
+
+**A look at the waiting leases starts two kinds, from #0680** (D252 A1, A19;
+[Waiting leases](#waiting-leases)), one at a time on its own thread, so beside a check's. Every rule
+below holds for them too:
+
+| Command | What the keeper reads | Bound |
+|---|---|---|
+| `"<cli>" lease get <id>` | Its exit, and the last warning line of its stderr; stdout, the lease's document, is discarded and never logged | 60 seconds |
+| `"<op>" status -All` | As row 1 | 120 seconds |
 
 - **The bounds of rows 1 to 3 are pinned** (pin P2). **Row 4's is R4 of v1.0-T03's.**
 - **`<op>` is the program `AGENTSPACE_IDLE_OPERATOR_CMD` names, when it is set and not empty in
@@ -2647,8 +2714,8 @@ P2 and P7; D156 T10, T11; D171 G5):
   the state is not inherited, so a program of a keeper that no foreground app owns would otherwise
   start throttled. Measured on the laptop, the three reads took about 5 times as long under such a
   keeper as by hand, and a program that turns it off only for itself still took twice as long.
-- **Killed with its tree**: at its bound, or at the keeper's end for rows 1 to 3 ([The keeper's
-  end](#the-keepers-end)), the job is ended, and with it the program and every
+- **Killed with its tree**: at its bound, or at the keeper's end for rows 1 to 3 and for both of a
+  look's ([The keeper's end](#the-keepers-end)), the job is ended, and with it the program and every
   process it started, such as the AWS CLI or the ProxyCommand (pin P2), a process whose parent has
   already ended included; the step fails as one that passed its bound. **A program that ended
   within its bound while a descendant still holds its stdout or stderr open past the bound is past
@@ -2674,12 +2741,13 @@ P2 and P7; D156 T10, T11; D171 G5):
 ### Its log
 
 **`idle.log`, in the state folder, holds the check's lines** (D130; R2 on pin P3), and from #0605
-the lines of the sign-in's read, in the same bytes ([The sign-in's end](#the-sign-ins-end)). Its bytes,
+the lines of the sign-in's read, in the same bytes ([The sign-in's end](#the-sign-ins-end)), and from
+#0680 the `step=waiting` lines of the looks at the waiting leases ([Waiting leases](#waiting-leases)). Its bytes,
 sharing, writer and readers are [state.md, The keeper's logs](state.md#the-keepers-logs)'s:
 UTF-8 with no byte order mark, each line ending in one LF, appended whole, as `guard.log`'s are.
 The file is opened for each line, an open that fails is tried up to 5 times 50 milliseconds
 apart, and a line that still cannot be written is dropped. It is created with its first line.
-**Its lines go nowhere else**: not to stdout, `board-holder.log` or `guard.log`.
+**Its lines go nowhere else**: not to stdout, `board-holder.log`, `guard.log` or `attention.log`.
 
 **The check's two lines, pinned byte for byte** (D156 T10, S7):
 
@@ -2693,15 +2761,18 @@ apart, and a line that still cannot be written is dropped. It is created with it
 - **`project=` and `platform=`** are the host's key: the project and the platform its live leases
   name ([A host's key and name](#a-hosts-key-and-name)).
 - **`last=`** is the host's proof, the newest of its three times as the check found them
-  ([A host's proof of life](#a-hosts-proof-of-life)), an hour old or more.
+  ([A host's proof of life](#a-hosts-proof-of-life)), an hour old or more. In the line of step 2's
+  `pending` leases it is the newest of their own recorded proofs ([A check](#a-check)).
 - **`released=<n> of=<m>`**: `<m>` is the number of the host's leases still live at step 7's
   second read ([A check](#a-check)), and `<n>` the number
   released (exit 0 or 3). An `alive acted` line is written only when every one was, so they are
-  equal.
+  equal. In step 2's line both are the number released. A host MAY have both lines from one check,
+  step 2's first.
 - **No warning line is written** (D156 T10, S6); the `idle warning` and `idle acted` lines of the
   backstop before #0432 are not written by a keeper from #0432.
 - **`<step>`** is one of `leases`, `status`, `host`, `release` and `check`, in lowercase. The read
-  of the sign-in's end has a step of its own, `sign-in` ([The sign-in's end](#the-sign-ins-end)).
+  of the sign-in's end has a step of its own, `sign-in` ([The sign-in's end](#the-sign-ins-end)), and so
+  have the looks at the waiting leases, `waiting` ([Waiting leases](#waiting-leases)).
   **` host=<host name>`** is written for `step=host` and `step=release`.
 - **`<reason>`** runs to the end of the line, under the reason rules of a pass's line
   ([A pass's line](#a-passs-line)): each run of control characters written as one space, trimmed,
@@ -2733,6 +2804,8 @@ apart, and a line that still cannot be written is dropped. It is created with it
 | `host` | ssh's stdout holds another line that is not one time line | `The read gave a line that is not a time.` |
 | `check` | An error escaped the check, a panic included | `The check stopped on an error: <error>` (pin P8) |
 | `check` | Windows could not start the check's thread (#0470) | `The check could not be started: Windows error <n>.` |
+| `waiting` | An error escaped a look at the waiting leases, a panic included (#0680) | `The look at the waiting leases stopped on an error: <error>` |
+| `waiting` | Windows could not start the looks' thread (#0680). The next iteration tries again, and the line is written once until one starts | `The look at the waiting leases could not be started: Windows error <n>.` |
 
 `<command>` is `status -All`, `status -Host`, `ssh` or `lease release`, never a full command line,
 a host's name, an alias or a lease ID; `<s>` is the bound in seconds. The texts are this page's,
@@ -2800,9 +2873,9 @@ retired. How every case runs:
 
 | # | The case | It shows |
 |---|---|---|
-| A1 | Host `p` running; a ready, a released and a pending lease recorded long ago; a transcript time 2 hours ago and a proof file 90 minutes old | `status -All`, `status -Host p -Quiet` and ssh, then the ready and the pending lease released in the file's order, then `alive acted project=p platform=linux/arm64 last=<the proof file's time> released=2 of=2`; no `down`; no line holds a lease ID, an alias or a path |
-| A2 | As A1, but a transcript time 10 minutes ago | No line and no release |
-| A3 | As A1, but the proof file 10 minutes old and the transcript time 3 hours ago | No line and no release |
+| A1 | Host `p` running; a ready and a released lease recorded long ago, and a pending one an hour before them; a transcript time 2 hours ago and a proof file 90 minutes old | The pending lease released first, with `alive acted project=p platform=linux/arm64 last=<its own time> released=1 of=1` (#0680); then `status -All`, `status -Host p -Quiet` and ssh, then the ready lease released, with `last=<the proof file's time> released=1 of=1`; no `down`; no line holds a lease ID, an alias or a path |
+| A2 | As A1, but a transcript time 10 minutes ago | The pending lease goes, with its line. No other line, and the ready lease is not released |
+| A3 | As A1, but the proof file 10 minutes old and the transcript time 3 hours ago | As A2 |
 | A4 | A lease touched 10 minutes ago | No line and no stand-in started; the control, a touch 2 hours old, is released |
 | A5 | A resident and a plain lease on host `p`, stale | Both released, `released=2 of=2` (D153 F10) |
 | A6 | Hosts `alpha` and `beta` running, a stale lease each; ssh to `alpha` exits 255 | `idle failed step=host host=alpha reason=ssh exited 255.`, then `beta`'s lease released with its line; `alpha`'s left |
@@ -2848,7 +2921,8 @@ written while `status -All` runs, which no stand-in can do, since none writes `l
 check runs), the panic's catch, a release that fails as the keeper ends, a thread that cannot be
 started, and the throttling of the keeper and of each program it starts (D171 G6). The crate's tests
 T1 to T17 are E1.05-T01-S03's, and the `reread_` tests and the read's cmd quoting test are from its
-review.
+review. The `untouched_` tests, of step 2's releases, and the `unreadable_` tests, of
+[A host that could not be read](#a-host-that-could-not-be-read), are #0680's.
 
 **A14 runs only on Windows, as every case here does; on Linux the same chain is shown by two crate
 tests together**: the lease CLI's
@@ -3050,6 +3124,164 @@ record that cannot be written, a panic, a thread that cannot be started, a relat
 CLI at all (`crates/agentspace-keeper/src/sign_in_tests.rs`), and, in `watch_tests.rs`, where the
 loop asks and ends. **What no stand-in can show is live**: the real AWS CLI's answer and text, and
 the installed keeper's first line.
+
+## Waiting leases
+
+**From #0680 a keeper tries each lease that waits again, so that a `pending` lease is placed with
+nobody asking for it** (D252 A1). Until then only a `create` or a `get` started a try, and a lease that
+nobody polled waited for good.
+
+**A look comes once a minute**, on a thread of its own ([Watching](#watching), step 2), and never in a
+one-pass run. It begins 60 seconds after the last one began, or at once when that one took longer,
+measured on the clock every other duration of the keeper is measured on ([Times](#times)). The first
+begins at the keeper's first iteration. **No look holds a pass, a wait, the guard's start, the
+sign-in's read or the idle backstop's check, and none of them holds a look.**
+
+**One look, in this order:**
+1. **Read the lease state file** without a lock, as a pass reads it. One that cannot be read or is not
+   valid ends the look, with no line of its own: the idle backstop's check says it
+   ([Its log](#its-log)).
+2. **Run `"<cli>" lease get <id>` for each `pending` lease**, in the file's order, one at a time, with
+   those three arguments ([Its programs](#its-programs)). The call starts a try at the lease's host when
+   one is due, as any caller's does, whatever the cause of the last failure
+   ([lease-api.md, `agentspace lease get`](lease-api.md#agentspace-lease-get)). **The file is read again
+   just before each call, and a lease that is no longer `pending` MUST NOT be asked for.** A file that
+   cannot be read there ends the look.
+3. **Read the file again, and say the leases that have waited for 15 minutes**, and those that no longer
+   wait ([A lease that waits](#a-lease-that-waits)).
+4. **Look at the boards** ([A host with no board connection](#a-host-with-no-board-connection)).
+
+- **A look proves no life** (D252 A1). A `lease get` writes no `touched_at`, and a look writes no lease
+  and connects to no host. So a waiting lease is still released once nobody has touched it for an hour
+  ([A check](#a-check), step 2), and agentspace asks AWS for no host that nobody waits for any more.
+- **A look changes no host's state, hold-off, lock or exit code, and writes no line of
+  `board-holder.log`.**
+- **A program of a look is ended with its tree at its bound or at the keeper's end.** A provisioning run
+  that a `lease get` started is no part of that tree and runs on ([Its programs](#its-programs)).
+- **An error that escapes a look is one `idle failed step=waiting` line in `idle.log`**, and the next
+  look comes when it would have.
+
+### The waiting leases' conformance cases
+
+**Each behavior below is one that a stand-in can show, and MUST be a conformance case of the keeper, in
+`conformance/keeper/test-unmet-keeper-waiting.ps1`** (#0680). Its plants are
+[conformance/keeper/waiting-plants.md](../conformance/keeper/waiting-plants.md)'s.
+
+| # | The case | It shows |
+|---|---|---|
+| W1 | A pending lease made a minute ago | One `lease get <id>`, no other program and no `attention.log` |
+| W2 | The `lease get` hangs | At least 3 more passes run while it does |
+| W3 | A lease that has waited 20 minutes, its `lease get` with a warning line; then a second keeper over the same state folder, with a second such lease; then a third, with the first lease ready | One exact `waiting begun` line for each lease, never a second one, then one `waiting over` line |
+| W4 | Leases that have waited 10, 14 and 20 minutes | A line for the last alone |
+| W5 | A released, an unsatisfiable and a ready lease, then a pending one | The pending one alone is asked for |
+| W6 | Leases that have waited 55 and 65 minutes, and a `status -All` that fails | The older is released and the younger kept: the `alive acted` line, then `idle failed step=status` |
+| W7 | The keeper ends by `-MaxPasses` while the `lease get` hangs | Exit 0 well inside its bound, nothing of it left, and no line |
+| W8 | Two looks | Two calls for one lease come 55 seconds or more apart, and the lease is said once |
+
+**What the keeper crate's own tests show, and no case does**: `unreadable` and `no-board` whole, the
+edge of the 15 minutes, every reason, a lease that ends between two calls of one look, a line cut by a
+power loss, a log that cannot be read or written, a panic and a thread that cannot be started
+(`waiting_tests.rs`, `attention_tests.rs` and `idle_tests.rs` in `crates/agentspace-keeper/src`), and,
+in `watch_tests.rs`, what the loop tells the looks and that a call that hangs holds nothing of it.
+
+**Nothing of this section has been shown on a real host or with the real lease CLI**: the crate's tests
+and the cases run stand-ins.
+
+## The attention log
+
+**`attention.log`, in the state folder, says what needs a look: one line when a thing begins and one when
+it is over, never one at each check** (D252 A19, #0680). The keeper sends nobody a message: a person or a
+follower reads the file.
+
+**Its two lines, pinned byte for byte**, each ending in one LF:
+
+```
+<time> <word> begun lease=<id> project=<project> host=<host name> reason=<reason>
+<time> <word> over lease=<id> project=<project> host=<host name> reason=<reason>
+```
+
+| `<word>` | It begins when | Known by | Written by |
+|---|---|---|---|
+| `waiting` | A lease has been `pending` for 15 minutes | Its lease | A look ([Waiting leases](#waiting-leases)) |
+| `unreadable` | A host with a live lease could not be read for 15 minutes | Its host | The idle backstop's check ([A check](#a-check)) |
+| `no-board` | A host with a `ready` lease has run for 15 minutes with no board connection | Its host | A look |
+
+- **`<time>`** is the current UTC second when the line is written, in the form `YYYY-MM-DDTHH:MM:SSZ`.
+- **`<reason>`** runs to the end of the line, under the rules of [Its log](#its-log)'s.
+- **An `over` line repeats the lease, project and host of its `begun` line**, whatever has changed since.
+- **A thing that has begun and is not over is not said again**, whatever its reason is by then. Once it is
+  over it MAY begin again, with a new line.
+- **The lines hold a lease ID, unlike `idle.log`'s, and no path, alias or ID of AWS's.**
+
+**The log is its own memory.** A new keeper reads it once and goes on from what has begun there and is not
+over, so a restart says nothing twice and an `over` still comes. A line that is not of the form is passed
+over.
+- **While the log is there and cannot be read, nothing is said**, and the read is tried again at the next
+  check or look. A missing log is read as an empty one.
+- **A line that could not be written is not counted as said**, and is tried again at the next check or
+  look for as long as it holds. Each try is [Its log](#its-log)'s, up to 5 opens 50 milliseconds apart.
+- **A log whose last line has no LF**, as a power loss can leave it, gets one before the next line, in the
+  same write.
+
+**Its bytes, sharing, writer and readers are [state.md, The keeper's
+logs](state.md#the-keepers-logs)'s.**
+
+### A lease that waits
+
+**A lease still `pending` 900 seconds or more after its `created_at`, at a look, is `waiting`.** The line
+comes with that look, so up to about a minute after the 15, and later when the calls before it are slow.
+**Its reason is what its `lease get` of that look said**, the first of these that holds:
+
+| When | `<reason>` |
+|---|---|
+| Its stderr has a line that holds `: warning: ` | The text after that, of the last such line ([lease-api.md, Output](lease-api.md#output)) |
+| It exited 0 | `The lease gives no reason yet.` |
+| It exited otherwise | `lease get exited <n>.` |
+| It could not be found or started, or passed its bound | As [Its log](#its-log) gives it for a `release`, with `lease get` as the command |
+
+**It is over at the first look that finds the lease no longer `pending`**: `The lease is ready.`, or
+`The lease has ended.` for one that was released, is gone, or became `ready` and has expired since.
+
+### A host that could not be read
+
+**A host is `unreadable` when every check has left it unread for 900 seconds**, from the end of the first
+such check to the end of this one ([A check](#a-check)). With the default interval that is the fourth
+check in a row, or later. A check leaves a host unread when it writes an `idle failed step=host` line for
+it, or one of `step=status` while the host is stale by its records. A failed release does not count.
+- **The reason is that of the check's own `idle failed` line**, and the lease is the host's first live
+  one.
+- **A check that ended and did not leave the host unread starts its count again**, a check that kept the
+  host by a fresh record included. An `unreadable` that has begun is then over: `The host is no longer
+  unreadable.`, or `The host has no live lease any more.`
+- **A check that did not come to its end changes nothing here**: one that could not read the lease state
+  file, one that an error stopped, and one that the keeper's end cut short.
+
+### A host with no board connection
+
+**A host with a live `ready` lease has a board connection when the keeper tracks a holder on it, and has
+done so for more than 150 seconds.** A holder whose ssh never connects ends itself after about 120
+([The holder command](#the-holder-command)), so an older one has connected. **The board can work all the
+same while the keeper sees none**, when another ssh of the laptop holds the host's forwards
+([The board's forwards](#the-boards-forwards)); `no-board` is then said, though the board answers.
+
+1. **A look that finds such a host without one starts its count**, and one that finds it connected ends
+   it. A `no-board` that has begun is then over: `The board is connected.` A host with no live `ready`
+   lease any more has none either: `The host has no ready lease any more.`
+2. **Once a host has gone 300 seconds without, a look runs `status -All`**, once for all such hosts, and
+   at most once in 300 seconds, one that fails included. It is judged as [A check](#a-check), step 4, judges
+   its own.
+3. **Reported running, 900 seconds or more after its count began: it is `no-board`**, with the reason `The
+   host runs and has had no board connection for 15 minutes.` and the host's first `ready` lease.
+4. **Reported in any other state, or not in the report: its count begins again from this answer**, since
+   a host that does not run needs no board. A `no-board` that has begun is over: `The host does not run.`
+5. **A `status -All` that gives no report changes nothing, and neither does a host in the report with no
+   `State` line**, whose part of it failed (D191 I4).
+
+**So the line comes 15 to about 20 minutes after a host was first seen without a board connection.**
+
+**Every count of these three is on the clock the keeper measures durations on, but the age of a waiting
+lease**, which is measured in UTC from its record. So time that the laptop slept counts in that age, and
+MAY count in the others ([Times](#times)).
 
 ## Locks
 

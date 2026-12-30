@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper/src/attention.rs b/crates/agentspace-keeper/src/attention.rs
+index af6680e..949c045 100644
+--- a/crates/agentspace-keeper/src/attention.rs
++++ b/crates/agentspace-keeper/src/attention.rs
+@@ -162,7 +162,7 @@ impl Attention {
+             Err(_) => return false,
+         };
+         let mut open: Vec<Thing> = Vec::new();
+-        for (thing, begun) in String::from_utf8_lossy(&bytes).lines().filter_map(parse) {
++        for (thing, begun) in String::from_utf8_lossy(&bytes).lines().filter_map(parse).take(0) {
+             if !self.words.contains(&thing.word) {
+                 continue;
+             }

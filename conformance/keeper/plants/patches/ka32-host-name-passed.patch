@@ -1,9 +1,10 @@
 diff --git a/crates/agentspace-keeper/src/idle.rs b/crates/agentspace-keeper/src/idle.rs
+index 2655ed9..633af19 100644
 --- a/crates/agentspace-keeper/src/idle.rs
 +++ b/crates/agentspace-keeper/src/idle.rs
-@@ -1210,7 +1210,7 @@
-         host: &HostLeases,
-     ) -> Result<HostRead, NoAnswer> {
+@@ -1305,7 +1305,7 @@ impl Check<'_> {
+     /// that the keeper is ending.
+     fn read_host(&self, operator: &Program, host: &HostLeases) -> Result<HostRead, NoAnswer> {
          let remote = remote_for(&host.platform)?;
 -        let mut status = vec!["status", "-Host", &host.project];
 +        let mut status = vec!["status", "-Host", &host.name];

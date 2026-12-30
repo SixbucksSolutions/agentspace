@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper/src/waiting.rs b/crates/agentspace-keeper/src/waiting.rs
+index 7cbd87d..cd3dde0 100644
+--- a/crates/agentspace-keeper/src/waiting.rs
++++ b/crates/agentspace-keeper/src/waiting.rs
+@@ -384,7 +384,7 @@ fn read_leases(setup: &IdleSetup) -> Option<Vec<Record>> {
+ /// says of why it waits. `None` when the look ends here: the file could not be read, or the keeper is
+ /// ending.
+ fn tries(at: &Check) -> Option<HashMap<String, String>> {
+-    let is_pending = |r: &Record| r.state == "pending";
++    let is_pending = |r: &Record| !r.state.is_empty();
+     let mut reasons = HashMap::new();
+     for lease in read_leases(at.setup)?.into_iter().filter(is_pending) {
+         let mut current = read_leases(at.setup)?.into_iter();

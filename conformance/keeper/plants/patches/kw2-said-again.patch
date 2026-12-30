@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-keeper/src/attention.rs b/crates/agentspace-keeper/src/attention.rs
+index af6680e..900da61 100644
+--- a/crates/agentspace-keeper/src/attention.rs
++++ b/crates/agentspace-keeper/src/attention.rs
+@@ -200,7 +200,6 @@ impl Attention {
+             return;
+         };
+         if words.contains(&thing.word)
+-            && position(open, thing.word, thing.key()).is_none()
+             && write(state_dir, clock, &thing.text(BEGUN, reason))
+         {
+             open.push(thing.clone());

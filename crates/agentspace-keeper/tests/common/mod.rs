@@ -556,6 +556,13 @@ impl agentspace_keeper::SignInChecks for InertChecks<'_> {
     fn end(&self) {}
 }
 
+/// The looks at the waiting leases (`Deps::waiting`, D252 A1) in every world of these tests: they start
+/// nothing, so no in-process test starts a `lease get`.
+impl agentspace_keeper::WaitingChecks for InertChecks<'_> {
+    fn start(&self, _: &agentspace_keeper::IdleSetup, _: &[agentspace_keeper::Board]) {}
+    fn end(&self) {}
+}
+
 /// What a run in process gave back.
 pub struct Ran {
     pub exit: i32,
@@ -605,6 +612,7 @@ pub fn keeper_run(
         guard,
         idle: &idle,
         sign_in: &idle,
+        waiting: &idle,
     };
     let mut stdout: Vec<u8> = Vec::new();
     let mut stderr: Vec<u8> = Vec::new();

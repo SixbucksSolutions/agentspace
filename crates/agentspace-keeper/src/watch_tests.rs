@@ -2,7 +2,9 @@
 //! Watching). The implementer's own tests; the test author's are `tests/spec_watch*.rs`.
 
 use crate::idle::{IdleCall, IdleRun, IdleRunError, IdleRunner};
-use crate::{Deps, Env, GuardLockTry, GuardStarter, Records, ThreadSignInChecks, run};
+use crate::{
+    Deps, Env, GuardLockTry, GuardStarter, Records, ThreadSignInChecks, ThreadWaitingChecks, run,
+};
 use agentspace_keeper_api::{
     Clock, HolderRecord, Locks, Matcher, ProcessInfo, Processes, Query, StartRequest, Started,
     Starter, Stopped, Taken,
@@ -18,6 +20,7 @@ use std::time::Duration;
 const BASE_SECS: i64 = 1_795_000_000;
 const LEASE: &str = "0a0a0a0a-1111-4222-a333-444455556666";
 const ALPHA_LEASE: &str = "0b0b0b0b-1111-4222-a333-444455556666";
+const PENDING_LEASE: &str = "0c0c0c0c-1111-4222-a333-444455556666";
 const ALPHA_ALIAS: &str = "agentspace-alpha-0b0b0b0b";
 const ALIAS: &str = "agentspace-demo-0a0a0a0a";
 
@@ -91,6 +94,9 @@ impl Clock for FakeClock {
     }
 }
 
+/// Holders the keeper tracks, each its host and the second from which it is tracked.
+type Holders = Vec<(String, u64)>;
+
 struct World {
     clock: Rc<FakeClock>,
     /// A holder's PID and when, on the monotonic clock, it ends; `None` never.
@@ -150,7 +156,7 @@ struct World {
     /// A start of an idle check panics.
     idle_panics: Cell<bool>,
     /// What the loop did, in order: each start and the end of the read of the sign-in's end, each
-    /// start and end of the idle check, and each pass.
+    /// start and end of the looks at the waiting leases and of the idle check, and each pass.
     order: RefCell<Vec<&'static str>>,
     /// The real read of the sign-in's end, when a test gives one; else none is made.
     sign_in: RefCell<Option<std::sync::Arc<ThreadSignInChecks>>>,
@@ -159,6 +165,15 @@ struct World {
     /// The runner of a real read, whose first program each start waits for, so that a read is
     /// under way, blocked, for every pass after it.
     hangs: RefCell<Option<std::sync::Arc<Hangs>>>,
+    /// Each start of the looks at the waiting leases: its monotonic second, and the holders it was
+    /// told of, by host, each with the second from which it is tracked.
+    waiting_starts: RefCell<Vec<(u64, Holders)>>,
+    /// The real looks, and their runner, whose first program each start waits for.
+    waiting: RefCell<Option<(std::sync::Arc<ThreadWaitingChecks>, std::sync::Arc<Hangs>)>>,
+    /// A start and the end of the looks panic.
+    waiting_panics: Cell<bool>,
+    /// A pending lease is on file beside the ready one, and a lease program beside the keeper's own.
+    pending: Cell<bool>,
     /// What `AGENTSPACE_AWS_CMD` names, when a test gives a stand-in.
     aws_cmd: RefCell<Option<PathBuf>>,
 }
@@ -214,6 +229,10 @@ impl World {
             sign_in: RefCell::new(None),
             sign_in_panics: Cell::new(false),
             hangs: RefCell::new(None),
+            waiting_starts: RefCell::new(Vec::new()),
+            waiting: RefCell::new(None),
+            waiting_panics: Cell::new(false),
+            pending: Cell::new(false),
             aws_cmd: RefCell::new(None),
         })
     }
@@ -418,20 +437,42 @@ impl crate::SignInChecks for W {
         }
         // Only once `start` has returned: a start that waited for the read would never get here.
         if let Some(hangs) = self.0.hangs.borrow().as_ref() {
-            let until = std::time::Instant::now() + Duration::from_secs(60);
-            while hangs.0.load(std::sync::atomic::Ordering::SeqCst) == 0 {
-                assert!(
-                    std::time::Instant::now() < until,
-                    "The read started no program"
-                );
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            hangs.wait_for_a_start();
         }
     }
     fn end(&self) {
         self.0.order.borrow_mut().push("sign-in end");
         assert!(!self.0.sign_in_panics.get(), "The read's end fell over.");
         if let Some(real) = self.0.sign_in.borrow().as_ref() {
+            real.end();
+        }
+    }
+}
+
+/// The looks at the waiting leases: each start and end is recorded, and nothing looks unless a test gives
+/// the real ones.
+impl crate::WaitingChecks for W {
+    fn start(&self, setup: &crate::IdleSetup, boards: &[crate::Board]) {
+        self.0.order.borrow_mut().push("waiting start");
+        let mut told: Holders = boards
+            .iter()
+            .map(|b| (b.host.clone(), b.since.as_secs() - 1000))
+            .collect();
+        told.sort();
+        self.0
+            .waiting_starts
+            .borrow_mut()
+            .push((self.0.second(), told));
+        assert!(!self.0.waiting_panics.get(), "The looks' start fell over.");
+        if let Some((real, hangs)) = self.0.waiting.borrow().as_ref() {
+            real.start(setup, boards);
+            hangs.wait_for_a_start();
+        }
+    }
+    fn end(&self) {
+        self.0.order.borrow_mut().push("waiting end");
+        assert!(!self.0.waiting_panics.get(), "The looks' end fell over.");
+        if let Some((real, _)) = self.0.waiting.borrow().as_ref() {
             real.end();
         }
     }
@@ -564,6 +605,16 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
         )
         .unwrap();
     }
+    if world.pending.get() {
+        if let Some(list) = leases["leases"].as_array_mut() {
+            list.push(serde_json::json!({
+                "id": PENDING_LEASE, "project": "beta", "state": "pending",
+                "platform": "linux/arm64", "profile": "agent-linux", "size": "m",
+                "ttl_seconds": 3600, "created_at": "2026-11-19T10:00:00Z", "driver": "ec2"
+            }));
+        }
+        std::fs::write(root.join("agentspace.exe"), b"stand-in").unwrap();
+    }
     std::fs::write(state.join("leases.json"), leases.to_string()).unwrap();
     // The fake's record shows in the state folder before the first pass lists it.
     mirror_record(&state, world.record.borrow().is_some());
@@ -612,6 +663,7 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
         guard: &w,
         idle: &w,
         sign_in: &w,
+        waiting: &w,
     };
     let mut args: Vec<String> = vec!["-Watch".into(), "-SshExe".into()];
     args.push(ssh.to_string_lossy().into_owned());
@@ -1711,12 +1763,16 @@ fn the_sign_ins_read_is_asked_before_each_pass_and_ended_first() {
         vec![
             "idle start",
             "sign-in start",
+            "waiting start",
             "pass",
             "sign-in start",
+            "waiting start",
             "pass",
             "sign-in start",
+            "waiting start",
             "pass",
             "sign-in end",
+            "waiting end",
             "idle end",
         ]
     );
@@ -1737,6 +1793,16 @@ fn a_panic_of_the_sign_ins_read_ends_nothing() {
 /// A runner whose program hangs until the keeper's end, and counts its starts.
 struct Hangs(std::sync::atomic::AtomicU32);
 
+impl Hangs {
+    fn wait_for_a_start(&self) {
+        let until = std::time::Instant::now() + Duration::from_secs(60);
+        while self.0.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            assert!(std::time::Instant::now() < until, "No program was started");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
 impl IdleRunner for Hangs {
     fn run(&self, call: &IdleCall) -> Result<IdleRun, IdleRunError> {
         use std::sync::atomic::Ordering;
@@ -1750,7 +1816,7 @@ impl IdleRunner for Hangs {
     }
 }
 
-/// A clock of the read's own that stands still.
+/// A clock of a thread beside the loop, which stands still.
 struct Still;
 
 impl Clock for Still {
@@ -1794,4 +1860,90 @@ fn a_blocked_read_holds_nothing_of_the_loop() {
     assert_eq!(runner.0.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert_eq!(ran.idle, Vec::<String>::new());
     assert!(!ran.sign_in_read, "A read cut short writes no record");
+}
+
+// ---- The looks at the waiting leases in the loop (D252 A1, A19) ----
+
+/// Every iteration tells the looks which holders the keeper tracks then, by host and by when it began to:
+/// none before the first pass, none once a look found the holder gone, and the new one from its own pass.
+#[test]
+fn the_looks_are_told_the_tracked_holders_in_every_iteration() {
+    let w = World::new();
+    *w.lifetimes.borrow_mut() = vec![Some(100), None];
+    let ran = watch(&w, &["-MaxPasses", "6"]);
+    assert_eq!(ran.code, 0);
+    let swim = |since: u64| vec![("swimcoach".to_string(), since)];
+    assert_eq!(
+        *w.waiting_starts.borrow(),
+        vec![
+            (0, vec![]),
+            (30, swim(0)),
+            (60, swim(0)),
+            (90, swim(0)),
+            (215, vec![]),
+            (245, swim(215)),
+        ]
+    );
+}
+
+/// One a host, when two hosts have one.
+#[test]
+fn the_looks_are_told_every_hosts_holder() {
+    let w = World::new();
+    w.alpha.set(true);
+    w.alpha_starts.set(true);
+    let ran = watch(&w, &["-MaxPasses", "2"]);
+    assert_eq!(ran.code, 0);
+    assert_eq!(
+        w.waiting_starts.borrow()[1],
+        (
+            30,
+            vec![("alpha".to_string(), 0), ("swimcoach".to_string(), 0)]
+        )
+    );
+}
+
+/// A panic in the start or the end of the looks ends nothing in the loop.
+#[test]
+fn a_panic_of_the_looks_start_or_end_ends_nothing() {
+    let w = World::new();
+    w.waiting_panics.set(true);
+    let ran = watch(&w, &["-MaxPasses", "3"]);
+    assert_eq!(ran.code, 0);
+    assert_eq!(w.pass_locks.get(), 3);
+    assert_eq!(w.waiting_starts.borrow().len(), 3);
+    assert_eq!(w.idle_ends.borrow().len(), 1);
+}
+
+/// A `lease get` that hangs holds nothing of the loop: every pass, wait, start of the guard and start of
+/// the check comes when it would have, and the keeper's end ends the call, with no line.
+#[test]
+fn a_hanging_lease_get_holds_nothing_of_the_loop() {
+    let run = |hangs: bool| {
+        let w = World::new();
+        w.pending.set(true);
+        let runner = std::sync::Arc::new(Hangs(std::sync::atomic::AtomicU32::new(0)));
+        if hangs {
+            let real = ThreadWaitingChecks::new(runner.clone(), std::sync::Arc::new(Still));
+            *w.waiting.borrow_mut() = Some((std::sync::Arc::new(real), runner.clone()));
+        }
+        let ran = watch(&w, &["-MaxPasses", "12"]);
+        assert_eq!(ran.code, 0);
+        let calls = runner.0.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(calls, u32::from(hangs), "One call hangs for the whole run");
+        assert_eq!(ran.idle, Vec::<String>::new());
+        let at: Vec<u64> = w
+            .waiting_starts
+            .borrow()
+            .iter()
+            .map(|(at, _)| *at)
+            .collect();
+        let order = w.order.borrow().clone();
+        let (guards, checks) = (
+            w.guard_tries.borrow().clone(),
+            w.idle_starts.borrow().clone(),
+        );
+        (ran.all, ran.sleeps, at, order, guards, checks)
+    };
+    assert_eq!(run(true), run(false));
 }

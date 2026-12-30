@@ -14,7 +14,7 @@
 
 use crate::idle::{
     self, HostRead, IdleCall, IdleChecks, IdleRun, IdleRunError, IdleRunner, IdleSetup, IdleState,
-    RELEASE_BOUND, Reported, SSH_BOUND, STATUS_ALL_BOUND, STATUS_HOST_BOUND,
+    RELEASE_BOUND, Reported, SSH_BOUND, STATUS_ALL_BOUND, STATUS_HOST_BOUND, Unreadable,
 };
 use crate::{Deps, Env, GuardLockTry, GuardStarter, Records, run};
 use agentspace_keeper_api::{
@@ -24,6 +24,7 @@ use agentspace_keeper_api::{
 use std::cell::{Cell, RefCell};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -211,6 +212,8 @@ struct Script {
     panics: Cell<bool>,
     /// Run while `status -All` runs, as a `renew`, a `lease touch` or a release by hand would be.
     during_status_all: RefCell<Option<Box<dyn Fn()>>>,
+    /// Run while each `lease release` runs.
+    during_release: RefCell<Option<Box<dyn Fn()>>>,
     calls: RefCell<Vec<Call>>,
 }
 
@@ -224,6 +227,7 @@ impl Script {
             releases: RefCell::new(Vec::new()),
             panics: Cell::new(false),
             during_status_all: RefCell::new(None),
+            during_release: RefCell::new(None),
             calls: RefCell::new(Vec::new()),
         }
     }
@@ -256,8 +260,12 @@ struct World {
     /// Where the keeper's checks stand.
     idle: Cell<IdleState>,
     ending: AtomicBool,
+    /// What the keeper's checks know of the hosts they could not read.
+    unreadable: Mutex<Unreadable>,
     /// What the keeper asked of the read of the sign-in's end.
     sign_in_asks: RefCell<Vec<&'static str>>,
+    /// What the keeper asked of the looks at the waiting leases.
+    waiting_asks: RefCell<Vec<&'static str>>,
 }
 
 /// The keeper's check, run inside `start` on the test's own thread, as the real one's thread runs
@@ -265,7 +273,7 @@ struct World {
 impl IdleChecks for World {
     fn start(&self, setup: &IdleSetup) {
         self.idle.set(IdleState::Running);
-        let ended = idle::run_check(setup, &self.clock, self, &self.ending);
+        let ended = idle::run_check(setup, &self.clock, self, &self.ending, &self.unreadable);
         self.idle.set(IdleState::Ended(ended));
     }
     fn state(&self) -> IdleState {
@@ -284,6 +292,17 @@ impl crate::SignInChecks for World {
     }
     fn end(&self) {
         self.sign_in_asks.borrow_mut().push("end");
+    }
+}
+
+/// The looks at the waiting leases: each ask is recorded and nothing is started (`waiting_tests` has its
+/// own).
+impl crate::WaitingChecks for World {
+    fn start(&self, _: &IdleSetup, _: &[crate::Board]) {
+        self.waiting_asks.borrow_mut().push("start");
+    }
+    fn end(&self) {
+        self.waiting_asks.borrow_mut().push("end");
     }
 }
 
@@ -311,6 +330,9 @@ impl IdleRunner for World {
                 }
             }
             "release" => {
+                if let Some(during) = s.during_release.borrow().as_ref() {
+                    during();
+                }
                 let mut r = s.releases.borrow_mut();
                 if r.is_empty() { exit(0) } else { r.remove(0) }
             }
@@ -395,7 +417,9 @@ impl World {
             script: Script::new(),
             idle: Cell::new(IdleState::Never),
             ending: AtomicBool::new(false),
+            unreadable: Mutex::new(Unreadable::new()),
             sign_in_asks: RefCell::new(Vec::new()),
+            waiting_asks: RefCell::new(Vec::new()),
         }
     }
     fn deps(&self) -> Deps<'_> {
@@ -409,6 +433,7 @@ impl World {
             guard: self,
             idle: self,
             sign_in: self,
+            waiting: self,
         }
     }
     /// `status -All` reports these hosts.
@@ -580,6 +605,11 @@ impl Place {
     fn log(&self) -> String {
         std::fs::read_to_string(self.state.join("idle.log")).unwrap_or_default()
     }
+
+    /// `attention.log`, whole.
+    fn attention(&self) -> String {
+        std::fs::read_to_string(self.state.join("attention.log")).unwrap_or_default()
+    }
 }
 
 /// `leases.json` in the state folder `state`, holding these records, in order.
@@ -598,15 +628,11 @@ fn check(p: &Place, w: &World) {
     idle::check(&setup, &w.clock, w, &w.ending);
 }
 
-/// A place whose one host, `demo` on `linux/arm64`, holds a ready and a pending lease, both
-/// created 3 hours ago with no `touched_at`, and a released one: stale by its records.
+/// A place whose one host, `demo` on `linux/arm64`, holds two ready leases, both created 3 hours ago
+/// with no `touched_at`, and a released one: stale by its records.
 fn stale_place() -> Place {
     let p = place();
-    p.leases(&[
-        lease(1),
-        lease(2).state("pending"),
-        lease(3).state("released"),
-    ]);
+    p.leases(&[lease(1), lease(2), lease(3).state("released")]);
     p
 }
 
@@ -844,14 +870,15 @@ fn t5_a_stale_resident_lease_is_released() {
     );
 }
 
-/// T5: a resident and a plain lease on one host go together, in the file's order.
+/// T5: a resident and a plain lease on one host go together, in the file's order. A pending one goes
+/// before them, by its own hour (D252 A2).
 #[test]
 fn t5_a_resident_lease_goes_with_the_plain_ones() {
     let p = place();
     p.leases(&[lease(1), lease(2).resident(), lease(3).state("pending")]);
     let w = demo_running();
     check(&p, &w);
-    assert_eq!(w.script.released(), vec![id(1), id(2), id(3)]);
+    assert_eq!(w.script.released(), vec![id(3), id(1), id(2)]);
 }
 
 /// T5: and a fresh host keeps a resident lease, as it keeps any.
@@ -1809,7 +1836,7 @@ fn reread_a_touch_written_while_status_all_runs_keeps_the_host() {
         &w,
         vec![
             lease(1).touched(5 * MINUTE),
-            lease(2).state("pending"),
+            lease(2),
             lease(3).state("released"),
         ],
     );
@@ -1834,7 +1861,7 @@ fn reread_a_lease_released_by_hand_meanwhile_is_not_released_again() {
         &w,
         vec![
             lease(1).state("released"),
-            lease(2).state("pending"),
+            lease(2),
             lease(3).state("released"),
         ],
     );
@@ -1906,6 +1933,455 @@ fn reread_an_unreadable_state_file_releases_nothing_more() {
                 "idle failed step=leases reason=Lease state could not be read: the state file is not valid"
                     .to_string()
             ]
+        )
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// D252 A2: a pending lease that nobody has touched for an hour is released by its own record.
+
+/// `released` leases of `demo` on `linux/arm64`, whose newest proof was 09:00.
+fn acted_at_nine(released: usize) -> String {
+    format!(
+        "alive acted project=demo platform=linux/arm64 last=2026-12-01T09:00:00Z released={released} of={released}"
+    )
+}
+
+/// 59 minutes and 59 seconds keep it, and 60 minutes release it, by `created_at` and by `touched_at`.
+#[test]
+fn untouched_a_pending_lease_is_kept_under_the_hour_and_released_at_it() {
+    for (l, released) in [
+        (lease(1).created(59 * MINUTE), false),
+        (lease(1).created(HOUR - 1000), false),
+        (lease(1).created(HOUR), true),
+        (lease(1).touched(59 * MINUTE), false),
+        (lease(1).touched(HOUR), true),
+    ] {
+        let (created, touched) = (l.created_ago, l.touched_ago);
+        let p = place();
+        p.leases(&[l.state("pending")]);
+        let w = demo_running();
+        check(&p, &w);
+        let expected = if released { vec!["release"] } else { vec![] };
+        assert_eq!(w.script.kinds(), expected, "{created} {touched:?}");
+        assert_eq!(p.lines().len(), expected.len(), "{created} {touched:?}");
+    }
+}
+
+/// It goes before the host's own proof is asked for, with a line of its own, and the ready lease beside
+/// it is judged as if it were not there: here a session at work on the host keeps it.
+#[test]
+fn untouched_a_pending_lease_goes_while_a_session_works_on_the_host() {
+    let p = place();
+    p.leases(&[lease(1), lease(2).state("pending")]);
+    let w = demo_running();
+    *w.script.ssh.borrow_mut() = read(Some(5 * MINUTE), None);
+    check(&p, &w);
+    assert_eq!(
+        w.script.kinds(),
+        vec!["release", "status-all", "status-host", "ssh"]
+    );
+    assert_eq!(w.script.released(), vec![id(2)]);
+    assert_eq!(p.lines(), vec![acted_at_nine(1)]);
+}
+
+/// A lease touched beside it holds the host, and not the lease that nobody touched.
+#[test]
+fn untouched_a_pending_lease_goes_beside_a_touched_ready_one() {
+    let p = place();
+    p.leases(&[lease(1).touched(MINUTE), lease(2).state("pending")]);
+    let w = demo_running();
+    check(&p, &w);
+    assert_eq!(w.script.kinds(), vec!["release"]);
+    assert_eq!(w.script.released(), vec![id(2)]);
+}
+
+/// And a stale one never makes its host's ready lease any younger or older: both go, each by its own
+/// rule, with a line each.
+#[test]
+fn untouched_a_stale_host_beside_it_is_judged_as_before() {
+    let p = place();
+    p.leases(&[lease(1), lease(2).state("pending").touched(HOUR)]);
+    let w = demo_running();
+    check(&p, &w);
+    assert_eq!(w.script.released(), vec![id(2), id(1)]);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "alive acted project=demo platform=linux/arm64 last=2026-12-01T11:00:00Z released=1 of=1"
+                .to_string(),
+            acted_at_nine(1),
+        ]
+    );
+}
+
+/// A fresh pending lease is still a live lease, and proof for its host.
+#[test]
+fn untouched_a_fresh_pending_lease_still_keeps_its_host() {
+    let p = place();
+    p.leases(&[lease(1), lease(2).state("pending").created(59 * MINUTE)]);
+    let w = demo_running();
+    check(&p, &w);
+    assert!(w.script.calls().is_empty());
+}
+
+/// Whether its host is there or not (D252 A2): not reported, stopped, and a `status -All` that fails.
+/// No `status -All` is even asked when it was the only lease.
+#[test]
+fn untouched_a_pending_lease_goes_whatever_its_host_is() {
+    let p = place();
+    p.leases(&[lease(1).state("pending")]);
+    let w = World::new();
+    check(&p, &w);
+    assert_eq!(w.script.kinds(), vec!["release"]);
+    assert_eq!(p.lines(), vec![acted_at_nine(1)]);
+
+    for (answer, line) in [
+        (
+            stderr(0, ""),
+            "idle failed step=host host=demo reason=The host is not in the status report.",
+        ),
+        (
+            exit(1),
+            "idle failed step=status reason=status -All exited 1.",
+        ),
+    ] {
+        let p = place();
+        p.leases(&[lease(1).state("pending"), lease(2)]);
+        let w = World::new();
+        *w.script.status_all.borrow_mut() = answer;
+        check(&p, &w);
+        assert_eq!(w.script.kinds(), vec!["release", "status-all"]);
+        assert_eq!(w.script.released(), vec![id(1)]);
+        assert_eq!(p.lines(), vec![acted_at_nine(1), line.to_string()]);
+    }
+}
+
+/// Two of one host have one line, `last=` the newer, and another host has its own.
+#[test]
+fn untouched_there_is_one_line_a_host() {
+    let p = place();
+    p.leases(&[
+        lease(1).state("pending").touched(90 * MINUTE),
+        lease(2).state("pending").on("beta"),
+        lease(3).state("pending"),
+    ]);
+    let w = World::new();
+    check(&p, &w);
+    assert_eq!(w.script.released(), vec![id(1), id(3), id(2)]);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "alive acted project=demo platform=linux/arm64 last=2026-12-01T10:30:00Z released=2 of=2",
+            "alive acted project=beta platform=linux/arm64 last=2026-12-01T09:00:00Z released=1 of=1",
+        ]
+    );
+}
+
+/// While each release runs, `leases.json` becomes these records.
+fn during_release(p: &Place, w: &World, leases: Vec<Lease>) {
+    let state = p.state.clone();
+    *w.script.during_release.borrow_mut() = Some(Box::new(move || {
+        write_leases(&state, &leases);
+    }));
+}
+
+/// A touch, a release by hand and a host that came up while an earlier release ran are each seen: the
+/// lease is left.
+#[test]
+fn untouched_what_was_written_meanwhile_is_not_lost() {
+    for second in [
+        lease(2).state("pending").touched(MINUTE),
+        lease(2).state("released"),
+        lease(2).touched(MINUTE),
+    ] {
+        let state = second.state;
+        let p = place();
+        p.leases(&[lease(1).state("pending"), lease(2).state("pending")]);
+        let w = World::new();
+        during_release(&p, &w, vec![lease(1).state("released"), second]);
+        check(&p, &w);
+        assert_eq!(w.script.kinds(), vec!["release"], "{state}");
+        assert_eq!(p.lines(), vec![acted_at_nine(1)], "{state}");
+    }
+}
+
+/// A state file that cannot be read just before a release ends the check, with its line, and what was
+/// released before it is said.
+#[test]
+fn untouched_an_unreadable_state_file_ends_the_check() {
+    let p = place();
+    p.leases(&[
+        lease(1).state("pending"),
+        lease(2).state("pending"),
+        lease(3).on("beta"),
+    ]);
+    let w = World::new();
+    let state = p.state.clone();
+    *w.script.during_release.borrow_mut() = Some(Box::new(move || {
+        std::fs::write(state.join("leases.json"), b"{ not json").unwrap();
+    }));
+    check(&p, &w);
+    assert_eq!(w.script.kinds(), vec!["release"]);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle failed step=leases reason=Lease state could not be read: the state file is not valid"
+                .to_string(),
+            acted_at_nine(1),
+        ]
+    );
+}
+
+/// A failed release: one line, that host's later pending leases are not tried, and the rest of the
+/// check goes on, the other hosts' pending leases and the ready ones. The lease whose release failed is
+/// none of its host's leases there. Exit 3 counts as released.
+#[test]
+fn untouched_a_failed_release_leaves_the_rest_of_the_check() {
+    let p = place();
+    p.leases(&[
+        lease(1).state("pending"),
+        lease(2).state("pending"),
+        lease(3).state("pending").on("beta"),
+        lease(4),
+    ]);
+    let w = demo_running();
+    *w.script.releases.borrow_mut() = vec![exit(5), exit(3), exit(0)];
+    check(&p, &w);
+    assert_eq!(w.script.released(), vec![id(1), id(3), id(4)]);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle failed step=release host=demo reason=lease release exited 5.".to_string(),
+            "alive acted project=beta platform=linux/arm64 last=2026-12-01T09:00:00Z released=1 of=1"
+                .to_string(),
+            acted_at_nine(1),
+        ]
+    );
+}
+
+/// One released before the failure is said, and counted alone.
+#[test]
+fn untouched_what_was_released_before_a_failure_is_said() {
+    let p = place();
+    p.leases(&[lease(1).state("pending"), lease(2).state("pending")]);
+    let w = World::new();
+    *w.script.releases.borrow_mut() = vec![exit(0), exit(5)];
+    check(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle failed step=release host=demo reason=lease release exited 5.".to_string(),
+            acted_at_nine(1),
+        ]
+    );
+}
+
+/// A keeper that is ending starts no release, and writes no line.
+#[test]
+fn untouched_a_keeper_that_is_ending_releases_nothing() {
+    let p = place();
+    p.leases(&[lease(1).state("pending")]);
+    let w = World::new();
+    w.ending.store(true, Ordering::SeqCst);
+    check(&p, &w);
+    assert_eq!((w.script.calls(), p.log()), (Vec::new(), String::new()));
+}
+
+// ---------------------------------------------------------------------------------------------
+// D252 A19: a host with a live lease that no check could read for 15 minutes.
+
+/// A whole check, as its thread runs it, begun and ended `minutes` minutes after 12:00.
+fn check_at(p: &Place, w: &World, minutes: i64) {
+    w.clock.ms.set(now_ms());
+    w.clock.mono.set(Duration::from_secs(1000));
+    w.clock.advance(minutes * MINUTE);
+    idle::run_check(&p.setup(), &w.clock, w, &w.ending, &w.unreadable);
+}
+
+/// The `begun` line of `demo` at 12:`minute`, its first live lease lease 1.
+fn unreadable_begun(minute: u32, reason: &str) -> String {
+    format!(
+        "2026-12-01T12:{minute:02}:00Z unreadable begun lease={} project=demo host=demo reason={reason}\n",
+        id(1)
+    )
+}
+fn unreadable_over(minute: u32, reason: &str) -> String {
+    unreadable_begun(minute, reason).replace(" begun ", " over ")
+}
+const SSH_255: &str = "ssh exited 255.";
+
+/// A stale place whose host's read fails.
+fn unread_place() -> (Place, World) {
+    let w = demo_running();
+    *w.script.ssh.borrow_mut() = exit(255);
+    (stale_place(), w)
+}
+
+/// Nothing at 14 minutes, one line at 15 with that check's own reason, none again after it, and one
+/// when the host can be read again.
+#[test]
+fn unreadable_is_said_once_at_15_minutes_and_over_once() {
+    let (p, w) = unread_place();
+    for minute in [0, 5, 14] {
+        check_at(&p, &w, minute);
+        assert_eq!(p.attention(), "", "at {minute}");
+    }
+    *w.script.ssh.borrow_mut() = Err(IdleRunError::PastBound);
+    check_at(&p, &w, 15);
+    let begun = unreadable_begun(15, "ssh did not end within 90 seconds.");
+    assert_eq!(p.attention(), begun);
+    *w.script.ssh.borrow_mut() = exit(255);
+    check_at(&p, &w, 20);
+    assert_eq!(p.attention(), begun);
+    *w.script.ssh.borrow_mut() = read(Some(0), None);
+    check_at(&p, &w, 25);
+    let whole = format!(
+        "{begun}{}",
+        unreadable_over(25, "The host is no longer unreadable.")
+    );
+    assert_eq!(p.attention(), whole);
+    check_at(&p, &w, 30);
+    assert_eq!(p.attention(), whole);
+}
+
+/// The 15 minutes run between the ends of the checks, on the monotonic clock.
+#[test]
+fn unreadable_counts_from_the_end_of_the_first_check() {
+    let (p, w) = unread_place();
+    let w = std::rc::Rc::new(w);
+    // Each `status -All` takes a minute: the first check ends at 12:01.
+    let clock = std::rc::Rc::downgrade(&w);
+    *w.script.during_status_all.borrow_mut() = Some(Box::new(move || {
+        clock.upgrade().unwrap().clock.advance(MINUTE);
+    }));
+    check_at(&p, &w, 0);
+    *w.script.during_status_all.borrow_mut() = None;
+    check_at(&p, &w, 15);
+    assert_eq!(p.attention(), "", "14 minutes after the first check's end");
+    check_at(&p, &w, 16);
+    assert_eq!(p.attention(), unreadable_begun(16, SSH_255));
+}
+
+/// One check that read the host starts the count again.
+#[test]
+fn unreadable_starts_again_after_a_check_that_read_the_host() {
+    let (p, w) = unread_place();
+    check_at(&p, &w, 0);
+    *w.script.ssh.borrow_mut() = read(Some(0), None);
+    check_at(&p, &w, 5);
+    *w.script.ssh.borrow_mut() = exit(255);
+    check_at(&p, &w, 10);
+    check_at(&p, &w, 24);
+    assert_eq!(p.attention(), "");
+    check_at(&p, &w, 25);
+    assert_eq!(p.attention(), unreadable_begun(25, SSH_255));
+}
+
+/// A failed `status -All` leaves every stale host unread, and no other: beta's lease is fresh.
+#[test]
+fn unreadable_counts_a_failed_status_for_every_stale_host() {
+    let p = place();
+    p.leases(&[
+        lease(1),
+        lease(2).on("beta").touched(-HOUR),
+        lease(3).platform("linux/amd64"),
+    ]);
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = exit(7);
+    check_at(&p, &w, 0);
+    check_at(&p, &w, 15);
+    assert_eq!(
+        p.attention(),
+        format!(
+            "{}2026-12-01T12:15:00Z unreadable begun lease={} project=demo host=demo.linux-amd64 \
+             reason=status -All exited 7.\n",
+            unreadable_begun(15, "status -All exited 7."),
+            id(3)
+        )
+    );
+}
+
+/// A check that cannot read the leases, one that stops on a panic and one that the keeper's end cuts
+/// short change nothing: the count goes on, and an open one is not over.
+#[test]
+fn unreadable_is_not_changed_by_a_check_that_did_not_end() {
+    let broken = |p: &Place, w: &World, minute: i64| {
+        let leases = std::fs::read(p.state.join("leases.json")).unwrap();
+        std::fs::write(p.state.join("leases.json"), b"{ not json").unwrap();
+        check_at(p, w, minute);
+        std::fs::write(p.state.join("leases.json"), leases).unwrap();
+        w.script.panics.set(true);
+        check_at(p, w, minute);
+        w.script.panics.set(false);
+        w.ending.store(true, Ordering::SeqCst);
+        check_at(p, w, minute);
+        w.ending.store(false, Ordering::SeqCst);
+    };
+    let (p, w) = unread_place();
+    check_at(&p, &w, 0);
+    broken(&p, &w, 5);
+    check_at(&p, &w, 15);
+    assert_eq!(p.attention(), unreadable_begun(15, SSH_255));
+    broken(&p, &w, 20);
+    assert_eq!(p.attention(), unreadable_begun(15, SSH_255));
+}
+
+/// A failed release is not a host that could not be read.
+#[test]
+fn unreadable_does_not_count_a_failed_release() {
+    let p = stale_place();
+    let w = demo_running();
+    for minute in [0, 15] {
+        *w.script.releases.borrow_mut() = vec![exit(5)];
+        check_at(&p, &w, minute);
+    }
+    assert_eq!(p.lines().len(), 2);
+    assert_eq!(p.attention(), "");
+}
+
+/// It is over when the host has no live lease any more: ended by hand, and released by the check that
+/// could read it at last.
+#[test]
+fn unreadable_is_over_with_the_last_live_lease() {
+    let over = format!(
+        "{}{}",
+        unreadable_begun(15, SSH_255),
+        unreadable_over(20, "The host has no live lease any more.")
+    );
+    for by_hand in [true, false] {
+        let (p, w) = unread_place();
+        check_at(&p, &w, 0);
+        check_at(&p, &w, 15);
+        if by_hand {
+            p.leases(&[lease(1).state("released")]);
+        } else {
+            *w.script.ssh.borrow_mut() = read(None, None);
+        }
+        check_at(&p, &w, 20);
+        assert_eq!(p.attention(), over, "by hand: {by_hand}");
+    }
+}
+
+/// A second keeper over the same log says nothing twice, and says when it is over.
+#[test]
+fn unreadable_is_not_said_again_by_a_second_keeper() {
+    let (p, w) = unread_place();
+    check_at(&p, &w, 0);
+    check_at(&p, &w, 15);
+    let second = demo_running();
+    *second.script.ssh.borrow_mut() = exit(255);
+    check_at(&p, &second, 20);
+    check_at(&p, &second, 40);
+    assert_eq!(p.attention(), unreadable_begun(15, SSH_255));
+    *second.script.ssh.borrow_mut() = read(Some(0), None);
+    check_at(&p, &second, 45);
+    assert_eq!(
+        p.attention(),
+        format!(
+            "{}{}",
+            unreadable_begun(15, SSH_255),
+            unreadable_over(45, "The host is no longer unreadable.")
         )
     );
 }
@@ -2625,6 +3101,17 @@ fn a_one_pass_run_asks_for_no_read_of_the_sign_ins_end() {
     assert_eq!(*w.sign_in_asks.borrow(), vec!["start", "end"]);
 }
 
+/// A one-pass run never looks at the waiting leases; a keeper does, which shows that the fake records it.
+#[test]
+fn a_one_pass_run_never_looks_at_the_waiting_leases() {
+    let p = stale_place();
+    let w = demo_running();
+    keeper(&p, &w, &["-Now", NOW]);
+    assert_eq!(*w.waiting_asks.borrow(), Vec::<&str>::new());
+    keeper(&p, &w, &["-Watch", "-MaxPasses", "1"]);
+    assert_eq!(*w.waiting_asks.borrow(), vec!["start", "end"]);
+}
+
 /// P8: a keeper's first iteration makes a check.
 #[test]
 fn a_keepers_first_iteration_checks() {
@@ -2787,9 +3274,9 @@ fn the_checks_lines_stay_out_of_the_keepers_log() {
 mod beside {
     use super::*;
     use crate::idle::ThreadIdleChecks;
+    use std::sync::Arc;
     use std::sync::atomic::AtomicU64;
     use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-    use std::sync::{Arc, Mutex};
     use std::time::Instant;
 
     /// How long a program waits for its step, and a test for an event.
