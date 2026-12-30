@@ -1,42 +1,28 @@
 # bootstrap.ps1: the toolchain bootstrap of a Windows host (D46, D96, D97; N20), the counterpart of
-# box/bootstrap.sh. setup.ps1 runs it as agent under Windows PowerShell 5.1 with -File, once for each
-# tool, from the unpacked archive (docs/operator.md, Windows hosts, What setup.ps1 does; The tools). It is written in Windows PowerShell 5.1's
-# syntax, never asks for input, and is safe to run again: each tool is installed only when it is
-# missing.
+# box/bootstrap.sh. setup.ps1 runs it as agent in PowerShell 7 with -File, once for
+# each tool, from the unpacked archive (docs/operator.md, What setup.ps1 does).
+#Requires -Version 7
 #
-#   bootstrap.ps1 -Tool <name>   One tool and nothing else, as setup.ps1 runs it, so that several run at
-#                                the same time: powershell-7, git, node, uv, claude-code or gh.
+#   bootstrap.ps1 -Tool <name>   One of git, node, uv, claude-code or gh.
 #
 # No argument, or any other, is one line on stderr and exit 1, before anything is done.
 #
 # agent-windows' tools (D97), each by winget where a package exists and winget answers in this
-# session, and by the tool's own installer otherwise: PowerShell 7, Git for Windows with Git Bash,
-# Node's newest LTS, uv, Claude Code and gh. PowerShell 7 is the one exception: it is always the
-# release $PowerShell7Version names, its x64 zip checked against $PowerShell7ZipSha256, never by
-# winget, which installs the newest (D103). Not installed: Codex and Rust. DefaultShell's rule and Windows
+# session, and by the tool's own installer otherwise. The first connection already
+# installed PowerShell 7. Codex and Rust are left out. DefaultShell's rule and Windows
 # Update's policy are install.ps1's. It exits 1 when the tool could not be installed.
 #
 # RFC 2119 keywords; the capitals are load-bearing.
 # - A tool half installed MUST NOT read as there. Before an installer starts, a mark is written through
 #   to the disk, C:\ProgramData\agentspace\setup\installing-<name>, and it is removed only once the tool
-#   is shown to be there. It holds the installer's process ID and start time once that runs; PowerShell 7 has no
-#   installer, and its mark names a program that has ended or none. A tool whose
-#   mark is there is not there: its installer is waited for when it still runs, and the tool is installed
-#   again.
-# - Nothing here MAY end a process, but for the `pwsh -Version` that it started itself.
+#   is shown to be there. It holds the installer's process ID and start time once it
+#   runs. A marked tool is installed again once any earlier installer has ended.
+# - Nothing here MAY end a process.
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-# The PowerShell 7 release the bootstrap installs, pinned, never the newest (D103; docs/operator.md,
-# Windows hosts, Which PowerShell 7 a host gets): its version, the SHA-256 that release publishes for
-# PowerShell-<version>-win-x64.zip, and where its assets are. install.ps1 holds the same three, and a
-# move MUST change both files together.
-$PowerShell7Version = '7.7.1'
-$PowerShell7ZipSha256 = '8f4c3878c8da9a5a599c23294fd585ab3c4269a4ec140cf18b7904cdca132a48'
-$PowerShell7ReleaseBase = 'https://github.com/PowerShell/PowerShell/releases/download'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$pwsh7Path = 'C:\Program Files\PowerShell\7\pwsh.exe'
 $powershell51Path = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $gitBashPath = 'C:\Program Files\Git\bin\bash.exe'
 $nodePath = 'C:\Program Files\nodejs\node.exe'
@@ -45,7 +31,6 @@ $ghPath = 'C:\Program Files\GitHub CLI\gh.exe'
 $markFolder = 'C:\ProgramData\agentspace\setup'
 # Each tool's title, as every message has it, and its name for -Tool and for its mark.
 $toolNames = @{
-    'PowerShell 7' = 'powershell-7'
     'Git for Windows, Git Bash included' = 'git'
     'Node, the newest LTS' = 'node'
     'uv' = 'uv'
@@ -55,8 +40,7 @@ $toolNames = @{
 $profileDir = [Environment]::GetFolderPath('UserProfile')
 $userAgent = @{ 'User-Agent' = 'agentspace-bootstrap' }
 $failures = @()
-# How long a web server MAY take to answer, in seconds. Windows PowerShell 5.1 has no limit of its own; once the
-# answer has begun, it gives up after 5 minutes without a byte.
+# How long a web server MAY take to answer, in seconds.
 $answerSeconds = 120
 
 function Write-AgentspaceOut([string]$Text) {
@@ -176,197 +160,9 @@ function Install-AgentspaceWinget([string]$PackageId) {
     if ($code -ne 0) { throw ('winget install ' + $PackageId + ' exited ' + $code) }
 }
 
-# The version of the PowerShell 7 in a folder, as its pwsh.exe says it, and '' when it cannot be read.
-# install.ps1 and bootstrap.ps1 hold the same function, text for text.
-function Get-AgentspacePowerShell7Version([string]$Folder) {
-    try {
-        return ([string][System.Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $Folder 'pwsh.exe')).ProductVersion -split ' ')[0]
-    } catch {
-        return ''
-    }
-}
-
-# Whether the PowerShell 7 in a folder starts, which it shows by saying its version. One whose pwsh.exe is there and a file
-# beside it is not does not start, and one that says nothing for 2 minutes counts as such.
-# install.ps1 and bootstrap.ps1 hold the same function, text for text.
-function Test-AgentspacePowerShell7([string]$Folder) {
-    $program = Join-Path $Folder 'pwsh.exe'
-    if (-not (Test-Path -LiteralPath $program -PathType Leaf)) { return $false }
-    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-    $startInfo.FileName = $program
-    $startInfo.Arguments = '-Version'
-    $startInfo.UseShellExecute = $false
-    $startInfo.RedirectStandardOutput = $true
-    $startInfo.RedirectStandardError = $true
-    try { $process = [System.Diagnostics.Process]::Start($startInfo) } catch { return $false }
-    try {
-        $said = $process.StandardOutput.ReadToEndAsync()
-        $process.BeginErrorReadLine()
-        if (-not $process.WaitForExit(120000)) {
-            $process.Kill()
-            return $false
-        }
-        return ($process.ExitCode -eq 0 -and $said.Wait(5000) -and $said.Result -match '^PowerShell [0-9]')
-    } catch {
-        return $false
-    } finally {
-        $process.Dispose()
-    }
-}
-
-# Removes a folder when it is there, tried for two seconds, since a scanner can hold a file for a moment.
-# install.ps1 and bootstrap.ps1 hold the same function, text for text.
-function Remove-AgentspaceTree([string]$Path) {
-    for ($i = 0; [IO.Directory]::Exists($Path); $i++) {
-        $why = 'it is still there'
-        try { [IO.Directory]::Delete($Path, $true) } catch { $why = $_.Exception.GetBaseException().Message }
-        if (-not [IO.Directory]::Exists($Path)) { return }
-        if ($i -ge 20) { throw ($Path + ' could not be removed: ' + $why) }
-        Start-Sleep -Milliseconds 100
-    }
-}
-
-# Gives a folder another name on its own volume, tried for 30 seconds, since a scanner can hold a new file for a moment.
-# install.ps1 and bootstrap.ps1 hold the same function, text for text.
-function Move-AgentspaceFolder([string]$From, [string]$To) {
-    $tried = [System.Diagnostics.Stopwatch]::StartNew()
-    while ($true) {
-        try {
-            [IO.Directory]::Move($From, $To)
-            return
-        } catch {
-            if ($tried.Elapsed.TotalSeconds -ge 30) { throw $_.Exception.GetBaseException() }
-            Start-Sleep -Milliseconds 100
-        }
-    }
-}
-
-# Removes a ready folder. Windows may have it queued to become `7` at the next start, so it MUST lose its name in one
-# step, before anything of it is removed: a cut leaves it whole, or gone from the name that is queued.
-# install.ps1 and bootstrap.ps1 hold the same function, text for text.
-function Remove-AgentspaceReadyFolder([string]$Path) {
-    if (-not [IO.Directory]::Exists($Path)) { return }
-    $unpacking = Join-Path (Split-Path -Parent $Path) 'agentspace-unpacking'
-    Remove-AgentspaceTree $unpacking
-    Move-AgentspaceFolder $Path $unpacking
-    Remove-AgentspaceTree $unpacking
-}
-
-# Makes one release of PowerShell 7 ready beside Folder, in agentspace-<Version>, and returns that folder. It MUST get
-# its name only once it is whole: every file written through to the disk, and the owner and the rights as the MSI's
-# files had them. Until then it is agentspace-unpacking, which nothing uses.
-# - The zip's SHA-256 is taken from the same open file that is unpacked, before anything of it is used.
-# - The zip stays open until the rename, so a second run at the same time fails at its download and touches nothing.
-# - It throws one error for a failed download, a hash that differs or a failed unpacking, and removes the zip whatever
-#   happens.
-# install.ps1 and bootstrap.ps1 hold the same function, text for text.
-function Save-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$Folder, [string]$OwnerSid = 'S-1-5-18') {
-    $parent = Split-Path -Parent $Folder
-    $ready = Join-Path $parent ('agentspace-' + $Version)
-    if ([IO.File]::Exists((Join-Path $ready 'pwsh.exe'))) { return $ready }
-    Remove-AgentspaceReadyFolder $ready
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $release = 'v' + $Version
-    $zipName = 'PowerShell-' + $Version + '-win-x64.zip'
-    $zipUrl = $ReleaseBase + '/' + $release + '/' + $zipName
-    $zipPath = Join-Path ([IO.Path]::GetTempPath()) $zipName
-    $unpacking = Join-Path $parent 'agentspace-unpacking'
-    # Only PowerShell 7 has a limit for a download that stalls.
-    $stalled = @{}
-    if ($PSVersionTable.PSVersion.Major -ge 7) { $stalled['OperationTimeoutSeconds'] = 60 }
-    $stream = $null
-    $refused = ''
-    try {
-        try {
-            Invoke-WebRequest @stalled -UseBasicParsing -Uri $zipUrl -OutFile $zipPath -TimeoutSec 600
-        } catch {
-            throw ($zipName + ' could not be downloaded from release ' + $release + ', ' + $zipUrl + ': ' + $_.Exception.Message)
-        }
-        try {
-            $stream = New-Object System.IO.FileStream($zipPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
-            $actual = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
-            if ($actual -cne $Sha256.ToLowerInvariant()) {
-                $refused = $zipName + ' from release ' + $release + ' has SHA-256 ' + $actual + ', not the pinned ' + $Sha256 + '; it was removed and nothing was installed'
-            } else {
-                [void]$stream.Seek(0, [IO.SeekOrigin]::Begin)
-                Remove-AgentspaceTree $unpacking
-                [void][IO.Directory]::CreateDirectory($unpacking)
-                $root = [IO.Path]::GetFullPath($unpacking) + [IO.Path]::DirectorySeparatorChar
-                # Add-Type is not used: both PowerShells load the zip's classes by this name.
-                [void][Reflection.Assembly]::Load('System.IO.Compression, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089')
-                $archive = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Read)
-                foreach ($entry in $archive.Entries) {
-                    $target = [IO.Path]::GetFullPath($root + $entry.FullName)
-                    if (-not $target.StartsWith($root, [StringComparison]::Ordinal)) { throw ('its entry ' + $entry.FullName + ' is outside the folder') }
-                    if ($entry.FullName.EndsWith('/')) {
-                        [void][IO.Directory]::CreateDirectory($target)
-                        continue
-                    }
-                    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-                    $file = New-Object System.IO.FileStream($target, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None, 1048576)
-                    try {
-                        $content = $entry.Open()
-                        try { $content.CopyTo($file) } finally { $content.Dispose() }
-                        $file.Flush($true)
-                    } finally {
-                        $file.Dispose()
-                    }
-                }
-                # The settings as this version came with them, by which a later run knows whether somebody changed them.
-                $settings = Join-Path $unpacking 'powershell.config.json'
-                if ([IO.File]::Exists($settings)) {
-                    $asItCame = Join-Path $unpacking 'agentspace-powershell.config.json'
-                    [IO.File]::Copy($settings, $asItCame)
-                    $file = New-Object System.IO.FileStream($asItCame, [IO.FileMode]::Open, [IO.FileAccess]::Write)
-                    try { $file.Flush($true) } finally { $file.Dispose() }
-                }
-                # What agent makes is agent's own. While there is no Folder, the folder that holds it is one that this
-                # function made, in this run or in one that was cut off.
-                $owner = '*' + $OwnerSid
-                $rights = @()
-                if (-not [IO.Directory]::Exists($Folder)) { $rights += @(@($parent, '/setowner', $owner, '/Q'), @($parent, '/reset', '/Q')) }
-                $rights += @(@($unpacking, '/setowner', $owner, '/T', '/Q'), @($unpacking, '/reset', '/T', '/Q'))
-                foreach ($words in $rights) {
-                    $code = Invoke-AgentspaceProgram 'C:\Windows\System32\icacls.exe' $words
-                    if ($code -ne 0) { throw ('icacls ' + $words[1] + ' exited ' + $code + ' on ' + $words[0]) }
-                }
-                Move-AgentspaceFolder $unpacking $ready
-            }
-        } catch {
-            throw ($zipName + ' from release ' + $release + ' could not be unpacked: ' + $_.Exception.GetBaseException().Message)
-        }
-    } finally {
-        if ($null -ne $stream) { $stream.Dispose() }
-        Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
-    }
-    if ($refused -ne '') { throw $refused }
-    return $ready
-}
-
-# Puts one release of PowerShell 7 in Folder, on a host that has none there, whose last install was cut off or whose
-# PowerShell 7 does not start. What is there goes to agentspace-old. A Folder of this version that starts stays: it gets
-# its name by a rename alone, so only the mark of the run that made it was left.
-# install.ps1 and bootstrap.ps1 hold the same function, text for text.
-function Install-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$Folder, [string]$OwnerSid = 'S-1-5-18') {
-    if ((Get-AgentspacePowerShell7Version $Folder) -ceq $Version -and (Test-AgentspacePowerShell7 $Folder)) { return }
-    $ready = Save-AgentspacePowerShell7 $Version $Sha256 $ReleaseBase $Folder $OwnerSid
-    if ([IO.Directory]::Exists($Folder)) {
-        $old = Join-Path (Split-Path -Parent $Folder) 'agentspace-old'
-        Remove-AgentspaceTree $old
-        try {
-            Move-AgentspaceFolder $Folder $old
-        } catch {
-            throw ($Folder + ' could not be moved away, as when a program still runs from it, which the host''s next start ends: ' + $_.Exception.GetBaseException().Message)
-        }
-    }
-    Move-AgentspaceFolder $ready $Folder
-    $program = Join-Path $Folder 'pwsh.exe'
-    if (-not (Test-Path -LiteralPath $program -PathType Leaf)) { throw ($program + ' is still missing after the install of release v' + $Version) }
-}
-
 # Writes a mark whole and through to the disk, so that a power cut cannot leave a tool half installed with
 # no mark. A program that looks at it at that moment can have it open, so it is tried for two seconds.
-# install.ps1 and bootstrap.ps1 hold the same function, text for text.
+# powershell-7.ps1 and bootstrap.ps1 hold the same function, text for text.
 function Write-AgentspaceMark([string]$MarkPath, [string]$Text) {
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $MarkPath))
     $bytes = [Text.Encoding]::ASCII.GetBytes($Text + "`n")
@@ -388,7 +184,7 @@ function Write-AgentspaceMark([string]$MarkPath, [string]$Text) {
 }
 
 # Takes a mark away, tried for two seconds as its writing is.
-# install.ps1 and bootstrap.ps1 hold the same function, text for text.
+# powershell-7.ps1 and bootstrap.ps1 hold the same function, text for text.
 function Remove-AgentspaceMark([string]$MarkPath) {
     for ($i = 0; $true; $i++) {
         try {
@@ -493,15 +289,15 @@ function Install-AgentspaceTool([string]$Title, [scriptblock]$IsPresent, [string
 
 # The arguments: -Tool and one tool's name.
 if ($args.Count -ne 2 -or [string]$args[0] -ne '-Tool' -or $toolNames.Values -notcontains [string]$args[1]) {
-    Write-AgentspaceError 'bootstrap.ps1: It takes -Tool and one of powershell-7, git, node, uv, claude-code and gh; nothing was done'
+    Write-AgentspaceError 'bootstrap.ps1: It takes -Tool and one of git, node, uv, claude-code and gh; nothing was done'
     exit 1
 }
 $onlyTool = ([string]$args[1]).ToLowerInvariant()
 
 # winget, when it answers in this session; otherwise the tool takes its own installer. It is not asked for
-# the two tools that winget never installs here.
+# Claude Code, which always uses its own installer.
 $script:wingetWorks = $false
-if (@('powershell-7', 'claude-code') -notcontains $onlyTool) {
+if ($onlyTool -ne 'claude-code') {
     try {
         $wingetCode = Invoke-AgentspaceProgram 'winget' @('--version')
         $script:wingetWorks = ($wingetCode -eq 0)
@@ -509,12 +305,6 @@ if (@('powershell-7', 'claude-code') -notcontains $onlyTool) {
         $script:wingetWorks = $false
     }
     if ($script:wingetWorks) { Write-AgentspaceOut 'winget answers; tools with a winget package are installed by it' } else { Write-AgentspaceOut 'winget does not answer; every tool is installed by its own installer' }
-}
-
-# PowerShell 7 has no winget id here: winget installs the newest release, and the bootstrap installs
-# the pinned one (D103). One that is there and does not start is installed anew: install.ps1, which is next, needs it (#0672).
-Install-AgentspaceTool 'PowerShell 7' { Test-AgentspacePowerShell7 (Split-Path -Parent $pwsh7Path) } '' {
-    Install-AgentspacePowerShell7 $PowerShell7Version $PowerShell7ZipSha256 $PowerShell7ReleaseBase (Split-Path -Parent $pwsh7Path)
 }
 
 Install-AgentspaceTool 'Git for Windows, Git Bash included' { Test-Path -LiteralPath $gitBashPath -PathType Leaf } 'Git.Git' {

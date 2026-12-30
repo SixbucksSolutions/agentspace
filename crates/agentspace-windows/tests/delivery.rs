@@ -82,6 +82,7 @@ fn sync_carries_exactly_the_files_box_windows_files_names() {
 fn sync_carries_the_host_agents_files_of_the_spec() {
     let carried = names(&plan());
     for name in [
+        "powershell-7.ps1",
         "bootstrap.ps1",
         "install.ps1",
         "setup.ps1",
@@ -177,7 +178,7 @@ fn the_steps_are_setup_ps1s() {
     assert_eq!(setup.steps, table);
     assert_eq!(
         setup.sync_steps.join(" "),
-        "rules powershell-7 install cloudwatch tools patch"
+        "powershell-7 rules install cloudwatch tools patch"
     );
     assert_eq!(
         setup.bootstrap_steps.join(" "),
@@ -226,6 +227,9 @@ fn both_commands_are_in_the_encoded_form_and_leave_room() {
         assert!(command.len() + 200 <= MAX_LINE, "{}", command.len());
         assert!(!script.contains("<STAMP>"));
         assert!(!script.contains("<POWERSHELL>"));
+        if command.starts_with(SETUP_PREFIX) {
+            assert!(script.contains(r"& 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile"));
+        }
     }
 }
 

@@ -141,7 +141,7 @@ fn encoded_commands() -> Vec<Sent> {
 /// piece of another script, or no script at all.
 const NOT_ENCODED: [&str; 36] = [
     "PROGRAM_DATA",
-    "WINDOWS_POWERSHELL",
+    "SETUP_PWSH",
     "plain_errors",
     "SETUP_RUN",
     "SETUP_LOCALSWIM",

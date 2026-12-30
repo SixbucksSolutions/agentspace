@@ -249,7 +249,7 @@ PLANTS: dict[str, tuple[str, str, list[tuple[int, str]]]] = {
     "a global variable of a test": ("conformance/x/global.ps1", "$global:a = 1\n$global:a\n", []),
     "a test's, by its name": ("scripts/test-global.ps1", "$global:a = 1\n$global:a\n", []),
     "7's words in a script for 5.1": (
-        "box/windows/setup.ps1",
+        "box/windows/powershell-7.ps1",
         "$a = 1 ?? 2\n$a | ConvertFrom-Json -Depth 2\n",
         [(1, "PSUseCompatibleSyntax"), (2, "PSUseCompatibleCommands")],
     ),

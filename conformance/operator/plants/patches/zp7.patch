@@ -1,7 +1,7 @@
-diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
---- a/box/windows/install.ps1
-+++ b/box/windows/install.ps1
-@@ -441,9 +441,7 @@
+diff --git a/box/windows/powershell-7.ps1 b/box/windows/powershell-7.ps1
+--- a/box/windows/powershell-7.ps1
++++ b/box/windows/powershell-7.ps1
+@@ -143,9 +143,7 @@
  function Remove-AgentspaceReadyFolder([string]$Path) {
      if (-not [IO.Directory]::Exists($Path)) { return }
      $unpacking = Join-Path (Split-Path -Parent $Path) 'agentspace-unpacking'

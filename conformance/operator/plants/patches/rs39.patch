@@ -1,9 +1,9 @@
-diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
---- a/box/windows/install.ps1
-+++ b/box/windows/install.ps1
-@@ -572,7 +572,7 @@ function Save-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$
+diff --git a/box/windows/powershell-7.ps1 b/box/windows/powershell-7.ps1
+--- a/box/windows/powershell-7.ps1
++++ b/box/windows/powershell-7.ps1
+@@ -242,7 +242,7 @@
+ # PowerShell 7 does not start. What is there goes to agentspace-old. A Folder of this version that starts stays: it gets
  # its name by a rename alone, so only the mark of the run that made it was left.
- # install.ps1 and bootstrap.ps1 hold the same function, text for text.
  function Install-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$Folder, [string]$OwnerSid = 'S-1-5-18') {
 -    if ((Get-AgentspacePowerShell7Version $Folder) -ceq $Version -and (Test-AgentspacePowerShell7 $Folder)) { return }
 +    if ((Get-AgentspacePowerShell7Version $Folder) -ceq $Version) { return }

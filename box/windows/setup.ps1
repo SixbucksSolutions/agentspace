@@ -2,9 +2,8 @@
 # (D244 B5, D245 P2 and P3; #0649, #0652), the counterpart of box/setup.sh. Run as agent, elevated, from the unpacked
 # archive, which holds install.ps1, bootstrap.ps1, every other file they take, and `steps`, the names of the steps to
 # run (docs/operator.md, Windows hosts, What setup.ps1 does):
-#   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <folder>\setup.ps1
-# It is written in Windows PowerShell 5.1's syntax and runs under 5.1 to its end, since it starts before
-# PowerShell 7 is there. RFC 2119 keywords; the capitals are load-bearing.
+#   "C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <folder>\setup.ps1 -DoorSeconds <seconds>
+# The first connection has already checked or installed PowerShell 7 (D255 H2). RFC 2119 keywords apply.
 #
 # It prints lines that begin `agentspace-setup: ` on stdout and no other; docs/operator.md, What
 # setup.ps1 does, gives their form. Everything else goes to stderr. The exit code is
@@ -45,7 +44,6 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $scriptName = 'setup'
 $seamNames = @('AGENTSPACE_SETUP_STATE')
-$powershell51Path = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $pwsh7Path = 'C:\Program Files\PowerShell\7\pwsh.exe'
 $cmdPath = 'C:\Windows\System32\cmd.exe'
 $linePrefix = 'agentspace-setup: '
@@ -81,19 +79,21 @@ if (-not $underSeam -and -not (Test-AgentspaceHostAgent ([System.Security.Princi
     exit 1
 }
 
-# The arguments: none for the follower, which a person or the laptop starts. `-Run` is the worker's, which the follower
-# gives the last run it knows of, or 0, and the SHA-256 of the files.
+# The door's time travels on the command line. Putting it in the archive would give two followers
+# of the same work different hashes. A direct start has no door to time.
 $known = ''
 $archive = ''
-if ($args.Count -gt 0) {
-    if ([string]$args[0] -ne '-Run' -or @(1, 3) -notcontains $args.Count -or ($args.Count -eq 3 -and ([string]$args[1] -notmatch '^[0-9]{1,20}$' -or [string]$args[2] -cnotmatch '^[0-9a-f]{64}$'))) {
-        Write-AgentspaceError 'setup.ps1: It takes no argument, and -Run is for its own use; nothing was done'
-        exit 1
-    }
-    if ($args.Count -eq 3) {
-        $known = [string]$args[1]
-        $archive = [string]$args[2]
-    }
+$doorSeconds = '0'
+$workerMode = $args.Count -gt 0 -and $args[0] -eq '-Run'
+if ($workerMode -and $args.Count -eq 4 -and $args[1] -cmatch '\A[0-9]{1,20}\z' -and $args[2] -cmatch '\A[0-9a-f]{64}\z' -and $args[3] -cmatch '\A[0-9]{1,9}\z') {
+    $known = $args[1]
+    $archive = $args[2]
+    $doorSeconds = $args[3]
+} elseif ($args.Count -eq 2 -and $args[0] -eq '-DoorSeconds' -and $args[1] -cmatch '\A[0-9]{1,9}\z') {
+    $doorSeconds = $args[1]
+} elseif ($args.Count -gt 0 -and -not ($workerMode -and $args.Count -eq 1)) {
+    Write-AgentspaceError 'setup.ps1: It takes -DoorSeconds and a whole number of seconds, and -Run is for its own use; nothing was done'
+    exit 1
 }
 
 $stateFolder = 'C:\ProgramData\agentspace\setup'
@@ -226,7 +226,7 @@ function Remove-AgentspaceFolder([string]$Folder) {
 function Start-AgentspaceWorker([string]$LastRun, [string]$Files) {
     if ($LastRun -eq '') { $LastRun = '0' }
     $create = @{
-        CommandLine = '"' + $powershell51Path + '" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Run ' + $LastRun + ' ' + $Files
+        CommandLine = '"' + $pwsh7Path + '" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Run ' + $LastRun + ' ' + $Files + ' ' + $doorSeconds
         CurrentDirectory = [Environment]::GetFolderPath('UserProfile')
     }
     if ($create.CurrentDirectory -eq '') { $create.CurrentDirectory = $PSScriptRoot }
@@ -386,22 +386,19 @@ function Invoke-AgentspaceFollower {
 # --- The worker --------------------------------------------------------------------------------------------------------
 
 # The steps, in the order they are started when several can be. `Needs`: each MUST be done, and when one failed, or
-# could not start, this one cannot start. `After`: each MUST have ended, done or not. node and gh
-# wait for powershell-7 though they need nothing of it: started beside it, they only waited for Windows Installer behind
-# cloudwatch, and a new host was no sooner ready (#0661). patch has no arguments: it asks
-# its script again and again. rules has no script: the worker does it by itself. The worker keeps those that the
-# archive's `steps` names.
+# could not start, this one cannot start. `After`: each MUST have ended, done or not. PowerShell 7
+# is already there. Its time is reported before the other steps, even before the worker copies the rules.
 $steps = @(
+    @{ Name = 'powershell-7'; Script = ''; Arguments = ''; Needs = @(); After = @() },
     @{ Name = 'rules'; Script = ''; Arguments = ''; Needs = @(); After = @() },
-    @{ Name = 'powershell-7'; Script = 'bootstrap.ps1'; Arguments = '-Tool powershell-7'; Needs = @(); After = @() },
     @{ Name = 'git'; Script = 'bootstrap.ps1'; Arguments = '-Tool git'; Needs = @(); After = @() },
     @{ Name = 'uv'; Script = 'bootstrap.ps1'; Arguments = '-Tool uv'; Needs = @(); After = @() },
     @{ Name = 'claude-code'; Script = 'bootstrap.ps1'; Arguments = '-Tool claude-code'; Needs = @(); After = @() },
-    @{ Name = 'install'; Script = 'install.ps1'; Arguments = '-Only host'; Needs = @('powershell-7'); After = @() },
-    @{ Name = 'node'; Script = 'bootstrap.ps1'; Arguments = '-Tool node'; Needs = @('powershell-7'); After = @() },
-    @{ Name = 'gh'; Script = 'bootstrap.ps1'; Arguments = '-Tool gh'; Needs = @('powershell-7'); After = @() },
-    @{ Name = 'cloudwatch'; Script = 'install.ps1'; Arguments = '-Only cloudwatch'; Needs = @('powershell-7'); After = @() },
-    @{ Name = 'tools'; Script = 'install.ps1'; Arguments = '-Only tools'; Needs = @('powershell-7'); After = @('git', 'gh', 'node', 'install') },
+    @{ Name = 'install'; Script = 'install.ps1'; Arguments = '-Only host'; Needs = @(); After = @() },
+    @{ Name = 'node'; Script = 'bootstrap.ps1'; Arguments = '-Tool node'; Needs = @(); After = @() },
+    @{ Name = 'gh'; Script = 'bootstrap.ps1'; Arguments = '-Tool gh'; Needs = @(); After = @() },
+    @{ Name = 'cloudwatch'; Script = 'install.ps1'; Arguments = '-Only cloudwatch'; Needs = @(); After = @() },
+    @{ Name = 'tools'; Script = 'install.ps1'; Arguments = '-Only tools'; Needs = @(); After = @('git', 'gh', 'node', 'install') },
     @{ Name = 'patch'; Script = 'agentspace-patch-check.ps1'; Arguments = ''; Needs = @('install'); After = @() }
 )
 
@@ -538,16 +535,19 @@ function Invoke-AgentspaceRules([hashtable]$Step) {
 
 # Starts a step's script. For patch it is one look, and the next one is a second after it.
 function Start-AgentspaceStep([hashtable]$Step) {
+    if ($Step.Name -eq 'powershell-7') {
+        $Step.State = 'done'
+        Write-AgentspaceEvent ('done powershell-7 ' + $doorSeconds)
+        return
+    }
     if ($Step.Name -eq 'rules') {
         Invoke-AgentspaceRules $Step
         return
     }
     $script:prints++
     $Step.Print = Join-Path $stateFolder ('print-' + $script:run + '-' + $script:prints)
-    $shell = $powershell51Path
-    if ($Step.Name -eq 'patch') { $shell = $pwsh7Path }
     try {
-        $Step.Process = Start-AgentspaceScript $shell $Step.Script $Step.Arguments $Step.Print
+        $Step.Process = Start-AgentspaceScript $pwsh7Path $Step.Script $Step.Arguments $Step.Print
     } catch {
         $why = 'it could not be started: ' + ($_.Exception.GetBaseException().Message -replace '\s+', ' ')
         Write-AgentspaceStepOutput $Step 'not started' ''
@@ -761,7 +761,7 @@ function Invoke-AgentspaceWorker([string]$LastRun, [string]$Files) {
     }
 }
 
-if ($args.Count -gt 0) {
+if ($workerMode) {
     try {
         Invoke-AgentspaceWorker $known $archive
     } catch {

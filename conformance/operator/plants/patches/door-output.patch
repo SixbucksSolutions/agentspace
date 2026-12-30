@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-windows/src/scripts.rs b/crates/agentspace-windows/src/scripts.rs
+--- a/crates/agentspace-windows/src/scripts.rs
++++ b/crates/agentspace-windows/src/scripts.rs
+@@ -105,7 +105,7 @@
+ if (-not [IO.File]::Exists($p)) { throw 'the archive has no powershell-7.ps1' }
+ $part = 'powershell-7'
+ $t.Start()
+-$null = & $p -Now
++& $p -Now
+ $t.Stop()
+ <POWERSHELL> $f -DoorSeconds ([long][Math]::Floor($t.Elapsed.TotalSeconds))
+ exit $LASTEXITCODE

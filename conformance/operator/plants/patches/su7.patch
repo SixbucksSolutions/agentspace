@@ -1,11 +1,10 @@
 diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
-index 2cb4fda..a636d92 100644
 --- a/box/windows/setup.ps1
 +++ b/box/windows/setup.ps1
-@@ -312,7 +312,7 @@ $steps = @(
-     @{ Name = 'gh'; Script = 'bootstrap.ps1'; Arguments = '-Tool gh'; Needs = @('powershell-7'); After = @() },
-     @{ Name = 'cloudwatch'; Script = 'install.ps1'; Arguments = '-Only cloudwatch'; Needs = @('powershell-7'); After = @() },
-     @{ Name = 'tools'; Script = 'install.ps1'; Arguments = '-Only tools'; Needs = @('powershell-7'); After = @('git', 'gh', 'node', 'install') },
+@@ -399,7 +399,7 @@
+     @{ Name = 'gh'; Script = 'bootstrap.ps1'; Arguments = '-Tool gh'; Needs = @(); After = @() },
+     @{ Name = 'cloudwatch'; Script = 'install.ps1'; Arguments = '-Only cloudwatch'; Needs = @(); After = @() },
+     @{ Name = 'tools'; Script = 'install.ps1'; Arguments = '-Only tools'; Needs = @(); After = @('git', 'gh', 'node', 'install') },
 -    @{ Name = 'patch'; Script = 'agentspace-patch-check.ps1'; Arguments = ''; Needs = @('install'); After = @() }
 +    @{ Name = 'patch'; Script = 'agentspace-patch-check.ps1'; Arguments = ''; Needs = @(); After = @() }
  )
