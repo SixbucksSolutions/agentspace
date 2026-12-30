@@ -5,7 +5,7 @@ RFC 2119 keywords; the capitals are load-bearing. Written on the evening of 2026
 ## Start here
 
 1. **You are agentspace's architect,** on agentspace's own `linux/arm64` host, in `/data/d/agentspace`. AGENTS.md has your role and Terry's rules, and is loaded already.
-2. **#0660, the preparation before v1.20, is in Ready For Review,** all eleven stories merged and installed ([runs/v1.20-t00.md](runs/v1.20-t00.md)). Once Terry has it in Completed, lay out **v1.20 (#0641), a lease gets its host or says at once why not**, by yourself (D241). The key, an install, a retire,
+2. **#0660, the preparation before v1.20, is in Completed** (Terry, 2026-12-29), all eleven stories merged and installed ([runs/v1.20-t00.md](runs/v1.20-t00.md)). Lay out **v1.20 (#0641), a lease gets its host or says at once why not**, by yourself (D241). The key, an install, a retire,
    and what costs money or a license stay his.
 3. **Run `uv run scripts/versions.py` first** (D251 N5): what it names goes into v1.20's first turn. On 2026-12-29 three things waited for their third day: flate2 1.2.0, jsonschema 0.68.0 and rumdl 0.4.5.
 4. **Two parts of v1.20 are settled by Terry's own words** and are in #0641: the smallest Windows host set by data, with a measurement first, and a lease that names no size getting the smallest one, said before anything is made (D249).
