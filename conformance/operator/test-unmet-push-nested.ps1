@@ -70,7 +70,7 @@ $sshErr2 = 'ssh: conformance error line two'
 $personSending = 'Sending the localswim Bot token to the instance...'
 $commandId = 'c0ffee00-1111-4222-8333-abcdefabcdef'
 
-# The stand-in ssh: a Windows PowerShell 5.1 script that a .cmd starts, so that it sees the arguments as
+# The stand-in ssh: a PowerShell 7 script that a .cmd starts, so that it sees the arguments as
 # a program would. The alias is its last argument but one, before the remote command.
 $nestedSshScript = @'
 $dir = $PSScriptRoot
@@ -99,7 +99,7 @@ $errTask = $p.StandardError.ReadToEndAsync()
 if (-not $p.WaitForExit(90000)) {
   # The program and what runs below it are ended, each through an object whose handle is taken and whose start time is the
   # one listed, so a number that Windows has given again is never ended (#0634, D239 P3). A child is never older than its
-  # parent. Windows PowerShell 5.1 has no Kill($true).
+  # parent.
   $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate)
   $own = @([pscustomobject]@{ ProcessId = $p.Id; CreationDate = $p.StartTime })
   for ($i = 0; $i -lt $own.Count; $i++) {
@@ -190,7 +190,7 @@ try {
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $dir 'ssh-proxy-path.txt')), $proxyProgram)
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $dir 'ssh-zone.txt')), $zone)
     $ssh = New-OperatorStandIn -ConformanceHome $h -Name 'ssh-nested' -Body @(
-      'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0ssh-standin.ps1" %*',
+      ('"{0}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0ssh-standin.ps1" %*' -f (Join-Path $PSHOME 'pwsh.exe')),
       'exit /b %ERRORLEVEL%')
     $scp = New-OperatorStandIn -ConformanceHome $h -Name 'scp-tripwire' -Body @('exit /b 255')
     $S = [pscustomobject]@{ Aws = $aws; Ssh = $ssh; Scp = $scp; Dir = $dir }

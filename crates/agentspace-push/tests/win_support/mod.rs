@@ -386,7 +386,10 @@ impl Rig {
             include_str!("ssh-standin.ps1"),
         )
         .expect("the stand-in's script");
-        let cmd = "@echo off\r\n\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~dp0ssh-standin.ps1\" %*\r\nexit /b %ERRORLEVEL%\r\n";
+        let cmd = "@echo off\r\n\
+set \"POWERSHELL_TELEMETRY_OPTOUT=1\"\r\n\
+\"%ProgramFiles%\\PowerShell\\7\\pwsh.exe\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~dp0ssh-standin.ps1\" %*\r\n\
+exit /b %ERRORLEVEL%\r\n";
         fs::write(self.standin_cmd(), cmd).expect("the stand-in's .cmd");
     }
 
@@ -740,12 +743,9 @@ impl Rig {
     /// Starts a process of the test's own that is no relation of the push's ssh, and gives its PID.
     /// It is ended when the rig drops.
     pub fn spawn_sibling(&mut self) -> u32 {
-        let ps = Path::new(&std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
-            .join("System32")
-            .join("WindowsPowerShell")
-            .join("v1.0")
-            .join("powershell.exe");
-        let child = Command::new(ps)
+        let root = std::env::var_os("ProgramFiles").expect("ProgramFiles must be set");
+        let child = Command::new(Path::new(&root).join(r"PowerShell\7\pwsh.exe"))
+            .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
             .args([
                 "-NoProfile",
                 "-NonInteractive",

@@ -26,7 +26,7 @@
 
 $script:PvCleanup = [System.Collections.Generic.List[object]]::new()
 
-# --- The recorder the stand-in runs (Windows PowerShell 5.1, ASCII only) --------------------------------
+# --- The recorder the stand-in runs (PowerShell 7, ASCII only) --------------------------------
 
 $script:PvRecorderText = @'
 # A recorder for a stand-in provisioning run of a conformance check (conformance/lease-cli/provision-standin.ps1). It makes no host.
@@ -239,7 +239,7 @@ function New-PvStandIn {
     '>>"%~dp0started.log" echo ARGS=%*'
     'echo STANDIN-STDOUT-MARKER'
     'echo STANDIN-STDERR-MARKER 1>&2'
-    '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0recorder.ps1" %*'
+    ('"{0}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0recorder.ps1" %*' -f (Join-Path $PSHOME 'pwsh.exe'))
     'exit /b 0'
   )
   Set-Content -LiteralPath (Assert-ConformancePath -ConformanceHome $Lab -Path $program) -Encoding ascii -Value $lines
@@ -345,7 +345,7 @@ function ConvertTo-PvFullPath {
 
 # True when the process the stand-in recorded is still running as the same process.
 function Test-PvRecordedAlive {
-  param([Parameter(Mandatory)][int]$ProcessId, [Parameter(Mandatory)][long]$StartTicks, [string[]]$Names = @('cmd', 'powershell'))
+  param([Parameter(Mandatory)][int]$ProcessId, [Parameter(Mandatory)][long]$StartTicks, [string[]]$Names = @('cmd', 'pwsh'))
   $proc = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
   if ($null -eq $proc) { return $false }
   if ($Names -notcontains $proc.ProcessName) { return $false }
@@ -369,7 +369,7 @@ function Stop-PvStandIn {
     if ($c['parent_name'] -ceq 'cmd.exe' -and (Test-PvRecordedAlive -ProcessId ([int]$c['parent_pid']) -StartTicks ([long]$c['parent_start_ticks']) -Names @('cmd'))) {
       try { (Get-Process -Id ([int]$c['parent_pid'])).Kill($true) } catch { }
     }
-    if (Test-PvRecordedAlive -ProcessId ([int]$c['pid']) -StartTicks ([long]$c['start_ticks']) -Names @('powershell')) {
+    if (Test-PvRecordedAlive -ProcessId ([int]$c['pid']) -StartTicks ([long]$c['start_ticks']) -Names @('pwsh')) {
       try { (Get-Process -Id ([int]$c['pid'])).Kill($true) } catch { }
     }
   }

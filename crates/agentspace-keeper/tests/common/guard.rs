@@ -394,7 +394,9 @@ pub fn secs_of(time: &str) -> i64 {
 
 /// The command line of the process `pid`, or `None` when there is none.
 pub fn process_command_line(pid: u32) -> Option<String> {
-    let out = Command::new("powershell")
+    let root = std::env::var_os("ProgramFiles")?;
+    let out = Command::new(Path::new(&root).join(r"PowerShell\7\pwsh.exe"))
+        .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
         .args([
             "-NoProfile",
             "-NonInteractive",

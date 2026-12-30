@@ -61,7 +61,7 @@ function Get-Sha256Hex([string]$Text) {
   [BitConverter]::ToString([Security.Cryptography.SHA256]::HashData($b)).Replace('-', '').ToLowerInvariant()
 }
 
-# The stand-in ssh: a Windows PowerShell 5.1 script that a .cmd starts, so that it sees the arguments
+# The stand-in ssh: a PowerShell 7 script that a .cmd starts, so that it sees the arguments
 # as a program would. It records every call, acts as the host (docs/operator.md, "What the host does")
 # according to the scenario file beside it, and never reads or writes anything outside its own folder.
 $sshStandInScript = @'
@@ -128,7 +128,7 @@ try {
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path (Split-Path -Parent $sshPs1)) | Out-Null
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $sshPs1), $sshStandInScript)
     $ssh = New-OperatorStandIn -ConformanceHome $h -Name 'ssh' -Body @(
-      'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0ssh-standin.ps1" %*',
+      ('"{0}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0ssh-standin.ps1" %*' -f (Join-Path $PSHOME 'pwsh.exe')),
       'exit /b %ERRORLEVEL%')
     $scp = New-OperatorStandIn -ConformanceHome $h -Name 'scp' -Body @('exit /b 255')
     $standins = Split-Path -Parent $ssh

@@ -66,32 +66,13 @@ check.py:790f248f69cac2f9:1  Language key or matching rule for the repository ch
 check.py:abb82f45641abb2d:1  Language key or matching rule for the repository checks.
 check.py:d2f0d26adc513453:1  Language key or matching rule for the repository checks.
 check.py:6a63245ed61ff022:1  Language key or matching rule for the repository checks.
-conformance/lease-cli/harness.ps1:cb746968dee4e975:1  #0703. The stand-in currently uses the built-in shell.
-conformance/lease-cli/provision-standin.ps1:0519b8bb89376f15:1  #0703. The stand-in currently uses the built-in shell.
-conformance/lease-cli/provision-standin.ps1:8f2c33bf7801c933:1  #0703. The stand-in currently uses the built-in shell.
-conformance/lease-cli/provision-standin.ps1:fc6a41a12fe2ad19:1  #0703. The stand-in currently uses the built-in shell.
-conformance/lease-cli/provision-standin.ps1:48d027c1223c27a8:1  #0703. The stand-in currently uses the built-in shell.
-conformance/lease-cli/test-unmet-pending-create-long.ps1:31ca35ad5fed3fc1:1  #0703. The stand-in currently uses the built-in shell.
-conformance/operator/helpers.ps1:7f64cc0852521c99:1  #0703. The stand-in currently uses the built-in shell.
-conformance/operator/helpers.ps1:ba529d91e9126ea9:1  #0703. The stand-in currently uses the built-in shell.
+conformance/lease-cli/harness.ps1:cb746968dee4e975:1  The historical reason for clearing the module path in a test home.
 conformance/operator/host-provision-common.ps1:8d0eb6c852a4487d:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
-conformance/operator/host-proxy-common.ps1:4d8c5073cf6fec08:1  #0703. The stand-in currently uses the built-in shell.
-conformance/operator/test-alias-refusals.ps1:7c2ba8ff404bcf7e:1  #0703. The stand-in currently uses the built-in shell.
-conformance/operator/test-unmet-push-nested.ps1:bfdfd77d19847590:1  #0703. The stand-in currently uses the built-in shell.
-conformance/operator/test-unmet-push-nested.ps1:8baffb1675a84ec8:1  #0703. The stand-in currently uses the built-in shell.
-conformance/operator/test-unmet-push-nested.ps1:4d8c5073cf6fec08:1  #0703. The stand-in currently uses the built-in shell.
-conformance/operator/test-unmet-push.ps1:733fe177a80c1a0a:1  #0703. The stand-in currently uses the built-in shell.
-conformance/operator/test-unmet-push.ps1:4d8c5073cf6fec08:1  #0703. The stand-in currently uses the built-in shell.
-conformance/operator/test-unmet-start-paths.ps1:0a738fd2ea10d6bc:1  #0703. The stand-in currently uses the built-in shell.
-conformance/operator/test-unmet-start-paths.ps1:eb2c0f2cfdd0091e:1  #0703. The stand-in currently uses the built-in shell.
 conformance/operator/test-unmet-windows-deploy-sync.ps1:fd356fe881bbab04:1  Checks that a Linux host never gets a Windows command.
 conformance/operator/windows-common.ps1:ae1350cd06dc2a63:1  #0699. Checks the old encoded remote command.
 conformance/operator/windows-common.ps1:fb6f570318a03db9:1  #0699. Checks the old encoded remote command.
 conformance/operator/windows-common.ps1:849a668f9e831cf0:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
 conformance/operator/windows-common.ps1:927c624b15a278de:1  #0699. The setup test models progress records on a 5.1 pipe.
-crates/agentspace-alias/tests/common/mod.rs:218b4a31ff1a431d:1  #0703. The Windows test helper uses the built-in shell.
-crates/agentspace-alias/tests/common/mod.rs:a6e8de98d806b02f:1  #0703. The Windows test helper uses the built-in shell.
-crates/agentspace-alias/tests/common/mod.rs:ff81f1684e65dfd5:1  #0703. The Windows test helper uses the built-in shell.
 crates/agentspace-box/src/guard.rs:737d57a5a60337eb:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-box/src/guard.rs:0f65b0a548a4a864:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-box/src/lib.rs:0f65b0a548a4a864:1  Run Command uses the engine selected by the AWS agent.
@@ -101,36 +82,19 @@ crates/agentspace-box/src/wait.rs:0f65b0a548a4a864:1  Run Command uses the engin
 crates/agentspace-box/tests/platform.rs:1a2702047a4a4e00:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-box/tests/platform.rs:2e7161b5d872a3af:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-box/tests/platform.rs:2e7161b5d872a3af:2  Run Command uses the engine selected by the AWS agent.
-crates/agentspace-credential/tests/common/mod.rs:5029a8b07224cb17:1  #0703. The Windows test helper uses the built-in shell.
-crates/agentspace-credential/tests/common/mod.rs:9d9ddcbd22491c07:1  #0703. The Windows test helper uses the built-in shell.
-crates/agentspace-credential/tests/common/mod.rs:ddd12f6ea5a96a44:1  #0703. The Windows test helper uses the built-in shell.
-crates/agentspace-credential/tests/common/mod.rs:e40b1e08d71daa33:1  #0703. The Windows test helper uses the built-in shell.
-crates/agentspace-credential/tests/common/mod.rs:0d9f274e7a48656f:1  #0703. The Windows test helper uses the built-in shell.
-crates/agentspace-credential/tests/common/mod.rs:0d9f274e7a48656f:2  #0703. The Windows test helper uses the built-in shell.
 crates/agentspace-guard/src/run.rs:cbd757caabc4ad72:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-guard/src/run.rs:0f65b0a548a4a864:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-guard/src/run.rs:37acba6c7e3a8d63:1  Run Command uses the engine selected by the AWS agent.
-crates/agentspace-keeper/tests/common/guard.rs:1af2ce3dd3e4eeea:1  #0703. Windows test queries the process tree.
 crates/agentspace-operator/src/testing.rs:1a2702047a4a4e00:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-operator/tests/desktop.rs:a5a141645b4cf7a2:1  #0699. Remote command form and desktop certificate script.
 crates/agentspace-push/src/credential.rs:f633d09353c57a13:1  Checks the format of credentials written by earlier versions.
 crates/agentspace-push/src/tests.rs:1a2702047a4a4e00:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-push/tests/credential.rs:ed254422119d0faf:1  Checks the format of credentials written by earlier versions.
-crates/agentspace-push/tests/impl_support/mod.rs:0543118549a0ae1f:1  #0703. The Windows test helper uses the built-in shell.
-crates/agentspace-push/tests/impl_support/mod.rs:9a1d5c30b4fb686a:1  #0703. The Windows test helper uses the built-in shell.
-crates/agentspace-push/tests/impl_support/mod.rs:ddd12f6ea5a96a44:1  #0703. The Windows test helper uses the built-in shell.
-crates/agentspace-push/tests/impl_support/mod.rs:e40b1e08d71daa33:1  #0703. The Windows test helper uses the built-in shell.
 crates/agentspace-push/tests/platform_hosts.rs:1a2702047a4a4e00:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-push/tests/platform_hosts.rs:1a2702047a4a4e00:2  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-push/tests/spec_win_credential.rs:ca59f2487dcca348:1  Checks the format of credentials written by earlier versions.
-crates/agentspace-push/tests/win_support/mod.rs:97c2780be3e88f7e:1  #0703. The Windows test helper uses the built-in shell.
-crates/agentspace-push/tests/win_support/mod.rs:ddd12f6ea5a96a44:1  #0703. The Windows test helper uses the built-in shell.
-crates/agentspace-push/tests/win_support/mod.rs:e40b1e08d71daa33:1  #0703. The Windows test helper uses the built-in shell.
 crates/agentspace-push/tests/win_support/mod.rs:72ff08539fe31ef4:1  Checks the format of credentials written by earlier versions.
-crates/agentspace-push/tests/win_support/ssh-standin.ps1:1f8f1d3a9a36e1e3:1  #0703. The Windows test helper uses the built-in shell.
-crates/agentspace-push/tests/win_support/ssh-standin.ps1:5065e707755a2fdd:1  #0703. The Windows test helper uses the built-in shell.
 crates/agentspace-ssh-proxy/src/lib.rs:1a2702047a4a4e00:1  Run Command uses the engine selected by the AWS agent.
-crates/agentspace-ssh-proxy/tests/proxy.rs:e65cd1a3708c2d6d:1  #0703. The Windows test helper uses the built-in shell.
 crates/agentspace-sync/src/embedded.rs:52978cacdf3d2e18:1  EC2Launch first boot and login before Git Bash, including template checks.
 crates/agentspace-sync/src/embedded.rs:64a6202fb4c3c9d9:1  EC2Launch first boot and login before Git Bash, including template checks.
 crates/agentspace-sync/src/patch_wait.rs:1a2702047a4a4e00:1  Run Command uses the engine selected by the AWS agent.
@@ -179,14 +143,14 @@ crates/agentspace-windows/tests/horizon.rs:aa3c5d3f9ade4b6c:1  Tests how Run Com
 crates/agentspace-windows/tests/horizon.rs:246dce5af2be6b25:1  Tests how Run Command invokes the horizon script.
 crates/agentspace-windows/tests/run_command.rs:137f2561bfe11e28:1  D255 H6. Run Command starts in Windows PowerShell. The tests compare both engines.
 crates/agentspace-windows/tests/setup_commands.rs:c30ed1ea2220661e:1  #0699. Encoded SSH commands and checks of their behavior.
+docs/conformance.md:cd0a760c091e570d:1  Historical record of the original argument probe.
 crates/agentspace-windows/tests/setup_commands.rs:9acb6ae5a00dc221:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
-docs/conformance.md:92ed011ec90f4469:1  #0703. The command used to test the argument probe.
-docs/conformance.md:cd0a760c091e570d:1  #0703. The command used to test the argument probe.
 docs/decisions.md:f307e73a3447b104:1  Historical command or record of the design.
 docs/handoff-mvp.md:f1daaed4d4a43de7:1  Historical command or record of the design.
 docs/handoff-v0.02.md:f1daaed4d4a43de7:1  Historical command or record of the design.
 docs/handoff-v1.21.md:4501195c4ecf1a60:1  Historical command or record of the design.
 docs/handoff-v1.21.md:f307e73a3447b104:1  Historical command or record of the design.
+docs/operator.md:2206e2665a8d67f1:1  The name of this check in its instructions.
 docs/operator.md:246e7ee1dbceb12b:1  Historical command or record of the design.
 docs/operator.md:8e8bc65baa296e9a:1  Historical command or record of the design.
 docs/operator.md:53dadc40bb276161:1  First boot and the login shell before Git Bash.

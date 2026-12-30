@@ -73,7 +73,7 @@ $deadlineLimitSeconds = 17 * 60
 $deadlineMinSeconds = 14.5 * 60
 $deadlineMaxSeconds = 16.5 * 60
 
-# The stand-in aws: a Windows PowerShell 5.1 script that a .cmd starts, so that it sees the arguments
+# The stand-in aws: a PowerShell 7 script that a .cmd starts, so that it sees the arguments
 # as a program would. Each call logs {"t": <UTC ticks>, "a": [<arguments>]}, then answers with the
 # next step of the scenario file's list for "<service> <operation>" (the last step repeats, and an
 # operation with no list answers nothing and exits 0). It reads and writes nothing outside its folder.
@@ -165,7 +165,7 @@ try {
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $standinDir) | Out-Null
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $standinDir 'aws-standin.ps1')), $awsStandInScript)
     $aws = New-OperatorStandIn -ConformanceHome $h -Name 'aws' -Body @(
-      'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0aws-standin.ps1" %*',
+      ('"{0}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0aws-standin.ps1" %*' -f (Join-Path $PSHOME 'pwsh.exe')),
       'exit /b %ERRORLEVEL%')
     $trip = Get-OperatorTripwireEnvironment -ConformanceHome $h
     $standins = Split-Path -Parent $aws
