@@ -670,6 +670,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **The reasoning:** [docs/decisions.md](docs/decisions.md). A design choice MUST be recorded
   there, numbered, before or with the change that makes it, and a changed decision MUST say what
   replaced it rather than being deleted.
+  - **[docs/decisions-index.md](docs/decisions-index.md) MUST be read whole before something is changed:** it has every
+    decision by the part that it concerns, whether it holds, and what to read it before. Then the decisions that it names
+    for the change are read.
+  - **A new decision MUST get its entry there in the same commit,** and one that it changes or replaces MUST be marked there.
+    `uv run check.py` checks the numbers and the form, not whether an entry is right.
 
 ## ItineraryWatch is a clean room
 
@@ -1074,7 +1079,7 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
 - **A host SHOULD be `linux/arm64` unless the work needs `linux/amd64`** (Terry, 2026-12-23: "I'm fine with amd64
   whenever needed, but prefer 20% savings on arm64 when it doesn't matter"). It covers a throwaway host for a live
   check, too. `linux/amd64` MAY be used without asking him where the work needs it, and the request MUST say why.
-- **A turn's lease MUST ask with `agentspace lease create --plan <file>`**, a plan document holding
+- **A turn's lease MUST ask with `agentspace lease create --plan <file>`** (agentspace's own releases by D221 instead, `--size` and `--memory` named), a plan document holding
   the turn (D74): its stories, each story's subagents with their model, effort and `after`. The CLI
   counts each turn's agents at once as D27 does, the sum of its stories' peaks plus 1 for its dev
   lead, and picks the smallest size that holds the busiest turn by F1 (D131): `s` (2 vCPUs)
