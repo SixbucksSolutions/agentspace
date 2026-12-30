@@ -11482,7 +11482,8 @@ scripts makes all its calls through one function of its own, `apt_get`:
 
 - **It makes the call again** every 5 seconds until the lock is free.
 - **The wait MUST NOT be longer than 10 minutes in one run of the script**, over all its calls together.
-  systemd kills the patch run at 20 minutes, and a killed dpkg is the worst end.
+  systemd kills the patch run at 20 minutes, and a killed dpkg is the worst end. The patch run's wait for dpkg's own
+  lock, up to 10 minutes for each call, comes on top of it, so two such waits in one run can still reach that limit.
 - **Any other failure MUST end the call at once**, with `apt-get`'s own exit status. A lock file that
   cannot be opened is one, for want of permission or of disk space, and so is dpkg's lock, whose wait is
   the option's.
@@ -11555,7 +11556,7 @@ computed, not measured.
 - **A restart for patches.** Neither host's patch run asked for one that day.
 - **Any other day.** A later image, package set or larger kernel takes its own room.
 - **A full journal.** It held 16 MiB, and MAY grow to 200 MiB. With that, the third reading would be 60.5% of
-  12 GiB on `linux/amd64`.
+  12 GiB on `linux/amd64`, or 62.0% with what is kept for root (computed).
 
 **To measure again**, `scripts/live/root-sample.ps1` samples a new throwaway host, and its header gives the
 order of the steps. `scripts/live/root-sample.sh size <report>...` turns the reports into the smallest size.
@@ -11585,20 +11586,35 @@ nothing for root. So once the login user had filled the disk, nobody could log i
 **A patch run MUST NOT use up what is kept for root**, since it is root too. A run can take about 764 MiB: a new
 kernel, apt's lists and snaps. So before its first `apt-get` it looks at what is free for others than root.
 **With less than 1 GiB it ends with exit 1, and nothing is patched.** Its one line is
-`Not patched: <free> MiB of the boot disk is free and a patch run needs 1024 MiB. Delete files, or old packages with: sudo apt-get autoremove --purge. Then run: sudo systemctl start agentspace-patch`.
+`Not patched: <free> MiB of the boot disk is free and a patch run needs 1024 MiB. Delete files, or old packages with: sudo apt-get autoremove --purge. Then run: sudo systemctl start agentspace-patch, which can restart the host`.
 When the free space cannot be read, it says so in one line and goes on: a read that fails does not mean a full
 disk, and a host that is never patched is the worse end.
 
+**What is kept is no guard against any other program that runs as root.** Ubuntu's own `unattended-upgrade`, a
+snap's refresh, or a session's `sudo` can use it up while some hundred MiB are still free, and a host that is then
+filled lets nobody in again.
+
 **A full host with the reserve lets people in.** Logins and Run Command work, and `up` goes on, since a failed patch
-run does not hold it ([What up waits for](#what-up-waits-for)). **The line above is told as a warning by `sync`**, and
-by the set-up of a full run, whose log has it as `setup warning`: the patch run leaves it in
-`/run/agentspace/patch-why`, and the set-up's `patch` step passes it on. **A quick start has no set-up, so it says
-nothing.** A host has a full run at least every 7 days, so the line comes at least once a week. To mend it:
+run does not hold it ([What up waits for](#what-up-waits-for)). `journalctl -u agentspace-patch` has the line above.
+Who else is told depends on how the host was started, and on how full it is:
+
+- **`sync` and a full run tell it as a warning**, when the disk has little room and not none. A full run's log has it
+  as `setup warning`. The patch run leaves the line in `/run/agentspace/patch-why`, and the set-up's `patch` step
+  passes it on. A host has a full run at least every 7 days, so the line comes at least once a week.
+- **A quick start has no set-up, so it says nothing.**
+- **With no room at all, `sync` and a full run fail at their first step**, since the set-up's archive is unpacked in
+  the login user's home: `failed unpack 0 the archive could not be unpacked`, or `no folder could be made for the
+  archive`. These words on a Linux host mean a full disk until something else is shown. A lease that waits for that
+  full run stays `pending`. A login by the operator's alias works all the same, so the host can be mended.
+
+To mend it:
 
 1. Log in, and find what is big: `sudo du -xh -d 3 / | sort -h | tail -20`.
-2. Delete what is not needed, or [grow](#grow) the disk. `sudo apt-get autoremove --purge` takes an old kernel
-   away, which a patch run that ends for want of room leaves there.
-3. Start the patch run again: `sudo systemctl start agentspace-patch`.
+2. Delete what is not needed, or [grow](#grow) the disk. A patch run that ends for want of room also leaves old
+   packages there: `sudo apt-get autoremove --purge` takes an old kernel away, and `sudo apt-get clean` what was
+   downloaded.
+3. Start the patch run again: `sudo systemctl start agentspace-patch`. It restarts the host at once when a package
+   asks for it, whoever is logged in.
 
 **A full host without the reserve lets nobody in.** It has three signs:
 
@@ -11607,9 +11623,18 @@ nothing.** A host has a full run at least every 7 days, so the line comes at lea
 - **A Run Command ends `Failed`**, with code 1 and no output.
 - **AWS still says that the agent is `Online`.**
 
-What it needs:
+The agent's process runs all the same, and it can write nothing. After some minutes AWS MAY have no record of it any
+more. What the host needs:
 
-<!-- S09-OPEN: a host without the reserve -->
+1. **Stop and start it.** A boot clears some MiB, which can let a login in. Of two full hosts on 2026-12-30, one
+   answered again. The other was `ready`, took one login, and then answered nobody.
+2. **When it answers, log in at once and delete what is big.** Every write that comes first can lock it again.
+3. **When it does not, [grow](#grow) its boot disk, then stop and start it.** The boot grows the file system with
+   nobody logged in. This was seen once, on 2026-12-28, from 12 to 20 GiB.
+4. **Then `sync` it, and start the patch run**, `sudo systemctl start agentspace-patch`, which keeps the room for root
+   from then on.
+
+A full host that nobody could reach was retired with no force, as was one with the reserve. Neither had a data disk.
 
 ### Codex's rules
 
@@ -12006,10 +12031,10 @@ SSH is what it is getting ready:
   queued; otherwise `pending` when the unit is enabled, and `unknown` when it is not.** One remote
   command reads the marker, the unit's state, whether a start job is queued and whether the unit
   is enabled, in that order, and prints the one word. The unit is `failed` when its script exited
-  non-zero, an `apt-get` that failed among the causes, one whose lock another apt still held after 10
-  minutes included ([A Linux host's files](#a-linux-hosts-files)), when it ended for want of room on the boot
-  disk ([When a Linux host's boot disk is full](#when-a-linux-hosts-boot-disk-is-full)), so `up` goes on, or
-  when systemd killed it at its 20-minute limit (`TimeoutStartSec=20min`). **A run that asks for a reboot runs `systemctl reboot`, which
+  non-zero, or when systemd killed it at its 20-minute limit (`TimeoutStartSec=20min`). A script exits
+  non-zero when an `apt-get` failed, when another apt still held its lock after 10 minutes ([A Linux host's
+  files](#a-linux-hosts-files)), and when the boot disk had too little room ([When a Linux host's boot disk is
+  full](#when-a-linux-hosts-boot-disk-is-full)). `up` goes on after each of them. **A run that asks for a reboot runs `systemctl reboot`, which
   queues the reboot and returns at once, and then exits 0**, so the unit is normally not `failed`
   across a patch reboot. **If the shutdown stops the unit before that `exit 0`**, the unit can end
   `failed`, since systemd counts no signal as a clean end of a `oneshot` unit, and a check that
@@ -12043,7 +12068,9 @@ SSH is what it is getting ready:
   **The set-up's `patch` step reads `failed` its own way**: it starts the run once more, warns when that fails too, and
   never takes it for `patched` ([The patch wait](#the-patch-wait)).
 - **What the host does at boot, as far as `up` can see:** the patch unit runs once, after the
-  network is up, with a 20-minute limit. It removes the marker, upgrades every package
+  network is up, with a 20-minute limit. It keeps 256 MiB of the boot disk for root and removes the marker. It
+  ends there as a failed run when others than root have less than 1 GiB ([When a Linux host's boot disk is
+  full](#when-a-linux-hosts-boot-disk-is-full)). Then it waits for apt's locks where it has to, upgrades every package
   (`dist-upgrade`, phased updates included) and snaps, reboots at most once per 15 minutes if a
   package asks for it, moves the toolchain forward, and then writes the marker. A failed run
   writes no marker and leaves the unit `failed`, which ends `up`'s wait, as above. The unit's own

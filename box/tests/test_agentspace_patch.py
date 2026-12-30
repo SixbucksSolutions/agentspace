@@ -100,7 +100,7 @@ NOT_READ = "The boot disk's free space could not be read; continuing: "
 NOT_PATCHED = (
     "Not patched: %d MiB of the boot disk is free and a patch run needs 1024 MiB. "
     "Delete files, or old packages with: sudo apt-get autoremove --purge. "
-    "Then run: sudo systemctl start agentspace-patch"
+    "Then run: sudo systemctl start agentspace-patch, which can restart the host"
 )
 
 # What the real tune2fs 1.47.2 lists, with the lines whose words are near to the two that the script reads.
@@ -648,6 +648,17 @@ class PatchAptLockThatIsNotFreed(PatchBase):
         self.assertEqual(rc, 100)
         self.assertEqual(self.err.splitlines(), [*ARCHIVES_LINES, GAVE_UP])
         self.assertFalse(self.patched())
+
+    def test_the_limit_adds_up_over_three_calls_that_wait(self):
+        # (plant pl31-only-the-last-wait-counts) The first two waits take 4 of the 8 seconds or more, so the clean
+        # has 4 or less, and tries 5 times at most. With the first wait forgotten it would try 8 times.
+        self.lock_limit = 8
+        self.when("update", LISTS_LINES, times=3)
+        self.when("dist-upgrade", ARCHIVES_LINES, times=1)
+        self.when("clean", ARCHIVES_LINES, times=50)
+        rc, calls = self.run_patch()
+        self.assertEqual(rc, 100)
+        self.assertIn(calls.count(CLEAN), (1, 2, 3, 4, 5))
 
 
 class RealTune2fs(unittest.TestCase):

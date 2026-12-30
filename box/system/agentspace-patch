@@ -46,6 +46,7 @@ enough_room_to_patch() {
   if [ "$free" -ge "$patch_room_mib" ]; then return 0; fi
   said="Not patched: $free MiB of the boot disk is free and a patch run needs $patch_room_mib MiB. Delete files, or old"
   said+=" packages with: sudo apt-get autoremove --purge. Then run: sudo systemctl start agentspace-patch"
+  said+=", which can restart the host"
   echo "$said" >&2
   echo "$said" >"$state/patch-why" || true
   return 1
@@ -74,8 +75,8 @@ apt_lock_waited=0
 # apt has two more, on its lists and on its downloads, and fails at once when another apt holds one, such
 # as Ubuntu's unattended-upgrade while it downloads (#0654). So the call is made again until the lock is
 # free, for apt_lock_limit seconds at most in one run, since systemd kills this unit at 20 minutes and a
-# killed dpkg leaves the package database half-configured. For that reason too, apt-get MUST NOT be wrapped
-# in timeout. Any other failure ends the call as it is.
+# killed dpkg leaves the package database half-configured. The wait for dpkg's own lock comes on top of it.
+# For that reason too, apt-get MUST NOT be wrapped in timeout. Any other failure ends the call as it is.
 # - The lock is known by its path, which apt does not translate. "- open (<n>:" is a failure that the
 #   system numbered, such as no permission or a full disk, and waiting does not mend it. 11 alone is a lock
 #   that is held: apt says so when it finds no holder.

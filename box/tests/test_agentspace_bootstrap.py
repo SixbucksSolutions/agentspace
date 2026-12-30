@@ -1583,6 +1583,17 @@ class BootstrapAptLockThatIsNotFreed(AptLockBase):
         self.assertEqual(self.err.splitlines(), [*ARCHIVES_LINES, GAVE_UP])
         self.assertNotIn(MARKER, self.sudo_calls())
 
+    def test_the_limit_adds_up_over_three_calls_that_wait(self):
+        # (plant al19-only-the-last-wait-counts) The row's first two waits take 4 of the 8 seconds or more, so the
+        # clean has 4 or less, and tries 5 times at most. With the first wait forgotten it would try 8 times.
+        self.lock_limit = 8
+        self.when("sudo-apt-get", "update", LISTS_LINES, times=3)
+        self.when("apt-build", "install", ARCHIVES_LINES, times=1)
+        self.when("sudo-apt-get", "clean", ARCHIVES_LINES, times=50)
+        rc, calls = self.run_and_read()
+        self.assertEqual(rc, 100)
+        self.assertIn(calls.count(CLEAN), (1, 2, 3, 4, 5))
+
 
 HOLDER = (
     "import fcntl, sys\n"

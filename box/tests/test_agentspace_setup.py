@@ -632,11 +632,13 @@ class PatchRun(Case):
         self.set("patch-starts")
         why = os.path.join(self.root, "run", "agentspace", "patch-why")
         write(why, "The disk is \\ full,\tand %s is why.\nA second line\n")
-        code, lines, _ = self.start()
+        code, lines, err = self.start()
         want = list(self.WHOLE)
         at = want.index("done patch S")
         want[at:at] = ["warning The disk is \\ full, and %s is why.", "patch-failed"]
         self.assertEqual((code, self.plain(lines)), (0, want))
+        # A person who watches sees the output alone, never the lines.
+        self.assertEqual(err.count("setup.sh: warning: The disk is \\ full, and %s is why.\n"), 1)
 
     def test_a_reason_that_is_empty_or_of_a_run_that_ended_well_is_not_told(self):
         why = os.path.join(self.root, "run", "agentspace", "patch-why")
