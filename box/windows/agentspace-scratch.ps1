@@ -140,7 +140,7 @@ function Assert-ScratchLetterFree {
 
 # RAW alone cannot distinguish an unused disk from a project file system Windows
 # cannot read. D209 X10's noise test in memory, with the 16 KiB edges measured on
-# m8id. The same loop in PowerShell would visit 34 million bytes per disk.
+# m8id and g6 at xl and 2xl. The same loop in PowerShell would visit 34 million bytes per disk.
 function Assert-ScratchRaw($Disk, [bool]$NewStripe = $false) {
     if ($Disk.PartitionStyle -ne 'RAW' -or $Disk.Size -lt 34MB -or
         @(Get-Partition -ErrorAction Stop | Where-Object { $_.DiskNumber -eq $Disk.Number }).Count) {
