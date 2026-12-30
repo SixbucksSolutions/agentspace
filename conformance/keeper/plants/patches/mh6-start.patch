@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-keeper/src/pass.rs b/crates/agentspace-keeper/src/pass.rs
+--- a/crates/agentspace-keeper/src/pass.rs
++++ b/crates/agentspace-keeper/src/pass.rs
+@@ -364,5 +364,5 @@
+         let on_host: Vec<&Ready> = ready
+             .iter()
+-            .filter(|(h, _)| h == host)
++            .filter(|(h, _)| h.project == host.project && h.platform == host.platform)
+             .map(|(_, l)| l)
+             .collect();

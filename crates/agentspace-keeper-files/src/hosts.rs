@@ -15,10 +15,8 @@ pub fn host_of_host_name(name: &str) -> Option<HostKey> {
     HostKey::parse_supported(name)
 }
 
-/// The holder record's file name for the host `host`: `board-holder.<host name>.json`, so
-/// `board-holder.<project>.json` for a `linux/arm64` host and
-/// `board-holder.<project>.<os>-<arch>.json` for a host of another platform (state.md, Another
-/// host's holder; pin P12; D128).
+/// The holder record's filename, `board-holder.<host name>.json`. Only the original
+/// `linux/arm64` host is named by the project alone (D259 H5, H7).
 pub fn holder_record_file_keyed(host: &HostKey) -> String {
     format!("board-holder.{}.json", host.host_name())
 }

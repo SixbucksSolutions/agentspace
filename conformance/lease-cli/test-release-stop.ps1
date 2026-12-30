@@ -1,7 +1,7 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# EXPECTED TO FAIL against the installed v1.4 programs, whose `release` asks no stop. A v1.05 build MUST pass every
+# EXPECTED TO FAIL against the installed v1.4 programs, whose `release` asks no stop. A v1.23 build MUST pass every
 # result line.
 #
 # A conformance check under D34: it drives the lease CLI only as a separate process, through what docs/lease-api.md,
@@ -15,7 +15,8 @@
 #        stand-in once with exactly `down -Host <project> [-Platform <os/arch>] -Unleased -Quiet` (`-Platform` off
 #        linux/arm64 only), answers `released` as it always did, adds one line to release.log after the walks' line,
 #        `lease=<id> stop asked project=<project> platform=<os/arch>`, and leaves hosts.json as it was. On
-#        linux/arm64 and on linux/amd64.
+#        linux/arm64 and on linux/amd64. For a second host on linux/arm64, J1 also checks the host argument,
+#        explicit platform and host= field while another lease keeps the original host up (D259 H10).
 #   J2   With another live lease of the project on the platform, `ready` or `pending`, the release starts nothing and
 #        logs no stop. Every `ready` lease a case seeds beside the one released has its lease alias file, as a ready
 #        lease has, so the release's move of the stable alias to it writes nothing to stderr.
@@ -65,7 +66,7 @@
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home. No check starts a real
 # program: every command here is given AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records what it is
 # given and does nothing else. Every write calls Assert-ConformancePath at the call. A stand-in still running at a
-# case's end is stopped by its recorded PID only (Use-PvLab). A failure reason never quotes a value the stand-in
+# case's end is stopped only after its start time is checked (Use-PvLab). A failure reason never quotes a value the stand-in
 # captured, and every printed path is masked.
 #
 # Run: pwsh -NoProfile -File conformance/lease-cli/test-release-stop.ps1
@@ -162,7 +163,7 @@ function Get-JrReleasedProblems {
 # down -Host <project> [-Platform <platform>] -Unleased -Quiet, parsed as the program received them. A check MUST NOT
 # assert on the quoting of the line the driver wrote.
 function Get-JrStopStartedProblems {
-  param([Parameter(Mandatory)]$StandIn, [Parameter(Mandatory)][string]$Platform, [int]$StartWaitSeconds = 10)
+  param([Parameter(Mandatory)]$StandIn, [Parameter(Mandatory)][string]$Platform, [int]$StartWaitSeconds = 10, [string]$HostnamePart)
   $p = [System.Collections.Generic.List[string]]::new()
   $n = Wait-PvStarted -StandIn $StandIn -Count 1 -TimeoutSeconds $StartWaitSeconds
   if ($n -lt 1) { $p.Add("The stand-in was not started within $StartWaitSeconds seconds"); return , $p }
@@ -172,8 +173,10 @@ function Get-JrStopStartedProblems {
   $lines = @(Get-PvStartedLines $StandIn)
   if ($lines.Count -ne 1) { $p.Add("The stand-in was started $($lines.Count) times, not once") }
   if ($calls.Count -ge 1) {
-    $want = @('down', '-Host', $script:JrProject)
-    if ($Platform -cne $script:JrArm) { $want += @('-Platform', $Platform) }
+    $target = $script:JrProject
+    if ($HostnamePart) { $target += ".$HostnamePart" }
+    $want = @('down', '-Host', $target)
+    if ($HostnamePart -or $Platform -cne $script:JrArm) { $want += @('-Platform', $Platform) }
     $want += @('-Unleased', '-Quiet')
     $argv = @($calls[0]['args'])
     if (($argv -join '|') -cne ($want -join '|')) { $p.Add("The stand-in's arguments are not $($want -join ' '): it got $($argv.Count) arguments") }
@@ -182,15 +185,17 @@ function Get-JrStopStartedProblems {
 }
 
 # The lines of release.log that name the lease, in order, and the problems with them: with -Asked, exactly one stop
-# line, the last, in the form `<time> lease=<id> stop asked project=<project> platform=<platform>`; without it none,
+# line, the last, in the form `<time> lease=<id> stop asked project=<project> platform=<platform>[ host=<host name>]`; without it none,
 # and no line that names a stop at all.
 function Get-JrLogProblems {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$Platform, [switch]$Asked)
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$Platform, [switch]$Asked, [string]$HostName)
   $p = [System.Collections.Generic.List[string]]::new()
   $path = Join-Path $Lab.StateDir 'release.log'
   $lines = @()
   if (Test-Path -LiteralPath $path -PathType Leaf) { $lines = @(Read-ConformanceLines $path | Where-Object { $_ -like "* lease=$Id *" }) }
-  $form = '\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z lease=' + [regex]::Escape($Id) + ' stop asked project=' + [regex]::Escape($script:JrProject) + ' platform=' + [regex]::Escape($Platform) + '\z'
+  $form = '\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z lease=' + [regex]::Escape($Id) + ' stop asked project=' + [regex]::Escape($script:JrProject) + ' platform=' + [regex]::Escape($Platform)
+  if ($HostName) { $form += ' host=' + [regex]::Escape($HostName) }
+  $form += '\z'
   $stops = @($lines | Where-Object { $_ -cmatch $form })
   $named = @($lines | Where-Object { $_ -like '* stop *' })
   if ($named.Count -ne $stops.Count) { $p.Add('A line of release.log names a stop and is not in the form of the spec') }
@@ -212,14 +217,15 @@ function Get-JrHostsProblems {
 # One release of the lease with the stand-in, and the problems with all of it for a stop that MUST be asked (-Asked) or
 # MUST NOT: the answer, the stand-in, release.log and the registry.
 function Get-JrReleaseProblems {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Lease, [Parameter(Mandatory)]$StandIn, [Parameter(Mandatory)][string]$Platform, [switch]$Asked)
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Lease, [Parameter(Mandatory)]$StandIn, [Parameter(Mandatory)][string]$Platform, [switch]$Asked, [string]$HostnamePart)
+  $hostName = if ($HostnamePart) { "$script:JrProject.$($Platform.Replace('/', '-')).$HostnamePart" } else { '' }
   $before = Get-PvHostsHash $Lab
   $run = Invoke-PvLease -Lab $Lab -Arguments @('release', [string]$Lease['id']) -StandIn $StandIn
   $p = [System.Collections.Generic.List[string]]::new()
   foreach ($x in (Get-JrReleasedProblems -Run $run -Id ([string]$Lease['id']))) { $p.Add($x) }
-  if ($Asked) { foreach ($x in (Get-JrStopStartedProblems -StandIn $StandIn -Platform $Platform)) { $p.Add($x) } }
+  if ($Asked) { foreach ($x in (Get-JrStopStartedProblems -StandIn $StandIn -Platform $Platform -HostnamePart $HostnamePart)) { $p.Add($x) } }
   else { foreach ($x in (Get-PvNoStartProblems -StandIn $StandIn)) { $p.Add($x) } }
-  foreach ($x in (Get-JrLogProblems -Lab $Lab -Id ([string]$Lease['id']) -Platform $Platform -Asked:$Asked)) { $p.Add($x) }
+  foreach ($x in (Get-JrLogProblems -Lab $Lab -Id ([string]$Lease['id']) -Platform $Platform -Asked:$Asked -HostName $hostName)) { $p.Add($x) }
   foreach ($x in (Get-JrHostsProblems -Lab $Lab -Before $before)) { $p.Add($x) }
   return , $p
 }
@@ -238,6 +244,23 @@ foreach ($plat in $script:JrArm, $script:JrAmd) {
     $results["starts the stand-in once with exactly down -Host <project> [-Platform <platform>] -Unleased -Quiet, answers released as it did, adds the one stop line to release.log after the walks line and leaves hosts.json as it was (plants sp1-never-asks, $platPlant, sp10-no-quiet, sp11-no-unleased, sp13-log-form, sp15-release-no-stop, sp17-provision-args)"] = Get-JrReleaseProblems -Lab $lab -Lease $lease -StandIn $standIn -Platform $platL -Asked
     return $results
   }
+}
+
+Use-PvLab -Name "J1 ($stopSec, D259 H10): Only the named host loses its last lease" -Body {
+  param($lab)
+  $original = New-JrHost -Platform $script:JrArm
+  $named = New-LpHostRecord -Project $script:JrProject -NoInstanceId -InstanceType $script:LpPlatform[$script:JrArm].Type['m'] | ConvertFrom-Json -AsHashtable
+  $named['host'] = 'build'
+  $named['stack'] += '--build'
+  [void](Set-LpHosts -Lab $lab -Records @($original, ($named | ConvertTo-Json -Compress)))
+  $lease = New-JrLease -State ready -ExpiresAt (Get-LpTime 3000)
+  $lease['host'] = 'build'
+  $other = New-JrLease -State ready -ExpiresAt (Get-LpTime 3000)
+  Set-LpLeases -Lab $lab -Records @($other, $lease)
+  Write-JrLeaseAlias -Lab $lab -Record $other
+  $standIn = New-PvStandIn -Lab $lab -Name 'stop'
+  $p = Get-JrReleaseProblems -Lab $lab -Lease $lease -StandIn $standIn -Platform $script:JrArm -Asked -HostnamePart build
+  return , @{ 'Asks down on the named host and records its full name (plants sp1-never-asks, sp13-log-form)' = $p }
 }
 
 # ---- J2 -----------------------------------------------------------------------------------------------------------

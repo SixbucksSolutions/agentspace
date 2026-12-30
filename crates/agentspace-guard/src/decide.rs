@@ -21,12 +21,10 @@ pub struct HostToDecide {
     pub instance_id: String,
 }
 
-/// A host the run found an instance ID for, with its platform (operator.md, guard, from v0.12; D91,
-/// D101). Its leases are its project's on its platform alone ([`decide_on`]).
+/// A host the run found an instance ID for, with its full key (D259 H10).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostOnPlatform {
-    /// The host's key: the registry record's project and platform, a record without `platform`
-    /// being `linux/arm64`'s ([`agentspace_hosts::Host::key`]).
+    /// The registry record's project, platform and hostname ([`agentspace_hosts::Host::key`]).
     pub key: HostKey,
     /// The instance ID step 4 found.
     pub instance_id: String,
@@ -149,8 +147,8 @@ pub fn decide(
 /// - **A host's leases are the records of its project, platform and hostname** (D259 H5),
 ///   compared exactly as stored. A stored platform is
 ///   never normalized (state.md, Live leases and the lease horizon; pin P29). So a running host
-///   whose project holds only live leases on another platform is unexplained, and its since, its
-///   stop time and its horizon are taken over the leases of its own platform alone.
+///   with leases only on a sibling is unexplained. Its stop time and horizon depend only
+///   on its own leases, even when that sibling serves the same platform.
 /// - `provision_held` is called with the host's key only for a host that is due, at most once per
 ///   host, and never for any other host.
 /// - Every other argument is [`decide`]'s.

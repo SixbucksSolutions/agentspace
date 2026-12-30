@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-driver-ec2/src/stop.rs b/crates/agentspace-driver-ec2/src/stop.rs
+--- a/crates/agentspace-driver-ec2/src/stop.rs
++++ b/crates/agentspace-driver-ec2/src/stop.rs
+@@ -57,5 +57,5 @@
+         file.leases
+             .iter()
+-            .any(|l| hosts::lease_on_host(l, key) && is_live(l, at)),
++            .any(|l| l.project == key.project && l.platform == key.platform && is_live(l, at)),
+     )
+ }

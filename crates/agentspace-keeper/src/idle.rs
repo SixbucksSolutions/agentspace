@@ -753,18 +753,23 @@ pub(crate) fn failed_text(step: Step, host: Option<&str>, reason: &str) -> Strin
     )
 }
 
-/// `alive acted project=<project> platform=<os/arch> last=<time> released=<n> of=<m>`, without its
-/// time (D153 F13; D156 T10): one line per host whose live leases were all released, `last=` the
-/// newest proof found for it.
-pub(crate) fn alive_acted_text(
-    project: &str,
-    platform: &str,
+/// One line per host whose leases were released. Only a nondefault host adds its name
+/// after the platform (D259 H10). `last=` is the newest proof found for those leases.
+fn alive_acted_text(
+    key: &agentspace_hosts::HostKey,
     last_ms: i64,
     released: usize,
     of: usize,
 ) -> String {
+    let host = if key.is_default() {
+        String::new()
+    } else {
+        format!(" host={}", key.host_name())
+    };
     format!(
-        "alive acted project={project} platform={platform} last={} released={released} of={of}",
+        "alive acted project={} platform={}{host} last={} released={released} of={of}",
+        key.project,
+        key.platform,
         time_text(last_ms)
     )
 }
@@ -1290,7 +1295,7 @@ impl Check<'_> {
     /// The `alive acted` line of a host. A line that cannot be written is dropped (keeper.md, The idle
     /// backstop).
     fn acted(&self, host: &HostLeases, last_ms: i64, released: usize, of: usize) {
-        let text = alive_acted_text(&host.key.project, &host.key.platform, last_ms, released, of);
+        let text = alive_acted_text(&host.key, last_ms, released, of);
         let _ = write_line(&self.setup.state_dir, self.clock, &text);
     }
 

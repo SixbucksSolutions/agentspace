@@ -169,10 +169,10 @@ $defs = [ordered]@{
   sp13 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
     Old = @'
-            "stop asked project={} platform={}",
+            "stop asked project={} platform={}{host}",
 '@
     New = @'
-            "stop requested project={} platform={}",
+            "stop requested project={} platform={}{host}",
 '@
     Fault = 'The stop''s log line is not walk.rs''s form'
   }
