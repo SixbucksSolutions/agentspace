@@ -300,6 +300,8 @@ fn is_step(cause: &SetupCause) -> bool {
     match cause {
         SetupCause::Refused
         | SetupCause::StackRefused
+        | SetupCause::StackStuck
+        | SetupCause::NoNetwork { .. }
         | SetupCause::NotListed
         | SetupCause::NotApproved
         | SetupCause::Unreadable
@@ -378,6 +380,8 @@ fn how(cause: &SetupCause) -> String {
             return format!("could not make or mount disk '{}'", first_disk(faults));
         }
         SetupCause::Refused | SetupCause::StackRefused => "was refused by AWS",
+        SetupCause::StackStuck => "found its stack stuck in AWS",
+        SetupCause::NoNetwork { .. } => "found that the region for new hosts has no network",
         SetupCause::NotListed => "found that its project is not on agentspace's project list",
         SetupCause::NotApproved => {
             "found that its project is not approved for the lease's platform"

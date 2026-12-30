@@ -477,6 +477,8 @@ fn boundary_cause(cause: SetupCause, at: i64) -> Cause {
         SetupCause::Record => Cause::Record,
         SetupCause::Deploy => Cause::Deploy,
         SetupCause::StackRefused => Cause::StackRefused,
+        SetupCause::StackStuck => Cause::StackStuck,
+        SetupCause::NoNetwork { region } => Cause::NoNetwork { region },
         SetupCause::Start => Cause::Start,
         SetupCause::Sync => Cause::Sync,
         SetupCause::Bootstrap => Cause::Bootstrap,
@@ -4403,7 +4405,7 @@ mod tests {
     }
 
     /// Every cause of a note, with the boundary's own beside it, written out.
-    const CAUSES: [(SetupCause, Cause); 13] = [
+    const CAUSES: [(SetupCause, Cause); 14] = [
         (SetupCause::Refused, Cause::Refused),
         (SetupCause::NotListed, Cause::NotListed),
         (SetupCause::NotApproved, Cause::NotApproved),
@@ -4412,6 +4414,7 @@ mod tests {
         (SetupCause::Record, Cause::Record),
         (SetupCause::Deploy, Cause::Deploy),
         (SetupCause::StackRefused, Cause::StackRefused),
+        (SetupCause::StackStuck, Cause::StackStuck),
         (SetupCause::Start, Cause::Start),
         (SetupCause::Sync, Cause::Sync),
         (SetupCause::Bootstrap, Cause::Bootstrap),
@@ -4436,6 +4439,21 @@ mod tests {
                 assert_eq!(setup(&f, ARM), want, "{} {noted}", cause.word());
             }
         }
+    }
+
+    /// D252 A4: a no-network note's region reaches the boundary as it is.
+    #[test]
+    fn a_no_network_note_carries_its_region_to_the_boundary() {
+        const ATTEMPT: &str = "2026-12-24T09:00:00Z";
+        let region = "us-east-1".to_string();
+        let noted = SetupCause::NoNetwork {
+            region: region.clone(),
+        };
+        let want = Cause::NoNetwork { region };
+        let f = tried_for(ARM, ATTEMPT, ATTEMPT, noted.clone());
+        assert_eq!(setup(&f, ARM), SetupCheck::Failed(want.clone()));
+        let f = tried_for(ARM, ATTEMPT, "2026-12-24T08:59:59Z", noted);
+        assert_eq!(setup(&f, ARM), SetupCheck::Retrying(want));
     }
 
     /// D206 W7: a no-capacity note's type and zones reach the boundary as they are, in their order, and
