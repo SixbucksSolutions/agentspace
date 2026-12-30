@@ -1,5 +1,5 @@
 //! Whether a state file is there, and its opening for reading, while another program replaces it
-//! (docs/state.md, Replacing a file; #0682).
+//! (docs/state.md, Replacing a file; #0691).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!

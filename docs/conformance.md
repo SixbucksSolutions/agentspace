@@ -9041,7 +9041,7 @@ eight at the same moment. Its own tests are `scripts/test-retires-together.py`. 
 
 ### E1.20-T01-S11's cases and plants
 
-**RFC 2119 keywords again.** E1.20-T01-S11 takes a file that is being replaced for one that could not be read, never for a
+**RFC 2119 keywords again.** E1.20-T01-S11 (#0691) takes a file that is being replaced for one that could not be read, never for a
 missing one, and has the guard read the leases again, under their lock, right before it stops a host.
 **A build older than this story's fails most of the results below, and a v1.20 build MUST pass every result line.**
 

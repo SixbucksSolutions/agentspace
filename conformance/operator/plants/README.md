@@ -1879,7 +1879,7 @@ and [`test-unmet-host-retire.ps1`](../test-unmet-host-retire.ps1).
 
 ## The v1.20 guard read plants
 
-**RFC 2119 keywords again.** E1.20-T01-S11 has the guard read the leases again, under their lock, right before it stops a
+**RFC 2119 keywords again.** E1.20-T01-S11 (#0691) has the guard read the leases again, under their lock, right before it stops a
 host, and every reader take a file that is being replaced for one that could not be read. Each patch is named by the
 plant's whole tag, which is on results of [`test-guard-again.ps1`](../test-guard-again.ps1).
 

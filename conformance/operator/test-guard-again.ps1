@@ -3,7 +3,7 @@
 #
 # Conformance check of what keeps `agentspace-operator guard` from stopping a host by one wrong read of the leases
 # (docs/operator.md, "guard", steps 3 and 6; docs/state.md, "Replacing a file"; docs/conformance.md, "E1.20-T01-S11's cases
-# and plants"). E1.20-T01-S11.
+# and plants"). E1.20-T01-S11, #0691.
 #
 # On Windows a file that another program replaces is not there for a moment, with that program's temporary file beside it.
 # A read that fell into it was "no leases" before v1.20, by which every running host is due.

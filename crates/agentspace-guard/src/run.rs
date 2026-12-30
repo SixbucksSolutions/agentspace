@@ -175,7 +175,7 @@ fn store_reason(e: &StoreError) -> String {
 }
 
 /// Decides a host that is due once more, right before its stop, from both files as they are then, **read under
-/// the lease state lock**, so that no write of a lease is under way (operator.md, guard, step 6; #0682). The lock
+/// the lease state lock**, so that no write of a lease is under way (operator.md, guard, step 6; #0691). The lock
 /// is waited for as every program waits for it, and MUST be let go before the stop, which is a call to AWS.
 ///
 /// EC2's answer and the run's time are the ones the run decided with. A host that is not in the registry any
@@ -1347,7 +1347,7 @@ mod flow_tests {
             .collect()
     }
 
-    /// No single read of the leases stops a host (#0682): one that says none, as a file that was being replaced
+    /// No single read of the leases stops a host (#0691): one that says none, as a file that was being replaced
     /// did, or that is older than a lease made since, is read again right before.
     #[test]
     fn a_due_host_whose_lease_is_there_at_the_second_read_is_not_stopped() {

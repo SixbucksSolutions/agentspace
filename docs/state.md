@@ -511,7 +511,7 @@ every 20 milliseconds for up to 10 seconds (the architect, 2026-11-30, ruling R9
 
 #### A file that is being replaced
 
-**On Windows a file is not there for a moment while it is replaced** (E1.20-T01-S11, 2026-12-30). The rename of step 2 is
+**On Windows a file is not there for a moment while it is replaced** (E1.20-T01-S11, #0691, 2026-12-30). The rename of step 2 is
 one step to its writer, and not to a reader: an open, or a question whether the file is there, that falls into it is
 answered "not found". On Windows Server 2025 that was about 160 of 1.9 million opens beside a program that replaced
 the file without a pause, in 6 of 14 runs with 16 to 48 readers, for 22 to 99 ms, and never with 4 readers. No open
