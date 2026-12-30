@@ -12,6 +12,7 @@
 //! - **No program here holds the file open while `ssh-keygen` or ssh runs**, since neither could open it then.
 
 use std::ffi::OsStr;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -49,9 +50,12 @@ pub enum Look {
 /// a file that cannot be looked at, or a program that could not be started or whose answer cannot be read.
 pub fn look(ctx: &Context, alias: &str) -> Result<Look, String> {
     let path = known_hosts_path(&ctx.home);
-    match path.try_exists() {
-        Ok(true) => {}
-        Ok(false) => return Ok(Look::NotThere),
+    match std::fs::metadata(&path) {
+        Ok(there) if there.is_file() => {}
+        Ok(_) => return Err("it is not a file".to_string()),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Ok(Look::NotThere);
+        }
         Err(e) => return Err(e.to_string()),
     }
     let full = std::path::absolute(&path).unwrap_or(path);

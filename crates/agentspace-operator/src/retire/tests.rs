@@ -1727,7 +1727,7 @@ fn a_retire_ended_between_two_marks_is_finished_by_a_rerun() {
 fn a_known_hosts_that_cannot_be_opened_fails_retire_and_a_rerun_finishes() {
     let w = World::new("retire-known-hosts-stuck", LINUX_ARM64);
     w.make_laptop_files();
-    // A folder at its path: a failure to read or to open the file that does not pass.
+    // A folder at its path, which no wait helps.
     fs::create_dir_all(w.known_hosts()).unwrap();
     let message = retire_with_no_stack(&w).unwrap_err().message;
     let head = format!(
@@ -1735,12 +1735,7 @@ fn a_known_hosts_that_cannot_be_opened_fails_retire_and_a_rerun_finishes() {
         w.known_hosts().display()
     );
     let why = message.strip_prefix(&head).expect("The failure's own form");
-    // Windows' `ssh-keygen` says it in its own words, and on Linux the open says it, with its number.
-    assert!(!why.trim().is_empty(), "It says why");
-    assert!(
-        !why.contains(&w.known_hosts().display().to_string()),
-        "It names no path again"
-    );
+    assert_eq!(why, "it is not a file");
     assert!(w.record().is_some(), "The record is kept");
     assert!(w.folder().join("id_ed25519").exists());
 
