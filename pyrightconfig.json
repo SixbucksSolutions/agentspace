@@ -57,6 +57,7 @@
     "scripts/live/new-host-times.py",
     "scripts/live/no-room.py",
     "scripts/live/nobody-holds.py",
+    "scripts/live/rehearse-powershell.py",
     "scripts/live/retires-together.py",
     "scripts/live/secret-places-linux.py",
     "scripts/live/secret-places.py",

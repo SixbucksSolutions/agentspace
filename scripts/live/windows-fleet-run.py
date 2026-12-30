@@ -588,7 +588,9 @@ def tree_name(sha: str, patch: str | None) -> str:
     return f"{sha[:8]}-{name}"
 
 
-def head(spool: pathlib.Path, hosts: list[str], sha: str, patch: str | None) -> dict[str, dict[str, str]] | None:
+def head(
+    spool: pathlib.Path, hosts: list[str], sha: str, patch: str | None, shell: list[str] | None = None
+) -> dict[str, dict[str, str]] | None:
     """Has every host fetch and build the commit. Each one's program hashes, or None when a host has no whole tree."""
     if not ready(spool, hosts):
         return None
@@ -601,6 +603,8 @@ def head(spool: pathlib.Path, hosts: list[str], sha: str, patch: str | None) -> 
         "tree": tree,
         "sha": sha,
     }
+    if shell:
+        entry["pwsh_pin"] = shell
     if patch:
         entry["patch"] = b64(pathlib.Path(patch).read_bytes())
     plan = {
@@ -960,11 +964,16 @@ def check(a: argparse.Namespace, spool: pathlib.Path, proves: list[str] | None =
         items = [i | {"uncut": True} for i in items] + items
     if a.wake and show(each(hosts, lambda h: ask(spool, h, act="wake", timeout=2700))):
         return 1
-    hashes = head(spool, hosts, sha, a.patch)
+    run = uuid.uuid4().hex
+    shell = [*a.powershell, run] if a.powershell else None
+    hashes = head(spool, hosts, sha, a.patch, shell)
     if hashes is None:
         return 1
-    run, tree = uuid.uuid4().hex, tree_name(sha, a.patch)
+    tree = tree_name(sha, a.patch)
     pieces = named(a.tag, spread(pieces_of(items, table, a.times), hosts, a.most), tree, run)
+    if shell:
+        for piece in pieces:
+            piece["entry"]["pwsh_pin"] = shell
     plan = {
         "tag": a.tag,
         "run": run,
@@ -1097,8 +1106,14 @@ def main() -> int:
         c.add_argument("--no-wait", action="store_true", help="queue it and leave; go on with wait")
         c.add_argument("--wake", action="store_true", help="wake the hosts first")
         c.add_argument("--patch", metavar="FILE")
-        c.set_defaults(times=1)
+        c.set_defaults(times=1, powershell=None)
         if name == "check":
+            c.add_argument(
+                "--powershell",
+                nargs=2,
+                metavar=("VERSION", "SHA256"),
+                help="test with this verified Windows x64 zip in a private folder",
+            )
             c.add_argument("--times", type=int, default=1, help="each piece this many times")
             c.add_argument("--list", default="whole", metavar="whole|FILE|-", help="what to run (default whole)")
         else:

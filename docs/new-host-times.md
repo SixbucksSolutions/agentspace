@@ -51,6 +51,7 @@ $N make --card <card> --system arm --commit <sha> --disk size-change-proof:32   
 $N size <host> ... --size l
 $N restart <host> ...
 $N update <host> ... --commit <sha>
+$N sync <host> ... --commit <sha>
 $N first-work <host> ...
 $N script <host> < x.sh                                                 # Or x.ps1 on Windows; --timeout <seconds>
 $N status
@@ -64,6 +65,18 @@ $N retire <host> ...
   `--against <old>` has no such limit, since each host has leases of its own.
 - `script` runs bash on Linux, PowerShell 7 on Windows, 5.1 on a bare host. Its output is masked, and its exit is the script's.
 - Exit 0 is all done, 1 a host failed, 2 refused with nothing done, 3 no answer in time.
+
+## Sync without a restart
+
+`sync` uses the requested commit's operator on a running, provisioned host. It leaves the host running
+and records the commit for the next job. It reports the PowerShell warning and counts other install
+warnings without copying their text. `update` stops the host first. Both refuse a build too old to read
+its leases.
+
+The [PowerShell rehearsal](new-powershell.md) gives each group of new hosts a separate mark. The
+relay records it with the reservation, so a retire can find the group even after a lost reply.
+An older relay refuses this kind of make. The keeper MUST use the relay from the checkout that
+supports the rehearsal. Ordinary makes, scripts and retires still use the same spool.
 
 ## A host's life
 

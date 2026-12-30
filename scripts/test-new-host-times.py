@@ -168,6 +168,10 @@ env = {"HOME": home, "PATH": p("hostbin") + ":/usr/bin:/bin", "TMPDIR": home, "S
 if command.startswith("bash -c "):
     sys.exit(follow(subprocess.Popen(["/bin/sh", "-c", command], stdin=subprocess.PIPE, env=env, cwd=home), data))
 shell, blob = command.split()[0], command.split()[-1]
+if shell == "C:/Progra~1/PowerShell/7/pwsh.exe":
+    shell = "pwsh"
+elif shell == "pwsh":
+    raise AssertionError("A provisioned host needs the full path before its first restart")
 with open(p("boot-%s.ps1" % shell), "w", encoding="utf-8") as handle:
     handle.write(base64.b64decode(blob).decode("utf-16-le"))
 if shell == "powershell":  # The boot itself runs, with the PowerShell that is here in the place of 5.1.
@@ -386,6 +390,11 @@ if NAME == "agentspace-operator":
             print("agentspace: The CA failed. " + conf.get("said", ""), file=sys.stderr)
             sys.exit(1)
         (A / "ca").mkdir(exist_ok=True)
+    elif ARGS[0] == "sync":
+        if named("fail_sync") or not any(x["state"] == "ready" for x in held()):
+            fail("Sync failed. " + conf.get("said", ""))
+        for line in conf.get("sync_warnings", []):
+            print("install.ps1: warning: " + line, file=sys.stderr)
     elif ARGS[0] == "status":
         leases = held()
         state = "running" if any(x["state"] in ("ready", "pending") for x in leases) else "stopped"
@@ -785,7 +794,7 @@ class Refusals(Lab):
             ["a"],
         ):
             self.refused(mark, self.job("script", name=name, script=""))
-            for act in ("size", "restart", "update", "first-work", "retire"):
+            for act in ("size", "restart", "update", "sync", "first-work", "retire"):
                 if (act, name) != ("retire", ARM):
                     self.refused(mark, self.job(act, hosts=[name], size="l", commit=NEW))
         self.assertEqual(self.job("retire", hosts=[ARM])[0], 0, "It is retired already")
@@ -817,7 +826,7 @@ class Refusals(Lab):
         self.backdate(ARM)
         mark = len(self.lines())
         self.refused(mark, self.job("script", name=ARM, script=""), "older than 4 hours")
-        for act in ("size", "restart", "update", "first-work"):
+        for act in ("size", "restart", "update", "sync", "first-work"):
             self.refused(mark, self.job(act, hosts=[ARM], size="l", commit=NEW), "older than 4 hours")
         code, said = self.ec2("retire", ARM)
         self.assertEqual(code, 0, said)
@@ -884,6 +893,7 @@ class Refusals(Lab):
         self.until("the script runs", lambda: self.calls("script-came"))
         mark = len(self.lines())
         self.refused(mark, self.job("restart", hosts=[ARM]), "at work already")
+        self.refused(mark, self.job("sync", hosts=[ARM], commit=NEW), "at work already")
         code, said = self.job("retire", hosts=[ARM])
         self.assertEqual((code, "at work already" in said), (1, True), said)
         self.refused(mark, self.job("script", name=ARM, script=""), "at work already")
@@ -960,6 +970,7 @@ class Refusals(Lab):
         for act, members in (
             ("make", dict(card=CARD, systems=["arm"], commits=[NEW])),
             ("restart", dict(hosts=[ARM])),
+            ("sync", dict(hosts=[ARM], commit=OLD)),
             ("size", dict(hosts=[ARM], size="l")),
             ("script", dict(name=ARM, script="")),
             ("first-work", dict(hosts=[ARM])),
@@ -1190,7 +1201,13 @@ class RealHome(Lab):
         relay = self.relay()
         self.conf(pending_first=True)
         self.ec2("make", "--card", CARD, "--system", "arm", "--commit", NEW, "--first-work")
-        for args in (("size", ARM, "--size", "l"), ("restart", ARM), ("update", ARM, "--commit", OLD), ("retire", ARM)):
+        for args in (
+            ("size", ARM, "--size", "l"),
+            ("restart", ARM),
+            ("update", ARM, "--commit", OLD),
+            ("sync", ARM, "--commit", NEW),
+            ("retire", ARM),
+        ):
             code, said = self.ec2(*args)
             if code != 0:
                 wrong.append("%s: %s" % (args[0], said[-300:]))
@@ -1229,6 +1246,118 @@ class RealHome(Lab):
         wrong = self.check_real_files()
         self.assertIn("The real .agentspace was written", wrong)
         print("Loosened in %s, and caught by: %s" % (self._testMethodName, "; ".join(w[:90] for w in wrong[:3])))
+
+
+class Rehearsal(Lab):
+    win = f"v{CARD}-win-01a"
+    warning = "This host has PowerShell 7.7.1 until its next start, which puts 7.7.0 in its place"
+
+    def test_sync_leaves_the_lease_and_uses_the_new_programs_from_then_on(self):
+        self.relay()
+        self.make("--disk", "D:32", systems="win", commit=OLD)
+        self.conf(sync_warnings=[self.warning])
+        code, text = self.ec2("sync", self.win, "--commit", NEW)
+        self.assertEqual(code, 0)
+        self.assertIn(self.warning, text)
+        self.assertEqual(len(self.calls("lease", "create")), 1)
+        self.assertFalse(self.calls("lease", "release"))
+        self.assertEqual(self.hosts()[self.win]["commit"], NEW)
+        sync = self.calls("sync")
+        self.assertEqual([c["commit"] for c in sync], [NEW])
+        self.assertEqual([c["args"] for c in sync], [["sync", "-Host", self.win, "-Platform", "windows/amd64"]])
+        self.assertEqual(self.ec2("restart", self.win)[0], 0)
+        create = self.calls("lease", "create")[-1]
+        self.assertEqual(create["commit"], NEW)
+        self.assertIn("D:32", create["args"])
+        self.assertEqual(self.ec2("retire", self.win)[0], 0)
+        self.assertTrue(self.retired(self.win))
+
+    def test_failed_sync_keeps_the_old_programs_and_forwards_no_operator_output(self):
+        self.relay()
+        self.make(systems="win", commit=OLD)
+        self.conf(fail_sync=["a"], said="Private message")
+        code, text = self.ec2("sync", self.win, "--commit", NEW)
+        self.assertEqual(code, 1)
+        self.assertNotIn("Private message", text)
+        self.assertEqual(self.hosts()[self.win]["commit"], OLD)
+        self.assertFalse(self.calls("lease", "release"))
+        self.conf(fail_sync=[], sync_warnings=[self.warning, "Private message", self.warning])
+        code, text = self.job("sync", hosts=[self.win], commit=NEW)
+        self.assertEqual(code, 0)
+        self.assertNotIn("Private message", text)
+        row = json.loads(text.removeprefix("NEW-HOSTS "))["rows"][0]
+        self.assertTrue(row["warnings"] == [self.warning, "Other warning", self.warning])
+
+    def test_sync_cannot_wake_a_stopped_host(self):
+        self.relay()
+        self.make(systems="win", commit=OLD)
+        self.write("work/h/" + self.win + "/.agentspace/leases.json", '{"version":0,"leases":[]}')
+        code, _ = self.ec2("sync", self.win, "--commit", NEW)
+        self.assertEqual(code, 1)
+        self.assertFalse(self.calls("sync"))
+        self.assertEqual(self.hosts()[self.win]["commit"], OLD)
+
+    def test_no_other_rehearsal_is_touched_even_when_the_make_answer_is_lost(self):
+        self.relay()
+        for mark in ("a", "b"):
+            code, _ = self.job("rehearse-make", card=CARD, systems=["win"], commits=[NEW], rehearsal=mark * 32)
+            self.assertEqual(code, 0)
+        other = f"v{CARD}-win-02a"
+        for act, fields in (
+            ("script", {"name": other, "script": ""}),
+            ("sync", {"hosts": [other], "commit": OLD}),
+            ("restart", {"hosts": [other]}),
+        ):
+            self.assertEqual(self.job(act, rehearsal="a" * 32, **fields)[0], 2)
+        self.assertEqual(self.job("retire", rehearsal="", hosts=[])[0], 2)
+        self.assertEqual(self.job("retire", rehearsal="a" * 32, hosts=[])[0], 0)
+        self.assertTrue(self.retired(self.win))
+        self.assertFalse(self.retired(other))
+        self.assertEqual(self.job("retire", rehearsal="a" * 32, hosts=[other])[0], 0)
+        self.assertFalse(self.retired(other))
+        self.assertEqual(self.job("retire", rehearsal="b" * 32, hosts=[other])[0], 0)
+        self.assertTrue(self.retired(other))
+
+    def test_the_probe_reads_both_profiles_the_settings_and_both_data_files(self):
+        # Real pwsh, replacing only the Windows folders and the Windows boot event. No file of the interpreter is read.
+        timer = self.imported()
+        os.makedirs(self.path("ps", "7"))
+        os.makedirs(self.path("data"))
+        scripts = []
+        for mode, seed in (("write", timer.SEED_FILES), ("read", "")):
+            script = timer.PROBE.replace("@CHECK@", timer.CHECK_FILES.replace("@SEED@", seed))
+            script = script.replace("$PSHOME", "(Join-Path $PWD 'ps/7')").replace("D:\\", "./data/")
+            script = script.replace("(Get-WinEvent -FilterHashtable $boot -MaxEvents 1).RecordId", "7")
+            self.assertNotIn("$pshome", script.lower())
+            self.assertNotIn("d:\\", script.lower())
+            scripts.append(self.write(mode + ".ps1", script))
+        env = self.env(POWERSHELL_TELEMETRY_OPTOUT="1")
+        pwsh = [PWSH, "-NoProfile", "-NonInteractive", "-File"]
+        checker = os.path.join(HERE, "check-alias-names.ps1")
+        self.assertEqual(self.run_program([*pwsh, checker, *scripts], env)[0], 0)
+
+        def read(script):
+            code, output = self.run_program([*pwsh, script], env)
+            self.assertEqual(code, 0)
+            return json.loads(output.strip().removeprefix("REHEARSAL "))
+
+        before = read(scripts[0])
+        self.assertEqual(before, read(scripts[1]))
+        self.assertFalse(before["old"])
+        for key, changed in (
+            ("profile", "ps/7/profile.ps1"),
+            ("profile", "ps/7/Microsoft.PowerShell_profile.ps1"),
+            ("settings", "ps/7/powershell.config.json"),
+            ("data", "data/rehearsal-a.bin"),
+            ("data", "data/rehearsal-b.bin"),
+        ):
+            self.assertTrue(os.path.getsize(self.path(changed)) > 0)
+            self.write(changed, "Changed")
+            after = read(scripts[1])
+            self.assertEqual([k for k in before if before[k] != after[k]], [key])
+            before = after
+        os.makedirs(self.path("ps", "agentspace-old"))
+        self.assertTrue(read(scripts[1])["old"])
 
 
 class Timing(Lab):
@@ -1553,9 +1682,10 @@ class LeaseNames(Lab):
         for kind in ("label", "old"):
             self.conf(help={"b": kind})
             began = len(self.lines("calls.jsonl"))
-            code, text = self.ec2("update", ARM, "--commit", OLD)
-            self.assertEqual(code, 1, text)
-            self.assertIn("older than v1.20", text)
+            for action in ("update", "sync"):
+                code, text = self.ec2(action, ARM, "--commit", OLD)
+                self.assertEqual(code, 1, text)
+                self.assertIn("older than v1.20", text)
             self.assertEqual(
                 [c for c in self.lines("calls.jsonl")[began:] if c["args"][:1] in (["lease"], ["down"])],
                 [],
