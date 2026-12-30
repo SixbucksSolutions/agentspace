@@ -9,8 +9,8 @@
 #   - A note of `stack-stuck` or of `no-network <region>`, of the last try and of an earlier one, with its exact line.
 #     The last try's ends a wait at once, and an earlier try's does not. The region in the line is the note's.
 #   - A `no-network` note with no region, or with one that is not of its form, gives no line.
-#   - The lines of no room, of a step, of a disk and of a try that could not be started, with what they say of who
-#     tries again.
+#   - The lines of no room, of a step, of a machine that AWS could not start, of a refusal, of a disk and of a try
+#     that could not be started, with what they say of who tries again.
 #   - A try is due 1 minute after one whose own note says no-capacity, and 5 minutes after one otherwise. The check
 #     shows it by whether a `get`, or a `create` for the project, starts the stand-in. The exact 59, 60, 299 and 300
 #     seconds are the crate tests'.
@@ -119,41 +119,49 @@ foreach ($c in @(
 # ---- The lines that say who tries again -----------------------------------------------------------------------------
 foreach ($c in @(
     @{ Word = $script:WtFull; Say = 'no room'; Tag = '(plant ta5-no-room-every-5-minutes)' },
-    @{ Word = 'deploy'; Say = 'a step'; Tag = '(plant ta6-later-names-nobody)' })) {
+    @{ Word = 'deploy'; Say = 'a step'; Tag = '(plant ta6-later-names-nobody)' },
+    @{ Word = 'start-failed Client.InternalError'; Say = 'a machine that AWS could not start'; Tag = '(plants ta6-later-names-nobody, ta12-start-failed-code-lost)' },
+    @{ Word = 'refused'; Say = 'a refusal'; Ends = $true; Tag = '(plant ta13-ask-again-once-right)' })) {
   Use-PvLab -Name "A note of '$($c.Word)', of $($c.Say) ($sec; D252 A5): With a pending lease on a ready host and the host's run lock held," -Body {
     param($lab)
     $lease = Initialize-RrHome -Lab $lab
     Open-WtRunLock $lab
     $results = [ordered]@{}
     Set-ScNote $lab $c.Word 30
-    Add-WtRuns -Results $results -Lab $lab -Lease $lease -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire') -Say 'written since last_attempt_at' -Key "note:$($c.Word)" -Create -Tag $c.Tag
+    Add-WtRuns -Results $results -Lab $lab -Lease $lease -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire') -Say 'written since last_attempt_at' -Key "note:$($c.Word)" -Ends:([bool]$c.Ends) -Create -Tag $c.Tag
     return $results
   }
 }
 
-Use-PvLab -Name "A note that a disk failed ($sec; D252 A5): With a pending lease that asks for $($script:WtDisk) and no run due," -Body {
-  param($lab)
-  $lease = Initialize-RrHome -Lab $lab
-  Open-WtRunLock $lab
-  $lease['disks'] = @([ordered]@{ name = $script:WtDisk; gib = 64 })
-  # Made before the note: a lease is told of no try from before it was made.
-  $lease['created_at'] = (Get-LpTime -900)
-  Set-LpLeases -Lab $lab -Records @($lease)
-  $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
-  Write-PvText -Lab $lab -Path (Get-RrNotePath $lab) -Text "$(Get-PvAgo 30) This host's disks failed: $($script:WtDisk) disk.`n"
-  $line = "agentspace lease get: warning: The lease's host is not ready: the last try at setting it up could not make or mount disk '$($script:WtDisk)'. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too."
-  $results = [ordered]@{}
-  foreach ($wait in $false, $true) {
-    $run = Invoke-RrGet $lab $lease['id'] $standIn -Wait:$wait -Bound 3
-    $p = Get-RrProblems -Run $run -Id $lease['id'] -Line ''
-    # Get-RrProblems expects an empty stderr for no line, and the disk's line is not Get-ScWarning's.
-    [void]$p.RemoveAll([Predicate[string]] { param($x) $x.StartsWith('Stderr is not empty') })
-    if (($run.Stderr -replace "`r`n", "`n") -cne "$line`n") { $p.Add("Stderr is not exactly the disk's one line: $($run.Stderr.Length) characters, not $($line.Length + 1)") }
-    if ($wait) { Add-RrSeconds $p $run 4 40 }
-    $what = if ($wait) { 'get --wait runs to its bound of 3 seconds and prints' } else { 'get prints' }
-    $results["$what the lease pending, exit 0, with the disk's one line (plant ta6-later-names-nobody)"] = $p
+foreach ($c in @(
+    @{ Word = 'disk'; Say = 'a disk failed'; Tag = '(plant ta6-later-names-nobody)'; Why = "the last try at setting it up could not make or mount disk '$($script:WtDisk)'. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too." },
+    @{ Word = 'disk-changing'; Say = 'AWS will not change a disk yet'; Ends = $true; Tag = '(plant ta14-ask-again-later)'; Why = "AWS is still making its last change of disk '$($script:WtDisk)', which can take hours, so it does not have what the lease asks yet. The lease stays pending, and agentspace tries again by itself." })) {
+  Use-PvLab -Name "A note that $($c.Say) ($sec; D252 A5): With a pending lease that asks for $($script:WtDisk) and no run due," -Body {
+    param($lab)
+    $lease = Initialize-RrHome -Lab $lab
+    Open-WtRunLock $lab
+    $lease['disks'] = @([ordered]@{ name = $script:WtDisk; gib = 64 })
+    # Made before the note: a lease is told of no try from before it was made.
+    $lease['created_at'] = (Get-LpTime -900)
+    Set-LpLeases -Lab $lab -Records @($lease)
+    $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
+    Write-PvText -Lab $lab -Path (Get-RrNotePath $lab) -Text "$(Get-PvAgo 30) This host's disks failed: $($script:WtDisk) $($c.Word).`n"
+    $line = "agentspace lease get: warning: The lease's host is not ready: $($c.Why)"
+    $bound = if ($c.Ends) { $script:RrLong } else { 3 }
+    $results = [ordered]@{}
+    foreach ($wait in $false, $true) {
+      $run = Invoke-RrGet $lab $lease['id'] $standIn -Wait:$wait -Bound $bound
+      $p = Get-RrProblems -Run $run -Id $lease['id'] -Line ''
+      # Get-RrProblems expects an empty stderr for no line, and the disk's line is not Get-ScWarning's.
+      [void]$p.RemoveAll([Predicate[string]] { param($x) $x.StartsWith('Stderr is not empty') })
+      if (($run.Stderr -replace "`r`n", "`n") -cne "$line`n") { $p.Add("Stderr is not exactly the disk's one line: $($run.Stderr.Length) characters, not $($line.Length + 1)") }
+      if ($wait) { if ($c.Ends) { Add-RrSeconds $p $run 0 25 } else { Add-RrSeconds $p $run 4 40 } }
+      $how = if ($c.Ends) { "ends at once, far before its bound of $bound seconds," } else { "runs to its bound of $bound seconds" }
+      $what = if ($wait) { "get --wait $how and prints" } else { 'get prints' }
+      $results["$what the lease pending, exit 0, with the disk's one line $($c.Tag)"] = $p
+    }
+    return $results
   }
-  return $results
 }
 
 Use-PvLab -Name "A try that could not be started ($sec; D252 A5): With a run due and AGENTSPACE_PROVISION_CMD naming no file," -Body {
