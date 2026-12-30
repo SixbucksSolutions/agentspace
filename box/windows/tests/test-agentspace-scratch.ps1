@@ -281,7 +281,8 @@ function New-WtScratchCase {
   param(
     [hashtable[]]$Disks = @((New-WtScratchDisk)), [hashtable[]]$Partitions = @(),
     [hashtable[]]$OtherVolumes = @(), [string]$NamedDrive = '', [string]$Fault = '',
-    [int[]]$NonzeroEdges = @(), [switch]$NoEdgeRead, [switch]$Wiped, [int]$WriteAt = -1
+    [int[]]$NonzeroEdges = @(), [switch]$NoEdgeRead, [switch]$Wiped, [int]$WriteAt = -1,
+    [switch]$AsciiRun, [switch]$RepeatedByte
   )
   $parent = New-WtCase -TestHome $testHome
   $dir = New-WtFolder -TestHome $testHome -Path (Join-Path $parent ([IO.Path]::GetRandomFileName()))
@@ -306,6 +307,9 @@ function New-WtScratchCase {
         [Array]::Clear($bytes, ($bytes.Length - 16KB), 16KB)
       }
       foreach ($offset in $NonzeroEdges) { $bytes[$offset] = 1 }
+      # A run with no frequent byte and a frequent byte outside ASCII exercise the rules independently.
+      if ($AsciiRun) { for ($i = 0; $i -lt 64; $i++) { $bytes[64KB + $i] = $i } }
+      if ($RepeatedByte) { for ($i = 0; $i -lt 65; $i++) { $bytes[33MB + $i] = 255 } }
       if ($WriteAt -ge 0) { [Array]::Clear($bytes, $WriteAt, 128) }
       Write-WtBytes -TestHome $testHome -Path (Join-Path $dir 'raw' ([string]$disk.Number)) -Bytes $bytes
     }
@@ -512,6 +516,16 @@ try {
 
   Test-WtCase 'Scratch (plant ws-noise): A write in the tail ahead of the zero edge is left untouched' {
     $case = New-WtScratchCase -WriteAt 33MB
+    Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'raw disk'
+  }
+
+  Test-WtCase 'Scratch (plant ws-ascii): A run of 64 different ASCII bytes prevents setup' {
+    $case = New-WtScratchCase -AsciiRun
+    Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'raw disk'
+  }
+
+  Test-WtCase 'Scratch (plant ws-frequency): A frequent high byte without ASCII text prevents setup' {
+    $case = New-WtScratchCase -RepeatedByte
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'raw disk'
   }
 
