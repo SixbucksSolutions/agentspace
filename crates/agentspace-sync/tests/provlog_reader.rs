@@ -77,3 +77,31 @@ fn a_log_line_is_read_only_with_its_seconds_where_they_belong() {
         assert_eq!(read(rest), None, "{rest}");
     }
 }
+
+/// The Windows provisioning tests rely on this reader to distinguish a retained stack from
+/// a failure before the existence check (D257 F11).
+#[test]
+fn a_kept_stack_needs_its_name_and_the_reason() {
+    let read = |rest: &str| parse_log_line(&format!("2026-12-28T10:00:00Z {rest}"));
+    let line = read(
+        "deploy kept stack=agentspace-host-demo reason=The stack's identity could not be read.",
+    )
+    .unwrap();
+    assert_eq!(line.name(), "deploy kept");
+    assert_eq!(line.field.as_deref(), Some("stack=agentspace-host-demo"));
+    assert_eq!(
+        line.reason.as_deref(),
+        Some("The stack's identity could not be read.")
+    );
+    for rest in [
+        "deploy kept reason=Why.",
+        "deploy kept stack= reason=Why.",
+        "deploy kept stack=demo extra reason=Why.",
+        "deploy kept type=demo reason=Why.",
+        "deploy kept stack=demo",
+        "deploy kept stack=demo reason=",
+        "setup kept stack=demo reason=Why.",
+    ] {
+        assert_eq!(read(rest), None, "{rest}");
+    }
+}
