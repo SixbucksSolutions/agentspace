@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-cli/src/commands/reach.rs b/crates/agentspace-cli/src/commands/reach.rs
-index 5096fa8..072f435 100644
+index 949541d..10eaf82 100644
 --- a/crates/agentspace-cli/src/commands/reach.rs
 +++ b/crates/agentspace-cli/src/commands/reach.rs
-@@ -104,7 +104,7 @@ fn connect(alias: &str, remote: &str, world: &World<'_>) -> Result<(), String> {
+@@ -123,7 +123,7 @@ fn connect(alias: &str, remote: &str, bound: Duration, world: &World<'_>) -> Res
          // A process that a signal ended has no code.
          Some(status) => Err(format!("ssh exited {}", status.code().unwrap_or(-1))),
          None => {
@@ -10,4 +10,4 @@ index 5096fa8..072f435 100644
 +            let all = child.kill().is_ok();
              // Ending a process does not wait for it, so it is waited for here, for a moment.
              let gone = ended_by(&mut child, Instant::now() + REAP).is_some();
-             Err(over_the_bound(world.reach_bound, all && gone))
+             Err(over_the_bound(all && gone))

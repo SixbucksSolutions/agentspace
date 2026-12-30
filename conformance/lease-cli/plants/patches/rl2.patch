@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-connections/src/walk.rs b/crates/agentspace-connections/src/walk.rs
+index efb7edd..c7454b4 100644
+--- a/crates/agentspace-connections/src/walk.rs
++++ b/crates/agentspace-connections/src/walk.rs
+@@ -467,7 +467,7 @@ fn still_below<T: ProcessTable>(
+             if protected.contains(&e.pid) || above.iter().any(|a| a.pid == e.pid) {
+                 continue;
+             }
+-            let Ok(h) = t.open(e.pid, Access::Query) else {
++            let Ok(h) = t.open(e.pid, Access::Terminate) else {
+                 continue;
+             };
+             if !matches!(t.exited(&h), Ok(false)) || t.parent_pid(&h) != Ok(parent.pid) {

@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-connections/src/walk.rs b/crates/agentspace-connections/src/walk.rs
-index c93c1fe..2d87661 100644
+index efb7edd..510a6b6 100644
 --- a/crates/agentspace-connections/src/walk.rs
 +++ b/crates/agentspace-connections/src/walk.rs
-@@ -445,7 +445,7 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
+@@ -525,7 +525,7 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
              return Walked::without_a_look(Err(EndError::ListUnreadable { windows_error }));
          }
      };
@@ -11,12 +11,13 @@ index c93c1fe..2d87661 100644
  
      // Every handle below is held until the call returns, so no process ID it names is reused
      // meanwhile.
-@@ -596,9 +596,10 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
+@@ -682,10 +682,11 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
          }
          if round > 0 {
              // A list that cannot be read in a later round ends the call with what it has.
 -            let Ok(Look { entries: list, .. }) = t.list() else {
 +            let Ok(Look { entries: list, at }) = t.list() else {
+                 last = Some(None);
                  break;
              };
 +            looked = Some(at);
