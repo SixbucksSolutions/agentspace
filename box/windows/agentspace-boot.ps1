@@ -9,7 +9,8 @@
 #      or the answer cannot be read, it grows the C: partition, and its filesystem with it, to the largest
 #      size it supports, before step 3, so that an update has that room. A partition with nothing to grow is no
 #      error, and a failure is logged and does not stop step 3.
-#   3. Starts the patch task.
+#   3. On a host marked fast-scratch, runs the scratch setup with a four-minute limit.
+#      Starts the patch task even on failure.
 #   4. Stamps the proof of life (D153 F11, F12; D156 T9): makes C:\ProgramData\agentspace\alive when it
 #      is missing and sets its last write time to now, so a host just started is never stopped for want
 #      of proof. A failure is logged and does not stop anything, and the task exits 0.
@@ -166,6 +167,50 @@ if ($nothingToGrow) {
         }
     } catch {
         Write-AgentspaceLog $logPath ('Could not grow C:: ' + $_.Exception.Message)
+    }
+}
+
+# A lease that has never asked for scratch leaves even a GPU host's disks to its project.
+# This task is independent of sshd. Bound its child too, so a stuck Storage provider cannot
+# keep the patch task from starting. Under the seam only the test stand-in can run.
+function Invoke-AgentspaceScratch {
+    $setup = Join-Path $patchDir 'agentspace-scratch.ps1'
+    $limitMs = 240000
+    if ($underSeam) {
+        $setup = Join-Path $patchDir 'scratch-stand-in.ps1'
+        $limitMs = 10000
+    }
+    $start = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
+    foreach ($arg in @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $setup, '-SetUp')) {
+        $start.ArgumentList.Add($arg)
+    }
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $child = [Diagnostics.Process]::Start($start)
+    try {
+        $out = $child.StandardOutput.ReadToEndAsync()
+        $err = $child.StandardError.ReadToEndAsync()
+        if (-not $child.WaitForExit($limitMs)) {
+            $child.Kill($true)
+            return 'Scratch setup timed out'
+        }
+        if (-not $out.Wait(2000) -or -not $err.Wait(2000)) { return 'Scratch setup did not close its output' }
+        if ($child.ExitCode -eq 0) { return 'Scratch setup succeeded' }
+        if ($child.ExitCode -eq 1 -and $err.Result.Trim() -ceq 'No instance storage disk is present.') { return }
+        return 'Scratch setup failed with exit ' + $child.ExitCode
+    } finally {
+        $child.Dispose()
+    }
+}
+
+if ([IO.File]::Exists((Join-Path $patchDir 'fast-scratch'))) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        $result = Invoke-AgentspaceScratch
+        if ($result) { Write-AgentspaceLog $logPath ($result + ' after ' + $clock.ElapsedMilliseconds + ' ms') }
+    } catch {
+        Write-AgentspaceLog $logPath 'Could not run scratch setup'
     }
 }
 

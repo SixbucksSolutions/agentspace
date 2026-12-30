@@ -1832,7 +1832,7 @@ try {
 
   # --- The file set -----------------------------------------------------------------------------------------------
   Test-WtCase 'Files [W-LIST]: box/windows holds exactly the files operator.md lists and the tests folder' {
-    $want = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'powershell-7.ps1', 'setup.ps1', 'sshd_config.agentspace')
+    $want = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-scratch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'powershell-7.ps1', 'setup.ps1', 'sshd_config.agentspace')
     $got = @(Get-ChildItem -LiteralPath $resolvedDir -File -Force -Name | Sort-Object)
     $wantSorted = @($want | Sort-Object)
     Assert-WtEqual ($got -join ',') ($wantSorted -join ',') 'The files of box/windows'
@@ -1840,6 +1840,11 @@ try {
   Test-WtCase 'Files: box/windows holds no first-boot file (pin P15 withdrew it)' {
     $hits = @(Get-ChildItem -LiteralPath $resolvedDir -Recurse -Force -Name | Where-Object { $_ -match '(?i)first[-_ ]?boot|userdata|user-data' })
     Assert-Wt ($hits.Count -eq 0) ("A first-boot file is not part of box/windows: {0}" -f ($hits -join ', '))
+  }
+
+  Test-WtCase 'Scratch (plant ws-install): Install puts the command beside the boot task' {
+    $code = (Read-WtScriptCode 'install.ps1').Replace("`r", '')
+    Assert-Wt $code.Contains("    @('agentspace-scratch.ps1', `$agentspaceDir),`n") 'The command MUST be installed in the state folder'
   }
 
   # --- idle.conf -----------------------------------------------------------------------------------------------------
@@ -1936,12 +1941,12 @@ try {
       Assert-Wt ($code -notmatch '-AsArray\b|-SchemaFile\b|-ErrorAction\s+Break') 'A PowerShell 7 parameter'
     }
   }
-  foreach ($requiredScript in @('setup.ps1', 'install.ps1', 'bootstrap.ps1')) {
+  foreach ($requiredScript in @('agentspace-scratch.ps1', 'setup.ps1', 'install.ps1', 'bootstrap.ps1')) {
     Test-WtCase "PowerShell 7: $requiredScript requires PowerShell 7" {
       Assert-Wt ((Read-WtScriptText $requiredScript) -match '(?im)^\s*#requires\s+-version\s+7(?:\.\d+)?\s*$') ($requiredScript + ' MUST require PowerShell 7')
     }
   }
-  foreach ($name in @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1', 'powershell-7.ps1', 'setup.ps1')) {
+  foreach ($name in @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-scratch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1', 'powershell-7.ps1', 'setup.ps1')) {
     $nameCopy = $name
     Test-WtCase "Parse: $nameCopy parses under PowerShell 7 with no error" {
       $p = Join-Path $resolvedDir $nameCopy
