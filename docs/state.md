@@ -5262,8 +5262,8 @@ format. None is committed.
 ## Project tooling
 
 **These files are written under `%USERPROFILE%\.agentspace` by the project's own scripts, not by
-agentspace, but for `swimcoach-last.json` and `requests.log`, which are written in the keeper's state
-folder**
+agentspace, but for `swimcoach-last.json`, `requests.log` and `version-watch.log`, which are written in
+the keeper's state folder**
 ([keeper.md](keeper.md), "State folder": `AGENTSPACE_STATE_DIR` when it is set and not empty, else
 `%USERPROFILE%\.agentspace`). They are not part of the product, and the rewrite MUST NOT make them.
 
@@ -5271,6 +5271,7 @@ folder**
 |---|---|---|---|
 | `%USERPROFILE%\.agentspace\watchdog\<lead>.last-status` | The architect's watchdog (D22) | A UTC time, ISO 8601 with seven fraction digits and `Z`, no line ending; the file's modification time is the timer | Never |
 | `<state folder>\swimcoach-last.json`: `%USERPROFILE%\.agentspace\swimcoach-last.json` unless `AGENTSPACE_STATE_DIR` is set and not empty (from #0326: D134, P8 as the architect changed it for #0326) | The milestone reporter (AGENTS.md) | One JSON object per milestone name, with `active`, `polled`, `at`, `lanes` and, from #0326, `start`: the milestone's `start` as `milestones.json`'s exact text, which `active` counts from. A pass that reads another `start` MUST set `active` to 0 and record the new one; an entry with no `start` keeps its `active` and records the one read (D134, pins P5 to P7) | Never |
+| `<state folder>\version-watch.log` | The keeper's daily [version watch](handoff-v1.0-keeper.md#when-a-new-powershell-is-ready) (D255 H11, #0701) | UTF-8 text, one line per announced tool name and target version, `PowerShell D254` for the policy warning, and `Checked <UTC timestamp>` in ISO 8601 for each completed check. The watch uses the last check to resume its daily wait | Never |
 | `<state folder>\requests.log`: `%USERPROFILE%\.agentspace\requests.log` unless `AGENTSPACE_STATE_DIR` is set and not empty | The request watch, `scripts\watch-requests.ps1` (D197 K5; #0527), which alone writes it; the keeper reads it | JSON lines, UTF-8. A record for each message read from the queue, `{"v":1,"received":<UTC time>,"key":<key>,"form":"request" or "other","body":<the message, whole>}`, and a mark once its line was printed, `{"v":1,"printed":<key>}`. `<key>` is `<id>:<SHA-256 of the body>` for a request and `other:<SQS MessageId>` for anything else. A line that cannot be read is skipped | Never |
 | `%USERPROFILE%\.agentspace\tmp-test-lease-alias-<time>\` | The prototype's alias test, which was removed by E0.06-T06-S01 (2026-11-20) | A throwaway folder | By the test, at its end. A folder a killed run left is removed by hand |
 
