@@ -1247,7 +1247,7 @@ wrapper (`box/system/localswim`, installed to `/usr/local/bin`) around the real 
 
 **`uv run check.py` runs every linter and formatter of ours, and our own checks of the whole tree** (D250). It MUST pass before every push, and takes about a minute on agentspace's host. Exit 0 is a pass, 1 is a find, and 2 is a check that could not run, which is no pass. It fetches the tools that it needs by itself, each at a pinned version with its digest. `uv run check.py --changed` is for the time between two edits.
 
-`uv run scripts/versions.py` says which of our pinned versions are behind their makers' latest stable one, and which have a known fault (D251). It reads the network.
+`uv run scripts/versions.py` says which of our pinned versions are behind their makers' latest stable one, and which have a known fault (D251). It reads the network. A new version of Rust also needs the language servers' install again on each host where agentspace is worked on ([below](#language-servers-for-work-on-agentspace)): until then no session there is shown a mistake in Rust.
 
 ## Build
 
@@ -1256,6 +1256,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 ```bat
 cargo xtask dist [--release]
 cargo xtask anchors
+cargo xtask decisions
 ```
 
 - **`cargo xtask dist` builds the workspace's programs and writes `target\dist\`**, which holds
@@ -1284,6 +1285,10 @@ cargo xtask anchors
   when the report cannot be written. A closed stdout, as in `cargo xtask anchors | head -1`, ends
   the report and leaves the exit the verdict, 0 or 1. It runs wherever cargo does, the host and
   the laptop alike.
+- **`cargo xtask decisions` checks [docs/decisions-index.md](docs/decisions-index.md) against docs/decisions.md** (D252 A18): every
+  decision has an entry in the index's form, each number that the index names is a decision's, one that is marked as replaced names
+  what replaced it, and each address leads to its decision. It exits as `anchors` does, and for a missing address prints the line
+  to write. It cannot see whether an entry is right.
 
 ### Install it
 
@@ -1556,11 +1561,13 @@ uv run .claude/skills/language-servers/install.py
 - **A worktree has servers of its own.** Claude Code keeps a plugin's server in the folder where the session began, so
   the plugin's `router.py` starts one for each language and checkout, at the first edit of a file or question there. An
   answer waits until the server has read the checkout, and has what is on disk at that moment.
-- **Rust's mistakes come from `cargo check` of the crate,** 4 to 16 seconds after the edit, in `target/rust-analyzer` of
-  the checkout, so a build of yours does not wait for it. The folder takes about 220 MiB for one crate and 860 MiB for
-  them all, and goes with the worktree. With `CARGO_TARGET_DIR` set for the session it is in there instead. Code for
-  Windows alone is not checked, nor another crate that the edit breaks. The other
-  languages take 4 seconds at most, but for a second PowerShell file edited at the same moment, which can take 10.
+- **Rust's mistakes come from `cargo check` of the whole workspace,** so a crate that the edit breaks is told of too, and a
+  mistake stays until it is mended. The first check in a new worktree took 17 seconds on a `4xl` host, and later a mistake
+  came 0.3 to 0.8 seconds after its edit. A smaller host was not timed. Code for Windows alone is not checked.
+- **That check builds in `target/rust-analyzer` of the checkout,** so a build of yours does not wait for it. The folder
+  takes 750 to 860 MiB in each worktree where a session edits Rust, on the disk that the worktree is on, and goes with
+  it. With `CARGO_TARGET_DIR` set for the session it is in there instead.
+- **The other languages take 4 seconds at most,** but for a second PowerShell file edited at the same moment, which can take 10.
 - **A subagent** is shown the mistakes by the plugin's hooks, since Claude Code shows them to the main session alone:
   what has come so far at each edit, and what still stands when it ends, for which it waits 10 seconds at most. A
   mistake on a line that the last commit has too may have been there before. It is shown once, and named as such.

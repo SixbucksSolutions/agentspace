@@ -1,5 +1,6 @@
 //! The bytes and the folder of `cargo xtask dist` (docs/operator.md, "The programs" and "The
-//! install folder"), and the checker of `cargo xtask anchors`, in [`anchors`] (D141 A7).
+//! install folder"), the checker of `cargo xtask anchors`, in [`anchors`] (D141 A7), and that of
+//! `cargo xtask decisions`, in [`decisions`] (#0687).
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing.
 //!
@@ -18,6 +19,7 @@ use std::fs;
 use std::path::Path;
 
 pub mod anchors;
+pub mod decisions;
 
 /// The lease CLI's file name.
 pub const PROGRAM_FILE: &str = "agentspace.exe";
@@ -250,20 +252,27 @@ pub enum Request {
     },
     /// Check every tracked Markdown file's fragment links (D141 A7).
     Anchors,
+    /// Check the index of the decisions against the decisions (#0687).
+    Decisions,
 }
 
 /// The usage text.
 pub const USAGE: &str = "\
 Usage: cargo xtask dist [--release]
        cargo xtask anchors
+       cargo xtask decisions
 
-dist     Builds the workspace's programs and writes target\\dist\\ with exactly eight files: the
-         six programs, the agentspace wrapper and the forwarder agentspace-ssh-proxy.cmd.
-anchors  Checks every fragment link of the repository's tracked .md files against its target's
-         headings and explicit ids. Exits 0 with none broken, 1 with one <file>:<line>: <link>
-         line per broken link, and 2 when the check could not run or report: a file cannot be
-         listed or read, or the report cannot be written. A closed stdout ends the report and
-         leaves the exit the verdict, 0 or 1.
+dist       Builds the workspace's programs and writes target\\dist\\ with exactly eight files: the
+           six programs, the agentspace wrapper and the forwarder agentspace-ssh-proxy.cmd.
+anchors    Checks every fragment link of the repository's tracked .md files against its target's
+           headings and explicit ids. Exits 0 with none broken, 1 with one <file>:<line>: <link>
+           line per broken link, and 2 when the check could not run or report: a file cannot be
+           listed or read, or the report cannot be written. A closed stdout ends the report and
+           leaves the exit the verdict, 0 or 1.
+decisions  Checks docs/decisions-index.md against docs/decisions.md: an entry in its form for every
+           decision, and a definition for every [Dn]. It does not compare an entry's state with the
+           decision's own header. Exits as anchors does: 0, 1 with one
+           <file>:<line>: <what> line per problem, or 2, also when no decision is found.
 
   --release   Builds with the release profile (dist only).
   -h, --help  Prints this text.
@@ -278,17 +287,20 @@ where
     let first = args
         .next()
         .ok_or_else(|| "A command is needed.".to_string())?;
-    match first.as_str() {
+    // A check takes no argument; dist has one of its own.
+    let check = match first.as_str() {
         "-h" | "--help" => return Ok(Request::Help),
-        "dist" => {}
-        "anchors" => {
-            return match args.next().as_deref() {
-                None => Ok(Request::Anchors),
-                Some("-h" | "--help") => Ok(Request::Help),
-                Some(other) => Err(format!("Unknown argument '{other}'.")),
-            };
-        }
+        "dist" => None,
+        "anchors" => Some(Request::Anchors),
+        "decisions" => Some(Request::Decisions),
         other => return Err(format!("Unknown command '{other}'.")),
+    };
+    if let Some(check) = check {
+        return match args.next().as_deref() {
+            None => Ok(check),
+            Some("-h" | "--help") => Ok(Request::Help),
+            Some(other) => Err(format!("Unknown argument '{other}'.")),
+        };
     }
     let mut release = false;
     for arg in args {

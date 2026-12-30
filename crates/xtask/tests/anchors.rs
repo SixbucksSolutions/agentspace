@@ -2,74 +2,12 @@
 //! Every child process gets a throwaway home, and git reads no system or global configuration.
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::path::Path;
+use std::process::{Output, Stdio};
 
-/// A throwaway folder that removes itself.
-struct Scratch(PathBuf);
+mod common;
 
-impl Scratch {
-    fn new(name: &str) -> Scratch {
-        let path = std::env::temp_dir().join(format!(
-            "agentspace-xtask-anchors-{}-{name}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(path.join("home")).expect("A throwaway folder is made");
-        fs::create_dir_all(path.join("repo").join("docs")).expect("A planted repository is made");
-        Scratch(path)
-    }
-
-    fn home(&self) -> PathBuf {
-        self.0.join("home")
-    }
-
-    fn repo(&self) -> PathBuf {
-        self.0.join("repo")
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        fs::write(self.repo().join(name), text).unwrap();
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-/// A command with a throwaway home, no system git configuration, and no search for a repository
-/// above the scratch folder.
-fn isolated(program: impl AsRef<std::ffi::OsStr>, scratch: &Scratch, folder: &Path) -> Command {
-    let mut command = Command::new(program);
-    command
-        .current_dir(folder)
-        .env("USERPROFILE", scratch.home())
-        .env("HOME", scratch.home())
-        .env("LOCALAPPDATA", scratch.home().join("local"))
-        .env("APPDATA", scratch.home().join("roaming"))
-        .env("XDG_CONFIG_HOME", scratch.home().join("config"))
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CEILING_DIRECTORIES", &scratch.0)
-        // A global file or command-line configuration named in the environment wins over HOME.
-        .env_remove("GIT_CONFIG_GLOBAL")
-        .env_remove("GIT_CONFIG_PARAMETERS")
-        .env_remove("GIT_CONFIG_COUNT")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE");
-    command
-}
-
-fn git(scratch: &Scratch, args: &[&str]) {
-    let status = isolated("git", scratch, &scratch.repo())
-        .args(args)
-        .output()
-        .expect("git runs")
-        .status;
-    assert!(status.success(), "git {args:?} failed");
-}
+use common::{Scratch, git, isolated, text};
 
 /// The planted repository: two tracked documents, a link between them and one to itself.
 fn planted(scratch: &Scratch, link: &str) {
@@ -99,10 +37,6 @@ fn anchors_to(scratch: &Scratch, folder: &Path, stdout: Stdio) -> Output {
         .stdout(stdout)
         .output()
         .expect("xtask runs")
-}
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
 }
 
 #[test]
