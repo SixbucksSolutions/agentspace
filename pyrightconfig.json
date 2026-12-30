@@ -56,6 +56,7 @@
     "scripts/live/first-setup-timing.py",
     "scripts/live/new-host-times.py",
     "scripts/live/no-room.py",
+    "scripts/live/retires-together.py",
     "scripts/live/secret-places-linux.py",
     "scripts/live/secret-places.py",
     "scripts/live/windows-fleet-host.py",

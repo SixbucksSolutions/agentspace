@@ -1727,7 +1727,7 @@ fn a_retire_ended_between_two_marks_is_finished_by_a_rerun() {
 fn a_known_hosts_that_cannot_be_opened_fails_retire_and_a_rerun_finishes() {
     let w = World::new("retire-known-hosts-stuck", LINUX_ARM64);
     w.make_laptop_files();
-    // A folder at its path: any failure to open the file that does not pass.
+    // A folder at its path: a failure to read or to open the file that does not pass.
     fs::create_dir_all(w.known_hosts()).unwrap();
     let message = retire_with_no_stack(&w).unwrap_err().message;
     let head = format!(
@@ -1735,8 +1735,12 @@ fn a_known_hosts_that_cannot_be_opened_fails_retire_and_a_rerun_finishes() {
         w.known_hosts().display()
     );
     let why = message.strip_prefix(&head).expect("The failure's own form");
-    assert!(why.contains("(os error "), "It keeps its number: {why}");
-    assert!(!why.contains("known_hosts"), "It names no path again");
+    // Windows' `ssh-keygen` says it in its own words, and on Linux the open says it, with its number.
+    assert!(!why.trim().is_empty(), "It says why");
+    assert!(
+        !why.contains(&w.known_hosts().display().to_string()),
+        "It names no path again"
+    );
     assert!(w.record().is_some(), "The record is kept");
     assert!(w.folder().join("id_ed25519").exists());
 
@@ -1810,10 +1814,14 @@ fn eight_retires_at_once_all_end_well_and_no_line_of_another_host_is_lost() {
             let mut added = Vec::new();
             while !done.load(Ordering::SeqCst) {
                 let line = format!("agentspace-host.new{} {key}\n", added.len());
-                let mut file = fs::OpenOptions::new()
-                    .append(true)
-                    .open(w.known_hosts())
-                    .unwrap();
+                // On Windows it cannot be opened while an `ssh-keygen` reads it.
+                let mut file = loop {
+                    let opened = fs::OpenOptions::new().append(true).open(w.known_hosts());
+                    if let Ok(file) = opened {
+                        break file;
+                    }
+                    std::thread::yield_now();
+                };
                 file.write_all(line.as_bytes()).unwrap();
                 added.push(line);
                 std::thread::sleep(Duration::from_millis(1));

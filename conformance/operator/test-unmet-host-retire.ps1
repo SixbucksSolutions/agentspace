@@ -414,14 +414,14 @@ function Initialize-RtWorld {
   $khText = $null
   $khMarked = $null
   if ($KnownHosts -ceq 'full') {
-    $first = Get-RtLine $o1Alias 'k2'
-    $hashed = Get-RtLine $aliasName 'k1' -Hashed
-    $middle = Get-RtLine $o2Alias 'k3'
-    $plain = Get-RtLine $aliasName 'k1'
-    $last = Get-RtLine $o1Alias 'k2' -Hashed
-    $khText = $first + $hashed + $middle + $plain + $last
+    $khFirst = Get-RtLine $o1Alias 'k2'
+    $khHashed = Get-RtLine $aliasName 'k1' -Hashed
+    $khMiddle = Get-RtLine $o2Alias 'k3'
+    $khPlain = Get-RtLine $aliasName 'k1'
+    $khLast = Get-RtLine $o1Alias 'k2' -Hashed
+    $khText = $khFirst + $khHashed + $khMiddle + $khPlain + $khLast
     # What a retire leaves: the host's two lines with their first byte made '#', and no other byte changed.
-    $khMarked = $first + '#' + $hashed.Substring(1) + $middle + '#' + $plain.Substring(1) + $last
+    $khMarked = $khFirst + '#' + $khHashed.Substring(1) + $khMiddle + '#' + $khPlain.Substring(1) + $khLast
   } elseif ($KnownHosts -ceq 'others') { $khText = $others; $khMarked = $others }
   if ($null -ne $khText) { Write-RtText $kh $khText }
   Write-RtText (Join-Path $fx.SshDir 'known_hosts') ((Get-RtLine 'github.example' 'k2') + (Get-RtLine $aliasName 'k1'))
