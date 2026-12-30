@@ -12,12 +12,12 @@ RFC 2119 keywords; the capitals are load-bearing. Written on the evening of 2026
 4. **Answer first what each story asks FIRST:** its card says so. S01's, S04's and S06's first step can end a part of the story.
 5. **The brief of every dev lead MUST have** D252, D253's pins, names that start with `v0641-` as the only names of hosts, never a story's own number (D245 R15), and D250's rules for a linter's exemption.
 
-**Work stopped for the night at Terry's word on 2026-12-29** ("Drop your lease for the night, we will pick this up tomorrow over coffee"), and agentspace's lease was asked to be released. **He has not turned the key.** This is the paste he was given for it, and it approves nothing until he himself has sent it to the keeper:
+**Work stopped for the night at Terry's word on 2026-12-29** ("Drop your lease for the night, we will pick this up tomorrow over coffee"), and agentspace's lease was asked to be released. **He has not turned the key.** This is the paste he was given for it, with 40 Windows test hosts since 2026-12-30 (D253), and it approves nothing until he himself has sent it to the keeper:
 
 ```text
 This is my key for v1.20 (#0641), as laid out in D253. It holds for 12 hours from this message. All of it is approved:
 1. agentspace's own lease: linux/arm64, size 4xl, memory 256, with a new disk 0641-build-output of 256 GiB. Remove the disk 0660-build-output. When v1.20 is installed, bring the host back to xl with 64 GiB and remove 0641-build-output.
-2. 32 Windows test hosts, xl, no GPU, with Microsoft's license of the Build Tools and the plain test user with a password. Make them now, and let them sleep until the architect wakes them.
+2. 40 Windows test hosts, xl, no GPU, with Microsoft's license of the Build Tools and the plain test user with a password. Make them now, and let them sleep until the architect wakes them.
 3. Up to 16 more throwaway hosts at one time, on all three systems, at most 2 with a GPU.
 4. Every one of these hosts has a name that starts with v0641-. Retire each when its last use is over, and by 4 hours after it was made, its disks with it. New ones MAY take their place within the 12 hours.
 5. One more right for the role agentspace-stacks: cloudformation:ContinueUpdateRollback, on agentspace's own stacks alone. Apply it with aws-roles -Confirm when the architect asks.

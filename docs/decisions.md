@@ -12388,7 +12388,7 @@ The times saved are the architect's estimates.
 
 | What | How much | What it buys |
 |---|---|---|
-| Windows test hosts | **32,** `xl`, no GPU: four for each of dev leads 1 to 8 | A whole check is 13 minutes on 4 hosts. Eight leads whose checks fall together would queue on 16 |
+| Windows test hosts | **40,** `xl`, no GPU: four for each of dev leads 1 to 8, eight for the architect. It was 32 until Terry's "yes, raise it to 40" of 2026-12-30: the architect had none, and its own check of each pull request is what sets the pace | A whole check is 13 minutes on 4 hosts. Eight leads whose checks fall together would queue on 16, and the architect checks two pull requests at once |
 | New hosts to try | **Up to 16 at one time,** on all three systems, two of them with a GPU | S08's three pairs, S01's stacks, S04's and S07's starts and S09's full disks are asked at the same time |
 | agentspace's own host | `4xl` with `--memory 256`, 64 vCPUs: 300% more an hour than today's `xl` | Four leads loaded an `xl` of 16 vCPUs to 95 on 2026-12-29. Ten would wait on the compiler for most of the turn. The fit is `4xl`, and there is no larger (D221 Z4) |
 | Its disk for builds | `0641-build-output`, 256 GiB, in place of `0660-build-output` | 12 builds of the workspace were about 112 GiB (D221 Z5) |
