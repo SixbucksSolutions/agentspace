@@ -2327,3 +2327,5 @@ fn legacy_hosts() -> agentspace_hosts::Hosts {
         }],
     }
 }
+
+include!("named_host_tests.rs");

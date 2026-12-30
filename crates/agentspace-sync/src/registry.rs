@@ -101,13 +101,13 @@ pub(crate) fn no_host_keyed(key: &HostKey) -> Failure {
     ))
 }
 
-/// What follows `-Host ` in a command line a message suggests for the host `key`: its project, and
-/// for a host not on `linux/arm64` ` -Platform <platform>` after it (operator.md, Messages).
+/// What follows `-Host ` in a suggested command. Only the original Linux arm64 host
+/// omits `-Platform` (D260 P2).
 pub(crate) fn host_flags(key: &HostKey) -> String {
-    if key.is_linux_arm64() {
-        key.project.clone()
+    if key.is_linux_arm64() && key.is_default() {
+        key.operator_host()
     } else {
-        format!("{} -Platform {}", key.project, key.platform)
+        format!("{} -Platform {}", key.operator_host(), key.platform)
     }
 }
 
@@ -119,9 +119,8 @@ pub(crate) fn find(hosts: &Hosts, project: &str) -> Result<Host, Failure> {
         .ok_or_else(|| no_host_keyed(&HostKey::linux_arm64(project)))
 }
 
-/// The record of the host `key` (D91): the record whose project and platform are the key's, and
-/// none is the "has no host" message for that host. A record of the project on another platform
-/// never stands in.
+/// The record of the host `key`, or its "has no host" message. A different host
+/// of the project never stands in, even on the same platform (D259 H5).
 pub(crate) fn find_keyed(hosts: &Hosts, key: &HostKey) -> Result<Host, Failure> {
     match crate::linux_arm64_project(key) {
         Some(project) => find(hosts, project),
@@ -483,4 +482,6 @@ mod tests {
             }],
         }
     }
+
+    include!("named_host_registry.rs");
 }

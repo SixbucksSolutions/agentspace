@@ -277,7 +277,7 @@ pub fn no_lease_refusal(alias: &str) -> Failure {
 }
 
 /// Decides `alias` from the records at `now` (pin P22): the first record that is the alias's and
-/// `ready` gives its host's key, the record's `project` and `platform` as stored (D91; pin P8 of
+/// `ready` gives its host's key, including its hostname (D259 H5; pin P8 of
 /// v0.12-T01); when records are the alias's and none is `ready`, the alias is refused naming the
 /// last one's state; when none is, `None`.
 pub fn decide(leases: &[Record], alias: &str, now: i64) -> Result<Option<HostKey>, Failure> {
@@ -285,10 +285,7 @@ pub fn decide(leases: &[Record], alias: &str, now: i64) -> Result<Option<HostKey
     for record in leases.iter().filter(|r| is_the_alias(r, alias)) {
         let state = state_at(record, now);
         if state == LeaseState::Ready {
-            return Ok(Some(HostKey::new(
-                record.project.clone(),
-                record.platform.clone(),
-            )));
+            return Ok(Some(agentspace_hosts::lease_key(record)));
         }
         last = Some(state);
     }
@@ -426,7 +423,7 @@ pub fn host_alias_key(rest: &str) -> Option<HostKey> {
 /// The host the connection reaches (operator.md, From the ProxyCommand), from the registry the
 /// caller has already read and validated. `alias` is the ProxyCommand's argument, `None` for no
 /// argument, and `lease` is what [`lease_key`] found for it before the registry was read: the
-/// lease's host key, its record's project and platform.
+/// lease's host key, including its hostname (D259 H5).
 ///
 /// No argument is refused ([`NO_ALIAS_REFUSAL`]; D128). A `ready` lease whose host record is
 /// `ready` reaches that host, the record this one look in `hosts` found; and a lease with no `ready`
@@ -1826,4 +1823,6 @@ mod tests {
             }],
         }
     }
+
+    include!("named_host_host.rs");
 }

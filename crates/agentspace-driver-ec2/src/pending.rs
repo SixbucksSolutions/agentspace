@@ -314,8 +314,7 @@ fn place_those(
                             Some(&ctx.home),
                             &ctx.ssh_dir,
                             &file.leases,
-                            project,
-                            &lease_platform,
+                            key,
                             now(),
                         )
                         .err()

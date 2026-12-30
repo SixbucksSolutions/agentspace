@@ -764,3 +764,12 @@ fn a_linux_arm64_hosts_files_are_the_old_pairs() {
     assert_eq!(shape(&by_old), shape(&by_new));
     assert!(files_of(&old_dir).iter().all(|n| !n.starts_with("sign-")));
 }
+
+#[test]
+fn named_host_operator_credential_accepts_only_canonical_supported_names() {
+    assert!(valid_host_name("demo.linux-arm64.build"));
+    assert!(valid_host_name("demo.windows-amd64.build"));
+    assert!(!valid_host_name("demo.windows-amd64.gpu-desktop"));
+    assert!(!valid_host_name("demo.linux-arm64.build.more"));
+    assert!(!valid_host_name("demo.unknown-arch.build"));
+}

@@ -5361,3 +5361,5 @@ mod real {
         assert!(matches!(got, Err(IdleRunError::CannotStart(_))));
     }
 }
+
+include!("named_host_idle_tests.rs");

@@ -283,7 +283,8 @@ fn is_volume_id(text: &str) -> bool {
 pub fn command_line(key: &HostKey) -> String {
     format!(
         "agentspace-operator disk -Host {} -Platform {}",
-        key.project, key.platform
+        key.operator_host(),
+        key.platform
     )
 }
 

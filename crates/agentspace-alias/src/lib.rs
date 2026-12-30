@@ -143,19 +143,6 @@ pub struct AliasFile<'a> {
     pub proxy_command: &'a str,
 }
 
-/// Whether `project` is a project as the host registry names it,
-/// `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`, with no trailing newline accepted. It is also one plain
-/// path component on Windows (no `.`, so no trailing dot).
-pub(crate) fn is_valid_project(project: &str) -> bool {
-    let bytes = project.as_bytes();
-    let plain = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
-    !bytes.is_empty()
-        && bytes.len() <= 32
-        && bytes.iter().all(|b| plain(b) || *b == b'-')
-        && bytes.first().is_some_and(plain)
-        && bytes.last().is_some_and(plain)
-}
-
 /// Alias files accept any normalized platform, including a future one (D91, D259 H7).
 pub(crate) fn is_valid_host_name(host_name: &str) -> bool {
     agentspace_values::HostKey::parse_host_name(host_name).is_some()
@@ -632,6 +619,21 @@ mod tests {
         let linux = String::from_utf8(host_alias_file_bytes(&h).unwrap()).unwrap();
         assert!(linux.contains("\n  User ubuntu\n"), "{linux}");
         assert!(linux.contains("\n  HostKeyAlias agentspace-host.proj.linux-amd64\n"));
+    }
+
+    #[test]
+    fn named_host_alias_uses_the_user_of_the_platform_before_the_hostname() {
+        for (name, user) in [
+            ("proj.windows-amd64.build", "agent"),
+            ("proj.linux-arm64.build", "ubuntu"),
+        ] {
+            let mut h = host();
+            h.project = name;
+            let bytes = host_alias_file_bytes(&h).unwrap();
+            let text = std::str::from_utf8(&bytes).unwrap();
+            assert!(text.contains(&format!("Host agentspace-host.{name}\n User {user}\n")));
+            assert!(text.contains(&format!("HostKeyAlias agentspace-host.{name}\n")));
+        }
     }
 
     #[test]

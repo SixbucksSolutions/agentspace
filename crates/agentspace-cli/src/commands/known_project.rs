@@ -27,12 +27,13 @@ pub fn check(
     paths: &Paths,
     project: &str,
     platform: &str,
+    host: Option<&str>,
 ) -> Result<(), LeaseError> {
     let Some(driver) = world.drivers.first() else {
         return Ok(());
     };
     let answer = catch_unwind(AssertUnwindSafe(|| {
-        driver.check_project(paths.home(), project, platform)
+        driver.check_project(paths.home(), project, platform, host)
     }));
     match answer {
         Ok(ProjectCheck::Unknown) => Err(failure(project)),

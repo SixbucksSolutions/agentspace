@@ -211,7 +211,7 @@ fn a_name_that_is_no_hosts_record_gives_no_host() {
         "board-holder.json",
         "board-holder.alpha.linux-arm64.json",
         "board-holder.alpha.windows-arm64.json",
-        "board-holder.alpha.windows-amd64.extra.json",
+        "board-holder.alpha.windows-amd64.extra.part.json",
         "board-holder.alpha.-amd64.json",
         "board-holder.alpha..json",
         "board-holder.alpha.windows-amd64.json.ab12.tmp",
@@ -253,7 +253,7 @@ fn a_log_files_name_gives_its_host_as_a_records_does() {
         "board-holder-ssh.alpha.windows-amd64.log.1",
         "board-holder-ssh.alpha.linux-arm64.log",
         "board-holder-ssh.alpha.windows-arm64.log",
-        "board-holder-ssh.alpha.windows-amd64.extra.log",
+        "board-holder-ssh.alpha.windows-amd64.extra.part.log",
         "board-holder-ssh.alpha.-amd64.log",
         "board-holder.alpha.windows-amd64.json",
     ] {

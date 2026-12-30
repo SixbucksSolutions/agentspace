@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
-index c0693124..9e57c43d 100644
 --- a/crates/agentspace-driver-ec2/src/pending.rs
 +++ b/crates/agentspace-driver-ec2/src/pending.rs
-@@ -220,7 +220,7 @@ pub fn place_pending(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Fail
+@@ -313,7 +313,7 @@
                          result.stable_alias = crate::stable::keep_stable_alias(
                              Some(&ctx.home),
                              &ctx.ssh_dir,
 -                            &file.leases,
 +                            &[],
-                             project,
-                             &lease_platform,
+                             key,
                              now(),
+                         )

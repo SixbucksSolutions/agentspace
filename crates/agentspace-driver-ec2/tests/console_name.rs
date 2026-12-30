@@ -1048,3 +1048,5 @@ fn the_lease_clis_warning_says_the_lease_is_ready_and_names_no_backend() {
         }
     }
 }
+
+include!("common/named_host_console.rs");

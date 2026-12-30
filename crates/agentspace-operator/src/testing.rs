@@ -413,8 +413,8 @@ impl Reach for FakeReach {
     // does, so every test before v0.12 keeps its calls; a host of another platform is recorded by
     // its key.
     fn access_keyed(&self, ctx: &Context, env: &CaEnv, key: &HostKey) -> Result<(), Failure> {
-        if key.is_linux_arm64() {
-            self.access(ctx, env, &key.project)
+        if let Some(project) = crate::commands::linux_arm64_project(key) {
+            self.access(ctx, env, project)
         } else {
             self.record(&format!("access {}", key_text(key)))
         }
@@ -475,8 +475,8 @@ impl Reach for FakeReach {
         aws: &dyn Aws,
         remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        if key.is_linux_arm64() {
-            self.provision(ctx, env, &key.project, say, aws, remote)
+        if let Some(project) = crate::commands::linux_arm64_project(key) {
+            self.provision(ctx, env, project, say, aws, remote)
         } else {
             self.record(&format!("provision {}", key_text(key)))
         }

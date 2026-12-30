@@ -226,13 +226,14 @@ impl Way {
 
     /// What is said when the connection is lost. Over Tailscale the picture does not go through
     /// that connection, so it may stay, which MUST NOT be taken for a host that is kept up.
-    fn lost(self, project: &str) -> String {
+    fn lost(self, key: &HostKey) -> String {
         let picture = match self.address() {
             Some(_) => " The picture may stay until then.",
             None => "",
         };
         format!(
-            "agentspace: The connection to the host has ended, so nothing keeps the host up; it may stop within the hour.{picture} Run agentspace-operator desktop -Host {project} again."
+            "agentspace: The connection to the host has ended, so nothing keeps the host up; it may stop within the hour.{picture} Run {} again.",
+            desktop_command(key)
         )
     }
 }
@@ -261,7 +262,7 @@ pub(crate) fn desktop(parts: &Parts, key: &HostKey, join: bool) -> Result<(), Fa
     if join && tailscale.is_none() {
         return Err(fail(format!(
             "agentspace: Tailscale is not installed on this laptop, so the host's desktop cannot be seen over it. Install it here first, and then run {} again.",
-            joining(&key.project)
+            joining(key)
         )));
     }
     let folder = host_dir_keyed(&parts.ctx.home, key);
@@ -285,12 +286,12 @@ pub(crate) fn desktop(parts: &Parts, key: &HostKey, join: bool) -> Result<(), Fa
     let way = to.reached(way, tailscale.as_ref());
     let (mut held, address, port) = to.open(way)?;
 
-    parts.say.progress(&opening(&name, &key.project, way), None);
+    parts.say.progress(&opening(&name, key, way), None);
     to.show_fingerprint(way, was_started)?;
     // That took a while. A connection lost meanwhile has let its port go, which another program MAY
     // have by now.
     if held.has_ended() {
-        return Err(fail(way.lost(&key.project)));
+        return Err(fail(way.lost(key)));
     }
     let is_tunnel = way.address().is_none();
     let text = viewer::connection_text(address, port, is_tunnel);
@@ -299,7 +300,7 @@ pub(crate) fn desktop(parts: &Parts, key: &HostKey, join: bool) -> Result<(), Fa
     let started = Instant::now();
     let opened = viewer::open(&viewer, file.path())?;
     to.watch(&mut held, opened)?;
-    to.hold(held, started, &way.lost(&key.project))
+    to.hold(held, started, &way.lost(key))
 }
 
 /// Whether an instance type has a GPU a desktop can be drawn on: the families `g6` and `g6e`
@@ -329,7 +330,7 @@ fn ready_alias(parts: &Parts, key: &HostKey) -> Result<String, Failure> {
     let view =
         read_leases(&folder, now).map_err(|reason| fail(unreadable_message(&folder, &reason)))?;
     let leases: Vec<_> = view.records().iter().map(stable_lease).collect();
-    let lease = choose_stable(&leases, project, &key.platform, now).ok_or_else(no_lease)?;
+    let lease = choose_stable(&leases, key, now).ok_or_else(no_lease)?;
     lease
         .host_alias
         .filter(|alias| is_valid_alias(alias))
@@ -365,7 +366,7 @@ fn is_running(parts: &Parts, host: &HostRef, name: &str) -> Result<(), Failure> 
 }
 
 /// The line that says which way the desktop of the project's host `name` is seen.
-fn opening(name: &str, project: &str, way: Way) -> String {
+fn opening(name: &str, key: &HostKey, way: Way) -> String {
     match way {
         Way::Tailscale(_) => format!("Opening the desktop of {name} over Tailscale."),
         Way::Relayed(_) => format!(
@@ -373,26 +374,27 @@ fn opening(name: &str, project: &str, way: Way) -> String {
         ),
         _ => format!(
             "Opening the desktop of {name} through the ssh tunnel, which is slower: {}",
-            why_a_tunnel(project, way)
+            why_a_tunnel(key, way)
         ),
     }
 }
 
 /// Why the desktop is not seen over Tailscale, and what mends it when a command does. Empty for a way
 /// that is Tailscale's.
-fn why_a_tunnel(project: &str, way: Way) -> String {
+fn why_a_tunnel(key: &HostKey, way: Way) -> String {
     match way {
         Way::Tailscale(_) | Way::Relayed(_) => String::new(),
         Way::NotJoined => format!(
             "this host has not joined Tailscale. To let it join, run {}.",
-            joining(project)
+            joining(key)
         ),
         Way::NotInstalled => format!(
             "Tailscale is not installed on this host. To install it and let the host join, run {}.",
-            joining(project)
+            joining(key)
         ),
         Way::NoScript => format!(
-            "this host does not have agentspace's Tailscale script yet. To add it, run agentspace-operator sync -Host {project} -Platform windows/amd64."
+            "this host does not have agentspace's Tailscale script yet. To add it, run agentspace-operator sync -Host {} -Platform windows/amd64.",
+            key.operator_host()
         ),
         Way::Unsaid => "this host could not say whether it is on Tailscale.".to_string(),
         Way::NotHere => "Tailscale is not installed on this laptop.".to_string(),
@@ -401,10 +403,10 @@ fn why_a_tunnel(project: &str, way: Way) -> String {
 }
 
 /// What is left when a host was cut off while it joined, since its script stops DCV first.
-fn stopped_until(project: &str) -> String {
+fn stopped_until(key: &HostKey) -> String {
     format!(
         "Its desktop may stay stopped until {} is run again.",
-        joining(project)
+        joining(key)
     )
 }
 
@@ -416,21 +418,33 @@ fn span(limit: Duration) -> String {
     }
 }
 
+fn desktop_command(key: &HostKey) -> String {
+    let platform = if key.is_default() {
+        ""
+    } else {
+        " -Platform windows/amd64"
+    };
+    format!(
+        "agentspace-operator desktop -Host {}{platform}",
+        key.operator_host()
+    )
+}
+
 /// The command that lets a project's host join Tailscale and starts its desktop there.
-fn joining(project: &str) -> String {
-    format!("agentspace-operator desktop -Host {project} -Join")
+fn joining(key: &HostKey) -> String {
+    format!("{} -Join", desktop_command(key))
 }
 
 /// The failure of a host with no desktop to see where it would be seen, and what mends it. `-Join`
 /// starts a DCV that does not run on a host that has joined, and joins one that has not. When it was
 /// just tried (`was_started`) it is not named. **It is never named for a DCV that hangs**: the host's
 /// script leaves a server that runs as it is, and Windows is what starts a hung one again.
-fn no_desktop(project: &str, way: Way, why: NoDesktop, was_started: bool) -> Failure {
+fn no_desktop(key: &HostKey, way: Way, why: NoDesktop, was_started: bool) -> Failure {
     let place = match way.address() {
         Some(_) => "on the host's Tailscale address",
         None => "on the host",
     };
-    let join = joining(project);
+    let join = joining(key);
     let has_joined = matches!(way, Way::Tailscale(_) | Way::Relayed(_) | Way::NoAnswer);
     fail(match why {
         NoDesktop::NotRunning => {
@@ -450,7 +464,8 @@ fn no_desktop(project: &str, way: Way, why: NoDesktop, was_started: bool) -> Fai
             )
         }
         NoDesktop::Hung => format!(
-            "agentspace: DCV does not answer {place}, so the desktop cannot be seen there. It may hang, and Windows then starts it again within about a minute. Run agentspace-operator desktop -Host {project} again in a minute."
+            "agentspace: DCV does not answer {place}, so the desktop cannot be seen there. It may hang, and Windows then starts it again within about a minute. Run {} again in a minute.",
+            desktop_command(key)
         ),
     })
 }
@@ -666,7 +681,7 @@ impl Connection<'_> {
     /// was cut off leaves a program there and no service. **A host that has joined is asked for nothing
     /// unless nothing listens on its address**: a DCV that hangs is one the script leaves alone. Gives the way, and whether the host was asked to start its desktop.
     fn let_join(&self, way: Way) -> Result<(Way, bool), Failure> {
-        let project = &self.key.project;
+        let key = self.key;
         let (saying, failing) = match way {
             Way::NotJoined | Way::NotInstalled => (JOINING, NOT_JOINED_YET),
             Way::Tailscale(address) => {
@@ -682,7 +697,7 @@ impl Connection<'_> {
             _ => {
                 return Err(fail(format!(
                     "agentspace: The host cannot join Tailscale: {}",
-                    why_a_tunnel(project, way)
+                    why_a_tunnel(key, way)
                 )));
             }
         };
@@ -709,7 +724,7 @@ impl Connection<'_> {
             // Said now, since a person who ends this command ends it with no more words.
             report.report(&format!(
                 "The host's desktop cannot be seen until it has joined. If this command ends before that, run {} once you have approved it.",
-                joining(project)
+                joining(key)
             ));
             self.wait_for_approval(&mut up)?;
             self.parts.say.progress(JOINED, None);
@@ -717,7 +732,7 @@ impl Connection<'_> {
             if self.join(STARTING, NOT_STARTED, &mut up)?.is_some() {
                 return Err(fail(format!(
                     "{NOT_STARTED} it asked to be approved again. {}",
-                    stopped_until(project)
+                    stopped_until(key)
                 )));
             }
         }
@@ -726,7 +741,7 @@ impl Connection<'_> {
             Way::Tailscale(address) => Ok((Way::Tailscale(address), true)),
             _ => Err(fail(format!(
                 "agentspace: The host said that it has joined Tailscale, and then gave no address there. Run {} again.",
-                joining(project)
+                joining(key)
             ))),
         }
     }
@@ -735,14 +750,14 @@ impl Connection<'_> {
     fn lost_before_the_join(&self) -> Failure {
         fail(format!(
             "agentspace: The connection to the host has ended before the host joined Tailscale, so its desktop cannot be seen. Run {} again.",
-            joining(&self.key.project)
+            joining(self.key)
         ))
     }
 
     /// Has the host install Tailscale, or set it right. One that is not ready for a join by then is a
     /// failure, and no join is asked for. On a host where all is right the script changes nothing.
     fn install(&self, saying: &str, up: &mut KeptUp) -> Result<(), Failure> {
-        let again = joining(&self.key.project);
+        let again = joining(self.key);
         let limit = self.timing.install;
         // The script stops DCV before the installer runs, and starts it after.
         let cut_off = format!(
@@ -779,7 +794,7 @@ impl Connection<'_> {
 
     /// Waits until the host has joined, which a person approves, and keeps it up meanwhile.
     fn wait_for_approval(&self, up: &mut KeptUp) -> Result<(), Failure> {
-        let project = &self.key.project;
+        let key = self.key;
         let limit = self.timing.approval;
         let deadline = Instant::now() + limit;
         let waiting = format!("Waiting for the host to join, for at most {}.", span(limit));
@@ -794,7 +809,7 @@ impl Connection<'_> {
                 return Err(fail(format!(
                     "agentspace: The host did not join Tailscale within {}. Its desktop cannot be seen until it has joined and {} was run again.",
                     span(limit),
-                    joining(project)
+                    joining(key)
                 )));
             }
             if self.has_joined(left.min(self.timing.ask)) {
@@ -889,7 +904,7 @@ impl Connection<'_> {
         up: &mut KeptUp,
     ) -> Result<Option<String>, Failure> {
         let limit = self.timing.join;
-        let stopped = stopped_until(&self.key.project);
+        let stopped = stopped_until(self.key);
         let failed = |why: &str| Err(fail(format!("{failing} {why}")));
         self.parts.say.progress(saying, None);
         let remote = format!("{ASK_JOIN} {}", self.key.tailscale_name());
@@ -1056,7 +1071,7 @@ impl Connection<'_> {
                     std::thread::sleep(self.timing.poll);
                 }
                 Certificate::NoDesktop(why) => {
-                    return Err(no_desktop(&self.key.project, way, why, was_started));
+                    return Err(no_desktop(self.key, way, why, was_started));
                 }
             }
         };

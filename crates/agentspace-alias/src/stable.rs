@@ -4,7 +4,9 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **The file is `<ssh folder>\agentspace.d\agentspace-project.<project>` for `linux/arm64`, and
+//! - **Each host has its own file.** A named host uses its canonical host name in the file
+//!   name and owner mark and MUST NOT take a number (D259 H6 and H7).
+//! - **For the original hosts the file is `<ssh folder>\agentspace.d\agentspace-project.<project>` for `linux/arm64`, and
 //!   `agentspace-project.<project>.<os>-<arch>` for any other platform.**
 //! - **It MUST be a byte-for-byte copy of the chosen lease's alias file but for its first two
 //!   lines**: the owner mark, and its `Host` line. Its ProxyCommand keeps naming the lease's own
@@ -25,6 +27,7 @@
 //! A function here never writes to stdout or stderr and never panics on bad input. It takes no lock:
 //! its caller holds the lease state lock it already holds (P4).
 
+use agentspace_values::HostKey;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -32,8 +35,8 @@ use std::path::Path;
 use crate::disk::{
     Deleted, alias_dir, delete, exists_and_not_a_folder, names_lease, replace, write_temp,
 };
+use crate::is_valid_alias;
 use crate::windows::is_reparse_point;
-use crate::{is_valid_alias, is_valid_project};
 
 /// The comment of a stable alias's owner mark, exactly (pin S-MARK). It is fixed, so the bytes a
 /// writer makes are the same across builds and "nothing is written when the bytes are equal" holds.
@@ -102,25 +105,19 @@ fn carried_number(bytes: &[u8], project: &str, name: &str) -> Option<usize> {
     (host_line(project, name, Some(number)) == line).then_some(number)
 }
 
-/// Whether `platform` is a platform as a record stores it: `<os>/<arch>`, each one or more
-/// lowercase letters and digits.
-fn is_valid_platform(platform: &str) -> bool {
-    let plain = |s: &str| {
-        !s.is_empty()
-            && s.bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-    };
-    platform
-        .split_once('/')
-        .is_some_and(|(os, arch)| plain(os) && plain(arch))
+/// The alias name for the whole key. The original platforms keep their file names.
+fn stable_name(key: &HostKey) -> String {
+    if key.is_default() {
+        stable_alias_name(&key.project, &key.platform)
+    } else {
+        format!("agentspace-project.{}", key.host_name())
+    }
 }
 
-/// The stable alias's name, or `None` for a project or a platform that is not in its normalized
-/// form, from which no path is made.
-fn checked_name(project: &str, platform: &str) -> Option<String> {
-    let name = stable_alias_name(project, platform);
-    (is_valid_project(project) && is_valid_platform(platform) && is_valid_alias(&name))
-        .then_some(name)
+/// Validate the key itself before using its name as a path component.
+fn checked_name(key: &HostKey) -> Option<String> {
+    let name = stable_name(key);
+    (key.is_valid() && is_valid_alias(&name)).then_some(name)
 }
 
 /// The owner mark's line, without its LF: `# agentspace project alias <project> <platform>;
@@ -163,6 +160,8 @@ pub struct StableLease<'a> {
     pub project: &'a str,
     /// The normalized platform, `<os>/<arch>`, as stored.
     pub platform: &'a str,
+    /// An absent name is the original host of the platform (D259 H5).
+    pub host: Option<&'a str>,
     /// The state as stored: `ready` is chosen only while its `expires_at` is after the reading's
     /// time.
     pub state: &'a str,
@@ -178,21 +177,20 @@ pub struct StableLease<'a> {
     pub host_alias: Option<&'a str>,
 }
 
-/// The lease a project's stable alias on `platform` points at as of `now`, the reading's time: of
-/// the records whose `project` and `platform` are these exactly, that are stored `ready` with an
+/// The lease of `key` that its stable alias points at as of `now`, the reading's time: of
+/// the records whose full host key matches, that are stored `ready` with an
 /// `expires_at` after `now` (pin S-EXPIRED) and that the EC2 driver placed (pin S-DRIVER), the one
 /// with the latest `expires_at`; of those with the same, the newest `created_at`; and of those with
 /// the same too, the greatest ID, compared byte by byte (pin S-TIE). `None` when there is no such
 /// lease.
 pub fn choose_stable<'l, 'a>(
     leases: &'l [StableLease<'a>],
-    project: &str,
-    platform: &str,
+    key: &HostKey,
     now: i64,
 ) -> Option<&'l StableLease<'a>> {
     leases
         .iter()
-        .filter(|l| l.project == project && l.platform == platform)
+        .filter(|l| key.matches(l.project, l.platform, l.host))
         .filter(|l| l.state == "ready" && l.ec2)
         .filter(|l| l.expires_at.is_some_and(|at| now < at))
         .max_by(|a, b| {
@@ -262,11 +260,12 @@ pub enum StableDone {
 /// that succeeds MAY write to stderr (lease-api.md, Output; docs/state.md, "A failed write fails no
 /// lease command"). `sub` is the subcommand's name. It names the stable alias, which holds the
 /// project alone, and never a lease's alias or ID, a path or a user.
-pub fn stable_warning(sub: &str, project: &str, platform: &str, why: StableWhy) -> String {
+pub fn stable_warning(sub: &str, key: &HostKey, why: StableWhy) -> String {
+    let platform = &key.platform;
     format!(
         "agentspace lease {sub}: warning: The stable host alias {} could not be updated: {}. The \
          next create, renew or release of the project's leases on {platform} updates it.",
-        stable_alias_name(project, platform),
+        stable_name(key),
         why.text()
     )
 }
@@ -380,33 +379,44 @@ fn stable_bytes(
 pub fn keep_stable_alias(
     ssh_dir: &Path,
     leases: &[StableLease<'_>],
-    project: &str,
-    platform: &str,
+    key: &HostKey,
     number: StableNumber,
     now: i64,
 ) -> Result<StableDone, StableWhy> {
-    let chosen = choose_stable(leases, project, platform, now);
+    let chosen = choose_stable(leases, key, now);
     if exists_and_not_a_folder(ssh_dir) {
         return Err(StableWhy::SshDirIsFile);
     }
     if exists_and_not_a_folder(&alias_dir(ssh_dir)) {
         return Err(StableWhy::AliasDirIsFile);
     }
-    let Some(name) = checked_name(project, platform) else {
+    let Some(name) = checked_name(key) else {
         return Err(if chosen.is_some() {
             StableWhy::WriteFailed
         } else {
             StableWhy::RemoveFailed
         });
     };
+    let platform = key.platform.as_str();
+    let owner = if key.is_default() {
+        key.project.clone()
+    } else {
+        key.host_name()
+    };
+    let owner = owner.as_str();
+    let number = if key.is_default() {
+        number
+    } else {
+        StableNumber::NotListed
+    };
     let path = alias_dir(ssh_dir).join(&name);
-    let at = look(&path, project, platform).map_err(|e| match e {
+    let at = look(&path, owner, platform).map_err(|e| match e {
         NotMine::Foreign => StableWhy::Foreign,
         NotMine::NotAFile => StableWhy::NotAFile,
         NotMine::Unreadable if chosen.is_some() => StableWhy::WriteFailed,
         NotMine::Unreadable => StableWhy::RemoveFailed,
     })?;
-    let mine = || look(&path, project, platform).is_ok();
+    let mine = || look(&path, owner, platform).is_ok();
     let Some(lease) = chosen else {
         return match at {
             At::Missing => Ok(StableDone::Nothing),
@@ -420,10 +430,10 @@ pub fn keep_stable_alias(
     };
     let number = match (number, &at) {
         (StableNumber::Listed(n), _) => Some(n),
-        (StableNumber::Unreadable, At::Mine(old)) => carried_number(old, project, &name),
+        (StableNumber::Unreadable, At::Mine(old)) => carried_number(old, owner, &name),
         (StableNumber::NotListed, _) | (StableNumber::Unreadable, At::Missing) => None,
     };
-    let bytes = stable_bytes(ssh_dir, lease, project, platform, &name, number)?;
+    let bytes = stable_bytes(ssh_dir, lease, owner, platform, &name, number)?;
     if let At::Mine(old) = &at
         && *old == bytes
     {
@@ -450,6 +460,7 @@ mod tests {
             id,
             project: "p",
             platform: "linux/arm64",
+            host: None,
             state: "ready",
             ec2: true,
             created_at: Some(created_at),
@@ -497,10 +508,10 @@ mod tests {
             released,
             no_expiry,
         ];
-        assert_eq!(choose_stable(&leases, "p", "linux/arm64", 0), None);
+        assert_eq!(choose_stable(&leases, &HostKey::linux_arm64("p"), 0), None);
         let leases = [lease(B, 100, 0)];
         assert_eq!(
-            choose_stable(&leases, "p", "linux/arm64", 0).map(|l| l.id),
+            choose_stable(&leases, &HostKey::linux_arm64("p"), 0).map(|l| l.id),
             Some(B)
         );
     }

@@ -1427,3 +1427,5 @@ mod thread {
         assert!(w.asked()[0] >= 780, "{:?}", w.asked());
     }
 }
+
+include!("named_host_waiting_tests.rs");

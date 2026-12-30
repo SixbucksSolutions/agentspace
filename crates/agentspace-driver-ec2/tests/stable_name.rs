@@ -56,8 +56,7 @@ impl World {
             with_home.then_some(home.as_path()),
             &self.ssh(),
             &[ready(platform)],
-            "swim",
-            platform,
+            &agentspace_hosts::HostKey::new("swim", platform),
             NOW,
         );
         assert!(

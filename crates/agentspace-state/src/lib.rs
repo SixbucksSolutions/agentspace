@@ -2622,4 +2622,22 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn named_host_in_a_lease_is_preserved_even_for_the_original_host() {
+        let old = String::from_utf8(serialize(&one(plain())).unwrap()).unwrap();
+        assert!(!old.contains("\"host\":"));
+        for host in ["architect", "build", "0789-win-test-01"] {
+            let text = old.replace(
+                "\"project\":\"agentspace\"",
+                &format!(r#""project":"agentspace","host":"{host}""#),
+            );
+            let file = parse(text.as_bytes()).unwrap();
+            assert_eq!(file.leases[0].host.as_deref(), Some(host));
+            assert!(serialize(&file).unwrap() == text.as_bytes());
+        }
+        for bad in ["null", r#""bad--name""#, r#""Abc""#, r#""ab""#] {
+            let text = old.replace("\"project\":", &format!(r#""host":{bad},"project":"#));
+            assert!(parse(text.as_bytes()).is_err());
+        }
+    }
 }

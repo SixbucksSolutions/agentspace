@@ -441,19 +441,19 @@ fn read_stack(aws: &dyn Aws, region: &str, stack: &str) -> Result<Stack, Failure
     }
 }
 
-/// The command line `retire`'s `DELETE_FAILED` and deadline messages suggest: `-Platform` after
-/// `-Host` for a host not on `linux/arm64`, and only then (pin P21).
+/// The command line `retire` suggests on failure. Only the original Linux arm64 host
+/// omits `-Platform` (D260 P2).
 fn rerun_line(key: &HostKey) -> String {
-    if key.is_linux_arm64() {
+    if key.is_linux_arm64() && key.is_default() {
         format!(
             "agentspace-operator retire -Host {} -Confirm {}",
-            key.project,
+            key.operator_host(),
             key.host_name()
         )
     } else {
         format!(
             "agentspace-operator retire -Host {} -Platform {} -Confirm {}",
-            key.project,
+            key.operator_host(),
             key.platform,
             key.host_name()
         )

@@ -210,10 +210,22 @@ impl Driver for Fake {
     ) -> SignIn {
         (self.on_sign_in)()
     }
-    fn check_project(&self, home: Option<&Path>, project: &str, platform: &str) -> ProjectCheck {
+    fn check_project(
+        &self,
+        home: Option<&Path>,
+        project: &str,
+        platform: &str,
+        _host: Option<&str>,
+    ) -> ProjectCheck {
         (self.on_project)(home, project, platform)
     }
-    fn check_setup(&self, _home: Option<&Path>, project: &str, platform: &str) -> SetupCheck {
+    fn check_setup(
+        &self,
+        _home: Option<&Path>,
+        project: &str,
+        platform: &str,
+        _host: Option<&str>,
+    ) -> SetupCheck {
         assert_eq!((project, platform), ("demo", "linux/arm64"));
         (self.on_setup)()
     }
@@ -1481,3 +1493,5 @@ mod resident;
 mod sign_in;
 /// The lease CLI's `--wait` (E1.05-T01-S01, #0429).
 mod wait;
+
+include!("named_host_tests.rs");

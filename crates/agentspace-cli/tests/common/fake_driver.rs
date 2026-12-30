@@ -397,7 +397,7 @@ impl Driver for FakeDriver {
         SignIn::Works
     }
 
-    fn check_project(&self, _: Option<&Path>, _: &str, _: &str) -> ProjectCheck {
+    fn check_project(&self, _: Option<&Path>, _: &str, _: &str, _: Option<&str>) -> ProjectCheck {
         ProjectCheck::Known
     }
 }

@@ -145,7 +145,7 @@ pub fn parts(host: &Named<'_>) -> Option<(String, String)> {
 
 /// What the leases say of the host `key` as of `now` in the member `of` reads: that of the lease with the
 /// latest `created_at`, the later in the file of two of one second, among the live stored `ready` leases
-/// of this driver on its project and its platform that have the member, or among the `pending` ones when
+/// of this driver on this host that have the member, or among the `pending` ones when
 /// none of those leases is live and `ready`, with the member or without it.
 fn said_in<'a>(
     leases: &'a [Record],
@@ -156,7 +156,7 @@ fn said_in<'a>(
     let live = || {
         leases
             .iter()
-            .filter(|l| l.project == key.project && l.platform == key.platform && is_ec2_lease(l))
+            .filter(|l| agentspace_hosts::lease_on_host(l, key) && is_ec2_lease(l))
             .filter(|l| is_live(l, now))
     };
     let state = if live().any(|l| l.state == "ready") {

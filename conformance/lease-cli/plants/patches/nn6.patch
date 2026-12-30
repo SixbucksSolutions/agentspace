@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-alias/src/stable.rs b/crates/agentspace-alias/src/stable.rs
-index c1682e8..ba34b1e 100644
 --- a/crates/agentspace-alias/src/stable.rs
 +++ b/crates/agentspace-alias/src/stable.rs
-@@ -93,11 +93,12 @@
+@@ -98,11 +98,12 @@
  /// second line. The line MUST be exactly the one [`host_line`] makes for that number, project and
  /// name; any other line carries none.
  fn carried_number(bytes: &[u8], project: &str, name: &str) -> Option<usize> {
@@ -18,4 +17,4 @@ index c1682e8..ba34b1e 100644
 +    digits[..end].parse().ok()
  }
  
- /// Whether `platform` is a platform as a record stores it: `<os>/<arch>`, each one or more
+ /// The alias name for the whole key. The original platforms keep their file names.

@@ -3966,3 +3966,5 @@ fn plain_down_is_unchanged_by_a_live_lease_and_still_signs() {
     assert_eq!(rig.aws.calls(), vec![stop_line()]);
     assert_eq!(rig.reach.calls(), vec!["access swimcoach".to_string()]);
 }
+
+include!("named_host_tests.rs");

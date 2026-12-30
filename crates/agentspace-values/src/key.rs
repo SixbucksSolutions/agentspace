@@ -65,6 +65,16 @@ impl HostKey {
         self.host == default_host(&self.platform)
     }
 
+    /// The value of the operator's `-Host` argument (D260 P2). The platform
+    /// is a separate argument, never part of this name.
+    pub fn operator_host(&self) -> String {
+        if self.is_default() {
+            self.project.clone()
+        } else {
+            format!("{}.{}", self.project, self.host)
+        }
+    }
+
     /// The optional hostname a registry writer stores (D259 H5).
     pub fn record_host(&self) -> Option<&str> {
         (!self.is_default()).then_some(&self.host)
@@ -306,5 +316,47 @@ mod tests {
         }
         assert!(!HostKey::new("P", "linux/amd64").is_valid());
         assert!(!HostKey::new("a.b", "linux/amd64").is_valid());
+    }
+    #[test]
+    fn named_host_has_one_spelling_on_each_platform() {
+        for (platform, original, old_name) in [
+            ("linux/arm64", "architect", "demo"),
+            ("linux/amd64", "architect-amd64", "demo.linux-amd64"),
+            ("windows/amd64", "gpu-desktop", "demo.windows-amd64"),
+        ] {
+            let old = HostKey::new("demo", platform);
+            assert_eq!(old.host, original);
+            assert_eq!(HostKey::parse_host_name(old_name), Some(old.clone()));
+            assert_eq!(old.operator_host(), "demo");
+            let part = platform.replace('/', "-");
+            let key = HostKey::named("demo", platform, "0789-win-test-01");
+            let name = format!("demo.{part}.0789-win-test-01");
+            assert_eq!(HostKey::parse_host_name(&name), Some(key.clone()));
+            assert_eq!(key.folder_name(), name);
+            assert_eq!(key.operator_alias(), format!("agentspace-host.{name}"));
+            assert_eq!(
+                key.stack_name(),
+                format!("{}--0789-win-test-01", old.stack_name())
+            );
+            assert_eq!(key.tailscale_name(), "demo-0789-win-test-01");
+            assert_eq!(key.operator_host(), "demo.0789-win-test-01");
+            assert!(HostKey::parse_host_name(&format!("demo.{part}.{original}")).is_none());
+        }
+        for name in [
+            "demo.linux-arm64",
+            "demo.linux-arm64.build.more",
+            "demo.linux-arm64.two--words",
+            "demo.linux-arm64.Demo",
+            "demo.windows-amd64.ab",
+            "demo.windows-amd64.",
+        ] {
+            assert!(HostKey::parse_host_name(name).is_none());
+        }
+        let longest = HostKey::named("a".repeat(32), "windows/amd64", "b".repeat(30));
+        assert_eq!(longest.tailscale_name().len(), 63);
+        assert_eq!(
+            HostKey::parse_supported(&longest.host_name()),
+            Some(longest)
+        );
     }
 }

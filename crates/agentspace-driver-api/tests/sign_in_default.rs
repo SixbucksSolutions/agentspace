@@ -40,7 +40,7 @@ fn a_driver_with_no_check_of_its_own_answers_unknown() {
 #[test]
 fn a_driver_with_no_project_check_of_its_own_answers_unsure() {
     assert_eq!(
-        Plain.check_project(None, "demo", "linux/arm64"),
+        Plain.check_project(None, "demo", "linux/arm64", None),
         ProjectCheck::Unsure
     );
 }
@@ -49,7 +49,7 @@ fn a_driver_with_no_project_check_of_its_own_answers_unsure() {
 #[test]
 fn a_driver_with_no_setup_check_of_its_own_answers_unsure() {
     assert_eq!(
-        Plain.check_setup(None, "demo", "linux/arm64"),
+        Plain.check_setup(None, "demo", "linux/arm64", None),
         SetupCheck::Unsure
     );
 }

@@ -496,24 +496,13 @@ pub fn keep_stable(
     if !agentspace_driver_ec2::is_ec2_lease(lease) {
         return;
     }
+    let key = agentspace_hosts::lease_key(lease);
     let done = match ssh_dir {
-        Some(dir) => agentspace_driver_ec2::keep_stable_alias(
-            home,
-            dir,
-            leases,
-            &lease.project,
-            &lease.platform,
-            now,
-        ),
+        Some(dir) => agentspace_driver_ec2::keep_stable_alias(home, dir, leases, &key, now),
         None => Err(agentspace_driver_ec2::StableWhy::WriteFailed),
     };
     if let Err(why) = done {
-        crate::run::warn(agentspace_alias::stable_warning(
-            sub.name(),
-            &lease.project,
-            &lease.platform,
-            why,
-        ));
+        crate::run::warn(agentspace_alias::stable_warning(sub.name(), &key, why));
     }
 }
 
@@ -533,7 +522,7 @@ pub fn name_host(world: &World<'_>, paths: &Paths, state_dir: &Path, lease: &Rec
     if !agentspace_driver_ec2::is_ec2_lease(lease) {
         return;
     }
-    let key = agentspace_hosts::HostKey::new(&lease.project, &lease.platform);
+    let key = agentspace_hosts::lease_key(lease);
     let host = Named {
         home: paths.home(),
         state_dir: Some(state_dir),

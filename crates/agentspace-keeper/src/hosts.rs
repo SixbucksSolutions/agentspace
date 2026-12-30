@@ -4,7 +4,7 @@
 //!
 //! RFC 2119 keywords in this module's comments, and the capitals are load-bearing.
 //!
-//! **From v0.12 a host is keyed by its project and its platform** (D91), as
+//! **A host is keyed by project, platform and hostname** (D259 H5), as
 //! `agentspace_hosts::HostKey` (D101), and the keeper holds one holder per host. Every host is
 //! named by its key, swimcoach's `linux/arm64` host included (D128).
 
@@ -41,12 +41,8 @@ fn unreadable_error(home: &Path) -> String {
     format!("Windows error {n}.")
 }
 
-/// The host a ready lease of `project` on `platform` is on, or `None` when it is on no host
-/// (keeper.md, Which host a lease is on; D128): the host keyed by the lease's project and platform
-/// when the registry's record of that key is `ready`, and no host otherwise, on every platform.
-/// Both are compared exactly, as stored.
-pub(crate) fn host_of(hosts: &Hosts, project: &str, platform: &str) -> Option<HostKey> {
-    let key = HostKey::new(project, platform);
+/// The lease's own host, only when its registry record is ready (D128, D259 H5).
+pub(crate) fn host_of(hosts: &Hosts, key: HostKey) -> Option<HostKey> {
     target_for_keyed(hosts, &key).map(|_| key)
 }
 
@@ -175,7 +171,7 @@ mod tests {
             ("made", "agentspace-host-made", HostState::Creating),
             ("bad", "agentspace-host-bad", HostState::Failed),
         ]);
-        let on = |p: &str| host_of(&hosts, p, "linux/arm64");
+        let on = |p: &str| host_of(&hosts, HostKey::new(p, "linux/arm64"));
         assert_eq!(on("demo"), arm("demo"));
         // swimcoach's host is a host like any other (D128).
         assert_eq!(on("swimcoach"), arm("swimcoach"));
@@ -183,8 +179,14 @@ mod tests {
         assert_eq!(on("made"), None);
         assert_eq!(on("bad"), None);
         assert_eq!(on("none"), None);
-        assert_eq!(host_of(&swimcoach_hosts(), "demo", "linux/arm64"), None);
-        assert_eq!(host_of(&Hosts::default(), "swimcoach", "linux/arm64"), None);
+        assert_eq!(
+            host_of(&swimcoach_hosts(), HostKey::new("demo", "linux/arm64")),
+            None
+        );
+        assert_eq!(
+            host_of(&Hosts::default(), HostKey::new("swimcoach", "linux/arm64")),
+            None
+        );
     }
 
     /// keeper.md, Which host a lease is on: a lease is on its own platform's host, and there is no
@@ -218,23 +220,35 @@ mod tests {
                 HostState::Ready,
             ),
         ]);
-        assert_eq!(host_of(&hosts, "demo", "linux/arm64"), arm("demo"));
         assert_eq!(
-            host_of(&hosts, "demo", "windows/amd64"),
+            host_of(&hosts, HostKey::new("demo", "linux/arm64")),
+            arm("demo")
+        );
+        assert_eq!(
+            host_of(&hosts, HostKey::new("demo", "windows/amd64")),
             Some(HostKey::new("demo", "windows/amd64"))
         );
-        assert_eq!(host_of(&hosts, "demo", "linux/amd64"), None);
-        assert_eq!(host_of(&hosts, "other", "windows/amd64"), None);
-        assert_eq!(host_of(&hosts, "demo", "linux/amd64/v3"), None);
+        assert_eq!(host_of(&hosts, HostKey::new("demo", "linux/amd64")), None);
         assert_eq!(
-            host_of(&hosts, "swimcoach", "windows/amd64"),
+            host_of(&hosts, HostKey::new("other", "windows/amd64")),
+            None
+        );
+        assert_eq!(
+            host_of(&hosts, HostKey::new("demo", "linux/amd64/v3")),
+            None
+        );
+        assert_eq!(
+            host_of(&hosts, HostKey::new("swimcoach", "windows/amd64")),
             Some(HostKey::new("swimcoach", "windows/amd64"))
         );
         assert_eq!(
-            host_of(&hosts, "swimcoach", "linux/arm64"),
+            host_of(&hosts, HostKey::new("swimcoach", "linux/arm64")),
             arm("swimcoach")
         );
-        assert_eq!(host_of(&swimcoach_hosts(), "demo", "windows/amd64"), None);
+        assert_eq!(
+            host_of(&swimcoach_hosts(), HostKey::new("demo", "windows/amd64")),
+            None
+        );
         // A record with an explicit linux/arm64 is the same host as one without the member.
         let explicit = registry_on(&[
             (
@@ -250,7 +264,10 @@ mod tests {
                 HostState::Ready,
             ),
         ]);
-        assert_eq!(host_of(&explicit, "demo", "linux/arm64"), arm("demo"));
+        assert_eq!(
+            host_of(&explicit, HostKey::new("demo", "linux/arm64")),
+            arm("demo")
+        );
     }
 
     /// keeper.md, The hosts of a pass (pin P46): the registry's hosts in its file order, then the
@@ -333,6 +350,7 @@ mod tests {
             "board-holder.demo.linux-arm64.json",
             "board-holder.demo.windows-arm64.json",
             "board-holder.demo.windows-amd64.extra.json",
+            "board-holder.demo.windows-amd64.extra.part.json",
             "board-holder.demo.-amd64.json",
             "board-holder.-bad.json",
             "board-holder.demo.json.0a1b.tmp",
@@ -355,6 +373,7 @@ mod tests {
             vec![
                 HostKey::linux_arm64("demo"),
                 HostKey::new("demo", "windows/amd64"),
+                HostKey::named("demo", "windows/amd64", "extra"),
                 HostKey::linux_arm64("swimcoach"),
                 HostKey::new("swimcoach", "windows/amd64"),
                 HostKey::linux_arm64("zed"),

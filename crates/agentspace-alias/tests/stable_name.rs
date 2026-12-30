@@ -73,7 +73,13 @@ impl Ssh {
 
     fn keep(&self, lease: StableLease<'_>, number: StableNumber) -> Result<StableDone, StableWhy> {
         let (project, platform) = (lease.project, lease.platform);
-        keep_stable_alias(&self.0, &[lease], project, platform, number, NOW)
+        keep_stable_alias(
+            &self.0,
+            &[lease],
+            &agentspace_values::HostKey::new(project, platform),
+            number,
+            NOW,
+        )
     }
 }
 
@@ -81,6 +87,7 @@ impl Ssh {
 fn ready<'a>(id: &'a str, alias: &'a str) -> StableLease<'a> {
     StableLease {
         id,
+        host: None,
         project: "swim",
         platform: "linux/arm64",
         state: "ready",

@@ -741,8 +741,8 @@ mod tests {
         // project, platform and its `not`, the stack's three (the member's, and the `then` and
         // `else` of a record's platform) and the `then`'s `not`, instance_id, instance_type and the
         // time (v0.12-T01, D91), from v1.06 the fingerprint's five (D162), and from v1.11 the
-        // region's (D183 R1).
-        assert_eq!(found.len(), 16, "{found:?}");
+        // region's (D183 R1), and from v1.23 the hostname's (D259 H3).
+        assert_eq!(found.len(), 17, "{found:?}");
         for p in found {
             assert!(p.ends_with("$(?!\\n)"), "{p}");
         }
@@ -1288,6 +1288,38 @@ mod tests {
             &"a".repeat(33),
         ] {
             assert!(!is_normalized_project(bad), "{bad:?}");
+        }
+    }
+    #[test]
+    fn named_host_registry_looks_up_the_whole_key_and_checks_name_and_stack() {
+        let named = r#"{"project":"agentspace","host":"build","stack":"agentspace-host-agentspace--build","state":"creating"}"#;
+        let key = HostKey::named("agentspace", "linux/arm64", "build");
+        for records in [[ARM, named], [named, ARM]] {
+            let text = format!("{}\n", doc(&records));
+            let hosts = parse(text.as_bytes()).unwrap();
+            assert_eq!(
+                host_for_keyed(&hosts, &key).unwrap().state,
+                HostState::Creating
+            );
+            assert!(target_for_keyed(&hosts, &key).is_none());
+            assert!(target_for(&hosts, "agentspace").is_some());
+            assert!(serialize(&hosts).unwrap() == text.as_bytes());
+        }
+        let original = ARM.replace("\"stack\"", r#""host":"architect","stack""#);
+        let hosts = parse(doc(&[&original]).as_bytes()).unwrap();
+        assert!(serialize(&hosts).unwrap() == format!("{}\n", doc(&[ARM])).as_bytes());
+        let windows = r#"{"project":"agentspace","host":"build","platform":"windows/amd64","stack":"agentspace-windows-amd64-host-agentspace--build","state":"ready"}"#;
+        let clash = r#"{"project":"agentspace--build","stack":"agentspace-host-agentspace--build","state":"ready"}"#;
+        for other in [named, windows, clash] {
+            refused(&doc(&[named, other]));
+        }
+        for invalid in [
+            named.replace("--build", ""),
+            named.replace("--build", "--other"),
+            named.replace("\"build\"", "null"),
+            named.replace("build", "two--words"),
+        ] {
+            refused(&doc(&[&invalid]));
         }
     }
 }

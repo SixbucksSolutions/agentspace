@@ -85,7 +85,12 @@ in any state, and refuses a lease that is not `ready` (#0229;
 point open, the architect ruled it on the dev lead's pins for v0.11's specs, and each ruling is
 cited "architect, 2026-11-25, for v0.11-T01, pin Pn" where it stands.**
 
-**A host per project and platform (v0.12, D91 to D101).** A project MAY hold one host for each
+**Several hosts on one platform (v1.23, D259).** A lease names exactly one host. See
+[A host's platform and names](#a-hosts-platform-and-names) for the names assigned to old records.
+A program before v1.23 refuses a lease or a host record with `host`. The programs MUST be installed
+together and an older build MUST NOT be installed while either file contains that member.
+
+**A host per project and platform (v0.12 through v1.22, D91 to D101).** A project could hold one host for each
 platform agentspace supports, `linux/arm64`, `linux/amd64` and `windows/amd64` (D91, D98), and a
 host is keyed by its project and its platform. The host registry's record gains `platform`, the
 project list's entry gains `platforms`, the keeper's holder record gains `platform`, and every
@@ -765,6 +770,11 @@ be fixed together.
 
 **A record** holds the lease document's fields ([lease-api.md](lease-api.md#fields)), with these
 differences:
+- **From v1.23, `host` is the hostname, directly after `project`** (D259 H2, H5). A new lease
+  MUST name it even for the original host of a platform. A writer MUST preserve its absence on
+  an older lease through every change of state. A reader MUST apply
+  [the original names](#a-hosts-platform-and-names) only when the member is absent. A malformed
+  value, including `null`, makes the whole file invalid.
 - **`state` is the state as stored: `pending`, `ready`, `released` or `unsatisfiable`.** `expired`
   is never stored. A reader derives it: a record stored `ready` is `expired` when the reading
   command's now is at or after its `expires_at` ([lease-api.md](lease-api.md#states)). A stored
@@ -887,7 +897,7 @@ point (2026-11-18):
   ([driver.md](driver.md#release-a-lease)).
 
 **How each command changes it:**
-- **`create`** appends one record. It writes `id`, `project`, `state`, `platform`, `profile`,
+- **`create`** appends one record. It writes `id`, `project`, from v1.23 `host`, then `state`, `platform`, `profile`,
   `size`, then, from v0.10, `sized_for` for a lease created with a plan, then, from v1.2,
   `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then, from v1.16, `memory_gib` for a lease created with `--memory` or with a plan that a size holds, and `disks` for one created with `--disk`, then `fast_scratch` for one created with `--fast-scratch`, then, from v1.20, `for` for a lease created with `--for`, then, from v1.15, `label` for a lease created with `--label`, then
   `ttl_seconds` and
@@ -1456,24 +1466,12 @@ program calls them.
   lease in it, so no lease is live at one step of a run and not live at the next (architect,
   2026-11-21, for v0.08-T01, pin P18). Times are compared as instants, to the second, from the strings the file stores
   ([The lease state file](#the-lease-state-file)).
-- **A project's leases** are the lease state file's records whose `project` equals the `project`
-  of the host's record in [the host registry](#the-host-registry), compared exactly, as the
-  normalized strings both are stored as, and no function takes a stack. This is not keeper.md's
-  "which host a lease is on" ([keeper.md, Which host a lease is on](keeper.md#which-host-a-lease-is-on)):
-  a lease of a project with no host record explains no host.
-  - **From v0.12 a host's leases are its project's leases on its platform** (D91, which has the
-    guard explain a host by a live lease of its project on its platform; architect, 2026-11-26,
-    for v0.12-T01, pin P29): the records whose `project` equals the host's record's `project` and
-    whose `platform` equals the host's platform, both compared exactly as the normalized strings
-    they are stored as. A host record with no `platform` is `linux/arm64`'s, as is one that holds
-    `"platform":"linux/arm64"` ([A host's platform and names](#a-hosts-platform-and-names)), and
-    every lease record holds its `platform` ([The lease state file](#the-lease-state-file)). **So
-    a project's leases, wherever this section names them, are those of one host**, and its last
-    lease end and its horizon are that host's: **a host's horizon is the project's horizon below,
-    taken over the leases of the host's project whose platform equals the host's** (pin P29), and
-    a running Windows host whose project has only Linux leases has no live lease (D91). Each
-    function takes the host's project and platform; how a program passes them is D101's `HostKey`
-    and E0.12-T02-S01's.
+- **A host's leases** are the records that match its project, platform and hostname exactly
+  (D259 H1, H5). A reader MUST apply the defaults in
+  [A host's platform and names](#a-hosts-platform-and-names) before comparing. A lease that
+  matches no record in [the registry](#the-host-registry) explains no host. Wherever this
+  section names a project's leases, last lease end or horizon, the calculation MUST include
+  only the leases of the host in question, even when a sibling shares its platform.
 - **A live lease** is one whose state at the reading's time is `pending` or `ready`, the state
   decided as [lease-api.md, States](lease-api.md#states) decides it, with expiry applied by that
   time: a record stored `ready` is `expired`, and so not live, when the reading's time is at or
@@ -1590,7 +1588,7 @@ when that is not `linux/arm64`, its stack's name, its state, its instance ID onc
 time of its last provisioning run, from v0.09 the instance type its stack was last deployed with
 (D67), from v0.10 the time its last provisioning run that succeeded ended (D77), and from v1.11
 its region when that is not `us-east-2` (D183 R1). **A host is
-keyed by its project and its platform** (D91;
+keyed by its project, platform and hostname** (D259 H1, H5, extending D91,
 [A host's platform and names](#a-hosts-platform-and-names)).
 It is laptop state, never output (D1): no lease command prints
 anything from it, nor names it in a message. Its schema is
@@ -1611,9 +1609,10 @@ schema disagree, both are wrong and MUST be fixed together.
 | Member | Required | Value |
 |---|---|---|
 | `project` | Yes | The project the host serves, in the lease contract's normalized form ([lease-api.md](lease-api.md#project)): `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\n)` |
+| `host` | No | The hostname (D259 H3, H5). A writer MUST omit it for [the original host of a platform](#a-hosts-platform-and-names) and write it for every other host. A reader MUST treat an explicit original name as equal to its absence. |
 | `platform` | No | From v0.12: the platform the host serves, the normalized platform, `<os>/<arch>` (D91, D101; architect, 2026-11-26, for v0.12-T01, pin P1): `^[a-z0-9]+/[a-z0-9]+$(?!\n)`, with no variant, since a platform with a variant is unsupported and makes no host (pin P21), and not one whose architecture is `aarch64`, which normalizes to `arm64`. **Absent means `linux/arm64`**, which is what every record written before v0.12 is, and a writer omits it for `linux/arm64` (pin P16; [A host's platform and names](#a-hosts-platform-and-names)) |
 | `region` | No | From v1.11: the AWS region the host was made in, which it keeps for life (D183 R1): `^[a-z]{2}(-[a-z]+)+-[0-9]+$(?!\n)`, a region's name such as `eu-west-3`. **Absent means `us-east-2`**, which is what every record written before v1.11 is. A writer MUST omit it for `us-east-2` and write it for every other region, after `platform`, so every record of a host in `us-east-2` is written byte for byte as before; a reader MUST take an explicit `us-east-2` as equal to absent, and such a record is written back without it. **Every AWS call about the host MUST name this region** (D183 R2; [operator.md, The AWS side](operator.md#the-aws-side)). A program before v1.11 refuses a record holding it, so v1.11's programs MUST be installed together |
-| `stack` | Yes | The host's CloudFormation stack (D44): `agentspace-host-<project>` for a `linux/arm64` host, swimcoach's included (D128), so at most 48 characters, 16 for the prefix and 32 for the project (D44; architect, 2026-11-20, for v0.07-T01), and from v0.12 `agentspace-<os>-<arch>-host-<project>` for a host of any other platform, at most 62 characters (D91). `^(agentspace-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?\|agentspace-[a-z0-9]+-[a-z0-9]+-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?)$(?!\n)`; a record whose `platform` is present and not `linux/arm64` holds the last form alone, and every other record one of the first two, which the schema checks |
+| `stack` | Yes | The CloudFormation stack for the whole key, given by [A host's platform and names](#a-hosts-platform-and-names) (D259 H7) |
 | `state` | Yes | `creating`, `ready` or `failed` ([Its states](#its-states)) |
 | `instance_id` | No | The host's EC2 instance ID, cached from its stack's `InstanceId` output: `^i-([0-9a-f]{8}\|[0-9a-f]{17})$(?!\n)`. Absent until a writer has read it ([The instance ID](#the-instance-id)) |
 | `instance_type` | No | The instance type of the host's stack, its `InstanceType` parameter as `cloudformation describe-stacks` read it back after the last `deploy` that recorded it (D67, D71): `^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$(?!\n)`, at most 64 characters, the form operator.md gives `-InstanceType`'s value ([operator.md, Command line](operator.md#command-line); architect, 2026-11-23, for v0.09-T01, pin P14). Absent until a `deploy` of v0.09 or later has recorded it, and while a provisioning run's deploy step, or a `deploy` that changes it, is under way ([The instance type](#the-instance-type)) |
@@ -1638,25 +1637,12 @@ is a `|` in the pattern.
 
 **What makes a file not valid, beyond its schema.** A file that validates against the schema is
 still not valid when any of these holds, though the schema cannot refuse it:
-1. **Two records share a `project` and a platform.** Projects are compared as the normalized
-   strings they are stored as, and so are platforms, a record without `platform` counting as
-   `linux/arm64` (D91, D101). Until v0.12 this rule was two records sharing a `project`, which is
-   the same rule for a file whose records all lack `platform`. This is the lease state file's rule
-   for two records with one `id`, and a reader treats such a file as it treats one that fails its
-   schema (below). Two records of one project on different platforms are two hosts, and valid.
-   **Two records of one project, one holding `"platform":"linux/arm64"` and one without
-   `platform`, share a platform, and make the file not valid** (architect, 2026-11-26, for
-   v0.12-T01, pin P16).
-2. **A record's `stack` is not the stack name D91 gives its own `project` and platform**: for a
-   `linux/arm64` record, `agentspace-host-<p>` with `<p>` other than that record's own `project`,
-   such as `{"project":"agentspace","stack":"agentspace-host-swimcoach",...}`; and from v0.12, for
-   a record of any other platform, a stack other than `agentspace-<os>-<arch>-host-<project>` with
-   that record's own platform written `<os>-<arch>` ([A host's platform and
-   names](#a-hosts-platform-and-names)) and its own `project`, such as
-   `{"project":"agentspace","platform":"linux/amd64","stack":"agentspace-windows-amd64-host-agentspace",...}`.
-   The project, and the platform, inside the stack's name MUST equal the record's, exactly. The
-   schema allows no stack of any other form, swimcoach's included (D128), so a record whose stack
-   is not D91's name for its own project and platform makes the file not valid.
+1. **Two records of a project share a hostname**, even on different platforms (D259 H1).
+   A reader MUST compare the stored names exactly after applying the defaults below.
+2. **A record's `stack` differs from its key's stack name** (D259 H7, extending D91).
+   A reader MUST check the whole name, including the suffix for a second host.
+3. **Two records name one stack.** This also covers a project already named with two
+   consecutive hyphens whose stack would coincide with another project's second host.
 
 **Its bytes:** the lease state file's, in every point ([The lease state file](#the-lease-state-file)).
 - **Written as UTF-8 without a byte order mark, as compact JSON with no whitespace outside strings,
@@ -1831,14 +1817,26 @@ output (D1).
 
 ### A host's platform and names
 
-**From v0.12 a host is keyed by its project and its platform** (D91, which changes D25's one host
-per project). Every lease of a project on one platform lands on that platform's host, leases of
-different projects never share a host (D25), and so a project MAY hold up to three hosts, one for
-each platform agentspace supports, each made by its first lease on that platform and kept. This
-section owns how the platform is written in the registry and in every name on this page; which
-host a command or a lease reaches is the driver's and the operator's
-([driver.md](driver.md#where-it-places-a-lease); [operator.md, Which host a command acts
-on](operator.md#which-host-a-command-acts-on)).
+**From v1.23 a host has one hostname in its project and one platform for life** (D259 H1).
+The host key holds all three values. A reader MUST NOT fall back to another host of the
+project when any of them differs. A stored hostname MUST be 3 to 30 lower-case ASCII letters,
+digits or single hyphens, with no hyphen at either end (H3). The check that the words describe
+the host belongs to the request.
+
+**The original host on each platform keeps its names** (H5). On a lease or host record
+with no `host`, a reader MUST use `architect` for `linux/arm64`, `architect-amd64` for
+`linux/amd64` and `gpu-desktop` for `windows/amd64`. No lookup or rewrite is needed.
+
+**For every other hostname** (H7), the following rules replace the original forms below.
+
+- The host name in folders, logs, operator aliases, host keys and holder files MUST be
+  `<project>.<os>-<arch>.<hostname>`, including `linux-arm64`. A reader MUST accept only a
+  spelling that gives back exactly the same name when written from the key.
+- The stack name MUST append `--<hostname>` to the original stack name for that project and
+  platform. For example, `demo.linux-arm64.build` uses `agentspace-host-demo--build`.
+- The Tailscale name MUST be `<project>-<hostname>`. The stable alias file MUST be
+  `agentspace-project.<host name>`. An operator command written by another program MUST use
+  `-Host <project>.<hostname> -Platform <os>/<arch>` (D260 P2).
 
 **The platform is written in two forms** (D91, D101; architect, 2026-11-26, for v0.12-T01, pin P1):
 - **In a record, a document or a flag, as the normalized platform**, `<os>/<arch>`, trimmed and
@@ -1847,7 +1845,7 @@ on](operator.md#which-host-a-command-acts-on)).
   `--platform` takes and normalizes it the same way (pins P9 and P38). A reader MUST NOT normalize a
   stored platform: one that is not in the normalized form fails the schema, or matches no lease.
 - **In a name, as `<os>-<arch>`**: the normalized platform with its one `/` written `-`, such as
-  `linux-amd64` and `windows-amd64`. **`linux/arm64` never appears in a name**: a `linux/arm64`
+  `linux-amd64` and `windows-amd64`. **For the original hosts only, `linux/arm64` never appears in a name**: a `linux/arm64`
   host keeps every name it had before v0.12 (D91). A name whose platform part is `linux-arm64`, or
   is not one `<os>-<arch>` of the form above, names no host.
 - **v0.12 supports exactly `linux/arm64`, `linux/amd64` and `windows/amd64`** (D98; pin P1), and a
@@ -1865,9 +1863,9 @@ on](operator.md#which-host-a-command-acts-on)).
   record keeps the bytes it had before v0.12, and Terry's file and a v0.11 program are untouched by
   `linux/arm64` work. A record that holds `"platform":"linux/arm64"`, which only a person's edit
   can make, is valid, and a reader takes it as equal to a record without the member (pin P16): it
-  is the same host's, so beside a record of its project without the member it makes the file not
+  is the same host's, so beside a record of that project and hostname without the member it makes the file not
   valid by rule 1.
-- **It is written after `project` and before `stack`**, in the order of the member table, which
+- **It follows `project` and any `host`, before `region` and `stack`**, in the order of the member table, which
   fixes a record's bytes. A reader MUST NOT depend on member order.
 - **A record of a platform that agentspace does not support**, which only a person's edit can make,
   is valid when its form and its stack are, and no lease reaches it, since a lease on that platform
@@ -1881,14 +1879,13 @@ on](operator.md#which-host-a-command-acts-on)).
 
   The `linux/arm64` record holds no `platform`, and its bytes are as v0.11 wrote them.
 
-**A host's name, `<host name>` on this page**, is `<project>` for a `linux/arm64` host and
+**For the original hosts, `<host name>`** is `<project>` for a `linux/arm64` host and
 `<project>.<os>-<arch>` for a host of any other platform, such as `agentspace.windows-amd64` (D91;
 architect, 2026-11-26, for v0.12-T01, pin P12). A project holds no `.`, so the first `.` in a host
 name always starts the platform, and no `linux/arm64` host's name equals another platform's.
 **Every per-host name but the stack's is built from it**, and every `linux/arm64` name stays byte
 for byte as it was, `operator-<project>` and the holder files included (pin P12); the stack keeps
-D91's own form, since CloudFormation allows no `.` in a stack's name. **Every name of a host is one
-of these:**
+D91's own form, since CloudFormation allows no `.` in a stack's name. **The original hosts keep the following names.**
 
 | Name | `linux/arm64` (unchanged) | Any other platform |
 |---|---|---|
@@ -1986,9 +1983,7 @@ what each writer records.
   before its end writes no `last_success_at` (D77).
 - **`failed` is never a reason to answer `unsatisfiable`** (D48): a lease of that project stays
   `pending`, and the next run MAY succeed.
-- **Every record a writer adds has the stack `agentspace-host-<project>`, with its own project, and from
-  v0.12 a record of a platform other than `linux/arm64` has `agentspace-<os>-<arch>-host-<project>`
-  instead, with its own project and platform** (D91; rule 2).
+- **Every record a writer adds MUST use the stack for its whole key** (D259 H7, rule 2).
 
 ### The instance ID
 
@@ -2320,15 +2315,11 @@ v0.10-T01, pin P27):
 
 **The host a lease is on, and so the host a connection through its alias reaches, is found from
 the files on this page** (D49, D55; architect, 2026-11-20, for v0.07-T01, the dev lead's pin P7):
-- **From v0.12 a host is found by its project and its platform** (D91). The ProxyCommand's lookup
-  by the lease record's `project` and `platform` is
-  [operator.md, The ProxyCommand](operator.md#the-proxycommand)'s (architect, 2026-11-26, for
-  v0.12-T01, pin P8), and this section summarizes it: wherever this section names a
-  project's host, it is the registry's record of that project on that platform, a record without
-  `platform` being `linux/arm64`'s ([A host's platform and names](#a-hosts-platform-and-names)).
-- **A host's operator alias, `agentspace-host.<project>`, reaches that project's host**, whatever
-  its record's state, and from v0.12 `agentspace-host.<project>.<os>-<arch>` reaches that
-  project's host on that platform (D91).
+- **The ProxyCommand MUST match the lease's whole host key** (D259 H1, H5), including
+  [the defaults for older records](#a-hosts-platform-and-names).
+- **An operator alias, `agentspace-host.<host name>`, reaches the host named by that key**,
+  whatever its record's state.
+
 - **A lease alias names the lease whose alias it is**, from v0.11 (D49, as changed for v0.11-T01;
   architect, 2026-11-25, for v0.11-T01, pins P21 and P22; #0229): the record whose stored `project`
   and `id` build it, `agentspace-<project>-<first 8 characters of id>`, in any state, or a record
@@ -3696,6 +3687,12 @@ Host agentspace-host.<host name>
 
 ### A project's stable alias
 
+**From v1.23 the choice, write and removal are per host** (D259 H5 to H7). For a host other
+than the original on its platform, the file and its owner mark MUST use the full
+[host name](#a-hosts-platform-and-names) in place of the project, without a further platform
+suffix on the file. The mark keeps its separate platform field. Such a host MUST NOT take a
+number. The original hosts keep the file names, marks and numbers below.
+
 **`<ssh folder>\agentspace.d\agentspace-project.<project>` is one name for a project's
 `linux/arm64` leases that stays the same while they come and go, and
 `agentspace-project.<project>.<os>-<arch>` is the same for a project's leases on another platform**
@@ -3762,8 +3759,8 @@ zeros, so 1 is `001`, 12 is `012` and 1000 is `1000`.
   the platform**, or the next lease a provisioning run places there, not before.
 
 **The lease it points at** (D118; P4):
-- **Of the records of the writer's lease state file whose `project` and `platform` are the stable
-  alias's, compared exactly as the normalized strings they are stored as, and whose state at the
+- **Of the records of the writer's lease state file whose project, platform and hostname are the
+  stable alias's, compared exactly as the normalized strings they are stored as, and whose state at the
   writer's reading's time is `ready`**, it is the one with the latest `expires_at`; of those with
   the same `expires_at`, the one with the newest `created_at`; and of those with the same
   `created_at` too, the one whose lease ID is the greatest, its normalized form compared byte by

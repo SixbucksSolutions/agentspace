@@ -609,7 +609,7 @@ fn create_once(
     confirm(cmd, world, &req)?;
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Create)?;
-    known_project::check(world, &paths, &req.project, &req.platform)?;
+    known_project::check(world, &paths, &req.project, &req.platform, None)?;
     sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
     let checked = flag(cmd, WAIT).map(|_| (world.now)());
     let held = lock(dir).map_err(store_error)?;

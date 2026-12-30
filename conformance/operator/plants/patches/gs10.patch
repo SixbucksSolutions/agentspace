@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1637,7 +1637,7 @@
+@@ -1812,7 +1812,7 @@
          };
          set_desktop_up(ctx, env, &host, gpu_ahead.as_ref(), tailscale)
      })
@@ -9,4 +9,4 @@ diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/sr
 +    .map_err(|f| fail(SetupCause::Bootstrap, f))?;
  
      // Steps 8 and 9.
-     let cause = record_and_finish(ctx, env, &at, &tools, &instance_id, &region, &now_print)?;
+     let cause = record_and_finish(ctx, env, &at, &tools, &instance_id, &record, &now_print)?;
