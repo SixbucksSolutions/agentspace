@@ -309,7 +309,7 @@ fn has_gpu(instance_type: &str) -> bool {
     matches!(instance_type.split_once('.'), Some(("g6" | "g6e", _)))
 }
 
-/// The ssh name of the project's ready lease on the host's platform, chosen as its stable alias's
+/// The ssh name of the host's ready lease, chosen as its stable alias's
 /// lease is. The lease state file is read without its lock, and never written.
 fn ready_alias(parts: &Parts, key: &HostKey) -> Result<String, Failure> {
     let project = &key.project;

@@ -11,11 +11,11 @@
 //! - **It MUST be a byte-for-byte copy of the chosen lease's alias file but for its first two
 //!   lines**: the owner mark, and its `Host` line. Its ProxyCommand keeps naming the lease's own
 //!   alias.
-//! - **Its `Host` line names it twice (D194): `host-<nnn>.<project>.project.agentspace`, the name a
+//! - **An original host's numbered `Host` line names it twice (D194): `host-<nnn>.<project>.project.agentspace`, the name a
 //!   session connects to, then the file's own name.** `<nnn>` is the platform's place in the
 //!   project's entry of the project list, which the caller gives as a [`StableNumber`]. With no such
 //!   place it names the file's name alone. A number MUST NOT be made up.
-//! - **The chosen lease is, of the project's leases on the platform that are `ready` at the
+//! - **The chosen lease is, of the host's leases that are `ready` at the
 //!   reading's time and the EC2 driver's, the one with the latest `expires_at`, then the newest
 //!   `created_at`, then the greatest ID**, so two writers that read the same records always choose
 //!   the same lease.
@@ -352,7 +352,7 @@ fn stable_bytes(
     Ok(out)
 }
 
-/// Writes, leaves alone or removes `project`'s stable alias on `platform` in `ssh_dir`, from
+/// Writes, leaves alone or removes the stable alias of `key` in `ssh_dir`, from
 /// `leases`, the lease state file's records as the writer has just written them, as of `now`, the
 /// writer's reading's time, its new name's number as `number` says (docs/state.md, "A write, for one
 /// project and platform, in order"):

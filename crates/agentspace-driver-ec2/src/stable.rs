@@ -56,7 +56,7 @@ pub(crate) fn number_in_list(home: Option<&Path>, project: &str, platform: &str)
     }
 }
 
-/// Writes, leaves alone or removes `project`'s stable alias on `platform` in `ssh_dir`, choosing
+/// Writes, leaves alone or removes the stable alias of `key` in `ssh_dir`, choosing
 /// from `leases`, the records as the caller has just written them, as of `now`, the caller's
 /// reading's time under the lock it holds ([`agentspace_alias::keep_stable_alias`]). The project
 /// list under `home` is read once, for the number of the name a session connects to, and a list that

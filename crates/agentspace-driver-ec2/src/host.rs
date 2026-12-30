@@ -1,4 +1,4 @@
-//! Where a lease is placed, by its project's host on its platform, and the start of a provisioning
+//! Where a lease is placed, by the host the lease names, and the start of a provisioning
 //! run (docs/driver.md, "Where it places a lease", "Starting a provisioning run", "check_pending",
 //! "check_project" and "check_setup"; docs/state.md, "The host registry", "The project list" and "The provisioning
 //! run's start"; D48, D54, D55, D91, D191 U1).
@@ -234,7 +234,7 @@ pub(crate) fn holds_host(leases: &[Lease], key: &HostKey, now: i64) -> bool {
 /// D66's table, as driver.md's "On a `ready` host" gives it: the first row that applies, and nothing else.
 /// `asks` is what the request asks for, its size normalized and one of `SIZES`; `instance_type` is the
 /// record's, and `full_run` is whether the record holds a `full_run_at`; `leases` are the records of the
-/// lease state file, read at `now`; `key` is the lease's host, its project on its platform, whose types
+/// lease state file, read at `now`; `key` is the lease's host, whose types
 /// alone judge the host's (pin P28).
 ///
 /// **From v1.15 the host meets a lease by its GPU too** (D206 G5; [`meets_lease_on`]): "smaller" in

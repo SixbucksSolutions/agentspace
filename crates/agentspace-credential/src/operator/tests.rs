@@ -591,43 +591,6 @@ fn fields(cert: &Certificate) -> String {
 }
 
 #[test]
-fn named_host_credentials_accept_only_canonical_supported_names() {
-    for ok in [
-        "swimcoach",
-        "a",
-        "a-b",
-        "a.linux-amd64",
-        "a.linux-arm64.worker",
-        "a.windows-amd64.worker",
-        "agentspace.windows-amd64",
-        &format!("{}.windows-amd64", "a".repeat(32)),
-    ] {
-        assert!(valid_host_name(ok), "{ok}");
-    }
-    for bad in [
-        "",
-        "a.linux-arm64",
-        "a.windows-arm64",
-        "a.linux-amd64.linux-amd64.part",
-        "a.linux-amd64\n",
-        "a.Linux-amd64",
-        "a.linux/amd64",
-        "a.example-one",
-        "A.linux-amd64",
-        "-a.linux-amd64",
-        ".linux-amd64",
-        "a.",
-        "a..linux-amd64",
-        "a/b",
-        "a\\b",
-        "..",
-        &format!("{}.linux-amd64", "a".repeat(33)),
-    ] {
-        assert!(!valid_host_name(bad), "{bad:?}");
-    }
-}
-
-#[test]
 fn a_host_name_that_is_not_one_is_refused_writing_nothing() {
     let home = throwaway();
     make_ca(home.path());
@@ -763,13 +726,4 @@ fn a_linux_arm64_hosts_files_are_the_old_pairs() {
     };
     assert_eq!(shape(&by_old), shape(&by_new));
     assert!(files_of(&old_dir).iter().all(|n| !n.starts_with("sign-")));
-}
-
-#[test]
-fn named_host_operator_credential_accepts_only_canonical_supported_names() {
-    assert!(valid_host_name("demo.linux-arm64.build"));
-    assert!(valid_host_name("demo.windows-amd64.build"));
-    assert!(!valid_host_name("demo.windows-amd64.gpu-desktop"));
-    assert!(!valid_host_name("demo.linux-arm64.build.more"));
-    assert!(!valid_host_name("demo.unknown-arch.build"));
 }

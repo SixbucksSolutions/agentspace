@@ -1,4 +1,5 @@
 //! Host identity and canonical names (docs/state.md, D91 and D259 H1, H5 and H7).
+//! RFC 2119 keywords in this module state requirements.
 
 /// The platform of every host before v0.12, and of a registry record without `platform` (D91,
 /// D101).

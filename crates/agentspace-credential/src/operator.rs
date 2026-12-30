@@ -499,5 +499,44 @@ fn sign_steps(
     fs::rename(dir.join(cert_name), dir.join(CERT_FILE)).map_err(|e| Failed::with(CERT_MOVED, &e))
 }
 
+#[test]
+fn named_host_credentials_accept_only_canonical_supported_names() {
+    for ok in [
+        "swimcoach",
+        "a",
+        "a-b",
+        "a.linux-amd64",
+        "a.linux-arm64.worker",
+        "a.windows-amd64.worker",
+        "agentspace.windows-amd64",
+        &format!("{}.windows-amd64", "a".repeat(32)),
+    ] {
+        assert!(valid_host_name(ok), "{ok}");
+    }
+    for bad in [
+        "",
+        "a.linux-arm64",
+        "a.windows-amd64.gpu-desktop",
+        "a.linux-arm64.build.more",
+        "a.windows-arm64",
+        "a.linux-amd64.linux-amd64.part",
+        "a.linux-amd64\n",
+        "a.Linux-amd64",
+        "a.linux/amd64",
+        "a.example-one",
+        "A.linux-amd64",
+        "-a.linux-amd64",
+        ".linux-amd64",
+        "a.",
+        "a..linux-amd64",
+        "a/b",
+        "a\\b",
+        "..",
+        &format!("{}.linux-amd64", "a".repeat(33)),
+    ] {
+        assert!(!valid_host_name(bad), "{bad:?}");
+    }
+}
+
 #[cfg(all(test, windows))]
 mod tests;

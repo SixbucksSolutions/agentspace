@@ -2,11 +2,8 @@
 //!
 //! RFC 2119 keywords in this module's comments, and the capitals are load-bearing.
 //!
-//! - **The `_keyed` functions** name a host by its `agentspace_hosts::HostKey`, its project and
-//!   its platform (D91, D101), and from v0.12 by its host name: `<project>` on `linux/arm64`, and
-//!   `<project>.<os>-<arch>` on any other platform (state.md, A host's platform and names;
-//!   keeper.md, A host's key and name; architect, 2026-11-26, for v0.12-T01, pin P12). Every host
-//!   is named so, swimcoach's `linux/arm64` host included (D128).
+//! - **The `_keyed` functions** use the canonical name of the whole host key (D259 H5, H7).
+//!   The original hosts keep D91's names. Every other host includes its platform and hostname.
 //! - **No function names v0.06's holder files**, which carry no host name: a keeper ignores them
 //!   (D128).
 
