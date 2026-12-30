@@ -15617,7 +15617,9 @@ Arguments after `scratch` are a usage error, exit 2.
 - **While unmounted, the empty folder is closed to writes** by `chattr +i`, even for root. The command
   checks the mount before it records success in `/var/lib/agentspace/fast-scratch`. It makes no entry
   in `/etc/fstab` or in the EBS records. An older EBS disk already recorded under that name keeps its
-  place and its commands. The scratch command refuses the collision.
+  place and its commands. The scratch command refuses the collision. A disk already mounted without
+  the mark MUST be unmounted before setup can protect the folder underneath it. This can happen when
+  the first setup stops after the mount and before the mark.
 - **At boot the mark asks for the same setup**, even without a provisioning run. Without the mark, or
   without an instance disk, the scratch step does nothing and says nothing. It allows 60 seconds for a
   disk to appear. It runs independently of the EBS mounts under `/run/agentspace/fast-scratch.lock`.
@@ -15832,7 +15834,9 @@ MAY remove it: `sudo chattr -i /data/<new>`, then `sudo rmdir /data/<new>`.
 MUST NOT change anything, so it makes no folder and takes no lock. It exits 0 and prints nothing when a file
 system is mounted there already, which `set-up` judges, or when `set-up` could make its place there. It exits 1
 with its reason when the place holds files or cannot be read, when the place or `/data` is a link or no folder,
-and when `/data` is not root's. It reads neither the disk nor a record, so `set-up` can still refuse what it passed.
+and when `/data` is not root's. It reads no disk. **For `fast-scratch` alone** it checks for a pre-existing
+EBS record and refuses without one, even when something is mounted there. For other names it reads no
+record, so `set-up` can still refuse what it passed.
 
 **`boot`** is what `agentspace-disks.service` runs once at every boot. It mounts the disk each record names,
 letters first and then names in order, those that are there before the others, for which it waits at most 60
@@ -15873,7 +15877,7 @@ MUST run under PowerShell 7** (D255 H4). The launcher starts the file by its ful
 its exit code. If that second start fails, it writes `Starting the disk step failed: <reason>` and
 exits 1 (#0556). If the launcher itself cannot start, the shell or runtime reports the error.
 
-**It finds an EBS disk by its serial number alone**, which is the volume's ID without its hyphen: the
+**It finds the disk by its serial number alone**, which is the volume's ID without its hyphen: the
 disk whose `SerialNumber`, cut at its first `_` and trimmed, equals it in any case. It looks every 2
 seconds, refreshing Windows' storage cache, for at most 60 seconds. **It MUST NOT find a disk by its
 number, size or place**, so a GPU instance's own local disks, whose serials are no volume's, are never

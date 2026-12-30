@@ -4383,6 +4383,27 @@ class ScratchSetup(ScratchCase):
         r.forget()
         self.assert_refusal([device, ebs], r"mount|in use|busy|occupied")
 
+    def test_a_failed_chattr_leaves_no_writable_place_or_mark(self):
+        r = self.rig
+        device = self.disk()
+        r.rule("chattr", code=1, stderr="No immutable flag.\n")
+        before = digest(device)
+        self.assert_one_error(self.scratch(), "closed")
+        self.assertEqual(len(r.calls("chattr")), 1)
+        self.assertEqual(r.mkfs_calls() + r.mounts_made(), [])
+        self.assertEqual(digest(device), before)
+        self.assertFalse(os.path.lexists(self.mark))
+        self.assertFalse(os.path.lexists(r.place(FAST_SCRATCH)))
+
+    def test_a_mount_without_a_mark_cannot_prove_the_underlying_folder_is_protected(self):
+        r = self.rig
+        device = self.disk()
+        self.make_labelled_ext4(device)
+        os.makedirs(r.place(FAST_SCRATCH))
+        r.run_tool("mount", "-t", "ext4", device, r.place(FAST_SCRATCH))
+        r.forget()
+        self.assert_refusal([device], "mount")
+
     def test_a_failed_mount_leaves_the_empty_place_immutable_and_no_mark(self):
         r = self.rig
         self.disk()
@@ -4451,6 +4472,18 @@ class ScratchAndEbs(ScratchCase):
         self.assertIsNone(r.mounted(FAST_SCRATCH))
         self.assertEqual(digest(scratch), before)
         self.assertEqual(r.mkfs_calls(), [])
+
+    def test_a_retry_after_a_lost_discard_reply_leaves_the_new_scratch_disk_alone(self):
+        r = self.rig
+        r.set_up_state(letter=FAST_SCRATCH)
+        device = self.disk(name="nvme7n1")
+        self.assertEqual(r.release(letter=FAST_SCRATCH, discard=True).code, 0)
+        self.assert_scratch_ready(self.scratch(), device)
+        r.forget()
+        self.assertEqual(r.release(letter=FAST_SCRATCH, discard=True).code, 0)
+        self.assertEqual(r.mounted(FAST_SCRATCH), (device, "rw"))
+        self.assertTrue(os.path.isfile(self.mark))
+        self.assertEqual(r.calls(), [])
 
     def test_ebs_commands_cannot_claim_or_change_the_scratch_mount(self):
         r = self.rig
