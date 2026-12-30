@@ -307,7 +307,13 @@ impl Ec2 {
                 _ if !volumes.iter().any(|v| v.id == SECOND) => SECOND.to_string(),
                 more => format!("vol-0c62d3e4f5a60718{more}"),
             };
-            let made = vol(&id, name, number("--size").unwrap());
+            let mut made = vol(&id, name, number("--size").unwrap());
+            // Echo only the host tag the caller actually sent. Each poll returns the
+            // project's other hosts' disks too, even while this disk is being attached.
+            if let Some((_, rest)) = tags.split_once("{Key=agentspace-host,Value=") {
+                let (host, _) = rest.split_once('}').unwrap();
+                made = made.tagged("agentspace-host", host);
+            }
             volumes.push(
                 made.speed(number("--iops").unwrap(), number("--throughput").unwrap())
                     .state("creating"),

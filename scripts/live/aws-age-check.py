@@ -561,6 +561,7 @@ HOST, NETWORK, REQUESTS_STACK = "a host's stack", "a network's stack", "the requ
 DISKS = ("ec2 describe-volumes",)
 # A tag the disk is made with, for the delete of one.
 OLD_TAG = "agentspace-new-name"
+DISK_HOST = "aws-age-check"
 
 STEPS = (
     Step("identity", "sts get-caller-identity"),
@@ -706,6 +707,7 @@ class Check:
         self.issued_at: int | None = None
         self.started_age = 0.0  # Set by run_all, before anything reads it.
         self.profile = "default"  # The profile signed in to.
+        self.legacy_disks = False  # Only --clean-up can encounter disks made before D259 H9.
         self.found = False  # Whether the removal saw anything of this run.
         self.signals = self.signals_said = 0
         self.removing = False  # From here on a signal cuts nothing short.
@@ -1443,17 +1445,26 @@ class Check:
 
     # The disk. Every read is by its tag, as the removal's is.
 
+    def owns_disk(self, disk: Any) -> bool:
+        """Every tag that identifies this run MUST agree before a change, even during clean-up."""
+        tags = items(disk, "Tags")
+
+        def values(key: str) -> list[str | None]:
+            return [text_at(tag, "Value") for tag in tags if text_at(tag, "Key") == key]
+
+        hosts = values("agentspace-host")
+        return (
+            values("Name") == [f"{self.own}-disk"]
+            and values("agentspace-project") == [self.own]
+            and (hosts == [DISK_HOST] or (self.legacy_disks and not hosts))
+        )
+
     def own_disks(self, answer: Answer) -> list[Any] | None:
         """The volumes in the answer whose own tags say this run, or None for an answer that does not say."""
         volumes = dig(answer.json, "Volumes") if answer.ok else None
         if not is_list(volumes):
             return None
-        wanted = {("Name", f"{self.own}-disk"), ("agentspace-project", self.own)}
-        return [
-            v
-            for v in volumes
-            if text_at(v, "VolumeId") and wanted <= {(text_at(t, "Key"), text_at(t, "Value")) for t in items(v, "Tags")}
-        ]
+        return [v for v in volumes if text_at(v, "VolumeId") and self.owns_disk(v)]
 
     def list_disks(self):
         return self.call("ec2 describe-volumes", "--filters", f"Name=tag:agentspace-project,Values={self.own}")
@@ -1497,7 +1508,8 @@ class Check:
             "--encrypted",
             "--tag-specifications",
             f"ResourceType=volume,Tags=[{{Key=Name,Value={self.own}-disk}},"
-            f"{{Key=agentspace-project,Value={self.own}}},{{Key={OLD_TAG},Value={self.own}}}]",
+            f"{{Key=agentspace-project,Value={self.own}}},{{Key=agentspace-host,Value={DISK_HOST}}},"
+            f"{{Key={OLD_TAG},Value={self.own}}}]",
         )
         if not answer.ok:
             return
@@ -1780,6 +1792,8 @@ class Check:
         tags = {text_at(t, "Key"): text_at(t, "Value") for t in items(disk, "Tags")}
         self.guard(tags.get("Name") or "")
         self.guard(tags.get("agentspace-project") or "")
+        if not self.owns_disk(disk):
+            raise ValueError("The disk does not belong to this run")
         return self.call("ec2 delete-volume", "--volume-id", disk["VolumeId"])
 
     def look[T](self, read: Callable[[], T | None]) -> T | None:
@@ -2152,6 +2166,7 @@ class Check:
     def clean_up(self) -> int:
         self.begin()
         self.refuse_another_region()
+        self.legacy_disks = True
         left = self.remove_everything()
         self.say_left(left)
         return 1 if left or self.unexpected or not self.found else 0
@@ -2241,6 +2256,7 @@ class DryRun(Check):
                 "Tags": [
                     {"Key": "Name", "Value": f"{self.own}-disk"},
                     {"Key": "agentspace-project", "Value": self.own},
+                    {"Key": "agentspace-host", "Value": DISK_HOST},
                     {"Key": OLD_TAG, "Value": self.own},
                 ],
             }

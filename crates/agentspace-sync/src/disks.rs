@@ -4,9 +4,9 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **A volume's tags are the one record of it**: its project, its platform, and its name or letter.
-//!   No state file says what disks a host has, so every read is one `ec2 describe-volumes` over the
-//!   first two.
+//! - **A volume's tags are the one record of it** (D259 H9). AWS filters by project and platform.
+//!   The hostname tag, absent for the original host of each platform, selects that host's disks
+//!   before any name or letter is read.
 //! - **A member an answer lacks, a disk's speed apart, and a volume ID that is not `vol-<hex>`, fail the
 //!   command before either is used** in a call or in the script a host runs.
 //! - **The caller MUST hold the host's `provision.lock`** from before the first read to the end of any
@@ -28,7 +28,9 @@ use agentspace_hosts::HostKey;
 use agentspace_operator_api::{
     Aws, AwsError, Call, CallerFailure, DiskStep, Failure, HostPlatform, Output, Remote, Say,
 };
-use agentspace_values::{DISK_NAME_ADVICE, check_disk_gib, disk_name, is_disk_name_form};
+use agentspace_values::{
+    DISK_NAME_ADVICE, check_disk_gib, default_host, disk_name, is_disk_name_form, is_host_name_form,
+};
 use serde_json::Value;
 
 use crate::delivery::CONNECT_TIMEOUT;
@@ -51,6 +53,7 @@ const NEW_MBPS: &str = "125";
 /// The tags that are a disk's record (D206 E3, D219 N1): a letter's tag, or a name's.
 const PROJECT_TAG: &str = "agentspace-project";
 const PLATFORM_TAG: &str = "agentspace-platform";
+const HOST_TAG: &str = "agentspace-host";
 const LETTER_TAG: &str = "agentspace-letter";
 const NAME_TAG: &str = "agentspace-name";
 /// The mark of a rename that has started (D219 N5): the name the disk is to have. It never says what the
@@ -302,15 +305,42 @@ pub fn remove_line(key: &HostKey, name: &str, discard_work: bool) -> String {
     )
 }
 
-/// The value of a volume's tag, empty when it has the tag and AWS gave no text for it.
-fn tag<'a>(volume: &'a Value, key: &str) -> Option<&'a str> {
+/// A tag with no text has an empty value, distinct from a missing tag.
+fn tag_values<'a>(volume: &'a Value, key: &'a str) -> impl Iterator<Item = &'a str> {
     volume
         .get("Tags")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .find(|tag| tag.get("Key").and_then(Value::as_str) == Some(key))
+        .filter(move |tag| tag.get("Key").and_then(Value::as_str) == Some(key))
         .map(|tag| tag.get("Value").and_then(Value::as_str).unwrap_or_default())
+}
+
+fn tag<'a>(volume: &'a Value, key: &'a str) -> Option<&'a str> {
+    tag_values(volume, key).next()
+}
+
+/// Only an absent tag identifies the original host (D259 H5, H9). A malformed or ambiguous
+/// tag identifies nobody. A wait can see the same bad tag on every poll.
+fn belongs_to(
+    volume: &Value,
+    key: &HostKey,
+    say: &dyn Say,
+    warned: &std::cell::Cell<bool>,
+) -> bool {
+    let mut tags = tag_values(volume, HOST_TAG);
+    let host = tags.next();
+    if tags.next().is_some()
+        || host.is_some_and(|name| !is_host_name_form(name) || name == default_host(&key.platform))
+    {
+        if !warned.replace(true) {
+            say.warning(&format!(
+                "agentspace: Ignoring volumes with an invalid or repeated {HOST_TAG} tag. They belong to no host."
+            ));
+        }
+        return false;
+    }
+    host == key.record_host()
 }
 
 /// A volume's name or letter, by its tags, or the tag that is missing or not in its form. On Linux a
@@ -327,8 +357,23 @@ fn name_of(platform: &str, volume: &Value) -> Result<String, &'static str> {
 }
 
 /// The host's disks, the letters first and then the names, each in order: one `ec2 describe-volumes`
-/// by the two tags, in the host's region. One that is being deleted is not there.
-pub fn read(aws: &dyn Aws, region: &str, key: &HostKey) -> Result<Vec<Disk>, Failure> {
+/// by project and platform in the host's region. One that is being deleted is not there.
+pub fn read(
+    aws: &dyn Aws,
+    region: &str,
+    key: &HostKey,
+    say: &dyn Say,
+) -> Result<Vec<Disk>, Failure> {
+    read_disks(aws, region, key, say, &std::cell::Cell::new(false))
+}
+
+fn read_disks(
+    aws: &dyn Aws,
+    region: &str,
+    key: &HostKey,
+    say: &dyn Say,
+    warned: &std::cell::Cell<bool>,
+) -> Result<Vec<Disk>, Failure> {
     let of_project = format!("Name=tag:{PROJECT_TAG},Values={}", key.project);
     let of_platform = format!("Name=tag:{PLATFORM_TAG},Values={}", key.platform);
     let answer = aws.call(&Call {
@@ -344,6 +389,9 @@ pub fn read(aws: &dyn Aws, region: &str, key: &HostKey) -> Result<Vec<Disk>, Fai
         .ok_or_else(|| unexpected(DESCRIBE_VOLUMES, "Volumes"))?;
     let mut disks = Vec::new();
     for (index, volume) in volumes.iter().enumerate() {
+        if !belongs_to(volume, key, say, warned) {
+            continue;
+        }
         let missing =
             |member: &str| unexpected(DESCRIBE_VOLUMES, &format!("Volumes[{index}].{member}"));
         let text = |member: &str| volume.get(member).and_then(Value::as_str);
@@ -440,6 +488,8 @@ pub struct HostDisks<'a> {
     /// The host's region.
     pub region: &'a str,
     pub say: &'a dyn Say,
+    /// One warning about invalid host tags across all reads of this command or run.
+    pub warned: &'a std::cell::Cell<bool>,
     pub clock: &'a dyn Clock,
     pub remote: &'a dyn Remote,
     /// The host's platform's rows.
@@ -458,7 +508,7 @@ impl HostDisks<'_> {
 
     /// The host's disks ([`read`]).
     pub fn read(&self) -> Result<Vec<Disk>, Failure> {
-        read(self.aws, self.region, self.key)
+        read_disks(self.aws, self.region, self.key, self.say, self.warned)
     }
 
     /// The host's one disk of `name`, or `None`. Two are refused, naming both.
@@ -926,8 +976,13 @@ impl HostDisks<'_> {
         } else {
             NAME_TAG
         };
+        let host_tag = self
+            .key
+            .record_host()
+            .map(|name| format!("{{Key={HOST_TAG},Value={name}}},"))
+            .unwrap_or_default();
         let tags = format!(
-            "ResourceType=volume,Tags=[{{Key=Name,Value={host}-{name}}},{{Key={PROJECT_TAG},Value={}}},{{Key={PLATFORM_TAG},Value={}}},{{Key={its_tag},Value={name}}}]",
+            "ResourceType=volume,Tags=[{{Key=Name,Value={host}-{name}}},{{Key={PROJECT_TAG},Value={}}},{{Key={PLATFORM_TAG},Value={}}},{host_tag}{{Key={its_tag},Value={name}}}]",
             self.key.project, self.key.platform
         );
         self.change(

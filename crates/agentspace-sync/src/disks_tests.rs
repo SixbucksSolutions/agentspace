@@ -16,6 +16,9 @@ use super::ec2_stand_in::{
 };
 use super::*;
 
+#[path = "disks_hosts_tests.rs"]
+mod hosts;
+
 /// The three hosts a disk's rules differ on, and the disk each test asks of it: a Linux disk by its
 /// name, one by the letter it was made with, and a Windows one.
 const NAMED: (&str, &str, &str) = (LINUX_ARM64, "demo", "agentspace-git-repo");
@@ -172,6 +175,7 @@ impl World {
             aws: &self.ec2,
             region: REGION,
             say: &say,
+            warned: &Default::default(),
             clock: &self.slept,
             remote: &ssh,
             seam: for_platform(&self.key.platform).unwrap(),
@@ -239,9 +243,11 @@ fn there(platform: &str, name: &str, gib: i64) -> Vol {
 
 #[test]
 fn a_new_disk_is_checked_for_made_attached_and_set_up_in_that_order() {
-    for ((platform, host, name), tag) in
-        [(NAMED, "agentspace-name"), (WINDOWS, "agentspace-letter")]
-    {
+    for ((platform, host, name), tag) in [
+        (NAMED, "agentspace-name"),
+        ((LETTERED.0, LETTERED.1, NAMED.2), "agentspace-name"),
+        (WINDOWS, "agentspace-letter"),
+    ] {
         let w = World::new(platform, vec![]);
         let ran = w.run(asked(name, 200), &[]);
         assert_eq!(ran.result, Ok(()));
@@ -882,9 +888,14 @@ fn a_disk_that_cannot_be_had_is_refused_before_any_change() {
 fn a_volume_is_named_by_its_tags_and_a_name_wins_over_a_letter() {
     let names = |platform: &str, volumes: Vec<Vol>| {
         let ec2 = Ec2::new(platform, volumes);
-        read(&ec2, REGION, &HostKey::new(PROJECT, platform))
-            .map(|disks| disks.into_iter().map(|d| d.name).collect::<Vec<_>>())
-            .map_err(|e| e.message)
+        read(
+            &ec2,
+            REGION,
+            &HostKey::new(PROJECT, platform),
+            &Lines::default(),
+        )
+        .map(|disks| disks.into_iter().map(|d| d.name).collect::<Vec<_>>())
+        .map_err(|e| e.message)
     };
     let missing = |tag: &str| {
         Err(format!(
@@ -936,7 +947,7 @@ fn a_volume_is_named_by_its_tags_and_a_name_wins_over_a_letter() {
             {"VolumeId": VOLUME, "Size": 64, "State": "available", "Tags": []},
         ]}));
         let key = HostKey::new(PROJECT, platform);
-        let read = read(&ec2, REGION, &key);
+        let read = read(&ec2, REGION, &key, &Lines::default());
         assert_eq!(read.map(|_| vec![]).map_err(|e| e.message), missing(tag));
     }
 }
@@ -946,9 +957,14 @@ fn a_volume_is_named_by_its_tags_and_a_name_wins_over_a_letter() {
 fn a_volume_shows_the_letters_tag_beside_its_name_and_the_name_it_was_being_given() {
     let shown = |platform: &str, volume: Vol| {
         let ec2 = Ec2::new(platform, vec![volume]);
-        let disk = read(&ec2, REGION, &HostKey::new(PROJECT, platform))
-            .unwrap()
-            .remove(0);
+        let disk = read(
+            &ec2,
+            REGION,
+            &HostKey::new(PROJECT, platform),
+            &Lines::default(),
+        )
+        .unwrap()
+        .remove(0);
         (disk.name, disk.has_letter_tag, disk.new_name)
     };
     let of = |name: &str, letter: bool, mark: Option<&str>| {

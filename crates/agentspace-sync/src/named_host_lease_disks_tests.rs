@@ -19,6 +19,7 @@ fn named_host_disk_gate_uses_the_supplied_stack_before_any_change() {
         aws: &case,
         region: REGION,
         say: &FakeSay::default(),
+        warned: &Default::default(),
         clock: &NoHost,
         remote: &NoHost,
         seam: agentspace_platforms::for_platform(LINUX.0).unwrap(),

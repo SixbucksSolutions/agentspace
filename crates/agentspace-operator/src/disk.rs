@@ -78,6 +78,7 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
         aws: parts.aws,
         region: &host.region,
         say: parts.say,
+        warned: &Default::default(),
         clock: parts.clock,
         remote: parts.remote,
         seam: parts.reach.seam(&host.key.platform).ok_or_else(not_built)?,
@@ -577,7 +578,7 @@ pub(crate) fn refuse_a_host_with_disks(
     key: &HostKey,
     region: &str,
 ) -> Result<(), Failure> {
-    let disks = read(parts.aws, region, key)?;
+    let disks = read(parts.aws, region, key, parts.say)?;
     let named: Vec<String> = disks
         .iter()
         .map(|disk| format!("{} ({} GiB)", disk.label(), disk.gib))

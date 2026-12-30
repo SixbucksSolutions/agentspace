@@ -601,7 +601,7 @@ def a_role(**more) -> dict[str, Any]:
     return dict({"trust": {}, "policies": {}, "attached": [], "description": ""}, **more)
 
 
-def a_volume(name, project, **more):
+def a_volume(name, project, **more) -> dict[str, Any]:
     return dict(
         {
             "size": 8,
@@ -2890,6 +2890,7 @@ class WholeRunTests(Base):
         tags = " ".join(volume)
         self.assertIn(result.name("-disk"), tags)
         self.assertIn("agentspace-project", tags)
+        self.assertIn("{Key=agentspace-host,Value=aws-age-check}", tags)
         resize = bench.calls("ec2 modify-volume")[0]["args"]
         self.assertEqual(resize[resize.index("--size") + 1], "33")
         for e in bench.calls():
@@ -3595,6 +3596,21 @@ class CleanUpTests(Base):
 
     def test_a_disk_that_something_holds_is_detached(self):
         self.all_gone(self.cleaned(volumes=self.a_disk(**self.ATTACHED)))
+
+    def test_a_named_disk_of_this_run_is_removed(self):
+        disks = self.a_disk(**self.ATTACHED)
+        disks[self.VOLUME]["tags"]["agentspace-host"] = "aws-age-check"
+        self.all_gone(self.cleaned(volumes=disks))
+
+    def test_a_sibling_or_malformed_host_tag_prevents_even_a_detach(self):
+        for host in ("build", "", "architect", "bad--name"):
+            with self.subTest(host=host):
+                disks = self.a_disk(**self.ATTACHED)
+                disks[self.VOLUME]["tags"]["agentspace-host"] = host
+                result = self.cleaned(volumes=disks)
+                self.assertFalse(result.bench.calls("ec2 detach-volume"))
+                self.assertFalse(result.bench.calls("ec2 delete-volume"))
+                self.assertTrue(result.bench.state()["volumes"][self.VOLUME] == disks[self.VOLUME])
 
     def test_a_disk_of_another_name_is_left_as_it_is(self):
         # Only a disk with both of this run's tags is its own, and a detach is a change too.
