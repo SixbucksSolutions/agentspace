@@ -23,6 +23,11 @@ of ItineraryWatch's measured turns. This file stands alone.
      line is replaced by the next one.
    - The idle backstop's follower, from #0297's install, under a Monitor (below, "When the
      proof-of-life check acts or fails"). Re-arm it when it ends.
+   - **The attention watch**, from #0680's install (v1.20), under a Monitor: `pwsh -NoProfile -File
+     'C:/Projects/agentspace/scripts/watch-attention.ps1'`. It follows `attention.log` and looks each minute
+     whether the keeper program runs. It ends itself after 28 minutes: **on its last line, `ATTENTION WATCH window
+     ended after 28 minutes; re-arm it`, you MUST re-arm it**, and also when the Monitor ends without that line.
+     What to do with its lines is [When something needs a look](#when-something-needs-a-look), below.
    - The swimcoach reporter, as a background shell, not a Monitor:
      `pwsh -NoProfile -File C:\Projects\agentspace\scripts\report-milestones.ps1 -Watch`. It MUST
      be checked running at the session's start, since a laptop restart ends it silently. **From
@@ -313,6 +318,54 @@ pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"
   dev leads that the hosts are down, and that a sampler cut off by the stop has no end line. A
   turn cut off that way is measured again as a new run when it restarts (`<run>b`), and the cut-off
   record is fetched when its host next runs.
+
+## When something needs a look
+
+RFC 2119 keywords; the capitals are load-bearing. From #0680's install (v1.20; D252 A1, A2, A19). Terry, 2026-12-29:
+"Put cards in needs terry or just post in your session and I'll see it". **So he is told by a line in your session, or by a
+card in Needs Terry, and by nothing else.** You MUST NOT send him a push, a mail or a message of another kind for it.
+
+**The keeper program tries each waiting lease again by itself, once a minute**, and writes what does not come right to
+`attention.log` in `%USERPROFILE%\.agentspace` ([keeper.md, The attention log](keeper.md#the-attention-log)). A thing has one
+line when it begins and one when it is over, and never one at each look:
+
+```
+<time> <word> begun lease=<id> project=<project> host=<host name> reason=<reason>
+<time> <word> over lease=<id> project=<project> host=<host name> reason=<reason>
+```
+
+**The attention watch**, `scripts\watch-attention.ps1` ([Start here](#start-here), step 2), prints each of them as it comes.
+When it is armed it prints `Still open: ` before each line that has begun and is not over, so nothing is lost between two
+windows. One that you have posted already needs no second post.
+
+**For each line you MUST post a line in your session**, in words: which project and platform, what is wrong, the reason, and
+what happens next. It MUST NOT hold the lease's ID. The time in it is `h:mm` with `am` or `pm`, in the laptop's zone. An
+`over` gets its line too.
+
+| The watch's line | What it means | What you do |
+|---|---|---|
+| `waiting begun` | A lease has been `pending` for 15 minutes. The reason is the lease's own line | Read the reason. AWS having no room needs nothing: the program goes on trying, and the project MAY ask for another size. A reason that names you is yours to put right: read `provision.log` of that host, and run what the reason or [operator.md](operator.md) says. A sign-in that has ended is Terry's |
+| `unreadable begun` | A host with a live lease could not be read for 15 minutes, so its leases are not released for want of proof while it lasts | Read `status -Host` for it, with `-Platform` off `linux/arm64`, and the reason. A failed `ssh` is the host's or its connection's, a failed `status` most often the sign-in's |
+| `no-board begun` | A host with a `ready` lease runs, and has had no board connection for 15 minutes, so its sessions cannot reach the board | Read `board-holder.log` for that host, whose lines say why no connection held |
+| `<word> over` | It has come right, or the lease or the host is gone | Post it, and close what you opened for it |
+| `KEEPER NOT RUNNING` | The keeper program is not there: nobody tries a waiting lease again, no board is held, no lease is released for want of proof, and `attention.log` says nothing | Look at its logon task in Windows' Task Scheduler and at `board-holder-launcher-errors.log`, and tell Terry at once, with what you found. **You MUST NOT start it without his typed word**, but for a restart that he has already asked for |
+| `The keeper program runs again` | It is there again | Post it |
+| `ATTENTION WATCH cannot read attention.log` | The file is held or refused; the watch goes on trying | Look at the file when the line is not followed by any other within some minutes |
+| `ATTENTION WATCH failed` | The watch stopped | Re-arm it once. If it says so again, tell the architect |
+
+**A card in Needs Terry is made only when Terry alone can act:** a sign-in that has ended, money, a license, or a decision that
+AGENTS.md gives him.
+- **It MUST be one card for each thing**, never one for each line. A second lease that waits for the same sign-in goes in a
+  comment on the first card.
+- **It says in its first line what he does**, such as `Run aws login --remote`, and then what waits for it.
+- **It holds no lease ID, account ID or alias.**
+- **It is the one card that a keeper MAY make** (D252 A19). Any other card, and every move of a card, is the architect's.
+
+**A pending lease that nobody touches for an hour is released** by the keeper program, whatever its host is or does, with an
+`alive acted` line that you relay as
+[When the proof-of-life check acts or fails](#when-the-proof-of-life-check-acts-or-fails) says. A look at a lease, `lease
+get` with `--wait` or without, is no touch. The message to that project's keeper says so, and that `agentspace lease
+touch <id>` keeps a lease that is still waited for.
 
 ## When a host sends a request
 
