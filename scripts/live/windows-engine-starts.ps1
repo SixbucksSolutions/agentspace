@@ -6,42 +6,71 @@ $ProgressPreference = 'SilentlyContinue'
 
 function Get-LegacyCommand([string]$Command) {
     # A login shell can have another shell's entire command in its -c argument.
-    $prefix = if ($Command -match '\s-(?:c|command)\s') { 'Login shell, ' } else { '' }
-    if ($Command -match '\s-EncodedCommand\s+([A-Za-z0-9+/=]+)') {
-        try {
-            $body = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
-        } catch {
-            return 'Unreadable encoded command'
+    $prefix = ''
+    if ($Command -match '^(?:(?!\s-(?:f|file|encodedcommand)\s).)*?\s-(?:c|command)\s+(.+)$') {
+        $prefix = 'Login shell, '
+        $Command = $Matches[1]
+        # Match the executable, never a word among the arguments of some other command.
+        if ($Command -notmatch '^\s*(?:&\s*)?(?:"([^"]+)"|''([^'']+)''|(C:\\Program Files\\PowerShell\\7\\pwsh\.exe|\S+))(?=\s|$)') {
+            return 'Other -Command'
         }
-        $part = switch -Regex ($body) {
-            '\.agentspace-setup-' { 'Set-up archive'; break }
-            '\.agentspace-localswim-' { 'Localswim install'; break }
-            'bot\.env' { 'Credential push'; break }
-            'Resize-Partition' { 'Grow'; break }
-            'agentspace-disk\.ps1' { 'Disk'; break }
-            'Net\.Sockets\.TcpClient' { 'Desktop certificate'; break }
-            default { 'Other encoded command' }
+        $executable = $Matches[1] + $Matches[2] + $Matches[3]
+        switch -Regex (($executable -split '[\\/]')[-1]) {
+            '^sftp-server(?:\.exe)?$' { return $prefix + 'SFTP' }
+            '^scp(?:\.exe)?$' { return $prefix + 'scp' }
+            '^pwsh(?:\.exe)?$' { return $prefix + 'PowerShell 7' }
+            '^powershell(?:\.exe)?$' { break }
+            default { return 'Other -Command' }
         }
-        return $prefix + '-EncodedCommand ' + $part
     }
-    if ($Command -match '\s-File\s+') {
+    if ($Command -match '(?:^|\s)-(f|file|encodedcommand)\s+(.*)$') {
+        $switch = $Matches[1]
+        $tail = $Matches[2]
+        if ($switch -ieq 'EncodedCommand') {
+            if ($tail -notmatch '^([A-Za-z0-9+/=]+)(?:\s|$)') { return 'Unreadable encoded command' }
+            try {
+                $body = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
+            } catch {
+                return 'Unreadable encoded command'
+            }
+            $part = switch -Regex ($body) {
+                '\.agentspace-setup-' { 'Set-up archive'; break }
+                '\.agentspace-localswim-' { 'Localswim install'; break }
+                'bot\.env' { 'Credential push'; break }
+                'Resize-Partition' { 'Grow'; break }
+                'agentspace-disk\.ps1' { 'Disk'; break }
+                'Net\.Sockets\.TcpClient' { 'Desktop certificate'; break }
+                default { 'Other encoded command' }
+            }
+            return $prefix + '-EncodedCommand ' + $part
+        }
+        # Only the first argument names the file. A later argument can name a different script.
+        # Event 400 drops the quotes even around a path with a space.
+        if ($tail -notmatch '^(?:"([^"]+)"|''([^'']+)''|([^"''\s].*?\.ps1))(?=\s|$)(.*)$') { return '-File Other script' }
+        $path = $Matches[1] + $Matches[2] + $Matches[3]
+        $options = $Matches[4]
+        if ($path -match '\\orchestration\\.+\\_script\.ps1$') { return 'Run Command, -File _script.ps1' }
+        if ($path -ieq 'C:\Program Files\Amazon\AmazonCloudWatchAgent\permission.ps1') {
+            return 'CloudWatch installation, -File permission.ps1'
+        }
+        $leaf = ($path -split '[\\/]')[-1]
         foreach ($file in @('setup.ps1', 'bootstrap.ps1', 'install.ps1', 'agentspace-uv-install.ps1',
-                'agentspace-claude-install.ps1', 'amazon-cloudwatch-agent-ctl.ps1', 'powershell-7.ps1',
-                'UserScript.ps1', 'UserData.ps1', '_script.ps1')) {
-            if ($Command -notmatch ('(?:^|[\s"''\\/])' + [regex]::Escape($file) + '(?=["''\s]|$)')) { continue }
+                'agentspace-claude-install.ps1', 'amazon-cloudwatch-agent-ctl.ps1', 'powershell-7.ps1')) {
+            if ($leaf -ine $file) { continue }
             $detail = ''
             foreach ($option in @('-Run', '-Now', '-Next', '-Only host', '-Only cloudwatch', '-Only tools',
                     '-Tool powershell-7', '-Tool git', '-Tool uv', '-Tool claude-code', '-Tool node', '-Tool gh')) {
-                if ($Command -match ('\s' + $option + '(?=\s|$)')) { $detail = ' ' + $option; break }
+                if ($options -match ('\s' + $option + '(?=\s|$)')) { $detail = ' ' + $option; break }
             }
             return $prefix + '-File ' + $file + $detail
         }
-        if ($Command -match '\\orchestration\\') { return '-File Run Command' }
         return '-File Other script'
     }
-    if ($Command -match '\bscp(?:\.exe)?\s') { return 'Login shell, scp' }
-    if ($Command -match '\bpwsh(?:\.exe)?\b') { return 'Login shell, PowerShell 7' }
-    if ($Command -match '\bEC2Launch\b') { return 'EC2Launch' }
+    if ($Command -match 'EC2Launch[_\\]' -and $Command -match 'UserScript\.ps1') { return 'EC2Launch, first boot' }
+    if ($Command -match 'Get-ItemProperty' -and $Command -match 'Windows NT\\CurrentVersion' -and
+        $Command -match 'ProductName' -and $Command -match 'BuildLab' -and
+        $Command -match 'CurrentMajorVersionNumber' -and $Command -match 'CurrentMinorVersionNumber' -and
+        $Command -match 'ConvertTo-Json') { return 'SSM agent, Windows build registry query' }
     if ($prefix) { return 'Other -Command' }
     return 'Other host application'
 }

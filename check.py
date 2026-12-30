@@ -302,7 +302,12 @@ def check_ps51(root: pathlib.Path, files: list[str]) -> list[str]:
         # every_file skips .claude outside git. The checked-in plugin is part of an archive too.
         files = [*files, *(p.relative_to(root).as_posix() for p in (root / ".claude/skills").rglob("*") if p.is_file())]
     for name in files:
-        if name == PS51_LIST:
+        # These records preserve the commands of their day. Current guides are still checked.
+        if (
+            name == PS51_LIST
+            or (name.startswith("docs/runs/") and name.endswith(".md"))
+            or re.fullmatch(r"docs/(?:decisions[^/]*|handoff-[^/]*)\.md", name)
+        ):
             continue
         data = (root / name).read_bytes()
         if data.startswith((b"\xff\xfe", b"\xfe\xff")):

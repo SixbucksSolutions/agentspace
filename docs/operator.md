@@ -13169,10 +13169,16 @@ RFC 2119 keywords apply. From v1.21 the following are the exceptions to running 
 | `localswim.ps1` and `agentspace-touch.ps1` | A project MAY call either from its own 5.1 or PowerShell 7 session. |
 | Tests of these exceptions | They exercise the same engine that runs the command on the host. |
 
+The v1.20 baseline also showed two vendor commands. The [SSM agent at startup](https://github.com/aws/amazon-ssm-agent/blob/mainline/agent/startup/startup_windows.go)
+queries the Windows build in the registry. The CloudWatch installer runs `permission.ps1`
+before agentspace calls the agent's control script. The live check MUST account for each
+separately if it runs on the new image.
+
 The [list of references](../scripts/windows-powershell-5.1.txt) records each place and its reason.
 A change MUST keep this table and the list in agreement. `uv run check.py 'powershell 5.1'`
 reports new and missing references. It checks literal names and declarations. A name assembled
-at run time can escape it.
+at run time can escape it. The decisions, their index, handoffs and run records preserve
+past commands and are outside the check.
 
 For the live check, the keeper runs [windows-engine-starts.ps1](../scripts/live/windows-engine-starts.ps1)
 in PowerShell 7 on a new host after it reaches `ready`. It finds the boot that created

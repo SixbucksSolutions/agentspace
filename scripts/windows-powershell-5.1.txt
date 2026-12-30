@@ -145,11 +145,6 @@ crates/agentspace-windows/tests/run_command.rs:137f2561bfe11e28:1  D255 H6. Run 
 crates/agentspace-windows/tests/setup_commands.rs:c30ed1ea2220661e:1  #0699. Encoded SSH commands and checks of their behavior.
 docs/conformance.md:cd0a760c091e570d:1  Historical record of the original argument probe.
 crates/agentspace-windows/tests/setup_commands.rs:9acb6ae5a00dc221:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
-docs/decisions.md:f307e73a3447b104:1  Historical command or record of the design.
-docs/handoff-mvp.md:f1daaed4d4a43de7:1  Historical command or record of the design.
-docs/handoff-v0.02.md:f1daaed4d4a43de7:1  Historical command or record of the design.
-docs/handoff-v1.21.md:4501195c4ecf1a60:1  Historical command or record of the design.
-docs/handoff-v1.21.md:f307e73a3447b104:1  Historical command or record of the design.
 docs/operator.md:2206e2665a8d67f1:1  The name of this check in its instructions.
 docs/operator.md:246e7ee1dbceb12b:1  Historical command or record of the design.
 docs/operator.md:8e8bc65baa296e9a:1  Historical command or record of the design.
@@ -173,6 +168,7 @@ scripts/live/new-host-times.py:16cbd5b34ea042ae:1  Before setup, the test host h
 scripts/test-check.py:90933238ed3d7f79:1  Control for the shell checks. This is sample input.
 scripts/test-check.py:da81dbbe01891710:1  Control for the shell checks. This is sample input.
 scripts/test-check.py:172f81fb98aa3529:1  Control for the shell checks. This is sample input.
+scripts/test-windows-engine-starts.ps1:22d0e7b28b0b7591:1  Synthetic login shell command for the event reader. It is never run.
 scripts/test-lint-powershell.py:074d1c5a1a1a62f1:1  Control for the shell checks. This is sample input.
 scripts/test-new-host-times.py:9f4b0ccc154a20c6:1  Before setup, the test host has only the built-in engine.
 scripts/test-new-host-times.py:57747a87c6990876:1  Before setup, the test host has only the built-in engine.
