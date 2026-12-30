@@ -12409,7 +12409,7 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's wo
 - **P4, the names that others use:** the file `box/windows/powershell-7.ps1`, its constants `$PowerShell7Version`, `$PowerShell7ZipSha256` and `$PowerShell7ReleaseBase` with the names and the form that they have today, and its two uses `-Now` and `-Next`. **S04 and S05 find the constants in every file of `box/windows`,** so they work before S01's merge and after it.
 - **P5, the lines of the set-up stay as they are.** The door writes none of its own but a `failed` one. `setup.ps1` says `step powershell-7` and `done powershell-7 <seconds>` right after `begun`, with the door's seconds. So S02's reader on the laptop needs no change for S01.
 - **P6, S06 pushes its check first, with the places of today,** and merges early. Each other story takes its own places off the list as it rebases, and the check says so when one is forgotten.
-- **P7, S05 rehearses with 7.6.11 as the "new" version,** the other one that is published and whole, unless a later one is out by then. Its commit is a scratch one and MUST NOT be merged.
+- **P7, S05 rehearses with 7.7.0 as the "new" version,** the other release of 7.7, unless a later one is out by then. Its commit is a scratch one and MUST NOT be merged. **No LTS version is put on any host** (Terry, 2026-12-30: "7.7 is not LTS btw", then "staying on 7.7"): 7.7.x stays until 7.8 is out (D254).
 - **P8, the order of the merges is the order they are ready in.** Each lead rebases on `main` before the architect's own check.
 - **P9, a new host for a try is made by the pushed commit's own programs,** never the installed ones, and never on a project's host. Every host's name begins with `v0658-` (D245 R15).
 
