@@ -128,6 +128,17 @@ message of a `--label` that is refused.
 - **A host with no `ready` lease is named by its `pending` one's `for` and label** ([`create`](#agentspace-lease-create)).
   Until v1.20 a new host showed its number until its lease was `ready`. No document changes.
 
+**v1.20 also has a `touch` and a `renew` of a `ready` `windows/amd64` lease wait up to 4 minutes for the host**, in place of
+90 seconds (E1.20-T01-S07, #0684; D252 A14), since a stopped Windows host takes that long to start. No document, field,
+state, error code, reason code or exit code changes. **A caller that gives either command a time limit of its own MUST set
+it to 5 minutes or more**, or it ends the command before the host has answered.
+
+| Change | Where | Could fail a v3 schema |
+|---|---|---|
+| The one ssh connection of a `touch` or a `renew` has 4 minutes on a `windows/amd64` host. On a Linux host it keeps its 90 seconds | [`touch`](#agentspace-lease-touch), [`renew`](#agentspace-lease-renew) | No: no document changes |
+| When that time is over, on any platform, the warning line's reason is `the host is still starting. Touch it again in a minute`, where it was `ssh did not end within 90 seconds` | [Output](#output) | No: stderr is text, which a caller MUST NOT parse |
+| The help of `renew` and of `touch`: the line about the ssh connection gives both times | [`renew`](#agentspace-lease-renew), [`touch`](#agentspace-lease-touch) | No: help is text, not a document |
+
 ## Changes in v1.17, within v3
 
 **agentspace's v1.17 release (#0620) has a disk asked for by its size alone** (E1.17-T01-S02, #0625; D230 X2 to X4, X10;
@@ -243,7 +254,7 @@ byte**, but for the help of `create`, `renew` and `touch`, for the warning that 
 **v1.15 also makes a `touch` and a `renew` of a `ready` `windows/amd64` lease reach its host**
 (E1.15-T02-S03, #0555; D206 W4, W4a), as v1.08 did for a Linux host. No document, field, state, error
 code, reason code or exit code changes. On such a lease the two commands now take as long as the
-connection does, up to 90 seconds, and MAY write the warning line to stderr.
+connection does, up to 90 seconds, from v1.20 up to 4 minutes, and MAY write the warning line to stderr.
 
 **v1.15 also names a lease's host in the backend's console** (E1.15-T02-S14, #0585; D210 Y4). A `create` whose lease is
 `ready` makes one call more, which takes up to 10 seconds, and MAY write one warning line to stderr
@@ -622,9 +633,10 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
     host** ([`touch`](#agentspace-lease-touch), [`renew`](#agentspace-lease-renew)). It is
     `agentspace lease <touch or renew>: warning: The lease's host could not be reached: <why>. Its
     proof of life is recorded on this machine only.`, where `<why>` is `ssh could not be started`,
-    `ssh exited <n>` (`-1` for an ssh that a signal ended) or `ssh did not end within 90 seconds`,
-    with `, and could not be stopped, so it may still run` after it when Windows refused to end it or
-    one of its own programs (#0672), and it ends in one line feed. It holds no path, alias or ID, and nothing the ssh wrote. The
+    `ssh exited <n>` (`-1` for an ssh that a signal ended) or, when the ssh had not ended by itself in
+    its time, `the host is still starting. Touch it again in a minute` (from v1.20, D252 A14; until then
+    `ssh did not end within 90 seconds`), with `. Its ssh could not be stopped, so it may still run`
+    after it when Windows refused to end it or one of its own programs (#0672), and it ends in one line feed. It holds no path, alias or ID, and nothing the ssh wrote. The
     stdout document and the exit code are those the command gives without it, and a caller MUST NOT
     parse it or read it as a failure. **A `renew` that also could not update its project's stable
     alias writes two lines, the stable alias's first.** An ssh that ends with 0 gives no line.
@@ -1027,8 +1039,8 @@ P4). These are the order that steps 3 and 4 give them:
   the leases as `get` does.
 - **From v1.08, the ssh of a `touch` or `renew` MUST run with the lease state lock freed** (D171
   G4): after the record is written, and for `renew` after the certificate is committed and the
-  project's stable alias kept, so that a connection of up to 90 seconds to a host that is stopped
-  holds no other command back ([`touch`](#agentspace-lease-touch)).
+  project's stable alias kept, so that a connection of up to 90 seconds, or 4 minutes to a Windows
+  host, to a host that is stopped holds no other command back ([`touch`](#agentspace-lease-touch)).
 - **`create`, `renew`, `release` and `touch` MUST wait for one another for up to 30 seconds, and
   MUST NOT wait longer. One that cannot start within 30 seconds MUST fail with `internal`, change
   nothing, and say to try again** (architect ruling, 2026-11-18). `release` of a lease that needs
@@ -3862,8 +3874,8 @@ agentspace lease renew <id> [--ttl <duration>]
   `windows/amd64` host from v1.15 (D206 W4a). It starts after the
   new certificate is committed and the project's stable alias kept, and after the lease state lock
   is freed. The connection is the one [`touch`](#agentspace-lease-touch) describes: the same
-  arguments, the remote command of the lease's platform, the same environment and the same bound of
-  90 seconds. **A host that cannot be reached fails nothing**:
+  arguments, the remote command of the lease's platform, the same environment and the same time for
+  that platform, 90 seconds or 4 minutes. **A host that cannot be reached fails nothing**:
   the renew's expiry, certificate, document and exit code are those of one that reached it, and
   one warning line is written to stderr ([Output](#output)). A renew that also could not update the
   stable alias writes that warning first.
@@ -3966,7 +3978,8 @@ of one lease is proof for every lease of its host
 - **A touch of a `ready` lease also reaches the host's own stop**: on a Linux host from v1.08 (D171
   G4, which replaced D158 U8's "the host never reads it" for these leases; D172 K6), and on a
   `windows/amd64` host from v1.15 (D206 W4, W4a). Once the record is written and the lease state
-  lock is freed, it makes **one ssh connection to the host**, for up to 90 seconds, and the host's
+  lock is freed, it makes **one ssh connection to the host**, for up to 90 seconds on Linux and 4 minutes on
+  Windows (D252 A14), and the host's
   proof file is stamped on it ([docs/operator.md, The proof of life](operator.md#the-proof-of-life)):
   by `/etc/ssh/sshrc` on a Linux host, and on a `windows/amd64` host, which has no `sshrc`, by the
   host's own stamp program, which the connection runs. So the proof is on the host
@@ -3988,20 +4001,24 @@ of one lease is proof for every lease of its host
     removed from its environment**, though the caller had them, since a connection that carried
     `AGENTSPACE_NO_PROOF` would be no proof, as the host's `sshrc` says. An `AGENTSPACE_NO_START` the
     caller had is left, as it is the caller's own choice.
-  - **It is ended at 90 seconds at the latest, and its whole process tree with it.** Where Windows
-    refuses that, the command takes up to 4 seconds more, and the warning says that the ssh may still
-    run (#0672).
+  - **It is ended when its time is over, and its whole process tree with it: at 90 seconds on
+    `linux/arm64` and `linux/amd64`, and at 4 minutes on `windows/amd64`** (from v1.20, D252 A14; until
+    then at 90 seconds there too). Where Windows refuses that, the command takes up to 4 seconds more, and
+    the warning says that the ssh may still run (#0672).
   - **A host that cannot be reached fails nothing.** The touch's record, document and exit code are
     those of one that reached the host, and one warning line is written to stderr
     ([Output](#output)): `agentspace lease touch: warning: The lease's host could not be reached:
     <why>. Its proof of life is recorded on this machine only.`, `<why>` being `ssh could not be
-    started`, `ssh exited <n>` or `ssh did not end within 90 seconds`, with what [Output](#output) adds when it
+    started`, `ssh exited <n>` or `the host is still starting. Touch it again in a minute`, with what [Output](#output) adds when it
     could not be stopped. A stamp that failed on a
     Windows host is `ssh exited 1`.
-  - **A stopped Windows host may take longer than 90 seconds to answer, in which case the touch
-    warns** (D206 W4a). On 2026-12-26 a stopped one with no GPU answered an ssh that started it in 92.6
-    seconds, so a second touch is likely to be needed. A lease on a stopped GPU host was `ready` in 99
-    seconds that day. `lease touch` itself moved a running Windows host's proof that evening, and has not been run on a stopped one.
+  - **A stopped Windows host has 4 minutes because it takes longer to start than a Linux one** (D206 W4a, D252
+    A14, #0589). MEASURED-STARTS. The 4 minutes MUST be at least half as long again as the slowest start measured.
+  - **A host that needs longer still is started all the same**, since the connection has begun its start. So
+    the warning says to touch it again in a minute, and that touch finds it up. **Until one has reached the host, the
+    proof is on the caller's machine alone.**
+  - **A caller's own time limit for a `touch` or a `renew` MUST be over these times**, 5 minutes for a Windows lease.
+    The command also waits up to 30 seconds for another command, and it checks the AWS sign-in first.
 - **A `pending` lease starts no connection, and keeps the gap D158 U8 described** (D171 G4),
   because it has no host alias yet. Its proof is recorded
   in the lease's record on the caller's machine alone, and it holds off the keeper's release of the host's leases (D153 F13), not the

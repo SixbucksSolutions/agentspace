@@ -270,9 +270,9 @@ with a `CARGO_TARGET_DIR` of its own, and a conformance verdict is read with
 `scripts\plant-verdict.ps1`. Each conformance result they are meant for names its plant, or says
 `(no plant: <why>)`.
 
-- **`patches\rh1.patch` to `patches\rh15.patch`, less `rh10`, are the fourteen**, each one fault, as a
+- **`patches\rh1.patch` to `patches\rh17.patch`, less `rh10`, are the sixteen**, each one fault, as a
   diff relative to the tree's root. `rh10` planted a Windows lease that is reached, which is right
-  from v1.15 (E1.15-T02-S03, #0555; D206 W4a), so it was removed; `rh13` to `rh15` came with that. No script makes them: the patch is the one definition of each. `rh3` edits two
+  from v1.15 (E1.15-T02-S03, #0555; D206 W4a), so it was removed; `rh13` to `rh15` came with that. `rh16` and `rh17` are E1.20-T01-S07's (#0684; D252 A14). No script makes them: the patch is the one definition of each. `rh3` edits two
   files, since each command frees the lock itself; every other one edits one file.
 - **Each is also caught by a Rust test of `agentspace-cli`**, whose comment names it, in
   `src/commands/tests/reach.rs` (the names below) or, where the row says so, in
@@ -297,6 +297,19 @@ with a `CARGO_TARGET_DIR` of its own, and a conformance verdict is read with
 | rh13 (`rh13-windows-left`) | `reach.rs` | A lease on `windows/amd64` starts no ssh | `a_lease_on_windows_is_reached_by_the_hosts_stamp_program`, `a_windows_stamp_that_fails_is_one_warning_and_fails_nothing`; `a_stored_ready_windows_lease_keeps_its_profile_through_renew_and_release` of `tests/lease_platform_default.rs` |
 | rh14 (`rh14-windows-true`) | `reach.rs` | A lease on `windows/amd64` runs `true` | `a_lease_on_windows_is_reached_by_the_hosts_stamp_program` |
 | rh15 (`rh15-linux-gets-touch`) | `reach.rs` | A Linux lease runs the Windows command | `a_touch_starts_one_ssh_with_exactly_these_arguments`, `a_renew_starts_one_ssh_with_exactly_these_arguments`, `a_lease_on_linux_amd64_is_reached_too` |
+| rh16 (`rh16-windows-has-linux-bound`) | `reach.rs` | A `windows/amd64` host has a Linux host's 90 seconds | `commands::reach::tests::a_windows_host_has_4_minutes_and_a_linux_host_90_seconds` |
+| rh17 (`rh17-old-words`) | `reach.rs` | The warning at the bound has its words of before v1.20 | `an_ssh_that_hangs_is_ended_at_the_bound`; `commands::reach::tests::an_ssh_over_the_bound_is_a_host_that_is_still_starting` and `an_ssh_that_could_not_be_stopped_is_said_to_be_left` |
+
+## The left plants
+
+These are the plants of what a release leaves running (E1.20-T01-S07, #0684, carrying #0677; D252 A15), for
+`conformance/lease-cli/test-release-left.ps1`. The rules of the first section apply to them as written, and a conformance verdict
+is read with `scripts\plant-verdict.ps1`. No script makes them: the patch is the one definition of each.
+
+| Plant | File under `crates/` | The fault | Its case | Its Rust tests |
+|---|---|---|---|---|
+| rl1 (`rl1-left-unwritten`) | `agentspace-driver-ec2/src/walk.rs` | The number of processes left is counted and never written | `L1`'s line | `walk::tests::what_still_runs_is_counted_between_the_text_and_the_look`, `each_process_that_any_walk_left_is_looked_for_once` |
+@@RL@@
 
 ## The v1.12 sign-in plants
 

@@ -160,10 +160,24 @@ impl Walks {
     /// The text of the release's one line, asked for once the release's walks are over:
     /// [`release_line_text`]'s; then, when `running` finds that some of what the walks left still run,
     /// ` left=<n>`, `<n>` how many; and, when a walk read a process list, ` last-look=<n>`, `<n>` the
-    /// Windows file time, in decimal, of the last such walk's first list.
+    /// Windows file time, in decimal, of the last such walk's first list. A process below a client that
+    /// a later walk found as a client of its own, and could not end, is in the text's count and not
+    /// asked for again.
     pub(crate) fn log_text(&self, running: impl FnOnce(&[Identity]) -> usize) -> String {
         let mut text = release_line_text(&self.results);
-        let left = running(&self.left);
+        let told = self.results.iter().rev().find_map(|walk| match walk {
+            Ok(_) => Some([].as_slice()),
+            Err(EndError::NotAllEnded { not_ended, .. }) => Some(not_ended.as_slice()),
+            Err(EndError::ListUnreadable { .. }) => None,
+        });
+        let told = told.unwrap_or_default();
+        let below: Vec<Identity> = self
+            .left
+            .iter()
+            .filter(|id| !told.contains(id))
+            .copied()
+            .collect();
+        let left = running(&below);
         if left > 0 {
             text.push_str(&format!(" left={left}"));
         }
@@ -634,6 +648,22 @@ mod tests {
         assert_eq!(
             text,
             "Ended 2 of the lease's connections. left=2 last-look=7"
+        );
+    }
+
+    #[test]
+    fn a_client_that_could_not_be_ended_is_not_counted_as_left_too() {
+        // The first walk left a client below another one, which the second found on its own.
+        let (client, other) = (id(7, 70), id(8, 80));
+        let w = walks(vec![
+            leaving(Ok(1), Some(5), &[client, other]),
+            leaving(left(0, &[client]), Some(6), &[other]),
+            walked(unread(5), None),
+        ]);
+        assert_eq!(
+            w.log_text(<[Identity]>::len),
+            "Ended 1 of the lease's connections; 1 could not be ended; a look failed: Windows error \
+             5. left=1 last-look=6"
         );
     }
 
