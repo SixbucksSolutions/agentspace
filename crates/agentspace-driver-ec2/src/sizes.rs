@@ -42,7 +42,7 @@
 //!   size alone: a `c8a.8xlarge`, an `m8a.8xlarge` and an `r8a.8xlarge` are all `2xl`.
 //! - **A judgment that has a lease's record or request MUST take all that it asks for, as one [`Asks`]
 //!   made from it**, by [`lease_type_on`] and [`meets_lease_on`]: its size, its GPU, its class and its
-//!   memory. [`instance_type_on`] and [`meets_on`] judge a lease that asks for its size alone.
+//!   memory and whether it asks for fast scratch (D257 F3, F4). [`instance_type_on`] and [`meets_on`] judge a lease that asks for its size alone.
 //! - **"Smaller" MUST be judged by vCPUs, never by a place in [`SIZES`]** ([`is_smaller_on`]): `xs` and
 //!   `s` are one machine on a Linux platform (D217 M1).
 //! - **A size, a platform and an instance type MUST be compared exactly, with their case**
@@ -311,7 +311,112 @@ const MEMORY_TYPES: [(&str, [OwnTypes; 2]); 2] = [
     ),
 ];
 
-/// What a lease asks for of its host: its size, its GPU, its class and its GiB of memory, the last three
+/// D257 F3. A change of family keeps the suffix. Both spellings are static, since a run takes
+/// its target by reference. Only suffixes the platform already maps are eligible.
+struct Family {
+    ordinary: &'static str,
+    scratch: &'static str,
+    types: [(&'static str, &'static str); 6],
+}
+
+macro_rules! twin {
+    ($ordinary:literal, $scratch:literal) => {
+        Family {
+            ordinary: $ordinary,
+            scratch: $scratch,
+            types: [
+                (concat!($ordinary, ".large"), concat!($scratch, ".large")),
+                (concat!($ordinary, ".xlarge"), concat!($scratch, ".xlarge")),
+                (
+                    concat!($ordinary, ".2xlarge"),
+                    concat!($scratch, ".2xlarge"),
+                ),
+                (
+                    concat!($ordinary, ".4xlarge"),
+                    concat!($scratch, ".4xlarge"),
+                ),
+                (
+                    concat!($ordinary, ".8xlarge"),
+                    concat!($scratch, ".8xlarge"),
+                ),
+                (
+                    concat!($ordinary, ".16xlarge"),
+                    concat!($scratch, ".16xlarge"),
+                ),
+            ],
+        }
+    };
+}
+
+/// The platforms that passed D257 F1, with their families. Each GPU type already has NVMe.
+fn twins(platform: &str) -> &'static [Family] {
+    match platform {
+        LINUX_ARM64 => &[
+            twin!("c9g", "c9gd"),
+            twin!("m9g", "m9gd"),
+            twin!("r9g", "r9gd"),
+        ],
+        "linux/amd64" | "windows/amd64" => &[
+            twin!("c8a", "c8id"),
+            twin!("m8a", "m8id"),
+            twin!("r8a", "r8id"),
+        ],
+        _ => &[],
+    }
+}
+
+pub(crate) fn supports_fast_scratch(platform: &str) -> bool {
+    !twins(platform).is_empty()
+}
+
+/// The NVMe twin of a type already selected from this platform's map, including a GPU's own type.
+fn with_scratch(platform: &str, ty: &'static str) -> Option<&'static str> {
+    let (family, _) = ty.split_once('.')?;
+    if let Some(row) = twins(platform).iter().find(|row| row.ordinary == family) {
+        return row
+            .types
+            .iter()
+            .find(|(plain, _)| *plain == ty)
+            .map(|(_, fast)| *fast);
+    }
+    (supports_fast_scratch(platform) && gpu_of_type(platform, ty).is_some()).then_some(ty)
+}
+
+/// Look up a twin's resources in the original table. An unknown type stays unknown, including a
+/// suffix that the platform lacks (for example a small Windows type).
+fn without_scratch<'a>(platform: &str, ty: &'a str) -> &'a str {
+    let Some((family, _)) = ty.split_once('.') else {
+        return ty;
+    };
+    twins(platform)
+        .iter()
+        .find(|row| row.scratch == family)
+        .and_then(|row| row.types.iter().find(|(_, fast)| *fast == ty))
+        .map_or(ty, |(plain, _)| *plain)
+}
+
+/// Whether an update MUST check the existing host's zone before deploying this type (D257 F4).
+/// A manual Linux deploy accepts a whole family, even sizes outside the lease table (D138 O2).
+pub fn needs_zone_check(platform: &str, instance_type: &str) -> bool {
+    if platform == GPU_PLATFORM {
+        return has_fast_scratch_on(platform, instance_type);
+    }
+    instance_type
+        .split_once('.')
+        .is_some_and(|(family, _)| twins(platform).iter().any(|row| row.scratch == family))
+}
+
+/// Whether a mapped type has local NVMe, including either GPU model on Windows. A run also
+/// checks that its host's zone offers such a type before changing it (D206 G6, D257 F4).
+pub fn has_fast_scratch_on(platform: &str, instance_type: &str) -> bool {
+    let plain = without_scratch(platform, instance_type);
+    if plain == instance_type {
+        return gpu_of_type(platform, instance_type).is_some();
+    }
+    is_mapped_on(platform, plain)
+}
+
+/// What a lease asks for of its host: whether it needs fast scratch, its size, GPU, class and GiB of memory, the last three
 /// `None` for none (D206 G1, G4c; D217 M2). [`lease_type_on`] and [`meets_lease_on`] take it whole, so that
 /// no caller can leave one out: a caller with a lease's record or request MUST make it from that.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,6 +425,7 @@ pub struct Asks<'a> {
     pub gpu: Option<&'a str>,
     pub class: Option<&'a str>,
     pub memory_gib: Option<u32>,
+    pub fast_scratch: bool,
 }
 
 impl<'a> Asks<'a> {
@@ -330,6 +436,7 @@ impl<'a> Asks<'a> {
             gpu: None,
             class: None,
             memory_gib: None,
+            fast_scratch: false,
         }
     }
 }
@@ -341,6 +448,7 @@ impl<'a> From<&'a Record> for Asks<'a> {
             gpu: r.gpu.as_deref(),
             class: r.class.as_deref(),
             memory_gib: r.memory_gib,
+            fast_scratch: r.fast_scratch,
         }
     }
 }
@@ -352,6 +460,7 @@ impl<'a> From<&'a PlaceRequest<'_>> for Asks<'a> {
             gpu: req.gpu,
             class: req.class,
             memory_gib: req.memory_gib,
+            fast_scratch: req.fast_scratch,
         }
     }
 }
@@ -432,6 +541,7 @@ fn own_place(platform: &str, instance_type: &str) -> Option<(usize, u32)> {
 /// The place of `instance_type` on `platform`, compared exactly, in its column, in its [`memory_rows`]
 /// or in either model's types there: the place of its size, the first of two that share it.
 fn type_place(platform: &str, instance_type: &str) -> Option<usize> {
+    let instance_type = without_scratch(platform, instance_type);
     column_place(platform, instance_type)
         .or_else(|| own_place(platform, instance_type).map(|(place, _)| place))
 }
@@ -440,6 +550,7 @@ fn type_place(platform: &str, instance_type: &str) -> Option<usize> {
 /// map does not hold there. A column's type has its size's floors there, and every other its size's vCPUs
 /// and its own memory.
 fn holds(platform: &str, instance_type: &str) -> Option<(u32, u32)> {
+    let instance_type = without_scratch(platform, instance_type);
     if let Some(place) = column_place(platform, instance_type) {
         return floors(platform, place);
     }
@@ -616,6 +727,16 @@ fn own_type_on(platform: &str, asks: Asks<'_>) -> Option<&'static str> {
 /// for a lease that no run could place, one whose memory no such type has included: it is never given more
 /// vCPUs for its memory.
 pub fn lease_type_on(platform: &str, asks: Asks<'_>) -> Option<&'static str> {
+    let ty = type_for_memory(platform, asks)?;
+    if asks.fast_scratch {
+        with_scratch(platform, ty)
+    } else {
+        Some(ty)
+    }
+}
+
+/// Select the size, GPU, class and memory before applying D257 F3's change of family.
+fn type_for_memory(platform: &str, asks: Asks<'_>) -> Option<&'static str> {
     let own = own_type_on(platform, asks)?;
     let has_it = |gib: u32| asks.memory_gib.is_none_or(|wanted| gib >= wanted);
     if holds(platform, own).is_some_and(|(_, gib)| has_it(gib)) {
@@ -712,6 +833,9 @@ pub fn meets_lease_on(platform: &str, instance_type: &str, asks: Asks<'_>) -> bo
     if lease_type_on(platform, asks).is_none() {
         return false;
     }
+    if asks.fast_scratch && !has_fast_scratch_on(platform, instance_type) {
+        return false;
+    }
     if asks.gpu.is_some() && gpu_of_type(platform, instance_type) != asks.gpu {
         return false;
     }
@@ -738,7 +862,8 @@ pub fn meets_on(platform: &str, instance_type: &str, size: &str) -> bool {
 /// type in the column, the part of its name before the dot with its class letter replaced by `c`,
 /// `m` and `r`, each family once, in the order the column and its types give them: `c9g`, `m9g`
 /// and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` and `windows/amd64`.
-/// **They are derived from [`COLUMNS`], never restated**, so a new generation in a column is a
+/// Their NVMe families follow in the same order (D257 F3).
+/// **The ordinary families are derived from [`COLUMNS`], never restated**, so a new generation in a column is a
 /// family here with no other change, and T class is never one. A platform the table has no column
 /// for has none. `-InstanceType`'s family check is this list, for the command's `-Platform`.
 pub fn latest_families_on(platform: &str) -> Vec<String> {
@@ -755,6 +880,11 @@ pub fn latest_families_on(platform: &str) -> Vec<String> {
             if !families.contains(&derived) {
                 families.push(derived);
             }
+        }
+    }
+    for row in twins(platform) {
+        if families.iter().any(|f| f == row.ordinary) {
+            families.push(row.scratch.to_string());
         }
     }
     families
@@ -775,14 +905,16 @@ pub fn is_mapped_on(platform: &str, instance_type: &str) -> bool {
 
 /// Every type the map holds for a host on `platform`, each once: its column's, smallest first, then those
 /// with more memory than a plain size's ([`memory_ladder_on`]), then each GPU model's there, in
-/// [`GPUS`]'s order. They are the types [`is_mapped_on`] answers for, and none on a platform the table has
+/// [`GPUS`]'s order, then the non-GPU NVMe twins. They are the types [`is_mapped_on`] answers for, and none on a platform the table has
 /// no column for.
 pub fn types_on(platform: &str) -> Vec<&'static str> {
     let plain = column(platform).into_iter().flatten().copied().flatten();
     let gpus = GPUS
         .into_iter()
         .flat_map(|gpu| gpu_ladder_on(platform, gpu));
-    each_once(plain.chain(memory_ladder_on(platform)).chain(gpus))
+    let base = each_once(plain.chain(memory_ladder_on(platform)));
+    let fast = base.iter().filter_map(|t| with_scratch(platform, t));
+    base.iter().copied().chain(gpus).chain(fast).collect()
 }
 
 /// The instance type a resizing run gives `project`'s `linux/arm64` host: it is
@@ -810,7 +942,7 @@ pub fn resize_target(leases: &[Record], project: &str) -> Option<&'static str> {
 ///   nothing.
 ///
 /// It reads no member of a record but `state`, `project`, `platform`, `driver`, `size`, `gpu`,
-/// `class`, `memory_gib` and, of a GPU lease, `created_at`.
+/// `class`, `memory_gib`, `fast_scratch` and, of a GPU lease, `created_at`.
 pub fn resize_target_keyed(leases: &[Record], key: &HostKey) -> Option<&'static str> {
     let platform = key.platform.as_str();
     let waiting = || {
@@ -827,13 +959,20 @@ pub fn resize_target_keyed(leases: &[Record], key: &HostKey) -> Option<&'static 
     let counted = || waiting().filter(|r| r.gpu.is_none() || r.gpu.as_deref() == model);
     let largest = counted().filter_map(|r| size_place(&r.size)).max()?;
     let meets_all = |t: &str| counted().all(|r| meets_lease_on(platform, t, r.into()));
+    // A GPU always has its own disk. A non-GPU host gives it back when nobody asks.
+    let scratch = model.is_some() || counted().any(|r| r.fast_scratch);
     let at_the_largest = Asks {
         gpu: model,
+        fast_scratch: scratch,
         ..Asks::plain(SIZES[largest])
     };
     types_on(platform)
         .into_iter()
-        .filter(|t| gpu_of_type(platform, t) == model && meets_all(t))
+        .filter(|t| {
+            gpu_of_type(platform, t) == model
+                && has_fast_scratch_on(platform, t) == scratch
+                && meets_all(t)
+        })
         .min_by_key(|t| holds(platform, t))
         .or_else(|| lease_type_on(platform, at_the_largest))
 }
@@ -892,11 +1031,33 @@ mod tests {
         Some((*vcpus, *gib))
     }
 
-    /// The vCPUs and GiB of any type the map holds, from [`SPECS`] and [`GPU_SPECS`] alone.
+    /// The independent NVMe figures (D257, AWS's answer of 2026-12-30). The same series
+    /// of vCPU counts applies to each family, with 2, 4 or 8 GiB a vCPU.
+    fn scratch_spec(ty: &str) -> Option<(u32, u32)> {
+        let (family, suffix) = ty.split_once('.')?;
+        let memory = match family {
+            "c9gd" | "c8id" => 2,
+            "m9gd" | "m8id" => 4,
+            "r9gd" | "r8id" => 8,
+            _ => return None,
+        };
+        let cpus = match suffix {
+            "large" => 2,
+            "xlarge" => 4,
+            "2xlarge" => 8,
+            "4xlarge" => 16,
+            "8xlarge" => 32,
+            "16xlarge" => 64,
+            _ => return None,
+        };
+        Some((cpus, memory * cpus))
+    }
+
+    /// The vCPUs and GiB of any type the map holds, from the three spec tables alone.
     fn real(ty: &str) -> (u32, u32) {
         match GPU_SPECS.iter().find(|(t, ..)| *t == ty) {
             Some((_, _, _, vcpus, gib)) => (*vcpus, *gib),
-            None => spec(ty),
+            None => scratch_spec(ty).unwrap_or_else(|| spec(ty)),
         }
     }
 
@@ -1006,6 +1167,7 @@ mod tests {
             class: None,
             memory_gib: None,
             disks: Vec::new(),
+            fast_scratch: false,
             for_project: None,
             label: None,
             touched_at: None,
@@ -1246,7 +1408,17 @@ mod tests {
                 "g6.16xlarge",
                 "g6e.4xlarge",
                 "g6e.8xlarge",
-                "g6e.16xlarge"
+                "g6e.16xlarge",
+                "m8id.2xlarge",
+                "m8id.4xlarge",
+                "c8id.8xlarge",
+                "c8id.16xlarge",
+                "m8id.8xlarge",
+                "m8id.16xlarge",
+                "r8id.2xlarge",
+                "r8id.4xlarge",
+                "r8id.8xlarge",
+                "r8id.16xlarge",
             ]
         );
     }
@@ -1262,7 +1434,73 @@ mod tests {
             }
             assert_eq!(holds(platform, "m8a.12xlarge"), None, "{platform}");
         }
-        assert_eq!(checked, 18 + 18 + 16);
+        assert_eq!(checked, 36 + 36 + 26);
+    }
+
+    /// Every possible lease shape takes the twin of the type selected without the flag. This checks
+    /// the family and size independently of the driver's table as well as D257's vCPU and GiB figures.
+    #[test]
+    fn fast_scratch_preserves_the_size_memory_and_gpu_for_every_mapped_type() {
+        for platform in ["linux/arm64", "linux/amd64", WIN] {
+            let mut checked = std::collections::BTreeSet::new();
+            for size in SIZES {
+                let memory = memories().into_iter().map(|gib| with(size, None, gib));
+                let classes = CLASSES.map(|class| wants(size, None, Some(class)));
+                let gpus = GPUS.map(|gpu| wants(size, Some(gpu), None));
+                for ordinary in memory.chain(classes).chain(gpus) {
+                    let fast = Asks {
+                        fast_scratch: true,
+                        ..ordinary
+                    };
+                    let got = lease_type_on(platform, fast);
+                    let Some(plain) = lease_type_on(platform, ordinary) else {
+                        assert_eq!(got, None, "{platform} {fast:?}");
+                        continue;
+                    };
+                    let (family, suffix) = plain.split_once('.').unwrap();
+                    let twin = match family {
+                        "c9g" => "c9gd",
+                        "m9g" => "m9gd",
+                        "r9g" => "r9gd",
+                        "c8a" => "c8id",
+                        "m8a" => "m8id",
+                        "r8a" => "r8id",
+                        "g6" | "g6e" => family,
+                        _ => panic!("Unexpected family {family}"),
+                    };
+                    let expected = format!("{twin}.{suffix}");
+                    assert_eq!(got, Some(expected.as_str()), "{platform} {fast:?}");
+                    assert_eq!(real(plain), real(&expected));
+                    assert_eq!(read_as(platform, fast), Some(real(plain)));
+                    assert!(meets_lease_on(platform, &expected, ordinary));
+                    assert!(meets_lease_on(platform, &expected, fast));
+                    assert_eq!(
+                        meets_lease_on(platform, plain, fast),
+                        ordinary.gpu.is_some()
+                    );
+                    checked.insert(plain);
+                }
+            }
+            assert_eq!(checked.len(), if platform == WIN { 16 } else { 18 });
+        }
+    }
+
+    #[test]
+    fn a_twin_cannot_cross_platforms_or_override_the_windows_minimum() {
+        for (platform, ty) in [
+            ("linux/arm64", "c8id.xlarge"),
+            ("linux/amd64", "r9gd.8xlarge"),
+            ("linux/amd64", "g6.4xlarge"),
+            ("linux/arm64", "m9gd.12xlarge"),
+            (WIN, "m8id.xlarge"),
+            (WIN, "c8id.4xlarge"),
+            (WIN, "r9gd.8xlarge"),
+            ("windows/arm64", "c9gd.xlarge"),
+        ] {
+            assert!(!has_fast_scratch_on(platform, ty), "{platform} {ty}");
+            assert!(!is_mapped_on(platform, ty), "{platform} {ty}");
+            assert_eq!(holds(platform, ty), None, "{platform} {ty}");
+        }
     }
 
     /// The type each lease asks for, written out by hand: a column for no class, `c`, `m`, `r`, `l4` and
@@ -1326,9 +1564,9 @@ mod tests {
             assert!(gpu_sizes_on("linux/amd64", gpu).is_empty(), "{gpu}");
         }
         assert!(gpu_sizes_on("windows/amd64", "a10g").is_empty());
-        assert_eq!(types_on(WIN).len(), 16);
-        assert_eq!(types_on("linux/arm64").len(), 18);
-        assert_eq!(types_on("linux/amd64").len(), 18);
+        assert_eq!(types_on(WIN).len(), 26);
+        assert_eq!(types_on("linux/arm64").len(), 36);
+        assert_eq!(types_on("linux/amd64").len(), 36);
         for platform in ["windows/arm64", "Windows/amd64", ""] {
             assert!(sizes_on(platform).is_empty(), "{platform:?}");
             assert!(types_on(platform).is_empty(), "{platform:?}");
@@ -1592,9 +1830,18 @@ mod tests {
     #[test]
     fn the_latest_families_are_the_maps_c_m_and_r_families_and_never_t_class() {
         // D138, O2: derived from each platform's column, in its types' order.
-        assert_eq!(latest_families_on("linux/arm64"), ["c9g", "m9g", "r9g"]);
-        assert_eq!(latest_families_on("linux/amd64"), ["c8a", "m8a", "r8a"]);
-        assert_eq!(latest_families_on("windows/amd64"), ["c8a", "m8a", "r8a"]);
+        assert_eq!(
+            latest_families_on("linux/arm64"),
+            ["c9g", "m9g", "r9g", "c9gd", "m9gd", "r9gd"]
+        );
+        assert_eq!(
+            latest_families_on("linux/amd64"),
+            ["c8a", "m8a", "r8a", "c8id", "m8id", "r8id"]
+        );
+        assert_eq!(
+            latest_families_on("windows/amd64"),
+            ["c8a", "m8a", "r8a", "c8id", "m8id", "r8id"]
+        );
         assert!(latest_families_on("windows/arm64").is_empty());
         assert!(latest_families_on("").is_empty());
         // Every type a platform's column holds is in one of that platform's families, and in none
@@ -1610,11 +1857,19 @@ mod tests {
         assert!(!is_latest_family_on("linux/arm64", "m8a"));
         assert!(!is_latest_family_on("linux/amd64", "m9g"));
         assert!(!is_latest_family_on("windows/amd64", "c9g"));
-        // The spec table's families, per architecture, are exactly the derived ones.
+        // The ordinary spec table's families still come first. Every mapped non-GPU
+        // type, including its NVMe twin, has one of the allowed families.
         for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
             let derived = latest_families_on(platform);
+            for ty in types_on(platform) {
+                assert_eq!(
+                    is_latest_family_on(platform, family(ty)),
+                    !ty.starts_with('g'),
+                    "{platform} {ty}"
+                );
+            }
             assert_eq!(
-                derived,
+                derived[..3],
                 latest_families(platform)
                     .iter()
                     .map(|f| f.to_string())
@@ -2274,7 +2529,7 @@ mod tests {
     #[test]
     fn two_waiting_leases_with_no_gpu_set_the_smallest_type_that_meets_both() {
         let types = plain_types();
-        assert_eq!(types.len(), 10);
+        assert_eq!(types.len(), 20);
         let leases: Vec<_> = every_lease()
             .into_iter()
             .filter(|(size, gpu, class)| {
@@ -2576,11 +2831,13 @@ mod tests {
             gpu: Some("l4"),
             class: Some("m"),
             memory_gib: Some(128),
+            fast_scratch: true,
         };
         let r = Record {
             gpu: Some("l4".to_string()),
             class: Some("m".to_string()),
             memory_gib: Some(128),
+            fast_scratch: true,
             ..record("pending", "p", Some(NAME), "2xl")
         };
         assert_eq!(Asks::from(&r), want);
@@ -2595,6 +2852,7 @@ mod tests {
             class: Some("m"),
             memory_gib: Some(128),
             disks: &[],
+            fast_scratch: true,
         };
         assert_eq!(Asks::from(&req), want);
         let plain = record("pending", "p", Some(NAME), "m");
@@ -2752,6 +3010,7 @@ mod tests {
                 gpu,
                 class,
                 memory_gib,
+                fast_scratch: false,
             };
             read_as(platform, asks)
         };

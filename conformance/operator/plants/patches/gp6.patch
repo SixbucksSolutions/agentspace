@@ -1,12 +1,12 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -757,7 +757,7 @@
+@@ -947,7 +947,7 @@
      // The leases that set the type: those with no GPU, and those of the model.
      let counted = || waiting().filter(|r| r.gpu.is_none() || r.gpu.as_deref() == model);
      let largest = counted().filter_map(|r| size_place(&r.size)).max()?;
 -    let meets_all = |t: &str| counted().all(|r| meets_lease_on(platform, t, r.into()));
 +    let meets_all = |t: &str| counted().any(|r| meets_lease_on(platform, t, r.into()));
+     // A GPU always has its own disk. A non-GPU host gives it back when nobody asks.
+     let scratch = model.is_some() || counted().any(|r| r.fast_scratch);
      let at_the_largest = Asks {
-         gpu: model,
-         ..Asks::plain(SIZES[largest])

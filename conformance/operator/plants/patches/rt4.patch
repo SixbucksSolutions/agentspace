@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -535,7 +535,7 @@
+@@ -684,7 +684,7 @@
      let rows = memory_rows(platform).into_iter().flatten().flatten();
      each_once(
          rows.map(|(instance_type, _)| *instance_type)
@@ -10,12 +10,12 @@ diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-drive
      )
  }
  
-@@ -713,7 +713,7 @@
+@@ -901,7 +901,7 @@
      let gpus = GPUS
          .into_iter()
          .flat_map(|gpu| gpu_ladder_on(platform, gpu));
--    each_once(plain.chain(memory_ladder_on(platform)).chain(gpus))
-+    plain.chain(memory_ladder_on(platform)).chain(gpus).collect()
+-    let base = each_once(plain.chain(memory_ladder_on(platform)));
++    let base: Vec<_> = plain.chain(memory_ladder_on(platform)).collect();
+     let fast = base.iter().filter_map(|t| with_scratch(platform, t));
+     base.iter().copied().chain(gpus).chain(fast).collect()
  }
- 
- /// The instance type a resizing run gives `project`'s `linux/arm64` host: it is

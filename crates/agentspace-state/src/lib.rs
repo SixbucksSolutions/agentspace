@@ -124,6 +124,9 @@ pub struct Record {
     /// Stored, and printed in the lease document, right after `memory_gib`, and left out when there is
     /// none. All else is as for `memory_gib`.
     pub disks: Vec<Disk>,
+    /// Whether the lease asked for the machine's own disk (D257 F2). Only a request for it
+    /// adds `fast_scratch` to the record and document, after `disks` and before `for`.
+    pub fast_scratch: bool,
     /// The project the lease's host is for, from `create --for` (docs/state.md, What `for` adds; D248): a
     /// project name, which need not be in the project list. The member is `for`. Stored, and printed in
     /// the lease document, right before `label`. All else is as for `label`.
@@ -385,6 +388,11 @@ fn record_from(v: &Value) -> Option<Record> {
         class: optional("class")?,
         memory_gib,
         disks,
+        fast_scratch: match o.get("fast_scratch") {
+            None => false,
+            Some(Value::Bool(true)) => true,
+            Some(_) => return None,
+        },
         for_project: optional("for")?,
         label: optional("label")?,
         id: text(o, "id")?,
@@ -407,7 +415,7 @@ fn record_from(v: &Value) -> Option<Record> {
 /// The members of a record that a lease document shares, as stored, in lease-api.md's order
 /// (Fields): `sized_for` right after `size`, then `resident` on a resident lease alone (D138 R2),
 /// or `gpu` on a GPU lease alone (D206 G2), or `class` on a class lease alone (D206 G4c), and then
-/// `memory_gib` and `disks` (D217), `for` (D248) and `label` (D210 Y9), each on any lease that has it.
+/// `memory_gib` and `disks` (D217), `fast_scratch` (D257), `for` (D248) and `label` (D210 Y9), each on any lease that has it.
 /// `driver`, `plan` and `plan_source` are never among them (D1; pin P25).
 fn base_members(r: &Record) -> Map<String, Value> {
     let mut o = Map::new();
@@ -434,6 +442,9 @@ fn base_members(r: &Record) -> Map<String, Value> {
     }
     if !r.disks.is_empty() {
         o.insert("disks".into(), disks_value(&r.disks));
+    }
+    if r.fast_scratch {
+        o.insert("fast_scratch".into(), true.into());
     }
     if let Some(p) = &r.for_project {
         o.insert("for".into(), p.clone().into());
@@ -688,6 +699,9 @@ fn push_record(out: &mut String, r: &Record) {
             push_value(o, &disks_value(&r.disks))
         });
     }
+    if r.fast_scratch {
+        push_member(out, &mut first, "fast_scratch", |o| o.push_str("true"));
+    }
     // On a lease of any kind that was given one (state.md, What `for` adds, D248, and What a label adds,
     // D210 Y9).
     if let Some(p) = &r.for_project {
@@ -921,6 +935,7 @@ mod tests {
             class: None,
             memory_gib: None,
             disks: Vec::new(),
+            fast_scratch: false,
             for_project: None,
             label: None,
             touched_at: None,
@@ -938,6 +953,7 @@ mod tests {
             class: None,
             memory_gib: None,
             disks: Vec::new(),
+            fast_scratch: false,
             for_project: None,
             label: None,
             ..plain()
@@ -1169,6 +1185,7 @@ mod tests {
             class: None,
             memory_gib: None,
             disks: Vec::new(),
+            fast_scratch: false,
             for_project: None,
             label: None,
             ..too_large()
@@ -2130,11 +2147,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn fast_scratch_adds_only_true_to_each_record_and_document() {
+        for mut r in each_kind() {
+            let before = text_of(&one(r.clone()));
+            let doc = lease_document(&r, at(CREATED)).to_string();
+            assert!(!before.contains("fast_scratch") && !doc.contains("fast_scratch"));
+            r.fast_scratch = true;
+            let file = one(r.clone());
+            let stored = text_of(&file);
+            let member = r#""fast_scratch":true,"#;
+            assert!(stored.contains(member));
+            assert!(stored.replace(member, "") == before);
+            assert!(parse(stored.as_bytes()).unwrap() == file);
+            let lease = lease_document(&r, at(CREATED));
+            assert!(validate_output(OutputKind::Lease, &lease));
+            assert!(lease.to_string().replace(member, "") == doc);
+            let list = list_document(&file, None, &[], at(CREATED));
+            assert!(validate_output(OutputKind::LeaseList, &list));
+            assert_eq!(list["leases"][0]["fast_scratch"], true);
+            for bad in [json!(false), json!(null), json!(1), json!("true")] {
+                let broken = stored.replace(member, &format!(r#""fast_scratch":{bad},"#));
+                assert!(parse(broken.as_bytes()).is_err());
+                let mut bad_doc = lease.clone();
+                bad_doc["fast_scratch"] = bad;
+                assert!(!validate_output(OutputKind::Lease, &bad_doc));
+            }
+        }
+    }
+
     /// A stored name is held to its form alone, never to what its words say: a word that `create` takes
     /// to say nothing, one added later among them, MUST NOT make a file that holds it unreadable.
     #[test]
     fn a_stored_disk_name_that_says_nothing_is_read_and_written_back() {
-        for name in ["data-disk", "disk-2", "a-b", "9876-5432"] {
+        for name in ["data-disk", "disk-2", "a-b", "9876-5432", "fast-scratch"] {
             let before = one(Record {
                 disks: vec![disk(name, 64, None, None)],
                 ..ready(plain())

@@ -1,0 +1,48 @@
+diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
+--- a/crates/agentspace-driver-ec2/src/sizes.rs
++++ b/crates/agentspace-driver-ec2/src/sizes.rs
+@@ -359,7 +359,7 @@
+         "linux/amd64" | "windows/amd64" => &[
+             twin!("c8a", "c8id"),
+             twin!("m8a", "m8id"),
+-            twin!("r8a", "r8id"),
++            twin!("r8a", "m8id"),
+         ],
+         _ => &[],
+     }
+diff --git a/crates/agentspace-driver-ec2/src/reasons.rs b/crates/agentspace-driver-ec2/src/reasons.rs
+--- a/crates/agentspace-driver-ec2/src/reasons.rs
++++ b/crates/agentspace-driver-ec2/src/reasons.rs
+@@ -133,7 +133,7 @@
+         return None;
+     }
+     Some(Reason {
+-        code: "unsupported_fast_scratch",
++        code: "unsupported_size",
+         message: format!(
+             "Platform '{}' has no fast scratch disk. Ask for --fast-scratch on {}.",
+             quote(platform),
+diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
+--- a/crates/agentspace-driver-ec2/src/host.rs
++++ b/crates/agentspace-driver-ec2/src/host.rs
+@@ -348,7 +348,7 @@
+         now(),
+     );
+     Ok(match answer {
+-        OnReady::Ready if req.fast_scratch || !req.disks.is_empty() => OnReady::Pending,
++        OnReady::Ready if !req.disks.is_empty() => OnReady::Pending,
+         answer => answer,
+     })
+ }
+diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
+--- a/crates/agentspace-driver-ec2/src/pending.rs
++++ b/crates/agentspace-driver-ec2/src/pending.rs
+@@ -453,7 +453,7 @@
+             r.fast_scratch && r.gpu.is_none() && lease_type_on(platform, r.into()).is_some()
+         };
+         return refuse_each(ctx, key, &asks, &|r| {
+-            no_capacity_scratch_zone(&r.project, &r.size, host_zone)
++            no_capacity_scratch_zone(&r.project, &r.size, None)
+         });
+     }
+     let (Some(gpu), Some(asked)) = (

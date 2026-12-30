@@ -8,7 +8,8 @@ exit code, and gives the `--help` text at every level word for word. The JSON sc
 [`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/`,
 `schemas/v1/` and `schemas/v2/`, which are contract v0's, v1's and v2's ([Schemas](#schemas)).
 Where this page and a schema disagree, both are wrong and MUST be fixed together. What agentspace's
-v1.20 release changes within contract v3 is in
+v1.22 release changes within contract v3 is in
+[Changes in v1.22, within v3](#changes-in-v122-within-v3), what its v1.20 release changed in
 [Changes in v1.20, within v3](#changes-in-v120-within-v3), what its v1.17 release changed in
 [Changes in v1.17, within v3](#changes-in-v117-within-v3), what its v1.16 release changed in
 [Changes in v1.16, within v3](#changes-in-v116-within-v3), what its v1.15 release changed in
@@ -34,9 +35,9 @@ and a reason or message that would need such a name MUST be written without it. 
 exception:**
 - **From v1.12, the `sign_in_expired` message** ([Messages](#messages)), which names AWS and its sign-in
   command, since only a person can sign in and needs the command (D187 F5).
-- **From v1.15, the `no_capacity` message of a lease whose host is in a zone that does not offer the GPU
-  asked for** ([Fields](#fields)), which names that zone, since the caller cannot tell otherwise why the
-  project's host cannot get the GPU (D206 G6).
+- **From v1.15, the `no_capacity` message for a host whose zone lacks the GPU requested names the zone**
+  (D206 G6). From v1.22 that also holds for [fast scratch](#fast-scratch) when the zone lacks the machine
+  the lease requested (D257 F4, #0710).
 
 **What it does not hold (D34).** Each of these facts has its own reference, and this page cites it
 rather than restating it:
@@ -65,6 +66,7 @@ of the change.
 
 ## Contents
 
+- [Changes in v1.22, within v3](#changes-in-v122-within-v3)
 - [Changes in v1.20, within v3](#changes-in-v120-within-v3)
 - [Changes in v1.17, within v3](#changes-in-v117-within-v3)
 - [Changes in v1.16, within v3](#changes-in-v116-within-v3)
@@ -90,7 +92,7 @@ of the change.
 - [Values](#values): [lease ID](#lease-id), [project](#project), [platform](#platform),
   [profile](#profile), [plan](#plan) and [the plan block](#the-plan-block), [board](#board),
   [epic](#epic), [turn](#turn), [size](#size), [GPU](#gpu), [class](#class),
-  [memory](#memory), [disk](#disk), [for](#for), [label](#label), [TTL](#ttl),
+  [memory](#memory), [disk](#disk), [fast scratch](#fast-scratch), [for](#for), [label](#label), [TTL](#ttl),
   [state filter](#state-filter), [repository](#repository)
 - [Profiles](#profiles): [agent-linux](#agent-linux), [agent-windows](#agent-windows)
 - [Commands](#commands): [`agentspace`](#agentspace), [`agentspace lease`](#agentspace-lease),
@@ -104,6 +106,22 @@ of the change.
 - [Versioning](#versioning)
 - [Hardening carried in](#hardening-carried-in)
 - [Open questions](#open-questions)
+
+## Changes in v1.22, within v3
+
+**A project MAY ask for a fast scratch disk** (#0710, D257 F2 to F6). The disk is for files the project can make
+again. A stop erases them, including a stop after an hour without proof of life.
+
+| Change | Where |
+|---|---|
+| The switch `create --fast-scratch` and the request member `fast_scratch` | [Fast scratch](#fast-scratch), [`create`](#agentspace-lease-create) |
+| The first line on stderr names the place and says when it is empty. A warning when there is no room can suggest leaving the switch out. | [Output](#output), [Why a lease stays pending](#why-a-lease-stays-pending) |
+| The lease and list documents carry `"fast_scratch": true` when asked, and can give the reason `unsupported_fast_scratch`. | [Fields](#fields) |
+| The error field `fast-scratch` names the switch. The disk name `fast-scratch` is reserved, in any case. | [Exit codes and errors](#exit-codes-and-errors), [Disk](#disk) |
+
+**No build older than v1.22 MAY be installed while a lease record holds `fast_scratch`** (D257).
+A caller that omits the switch and reads no leases made with it gets the same documents as before, except when
+it gives the reserved name to `--disk`.
 
 ## Changes in v1.20, within v3
 
@@ -651,6 +669,9 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
   - **From agentspace's v1.20 release (#0685; D249 W5), a `create` MUST write one line to stderr first, which says how
     it read the request**, whether it then succeeds or fails:
     `That request is parsed as CPU: 8, mem: 32 GiB, OS: windows, arch: amd64, GPU: none.`
+    - **From v1.22, `--fast-scratch` adds a sentence on that line**, before any question (D257 F2).
+      It reads `Fast scratch at /data/fast-scratch is empty at every start of the host.` or, on a Windows platform,
+      `Fast scratch at S: is empty at every start of the host.`
     - **CPU and mem are the vCPUs and the memory of the smallest compute that meets the request.** When none does, they are
       what it asks for at the least, by the Linux figures for a size that its platform does not take. For a size that is
       none of the seven both are `unknown`. GPU is `none` or the model.
@@ -780,6 +801,10 @@ agentspace lease <get or create>: warning: The lease's host is not ready: <why>
 | From v1.16, an earlier try failed for a disk the lease asked for, and a new one has begun since | `an earlier try at setting it up could not give it disk '<disk>', and a new try has begun since. The lease stays pending.` | No |
 | An earlier try failed at one of its steps, or found one of the three things, and a new one has begun since | `an earlier try at setting it up <failed at its <step> step, or found>, and a new try has begun since. The lease stays pending.` | No |
 
+From v1.22, when the last try found no room and no later try has begun, a lease with `fast_scratch` and no `gpu`
+gets one more sentence after `Another size or GPU may have room.` It reads
+`The same lease without --fast-scratch may have room.` With a GPU the machine is the same either way (D257 F3).
+
 `<found>` is one of three: `found that its project is not on agentspace's project list`, `found that its project
 is not approved for the lease's platform` or `could not read agentspace's host records or project list`, each on
 one line.
@@ -805,6 +830,8 @@ capacity](operator.md#no-capacity)). `<code>` is AWS's own code for why the mach
   touch the lease at least once an hour, or it is released and nobody tries for it any more.
 - **Another size or GPU is another machine type**, which AWS can have free. Agentspace never takes one by itself
   (D252 A3): the caller releases the lease and asks for it.
+
+From v1.22 a lease made with `--fast-scratch` also asks for the disk named `fast-scratch` on either system (D257 F6).
 
 `<disk>` is the disk's name, or its letter on Windows (#0609; [operator.md, A lease's
 disks](operator.md#a-leases-disks)). **A lease is told of the disks it asked for alone, and only of a try that ended after
@@ -917,7 +944,7 @@ covers form only:
   and never takes a value. So `agentspace --project x lease create` reads `x` as the command, and
   is a usage error for the unknown command `x`.
 - **An argument that starts with `-` is an option.** It is a flag of the subcommand when it is `--`
-  followed by the flag's name in ASCII letters, in any case, and optionally `=` and a value:
+  followed by the flag's name in ASCII letters and hyphens, in any case, and optionally `=` and a value:
   `--ttl`, `--TTL=8h`. Anything else that starts with `-` is an unknown option, among them `-ttl`,
   `-p`, a bare `-`, a bare `--` (which does not end the options) and `--help=yes`. From v1.20 `create` has three short
   forms, `-y`, `-f` and `-q`, below.
@@ -946,7 +973,7 @@ covers form only:
   feed included. The prototype treats `--project=<a value with a line feed>` as an unknown option
   instead, which is a defect, not behavior to copy (#0083).
 
-**A switch, from v1.2: `create --resident`** (D138 R1; architect, 2026-12-05, for v1.2-T04, pin P1). It is `create`'s one flag
+**A switch, from v1.2: `create --resident`** (D138 R1; architect, 2026-12-05, for v1.2-T04, pin P1). It is `create`'s first flag
 that takes no value, matched as any flag is, `--` and its name in any case:
 - **The argument after it is never its value.** It is read as it would be on its own: `--resident
   yes` makes `yes` an unexpected positional argument, and `--resident -5m` makes `-5m` an unknown
@@ -966,6 +993,10 @@ as `--resident` is, with `wait` in place of `resident`:
 - **On `renew`, `release`, `touch` and `list` it is an unknown option**, with no `field`.
 - **It pairs with no other flag**: no other flag on the line makes it a usage error, or is made one
   by it.
+
+**From v1.22, `--fast-scratch` is a switch on `create` alone** (D257 F2). It follows the same rules as
+`create --wait`, with `fast-scratch` as its `field`. Any other subcommand MUST refuse it as an unknown option.
+
 
 **Three switches, from v1.20: `--yes`, `--force` and `--quiet`, on `create` alone** (#0685; D249 W5, W9). Each has a short
 form, `-y`, `-f` and `-q`, which is the same switch, in any case. What each does is [Output](#output)'s.
@@ -1036,6 +1067,7 @@ form, `-y`, `-f` and `-q`, which is the same switch, in any case. What each does
   where it stands; a fifth with no value or an empty value is reported as that instead. **`--disk` is in no pair**: it
   goes with every other flag of `create`, `--class` among them. The same disk given twice is no `usage` error but an
   `invalid_value`, since only the values say so ([Disk](#disk)).
+- **From v1.22, `--fast-scratch` with a value** (`--fast-scratch=<x>`) to `create`, with `field` `fast-scratch`.
 - **An unexpected positional argument:** a second ID, or any positional argument to `create` or
   `list`.
 - **`agentspace` with no command, and `agentspace lease` or `agentspace project` with no
@@ -1069,6 +1101,7 @@ form, `-y`, `-f` and `-q`, which is the same switch, in any case. What each does
    stands, as the list below says. From v1.2, `--resident` with a value is one of them too, and
    from v1.05, `--wait` with a value. From v1.15 the pairs of `--gpu` and of
    `--class` are among them, and from v1.16 `--class` with `--memory` and a fifth `--disk`.
+   From v1.22 that also covers `--fast-scratch` with a value.
 4. **Otherwise, a missing command, subcommand, lease ID, `--project` or project name is reported, and then, for
    `create` from v2, a missing partner of `--board`, `--epic` or `--turn`**, in the order of the
    list below.
@@ -1477,6 +1510,7 @@ and `list` prints an array of them.** Its schema is
 | `disks[].gib` | Integer, 32 to 512, or to 16384 on a Windows platform | Inside each disk | The disk's size asked for, in GiB. |
 | `disks[].iops` | Integer, 3000 to 80000 | Inside a disk of a lease made before v1.17 that was given `iops=` | The IOPS asked for then. No program acts on it (D230 X3, X4). |
 | `disks[].mbps` | Integer, 125 to 2000 | Inside a disk of a lease made before v1.17 that was given `mbps=` | The MiB/s asked for then. No program acts on it (D230 X3, X4). |
+| `fast_scratch` | Boolean, always `true` | Every lease created with `--fast-scratch`, in every state, from v1.22 | The lease asked for [fast scratch](#fast-scratch). The member MUST be absent otherwise. |
 | `for` | String, [for](#for) | Every lease created with `--for`, in every state, from v1.20 | The project the lease's host is for, a project name in lowercase (D248). A lease created without one has no `for` member. |
 | `label` | String, [label](#label) | Every lease created with `--label`, in every state, from v1.15 | What the lease's host is for, normalized: a ticket as `#` and 4 to 6 digits, from v1.20 with `-` and a word behind it when it was given one (D248), or a keyword as it was typed (D210 Y9). A lease created without one has no `label` member. |
 | `ttl_seconds` | Integer, 60 to 86400 | Always | The TTL of the current certificate, or of the one asked for if none was issued. |
@@ -1486,7 +1520,7 @@ and `list` prints an array of them.** Its schema is
 | `ssh` | Object | `ready` only | How to connect; see below. |
 | `ssh.host_alias` | String | Inside `ssh` | The name to give `ssh`: `ssh <host_alias>`. |
 | `ssh.user` | String, user name | Inside `ssh` | The user the alias logs in as: 1 to 64 letters, digits, `.`, `_` and `-`, not starting with `.` or `-`. |
-| `reasons` | Array of objects, 1 to 6 | `unsatisfiable` only | Why the request cannot be met; see below. |
+| `reasons` | Array of objects, 1 to 7 | `unsatisfiable` only | Why the request cannot be met; see below. |
 | `reasons[].code` | String | Inside each reason | One of the reason codes below. |
 | `reasons[].message` | String | Inside each reason | One sentence for a person, naming the value that cannot be met. |
 
@@ -1621,8 +1655,9 @@ larger. One that is `plan_too_large` has `--memory`'s alone, or none.
 | `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)), and from v1.15, `s` and `m` there too (from v1.15 until v1.20, `l` as well; D206 G4b, D249 W1), and for a lease that asks for a GPU every size but `xl`, `2xl` and `4xl` on any platform (D206 G3, G4b; [GPU](#gpu)), and for a lease that asks for class `c` every size but `2xl` and `4xl` on any platform (D206 G4c; [Class](#class)), and for class `r` every size but `l`, `xl`, `2xl` and `4xl` (D206 G4f). |
 | `unsupported_memory` | From v1.16: no backend can provide the [memory](#memory) asked for with the vCPUs of the size asked for, or with the GPU (D217 M3). Beside `unsupported_size` it is listed only when no size has the memory. |
 | `unsupported_disk` | From v1.16: no backend can provide a [disk](#disk) asked for: the project's host would have more than the four disks it can have (#0609; D219 N3). **The lease is `pending` first**, since only the setup of its host finds how many the host has, so a caller MUST read the lease again to see it. One reason names every disk that is not there yet. |
+| `unsupported_fast_scratch` | From v1.22 the platform is supported but has no type that offers [fast scratch](#fast-scratch) (D258 P6). An unsupported platform receives `unsupported_platform` instead. |
 | `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl`, the largest size a plan takes, holds at agentspace's footprint ([Plan](#plan); D131, D193). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
-| `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68), or, from v1.15, with less memory than the class asked for (D206 G4c, G4f), or, from v1.16, than the memory asked for (D217 M2), or, from v1.11, its project had no host there and no zone of the region a new one can go in offers the size (D183 Z2), or, from v1.15, the GPU asked for cannot be had: that host is in use and lacks the GPU or cannot set it up, no zone of the region offers it, or the host's own zone does not (D206 G5, G6, N3). |
+| `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68), or, from v1.15, with less memory than the class asked for (D206 G4c, G4f), or, from v1.16, than the memory asked for (D217 M2), or, from v1.11, its project had no host there and no zone of the region a new one can go in offers the size (D183 Z2), or, from v1.15, the GPU asked for cannot be had: that host is in use and lacks the GPU or cannot set it up, no zone of the region offers it, or the host's own zone does not (D206 G5, G6, N3). From v1.22 the host in use can lack fast scratch, or the zone or region can lack a type that offers it. |
 
 **Every reason that applies MUST be listed, each code once,** in the order of the table, so a
 request with an unsupported platform and an unsupported size gets two reasons, **with one
@@ -1693,6 +1728,9 @@ these cases:
   The last two are answered to `pending` leases, to every one that asks for that model, whatever its own
   size. **A lease that asks for no GPU is never `no_capacity` for want of one**: one that waits beside them
   stays `pending`.
+- **From v1.22, for a lease that asks for fast scratch** when another ready lease holds the host on a machine without
+  the disk, or the host's zone lacks the machine requested, or no zone in the current region offers it for a new host
+  (D257 F4, #0710).
 - **From v0.12, "its host" in every case above is the project's host on the lease's platform,
   and "the project's leases" are those on that platform** (D91; architect, 2026-11-26, for
   v0.12-T01, pin P23). A `ready` lease on another platform's host never makes a lease
@@ -1778,6 +1816,9 @@ quote the same normalized platform.
   - `Disk '<name>' cannot be added: a host can have four disks, and the project's host already has <a>, <b>, <c> and <d>. Ask for one of those by its name.`,
     where `<name>` is the disk that the host does not have yet, and `<a>` to `<d>` are those it has. For several it
     begins `Disks '<name>' and '<name>' cannot be added:`, each name in the order of `disks`, and goes on the same.
+- **From v1.22, for a supported platform without fast scratch**, the message for `unsupported_fast_scratch` is
+  `Platform '<platform>' has no fast scratch disk. Ask for --fast-scratch on <platforms>.`
+  Here `<platforms>` lists the platforms that offer it, separated by a comma and a space (D258 P6).
 - `Plan's busiest turn '<turn>' has <n> agents at once; the largest size a plan takes, xl, holds <m>.`
   (D75; from v0.10, #0050; from v1.13, #0518, in place of `...; the largest size, xl, holds <m>.`,
   since `2xl` is larger and no plan takes it, D193), where `<turn>` is `sized_for.turn`, written as the plan writes it,
@@ -1813,7 +1854,7 @@ quote the same normalized platform.
   for a [class](#class), when the host has at least the vCPUs of the size asked for and less memory than the class
   asks, as one with 32 vCPUs and 64 GiB has for a lease of class `m` at `2xl`. `<class>` is the normalized class. A host
   with fewer vCPUs than the size gives the message above instead, and so does every refusal of a lease that asks
-  for no class, no GPU and no memory. agentspace's driver MUST emit it byte for byte.
+  for no class, no GPU, no memory and no fast scratch. agentspace's driver MUST emit it byte for byte.
 - `No capacity can be found for project '<project>' at size '<size>' with <n> GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory.`
   (D217 M2; from v1.16, #0608), by the same rule, for a lease that asks for [memory](#memory), `<n>` being its `memory_gib`.
 - `No capacity for project '<project>' at size '<size>': no zone of agentspace's current region offers it.`
@@ -1832,6 +1873,11 @@ quote the same normalized platform.
   - `No capacity can be found for project '<project>' at size '<size>' with GPU '<gpu>': its host is serving other leases without that GPU. Release them first.`
   - `No capacity for project '<project>' at size '<size>' with GPU '<gpu>': no zone of agentspace's current region offers that GPU at size '<asked>', the largest the waiting leases ask.`
   - `No capacity for project '<project>' at size '<size>' with GPU '<gpu>': its host is in zone '<zone>', which does not offer that GPU at size '<asked>', the largest the waiting leases ask.`
+- **From v1.22, the three `no_capacity` messages for fast scratch** (#0710) use the lease's project and size and,
+  for a host that already exists, its zone.
+  - `No capacity for project '<project>' at size '<size>' with fast scratch. Its host is serving other leases without a fast scratch disk. Release them first.`
+  - `No capacity for project '<project>' at size '<size>' with fast scratch. Its host is in zone '<zone>', which does not offer the requested machine with fast scratch.`
+  - `No capacity for project '<project>' at size '<size>' with fast scratch. No zone of agentspace's current region offers the requested machine with fast scratch.`
 
 **Which backend placed a lease MUST NOT appear in any output** (D1), although agentspace keeps it
 to renew and release the lease.
@@ -2925,7 +2971,7 @@ to ask for** (#0625; D230 X2, X3).
   until a person has it removed (`agentspace-operator disk -Remove`), so a later lease that names it finds its files.
   A lease that leaves it out changes nothing of it, and it is on the host all the same.
 - **Two leases that name one disk share it**, at the larger GiB that they ask for.
-- **A host has at most four disks.** A lease that would add a fifth becomes `unsatisfiable`, with `unsupported_disk`
+- **A host has at most four data disks.** [Fast scratch](#fast-scratch) does not count toward the four. A lease that would add a fifth becomes `unsatisfiable`, with `unsupported_disk`
   ([Fields](#fields)), and nothing is made for it. A plan that no size holds is `plan_too_large` alone.
 - **AWS allows four changes of a disk in 24 hours, each once the one before is completed** (D217 K6). A lease that needs a
   change AWS will not make yet stays `pending`, and says so ([Why a lease stays pending](#why-a-lease-stays-pending)).
@@ -2943,6 +2989,8 @@ to ask for** (#0625; D230 X2, X3).
   `drives`, `ebs`, `extra`, `mount`, `new`, `storage`, `vol`, `volume`, `volumes`, `ssd`, a word of digits alone and a
   single letter. So `data-disk`, `disk-2`, `9876-data` and `a-b` are refused, and `disk-images` and `9876-scratch` are
   taken. A letter is refused on a platform that takes names, and a name on one that takes letters.
+- **From v1.22 the name `fast-scratch` is reserved**, in any case, on every platform. A caller MUST use
+  `--fast-scratch` to request the host's own disk (D257 F2).
 - **The smallest disk is 32 GiB**, which is agentspace's own limit (D234 P6).
 - **There is no speed to give** (D230 X3; D234 P3). Of what comes after the first `:`, any part after the first, set off
   by `,`, whose key is `iops` or `mbps` in any case, trimmed, asks for a speed, whatever its value: the key is the text
@@ -2957,6 +3005,20 @@ to ask for** (#0625; D230 X2, X3).
   `invalid_value` for `disk`, once every disk has passed its own checks.
 - **Default:** none, and the lease then has no `disks`.
 - **`--disk` goes with every other flag of `create`**, and changes nothing else that they give the lease.
+
+### Fast scratch
+
+**From v1.22, `create --fast-scratch` asks for a machine with its own fast disk** (D257 F2 to F6).
+The switch takes no value. It MAY accompany any other flag of `create`, including `--disk`, `--plan`, `--resident`
+and `--gpu`. The machine determines the disk's size. The switch leaves the requested vCPUs and memory unchanged.
+
+- **A lease that asks MUST NOT be `ready` until the host confirms the disk is available** at `/data/fast-scratch` on Linux
+  or `S:` on Windows. It starts `pending` when the request can be met, even on a host in use. A caller SHOULD give
+  `--wait`. A host with the disk can also serve leases that did not ask for it.
+- **A stop erases the disk.** This includes an idle stop and a stop to resize the machine. A restart without a stop
+  keeps the files. A project MUST keep its repository elsewhere and SHOULD use the disk only for files it can recreate.
+- **The lease keeps `"fast_scratch": true` in every state**, including `unsatisfiable`. Without the switch the member
+  is absent. Only data disks requested with `--disk` appear in `disks`.
 
 ### For
 
@@ -3309,7 +3371,7 @@ MUST be printed exactly as above**, and no other help changed for this story.
 agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                         [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                         [--gpu <model> | --class <class>] [--turn <name>]
-                        [--memory <GiB>] [--disk <name>:<GiB>]...
+                        [--memory <GiB>] [--disk <name>:<GiB>]... [--fast-scratch]
                         [--for <project>] [--label <text>]
                         [--ttl <duration>] [--resident] [--wait]
                         [--yes | --force] [--quiet]
@@ -3353,6 +3415,7 @@ names or else the busiest, no size holds is never given the largest size a plan 
 | `--class <class>` | [Class](#class) | None, met by the size's own minimum | `c`, `m` or `r`, met on `windows/amd64`, `c` at `2xl` and `4xl` and `m` and `r` at `l`, `xl`, `2xl` and `4xl`. Not with `--gpu`, `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0574; D206 G4c), `r` from #0594 (D206 G4f). |
 | `--memory <GiB>` | [Memory](#memory) | None, met by the size's own memory, or with a plan what the plan asks | From 1 to 65536 GiB. Not with `--class`. From v1.16 (#0606, #0608; D217 M2, M5). At most 16 GiB at `xs` and `s`, then 32, 64, 128, 256 and 512, or a GPU's own; more is `unsatisfiable`. |
 | `--disk <name>:<GiB>` | [Disk](#disk) | None | A disk for the lease, by a name, or on Windows by a letter, as in `agentspace-git-repo:128` or `D:128`. MAY be given up to four times, once for each disk. With any other flag. From v1.16 (#0606, #0609; D217 K1, D219 N1); a size alone from v1.17 (#0625; D230 X3). |
+| `--fast-scratch` | A switch with no value | None | Ask for [fast scratch](#fast-scratch) on the host. The disk is empty at every start of the host (D257 F2). |
 | `--for <project>` | [For](#for) | None, and the host is the lease's own project's | The project the lease's host is for, as in `agentspace` for a throwaway host of its. With any other flag. From v1.20 (#0664; D248). |
 | `--label <text>` | [Label](#label) | None | What the lease's host is for: a ticket, as in `0553`, from v1.20 also with a word behind it, as in `0553-tests` (#0664; D248), or a keyword, as in `security_test`. With any other flag. From v1.15 (#0586; D210 Y9). |
 | `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives, or `24h` with `--resident` ([TTL](#ttl)) | From 1 minute to 24 hours. |
@@ -3372,7 +3435,7 @@ has passed its own checks ([Exit codes and errors](#exit-codes-and-errors)). `--
 given with `--plan`, `--board` or `--epic`, nor `--plan` with either of the other two
 ([Command lines](#command-lines)). `--resident` has no value to check; whether it goes with the
 line's other flags is a `usage` question, settled before any value is checked. `--wait` has no value
-to check either, and goes with every other flag, as `--yes`, `--force` and `--quiet` do.
+to check either, and goes with every other flag, as `--yes`, `--force`, `--quiet` and `--fast-scratch` do.
 
 **From v1.15 a `create` whose lease is `ready` also names the lease's host in the EC2 console** (#0585; D210 Y4),
 for a person who looks there: [operator.md, The host's name in the EC2
@@ -3566,7 +3629,7 @@ whose lease's turn has more than 32 agents at once, agentspace's limit for one t
 **Request document** (never read by the v3 CLI; see [Schemas](#schemas)):
 [`lease-create.input.schema.json`](../schemas/lease-create.input.schema.json), with members
 `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, from
-v1.2, `resident`, from v1.15, `gpu`, `class` and `label`, from v1.16, `memory_gib` and `disks`, and, from v1.20, `for`.
+v1.2, `resident`, from v1.15, `gpu`, `class` and `label`, from v1.16, `memory_gib` and `disks`, from v1.20, `for`, and from v1.22, `fast_scratch`.
 - **A `platform` that is `null` or absent means `linux/arm64`, and a `profile` that is `null` or
   absent means the platform's default profile** ([Platform](#platform), [Profile](#profile)): from
   agentspace's v0.12 release, `agent-windows` for `windows/amd64` and `agent-linux` for every other
@@ -3597,6 +3660,8 @@ v1.2, `resident`, from v1.15, `gpu`, `class` and `label`, from v1.16, `memory_gi
   `null` too (D230 X10). `name` is a name or a letter in [Disk](#disk)'s accepted forms, as the `platform` decides, with
   surrounding whitespace allowed, and `gib` is a JSON number. A name given twice is checked once the request is read, not
   by the schema, which refuses only a Windows letter given twice.
+- **From v1.22, `fast_scratch` is a Boolean or `null`.** Only `true` asks for [fast scratch](#fast-scratch).
+  A caller MAY omit it or give `false` or `null` to ask for none.
 - **`label`, from v1.15, is a string, a ticket or a keyword in [Label](#label)'s accepted forms, surrounding whitespace
   allowed, or `null` or absent for none** (D210 Y9). A JSON number is refused. It goes beside any other member.
 - **`for`, from v1.20, is a string, a project name in [Project](#project)'s accepted forms, surrounding whitespace
@@ -3634,6 +3699,7 @@ v1.2, `resident`, from v1.15, `gpu`, `class` and `label`, from v1.16, `memory_gi
 | `usage` | `gpu` | From v1.15: `--gpu` with `--plan`, `--board` or `--epic`, in either order (D206 G1). |
 | `usage` | `class` | From v1.15: `--class` with `--gpu`, `--plan`, `--board` or `--epic`, or from v1.16 with `--memory`, in either order (D206 G4c; D217 M5). |
 | `usage` | `disk` | From v1.16: a fifth `--disk` (D217 K1). `--disk` given twice is no error. |
+| `usage` | `fast-scratch` | From v1.22, `--fast-scratch` given twice or given a value (D257 F2). |
 | `usage` | `platform` or `size` | From v1.20: no `--platform`, or no size, with no yes, where nobody can be asked or the answer was no ([Output](#output); D249 W6). `platform` when both were left out. |
 | `usage` | None | An unknown option, any positional argument, or from v1.20 `--yes`, `--force` or `--quiet` with a value or given twice. |
 | `invalid_value` | `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `gpu`, `class`, `memory`, `disk`, `for`, `label` or `ttl` | The first bad value, in the order [Exit codes and errors](#exit-codes-and-errors) gives for `create`. For `plan`, a file that cannot be read, or that does not hold a plan as [Plan](#plan) defines it. For `board` and `epic`, a value outside its form, or a board or epic the board read refuses ([Board](#board), [Epic](#epic), [The board read](#the-board-read)). For `turn`, a value outside its form, or one that names no turn of the plan ([Turn](#turn)). For `disk`, a value outside its form or limits, or a disk given twice ([Disk](#disk)). |
@@ -3652,7 +3718,7 @@ A plan whose lease's turn no size holds is not an error: its lease is `unsatisfi
 Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                [--gpu <model> | --class <class>] [--turn <name>]
-                               [--memory <GiB>] [--disk <name>:<GiB>]...
+                               [--memory <GiB>] [--disk <name>:<GiB>]... [--fast-scratch]
                                [--for <project>] [--label <text>]
                                [--ttl <duration>] [--resident] [--wait]
                                [--yes | --force] [--quiet]
@@ -3699,6 +3765,9 @@ Options:
                         ready only once each disk is on its host, at /data/<name> on
                         Linux. A disk stays when the lease ends, for the next one that
                         names it.
+  --fast-scratch        A fast scratch disk at /data/fast-scratch on Linux or S: on
+                        Windows. It is empty at every start of the host. Keep only
+                        files you can make again there. Its size depends on the host.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                         subagents. Picks the smallest size that holds its busiest turn,
                         and at least m from 3 agents, or l on windows/amd64. Not with
@@ -3855,6 +3924,9 @@ Every other byte of this help is as in v1.17 but for what #0685 changes, still w
 - The `--yes`, `--force` and `--quiet` rows, which are new and stand after the `--wait` row.
 - The closing paragraph's third and sixth lines, for the sizes of `windows/amd64`.
 
+From v1.22 (#0710), the usage line that begins `[--memory <GiB>]` includes `[--fast-scratch]`, and the new
+`--fast-scratch` row follows `--disk`.
+
 ### agentspace lease get
 
 ```
@@ -3986,7 +4058,7 @@ agentspace lease renew <id> [--ttl <duration>]
   `create` was given: `renew` never reads the plan, the board or a budget again ([TTL](#ttl);
   architect, 2026-11-25, for v0.11-T01, pin P20).
 - **The key, the alias, the user, the ID and `created_at` do not change**, so clients that saved
-  the alias need nothing new. **Nor do `gpu`, `class` and `label`, from v1.15** (D206 G2, G4c; D210 Y9), **nor `memory_gib` and `disks`, from v1.16** (D217), **nor `for`, from v1.20** (D248). **Nor does `resident`, from v1.2:** a resident lease stays one, and
+  the alias need nothing new. **Nor do `gpu`, `class` and `label`, from v1.15** (D206 G2, G4c; D210 Y9), **nor `memory_gib` and `disks`, from v1.16** (D217), **nor `for`, from v1.20** (D248), **nor `fast_scratch`, from v1.22** (D257). **Nor does `resident`, from v1.2:** a resident lease stays one, and
   its TTL's default is its own `ttl_seconds`, as for any lease, never the 24 hours of its
   `create` (architect, 2026-12-05, for v1.2-T04, pin P7).
 - **A retry is safe:** each call sets a new expiry from its own time, and from v1.05 records its
@@ -4228,7 +4300,7 @@ agentspace lease release <id>
 **From v1.2, a resident lease's `resident` is kept in every row above**, in the record and the
 document `release` prints (architect, 2026-12-05, for v1.2-T04, pin P7), **and so, from v1.15, is a GPU
 lease's `gpu`** (D206 G2), **a class lease's `class`** (D206 G4c) **and any lease's `label`** (D210 Y9), **from v1.16 its `memory_gib` and
-`disks`** (D217), **and from v1.20 its `for`** (D248).
+`disks`** (D217), **from v1.20 its `for`** (D248), **and from v1.22 its `fast_scratch`** (D257).
 
 **From v1.05 a release that gives back a project's last live lease on a platform also asks its
 host's stop** (D153 F3, D158 U1 to U3 and U6): after the release succeeded, when no `pending` or
@@ -4437,6 +4509,7 @@ lease's document holds `gpu` the same way, with no filter either (D206 G2), a cl
 (D206 G4c), and a lease with a [label](#label) `label` (D210 Y9), and from v1.16 a lease that asked for
 [memory](#memory) `memory_gib` and one that asked for a [disk](#disk) `disks` (D217), and from v1.20 a lease that says
 whom its host is [for](#for) `for` (D248).
+From v1.22 each lease made with `--fast-scratch` has `fast_scratch` (D257).
 
 **Exit codes:** 0, 1 and 2.
 
@@ -4623,7 +4696,7 @@ Options:
 | 0 | None | The command did what was asked, or printed help. Stdout holds its document or help. |
 | 1 | `internal` | Anything that is not the caller's fault, such as a credential that could not be issued, lease records that could not be read, or a board that did not answer. |
 | 1 | `sign_in_expired` | From v1.12: the caller's AWS sign-in has expired or is missing, so the command did nothing, or a `--wait` ended ([The sign-in check](#the-sign-in-check)). |
-| 2 | `usage` | An unknown or missing command, subcommand, flag or argument, a flag given twice, a flag with no value or an empty value, `--plan` with `--size`, `--board` or `--epic` with `--plan` or `--size`, `--board` without `--epic` or `--epic` without `--board`, `--turn` without `--plan` or `--epic`, or from v1.2 `--resident` with a value, with `--plan`, `--board` or `--epic`, or with a `--size` other than `xs` or `m`, or from v1.05 `--wait` with a value, or from v1.15 `--gpu` with `--plan`, `--board`, `--epic` or `--resident`, or `--class` with any of those or `--gpu`, or from v1.16 `--class` with `--memory`, or more than four `--disk` ([Command lines](#command-lines)), or from v1.13 a `project create` that needs `--repository`. |
+| 2 | `usage` | An unknown or missing command, subcommand, flag or argument, a flag given twice, a flag with no value or an empty value, `--plan` with `--size`, `--board` or `--epic` with `--plan` or `--size`, `--board` without `--epic` or `--epic` without `--board`, `--turn` without `--plan` or `--epic`, or from v1.2 `--resident` with a value, with `--plan`, `--board` or `--epic`, or with a `--size` other than `xs` or `m`, or from v1.05 `--wait` or from v1.22 `--fast-scratch` with a value, or from v1.15 `--gpu` with `--plan`, `--board`, `--epic` or `--resident`, or `--class` with any of those or `--gpu`, or from v1.16 `--class` with `--memory`, or more than four `--disk` ([Command lines](#command-lines)), or from v1.13 a `project create` that needs `--repository`. |
 | 2 | `invalid_value` | A value outside its [accepted forms](#values), a plan that is not well formed among them ([Plan](#plan)), a board or epic that the board read refuses ([The board read](#the-board-read)), or a turn the plan does not have ([Turn](#turn)), or from v1.13 a `project create` whose platform or repository is not the one its project already has. |
 | 2 | `out_of_range` | A well-formed value outside its allowed range; in v3, only the TTL. |
 | 3 | `not_found` | No kept lease has the ID given. |
@@ -4697,15 +4770,15 @@ So `renew <id of an expired lease> --ttl 48h` is `out_of_range` (exit 2),
 |---|---|---|---|
 | `code` | String | Always | One of the error codes above. |
 | `message` | String | Always | One or more sentences for a person: what was wrong, and what to do. Never empty. |
-| `field` | String | `invalid_value`, `out_of_range` and `unknown_project`; `usage` in the twenty-eight cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident`, `wait`, `repository`, `gpu`, `class`, `memory`, `disk`, `for` or `label`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)), `repository` in v1.13 ([Changes in v1.13, within v3](#changes-in-v113-within-v3)), `gpu`, `class` and `label` in v1.15 ([Changes in v1.15, within v3](#changes-in-v115-within-v3)), `memory` and `disk` in v1.16 ([Changes in v1.16, within v3](#changes-in-v116-within-v3)), and `for` in v1.20 ([Changes in v1.20, within v3](#changes-in-v120-within-v3)); `project` is also `project create`'s name; `resident` and `wait` are named by `usage` alone. `out_of_range` names `ttl` alone, and `unknown_project`, from v1.13, `project` alone. |
+| `field` | String | `invalid_value`, `out_of_range` and `unknown_project`; `usage` in the twenty-nine cases below | The flag or request member at fault, without leading dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident`, `wait`, `repository`, `gpu`, `class`, `memory`, `disk`, `fast-scratch`, `for` or `label`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)), `repository` in v1.13 ([Changes in v1.13, within v3](#changes-in-v113-within-v3)), `gpu`, `class` and `label` in v1.15 ([Changes in v1.15, within v3](#changes-in-v115-within-v3)), `memory` and `disk` in v1.16 ([Changes in v1.16, within v3](#changes-in-v116-within-v3)), `for` in v1.20 ([Changes in v1.20, within v3](#changes-in-v120-within-v3)), and `fast-scratch` in v1.22 ([Changes in v1.22, within v3](#changes-in-v122-within-v3)); `project` is also `project create`'s name; `resident`, `wait` and `fast-scratch` are named by `usage` alone. `out_of_range` names `ttl` alone, and `unknown_project`, from v1.13, `project` alone. |
 | `lease_id` | String, lowercase UUIDv4 | `not_found` and `invalid_state` | The normalized ID asked for. |
 | `state` | String, [state](#states) | `invalid_state` | The state the lease is in. |
 
-**A `usage` error MUST carry `field` in exactly these twenty-eight cases, and MUST NOT otherwise**
+**A `usage` error MUST carry `field` in exactly these twenty-nine cases, and MUST NOT otherwise**
 (the first six as in v1; the next seven from v2, architect, 2026-11-25, for v0.11-T01, pin P4; the
 next three from v3, architect, 2026-12-05, for v1.2-T04, pins P1 to P3; the next from v1.05, D156
 T5; the next three from v1.13, D191 P1 and P4; the next four from v1.15, D206 G1 and G4c; the next two from
-v1.16, D217 M5 and K1; the last two from v1.20, D249 W6):
+v1.16, D217 M5 and K1; the next two from v1.20, D249 W6, and the last from v1.22, D257 F2):
 1. **A flag with no value**, naming that flag, `board`, `epic` and `turn` among them.
 2. **A flag with an empty value**, naming that flag.
 3. **A flag given twice**, naming that flag, but for `--yes`, `--force` and `--quiet`, which carry none.
@@ -4745,10 +4818,11 @@ v1.16, D217 M5 and K1; the last two from v1.20, D249 W6):
 26. **`--disk` given more than four times:** `disk`.
 27. **A `create` with no `--platform` and no yes**, whether or not it names a size: `platform`.
 28. **A `create` with a `--platform`, no size and no yes:** `size`.
+29. **`--fast-scratch` with a value** (`--fast-scratch=<x>`), to `create`, names `fast-scratch`. A repeat is case 3.
 
-The error schema checks none of the twenty-eight, so conformance does, each by its own case
+The error schema checks none of the twenty-nine, so conformance does, each by its own case
 ([Schemas](#schemas)). It does check that only `usage` names `resident`, and from v1.05 that only
-`usage` names `wait`, and from v1.15 that only `usage` and `invalid_value` name `gpu`,
+`usage` names `wait`, from v1.22 `fast-scratch`, and from v1.15 that only `usage` and `invalid_value` name `gpu`,
 `class` or `label`, from v1.16 `memory` or `disk`, and from v1.20 `for`. **`--label` adds no case** (D210 Y9), **nor does
 `--for`** (D248): what each can be refused for as `usage` is cases 1 to 3, and so it is for `--memory`, but for its pair with `--class`.
 
@@ -4831,6 +4905,7 @@ them differently where this page does not say MUST.
 | `usage` | `--epic` with `--size` (`create`), in either order | `Options --epic and --size cannot be given together; the epic's plan picks the size. Run 'agentspace lease create --help'.` (architect, 2026-11-25, for v0.11-T01, pin P4) |
 | `usage` | `--resident` with a value (`create`) | `Option --resident takes no value. Run 'agentspace lease create --help'.` (architect, 2026-12-05, for v1.2-T04, pin P1) |
 | `usage` | `--wait` with a value (`create` or `get`) | `Option --wait takes no value. Run 'agentspace lease <sub> --help'.` (D156 T5) |
+| `usage` | `--fast-scratch` with a value (`create`) | `Option --fast-scratch takes no value. Run 'agentspace lease create --help'.` |
 | `usage` | `--resident` with `--plan`, `--board` or `--epic` (`create`), in either order | `Options --resident and --<flag> cannot be given together; a resident lease has no plan. Run 'agentspace lease create --help'.`, where `<flag>` is `plan`, `board` or `epic` (architect, 2026-12-05, for v1.2-T04, pin P2) |
 | `usage` | `--resident` with a `--size` other than `xs` or `m` (`create`), in either order | `Option --resident takes size xs or m, not '<value>'. Run 'agentspace lease create --help'.`, where `'<value>'` is the `--size` value as given (architect, 2026-12-05, for v1.2-T04, pin P3) |
 | `usage` | `--gpu` with `--plan` (`create`), in either order | `Options --gpu and --plan cannot be given together; a plan asks for no GPU. Run 'agentspace lease create --help'.` (D206 G1) |
@@ -4875,6 +4950,7 @@ them differently where this page does not say MUST.
 | `invalid_value` | `disk`, a speed after the GiB | `Disk '<value>' asks for a speed, and a disk has a size alone. Leave out what comes after the GiB, as in 'agentspace-git-repo:128'.`, or on a Windows platform the same with `as in 'D:128'.` |
 | `invalid_value` | `disk`, outside its form, on a platform that takes names | `Disk '<value>' is not a disk. Give <name>:<GiB>, as in 'agentspace-git-repo:128'.`, where `<name>` and `<GiB>` are written so |
 | `invalid_value` | `disk`, outside its form, on a Windows platform | `Disk '<value>' is not a disk. Give <letter>:<GiB>, as in 'D:128'.`, where `<letter>` and `<GiB>` are written so |
+| `invalid_value` | `disk`, the reserved name on any platform | `Disk '<value>' uses the name reserved for --fast-scratch. Give --fast-scratch without a size.` |
 | `invalid_value` | `disk`, one letter as its name, on a platform that takes names | `Disk '<value>' is named by a letter, which is for Windows alone. Name it for what is on it or for its ticket, as in 'agentspace-git-repo' or '9876-scratch-storage'.` |
 | `invalid_value` | `disk`, any other name that is not one | `Disk '<value>' has no useful name. Use at least two words of lowercase letters and digits with single hyphens between them, 3 to 40 characters in all, that say what is on it or which ticket it is for, as in 'agentspace-git-repo' or '9876-scratch-storage'.` |
 | `invalid_value` | `disk`, not `D` to `G`, on a Windows platform | `Disk '<value>' is not named by a letter from D to G, which every disk on Windows is, as in 'D:128'.` |
@@ -5033,7 +5109,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
   validators need not enforce it.
   - **A message, in an error or in a reason, MUST NOT be empty or start with a space**, and holds
     no control character.
-  - **A lease's `reasons` holds 1 to 6 items, each code at most once.** Their order is in
+  - **A lease's `reasons` holds 1 to 7 items, each code at most once.** Their order is in
     [Fields](#fields); a schema cannot check it.
   - **The lease and list schemas MUST refuse a `plan_too_large` reason that is not alone**, and a
     lease that has one without `sized_for` or with a `size` other than `xl` (D81; architect,
@@ -5049,6 +5125,9 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
   - **From v1.15 they allow `label` in its normalized form alone** (D210 Y9): `#` and 4 to 6 digits, the first not `0`
     when there are 5 or 6, from v1.20 alone or with `-` and a word behind it (D248), or a keyword. They refuse it beside no
     other member.
+  - **From v1.22 the lease and list schemas allow `fast_scratch` only as `true`** (D257 F2).
+    The request schema refuses `fast-scratch` as a data disk name. The output and state schemas still accept it
+    for a lease created before v1.22.
   - **From v1.20 they allow `for` as a normalized project name alone**, never `null`, and refuse it beside no other member
     (D248).
   - **From v1.16 they allow `memory_gib` as a whole number from 1 to 65536**, and refuse it beside a `class` (D217 M5),
@@ -5063,7 +5142,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
       is not valid all the same
       ([docs/state.md](state.md#what-a-leases-memory-and-disks-add)).
   - **The error schema does not check which `usage` errors carry `field`.** It allows `field` on
-    any `usage` error and requires it on none, because the twenty-six cases that MUST carry it
+    any `usage` error and requires it on none, because the twenty-nine cases that MUST carry it
     ([Exit codes and errors](#exit-codes-and-errors)) differ from the others only in what went
     wrong, which the document does not say in any member a schema can test. A conformance check
     MUST test that rule itself, case by case.
@@ -5183,6 +5262,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     D210 Y9), and from v1.16 of one with neither `--memory` nor `--disk` besides that shows no lease made with either
     (D217), **and from #0608 of one with no plan, from `--plan` or `--epic`, that shows no lease made with one**, but one that
     is `plan_too_large` (D217 M4). From v1.20 `--for` counts as `--label` does here (D248).
+    From v1.22 `--fast-scratch` counts in the same way (D257 F2).
   - **They also show where v3 parts from v2:** v3's conformance MUST show that a resident lease's
     document, alone and in a list, and an error naming `resident` validate against v3's schemas
     and fail v2's, so a validator that accepted everything could not pass the check above.
@@ -5362,6 +5442,9 @@ or no platform is not among the lines below** (D249 W3, W6): it needs a yes, and
 - **v1.20's `for`, and a word behind a label's ticket, stay within v3 as v1.15's `label` does** (D248; [Changes in v1.20,
   within v3](#changes-in-v120-within-v3)): only a caller that gives `--for` or such a label, or reads a lease made with one,
   can receive one. **The promise above holds from v1.20 for a command line that gives no `--for` besides.**
+- **v1.22 adds `fast_scratch`, `unsupported_fast_scratch` and the error field `fast-scratch` within v3**
+  (D257 F2, D258 P4). A caller that reads such a lease or uses the switch MUST use the updated schemas.
+  The request schema reserves the data disk name `fast-scratch` ([Changes in v1.22, within v3](#changes-in-v122-within-v3)).
 - **v1.08's changes stay within v3 as well, and need no ruling to**: no document, field, error or
   exit code changes, and the one new output is a warning line on stderr, which a success MAY already
   write ([Changes in v1.08, within v3](#changes-in-v108-within-v3)).

@@ -30,7 +30,9 @@
 //!   [`too_much_memory`]), judged at its size, by a GPU's own table when it asks for one, whatever the
 //!   platform. **At a size that is a reason of its own, it MUST be one only when no size has that memory.**
 //!   The message says the most the size has and the smallest size that has enough, or the most any size has.
-//! - **A disk is no reason here**: a lease's disks are made by its host's run, which alone knows what disks
+//! - **A request for fast scratch MUST have a family on its platform** (D258 P6). Its reason
+//!   follows the memory reason and names every eligible platform.
+//! - **A data disk is no reason here**: a lease's disks are made by its host's run, which alone knows what disks
 //!   the host has and answers `unsupported_disk` (`pending.rs`, `refuse_disks`; D219 N3).
 //! - **A request that asks for no GPU, no class and no memory, on any platform but `windows/amd64`, MUST
 //!   give the reasons and messages it gave before v1.15.**
@@ -42,6 +44,7 @@ use agentspace_driver_api::{PlaceRequest, Reason};
 use crate::sizes::{
     CLASS_PLATFORM, CLASSES, GPU_PLATFORM, SIZES, class_sizes_on, class_type_on, gpu_sizes_on,
     gpu_type_on, instance_type_on, least_memory_on, most_memory_on, sizes_on,
+    supports_fast_scratch,
 };
 use crate::text::quote;
 
@@ -110,7 +113,33 @@ pub fn reasons_of(req: &PlaceRequest<'_>) -> Vec<Reason> {
             message,
         });
     }
+    if req.fast_scratch {
+        let platforms: Vec<_> = PLATFORMS
+            .iter()
+            .map(|p| p.name)
+            .filter(|p| supports_fast_scratch(p))
+            .collect();
+        if let Some(reason) = unsupported_fast_scratch(req.platform, &platforms) {
+            out.push(reason);
+        }
+    }
     out
+}
+
+/// A platform that failed D257 F1 has a reason of its own. For an unknown platform, a request
+/// that some supported platform could meet gets only the ordinary platform reason (D93).
+fn unsupported_fast_scratch(platform: &str, platforms: &[&str]) -> Option<Reason> {
+    if platforms.contains(&platform) || supported(platform).is_none() {
+        return None;
+    }
+    Some(Reason {
+        code: "unsupported_fast_scratch",
+        message: format!(
+            "Platform '{}' has no fast scratch disk. Ask for --fast-scratch on {}.",
+            quote(platform),
+            platforms.join(", ")
+        ),
+    })
 }
 
 /// `unsupported_memory`'s message for a lease of `size` that asks for `gib` GiB, or `None` when that size can
@@ -1029,7 +1058,31 @@ mod tests {
             class: None,
             memory_gib,
             disks,
+            fast_scratch: false,
         }
+    }
+
+    #[test]
+    fn a_platform_without_a_twin_names_the_ones_that_have_one() {
+        let platforms = ["linux/amd64", "windows/amd64"];
+        let reason = unsupported_fast_scratch("linux/arm64", &platforms).unwrap();
+        assert_eq!(reason.code, "unsupported_fast_scratch");
+        assert_eq!(
+            reason.message,
+            "Platform 'linux/arm64' has no fast scratch disk. Ask for --fast-scratch on linux/amd64, windows/amd64."
+        );
+        for platform in PLATFORMS {
+            let req = PlaceRequest {
+                fast_scratch: true,
+                ..asked(platform.name, platform.profile, "xl", None, &[])
+            };
+            assert!(reasons_of(&req).is_empty());
+        }
+        let req = PlaceRequest {
+            fast_scratch: true,
+            ..asked("windows/arm64", "agent-windows", "xl", None, &[])
+        };
+        assert_eq!(codes(&reasons_of(&req)), ["unsupported_platform"]);
     }
 
     /// A request with its platform's own profile, for `gpu` and `memory_gib`.

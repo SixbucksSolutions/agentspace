@@ -50,6 +50,7 @@ pub enum Call {
         memory_gib: Option<u32>,
         /// The disks asked for, each as its name and GiB (D230 X2).
         disks: Vec<DiskCall>,
+        fast_scratch: bool,
     },
     Renew {
         id: String,
@@ -284,6 +285,7 @@ impl Driver for FakeDriver {
                 gpu: req.gpu.map(str::to_string),
                 class: req.class.map(str::to_string),
                 memory_gib: req.memory_gib,
+                fast_scratch: req.fast_scratch,
                 disks: req
                     .disks
                     .iter()

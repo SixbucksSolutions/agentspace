@@ -52,7 +52,7 @@ Exit codes:
 pub const CREATE: &str = r"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                [--gpu <model> | --class <class>] [--turn <name>]
-                               [--memory <GiB>] [--disk <name>:<GiB>]...
+                               [--memory <GiB>] [--disk <name>:<GiB>]... [--fast-scratch]
                                [--for <project>] [--label <text>]
                                [--ttl <duration>] [--resident] [--wait]
                                [--yes | --force] [--quiet]
@@ -99,6 +99,9 @@ Options:
                         ready only once each disk is on its host, at /data/<name> on
                         Linux. A disk stays when the lease ends, for the next one that
                         names it.
+  --fast-scratch        A fast scratch disk at /data/fast-scratch on Linux or S: on
+                        Windows. It is empty at every start of the host. Keep only
+                        files you can make again there. Its size depends on the host.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                         subagents. Picks the smallest size that holds its busiest turn,
                         and at least m from 3 agents, or l on windows/amd64. Not with

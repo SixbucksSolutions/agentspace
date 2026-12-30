@@ -137,13 +137,13 @@ pub fn not_an_instance_type(arg: &str) -> String {
 }
 /// The family message (operator.md, Command line; D138, O2) for the platform the command runs
 /// on, its list written out as the page writes it, not derived, so a change to the size map's
-/// families shows here: `c9g, m9g or r9g` on `linux/arm64`, `c8a, m8a or r8a` on the amd64
+/// families shows here: `c9g, m9g, r9g, c9gd, m9gd or r9gd` on `linux/arm64`, `c8a, m8a, r8a, c8id, m8id or r8id` on the amd64
 /// platforms.
 pub fn not_a_latest_family(platform: &str, arg: &str) -> String {
     let families = if platform == "linux/arm64" {
-        "c9g, m9g or r9g"
+        "c9g, m9g, r9g, c9gd, m9gd or r9gd"
     } else {
-        "c8a, m8a or r8a"
+        "c8a, m8a, r8a, c8id, m8id or r8id"
     };
     format!(
         "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for {platform} ({families}; never T class), not '{arg}'."
@@ -153,7 +153,7 @@ pub fn not_a_latest_family(platform: &str, arg: &str) -> String {
 /// line; D206 G4b), its list written out as the page writes it.
 pub fn not_a_windows_type(arg: &str) -> String {
     format!(
-        "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.2xlarge, m8a.4xlarge, c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.2xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge or g6e.16xlarge, not '{arg}'."
+        "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.2xlarge, m8a.4xlarge, c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.2xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge, g6e.16xlarge, m8id.2xlarge, m8id.4xlarge, c8id.8xlarge, c8id.16xlarge, m8id.8xlarge, m8id.16xlarge, r8id.2xlarge, r8id.4xlarge, r8id.8xlarge or r8id.16xlarge, not '{arg}'."
     )
 }
 pub fn no_host(project: &str) -> String {

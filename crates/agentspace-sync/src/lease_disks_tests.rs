@@ -153,6 +153,7 @@ fn lease(n: u32, (platform, ..): On1, state: &str, disks: &[(&str, i32)]) -> Rec
         gpu: None,
         class: None,
         memory_gib: None,
+        fast_scratch: false,
         disks: disks
             .iter()
             .map(|(name, gib)| agentspace_state::Disk {

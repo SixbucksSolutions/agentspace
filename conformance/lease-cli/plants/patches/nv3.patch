@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-state/src/lib.rs b/crates/agentspace-state/src/lib.rs
+--- a/crates/agentspace-state/src/lib.rs
++++ b/crates/agentspace-state/src/lib.rs
+@@ -699,7 +699,7 @@
+             push_value(o, &disks_value(&r.disks))
+         });
+     }
+-    if r.fast_scratch {
++    if !r.fast_scratch {
+         push_member(out, &mut first, "fast_scratch", |o| o.push_str("true"));
+     }
+     // On a lease of any kind that was given one (state.md, What `for` adds, D248, and What a label adds,

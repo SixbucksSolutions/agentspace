@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -712,6 +712,9 @@
+@@ -822,6 +822,9 @@
      if lease_type_on(platform, asks).is_none() {
          return false;
      }
 +    if asks.size == "l" && gpu_of_type(platform, instance_type).is_some() {
 +        return false;
 +    }
-     if asks.gpu.is_some() && gpu_of_type(platform, instance_type) != asks.gpu {
+     if asks.fast_scratch && !has_fast_scratch_on(platform, instance_type) {
          return false;
      }

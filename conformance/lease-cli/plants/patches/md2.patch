@@ -1,10 +1,9 @@
 diff --git a/crates/agentspace-values/src/disks.rs b/crates/agentspace-values/src/disks.rs
-index 1370291f..aeb9673d 100644
 --- a/crates/agentspace-values/src/disks.rs
 +++ b/crates/agentspace-values/src/disks.rs
-@@ -93,12 +93,6 @@ pub fn disk_name(v: &str) -> Result<String, DiskNameError> {
-     if !is_disk_name_form(v) {
-         return Err(DiskNameError::Form);
+@@ -91,12 +91,6 @@
+     if v == FAST_SCRATCH {
+         return Err(DiskNameError::Reserved);
      }
 -    let empty = |word: &str| {
 -        word.len() == 1 || word.bytes().all(|b| b.is_ascii_digit()) || EMPTY_WORDS.contains(&word)

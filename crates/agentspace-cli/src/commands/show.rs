@@ -136,7 +136,10 @@ pub fn show(
         let ends = heard.poll(answers);
         // The wait goes on, or the command ends here with the lease still `pending`.
         let Some(wait) = wait.filter(|w| !ends && now.saturating_sub(w.begun) <= w.bound) else {
-            if let Some(line) = heard.line(sub) {
+            // With a GPU the same machine serves both requests, so leaving the switch out
+            // could not help AWS find room (D257 F3).
+            let can_drop_scratch = doc.get("fast_scratch").is_some() && doc.get("gpu").is_none();
+            if let Some(line) = heard.line(sub, can_drop_scratch) {
                 crate::run::warn(line);
             }
             return Ok(doc);
@@ -225,7 +228,7 @@ impl Heard {
     /// applies, the first of these is told: what ends a wait at once ([`Heard::poll`]), what the last read's
     /// check found, a start that failed, and what the last failed try says. **A line that says a later try
     /// comes MUST say who starts it** (D252 A5).
-    fn line(&self, sub: Sub) -> Option<String> {
+    fn line(&self, sub: Sub, can_drop_scratch: bool) -> Option<String> {
         const AGAIN: &str =
             "The lease stays pending, and agentspace tries again by itself once that is put right.";
         const NOT_YET: &str = "so it does not have what the lease asks yet. The lease stays pending, and agentspace tries again by itself.";
@@ -277,8 +280,13 @@ impl Heard {
                     format!("the last try at setting it up {}. {LATER}", how(cause))
                 }
                 SetupCheck::Failed(cause @ SetupCause::NoCapacity { .. }) => format!(
-                    "the last try at setting it up {}. agentspace tries again every minute by itself, for as long as the lease lives, and agentspace lease get <id> --wait tries too. Another size or GPU may have room.",
-                    how(cause)
+                    "the last try at setting it up {}. agentspace tries again every minute by itself, for as long as the lease lives, and agentspace lease get <id> --wait tries too. Another size or GPU may have room.{}",
+                    how(cause),
+                    if can_drop_scratch {
+                        " The same lease without --fast-scratch may have room."
+                    } else {
+                        ""
+                    }
                 ),
                 SetupCheck::Failed(cause) => format!(
                     "the last try at setting it up {}. The lease stays pending.",
@@ -363,7 +371,8 @@ fn of_its_disks(setup: SetupCheck, record: &Record) -> SetupCheck {
     let told = |faults: Vec<DiskFault>| {
         let made = parse_time(&record.created_at);
         let its = |fault: &&DiskFault| {
-            record.disks.iter().any(|d| d.name == fault.name)
+            (record.disks.iter().any(|d| d.name == fault.name)
+                || record.fast_scratch && fault.name == agentspace_values::FAST_SCRATCH)
                 && made.is_none_or(|made| made <= fault.at)
         };
         let of = |why| faults.iter().filter(its).find(|fault| fault.why == why);

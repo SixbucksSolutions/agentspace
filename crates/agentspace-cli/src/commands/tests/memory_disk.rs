@@ -188,7 +188,7 @@ fn a_plan_too_large_lease_keeps_the_memory_and_the_disks() {
         .insert("AGENTSPACE_PROXY_COMMAND".to_owned(), "proxy %h".into());
     std::fs::write(env.dir.path().join("plan.json"), too_large_plan()).unwrap();
     let log = Log::default();
-    let line = create(&[&["--plan", "plan.json"], &ASKS[..]].concat());
+    let line = create(&[&["--plan", "plan.json", "--fast-scratch"], &ASKS[..]].concat());
     let d = doc(&env.run(&line, &fake(&log), &[ID_A]));
     let codes: Vec<&Value> = d["reasons"]
         .as_array()
@@ -197,6 +197,8 @@ fn a_plan_too_large_lease_keeps_the_memory_and_the_disks() {
         .map(|r| &r["code"])
         .collect();
     assert_eq!(codes, ["plan_too_large"]);
+    assert_eq!(d["fast_scratch"], true);
+    assert!(env.records()[0].fast_scratch);
     for (name, value) in asked_members() {
         assert_eq!(d[name], value);
     }

@@ -1,9 +1,8 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index dae717d5..e04fdce2 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -228,7 +228,7 @@ impl Heard {
-     fn line(&self, sub: Sub) -> Option<String> {
+@@ -231,7 +231,7 @@
+     fn line(&self, sub: Sub, can_drop_scratch: bool) -> Option<String> {
          const AGAIN: &str =
              "The lease stays pending, and agentspace tries again by itself once that is put right.";
 -        const NOT_YET: &str = "so it does not have what the lease asks yet. The lease stays pending, and agentspace tries again by itself.";

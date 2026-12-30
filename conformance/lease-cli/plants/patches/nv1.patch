@@ -1,0 +1,36 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -462,7 +462,7 @@
+     let scratch = match (req.fast_scratch, os) {
+         (false, _) => "",
+         (true, "windows") => " Fast scratch at S: is empty at every start of the host.",
+-        (true, _) => " Fast scratch at /data/fast-scratch is empty at every start of the host.",
++        (true, _) => " Fast scratch at /data/fast-scratch.",
+     };
+     format!(
+         "That request is parsed as CPU: {vcpus}, mem: {memory}, OS: {os}, arch: {arch}, GPU: {gpu}.{scratch}"
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -282,7 +282,7 @@
+                 SetupCheck::Failed(cause @ SetupCause::NoCapacity { .. }) => format!(
+                     "the last try at setting it up {}. agentspace tries again every minute by itself, for as long as the lease lives, and agentspace lease get <id> --wait tries too. Another size or GPU may have room.{}",
+                     how(cause),
+-                    if can_drop_scratch {
++                    if !can_drop_scratch {
+                         " The same lease without --fast-scratch may have room."
+                     } else {
+                         ""
+diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
+--- a/crates/agentspace-values/src/lib.rs
++++ b/crates/agentspace-values/src/lib.rs
+@@ -340,7 +340,7 @@
+             "is not a disk. Give {form}:<GiB>, as in '{example}:128'."
+         )));
+     };
+-    if name.eq_ignore_ascii_case(FAST_SCRATCH) {
++    if name == "scratch-only" {
+         return Err(refused(
+             "uses the name reserved for --fast-scratch. Give --fast-scratch without a size."
+                 .to_owned(),

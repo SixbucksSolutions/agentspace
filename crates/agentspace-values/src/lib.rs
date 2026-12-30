@@ -12,8 +12,8 @@ mod disks;
 mod ttl;
 
 pub use disks::{
-    DISK_MIN_GIB, DISK_NAME_ADVICE, DiskNameError, DiskSizeError, check_disk_gib, disk_letter,
-    disk_max_gib, disk_name, is_disk_name_form,
+    DISK_MIN_GIB, DISK_NAME_ADVICE, DiskNameError, DiskSizeError, FAST_SCRATCH, check_disk_gib,
+    disk_letter, disk_max_gib, disk_name, is_disk_name_form,
 };
 pub use ttl::ttl;
 
@@ -340,6 +340,12 @@ pub fn disk(platform: &str, v: &str) -> Result<Disk, ValueError> {
             "is not a disk. Give {form}:<GiB>, as in '{example}:128'."
         )));
     };
+    if name.eq_ignore_ascii_case(FAST_SCRATCH) {
+        return Err(refused(
+            "uses the name reserved for --fast-scratch. Give --fast-scratch without a size."
+                .to_owned(),
+        ));
+    }
     let name = if on_windows {
         disk_letter(name).map(String::from).ok_or_else(|| {
             refused(

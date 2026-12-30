@@ -1,13 +1,14 @@
 diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
 --- a/crates/agentspace-driver-ec2/src/pending.rs
 +++ b/crates/agentspace-driver-ec2/src/pending.rs
-@@ -372,8 +372,8 @@
+@@ -415,9 +415,8 @@
  ) -> Result<Vec<Unplaced>, Failure> {
      let platform = key.platform.as_str();
      let unoffered = |r: &Record| {
 -        r.gpu.is_none()
+-            && !r.fast_scratch
 -            && lease_type_on(platform, r.into()).is_some_and(|t| !offered.iter().any(|o| o == t))
-+        lease_type_on(platform, crate::sizes::Asks { gpu: None, ..r.into() })
++        !r.fast_scratch && lease_type_on(platform, crate::sizes::Asks { gpu: None, ..r.into() })
 +            .is_some_and(|t| !offered.iter().any(|o| o == t))
      };
      refuse_each(ctx, key, &unoffered, &|r| match r

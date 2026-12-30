@@ -22,10 +22,10 @@
         "released_at": { "$ref": "#/$defs/time" },
         "ssh": { "$ref": "#/$defs/ssh" },
         "reasons": {
-          "description": "Every reason that applies, each code at most once, in the order unsupported_platform, unsupported_profile, unsupported_size, unsupported_memory, unsupported_disk, plan_too_large, no_capacity. plan_too_large is always the only reason. The order is not checked here.",
+          "description": "Every reason that applies, each code at most once, in the order unsupported_platform, unsupported_profile, unsupported_size, unsupported_memory, unsupported_disk, unsupported_fast_scratch, plan_too_large, no_capacity. plan_too_large is always the only reason. The order is not checked here.",
           "type": "array",
           "minItems": 1,
-          "maxItems": 6,
+          "maxItems": 7,
           "items": { "$ref": "#/$defs/reason" },
           "allOf": [
             { "contains": { "properties": { "code": { "const": "unsupported_platform" } } }, "minContains": 0, "maxContains": 1 },
@@ -33,6 +33,7 @@
             { "contains": { "properties": { "code": { "const": "unsupported_size" } } }, "minContains": 0, "maxContains": 1 },
             { "contains": { "properties": { "code": { "const": "unsupported_memory" } } }, "minContains": 0, "maxContains": 1 },
             { "contains": { "properties": { "code": { "const": "unsupported_disk" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "code": { "const": "unsupported_fast_scratch" } } }, "minContains": 0, "maxContains": 1 },
             { "contains": { "properties": { "code": { "const": "plan_too_large" } } }, "minContains": 0, "maxContains": 1 },
             { "contains": { "properties": { "code": { "const": "no_capacity" } } }, "minContains": 0, "maxContains": 1 }
           ]
@@ -57,11 +58,15 @@
           "maximum": 65536
         },
         "disks": {
-          "description": "On a lease created with create --disk, in every state, and on no other: the disks asked for, 1 to 4, in the order they were given, and left out on every other lease, never null or empty (D217 K1, D219). Each name is a letter, at 32 to 16384 GiB, where the platform is a windows one, and a name, at 32 to 512 GiB, on every other. It says what was asked, not that it could be met. A name given twice on a platform that is not a windows one is checked after parsing, not here. It stands right before for and label, but readers MUST NOT depend on where it stands among the members.",
+          "description": "On a lease created with create --disk, in every state, and on no other: the disks asked for, 1 to 4, in the order they were given, and left out on every other lease, never null or empty (D217 K1, D219). Each name is a letter, at 32 to 16384 GiB, where the platform is a windows one, and a name, at 32 to 512 GiB, on every other. It says what was asked, not that it could be met. A name given twice on a platform that is not a windows one is checked after parsing, not here. It stands before fast_scratch, for and label, but readers MUST NOT depend on where it stands among the members.",
           "type": "array",
           "minItems": 1,
           "maxItems": 4,
           "items": { "$ref": "#/$defs/disk" }
+        },
+        "fast_scratch": {
+          "description": "Present only when the lease asked for the machine's own scratch disk, in every state (D257 F2).",
+          "const": true
         },
         "for": {
           "description": "On a lease created with create --for, in every state, and on no other: the project the lease's host is for, a project name, lowercase, and left out on every other lease, never null (D248). A lease of any kind may have one. It says what the client said, which for a throwaway host is not the lease's own project, and nothing checks that the project list holds it. Readers MUST NOT depend on where it stands among the members.",
@@ -216,7 +221,7 @@
       "properties": {
         "code": {
           "type": "string",
-          "enum": ["unsupported_platform", "unsupported_profile", "unsupported_size", "unsupported_memory", "unsupported_disk", "plan_too_large", "no_capacity"]
+          "enum": ["unsupported_platform", "unsupported_profile", "unsupported_size", "unsupported_memory", "unsupported_disk", "unsupported_fast_scratch", "plan_too_large", "no_capacity"]
         },
         "message": {
           "description": "One sentence for a person, with no control characters, not starting with a space.",

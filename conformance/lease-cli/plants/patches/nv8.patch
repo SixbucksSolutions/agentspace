@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -482,7 +482,7 @@
+         }
+         Existence::Update => {
+             if let Some(t) = instance_type
+-                && agentspace_driver_ec2::needs_zone_check(&key.platform, t)
++                && agentspace_driver_ec2::gpu_of_type(&key.platform, t).is_some()
+             {
+                 zone::host_zone_offers(aws, region, &stack, t)?;
+             }

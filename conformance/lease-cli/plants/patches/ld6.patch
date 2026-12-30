@@ -1,12 +1,12 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index c16059bd..5c414f8a 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -341,7 +341,7 @@ fn of_its_disks(setup: SetupCheck, record: &Record) -> SetupCheck {
+@@ -371,8 +371,7 @@
      let told = |faults: Vec<DiskFault>| {
          let made = parse_time(&record.created_at);
          let its = |fault: &&DiskFault| {
--            record.disks.iter().any(|d| d.name == fault.name)
+-            (record.disks.iter().any(|d| d.name == fault.name)
+-                || record.fast_scratch && fault.name == agentspace_values::FAST_SCRATCH)
 +            !record.id.is_empty()
                  && made.is_none_or(|made| made <= fault.at)
          };

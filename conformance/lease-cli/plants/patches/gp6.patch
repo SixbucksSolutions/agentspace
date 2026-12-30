@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
 --- a/crates/agentspace-driver-ec2/src/host.rs
 +++ b/crates/agentspace-driver-ec2/src/host.rs
-@@ -330,7 +330,7 @@
+@@ -370,7 +370,7 @@
      let size = asks.size;
      let has_the_vcpus = !is_smaller_on(platform, instance_type, size);
      match (asks.gpu, asks.class, asks.memory_gib) {
@@ -9,4 +9,4 @@ diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver
 +        (Some(gpu), ..) if gpu_of_type(platform, instance_type) == Some("none") => {
              no_capacity_without_gpu(project, size, gpu)
          }
-         (None, Some(class), _) if has_the_vcpus => no_capacity_less_memory(project, size, class),
+         _ if asks.fast_scratch && !has_fast_scratch_on(platform, instance_type) => {

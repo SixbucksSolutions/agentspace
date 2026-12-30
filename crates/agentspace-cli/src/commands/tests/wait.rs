@@ -1223,10 +1223,12 @@ fn polled(by: By, polls: &[Poll], ready_at: Option<u32>) -> Waited {
     polled_with(by, polls, ready_at, &[])
 }
 
-/// [`polled`] for a lease that asks for a disk of 100 GiB by each of `names`.
+/// [`polled`] with the named disks. Fast scratch has its own flag and every other disk asks for 100 GiB.
 fn polled_with(by: By, polls: &[Poll], ready_at: Option<u32>, names: &[&str]) -> Waited {
     let env = Env::new();
-    let disks: Vec<String> = names.iter().map(|name| format!("{name}:100")).collect();
+    let fast_scratch = names.contains(&"fast-scratch");
+    let data = || names.iter().filter(|&&name| name != "fast-scratch");
+    let disks: Vec<String> = data().map(|name| format!("{name}:100")).collect();
     let mut args = match by {
         By::Get => vec!["lease", "get", ID_A],
         By::GetWait => vec!["lease", "get", ID_A, "--wait"],
@@ -1234,6 +1236,9 @@ fn polled_with(by: By, polls: &[Poll], ready_at: Option<u32>, names: &[&str]) ->
     };
     if by == By::CreateWait {
         args.extend(disks.iter().flat_map(|disk| ["--disk", disk]));
+        if fast_scratch {
+            args.push("--fast-scratch");
+        }
     } else {
         let mut lease = record(ID_A, "pending", Some("fake"));
         let disk = |name: &&str| agentspace_state::Disk {
@@ -1242,7 +1247,8 @@ fn polled_with(by: By, polls: &[Poll], ready_at: Option<u32>, names: &[&str]) ->
             iops: None,
             mbps: None,
         };
-        lease.disks = names.iter().map(disk).collect();
+        lease.disks = data().map(disk).collect();
+        lease.fast_scratch = fast_scratch;
         env.put(vec![lease]);
     }
     let log = Log::default();
@@ -1427,6 +1433,27 @@ fn disk_retried(name: &str) -> String {
 }
 
 const WHYS: [DiskWhy; 3] = [DiskWhy::Failed, DiskWhy::Changing, DiskWhy::NoMoreChanges];
+
+/// A fast scratch failure belongs to leases asking for that disk alone (D257 F6).
+#[test]
+fn a_fast_scratch_failure_reaches_only_the_leases_that_asked_for_it() {
+    let name = "fast-scratch";
+    let failed = disks(&[(name, DiskWhy::Failed)]);
+    for (setup, line) in [
+        (
+            SetupCheck::Failed(failed.clone()),
+            disk_line(name, DiskWhy::Failed),
+        ),
+        (SetupCheck::Retrying(failed), disk_retried(name)),
+    ] {
+        let polls = [(setup, PendingCheck::Nothing)];
+        for by in [By::Get, By::GetWait, By::CreateWait] {
+            let sleeps = if by == By::Get { 0 } else { TO_THE_BOUND };
+            assert_told_with(by, &polls, sleeps, Some(&line), &[name]);
+            assert_told_with(by, &polls, sleeps, None, &["git-repo"]);
+        }
+    }
+}
 
 /// D217 K6: each way a disk of the lease's own failed is told in its own words; a change that AWS will not
 /// make yet ends a wait at once, as a refusal does, and a disk that failed does not, nor does any of them of

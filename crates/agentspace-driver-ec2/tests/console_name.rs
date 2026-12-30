@@ -256,6 +256,7 @@ fn lease(n: u8, platform: &str, state: &str, label: Option<&str>, age: i64) -> R
         class: None,
         memory_gib: None,
         disks: Vec::new(),
+        fast_scratch: false,
         for_project: None,
         label: label.map(str::to_owned),
         touched_at: None,

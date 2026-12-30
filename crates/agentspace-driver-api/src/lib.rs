@@ -82,6 +82,8 @@ pub struct PlaceRequest<'a> {
     /// each of them. One that cannot tell at once answers `pending`, and a lease whose host cannot have as many
     /// becomes `unsatisfiable` later, with `unsupported_disk`.
     pub disks: &'a [DiskAsked<'a>],
+    /// The machine's own scratch disk, independent of the four data disks (D257 F2, F6).
+    pub fast_scratch: bool,
 }
 
 /// One disk a lease asks for (lease-api.md, Disk; D219 N1, D230 X2). It has a size alone, within the

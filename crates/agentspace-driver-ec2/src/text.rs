@@ -249,6 +249,37 @@ pub fn no_capacity_without_gpu(project: &str, size: &str, gpu: &str) -> String {
     )
 }
 
+/// The opening of a fast scratch refusal, shared by placement and zone checks.
+fn scratch_request(project: &str, size: &str) -> String {
+    format!(
+        "No capacity for project '{}' at size '{}' with fast scratch.",
+        quote(project),
+        quote(size)
+    )
+}
+
+/// A lease holds the host, so it cannot take the NVMe twin yet (D257 F4).
+pub fn no_capacity_without_scratch(project: &str, size: &str) -> String {
+    format!(
+        "{} Its host is serving other leases without a fast scratch disk. Release them first.",
+        scratch_request(project, size)
+    )
+}
+
+/// A new host has no eligible zone, or an existing host keeps its own zone (D206 G6, D257 F4).
+pub fn no_capacity_scratch_zone(project: &str, size: &str, zone: Option<&str>) -> String {
+    let request = scratch_request(project, size);
+    match zone {
+        Some(zone) => format!(
+            "{request} Its host is in zone '{}', which does not offer the requested machine with fast scratch.",
+            quote(zone)
+        ),
+        None => format!(
+            "{request} No zone of agentspace's current region offers the requested machine with fast scratch."
+        ),
+    }
+}
+
 /// D206 G6's `no_capacity` message (v1.15; driver.md, "Unsatisfiable requests"), for a `pending`
 /// lease that asks for the GPU `gpu` when no zone of the current region offers the type its host was
 /// to be made at, that model at `asked`, the largest size the waiting leases ask. **It MUST be
