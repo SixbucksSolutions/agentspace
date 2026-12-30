@@ -1,7 +1,7 @@
-diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
---- a/box/windows/install.ps1
-+++ b/box/windows/install.ps1
-@@ -459,6 +459,8 @@
+diff --git a/box/windows/powershell-7.ps1 b/box/windows/powershell-7.ps1
+--- a/box/windows/powershell-7.ps1
++++ b/box/windows/powershell-7.ps1
+@@ -160,6 +160,8 @@
      $ready = Join-Path $parent ('agentspace-' + $Version)
      if ([IO.File]::Exists((Join-Path $ready 'pwsh.exe'))) { return $ready }
      Remove-AgentspaceReadyFolder $ready

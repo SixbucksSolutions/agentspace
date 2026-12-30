@@ -1,13 +1,12 @@
 diff --git a/box/windows/setup.ps1 b/box/windows/setup.ps1
-index 2cb4fda..6935ecd 100644
 --- a/box/windows/setup.ps1
 +++ b/box/windows/setup.ps1
-@@ -308,7 +308,7 @@ $steps = @(
-     @{ Name = 'uv'; Script = 'bootstrap.ps1'; Arguments = '-Tool uv'; Needs = @(); After = @() },
-     @{ Name = 'claude-code'; Script = 'bootstrap.ps1'; Arguments = '-Tool claude-code'; Needs = @(); After = @() },
-     @{ Name = 'install'; Script = 'install.ps1'; Arguments = '-Only host'; Needs = @('powershell-7'); After = @() },
--    @{ Name = 'node'; Script = 'bootstrap.ps1'; Arguments = '-Tool node'; Needs = @('powershell-7'); After = @() },
-+    @{ Name = 'node'; Script = 'bootstrap.ps1'; Arguments = '-Tool node'; Needs = @(); After = @() },
-     @{ Name = 'gh'; Script = 'bootstrap.ps1'; Arguments = '-Tool gh'; Needs = @('powershell-7'); After = @() },
-     @{ Name = 'cloudwatch'; Script = 'install.ps1'; Arguments = '-Only cloudwatch'; Needs = @('powershell-7'); After = @() },
-     @{ Name = 'tools'; Script = 'install.ps1'; Arguments = '-Only tools'; Needs = @('powershell-7'); After = @('git', 'gh', 'node', 'install') },
+@@ -537,7 +537,7 @@
+ function Start-AgentspaceStep([hashtable]$Step) {
+     if ($Step.Name -eq 'powershell-7') {
+         $Step.State = 'done'
+-        Write-AgentspaceEvent ('done powershell-7 ' + $doorSeconds)
++        Write-AgentspaceEvent 'done powershell-7 0'
+         return
+     }
+     if ($Step.Name -eq 'rules') {

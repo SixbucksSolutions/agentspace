@@ -10,7 +10,7 @@
 # agentspace-patch-check.ps1 beside it, and with a `steps` file. A case's own folder is its home, by USERPROFILE, which
 # the seam has setup.ps1 take its home from. No installer, no network and nothing of the machine's own is reached.
 #
-# - The follower is run under Windows PowerShell 5.1, as a host runs it. Its worker is started by WMI, so it is no
+# - The follower is run under PowerShell 7, as a host runs it. Its worker is started by WMI, so it is no
 #   child of this test: it has the user's own environment, and it loads no refusal watch.
 # - The stand-ins stand outside no rule: each writes a record when it starts and one when it ends, in `marks`,
 #   which is beside the staged folder and never in it, since setup.ps1 takes the files of its folder for its
@@ -23,8 +23,7 @@
 # The second half tests what the story changed in install.ps1 and bootstrap.ps1 (W3 to W5), which have no seam
 # that reaches it: functions and top-level statements are taken from each script's parse tree and run with
 # stand-ins, and neither script is ever run. Every function of install.ps1 that touches the machine, and every
-# cmdlet that does, is replaced, and a run that would call anything else is refused before it starts. Windows
-# PowerShell 5.1 runs what a host runs under it.
+# cmdlet that does, is replaced, and a run that would call anything else is refused before it starts.
 #
 # The script's folder is -ScriptDir (default: box/windows beside this folder), and -Only runs the cases whose
 # names match it.
@@ -36,19 +35,17 @@ $global:WtOnly = $Only
 $resolvedDir = Resolve-WtScriptDir $ScriptDir
 $setupPath = Join-Path $resolvedDir 'setup.ps1'
 $testHome = New-WtHome
-$winPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-
 $prefix = 'agentspace-setup: '
-$toolSteps = @('powershell-7', 'git', 'uv', 'claude-code', 'node', 'gh')
+$toolSteps = @('git', 'uv', 'claude-code', 'node', 'gh')
 # Every step that runs a script, and then every step there is: `rules` is the worker's own work.
-$allSteps = @('powershell-7', 'git', 'uv', 'claude-code', 'install', 'node', 'gh', 'cloudwatch', 'tools', 'patch')
-$everyStep = @('rules') + $allSteps
+$allSteps = @('git', 'uv', 'claude-code', 'install', 'node', 'gh', 'cloudwatch', 'tools', 'patch')
+$everyStep = @('powershell-7', 'rules') + $allSteps
 $stepNames = '(?:' + ($everyStep -join '|') + ')'
 # Every line setup.ps1 may put on stdout, without its prefix (W2). `unpack` is no step, and fails before any.
 $lineForm = '\A(?:waiting|begun [0-9]{1,20}|step ' + $stepNames + '|done ' + $stepNames + ' [0-9]+|patch-failed|warning .+|finished [0-9]+|failed (?:unpack|' + $stepNames + ') [0-9]+ .+|lost)\z'
 
 # --- The stand-ins --------------------------------------------------------------------------------------------------
-# They run under Windows PowerShell 5.1, but the patch check, which runs under PowerShell 7.
+# Each stand-in checks the shell it was given.
 
 $standInCommon = @'
 $ErrorActionPreference = 'Stop'
@@ -64,6 +61,7 @@ function Write-Record([string]$Name, [string]$Text) {
 '@
 
 $standInStep = @'
+if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'The step needs PowerShell 7' }
 # Windows gives a process ID again, and a case MAY start one step twice, so the time makes the name one of its own.
 $record = $step + '+' + $PID + '-' + [DateTime]::UtcNow.Ticks + '+' + $stage
 $halfMark = [IO.File]::Exists((Join-Path (Split-Path -Parent $PSScriptRoot) ('state\installing-' + $step)))
@@ -71,7 +69,7 @@ Write-Record ($record + '.start') ([string][int]$halfMark + '|' + $given)
 [Console]::Out.WriteLine('noise-out-' + $step)
 [Console]::Error.WriteLine('noise-err-' + $step)
 if (Test-Mark 'meet') {
-  foreach ($group in @(@('powershell-7', 'git', 'uv', 'claude-code'), @('install', 'node', 'gh', 'cloudwatch'))) {
+  foreach ($group in @(@('git', 'uv', 'claude-code'), @('install', 'node', 'gh', 'cloudwatch'))) {
     if ($group -notcontains $step) { continue }
     # Once one of the group has waited in vain, the others do not wait too, so a run of one at a time still ends.
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
@@ -166,7 +164,7 @@ function New-WtSetup {
     Runs = [Collections.Generic.List[object]]::new()
   }
   [void](New-WtStage -Case $c)
-  # Windows PowerShell 5.1 writes its module cache to its working folder in a home without this one (#0592).
+  # Give the child its own local app folder for the module cache (#0592).
   [void](New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'AppData\Local'))
   $script:WtCases.Add($c)
   return $c
@@ -223,8 +221,8 @@ function Start-WtSetup {
   param([Parameter(Mandatory)]$Case, [string]$Stage = 'stage')
   $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{ AGENTSPACE_SETUP_STATE = $Case.State; PATH = ($testHome.GuardBin + ';' + $env:PATH) }
   $childEnv['USERPROFILE'] = Assert-ConformancePath -ConformanceHome $testHome -Path $Case.Dir
-  $psi = [Diagnostics.ProcessStartInfo]::new($winPowerShell)
-  foreach ($a in @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path (Join-Path $Case.Dir $Stage) 'setup.ps1'))) { $psi.ArgumentList.Add($a) }
+  $psi = [Diagnostics.ProcessStartInfo]::new($script:WtPwsh)
+  foreach ($a in @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path (Join-Path $Case.Dir $Stage) 'setup.ps1'), '-DoorSeconds', '17')) { $psi.ArgumentList.Add($a) }
   $psi.UseShellExecute = $false
   $psi.RedirectStandardInput = $true
   $psi.RedirectStandardOutput = $true
@@ -483,7 +481,7 @@ function Invoke-WtMsiexecRun {
       ('try {{ $said = ''code '' + (Invoke-AgentspaceMsiexec {0} @({1}) {2} {3}) }} catch {{ $said = ''threw '' + $_.Exception.Message }}' -f (ConvertTo-WtQuoted $script:WtPwsh), ($arguments -join ', '), $Pause.ToString([Globalization.CultureInfo]::InvariantCulture), $Limit.ToString([Globalization.CultureInfo]::InvariantCulture))
       '[Console]::Out.WriteLine($said)'
       '[Console]::Out.WriteLine($watch.Elapsed.TotalSeconds.ToString([Globalization.CultureInfo]::InvariantCulture))') -join "`r`n")
-  $r = Invoke-WtDriver -Shell $winPowerShell -Path $driver -Seconds 90
+  $r = Invoke-WtDriver -Shell $script:WtPwsh -Path $driver -Seconds 90
   Assert-WtEqual $r.ExitCode 0 ('Exit code of the driver: {0}' -f $r.Stderr)
   $lines = @(Get-WtLines -Text $r.Stdout)
   return [pscustomobject]@{
@@ -496,7 +494,7 @@ function Invoke-WtMsiexecRun {
 # Install-AgentspaceTool and what it calls, from bootstrap.ps1, run for gh. -Present: its file is there before. -Mark:
 # what installing-gh holds before. The scenario says what its installer does: `ok` makes the file, `program` starts a
 # program that reads the mark while it runs and then makes the file, `fail` throws, `absent` does nothing, `fetch`
-# first has PowerShell 7 installed from a release that lacks its file, then does as `ok`.
+# first has a download fail for Git, then does as `ok`.
 function Invoke-WtToolRun {
   param([Parameter(Mandatory)][string]$Scenario, [switch]$Present, [string]$Mark = '', [switch]$Winget)
   $dir = New-WtCase -TestHome $testHome
@@ -521,7 +519,7 @@ function Invoke-WtToolRun {
   }
   if ($Scenario -eq 'fail') { $install += '  throw ''the stand-in installer failed''' }
   if ($Scenario -ne 'absent') { $install += '  [IO.File]::WriteAllText($tool, ''there'')' }
-  $functions = @('Write-AgentspaceOut', 'Write-AgentspaceError', 'ConvertTo-AgentspaceArgument', 'Invoke-AgentspaceProgram', 'Invoke-AgentspaceMsiexec', 'Get-AgentspacePowerShell7Version', 'Remove-AgentspaceTree', 'Move-AgentspaceFolder', 'Save-AgentspacePowerShell7', 'Install-AgentspacePowerShell7', 'Write-AgentspaceMark', 'Remove-AgentspaceMark', 'Read-AgentspaceMarkText', 'Get-AgentspaceMarkText', 'Wait-AgentspaceMarkedInstaller', 'Install-AgentspaceTool')
+  $functions = @('Write-AgentspaceOut', 'Write-AgentspaceError', 'ConvertTo-AgentspaceArgument', 'Invoke-AgentspaceProgram', 'Invoke-AgentspaceMsiexec', 'Write-AgentspaceMark', 'Remove-AgentspaceMark', 'Read-AgentspaceMarkText', 'Get-AgentspaceMarkText', 'Wait-AgentspaceMarkedInstaller', 'Install-AgentspaceTool')
   $lines = @('$ErrorActionPreference = ''Stop''', '$ProgressPreference = ''SilentlyContinue''')
   $lines += @($functions | ForEach-Object { Get-WtFunctionText -Name 'bootstrap.ps1' -Function $_ })
   $lines += (Get-WtStatement -Name 'bootstrap.ps1' -Start '$toolNames = ')
@@ -536,16 +534,14 @@ function Invoke-WtToolRun {
     'function Install-AgentspaceWinget([string]$PackageId) { throw ''winget found the package there'' }'
     '$failures = @()')
   if ($Scenario -eq 'fetch') {
-    $release = ([Uri]::new((New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'release')))).AbsoluteUri.TrimEnd('/')
-    $lines += '$onlyTool = ''powershell-7'''
-    # Into a folder of the case's own, with the test user's SID: the run ends at the download.
-    $lines += ('Install-AgentspaceTool ''PowerShell 7'' {{ $false }} '''' {{ Install-AgentspacePowerShell7 ''7.7.1'' (''0'' * 64) {0} (Join-Path $dir ''PowerShell\7'') ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) }}' -f (ConvertTo-WtQuoted $release))
+    $lines += '$onlyTool = ''git'''
+    $lines += 'Install-AgentspaceTool ''Git for Windows, Git Bash included'' { $false } '''' { throw ''The download failed'' }'
     $lines += '$onlyTool = ''gh'''
   }
   $lines += @('Install-AgentspaceTool ''gh'' { Test-Path -LiteralPath $tool -PathType Leaf } ''GitHub.cli'' {') + $install + @('}', '[Console]::Out.WriteLine(''failed='' + ($failures -join '',''))')
   $driver = Join-Path $dir 'driver.ps1'
   Write-WtText -TestHome $testHome -Path $driver -Text ($lines -join "`r`n")
-  $r = Invoke-WtDriver -Shell $winPowerShell -Path $driver -Seconds 45
+  $r = Invoke-WtDriver -Shell $script:WtPwsh -Path $driver -Seconds 45
   Assert-WtEqual $r.ExitCode 0 ('Exit code of the driver: {0}' -f $r.Stderr)
   $installs = Join-Path $dir 'installs.txt'
   $ran = @(); if (Test-Path -LiteralPath $installs) { $ran = @([IO.File]::ReadAllLines($installs)) }
@@ -596,12 +592,12 @@ function Stop-WtSleeper {
   $Sleeper.Process.Dispose()
 }
 
-# install.ps1's own flow: its top-level statements in their order, but the account guard and the start under
-# PowerShell 7, run by PowerShell 7 in a copy of box/windows, with agentspace's folder and the four programs' paths
+# install.ps1's own flow: its top-level statements in their order, except the account guard,
+# run by PowerShell 7 in a copy of box/windows, with agentspace's folder and the four programs' paths
 # moved into the case. Its functions that touch the machine, and the cmdlets that do, are replaced by stand-ins that
 # say their names; a run that would call anything else is refused before it starts. -There: which of pwsh7, git, node
 # and gh are there. -Refuse: Task Scheduler refuses to start the patch run. -Notice: the warning's text that
-# Update-AgentspacePowerShell7 returns, '' otherwise.
+# powershell-7.ps1 -Next returns, '' otherwise.
 function Invoke-WtInstallFlow {
   param([AllowEmptyCollection()][string[]]$Arguments, [string[]]$There = @(), [switch]$Refuse, [string]$Notice = '')
   $ast = Get-WtAst 'install.ps1'
@@ -629,7 +625,9 @@ function Invoke-WtInstallFlow {
   $stubs['Write-AgentspaceOut'] = 'function Write-AgentspaceOut([string]$Text) { [Console]::Out.WriteLine(''out '' + $Text) }'
   $stubs['Write-AgentspaceError'] = 'function Write-AgentspaceError([string]$Text) { [Console]::Out.WriteLine(''err '' + $Text) }'
   $stubs['Write-AgentspaceWarning'] = 'function Write-AgentspaceWarning([string]$Text) { [Console]::Out.WriteLine(''err '' + $Text) }'
-  $stubs['Update-AgentspacePowerShell7'] = 'function Update-AgentspacePowerShell7 { [Console]::Out.WriteLine(''call Update-AgentspacePowerShell7''); return ' + (ConvertTo-WtQuoted $Notice) + ' }'
+  # The sole dynamic call allowed below is to this file in the copy, after replacing it with the stand-in.
+  $next = '[Console]::Out.WriteLine(''call powershell-7.ps1 '' + ($args -join '' '')); return ' + (ConvertTo-WtQuoted $Notice)
+  Write-WtText -TestHome $testHome -Path (Join-Path $stage 'powershell-7.ps1') -Text $next
   $stubs['Get-AgentspaceAgentProfile'] = 'function Get-AgentspaceAgentProfile { [Console]::Out.WriteLine(''call Get-AgentspaceAgentProfile''); return ' + (ConvertTo-WtQuoted $agentProfile) + ' }'
   $stubs['Update-AgentspaceMachinePath'] = 'function Update-AgentspaceMachinePath([string[]]$Folders, [string]$What, [bool]$InOrder = $false) { [Console]::Out.WriteLine(''call Update-AgentspaceMachinePath'' + $(if ($InOrder) { '' in order'' })); foreach ($f in $Folders) { [Console]::Out.WriteLine(''path '' + $f) } }'
   $stubs['Get-AgentspaceBootSeconds'] = 'function Get-AgentspaceBootSeconds { return 0 }'
@@ -648,11 +646,12 @@ function Invoke-WtInstallFlow {
 
   $statements = @($ast.EndBlock.Statements | Where-Object {
       $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and
-      -not ($_ -is [System.Management.Automation.Language.IfStatementAst] -and ($_.Clauses[0].Item1.Extent.Text.Contains('Test-AgentspaceHostAgent') -or $_.Clauses[0].Item1.Extent.Text.Contains('PSVersion.Major -lt 7'))) })
+      -not ($_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Clauses[0].Item1.Extent.Text.Contains('Test-AgentspaceHostAgent')) })
   # Nothing is run that calls a command with no stand-in, or writes the registry or a variable of the machine's.
   $allowed = @($stubs.Keys) + $kept + @('New-ScheduledTaskPrincipal', 'New-ScheduledTaskTrigger', 'Register-ScheduledTask', 'Start-ScheduledTask', 'Stop-ScheduledTask', 'Get-ScheduledTask', 'Start-Sleep', 'Join-Path', 'Test-Path', 'Get-Item', 'New-Item', 'New-Object', 'New-TimeSpan', 'Out-Null', 'Where-Object', 'Split-Path')
   foreach ($statement in $statements) {
     foreach ($command in $statement.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+      if ($command.Extent.Text -ceq '& (Join-Path $PSScriptRoot ''powershell-7.ps1'') -Next') { continue }
       Assert-Wt ($allowed -contains $command.GetCommandName()) ('Not run: line {0} of install.ps1 calls a command that has no stand-in here: {1}' -f $command.Extent.StartLineNumber, $command.GetCommandName())
     }
     foreach ($member in $statement.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true)) {
@@ -712,7 +711,7 @@ function Assert-WtShellRule {
       $Body) -join "`r`n"
     $driver = Join-Path $dir 'driver.ps1'
     Write-WtText -TestHome $testHome -Path $driver -Text $text
-    $r = Invoke-WtDriver -Shell $winPowerShell -Path $driver
+    $r = Invoke-WtDriver -Shell $script:WtPwsh -Path $driver
     Assert-WtEqual $r.ExitCode 0 ('Exit code of the driver: {0}' -f $r.Stderr)
     $want = 'shell ' + $(if ($row[2] -eq 'bash') { $bash } else { 'the other shell' })
     Assert-WtEqual (@(Get-WtLines -Text $r.Stdout | Where-Object { $_ -clike 'shell *' }) -join '|') $want ('With bash.exe {0} and {1}' -f $row[0], $row[1])
@@ -727,13 +726,13 @@ try {
     $whole = Get-WtWholeRun
     Assert-WtWholeRun -Result $whole.Result
   }
-  Test-WtCase 'Run (plant su4-one-at-a-time): powershell-7, git, uv and claude-code run together, and so do install, node, gh and cloudwatch' {
+  Test-WtCase 'Run (plant su4-one-at-a-time): git, uv and claude-code run together, and so do install, node, gh and cloudwatch' {
     $whole = Get-WtWholeRun
     Assert-WtWholeRun -Result $whole.Result
     $alone = @([IO.Directory]::GetFiles($whole.Case.Marks, 'alone-*') | ForEach-Object { (Split-Path -Leaf $_).Substring(6) })
     Assert-Wt ($alone.Count -eq 0) ('These steps waited 25 seconds for a step that runs beside them, which had not started: {0}' -f ($alone -join ', '))
   }
-  Test-WtCase 'Forms (no plant: what each stand-in was given): install.ps1 gets -Only host, cloudwatch and tools, bootstrap.ps1 -Tool for each of its six, each once, and the patch check runs under PowerShell 7' {
+  Test-WtCase 'Forms (no plant: what each stand-in was given): install.ps1 gets -Only host, cloudwatch and tools, bootstrap.ps1 -Tool for each of its five, each once, and every script runs under PowerShell 7' {
     $whole = Get-WtWholeRun
     $want = [ordered]@{ 'install' = '-Only host'; 'cloudwatch' = '-Only cloudwatch'; 'tools' = '-Only tools' }
     foreach ($tool in $toolSteps) { $want[$tool] = '-Tool ' + $tool }
@@ -761,20 +760,14 @@ try {
   }
 
   # --- What waits for what ------------------------------------------------------------------------------------------
-  Test-WtSetupCase 'Order (plant su5-msi-early): install, node, gh and cloudwatch start only once powershell-7 has ended' {
-    param($c)
-    Set-WtMark -Case $c -Name 'hold-powershell-7'
-    $run = Start-WtSetup -Case $c
-    Wait-WtHeld -Case $c -Steps @('powershell-7')
-    Wait-WtEnded -Case $c -Steps @('git', 'uv', 'claude-code')
-    Start-Sleep -Seconds 4
-    foreach ($name in @('install', 'node', 'gh', 'cloudwatch', 'tools')) { Assert-WtEqual @(Get-WtRecords -Case $c -Step $name -Kind 'start').Count 0 ('Starts of ' + $name + ' while powershell-7 runs') }
-    Assert-WtEqual @(Get-WtPatchCalls -Case $c).Count 0 'Asks of the patch check while powershell-7 runs'
-    Set-WtMark -Case $c -Name 'release-powershell-7'
-    $r = Wait-WtSetup -Run $run
-    Assert-WtWholeRun -Result $r
-    $seconds = @($r.Said | Where-Object { $_ -clike 'done powershell-7 *' })[0] -split ' '
-    Assert-Wt ([int]$seconds[2] -ge 3) ('done gives the whole seconds of its step, which was held 4 seconds or more: {0}' -f ($seconds -join ' '))
+  Test-WtCase 'Order (plant su5-door-seconds): The first two lines after begun report the first connection''s seconds' {
+    $whole = Get-WtWholeRun
+    $said = $whole.Result.Said
+    $at = [array]::IndexOf($said, @($said | Where-Object { $_ -clike 'begun *' })[0])
+    Assert-Wt ($at -ge 0) 'The worker MUST say begun'
+    Assert-WtEqual $said[$at + 1] 'step powershell-7' 'The first step'
+    Assert-WtEqual $said[$at + 2] 'done powershell-7 17' 'The seconds given to the follower'
+    Assert-WtEqual @(Get-WtRecords -Case $whole.Case -Step 'powershell-7' -Kind 'start').Count 0 'Bootstrap runs for PowerShell 7'
   }
   foreach ($row in @(@('git', '(no plant: su6 is gh''s)'), @('gh', '(plant su6-tools-not-gh)'), @('node', '(no plant: su6 is gh''s)'), @('install', '(plant su7-patch-early)'))) {
     $awaited = $row[0]
@@ -783,7 +776,7 @@ try {
       Set-WtMark -Case $c -Name ('hold-' + $awaited)
       $run = Start-WtSetup -Case $c
       Wait-WtHeld -Case $c -Steps @($awaited)
-      Wait-WtEnded -Case $c -Steps @(@('powershell-7', 'git', 'gh', 'node', 'install', 'cloudwatch') | Where-Object { $_ -cne $awaited })
+      Wait-WtEnded -Case $c -Steps @(@('git', 'gh', 'node', 'install', 'cloudwatch') | Where-Object { $_ -cne $awaited })
       Start-Sleep -Seconds 4
       Assert-WtEqual @(Get-WtRecords -Case $c -Step 'tools' -Kind 'start').Count 0 ('Starts of tools while ' + $awaited + ' runs')
       if ($awaited -ceq 'install') { Assert-WtEqual @(Get-WtPatchCalls -Case $c).Count 0 'Asks of the patch check while install runs' }
@@ -864,17 +857,14 @@ try {
     Assert-WtWarningsPrinted -Result $r -Least 1
     Assert-WtStepsDone -Result $r -Steps @($allSteps | Where-Object { $_ -cne 'git' -and $_ -cne 'node' })
   }
-  Test-WtSetupCase 'Failed (plants su13-runs-without-ps7, su58-warning-unseen): powershell-7 failed: git, uv and claude-code are done, the six that need it are not run and are named, and the run fails' {
+  Test-WtSetupCase 'Failed (plants su13-runs-without-install, su58-warning-unseen): A failed install keeps patch from running and reports it' {
     param($c)
-    Set-WtMark -Case $c -Name 'exit-powershell-7' -Lines @('1')
+    Set-WtMark -Case $c -Name 'exit-install' -Lines @('1')
     $r = Invoke-WtSetup -Case $c
-    $last = Assert-WtFailedRun -Result $r
-    Assert-Wt ($last -cne 'cloudwatch') 'cloudwatch is never a failed step'
-    Assert-WtStepsDone -Result $r -Steps @('git', 'uv', 'claude-code')
-    foreach ($name in @('install', 'node', 'gh', 'cloudwatch', 'tools')) { Assert-WtEqual @(Get-WtRecords -Case $c -Step $name -Kind 'start').Count 0 ('Runs of ' + $name + ' with no PowerShell 7') }
-    Assert-WtEqual @(Get-WtPatchCalls -Case $c).Count 0 'Asks of the patch check with no PowerShell 7'
-    $told = @($r.Said | Where-Object { $_ -clike 'warning *' -or $_ -clike 'failed *' }) -join "`n"
-    foreach ($name in @('powershell-7', 'install', 'node', 'gh', 'cloudwatch', 'tools', 'patch')) { Assert-Wt ($told -cmatch ('(?<![A-Za-z0-9-])' + $name + '(?![A-Za-z0-9-])')) ('The lines MUST say that {0} did not run or failed: {1}' -f $name, (Format-WtSaid $r)) }
+    Assert-WtEqual (Assert-WtFailedRun -Result $r) 'install' 'The failed step'
+    Assert-WtStepsDone -Result $r -Steps @($everyStep | Where-Object { $_ -notin @('install', 'patch') })
+    Assert-WtEqual @(Get-WtPatchCalls -Case $c).Count 0 'Asks of the patch check with no install'
+    Assert-Wt ($r.Said -ccontains 'warning patch was not started, since install failed') (Format-WtSaid $r)
     Assert-WtWarningsPrinted -Result $r -Least 1
   }
   Test-WtSetupCase 'Failed (plants su14-cloudwatch-fails, su58-warning-unseen): A cloudwatch step that fails is a warning and never a failed step' {
@@ -964,7 +954,7 @@ try {
         ('[Console]::Out.WriteLine(''held='' + (Get-AgentspaceRunNumber {0}))' -f (ConvertTo-WtQuoted $events))) -join "`r`n")
     $hold = [IO.File]::Open($events, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
     try {
-      $task = [Diagnostics.ProcessStartInfo]::new($winPowerShell)
+      $task = [Diagnostics.ProcessStartInfo]::new($script:WtPwsh)
       foreach ($a in @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $driver)) { $task.ArgumentList.Add($a) }
       $task.UseShellExecute = $false
       $task.RedirectStandardOutput = $true
@@ -1075,7 +1065,7 @@ try {
       Assert-WtWaiting -Result $r2 -Times 1
       Assert-Wt ((Get-WtNumber -Result $r2) -cne (Get-WtNumber -Result $r1)) 'The second start MUST have a run of its own'
       $ownStarts = @(foreach ($name in $allSteps) { Get-WtRecords -Case $c -Step $name -Kind 'start' | Where-Object { $_.Stage -ceq 'stage2' } })
-      Assert-WtEqual $ownStarts.Count 9 'Steps run from the second folder'
+      Assert-WtEqual $ownStarts.Count @($allSteps | Where-Object { $_ -cne 'patch' }).Count 'Steps run from the second folder'
       $firstEnds = @(foreach ($name in $allSteps) { Get-WtRecords -Case $c -Step $name -Kind 'end' | Where-Object { $_.Stage -ceq 'stage' } })
       Assert-Wt (($ownStarts.Ticks | Measure-Object -Minimum).Minimum -ge ($firstEnds.Ticks | Measure-Object -Maximum).Maximum) 'The second run MUST start once the first one''s steps have ended'
     }
@@ -1458,27 +1448,27 @@ try {
     Assert-WtEqual ([regex]::Matches($code, '(?m)^        \} else \{\n            if \(\$mark -eq ''left''\) \{ Set-AgentspaceOwnMark [^\n]*\n            \$(index|release) = ').Count) 3 'The marks that are taken over before anything is asked for'
     Assert-WtEqual ([regex]::Matches($code, 'if \(\$wingetWorks -and \$mark -ne ''left''\) \{').Count) 3 'The tools whose left-over mark keeps winget out, which installs nothing over what is there'
   }
-  Test-WtCase 'Mark (no plant: the function''s own refusal is test-agentspace-files.ps1''s): A release with no such file fails that tool alone, and the next tool is installed' {
+  Test-WtCase 'Mark (no plant: the function''s own refusal is test-agentspace-files.ps1''s): A failed download fails that tool alone, and the next tool is installed' {
     $r = Invoke-WtToolRun -Scenario 'fetch'
-    Assert-WtEqual $r.Failed 'PowerShell 7' 'Tools that failed'
+    Assert-WtEqual $r.Failed 'Git for Windows, Git Bash included' 'Tools that failed'
     Assert-WtEqual $r.Installs 1 'Runs of the next tool''s installer'
     Assert-Wt (-not (Test-Path -LiteralPath $r.MarkPath)) 'The next tool''s mark MUST be removed'
   }
-  Test-WtCase 'Mark (no plant: read from the parse tree): Both scripts name the marks in setup.ps1''s state folder, and the six -Tool names are the six steps''' {
+  Test-WtCase 'Mark (no plant: read from the parse tree): All three scripts name the marks in setup.ps1''s state folder, and the five -Tool names are the five steps''' {
     $b = Get-WtAst 'bootstrap.ps1'
     Assert-WtEqual (Get-WtAssigned -Name 'bootstrap.ps1' -Variable 'markFolder') '''C:\ProgramData\agentspace\setup''' 'bootstrap.ps1''s $markFolder'
-    Assert-WtEqual (Get-WtAssigned -Name 'install.ps1' -Variable 'pwsh7Mark') '''C:\ProgramData\agentspace\setup\installing-powershell-7''' 'install.ps1''s $pwsh7Mark'
+    Assert-WtEqual (Get-WtAssigned -Name 'powershell-7.ps1' -Variable 'pwsh7Mark') '''C:\ProgramData\agentspace\setup\installing-powershell-7''' 'powershell-7.ps1''s $pwsh7Mark'
     Assert-WtEqual (Get-WtAssigned -Name 'install.ps1' -Variable 'gitMark') '''C:\ProgramData\agentspace\setup\installing-git''' 'install.ps1''s $gitMark'
     . ([scriptblock]::Create((Get-WtStatement -Name 'bootstrap.ps1' -Start '$toolNames = ')))
     Assert-WtEqual ((@($toolNames.Values) | Sort-Object) -join ',') ((@($toolSteps) | Sort-Object) -join ',') 'The names that -Tool takes'
     $titles = @($b.FindAll({ param($c) $c -is [System.Management.Automation.Language.CommandAst] -and $c.GetCommandName() -ceq 'Install-AgentspaceTool' }, $true) | ForEach-Object { $_.CommandElements[1].Value })
-    Assert-WtEqual $titles.Count 6 'Tools that the bootstrap installs'
+    Assert-WtEqual $titles.Count 5 'Tools that the bootstrap installs'
     foreach ($title in $titles) { Assert-Wt ($toolNames.ContainsKey($title)) ('The tool {0} has no -Tool name, so nothing would install it' -f $title) }
   }
-  Test-WtCase 'Tool (plant su57-bootstrap-no-tool): With no argument bootstrap.ps1 is one line that names the six tools and exit 1, before it runs any command' {
-    $r = Invoke-WtDriver -Shell $winPowerShell -Path (New-WtToolArguments)
+  Test-WtCase 'Tool (plant su57-bootstrap-no-tool): With no argument bootstrap.ps1 is one line that names the five tools and exit 1, before it runs any command' {
+    $r = Invoke-WtDriver -Shell $script:WtPwsh -Path (New-WtToolArguments)
     Assert-WtEqual "$($r.ExitCode)|$($r.Stdout.Trim())" '1|' 'bootstrap.ps1 with no argument'
-    Assert-WtEqual (@(Get-WtLines -Text $r.Stderr) -join '|') 'bootstrap.ps1: It takes -Tool and one of powershell-7, git, node, uv, claude-code and gh; nothing was done' 'stderr'
+    Assert-WtEqual (@(Get-WtLines -Text $r.Stderr) -join '|') 'bootstrap.ps1: It takes -Tool and one of git, node, uv, claude-code and gh; nothing was done' 'stderr'
     $before = @((Get-WtAst 'bootstrap.ps1').EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
     $at = @(0..($before.Count - 1) | Where-Object { $before[$_].Extent.Text.StartsWith('if ($args.Count') })
     Assert-WtEqual $at.Count 1 'Statements that read the arguments'
@@ -1486,14 +1476,14 @@ try {
       Assert-WtEqual @($before[$i].FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)).Count 0 ('Commands run before the arguments are read, in line {0}' -f $before[$i].Extent.StartLineNumber)
     }
   }
-  Test-WtCase 'Tool (no plant: the form''s own parse): bootstrap.ps1 takes -Tool and one of the six names, and anything else is one line and exit 1' {
+  Test-WtCase 'Tool (no plant: the form''s own parse): bootstrap.ps1 takes -Tool and one of the five names, and anything else is one line and exit 1' {
     $driver = New-WtToolArguments
-    foreach ($good in @(@('-Tool', 'powershell-7'), @('-Tool', 'git'), @('-Tool', 'node'), @('-Tool', 'uv'), @('-Tool', 'claude-code'), @('-Tool', 'gh'))) {
-      $r = Invoke-WtDriver -Shell $winPowerShell -Path $driver -Arguments $good
+    foreach ($good in @(@('-Tool', 'git'), @('-Tool', 'node'), @('-Tool', 'uv'), @('-Tool', 'claude-code'), @('-Tool', 'gh'))) {
+      $r = Invoke-WtDriver -Shell $script:WtPwsh -Path $driver -Arguments $good
       Assert-WtEqual "$($r.ExitCode)|$($r.Stdout.Trim())" ("0|went on with [{0}]" -f $good[1]) ('bootstrap.ps1 ' + ($good -join ' '))
     }
-    foreach ($bad in @(@('-Tool'), @('-Tool', 'codex'), @('git'), @('-Tool', 'git', 'uv'), @('-Only', 'git'))) {
-      $r = Invoke-WtDriver -Shell $winPowerShell -Path $driver -Arguments $bad
+    foreach ($bad in @(@('-Tool'), @('-Tool', 'powershell-7'), @('-Tool', 'codex'), @('git'), @('-Tool', 'git', 'uv'), @('-Only', 'git'))) {
+      $r = Invoke-WtDriver -Shell $script:WtPwsh -Path $driver -Arguments $bad
       Assert-WtEqual "$($r.ExitCode)|$($r.Stdout.Trim())|$(@(Get-WtLines -Text $r.Stderr).Count)" '1||1' ('bootstrap.ps1 ' + ($bad -join ' '))
     }
   }
@@ -1504,14 +1494,13 @@ try {
     Assert-WtEqual $r.ExitCode 1 'Exit code'
     Assert-WtEqual ($r.Said -join '|') 'err install.ps1: It takes -Only and one of host, cloudwatch and tools; nothing was done' 'What it said and did'
     Assert-WtEqual "$($r.Made)|$($r.Warnings)" "|of an earlier step`n" 'What it wrote'
-    # The run above leaves out the account guard and the start under PowerShell 7: the arguments are read right after
-    # the first, and before the second, which can install.
+    # The arguments come directly after the account guard omitted in the test driver.
     $all = @((Get-WtAst 'install.ps1').EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] } | ForEach-Object { $_.Extent.Text })
     $guard = @(0..($all.Count - 1) | Where-Object { $all[$_].Contains('Test-AgentspaceHostAgent') })
-    $started = @(0..($all.Count - 1) | Where-Object { $all[$_].Contains('PSVersion.Major -lt 7') })
-    Assert-Wt ($guard.Count -eq 1 -and $started.Count -eq 1) 'The guard and the start under PowerShell 7 MUST be one statement each'
+    Assert-WtEqual $guard.Count 1 'The account guard'
+    Assert-Wt (-not ($all -match 'PSVersion.Major -lt 7')) 'There MUST be no second start of install.ps1'
     Assert-Wt ($all[$guard[0] + 1] -ceq '$only = ''''' -and $all[$guard[0] + 2].Contains('$args.Count')) ('What comes right after the guard: {0}' -f $all[$guard[0] + 1])
-    Assert-Wt ($started[0] -gt $guard[0] + 2) 'PowerShell 7 MUST NOT be installed before the arguments are read'
+
   }
   Test-WtCase 'Only (no plant: it is the control): host, cloudwatch and tools, in setup.ps1''s order, do every step once between them, and none empties install-warnings' {
     $parts = @(foreach ($part in @('host', 'cloudwatch', 'tools')) { Invoke-WtInstallFlow -Arguments @('-Only', $part) -There @('pwsh7', 'git', 'node', 'gh') })
@@ -1520,7 +1509,7 @@ try {
       Assert-WtEqual $r.Warnings "of an earlier step`n" 'install-warnings'
     }
     $calls = @($parts | ForEach-Object { $_.Calls })
-    foreach ($call in @('Test-AgentspaceCaFile', 'Set-AgentspaceUpdatePolicy', 'register agentspace-patch', 'start agentspace-patch', 'register agentspace-idle', 'register agentspace-boot', 'register agentspace-forwards', 'Install-AgentspaceGhFolder', 'Invoke-AgentspaceGitHelperStep', 'Set-AgentspaceDefaultShell', 'Install-AgentspaceSshdConfig', 'Invoke-AgentspaceCloudWatchStep', 'Update-AgentspaceMachinePath', 'Update-AgentspaceMachinePath in order', 'Update-AgentspacePowerShell7')) {
+    foreach ($call in @('Test-AgentspaceCaFile', 'Set-AgentspaceUpdatePolicy', 'register agentspace-patch', 'start agentspace-patch', 'register agentspace-idle', 'register agentspace-boot', 'register agentspace-forwards', 'Install-AgentspaceGhFolder', 'Invoke-AgentspaceGitHelperStep', 'Set-AgentspaceDefaultShell', 'Install-AgentspaceSshdConfig', 'Invoke-AgentspaceCloudWatchStep', 'Update-AgentspaceMachinePath', 'Update-AgentspaceMachinePath in order', 'powershell-7.ps1 -Next')) {
       Assert-WtEqual @($calls | Where-Object { $_ -ceq $call }).Count 1 ('Calls of ' + $call)
     }
   }
@@ -1530,7 +1519,7 @@ try {
     foreach ($call in @('Test-AgentspaceCaFile', 'Set-AgentspaceUpdatePolicy', 'start agentspace-patch', 'register agentspace-idle', 'Install-AgentspaceGhFolder', 'Install-AgentspaceSshdConfig', 'Update-AgentspaceMachinePath')) {
       Assert-WtEqual @($r.Calls | Where-Object { $_ -ceq $call }).Count 1 ('Calls of ' + $call)
     }
-    foreach ($call in @('Invoke-AgentspaceGitHelperStep', 'Set-AgentspaceDefaultShell', 'Invoke-AgentspaceCloudWatchStep', 'Update-AgentspacePowerShell7')) { Assert-Wt ($r.Calls -cnotcontains $call) ('-Only host MUST NOT call ' + $call) }
+    foreach ($call in @('Invoke-AgentspaceGitHelperStep', 'Set-AgentspaceDefaultShell', 'Invoke-AgentspaceCloudWatchStep', 'powershell-7.ps1 -Next')) { Assert-Wt ($r.Calls -cnotcontains $call) ('-Only host MUST NOT call ' + $call) }
     Assert-WtEqual $r.Warnings "of an earlier step`n" 'install-warnings'
     Assert-WtEqual ($r.Path -join ';') (@($r.Own) -join ';') 'The folders asked for on the machine PATH, while the tools'' installers may still run'
   }
@@ -1544,7 +1533,7 @@ try {
   Test-WtCase 'Only (plants su29-path-no-gh, su42-path-any-order): -Only tools sets the login shell and git''s helper, and puts on the machine PATH the three folders and that of each program that is there, in today''s order' {
     $r = Invoke-WtInstallFlow -Arguments @('-Only', 'tools') -There @('pwsh7', 'node', 'gh')
     Assert-WtEqual $r.ExitCode 0 ('Exit code; {0}' -f $r.Stderr)
-    Assert-WtEqual ($r.Calls -join ', ') 'Set-AgentspaceDefaultShell, Invoke-AgentspaceGitHelperStep, Get-AgentspaceAgentProfile, Update-AgentspaceMachinePath in order, Update-AgentspacePowerShell7' 'What it did'
+    Assert-WtEqual ($r.Calls -join ', ') 'Set-AgentspaceDefaultShell, Invoke-AgentspaceGitHelperStep, Get-AgentspaceAgentProfile, Update-AgentspaceMachinePath in order, powershell-7.ps1 -Next' 'What it did'
     Assert-WtEqual $r.Made '' 'What it made in agentspace''s folder'
     $want = @($r.Folders['pwsh7']) + @($r.Own) + @($r.Folders['node'], $r.Folders['gh'])
     Assert-WtEqual ($r.Path -join ';') ($want -join ';') 'The folders asked for on the machine PATH'
@@ -1609,20 +1598,17 @@ try {
     Assert-WtEqual (Join-AgentspacePath '%SystemRoot%\x' @((Join-Path $env:SystemRoot 'x'))) '%SystemRoot%\x' 'An entry with a variable'
   }
 
-  # --- The account guard, under both PowerShells ----------------------------------------------------------------------
-  # A copy cut right after the guard, since setup.ps1 beside the real scripts would install. PowerShell 7 is run too,
-  # so that a process under the refusal watch runs setup.ps1's own text.
+  # A copy cut right after the guard, since setup.ps1 beside the real scripts would install.
   $me = ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name -split '\\')[-1]
-  foreach ($row in @(@('Windows PowerShell 5.1', $winPowerShell), @('PowerShell 7', $script:WtPwsh))) {
-    $label = $row[0]
-    $shell = $row[1]
-    $caseName = "Guard (no plant: test-agentspace-guard.ps1 holds the guard): Without its seam, as this user, setup.ps1 exits 1 with its message under $label"
-    if ($me -ieq 'agent') { if ([string]::IsNullOrEmpty($Only) -or $caseName -match $Only) { Write-ConformanceResult -Name $caseName -Status SKIPPED -Reason 'This user is agent, whom the guard lets through' }; continue }
+  $caseName = 'Guard (no plant: test-agentspace-guard.ps1 holds the guard): Without its seam, as this user, setup.ps1 exits 1 with its message under PowerShell 7'
+  if ($me -ieq 'agent') {
+    if ([string]::IsNullOrEmpty($Only) -or $caseName -match $Only) { Write-ConformanceResult -Name $caseName -Status SKIPPED -Reason 'This user is agent, whom the guard lets through' }
+  } else {
     Test-WtCase $caseName {
       Assert-WtScriptExists -Path $setupPath
       $copy = New-WtGuardOnlyCopy -TestHome $testHome -Path $setupPath
       $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{ AGENTSPACE_SETUP_STATE = $null }
-      $r = Start-ConformanceProcess -FilePath $shell -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $copy) -ChildEnvironment $childEnv -TimeoutSeconds 60 -WorkingDirectory $testHome.UserProfile
+      $r = Start-ConformanceProcess -FilePath $script:WtPwsh -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $copy) -ChildEnvironment $childEnv -TimeoutSeconds 60 -WorkingDirectory $testHome.UserProfile
       Assert-WtEqual $r.ExitCode 1 'Exit code'
       Assert-WtEqual $r.Stdout.Trim() '' 'stdout'
       Assert-WtEqual $r.Stderr.Trim() 'setup: without its test seam it runs only as agent; nothing was done' 'stderr'

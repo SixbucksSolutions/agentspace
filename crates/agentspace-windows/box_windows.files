@@ -27,6 +27,7 @@ idle.conf
 install.ps1
 localswim
 localswim.ps1
+powershell-7.ps1
 setup.ps1
 sshd_config.agentspace
 !tests/test-agentspace-boot.ps1

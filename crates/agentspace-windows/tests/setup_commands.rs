@@ -5,7 +5,7 @@
 //!
 //! - **On Windows** the set-up door runs under Windows PowerShell 5.1 with Windows' own
 //!   `tar.exe`. The localswim command runs under PowerShell 7 at its installed path.
-//! - **On Linux** it runs under `pwsh`, with Linux's `tar` and with `pwsh` in the place of the Windows PowerShell that
+//! - **On Linux** it runs under `pwsh`, with Linux's `tar` and with the local path of the PowerShell 7 that
 //!   runs `setup.ps1`. That shows the script's own steps and none of what is 5.1's, .NET Framework's or Windows'.
 //!   With no `pwsh` on `PATH` each case says that it was skipped.
 //! - The home and the localswim folder are named by variables, so nothing here reaches a real one.
@@ -23,7 +23,9 @@ use sha2::{Digest, Sha256};
 const STAMP: &str = "k7m2p9x4q1";
 
 /// A stand-in for setup.ps1: it leaves its folder's names beside the folder, writes to both streams, and exits 4.
-const STAND_IN: &str = "$names = [IO.Directory]::GetFiles($PSScriptRoot) | ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object\n\
+const STAND_IN: &str = "if ($PSVersionTable.PSVersion.Major -ne 7 -or $args.Count -ne 2 -or $args[0] -cne '-DoorSeconds' -or $args[1] -cnotmatch '^[0-9]+$') { exit 8 }\n\
+if (-not [IO.File]::Exists($PSScriptRoot + '.checked')) { exit 9 }\n\
+$names = [IO.Directory]::GetFiles($PSScriptRoot) | ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object\n\
 [IO.File]::WriteAllText($PSScriptRoot + '.ran', ($names -join ' '))\n\
 [Console]::Error.WriteLine('plainword')\n\
 [Console]::Out.Write(\"agentspace-setup: lost`n\")\n\
@@ -116,7 +118,7 @@ impl Home {
             script = script
                 .replace(r"C:\Windows\System32\tar.exe", tar())
                 .replace(
-                    r#""$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe""#,
+                    r"'C:\Program Files\PowerShell\7\pwsh.exe'",
                     &format!("'{}'", self.shell.display()),
                 );
         }
@@ -249,10 +251,17 @@ fn manifest(files: &[(&str, &str)]) -> String {
 /// Files of an archive, each its path and its text.
 type Files = Vec<(&'static str, &'static str)>;
 
-const FILES: [(&str, &str); 4] = [
+// A successful door marks its run outside the archive. Stray success-stream output MUST
+// never be mistaken for a line from the worker.
+const DOOR: &str = "if ($args.Count -ne 1 -or $args[0] -cne '-Now') { throw 'wrong form' }\n\
+[IO.File]::WriteAllText($PSScriptRoot + '.checked', '')\n\
+'stray output'\n";
+
+const FILES: [(&str, &str); 5] = [
     ("steps", "rules\n"),
     ("setup.ps1", STAND_IN),
     ("CLAUDE.md", "rules\n"),
+    ("powershell-7.ps1", DOOR),
     ("agentspace_ca.pub", "a key\n"),
 ];
 
@@ -275,7 +284,7 @@ fn a_whole_archive_is_unpacked_and_its_setup_ps1_run() {
     let ran = std::fs::read_to_string(folder.with_extension("ran")).unwrap();
     assert_eq!(
         ran.to_lowercase(),
-        "agentspace_ca.pub claude.md manifest.json setup.ps1 steps"
+        "agentspace_ca.pub claude.md manifest.json powershell-7.ps1 setup.ps1 steps"
     );
     assert!(folder.join("deeper").join("one.txt").is_file());
     assert!(!home.copy().exists());
@@ -347,12 +356,17 @@ fn an_archive_that_is_not_whole_is_refused_and_removed() {
         (
             "the file agentspace_ca.pub of the manifest is missing",
             Some(good.clone()),
-            FILES[..3].to_vec(),
+            FILES[..4].to_vec(),
         ),
         (
             "the archive holds a file that the manifest does not name",
-            Some(manifest(&FILES[..3])),
+            Some(manifest(&FILES[..4])),
             FILES.to_vec(),
+        ),
+        (
+            "the archive has no powershell-7.ps1",
+            Some(manifest(&FILES[..3])),
+            FILES[..3].to_vec(),
         ),
         (
             "the archive has no setup.ps1",
@@ -406,23 +420,44 @@ fn a_cut_archive_and_a_missing_one_are_refused() {
 
 /// A PowerShell that cannot be started is a refusal too, and never a connection that says nothing.
 #[test]
-fn a_setup_ps1_that_cannot_be_started_is_a_failed_unpack() {
+fn a_setup_ps1_that_cannot_be_started_is_a_failed_door() {
     let Some(home) = Home::new("no-shell") else {
         return;
     };
     home.pack(Some(&manifest(&FILES)), &FILES);
     let line = platform().host_setup(STAMP).unwrap().run_command;
     let missing = [(
-        r#""$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe""#,
+        r"'C:\Program Files\PowerShell\7\pwsh.exe'",
         "(Join-Path $env:AS_HOME 'no-such.exe')",
     )];
     let output = home.run(&line, &missing);
     let said = text(&output.stdout);
     assert!(
-        said.starts_with("agentspace-setup: failed unpack 0 ") && said.contains("no-such.exe"),
+        said.starts_with("agentspace-setup: failed powershell-7 ") && said.contains("no-such.exe"),
         "{said}"
     );
     assert_eq!(output.status.code(), Some(1));
+    assert!(!home.folder().exists());
+    assert!(!home.copy().exists());
+}
+
+/// A failed install gives one plain failure and never starts setup.ps1. (Plant door-output.)
+#[test]
+fn a_failed_door_has_only_its_failure_line() {
+    let Some(home) = Home::new("failed-door") else {
+        return;
+    };
+    let mut files = FILES;
+    files[3].1 = "'stray output'\nthrow \"a broken`r`nrelease\"\n";
+    home.pack(Some(&manifest(&files)), &files);
+    let output = home.set_up();
+    assert_eq!(output.status.code(), Some(1));
+    let said = text(&output.stdout);
+    let seconds = said
+        .strip_prefix("agentspace-setup: failed powershell-7 ")
+        .and_then(|line| line.strip_suffix(" a broken release\n"));
+    assert!(seconds.is_some_and(|s| s.parse::<u64>().is_ok()), "{said}");
+    assert!(output.stderr.is_empty());
     assert_eq!(home.left(), Vec::<String>::new());
 }
 

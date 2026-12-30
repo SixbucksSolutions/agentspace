@@ -141,7 +141,7 @@ fn encoded_commands() -> Vec<Sent> {
 /// piece of another script, or no script at all.
 const NOT_ENCODED: [&str; 36] = [
     "PROGRAM_DATA",
-    "WINDOWS_POWERSHELL",
+    "SETUP_PWSH",
     "plain_errors",
     "SETUP_RUN",
     "SETUP_LOCALSWIM",
@@ -484,7 +484,8 @@ fn sync_carries_the_listed_box_windows_files_byte_for_byte() {
         .map(|(name, bytes)| (name.to_string(), bytes.to_vec()))
         .collect();
     assert_eq!(carried, on_disk);
-    assert_eq!(carried.len(), 23);
+    assert_eq!(carried.len(), 24);
+    assert!(carried.iter().any(|(name, _)| name == "powershell-7.ps1"));
     assert!(carried.iter().any(|(name, _)| name == "install.ps1"));
     assert!(carried.iter().all(|(name, _)| !name.starts_with("tests/")));
     assert!(carried.iter().all(

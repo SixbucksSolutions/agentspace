@@ -1,0 +1,12 @@
+diff --git a/box/windows/powershell-7.ps1 b/box/windows/powershell-7.ps1
+--- a/box/windows/powershell-7.ps1
++++ b/box/windows/powershell-7.ps1
+@@ -379,7 +379,7 @@
+ # An unmarked version that starts stays in use until -Next has queued its replacement.
+ # The mark survives an interrupted install, including a cut after the last rename.
+ function Invoke-AgentspacePowerShell7Now([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$Folder, [string]$MarkPath, [string]$OwnerSid = 'S-1-5-18') {
+-    if (-not (Test-Path -LiteralPath $MarkPath) -and (Test-AgentspacePowerShell7 $Folder)) { return }
++    if (-not (Test-Path -LiteralPath $MarkPath) -and [IO.File]::Exists((Join-Path $Folder 'pwsh.exe'))) { return }
+     Write-AgentspaceMark $MarkPath 'starting'
+     Install-AgentspacePowerShell7 $Version $Sha256 $ReleaseBase $Folder $OwnerSid
+     if (-not (Test-AgentspacePowerShell7 $Folder)) { throw 'PowerShell 7 does not start after its install' }

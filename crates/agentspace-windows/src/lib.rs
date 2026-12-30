@@ -43,8 +43,8 @@ const LOCALSWIM_COPY: &str = ".agentspace-localswim-";
 
 /// Every step that `setup.ps1` knows, in its own table's order.
 const STEPS: &[&str] = &[
-    "rules",
     "powershell-7",
+    "rules",
     "git",
     "uv",
     "claude-code",
@@ -56,11 +56,10 @@ const STEPS: &[&str] = &[
     "patch",
 ];
 
-/// `sync`'s. PowerShell 7 is among them since `install` and `patch` run under it; on a host that has it, its step
-/// changes nothing.
+/// `sync`'s. All three runs report the first connection's PowerShell 7 step before starting any other.
 const SYNC_STEPS: &[&str] = &[
-    "rules",
     "powershell-7",
+    "rules",
     "install",
     "cloudwatch",
     "tools",

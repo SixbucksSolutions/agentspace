@@ -19,9 +19,8 @@ use std::net::Ipv4Addr;
 /// The folder of the host agent's files and its state, on the host.
 pub const PROGRAM_DATA: &str = r"C:\ProgramData\agentspace";
 
-/// Windows PowerShell 5.1, by its full path from the system folder, so no `PATH` decides which
-/// PowerShell runs the archive's script.
-const WINDOWS_POWERSHELL: &str = r#"& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File"#;
+/// The service can still have the PATH it had before the first install.
+const SETUP_PWSH: &str = r"& 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -NonInteractive -ExecutionPolicy Bypass -File";
 
 /// The common header for both shells has three lines, each ending in LF
 /// (#0556). `what` names the step, as `Growing the C: partition`; a `'` in it is doubled, as
@@ -47,13 +46,14 @@ pub fn plain_errors(what: &str) -> String {
 
 /// What the first connection of a set-up, a `sync` or a `bootstrap` runs (D244 B3; #0652): it unpacks the copy
 /// `<home>\.agentspace-setup-<stamp>.tgz` with Windows' own `tar.exe` into the new folder of that name without its
-/// ending, removes the copy, checks the archive against its manifest, and runs its `setup.ps1` under Windows
-/// PowerShell 5.1, whose exit code it gives.
+/// ending, removes the copy and checks the archive against its manifest. Windows PowerShell 5.1 runs
+/// `powershell-7.ps1 -Now` there. PowerShell 7 runs `setup.ps1`, whose exit code is the connection's.
 ///
 /// - **It refuses** an archive that does not unpack to its end, a first line that is not the known format's, a
 ///   manifest not in its form, a file that is missing, one whose SHA-256 differs and one the manifest does not name:
 ///   one line on stdout, `agentspace-setup: failed unpack 0 <why>`, and exit 1, as for anything else that fails
-///   before `setup.ps1` has started. **The hashes MUST be checked here, before anything of the archive runs.**
+///   before the install. A failure from then on names `powershell-7` and how many seconds it took.
+///   **The hashes MUST be checked here, before anything of the archive runs.**
 /// - **It removes the folder and the copy on every refusal, and MUST NOT remove the folder once `setup.ps1` has it**:
 ///   its worker may outlive this connection, and takes the folder away itself.
 /// - `tar.exe` stands as a statement of its own, so its stderr is the connection's and is never a record.
@@ -61,12 +61,14 @@ pub fn setup_run(stamp: &str) -> String {
     plain_errors("Starting the set-up")
         + &SETUP_RUN
             .replace("<STAMP>", stamp)
-            .replace("<POWERSHELL>", WINDOWS_POWERSHELL)
+            .replace("<SETUP_PWSH>", SETUP_PWSH)
 }
 
 /// [`setup_run`]'s lines after its header.
 const SETUP_RUN: &str = r#"$d = Join-Path $HOME '.agentspace-setup-<STAMP>'
 $a = $d + '.tgz'
+$part = 'unpack'
+$t = New-Object Diagnostics.Stopwatch
 try {
 [void](New-Item -ItemType Directory -Path $d)
 & 'C:\Windows\System32\tar.exe' -xzf $a -C $d
@@ -92,12 +94,19 @@ $w.Remove($n)
 foreach ($n in $w.Keys) { throw "the file $n of the manifest is missing" }
 $f = Join-Path $d 'setup.ps1'
 if (-not [IO.File]::Exists($f)) { throw 'the archive has no setup.ps1' }
-<POWERSHELL> $f
+$p = Join-Path $d 'powershell-7.ps1'
+if (-not [IO.File]::Exists($p)) { throw 'the archive has no powershell-7.ps1' }
+$part = 'powershell-7'
+$t.Start()
+$null = & $p -Now
+$t.Stop()
+<SETUP_PWSH> $f -DoorSeconds ([long][Math]::Floor($t.Elapsed.TotalSeconds))
 exit $LASTEXITCODE
 } catch {
 $n = $_.Exception.Message -replace '\s+', ' '
 try { Remove-Item -LiteralPath $a, $d -Recurse -Force -ErrorAction SilentlyContinue } catch {}
-[Console]::Out.Write("agentspace-setup: failed unpack 0 $n`n")
+$secs = [long][Math]::Floor($t.Elapsed.TotalSeconds)
+[Console]::Out.Write("agentspace-setup: failed $part $secs $n`n")
 exit 1
 }
 "#;

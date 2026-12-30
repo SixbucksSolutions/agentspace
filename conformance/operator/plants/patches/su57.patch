@@ -1,12 +1,12 @@
 diff --git a/box/windows/bootstrap.ps1 b/box/windows/bootstrap.ps1
 --- a/box/windows/bootstrap.ps1
 +++ b/box/windows/bootstrap.ps1
-@@ -331,7 +331,7 @@
+@@ -288,7 +288,7 @@
  }
  
  # The arguments: -Tool and one tool's name.
 -if ($args.Count -ne 2 -or [string]$args[0] -ne '-Tool' -or $toolNames.Values -notcontains [string]$args[1]) {
 +if ($args.Count -gt 0 -and ($args.Count -ne 2 -or [string]$args[0] -ne '-Tool' -or $toolNames.Values -notcontains [string]$args[1])) {
-     Write-AgentspaceError 'bootstrap.ps1: It takes -Tool and one of powershell-7, git, node, uv, claude-code and gh; nothing was done'
+     Write-AgentspaceError 'bootstrap.ps1: It takes -Tool and one of git, node, uv, claude-code and gh; nothing was done'
      exit 1
  }
