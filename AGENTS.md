@@ -599,7 +599,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.19 is in Completed** (Terry, on the board, by 11:49am Eastern, 2026-12-29): #0639 and its eight stories, all installed.
 - **From v1.19's install, every new host of us-east-2 is made on the stack `agentspace-shared`, and no build before v1.19 MAY be installed** once a host is on it (D245 R4). After a release that changes `infra/agentspace-shared.yaml` the keeper MUST run
   `agentspace-operator shared -Region us-east-2` before the first new host.
-- **v1.20 (#0641) is next in order,** and the architect lays it out by itself once #0660 (below) is in Completed (D241). **The architect who lays it out reads [docs/handoff-v1.20.md](docs/handoff-v1.20.md) first**, written anew on 2026-12-29; it stands alone.
+- **v1.20 (#0641), a lease gets its host or says at once why not, is laid out** (2026-12-29, on Terry's "Lay it out without asking me whether to"; its design D252, its layout D253): ten stories, #0678 to #0687, in Ready For Work, as one turn, T01, 4 hours, on agentspace's EC2 host with a dev lead each. Its plan is
+  [docs/plans/v1.20.json](docs/plans/v1.20.json). The keeper program tries a waiting lease again by itself, no host runs that nobody holds, and #0665's smallest Windows host is in it. **Nothing is built and no dev lead starts until he turns the key.** **The architect who runs it reads [docs/handoff-v1.20.md](docs/handoff-v1.20.md) first, then D252 and D253**; where they differ, D252 and D253 are right.
 - **A preparation comes before v1.20 and blocks it: #0660, the laptop and every Windows host on the latest stable PowerShell** (Terry, 2026-12-29: "latest _stable/GA_"; D246). **It is laid out since that day** (D247): #0661 and #0662 as turn T00a on agentspace's EC2 host, 2.5 hours, then #0663 on the laptop, its plan [docs/plans/v1.20-t00.json](docs/plans/v1.20-t00.json). Two releases are new that day too:
   v1.21 (#0658), nothing of ours needs the old Windows PowerShell, and v1.32 (#0659), Windows Server 2028, which starts as soon as EC2 has an image. The others from v1.21 on moved down one, and D246 T5 has every number.
 - **#0660 ran 11:59am to 8:09pm Eastern, 2026-12-29,** on Terry's one word, four dev leads on agentspace's EC2 host, 15 to 16 Windows test hosts and the keeper. It grew on his word that day (D246 to D251): a throwaway host's name in EC2 (#0664), every language linted with a language server
@@ -860,6 +861,7 @@ its subagents.
   example of his MUST NOT be taken for an order or for the design ("was just askin", the same day). A card MUST state his goal, and list his example as one candidate among others.
 - **A message to Terry MUST be short:** a few lines, the answer or the one decision first (Terry, 2026-12-27, of a table and five
   paragraphs: "that was a little wall of text").
+- **Terry is told by a line in the session, or by a card in Needs Terry, and by nothing else** (Terry, 2026-12-29: "don't work too hard at notifying me", then "Put cards in needs terry or just post in your session and I'll see it"; D252 A19). No agent MAY build or use a push, a mail or a message of another kind to reach him.
 - **The architect asks Terry only for what only he can do:** a check outside the Claude app, a
   click in its UI, or a call that would commit agentspace to something costly to reverse (D19).
   It relays his answer back.

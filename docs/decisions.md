@@ -12006,7 +12006,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-28:** "what i
   | Release | Card | Why there |
   |---|---|---|
   | v1.19 | #0639, from a new host to running work, faster | D241 |
-  | v1.20 | #0641, a lease gets its host or says why not, and Terry is told | Takes in the alerts: what a lease says and what his phone says are one piece of work |
+  | v1.20 | #0641, a lease gets its host or says why not, and Terry is told | Takes in the alerts: what a lease says and what his phone says are one piece of work. **Changed by D252 A19:** he is told in the keeper's session or by a card in Needs Terry, and nothing is pushed |
   | v1.21 | #0644, a project's data can be brought back, new | The one loss that nothing mends. It takes in #0618, which is the same means, and MUST be installed before #0614 |
   | v1.22 | #0640, fast disks | D241 |
   | v1.23 | #0615, more than one host a project | D241 |
@@ -12270,3 +12270,150 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-29:** "check 
 - **N3, a pin stays a pin,** an exact version with a digest where there is one, so that a new version comes in a commit of its own and is checked by all that we have.
 - **N4, what a host gets is moved only after a trial** on a throwaway host of its kind.
 - **N5, it stays so:** `uv run scripts/versions.py` names every pin and what is behind. The architect MUST run it when a release is laid out, and what it names goes into that release's first turn.
+
+## D252: v1.20's design: a waiting lease is tried by itself, nothing runs that nobody holds, and Terry is told in the session
+
+RFC 2119 keywords; the capitals are load-bearing. The architect's, 2026-12-29, for #0641, whose goal is Terry's: whoever asks for a host gets it, or is told in words what stands in the way and what happens next, and a host that nobody holds is never left running. **It was made by reading `main` and the cards. Nothing of it has been tried.** D249 is #0665's design and stands as it is.
+
+**What `main` does already,** which the cards were written before: a new host goes on to the next zone by itself, and a lease's line names the type and the zones that AWS had none in (D206 W7). What is missing is somebody who tries again. Only a `create` or a `get` starts a try, so a lease that nobody polls waits for good, and a `pending` lease has no end of its own.
+
+- **A1, the keeper program tries again by itself.** It asks `agentspace lease get <id>` for each live `pending` lease once a minute. That call starts a try when one is due, as any caller's does, and is no proof of life.
+  - **After a try that met no free host, the next is due one minute later.** After any other failure it stays at 5 minutes.
+  - **It does so whatever the cause,** those that a person has to cure among them, so a lease comes up by itself once that is put right.
+- **A2, there is no new reason in the lease API for "no room".** The lease stays `pending` and says so, for as long as it lives. An answer that ends it would only make the project ask again.
+  - **A `pending` lease lives for an hour after its last touch, as a `ready` one does,** whether its host is there or not. So agentspace never asks AWS for a host that nobody waits for any more.
+- **A3, no other machine type is taken by itself.** A size has one type for each amount of memory (D217 M2), and another would be changed back at the next lease. The line says that another size or another GPU MAY have room. **When to reopen:** a shortage of a type without a GPU that lasts more than an hour.
+- **A4, a region with no network has a cause of its own, `no-network`,** beside `stack-refused` (#0498). The lease stays `pending`, its line names agentspace's keeper, and a `--wait` ends at once. It is no new reason in the lease API either.
+- **A5, every line that says a later try can still place the lease says who starts it:** agentspace itself, and `agentspace lease get <id> --wait` (#0590).
+- **A6, a run looks at the machine while it waits for the stack** (#0621). One that is stopped with a failed launch as its state's reason, while its stack waits, is started once more by the run, one time only, and the run's log says so. When that fails too, the reason that AWS gives is the lease's line.
+- **A7, a stack in `UPDATE_ROLLBACK_FAILED` is taken on by the next run,** with `ContinueUpdateRollback` (#0569). AWS documents it as the way back to a stack that works. **`ResourcesToSkip` MUST NOT be used,** since AWS warns that a stack can be lost by it. It is one call for each run, and when it fails the lease's line says that agentspace's keeper is needed.
+  - **It MUST be shown on a throwaway stack first.** Nobody here has ever made such a stack, and AWS's page does not say whether the call may be made again after it failed.
+  - **It needs one more right for the role `agentspace-stacks`,** `cloudformation:ContinueUpdateRollback` on agentspace's own stacks. That is Terry's yes.
+- **A8, no disk is changed while its host's stack changes or its machine starts,** by a run or by the operator's own commands (#0621, 3).
+- **A9, when a run has ended and let its lock go, the operator does what `down -Unleased` does** (#0603). It is after every end, good or bad, and of a run by hand too. A release in the run's last second finds the lock held, and the run then finds no lease. One that comes later stops the host itself. So no moment is left between the two.
+- **A10, the laptop's board connection never starts a host** (#0563). Its ssh is given `AGENTSPACE_NO_START=1`, as the keeper's own read is. A host that stopped itself, or that was stopped by hand, stays stopped until a session connects or a lease asks. The board's connection is tried again within a minute of the host being up.
+  - **The leases of such a host are released by the hour's rule,** as today. Whether the two can race with no new lease is no longer a question, since nothing of ours starts the host.
+- **A11, commands that run at the same time take turns** (#0628):
+  - **One lock for `known_hosts`,** held by every program of ours around its `ssh-keygen`. The ssh of a first connection adds to that file as well and takes no lock of ours, so the story MUST show that no line is lost beside it.
+  - **A `retire` waits up to 60 seconds for the host's lock.** The stop that a release asks holds it for some seconds, which 7 of 15 retires met on 2026-12-29.
+  - **A `retire` whose stack is gone ends clean,** and one with `-DiscardWork` no longer needs the host to answer.
+- **A12, an error keeps its number** (item 5), in every writer that the card names. **It MUST NOT print a path or a value that it did not print before** (D250 K3).
+- **A13, a connection that asks for no proof gives none by the token's push either** (#0676). Shown first.
+- **A14, a touch waits as long as a Windows host takes to start** (#0589): 4 minutes on Windows and 90 seconds on Linux. The starts are timed first, with a GPU and without, and the limit MUST be at least half as long again as the slowest. When it is over, the line says that the host is starting and to touch again.
+- **A15, what a release may have left running is in `release.log` alone** (#0677), as a number of processes. Nobody can act on it from a lease's answer.
+- **A16, Ubuntu's own updater never fails a set-up** (#0654): each `apt-get update` waits for the lists' lock, 10 minutes at most.
+- **A17, a full boot disk is made on purpose and watched** (#0641's comment of 2026-12-28), since one host was lost by it and nobody knows why. What is found and is small is mended. What is not becomes a card.
+- **A18, the decisions stay one file, and `docs/decisions-index.md` is their index** (#0671), since more than a hundred places name that file. AGENTS.md says to read the index first.
+- **A19, Terry is told by a line in the keeper's session, or by a card in Needs Terry.** Terry, 2026-12-29, asked how an alert should reach his phone: "don't work too hard at notifying me", then "Put cards in needs terry or just post in your session and I'll see it". **So nothing is built that sends a message:** no mail, no push, no new right and no new program. It replaces the push to his phone of #0641's item 6 and D242.
+  - **The keeper program writes `attention.log`** in its state folder: one line when a thing begins and one when it is over, never one at each check.
+
+    | Word | When it begins |
+    |---|---|
+    | `waiting` | A lease has been `pending` for 15 minutes. The line holds the lease's own reason |
+    | `unreadable` | A host with a live lease could not be read for 15 minutes |
+    | `no-board` | A host with a `ready` lease runs, and has had no board connection for 15 minutes |
+
+  - **The keeper's session follows it,** and looks each minute whether the keeper program runs, which that program cannot say of itself. It posts a line in its session for each.
+  - **It makes a card in Needs Terry when only he can act,** such as a sign-in that has ended, money or a license, one card for each thing. That is the one card that a keeper MAY make.
+  - **"Something is about to be deleted" is not in it,** since nothing is deleted by itself today. It comes with the release that does so (#0614).
+- **What comes to the projects:** a request that leaves out the size or the platform is read back and needs `--yes` (D249), and a lease without a size gets the smallest. The guide's contract says it, and each project's keeper is told, before the install. All else changes only words and waiting.
+- **When to reopen:** when a lease still waited with no reason, a host ran with no lease, or Terry learned of either by looking.
+
+## D253: v1.20's layout: ten stories at once, in one turn
+
+RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's words of 2026-12-29: "Lay it out without asking me whether to", and "Build nothing and start no dev lead before I turn the key". D252 is the design.
+
+**There is no second turn.** The handoff's first cut had one for the alerts, which needed the events of two other stories. By A19 they are lines that the keeper program writes from what it can read today.
+
+| Story | Card | Carries | Estimate | Dev lead |
+|---|---|---|---|---|
+| E1.20-T01-S01, a stack that is stuck moves on | #0678 | #0569, #0621 | 4 h | 1 |
+| E1.20-T01-S02, a lease says what stands in the way and who tries again | #0679 | #0565, #0498, #0590 | 3 h | 2 |
+| E1.20-T01-S03, the keeper program tries again, and says what needs a look | #0680 | #0565, item 6 | 3.5 h | 3 |
+| E1.20-T01-S04, no host runs that nobody holds | #0681 | #0603, #0563 | 3 h | 4 |
+| E1.20-T01-S05, two operator commands at once do not fail each other | #0682 | #0628, the comment's part 2 | 2.5 h | 5 |
+| E1.20-T01-S06, an error keeps its number, and no proof means none | #0683 | Item 5, #0676 | 2.5 h | 6 |
+| E1.20-T01-S07, a touch waits for a Windows host, and a release counts what it left | #0684 | #0589, #0677 | 2.5 h | 7 |
+| E1.20-T01-S08, the smallest host by data, and a request that is said back | #0685 | #0665, D249 | 4 h | 8 |
+| E1.20-T01-S09, a new Linux host outlives Ubuntu's updater and a full disk | #0686 | #0654, the comment's part 1 | 2.5 h | 9 |
+| E1.20-T01-S10, an index of the decisions, and our tools kept right | #0687 | #0671 | 2.5 h | 10 |
+
+**The work graph.** None of the ten waits on another. S03 calls a command that is there today, so it needs nothing of S02. The `linux/arm64` host has them all, since no story needs the laptop to be built.
+
+**The pins:**
+- **P1, one owner a file,** by each card's "Owns". Where a file is wanted by two, the function's owner is here:
+
+  | File | Who has what |
+  |---|---|
+  | `sync/src/provision.rs` | S01 `end_deploy` and the start's failure. S02 the causes that `cause_of`, `fail_step` and `full_*` give. S04 has nothing there: its call is in `operator/src/commands.rs`, after the run |
+  | `sync/src/deploy.rs` | S01 all but `creation_regions`, which is S02's |
+  | `hosts/src/runrefused.rs` | S02 alone. It adds the two words, `no-network` and `stack-stuck`, in its first commit, which S01 takes |
+  | `keeper/src/watch.rs` | S04 the waits and the back-off. S03 one call in the loop, and all it does in a new file `waiting.rs` |
+  | `keeper/src/idle.rs` | S03 |
+  | `keeper/src/pass.rs`, `launch` | S04 |
+  | `operator/src/retire.rs`, `access.rs`, `sync/src/host.rs` | S05 |
+  | `operator/src/disk.rs`, `sync/src/lease_disks.rs` | S01 |
+  | `driver-ec2/src/host.rs` | S02 the time between two tries. S08 the sizes |
+  | `driver-ec2/src/walk.rs`, `connections/src/walk.rs` | S07 |
+  | `cli/src/commands/show.rs` | S02. `reach.rs` is S07's, `create.rs` and `parse.rs` S08's |
+  | `push`, `credential`, `state`, `operator/src/regions.rs` | S06 |
+  | `docs/using-agentspace.md` | S08 the contract's first four rows and "What a lease can ask for". S02 the rows of "Taking a lease" that quote a line. S07 the proof of life on Windows |
+
+- **P2, S08 changes every case that makes a lease and names no size or platform,** 73 files hold the word. The others add cases in new files alone, whose command lines name both. S08 pushes that change first, as a commit of its own, and merges early if it is ready.
+- **P3, S08's first step is the measurement of D249 W4,** on three pairs of hosts, and it builds meanwhile. The one number that it decides stands in one place.
+- **P4, S01's first step is a stack in `UPDATE_ROLLBACK_FAILED`,** made on purpose under a throwaway name. If none can be made within an hour, the run does not go on by itself: it says in one line what to do, docs/operator.md has the steps, and A7's right is not asked for.
+- **P5, S06 and S04 begin by showing their fault** (#0676, #0563) on a throwaway host, before a line is changed. A fault that does not show is told to the architect, and its part ends there.
+- **P6, "no room" cannot be ordered from AWS.** It is shown by a stand-in for the AWS CLI that answers a real host's start with AWS's own words for 10 minutes and then lets it through, on a real lease and with a branch's own programs. If AWS is short of a GPU type that day, a real one is shown too, and the pull request says which it was.
+- **P7, the order of the merges is the order they are ready in.** Each lead rebases on `main` before the architect's own check.
+- **P8, a new host for a try is made by the pushed commit's own programs,** in a state folder of its own on the laptop, never the installed ones, and never on a project's host.
+
+**The staffing.** Each dev lead is Opus/high, 31 agents in all at the worst:
+
+| Story | Agents, each with its model and effort | Why it is split so |
+|---|---|---|
+| S01 | Implementer-stack and implementer-disk, Opus/high; case-writer, Sonnet/high, beside them; reviewer, Opus/high, after all three | The disk's refusal is files of its own: about 40 minutes of 5 hours |
+| S02 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | The words are pinned on the card, so the cases need not wait: about 40 minutes of 3.5 |
+| S03 | Implementer, Opus/high; test-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 45 minutes of 4 hours |
+| S04 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 30 minutes of 3.5 hours |
+| S05 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 30 minutes of 3 hours |
+| S06 | Implementer, Opus/high; test-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | About 30 minutes of 3 hours |
+| S07 | Implementer, Opus/high; reviewer, Opus/high, after it | Two small changes, where a second hand would save nothing |
+| S08 | Implementer, Opus/high; case-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | The change of 73 files is a hand of its own: about 1.5 hours of 5.5 |
+| S09 | Implementer, Opus/high; reviewer, Opus/high, after it | One question on real hosts, then a small change |
+| S10 | Three index-writers, Sonnet/high, each a third of the decisions; checker-writer, Sonnet/high, beside them; reviewer, Opus/high, after all four | 12,272 lines to read: about 1.5 hours of 3.5 |
+
+The times saved are the architect's estimates.
+
+**What sets the pace,** by #0660's day: the architect's reading and its own check of each pull request, and chance failures that have to be proved. The code comes next. Machines do not, once these are there:
+
+| What | How much | What it buys |
+|---|---|---|
+| Windows test hosts | **32,** `xl`, no GPU: four for each of dev leads 1 to 8 | A whole check is 13 minutes on 4 hosts. Eight leads whose checks fall together would queue on 16 |
+| New hosts to try | **Up to 16 at one time,** on all three systems, two of them with a GPU | S08's three pairs, S01's stacks, S04's and S07's starts and S09's full disks are asked at the same time |
+| agentspace's own host | `4xl` with `--memory 256`, 64 vCPUs: 300% more an hour than today's `xl` | Four leads loaded an `xl` of 16 vCPUs to 95 on 2026-12-29. Ten would wait on the compiler for most of the turn. The fit is `4xl`, and there is no larger (D221 Z4) |
+| Its disk for builds | `0641-build-output`, 256 GiB, in place of `0660-build-output` | 12 builds of the workspace were about 112 GiB (D221 Z5) |
+
+The memory: ten heavy runs at 5 GiB and 31 agents by F1 are about 85 GiB, which 128 holds, so 256 is asked (D221 Z6).
+
+**The rest:**
+- **L1, the estimate is 4 hours for the turn, and 1.5 for the check after it.** They are no cap. The plan is [plans/v1.20.json](plans/v1.20.json). Sessions are `Agentspace Inception v1.20 T01 dev lead <n> (EC2)`.
+- **L2, the key has two parts, some 5 minutes apart.** Terry's paste to the keeper comes first: agentspace's lease grows, which ends the architect's program. Then he opens the architect's session again, and his word there starts the dev leads.
+  - **The app starts five sessions at work by itself.** The architect starts five that say "ready" and end their turn, then the other five, and then sends all ten their "GO" (D220 E4). That this gets round the limit was not tried. If it does not, the last five are a click of his each at that moment. **Nothing waits on him after that.**
+- **L3, the hosts' life:** the Windows ones are made at the key, which takes about 30 minutes, and sleep until the first check. Each host is retired when its last use is over, and by 4 hours after it was made. What is still due then gets new ones.
+- **L4, a stacked trial** at about 2.5 hours: every open branch that is ready, merged together, through one whole Windows check on 8 hosts and the Linux tests. It is no story's proof.
+- **L5, the live check after the last merge,** with `main`'s programs on throwaway hosts:
+  - **A lease whose start finds no room,** by P6's stand-in, with nobody polling it: it says why, `attention.log` has its one line after 15 minutes, and it is `ready` by itself once there is room.
+  - **A region with no network,** in a state folder of its own: the `--wait` ends at once with the line.
+  - **A stuck stack** goes on by itself (or P4's words), and a machine that is stopped under a waiting stack is started once.
+  - **A lease released in the last second of its run,** ten times on Linux and three on Windows: no host is left running.
+  - **A host that stops itself stays stopped** with a `ready` lease on it, with an extra lease made in the idle hour and with none, and the board is back within a minute of the next connection.
+  - **Sixteen retires at once** end clean, and one of a host that does not answer.
+  - **An `l` Windows host** from nothing, a refused `s`, and a `create` with nothing named, on a terminal and without one, with `-q` and with `--yes`.
+  - **The first touch of a stopped Windows host,** with a GPU and without, says no warning.
+  - **A plain new host of each system,** `ready` no later than v1.19's, and a data disk with the same files by hash after a stop and a start.
+  - The whole Windows check at `main` three times, and every Rust test on Linux.
+- **L6, before the install** each project's keeper is told what a `create` with nothing named does from then on, and the guide has it.
+- **L7, the install,** on Terry's word given ahead: L5 has passed and no lease is `pending`. The keeper brings the role `agentspace-stacks` up to date with `aws-roles -Confirm` first, when P4 kept A7, then installs, restarts the keeper program, starts the follow of `attention.log` and syncs agentspace's host.
+- **L8, the versions** that `uv run scripts/versions.py` names on the day of the key go into S10. On 2026-12-29 none was behind, and flate2 1.2.0, jsonschema 0.68.0, rumdl 0.4.5 and tombi 1.12.11 waited for their third day.
+- **L9, OpsFloor's find goes into S10:** its architect said on 2026-12-29 that our language server for Rust loses a real mistake in one crate when another is edited, by `check.workspace` being off. It is shown here first, and the cost of turning it on is measured, since our workspace is larger than theirs.
+- **When to reopen:** when S01 or S08 does not fit its Claude turn. S01's disk part, then, and S08's change of the cases are stories of their own.

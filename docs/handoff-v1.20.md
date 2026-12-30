@@ -1,8 +1,20 @@
-# The architect's handoff: break v1.20 (#0641) into stories
+# The architect's handoff: v1.20 (#0641), laid out, and how to run it
 
 RFC 2119 keywords; the capitals are load-bearing. Written on the evening of 2026-12-29, for an architect who remembers nothing. It stands alone. Times are Eastern.
 
-## Start here
+## Where it stands since the evening of 2026-12-29
+
+**v1.20 is laid out:** D252 is the design, D253 the layout, [plans/v1.20.json](plans/v1.20.json) the plan, and #0678 to #0687 the ten stories, all in one turn. **It waits on Terry's key, and nothing of it is built or tried.** When he has turned it:
+
+1. **Terry's paste to the keeper comes first.** agentspace's lease grows, which ends your program, and the keeper makes the Windows hosts meanwhile.
+2. **When he opens your session again and says to start:** `uv run scripts/versions.py`, and the paths of `/data/d/briefs/v1.20/` changed from v0660 to the new build disk. Put #0641 and its ten stories into In Progress once the dev leads are confirmed running, and then the milestones `v1.20` and `v1.20-T01`.
+3. **Start five dev leads that say "ready" and end their turn, then the other five, then send all ten their "GO"** (D253 L2). Whether the app takes that was not tried.
+4. **Answer first what each story asks FIRST:** its card says so. S01's, S04's and S06's first step can end a part of the story.
+5. **The brief of every dev lead MUST have** D252, D253's pins, `v0641-win-<n>`, `v0641-new-<n>` and `v0641-gpu-<n>` as the only names of hosts (D245 R15), and D250's rules for a linter's exemption.
+
+The cards' texts are in `/data/d/briefs/v1.20/cards.py`. **What follows is what the layout was made from,** and stays right where D252 and D253 say nothing else.
+
+## What the breakdown started from
 
 1. **You are agentspace's architect,** on agentspace's own `linux/arm64` host, in `/data/d/agentspace`, branch `main`. AGENTS.md has your role and Terry's rules, and is loaded already.
 2. **Your job now is the story breakdown of v1.20,** "A lease gets its host, or says at once why not, and Terry is told". The card is #0641: read all of it (`localswim card get c74ddc68-9c3a-4434-8435-563c596d3229 641`). v1.19 and #0660, the preparation, are in Completed, so nothing blocks it.
@@ -34,7 +46,7 @@ Read D214 (what a layout is), D241 to D243 (whose calls), [architect.md](archite
 | #0589 | A touch gives a stopped Windows host 90 seconds, and one took 92.6 | `cli/src/commands/reach.rs`, lease-api.md, the guide |
 | #0590 | "A later try" does not say what starts one | `cli/src/commands/show.rs`, `sync/src/capacity.rs`, lease-api.md |
 | #0677 | A release says when a process below an ended connection may still run | `connections/src/walk.rs`, `driver-ec2/src/walk.rs`, [driver.md](driver.md), "The count" |
-| #0628 | Operator runs at the same time collide on `known_hosts` | `hosts`, `alias/src/disk.rs`, `operator/src/access.rs`, `retire.rs` |
+| #0628 | Operator runs at the same time collide on `known_hosts`. Seen again on 2026-12-29: 7 of 15 retires right after a release met "a provisioning run or deploy is already running", and went through on the second try | `hosts`, `alias/src/disk.rs`, `operator/src/access.rs`, `retire.rs` |
 | Item 5 of the card | An error keeps its number, in several writers | `hosts`' callers, `operator/src/regions.rs`, `state`, `push`, `credential` |
 | #0665, D249 | The smallest Windows host by data. No size named gets the smallest, said back before anything is made | `cli/src/parse.rs`, `driver-ec2/src/host.rs`, `reasons.rs`, `plan`, [using-agentspace.md](using-agentspace.md) |
 | Item 6, D242 | Terry is told on his phone | Nothing yet. The events are in `keeper`, `sync` and `guard` |
@@ -91,12 +103,12 @@ These are the last architect's opinions, not rulings.
 | A release build on the laptop, with the install after it | 2.5 minutes, then 3 |
 
 - **What the last release waited on:** reviews that found real faults, and chance failures that had to be proved. More machines would not have helped, but for the Windows fleet, which was right at 15 or 16.
-- **No Windows test host is there for v1.20.** The keeper was retiring the last 15 as this was written, on the evening of 2026-12-29: ask it whether one is left. The layout asks for a new fleet: 16, made before the key by the keeper, which takes about 20 minutes, with Terry's yes to Microsoft's license of the Build Tools for these hosts and to the plain test user with a password.
+- **No Windows test host is there.** The keeper retired all of #0660's by 8:15pm on 2026-12-29, stopped both relays, and read with `status -All` that none is left. The layout asks for a new fleet: 16, made before the key by the keeper, which takes about 20 minutes, with Terry's yes to Microsoft's license of the Build Tools for these hosts and to the plain test user with a password.
 - **This host is an `xl`,** 16 vCPUs and 64 GiB, with a 63 GiB build disk at `/data/0660-build-output`. Terry, 2026-12-29: "so keep your dev lease". Four dev leads loaded it to about 95 at the worst. The layout names the size for its own most agents at once, and one size up (D221), and a change of size restarts this host.
 
 ## What only Terry can say
 
-- **How an alert reaches his phone** (item 6). Bring him one recommendation, in one message. Everything else about the alerts is yours.
+- **How an alert reaches him is settled** (D252 A19): a line in the keeper's session, or a card in Needs Terry. Nothing is pushed.
 - **The paste for the key:** the fleet with its license and test user, throwaway hosts for the live checks with a number at one time and an end, the installs once their checks have passed, the retires, and until what hour.
 - **#0675, what OpsFloor needs of agentspace,** waits in Backlog for his word on when. Do not lay it out.
 
