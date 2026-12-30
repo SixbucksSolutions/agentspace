@@ -1625,9 +1625,6 @@ pub(crate) fn run_keyed(
 
     // Steps 6 and 7: the host's set-up, over two connections (D244 B3).
     set_host_up(ctx, &at, seams, platform, &instance_id, &region, tools.sign)?;
-    // Before the record is `ready` and a lease is placed, whose alias accepts no new key (D252 A11).
-    crate::host_key::make_sure(ctx, key, seams)
-        .map_err(|f| fail_step(&at, "setup", SetupCause::Bootstrap, f))?;
 
     // Step 7's GPU setup (D206 N3) and its Tailscale (D208 S11), on a host whose type has a GPU: after the
     // set-up, so that nothing is recorded and no lease placed unless every part of
@@ -1702,7 +1699,8 @@ fn fail_step(at: &Failing<'_>, word: &str, step: SetupCause, f: Failure) -> Fail
     f
 }
 
-/// Steps 6 and 7: the host's access, then [`crate::setup::set_up`], each of its lines a `setup` line of the
+/// Steps 6 and 7: the host's access, then [`crate::setup::set_up`], then the look whether ssh recorded the host's key
+/// ([`crate::host_key::make_sure`]), each of its lines a `setup` line of the
 /// run's log, and the failure of either logged, recorded and noted. `sign` is what makes the host's access good,
 /// and `id` its instance, which is noted ready.
 fn set_host_up(
@@ -1731,7 +1729,10 @@ fn set_host_up(
     sign()
         .map_err(crate::setup::Stopped::from)
         .and_then(|()| crate::setup::set_up(&on))
-        .map_err(|stopped| fail_step(at, "setup", stopped.cause, stopped.failure))
+        .map_err(|stopped| fail_step(at, "setup", stopped.cause, stopped.failure))?;
+    // Before the record is `ready` and a lease is placed, whose alias accepts no new key (D252 A11).
+    crate::host_key::make_sure(ctx, at.key, seams)
+        .map_err(|f| fail_step(at, "setup", SetupCause::Bootstrap, f))
 }
 
 /// Steps 6 and 7, then [`record_and_finish`] and the note, as [`run_keyed`] puts them

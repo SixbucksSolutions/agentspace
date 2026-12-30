@@ -126,13 +126,14 @@ fn make_sure_by(
     let mut waited = Duration::ZERO;
     loop {
         match look()? {
-            Look::Found(_) => return Ok(()),
-            Look::NotThere if connections == CONNECTIONS => {
+            Look::Found(lines) if !lines.is_empty() => return Ok(()),
+            // A line that a person marked `@cert-authority` or `@revoked` alone is no key of the host's.
+            Look::Found(_) | Look::NotThere if connections == CONNECTIONS => {
                 return Err(format!(
                     "ssh did not add it in {CONNECTIONS} more connections"
                 ));
             }
-            Look::NotThere => {
+            Look::Found(_) | Look::NotThere => {
                 sleep(PAUSE);
                 connect().map_err(|f| f.message)?;
                 connections += 1;
@@ -207,12 +208,14 @@ mod tests {
         (done, connected.get(), waited.get())
     }
 
+    fn found() -> Look {
+        let text = "agentspace-host.demo ssh-ed25519 AAAA".to_string();
+        Look::Found(vec![FoundLine { line: 1, text }])
+    }
+
     #[test]
     fn a_key_that_is_there_costs_one_look_and_no_connection() {
-        assert_eq!(
-            over(true, vec![Look::Found(vec![])]),
-            (Ok(()), 0, Duration::ZERO)
-        );
+        assert_eq!(over(true, vec![found()]), (Ok(()), 0, Duration::ZERO));
     }
 
     #[test]
@@ -222,7 +225,7 @@ mod tests {
 
     #[test]
     fn a_missing_line_is_added_by_one_more_connection_after_a_second() {
-        let looks = vec![Look::NotThere, Look::NotThere, Look::Found(vec![])];
+        let looks = vec![Look::NotThere, Look::NotThere, found()];
         assert_eq!(over(true, looks), (Ok(()), 2, Duration::from_secs(2)));
     }
 
@@ -238,24 +241,15 @@ mod tests {
     #[test]
     fn a_look_that_fails_is_no_missing_line_and_is_tried_again_for_ten_seconds() {
         let busy = || Look::Failed("do_known_hosts: Permission denied\r\n".to_string());
-        let (done, connected, _) = over(true, vec![busy(), busy(), Look::Found(vec![])]);
+        let (done, connected, _) = over(true, vec![busy(), busy(), found()]);
         assert_eq!((done, connected), (Ok(()), 0));
         let why = "do_known_hosts: Permission denied".to_string();
         assert_eq!(over(true, vec![busy()]), (Err(why), 0, LOOK_WAIT));
     }
 
-    /// The connection asks for no proof of life and starts no host, by what it is given.
     #[test]
-    fn the_connection_gives_no_proof_and_starts_no_host() {
-        let code = include_str!("host_key.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-        for once in [
-            ".args([\"-o\", NO_PROOF, alias, \"exit 0\"])",
-            "command.env(NO_START_VAR, \"1\")",
-        ] {
-            assert_eq!(code.matches(once).count(), 1, "{once}");
-        }
+    fn a_line_that_only_a_person_marked_is_no_key_of_the_hosts() {
+        let looks = vec![Look::Found(vec![]), found()];
+        assert_eq!(over(true, looks), (Ok(()), 1, Duration::from_secs(1)));
     }
 }

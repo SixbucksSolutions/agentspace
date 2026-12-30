@@ -1810,11 +1810,13 @@ fn eight_retires_at_once_all_end_well_and_no_line_of_another_host_is_lost() {
             while !done.load(Ordering::SeqCst) {
                 let line = format!("agentspace-host.new{} {key}\n", added.len());
                 // On Windows it cannot be opened while an `ssh-keygen` reads it.
+                let from = std::time::Instant::now();
                 let mut file = loop {
                     let opened = fs::OpenOptions::new().append(true).open(w.known_hosts());
                     if let Ok(file) = opened {
                         break file;
                     }
+                    assert!(from.elapsed().as_secs() < 60, "The file is let go of");
                     std::thread::yield_now();
                 };
                 file.write_all(line.as_bytes()).unwrap();

@@ -7446,8 +7446,7 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
         again with `-F`.
       - **An ssh that adds a key at that moment has the file open too**, so an `-F` that could not read it is
         started again every 100 milliseconds, and an open that another program refuses is tried again every 20,
-        each for up to 10 seconds. Lines that are never where `-F` found them are then left, which fails nothing:
-        `Left the host key of '<host alias>' in <path>: another program keeps changing the file.`
+        each for up to 10 seconds.
       - **It MUST NOT run `ssh-keygen -R`**, as it did until v1.20: that writes a copy of the file and
         renames it over the file, so two `retire`s at once failed each other and left copies behind,
         and a line that ssh added between the read and the rename was lost.
@@ -7456,10 +7455,13 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
       - **Then it removes `known_hosts.old` when it is there** (pin P6), whoever left it: a person's
         `ssh-keygen -R`, or a `retire` of a build before v1.20. `retire` makes none.
       - **An `-F` that still exits with any other code after 10 seconds, or that names no line when it exits 0,
-        and a file that cannot be opened or written to** each fail `retire` with
+        lines that are never where `-F` found them in that time (`another program keeps changing the file`), and a
+        file that cannot be opened or written to** each fail `retire` with
         `agentspace: Could not remove the host key of '<host alias>' from <path>: <why>`
         (pin P21), `<why>` the tool's output or the system's error with its number, in the form of the
-        operator key's message ([How the operator reaches a host](#how-the-operator-reaches-a-host)).
+        operator key's message ([How the operator reaches a host](#how-the-operator-reaches-a-host)). The record
+        is kept, and the same command run again finishes: a key that stayed would have every alias refuse the next
+        host of this name, whose key is another.
    3. **The files of the host's folder, `%USERPROFILE%\.agentspace\hosts\<host name>\`, but its
       `provision.lock`**: exactly the files [state.md, A host's folder](state.md#a-hosts-folder)
       names, `id_ed25519`, `id_ed25519.pub`, `id_ed25519-cert.pub`, `provision.log`,
@@ -8474,7 +8476,7 @@ On a Windows host nobody looks, and the host need not be running:
   (from v1.20; D252 A11, #0682). It does not answer when ssh itself fails, with its exit 255, twice, the second time 15
   seconds after the first; each of the two gives up after 120 seconds on a host that takes the connection and says nothing.
   - **A live lease of the project on the platform refuses it**, read under the lease state lock, since sessions MAY work on
-    the host and the fault MAY be the laptop's own. Nothing is changed then:
+    the host and the fault MAY be the laptop's own. Nothing is changed in AWS then:
     `agentspace: Project '<project>' has a live lease on <platform>, so its host '<host>' was not stopped, though it does not answer, and disk <label> was not removed; release the lease first.`
     A lease state file that is missing or cannot be read refuses it too, as it refuses [`retire`](#retire).
   - **Otherwise it says once**

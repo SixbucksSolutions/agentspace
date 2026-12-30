@@ -274,9 +274,9 @@ def retires_at_once(home: Home) -> None:
         ends[name] = code, said, time.monotonic() - began
 
     home.say("A Eight retires start now")
-    at_once(NAMES, retire)
+    failed = at_once(NAMES, retire)
     for name in NAMES:
-        code, said, took = ends[name]
+        code, said, took = ends.get(name, (None, failed.get(name, ""), 0.0))
         waited = "waited for the lock, " if WAITS in said else ""
         home.look(code == 0, f"A {name}: {waited}{hosts.ended(code)} after {took:.0f} s: {last_line(said)}")
     after = home.known()

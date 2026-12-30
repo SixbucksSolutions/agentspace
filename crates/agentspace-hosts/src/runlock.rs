@@ -56,10 +56,9 @@ pub fn try_run_lock_keyed(home: &Path, key: &HostKey) -> Result<Option<RunLock>,
     folder::ensure(&host_dir_keyed(home, key)).map_err(HostsError::CannotLockRun)?;
     match sys::open_lock(&host_run_lock_path_keyed(home, key), true) {
         Ok(file) => Ok(Some(RunLock { _file: file })),
-        Err(OpenFailure::Held) => Ok(None),
-        Err(OpenFailure::Missing | OpenFailure::Other) => {
-            Err(HostsError::CannotLockRun(Failure::CannotOpenLock))
-        }
+        // The folder was there a moment ago, so a `retire` that holds the lock is removing it: held too.
+        Err(OpenFailure::Held | OpenFailure::Missing) => Ok(None),
+        Err(OpenFailure::Other) => Err(HostsError::CannotLockRun(Failure::CannotOpenLock)),
     }
 }
 
@@ -152,6 +151,32 @@ mod tests {
             "Never deleted"
         );
         drop(other);
+    }
+
+    /// Two `retire`s of one host: the one that ends removes the lock's file and the folder, at any moment of the
+    /// other's try, which is a lock not had yet and never a failure.
+    #[test]
+    fn a_folder_that_is_removed_during_a_try_is_a_lock_that_is_held() {
+        let t = tempfile::tempdir().unwrap();
+        let folder = crate::paths::host_dir(t.path(), "agentspace");
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                    let _ = fs::remove_file(folder.join("provision.lock"));
+                    let _ = fs::remove_dir(&folder);
+                }
+            });
+            let tries: Vec<_> = (0..2000)
+                .map(|_| try_run_lock(t.path(), "agentspace").map(drop_it))
+                .collect();
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+            assert!(tries.iter().all(Result::is_ok), "Every try has an answer");
+        });
+    }
+
+    fn drop_it(lock: Option<RunLock>) {
+        drop(lock);
     }
 
     #[test]

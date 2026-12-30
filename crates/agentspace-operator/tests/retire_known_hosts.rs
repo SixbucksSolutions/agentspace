@@ -147,6 +147,7 @@ fn eight_retires_at_once_all_end_well_and_no_other_line_is_lost() {
             while !done.load(Ordering::SeqCst) {
                 let line = format!("agentspace-host.new{} {KEY}\n", added.len());
                 // On Windows it cannot be opened while an `ssh-keygen` reads it.
+                let from = std::time::Instant::now();
                 let mut file = loop {
                     let opened = fs::OpenOptions::new()
                         .append(true)
@@ -154,6 +155,7 @@ fn eight_retires_at_once_all_end_well_and_no_other_line_is_lost() {
                     if let Ok(file) = opened {
                         break file;
                     }
+                    assert!(from.elapsed().as_secs() < 60, "The file is let go of");
                     std::thread::yield_now();
                 };
                 file.write_all(line.as_bytes()).unwrap();
@@ -240,10 +242,10 @@ fn a_look_that_fails_for_a_moment_is_tried_again() {
     assert_eq!(text(home.path()), format!("#gentspace-host.demo {KEY}\n"));
 }
 
-/// A line that is never where `-F` found it is left after 10 seconds, which fails nothing.
+/// A line that is never where `-F` found it fails `retire` after 10 seconds, and no other line is marked.
 #[cfg(unix)]
 #[test]
-fn a_line_that_keeps_moving_is_left_with_one_line_and_no_other_is_marked() {
+fn a_line_that_keeps_moving_fails_retire_and_no_other_is_marked() {
     let _alone = alone();
     let lines = format!("agentspace-host.other {KEY}\nagentspace-host.demo {KEY}\n");
     let home = home(&lines);
@@ -252,13 +254,12 @@ fn a_line_that_keeps_moving_is_left_with_one_line_and_no_other_is_marked() {
     );
     let root = system_root_with(home.path(), &script);
     let (code, err) = retire(home.path(), &root, "demo");
-    assert_eq!(code, 0);
-    let said: Vec<&str> = err.lines().collect();
-    assert_eq!(said.len(), 2);
+    assert_eq!(code, 1);
     assert!(
-        said[0].starts_with("Left the host key of 'agentspace-host.demo' in ")
-            && said[0].ends_with(": another program keeps changing the file."),
-        "The line has another form"
+        err.starts_with(
+            "agentspace: Could not remove the host key of 'agentspace-host.demo' from "
+        ) && err.ends_with(": another program keeps changing the file\n"),
+        "The failure has another form"
     );
     assert_eq!(text(home.path()), lines);
 }

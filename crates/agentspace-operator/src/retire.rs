@@ -620,9 +620,9 @@ fn one_line(text: &str) -> String {
 /// person's `ssh-keygen -R`, or a `retire` of a build before v1.20.
 ///
 /// **Another program MAY have the file open at that moment**, on Windows an ssh that adds a key among them, so
-/// a look that fails and a line that moved are tried again for 10 seconds. A look that fails to the end fails
-/// `retire`. Lines that move to the end are left, with one `Left` line: the host is gone, and its key alone
-/// harms nobody.
+/// a look that fails and a line that moved are tried again for 10 seconds. After that `retire` fails with the record
+/// kept, so that the same command finishes it: a key that stayed would have every alias refuse the next host of
+/// this name, whose key is another.
 fn remove_host_key(parts: &Parts, key: &HostKey, tally: &mut Tally) -> Result<(), Failure> {
     let home = &parts.ctx.home;
     let path = known_hosts_path(home);
@@ -647,14 +647,7 @@ fn remove_host_key(parts: &Parts, key: &HostKey, tally: &mut Tally) -> Result<()
                     break;
                 }
                 if over {
-                    parts.say.progress(
-                        &format!(
-                            "Left the host key of '{alias}' in {}: another program keeps changing the file.",
-                            path.display()
-                        ),
-                        None,
-                    );
-                    break;
+                    return Err(failed("another program keeps changing the file"));
                 }
             }
             Look::Failed(output) if over => return Err(failed(&output)),

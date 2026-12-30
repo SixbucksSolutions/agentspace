@@ -3033,7 +3033,8 @@ name ([A host's platform and names](#a-hosts-platform-and-names)).
   number of `retire`s of other hosts. ssh only appends, so no line's place in the file ever moves, and
   a `retire` writes one byte inside a line that was already there, one that no other program writes.
   **On Windows they can keep each other from opening the file for some milliseconds**: a `retire` tries
-  again, and a provisioning run looks for the key and connects once more when it is missing.
+  again, and a provisioning run looks for the key and connects once more when it is missing. An ssh through a
+  lease's alias that meets such a moment refuses the host that once, and works when it is run again.
   So the file has no lock and needs none
   ([What two commands at once can see](#what-two-commands-at-once-can-see)). **An `ssh-keygen -R` that a
   person runs is not safe beside them**: it replaces the file, and loses a line that ssh adds between
@@ -5387,6 +5388,10 @@ MUST NOT wait for an earlier one, so no two programs wait for each other.
   reads the lease state file and the host registry for its hint with the lease state lock the CLI
   already holds and no other, and only starts the program ([driver.md, The last release's
   stop](driver.md#the-last-releases-stop)).
+- **From v1.20 `disk -Remove -DiscardWork` takes the same two, in the order** (D253 T1, #0682; [operator.md,
+  `-Remove` on a Linux host](operator.md#-remove-on-a-linux-host)): the host's `provision.lock` first, as every change of
+  a disk does, held to its end; then, only for a host that does not answer, the lease state lock, waited for, for one read
+  of the lease state file, released before it asks AWS to stop the machine.
 - **The keeper's two locks are outside this order**: the keeper takes none of these three, and no
   holder of these three takes the keeper's.
 - **[The guard's lock](#the-guards-lock) is the first lock a guard takes, and nothing waits for

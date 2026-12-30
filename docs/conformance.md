@@ -8952,7 +8952,8 @@ real region or stack.
 place, the first byte of each made `#` and no other byte changed, in place of `ssh-keygen -R`, so no `known_hosts.old` is
 made and several retires at once lose no line; and it waits up to 60 seconds for a held `provision.lock`, saying so once.
 **A build older than this story's fails the results about the mark and the wait, and a v1.20 build MUST pass every
-result line.**
+result line.** [v0.12-T06's cases for `retire`](#v012-t06s-cases-for-retire) say what X3, X4, X6 and X7 showed before:
+where they name `ssh-keygen -R`, its line ends, or a lock that is refused at once, this section is right.
 
 | File | What changed | Spec section |
 |---|---|---|
@@ -8971,9 +8972,9 @@ its README, "The v1.20 retire together plants".
   `known_hosts` that another holds: the second is held for the whole run.
 - Another program that rewrites `known_hosts`, in place of appending to it, while a retire marks it. The crate
   `agentspace-hosts` tests that a line which is not what was found is never marked, and
-  `crates/agentspace-operator/tests/retire_known_hosts.rs` that it is then left with one line.
+  `crates/agentspace-operator/tests/retire_known_hosts.rs` that the retire then fails after 10 seconds.
 - A provisioning run's look for the host's key before the record is `ready`: the stand-in ssh of these lanes makes no
-  `known_hosts`, so there is nothing to look at. `crates/agentspace-sync/src/host_key.rs` tests its rule.
+  `known_hosts`, so there is nothing to look at. `crates/agentspace-sync/tests/two_connections.rs` runs it over stand-ins.
 - A Linux host that does not answer: `disk -Remove -DiscardWork` is in the operator crate's tests of `disk`.
 - That a line appended meanwhile would be lost by a build that rewrote the whole file: the writer races the retires, so
   a run may pass by luck. No result of it is tagged.

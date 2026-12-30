@@ -100,6 +100,10 @@ impl World {
     }
 
     fn run_over(&self, line: &[&str], remote: FakeRemote) -> Ran {
+        self.run_with(line, remote, &self.ec2)
+    }
+
+    fn run_with(&self, line: &[&str], remote: FakeRemote, aws: &dyn Aws) -> Ran {
         let args: Vec<String> = line.iter().map(|s| s.to_string()).collect();
         let request = match parse(&args) {
             Parsed::Run(request) => request,
@@ -113,7 +117,7 @@ impl World {
                 ca_env: &self.ca_env,
                 say: &say,
                 report: &say,
-                aws: &self.ec2,
+                aws,
                 remote: &remote,
                 clock: &self.clock,
                 reach: &self.reach,
@@ -1198,6 +1202,40 @@ fn a_linux_host_with_a_live_lease_or_with_leases_nobody_can_read_is_never_stoppe
     let ran = linux_remove_over(&w, &["-DiscardWork"], exits(&[255, 255]));
     assert!(ran.refusal().contains("the file does not exist"));
     assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+}
+
+/// The leases are read under the lease state lock, which every other command waits for, so it MUST be free again
+/// before the stop is asked and waited for.
+#[test]
+fn a_silent_host_is_stopped_with_the_lease_lock_let_go() {
+    struct Free<'a>(&'a Ec2, std::path::PathBuf, Cell<usize>);
+    impl Aws for Free<'_> {
+        fn call(&self, call: &Call) -> Result<Value, AwsError> {
+            if call.operation == "stop-instances" {
+                assert!(
+                    crate::retire::take_lease_lock(&self.1).is_ok(),
+                    "A free lease lock"
+                );
+                self.2.set(self.2.get() + 1);
+            }
+            self.0.call(call)
+        }
+    }
+    let w = World::new("disk-linux-silent-lock", LINUX_ARM64, attached());
+    w.write_leases(NO_LEASES);
+    let aws = Free(&w.ec2, w.ctx.home.join(".agentspace"), Cell::new(0));
+    let line = [
+        "disk",
+        "-Host",
+        PROJECT,
+        "-Platform",
+        LINUX_ARM64,
+        "-Remove",
+        "D",
+    ];
+    let line = [&line[..], &["-Confirm", "demo:D", "-DiscardWork"]].concat();
+    w.run_with(&line, exits(&[255, 255]), &aws).result.unwrap();
+    assert_eq!(aws.2.get(), 1);
 }
 
 #[test]
