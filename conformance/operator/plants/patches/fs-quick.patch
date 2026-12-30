@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -2400,5 +2400,5 @@
+         region: record.region(),
+     };
+-    let cause = place_and_record_for(ctx, env, home, &on, log, None);
++    let cause = if on.id.is_empty() { place_and_record_for(ctx, env, home, &on, log, None) } else { None };
+     settle_note(home, key, cause, log);
+     log.line("run", "done", None);

@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/scratch.rs b/crates/agentspace-sync/src/scratch.rs
+--- a/crates/agentspace-sync/src/scratch.rs
++++ b/crates/agentspace-sync/src/scratch.rs
+@@ -49,5 +49,5 @@
+         }
+     };
+-    if code == Some(0) {
++    if matches!(code, Some(0 | 255)) {
+         return Ok(());
+     }

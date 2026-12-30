@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -791,5 +791,5 @@
+         scratch::Problem::Older(line) => {
+             let why = if run.needs_refresh() {
+-                match crate::registry::remove_full_run_keyed(home, key, false) {
++                match crate::registry::remove_full_run_keyed(home, key, true) {
+                     Ok(()) => "The host lacks the fast scratch command. The next run will update its files in full.".to_string(),
+                     Err(f) => format!("Could not request a full run. {}", f.message),

@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-platforms/src/lib.rs b/crates/agentspace-platforms/src/lib.rs
+--- a/crates/agentspace-platforms/src/lib.rs
++++ b/crates/agentspace-platforms/src/lib.rs
+@@ -130,5 +130,5 @@
+         "linux/arm64" | "linux/amd64" => {
+             "if test ! -x /usr/local/sbin/agentspace-disk; then echo 'The disk command is missing.'; exit 2; fi; \
+-             exec sudo -n /usr/local/sbin/agentspace-disk scratch 2>&1"
++             exec sudo -n /usr/local/sbin/agentspace-disk scratch"
+         }
+         "windows/amd64" => {

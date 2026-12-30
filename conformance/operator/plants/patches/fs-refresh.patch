@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -761,5 +761,5 @@
+             self,
+             Self::Quick {
+-                previous_fault: false
++                previous_fault: true
+             }
+         )

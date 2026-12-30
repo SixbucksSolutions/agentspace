@@ -1,0 +1,7 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1484,2 +1484,3 @@
+ ) -> Option<SetupCause> {
++    if now_print.is_ok() { return None; }
+     place_and_record_for(ctx, env, home, on, log, now_print.as_ref().ok())

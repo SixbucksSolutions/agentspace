@@ -421,3 +421,27 @@ mod disk_step_run {
         assert!(started.is_empty());
     }
 }
+
+/// D258 P4. Each remote command sends the host's own error line on stdout and
+/// preserves its exit. Only the host can distinguish an older command from a disk fault.
+#[test]
+fn scratch_uses_the_hosts_command_on_both_linux_platforms() {
+    for platform in ["linux/arm64", "linux/amd64"] {
+        let command = agentspace_platforms::scratch_command(seam(platform)).unwrap();
+        assert!(command.starts_with("if test ! -x /usr/local/sbin/agentspace-disk;"));
+        assert!(command.contains("exit 2; fi;"));
+        assert!(command.ends_with("exec sudo -n /usr/local/sbin/agentspace-disk scratch 2>&1"));
+    }
+}
+
+#[test]
+fn scratch_runs_in_powershell_seven_by_full_path_and_preserves_the_exit() {
+    let command = agentspace_platforms::scratch_command(seam("windows/amd64")).unwrap();
+    assert!(command.starts_with("C:/Progra~1/PowerShell/7/pwsh.exe "));
+    let expected = agentspace_windows::remote_command_in_pwsh(r"$ErrorActionPreference = 'Stop'
+$f = 'C:\ProgramData\agentspace\agentspace-scratch.ps1'
+if (-not [IO.File]::Exists($f)) { Write-Output 'The scratch script is missing.'; exit 2 }
+& 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -File $f -SetUp 2>&1 | ForEach-Object { [Console]::Out.WriteLine($_.ToString()) }
+exit $LASTEXITCODE").unwrap();
+    assert_eq!(command, expected);
+}

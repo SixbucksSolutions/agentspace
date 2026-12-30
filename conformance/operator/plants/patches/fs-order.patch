@@ -1,0 +1,9 @@
+diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
+--- a/crates/agentspace-sync/src/lease_disks.rs
++++ b/crates/agentspace-sync/src/lease_disks.rs
+@@ -68,4 +68,5 @@
+ /// scratch. After that check, every remaining request is for volumes alone.
+ fn next_step(waiting: &[Request]) -> Option<Step> {
++    if waiting.iter().any(|l| l.scratch) { return Some(Step::Scratch); }
+     if let Some(disk) = waiting
+         .iter()

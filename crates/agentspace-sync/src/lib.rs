@@ -95,6 +95,9 @@ mod patch_wait;
 mod provision;
 mod quick;
 mod registry;
+// The real-process test of the deadline runs in a binary of its own (D162 R2).
+#[doc(hidden)]
+pub mod scratch;
 mod setup;
 pub mod shared;
 mod stack_refusal;

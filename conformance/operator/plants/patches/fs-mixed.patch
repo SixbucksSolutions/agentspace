@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
+--- a/crates/agentspace-sync/src/lease_disks.rs
++++ b/crates/agentspace-sync/src/lease_disks.rs
+@@ -70,5 +70,5 @@
+     if let Some(disk) = waiting
+         .iter()
+-        .filter(|r| !r.scratch)
++        .filter(|_| true)
+         .find_map(|r| r.disks.first())
+     {

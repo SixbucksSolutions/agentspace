@@ -53,13 +53,19 @@ fn no_sign() -> Result<(), Failure> {
     panic!("No connection was expected");
 }
 
+fn no_scratch() -> Result<(), Failure> {
+    panic!("No scratch check was expected");
+}
+
 /// Tools for a run whose leases ask for no disk: whatever uses one of them fails its test.
 pub(crate) fn no_host_tools(platform: &str) -> Tools<'static> {
     Tools {
+        place: agentspace_driver_ec2::place_pending_with_disks_keyed,
         remote: &NoHost,
         clock: &NoHost,
         seam: agentspace_platforms::for_platform(platform).unwrap(),
         sign: &no_sign,
+        scratch: &no_scratch,
     }
 }
 
@@ -144,6 +150,18 @@ struct Case {
     last_is_gpu: Cell<bool>,
     /// The status of the host's stack, or the text a read of it fails with, in place of one that is done.
     stack: Cell<Option<Result<&'static str, &'static str>>>,
+}
+
+fn requested_disks(disks: &[(&str, i32)]) -> Vec<agentspace_state::Disk> {
+    disks
+        .iter()
+        .map(|(name, gib)| agentspace_state::Disk {
+            name: name.to_string(),
+            gib: *gib,
+            iops: None,
+            mbps: None,
+        })
+        .collect()
 }
 
 fn lease(n: u32, (platform, ..): On1, state: &str, disks: &[(&str, i32)]) -> Record {
@@ -312,9 +330,23 @@ impl Case {
     }
 
     fn try_run(&self, run: Run) {
+        self.run_using(
+            run,
+            agentspace_driver_ec2::place_pending_with_disks_keyed,
+            &no_scratch,
+        );
+    }
+
+    fn run_using(
+        &self,
+        run: Run,
+        place: crate::provision::Place,
+        scratch: &dyn Fn() -> Result<(), Failure>,
+    ) {
         let platform = agentspace_platforms::for_platform(&self.key.platform).unwrap();
         let clock = Slept::default();
         let tools = Tools {
+            place,
             remote: self,
             clock: &clock,
             seam: platform,
@@ -322,6 +354,7 @@ impl Case {
                 self.signed.set(self.signed.get() + 1);
                 Ok(())
             },
+            scratch,
         };
         let say = FakeSay::default();
         let env = |name: &str| (name == "AGENTSPACE_PROXY_COMMAND").then(|| "proxy %h".into());
@@ -1082,24 +1115,12 @@ fn make(case: &Case) -> (Progress, Vec<String>, Vec<(String, String)>) {
             disks: l.disks,
         })
         .collect();
-    let (clock, say) = (Slept::default(), FakeSay::default());
     let (lines, refused) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
-    let tools = Tools {
-        remote: case,
-        clock: &clock,
-        seam: agentspace_platforms::for_platform(&case.key.platform).unwrap(),
-        sign: &|| Ok(()),
-    };
     let mut progress = Progress::default();
-    progress.make(
-        &On {
-            tools: &tools,
-            aws: case,
-            say: &say,
-            key: &case.key,
-            id: INSTANCE,
-            region: REGION,
-        },
+    make_waiting(
+        case,
+        &mut progress,
+        &no_scratch,
         &Told {
             note: &|outcome, name, _| lines.borrow_mut().push(format!("{outcome} {name}")),
             refuse: &|id, message| {
@@ -1114,6 +1135,537 @@ fn make(case: &Case) -> (Progress, Vec<String>, Vec<(String, String)>) {
     );
     assert!(!progress.is_due(&waiting));
     (progress, lines.into_inner(), refused.into_inner())
+}
+
+fn make_waiting(
+    case: &Case,
+    progress: &mut Progress,
+    scratch: &dyn Fn() -> Result<(), Failure>,
+    told: &Told<'_>,
+    waiting: &[DiskLease],
+) {
+    let (clock, say) = (Slept::default(), FakeSay::default());
+    let tools = Tools {
+        place: agentspace_driver_ec2::place_pending_with_disks_keyed,
+        remote: case,
+        clock: &clock,
+        seam: agentspace_platforms::for_platform(&case.key.platform).unwrap(),
+        sign: &|| {
+            case.no_lock_is_held();
+            case.signed.set(case.signed.get() + 1);
+            Ok(())
+        },
+        scratch,
+    };
+    let _lock = agentspace_hosts::try_run_lock_keyed(&case.home(), &case.key)
+        .unwrap()
+        .expect("No run is left holding the host");
+    progress.make(
+        &On {
+            tools: &tools,
+            aws: case,
+            say: &say,
+            key: &case.key,
+            id: INSTANCE,
+            region: REGION,
+        },
+        told,
+        waiting,
+    );
+}
+
+// ---- Fast scratch ---------------------------------------------------------------------------------
+
+const SCRATCH: &str = "fast-scratch";
+const SCRATCH_PLATFORMS: [On1; 3] = [LINUX, ("linux/amd64", "m8a.xlarge", LINUX.2), WINDOWS];
+
+// The driver passes the scratch marker to the disk step. It is not stored as a 0 GiB EBS disk.
+fn disk_lease(n: u32, disks: &[(&str, i32)]) -> DiskLease {
+    DiskLease {
+        lease_id: id(n),
+        disks: requested_disks(disks),
+    }
+}
+
+fn make_scratch(
+    case: &Case,
+    progress: &mut Progress,
+    waiting: &[DiskLease],
+    scratch: &dyn Fn() -> Result<(), Failure>,
+    place: &dyn Fn(&HashSet<String>) -> Option<Vec<DiskLease>>,
+) -> Vec<String> {
+    let lines = RefCell::new(Vec::new());
+    make_waiting(
+        case,
+        progress,
+        scratch,
+        &Told {
+            note: &|outcome, name, reason| {
+                let mut line = format!("{outcome} {name}");
+                if let Some(reason) = reason {
+                    line.push_str(": ");
+                    line.push_str(reason);
+                }
+                lines.borrow_mut().push(line);
+            },
+            refuse: &|_, _| panic!("The lease fits within the disk limit"),
+            place,
+        },
+        waiting,
+    );
+    lines.into_inner()
+}
+
+/// The real placing call with one fixture volume replaced in its waiting list by the
+/// driver's transient marker. No zero-sized volume is written to lease state.
+fn waiting_for_scratch(
+    ctx: &agentspace_driver_api::Context,
+    key: &HostKey,
+    ready: &HashSet<String>,
+) -> Result<agentspace_driver_ec2::PendingPlaced, agentspace_driver_api::Failure> {
+    let mut result = agentspace_driver_ec2::place_pending_with_disks_keyed(ctx, key, ready)?;
+    for lease in &mut result.waiting {
+        if lease.lease_id == id(1) {
+            lease.disks = requested_disks(&[(SCRATCH, 0)]);
+        }
+    }
+    Ok(result)
+}
+
+#[test]
+fn quick_and_full_runs_place_a_plain_lease_before_scratch_and_log_the_host_line() {
+    for on in EACH {
+        for run in [Run::Quick, FULL] {
+            let case = Case::new(
+                on,
+                vec![],
+                vec![
+                    lease(1, on, "pending", &[(on.2[0], 32)]),
+                    lease(2, on, "pending", &[]),
+                ],
+            );
+            case.run_using(run, waiting_for_scratch, &|| {
+                case.no_lock_is_held();
+                assert!(case.is_placed(2), "The plain lease went first");
+                assert!(!case.is_placed(1));
+                Err(crate::step_failed("The host refused scratch."))
+            });
+            assert_eq!(case.signed.get(), 1);
+            assert_eq!(case.lease(1).state, "pending");
+            assert!(case.lines().iter().any(
+                |line| line == "disk failed disk=fast-scratch reason=The host refused scratch."
+            ));
+            assert!(case.lines().iter().any(|line| {
+                line.ends_with("reason=Its disk fast-scratch is not ready on the host.")
+            }));
+            if cfg!(windows) {
+                assert!(
+                    matches!(case.note(), Some(SetupCause::Disks(faults)) if faults.len() == 1 && faults[0].name == SCRATCH)
+                );
+            }
+            case.run_using(Run::Quick, waiting_for_scratch, &|| Ok(()));
+            assert_eq!(case.signed.get(), 2);
+            assert!(case.is_placed(1));
+            assert!(
+                case.operations
+                    .borrow()
+                    .iter()
+                    .all(|line| !line.contains(SCRATCH))
+            );
+            assert!(case.volumes().is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_late_ebs_only_lease_gets_its_shared_volume_before_scratch() {
+    let case = Case::new(LINUX, vec![], vec![]);
+    let mixed = disk_lease(1, &[("git-repo", 64), (SCRATCH, 0)]);
+    let first = disk_lease(2, &[("build-cache", 32)]);
+    let late = disk_lease(3, &[("git-repo", 32)]);
+    let placed = Cell::new(false);
+    let place = |ready: &HashSet<String>| {
+        assert!(ready.contains(&first.lease_id));
+        assert!(!ready.contains(&mixed.lease_id));
+        if ready.contains(&late.lease_id) {
+            placed.set(true);
+            Some(vec![mixed.clone()])
+        } else {
+            Some(vec![mixed.clone(), late.clone()])
+        }
+    };
+    let check = || {
+        assert!(
+            placed.get(),
+            "The late lease is placed before the host can block"
+        );
+        Ok(())
+    };
+    let mut progress = Progress::default();
+    let lines = make_scratch(
+        &case,
+        &mut progress,
+        &[mixed.clone(), first.clone()],
+        &check,
+        &place,
+    );
+    assert_eq!(
+        lines,
+        [
+            "begun build-cache",
+            "done build-cache",
+            "begun git-repo",
+            "done git-repo",
+            "begun fast-scratch",
+            "done fast-scratch"
+        ]
+    );
+    assert_eq!(case.volumes()[1].figures.0, 64);
+    assert_eq!(progress.ready().len(), 3);
+}
+
+#[test]
+fn arrivals_before_scratch_keep_their_slot_order_and_share_at_the_largest_size() {
+    for shared in [false, true] {
+        let case = Case::new(LINUX, vec![], vec![]);
+        let first = disk_lease(1, &[("one-repo", 32), ("two-repo", 32), ("three-repo", 32)]);
+        let scratch = disk_lease(2, &[(SCRATCH, 0)]);
+        let mixed = disk_lease(3, &[("four-repo", 64), (SCRATCH, 0)]);
+        let last = disk_lease(4, &[(if shared { "four-repo" } else { "five-repo" }, 32)]);
+        let refused = Cell::new(false);
+        let place = |_: &HashSet<String>| {
+            Some(vec![
+                first.clone(),
+                scratch.clone(),
+                mixed.clone(),
+                last.clone(),
+            ])
+        };
+        let mut progress = Progress::default();
+        make_waiting(
+            &case,
+            &mut progress,
+            &|| Ok(()),
+            &Told {
+                note: &|_, _, _| {},
+                refuse: &|id, _| {
+                    assert!(id == last.lease_id);
+                    refused.set(true);
+                    true
+                },
+                place: &place,
+            },
+            &[first.clone(), scratch.clone()],
+        );
+        assert_eq!(refused.get(), !shared);
+        assert!(progress.ready().contains(&mixed.lease_id));
+        assert_eq!(progress.ready().contains(&last.lease_id), shared);
+        let volumes = case.volumes();
+        assert_eq!(volumes.len(), 4);
+        assert_eq!(volumes[3].name, "four-repo");
+        assert_eq!(volumes[3].figures.0, 64);
+    }
+}
+
+#[test]
+fn a_shared_disk_precedes_scratch_and_is_made_once_at_the_largest_size() {
+    let name = LINUX.2[0];
+    let waiting = [
+        disk_lease(1, &[(name, 64), (SCRATCH, 0)]),
+        disk_lease(2, &[(name, 32)]),
+    ];
+    let case = Case::new(LINUX, vec![], vec![]);
+    let mut progress = Progress::default();
+    let lines = make_scratch(&case, &mut progress, &waiting, &|| Ok(()), &|ready| {
+        assert!(ready.contains(&waiting[1].lease_id));
+        assert!(!ready.contains(&waiting[0].lease_id));
+        Some(waiting.to_vec())
+    });
+    assert_eq!(
+        lines,
+        [
+            "begun git-repo",
+            "done git-repo",
+            "begun fast-scratch",
+            "done fast-scratch"
+        ]
+    );
+    assert_eq!(case.volumes()[0].figures.0, 64);
+    assert_eq!(progress.ready().len(), 2);
+}
+
+#[test]
+fn an_older_lease_with_a_positive_size_for_fast_scratch_still_asks_for_ebs() {
+    let case = Case::new(LINUX, vec![there(VOLUME, SCRATCH, 32)], vec![]);
+    let waiting = [disk_lease(1, &[(SCRATCH, 32)])];
+    let mut progress = Progress::default();
+    make_scratch(&case, &mut progress, &waiting, &no_scratch, &|_| None);
+    assert!(progress.ready().contains(&waiting[0].lease_id));
+    assert!(case.reads() > 0);
+    assert!(case.ssh.borrow().last() == Some(&case.set_up(VOLUME, SCRATCH, 32)));
+}
+
+#[test]
+fn scratch_never_sends_its_name_to_aws_even_beside_a_new_volume() {
+    let case = Case::new(LINUX, vec![], vec![]);
+    let waiting = [disk_lease(1, &[("build-cache", 32), (SCRATCH, 0)])];
+    let mut progress = Progress::default();
+    make_scratch(&case, &mut progress, &waiting, &|| Ok(()), &|_| None);
+    let calls = case.operations.borrow();
+    assert!(
+        calls.iter().all(|line| !line.contains(SCRATCH)),
+        "AWS saw the scratch name"
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|line| line.contains("create-volume") && line.contains("build-cache"))
+    );
+    assert!(progress.ready().contains(&waiting[0].lease_id));
+}
+
+#[test]
+fn a_failed_aws_look_does_not_block_a_scratch_only_lease() {
+    let case = Case::new(LINUX, vec![], vec![]);
+    case.stack.set(Some(Err("Rate exceeded")));
+    let waiting = [
+        disk_lease(1, &[("build-cache", 32), (SCRATCH, 0)]),
+        disk_lease(2, &[(SCRATCH, 0)]),
+    ];
+    let mut progress = Progress::default();
+    make_scratch(&case, &mut progress, &waiting, &|| Ok(()), &|_| None);
+    assert!(!progress.ready().contains(&waiting[0].lease_id));
+    assert!(progress.ready().contains(&waiting[1].lease_id));
+    assert_eq!(progress.faults().len(), 1);
+    assert_eq!(progress.faults()[0].name, "build-cache");
+    assert!(case.volumes().is_empty());
+}
+
+/// D257 F6: the host is asked once for all scratch leases in a run, including a lease that joins later.
+#[test]
+fn scratch_is_checked_once_per_run_without_aws() {
+    for on in SCRATCH_PLATFORMS {
+        let case = Case::new(on, vec![], vec![]);
+        let initial = [
+            disk_lease(1, &[(SCRATCH, 0)]),
+            disk_lease(2, &[(SCRATCH, 0)]),
+        ];
+        let late = disk_lease(3, &[(SCRATCH, 0)]);
+        let checks = Cell::new(0);
+        let check = || {
+            case.no_lock_is_held();
+            assert_eq!(case.signed.get(), 1, "The check needs a signed connection");
+            checks.set(checks.get() + 1);
+            Ok(())
+        };
+        let mut progress = Progress::default();
+        let lines = make_scratch(&case, &mut progress, &initial, &check, &|_| None);
+        assert_eq!(lines, ["begun fast-scratch", "done fast-scratch"]);
+        assert!(
+            initial
+                .iter()
+                .all(|lease| progress.ready().contains(&lease.lease_id))
+        );
+        make_scratch(
+            &case,
+            &mut progress,
+            std::slice::from_ref(&late),
+            &check,
+            &|_| None,
+        );
+        assert!(progress.ready().contains(&late.lease_id));
+        assert_eq!(checks.get(), 1);
+        assert!(
+            case.operations.borrow().is_empty(),
+            "Scratch alone uses no AWS calls"
+        );
+    }
+}
+
+/// D257 R4: scratch precedes EBS changes needed by mixed leases alone. A mixed lease needs both disks, while each independent
+/// lease can be placed as soon as its own disk succeeds.
+#[test]
+fn scratch_follows_independent_volumes_and_a_mixed_lease_needs_both_disks() {
+    for on in SCRATCH_PLATFORMS {
+        let [ebs, independent] = on.2;
+        let waiting = [
+            disk_lease(1, &[(ebs, 32), (SCRATCH, 0)]),
+            disk_lease(2, &[(SCRATCH, 0)]),
+            disk_lease(3, &[(independent, 32)]),
+        ];
+        let [mixed, scratch_only, ebs_only] = &waiting;
+        for (scratch_ok, ebs_ok) in [(true, true), (false, true), (true, false)] {
+            let case = Case::new(on, vec![], vec![]);
+            if !ebs_ok {
+                case.broken.borrow_mut().push((ebs, 1));
+            }
+            let placements = Cell::new(0);
+            let check = || {
+                assert_eq!(placements.get(), 1, "An EBS-only lease went first");
+                assert_eq!(case.volumes().len(), 1);
+                assert_eq!(case.volumes()[0].name, independent);
+                if scratch_ok {
+                    Ok(())
+                } else {
+                    Err(Failure {
+                        message: "agentspace: No scratch disk was found.".to_string(),
+                        caller: CallerFailure::Same,
+                    })
+                }
+            };
+            let place = |ready: &HashSet<String>| {
+                placements.set(placements.get() + 1);
+                assert!(ready.contains(&ebs_only.lease_id));
+                assert!(!ready.contains(&mixed.lease_id));
+                assert_eq!(
+                    ready.contains(&scratch_only.lease_id),
+                    placements.get() == 2 && scratch_ok
+                );
+                Some(waiting.to_vec())
+            };
+            let mut progress = Progress::default();
+            let lines = make_scratch(&case, &mut progress, &waiting, &check, &place);
+            assert_eq!(placements.get(), 2);
+            assert_eq!(lines[2], "begun fast-scratch");
+            assert_eq!(
+                progress.ready().contains(&mixed.lease_id),
+                scratch_ok && ebs_ok
+            );
+            assert_eq!(
+                progress.ready().contains(&scratch_only.lease_id),
+                scratch_ok
+            );
+            assert!(progress.ready().contains(&ebs_only.lease_id));
+            assert!(
+                case.operations
+                    .borrow()
+                    .iter()
+                    .all(|call| !call.contains(SCRATCH))
+            );
+        }
+    }
+}
+
+/// D217 K3: a lease released during scratch setup does not get the EBS disk that only it asked for.
+#[test]
+fn a_lease_released_during_scratch_has_no_more_disks_made() {
+    let [released, kept] = LINUX.2;
+    let case = Case::new(LINUX, vec![], vec![]);
+    let waiting = [
+        disk_lease(1, &[(released, 32), (SCRATCH, 0)]),
+        disk_lease(2, &[(kept, 32), (SCRATCH, 0)]),
+    ];
+    let checked = Cell::new(false);
+    let check = || {
+        checked.set(true);
+        Ok(())
+    };
+    let place = |_: &HashSet<String>| {
+        assert!(
+            checked.get(),
+            "Placement recognizes the release after the scratch check"
+        );
+        Some(vec![waiting[1].clone()])
+    };
+    let mut progress = Progress::default();
+    make_scratch(&case, &mut progress, &waiting, &check, &place);
+    let names: Vec<_> = case
+        .volumes()
+        .into_iter()
+        .map(|volume| volume.name)
+        .collect();
+    assert_eq!(names, [kept]);
+    assert!(!progress.ready().contains(&waiting[0].lease_id));
+    assert!(progress.ready().contains(&waiting[1].lease_id));
+}
+
+/// D217 R2: a failed scratch check leaves its own lease waiting and records an ordinary disk failure
+/// under the reserved name on every platform. The next run checks again.
+#[test]
+fn a_failed_scratch_check_leaves_a_disk_note_and_is_retried_by_the_next_run() {
+    const HOST_LINE: &str = "Scratch setup could not find the instance store.";
+    for on in SCRATCH_PLATFORMS {
+        let case = Case::new(on, vec![], vec![]);
+        let waiting = [disk_lease(1, &[(SCRATCH, 0)])];
+        let checks = Cell::new(0);
+        let check = || {
+            if checks.replace(checks.get() + 1) == 0 {
+                Err(Failure {
+                    message: format!("agentspace: {HOST_LINE}"),
+                    caller: CallerFailure::Same,
+                })
+            } else {
+                Ok(())
+            }
+        };
+        let mut progress = Progress::default();
+        let lines = make_scratch(&case, &mut progress, &waiting, &check, &|_| None);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], "begun fast-scratch");
+        assert!(lines[1].starts_with("failed fast-scratch: ") && lines[1].ends_with(HOST_LINE));
+        assert!(progress.ready().is_empty());
+        assert!(!progress.is_due(&waiting));
+        let [(lease_id, disks)] = progress.unready() else {
+            panic!("One lease is waiting for scratch");
+        };
+        assert!(lease_id == &waiting[0].lease_id);
+        assert_eq!(disks, &[SCRATCH]);
+
+        let late = [disk_lease(2, &[(SCRATCH, 0)])];
+        make_scratch(&case, &mut progress, &late, &check, &|_| None);
+        assert_eq!(checks.get(), 1);
+        assert!(progress.ready().is_empty());
+        assert!(!progress.is_due(&late));
+
+        let note = SetupCause::Disks(progress.faults().to_vec());
+        agentspace_hosts::write_run_note(&case.home(), &case.key, note, 1).unwrap();
+        assert_eq!(
+            case.note(),
+            Some(SetupCause::Disks(vec![DiskFault {
+                name: SCRATCH.to_string(),
+                why: DiskWhy::Failed,
+            }]))
+        );
+
+        let mut next_run = Progress::default();
+        make_scratch(&case, &mut next_run, &waiting, &check, &|_| None);
+        assert!(next_run.ready().contains(&waiting[0].lease_id));
+        assert!(next_run.faults().is_empty());
+        assert_eq!(checks.get(), 2);
+        assert!(case.operations.borrow().is_empty());
+    }
+}
+
+/// D258 P4: scratch does not use any of the four EBS slots even if the same lease asks for all four.
+#[test]
+fn scratch_fits_beside_four_added_disks() {
+    for (on, names) in [
+        (
+            LINUX,
+            ["git-repo", "build-cache", "test-inputs", "build-results"],
+        ),
+        (WINDOWS, ["D", "E", "F", "G"]),
+    ] {
+        let case = Case::new(on, vec![], vec![]);
+        let mut disks = names.map(|name| (name, 32)).to_vec();
+        disks.push((SCRATCH, 0));
+        let waiting = [disk_lease(1, &disks)];
+        let mut progress = Progress::default();
+        make_scratch(&case, &mut progress, &waiting, &|| Ok(()), &|_| None);
+        assert!(progress.ready().contains(&waiting[0].lease_id));
+        let names_made: Vec<_> = case
+            .volumes()
+            .into_iter()
+            .map(|volume| volume.name)
+            .collect();
+        assert_eq!(names_made, names);
+        assert!(
+            case.operations
+                .borrow()
+                .iter()
+                .all(|call| !call.contains(SCRATCH))
+        );
+    }
 }
 
 /// B3: when AWS will not make the shared change now, a lease the disk serves already is ready all the same,
@@ -1492,10 +2044,12 @@ fn a_plain_lease_on_a_held_host_whose_gpu_failed_gets_its_disk() {
     );
     let clock = Slept::default();
     let tools = Tools {
+        place: agentspace_driver_ec2::place_pending_with_disks_keyed,
         remote: &case,
         clock: &clock,
         seam: agentspace_platforms::for_platform(on.0).unwrap(),
         sign: &|| Ok(()),
+        scratch: &no_scratch,
     };
     let ended = case.world.run(|seams| {
         let say = FakeSay::default();

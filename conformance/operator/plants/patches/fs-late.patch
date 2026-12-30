@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
+--- a/crates/agentspace-sync/src/lease_disks.rs
++++ b/crates/agentspace-sync/src/lease_disks.rs
+@@ -267,5 +267,5 @@
+                 // A later EBS-only lease MUST NOT wait through scratch or take the
+                 // last slot ahead of an earlier mixed lease.
+-                if granted.iter().any(|l| l.scratch) {
++                if granted.is_empty() {
+                     let arrivals = waiting
+                         .iter()

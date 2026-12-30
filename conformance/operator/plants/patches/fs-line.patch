@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-sync/src/scratch.rs b/crates/agentspace-sync/src/scratch.rs
+--- a/crates/agentspace-sync/src/scratch.rs
++++ b/crates/agentspace-sync/src/scratch.rs
+@@ -72,3 +72,3 @@
+ fn last_line(output: &str) -> Option<&str> {
+-    output.lines().rev().map(str::trim).find(|s| !s.is_empty())
++    output.lines().map(str::trim).find(|s| !s.is_empty())
+ }

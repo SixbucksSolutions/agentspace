@@ -1,0 +1,9 @@
+diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
+--- a/crates/agentspace-sync/src/lease_disks.rs
++++ b/crates/agentspace-sync/src/lease_disks.rs
+@@ -272,4 +272,5 @@
+                         .filter(|l| self.tried.insert(l.lease_id.clone()))
+                         .map(Request::from)
++                        .filter(|r| !r.scratch)
+                         .collect();
+                     granted.extend(self.grant(&there, told, arrivals));

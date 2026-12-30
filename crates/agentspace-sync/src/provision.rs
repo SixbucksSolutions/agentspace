@@ -70,7 +70,8 @@
 //! - **From v1.06 a run computes its fingerprint once, after its lock and before step 4, and on a
 //!   record that was `ready` and holds one MAY make a quick start** (D162; `quick.rs`): start and
 //!   wait, record `ready`, place, with no deploy, and no ssh but what a lease's disks need, keeping
-//!   `full_run_at` and the fingerprint as read. A quick start that fails is logged `quick failed` and
+//!   `full_run_at` and the fingerprint as read unless the scratch command is missing (D257 R4).
+//!   A quick start that fails is logged `quick failed` and
 //!   the same run goes on in full from step 4, but for one AWS has no host free for, which ends the run
 //!   (D206 W7).
 //! - **When the size alone differs, a resize comes first** (D244 B4): step 4 as in every run, then both
@@ -107,6 +108,7 @@ use crate::gpu;
 use crate::lease_disks;
 use crate::machine_look::RunWatch;
 use crate::quick::{Choice, Inputs};
+use crate::scratch;
 use crate::zone::Creation;
 use crate::{Seams, stack_refusal, step_failed};
 
@@ -740,9 +742,69 @@ pub(crate) fn driver_context(
     })
 }
 
+/// Only a quick start without a previous scratch fault can ask for a full retry (D257 R4).
+#[derive(Clone, Copy)]
+enum ScratchRun {
+    Quick { previous_fault: bool },
+    Full,
+}
+
+impl ScratchRun {
+    fn quick(previous: Option<&SetupCause>) -> Self {
+        let previous_fault = matches!(previous, Some(SetupCause::Disks(faults))
+            if faults.iter().any(|f| f.name == scratch::NAME));
+        Self::Quick { previous_fault }
+    }
+
+    fn needs_refresh(self) -> bool {
+        matches!(
+            self,
+            Self::Quick {
+                previous_fault: false
+            }
+        )
+    }
+}
+
+fn check_host_scratch(
+    ssh: &agentspace_run::Program,
+    platform: &dyn agentspace_operator_api::HostPlatform,
+    home: &Path,
+    key: &HostKey,
+    run: ScratchRun,
+) -> Result<(), Failure> {
+    let command = agentspace_platforms::scratch_command(platform)?;
+    let result = scratch::ask(ssh, &key.operator_alias(), &command, scratch::LIMIT);
+    scratch_result(result, home, key, run)
+}
+
+/// On the first quick start that finds old files, force the next run to send them
+/// again. Removing the fingerprint MUST leave the host's type alone.
+fn scratch_result(
+    result: Result<(), scratch::Problem>,
+    home: &Path,
+    key: &HostKey,
+    run: ScratchRun,
+) -> Result<(), Failure> {
+    result.map_err(|problem| match problem {
+        scratch::Problem::Failed(line) => step_failed(&line),
+        scratch::Problem::Older(line) => {
+            let why = if run.needs_refresh() {
+                match crate::registry::remove_full_run_keyed(home, key, false) {
+                    Ok(()) => "The host lacks the fast scratch command. The next run will update its files in full.".to_string(),
+                    Err(f) => format!("Could not request a full run. {}", f.message),
+                }
+            } else {
+                "The host still lacks the fast scratch command after setup.".to_string()
+            };
+            step_failed(&format!("{line} {why}"))
+        }
+    })
+}
+
 /// One of the driver's two keyed placing steps, for a host and the leases whose disks are ready. `Err` is a
 /// failure of the whole call; one lease's failure is in the result's `unplaced`.
-type Place = fn(
+pub(crate) type Place = fn(
     &agentspace_driver_api::Context,
     &HostKey,
     &HashSet<String>,
@@ -1393,13 +1455,7 @@ fn place_and_record_for(
     full: Option<&Fingerprint>,
 ) -> Option<SetupCause> {
     let key = on.key;
-    let placement = place_with_disks(
-        ctx,
-        env,
-        on,
-        log,
-        agentspace_driver_ec2::place_pending_with_disks_keyed,
-    );
+    let placement = place_with_disks(ctx, env, on, log, on.tools.place);
     if let Err(f) = &placement.placed {
         on.say.warning(&format!(
             "agentspace: The pending leases of '{}' could not be placed: {}; the next run places them.",
@@ -1590,7 +1646,9 @@ pub(crate) fn run_keyed(
     log.line("run", "begun", None);
     // Two attempts can start in the same second. Remember the full zones before removing
     // a note that a lease reader would otherwise attribute to this run (D257 F11).
-    let last = agentspace_hosts::read_run_note(&home, key)
+    let previous = agentspace_hosts::read_run_note(&home, key);
+    let quick_scratch = ScratchRun::quick(previous.as_ref().map(|note| &note.cause));
+    let last = previous
         .filter(|note| note.at < started || matches!(note.cause, SetupCause::NoCapacity { .. }))
         .map(|note| note.cause);
     drop_note_as_new(&home, key, started, &log);
@@ -1617,10 +1675,16 @@ pub(crate) fn run_keyed(
     // its choice was made from.
     let now_print = crate::fingerprint::compute(ctx, ca_env, platform, seams);
     // What a lease's disks are reached with, in a quick start and in a full run.
+    let check_scratch = |run| {
+        let ssh = agentspace_run::ssh_found_with(ctx, env)?;
+        check_host_scratch(&ssh, platform, &home, key, run)
+    };
     let tools = lease_disks::Tools {
+        place: agentspace_driver_ec2::place_pending_with_disks_keyed,
         remote,
         clock: seams.clock,
         seam: platform,
+        scratch: &|| check_scratch(quick_scratch),
         sign: &|| lease_disks::prepare(ctx, ca_env, key, platform, seams),
     };
     let mut resizing = match quick_start(
@@ -1685,6 +1749,13 @@ pub(crate) fn run_keyed(
         if start_quickly(ctx, env, &home, key, &record, say, aws, seams, &tools, &log)? {
             return Ok(());
         }
+    };
+
+    // A full run already sends the current files. A missing command here is a disk
+    // failure like any other, so the fingerprint stays and the next try can be quick.
+    let tools = lease_disks::Tools {
+        scratch: &|| check_scratch(ScratchRun::Full),
+        ..tools
     };
 
     // Step 5: start and wait, with no push, on the host's platform. A host's deadline hint names
@@ -1857,9 +1928,19 @@ pub fn set_up_and_finish(
     agentspace_run::note_ready_instance(id);
     set_host_up(ctx, &at, seams, platform, id, &region, sign)?;
     let tools = lease_disks::Tools {
+        place: agentspace_driver_ec2::place_pending_with_disks_keyed,
         remote,
         clock: seams.clock,
         seam: platform,
+        scratch: &|| {
+            check_host_scratch(
+                &agentspace_run::ssh_found(ctx)?,
+                platform,
+                &home,
+                key,
+                ScratchRun::Full,
+            )
+        },
         sign,
     };
     let print = Ok(print.clone());
@@ -4085,6 +4166,73 @@ mod tests {
             "{lines:?}"
         );
         assert_eq!(success, None, "{lines:?}");
+    }
+
+    #[test]
+    fn only_the_first_quick_start_missing_scratch_requests_a_full_run() {
+        assert_eq!(scratch::LIMIT, Duration::from_secs(600));
+        let fault = |name: &str| {
+            SetupCause::Disks(vec![DiskFault {
+                name: name.into(),
+                why: agentspace_hosts::DiskWhy::Failed,
+            }])
+        };
+        assert!(ScratchRun::quick(Some(&fault("other-disk"))).needs_refresh());
+        let dir = Scratch::new("old-scratch");
+        let home = full_home(&crate::tests::ctx_in(dir.path()));
+        legacy(&home);
+        let key = HostKey::linux_arm64(BOX_PROJECT);
+        agentspace_hosts::set_instance_type_keyed(&home, &key, Some("m9g.xlarge")).unwrap();
+        let host = || {
+            let records = agentspace_hosts::read(&home).unwrap();
+            agentspace_hosts::host_for_keyed(&records, &key)
+                .unwrap()
+                .clone()
+        };
+        let set_up = || {
+            agentspace_hosts::set_full_run_keyed(&home, &key, "2026-01-01T00:00:00Z", &full_print())
+                .unwrap()
+        };
+        set_up();
+        let first = ScratchRun::quick(None);
+        let before = host();
+        let failed = scratch_result(
+            Err(scratch::Problem::Failed("No disk.".into())),
+            &home,
+            &key,
+            first,
+        )
+        .unwrap_err();
+        assert_eq!(failed.message, "No disk.");
+        assert!(host() == before);
+
+        let missing = |run| {
+            scratch_result(
+                Err(scratch::Problem::Older("Usage.".into())),
+                &home,
+                &key,
+                run,
+            )
+            .unwrap_err()
+        };
+        let failure = missing(first);
+        assert!(failure.message.starts_with("Usage."));
+        assert!(failure.message.contains("next run will update"));
+        let mut cleared = before.clone();
+        cleared.fingerprint = None;
+        cleared.full_run_at = None;
+        assert!(host() == cleared);
+
+        // The full run records its fingerprint even when the only failure was a disk.
+        assert!(missing(ScratchRun::Full).message.contains("still lacks"));
+        set_up();
+        let note = fault("fast-scratch");
+        let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, &key)).unwrap();
+        settle_note(&home, &key, Some(note), &log);
+        let previous = agentspace_hosts::read_run_note(&home, &key);
+        let retry = ScratchRun::quick(previous.as_ref().map(|note| &note.cause));
+        assert!(missing(retry).message.contains("still lacks"));
+        assert!(host() == before);
     }
 
     /// A fingerprint of every part's form, as a full run computes at its start.

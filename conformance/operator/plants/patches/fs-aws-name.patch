@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
+--- a/crates/agentspace-sync/src/lease_disks.rs
++++ b/crates/agentspace-sync/src/lease_disks.rs
+@@ -383,5 +383,5 @@
+     ) -> Result<(), DiskWhy> {
+         (told.note)("begun", name, None);
+-        match disks.make_or_raise(instance, &Asked { name, gib }) {
++        match disks.make_or_raise(instance, &Asked { name: FAST_SCRATCH, gib }) {
+             Ok(()) => {
+                 (told.note)("done", name, None);

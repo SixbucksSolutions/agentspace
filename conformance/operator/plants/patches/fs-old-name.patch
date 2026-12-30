@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
+--- a/crates/agentspace-sync/src/lease_disks.rs
++++ b/crates/agentspace-sync/src/lease_disks.rs
+@@ -47,5 +47,5 @@
+             .disks
+             .iter()
+-            .filter(|d| d.name != FAST_SCRATCH || d.gib != 0)
++            .filter(|d| d.name != FAST_SCRATCH)
+             .cloned()
+             .collect();

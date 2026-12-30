@@ -122,6 +122,32 @@ pub fn for_platform(platform: &str) -> Option<&'static dyn HostPlatform> {
     }
 }
 
+/// A lease's fast scratch step (D258 P4). Put the host command's failure line on stdout
+/// at the host, so the caller can keep it apart from the local ssh's stderr. A missing
+/// command gets the same exit as one too old to know this use.
+pub fn scratch_command(seam: &dyn HostPlatform) -> Result<String, Failure> {
+    let script = match seam.platform() {
+        "linux/arm64" | "linux/amd64" => {
+            "if test ! -x /usr/local/sbin/agentspace-disk; then echo 'The disk command is missing.'; exit 2; fi; \
+             exec sudo -n /usr/local/sbin/agentspace-disk scratch 2>&1"
+        }
+        "windows/amd64" => {
+            r"$ErrorActionPreference = 'Stop'
+$f = 'C:\ProgramData\agentspace\agentspace-scratch.ps1'
+if (-not [IO.File]::Exists($f)) { Write-Output 'The scratch script is missing.'; exit 2 }
+& 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -File $f -SetUp 2>&1 | ForEach-Object { [Console]::Out.WriteLine($_.ToString()) }
+exit $LASTEXITCODE"
+        }
+        _ => {
+            return Err(Failure {
+                message: NOT_BUILT.into(),
+                caller: CallerFailure::Same,
+            });
+        }
+    };
+    seam.remote_command(script)
+}
+
 /// The steps of a provisioning run, of `sync` and of `bootstrap` by hand, by the names `setup.sh` has for them.
 const SETUP_STEPS: &[&str] = &["install", "patch", "bootstrap", "swap", "rules"];
 const SYNC_STEPS: &[&str] = &["install", "patch", "swap", "rules"];

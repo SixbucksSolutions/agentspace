@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/scratch.rs b/crates/agentspace-sync/src/scratch.rs
+--- a/crates/agentspace-sync/src/scratch.rs
++++ b/crates/agentspace-sync/src/scratch.rs
+@@ -15,5 +15,5 @@
+
+ /// Includes the wait for a boot task that is setting up the same disk.
+-pub(crate) const LIMIT: Duration = Duration::from_secs(600);
++pub(crate) const LIMIT: Duration = Duration::from_secs(60);
+
+ #[derive(Debug, PartialEq, Eq)]

@@ -35,6 +35,7 @@ pub(crate) fn client() -> TailscaleClient {
 pub(crate) struct Said {
     pub(crate) code: i32,
     pub(crate) wait_ms: u64,
+    pub(crate) after_ms: u64,
     /// How many `x`s it says before `stdout`.
     pub(crate) before: usize,
     stdout: String,
@@ -45,6 +46,7 @@ impl Said {
         Said {
             code,
             wait_ms: 0,
+            after_ms: 0,
             before: 0,
             stdout: stdout.to_string(),
         }
@@ -131,8 +133,8 @@ impl StandIn {
         let stand_in = StandIn { folder, path };
         for (n, said) in says.iter().enumerate() {
             let plan = format!(
-                "{} {} {}\n{}",
-                said.code, said.wait_ms, said.before, said.stdout
+                "{} {} {} {}\n{}",
+                said.code, said.wait_ms, said.before, said.after_ms, said.stdout
             );
             std::fs::write(stand_in.file(n + 1, "plan"), plan).unwrap();
         }
