@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Sets up, renames, lets go of, or mounts at boot the disks a project added to its Linux host (D209, D219).
+"""Sets up, renames, lets go of, or mounts at boot the disks of a Linux host (D209, D219, D257).
 
 Installed at /usr/local/sbin/agentspace-disk, mode 0755, by install.sh. agentspace-operator disk runs
 every form but the last over ssh as root, and agentspace-disks.service runs that one at every boot.
@@ -9,15 +9,16 @@ docs/operator.md, "disk on a Linux host", describes it. Python 3, standard libra
     agentspace-disk release --volume <volume ID> (--letter <D to G> | --name <name>) [--discard-work]
     agentspace-disk check --name <name>
     agentspace-disk rename --volume <volume ID> --to <new name>
+    agentspace-disk scratch
     agentspace-disk boot
 
 RFC 2119 keywords; the capitals are load-bearing.
 - A disk has a name, such as agentspace-git-repo. One made before disks had names has a letter, D to
   G, and MUST go on working. <disk> below is the one or the other, a letter in lower case.
-- A disk is found by its serial number alone, which is the volume's ID without its hyphen, and MUST
+- An EBS disk is found by its serial number alone, which is the volume's ID without its hyphen, and MUST
   NOT be found by a name, a size or a place. One with a partition, one that something holds, and one
   mounted anywhere but at its own /data/<disk> are refused.
-- It has one ext4 file system on the whole disk. What the disk holds decides, every time: ext4 is
+- An EBS disk has one ext4 file system on the whole disk. What the disk holds decides, every time: ext4 is
   mounted as it is, a disk that reads as new MAY be formatted, and anything else is left alone. An
   unwritten encrypted volume reads as zero in its first and last 4 KiB and as noise in the rest, as
   measured on Windows (D206) and on both Linux platforms (#0567). All zero is not new: a wiped disk
@@ -25,7 +26,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 - While no disk is mounted there, /data/<disk> is an empty folder of root's that chattr +i closes
   to root too, so nothing is written to the boot disk in the disk's place.
 - /var/lib/agentspace/disks/<disk> holds the ID of the volume that a boot mounts there. A boot MUST
-  NOT format, and a disk that is missing or broken MUST NOT keep the others from being mounted.
+  NOT format an EBS disk. A missing or broken disk MUST NOT keep the others from being mounted.
+- Only scratch and a boot with the mark /var/lib/agentspace/fast-scratch MAY format the machine's
+  own disk. They MUST agree on its model, serial number and contents (D257 F8, R3). Scratch runs
+  independently of the EBS disks, including at boot. An older EBS record at that place wins.
 - A release looks for work that git has not pushed, makes the disk read-only, and looks again, since
   work can be made during the first look. It MUST NOT unmount lazily or by force, or signal a program
   it did not start. A git of its own is ended whole; any other program of its own is never signalled,
@@ -42,7 +46,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 The test seams, for box/tests alone (D63); a unit, script or file that sync installs MUST NOT set
 either. AGENTSPACE_DISK_ROOT names a folder put before /sys, /proc, /dev, /data,
-/var/lib/agentspace/disks and /run/agentspace. With it set the program runs as any user, finds the
+/var/lib/agentspace and /run/agentspace. With it set the program runs as any user, finds the
 file system programs on PATH, and takes that user for ubuntu, but git is still /usr/bin/git.
 AGENTSPACE_DISK_WAIT_SECONDS then replaces the 60 seconds a disk or its size is waited for.
 """
@@ -70,14 +74,19 @@ LETTERS = ("D", "E", "F", "G")
 USAGE = (
     f"Usage: {NAME} set-up --volume <volume ID> (--letter <D to G> | --name <name>) --gib <n>, or {NAME} "
     "release --volume <volume ID> (--letter <D to G> | --name <name>) [--discard-work], or "
-    f"{NAME} check --name <name>, or {NAME} rename --volume <volume ID> --to <new name>, or {NAME} boot"
+    f"{NAME} check --name <name>, or {NAME} rename --volume <volume ID> --to <new name>, or {NAME} scratch, or {NAME} boot"
 )
 
 ROOT = os.environ.get("AGENTSPACE_DISK_ROOT", "")
 SYS_BLOCK = ROOT + "/sys/block"
 PROC = ROOT + "/proc"
 DATA = ROOT + "/data"
-RECORDS = ROOT + "/var/lib/agentspace/disks"
+STATE = ROOT + "/var/lib/agentspace"
+RECORDS = STATE + "/disks"
+SCRATCH = "fast-scratch"
+MARK = STATE + "/" + SCRATCH
+INSTANCE_MODEL = "Amazon EC2 NVMe Instance Storage"
+INSTANCE_SERIAL = re.compile(r"AWS[0-9a-fA-F]{17}")
 RUN = ROOT + "/run/agentspace"
 
 PROGRAMS = {
@@ -153,6 +162,7 @@ class Mount(NamedTuple):
     point: str
     read_only: bool
     sealed: bool
+    kind: str
 
 
 def clean(text: str | bytes) -> str:
@@ -235,14 +245,17 @@ def run(
 
 
 class Lock:
-    """The one lock of every form. A program this one starts holds it too until it ends, so a run that
-    was killed leaves no second one beside its mkfs."""
+    """One lock for EBS, another for scratch, one at a time in each process. A program this one
+    starts holds it too until it ends, so a run that was killed leaves no second one beside its mkfs."""
 
     fd = -1
 
+    def __init__(self, file: str = "disks.lock") -> None:
+        self.path = RUN + "/" + file
+
     def __enter__(self):
         os.makedirs(RUN, 0o755, exist_ok=True)
-        fd = os.open(RUN + "/disks.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         until = time.monotonic() + LOCK_S
         while True:
             try:
@@ -318,7 +331,7 @@ def read_mounts() -> list[Mount]:
             rest = fields[fields.index("-", 6) + 1 :]
             point = re.sub(r"\\([0-7]{3})", lambda octal: chr(int(octal[1], 8)), fields[4])
             sealed = "ro" in rest[2].split(",")
-            mounts.append(Mount(fields[2], fields[3], point, sealed or "ro" in fields[5].split(","), sealed))
+            mounts.append(Mount(fields[2], fields[3], point, sealed or "ro" in fields[5].split(","), sealed, rest[0]))
     return mounts
 
 
@@ -364,9 +377,15 @@ def own_mount(disk: Disk, name: str) -> Mount | None:
     anew, the serial number too, and changes nothing."""
     if find(disk.volume) != disk:
         raise Refused(f"Volume {disk.volume} went away while it was worked on.")
-    named = f"Volume {disk.volume}"
+    return checked_mount(disk, name, f"Volume {disk.volume}")
+
+
+def checked_mount(disk: Disk, name: str, named: str) -> Mount | None:
+    """Checks partitions, holders and mounts after the caller has verified the disk's identity."""
     folder = f"{SYS_BLOCK}/{disk.name}"
     if any(entry.startswith(disk.name) for entry in os.listdir(folder)):
+        if name == SCRATCH:
+            raise Refused("The disk has a partition.")
         raise Refused(
             f"{named} has a partition, which {NAME} never makes, so nothing was changed. "
             "With the host stopped, agentspace-operator disk -Remove with -DiscardWork "
@@ -378,6 +397,8 @@ def own_mount(disk: Disk, name: str) -> Mount | None:
     mounts = disk.mounts()
     for mount in mounts:
         if (mount.point, mount.folder) != (place, "/"):
+            if name == SCRATCH:
+                raise Refused("The disk is mounted elsewhere.")
             raise Refused(
                 f"{named} is mounted at {shown(mount.point)}, not at {shown(place)} alone, so nothing was changed."
             )
@@ -387,6 +408,8 @@ def own_mount(disk: Disk, name: str) -> Mount | None:
         raise Refused(
             f"{named} is in use, though it is mounted nowhere that this program can see, so nothing was changed."
         )
+    if name == SCRATCH and len(mounts) > 1:
+        raise Refused("The disk is mounted more than once.")
     return mounts[-1] if mounts else None
 
 
@@ -516,7 +539,10 @@ def make_place(name: str) -> None:
     check_place(name)
     place = place_of(name)
     if not is_folder(DATA):
-        os.mkdir(DATA)
+        # Both boot steps can start with no /data.
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(DATA)
+        check_place(name)
     if stat.S_IMODE(os.lstat(DATA).st_mode) != 0o755:
         os.chmod(DATA, 0o755)  # noqa: S103  # The login user must reach its disks through it
     if is_folder(place):
@@ -550,8 +576,8 @@ def read_record(name: str) -> str | None:
     return text.strip() if VOLUME_RE.fullmatch(text.strip()) else ""
 
 
-def sync_records() -> None:
-    fd = os.open(RECORDS, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+def sync_records(folder: str = RECORDS) -> None:
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     try:
         os.fsync(fd)
     finally:
@@ -578,6 +604,14 @@ def recorded() -> tuple[list[str], list[str]]:
         sorted(disks, key=lambda disk: (disk not in LETTERS, disk)),
         [file for file in files if not disk_of(file.removesuffix(".new"))],
     )
+
+
+def check_reserved(name: str, volume: str | None) -> None:
+    """Only an existing EBS disk at this name keeps the use of it (D257 F2)."""
+    if name == SCRATCH:
+        recorded_volume = read_record(name)
+        if not recorded_volume or (volume and volume != recorded_volume):
+            raise Refused("The name fast-scratch is reserved for the machine's own disk.")
 
 
 def check_record(volume: str, name: str) -> None:
@@ -634,9 +668,12 @@ def let_go(volume: str, name: str) -> None:
     """The record and the place of a disk that is not mounted. A place that another volume's record
     names, that holds something or that something is mounted at is left as it is."""
     if read_record(name) == volume:
+        if name == SCRATCH:
+            # A pre-existing EBS record bars scratch until the place has been let go of too.
+            remove_place(name)
         os.unlink(record_of(name))
         sync_records()
-    if read_record(name) is None:
+    if name != SCRATCH and read_record(name) is None:
         remove_place(name)
     say(1, f"{shown(place_of(name))} is let go of.")
 
@@ -659,16 +696,21 @@ def mount_at_place(disk: Disk, name: str, *options: str) -> None:
         raise Refused(f"Volume {disk.volume} is not at {shown(place)}, though mount said that it is.")
 
 
-def say_ready(name: str) -> None:
+def ready_line(name: str) -> str:
     space = os.statvfs(place_of(name))
     size, free = space.f_blocks * space.f_frsize / GIB, space.f_bavail * space.f_frsize / GIB
-    say(1, f"{shown(place_of(name))}: {size:.1f} GiB, {free:.1f} GiB free")
+    return f"{shown(place_of(name))}: {size:.1f} GiB, {free:.1f} GiB free"
+
+
+def say_ready(name: str) -> None:
+    say(1, ready_line(name))
 
 
 def set_up(volume: str, name: str, gib: int) -> None:
     if not wait_for(lambda: find(volume)):
         raise Refused(f"Volume {volume} did not show as a disk of this host within {WAIT_S:g} seconds.")
     with Lock():
+        check_reserved(name, volume)
         disk = find(volume)
         if disk is None:
             raise Refused(f"Volume {volume} went away while it was worked on.")
@@ -773,6 +815,7 @@ def release(volume: str, name: str, discard_work: bool) -> None:
             f"Volume {volume} is not a disk of this host, so nobody can look for work on it and it was not let go of."
         )
     with Lock():
+        check_reserved(name, volume)
         if disk is not None:
             mounted = own_mount(disk, name)
             if discard_work:
@@ -848,6 +891,7 @@ def rename(volume: str, to: str) -> None:
             f"Volume {volume} did not show as a disk of this host within {WAIT_S:g} seconds, so it was not renamed."
         )
     with Lock():
+        check_reserved(to, volume)
         disk = find(volume)
         if disk is None:
             raise Refused(f"Volume {volume} went away while it was worked on.")
@@ -1158,6 +1202,233 @@ def has_autostash(folder: bytes, part: bytes) -> bool:
     )
 
 
+# The machine's own disk (D257 F7 to F10, R3).
+
+
+def scratch_attribute(path: str) -> str:
+    """A loop device, for example, has neither attribute. NVMe pads on the right with spaces."""
+    try:
+        with open(path, encoding="ascii", errors="replace") as handle:
+            return handle.read().removesuffix("\n").rstrip(" ")
+    except FileNotFoundError:
+        return ""
+
+
+def scratch_disk() -> Disk | None:
+    """A device name is only a way to reach a disk. Both of its identifiers decide, on every look."""
+    found = None
+    for name in os.listdir(SYS_BLOCK):
+        device = f"{SYS_BLOCK}/{name}/device"
+        model = scratch_attribute(device + "/model")
+        serial = scratch_attribute(device + "/serial")
+        if model != INSTANCE_MODEL and not serial.startswith("AWS"):
+            continue
+        if model != INSTANCE_MODEL or not INSTANCE_SERIAL.fullmatch(serial):
+            raise Refused("The disk's model and serial number do not agree on instance storage.")
+        if found:
+            raise Refused("This machine has two or more instance disks. Linux needs exactly one for fast scratch.")
+        found = Disk(serial, name)
+    return found
+
+
+def scratch_node(disk: Disk) -> os.stat_result:
+    """The node the tools will open MUST be the disk sysfs named, never a link or an ordinary file."""
+    node = os.lstat(disk.path)
+    if ROOT:
+        if not stat.S_ISREG(node.st_mode) or node.st_size != disk.size:
+            raise Refused("The test disk and its size do not agree.")
+    elif not stat.S_ISBLK(node.st_mode) or f"{os.major(node.st_rdev)}:{os.minor(node.st_rdev)}" != disk.number:
+        raise Refused("The device file does not match the instance disk.")
+    return node
+
+
+def check_raw_users(node: os.stat_result) -> None:
+    """O_EXCL detects a kernel claim, but not a program that just opened the block device.
+    Compare device numbers even if the program used a different path. Test disks are ordinary files."""
+    for pid in os.listdir(PROC):
+        if not pid.isdecimal():
+            continue
+        folder = f"{PROC}/{pid}/fd"
+        # A process can exit, or an open file close, between the list and the look.
+        with contextlib.suppress(FileNotFoundError, ProcessLookupError):
+            for fd in os.listdir(folder):
+                with contextlib.suppress(FileNotFoundError, ProcessLookupError):
+                    held = os.stat(f"{folder}/{fd}")
+                    same = (
+                        os.path.samestat(node, held)
+                        if ROOT
+                        else (stat.S_ISBLK(held.st_mode) and held.st_rdev == node.st_rdev)
+                    )
+                    if same:
+                        raise Refused("The instance disk is in use by a program.")
+
+
+def scratch_blank(disk: Disk) -> bool:
+    """True only for a blank disk, False only for our labelled ext4. A blank EBS volume's
+    noise test does not apply. R3 measured the two ends of the instance disk."""
+    code, out, said = tool("blkid", "-p", "-o", "export", disk.path, limit_s=SHORT_S)
+    if code == 0:
+        fields: dict[bytes, bytes] = {}
+        for line in out.splitlines():
+            key, sep, value = line.partition(b"=")
+            if not sep or key in fields:
+                raise Refused("The file system probe gave an unclear answer.")
+            fields[key] = value
+        if b"PTTYPE" in fields or b"PTUUID" in fields:
+            raise Refused("The instance disk holds a partition table.")
+        if fields.get(b"TYPE") != b"ext4" or fields.get(b"LABEL") != b"fast-scratch":
+            raise Refused("The instance disk holds something other than ext4 labelled fast-scratch.")
+        return False
+    if code != 2 or out or said != "blkid exited 2":
+        raise Refused("The file system probe could not tell what the instance disk holds.")
+    size = disk.size
+    if size < 2 * BLOCK or any(read_span(disk, 0, BLOCK)) or any(read_span(disk, size - BLOCK, BLOCK)):
+        raise Refused("The instance disk does not read as blank at both ends.")
+    return True
+
+
+def scratch_marked(*, at_boot: bool) -> bool:
+    """The mark is a file of root's, outside the EBS records. A link is never a mark."""
+    try:
+        if at_boot:
+            # No opt-in means boot has no scratch setup to validate.
+            os.lstat(MARK)
+        parent = os.lstat(STATE)
+        if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.geteuid() or parent.st_mode & 0o022:
+            raise Refused("The fast scratch mark needs a protected folder of root's.")
+        now = os.lstat(MARK)
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(now.st_mode) or now.st_uid != os.geteuid() or now.st_mode & 0o022:
+        raise Refused("The fast scratch mark is not a protected file of root's.")
+    return True
+
+
+def mark_scratch() -> None:
+    """The entire mark is its existence. Exclusive creation publishes it in one step."""
+    os.makedirs(STATE, 0o755, exist_ok=True)
+    fd = os.open(MARK, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    sync_records(STATE)
+
+
+def prepare_scratch(disk: Disk) -> str:
+    """Recheck the disk after every outside program, including immediately before the format."""
+    place = place_of(SCRATCH)
+    node = scratch_node(disk)
+    number, size = disk.number, disk.size
+    who = owner()
+
+    def mounted() -> bool:
+        if scratch_disk() != disk or disk.number != number or disk.size != size:
+            raise Refused("The instance disk changed while it was being checked.")
+        if not os.path.samestat(node, scratch_node(disk)):
+            raise Refused("The instance disk's device file changed.")
+        now = checked_mount(disk, SCRATCH, "The instance disk")
+        if now and (now.kind != "ext4" or now.read_only):
+            raise Refused("The mount at /data/fast-scratch is not writable ext4.")
+        check_raw_users(node)
+        return now is not None
+
+    def probe(*, expect_mount: bool) -> bool:
+        if mounted() != expect_mount:
+            raise Refused("The instance disk is not mounted as expected.")
+        blank = scratch_blank(disk)
+        if mounted() != expect_mount or (blank and expect_mount):
+            raise Refused("The instance disk's mount does not agree with what it holds.")
+        if not expect_mount:
+            check_place(SCRATCH)
+        return blank
+
+    there = mounted()
+    blank = probe(expect_mount=there)
+    if not there:
+        try:
+            make_place(SCRATCH)
+        except Refused:
+            raise Refused("The empty folder at /data/fast-scratch could not be closed to writes.") from None
+        if probe(expect_mount=False) != blank:
+            raise Refused("The instance disk changed while the mount point was made.")
+        if blank:
+            code, _, _ = tool(
+                "mkfs.ext4",
+                "-q",
+                "-m",
+                "0",
+                "-L",
+                SCRATCH,
+                "-E",
+                f"nodiscard,root_owner={who.pw_uid}:{who.pw_gid}",
+                disk.path,
+            )
+            if code != 0:
+                raise Refused("The blank instance disk could not be formatted.")
+            if probe(expect_mount=False):
+                raise Refused("The format did not leave an unmounted fast scratch file system.")
+        code, _, _ = tool("mount", "-t", "ext4", disk.path, place)
+        if code != 0:
+            raise Refused("The fast scratch file system could not be mounted.")
+        probe(expect_mount=True)
+    folder = os.lstat(place)
+    if not stat.S_ISDIR(folder.st_mode) or (not ROOT and folder.st_dev != node.st_rdev):
+        raise Refused("The fast scratch mount is not the instance disk.")
+    if folder.st_uid != who.pw_uid or folder.st_gid != who.pw_gid or folder.st_mode & 0o300 != 0o300:
+        raise Refused("The fast scratch folder is not owned and writable by ubuntu.")
+    return ready_line(SCRATCH)
+
+
+def scratch(*, at_boot: bool) -> bool:
+    """An absent disk after a resize is normal at boot. Only the explicit command opts a host in."""
+    try:
+        if at_boot and not wait_for(scratch_disk):
+            return True
+        with Lock("fast-scratch.lock"):
+            marked = scratch_marked(at_boot=at_boot)
+            if at_boot and not marked:
+                return True
+            disk = scratch_disk()
+            if disk is None:
+                if at_boot:
+                    return True
+                raise Refused("This machine has no instance disk for fast scratch.")
+            # Even a broken record reserves the place for EBS.
+            if SCRATCH in recorded()[0]:
+                raise Refused("An EBS disk already has the name fast-scratch.")
+            line = prepare_scratch(disk)
+            if not marked:
+                mark_scratch()
+            say(1, line)
+            return True
+    except Refused as failed:
+        say(2, f"Cannot prepare /data/fast-scratch. {failed}")
+    except OSError as failed:
+        say(2, f"Cannot prepare /data/fast-scratch due to a system error ({failed.errno}).")
+    except NOT_DONE:
+        say(2, "Cannot prepare /data/fast-scratch because the disk information could not be read.")
+    return False
+
+
+def boot_disks() -> bool:
+    """Neither a slow scratch disk nor a missing EBS volume can delay mounting the other.
+    The service starts with Type=exec, so neither holds up boot or ssh."""
+    try:
+        child = os.fork() if scratch_marked(at_boot=True) else None
+    except NOT_DONE:
+        say(2, "The fast scratch mark could not be checked or its boot step started.")
+        boot()
+        return False
+    if child == 0:
+        os._exit(0 if scratch(at_boot=True) else 1)
+    done = boot()
+    if child is not None:
+        _, status = os.waitpid(child, 0)
+        done = os.waitstatus_to_exitcode(status) == 0 and done
+    return done
+
+
 # The boot (C7).
 
 
@@ -1258,6 +1529,7 @@ def read_arguments(
         "release": ({"--volume"}, {"--letter", "--name"}),
         "check": (set(), {"--name"}),
         "rename": ({"--volume", "--to"}, set()),
+        "scratch": (set(), set()),
         "boot": (set(), set()),
     }
     if form not in forms:
@@ -1312,7 +1584,10 @@ def main() -> int:
     os.umask(0o022)
     try:
         if form == "boot":
-            return 0 if boot() else 1
+            return 0 if boot_disks() else 1
+        if form == "scratch":
+            return 0 if scratch(at_boot=False) else 1
+        check_reserved(values.get("--to") or name, values.get("--volume"))
         if form == "check":
             check(name)
         elif form == "set-up":

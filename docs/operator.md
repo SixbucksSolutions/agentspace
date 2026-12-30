@@ -11771,9 +11771,10 @@ E1.14-T01-S04 (#0525) adds it, and the journal's step as E1.15-T02-S10 (#0568) a
 | `/usr/local/bin/agentspace-touch`, `/etc/systemd/system/agentspace-alive.service` (enabled), `/etc/ssh/sshrc` | `sync` | The proof of life's stamp, its boot stamp and its per-connection stamp (D153 F11, F12; D156 T9, T11); a foreign `/etc/ssh/sshrc` is left as it is ([The proof of life](#the-proof-of-life)) |
 | `/usr/local/sbin/agentspace-forwards` (root's, mode 0755), `/etc/systemd/system/agentspace-forwards.service` (enabled, started) | `sync` | Ends a dead ssh session that still holds the board's forwarded ports, `127.0.0.1:8811` and `127.0.0.1:53147` (D191 F1 to F6; [The board's ports](#the-boards-ports)) |
 | `/usr/local/sbin/agentspace-disk` (root's, mode 0755), `/etc/systemd/system/agentspace-disks.service` (enabled, not started) | `sync` | Sets up, renames and lets go of the disks a project adds, for `disk`, and mounts them at every boot (D209 X7 to X13; [disk on a Linux host](#disk-on-a-linux-host)) |
+| `/var/lib/agentspace/fast-scratch` | `agentspace-disk scratch` | Marks a host that sets up its own NVMe disk at boot when present ([Fast scratch on a Linux host](#fast-scratch-on-a-linux-host)) |
 | `/var/lib/agentspace/disks/<disk>` (root's, mode 0644), a disk's name, or its letter in lower case | `agentspace-disk` | The ID of the volume a boot mounts at `/data/<disk>`, and a line feed (D209 X11, D219 N1) |
 | `/data` (root's, mode 0755), and `/data/<disk>` | `agentspace-disk`, each when its disk is set up | The place of each disk a project added. With no disk mounted there it is an empty folder that nobody can write to, root included (D209 X12) |
-| `/run/agentspace/disks.lock` | `agentspace-disk` | Held while it works on a disk; one run waits at most 120 seconds for another |
+| `/run/agentspace/disks.lock` and `/run/agentspace/fast-scratch.lock` | `agentspace-disk` | Separate locks for EBS and scratch. A run waits at most 120 seconds for the lock it needs |
 | `/usr/local/sbin/agentspace-codex-settings` (root's, mode 0755) | `sync` | Puts Codex's settings in place and checks that Codex starts with them, at each install and each boot (D197 S2, S3; [What sync installs](#what-sync-installs)) |
 | `/etc/codex/config.toml` (root's, mode 0644) | `sync`, unless a file without agentspace's mark is there | Codex's settings for every session on the host: a copy of `box/system/codex-config.toml` (D197 S2, R4). A user's own `~/.codex/config.toml` wins over it |
 | `/etc/codex/config.toml.refused` | `agentspace-codex-settings`, only when Codex did not start with the settings | The settings, set aside, so Codex works in its usual mode; tried again once a boot, and gone once a check passes (D197 S3) |
@@ -15582,6 +15583,7 @@ agentspace-disk set-up --volume <vol> (--letter <letter> | --name <name>) --gib 
 agentspace-disk release --volume <vol> (--letter <letter> | --name <name>) [--discard-work]
 agentspace-disk check --name <name>
 agentspace-disk rename --volume <vol> --to <new name>
+agentspace-disk scratch
 agentspace-disk boot
 ```
 
@@ -15589,6 +15591,40 @@ It exits 0 when it is done, 1 when it is not and 2 for a usage error. Done is on
 `check`, which says nothing; not done is stderr, one line but for the list of a disk's work and for a second
 failure that follows a first. A control character in a path or a name is printed as `?`. **The program of v1.15
 has no `--name`, no `check` and no `rename`**: it answers each with its usage line and exit 2, and changes nothing.
+
+#### Fast scratch on a Linux host
+
+From v1.22, a lease with `--fast-scratch` asks for the machine's own NVMe disk (D257 F6 to F10, #0711).
+A reboot keeps its files. **Stopping the host erases them**, even when a plain SSH connection starts the host
+again. A project MAY put build output there. It MUST keep its repositories on EBS. Agentspace puts no swap,
+sign-in or session record on the scratch disk.
+
+**`sudo -n /usr/local/sbin/agentspace-disk scratch`** makes the disk ready at `/data/fast-scratch` for
+`ubuntu`. Success is exit 0 and one line on stdout. A refusal is exit 1 and one reason on stderr.
+Arguments after `scratch` are a usage error, exit 2.
+
+- **Identification requires both** the model `Amazon EC2 NVMe Instance Storage` and a serial number of
+  `AWS` followed by exactly 17 hexadecimal digits (D257 R3). A mismatch, no such disk or more than one
+  refuses the command. An EBS volume is never a candidate, even if it has the right label.
+- **Only a blank disk MAY be formatted.** The low-level `blkid -p` probe MUST find no file system or
+  partition table, and the first and last 4 KiB MUST each read as zeros. Those are the two spans measured
+  on a new instance disk and after a stop and start. The rule about noise on an encrypted EBS volume
+  below does not apply. The format makes one ext4 file system labelled `fast-scratch` on the whole disk.
+- **An existing ext4 file system labelled `fast-scratch` is mounted as it is.** A repeat call leaves a
+  ready mount in place. The command checks that the mount is writable and its top folder belongs to
+  `ubuntu`. A different label or file system, a partition, a disk held by a device or program, a mount
+  elsewhere, an occupied place or a failed read MUST NOT result in a format.
+- **While unmounted, the empty folder is closed to writes** by `chattr +i`, even for root. The command
+  checks the mount before it records success in `/var/lib/agentspace/fast-scratch`. It makes no entry
+  in `/etc/fstab` or in the EBS records. An older EBS disk already recorded under that name keeps its
+  place and its commands. The scratch command refuses the collision.
+- **At boot the mark asks for the same setup**, even without a provisioning run. Without the mark, or
+  without an instance disk, the scratch step does nothing and says nothing. It allows 60 seconds for a
+  disk to appear. It runs independently of the EBS mounts under `/run/agentspace/fast-scratch.lock`.
+  Neither boot nor SSH waits for it. A project starting work early SHOULD check
+  `mountpoint /data/fast-scratch` before use.
+
+#### EBS data disks on a Linux host
 
 **A disk has a name, or a letter when it was made before disks had names.** `<disk>` below is the one or the
 other, a letter in lower case.
@@ -15643,7 +15679,7 @@ with a name, or a boot with two disks, on a real host's own volumes;
 `/dev/sdh` to `/dev/sdp`; a real loss of power; `-DiscardWork` for a host that is gone; and, on a real host,
 a disk that vanishes while it is mounted.
 
-**It finds the disk by its serial number alone**, which is the volume's ID without its hyphen. It MUST
+**It finds an EBS disk by its serial number alone**, which is the volume's ID without its hyphen. It MUST
 NOT find a disk by a name, a size or a place. `set-up`, `rename`, and `release` without `--discard-work`, look every 2
 seconds for at most 60. **It refuses, with nothing changed**, two matches, a disk with a partition or that
 another device or mount holds, one mounted anywhere but at its own place, and a place, or `/data` itself,
@@ -15800,7 +15836,7 @@ and when `/data` is not root's. It reads neither the disk nor a record, so `set-
 
 **`boot`** is what `agentspace-disks.service` runs once at every boot. It mounts the disk each record names,
 letters first and then names in order, those that are there before the others, for which it waits at most 60
-seconds in all. It checks each with `e2fsck -p`, and MUST NOT format or grow one. It prints one line for each
+seconds in all. It checks each EBS disk with `e2fsck -p`, and MUST NOT format or grow one. It prints one line for each
 disk, in the service's journal, and exits 1 when any was not mounted. **A disk that is missing, broken or
 refused MUST NOT keep the others from being mounted**, and its place stays empty and closed. **A file in the
 records' folder that is named for no disk** is not mounted: it is one line, and exit 1. The `.new` file of a write
@@ -15809,12 +15845,12 @@ cannot be listed is a failure. **Nothing waits for the service**, ssh included, 
 first moments of a boot can find a place still closed: a project SHOULD check that its disk is mounted, with
 `mountpoint /data/<disk>`, before it uses it.
 
-**One run at a time works on the disks**, under `/run/agentspace/disks.lock`, waited for at most 120
+**One run at a time works on the EBS disks**, under `/run/agentspace/disks.lock`, waited for at most 120
 seconds. A boot MUST NOT hold it while it waits for a disk. A format, a check, a mount or an unmount that
 passes its limit, an hour, is left to finish and keeps the lock until it does.
 
-**Its seams are for `box/tests` alone (D63)**: `AGENTSPACE_DISK_ROOT` names a folder put before `/sys`,
-`/proc`, `/dev`, `/data`, `/var/lib/agentspace/disks` and `/run/agentspace`. With it set the program runs as
+**The program's seams are for `box/tests` alone (D63)**: `AGENTSPACE_DISK_ROOT` names a folder put before `/sys`,
+`/proc`, `/dev`, `/data`, `/var/lib/agentspace/disks`, `/var/lib/agentspace/fast-scratch` and `/run/agentspace`. With it set the program runs as
 any user, whom it takes for `ubuntu`, and finds the file system programs on `PATH`. While it is set,
 `AGENTSPACE_DISK_WAIT_SECONDS` replaces the 60 seconds. No unit, script or file that `sync` installs sets
 either.
@@ -15837,7 +15873,7 @@ MUST run under PowerShell 7** (D255 H4). The launcher starts the file by its ful
 its exit code. If that second start fails, it writes `Starting the disk step failed: <reason>` and
 exits 1 (#0556). If the launcher itself cannot start, the shell or runtime reports the error.
 
-**It finds the disk by its serial number alone**, which is the volume's ID without its hyphen: the
+**It finds an EBS disk by its serial number alone**, which is the volume's ID without its hyphen: the
 disk whose `SerialNumber`, cut at its first `_` and trimmed, equals it in any case. It looks every 2
 seconds, refreshing Windows' storage cache, for at most 60 seconds. **It MUST NOT find a disk by its
 number, size or place**, so a GPU instance's own local disks, whose serials are no volume's, are never
