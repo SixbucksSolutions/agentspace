@@ -427,7 +427,6 @@ fn a_windows_host_of_a_type_no_longer_mapped_places_nothing_and_refuses_nothing(
     for have in [
         U_S,
         U_M,
-        U_L,
         "g6.xlarge",
         "g6.2xlarge",
         "g6e.xlarge",
