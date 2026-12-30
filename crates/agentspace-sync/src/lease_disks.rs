@@ -10,8 +10,10 @@
 //! - **A disk that cannot be made ready changes nothing it already is**: its lease waits, and no volume,
 //!   attachment or file system is undone. The next run goes on from there.
 //! - **Nothing here removes, detaches, shrinks or slows a disk**, whoever stops asking for it (D217 K4).
-//! - **Leases that ask for one name share the disk, at the largest GiB any of them asks**, in one change,
-//!   since AWS takes four in 24 hours.
+//! - **Leases that ask for one EBS name share the disk, at the largest GiB any of them asks**, in one
+//!   change, since AWS takes four in 24 hours.
+//! - **The host checks its own scratch disk once per run**, after the EBS disks needed by leases that did
+//!   not ask for scratch. The check costs no EBS slot and makes no AWS call (D257 F6, D258 P4).
 
 use std::collections::HashSet;
 
@@ -25,18 +27,53 @@ use crate::Seams;
 use crate::disk_gate::may_change_disks;
 use crate::disks::{Asked, Disk, DiskCause, HostDisks, Instance};
 use crate::files::Places;
+use crate::scratch::NAME as FAST_SCRATCH;
 
-/// The most disks a host can have (D219 N3).
+/// The most EBS data disks a host can have (D219 N3).
 const MOST_DISKS: usize = 4;
+
+/// D258 P4. A disk of this name with a positive size in an older lease is still an EBS request.
+/// The marker stays out of every EBS calculation, including the largest size for a shared name.
+struct Request<'a> {
+    lease_id: &'a str,
+    disks: Vec<&'a agentspace_state::Disk>,
+    scratch: bool,
+}
+
+impl<'a> From<&'a DiskLease> for Request<'a> {
+    fn from(lease: &'a DiskLease) -> Self {
+        let disks: Vec<_> = lease
+            .disks
+            .iter()
+            .filter(|d| d.name != FAST_SCRATCH || d.gib != 0)
+            .collect();
+        Self {
+            lease_id: &lease.lease_id,
+            scratch: disks.len() != lease.disks.len(),
+            disks,
+        }
+    }
+}
+
+/// R4 and R5. An old EBS name can have the same spelling as the scratch marker.
+#[derive(PartialEq, Eq)]
+enum Step<'a> {
+    Volume(&'a str),
+    Scratch,
+}
 
 /// What the step reaches the host with. A test gives its own.
 pub(crate) struct Tools<'a> {
+    /// The driver's placement call, which returns each waiting lease with its disks.
+    pub place: crate::provision::Place,
     pub remote: &'a dyn Remote,
     pub clock: &'a dyn Clock,
     /// The host's platform's rows.
     pub seam: &'a dyn HostPlatform,
     /// Makes the host's operator alias good: [`prepare`] in a real run.
     pub sign: &'a dyn Fn() -> Result<(), Failure>,
+    /// Asks the host to make its own disk ready (D257 F6).
+    pub scratch: &'a dyn Fn() -> Result<(), Failure>,
 }
 
 /// `sync`'s first steps, which every connection of the step's needs: the CA checked, then the operator's
@@ -72,6 +109,7 @@ pub(crate) struct Told<'a> {
     pub refuse: &'a dyn Fn(&str, &str) -> bool,
     /// Places every lease that waits for no disk but these leases' ready ones, between two disks, and gives
     /// the leases that still wait, or `None` when that cannot be told.
+    /// The driver's placement call, which returns each waiting lease with its disks.
     pub place: &'a dyn Fn(&HashSet<String>) -> Option<Vec<DiskLease>>,
 }
 
@@ -79,6 +117,8 @@ pub(crate) struct Told<'a> {
 #[derive(Default)]
 pub(crate) struct Progress {
     tried: HashSet<String>,
+    /// One host check per run, shared even by leases that arrive while other disks are made.
+    scratch_ready: Option<bool>,
     /// The leases whose every disk is ready.
     ready: HashSet<String>,
     /// Each lease with a disk that is not, and the names of those.
@@ -114,19 +154,20 @@ impl Progress {
         waiting.iter().any(|l| !self.tried.contains(&l.lease_id))
     }
 
-    /// Makes the disks of each lease in `waiting` that this run has not tried, all over one read of the
-    /// instance, which MUST be running. A lease that asks for more than the host can have is refused before
-    /// anything is made for any of them. Every other one is ready or [`Progress::unready`] after it.
+    /// Makes the disks of each lease in `waiting` that this run has not tried. Only EBS disks need a read
+    /// of the instance. A lease that asks for more than the host can have is refused before anything
+    /// is made for it. Every other live lease is ready or in [`Progress::unready`] after it.
     ///
     /// **Between two disks it has the leases placed that can be** ([`Told::place`]), so that neither one whose
     /// own disks are done nor one that came meanwhile and asks for none waits for the rest. **A lease that was
     /// released by then has no more disks made**, since each is paid for until it is removed. The caller places
     /// again after the last.
     pub(crate) fn make(&mut self, on: &On<'_>, told: &Told<'_>, waiting: &[DiskLease]) {
-        let new = waiting
+        let new: Vec<_> = waiting
             .iter()
             .filter(|l| self.tried.insert(l.lease_id.clone()))
-            .collect::<Vec<_>>();
+            .map(Request::from)
+            .collect();
         let alias = on.key.operator_alias();
         let disks = HostDisks {
             aws: on.aws,
@@ -139,36 +180,64 @@ impl Progress {
             alias: &alias,
             sign: on.tools.sign,
         };
-        let (mut instance, there) = match look(&disks, on.id) {
-            Ok(host) => host,
-            Err(f) => {
-                for name in names_of(&new) {
-                    (told.note)("begun", name, None);
-                    (told.note)("failed", name, Some(&f.message));
-                    self.fault(name, DiskWhy::Failed);
+        let needs_ebs = new.iter().any(|l| !l.disks.is_empty());
+        let (granted, mut instance) = match needs_ebs.then(|| look(&disks, on.id)) {
+            None => (new, None),
+            Some(Ok((instance, there))) => (self.grant(&there, told, new), Some(instance)),
+            Some(Err(f)) => {
+                for step in steps(&new) {
+                    if let Step::Volume(name) = step {
+                        (told.note)("begun", name, None);
+                        (told.note)("failed", name, Some(&f.message));
+                        self.fault(name, DiskWhy::Failed);
+                    }
                 }
-                let all = |l: &DiskLease| l.disks.iter().map(|d| d.name.clone()).collect();
-                let unready = new.iter().map(|l| (l.lease_id.clone(), all(l)));
-                self.unready.extend(unready);
-                return;
+                // A lease that needs only the host's disk can go on even if AWS failed.
+                let (local, others): (Vec<_>, Vec<_>) =
+                    new.into_iter().partition(|l| l.disks.is_empty());
+                for lease in others {
+                    let failed = lease.disks.iter().map(|d| d.name.clone()).collect();
+                    self.unready.push((lease.lease_id.to_string(), failed));
+                }
+                (local, None)
             }
         };
-        let granted = self.grant(&there, told, new);
-        let mut failed: Vec<Vec<String>> = vec![Vec::new(); granted.len()];
-        let mut left: Vec<usize> = granted.iter().map(|l| l.disks.len()).collect();
+        let mut failed = vec![Vec::new(); granted.len()];
+        let mut left: Vec<_> = granted
+            .iter()
+            .map(|l| l.disks.len() + usize::from(l.scratch))
+            .collect();
         let mut gone = vec![false; granted.len()];
-        let names = names_of(&granted);
-        for (at, name) in names.iter().enumerate() {
-            for (lease, ok) in self.make_one(&disks, &mut instance, told, name, &granted, &gone) {
+        let order = steps(&granted);
+        for (at, step) in order.iter().enumerate() {
+            let (name, results) = match step {
+                Step::Volume(name) => {
+                    let host = instance.as_mut().expect("EBS requests have an instance");
+                    (
+                        *name,
+                        self.make_one(&disks, host, told, name, &granted, &gone),
+                    )
+                }
+                Step::Scratch => {
+                    let results = granted
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, l)| l.scratch && !gone[*i])
+                        .map(|(i, _)| (i, self.check_scratch(on.tools, told)))
+                        .collect();
+                    (FAST_SCRATCH, results)
+                }
+            };
+            for (lease, ok) in results {
                 left[lease] -= 1;
                 if !ok {
                     failed[lease].push(name.to_string());
                 }
                 if left[lease] == 0 && failed[lease].is_empty() {
-                    self.ready.insert(granted[lease].lease_id.clone());
+                    self.ready.insert(granted[lease].lease_id.to_string());
                 }
             }
-            if at + 1 < names.len() {
+            if at + 1 < order.len() {
                 let waiting = (told.place)(&self.ready);
                 for (lease, gone) in granted.iter().zip(&mut gone) {
                     let waits = |l: &DiskLease| l.lease_id == lease.lease_id;
@@ -178,7 +247,28 @@ impl Progress {
         }
         let unready = granted.iter().zip(failed).filter(|(_, f)| !f.is_empty());
         self.unready
-            .extend(unready.map(|(lease, failed)| (lease.lease_id.clone(), failed)));
+            .extend(unready.map(|(lease, failed)| (lease.lease_id.to_string(), failed)));
+    }
+
+    /// Checks the host's disk once, with the same log and fault as a failed EBS disk.
+    fn check_scratch(&mut self, tools: &Tools<'_>, told: &Told<'_>) -> bool {
+        if let Some(ready) = self.scratch_ready {
+            return ready;
+        }
+        (told.note)("begun", FAST_SCRATCH, None);
+        let ready = match (tools.sign)().and_then(|()| (tools.scratch)()) {
+            Ok(()) => {
+                (told.note)("done", FAST_SCRATCH, None);
+                true
+            }
+            Err(f) => {
+                (told.note)("failed", FAST_SCRATCH, Some(&f.message));
+                self.fault(FAST_SCRATCH, DiskWhy::Failed);
+                false
+            }
+        };
+        self.scratch_ready = Some(ready);
+        ready
     }
 
     /// The leases of `new` that the host has room for, in their order; each other one is refused (D219
@@ -188,8 +278,8 @@ impl Progress {
         &mut self,
         there: &[Disk],
         told: &Told<'_>,
-        new: Vec<&'l DiskLease>,
-    ) -> Vec<&'l DiskLease> {
+        new: Vec<Request<'l>>,
+    ) -> Vec<Request<'l>> {
         let is_there = |name: &String| {
             let mut disks = there.iter();
             disks.any(|disk| disk.name == *name || disk.new_name.as_ref() == Some(name))
@@ -207,7 +297,7 @@ impl Progress {
                 .collect();
             if !more.is_empty() && names.len() + more.len() > MOST_DISKS {
                 let message = no_room(&more, &names);
-                self.not_refused |= !(told.refuse)(&lease.lease_id, &message);
+                self.not_refused |= !(told.refuse)(lease.lease_id, &message);
                 continue;
             }
             self.granted.extend(more.iter().cloned());
@@ -229,7 +319,7 @@ impl Progress {
         instance: &mut Instance,
         told: &Told<'_>,
         name: &str,
-        granted: &[&DiskLease],
+        granted: &[Request<'_>],
         gone: &[bool],
     ) -> Vec<(usize, bool)> {
         let asks: Vec<(usize, i32)> = granted
@@ -332,15 +422,24 @@ fn look(disks: &HostDisks<'_>, id: &str) -> Result<(Instance, Vec<Disk>), Failur
     Ok((instance, there))
 }
 
-/// Every name the leases ask for, once, in their order.
-fn names_of<'l>(leases: &[&'l DiskLease]) -> Vec<&'l str> {
-    let mut names = Vec::new();
-    for disk in leases.iter().flat_map(|l| &l.disks) {
-        if !names.contains(&disk.name.as_str()) {
-            names.push(disk.name.as_str());
+/// Each name once, in lease order within each group (D257 R4). A shared EBS disk
+/// goes first if even one lease needs it without scratch.
+fn steps<'a>(leases: &[Request<'a>]) -> Vec<Step<'a>> {
+    let mut order = Vec::new();
+    for scratch in [false, true] {
+        if scratch && leases.iter().any(|l| l.scratch) {
+            order.push(Step::Scratch);
+        }
+        for lease in leases.iter().filter(|l| l.scratch == scratch) {
+            for disk in &lease.disks {
+                let step = Step::Volume(&disk.name);
+                if !order.contains(&step) {
+                    order.push(step);
+                }
+            }
         }
     }
-    names
+    order
 }
 
 /// `unsupported_disk`'s message for a lease whose disks `more` do not fit beside `there` (D219 N3).

@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
+--- a/crates/agentspace-sync/src/lease_disks.rs
++++ b/crates/agentspace-sync/src/lease_disks.rs
+@@ -440,4 +440,8 @@
+         }
+     }
++    if let Some(i) = order.iter().position(|s| *s == Step::Scratch) {
++        order.remove(i);
++        order.push(Step::Scratch);
++    }
+     order
+ }

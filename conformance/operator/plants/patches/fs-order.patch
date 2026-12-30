@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
+--- a/crates/agentspace-sync/src/lease_disks.rs
++++ b/crates/agentspace-sync/src/lease_disks.rs
+@@ -427,5 +427,5 @@
+ fn steps<'a>(leases: &[Request<'a>]) -> Vec<Step<'a>> {
+     let mut order = Vec::new();
+-    for scratch in [false, true] {
++    for scratch in [true, false] {
+         if scratch && leases.iter().any(|l| l.scratch) {
+             order.push(Step::Scratch);

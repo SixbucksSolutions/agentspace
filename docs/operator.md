@@ -5878,8 +5878,8 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
 
 **It skips** step 4's deploy (its stack and its type are untouched, but for a changed size's deploy before it) and the host's
 set-up, and on a host with a GPU every part of its setup but the driver's check, so it sends the
-host nothing, but for the step of a disk that a lease asked for. **It keeps both members exactly as it read them**: its
-success sets `last_success_at` alone, and `full_run_at` stays the time of the last full run, so the
+host nothing, but for the step of a disk that a lease asked for. **It keeps both members as read unless the fast scratch command is missing**
+([A lease's disks](#a-leases-disks), D257 R4). A success sets `last_success_at` alone, and `full_run_at` stays the time of the last full run, so the
 7 days count from that run and never from a quick start (D162 Q4).
 
 **Every other run is the full run above, and it says why** (D162 Q5, R3; [Its log](#provision),
@@ -5957,18 +5957,35 @@ and its desktop and its viewer's server passed their checks by themselves; no te
 the host, which finds the volume by its serial number, MUST have ended with exit 0 in this run. The speed is
 whatever the disk has, and no lease changes it (D230 X2). RFC 2119 keywords; the capitals are load-bearing.
 
-**It is part of step 9**, in a full run, in [a quick start](#the-quick-start), and where a run places the plain
-leases of a host whose GPU cannot be set up, on a host that other leases hold as on any other. The run holds
-`provision.lock`, and holds neither the lease state lock nor `hosts.lock` while AWS or the host is asked for anything:
-1. **Places the leases that ask for no disk**, by `place_pending`, which names the ones it passed over
+**From v1.22 a lease that asks for fast scratch also needs the host's word** (D257 F6, R4, R5).
+The driver names it last in the waiting list, `fast-scratch` with 0 GiB. The run MUST NOT ask AWS for
+that entry or count it against the four EBS data volumes. An older lease with that name and a positive
+size still asks for an EBS volume.
+
+**This is part of step 9** in a full run, in [a quick start](#the-quick-start), and when placing the plain
+leases of a host whose GPU cannot be set up. The run holds `provision.lock` and MUST hold neither the
+lease state lock nor `hosts.lock` while asking AWS or the host for anything.
+1. **It places the leases that ask for no disk** by `place_pending`, which names the ones it passed over
    ([driver.md, place_pending](driver.md#place_pending)).
-2. **Refuses what can never fit.** A host has four disks at most (D219 N3). A lease whose disks, with those the host has
+2. **It refuses what can never fit.** A host has four EBS data volumes at most (D219 N3). A lease whose disks, with those the host has
    and those of the leases before it, come to more is answered `unsatisfiable` with `unsupported_disk`, before anything
    is made for it, and its message names the disks the host has.
-3. **Makes each disk, or raises it, by [disk](#disk)'s `-Add`**, the same function by the same steps. It reads the
-   instance once for all of them, and from v1.20 the stack once, right after it: **while the stack changes or the machine
-   starts no disk is changed**, by the rule that [disk](#disk) gives (D252 A8). Each disk then fails as below, its
-   `disk failed` line with that message and its note `disk`, and the next run makes it.
+3. **It makes the disks in three groups.** The EBS volumes needed by any lease without fast scratch come first,
+   shared ones included. Then comes fast scratch, then the volumes needed only by leases with fast scratch.
+   A lease MUST wait for all its disks.
+   - **Fast scratch takes one ssh per run**, with a limit of 10 minutes including the connection. On Linux the command is
+     `sudo -n /usr/local/sbin/agentspace-disk scratch`. On Windows it is
+     `C:\ProgramData\agentspace\agentspace-scratch.ps1 -SetUp` in `C:\Program Files\PowerShell\7\pwsh.exe`.
+     Only exit 0 is ready. A lost connection, a timeout or any other exit gives the same `disk` failure as an added disk,
+     with `disk=fast-scratch` and the host's line when it gave one. The next run asks again.
+   - **A missing command or exit 2 on a quick start means older files.** The first such run removes
+     `full_run_at` and the fingerprint together, leaves the instance type alone and logs that the next run will
+     update the files in full. When the last run's disk note already named `fast-scratch`, or this run was full,
+     the log says the command is still missing and the run keeps the fingerprint. Other leases can go on using the host.
+   - **The run makes or raises each EBS volume by [disk](#disk)'s `-Add`**, the same function by the same steps.
+     It reads the instance once for all of them, and from v1.20 the stack once, right after it. **While the stack changes
+     or the machine starts no EBS disk is changed**, by the rule that [disk](#disk) gives (D252 A8). Each such disk
+     then fails as below, its `disk failed` line with that message and its note `disk`, and the next run makes it.
    - **Leases that ask for one name share the disk**, and the largest GiB that any of them asks for is
      asked of AWS in one change, since AWS allows four in 24 hours. When AWS will not make that change now, a lease that
      asks for fewer GiB is tried once with its own, so that a lease the disk already serves is not kept waiting.
@@ -5986,7 +6003,7 @@ at its last change (`disk-changing`), it has had AWS's four changes in 24 hours 
 (`disk`), unless a lease could not be placed for another reason. The next run goes on from where this one stopped, as a
 repeated `-Add` does, one cut off between the make, the attach and the mount included.
 
-**No run, no release and no later lease removes, shrinks, slows or formats a disk** (D217 K4). It stays with the
+**No run, no release and no later lease removes, shrinks, slows or reformats an EBS disk** (D217 K4). It stays with the
 project's host, and is paid for while the host is stopped, until `disk -Remove`.
 
 **It has not run on a real host** (2026-12-27). The live check is one Linux and one Windows throwaway host, after the

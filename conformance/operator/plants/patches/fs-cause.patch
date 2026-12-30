@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
+--- a/crates/agentspace-sync/src/lease_disks.rs
++++ b/crates/agentspace-sync/src/lease_disks.rs
+@@ -264,5 +264,5 @@
+             Err(f) => {
+                 (told.note)("failed", FAST_SCRATCH, Some(&f.message));
+-                self.fault(FAST_SCRATCH, DiskWhy::Failed);
++                self.fault(FAST_SCRATCH, DiskWhy::Changing);
+                 false
+             }

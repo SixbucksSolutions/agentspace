@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/scratch.rs b/crates/agentspace-sync/src/scratch.rs
+--- a/crates/agentspace-sync/src/scratch.rs
++++ b/crates/agentspace-sync/src/scratch.rs
+@@ -49,5 +49,5 @@
+     }
+     let output = String::from_utf8_lossy(&stdout);
+-    let last = output.lines().rev().map(str::trim).find(|s| !s.is_empty());
++    let last = output.lines().map(str::trim).find(|s| !s.is_empty());
+     let line = match code {
+         Some(255) | None => {
