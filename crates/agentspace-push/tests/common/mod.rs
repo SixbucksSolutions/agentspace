@@ -773,6 +773,19 @@ pub fn expected_printed(mode: Mode, items: &[Item]) -> Vec<String> {
     v
 }
 
+/// The warning after "Could not send" for a stamp whose folder `dir` cannot be made, with the number that
+/// the system gives for making it.
+pub fn stamp_folder_not_made(dir: &std::path::Path) -> String {
+    let n = std::fs::create_dir_all(dir)
+        .expect_err("The folder was made")
+        .raw_os_error()
+        .expect("The system's number");
+    let system = if cfg!(windows) { "Windows " } else { "" };
+    format!(
+        "agentspace: The push's stamp could not be written: the folder could not be made: {system}error {n}."
+    )
+}
+
 pub const MODES: [Mode; 2] = [Mode::Person, Mode::Caller];
 
 /// Asserts the remote command (the last argument) obeys operator.md's rules for it.

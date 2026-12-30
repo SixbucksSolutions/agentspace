@@ -262,7 +262,11 @@ fn step_2_a_template_that_cannot_be_written_fails_before_aws_is_called() {
         rig.same(
             "The failure message",
             &f.message,
-            &format!("agentspace: Cannot write {}.", operator.display()),
+            // A file is there already: Windows error 183.
+            &format!(
+                "agentspace: Cannot write {}: Windows error 183.",
+                operator.display()
+            ),
         );
         nothing_started(rig, "An unwritable template");
     });

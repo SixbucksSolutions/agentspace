@@ -14,7 +14,7 @@
 use crate::relay::{Relay, SshStderr};
 use crate::{
     COULD_NOT_SEND, Context, FileRead, Files, Outcome, Say, Seams, SshResult, SshRun, Unprotect,
-    push_with_host_zone, read_file,
+    Unwritten, make_folder, push_with_host_zone, read_file,
 };
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -45,12 +45,16 @@ pub const SSH_LIMIT: Duration = Duration::from_secs(20);
 /// not apply after a kill.
 pub const STDOUT_WAIT: Duration = Duration::from_secs(10);
 
+/// How long a stamp that is in use is tried again: `agentspace_state::write_atomically`'s 5 seconds
+/// (docs/state.md, Replacing a file).
+const STAMP_WAIT: Duration = Duration::from_secs(5);
+
 /// A look-up of an environment variable by name: the process's own for the operator, or a
 /// stand-in's in a test. A library reads no variable but the seam's.
 pub type Lookup = dyn Fn(&str) -> Option<OsString> + Send + Sync;
 
 /// The laptop's files as the operator reads and writes them: a file is read afresh whole, and the
-/// stamp is replaced with `agentspace-state`'s `write_atomically` (docs/state.md, Replacing a
+/// stamp is replaced with `agentspace-state`'s `write_atomically_within` (docs/state.md, Replacing a
 /// file), after its folder has been made.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemFiles;
@@ -60,15 +64,12 @@ impl Files for SystemFiles {
         read_file(path)
     }
 
-    fn write_stamp(&self, path: &Path, bytes: &[u8]) -> bool {
-        let Some(dir) = path.parent() else {
-            return false;
-        };
+    fn write_stamp(&self, path: &Path, bytes: &[u8]) -> Result<(), Unwritten> {
         // A replace never creates a folder: the push makes `%USERPROFILE%\.agentspace` first.
-        if !dir.as_os_str().is_empty() && std::fs::create_dir_all(dir).is_err() {
-            return false;
+        if let Some(dir) = path.parent() {
+            make_folder(dir)?;
         }
-        agentspace_state::write_atomically(path, bytes).is_ok()
+        agentspace_state::write_atomically_within(path, bytes, STAMP_WAIT).map_err(Unwritten::from)
     }
 }
 
@@ -84,6 +85,11 @@ impl Unprotect for DpapiUnprotect {
     }
 }
 
+/// The option by which an ssh tells the host's `sshrc` to stamp no proof of life for its connection
+/// (operator.md, The proof of life). A Windows host does not take it and stamps nothing at a
+/// connection.
+pub const NO_PROOF_OPTION: [&str; 2] = ["-o", "SetEnv=AGENTSPACE_NO_PROOF=1"];
+
 /// A change to the ssh's command before it starts, for a test.
 type Setup = dyn Fn(&mut Command) + Send + Sync;
 
@@ -96,7 +102,8 @@ type Setup = dyn Fn(&mut Command) + Send + Sync;
 ///   so the ssh sees no `*_POSIX_FD_STATE` variable and sees `AGENTSPACE_NESTED=1`. The token is in
 ///   no argument and no variable: it goes to the ssh's stdin pipe, in a thread of its own, and
 ///   nowhere else. The ProxyCommand's push adds `AGENTSPACE_NO_START=1`
-///   ([`SystemSsh::with_no_start`]).
+///   ([`SystemSsh::with_no_start`]), and one option before the arguments, by which it proves nothing
+///   to the host ([`SystemSsh::with_no_proof`]).
 /// - **The wiring** is a pipe for its stdin and one for its stdout. Its stderr is the caller's
 ///   choice ([`SystemSsh::with_stderr`]): the operator's, inherited, unless the caller asks for
 ///   the caller-mode relay (operator.md, What the laptop sends, step 2; #0167).
@@ -115,6 +122,7 @@ pub struct SystemSsh {
     setup: Option<Arc<Setup>>,
     stderr: SshStderr,
     no_start: bool,
+    no_proof: bool,
 }
 
 impl SystemSsh {
@@ -135,6 +143,7 @@ impl SystemSsh {
             setup: None,
             stderr: SshStderr::Inherit,
             no_start: false,
+            no_proof: false,
         }
     }
 
@@ -161,6 +170,17 @@ impl SystemSsh {
         self
     }
 
+    /// Asks the host to take the connection for no proof of life (D252 A13): the ssh is given
+    /// [`NO_PROOF_OPTION`] first. **The ProxyCommand's push MUST use it.** A connection that opens a
+    /// session proves life by itself, and one that asked for no proof MUST NOT give any by its push,
+    /// which cannot know what was asked: ssh tells the host of a `SetEnv`, and not its ProxyCommand. A
+    /// person's `up` and `sync` do not use it.
+    #[must_use = "It gives back a changed value, and changes nothing by itself"]
+    pub fn with_no_proof(mut self) -> Self {
+        self.no_proof = true;
+        self
+    }
+
     /// Shortens the two limits. For a test: the operator never calls it, and keeps the spec's 20
     /// and 10 seconds.
     #[must_use = "It gives back a changed value, and changes nothing by itself"]
@@ -184,6 +204,9 @@ impl SystemSsh {
 
     fn command(&self, program: &Path, args: &[&str]) -> Command {
         let mut cmd = Command::new(program);
+        if self.no_proof {
+            cmd.args(NO_PROOF_OPTION);
+        }
         cmd.args(args);
         if let Some(setup) = &self.setup {
             setup(&mut cmd);
@@ -712,6 +735,38 @@ mod no_start {
             seen(|ssh| ssh.with_no_start().with_stderr(SshStderr::Inherit)),
             with
         );
+    }
+}
+
+/// [`SystemSsh::with_no_proof`], on the command as it is made: no program is started.
+#[cfg(test)]
+mod no_proof {
+    use super::*;
+
+    #[test]
+    fn the_option_is_given_first_and_only_when_it_is_asked_for() {
+        let home = std::env::temp_dir().join("agentspace-push-no-such-home");
+        let ctx = Context {
+            home: home.clone(),
+            local_app_data: None,
+            system_root: home,
+            nested: false,
+        };
+        let args_of = |ssh: SystemSsh| -> Vec<String> {
+            ssh.command(
+                Path::new("ssh"),
+                &["-o", "BatchMode=yes", "an-alias", "true"],
+            )
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+        };
+        let own = ["-o", "BatchMode=yes", "an-alias", "true"];
+        assert_eq!(args_of(SystemSsh::new(&ctx)), own);
+        assert_eq!(args_of(SystemSsh::new(&ctx).with_no_start()), own);
+        let asked = args_of(SystemSsh::new(&ctx).with_no_proof());
+        assert_eq!(asked[..2], ["-o", "SetEnv=AGENTSPACE_NO_PROOF=1"]);
+        assert_eq!(asked[2..], own);
     }
 }
 

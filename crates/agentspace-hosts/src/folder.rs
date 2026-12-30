@@ -4,6 +4,7 @@
 //! fail, writing nothing in it).
 
 use crate::error::Failure;
+use agentspace_state::system_code;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -30,7 +31,7 @@ pub fn ensure(dir: &Path) -> Result<(), Failure> {
     if is_blocked(dir) {
         return Err(Failure::FolderIsAFile);
     }
-    fs::create_dir_all(dir).map_err(|_| Failure::CannotMakeFolder)
+    fs::create_dir_all(dir).map_err(|e| Failure::CannotMakeFolder(system_code(&e)))
 }
 
 #[cfg(test)]

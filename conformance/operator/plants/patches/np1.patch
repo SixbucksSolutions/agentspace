@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-ssh-proxy/src/lib.rs b/crates/agentspace-ssh-proxy/src/lib.rs
+index 7adaf63c..0028c190 100644
+--- a/crates/agentspace-ssh-proxy/src/lib.rs
++++ b/crates/agentspace-ssh-proxy/src/lib.rs
+@@ -245,7 +245,6 @@ pub fn push_stderr(stderr: StderrSink, diagnostic: bool) -> SshStderr {
+ pub fn push_ssh(ssh: SystemSsh, stderr: &SshStderr) -> SystemSsh {
+     ssh.with_stderr(stderr.clone())
+         .with_no_start()
+-        .with_no_proof()
+ }
+ 
+ /// The instance the command that started this connection has already started and waited for

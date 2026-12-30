@@ -468,9 +468,13 @@ fn a_stamp_that_cannot_be_written_warns_and_up_still_succeeds() {
     std::fs::create_dir_all(rig.stamp_path()).unwrap();
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
+    let lines = out.err_lines();
     assert_eq!(
-        out.err_lines().last().map(String::as_str),
-        Some(COULD_NOT_SEND),
+        lines[lines.len().saturating_sub(2)..],
+        [
+            COULD_NOT_SEND,
+            "agentspace: The push's stamp could not be written: a folder is where the file belongs."
+        ],
         "{:?}",
         out.err()
     );

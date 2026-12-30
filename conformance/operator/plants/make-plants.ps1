@@ -4,7 +4,8 @@
 # E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease; ul1 to ul13, the plants
 # of E1.08-T02-S04 (#0478; D175 K14) for the line `down -Unleased` adds to release.log; ri1 to ri18,
 # the plants of E1.08-T02-S02 (#0474; D171 G7, D172 K13) for the instance a command has found ready; and st1
-# to st16, the plants of E1.08-T02-S01 (#0473; D171 G3, D172 K12) for start.log
+# to st16, the plants of E1.08-T02-S01 (#0473; D171 G3, D172 K12) for start.log; and np1, the plant of
+# E1.20-T01-S06 (#0683; D252 A13) for the proof that the token push gives
 # (conformance/operator/plants/README.md, which names the plants #0308 retired and why). Process tool, not
 # product (D28). A plant is a test asset and MUST NOT be applied to a build that ships, nor to a worktree.
 #
@@ -34,7 +35,7 @@ param(
   [Parameter(ParameterSetName = 'Make')][string]$Ref = 'HEAD',
   [Parameter(ParameterSetName = 'Make')][switch]$FromWorktree,
   [Parameter(ParameterSetName = 'Make')][string[]]$Plants = @('R1', 'R1b', 'R3', 'R6', 'R7', 'S1', 'S2', 'S2b', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9',
-    'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11',
+    'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11', 'np1',
     'ul1', 'ul2', 'ul3', 'ul4', 'ul5', 'ul6', 'ul7', 'ul8', 'ul9', 'ul10', 'ul11', 'ul12', 'ul13',
     'ri1', 'ri2', 'ri3', 'ri4', 'ri5', 'ri6', 'ri7', 'ri8', 'ri10', 'ri11', 'ri13', 'ri14',
     'ri16',
@@ -91,7 +92,9 @@ $defs = [ordered]@{
   # sl5: AGENTSPACE_NESTED is looked at before AGENTSPACE_NO_START.
   sl5  = @{ File = $gate; Old = "        if self.no_start {`n            return Err(refusal(START_NOT_ALLOWED));`n        }`n        if self.nested {`n            return Ok(());`n        }`n"; New = "        if self.nested {`n            return Ok(());`n        }`n        if self.no_start {`n            return Err(refusal(START_NOT_ALLOWED));`n        }`n" }
   # sl6: the ssh of the ProxyCommand's token push does not carry AGENTSPACE_NO_START.
-  sl6  = @{ File = $proxy; Old = "ssh.with_stderr(stderr.clone()).with_no_start()"; New = "ssh.with_stderr(stderr.clone())" }
+  sl6  = @{ File = $proxy; Old = "        .with_no_start()`n"; New = "" }
+  # np1: the ssh of the ProxyCommand's token push does not ask the host for no proof of life (E1.20-T01-S06, #0683).
+  np1  = @{ File = $proxy; Old = "        .with_no_start()`n        .with_no_proof()`n"; New = "        .with_no_start()`n" }
   # sl7: AGENTSPACE_NESTED does not skip the lease read.
   sl7  = @{ File = $gate; Old = "        if self.nested {`n            return Ok(());`n        }`n"; New = "" }
   # sl8: before_wait is not asked, so a refusal waits first.

@@ -3061,7 +3061,7 @@ fn the_push_runs_over_the_alias_and_warns_in_the_callers_words() {
         assert_eq!(calls.len(), 1, "one push ssh");
         assert!(
             calls[0].starts_with(&format!(
-                "-o ClearAllForwardings=yes -o BatchMode=yes {alias} "
+                "-o SetEnv=AGENTSPACE_NO_PROOF=1 -o ClearAllForwardings=yes -o BatchMode=yes {alias} "
             )),
             "the push's ssh is not over the alias"
         );
@@ -3207,7 +3207,7 @@ fn assert_pushed_over(o: &Out, alias: &str) {
     assert_eq!(calls.len(), 1, "one push ssh");
     assert!(
         calls[0].starts_with(&format!(
-            "-o ClearAllForwardings=yes -o BatchMode=yes {alias} "
+            "-o SetEnv=AGENTSPACE_NO_PROOF=1 -o ClearAllForwardings=yes -o BatchMode=yes {alias} "
         )),
         "the push's ssh is not over the alias {alias}"
     );

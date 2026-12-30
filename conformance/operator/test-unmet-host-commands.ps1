@@ -276,11 +276,11 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace'))
     Set-AwsScenario @{ "cloudformation describe-stacks $stackA" = @(New-Step '' "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $stackA does not exist" 254) }
   }
-  Test-HostCase "${hr}: a registry that cannot be written fails with Cannot write <path>., stops nothing and leaves the file as it was (a read-only hosts.json)" @('down', '-Host', 'agentspace') @{
+  Test-HostCase "${hr}: a registry that cannot be written fails with Cannot write <path>: <why>., stops nothing and leaves the file as it was (a read-only hosts.json)" @('down', '-Host', 'agentspace') @{
     Exit = 1; Calls = @((Get-CallStack $stackA))
     Check = { param($run, $started)
-      $m = [regex]::Match($run.Stderr, '^agentspace: Cannot write (.+)\.\n$')
-      if (-not $m.Success) { 'Stderr is not agentspace: Cannot write <path>.' }
+      $m = [regex]::Match($run.Stderr, '^agentspace: Cannot write (.+): the file could not be replaced: Windows error 5\.\n$')
+      if (-not $m.Success) { 'Stderr is not agentspace: Cannot write <path>: the file could not be replaced: Windows error 5.' }
       elseif ($m.Groups[1].Value -ine $fx.HostsFile -and $m.Groups[1].Value -ine (Assert-ConformancePath -ConformanceHome $fx.H -Path $fx.HostsFile)) { 'The path is not the registry''s' }
       if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) (Get-HostsBytes @((New-BoxRecord), (New-HostRecord -Project 'agentspace'))))) { 'hosts.json was changed' }
       # The file is made writable again, so the home can be removed.

@@ -13,8 +13,8 @@
 //!   `%USERPROFILE%\.agentspace\operator\` whose name is 32 lowercase hexadecimal digits and whose
 //!   creation time is more than 24 hours before now. A folder it cannot remove is left and changes
 //!   nothing else. Anything of another name is left.
-//! - **A folder that cannot be made fails the command with `agentspace: Cannot write <path>.`**,
-//!   `<path>` the first folder whose creation failed, so an `operator` folder that cannot be made is
+//! - **A folder that cannot be made fails the command with `agentspace: Cannot write <path>:
+//!   <code>.`**, `<path>` the first folder whose creation failed, so an `operator` folder that cannot be made is
 //!   named itself and never the command's folder below it.
 
 use std::cell::RefCell;
@@ -26,7 +26,7 @@ use std::time::{Duration, SystemTime};
 
 use agentspace_operator_api::Failure;
 
-use crate::files::{Places, cannot_write};
+use crate::files::{Places, cannot_write_for};
 
 /// How old a command's folder is before the sweep removes it.
 const SWEEP_AGE: Duration = Duration::from_secs(24 * 60 * 60);
@@ -52,7 +52,8 @@ impl CommandFolder {
         if let Some(path) = self.made.borrow().as_ref() {
             return Ok(path.clone());
         }
-        std::fs::create_dir_all(&places.operator).map_err(|_| cannot_write(&places.operator))?;
+        std::fs::create_dir_all(&places.operator)
+            .map_err(|e| cannot_write_for(&places.operator, &e))?;
         sweep(&places.operator, SystemTime::now());
         let path = make_new(&places.operator)?;
         *self.made.borrow_mut() = Some(path.clone());
@@ -97,16 +98,15 @@ fn random_name() -> String {
 
 /// Creates a new folder under `operator`, drawing another name when the one drawn exists.
 fn make_new(operator: &Path) -> Result<PathBuf, Failure> {
-    let mut last = operator.to_path_buf();
-    for _ in 0..16 {
+    let mut again = 15;
+    loop {
         let path = operator.join(random_name());
         match std::fs::create_dir(&path) {
             Ok(()) => return Ok(path),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last = path,
-            Err(_) => return Err(cannot_write(&path)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && again > 0 => again -= 1,
+            Err(e) => return Err(cannot_write_for(&path, &e)),
         }
     }
-    Err(cannot_write(&last))
 }
 
 /// Removes every command folder under `operator` created more than 24 hours before `now`.
@@ -197,7 +197,16 @@ mod tests {
         let places = Places::new(&ctx_in(dir.path()));
         std::fs::create_dir_all(&places.agentspace).unwrap();
         std::fs::write(&places.operator, "x").unwrap();
-        let want = format!("agentspace: Cannot write {}.", places.operator.display());
+        // A file is there already: Windows error 183, and EEXIST elsewhere.
+        let code = if cfg!(windows) {
+            "Windows error 183"
+        } else {
+            "error 17"
+        };
+        let want = format!(
+            "agentspace: Cannot write {}: {code}.",
+            places.operator.display()
+        );
         assert_eq!(
             CommandFolder::new().path(&places).unwrap_err().message,
             want

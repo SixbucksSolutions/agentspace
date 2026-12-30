@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-state/src/tailscale.rs b/crates/agentspace-state/src/tailscale.rs
 --- a/crates/agentspace-state/src/tailscale.rs
 +++ b/crates/agentspace-state/src/tailscale.rs
-@@ -228,6 +228,9 @@
+@@ -239,6 +239,9 @@
  fn store_checked(home: &Path, secret: &str, stored_at: i64) -> Result<(), TailscaleFailure> {
      use crate::github_windows as win;
  
 +    if tailscale_client_path(home).exists() {
 +        return Ok(());
 +    }
-     let blob = win::protect(secret.as_bytes(), ENTROPY).ok_or(TailscaleFailure::Unwritable)?;
+     let blob = win::protect(secret.as_bytes(), ENTROPY)
+         .map_err(|e| TailscaleFailure::Unwritable(Unwritten::CannotEncrypt(system_code(&e))))?;
      let agentspace = home.join(".agentspace");
-     match std::fs::create_dir(&agentspace) {

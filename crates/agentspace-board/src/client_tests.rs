@@ -56,8 +56,8 @@ impl Files for MapFiles {
         self.reads.borrow_mut().push(path.to_path_buf());
         self.files.get(path).cloned().unwrap_or(FileRead::Missing)
     }
-    fn write_stamp(&self, _path: &Path, _bytes: &[u8]) -> bool {
-        false
+    fn write_stamp(&self, _path: &Path, _bytes: &[u8]) -> Result<(), agentspace_push::Unwritten> {
+        Err(agentspace_push::Unwritten::CannotMakeFolder(Some(5)))
     }
 }
 

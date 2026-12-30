@@ -5,7 +5,7 @@
 
 use agentspace_board::{BoardError, Epic};
 use agentspace_operator_api::Context as OpContext;
-use agentspace_push::{FileRead, Files, Unprotect, Zeroizing};
+use agentspace_push::{FileRead, Files, Unprotect, Unwritten, Zeroizing};
 use agentspace_state::PlanSource;
 use serde_json::json;
 
@@ -758,8 +758,8 @@ impl Files for MapFiles {
         self.reads.borrow_mut().push(path.to_path_buf());
         self.files.get(path).cloned().unwrap_or(FileRead::Missing)
     }
-    fn write_stamp(&self, _path: &Path, _bytes: &[u8]) -> bool {
-        false
+    fn write_stamp(&self, _path: &Path, _bytes: &[u8]) -> Result<(), Unwritten> {
+        Err(Unwritten::CannotMakeFolder(Some(5)))
     }
 }
 

@@ -125,6 +125,7 @@
     "conformance/operator/test-lease-disks.ps1": 347,
     "conformance/operator/test-provision-start-under-lock.ps1": 19,
     "conformance/operator/test-proxy-arguments.ps1": 1,
+    "conformance/operator/test-proxy-push-no-proof.ps1": 5,
     "conformance/operator/test-proxy-start-needs-lease.ps1": 32,
     "conformance/operator/test-ready-instance.ps1": 79,
     "conformance/operator/test-region-network.ps1": 35,

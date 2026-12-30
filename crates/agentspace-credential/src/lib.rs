@@ -9,7 +9,8 @@
 //! - Keys and the certificate MUST be made in this program's own code, never by running
 //!   `ssh-keygen`, and the random source MUST be the operating system's.
 //! - A [`CredError`] message MUST be in agentspace's own words. It MUST NOT carry key material, a
-//!   secret, or a library's error text.
+//!   secret, or a library's error text. A step that the system refused carries the system's own error
+//!   number (`step.rs`).
 //! - A function here MUST NOT panic on bad input, and MUST NOT write to stdout or stderr.
 //! - `unsafe` MUST NOT appear outside `win.rs`, the one module that calls Windows.
 //! - The build for a platform that is not Windows (`other.rs`) is NOT THE CONTRACT'S: it exists so
@@ -20,6 +21,7 @@
 
 mod lease;
 mod operator;
+mod step;
 
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "The one module that calls Windows")]

@@ -325,9 +325,9 @@ pub fn verify_private_key(path: &Path) -> bool {
 /// caller writes the key's bytes through the returned handle. The handle is opened with no sharing,
 /// and it never replaces an existing file.
 ///
-/// It returns `None` when no file was made; a file is never left behind by a failure here.
-pub fn create_private_file(path: &Path) -> Option<File> {
-    let user = user_sid()?;
+/// It gives the system's error when no file was made; a file is never left behind by a failure here.
+pub fn create_private_file(path: &Path) -> io::Result<File> {
+    let user = user_sid().ok_or_else(|| io::Error::other("the user's SID could not be read"))?;
     let sddl = wide_str(&format!(
         "O:{user}D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;{user})"
     ));
@@ -342,7 +342,7 @@ pub fn create_private_file(path: &Path) -> Option<File> {
         )
     };
     if ok == 0 {
-        return None;
+        return Err(io::Error::last_os_error());
     }
     let _descriptor = LocalMem(descriptor);
 
@@ -370,10 +370,10 @@ pub fn create_private_file(path: &Path) -> Option<File> {
         )
     };
     if handle == INVALID_HANDLE_VALUE || handle.is_null() {
-        return None;
+        return Err(io::Error::last_os_error());
     }
     // SAFETY: `handle` is a valid, open file handle that nothing else owns.
-    Some(unsafe { File::from_raw_handle(handle) })
+    Ok(unsafe { File::from_raw_handle(handle) })
 }
 
 /// Whether `meta` (from `symlink_metadata`, which does not follow a link) is a link: a symbolic

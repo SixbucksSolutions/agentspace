@@ -125,10 +125,9 @@ pub(crate) fn read_hosts(home: &Path) -> Result<Hosts, Failure> {
     registry::read(home)
 }
 
-/// Writes the registry under `held`, failing with `agentspace: Cannot write <path>.`
+/// Writes the registry under `held`, failing with `agentspace: Cannot write <path>: <why>.`
 pub(crate) fn write_hosts(home: &Path, hosts: &Hosts, held: &HostsLock) -> Result<(), Failure> {
-    agentspace_hosts::write(home, hosts, held)
-        .map_err(|_| files::cannot_write(&agentspace_hosts::hosts_path(home)))
+    agentspace_hosts::write(home, hosts, held).map_err(|e| registry::change_failure(home, &e))
 }
 
 /// Changes the host `key`'s record under `hosts.lock`, held from before the read the change starts
@@ -461,7 +460,7 @@ fn creation_regions(places: &Places) -> Result<Regions, Failure> {
     let path = || regions_path(places.home()).display().to_string();
     let regions = read_regions(places.home()).map_err(|e| match e {
         RegionsFailure::NotValid => step_failed(&format!("agentspace: {} is not valid.", path())),
-        RegionsFailure::Unreadable | RegionsFailure::Unwritable => {
+        RegionsFailure::Unreadable | RegionsFailure::Unwritable(_) => {
             step_failed(&format!("agentspace: Cannot read {}.", path()))
         }
     })?;

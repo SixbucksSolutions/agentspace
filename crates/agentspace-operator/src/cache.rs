@@ -25,10 +25,10 @@ fn could_not_reach(message: String) -> Failure {
 ///   read: <reason>.`;
 /// - a lock not taken within its 30 seconds: `agentspace: The host registry's lock <path> is held
 ///   by another program; try again.`;
-/// - a file that cannot be written: `agentspace: Cannot write <path>.`
-// Architect's to confirm: a lock that cannot be opened for another reason, and a project list
-// error that reaches this function, are given `Cannot write <path>.` of the lock's or the file's
-// path, since operator.md gives no text for either.
+/// - a file that cannot be written, or a lock that cannot be opened for another reason: `agentspace:
+///   Cannot write <path>: <why>.`, `<why>` the registry's own words.
+// Architect's to confirm: an error that no write of the registry gives is `Cannot write <path>.` of
+// the file's path, since operator.md gives no text for it.
 pub(crate) fn registry_failure(home: &Path, error: HostsError) -> Failure {
     let registry = hosts_path(home);
     let lock = hosts_lock_path(home);
@@ -45,11 +45,13 @@ pub(crate) fn registry_failure(home: &Path, error: HostsError) -> Failure {
             "agentspace: The host registry's lock {} is held by another program; try again.",
             lock.display()
         ),
-        HostsError::CannotLock(_) => format!("agentspace: Cannot write {}.", lock.display()),
-        HostsError::Unwritable(_)
-        | HostsError::BadProject
-        | HostsError::CannotLockRun(_)
-        | HostsError::CannotLockGuard(_) => {
+        HostsError::CannotLock(why) => {
+            format!("agentspace: Cannot write {}: {why}.", lock.display())
+        }
+        HostsError::Unwritable(why) => {
+            format!("agentspace: Cannot write {}: {why}.", registry.display())
+        }
+        HostsError::BadProject | HostsError::CannotLockRun(_) | HostsError::CannotLockGuard(_) => {
             format!("agentspace: Cannot write {}.", registry.display())
         }
     })
@@ -130,7 +132,7 @@ impl InstanceIdCache for HostCache {
     }
 
     /// Writes the ID into the record, changing nothing else in it. A registry that cannot be
-    /// written fails with its message (`agentspace: Cannot write <path>.`).
+    /// written fails with its message (`agentspace: Cannot write <path>: <why>.`).
     fn write(&self, bytes: &[u8]) -> Result<(), Failure> {
         let Some(id) = parse_cache(bytes) else {
             return Err(could_not_reach(format!(
@@ -248,6 +250,32 @@ mod tests {
             format!(
                 "agentspace: The host registry's lock {} is held by another program; try again.",
                 hosts_lock_path(&h).display()
+            )
+        );
+    }
+
+    #[test]
+    fn a_registry_that_is_not_locked_or_not_written_says_why() {
+        use agentspace_hosts::Failure as Why;
+        let home = Path::new("home");
+        let said = |error| registry_failure(home, error).message;
+        assert_eq!(
+            said(HostsError::CannotLock(Why::CannotOpenLock)),
+            format!(
+                "agentspace: Cannot write {}: the lock file could not be opened.",
+                hosts_lock_path(home).display()
+            )
+        );
+        let code = if cfg!(windows) {
+            "Windows error 5"
+        } else {
+            "error 5"
+        };
+        assert_eq!(
+            said(HostsError::Unwritable(Why::CannotMakeFolder(Some(5)))),
+            format!(
+                "agentspace: Cannot write {}: the folder could not be made: {code}.",
+                hosts_path(home).display()
             )
         );
     }

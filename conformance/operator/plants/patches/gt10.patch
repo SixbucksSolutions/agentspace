@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-state/src/github.rs b/crates/agentspace-state/src/github.rs
-index a2be7df..d96a4ac 100644
 --- a/crates/agentspace-state/src/github.rs
 +++ b/crates/agentspace-state/src/github.rs
-@@ -417,7 +417,7 @@ fn store_checked(
+@@ -443,7 +443,7 @@
          return Err(StateFailure::NotOwnerOnly);
      }
  
 -    let line = render(project, stored_at, &blob);
 +    let line = render(project, stored_at, token.as_bytes());
      crate::atomic::write_atomically_creating(path, line.as_bytes(), &win::create_owner_only_file)
-         .map_err(|_| StateFailure::Unwritable)
+         .map_err(|why| StateFailure::Unwritable(why.into()))
  }

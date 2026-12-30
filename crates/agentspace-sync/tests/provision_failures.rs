@@ -616,7 +616,11 @@ fn a_registry_write_that_fails_at_step_8_logs_record_failed_and_leaves_the_recor
     rig.run(|rig| {
         let say = rig.say();
         let f = rig.failure(rig.do_provision(&say, PROJECT), "provision");
-        let want = format!("agentspace: Cannot write {}.", rig.hosts_json_path().display());
+        // A read-only file: access denied, Windows error 5.
+        let want = format!(
+            "agentspace: Cannot write {}: the file could not be replaced: Windows error 5.",
+            rig.hosts_json_path().display()
+        );
         same_message(rig, "The failure's message", &f.message, &want);
         let lines = rig.own_log_lines(PROJECT);
         let names: Vec<String> = lines.iter().map(|l| l.name()).collect();

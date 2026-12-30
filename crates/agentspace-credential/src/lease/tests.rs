@@ -633,7 +633,9 @@ fn a_private_key_made_by_the_program_has_exactly_the_rules() {
     drop(file);
     // It never replaces a file.
     fs::write(dir.join("other"), b"mine").unwrap();
-    assert!(platform::create_private_file(&dir.join("other")).is_none());
+    // The file exists: Windows error 80.
+    let taken = platform::create_private_file(&dir.join("other")).unwrap_err();
+    assert_eq!(taken.raw_os_error(), Some(80));
     assert_eq!(fs::read(dir.join("other")).unwrap(), b"mine");
 }
 
@@ -769,7 +771,10 @@ fn a_renew_whose_certificate_cannot_be_taken_as_the_previous_one_changes_nothing
     fs::write(dir.join(CERT_FILE).join("inside"), b"x").unwrap();
     let before = files_of(&dir);
     let failure = renew(home.path(), ID, "ubuntu", 60).unwrap_err();
-    assert_eq!(failure.message, RENEW_FAILED);
+    assert_eq!(
+        failure.message,
+        "The lease's certificate could not be renewed: what is where the certificate belongs is not a file. Nothing was changed; try again."
+    );
     assert!(failure.leftovers.is_empty());
     assert_eq!(files_of(&dir), before, "no renew file was made");
     assert!(dir.join(CERT_FILE).is_dir());
@@ -777,10 +782,33 @@ fn a_renew_whose_certificate_cannot_be_taken_as_the_previous_one_changes_nothing
 
 #[test]
 fn an_issue_failure_that_left_files_says_so_for_either_cause() {
-    assert_eq!(issue_message(ISSUE_FAILED, false), ISSUE_FAILED);
-    assert_eq!(issue_message(ISSUE_FAILED, true), ISSUE_FAILED_LEFT);
-    assert_eq!(issue_message(KEY_UNPROTECTED, false), KEY_UNPROTECTED);
-    assert_eq!(issue_message(KEY_UNPROTECTED, true), KEY_UNPROTECTED_LEFT);
+    let e = io::Error::from_raw_os_error(5);
+    let failed = NotMade::from(Failed::with(PUBLIC_WRITTEN, &e));
+    let unprotected = NotMade::unprotected(Failed::with(KEY_FILE_MADE, &e));
+    for (cause, left, want) in [
+        (
+            failed,
+            false,
+            "The lease's credential could not be issued: the public key could not be written: Windows error 5. Nothing was recorded; try again.",
+        ),
+        (
+            failed,
+            true,
+            "The lease's credential could not be issued, and some of the files it made could not be deleted: the public key could not be written: Windows error 5. Nothing was recorded.",
+        ),
+        (
+            unprotected,
+            false,
+            "The lease's private key could not be kept from other users, so no certificate was issued: the private key's file could not be made: Windows error 5. Nothing was recorded.",
+        ),
+        (
+            unprotected,
+            true,
+            "The lease's private key could not be kept from other users, no certificate was issued, and some of the files it made could not be deleted: the private key's file could not be made: Windows error 5. Nothing was recorded.",
+        ),
+    ] {
+        assert_eq!(issue_message(cause, left), want);
+    }
     for message in [KEY_UNPROTECTED_LEFT, ISSUE_FAILED_LEFT] {
         assert!(!message.contains('\\') && !message.contains('~'));
     }
@@ -803,8 +831,8 @@ fn a_failure_at_signing_comes_after_the_key_and_the_public_key_were_made() {
             folder: false,
             files: Vec::new(),
         };
-        let message = build(&mut made, &ca_private, user, 3600).unwrap_err();
-        assert_eq!(message, ISSUE_FAILED);
+        let cause = build(&mut made, &ca_private, user, 3600).unwrap_err();
+        assert_eq!(cause, NotMade::from(Failed::at(CERT_SIGNED)));
         let names: Vec<&str> = made.files.iter().map(|(_, name)| name.as_str()).collect();
         assert_eq!(names, [KEY_FILE, PUB_FILE], "failed after both were made");
         assert!(dir.join(KEY_FILE).is_file() && dir.join(PUB_FILE).is_file());

@@ -4,7 +4,7 @@
 //! agentspace-state's `StoreError`: a variant for the lock, one for a file that cannot be read, one
 //! for a file that is not valid and one for a file that cannot be written, each saying why.
 
-use agentspace_state::WriteFailure;
+use agentspace_state::{WriteFailure, with_system_code};
 use std::fmt;
 
 /// Why a file is not valid (docs/state.md, "What makes a file not valid, beyond its schema", and
@@ -62,8 +62,8 @@ impl fmt::Display for Invalid {
 pub enum Failure {
     /// A file is where agentspace's folder, a host's folder or the home folder belongs.
     FolderIsAFile,
-    /// A folder could not be made.
-    CannotMakeFolder,
+    /// A folder could not be made, with the system's own error number where it gave one.
+    CannotMakeFolder(Option<u32>),
     /// Something that is not a file, such as a folder, is where a file belongs. Nothing in
     /// agentspace repairs, rewrites or removes it, and a reader treats it as a file that is not
     /// valid, never as a missing file (docs/state.md).
@@ -89,7 +89,9 @@ impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Failure::FolderIsAFile => f.write_str("a file is where a folder belongs"),
-            Failure::CannotMakeFolder => f.write_str("the folder could not be made"),
+            Failure::CannotMakeFolder(code) => {
+                f.write_str(&with_system_code("the folder could not be made", *code))
+            }
             Failure::NotAFile => {
                 f.write_str("something that is not a file is where the file belongs")
             }
@@ -204,6 +206,22 @@ impl std::error::Error for ProjectsError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_that_could_not_be_made_says_the_systems_number() {
+        assert_eq!(
+            HostsError::Unwritable(Failure::CannotMakeFolder(Some(5))).to_string(),
+            if cfg!(windows) {
+                "The host registry could not be written: the folder could not be made: Windows error 5."
+            } else {
+                "The host registry could not be written: the folder could not be made: error 5."
+            }
+        );
+        assert_eq!(
+            Failure::CannotMakeFolder(None).to_string(),
+            "the folder could not be made"
+        );
+    }
 
     #[test]
     fn a_file_where_a_folder_belongs_names_no_one_folder() {

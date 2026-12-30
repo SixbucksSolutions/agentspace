@@ -111,11 +111,11 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
     Remove-HomePath $fx.HostsFile
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ "cloudformation describe-stacks $swStack" = @((New-Step (New-StackDoc -StackName $swStack -Id $script:IdNew))) })
   }
-  Test-HostCase "${d}: a registry that cannot be written fails the removal with Cannot write <path>., and nothing after it runs (a read-only hosts.json)" @('deploy', '-Host', 'agentspace') @{
+  Test-HostCase "${d}: a registry that cannot be written fails the removal with Cannot write <path>: <why>., and nothing after it runs (a read-only hosts.json)" @('deploy', '-Host', 'agentspace') @{
     Exit = 1; Calls = @((Get-CallStack $stack), (Get-DeployCall $stack))
     Check = { param($run, $started)
-      $m = [regex]::Match($run.Stderr, '(?m)^agentspace: Cannot write (.+)\.$')
-      if (-not $m.Success) { 'Stderr has no line agentspace: Cannot write <path>.' }
+      $m = [regex]::Match($run.Stderr, '(?m)^agentspace: Cannot write (.+): the file could not be replaced: Windows error 5\.$')
+      if (-not $m.Success) { 'Stderr has no line agentspace: Cannot write <path>: the file could not be replaced: Windows error 5.' }
       elseif ($m.Groups[1].Value -ine $fx.HostsFile -and $m.Groups[1].Value -ine (Assert-ConformancePath -ConformanceHome $fx.H -Path $fx.HostsFile)) { 'The path is not the registry''s' }
       if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) (Get-HostsBytes $recOld))) { 'hosts.json was changed' }
       (Get-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $fx.H -Path $fx.HostsFile)).IsReadOnly = $false

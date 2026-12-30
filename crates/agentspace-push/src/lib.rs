@@ -56,7 +56,7 @@
 //!   on every platform, both Linux ones included (D101's change at T03's start): this crate keeps
 //!   no copy of its text.
 //! - The warnings' texts, as a person's command prints them: [`COULD_NOT_READ`], [`NO_ZONE`],
-//!   [`TIMED_OUT`], [`LEFT_RUNNING`], [`NOT_CONFIRMED`], [`zone_not_taken`], [`COULD_NOT_SEND`], [`BAD_ALIAS`] and [`BAD_HOST`];
+//!   [`TIMED_OUT`], [`LEFT_RUNNING`], [`NOT_CONFIRMED`], [`zone_not_taken`], [`COULD_NOT_SEND`], [`stamp_not_written`], [`BAD_ALIAS`] and [`BAD_HOST`];
 //!   the GitHub token's [`github_not_read`] (with [`GITHUB_TOKEN_NOT_SENDABLE`]),
 //!   [`github_token_ages`], [`github_token_ran_out`] and [`github_not_installed`]; and the
 //!   progress line [`SENDING`]. In
@@ -109,18 +109,19 @@ pub use agentspace_operator_api::{Context, Say};
 pub use boxside::{alias_is_valid, ssh_args};
 pub use credential::{parse_credential_blob, read_token};
 // The reader of a project's GitHub token is agentspace-state's (D182 L4, #0490).
-pub use agentspace_state::{GithubToken, StateFailure};
+pub use agentspace_state::{GithubToken, StateFailure, Unwritten};
 pub use receipt::{Receipt, parse_receipt};
 pub use relay::{HOST_READY_LINE, SshStderr, StderrFilter, StderrSink};
 pub use stamp::{content, content_with_github, parse_stamp_file, stamp, stamp_file_bytes};
 pub use system::{
-    DpapiUnprotect, Lookup, NO_START_VAR, SSH_LIMIT, STDOUT_WAIT, SystemFiles, SystemSsh,
-    end_process_tree, push_to_host, push_to_host_using, push_using_with_host,
+    DpapiUnprotect, Lookup, NO_PROOF_OPTION, NO_START_VAR, SSH_LIMIT, STDOUT_WAIT, SystemFiles,
+    SystemSsh, end_process_tree, push_to_host, push_to_host_using, push_using_with_host,
 };
 pub use zeroize::Zeroizing;
 pub use zone::check_zone;
 
 use agentspace_operator_api::{HostPlatform, Mode};
+use agentspace_state::{WriteFailure, system_code};
 use boxside::Answer;
 use std::ffi::OsString;
 use std::fmt;
@@ -142,6 +143,12 @@ pub const LEFT_RUNNING: &str = "agentspace: Sending the localswim token took ove
 pub const NOT_CONFIRMED: &str = "agentspace: The instance did not confirm the localswim token; the board will not work on the box this session.";
 /// Any other failure: an ssh that cannot be started, or a stamp that cannot be written.
 pub const COULD_NOT_SEND: &str = "agentspace: Could not send the localswim token; the board will not work on the box this session.";
+/// The warning right after [`COULD_NOT_SEND`] for a stamp that cannot be written: which step failed, and
+/// the system's error number where it gave one (D252 A12). It names no path.
+pub fn stamp_not_written(why: Unwritten) -> String {
+    format!("agentspace: The push's stamp could not be written: {why}.")
+}
+
 /// An alias that breaks `-Alias`'s rule and still reached the push, by any path but the command
 /// line (architect, 2026-11-19, for E0.06-T01-S04).
 pub const BAD_ALIAS: &str = "agentspace: The SSH host alias for the localswim token is not valid; the board will not work on the box this session.";
@@ -368,9 +375,9 @@ pub trait Files {
     /// Reads a whole file afresh. It MUST NOT keep what it read for a later push.
     fn read(&self, path: &Path) -> FileRead;
     /// Replaces the stamp file with `bytes` atomically (docs/state.md, The push stamp; Replacing
-    /// a file), creating its folder if needed. `false` when it could not, which warns "Could not
-    /// send".
-    fn write_stamp(&self, path: &Path, bytes: &[u8]) -> bool;
+    /// a file), creating its folder if needed. When it could not, it says which step failed, and the
+    /// push warns "Could not send" and then [`stamp_not_written`].
+    fn write_stamp(&self, path: &Path, bytes: &[u8]) -> Result<(), Unwritten>;
 }
 
 /// The portable [`Files`], with std's own calls.
@@ -382,7 +389,8 @@ pub trait Files {
 ///   `<file name>.<hex>.tmp` in the same folder, flushes it, and renames it over the file with
 ///   `std::fs::rename`, which on current Windows is the POSIX rename docs/state.md, Replacing a
 ///   file, asks for. The temporary file is removed when anything fails before the rename. It is
-///   one attempt, with no retry.
+///   one attempt, with no retry, and a failure is named by the steps of
+///   [`agentspace_state::WriteFailure`].
 #[derive(Debug, Clone, Copy, Default)]
 pub struct StdFiles;
 
@@ -391,33 +399,49 @@ impl Files for StdFiles {
         read_file(path)
     }
 
-    fn write_stamp(&self, path: &Path, bytes: &[u8]) -> bool {
+    fn write_stamp(&self, path: &Path, bytes: &[u8]) -> Result<(), Unwritten> {
+        use std::io::Write;
         let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
-            return false;
+            return Err(WriteFailure::NoFileName.into());
         };
-        if !dir.as_os_str().is_empty() && std::fs::create_dir_all(dir).is_err() {
-            return false;
-        }
+        make_folder(dir)?;
         let mut temp_name = name.to_os_string();
         temp_name.push(format!(".{}.tmp", unique_hex()));
         let temp = dir.join(temp_name);
-        let written = (|| -> std::io::Result<()> {
-            use std::io::Write;
+        let written = (|| -> Result<(), WriteFailure> {
             let mut f = std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
-                .open(&temp)?;
-            f.write_all(bytes)?;
-            f.sync_all()?;
+                .open(&temp)
+                .map_err(|e| WriteFailure::CannotMakeTemporary(system_code(&e)))?;
+            f.write_all(bytes)
+                .map_err(|e| WriteFailure::CannotWriteTemporary(system_code(&e)))?;
+            f.sync_all()
+                .map_err(|e| WriteFailure::CannotFlushTemporary(system_code(&e)))?;
             drop(f);
-            std::fs::rename(&temp, path)
+            std::fs::rename(&temp, path).map_err(|e| {
+                if path.is_dir() {
+                    WriteFailure::FolderInItsPlace
+                } else {
+                    // A rename that the system was asked for always gives a number.
+                    WriteFailure::CannotReplace(system_code(&e).unwrap_or(0))
+                }
+            })
         })();
         if written.is_err() {
             let _ = std::fs::remove_file(&temp);
-            return false;
         }
-        true
+        written.map_err(Unwritten::from)
     }
+}
+
+/// Makes `dir`, the stamp's folder, and every missing folder above it. The empty path is the working
+/// folder.
+pub(crate) fn make_folder(dir: &Path) -> Result<(), Unwritten> {
+    if dir.as_os_str().is_empty() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir).map_err(|e| Unwritten::CannotMakeFolder(system_code(&e)))
 }
 
 /// Hex that no other temporary file of this process, and almost surely no other process's, has:
@@ -987,13 +1011,13 @@ pub fn push_on_with_github(
     match boxside::check_answer(code, &stdout, &stamp::box_hash(&content), &zone) {
         Answer::NotConfirmed => failed(NOT_CONFIRMED, Outcome::NotConfirmed),
         Answer::ZoneNotTaken => warn(&zone_not_taken(&zone), Outcome::ZoneNotTaken),
-        Answer::Confirmed => {
-            if seams.files.write_stamp(&path, &stamp_file_bytes(&computed)) {
-                Outcome::Pushed
-            } else {
-                warn(COULD_NOT_SEND, Outcome::CouldNotSend)
+        Answer::Confirmed => match seams.files.write_stamp(&path, &stamp_file_bytes(&computed)) {
+            Ok(()) => Outcome::Pushed,
+            Err(why) => {
+                say.warning(COULD_NOT_SEND);
+                warn(&stamp_not_written(why), Outcome::CouldNotSend)
             }
-        }
+        },
     }
 }
 

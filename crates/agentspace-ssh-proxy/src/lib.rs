@@ -35,7 +35,8 @@
 //!    and, unless
 //!    `AGENTSPACE_NESTED` was set as the program started, the token push of `agentspace-push` over
 //!    the alias, with that host's push stamp (D50). The push's ssh is given
-//!    `AGENTSPACE_NO_START=1`, so the push never starts the host again ([`push_ssh`]). Anything
+//!    `AGENTSPACE_NO_START=1`, so the push never starts the host again, and asks the host for no
+//!    proof of life, which is the connection's own to give ([`push_ssh`]; D252 A13). Anything
 //!    they write to standard output goes to standard error. The push decides by its stamp alone,
 //!    so a start of the host makes it due no more than any other connection does (#0167). Its
 //!    ssh's stderr is relayed to the ProxyCommand's standard error line by line, with its nested
@@ -238,9 +239,13 @@ pub fn push_stderr(stderr: StderrSink, diagnostic: bool) -> SshStderr {
 
 /// The ProxyCommand's own choices for its token push's ssh: its stderr goes to `stderr`
 /// ([`push_stderr`]), and it is given `AGENTSPACE_NO_START=1`. That ssh is nested, so without the
-/// variable its ProxyCommand would start a host released during the push (D172 K3).
+/// variable its ProxyCommand would start a host released during the push (D172 K3). It asks the host
+/// for no proof of life too, since a connection that asked for none MUST NOT give any by its push
+/// (D252 A13), and one that opens a session stamps the host itself.
 pub fn push_ssh(ssh: SystemSsh, stderr: &SshStderr) -> SystemSsh {
-    ssh.with_stderr(stderr.clone()).with_no_start()
+    ssh.with_stderr(stderr.clone())
+        .with_no_start()
+        .with_no_proof()
 }
 
 /// The instance the command that started this connection has already started and waited for

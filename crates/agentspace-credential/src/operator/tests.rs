@@ -224,16 +224,12 @@ fn passphrase_key(home: &Path) -> LeaseKey {
     }
 }
 
-fn plain_file(path: &Path) -> Option<fs::File> {
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .ok()
+fn plain_file(path: &Path) -> io::Result<fs::File> {
+    OpenOptions::new().write(true).create_new(true).open(path)
 }
 
-fn no_file(_: &Path) -> Option<fs::File> {
-    None
+fn no_file(_: &Path) -> io::Result<fs::File> {
+    Err(io::Error::from_raw_os_error(5))
 }
 
 #[test]
@@ -243,7 +239,10 @@ fn a_new_key_that_needs_a_passphrase_is_not_kept() {
     let dir = dir_of(home.path());
     fs::create_dir_all(&dir).unwrap();
     let failure = install_key(PROJECT, &dir, &key, &REAL_RULES).unwrap_err();
-    assert_eq!(failure.message, KEY_NOT_MADE);
+    assert_eq!(
+        failure.message,
+        "The operator's key for the host could not be made: the private key could not be read back. Nothing was changed; try again."
+    );
     assert!(failure.leftovers.is_empty(), "{:?}", failure.leftovers);
     // No file is left behind.
     assert!(files_of(&dir).is_empty(), "{:?}", files_of(&dir));
@@ -261,7 +260,10 @@ fn a_private_key_whose_rules_are_wrong_is_not_kept() {
     };
     let key = new_key("agentspace host swimcoach").unwrap();
     let failure = install_key(PROJECT, &dir, &key, &rules).unwrap_err();
-    assert_eq!(failure.message, KEY_UNPROTECTED);
+    assert_eq!(
+        failure.message,
+        "The operator's private key could not be kept from other users, so it was not kept: the private key's access rules could not be verified. Nothing was changed."
+    );
     assert!(failure.leftovers.is_empty(), "{:?}", failure.leftovers);
     assert!(files_of(&dir).is_empty(), "{:?}", files_of(&dir));
 
@@ -271,7 +273,10 @@ fn a_private_key_whose_rules_are_wrong_is_not_kept() {
         verify: platform::verify_private_key,
     };
     let failure = install_key(PROJECT, &dir, &key, &rules).unwrap_err();
-    assert_eq!(failure.message, KEY_UNPROTECTED);
+    assert_eq!(
+        failure.message,
+        "The operator's private key could not be kept from other users, so it was not kept: the private key's file could not be made: Windows error 5. Nothing was changed."
+    );
     assert!(files_of(&dir).is_empty());
 
     // The real rules keep the same key.
@@ -533,7 +538,14 @@ fn a_failed_sign_deletes_its_sign_files_and_keeps_the_old_certificate_place() {
     let failure = sign_operator_certificate(home.path(), PROJECT, 1_800_000_000).unwrap_err();
     assert!(failure.leftovers.is_empty(), "{:?}", failure.leftovers);
     // The wording is true with and without leftovers: the certificate in place is not changed.
-    assert_eq!(failure.message, SIGN_FAILED);
+    let number = failure
+        .message
+        .strip_prefix("The operator's certificate for the host could not be signed: the certificate could not be moved into place: Windows error ")
+        .and_then(|rest| rest.strip_suffix(". The certificate already in place was not changed; try again."));
+    assert!(
+        number.is_some_and(|n| n.parse::<u32>().is_ok()),
+        "{failure:?}"
+    );
     assert!(!failure.message.contains("Nothing was changed"));
     assert!(failure.message.contains("already in place was not changed"));
     assert_eq!(

@@ -75,6 +75,9 @@ fn label(text: &str) -> String {
         t if t.starts_with("agentspace: The instance did not take the time zone ") => {
             "zone-not-taken".into()
         }
+        t if t.starts_with("agentspace: The push's stamp could not be written: ") => {
+            "stamp-not-written".into()
+        }
         t => format!("other text of {} characters", t.chars().count()),
     }
 }
@@ -216,6 +219,19 @@ pub fn assert_warnings(say: &FakeSay, expected: &[&str], what: &str) {
             have
         );
     }
+}
+
+/// The warning after "Could not send" for a stamp whose folder `dir` cannot be made, with the number that
+/// the system gives for making it.
+pub fn stamp_folder_not_made(dir: &std::path::Path) -> String {
+    let n = std::fs::create_dir_all(dir)
+        .expect_err("The folder was made")
+        .raw_os_error()
+        .expect("The system's number");
+    let system = if cfg!(windows) { "Windows " } else { "" };
+    format!(
+        "agentspace: The push's stamp could not be written: the folder could not be made: {system}error {n}."
+    )
 }
 
 // ---------------------------------------------------------------------------------------------

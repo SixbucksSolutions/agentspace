@@ -87,7 +87,7 @@ fn copy_over(on: &Connection<'_>, name: &str, bytes: &[u8]) -> Result<Option<Str
     let local = on.folder.join(name);
     let target = format!("{}:{name}", on.alias);
     let copied = std::fs::write(&local, bytes)
-        .map_err(|_| files::cannot_write(&local))
+        .map_err(|e| files::cannot_write_for(&local, &e))
         .and_then(|()| {
             let args = ["-q", &local.to_string_lossy(), &target];
             started(on.scp, &args, Stdio::null(), Stdio::inherit())

@@ -74,9 +74,9 @@ try {
       if ($Run.TimedOut) { $p.Add('It timed out'); return , $p }
       if ((Get-HpPushCount $S) -ne $CallsBefore + 1) { $p.Add("The push ssh was started $((Get-HpPushCount $S) - $CallsBefore) times, not once") ; return , $p }
       $a = Get-HpPushArgs $S ($CallsBefore + 1)
-      if ($null -eq $a -or $a.Count -ne 6) { $p.Add('The push ssh did not get six arguments'); return , $p }
-      $want = @('-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', $ExpectAlias)
-      for ($i = 0; $i -lt 5; $i++) { if ($a[$i] -cne $want[$i]) { $p.Add("Argument $($i + 1) of the push ssh is not as the spec gives it (the alias is the host's own, or the one given)") } }
+      if ($null -eq $a -or $a.Count -ne 8) { $p.Add('The push ssh did not get eight arguments'); return , $p }
+      $want = @('-o', 'SetEnv=AGENTSPACE_NO_PROOF=1', '-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', $ExpectAlias)
+      for ($i = 0; $i -lt 7; $i++) { if ($a[$i] -cne $want[$i]) { $p.Add("Argument $($i + 1) of the push ssh is not as the spec gives it (the alias is the host's own, or the one given)") } }
       , $p
     }
     function Test-Stamp([string]$Path, [string]$Id, [string]$Label) {

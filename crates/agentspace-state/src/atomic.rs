@@ -2,6 +2,7 @@
 //! Replacing a file, says, over the same temporary-file and replace layer as the lease state file.
 
 use crate::sys::{self, ReplaceFailure};
+use crate::unwritten::{system_code, with_system_code};
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 
 /// How long a rename that finds the file held is tried again for the keeper's JSON files
 /// (state.md, Replacing a file).
-const REPLACE_WAIT: Duration = Duration::from_secs(5);
+pub(crate) const REPLACE_WAIT: Duration = Duration::from_secs(5);
 /// The gap between tries (state.md, The keeper's files: every 50 milliseconds).
 const RETRY_EVERY: Duration = Duration::from_millis(50);
 
@@ -52,10 +53,7 @@ impl WriteFailure {
     /// <n>` on Windows and `<words>: error <n>` elsewhere. A writer with words of its own (the lease
     /// state file's) names the number through this.
     pub(crate) fn with_code(self, words: &str) -> String {
-        match self.code() {
-            Some(code) => format!("{words}: {}", sys::describe_code(code)),
-            None => words.to_string(),
-        }
+        with_system_code(words, self.code())
     }
 
     /// The kind an `io::Error` of this failure has.
@@ -95,11 +93,6 @@ impl From<WriteFailure> for io::Error {
     fn from(failure: WriteFailure) -> io::Error {
         io::Error::new(failure.kind(), failure)
     }
-}
-
-/// The system's error number of `e`, where it has one.
-fn code_of(e: &io::Error) -> Option<u32> {
-    e.raw_os_error().map(i32::cast_unsigned)
 }
 
 /// 128 random bits for a temporary file's name. Its job is to not repeat, not to be secret, and
@@ -268,7 +261,7 @@ fn replace_file_with(
 ) -> Result<(), WriteFailure> {
     let name = path.file_name().ok_or(WriteFailure::NoFileName)?;
     let (temp, mut handle) = create_temp(path, name, create)
-        .map_err(|e| WriteFailure::CannotMakeTemporary(code_of(&e)))?;
+        .map_err(|e| WriteFailure::CannotMakeTemporary(system_code(&e)))?;
     // The handle is closed before the temporary file is deleted.
     let give_up = |handle: File, failure: WriteFailure| {
         drop(handle);
@@ -278,10 +271,10 @@ fn replace_file_with(
     // Written and flushed to the disk first (`FlushFileBuffers` on Windows). The handle stays open
     // for the rename, which Windows does through it.
     if let Err(e) = handle.write_all(bytes) {
-        return give_up(handle, WriteFailure::CannotWriteTemporary(code_of(&e)));
+        return give_up(handle, WriteFailure::CannotWriteTemporary(system_code(&e)));
     }
     if let Err(e) = handle.sync_all() {
-        return give_up(handle, WriteFailure::CannotFlushTemporary(code_of(&e)));
+        return give_up(handle, WriteFailure::CannotFlushTemporary(system_code(&e)));
     }
     // The open's time is part of the wait. When it takes the whole of it, the rename is tried once.
     let start = Instant::now();

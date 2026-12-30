@@ -20,7 +20,7 @@ use agentspace_operator_api::{
 use agentspace_push::{
     COULD_NOT_READ, COULD_NOT_SEND, FileRead, Files, GITHUB_TOKEN_NOT_SENDABLE, GithubSeam,
     GithubToken, NOT_CONFIRMED, Outcome, Seams, SshResult, SshRun, StateFailure, StdFiles,
-    TIMED_OUT, Zeroizing, content_with_github, github_not_installed, github_not_read,
+    TIMED_OUT, Unwritten, Zeroizing, content_with_github, github_not_installed, github_not_read,
     github_token_ages, github_token_ran_out, host_platform, push_on_with_github, read_token,
     stamp_file_bytes, stamp_path_for, zone_not_taken,
 };
@@ -96,7 +96,7 @@ const ALL_FAILURES: [StateFailure; 6] = [
     StateFailure::NotOwnerOnly,
     StateFailure::NotDecrypted,
     StateFailure::Unsupported,
-    StateFailure::Unwritable,
+    StateFailure::Unwritable(Unwritten::CannotEncrypt(Some(5))),
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -275,8 +275,8 @@ impl Files for NoStamp {
     fn read(&self, path: &Path) -> FileRead {
         StdFiles.read(path)
     }
-    fn write_stamp(&self, _path: &Path, _bytes: &[u8]) -> bool {
-        false
+    fn write_stamp(&self, _path: &Path, _bytes: &[u8]) -> Result<(), Unwritten> {
+        Err(Unwritten::CannotMakeFolder(Some(5)))
     }
 }
 
@@ -1328,7 +1328,16 @@ fn no_line_after_a_confirmed_hash_or_before_the_content() {
         assert_eq!(out.outcome, Outcome::CouldNotSend);
         assert_eq!(
             out.printed,
-            vec![sending(), COULD_NOT_SEND.to_string()],
+            vec![
+                sending(),
+                COULD_NOT_SEND.to_string(),
+                if cfg!(windows) {
+                    "agentspace: The push's stamp could not be written: the folder could not be made: Windows error 5."
+                } else {
+                    "agentspace: The push's stamp could not be written: the folder could not be made: error 5."
+                }
+                .to_string(),
+            ],
             "a stamp not written: what is printed"
         );
         assert!(
