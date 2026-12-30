@@ -230,7 +230,7 @@ try {
     $badSsh = Join-Path $h.Root 'badssh'
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $badState 'leases.json')) | Out-Null
     $foldersBefore = Get-LeaseFolderNames -ConformanceHome $h
-    $f = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--project', 'test-create') `
+    $f = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--project', 'test-create', '--platform', 'linux/arm64', '--size', 'm') `
       -Environment @{ AGENTSPACE_STATE_DIR = $badState; AGENTSPACE_SSH_DIR = $badSsh }
     $p = Get-ConformanceErrorProblems -Run $f -Code internal
     Complete-ConformanceCheck -Name 'lease-api.md#agentspace-lease-create: A create whose record cannot be written fails with internal, exit 1, nothing on stdout' -Problems $p
@@ -252,7 +252,7 @@ try {
     Complete-ConformanceCheck -Name 'lease-api.md#exit-codes-and-errors: An internal message holds no absolute path and no user name' -Problems $p
 
     # TTL, and two creates giving different IDs and aliases. It runs after the failed create, which MUST NOT block it.
-    $second = Test-ReadyCreate -ConformanceHome $h -Arguments @('lease', 'create', '--project', 'test-create', '--ttl', '90m') -Label 'A create with --ttl 90m' -Ttl 5400 -ExpectProject 'test-create'
+    $second = Test-ReadyCreate -ConformanceHome $h -Arguments @('lease', 'create', '--project', 'test-create', '--ttl', '90m', '--platform', 'linux/arm64', '--size', 'm') -Label 'A create with --ttl 90m' -Ttl 5400 -ExpectProject 'test-create'
     $made++
     $p = [System.Collections.Generic.List[string]]::new()
     if (-not $second.Doc -or $second.Doc['id'] -ceq $a['id']) { $p.Add('The two creates share an ID') }
@@ -325,9 +325,9 @@ try {
   # Each reason alone, and all three; a request is never met with a substitute (lease-api.md#agentspace-lease-create).
   $reasonCases = @(
     # windows/arm64 stays unsupported (lease-api.md#platform, D98), and lists unsupported_platform alone (lease-api.md#profile, pin P2).
-    @{ Args = @('--platform', 'windows/arm64'); Codes = 'unsupported_platform' }
-    @{ Args = @('--profile', 'agent-linux@1'); Codes = 'unsupported_profile' }
-    @{ Args = @('--size', 'xxl'); Codes = 'unsupported_size' }
+    @{ Args = @('--platform', 'windows/arm64', '--size', 'm'); Codes = 'unsupported_platform' }
+    @{ Args = @('--profile', 'agent-linux@1', '--platform', 'linux/arm64', '--size', 'm'); Codes = 'unsupported_profile' }
+    @{ Args = @('--size', 'xxl', '--platform', 'linux/arm64'); Codes = 'unsupported_size' }
     @{ Args = @('--size', 'xxl', '--profile', 'agent-linux@1', '--platform', 'windows/arm64'); Codes = 'unsupported_platform,unsupported_profile,unsupported_size' }
   )
   foreach ($case in $reasonCases) {
@@ -344,14 +344,14 @@ try {
   # TTL as the lease records it, on an unsatisfiable lease so that no CA is needed (lease-api.md#ttl).
   foreach ($case in @(@('1m', 60), @('24h', 86400), @('1d', 86400), @('PT8H', 28800), @('1h 30m', 5400), @(' 90 MIN ', 5400))) {
     # windows/arm64 is unsupported (lease-api.md#platform, D98), so the lease is unsatisfiable and needs no CA.
-    $line = @('lease', 'create', '--project', 'test-create', '--platform', 'windows/arm64', '--ttl', $case[0])
+    $line = @('lease', 'create', '--project', 'test-create', '--platform', 'windows/arm64', '--ttl', $case[0], '--size', 'm')
     $c = Invoke-AgentspaceCli -ConformanceHome $h -Arguments $line
     $made++
     $p = Get-ConformanceSuccessProblems -Run $c
     if ($c.Json -and $c.Json['ttl_seconds'] -ne $case[1]) { $p.Add("ttl_seconds is $(ConvertTo-ConformanceMasked $c.Json['ttl_seconds']), not $($case[1])") }
     Complete-ConformanceCheck -Name "lease-api.md#ttl: --ttl '$($case[0])' is $($case[1]) seconds" -Problems $p
   }
-  $c = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--project', 'test-create', '--platform', 'windows/arm64')
+  $c = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--project', 'test-create', '--platform', 'windows/arm64', '--size', 'm')
   $made++
   $p = Get-ConformanceSuccessProblems -Run $c
   if ($c.Json -and $c.Json['ttl_seconds'] -ne 28800) { $p.Add("ttl_seconds is $(ConvertTo-ConformanceMasked $c.Json['ttl_seconds']), not 28800") }
@@ -402,7 +402,7 @@ try {
   # An unsatisfiable create needs no CA, and never makes one (state.md#creation-in-order). The throwaway CA is removed.
   $caDir = Join-Path $h.UserProfile '.agentspace\ca'
   if (Test-Path -LiteralPath $caDir) { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $h -Path $caDir) -Recurse -Force }
-  $n = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--project', 'test-create', '--size', 'xxl')
+  $n = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--project', 'test-create', '--size', 'xxl', '--platform', 'linux/arm64')
   $p = Get-ConformanceSuccessProblems -Run $n
   if ($n.Json -and $n.Json['state'] -cne 'unsatisfiable') { $p.Add("State is '$(ConvertTo-ConformanceMasked $n.Json['state'])'") }
   if (Test-Path -LiteralPath $caDir) { $p.Add('create made a CA') }

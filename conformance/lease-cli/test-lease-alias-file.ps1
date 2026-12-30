@@ -160,7 +160,7 @@ try {
     [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $lab -Path $cfgPath), $misplaced)
     $leasesDir = Join-Path $lab.UserProfile '.agentspace\leases'
     $snapBefore = "$((Get-CcFileNames $leasesDir) -join '|');$(Get-CcStateCanonical $lab)"
-    $run = Invoke-CcLease $lab @('create', '--project', 'cfg')
+    $run = Invoke-CcLease $lab @('create', '--project', 'cfg', '--platform', 'linux/arm64', '--size', 'm')
     $snapAfter = "$((Get-CcFileNames $leasesDir) -join '|');$(Get-CcStateCanonical $lab)"
     Test-Cc "$inc`: An Include line below a Host line makes create fail with internal, and leaves no lease, alias, backup or record" {
       if (-not (Test-CcFailure $run 1 'internal')) { return "Not the expected failure: $(Format-CcRun $run)" }
@@ -191,7 +191,7 @@ try {
       Reset-CcSshDir $lab
       $leasesDirB = Join-Path $lab.UserProfile '.agentspace\leases'
       $snapB = "$((Get-CcFileNames $leasesDirB) -join '|');$((Get-CcFileNames (Join-Path $lab.SshDir 'agentspace.d')) -join '|');$(Get-CcStateCanonical $lab)"
-      $runB = Invoke-CcLease $lab @('create', '--project', 'crlf') @{ AGENTSPACE_PROXY_COMMAND = $bad.Value }
+      $runB = Invoke-CcLease $lab @('create', '--project', 'crlf', '--platform', 'linux/arm64', '--size', 'm') @{ AGENTSPACE_PROXY_COMMAND = $bad.Value }
       $snapAfterB = "$((Get-CcFileNames $leasesDirB) -join '|');$((Get-CcFileNames (Join-Path $lab.SshDir 'agentspace.d')) -join '|');$(Get-CcStateCanonical $lab)"
       Test-Cc "$aliasDoc`: An AGENTSPACE_PROXY_COMMAND that holds $($bad.Name) is refused: create fails with internal and leaves no lease folder, no alias file and no record" {
         if (-not (Test-CcFailure $runB 1 'internal')) { return "Not the expected failure: $(Format-CcRun $runB)" }

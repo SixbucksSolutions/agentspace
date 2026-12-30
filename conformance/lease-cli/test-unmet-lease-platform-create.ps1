@@ -82,7 +82,7 @@ Use-PvLab -Name "M15 (driver.md#renew-and-release, D95; lease-api.md#agentspace-
   # The harness's holder lease holds the host, as in M1 (D153 F1).
   [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:CpProject -Platform 'windows/amd64')
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
-  $made = Invoke-LpCreate -Lab $lab -Project $script:CpProject -Extra @('--platform', 'windows/amd64') -StandIn $standIn
+  $made = Invoke-LpCreate -Lab $lab -Project $script:CpProject -Extra @('--platform', 'windows/amd64', '--size', 'xl') -StandIn $standIn
   $p = Get-LpReadyProblems -Lab $lab -Run $made -Project $script:CpProject -Platform 'windows/amd64'
   if ($made.Json -isnot [hashtable] -or $made.Json['state'] -cne 'ready' -or $p.Count -gt 0) { $p.Insert(0, 'The windows/amd64 lease was not made'); return , $p }
   $id = [string]$made.Json['id']

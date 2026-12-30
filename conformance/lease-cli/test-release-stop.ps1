@@ -365,7 +365,7 @@ Use-PvLab -Name "J7 ($stopSec, D158 U5 b; driver.md#starting-a-provisioning-run)
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $results = [ordered]@{}
   $held = Open-PvLock -Lab $lab -Path (Get-LpProvisionLock -Lab $lab -Project $script:JrProject -Platform $script:JrArm)
-  $made = Invoke-LpCreate -Lab $lab -Project $script:JrProject -StandIn $standIn
+  $made = Invoke-LpCreate -Lab $lab -Project $script:JrProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   $p = Get-PvPendingDocProblems -Run $made -Project $script:JrProject
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
   $results['answers pending, never ready, and starts nothing while the lock is held (plant sp16-run-ignores-lock)'] = $p

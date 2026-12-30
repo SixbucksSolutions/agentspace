@@ -233,7 +233,7 @@ try {
   $idr = ''; $idx = ''
   if ($lab.CaReady) {
     $idr = Get-V3Id (Test-V3Line -Why 'a ready lease' -Arguments @('lease', 'create', '--project', 'v3c-ready') -Kind lease -State ready -Plant $c2)
-    $idx = Get-V3Id (Test-V3Line -Why 'a ready lease to make expired' -Arguments @('lease', 'create', '--project', 'v3c-ready', '--ttl', '90m') -Kind lease -State ready -Plant $c2)
+    $idx = Get-V3Id (Test-V3Line -Why 'a ready lease to make expired' -Arguments @('lease', 'create', '--project', 'v3c-ready', '--ttl', '90m', '--platform', 'linux/arm64', '--size', 'm') -Kind lease -State ready -Plant $c2)
     if ($idr) {
       [void](Test-V3Line -Why 'a ready lease read back' -Arguments @('lease', 'get', $idr) -Kind lease -State ready -Plant $c2)
       [void](Test-V3Line -Why 'a ready lease renewed' -Arguments @('lease', 'renew', $idr, '--ttl', '2h') -Kind lease -State ready -Plant $c2)
@@ -243,13 +243,13 @@ try {
       [void](Test-V3Line -Why 'an expired lease cannot be renewed' -Arguments @('lease', 'renew', $idx) -Kind error -Code invalid_state -LeaseId $idx -ErrState expired -Plant '(no plant: an error document has no lease in it)')
     } else { Write-ConformanceResult -Name "lease-api.md#versioning: an expired lease validates against v3's schema and v2's $c2" -Status FAIL -Reason 'There was no ready lease to make expired' }
   } else { Skip-V3NoCa "lease-api.md#versioning: a ready lease and an expired one validate against v3's schema and v2's $c2" }
-  $idp = Get-V3Id (Test-V3Line -Why 'a pending lease' -Arguments @('lease', 'create', '--project', 'v3c-pend') -Kind lease -State pending -Plant $c2)
+  $idp = Get-V3Id (Test-V3Line -Why 'a pending lease' -Arguments @('lease', 'create', '--project', 'v3c-pend', '--platform', 'linux/arm64', '--size', 'm') -Kind lease -State pending -Plant $c2)
   if ($idp) { [void](Test-V3Line -Why 'a pending lease read back' -Arguments @('lease', 'get', $idp) -Kind lease -State pending -Plant $c2) }
-  [void](Test-V3Line -Why 'an unsupported size' -Arguments @('lease', 'create', '--project', 'v3c-ready', '--size', 'xxl') -Kind lease -State unsatisfiable -Plant $c2)
+  [void](Test-V3Line -Why 'an unsupported size' -Arguments @('lease', 'create', '--project', 'v3c-ready', '--size', 'xxl', '--platform', 'linux/arm64') -Kind lease -State unsatisfiable -Plant $c2)
   [void](Test-V3Line -Why 'xs on windows/amd64, without --resident' -Arguments @('lease', 'create', '--project', 'v3c-win', '--platform', 'windows/amd64', '--size', 'xs') -Kind lease -State unsatisfiable -Plant $c2)
-  [void](Test-V3Line -Why 'no capacity' -Arguments @('lease', 'create', '--project', 'v3c-nocap') -Kind lease -State unsatisfiable -Plant $c2)
-  [void](Test-V3Line -Why 'a plan lease' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--plan', $okPlan) -Kind lease -State unsatisfiable -Plant $c2)
-  [void](Test-V3Line -Why 'a plan no size holds' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--plan', $bigPlan) -Kind lease -State unsatisfiable -Plant $c2)
+  [void](Test-V3Line -Why 'no capacity' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--platform', 'linux/arm64', '--size', 'm') -Kind lease -State unsatisfiable -Plant $c2)
+  [void](Test-V3Line -Why 'a plan lease' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--plan', $okPlan, '--platform', 'linux/arm64') -Kind lease -State unsatisfiable -Plant $c2)
+  [void](Test-V3Line -Why 'a plan no size holds' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--plan', $bigPlan, '--platform', 'linux/arm64') -Kind lease -State unsatisfiable -Plant $c2)
   if ($idp) { [void](Test-V3Line -Why 'a pending lease released' -Arguments @('lease', 'release', $idp) -Kind lease -State released -Plant $c2) }
   [void](Test-V3Line -Why 'every lease' -Arguments @('lease', 'list') -Kind list -Plant $c2)
   [void](Test-V3Line -Why 'two states' -Arguments @('lease', 'list', '--state', 'released,unsatisfiable') -Kind list -Plant $c2)
@@ -277,7 +277,7 @@ try {
   $p = [System.Collections.Generic.List[string]]::new()
   try {
     $stateBefore = Get-CcStateCanonical $lab
-    $run = Invoke-V3Cli -Arguments @('lease', 'create', '--project', 'v3c-unlisted')
+    $run = Invoke-V3Cli -Arguments @('lease', 'create', '--project', 'v3c-unlisted', '--platform', 'linux/arm64', '--size', 'm')
     foreach ($x in (Get-ConformanceUnknownProjectProblems -Run $run -Project 'v3c-unlisted')) { $p.Add($x) }
     $text = [string]$run.Stderr
     $pair = Get-V3Schemas 'error'
@@ -295,9 +295,9 @@ try {
   if ($lab.CaReady) {
     # A plain lease first holds v3c-res's host at m, so that an xs lease is placed on it at once (driver.md, "On a ready
     # host"), as test-resident.ps1 does.
-    $idHold = Get-V3Id (Test-V3Line -Why 'the plain lease that holds the resident project''s host at m' -Arguments @('lease', 'create', '--project', 'v3c-res') -Kind lease -State ready -Plant $c2)
-    $ids.Ready = Get-V3Id (Test-V3Line -Resident -Why 'create --resident' -Arguments @('lease', 'create', '--project', 'v3c-res', '--resident') -Kind lease -State ready -Plant $c1)
-    $ids.M = Get-V3Id (Test-V3Line -Resident -Why 'create --resident --size m' -Arguments @('lease', 'create', '--project', 'v3c-res', '--RESIDENT', '--size', 'M') -Kind lease -State ready -Plant $c1)
+    $idHold = Get-V3Id (Test-V3Line -Why 'the plain lease that holds the resident project''s host at m' -Arguments @('lease', 'create', '--project', 'v3c-res', '--platform', 'linux/arm64', '--size', 'm') -Kind lease -State ready -Plant $c2)
+    $ids.Ready = Get-V3Id (Test-V3Line -Resident -Why 'create --resident' -Arguments @('lease', 'create', '--project', 'v3c-res', '--resident', '--platform', 'linux/arm64', '--size', 'xs') -Kind lease -State ready -Plant $c1)
+    $ids.M = Get-V3Id (Test-V3Line -Resident -Why 'create --resident --size m' -Arguments @('lease', 'create', '--project', 'v3c-res', '--RESIDENT', '--size', 'M', '--platform', 'linux/arm64') -Kind lease -State ready -Plant $c1)
     if ($ids.Ready) {
       [void](Test-V3Line -Resident -Why 'get of a resident lease' -Arguments @('lease', 'get', $ids.Ready) -Kind lease -State ready -Plant $c1)
       [void](Test-V3Line -Resident -Why 'renew of a resident lease' -Arguments @('lease', 'renew', $ids.Ready) -Kind lease -State ready -Plant $c1)
@@ -316,10 +316,10 @@ try {
     if ($ids.Ready) { [void](Test-V3Line -Resident -Why 'release of a resident lease' -Arguments @('lease', 'release', $ids.Ready) -Kind lease -State released -Plant $c1) }
     if ($idHold) { [void](Test-V3Line -Why 'release of a plain lease while the state file holds resident leases' -Arguments @('lease', 'release', $idHold) -Kind lease -State released -Plant $c2) }
   } else { Skip-V3NoCa "lease-api.md#versioning: a ready resident lease, and what each command prints of it, validate against v3's schema and fail v2's $c1" }
-  $ids.Pend = Get-V3Id (Test-V3Line -Resident -Why 'create --resident on a host whose size is not recorded' -Arguments @('lease', 'create', '--project', 'v3c-pend', '--resident') -Kind lease -State pending -Plant $c1)
+  $ids.Pend = Get-V3Id (Test-V3Line -Resident -Why 'create --resident on a host whose size is not recorded' -Arguments @('lease', 'create', '--project', 'v3c-pend', '--resident', '--platform', 'linux/arm64', '--size', 'xs') -Kind lease -State pending -Plant $c1)
   if ($ids.Pend) { [void](Test-V3Line -Resident -Why 'a pending resident lease released' -Arguments @('lease', 'release', $ids.Pend) -Kind lease -State released -Plant $c1) }
   [void](Test-V3Line -Resident -Why 'create --resident on windows/amd64, which asks for xl there' -Arguments @('lease', 'create', '--project', 'v3c-win', '--resident', '--platform', 'windows/amd64') -Kind lease -State unsatisfiable -Plant $c1)
-  [void](Test-V3Line -Resident -Why 'create --resident with no capacity' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--resident', '--ttl', '2h') -Kind lease -State unsatisfiable -Plant $c1)
+  [void](Test-V3Line -Resident -Why 'create --resident with no capacity' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--resident', '--ttl', '2h', '--platform', 'linux/arm64', '--size', 'xs') -Kind lease -State unsatisfiable -Plant $c1)
   [void](Test-V3Line -Resident -Why 'every lease, the resident ones among them' -Arguments @('lease', 'list') -Kind list -Plant $c1)
 
   # ===== Controls: every error that names resident passes v3's error schema and fails v2's, v1's and v0's =====
@@ -356,7 +356,7 @@ try {
   foreach ($c in @(
       @{ What = '--gpu given twice, a usage error for the field gpu'; A = @('--gpu', 'l4', '--gpu', 'l4'); Code = 'usage'; Kind = 'error'; Plant = $c1 }
       @{ What = '--gpu a100, an invalid_value for the field gpu'; A = @('--gpu', 'a100'); Code = 'invalid_value'; Kind = 'error'; Plant = $c1 }
-      @{ What = '--gpu l4, a lease document that holds gpu'; A = @('--gpu', 'l4'); Code = ''; Kind = 'lease'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident)' }
+      @{ What = '--gpu l4, a lease document that holds gpu'; A = @('--gpu', 'l4', '--platform', 'linux/arm64', '--size', 'xl'); Code = ''; Kind = 'lease'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident)' }
     )) {
     $name = "lease-api.md#schemas: Control: create $($c.What), which only contract v3 has, validates against v3's schema and fails v2's, v1's and v0's $($c.Plant)"
     $p = [System.Collections.Generic.List[string]]::new()
@@ -386,8 +386,8 @@ try {
   foreach ($c in @(
       @{ What = '--class given twice, a usage error for the field class'; A = @('--class', 'c', '--class', 'c'); Code = 'usage'; Kind = 'error'; Plant = $c1 }
       @{ What = '--class x, an invalid_value for the field class'; A = @('--class', 'x'); Code = 'invalid_value'; Kind = 'error'; Plant = $c1 }
-      @{ What = '--class c, a lease document that holds class'; A = @('--class', 'c'); Code = ''; Kind = 'lease'; Holds = 'c'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident, cs3-class-not-stored)' }
-      @{ What = '--class r, a lease document that holds class'; A = @('--class', 'r'); Code = ''; Kind = 'lease'; Holds = 'r'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident, cs3-class-not-stored, cs4-class-null, wr5-class-r-not-a-class)' }
+      @{ What = '--class c, a lease document that holds class'; A = @('--class', 'c', '--platform', 'linux/arm64', '--size', '2xl'); Code = ''; Kind = 'lease'; Holds = 'c'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident, cs3-class-not-stored)' }
+      @{ What = '--class r, a lease document that holds class'; A = @('--class', 'r', '--platform', 'linux/arm64', '--size', 'm'); Code = ''; Kind = 'lease'; Holds = 'r'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident, cs3-class-not-stored, cs4-class-null, wr5-class-r-not-a-class)' }
     )) {
     $name = "lease-api.md#schemas: Control: create $($c.What), which only contract v3 has, validates against v3's schema and fails v2's, v1's and v0's $($c.Plant)"
     $p = [System.Collections.Generic.List[string]]::new()
@@ -417,7 +417,7 @@ try {
   foreach ($c in @(
       @{ What = '--label given twice, a usage error for the field label'; A = @('--label', '#0553', '--label', '#0553'); Code = 'usage'; Kind = 'error'; Plant = $c1 }
       @{ What = '--label #abc, an invalid_value for the field label'; A = @('--label', '#abc'); Code = 'invalid_value'; Kind = 'error'; Plant = '(plants c1-v2-schemas-are-v3s, lb5-hash-letters-taken)' }
-      @{ What = '--label #0553, a lease document that holds label'; A = @('--label', '#0553'); Code = ''; Kind = 'lease'; Plant = '(plants c1-v2-schemas-are-v3s, lb6-not-in-document)' }
+      @{ What = '--label #0553, a lease document that holds label'; A = @('--label', '#0553', '--platform', 'linux/arm64', '--size', 'm'); Code = ''; Kind = 'lease'; Plant = '(plants c1-v2-schemas-are-v3s, lb6-not-in-document)' }
     )) {
     $name = "lease-api.md#schemas: Control: create $($c.What), which only contract v3 has, validates against v3's schema and fails v2's, v1's and v0's $($c.Plant)"
     $p = [System.Collections.Generic.List[string]]::new()
@@ -447,7 +447,7 @@ try {
   foreach ($c in @(
       @{ What = '--for given twice, a usage error for the field for'; A = @('--for', 'agentspace', '--for', 'agentspace'); Code = 'usage'; Kind = 'error'; Plant = $c1 }
       @{ What = '--for a_b, an invalid_value for the field for'; A = @('--for', 'a_b'); Code = 'invalid_value'; Kind = 'error'; Plant = '(plants c1-v2-schemas-are-v3s, fr11-any-name-taken)' }
-      @{ What = '--for agentspace, a lease document that holds for'; A = @('--for', 'agentspace'); Code = ''; Kind = 'lease'; Plant = '(plants c1-v2-schemas-are-v3s, fr1-not-in-document)' }
+      @{ What = '--for agentspace, a lease document that holds for'; A = @('--for', 'agentspace', '--platform', 'linux/arm64', '--size', 'm'); Code = ''; Kind = 'lease'; Plant = '(plants c1-v2-schemas-are-v3s, fr1-not-in-document)' }
     )) {
     $name = "lease-api.md#schemas: Control: create $($c.What), which only contract v3 has, validates against v3's schema and fails v2's, v1's and v0's $($c.Plant)"
     $p = [System.Collections.Generic.List[string]]::new()
@@ -479,8 +479,8 @@ try {
       @{ What = '--memory 0, an invalid_value for the field memory'; A = @('--memory', '0'); Code = 'invalid_value'; Field = 'memory'; Kind = 'error'; Plant = '(plants c1-v2-schemas-are-v3s, md15-memory-zero)' }
       @{ What = 'a fifth --disk, a usage error for the field disk'; A = @('--disk', 'a-a:64', '--disk', 'b-b:64', '--disk', 'c-c:64', '--disk', 'd-d:64', '--disk', 'e-e:64'); Code = 'usage'; Field = 'disk'; Kind = 'error'; Plant = '(plants c1-v2-schemas-are-v3s, md8-fifth-disk-taken)' }
       @{ What = '--disk data-disk:64, an invalid_value for the field disk'; A = @('--disk', 'data-disk:64'); Code = 'invalid_value'; Field = 'disk'; Kind = 'error'; Plant = '(plants c1-v2-schemas-are-v3s, md2-empty-words-taken)' }
-      @{ What = '--memory 8, a lease document that holds memory_gib'; A = @('--memory', '8'); Code = ''; Kind = 'lease'; Holds = 'memory_gib'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident, md12-doc-no-memory)' }
-      @{ What = '--disk a-repo:64, a lease document that holds disks'; A = @('--disk', 'a-repo:64'); Code = ''; Kind = 'lease'; Holds = 'disks'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident, md13-doc-no-disks)' }
+      @{ What = '--memory 8, a lease document that holds memory_gib'; A = @('--memory', '8', '--platform', 'linux/arm64', '--size', 'm'); Code = ''; Kind = 'lease'; Holds = 'memory_gib'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident, md12-doc-no-memory)' }
+      @{ What = '--disk a-repo:64, a lease document that holds disks'; A = @('--disk', 'a-repo:64', '--platform', 'linux/arm64', '--size', 'm'); Code = ''; Kind = 'lease'; Holds = 'disks'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident, md13-doc-no-disks)' }
     )) {
     $name = "lease-api.md#schemas: Control: create $($c.What), which only contract v3 has, validates against v3's schema and fails v2's, v1's and v0's $($c.Plant)"
     $p = [System.Collections.Generic.List[string]]::new()

@@ -119,7 +119,7 @@ foreach ($word in 'refused', 'stack-refused', 'not-listed', 'not-approved', 'unr
 
       if ($word -cin $script:ScCreateWords) {
         $before = Get-LpSnapshot $lab
-        $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$bound }
+        $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$bound }
         $p = Get-RrProblems -Run $run -Line 'create' -Key $key
         Add-RrSeconds $p $run $atLeast $under
         foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0 -RegistryChanges)) { $p.Add($x) }
@@ -128,7 +128,7 @@ foreach ($word in 'refused', 'stack-refused', 'not-listed', 'not-approved', 'unr
       }
     }
     if ($word -ceq 'bootstrap') {
-      $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -StandIn $standIn
+      $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
       $results['with the note written since last_attempt_at, a plain create says nothing'] = Get-RrProblems -Run $run
     }
     return $results

@@ -59,7 +59,7 @@ Use-PvLab -Name "$start C5: A create for a listed project with no record answers
   Set-PvProjects -Lab $lab -Names @('agentspace')
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $before = Get-CcNowSecond
-  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   $after = Get-CcNowSecond
   $p = Get-PvPendingDocProblems -Run $run -Project 'agentspace'
   foreach ($x in (Get-PvLeaseFilesProblems -Lab $lab)) { $p.Add($x) }
@@ -99,7 +99,7 @@ function Test-RunEnvironment {
     $proxy = 'agentspace-conformance-proxy --not-run "two words" 100%'
     if ($sub.Set) { $vars = @{ AGENTSPACE_STATE_DIR = 'rel-state'; AGENTSPACE_SSH_DIR = 'rel-ssh'; AGENTSPACE_PROXY_COMMAND = $proxy } }
     else { $vars = @{ AGENTSPACE_STATE_DIR = ''; AGENTSPACE_SSH_DIR = ''; AGENTSPACE_PROXY_COMMAND = $null } }
-    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn -EnvVars $vars -InputJson 'Text that the stand-in MUST NOT receive.'
+    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars $vars -InputJson 'Text that the stand-in MUST NOT receive.'
     $p = Get-PvPendingDocProblems -Run $run -Project 'agentspace'
     if ($run.Stdout.Contains('STANDIN-') -or $run.Stderr.Contains('STANDIN-')) { $p.Add('Something the stand-in wrote reached the CLI''s standard output or standard error') }
     foreach ($x in (Get-PvStartedOnceProblems -StandIn $standIn -Project 'agentspace')) { $p.Add($x) }
@@ -130,14 +130,14 @@ Use-PvLab -Name "$start C8: After a create that started the run, a second create
   param($lab)
   Set-PvProjects -Lab $lab -Names @('agentspace')
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
-  $first = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+  $first = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   $p = Get-PvPendingDocProblems -Run $first -Project 'agentspace'
   foreach ($x in (Get-PvStartedOnceProblems -StandIn $standIn -Project 'agentspace')) { $p.Add($x) }
   $rec = Get-PvHostRecord $lab 'agentspace'
   if ($null -eq $rec) { $p.Add('hosts.json holds no record for the project after the first create'); return , $p }
   $time = [string]$rec['last_attempt_at']
   $hash = Get-PvHostsHash $lab
-  $second = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+  $second = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   foreach ($x in (Get-PvPendingDocProblems -Run $second -Project 'agentspace')) { $p.Add("second create: $x") }
   if ($first.Json -is [hashtable]) {
     $get = Invoke-PvLease -Lab $lab -Arguments @('get', [string]$first.Json['id']) -StandIn $standIn
@@ -158,7 +158,7 @@ foreach ($state in 'creating', 'failed') {
     Set-PvHosts -Lab $lab -Records @((New-PvHostRecord -Project 'agentspace' -State $sub.State -LastAttemptAt (Get-PvAgo 290)))
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $hash = Get-PvHostsHash $lab
-    $create = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+    $create = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
     $p = Get-PvPendingDocProblems -Run $create -Project 'agentspace'
     if ($create.Json -is [hashtable]) {
       $get = Invoke-PvLease -Lab $lab -Arguments @('get', [string]$create.Json['id']) -StandIn $standIn
@@ -180,7 +180,7 @@ function Test-RunDue {
     Set-PvHosts -Lab $lab -Records @((New-PvHostRecord -Project 'agentspace' -State $sub.State -LastAttemptAt $old -InstanceId $sub.Instance))
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
     $before = Get-CcNowSecond
-    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
     $after = Get-CcNowSecond
     $p = Get-PvPendingDocProblems -Run $run -Project 'agentspace'
     foreach ($x in (Get-PvStartedOnceProblems -StandIn $standIn -Project 'agentspace')) { $p.Add($x) }
@@ -211,7 +211,7 @@ function Test-LockHeld {
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     [void](Open-PvLock -Lab $lab -Path (Get-PvProvisionLockPath $lab 'agentspace'))
     $hash = Get-PvHostsHash $lab
-    $create = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+    $create = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
     $p = Get-PvPendingDocProblems -Run $create -Project 'agentspace'
     if ($create.Json -is [hashtable]) {
       $get = Invoke-PvLease -Lab $lab -Arguments @('get', [string]$create.Json['id']) -StandIn $standIn
@@ -236,7 +236,7 @@ function Test-NoProgram {
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $lab -Path $folder) | Out-Null
     $path = $(if ($sub.Program -ceq 'folder') { $folder } else { Join-Path $folder 'no-such-program.cmd' })
     $hash = Get-PvHostsHash $lab
-    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -EnvVars @{ AGENTSPACE_PROVISION_CMD = $path }
+    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -EnvVars @{ AGENTSPACE_PROVISION_CMD = $path }
     if ($sub.Expect -ceq 'internal') {
       $p = Get-PvInternalProblems -Run $run
       foreach ($x in (Get-PvNothingRecordedProblems -Lab $lab)) { $p.Add($x) }
@@ -271,7 +271,7 @@ function Test-CmdStandIn {
     param($lab)
     Set-PvProjects -Lab $lab -Names @('agentspace')
     $standIn = New-PvStandIn -Lab $lab -Name $sub.Folder -Extension $sub.Ext
-    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
     $p = Get-PvPendingDocProblems -Run $run -Project 'agentspace'
     foreach ($x in (Get-PvStartedOnceProblems -StandIn $standIn -Project 'agentspace')) { $p.Add($x) }
     $calls = @(Get-PvCalls $standIn)
@@ -303,7 +303,7 @@ Use-PvLab -Name "$start C23: A create for a listed project with no record, while
   Set-PvProjects -Lab $lab -Names @('agentspace')
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   [void](Open-PvLock -Lab $lab -Path (Get-PvProvisionLockPath $lab 'agentspace'))
-  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   $p = Get-PvPendingDocProblems -Run $run -Project 'agentspace'
   $want = New-PvHostsText -NoSwimcoach -Records @((New-PvHostRecord -Project 'agentspace' -State 'creating'))
   foreach ($x in (Get-PvHostsTextProblems -Lab $lab -Expected $want)) { $p.Add($x) }
@@ -319,7 +319,7 @@ Use-PvLab -Name "$start C27: With no host folder before the create, the driver m
   $p = [System.Collections.Generic.List[string]]::new()
   $folder = Get-PvHostFolder $lab 'agentspace'
   if (Test-Path -LiteralPath (Join-Path $lab.UserProfile '.agentspace\hosts')) { $p.Add('There was a hosts folder before the create') }
-  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   foreach ($x in (Get-PvPendingDocProblems -Run $run -Project 'agentspace')) { $p.Add($x) }
   if (-not (Test-Path -LiteralPath $folder -PathType Container)) { $p.Add('The driver did not make hosts\<project>\') }
   if (Test-Path -LiteralPath (Get-PvProvisionLockPath $lab 'agentspace')) { $p.Add('There is a provision.lock: only a run makes it') }
@@ -335,7 +335,7 @@ Use-PvLab -Name "$start C28: Variables set only in the CLI's environment, under 
   $tag = [guid]::NewGuid().ToString('N').Substring(0, 12).ToUpperInvariant()
   $probeA = "AGENTSPACE_CONFORMANCE_PROBE_$tag"
   $probeB = "CONFORMANCE_PROBE_$tag"
-  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn -EnvVars @{ $probeA = 'present'; $probeB = 'present' }
+  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars @{ $probeA = 'present'; $probeB = 'present' }
   $p = Get-PvPendingDocProblems -Run $run -Project 'agentspace'
   foreach ($x in (Get-PvStartedOnceProblems -StandIn $standIn -Project 'agentspace')) { $p.Add($x) }
   $calls = @(Get-PvCalls $standIn)
@@ -358,7 +358,7 @@ Use-PvLab -Name "$start C30: A relative AGENTSPACE_PROVISION_CMD, with the CLI's
   [Environment]::CurrentDirectory = (Assert-ConformancePath -ConformanceHome $lab -Path $work)
   $relative = '..\..\standins\run\' + (Split-Path -Leaf $standIn.Path)
   if ((ConvertTo-PvFullPath (Join-Path $work $relative)) -ine (ConvertTo-PvFullPath $standIn.Path)) { throw 'The relative path does not reach the stand-in' }
-  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -EnvVars @{ AGENTSPACE_PROVISION_CMD = $relative }
+  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -EnvVars @{ AGENTSPACE_PROVISION_CMD = $relative }
   $p = Get-PvPendingDocProblems -Run $run -Project 'agentspace'
   foreach ($x in (Get-PvStartedOnceProblems -StandIn $standIn -Project 'agentspace')) { $p.Add($x) }
   return , $p

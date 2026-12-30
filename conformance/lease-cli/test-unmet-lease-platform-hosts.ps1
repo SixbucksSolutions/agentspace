@@ -126,7 +126,7 @@ Use-PvLab -Name "M7 ($where, D91): With ready records on linux/arm64 at the m ty
     Get-HsPendingProblems -Lab $lab -Run $run -StandIn $standIn -Before $before -Platform $script:HsAmd -HostsBefore $records -Target 1 -TargetSize 'm' -Start $start -End $end -Size 'l'
   # The amd64 pending lease is another host's: it holds nothing of the arm64 host either.
   $before = Get-LpSnapshot $lab
-  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--size', 'l') -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--size', 'l', '--platform', 'linux/arm64') -StandIn $standIn
   $results['create --size l, on linux/arm64, answers unsatisfiable with D66''s message, and changes nothing else'] = Get-HsSmallerProblems -Lab $lab -Run $run -Before $before -Platform $script:HsArm -Size 'l'
   $further = [System.Collections.Generic.List[string]]::new()
   Start-Sleep -Seconds 3
@@ -144,7 +144,7 @@ Use-PvLab -Name "M7 ($where, D91): With ready records on both platforms, a store
   [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:HsProject -Platform $script:HsAmd)
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $before = Get-LpSnapshot $lab
-  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd) -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 'm') -StandIn $standIn
   $p = Get-LpReadyProblems -Lab $lab -Run $run -Project $script:HsProject -Platform $script:HsAmd
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
@@ -177,7 +177,7 @@ Use-PvLab -Name "M8 ($where, D94): With no live lease and the linux/amd64 record
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $before = Get-LpSnapshot $lab
   $start = Get-CcNowSecond
-  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd) -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 'm') -StandIn $standIn
   $end = Get-CcNowSecond
   return , (Get-HsPendingProblems -Lab $lab -Run $run -StandIn $standIn -Before $before -Platform $script:HsAmd -HostsBefore $records -Target 0 -TargetSize 'xl' -Start $start -End $end)
 }
@@ -219,7 +219,7 @@ Use-PvLab -Name "M10 (driver.md#lock-order): With the check holding the linux/ar
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   [void](Open-PvLock -Lab $lab -Path (Get-LpProvisionLock -Lab $lab -Project $script:HsProject -Platform $script:HsArm))
   $start = Get-CcNowSecond
-  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd) -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 'm') -StandIn $standIn
   $end = Get-CcNowSecond
   $p = Get-LpPendingProblems -Lab $lab -Run $run -Project $script:HsProject -Platform $script:HsAmd
   $rec = Get-LpHostRecord -Lab $lab -Project $script:HsProject -Platform $script:HsAmd
@@ -239,7 +239,7 @@ Use-PvLab -Name "M10 (driver.md#lock-order): With the check holding hosts\<proje
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   [void](Open-PvLock -Lab $lab -Path (Get-LpProvisionLock -Lab $lab -Project $script:HsProject -Platform $script:HsAmd))
   $before = Get-LpSnapshot $lab
-  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd) -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 'm') -StandIn $standIn
   $p = Get-LpPendingProblems -Lab $lab -Run $run -Project $script:HsProject -Platform $script:HsAmd
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0)) { $p.Add($x) }
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }

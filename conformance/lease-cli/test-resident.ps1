@@ -229,7 +229,7 @@ try {
 
   # ---- A plain lease and an old record, with no resident member (no CA needed) -----------------------------------------
   # Made by create, never ready: an unsupported size is unsatisfiable, which needs no host and no certificate.
-  $pl = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'rsplain', '--size', 'xxl')
+  $pl = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'rsplain', '--size', 'xxl', '--platform', 'linux/arm64')
   $pd = ConvertFrom-CcJson $pl.Stdout
   Test-Cc "$create`: A create with no --resident carries no resident member in its document, and none in its stored record, never false (plant rs18-resident-false)" {
     if (-not (Test-CcSuccess $pl)) { return "The run was not a valid success: $(Format-CcRun $pl)" }
@@ -290,7 +290,7 @@ try {
     [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'rscase')
     # A plain lease first: the live lease that holds the host at m, so that an xs lease is placed on it at once (driver.md,
     # "On a ready host") instead of waiting for the host to be made smaller. It is also the lease that is not resident.
-    $plain = New-RsCreate $lab @()
+    $plain = New-RsCreate $lab @('--platform', 'linux/arm64', '--size', 'm')
     Test-Cc "$create`: A create with no --resident is ready, size m, ttl_seconds 28800, and carries no resident member in its document, never false (plant rs18-resident-false)" {
       Get-RsDocProblem $plain $false 'm' 28800
     }
@@ -314,7 +314,7 @@ try {
       if (-not (Test-CcStateFile $lab)) { return 'The state file does not validate against its schema' }
       $true
     }
-    $resM = New-RsCreate $lab @('--resident', '--size', 'm')
+    $resM = New-RsCreate $lab @('--resident', '--size', 'm', '--platform', 'linux/arm64')
     Test-Cc "$create`: create --resident --size m is ready, size m, ttl_seconds 86400, and the document carries resident true (plants rs10-ttl-default-8h, rs12-doc-no-resident)" {
       Get-RsDocProblem $resM $true 'm' 86400
     }
@@ -322,19 +322,19 @@ try {
       if (-not $resM.Ok) { return 'There was no ready resident lease to read the record of' }
       Get-RsVerdict (Get-RsMemberProblem -Doc (Get-CcRecord $lab $resM.Id) -Resident $true -What 'The record')
     }
-    $resXs = New-RsCreate $lab @('--size', 'xs', '--resident')
+    $resXs = New-RsCreate $lab @('--size', 'xs', '--resident', '--platform', 'linux/arm64')
     Test-Cc "$create`: create --size xs --resident (the size named, the flag last) is ready, size xs, ttl_seconds 86400, resident true (plants rs10-ttl-default-8h, rs12-doc-no-resident)" {
       Get-RsDocProblem $resXs $true 'xs' 86400
     }
-    $res90 = New-RsCreate $lab @('--resident', '--ttl', '90m')
+    $res90 = New-RsCreate $lab @('--resident', '--ttl', '90m', '--platform', 'linux/arm64', '--size', 'xs')
     Test-Cc "$create`: create --resident --ttl 90m is ready, ttl_seconds 5400, size xs, resident true (plants rs11-ttl-ignored, rs12-doc-no-resident)" {
       Get-RsDocProblem $res90 $true 'xs' 5400
     }
-    $res1 = New-RsCreate $lab @('--ttl', '1m', '--resident')
+    $res1 = New-RsCreate $lab @('--ttl', '1m', '--resident', '--platform', 'linux/arm64', '--size', 'xs')
     Test-Cc "$create`: create --ttl 1m --resident, the lower end of the range, is ready, ttl_seconds 60, resident true (plants rs11-ttl-ignored, rs12-doc-no-resident)" {
       Get-RsDocProblem $res1 $true 'xs' 60
     }
-    $res24 = New-RsCreate $lab @('--resident', '--ttl', '24h')
+    $res24 = New-RsCreate $lab @('--resident', '--ttl', '24h', '--platform', 'linux/arm64', '--size', 'xs')
     Test-Cc "$create`: create --resident --ttl 24h, the upper end of the range, is ready, ttl_seconds 86400, resident true (plant rs12-doc-no-resident)" {
       Get-RsDocProblem $res24 $true 'xs' 86400
     }
@@ -347,7 +347,7 @@ try {
       if ($n -ne 7) { return "The state file holds $n records of the project, not the 7 that were made" }
       $true
     }
-    $plain8 = New-RsCreate $lab @('--ttl', '2h')
+    $plain8 = New-RsCreate $lab @('--ttl', '2h', '--platform', 'linux/arm64', '--size', 'm')
     Test-Cc "$create`: A plain create --ttl 2h is ready, ttl_seconds 7200, and carries no resident member (plants rs18-resident-false)" {
       Get-RsDocProblem $plain8 $false 'm' 7200
     }

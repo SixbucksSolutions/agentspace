@@ -241,7 +241,7 @@ function Get-PlNoStartProblems {
 
 function Invoke-PlCreate {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$PlanPath, [Parameter(Mandatory)]$StandIn, [string[]]$Extra = @())
-  Invoke-PvLease -Lab $Lab -Arguments (@('create', '--project', $script:PlProject, '--plan', $PlanPath) + $Extra) -StandIn $StandIn
+  Invoke-PvLease -Lab $Lab -Arguments (Add-ConformanceNamed -Line (@('create', '--project', $script:PlProject, '--plan', $PlanPath) + $Extra) -Size '') -StandIn $StandIn
 }
 
 # ---- Edges ---------------------------------------------------------------------------------------------------

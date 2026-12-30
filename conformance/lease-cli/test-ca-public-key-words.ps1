@@ -134,7 +134,7 @@ try {
           $mapBefore = Get-HardeningFileMap $lab
           $stateBefore = Get-CcFileHash (Get-CcStatePath $lab)
 
-          $run = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'capub-bad')
+          $run = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'capub-bad', '--platform', 'linux/arm64', '--size', 'm')
           Complete-ConformanceCheck -Name "$sec`: With $($c.Name), a ready create fails with internal, exit 1, one error document" -Problems (Get-HardeningErrorProblems -Run $run -Code 'internal')
           $run = Invoke-CcLease -Lab $lab -Arguments @('renew', $id)
           Complete-ConformanceCheck -Name "$sec`: With $($c.Name), renew fails with internal, exit 1, one error document" -Problems (Get-HardeningErrorProblems -Run $run -Code 'internal')

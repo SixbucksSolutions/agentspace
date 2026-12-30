@@ -843,7 +843,7 @@ Use-PvLab -NoCa -Name "PC18 ($sec; D191 P2): A lease create for a project that i
     if ($null -ne $arm.Entries) { Set-PcList -Lab $lab -Entries $arm.Entries -PersonWritten }
     $hash = Get-PcListHash -Lab $lab
     # Its exit code, document and state are not this story's, so none of them is asserted.
-    $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'ghost') -StandIn $standIn
+    $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'ghost', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
     $p = New-PcProblems
     if ($r.TimedOut -or ($r.Stdout.Length + $r.Stderr.Length) -eq 0) { $p.Add('lease create did not run to an answer') }
     if ((Get-PcListHash -Lab $lab) -cne $hash) { $p.Add('projects.json changed') }

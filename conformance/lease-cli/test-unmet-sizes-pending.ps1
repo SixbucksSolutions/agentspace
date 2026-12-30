@@ -146,7 +146,7 @@ function Set-SqLeases {
 function Invoke-SqCreate {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Project, [string]$Size, [Parameter(Mandatory)]$StandIn)
   $a = @('create', '--project', $Project)
-  if ($Size) { $a += @('--size', $Size) }
+  if ($Size) { $a += @('--size', $Size, '--platform', 'linux/arm64') }
   return (Invoke-PvLease -Lab $Lab -Arguments $a -StandIn $StandIn)
 }
 

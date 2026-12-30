@@ -94,7 +94,7 @@ function Test-MmReady {
   if (-not (Test-MmCa $name)) { return }
   $before = Get-LpSnapshot $script:MdLab
   $started = @(Get-PvStartedLines $script:MdStandIn).Count
-  $r = Invoke-MdLease -Arguments ((Get-MmLine $Project $Platform) + $Extra)
+  $r = Invoke-MdLease -Arguments (Add-ConformanceNamed -Line ((Get-MmLine $Project $Platform) + $Extra) -Platform $Platform -Size $Size)
   $script:MdRun = $r
   $p = Get-LpReadyProblems -Lab $script:MdLab -Run $r -Project $Project -Platform $Platform -Size $Size
   foreach ($x in (Get-MdBothProblems -Lab $script:MdLab -Run $r -Memory $Memory -Label:$Label)) { $p.Add($x) }
@@ -135,7 +135,7 @@ function Test-MmPending {
   $one = New-PvStandIn -Lab $script:MdLab -Name "pend$($script:MmSteps)"
   $saved = $script:MdStandIn
   $before = Get-LpSnapshot $script:MdLab
-  try { $script:MdStandIn = $one; $r = Invoke-MdLease -Arguments ((Get-MmLine $Project $Platform) + $Extra) } finally { $script:MdStandIn = $saved }
+  try { $script:MdStandIn = $one; $r = Invoke-MdLease -Arguments (Add-ConformanceNamed -Line ((Get-MmLine $Project $Platform) + $Extra) -Platform $Platform -Size $Size) } finally { $script:MdStandIn = $saved }
   $p = Get-LpPendingProblems -Lab $script:MdLab -Run $r -Project $Project -Platform $Platform -Size $Size
   foreach ($x in (Get-MdBothProblems -Lab $script:MdLab -Run $r -Memory $Memory)) { $p.Add($x) }
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $script:MdLab) -NewRecords 1 -NewFiles 0 -RegistryChanges)) { $p.Add($x) }
@@ -355,13 +355,13 @@ try {
     -Messages @((Get-MdMemoryLarger -Gib '64' -Size 's' -Most 16 -Enough 'l')) -Size 's' -Plants "$past, mm2-wrong-size-named"
 
   $id = Get-MdId
-  $r = Invoke-MdLease -Arguments ($W + @('--plan', 'big.json', '--memory', '256'))
+  $r = Invoke-MdLease -Arguments ($W + @('--plan', 'big.json', '--memory', '256', '--platform', 'linux/arm64'))
   $p = Get-PvUnsatisfiableDocProblems -Run $r -Project 'mdheld' -Codes @('plan_too_large')
   if ($r.Json -is [hashtable] -and @($r.Json['reasons']).Count -ne 1) { $p.Add('There is not exactly one reason') }
   foreach ($x in (Get-MdBothProblems -Lab $lab -Run $r -Memory '256')) { $p.Add($x) }
   Complete-ConformanceCheck -Name "$id (lease-api.md#fields): create --plan with a plan no size holds and --memory 256 answers plan_too_large alone, and keeps memory_gib right after sized_for (plant md12-doc-no-memory)" -Problems $p
   $id = Get-MdId
-  $r = Invoke-MdLease -Arguments ($W + @('--plan', 'big.json'))
+  $r = Invoke-MdLease -Arguments ($W + @('--plan', 'big.json', '--platform', 'linux/arm64'))
   $p = Get-PvUnsatisfiableDocProblems -Run $r -Project 'mdheld' -Codes @('plan_too_large')
   foreach ($x in (Get-MdBothProblems -Lab $lab -Run $r)) { $p.Add($x) }
   Complete-ConformanceCheck -Name "$id (lease-api.md#fields): create --plan with a plan no size holds and no --memory holds no memory_gib (no plant: no mm plant gives such a lease a figure)" -Problems $p
@@ -464,7 +464,7 @@ try {
 
   # ===== get, list and release of such a lease =====
 
-  $made = Invoke-MdLease -Arguments ($W + @('--memory', '40'))
+  $made = Invoke-MdLease -Arguments ($W + @('--memory', '40', '--platform', 'linux/arm64', '--size', 'm'))
   if ($made.Json -isnot [hashtable] -or $made.Json['state'] -cne 'unsatisfiable') { $made.Json = $null }
   $madeId = if ($made.Json -is [hashtable] -and $made.Json.ContainsKey('id')) { [string]$made.Json['id'] } else { '' }
   foreach ($verb in 'get', 'list', 'release') {
@@ -512,15 +512,15 @@ try {
     return , $p
   }
   $plain = '(no plant: no md plant writes a member that was not asked for)'
-  $r = Invoke-MdLease -Arguments ($W + @('--size', 'xxl'))
+  $r = Invoke-MdLease -Arguments ($W + @('--size', 'xxl', '--platform', 'linux/arm64'))
   Complete-ConformanceCheck -Name "$(Get-MdId) ($script:MdFields; $script:MdState): A create with neither --memory nor --disk that is unsatisfiable has today's members alone, in the document and the record $plain" -Problems (Get-MmPlainProblems -Run $r -State unsatisfiable)
 
   if (-not $lab.CaReady) {
     Write-ConformanceResult -Name "$script:MdCreate`: A ready and a pending lease with neither flag, and what each command does with a ready lease's memory_gib and disks" -Status SKIPPED -Reason "No throwaway CA could be made: $($lab.CaReason)"
   } else {
-    $ready = Invoke-MdLease -Arguments $W
+    $ready = Invoke-MdLease -Arguments (Add-ConformanceNamed -Line $W)
     Complete-ConformanceCheck -Name "$(Get-MdId) ($script:MdFields; $script:MdState): A ready lease with neither flag has today's members alone, in the document and the record $plain" -Problems (Get-MmPlainProblems -Run $ready -State ready)
-    $pend = Invoke-MdLease -Arguments @('create', '--project', 'mdpend')
+    $pend = Invoke-MdLease -Arguments @('create', '--project', 'mdpend', '--platform', 'linux/arm64', '--size', 'm')
     Complete-ConformanceCheck -Name "$(Get-MdId) ($script:MdFields; $script:MdState): A pending lease with neither flag has today's members alone, in the document and the record $plain" -Problems (Get-MmPlainProblems -Run $pend -State pending)
 
     # No create makes a ready lease that asks for a disk at once, and none writes iops or mbps, so the two members are put
@@ -528,7 +528,7 @@ try {
     # state file allows them, and each command MUST keep and print them.
     $seedDisks = ConvertTo-MdDisksJson -Disk @('agentspace-git-repo|64|3000|125', '9876-scratch|32')
     function New-MmSeeded {
-      $r = Invoke-MdLease -Arguments @('create', '--project', 'mdheld')
+      $r = Invoke-MdLease -Arguments @('create', '--project', 'mdheld', '--platform', 'linux/arm64', '--size', 'm')
       if (-not (Test-CcSuccess $r) -or $r.Json -isnot [hashtable] -or $r.Json['state'] -cne 'ready') { return '' }
       $id = [string]$r.Json['id']
       $path = Get-CcStatePath $script:MdLab
@@ -568,7 +568,7 @@ try {
 
     $id = Get-MdId
     $p = [System.Collections.Generic.List[string]]::new()
-    $r = Invoke-MdLease -Arguments $W
+    $r = Invoke-MdLease -Arguments (Add-ConformanceNamed -Line $W)
     if ($r.Json -isnot [hashtable] -or $r.Json['state'] -cne 'ready') { $p.Add('There was no ready lease with neither flag') }
     else {
       $plainId = [string]$r.Json['id']
@@ -610,7 +610,7 @@ Use-PvLab -Name "$(Get-MdId) ($script:MdState): Beside four stored leases withou
   $l = Invoke-PvLease -Lab $lab -Arguments @('list', '--project', 'mdold') -StandIn $standIn
   $p = Get-ConformanceSuccessProblems -Run $l -Schema 'lease-list.output.schema.json'
   foreach ($r in $old) { foreach ($x in (Get-MdMemberProblems -Text $l.Stdout -Id $r['id'] -What "The listed $($r['state']) lease")) { $p.Add($x) } }
-  $run = Invoke-LpCreate -Lab $lab -Project 'mdold' -Extra @('--memory', '8') -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project 'mdold' -Extra @('--memory', '8', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   foreach ($x in (Get-LpPendingProblems -Lab $lab -Run $run -Project 'mdold' -Platform 'linux/arm64')) { $p.Add($x) }
   foreach ($x in (Get-MdBothProblems -Lab $lab -Run $run -Memory '8')) { $p.Add($x) }
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -RegistryChanges)) { $p.Add($x) }

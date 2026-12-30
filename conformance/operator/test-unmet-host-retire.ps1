@@ -1183,7 +1183,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     # the lease state file, makes a record that kept its instance_type answer `ready`, so only step 5's removal
     # (row 2) answers `pending` here.
     if ($held) { [void](Add-ConformanceHolderLease -ConformanceHome $fx.H -Project 'agentspace') }
-    if ($held) { $create = Invoke-AgentspaceCli -ConformanceHome $fx.H -Arguments @('lease', 'create', '--project', 'agentspace', '--size', 'm') -Environment @{ AGENTSPACE_PROVISION_CMD = $recorder } }
+    if ($held) { $create = Invoke-AgentspaceCli -ConformanceHome $fx.H -Arguments @('lease', 'create', '--project', 'agentspace', '--size', 'm', '--platform', 'linux/arm64') -Environment @{ AGENTSPACE_PROVISION_CMD = $recorder } }
     Write-RtText (Join-Path $fx.Standins 'hold-release.flag') 'release'
     $done = Wait-RtOperator $op
     $res = [pscustomobject]@{ Held = $held; Create = $create; Done = $done; Starts = (Get-StandInCallCount (Join-Path $fx.Standins 'provision-recorder-calls.log')); W = $w }

@@ -291,11 +291,11 @@ Use-PvLab -Name "HN17 ($named Y4; state.md#the-lease-state-file): The lease stat
   Set-NtList -Lab $lab
   Set-NtHost -Lab $lab
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
-  $first = Invoke-LpCreate -Lab $lab -Project $script:NtProject -StandIn $standIn
+  $first = Invoke-LpCreate -Lab $lab -Project $script:NtProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   if ($first.ExitCode -ne 0 -or $first.Json -isnot [hashtable] -or $first.Json['state'] -cne 'ready') { throw "Setup: no ready lease was made: $(Format-CcRun $first)" }
   $other = [string]$first.Json['id']
   $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'nt' -NameAnswer 'hang'
-  $job = Start-NtCli -Lab $lab -Arguments @('create', '--project', $script:NtProject) -EnvVars @{ AGENTSPACE_AWS_CMD = $aws; AGENTSPACE_PROVISION_CMD = $standIn.Path }
+  $job = Start-NtCli -Lab $lab -Arguments @('create', '--project', $script:NtProject, '--platform', 'linux/arm64', '--size', 'm') -EnvVars @{ AGENTSPACE_AWS_CMD = $aws; AGENTSPACE_PROVISION_CMD = $standIn.Path }
   try {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ((Get-NtChildState -Lab $lab) -cne 'running' -and $job.State -ne 'Completed' -and $sw.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 50 }
@@ -332,7 +332,7 @@ Use-PvLab -Name "HN18 ($never): A create that is pending, on a ready host that n
   Set-NtHost -Lab $lab -NoHolder
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'nt'
-  $run = Invoke-LpCreate -Lab $lab -Project $script:NtProject -StandIn $standIn -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
+  $run = Invoke-LpCreate -Lab $lab -Project $script:NtProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
   $p = Get-LpPendingProblems -Lab $lab -Run $run -Project $script:NtProject -Platform 'linux/arm64'
   foreach ($x in (Get-LpStartedOnceProblems -StandIn $standIn -Project $script:NtProject -Platform 'linux/arm64')) { $p.Add($x) }
   foreach ($x in (Get-NtCallProblems -Lab $lab -Name 'nt' -Want @($script:NtCheck))) { $p.Add($x) }
@@ -345,7 +345,7 @@ Use-PvLab -Name "HN19 ($never): A create that is unsatisfiable, larger than a ho
   Set-NtHost -Lab $lab
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'nt'
-  $run = Invoke-LpCreate -Lab $lab -Project $script:NtProject -Extra @('--size', 'l') -StandIn $standIn -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
+  $run = Invoke-LpCreate -Lab $lab -Project $script:NtProject -Extra @('--size', 'l', '--platform', 'linux/arm64') -StandIn $standIn -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
   $p = Get-LpUnsatProblems -Run $run -Project $script:NtProject -Codes @('no_capacity') -Messages @((Get-LpSmallerMessage -Project $script:NtProject -Size 'l')) -Platform 'linux/arm64' -Size 'l'
   foreach ($x in (Get-NtCallProblems -Lab $lab -Name 'nt' -Want @($script:NtCheck))) { $p.Add($x) }
   return , $p
@@ -364,7 +364,7 @@ foreach ($arm in @(
     Set-NtList -Lab $lab
     Set-NtHost -Lab $lab
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
-    $made = Invoke-LpCreate -Lab $lab -Project $script:NtProject -StandIn $standIn
+    $made = Invoke-LpCreate -Lab $lab -Project $script:NtProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
     if ($made.ExitCode -ne 0 -or $made.Json -isnot [hashtable] -or $made.Json['state'] -cne 'ready') { throw "Setup: no ready lease was made: $(Format-CcRun $made)" }
     $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'nt'
     $run = Invoke-PvLease -Lab $lab -Arguments @($sub.Verb, [string]$made.Json['id']) -StandIn $standIn -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }

@@ -131,6 +131,18 @@ function Test-ConformanceErrorRun {
   Complete-ConformanceCheck -Name $Name -Problems $p
 }
 
+# A `create` line with what it leaves out named: --platform $Platform, and --size $Size unless the line has a size, or a plan from
+# --plan or from --board and --epic, or it is a resident lease on windows/amd64, which takes no size there, or $Size is ''. A flag
+# the line has, in any case and with =, is left as it is. For a line that makes a lease and whose case is not about a default.
+function Add-ConformanceNamed {
+  param([Parameter(Mandatory)][AllowEmptyCollection()][AllowEmptyString()][string[]]$Line, [string]$Platform = 'linux/arm64', [AllowEmptyString()][string]$Size = 'm')
+  $out = [string[]]$Line
+  if (-not @($Line -imatch '\A--platform(=|\z)')) { $out += @('--platform', $Platform) }
+  $noSize = @($Line -imatch '\A--(size|plan|board|epic)(=|\z)') -or ($Platform -ceq 'windows/amd64' -and @($Line -imatch '\A--resident\z'))
+  if ($Size -and -not $noSize) { $out += @('--size', $Size) }
+  return , $out
+}
+
 # A line as a person would type it, for a check's name.
 function Format-ConformanceLine {
   param([string[]]$Arguments)

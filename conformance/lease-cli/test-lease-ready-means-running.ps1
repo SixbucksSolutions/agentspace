@@ -288,7 +288,7 @@ Use-PvLab -Name "K4 ($starting, step 2, D77; D156 T4): With the project's record
   [void](Set-KrHosts -Lab $lab -Records @((New-KrHost -Platform $script:KrArm -InstanceType $script:LpPlatform[$script:KrArm].Type['m'])))
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $results = [ordered]@{}
-  $made = Invoke-LpCreate -Lab $lab -Project $script:KrProject -StandIn $standIn
+  $made = Invoke-LpCreate -Lab $lab -Project $script:KrProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   $p = Get-PvPendingDocProblems -Run $made -Project $script:KrProject
   foreach ($x in (Get-LpStartedOnceProblems -StandIn $standIn -Project $script:KrProject -Platform $script:KrArm)) { $p.Add($x) }
   $results['the create answers pending and starts the stand-in once (plant rr1-ready-unheld)'] = $p
@@ -348,7 +348,7 @@ Use-PvLab -Name "K6 ($createSec; D153 F1 and F2, D156 T6): With the project's re
   param($lab)
   [void](Set-KrHosts -Lab $lab -Records @((New-KrHost -Platform $script:KrArm -InstanceType $script:LpPlatform[$script:KrArm].Type['m'])))
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
-  $run = Invoke-LpCreate -Lab $lab -Project $script:KrProject -Extra @('--wait') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:KrShortBound }
+  $run = Invoke-LpCreate -Lab $lab -Project $script:KrProject -Extra @('--wait', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:KrShortBound }
   $p = Get-LpPendingProblems -Lab $lab -Run $run -Project $script:KrProject -Platform $script:KrArm
   foreach ($x in (Get-KrSecondsProblems -Run $run -AtLeast $script:KrShortBound -Under 60 -What 'create --wait')) { $p.Add($x) }
   foreach ($x in (Get-LpStartedOnceProblems -StandIn $standIn -Project $script:KrProject -Platform $script:KrArm)) { $p.Add($x) }
@@ -361,11 +361,11 @@ Use-PvLab -Name "K6 ($createSec; D153 F2): With AGENTSPACE_WAIT_SECONDS $($scrip
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $wait = @{ AGENTSPACE_WAIT_SECONDS = [string]$script:KrLongBound }
-  $run = Invoke-LpCreate -Lab $lab -Project $script:KrProject -Extra @('--wait') -StandIn $standIn -EnvVars $wait
+  $run = Invoke-LpCreate -Lab $lab -Project $script:KrProject -Extra @('--wait', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars $wait
   $p = Get-LpReadyProblems -Lab $lab -Run $run -Project $script:KrProject -Platform $script:KrArm
   foreach ($x in (Get-KrSecondsProblems -Run $run -Under 20 -What 'create --wait')) { $p.Add($x) }
   $results['create --wait with a live ready lease of the project holding the host answers ready, exit 0, in under 20 seconds (plants rr2-pending-when-held, rr12-wait-full-bound)'] = $p
-  $run = Invoke-LpCreate -Lab $lab -Project $script:KrProject -Extra @('--wait', '--size', 'xxl') -StandIn $standIn -EnvVars $wait
+  $run = Invoke-LpCreate -Lab $lab -Project $script:KrProject -Extra @('--wait', '--size', 'xxl', '--platform', 'linux/arm64') -StandIn $standIn -EnvVars $wait
   $p = Get-PvUnsatisfiableDocProblems -Run $run -Project $script:KrProject -Codes @('unsupported_size')
   foreach ($x in (Get-KrSecondsProblems -Run $run -Under 20 -What 'create --wait')) { $p.Add($x) }
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
@@ -428,7 +428,7 @@ Use-PvLab -Name "K8 ($lockSec; D153 F2): With the case holding the lease state l
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $stream = Open-PvLock -Lab $lab -Path (Join-Path $lab.StateDir 'leases.lock')
   $job = Start-PvLockRelease -Stream $stream -AfterSeconds 8
-  $run = Invoke-LpCreate -Lab $lab -Project $script:KrProject -Extra @('--wait') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:KrShortBound }
+  $run = Invoke-LpCreate -Lab $lab -Project $script:KrProject -Extra @('--wait', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:KrShortBound }
   [void](Wait-Job -Job $job -Timeout 30)
   Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
   $p = Get-LpPendingProblems -Lab $lab -Run $run -Project $script:KrProject -Platform $script:KrArm

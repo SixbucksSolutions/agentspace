@@ -141,7 +141,7 @@ $every = 'plants up1-no-check, up2-old-answer, up3-check-after-sign-in, up8-no-f
 
 Use-PvLab -Name "UK1 ($check): A create for a project with no record, and no project list at all, fails with unknown_project, and no lease state file is made ($every)" -Body {
   param($lab)
-  $p = Get-UkRefusalProblems -Lab $lab -Arguments @('create', '--project', $script:UkProject)
+  $p = Get-UkRefusalProblems -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--platform', 'linux/arm64', '--size', 'm')
   if (Test-Path -LiteralPath (Get-CcStatePath $lab)) { $p.Add('A lease state file was made') }
   return , $p
 }
@@ -150,12 +150,12 @@ Use-PvLab -Name "UK2 ($check): A create for a project that a list of others does
   param($lab)
   Set-PvProjects -Lab $lab -Names @('otherproj', 'conf-2')
   Set-UkSeededRecord -Lab $lab
-  return , (Get-UkRefusalProblems -Lab $lab -Arguments @('create', '--project', $script:UkProject.ToUpperInvariant()))
+  return , (Get-UkRefusalProblems -Lab $lab -Arguments @('create', '--project', $script:UkProject.ToUpperInvariant(), '--platform', 'linux/arm64', '--size', 'm'))
 }
 
 Use-PvLab -Name "UK3 ($check): A create --wait for an unknown project fails with unknown_project and does not wait ($every)" -Body {
   param($lab)
-  $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--wait') -EnvVars @{ AGENTSPACE_WAIT_SECONDS = '60' }
+  $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--wait', '--platform', 'linux/arm64', '--size', 'm') -EnvVars @{ AGENTSPACE_WAIT_SECONDS = '60' }
   $p = Get-ConformanceUnknownProjectProblems -Run $made.Run -Project $script:UkProject
   if ($made.Run.Seconds -ge 30) { $p.Add("The command took $([int]$made.Run.Seconds) seconds, not under 30, with a wait bounded at 60") }
   foreach ($x in (Get-UkCallProblems -Lab $lab -Count 0)) { $p.Add($x) }
@@ -167,7 +167,7 @@ Use-PvLab -Name "UK3 ($check): A create --wait for an unknown project fails with
 Use-PvLab -Name "UK4 ($check; before the sign-in check, pin N3): A create for an unknown project with an expired session still fails with unknown_project, and the AWS CLI is not called ($every)" -Body {
   param($lab)
   Set-UkSeededRecord -Lab $lab
-  return , (Get-UkRefusalProblems -Lab $lab -Arguments @('create', '--project', $script:UkProject) -Answer 'session-expired')
+  return , (Get-UkRefusalProblems -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--platform', 'linux/arm64', '--size', 'm') -Answer 'session-expired')
 }
 
 foreach ($arm in @(
@@ -177,7 +177,7 @@ foreach ($arm in @(
   Use-PvLab -Name "$($sub.Id) ($check; before the plan's size, pin N3): A create for an unknown project $($sub.What) fails with unknown_project ($every)" -Body {
     param($lab)
     $plan = Write-UkPlan -Lab $lab -Subagents $sub.Subagents
-    return , (Get-UkRefusalProblems -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--plan', $plan))
+    return , (Get-UkRefusalProblems -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--plan', $plan, '--platform', 'linux/arm64'))
   }
 }
 
@@ -188,14 +188,14 @@ foreach ($arm in @(
   $sub = $arm
   Use-PvLab -Name "$($sub.Id) ($check; before what the driver supports, pin N3): A create for an unknown project with $($sub.What) fails with unknown_project, with no reason listed ($every)" -Body {
     param($lab)
-    return , (Get-UkRefusalProblems -Lab $lab -Arguments (@('create', '--project', $script:UkProject) + $sub.Extra))
+    return , (Get-UkRefusalProblems -Lab $lab -Arguments (Add-ConformanceNamed -Line (@('create', '--project', $script:UkProject) + $sub.Extra)))
   }
 }
 
 Use-PvLab -Name "UK8 ($check; a host on another platform is not the lease's): A create on linux/arm64 for an unlisted project whose one host is on linux/amd64 fails with unknown_project ($every, up5-any-platform)" -Body {
   param($lab)
   [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:UkProject -Platform 'linux/amd64' -InstanceType $script:LpPlatform['linux/amd64'].Type['m'])))
-  return , (Get-UkRefusalProblems -Lab $lab -Arguments @('create', '--project', $script:UkProject))
+  return , (Get-UkRefusalProblems -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--platform', 'linux/arm64', '--size', 'm'))
 }
 
 Use-PvLab -Name "UK9 ($check; before the lease state lock, pin N4): While the case holds the lease state lock, a create for an unknown project fails with unknown_project at once, never after the 30-second wait ($every)" -Body {
@@ -204,7 +204,7 @@ Use-PvLab -Name "UK9 ($check; before the lease state lock, pin N4): While the ca
   $held = Open-PvLock -Lab $lab -Path (Join-Path $lab.StateDir 'leases.lock')
   # The lock is let go whatever happens, since a file held open keeps the home from being removed.
   try {
-    $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject)
+    $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--platform', 'linux/arm64', '--size', 'm')
     $p = Get-ConformanceUnknownProjectProblems -Run $made.Run -Project $script:UkProject
     if ($made.Run.Seconds -ge 25) { $p.Add("The command took $([int]$made.Run.Seconds) seconds, not under 25, beside a lock that is waited for 30") }
     foreach ($x in (Get-UkCallProblems -Lab $lab -Count 0)) { $p.Add($x) }
@@ -222,7 +222,7 @@ $stays = 'lease-api.md#the-project-check; D191 U3'
 Use-PvLab -Name "KP1 ($stays): A create for a listed project with no host answers pending and starts one provisioning run, as before (no plant: every plant leaves a listed and approved project known)" -Body {
   param($lab)
   Set-PvProjects -Lab $lab -Names @($script:UkProject)
-  $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject)
+  $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--platform', 'linux/arm64', '--size', 'm')
   $p = Get-PvPendingDocProblems -Run $made.Run -Project $script:UkProject
   foreach ($x in (Get-UkCallProblems -Lab $lab -Count 1)) { $p.Add($x) }
   foreach ($x in (Get-PvStartedOnceProblems -StandIn $made.StandIn -Project $script:UkProject)) { $p.Add($x) }
@@ -237,7 +237,7 @@ foreach ($arm in @(
     param($lab)
     [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project $script:UkProject)
     if ($null -ne $sub.List) { Write-PvText -Lab $lab -Path (Get-PvProjectsPath $lab) -Text $sub.List }
-    $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject)
+    $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--platform', 'linux/arm64', '--size', 'm')
     $p = Get-ConformanceSuccessProblems -Run $made.Run
     if ($made.Run.Json -isnot [hashtable] -or $made.Run.Json['state'] -cne 'ready') { $p.Add("The create printed no ready lease: $(Format-CcRun $made.Run)") }
     # The second call names the lease's host (#0585; D210 Y4), which has no number, since no list that can be read has the project.
@@ -253,7 +253,7 @@ foreach ($arm in @(
 Use-PvLab -Name "KP4 ($stays): A create for a project listed for linux/amd64 alone, with no host, answers unsatisfiable with the one reason no_capacity and its message byte for byte (plant up7-approved-not-listed)" -Body {
   param($lab)
   Set-ConformanceListedElsewhere -ConformanceHome $lab -Name $script:UkProject
-  $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject)
+  $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--platform', 'linux/arm64', '--size', 'm')
   $p = Get-PvUnsatisfiableDocProblems -Run $made.Run -Project $script:UkProject -Codes @('no_capacity')
   $reasons = @(if ($made.Run.Json -is [hashtable] -and $made.Run.Json.ContainsKey('reasons')) { $made.Run.Json['reasons'] })
   $want = Get-LpNotApprovedMessage -Project $script:UkProject -Platform 'linux/arm64'
@@ -275,7 +275,7 @@ foreach ($arm in @(
     param($lab)
     $path = if ($sub.File -ceq 'hosts.json') { Get-PvHostsPath $lab } else { Get-PvProjectsPath $lab }
     Write-PvText -Lab $lab -Path $path -Text '{not json'
-    $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject)
+    $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--platform', 'linux/arm64', '--size', 'm')
     $p = Get-ConformanceErrorProblems -Run $made.Run -Code 'internal'
     foreach ($x in (Get-PvNothingRecordedProblems -Lab $lab)) { $p.Add($x) }
     foreach ($x in (Get-PvNoStartProblems -StandIn $made.StandIn)) { $p.Add($x) }
@@ -286,7 +286,7 @@ foreach ($arm in @(
 Use-PvLab -Name "KP6 ($unsure; lease-api.md#the-sign-in-check): With a projects.json that is not valid, no host and an expired session, a create fails with sign_in_expired and writes nothing (plant up6-unsure-is-unknown)" -Body {
   param($lab)
   Write-PvText -Lab $lab -Path (Get-PvProjectsPath $lab) -Text '{not json'
-  $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject) -Answer 'session-expired'
+  $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--platform', 'linux/arm64', '--size', 'm') -Answer 'session-expired'
   $p = Get-ConformanceErrorProblems -Run $made.Run -Code 'sign_in_expired'
   if ($made.Run.ErrorJson -is [hashtable] -and $made.Run.ErrorJson['message'] -cne (Get-CcSignInMessage -Place 'create')) { $p.Add('The message is not the sign-in message of create, byte for byte') }
   foreach ($x in (Get-UkCallProblems -Lab $lab -Count 1)) { $p.Add($x) }

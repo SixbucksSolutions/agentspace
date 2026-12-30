@@ -216,7 +216,7 @@ foreach ($c in $checks) {
       (New-ScWrite 2 (Get-PvProjectsPath $lab) $c.List)
       (New-ScWrite 2 (Get-PvHostsPath $lab) $hosts))
     $job = Start-ScSteps -Lab $lab -Trigger 'newlease' -Leases 1 -Steps $steps
-    $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:RrLong }
+    $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:RrLong }
     $p = Get-RrProblems -Run $run -Line 'create' -Key $c.Key
     foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
     Add-RrSeconds $p $run 6 35
@@ -248,7 +248,7 @@ Use-PvLab -Name "With a run due and AGENTSPACE_PROVISION_CMD naming no file ($ge
   # A create whose own run is due fails (driver.md, Starting a provisioning run), so the run comes due during the wait.
   [void](Initialize-RrHome -Lab $lab -State 'none')
   $job = Start-ScSteps -Lab $lab -Trigger 'newlease' -Leases 1 -Steps @((New-ScWrite 2 (Get-PvHostsPath $lab) (Get-ScHostsText -AttemptAgo 600)))
-  $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait') -StandIn $missing -EnvVars @{ AGENTSPACE_WAIT_SECONDS = '12' }
+  $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait', '--platform', 'linux/arm64', '--size', 'm') -StandIn $missing -EnvVars @{ AGENTSPACE_WAIT_SECONDS = '12' }
   $p = Get-RrProblems -Run $run -Line 'create' -Key 'not-started'
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 12 45

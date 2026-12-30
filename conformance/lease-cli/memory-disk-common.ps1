@@ -239,7 +239,7 @@ function Get-MdTakenProblems {
   if ($Aws) { $set['AGENTSPACE_AWS_CMD'] = New-ConformanceAwsStandIn -ConformanceHome $script:MdLab -Name $name }
   $line = @('create', '--project', $Project)
   if ($Platform -cne 'linux/arm64') { $line += @('--platform', $Platform) }
-  $r = Invoke-MdLease -Arguments ($line + $Extra) -Set $set
+  $r = Invoke-MdLease -Arguments (Add-ConformanceNamed -Line ($line + $Extra) -Platform $Platform -Size $Size) -Set $set
   $script:MdRun = $r
   $pending = $Codes.Count -eq 0
   $p = if ($pending) { Get-MdPendingProblems -Run $r -Project $Project -Platform $Platform -Size $Size }

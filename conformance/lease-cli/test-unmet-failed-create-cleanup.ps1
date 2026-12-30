@@ -77,7 +77,7 @@ try {
     # create's project, cleanup, gets one. The seed create below is an unsupported request.
     [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'cleanup')
     # Something else that exists, which a failed create MUST NOT change: an unsatisfiable lease's record.
-    $seed = Invoke-CcLease $lab @('create', '--project', 'cleanup', '--size', 'xxl')
+    $seed = Invoke-CcLease $lab @('create', '--project', 'cleanup', '--size', 'xxl', '--platform', 'linux/arm64')
     $leases = Join-Path $lab.UserProfile '.agentspace\leases'
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $lab -Path $leases) | Out-Null
 
@@ -103,7 +103,7 @@ try {
 
       $denied = $true
       Set-CcLeasesDeny $lab $leases $true
-      $run = Invoke-CcLease $lab @('create', '--project', 'cleanup')
+      $run = Invoke-CcLease $lab @('create', '--project', 'cleanup', '--platform', 'linux/arm64', '--size', 'm')
       $left = @(Get-CcLeftovers $leases)
       $sshAfter = @(Get-CcFileNames $lab.SshDir)
       $stateAfter = Read-CcState $lab

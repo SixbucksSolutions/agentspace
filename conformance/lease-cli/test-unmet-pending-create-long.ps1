@@ -44,7 +44,7 @@ Use-PvLab -Name "$start" -Body {
   $c6 = [System.Collections.Generic.List[string]]::new()
   $c29 = [System.Collections.Generic.List[string]]::new()
 
-  $first = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+  $first = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   foreach ($x in (Get-PvPendingDocProblems -Run $first -Project 'agentspace')) { $c6.Add($x) }
   if ($first.TimedOut) { $c6.Add('The create timed out') }
   if ($first.Seconds -ge $bound) { $c6.Add("The create took $([int]$first.Seconds) seconds: it MUST NOT wait for the run") }
@@ -59,7 +59,7 @@ Use-PvLab -Name "$start" -Body {
   }
 
   # C29, while the stand-in is still running.
-  $second = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+  $second = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   foreach ($x in (Get-PvPendingDocProblems -Run $second -Project 'agentspace')) { $c29.Add("second create: $x") }
   if ($second.Seconds -ge $bound) { $c29.Add("The second create took $([int]$second.Seconds) seconds: it waited for a lock the run holds") }
   if ($first.Json -is [hashtable] -and $first.Json['id'] -is [string]) {

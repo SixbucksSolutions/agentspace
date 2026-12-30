@@ -450,7 +450,7 @@ try {
     -Messages (Get-GpPlatformMessage 'windows/arm64' 'l4'), (Get-LpProfileMessage 'agent-linux@1' 'windows/arm64'), (Get-GpSizeMessage 'xxl' 'l4') -Platform 'windows/arm64' -Size 'xxl'
   $extra = @('--platform', 'windows/amd64', '--profile', 'agent-linux', '--gpu', 'l4')
   Test-GpUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is unsatisfiable with unsupported_profile alone, its message as it was, a GPU lease on windows/amd64 at xl being no reason of its own (no plant: the profile's rule does not read the GPU)" `
-    -Extra $extra -Codes unsupported_profile -Messages (Get-LpProfileMessage 'agent-linux' 'windows/amd64') -Platform 'windows/amd64'
+    -Extra ($extra + @('--size', 'xl')) -Codes unsupported_profile -Messages (Get-LpProfileMessage 'agent-linux' 'windows/amd64') -Platform 'windows/amd64'
   $extra = @('--platform', 'windows/amd64', '--profile', 'agent-linux', '--size', 's', '--gpu', 'l40s')
   Test-GpUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) lists unsupported_profile then the GPU's unsupported_size (plants gp1-driver-no-gpu, xs10-gpu-message-old)" `
     -Extra $extra -Codes unsupported_profile, unsupported_size -Messages (Get-LpProfileMessage 'agent-linux' 'windows/amd64'), (Get-GpSizeMessage 's' 'l40s') -Platform 'windows/amd64' -Size 's' -Gpu 'l40s'
@@ -477,7 +477,7 @@ try {
     Write-ConformanceResult -Name "$create, $get, $list, $renew, $touch and $release of a pending or ready GPU lease" -Status SKIPPED -Reason "No throwaway CA could be made: $($lab.CaReason)"
   } else {
     # Pending.
-    $pend = Invoke-GpLease -Arguments @('create', '--project', 'gppend', '--platform', 'windows/amd64', '--gpu', 'l4')
+    $pend = Invoke-GpLease -Arguments @('create', '--project', 'gppend', '--platform', 'windows/amd64', '--gpu', 'l4', '--size', 'xl')
     $pendDoc = ConvertFrom-CcJson $pend.Stdout
     $pendId = if ((Test-CcSuccess $pend) -and $pendDoc['state'] -ceq 'pending') { [string]$pendDoc['id'] } else { '' }
     Test-Cc "$create`: A pending GPU lease holds gpu right after size, in its document and its record (no plant: no plant of this file leaves gpu out of what create prints)" {
@@ -509,7 +509,7 @@ try {
     # The holder leases hold the hosts (D153 F1), so that each create answers ready and starts no run.
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'gpwin' -Platform 'windows/amd64')
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'gpwin40' -Platform 'windows/amd64')
-    $w = @('--platform', 'windows/amd64')
+    $w = @('--platform', 'windows/amd64', '--size', 'xl')
     # One lease for each command that keeps the member, so that a command that drops it fails its own case alone.
     $read = New-GpCreate ($w + @('--gpu', 'l4'))
     Test-Cc "$create`: create --platform windows/amd64 --gpu l4 prints a ready lease with gpu right after size (no plant: no plant of this file leaves gpu out of what create prints)" {

@@ -258,7 +258,7 @@ function Invoke-SdCase {
       $hash = Get-PvHostsHash $lab
       $before = Get-CcNowSecond
       if ($sub.Command -ceq 'get') { $run = Invoke-PvLease -Lab $lab -Arguments @('get', $pendingId) -StandIn $standIn }
-      else { $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SdProject, '--size', 'l') -StandIn $standIn }
+      else { $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SdProject, '--size', 'l', '--platform', 'linux/arm64') -StandIn $standIn }
       $after = Get-CcNowSecond
       $p = Get-SdPendingDocProblems -Run $run -Project $script:SdProject -Size 'l' -Id $(if ($sub.Command -ceq 'get') { $pendingId } else { '' })
       foreach ($x in (Get-PvLeaseFilesProblems -Lab $lab)) { $p.Add($x) }

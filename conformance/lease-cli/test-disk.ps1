@@ -440,7 +440,7 @@ try {
     -Codes @('unsupported_platform') -Messages @((Get-LpPlatformMessage 'darwin/arm64')) -Plants $taken
 
   $id = Get-MdId
-  $r = Invoke-MdLease -Arguments ($W + @('--plan', 'big.json') + (ConvertTo-DkFlags @('b-repo:64', 'a-repo:64')))
+  $r = Invoke-MdLease -Arguments ($W + @('--plan', 'big.json', '--platform', 'linux/arm64') + (ConvertTo-DkFlags @('b-repo:64', 'a-repo:64')))
   $p = Get-PvUnsatisfiableDocProblems -Run $r -Project 'mdheld' -Codes @('plan_too_large')
   if ($r.Json -is [hashtable] -and @($r.Json['reasons']).Count -ne 1) { $p.Add('There is not exactly one reason') }
   foreach ($x in (Get-MdBothProblems -Lab $lab -Run $r -Disks (ConvertTo-MdDisksJson -Disk @('b-repo|64', 'a-repo|64')))) { $p.Add($x) }
@@ -449,7 +449,7 @@ try {
   # ===== get, list and release of such a lease =====
 
   $kept = ConvertTo-MdDisksJson -Disk @('agentspace-git-repo|128', '9876-scratch|64')
-  $made = Invoke-MdLease -Arguments ($W + (ConvertTo-DkFlags @('agentspace-git-repo:128', '9876-scratch:64')))
+  $made = Invoke-MdLease -Arguments (Add-ConformanceNamed -Line ($W + (ConvertTo-DkFlags @('agentspace-git-repo:128', '9876-scratch:64'))))
   $madeId = if ($made.Json -is [hashtable] -and $made.Json.ContainsKey('id')) { [string]$made.Json['id'] } else { '' }
   foreach ($verb in 'get', 'list', 'release') {
     $id = Get-MdId
@@ -475,7 +475,7 @@ try {
   $asked = ConvertTo-MdDisksJson -Disk @('agentspace-git-repo|128', '9876-scratch|64')
   $old = ConvertTo-MdDisksJson -Disk @('agentspace-git-repo|128|16000|1000', '9876-scratch|64|3000')
   function New-DkSeeded {
-    $r = Invoke-MdLease -Arguments ($W + (ConvertTo-DkFlags @('agentspace-git-repo:128', '9876-scratch:64')))
+    $r = Invoke-MdLease -Arguments (Add-ConformanceNamed -Line ($W + (ConvertTo-DkFlags @('agentspace-git-repo:128', '9876-scratch:64'))))
     if ($r.Json -isnot [hashtable] -or -not $r.Json.ContainsKey('id')) { return '' }
     $id = [string]$r.Json['id']
     $path = Get-CcStatePath $script:MdLab
@@ -510,7 +510,7 @@ try {
   $p = [System.Collections.Generic.List[string]]::new()
   if (-not $seed) { $p.Add('There was no lease to give the speeds to') }
   else {
-    $new = Invoke-MdLease -Arguments ($W + @('--disk', 'agentspace-git-repo:128'))
+    $new = Invoke-MdLease -Arguments ($W + @('--disk', 'agentspace-git-repo:128', '--platform', 'linux/arm64', '--size', 'm'))
     foreach ($x in (Get-MdPendingProblems -Run $new -Project 'mdheld')) { $p.Add($x) }
     foreach ($x in (Get-MdBothProblems -Lab $lab -Run $new -Disks (ConvertTo-MdDisksJson -Disk @('agentspace-git-repo|128')))) { $p.Add($x) }
     foreach ($x in (Get-MdRecordProblems -Lab $lab -Id $seed -Disks $old)) { $p.Add("The older lease: $x") }
@@ -548,13 +548,13 @@ try {
       @{ Project = 'mdfree'; Say = 'on a host that no lease holds'; Then = 'pending'; ThenSay = 'pending, as with any pending lease that a run would place' })) {
     $runs = New-PvStandIn -Lab $lab -Name "run-$($c.Project)"
     $id = Get-MdId
-    $r = Invoke-MdLease -Arguments @('create', '--project', $c.Project, '--disk', 'agentspace-git-repo:64') -Set @{ AGENTSPACE_PROVISION_CMD = $runs.Path }
+    $r = Invoke-MdLease -Arguments @('create', '--project', $c.Project, '--disk', 'agentspace-git-repo:64', '--platform', 'linux/arm64', '--size', 'm') -Set @{ AGENTSPACE_PROVISION_CMD = $runs.Path }
     $p = Get-MdPendingProblems -Run $r -Project $c.Project
     foreach ($x in (Get-PvStartedOnceProblems -StandIn $runs -Project $c.Project)) { $p.Add($x) }
     Complete-ConformanceCheck -Name "$id ($script:MdCreate): create --disk $($c.Say) is pending, never ready at once, and starts one provisioning run of the host (no plant: none made for place's answer)" -Problems $p
     $id = Get-MdId
     $started = @(Get-PvStartedLines $runs).Count
-    $r = Invoke-MdLease -Arguments @('create', '--project', $c.Project) -Set @{ AGENTSPACE_PROVISION_CMD = $runs.Path }
+    $r = Invoke-MdLease -Arguments @('create', '--project', $c.Project, '--platform', 'linux/arm64', '--size', 'm') -Set @{ AGENTSPACE_PROVISION_CMD = $runs.Path }
     $p = if ($c.Then -ceq 'pending') { Get-MdPendingProblems -Run $r -Project $c.Project } else { Get-ConformanceSuccessProblems -Run $r }
     if ($c.Then -ceq 'ready' -and ($r.Json -isnot [hashtable] -or $r.Json['state'] -cne 'ready')) { $p.Add("The lease's state is not ready") }
     if (@(Get-PvStartedLines $runs).Count -ne $started) { $p.Add('A second provisioning run was started') }
