@@ -42,7 +42,7 @@
 #      alone when the pinned version is there with that config applied and the service running and
 #      automatic. A failure of this step prints one install.ps1: warning: line and changes nothing
 #      else: the exit status is the other steps' (D120, D121). The download's connect waits at most
-#      600 seconds and, under PowerShell 7, any stall at most 60 (a slow but steady download
+#      600 seconds and any stall at most 60 (a slow but steady download
 #      finishes), and the control tool at most 120 (then it and all it started are ended, by a job
 #      object), its output sent to NUL; then the service is waited for at most 30 seconds to read
 #      Running. The MSI's install is never stopped, so msiexec's wait has no limit (D121, as
@@ -465,6 +465,8 @@ function Set-AgentspaceUpdatePolicy {
     New-ItemProperty -LiteralPath $policyKey -Name 'NoAutoRebootWithLoggedOnUsers' -PropertyType DWord -Value 1 -Force | Out-Null
 }
 
+# The fallback comes with Windows. An interrupted install of PowerShell 7 MUST NOT lock out
+# the SSH connection that repairs it (D255 H7).
 # DefaultShell: Git Bash when it is installed, Windows PowerShell 5.1 otherwise (N12, pin P15). While Git's mark
 # is there its installer has not ended well, and bash.exe MUST NOT be the login shell: a connection opened then
 # would start a program that is half in place.
@@ -1082,11 +1084,8 @@ function Get-AgentspaceCloudWatchState([string]$VersionFile, [string]$ServiceNam
 #   amazon-cloudwatch-agent.msi is downloaded into the temp folder, its SHA-256 checked against Sha256
 #   before msiexec sees it (one that differs installs nothing), and installed by the MSI's own major
 #   upgrade. The download is removed whatever happens.
-# - The download is bounded by -TimeoutSec 600 and, under PowerShell 7 alone, -OperationTimeoutSeconds 60 (D121, as
-#   amended), each splatted from one hashtable so Windows PowerShell 5.1, which has no -OperationTimeoutSeconds, parses
-#   and runs the step. Under 5.1 -TimeoutSec is the request's own timeout; under PowerShell 7 it is an alias of
-#   -ConnectionTimeoutSeconds, which bounds the connect, and -OperationTimeoutSeconds bounds any stall of 60 seconds,
-#   not the whole body, so a slow but steady download finishes. A timeout is a failed download.
+# - In PowerShell 7, -TimeoutSec bounds the connection and -OperationTimeoutSeconds bounds
+#   each stall. A slow but steady download can finish. A timeout is a failed download.
 # - The config is applied with the agent's own control tool, run by PowerShellPath, whose -s starts
 #   the service, its stdout and stderr sent to NUL, and waited for at most CtlLimitSeconds: past
 #   that the tool and all it started are ended and the step fails, with no record, so the next
@@ -1117,8 +1116,7 @@ function Install-AgentspaceCloudWatchAgent([string]$Version, [string]$Sha256, [s
     } else {
         if ($null -eq $found.Version) { $how = 'installed' } else { $how = 'replaced ' + $found.Version }
         $msiPath = Join-Path ([IO.Path]::GetTempPath()) $msiName
-        $download = @{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600 }
-        if ($PSVersionTable.PSVersion.Major -ge 7) { $download['OperationTimeoutSeconds'] = 60 }
+        $download = @{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600; OperationTimeoutSeconds = 60 }
         try {
             try {
                 Invoke-WebRequest @download
@@ -1169,7 +1167,7 @@ function Install-AgentspaceCloudWatchAgent([string]$Version, [string]$Sha256, [s
 # memory in the console; the next sync tries again.
 function Invoke-AgentspaceCloudWatchStep {
     try {
-        $cloudWatchLine = Install-AgentspaceCloudWatchAgent $CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot 'cloudwatch-agent.json') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds
+        $cloudWatchLine = Install-AgentspaceCloudWatchAgent $CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot 'cloudwatch-agent.json') $cloudWatchRecord $cloudWatchMsiexec $pwsh7Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds
         Write-AgentspaceOut $cloudWatchLine
     } catch {
         Write-AgentspaceWarning ('install.ps1: warning: the CloudWatch agent was not set up: ' + $_.Exception.Message + '; memory is not reported, the host is usable, and the next sync tries again')

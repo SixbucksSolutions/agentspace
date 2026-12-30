@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04, E1.19-T02-S01, E1.20-T00a-S03, E1.20-T00c-S01, E1.20-T01-S01, E1.20-T01-S04, E1.20-T01-S05 and E1.20-T01-S11
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04, E1.19-T02-S01, E1.20-T00a-S03, E1.20-T00c-S01, E1.20-T01-S01, E1.20-T01-S04, E1.20-T01-S05, E1.20-T01-S11 and E1.21-T01-S03
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -672,6 +672,14 @@ one edit to one file under `crates/`, in `patches`.
   `gp1` and `gp10` by the same edit; `gp27` as a `windows/amd64` that refuses the GPU types; `gp28` as a Linux platform
   that also takes them; `gp29` as a `windows/amd64` refusal that leaves them out of its list; and `gp30` as a
   `windows/amd64` that also takes any `g6.` or `g6e.` type.
+
+## The v1.21 GPU output plant
+
+**`gpu-encoding.patch`** (E1.21-T01-S03, #0700, D255 H6) removes `-Encoding UTF8` from the GPU wrapper.
+On a Windows host with the ANSI code page 1252, `gpu_checks_and_installs_match_in_both_shells` in
+`agentspace-windows`' `run_command` test MUST fail under Windows PowerShell 5.1. The child's last
+character, encoded as two UTF-8 bytes without a BOM, produces two question marks instead of one.
+A machine whose system code page is UTF-8 cannot show this difference.
 
 ## The v1.15 GPU setup plants
 

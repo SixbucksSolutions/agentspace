@@ -491,13 +491,15 @@ $null = $child.Handle
 }
 "#;
 
-/// The end of `$child`, waited for, and its exit code and last line.
+/// The end of `$child`, waited for, and its exit code and last line. Its PowerShell 7 writes UTF-8.
+/// Left to its default, Windows PowerShell reads a file without a BOM in the host's code page
+/// and can turn one non-ASCII character into two question marks (D255 H6).
 const GPU_END: &str = r"if ($null -ne $child) {
 $child.WaitForExit()
 $resultCode = [string]$child.ExitCode
 foreach ($path in $outPath, $errPath) {
 if ($line -eq '') {
-foreach ($text in @(Get-Content -LiteralPath $path -Tail 100 -ErrorAction SilentlyContinue)) {
+foreach ($text in @(Get-Content -LiteralPath $path -Encoding UTF8 -Tail 100 -ErrorAction SilentlyContinue)) {
 $piece = (([string]$text -replace '\x1b\[[0-9;]*[A-Za-z]', '') -replace '[\x00-\x1f\x7f-\x9f]', ' ' -replace '[^\x20-\x7e]', '?').Trim()
 if ($piece -ne '') { $line = $piece }
 }

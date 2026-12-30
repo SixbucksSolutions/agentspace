@@ -33,7 +33,7 @@
 #   operator.md, "Which CloudWatch agent a host gets"), also no seam reaches: the three constants against
 #   operator.md's table row, the config file against operator.md's block, the one call and its catch from the
 #   parse tree, and Install-AgentspaceCloudWatchAgent with its helpers, taken from the parse tree alone and run in a
-#   fresh Windows PowerShell 5.1 against a stand-in release reached by a file: URL, a stand-in msiexec, a
+#   fresh PowerShell 7 against a stand-in release on loopback, a stand-in msiexec, a
 #   stand-in for the PowerShell that runs the agent's ctl (each a .cmd recording its call in one file) and
 #   stand-ins for Get-Service and Set-Service, and never the script. The function takes every program and path as
 #   a parameter, so nothing real is reached: no msiexec, no ctl, no service. Every run case passes the service
@@ -43,13 +43,13 @@
 #   exception to conformance.md's rule that a test runs a script only as a subprocess. A case whose name
 #   carries [W-NAME] is meant to fail on that plant, and [control] on none
 #   (target\runs\windows\plants\table.md). The bounds of D121's amended ruling: the download's exact call, splatted, with
-#   -TimeoutSec 600, and -OperationTimeoutSeconds 60 added only under $PSVersionTable.PSVersion.Major -ge 7, each part
-#   asserted exactly from the parse tree ([W-NOTIMEOUT], [W-NOSTALL], [W-STALLALWAYS]), the ctl waited for at most 120
+#   -TimeoutSec 600 and -OperationTimeoutSeconds 60, both asserted from the parse tree. A server that stops
+#   halfway through the body shows the stall limit with a shorter wait. The ctl is waited for at most 120
 #   seconds and stopped with its children past it (the limit passed as a parameter, so a case runs in seconds), and msiexec's wait with no limit, each shown on a plant. What
 #   ends the ctl, the job object of Invoke-AgentspaceProgramLimited (#0612, #0634), from install.ps1's parse tree and the
 #   C#'s: started suspended, in the job before it runs, ended by the job past the limit, with no kill-on-close, and
 #   nothing in install.ps1 that ends a process by its number ([W-LIMIT-...]). That function alone is also run, under
-#   Windows PowerShell 5.1 and PowerShell 7, against a small program made here by 5.1's Add-Type in the throwaway home:
+#   PowerShell 7 against a console executable made in the throwaway home by Windows PowerShell 5.1's Add-Type.
 #   ended with its child and grandchild, also when the child has ended before; a program whose starter's number the
 #   ended one got left alone; a child left running by one that ends in time; and its streams ([W-LIMIT-RUN...]).
 #   A test here ends a program only by a handle it holds (Get-WtHeldProgram). The review's
@@ -59,8 +59,6 @@
 #   object the Get-Service stand-in returns, whose WaitForStatus each case controls and records in bin\waits.txt, the
 #   limit passed as a parameter so a case runs in seconds and the constant 30 asserted from the parse tree ([W-NOWAIT],
 #   [W-WAITFOREVER], [W-WAITCATCH], [W-WAITSECS]); and a plant for each rule a [control] case alone had covered.
-#   These cases run under Windows PowerShell 5.1, not 7, since 7's Invoke-WebRequest refuses a file: URI: the 7-only
-#   -OperationTimeoutSeconds branch is shown by its text alone, and the first Windows host runs it (D120, D121).
 # The script's folder is -ScriptDir (default: box/windows beside this folder).
 param([string]$ScriptDir = '', [string]$Only = '')
 
@@ -907,7 +905,7 @@ function Get-WtPs7Path {
 $cwNames = @('CloudWatchAgentVersion', 'CloudWatchAgentMsiSha256', 'CloudWatchAgentBase')
 $cwFunction = 'Install-AgentspaceCloudWatchAgent'
 $cwHelpers = @('Install-AgentspaceCloudWatchAgent', 'Get-AgentspaceCloudWatchState', 'Invoke-AgentspaceMsiexec', 'Invoke-AgentspaceProgram', 'Invoke-AgentspaceProgramLimited', 'ConvertTo-AgentspaceArgument', 'Test-AgentspaceSameBytes', 'Copy-AgentspaceFile', 'Write-AgentspaceOut', 'Write-AgentspaceError', 'Write-AgentspaceWarning')
-$cwCallArgs = '$CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot ''cloudwatch-agent.json'') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds'
+$cwCallArgs = '$CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot ''cloudwatch-agent.json'') $cloudWatchRecord $cloudWatchMsiexec $pwsh7Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds'
 $cwWarningBody = '{ Write-AgentspaceWarning (''install.ps1: warning: the CloudWatch agent was not set up: '' + $_.Exception.Message + ''; memory is not reported, the host is usable, and the next sync tries again'') }'
 $cwRuns = @{}
 # The service name every run case passes in place of install.ps1's $cloudWatchService (AmazonCloudWatchAgent): a
@@ -980,8 +978,8 @@ function Get-WtCwWaitCalls {
 # - A program that has run is never started again. In Start nothing follows the resume but the return, and the try whose catch
 #   warns and goes on to the plain start holds the type and Start alone, with Wait right after it.
 # - Each wait of the plain start has a limit.
-# It cannot see a name put together at run time, what another program that install.ps1 starts ends, that Windows does what the
-# calls ask, or C# too new for Windows PowerShell 5.1. The [W-LIMIT-RUN...] cases run the function, under 5.1 too, for that.
+# It cannot see a name put together at run time or what another program that install.ps1 starts ends.
+# The [W-LIMIT-RUN...] cases run the function to see what Windows does with those calls.
 $limitFunction = 'Invoke-AgentspaceProgramLimited'
 $limitCalls = [ordered]@{
   Start = @(
@@ -1090,84 +1088,26 @@ function Get-WtLimitProblems {
   return $problems
 }
 
-# The MSI download of step 10 as D121's amended ruling has it, found from the parse tree of install.ps1's text and never by
-# matching text, in three parts, each returning one line per problem (none means the part is exactly as ruled):
-# - base: $download assigned once in Install-AgentspaceCloudWatchAgent, to a hashtable of exactly $cwDownloadBase, and
-#   the function's one Invoke-WebRequest, after it, exactly Invoke-WebRequest @download. Under Windows PowerShell 5.1
-#   this is the whole download.
-# - key: one more write to $download and no other, exactly $download['OperationTimeoutSeconds'] = 60, after the
-#   hashtable's assignment and before the call, with no member of $download assigned and no method of it called. Under
-#   PowerShell 7 the download carries it.
-# - guard: every write of a key to $download is the one statement of an if with one clause and no else, whose condition is
-#   exactly $PSVersionTable.PSVersion.Major -ge 7, beside the hashtable's assignment, under no other condition, so a 5.1
-#   run never binds a parameter it does not have.
-$cwDownloadBase = 'UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600'
-$cwDownloadKey = '$download[''OperationTimeoutSeconds''] = 60'
-$cwDownloadGuard = '$PSVersionTable.PSVersion.Major -ge 7'
+# The only two uses of $download are its assignment and the splat. A later change to either
+# timeout, by index, member or method, would be a third use.
+$cwDownload = '$download = @{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600; OperationTimeoutSeconds = 60 }'
 function Get-WtCwDownloadProblems {
-  param([Parameter(Mandatory)][string]$Text, [Parameter(Mandatory)][ValidateSet('base', 'key', 'guard')][string]$Part)
+  param([Parameter(Mandatory)][string]$Text)
   $tokens = $null; $errors = $null
   $parsed = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errors)
-  if (@($errors).Count -gt 0) { return @('The script does not parse') }
+  if (@($errors).Count -gt 0) { return 'The script does not parse' }
   $defs = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ieq $cwFunction }, $true))
-  if ($defs.Count -ne 1) { return @('The script MUST define ' + $cwFunction + ' once, and defines it ' + $defs.Count + ' times') }
-  $def = $defs[0]
-  $problems = @()
-  $isDownload = { param($e) $e -is [System.Management.Automation.Language.VariableExpressionAst] -and $e.VariablePath.UserPath -ieq 'download' }
-
-  # Every assignment in the function to $download: plain, by an index, or to a member, through any cast.
-  $plain = @(); $indexed = @(); $member = @()
-  foreach ($a in @($def.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true))) {
-    $left = $a.Left
-    while ($left -is [System.Management.Automation.Language.AttributedExpressionAst]) { $left = $left.Child }
-    if (& $isDownload $left) { $plain += $a }
-    elseif ($left -is [System.Management.Automation.Language.IndexExpressionAst] -and (& $isDownload $left.Target)) { $indexed += $a }
-    elseif ($left -is [System.Management.Automation.Language.MemberExpressionAst] -and (& $isDownload $left.Expression)) { $member += $a }
+  if ($defs.Count -ne 1) { return 'The script MUST define the CloudWatch step once' }
+  $uses = @($defs[0].FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -ieq 'download' }, $true))
+  if ($uses.Count -ne 2) { return 'The step MUST set $download once and splat it once' }
+  $assignment = $uses[0].Parent
+  if ($assignment -isnot [System.Management.Automation.Language.AssignmentStatementAst] -or (Format-WtPinText $assignment) -cne $cwDownload) {
+    return 'The download MUST carry both limits in its one assignment'
   }
-  $methods = @($def.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and (& $isDownload $n.Expression) }, $true))
-  $calls = @($def.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Invoke-WebRequest' }, $true))
-  $base = $null
-  if ($plain.Count -eq 1) { $base = $plain[0] }
-
-  if ($Part -ceq 'base') {
-    if ($plain.Count -ne 1) { $problems += ('$download MUST be assigned once, and is assigned ' + $plain.Count + ' times') }
-    elseif (-not ($base.Right -is [System.Management.Automation.Language.CommandExpressionAst] -and $base.Right.Expression -is [System.Management.Automation.Language.HashtableAst])) {
-      $problems += ('$download MUST be assigned a hashtable, and is assigned ' + (Format-WtPinText $base.Right))
-    } else {
-      $pairs = @($base.Right.Expression.KeyValuePairs | ForEach-Object { (Format-WtPinText $_.Item1) + ' = ' + (Format-WtPinText $_.Item2) }) -join '; '
-      if ($pairs -cne $cwDownloadBase) { $problems += ('The download''s hashtable MUST be exactly @{ ' + $cwDownloadBase + ' }, and is @{ ' + $pairs + ' }') }
-    }
-    if ($calls.Count -ne 1) { $problems += ('The step MUST call Invoke-WebRequest once, and calls it ' + $calls.Count + ' times') }
-    else {
-      if ((Format-WtPinText $calls[0]) -cne 'Invoke-WebRequest @download') { $problems += ('The download''s call MUST be exactly Invoke-WebRequest @download, and is ' + (Format-WtPinText $calls[0])) }
-      if ($null -ne $base -and $base.Extent.EndOffset -gt $calls[0].Extent.StartOffset) { $problems += '$download MUST be assigned before the call' }
-    }
-    return $problems
+  $calls = @($defs[0].FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Invoke-WebRequest' }, $true))
+  if ($calls.Count -ne 1 -or (Format-WtPinText $calls[0]) -cne 'Invoke-WebRequest @download' -or $assignment.Extent.EndOffset -gt $calls[0].Extent.StartOffset) {
+    return 'The step MUST call Invoke-WebRequest @download once after the assignment'
   }
-
-  if ($Part -ceq 'key') {
-    if ($member.Count -gt 0) { $problems += ('No member of $download MAY be assigned, and ' + $member.Count + ' are') }
-    if ($methods.Count -gt 0) { $problems += ('No method of $download MAY be called, and ' + $methods.Count + ' are') }
-    if ($indexed.Count -ne 1) { $problems += ('A key MUST be written to $download once, by ' + $cwDownloadKey + ', and keys are written ' + $indexed.Count + ' times'); return $problems }
-    $k = $indexed[0]
-    if ((Format-WtPinText $k) -cne $cwDownloadKey) { $problems += ('The key''s write MUST be exactly ' + $cwDownloadKey + ', and is ' + (Format-WtPinText $k)) }
-    if ($null -eq $base -or $k.Extent.StartOffset -lt $base.Extent.EndOffset) { $problems += 'The key MUST be written after the hashtable''s one assignment' }
-    if ($calls.Count -ne 1 -or $k.Extent.EndOffset -gt $calls[0].Extent.StartOffset) { $problems += 'The key MUST be written before the one call' }
-    return $problems
-  }
-
-  # guard
-  foreach ($k in @($indexed + $member)) {
-    $what = Format-WtPinText $k
-    $block = $k.Parent
-    $if = $null
-    if ($block -is [System.Management.Automation.Language.StatementBlockAst]) { $if = $block.Parent }
-    if (-not ($if -is [System.Management.Automation.Language.IfStatementAst]) -or @($block.Statements).Count -ne 1) { $problems += ($what + ' MUST be the one statement of an if'); continue }
-    if (@($if.Clauses).Count -ne 1 -or $null -ne $if.ElseClause -or -not [object]::ReferenceEquals($if.Clauses[0].Item2, $block)) { $problems += ($what + ' MUST be under an if with one clause and no else') ; continue }
-    if ((Format-WtPinText $if.Clauses[0].Item1) -cne $cwDownloadGuard) { $problems += ($what + '''s condition MUST be exactly ' + $cwDownloadGuard + ', and is ' + (Format-WtPinText $if.Clauses[0].Item1)) }
-    if ($null -eq $base -or -not [object]::ReferenceEquals($if.Parent, $base.Parent)) { $problems += ($what + '''s if MUST sit beside the hashtable''s assignment, under no other condition') }
-  }
-  return $problems
 }
 
 # One argument as a Windows command line holds it: quoted when it has white space.
@@ -1198,7 +1138,7 @@ function Get-WtCwDriver {
     ('$CloudWatchAgentBase = ' + (Format-WtCwLiteral $Case.Base)),
     ('$cloudWatchRecord = ' + (Format-WtCwLiteral $Case.Record)),
     ('$cloudWatchMsiexec = ' + (Format-WtCwLiteral $Case.Msiexec)),
-    ('$powershell51Path = ' + (Format-WtCwLiteral $Case.CtlRunner)),
+    ('$pwsh7Path = ' + (Format-WtCwLiteral $Case.CtlRunner)),
     ('$cloudWatchCtl = ' + (Format-WtCwLiteral $Case.Ctl)),
     ('$cloudWatchVersionFile = ' + (Format-WtCwLiteral $Case.VersionFile)),
     ('$cloudWatchService = ' + (Format-WtCwLiteral $Case.Service)),
@@ -1291,8 +1231,8 @@ function Get-WtCwDriverService {
   return $null
 }
 
-# One run of the step, in Windows PowerShell 5.1 where install.ps1's step 10 is also parsed, in a case's folder,
-# against a stand-in release reached by a file: URL, a stand-in msiexec and a stand-in for the PowerShell that
+# One run of the step in PowerShell 7 against a stand-in release on loopback (Stall holds the
+# second half of the MSI), a stand-in msiexec and a stand-in for the PowerShell that
 # runs the ctl (each a .cmd that records its arguments in bin\calls.txt), and stand-ins for Get-Service and
 # Set-Service. Nothing here starts msiexec, the real ctl or touches a service. $State says what the case finds:
 #   Installed ($null or a version), Service ($null or @{ Status; Start }), Record ('none', 'same', 'different'),
@@ -1305,7 +1245,7 @@ function Get-WtCwDriverService {
 # A run is made once however many cases read it.
 function Get-WtCwRun {
   param([hashtable]$State = @{})
-  $o = @{ Installed = $null; Service = $null; Record = 'none'; Asset = 'stand-in'; Hash = 'asset'; MsiExit = 0; CtlExit = 0; MsiInstalls = $null; MsiStart = 'Automatic'; CtlStarts = $true; SetServiceFails = $false; NoConfig = $false; CtlHangs = $false; CtlLimit = $null; ServiceWait = $null; CtlLeavesStarting = $false; ServiceGetsThere = $false }
+  $o = @{ Installed = $null; Service = $null; Record = 'none'; Asset = 'stand-in'; Stall = $false; Hash = 'asset'; MsiExit = 0; CtlExit = 0; MsiInstalls = $null; MsiStart = 'Automatic'; CtlStarts = $true; SetServiceFails = $false; NoConfig = $false; CtlHangs = $false; CtlLimit = $null; ServiceWait = $null; CtlLeavesStarting = $false; ServiceGetsThere = $false }
   foreach ($k in $State.Keys) { $o[$k] = $State[$k] }
   $key = (($o.Keys | Sort-Object | ForEach-Object { '{0}={1}' -f $_, ($o[$_] | ConvertTo-Json -Compress -Depth 3) }) -join ';')
   if ($cwRuns.ContainsKey($key)) { return $cwRuns[$key] }
@@ -1317,12 +1257,14 @@ function Get-WtCwRun {
   if ($null -eq $o.CtlLimit) { $o.CtlLimit = Get-WtCwCtlLimit -Ast $ast }
   if ($null -eq $o.ServiceWait) { $o.ServiceWait = Get-WtCwServiceWait -Ast $ast }
   $dir = New-WtCase -TestHome $testHome
+  $server = Get-WtPs7Server
+  $leaf = 'cw-' + (Split-Path -Leaf $dir)
   $c = [pscustomobject]@{
     Dir = $dir
     Bin = New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'bin')
     Pf = New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'pf')
     Tmp = New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'tmp')
-    Release = New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'release')
+    Release = New-WtFolder -TestHome $testHome -Path (Join-Path $script:ps7ServerRoot $leaf)
     Config = Join-Path $dir 'cloudwatch-agent.json'
     Record = Join-Path (New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'programdata')) 'cloudwatch-agent.json'
     Driver = Join-Path $dir 'driver.ps1'
@@ -1358,7 +1300,7 @@ function Get-WtCwRun {
     $other = New-WtFolder -TestHome $testHome -Path (Join-Path $c.Release 'windows\amd64\0.0.1')
     Write-WtText -TestHome $testHome -Path (Join-Path $other $c.MsiName) -Text 'another version'
   }
-  $c.Base = ([Uri]::new($c.Release)).AbsoluteUri.TrimEnd('/')
+  $c.Base = $server.Base + '/' + $leaf
   $c.Url = $c.Base + '/windows/amd64/' + $version + '/' + $c.MsiName
 
   # The staged config, as sync stages it beside install.ps1, and the record.
@@ -1425,11 +1367,22 @@ function Get-WtCwRun {
   if ($o.CtlLeavesStarting) { Write-WtText -TestHome $testHome -Path (Join-Path $c.Bin 'ctl-leaves-starting.txt') -Text 'x' }
   if ($o.ServiceGetsThere) { Write-WtText -TestHome $testHome -Path (Join-Path $c.Bin 'service-gets-there.txt') -Text 'x' }
 
-  Write-WtText -TestHome $testHome -Path $c.Driver -Text (Get-WtCwDriver -Ast $ast -Case $c)
+  $driver = Get-WtCwDriver -Ast $ast -Case $c
+  if ($o.Stall) {
+    Assert-WtEqual ([regex]::Matches($driver, 'OperationTimeoutSeconds = 60').Count) 1 'The stall limit to shorten'
+    $driver = $driver.Replace('OperationTimeoutSeconds = 60', 'OperationTimeoutSeconds = 2')
+  }
+  Write-WtText -TestHome $testHome -Path $c.Driver -Text $driver
   $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{ TMP = $c.Tmp; TEMP = $c.Tmp }
   $argList = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $c.Driver)
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  $c.Result = Start-ConformanceProcess -FilePath $winPowerShell -Arguments $argList -ChildEnvironment $childEnv -TimeoutSeconds 120 -WorkingDirectory $testHome.UserProfile
+  if ($o.Stall) { $server.Hold() }
+  try {
+    $c.Result = Start-ConformanceProcess -FilePath $script:WtPwsh -Arguments $argList -ChildEnvironment $childEnv -TimeoutSeconds 120 -WorkingDirectory $testHome.UserProfile
+    if ($o.Stall) { Assert-Wt $server.Holding 'The server MUST have held the second half of the MSI' }
+  } finally {
+    if ($o.Stall) { $server.Release(); $server.Mode = 'whole' }
+  }
   $c.Seconds = $clock.Elapsed.TotalSeconds
   $cwRuns[$key] = $c
   return $c
@@ -1585,11 +1538,11 @@ function Start-WtLimitProcess {
 }
 
 # Runs PowerShell code that calls Invoke-AgentspaceProgramLimited, taken with its helpers from install.ps1's parse tree
-# alone, in a fresh process of the PowerShell given. $Call reads the program's path as $exe and writes what it has to say
+# alone, in a fresh PowerShell 7 process. $Call reads the program's path as $exe and writes what it has to say
 # with Say. $Fault puts one text in place of another in the function first. It does not wait for the run:
 # Complete-WtLimitRun does. The warnings go to stderr and to the file Warnings names, as install.ps1's do.
 function Start-WtLimitRun {
-  param([Parameter(Mandatory)][string]$Shell, [Parameter(Mandatory)][string]$Call, [string[]]$Fault = @())
+  param([Parameter(Mandatory)][string]$Call, [string[]]$Fault = @())
   $exe = Get-WtLimitProgram
   $ast = Get-WtScriptAst -Name 'install.ps1'
   $defs = @(@('ConvertTo-AgentspaceArgument', 'Write-AgentspaceError', 'Write-AgentspaceWarning', $limitFunction) | ForEach-Object { Get-WtFunctionText -Ast $ast -Name 'install.ps1' -Function $_ })
@@ -1603,7 +1556,7 @@ function Start-WtLimitRun {
     "function Say(`$Value) { if (`$null -eq `$Value) { [Console]::Out.WriteLine('null') } else { [Console]::Out.WriteLine([string]`$Value + ' ' + `$Value.GetType().Name) } }`n" +
     '$installWarnings = ' + (Format-WtCwLiteral (Join-Path $dir 'install-warnings')) + "`n" + '$exe = ' + (Format-WtCwLiteral $exe) + "`n" + $Call + "`nexit 0`n"
   Write-WtText -TestHome $testHome -Path $driver -Text $text
-  $run = Start-WtLimitProcess -FilePath $Shell -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $driver)
+  $run = Start-WtLimitProcess -FilePath $script:WtPwsh -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $driver)
   $run.Warnings = Join-Path $dir 'install-warnings'
   return $run
 }
@@ -3070,7 +3023,7 @@ function Start-ScheduledTask {
 
   # --- The CloudWatch agent's pinned install, step 10 (E1.0-T00-S03, #0287; D120, D121) ------------------------------------
   # From the parse tree: the three constants, the one call and its try, and the paths and programs by their full
-  # names. Then the functions, taken from the parse tree alone and run in Windows PowerShell 5.1 against stand-ins
+  # names. Then the functions, taken from the parse tree alone and run in PowerShell 7 against stand-ins
   # (Get-WtCwRun above), never the script and never the real msiexec, ctl or service. Option A of the pins (D121): no
   # seam; the third exception to conformance.md's rule that a test runs a script only as a subprocess.
   Test-WtCase 'CloudWatch (pin) [W-PIN]: install.ps1''s version, MSI SHA-256 and base equal operator.md''s table row for the Windows MSI, each shaped as pinned' {
@@ -3103,7 +3056,7 @@ function Start-ScheduledTask {
       cloudWatchVersionFile = 'C:\Program Files\Amazon\AmazonCloudWatchAgent\CWAGENT_VERSION'
       cloudWatchService = 'AmazonCloudWatchAgent'
       cloudWatchRecord = 'C:\ProgramData\agentspace\cloudwatch-agent.json'
-      powershell51Path = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+      pwsh7Path = 'C:\Program Files\PowerShell\7\pwsh.exe'
     }
     foreach ($k in $want.Keys) { Assert-WtEqual (Get-WtPinConstant -Ast $ast -Name 'install.ps1' -Variable $k) $want[$k] ('install.ps1''s ${0}' -f $k) }
   }
@@ -3135,49 +3088,37 @@ function Start-ScheduledTask {
     Assert-Wt ($step -lt $ca) ('Step 10 MUST come before step 2, the first of -Only host: statements {0} and {1}' -f $step, $ca)
     Assert-Wt ($patch.Count -eq 1 -and $ssh -ge 0 -and $ca -lt $patch[0] -and $patch[0] -lt $ssh) ('The patch run and the SSH step MUST come in that order: statements {0} and {1}' -f ($patch -join ','), $ssh)
   }
-  # D121's amended download, from the parse tree (Get-WtCwDownloadProblems): the base call 5.1 makes, the key PowerShell 7
-  # adds, and the condition that keeps it from 5.1.
-  Test-WtCase 'CloudWatch (call) [W-NOTIMEOUT]: the MSI is downloaded by one call, exactly Invoke-WebRequest @download, splatting a hashtable assigned once before it of exactly -UseBasicParsing, -Uri $msiUrl, -OutFile $msiPath and -TimeoutSec 600' {
-    Assert-WtEqual ((Get-WtCwDownloadProblems -Text (Read-WtScriptText 'install.ps1') -Part base) -join ' | ') '' 'The problems of the download''s base call'
+  Test-WtCase 'CloudWatch (call) [W-NOTIMEOUT, W-NOSTALL] The MSI download bounds the connection at 600 seconds and each stall at 60' {
+    Assert-WtEqual ((Get-WtCwDownloadProblems -Text (Read-WtScriptText 'install.ps1')) -join ' | ') '' 'The problems of the download'
   }
-  Test-WtCase 'CloudWatch (call) [W-NOSTALL]: under PowerShell 7 the download carries -OperationTimeoutSeconds 60: one write to the hashtable, exactly $download[''OperationTimeoutSeconds''] = 60, between its assignment and the call' {
-    Assert-WtEqual ((Get-WtCwDownloadProblems -Text (Read-WtScriptText 'install.ps1') -Part key) -join ' | ') '' 'The problems of the PowerShell 7 key'
-  }
-  Test-WtCase 'CloudWatch (call) [W-STALLALWAYS]: the key is written only as the one statement of an if, beside the hashtable, with no else, whose condition is exactly $PSVersionTable.PSVersion.Major -ge 7, so a 5.1 run never binds it' {
-    Assert-WtEqual ((Get-WtCwDownloadProblems -Text (Read-WtScriptText 'install.ps1') -Part guard) -join ' | ') '' 'The problems of the key''s condition'
-  }
-  # The plants of W-NOTIMEOUT, W-NOSTALL and W-STALLALWAYS, and their near misses, made in the test on copies of
-  # install.ps1's text, each refused by its part of the check.
-  Test-WtCase 'CloudWatch (call) [control]: the download check refuses planted texts in each part (base without -TimeoutSec, another limit, unsplatted, a second call; key missing, 30, misspelt, as a member, by .Add, twice; guard dropped, -ge 6, -gt 7, with -or, an else, nested) and accepts the real text in all three' {
-    $real = (Read-WtScriptText 'install.ps1').Replace("`r`n", "`n")
-    foreach ($part in @('base', 'key', 'guard')) { Assert-WtEqual (@(Get-WtCwDownloadProblems -Text $real -Part $part).Count) 0 ('The ' + $part + ' problems of the real script, the plants'' base') }
-    $hash = '        $download = @{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600 }' + "`n"
-    $ifLine = '        if ($PSVersionTable.PSVersion.Major -ge 7) { $download[''OperationTimeoutSeconds''] = 60 }' + "`n"
-    $call = '                Invoke-WebRequest @download' + "`n"
-    foreach ($line in @($hash, $ifLine, $call)) { Assert-WtEqual ([regex]::Matches($real, [regex]::Escape($line)).Count) 1 ('The line in install.ps1: ' + $line.Trim()) }
+  Test-WtCase 'CloudWatch (call) [control] The download check refuses missing or changed limits, an override, an unsplatted call and a second call' {
+    $real = Read-WtScriptText 'install.ps1'
+    Assert-WtEqual (@(Get-WtCwDownloadProblems -Text $real).Count) 0 'The problems of the real script'
+    $call = 'Invoke-WebRequest @download'
     $plants = [ordered]@{
-      'base: no -TimeoutSec' = @('base', $real.Replace($hash, $hash.Replace('; TimeoutSec = 600', '')))
-      'base: -TimeoutSec 6000' = @('base', $real.Replace($hash, $hash.Replace('TimeoutSec = 600', 'TimeoutSec = 6000')))
-      'base: the key in the hashtable' = @('base', $real.Replace($hash, $hash.Replace('TimeoutSec = 600 }', 'TimeoutSec = 600; OperationTimeoutSeconds = 60 }')))
-      'base: the call unsplatted' = @('base', $real.Replace($call, '                Invoke-WebRequest -UseBasicParsing -Uri $msiUrl -OutFile $msiPath -TimeoutSec 600' + "`n"))
-      'base: a second call' = @('base', $real.Replace($call, $call + '                Invoke-WebRequest @download' + "`n"))
-      'key: missing (W-NOSTALL)' = @('key', $real.Replace($ifLine, ''))
-      'key: 30' = @('key', $real.Replace($ifLine, $ifLine.Replace('= 60', '= 30')))
-      'key: misspelt' = @('key', $real.Replace($ifLine, $ifLine.Replace('OperationTimeoutSeconds', 'OperationTimeoutSecond')))
-      'key: as a member' = @('key', $real.Replace($ifLine, $ifLine.Replace('$download[''OperationTimeoutSeconds''] = 60', '$download.OperationTimeoutSeconds = 60')))
-      'key: by .Add' = @('key', $real.Replace($ifLine, $ifLine.Replace('$download[''OperationTimeoutSeconds''] = 60', '$download.Add(''OperationTimeoutSeconds'', 60)')))
-      'key: twice' = @('key', $real.Replace($ifLine, $ifLine + $ifLine))
-      'guard: dropped (W-STALLALWAYS)' = @('guard', $real.Replace($ifLine, '        $download[''OperationTimeoutSeconds''] = 60' + "`n"))
-      'guard: -ge 6' = @('guard', $real.Replace($ifLine, $ifLine.Replace('-ge 7', '-ge 6')))
-      'guard: -gt 7' = @('guard', $real.Replace($ifLine, $ifLine.Replace('-ge 7', '-gt 7')))
-      'guard: with -or' = @('guard', $real.Replace($ifLine, $ifLine.Replace('-ge 7)', '-ge 7 -or $true)')))
-      'guard: an else' = @('guard', $real.Replace($ifLine, $ifLine.Replace('= 60 }', '= 60 } else { $download[''OperationTimeoutSeconds''] = 60 }')))
-      'guard: nested' = @('guard', $real.Replace($ifLine, '        if ($true) { ' + $ifLine.Trim() + ' }' + "`n"))
+      'No connection limit' = $real.Replace($cwDownload, $cwDownload.Replace('; TimeoutSec = 600', ''))
+      'Longer connection limit' = $real.Replace($cwDownload, $cwDownload.Replace('600', '6000'))
+      'No stall limit' = $real.Replace($cwDownload, $cwDownload.Replace('; OperationTimeoutSeconds = 60', ''))
+      'Shorter stall limit' = $real.Replace($cwDownload, $cwDownload.Replace('Seconds = 60', 'Seconds = 30'))
+      'Override' = $real.Replace($call, '$download.OperationTimeoutSeconds = 0; ' + $call)
+      'Unsplatted' = $real.Replace($call, 'Invoke-WebRequest -Uri $msiUrl -OutFile $msiPath')
+      'Second call' = $real.Replace($call, $call + '; ' + $call)
     }
     foreach ($k in $plants.Keys) {
-      Assert-Wt ($plants[$k][1] -cne $real) ("The plant '{0}' MUST change the text" -f $k)
-      Assert-Wt (@(Get-WtCwDownloadProblems -Text $plants[$k][1] -Part $plants[$k][0]).Count -ge 1) ("The {0} check MUST refuse the plant '{1}'" -f $plants[$k][0], $k)
+      Assert-Wt ($plants[$k] -cne $real) ("The plant '{0}' MUST change the text" -f $k)
+      Assert-Wt (@(Get-WtCwDownloadProblems -Text $plants[$k]).Count -ge 1) ("The check MUST refuse the plant '{0}'" -f $k)
     }
+  }
+  Test-WtCase 'CloudWatch (run) [W-NOSTALL] A stalled download warns once, removes the partial MSI and installs nothing' {
+    $c = Get-WtCwRun -State @{ Stall = $true }
+    Assert-WtCwEnded -Run $c
+    Assert-WtCwNoInstalledLine -Run $c
+    $lines = @(Get-WtLines -Text $c.Result.Stderr)
+    Assert-WtEqual $lines.Count 1 'The number of warnings'
+    Assert-Wt ($lines[0].Contains($c.Url + ' could not be downloaded (')) 'The warning MUST name the failed download'
+    Assert-WtEqual @(Get-WtCwCalls -Run $c).Count 0 'The calls of msiexec, the ctl and Set-Service'
+    Assert-Wt (-not (Test-Path -LiteralPath (Join-Path $c.Tmp $c.MsiName))) 'The partial MSI MUST be removed'
+    Assert-Wt (-not (Test-Path -LiteralPath $c.Record)) 'The step MUST write no record'
   }
   Test-WtCase 'CloudWatch (call) [W-CTLSECS]: the ctl''s limit is one integer, 120, assigned once at the top level of install.ps1' {
     Assert-WtEqual (Get-WtCwCtlLimit -Ast (Get-WtScriptAst -Name 'install.ps1')) 120 'install.ps1''s $cloudWatchCtlLimitSeconds'
@@ -3280,12 +3221,18 @@ function Start-ScheduledTask {
     $ok = @($try.Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Write-AgentspaceOut' }, $true))
     Assert-WtEqual $ok.Count 1 'The step''s Installed: line is written with Write-AgentspaceOut, once'
   }
-  Test-WtCase 'CloudWatch (5.1) [W-51]: install.ps1 parses under Windows PowerShell 5.1 with the step in it, and the step''s function and catch use no PowerShell 7 operator' {
-    $ast = Get-WtScriptAst -Name 'install.ps1'
-    $r = Get-WtParseErrors -Shell $winPowerShell -Path (Join-Path $resolvedDir 'install.ps1')
-    Assert-Wt ($r.Stdout.Trim() -eq '') ("Windows PowerShell 5.1 parse errors: {0}" -f $r.Stdout.Trim())
-    $mine = (Get-WtFunctionText -Ast $ast -Name 'install.ps1' -Function $cwFunction) + "`n" + (Get-WtFunctionText -Ast $ast -Name 'install.ps1' -Function 'Get-AgentspaceCloudWatchState') + "`n" + (Get-WtCwTry -Ast $ast).Extent.Text
-    Assert-Wt ($mine -notmatch '\?\?|\?\.|\?\[|&&|\|\||-Parallel\b') 'The step MUST use no PowerShell 7 operator (??, ?., ?[], && or ||)'
+  Test-WtCase 'Bootstrap runs both vendor scripts in PowerShell 7 by full path' {
+    $ast = Get-WtScriptAst -Name 'bootstrap.ps1'
+    Assert-WtEqual (Get-WtPinConstant -Ast $ast -Name 'bootstrap.ps1' -Variable 'pwsh7Path') 'C:\Program Files\PowerShell\7\pwsh.exe' 'The installer shell'
+    $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Invoke-AgentspaceScriptInstaller' }, $true))
+    Assert-WtEqual $calls.Count 2 'The script installers'
+    Assert-WtEqual (Format-WtPinText $calls[0]) "Invoke-AgentspaceScriptInstaller 'https://astral.sh/uv/install.ps1' 'agentspace-uv-install.ps1'" 'The uv installer'
+    Assert-WtEqual (Format-WtPinText $calls[1]) "Invoke-AgentspaceScriptInstaller 'https://claude.ai/install.ps1' 'agentspace-claude-install.ps1'" 'The Claude Code installer'
+    $defs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ieq 'Invoke-AgentspaceScriptInstaller' }, $true))
+    Assert-WtEqual $defs.Count 1 'The script installer helper'
+    $runs = @($defs[0].FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Invoke-AgentspaceProgram' }, $true))
+    Assert-WtEqual $runs.Count 1 'The installer launches'
+    Assert-WtEqual (Format-WtPinText $runs[0]) 'Invoke-AgentspaceProgram $pwsh7Path @(''-NoProfile'', ''-NonInteractive'', ''-ExecutionPolicy'', ''Bypass'', ''-File'', $scriptPath)' 'The installer command'
   }
   Test-WtCase 'CloudWatch (config) [W-JSON]: box/windows/cloudwatch-agent.json holds exactly the bytes of operator.md''s block, LF, UTF-8, no BOM, and nothing else' {
     $want = Get-WtSpecBlock -After '`box/windows/cloudwatch-agent.json` holds exactly these bytes'
@@ -3535,8 +3482,7 @@ function Start-ScheduledTask {
     Assert-Wt (-not (Test-Path -LiteralPath $c.Record)) 'A step with no staged config MUST NOT write the record'
   }
 
-  # --- What Invoke-AgentspaceProgramLimited does, run alone (#0612, #0634): what the pin above cannot see. On a host it
-  # runs under PowerShell 7, and install.ps1 is read by both, so each case is shown under both. Each run is a new process, so the type is made in it for the first time ---
+  # Each case runs the function from install.ps1 in a fresh PowerShell 7 so the type is compiled anew.
   Test-WtCase 'CloudWatch (limit run) [control]: What these cases end is a program with the number and the start time given: another start time finds none, and the program runs on' {
     $dir = New-WtCase -TestHome $testHome
     $run = $null; $held = @()
@@ -3548,15 +3494,13 @@ function Start-ScheduledTask {
       Assert-Wt (-not $run.Process.HasExited) 'The program MUST run on'
     } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held $held }
   }
-  foreach ($shellLabel in @('Windows PowerShell 5.1', 'PowerShell 7')) {
-    $labelCopy = $shellLabel
-    $shell = if ($labelCopy -eq 'PowerShell 7') { $script:WtPwsh } else { $winPowerShell }
-
-    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TREE]: Under $labelCopy, a program past its limit is ended with its child and its grandchild, and `$null comes back" {
+  # Keep the planted faults local to the limit tests.
+  & {
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TREE]: Under PowerShell 7, a program past its limit is ended with its child and its grandchild, and `$null comes back" {
       $dir = New-WtCase -TestHome $testHome
       $held = [ordered]@{}; $run = $null
       try {
-        $run = Start-WtLimitRun -Shell $shell -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''hold'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'', ''grandchild'') 8)')
+        $run = Start-WtLimitRun -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''hold'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'', ''grandchild'') 8)')
         foreach ($name in @('first', 'child', 'grandchild')) { $held[$name] = Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name $name) }
         Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
         Assert-WtEqual (@($held.Keys | Where-Object { -not $held[$_].WaitForExit(2000) }) -join ', ') '' 'What still runs after the limit'
@@ -3566,11 +3510,11 @@ function Start-ScheduledTask {
       } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held @($held.Values) }
     }
 
-    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-GONE]: Under $labelCopy, a grandchild is ended at the limit though the child that started it has ended before" {
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-GONE]: Under PowerShell 7, a grandchild is ended at the limit though the child that started it has ended before" {
       $dir = New-WtCase -TestHome $testHome
       $held = @(); $run = $null
       try {
-        $run = Start-WtLimitRun -Shell $shell -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''gone'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'', ''grandchild'') 8)')
+        $run = Start-WtLimitRun -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''gone'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'', ''grandchild'') 8)')
         $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name 'first')
         $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name 'grandchild')
         $child = Wait-WtLimitRecord -Folder $dir -Name 'child'
@@ -3597,7 +3541,7 @@ function Start-ScheduledTask {
     # 2026-12-28; Windows 11 was not tried. It misses the grandchild of the case above, and it goes by numbers, which can be
     # given again before it uses them.) Strangers whose starters have ended are made first. Then the run makes threads until the next number is one of those starters', and calls the function
     # with a program that ends at once when it got another one after all.
-    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-REUSE]: Under $labelCopy, a program is left alone when the one that started it had the number that the ended one has now" {
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-REUSE]: Under PowerShell 7, a program is left alone when the one that started it had the number that the ended one has now" {
       $dir = New-WtCase -TestHome $testHome
       $held = @(); $run = $null
       try {
@@ -3612,7 +3556,7 @@ function Start-ScheduledTask {
         $numbers = Join-Path $dir 'numbers.list'
         Write-WtText -TestHome $testHome -Path $numbers -Text (($starters.Keys -join "`n") + "`n")
         $call = $limitNumbersCall.Replace('__PICKED__', (Format-WtCwLiteral (Join-Path $dir 'picked.txt'))).Replace('__DIR__', (Format-WtCwLiteral $dir)).Replace('__FILE__', (Format-WtCwLiteral $numbers))
-        $run = Start-WtLimitRun -Shell $shell -Call $call
+        $run = Start-WtLimitRun -Call $call
         Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
         $said = Read-WtLimitRun -Run $run
         Assert-Wt ($said.Out.StartsWith('null | ')) ('No program got the number of a stranger''s starter, so nothing was shown: {0} {1}' -f $said.Out, $said.Err)
@@ -3624,11 +3568,11 @@ function Start-ScheduledTask {
       } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held $held }
     }
 
-    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-LEAVES]: Under $labelCopy, a program that ends in time gives its exit code, a child it left running runs on, its stdin is empty, and nothing it writes reaches the caller" {
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-LEAVES]: Under PowerShell 7, a program that ends in time gives its exit code, a child it left running runs on, its stdin is empty, and nothing it writes reaches the caller" {
       $dir = New-WtCase -TestHome $testHome
       $held = @(); $run = $null
       try {
-        $run = Start-WtLimitRun -Shell $shell -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''leave'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'') 60)')
+        $run = Start-WtLimitRun -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''leave'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'') 60)')
         $first = Wait-WtLimitRecord -Folder $dir -Name 'first'
         $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name 'child')
         Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
@@ -3642,8 +3586,8 @@ function Start-ScheduledTask {
       } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held $held }
     }
 
-    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-FLOOD]: Under $labelCopy, a program that writes 1 MiB on each of its streams ends in time, the first time, when the type is made, and a second time in one session, and none of it reaches the caller" {
-      $run = Start-WtLimitRun -Shell $shell -Call '[Console]::Out.WriteLine("there before: " + [bool](''AgentspaceLimitedProgram'' -as [type])); foreach ($i in 1, 2) { Say (Invoke-AgentspaceProgramLimited $exe @(''flood'', ''1048576'') 60) }; [Console]::Out.WriteLine("there after: " + [bool](''AgentspaceLimitedProgram'' -as [type]))'
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-FLOOD]: Under PowerShell 7, a program that writes 1 MiB on each of its streams ends in time, the first time, when the type is made, and a second time in one session, and none of it reaches the caller" {
+      $run = Start-WtLimitRun -Call '[Console]::Out.WriteLine("there before: " + [bool](''AgentspaceLimitedProgram'' -as [type])); foreach ($i in 1, 2) { Say (Invoke-AgentspaceProgramLimited $exe @(''flood'', ''1048576'') 60) }; [Console]::Out.WriteLine("there after: " + [bool](''AgentspaceLimitedProgram'' -as [type]))'
       try {
         Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
         $said = Read-WtLimitRun -Run $run
@@ -3656,11 +3600,11 @@ function Start-ScheduledTask {
     # handle for all three streams it gave 1 each time (#0634).
     foreach ($way in @(@('in its job', @(), 0), @('by the plain start', @('public sealed class AgentspaceLimitedProgram {', 'public sealed class AgentspaceLimitedProgram { broken'), 8))) {
       $wayCopy = $way
-      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-CODE]: Under $labelCopy, a program's own exit code comes back unchanged $($way[0]): 0, 7, 255 and 70000, from an .exe and from a .cmd that redirects its stdin and writes on both streams" {
+      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-CODE]: Under PowerShell 7, a program's own exit code comes back unchanged $($way[0]): 0, 7, 255 and 70000, from an .exe and from a .cmd that redirects its stdin and writes on both streams" {
         $dir = New-WtCase -TestHome $testHome
         foreach ($code in 0, 7, 255, 70000) { Write-WtText -TestHome $testHome -Path (Join-Path $dir "$code.txt") -Text "$code`r`n" }
         Write-WtText -TestHome $testHome -Path (Join-Path $dir 'code.cmd') -Text ("@echo off`r`nsetlocal`r`nset /p CODE=<`"%~dp0%1.txt`"`r`necho on stdout`r`n1>&2 echo on stderr`r`nexit /b %CODE%`r`n")
-        $run = Start-WtLimitRun -Shell $shell -Fault $wayCopy[1] -Call ('foreach ($program in @(@($exe, ''code''), @(' + (Format-WtCwLiteral (Join-Path $dir 'code.cmd')) + '))) { foreach ($code in ''0'', ''7'', ''255'', ''70000'') { Say (Invoke-AgentspaceProgramLimited $program[0] @(@($program | Select-Object -Skip 1) + $code) 60) } }')
+        $run = Start-WtLimitRun -Fault $wayCopy[1] -Call ('foreach ($program in @(@($exe, ''code''), @(' + (Format-WtCwLiteral (Join-Path $dir 'code.cmd')) + '))) { foreach ($code in ''0'', ''7'', ''255'', ''70000'') { Say (Invoke-AgentspaceProgramLimited $program[0] @(@($program | Select-Object -Skip 1) + $code) 60) } }')
         try {
           Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
           $said = Read-WtLimitRun -Run $run
@@ -3679,9 +3623,9 @@ function Start-ScheduledTask {
     }
     foreach ($faultName in $faults.Keys) {
       $faultCopy = $faultName
-      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-PLAIN]: Under $labelCopy, when $faultCopy, it runs once, its exit code comes back, and one warning says so" {
+      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-PLAIN]: Under PowerShell 7, when $faultCopy, it runs once, its exit code comes back, and one warning says so" {
         $dir = New-WtCase -TestHome $testHome
-        $run = Start-WtLimitRun -Shell $shell -Fault $faults[$faultCopy] -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''once'', ' + (Format-WtCwLiteral $dir) + ') 60)')
+        $run = Start-WtLimitRun -Fault $faults[$faultCopy] -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''once'', ' + (Format-WtCwLiteral $dir) + ') 60)')
         try {
           Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
           $starts = Get-WtLimitStarts -Folder $dir
@@ -3693,11 +3637,11 @@ function Start-ScheduledTask {
           Assert-WtEqual ((Get-WtLines -Text (Read-WtText -Path $run.Warnings)) -join ' | ') $said.Err 'The warnings'' file'
         } finally { Stop-WtLimitCase -Folder $dir -Run $run }
       }
-      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-PLAIN]: Under $labelCopy, when $faultCopy, it runs once and is ended past its limit all the same, and `$null comes back" {
+      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-PLAIN]: Under PowerShell 7, when $faultCopy, it runs once and is ended past its limit all the same, and `$null comes back" {
         $dir = New-WtCase -TestHome $testHome
         $held = @(); $run = $null
         try {
-          $run = Start-WtLimitRun -Shell $shell -Fault $faults[$faultCopy] -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''stay'', ' + (Format-WtCwLiteral $dir) + ', ''first'') 5)')
+          $run = Start-WtLimitRun -Fault $faults[$faultCopy] -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''stay'', ' + (Format-WtCwLiteral $dir) + ', ''first'') 5)')
           $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name 'first')
           Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
           Assert-Wt ($held[0].WaitForExit(2000)) 'The program still runs after its limit'
@@ -3714,9 +3658,9 @@ function Start-ScheduledTask {
         @('its exit code cannot be read', 'GetExitCodeProcess(process, out code)', 'GetExitCodeProcess(IntPtr.Zero, out code)', '''once'', __DIR__', '60'),
         @('its job cannot be ended', 'TerminateJobObject(job, 1)', 'TerminateJobObject(IntPtr.Zero, 1)', '''stay'', __DIR__, ''first''', '5'))) {
       $afterCopy = $after
-      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TWICE]: Under $labelCopy, when $($after[0]), a program that has run is not started again: that is thrown, with no warning, and nothing is left running" {
+      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TWICE]: Under PowerShell 7, when $($after[0]), a program that has run is not started again: that is thrown, with no warning, and nothing is left running" {
         $dir = New-WtCase -TestHome $testHome
-        $run = Start-WtLimitRun -Shell $shell -Fault $afterCopy[1, 2] -Call ('try { Say (Invoke-AgentspaceProgramLimited $exe @(' + $afterCopy[3].Replace('__DIR__', (Format-WtCwLiteral $dir)) + ') ' + $afterCopy[4] + ') } catch { [Console]::Out.WriteLine(''threw '' + $_.Exception.GetBaseException().GetType().Name) }')
+        $run = Start-WtLimitRun -Fault $afterCopy[1, 2] -Call ('try { Say (Invoke-AgentspaceProgramLimited $exe @(' + $afterCopy[3].Replace('__DIR__', (Format-WtCwLiteral $dir)) + ') ' + $afterCopy[4] + ') } catch { [Console]::Out.WriteLine(''threw '' + $_.Exception.GetBaseException().GetType().Name) }')
         try {
           Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
           $starts = Get-WtLimitStarts -Folder $dir
@@ -3729,7 +3673,7 @@ function Start-ScheduledTask {
       }
     }
 
-    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-HANDLES]: Under $labelCopy, the function leaves no handle open, whether the program ends in time, passes its limit or cannot be started, which it throws" {
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-HANDLES]: Under PowerShell 7, the function leaves no handle open, whether the program ends in time, passes its limit or cannot be started, which it throws" {
       $dir = New-WtCase -TestHome $testHome
       $call = @'
 function Get-Handles { $me = [Diagnostics.Process]::GetCurrentProcess(); $n = $me.HandleCount; $me.Dispose(); $n }
@@ -3746,7 +3690,7 @@ foreach ($way in 'ends', 'passes', 'missing') {
 }
 [Console]::Out.WriteLine('threw ' + $threw)
 '@
-      $run = Start-WtLimitRun -Shell $shell -Call $call.Replace('__DIR__', (Format-WtCwLiteral $dir))
+      $run = Start-WtLimitRun -Call $call.Replace('__DIR__', (Format-WtCwLiteral $dir))
       try {
         Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
         $said = Read-WtLimitRun -Run $run
