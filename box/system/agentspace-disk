@@ -448,7 +448,7 @@ def find_written(data: bytes) -> int | None:
     return None if run_at < 0 else end // BLOCK * BLOCK
 
 
-def not_new(disk: Disk) -> str | None:
+def not_new(disk: Disk, *, edge: int = BLOCK) -> str | None:
     """What the disk shows that a new one does not, in words, or None when it reads as new."""
     size = disk.size
     if size < HEAD + TAIL:
@@ -457,11 +457,11 @@ def not_new(disk: Disk) -> str | None:
     tail = read_span(disk, size - TAIL, TAIL)
     if not any(head) and not any(tail):
         return "its first 32 MiB and last 2 MiB are all zero, where a new volume has noise"
-    if any(head[:BLOCK]):
-        return "its first 4 KiB, at byte 0, are not all zero"
-    if any(tail[-BLOCK:]):
-        return f"its last 4 KiB, at byte {size - BLOCK}, are not all zero"
-    for data, start in ((head[BLOCK:], BLOCK), (tail[:-BLOCK], size - TAIL)):
+    if any(head[:edge]):
+        return f"its first {edge // 1024} KiB, at byte 0, are not all zero"
+    if any(tail[-edge:]):
+        return f"its last {edge // 1024} KiB, at byte {size - edge}, are not all zero"
+    for data, start in ((head[edge:], edge), (tail[:-edge], size - TAIL)):
         written = find_written(data)
         if written is not None:
             return f"the 4 KiB at byte {start + written} are not noise"
@@ -1286,8 +1286,7 @@ def check_raw_users(node: os.stat_result) -> None:
 
 
 def scratch_blank(disk: Disk) -> bool:
-    """True only for a blank disk, False only for our labelled ext4. A blank EBS volume's
-    noise test does not apply. R3 measured the two ends of the instance disk."""
+    """True only for a blank disk, False only for our labelled ext4."""
     code, out, said = tool("blkid", "-p", "-o", "export", disk.path, limit_s=SHORT_S)
     if code == 0:
         fields: dict[bytes, bytes] = {}
@@ -1303,9 +1302,10 @@ def scratch_blank(disk: Disk) -> bool:
         return False
     if code != 2 or out or said != "blkid exited 2":
         raise Refused("The file system probe could not tell what the instance disk holds.")
-    size = disk.size
-    if size < 2 * BLOCK or any(read_span(disk, 0, BLOCK)) or any(read_span(disk, size - BLOCK, BLOCK)):
-        raise Refused("The instance disk does not read as blank at both ends.")
+    # The c9gd and m8id measurements (#0711 and #0712) found 16 KiB of zeros at each end.
+    seen = not_new(disk, edge=16 * 1024)
+    if seen:
+        raise Refused(f"The instance disk does not read as blank because {seen}.")
     return True
 
 

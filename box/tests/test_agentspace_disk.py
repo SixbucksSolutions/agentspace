@@ -20,7 +20,7 @@ environment is built: it always sets AGENTSPACE_DISK_ROOT to a throwaway folder,
 the case's stand-in folder alone. The program MUST NOT be run without that seam.
 
 - **A disk** is a sparse regular file at <root>/dev/<name>, with <root>/sys/block/<name>/ made to
-  match. A new one holds random bytes where the rule reads, its first and last 4 KiB zero.
+  match. A new one holds noise, with zero ends of 4 KiB on EBS and 16 KiB on instance storage.
 - **mkfs.ext4, blkid, e2fsck and resize2fs are the real ones**, run over that file, behind a stand-in
   that records each call.
 - **mount, umount and chattr are stand-ins.** A remount changes the mount's options and the file
@@ -4142,7 +4142,9 @@ class ScratchCase(DiskCase):
         return os.path.join(self.rig.root, "var", "lib", "agentspace", FAST_SCRATCH)
 
     def disk(self, name="nvme1n1", *, model=INSTANCE_MODEL, serial=INSTANCE_SERIAL, **more):
-        device = self.rig.disk(name=name, holds="zero", serial=serial, **more)
+        device = self.rig.disk(name=name, serial=serial, **more)
+        patch(device, 0, bytes(16384))
+        patch(device, SIZE - 16384, bytes(16384))
         self.rig.sys_write(name, "device/model", model + "\n")
         return device
 
@@ -4240,18 +4242,32 @@ class ScratchIdentity(ScratchCase):
 
 class ScratchContents(ScratchCase):
     def test_nonzero_at_either_end_is_refused(self):
-        for offset in (4095, SIZE - 4096):
+        for offset in (16383, SIZE - 16384):
             with self.subTest(offset=offset):
                 self.rig = Rig(self)
                 device = self.disk()
                 patch(device, offset, b"\x01")
                 self.assert_refusal([device], r"blank|zero|unrecognized|unrecognised|unknown")
 
-    def test_it_checks_exactly_four_kib_at_each_end(self):
+    def test_it_checks_exactly_sixteen_kib_at_each_end(self):
         device = self.disk()
-        patch(device, 4096, b"\x01")
-        patch(device, SIZE - 4097, b"\x02")
+        patch(device, 16384, b"\x01")
+        patch(device, SIZE - 16385, b"\x02")
         self.assert_scratch_ready(self.scratch(), device)
+
+    def test_written_blocks_inside_either_noise_span_are_refused(self):
+        for offset in (16384, HEAD - 4096, SIZE - TAIL, SIZE - 16384 - 4096):
+            with self.subTest(offset=offset):
+                self.rig = Rig(self)
+                device = self.disk()
+                patch(device, offset, b"X" * 4096)
+                self.assert_refusal([device], "not noise")
+
+    def test_a_wiped_instance_disk_is_refused(self):
+        device = self.disk()
+        patch(device, 0, bytes(HEAD))
+        patch(device, SIZE - TAIL, bytes(TAIL))
+        self.assert_refusal([device], "all zero")
 
     def test_a_short_read_does_not_make_a_disk_blank(self):
         device = self.disk()
@@ -4579,7 +4595,7 @@ class ScratchBoot(ScratchCase):
                 r = self.rig = Rig(self)
                 os.makedirs(os.path.dirname(self.mark), mode=0o755)
                 self.opt_in()
-                self.disk(name="nvme7n1")
+                self.make_labelled_ext4(self.disk(name="nvme7n1"))
                 r.set_up_state(letter="d", mount=False)
                 locks = os.path.join(r.root, "run", "agentspace")
                 os.makedirs(locks)

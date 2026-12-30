@@ -15607,9 +15607,10 @@ Arguments after `scratch` are a usage error, exit 2.
   `AWS` followed by exactly 17 hexadecimal digits (D257 R3). A mismatch, no such disk or more than one
   refuses the command. An EBS volume is never a candidate, even if it has the right label.
 - **Only a blank disk MAY be formatted.** The low-level `blkid -p` probe MUST find no file system or
-  partition table, and the first and last 4 KiB MUST each read as zeros. Those are the two spans measured
-  on a new instance disk and after a stop and start. The rule about noise on an encrypted EBS volume
-  below does not apply. The format makes one ext4 file system labelled `fast-scratch` on the whole disk.
+  partition table. The first and last 16 KiB MUST each read as zeros, as measured on a new `c9gd`
+  (#0711). The rest of the first 32 MiB and last 2 MiB MUST read as noise by the same test as for
+  EBS below. A wiped disk fails that test. The format makes one ext4 file system labelled
+  `fast-scratch` on the whole disk.
 - **An existing ext4 file system labelled `fast-scratch` is mounted as it is.** A repeat call leaves a
   ready mount in place. The command checks that the mount is writable and its top folder belongs to
   `ubuntu`. A different label or file system, a partition, a disk held by a device or program, a mount
