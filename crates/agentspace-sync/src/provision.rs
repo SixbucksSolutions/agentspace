@@ -49,7 +49,8 @@
 //! - **A run that fails leaves the host's `run-refused` note, with its cause** (D195 R4; from v1.14 for
 //!   every cause, D197 W1): `refused` for a step that ended on a command AWS refused, `no-capacity`
 //!   for a deploy or a start AWS has no host free for (D206 W7), `stack-refused` for a refused deploy
-//!   (D215 R1), and otherwise the step's own word. **A failed `setup` leaves `bootstrap` when its step
+//!   (D215 R1), `no-network` for a creation refused because its region has no network ([`before_the_deploy`];
+//!   D252 A4), and otherwise the step's own word. **A failed `setup` leaves `bootstrap` when its step
 //!   on the host was the bootstrap, and `sync` otherwise**, so that a reader meets no new word. A
 //!   run whose pending leases could not all be placed leaves `place` and still exits 0, or `disks`, with
 //!   each disk that failed, when nothing but those kept a lease waiting. **A run that
@@ -1057,7 +1058,10 @@ fn end_deploy(
             }
             Err(Creation::Deploy(failed)) => failed,
             // A call before the deploy that failed, an expired sign-in, or no zone for the host.
-            Err(other) => return end(other, SetupCause::Deploy),
+            Err(other) => {
+                let cause = before_the_deploy(&other);
+                return end(other, cause);
+            }
         };
         let FailedDeploy {
             failure,
@@ -1286,7 +1290,7 @@ fn deploy_failed(
             &at_zone.instance_type,
             Some(&at_zone.zone),
         ),
-        Creation::Failed(_) | Creation::Deploy(_) => {}
+        Creation::Failed(_) | Creation::Deploy(_) | Creation::NoNetwork { .. } => {}
     }
     let f = failed.into_failure();
     at.log
@@ -2394,6 +2398,18 @@ pub(crate) fn finish_full_run_of(
     let cause = finish_full_run(ctx, env, &home, on, &log, &Ok(print.clone()));
     settle_note(&home, on.key, cause, &log);
     Ok(())
+}
+
+/// The cause of a run whose deploy step failed with `failed` before its `cloudformation deploy`: `no-network`,
+/// with its region, for a creation refused because the current region has none (D252 A4), and the step itself
+/// for anything else.
+fn before_the_deploy(failed: &Creation) -> SetupCause {
+    match failed {
+        Creation::NoNetwork { region, .. } => SetupCause::NoNetwork {
+            region: region.clone(),
+        },
+        _ => SetupCause::Deploy,
+    }
 }
 
 /// The cause of a run that `failure` ended at `step` (D195 R4, D197 W1): `refused` when it is a patch

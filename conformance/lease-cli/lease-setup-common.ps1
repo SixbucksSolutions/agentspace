@@ -15,7 +15,9 @@ $script:RrLong = 40
 # has begun since; `check:not-listed`, `check:not-approved` and `check:unreadable`, what the driver's check of a pending
 # lease found; and `not-started`, a try that could not be started. From #0558 (D206 W7) a note's word MAY also be
 # `no-capacity <type>[ <zone>[,<zone>]...]`, the cause and its values as the note holds them. From #0542 (D215 R2) it
-# MAY also be `stack-refused`, whose two lines are its own.
+# MAY also be `stack-refused`, whose two lines are its own. From #0679 (D252 A1 to A5) it
+# MAY also be `stack-stuck` or `no-network <region>`, each with two lines of its own, or `start-failed <code>`,
+# and the line of the last try that failed says when agentspace tries again.
 function Get-ScWarning {
   param([Parameter(Mandatory)][ValidateSet('get', 'create')][string]$Command, [Parameter(Mandatory)][string]$Key)
   $kind, $word = $Key -split ':', 2
@@ -25,7 +27,9 @@ function Get-ScWarning {
     'unreadable'   = "could not read agentspace's host records or project list"
   }
   $steps = 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'gpu', 'place'
-  $keeper = "agentspace's keeper can put that right. The lease stays pending; ask again once that is put right."
+  $alone = 'The lease stays pending, and agentspace tries again by itself.'
+  $soon = "agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too."
+  $keeper = "agentspace's keeper can put that right. The lease stays pending, and agentspace tries again by itself once that is put right."
   $what = if ($word -cin $steps) { "failed at its $word step" } elseif ($word) { $found[$word] }
   if ($word -clike 'no-capacity *') {
     $parts = $word.Split(' ')
@@ -33,12 +37,18 @@ function Get-ScWarning {
     $in = if ($zones.Count -eq 0) { "the host's zone" } elseif ($zones.Count -eq 1) { $zones[0] } else { ($zones[0..($zones.Count - 2)] -join ', ') + ' and ' + $zones[-1] }
     $what = "found that AWS has no $($parts[1]) host free in $in"
   }
+  $region = if ($word -clike 'no-network *') { $word.Split(' ')[1] }
+  if ($region) { $what = 'found that the region for new hosts has no network' }
+  elseif ($word -ceq 'stack-stuck') { $what = 'found its stack stuck in AWS' }
+  elseif ($word -clike 'start-failed *') { $what = "found that AWS could not start its machine, with the reason $($word.Split(' ')[1])" }
   $rest = switch -CaseSensitive ($kind) {
     'note' {
-      if ($word -ceq 'refused') { "AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right." }
-      elseif ($word -ceq 'stack-refused') { "AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. The lease stays pending; ask again once that is put right." }
-      elseif ($word -cin $steps) { "the last try at setting it up $what. agentspace's keeper can say why. The lease stays pending, and a later try can still place it." }
-      elseif ($word -clike 'no-capacity *') { "the last try at setting it up $what. The lease stays pending, and a later try can still place it: run agentspace lease get <id> --wait to start one, at most one every 5 minutes." }
+      if ($word -ceq 'refused') { "AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending, and agentspace tries again by itself once that is put right." }
+      elseif ($word -ceq 'stack-refused') { "AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. The lease stays pending, and agentspace tries again by itself once that is put right." }
+      elseif ($word -ceq 'stack-stuck') { "its stack is stuck in AWS, and agentspace could not free it. agentspace's keeper can say why. $alone" }
+      elseif ($region) { "the region for new hosts has no network. agentspace's keeper can put that right: agentspace-operator network -Region $region. $alone" }
+      elseif ($word -cin $steps -or $word -clike 'start-failed *') { "the last try at setting it up $what. agentspace's keeper can say why. The lease stays pending. $soon" }
+      elseif ($word -clike 'no-capacity *') { "the last try at setting it up $what. agentspace tries again every minute by itself, for as long as the lease lives, and agentspace lease get <id> --wait tries too. Another size or GPU may have room." }
       elseif ($found.ContainsKey($word)) { "the last try at setting it up $what. The lease stays pending." }
     }
     'old' {
@@ -51,7 +61,7 @@ function Get-ScWarning {
       elseif ($word -ceq 'not-approved') { "its project is not approved for the lease's platform. $keeper" }
       elseif ($word -ceq 'unreadable') { "agentspace's host records or project list could not be read. $keeper" }
     }
-    'not-started' { "a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it." }
+    'not-started' { "a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending. $soon" }
   }
   if (-not $rest) { throw "There is no warning for the key '$Key'." }
   "agentspace lease ${Command}: warning: The lease's host is not ready: $rest"

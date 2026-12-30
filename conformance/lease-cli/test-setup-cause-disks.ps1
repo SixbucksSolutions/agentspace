@@ -43,9 +43,9 @@ $none = ' (no plant: none made for this)'
 # The one warning line of -Command for a disk, word for word (lease-api.md, Why a lease stays pending).
 function Get-SdWarning([string]$Command, [string]$Kind, [string]$Name) {
   $rest = switch -CaseSensitive ($Kind) {
-    'disk' { "the last try at setting it up could not make or mount disk '$Name'. agentspace's keeper can say why. The lease stays pending, and a later try can still place it." }
-    'disk-changing' { "AWS is still making its last change of disk '$Name', which can take hours, so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait." }
-    'disk-limit' { "AWS allows four changes of a disk in 24 hours, and disk '$Name' has had them, so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait." }
+    'disk' { "the last try at setting it up could not make or mount disk '$Name'. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too." }
+    'disk-changing' { "AWS is still making its last change of disk '$Name', which can take hours, so it does not have what the lease asks yet. The lease stays pending, and agentspace tries again by itself." }
+    'disk-limit' { "AWS allows four changes of a disk in 24 hours, and disk '$Name' has had them, so it does not have what the lease asks yet. The lease stays pending, and agentspace tries again by itself." }
     'old' { "an earlier try at setting it up could not give it disk '$Name', and a new try has begun since. The lease stays pending." }
   }
   ($prefix -f $Command) + $rest

@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index dae717d5..bfc7cde5 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -397,8 +397,8 @@ fn how(cause: &SetupCause) -> String {
+                 in_zones(zones)
+             );
+         }
+-        SetupCause::StartFailed { code } => {
+-            return format!("found that AWS could not start its machine, with the reason {code}");
++        SetupCause::StartFailed { .. } => {
++            return "found that AWS could not start its machine".to_owned();
+         }
+         SetupCause::Disks(faults) => {
+             return format!("could not make or mount disk '{}'", first_disk(faults));

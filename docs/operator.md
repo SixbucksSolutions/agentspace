@@ -2771,6 +2771,7 @@ state folder, with times set relative to the real clock, and never reads Terry's
 | A stack's session (from v1.16; #0540, D215 S2): `cloudformation deploy` and `cloudformation delete-stack` alone in a session of the role `agentspace-stacks`, new for each, when the settings file holds the profile, looked for right before each; the three calls, their order and their environment; each way the role cannot be taken, its text, the deploy's one line on stderr and no second try; a sign-in that `sts assume-role` finds lost giving the sign-in message alone; a failure inside the session never the sign-in message; no value of a session in a stream, an error or a file; and every call as before with no profile | Unit tests of `agentspace-run` (`src/session.rs`), its `tests/stacks_role.rs`, and the conformance case `conformance/operator/test-stacks-role.ps1`, E1.16-T01-S01 |
 | AWS taking a stack through the role on an old sign-in, and the role's rights being enough | Not shown by a check: no stand-in is AWS. D216 L5 and L6 are the live checks, after the merge |
 | The `run-refused` note of every failed run (from v1.14; #0529, D197 W1, W2): each cause's own word, `refused` over the step, step 1's failures and an unopened log noted only in a folder that is there and not while another run holds the lock, none for a held lock, `place` with exit 0, the note before kept while a run works and when it is killed, removed as a run ends with no failure, a quick start included, and one no older than the run's start removed as it begins | Unit tests of `agentspace-hosts` (`runrefused`), `agentspace-driver-ec2` and `agentspace-sync` (`provision.rs`, and `host_deploy_and_provision::setup_note` in `src/tests.rs`), its Windows tests `provision_failures`, `provision_refusals` and `platform_provision`, which alone reach `bootstrap`, a full run's step 8 and its end, and the conformance case `conformance/operator/test-setup-note.ps1`, E1.14-T01-S08 |
+| The note `no-network` of a run whose region has no network (from v1.20; #0679, D252 A4): the region of the current one that has none listed, and us-east-2 with none listed and no `stack-parameters.json`; the message, the log's line and the calls as before; and `deploy` still for a file that is there and cannot be used | Unit tests of `agentspace-sync` (`zone.rs` and `src/tests.rs`), and the conformance case `conformance/operator/test-run-note-no-network.ps1`, E1.20-T01-S02 |
 | A stop that fails: `failed step=stop`, the run going on, the host sent its horizon, exit 1, and `agentspace: <n> of <m> hosts failed.` last; #0034's sign-in text from the stand-in at each call in turn (stack read, `describe-instances`, a stop, a send): its message, one `failed step=<step>` line with no `host=`, no later call, exit 1, a stop already requested left standing | Conformance case, E0.08-T04-S01 |
 | `guard.log`'s bytes: UTF-8 without a byte order mark, LF endings, each line's exact form and field order, `host=` on host lines alone, `<time>`, `since=` and `stops=` in UTC whole seconds, `reason=` last with control characters as `?`; nothing for an explained host or a sent horizon; `guard.log` that cannot be written (a folder at its path): the run's stops and sends made as without it, the "Cannot write the guard's log" message once, exit 1 | Conformance case, E0.08-T04-S01 |
 | `guard`'s stdout always empty; its progress lines and closing line on stderr without `-Quiet`, `<h:mm><am\|pm>` in the laptop's zone; none of them with `-Quiet`, the failures and the count line still printed, the log the same either way | Conformance case, E0.08-T04-S01 |
@@ -3819,6 +3820,13 @@ was in one zone, and that zone's outage stopped them all.
     each later run fails the same way, after the existence check's one read and no other AWS call,
     so a pending lease waits until `network -Region <region>` is run or the current region is set
     back.
+  - **From v1.20 such a run leaves the cause `no-network`, with the region**, in the host's [`run-refused`
+    note](state.md#the-provisioning-runs-refused-note) (#0679, D252 A4), so a lease command names that command and a
+    `--wait` ends there at once ([lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending)).
+    **So does a run with us-east-2 current, no network listed for it and no `stack-parameters.json`**, since nothing
+    names a network for it either: `network -Region us-east-2` puts that right too, and no file is needed from then on.
+    The message, the log's lines, the exit code and the calls are as before. A `stack-parameters.json` or a
+    `regions.json` that is there and cannot be used stays the cause `deploy`.
   - **Each of these failures comes before step 1, the CA check, the image read, any call that
     changes anything and any write of the record.**
   - **The zone reads, the image's `ssm get-parameter`, `cloudformation deploy` and step 5's
@@ -5029,7 +5037,9 @@ to succeed (lease-api.md, States), not that an agent can work there yet.
   recorded (D67, D68).
 - **Prints the step's own failure message as its last line**, releases `provision.lock` and exits 1.
 - **Leaves the project's leases `pending`, never `unsatisfiable`** (D48): a later `create` or `get`
-  for the project starts another run, at most once every 5 minutes (P2; driver.md).
+  for the project starts another run, at most once every 5 minutes, or from v1.20 once a minute after one that AWS had
+  no host free for (P2; driver.md). From v1.20 the keeper program asks `agentspace lease get <id>` for each live
+  `pending` lease once a minute, so it starts one too.
 - An expired AWS sign-in is such a failure, with #0034's message, logged like any other.
 - **Leaves the step's name in the host's [`run-refused`
   note](state.md#the-provisioning-runs-refused-note), from v1.14** (#0529, D197 W1): `deploy`, `start`, `sync`,
@@ -5040,6 +5050,8 @@ to succeed (lease-api.md, States), not that an agent can work there yet.
   step's own.
   **From v1.15 a deploy or a start AWS has no host free for leaves `no-capacity`, with the type and the zones**
   ([No capacity](#no-capacity); D206 W7).
+  **From v1.20 a run whose region has no network leaves `no-network`, with the region** ([Where a new host
+  goes](#where-a-new-host-goes); D252 A4).
 
 **When step 3 or step 8 cannot change the registry** (its lock not taken, or a write that fails),
 the run logs `run failed` or `record failed` with the registry's message, prints that message,
@@ -5438,10 +5450,12 @@ the type is then the record's. With no type known at all there is no `full` line
 **The run's cause is then `no-capacity`**, with the type and the zones, in the host's [`run-refused`
 note](state.md#the-provisioning-runs-refused-note), so a lease command names them ([lease-api.md, Why a lease
 stays pending](lease-api.md#why-a-lease-stays-pending)). The project's leases stay `pending`, and a later run tries
-again, from the first zone. **Nothing starts that run by itself**: `agentspace lease create` for the project does, and
-`agentspace lease get <id>` of a lease still `pending`, each poll of a `--wait` included, at most once every 5 minutes
-after a run that failed ([driver.md, Starting a provisioning run](driver.md#starting-a-provisioning-run)). A `touch`, a
-`renew`, a `list` and the keeper program start none, so a caller that wants to go on trying MUST ask again.
+again, from the first zone. **`agentspace lease create` for the project starts that run, and so does
+`agentspace lease get <id>` of a lease still `pending`**, each poll of a `--wait` included, once 1 minute has passed
+since the start of the run that met this ([driver.md, Starting a provisioning
+run](driver.md#starting-a-provisioning-run); D252 A1). Until v1.20 it was 5 minutes, and nothing started that run by
+itself. From v1.20 the keeper program asks `agentspace lease get <id>` for each live `pending` lease once a minute, so
+the lease is tried for as long as it lives. A `touch`, a `renew` and a `list` start none.
 
 #### A refused stack
 

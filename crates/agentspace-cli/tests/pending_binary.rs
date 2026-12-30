@@ -509,7 +509,7 @@ fn get_of_a_pending_lease_with_no_host_record_starts_the_run_for_a_listed_projec
     assert_eq!(
         stdout_doc_beside(
             &run,
-            "its project is not on agentspace's project list. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right."
+            "its project is not on agentspace's project list. agentspace's keeper can put that right. The lease stays pending, and agentspace tries again by itself once that is put right."
         ),
         Throwaway::pending_doc(ID, "unlisted")
     );
@@ -532,7 +532,7 @@ fn get_succeeds_and_starts_nothing_when_the_registry_is_not_valid() {
     assert_eq!(
         stdout_doc_beside(
             &run,
-            "agentspace's host records or project list could not be read. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right."
+            "agentspace's host records or project list could not be read. agentspace's keeper can put that right. The lease stays pending, and agentspace tries again by itself once that is put right."
         ),
         Throwaway::pending_doc(ID, "agentspace")
     );
@@ -564,7 +564,7 @@ fn get_succeeds_and_changes_nothing_when_the_program_named_does_not_exist() {
     assert_eq!(
         stdout_doc_beside(
             &run,
-            "a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it."
+            "a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too."
         ),
         Throwaway::pending_doc(ID, "agentspace")
     );

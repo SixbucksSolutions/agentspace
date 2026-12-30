@@ -415,7 +415,8 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   `pending`, exit 0 and one warning line on stderr, when only a person can put right what holds the lease up: from
   v1.13 when AWS refused a command that sets the lease's host up (D195), from v1.16 when AWS refused the host's
   stack or the role agentspace makes stacks with could not be taken (D215), and from v1.14 when the project is not on
-  agentspace's project list or not approved for the platform, or agentspace's records could not be read (D197).
+  agentspace's project list or not approved for the platform, or agentspace's records could not be read (D197), and
+  from v1.20 when the region for new hosts has no network or the host's stack is stuck in AWS (D252).
   **It ends early too when AWS will not change one of the lease's disks yet** (from v1.16; D217 K6), which only time puts
   right.
 - **From v1.14 a lease printed `pending` can come with one warning line on stderr that says why**, from
@@ -429,12 +430,15 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 |---|---|
 | `ready` | Connect ([Connecting](#connecting)). Keep the `id`: renew, touch and release need it |
 | `pending`, after the wait, with no warning line | **This is not an error.** The lease was not placed within 30 minutes, and it is still being placed. Run `agentspace lease get <id> --wait` to wait again, or release the lease. A session MUST NOT start the host itself |
-| `pending`, with a warning line that ends `ask again once that is put right`: AWS refused a command that sets the host up, or its stack, or the project is not on the project list or not approved for the platform, or agentspace's records could not be read | **Go to agentspace's keeper** ([What a project asks of agentspace's keeper](#what-a-project-asks-of-agentspaces-keeper)), with the line. Waiting on does not help until that is put right. The lease stays `pending`: once the keeper says that it is put right, run `agentspace lease get <id> --wait` again. If it ends at once with the same line about AWS, wait 5 minutes and run it once more, since the host's setup is tried at most once every 5 minutes. A session MUST NOT start the host itself |
-| `pending`, with a warning line that says a try at setting it up failed at a step, could not make or mount a disk, could not be started or, from v1.15, found that AWS has no host of its type free, and that `a later try can still place it` | Run `agentspace lease get <id> --wait` again: agentspace tries again, at most once every 5 minutes. **If the line comes back after that wait, go to agentspace's keeper** with it, which can say why. A session MUST NOT start the host itself |
-| `pending`, with a warning line that says AWS is still making its last change of a disk, or that the disk has had its four changes, and that ends `ask again later with agentspace lease get <id> --wait.` (from v1.16) | **Nothing is broken, and nobody has to put anything right.** Run the command in the line again some hours later. To work now, release this lease and ask for the disk with the GiB it already has. What is on the disk is untouched |
-| `pending`, with a warning line that ends `The lease stays pending.` | Run `agentspace lease get <id> --wait` again. When the line says that a new try has begun since, that try is most likely under way; otherwise agentspace tries again, at most once every 5 minutes. A line that ends another way after that wait says what to do then, and one that comes back unchanged goes to agentspace's keeper |
+| `pending`, with a warning line that says AWS refused a command that sets the host up, or its stack, that the project is not on the project list or not approved for the platform, that agentspace's records could not be read, or from v1.20 that the region for new hosts has no network or the host's stack is stuck in AWS | **Go to agentspace's keeper** ([What a project asks of agentspace's keeper](#what-a-project-asks-of-agentspaces-keeper)) with the line. Waiting alone does not cure it. From v1.20 the lease comes up by itself once that is put right, within about 5 minutes and the time its host takes, so it need not be asked for again. To wait for it, run `agentspace lease get <id> --wait` once the keeper says that it is put right. If that ends at once with the same line, wait 5 minutes and run it once more. A session MUST NOT start the host itself |
+| `pending`, with a warning line that says a try at setting it up failed at a step, could not make or mount a disk, could not be started or, from v1.20, found that AWS could not start the machine, and that `agentspace tries again by itself every 5 minutes` | Run `agentspace lease get <id> --wait` to wait for the next try. **If the line comes back after that wait, go to agentspace's keeper** with it, which can say why. A session MUST NOT start the host itself |
+| `pending`, with a warning line that says AWS has no host of its type free, and that `agentspace tries again every minute by itself` (from v1.20 in these words) | **Nothing is broken, and nobody has to put anything right.** Agentspace goes on trying for as long as the lease lives. Run `agentspace lease get <id> --wait` to wait for it, or release the lease and ask for another size or GPU, which is another machine type that AWS may have free. A session MUST NOT start the host itself |
+| `pending`, with a warning line that says AWS is still making its last change of a disk, or that the disk has had its four changes, and that ends `agentspace tries again by itself.` (from v1.16) | **Nothing is broken, and nobody has to put anything right.** It can take hours, so touch the lease at least once an hour meanwhile. To work now, release this lease and ask for the disk with the GiB it already has. What is on the disk is untouched |
+| `pending`, with a warning line that ends `The lease stays pending.` | Run `agentspace lease get <id> --wait` again. When the line says that a new try has begun since, that try is most likely under way; otherwise agentspace tries again by itself, every 5 minutes. A line that ends another way after that wait says what to do then, and one that comes back unchanged goes to agentspace's keeper |
 | `unsatisfiable` | Read `reasons`, and ask again with a request that can be met. Nothing was issued, and no release is needed |
 
+- **A `pending` lease that nobody touches for an hour is released** (from v1.20; D252 A2), and `agentspace lease get
+  <id> --wait` is no touch. A session that waits for longer MUST run `agentspace lease touch <id>` at least once an hour.
 - **An exit of 0 does not mean `ready`.** An unsatisfiable lease and a lease still `pending` are
   both exit 0, so a caller that only checks the exit code MUST NOT connect
   ([lease-api.md, `create`](lease-api.md#agentspace-lease-create)).
@@ -668,7 +672,8 @@ that was directed has landed.
   is its proof file, the agent transcripts it reads ([Claude Code and
   Codex](#claude-code-and-codex)) and its boot. A touch needs a
   live lease: a `ready` one not past its `expires_at`, or a `pending` one. Any other state is
-  `invalid_state`, exit 4. One touch is proof for every lease of the host
+  `invalid_state`, exit 4. One touch is proof for every `ready` lease of the host, and from v1.20 a
+  `pending` lease has its own touch alone (D252 A2)
   ([lease-api.md, `touch`](lease-api.md#agentspace-lease-touch)).
   1. **A `lease touch` that reached no host holds off the keeper's release, and not the host's own
      proof stop.** A host whose only proof for an hour is such a touch stops itself, while its
@@ -1139,9 +1144,9 @@ agentspace lease create --project <project> --platform windows/amd64 --gpu l40s 
   #0558). Once made, a host never changes its zone, so a stopped one waits for its own zone to have one. That has
   happened to a GPU host (#0565).
 - **The lease stays `pending`**, and its warning line says that AWS has no host of that type free, and in
-  which zone (D206 W7). Only a `get` or a `create` starts another try, at most one every 5 minutes, so run
-  `agentspace lease get <id> --wait` again. If it goes on, another size or `--gpu` model is another machine
-  type, which AWS may have free: release the lease and ask for that.
+  which zone (D206 W7). From v1.20 agentspace tries again every minute by itself, for as long as the lease lives, and
+  `agentspace lease get <id> --wait` waits for it (D252 A1). If it goes on, another size or `--gpu` model is another
+  machine type, which AWS may have free: release the lease and ask for that.
 - **A project that cannot wait MAY keep its lease between sessions**, so that the host never stops. It MUST
   then renew the lease before `expires_at`, and prove life well inside each hour, such as with
   `agentspace lease touch <id>` every 30 minutes. It costs a running GPU host for all of that time, and CloudWatch still
@@ -1427,7 +1432,7 @@ first.
 |---|---|
 | `ready` means the host takes SSH; a first lease is `pending` | [lease-api.md, Changes in v1.05, within v3](lease-api.md#changes-in-v105-within-v3), D153 F1, D156 T4 |
 | `--wait`, its bound and its error | [lease-api.md, `create`](lease-api.md#agentspace-lease-create) and [`get`](lease-api.md#agentspace-lease-get), D153 F2, D156 T5, T6, T12 |
-| The warning line of a `pending` lease, and what ends a wait early | [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending), D195 R4, D197 W3 to W5, D215 R1 and R2 |
+| The warning line of a `pending` lease, and what ends a wait early | [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending), D195 R4, D197 W3 to W5, D215 R1 and R2, D252 A1 to A5 |
 | Connecting, the stable alias | [README, Use a lease from a project](../README.md#use-a-lease-from-a-project), [state.md](state.md#a-projects-stable-alias), D118, D194 |
 | Renewing | [lease-api.md, `renew`](lease-api.md#agentspace-lease-renew), D24, D56 |
 | The last release stops the host | [lease-api.md, `release`](lease-api.md#agentspace-lease-release), [driver.md, The last release's stop](driver.md#the-last-releases-stop), D153 F3, D158 |

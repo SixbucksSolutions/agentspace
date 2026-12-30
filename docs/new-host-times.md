@@ -103,6 +103,29 @@ commit's programs under `b\`. The program deletes no home. **The folder MUST NOT
 delete that follows a link would empty the real `.aws` or `go`. A person MAY delete it once `here status` says
 `No host is there` and no link is left. In `cmd`, `dir /AL /S %USERPROFILE%\as-new-hosts\h` MUST find nothing first.
 
+## A host that AWS seems to have no room for
+
+A shortage cannot be ordered from AWS. `scripts\live\no-room.py` plays one on a real host that `make` made, so that what a lease
+says then, and the try that ends it, are seen for real (#0679, [D253](decisions.md#d253-v120s-layout-ten-stories-at-once-in-one-turn)
+P6). It answers `ec2 start-instances` alone, in AWS's own words, for some minutes. Every other call goes to AWS as it came. The
+keeper runs it on the laptop, from the same checkout as the relay:
+
+```
+uv run scripts\live\no-room.py show <host> --minutes 10
+uv run scripts\live\no-room.py prepare <host> --minutes 10
+```
+
+- `show` stops the host, asks for a lease at the size and GPU it was made with, reads it every 10 seconds, and prints each new line and each try with its seconds.
+  Exit 0 is a lease that said that AWS has no room and was then `ready`. 1 is anything else, and 2 is refused.
+- `prepare` stops nothing and asks for nothing. It prints `AGENTSPACE_PROVISION_CMD=<path>`, for a check in which another
+  program starts the tries. That program, and whatever asks for the lease, MUST be given that variable. The path is printed with
+  `%USERPROFILE%` in the profile's place, so that no user name is shown. The minutes begin at once.
+- The host has to be stopped for a start to be asked at all. One with a data disk is refused, since `show` asks for none.
+- The lease and the host are left as they are, for the host's retire.
+- Its tests, `scripts/test-no-room.py`, run it against stand-ins, on Linux. On 2026-12-30 it ran once from the laptop, on a
+  `linux/arm64` host: 11 tries, each about a minute after the last, and the lease was `ready` 30 seconds after the first try
+  past the 10 minutes. `prepare` has not run on the laptop, and no Windows host has been shown with either.
+
 ## How a table is read
 
 - One column is a host, with its commit and size; one row is a time in seconds, the laptop's for `create` to `ready` and

@@ -384,6 +384,7 @@ commit on each test host and runs a list of files against that build, several at
 | `test-memory.ps1` | A lease that asks for its memory (E1.16-T01-S06, #0606, and E1.16-T02-S01, #0608; D217): `--memory` with each accepted form; its usage errors and its pair with `--class`; every refused value with its message byte for byte and its place among the values checked; a `ready` answer on a held host that has the memory, `no_capacity` on one that lacks it and `pending` with a run where no lease holds it, on each platform; `unsupported_memory` in each of its three forms, at the most of every size and GPU and one GiB past it; a plan's memory and `--memory` beside it; `memory_gib` in the document, the record and the list; a ready lease's `memory_gib` and `disks` through `get`, `list`, `renew`, `touch` and `release`; and a lease with neither flag, unchanged. 184 results ([v1.16-T02-S01's cases and plants](#v116-t02-s01s-cases-and-plants)) | For the ready, pending and hand-edited cases. SKIPPED for them when no CA could be made |
 | `test-disk.ps1` | A lease that asks for its disks (#0606; D217, D219): `--disk` with each accepted form and edge, on each platform, up to four; its usage errors, a fifth one among them; every refusal of a disk with its message byte for byte, the order of its checks and a name given twice; `disks` in the document, the record and the list; from #0609 the lease `pending`, with no reason of the disk's, the run it starts and what it keeps from other leases; and a state file that names one disk twice; from #0625 a speed refused, and a record of before v1.17 that holds one. 228 results ([v1.16-T01-S06's](#v116-t01-s06s-cases-and-plants), [E1.16-T02-S02's](#e116-t02-s02s-cases-and-plants) and [E1.17-T01-S02's cases and plants](#e117-t01-s02s-cases-and-plants)) | For the run's, the ready and the holder cases |
 | `test-setup-cause-disks.ps1` | What the lease CLI says of a pending lease whose host's disks failed (#0609; D217 K6): each word's line, of the last try and an earlier one, which ends a wait, the lease's own disks alone, a lease made after the note, and notes that are none. 47 results ([E1.16-T02-S02's cases and plants](#e116-t02-s02s-cases-and-plants)) | Yes. SKIPPED when no CA could be made |
+| `test-who-tries-again.ps1` | What a pending lease says stands in the way and who tries again, and when a try is due (#0679; D252 A1 to A5): the lines of `stack-stuck` and of `no-network <region>`, the new ends of the other lines, and a try due 1 minute after a shortage and 5 minutes after anything else. 53 results ([E1.20-T01-S02's cases and plants](#e120-t01-s02s-cases-and-plants)) | Yes. SKIPPED when no CA could be made |
 | `test-v3-compatible.ps1` | Contract v3's promise (E1.2-T03-S03, #0352; D138 R2 and R3, as the architect ruled R3 for #0352): every document a command line without `--resident`, `--gpu`, `--class`, `--label` or `--for` prints, a lease that is not resident in each of 5 states (a plan lease and `plan_too_large` among them), lists and an error of each of 5 codes, validates against v2's schemas in `schemas/v2/` as well as against v3's at the top of `schemas/`, and so does what `get`, `renew`, `release` and a filtered `list` print of a plain lease while the state file holds resident leases; every document of a resident lease (in each of 5 states, from `create --resident`, `get`, `renew`, `release` and `list`) validates against v3's schemas and fails v2's; controls, each error that names the field `resident` (a value given, given twice, with `--plan`, `--board` or `--epic`, in either order, and with a size other than `xs` or `m`), passing v3's error schema and failing v2's, v1's and v0's; **from v1.15 (#0544) three controls more**: a usage error and an `invalid_value` that name the field `gpu`, and a lease document that holds `gpu`, each passing v3's schema and failing v2's, v1's and v0's (`c1`, and `c2` too for the document); the same three for `class` (#0574), with class `r`'s document from #0594, for `label` (#0586) and for `for` (#0664); and a result that every state, a resident lease in every state and every code was seen, in at least 40 documents ([lease-api.md, Versioning](lease-api.md#versioning), [Changes from v2](lease-api.md#changes-from-v2), [Schemas](lease-api.md#schemas)). It starts no board. Every case names its plant, `c1-v2-schemas-are-v3s` or `c2-plain-doc-has-resident`, or says why it has none; the plant table is the file's header comment, and the lease CLI crate's tests in `commands/tests/resident.rs` carry the same two | For the `ready` cases. SKIPPED for them when no CA could be made |
 | `test-host-name-tags.ps1` | The one call by which a `create` that is `ready` names its lease's host in the EC2 console (E1.15-T02-S14, #0585; D210 Y1, Y2, Y4): on each platform, with the numbers 001, 002 and 003, for two hosts of one project, for a host with no number and in the host's own region; a call that is refused, that finds an expired sign-in or that does not end, and a host whose record has no instance ID, each with exit 0, the same document and one warning; the lease state lock free while the call waits; and no such call from a `pending` or `unsatisfiable` `create`, `renew`, `touch`, `release` or `get`. 23 results, each naming its plants or why it has none ([v1.15-T02-S14's cases and plants](#v115-t02-s14s-cases-and-plants)) | Yes. SKIPPED when no CA could be made |
 | `test-lease-ready-means-running.ps1` | A lease is `ready` only when its host takes SSH, and `--wait` (E1.05-T01-S01, #0429; D153 F1 and F2, D156 T4 to T7): cases K1 to K8 of [driver.md, Conformance cases for v1.05](driver.md#conformance-cases-for-v105). A first lease at exactly a `ready` host's size with no other live `ready` lease of the project on the platform answered `pending`, its run started once and its record changed as a start changes it, on `linux/arm64` and `linux/amd64`; the same lease answered `ready` at once beside a live `ready` lease; an expired, `released` or `unsatisfiable` lease, one on another platform and one of another project not holding the host; D77's spacing kept on a later `get`; `get --wait` returning once the lease is `ready`, and `get --wait` and `create --wait` returning `pending` once an `AGENTSPACE_WAIT_SECONDS` bound of 6 has passed, never before it (D156 T12), and at once on a `ready` or `unsatisfiable` answer; `--wait` twice or with a value `usage` on `field` `wait`, validating against v3's error schema and not v2's, and an unknown option on `renew`, `release` and `list`; and a wait that never takes the lease state lock ([lease-api.md, `create`](lease-api.md#agentspace-lease-create), [`get`](lease-api.md#agentspace-lease-get), [Command lines](lease-api.md#command-lines), [Concurrency and atomicity](lease-api.md#concurrency-and-atomicity), [Environment](lease-api.md#environment)). Each case names its plant, `rr1` to `rr13`, made by `conformance/lease-cli/plants/make-ready-plants.ps1` ([the plants README](../conformance/lease-cli/plants/README.md), "The v1.05 ready plants") | Yes. Every case but K7's is SKIPPED when no CA could be made |
@@ -8882,6 +8883,68 @@ story's fails the two tagged results of the new file and the changed results bel
 
 **What no case shows:** that a real host's proof file keeps its time over a push that is due. That is shown on a real host alone.
 The numbers' plants are not in the lane: each is caught by a Rust test in which the system refuses the write.
+
+### E1.20-T01-S02's cases and plants
+
+**RFC 2119 keywords again.** E1.20-T01-S02 (#0679; D252 A1 to A5) has a pending lease say what stands in the way, and
+who tries again. A `run-refused` note of `stack-stuck` or of `no-network <region>` has its own line, which ends a wait
+at once. The lines of no room, of a step, of a disk and of a try that could not be started say when agentspace tries
+again. A try is due 1 minute after one whose own note says `no-capacity`, and 5 minutes after one otherwise. A
+provisioning run leaves `no-network <region>` for a region with no network. **A build before #0679 fails every result
+that expects one of these, and a build with it MUST pass every result line.** No case reaches AWS, and every ID is
+made up.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/lease-cli/test-who-tries-again.ps1`, new | 53 results: a note of `stack-stuck` and of `no-network` in two regions, of the last try and of an earlier one, for `get`, `get --wait` and `create --wait` (18); four `no-network` notes that are not of the form (8); the lines of no room, of a step, of a machine that AWS could not start and of a refusal (12), of a disk that failed and of one that AWS will not change yet (4), and of a try that could not be started (2); and when a try is due, by whether a `get` (7) or a `create` (2) starts the stand-in. Every `create` names a size and a platform | [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending), [driver.md, Starting a provisioning run](driver.md#starting-a-provisioning-run) | #0679 |
+| `conformance/operator/test-run-note-no-network.ps1`, new | 3 results: current us-east-1 with no network listed; us-east-2 with none listed and no `stack-parameters.json`; and a network listed, where a failed deploy leaves `deploy` as before | [operator.md, provision](operator.md#provision), [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0679 |
+| `conformance/lease-cli/lease-setup-common.ps1`, changed | The keys `note:` and `old:` of `stack-stuck`, of `no-network <region>` and of `start-failed <code>`, and the new ends of the lines of a refusal, of what the driver's check found, of a step, of no room and of a try that could not be started. The files that take their lines from it, `test-setup-cause.ps1`, `test-run-refused-note.ps1` and `test-unmet-pending-get-list-release.ps1`, are unchanged and expect the new ends | [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending) | #0679 |
+| `conformance/lease-cli/test-setup-cause-notes.ps1`, changed | 75 results, as before. The three homes of a `no-capacity` note hold the host's run lock, since a try is now due 1 minute after such a note and their cases take longer | The same | #0679 |
+| `conformance/lease-cli/test-setup-cause-disks.ps1`, changed | 47 results, as before: the three lines of a disk have their new ends | The same | #0679 |
+
+**The plants** (one fault each), `ta1` to `ta9` and `ta11` to `ta14` in `conformance/lease-cli/plants/patches`, and `ta10` in
+`conformance/operator/plants/patches`. Each result's name carries the tag of every plant it MUST fail under, or says
+why it has none.
+
+| Plant | The one fault | The results tagged with it |
+|---|---|---|
+| `ta1-stuck-as-found` | A `stack-stuck` note of the last try gets the plain line of what the try found | 3 |
+| `ta2-stuck-wait-goes-on` | A `stack-stuck` note does not end a wait | 2 |
+| `ta3-no-network-as-found` | A `no-network` note of the last try gets the plain line of what the try found | 6 |
+| `ta4-no-network-wait-goes-on` | A `no-network` note does not end a wait | 4 |
+| `ta5-no-room-every-5-minutes` | The line of no room says every 5 minutes | 3 |
+| `ta6-later-names-nobody` | The lines of a step, of a machine that AWS could not start, of a disk that failed and of a try that could not be started keep the old end | 10 |
+| `ta7-no-room-waits-5-minutes` | A try after a shortage is due at 5 minutes | 2 |
+| `ta8-every-failure-one-minute` | A try is due at 1 minute after a note of any word | 2 |
+| `ta9-older-note-counts` | A `no-capacity` note older than the last try makes the next due at 1 minute | 1 |
+| `ta10-no-network-noted-as-deploy` | The run leaves `deploy` for a region with no network | 2, both of `test-run-note-no-network.ps1` |
+| `ta11-line-names-us-east-2` | The line of no network names us-east-2 whatever the note says | 6 |
+| `ta12-start-failed-code-lost` | The line of a machine that AWS could not start does not hold AWS's code | 3 |
+| `ta13-ask-again-once-right` | The lines of what a person puts right keep the old end | 3 |
+| `ta14-ask-again-later` | The two lines of a disk that AWS will not change yet keep the old end | 2 |
+
+**Also fails**, in the older files, results that carry no tag of these plants. `notes`, `disks` and `cause` are
+`test-setup-cause-notes.ps1`, `test-setup-cause-disks.ps1` and `test-setup-cause.ps1`, `refused` is
+`test-run-refused-note.ps1`, and `pending` is `test-unmet-pending-get-list-release.ps1`:
+
+| Plant | `notes` | `disks` | `cause` | `refused` | `pending` |
+|---|---|---|---|---|---|
+| `ta5-no-room-every-5-minutes` | 7 | 0 | 0 | 0 | 0 |
+| `ta6-later-names-nobody` | 17 | 6 | 9 | 3 | 2 |
+| `ta8-every-failure-one-minute` | 30 | 18 | 2 | 5 | 0 |
+| `ta13-ask-again-once-right` | 6 | 0 | 19 | 7 | 4 |
+| `ta14-ask-again-later` | 0 | 10 | 0 | 0 | 0 |
+
+The other CLI plants failed none in those files, and no plant failed one of `test-unmet-pending-due-after-success.ps1`.
+
+**What was run:** On four Windows test hosts, 2026-12-30, at 50586d5f: each plant with the file or files above. In the two
+new files each failed every result that carries its tag, and no other. With no plant, at 3b52253f, the whole lane passed
+4,339 of 4,339, and `test-run-note-no-network.ps1` 3 of 3. Against `main`'s code of before the story, on `linux/arm64` in a
+throwaway copy of the lanes, the first 45 results of `test-who-tries-again.ps1` had 24 passed, and
+`test-run-note-no-network.ps1` 1 of 3.
+
+**What no case shows:** The exact 59, 60, 299 and 300 seconds of when a try is due, which the Rust tests hold, and a
+real region or stack.
 
 ## The gaps
 

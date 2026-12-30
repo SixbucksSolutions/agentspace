@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index dae717d5..7a3ade70 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -227,7 +227,7 @@ impl Heard {
+     /// comes MUST say who starts it** (D252 A5).
+     fn line(&self, sub: Sub) -> Option<String> {
+         const AGAIN: &str =
+-            "The lease stays pending, and agentspace tries again by itself once that is put right.";
++            "The lease stays pending; ask again once that is put right.";
+         const NOT_YET: &str = "so it does not have what the lease asks yet. The lease stays pending, and agentspace tries again by itself.";
+         const BY_ITSELF: &str = "The lease stays pending, and agentspace tries again by itself.";
+         const LATER: &str = "agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.";

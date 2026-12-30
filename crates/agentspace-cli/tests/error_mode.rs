@@ -375,7 +375,7 @@ fn a_get_that_starts_a_run_from_error_mode_0_shows_no_dialog_and_prints_the_leas
     // From v1.14 the one warning line says that the start failed (D197 W4), so the start was reached.
     assert_eq!(
         String::from_utf8_lossy(&ended.stderr),
-        "agentspace lease get: warning: The lease's host is not ready: a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.\n"
+        "agentspace lease get: warning: The lease's host is not ready: a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.\n"
     );
     let doc = one_document(&ended);
     assert_eq!(doc["state"], "pending");

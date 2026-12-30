@@ -966,8 +966,10 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
      shown live in [docs/runs/e0.08-t05-s01.md](docs/runs/e0.08-t05-s01.md), when the wait was in
      `sync`). Before v0.08 the run failed there and needed a second run (E0.07-T05-S01,
      [docs/runs/e0.07-t05-s01.md](docs/runs/e0.07-t05-s01.md), finding 2). A run that still ends
-     `setup failed` is a finding. Only a `lease create` or `lease get` for the project starts the
-     next run, at most one every 5 minutes from the last run's start (D48).
+     `setup failed` is a finding. A `lease create` or `lease get` for the project starts the
+     next run, at most one every 5 minutes from the last run's start (D48), or from v1.20 one a minute after
+     a run that AWS had no host free for (D252 A1). From v1.20 the keeper program asks `lease get` for each
+     live `pending` lease once a minute, so the next run comes by itself.
 3. **Sign the operator's one-hour certificate:**
 
    ```bat

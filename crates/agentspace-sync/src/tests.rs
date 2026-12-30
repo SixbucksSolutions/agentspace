@@ -3326,6 +3326,74 @@ mod host_deploy_and_provision {
                 }
             }
 
+            /// D252 A4: a run whose creation is refused for want of a network in the current region is noted
+            /// `no-network` with that region: another region with none listed, and us-east-2 with none listed
+            /// and no stack-parameters.json, which would name one. The message, the log's line and the calls
+            /// are what they were.
+            #[test]
+            fn a_run_in_a_region_with_no_network_is_noted_with_the_region() {
+                for region in ["us-east-1", "us-east-2"] {
+                    let w = new_host("no-network");
+                    let params = home(&w).join(".agentspace").join("stack-parameters.json");
+                    let message = if region == "us-east-1" {
+                        set_regions(&w, region, vec![east_2()]);
+                        "agentspace: Region 'us-east-1' has no network; run 'agentspace-operator network -Region us-east-1' first.".to_string()
+                    } else {
+                        set_regions(&w, region, vec![east_1()]);
+                        std::fs::remove_file(&params).unwrap();
+                        format!(
+                            "agentspace: Missing {}; copy infra\\stack-parameters.example.json and fill it in.",
+                            std::path::absolute(&params).unwrap().display()
+                        )
+                    };
+                    let aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[]);
+                    let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
+                    assert_eq!(f, crate::step_failed(&message), "{region}");
+                    assert_eq!(
+                        cause(&w),
+                        Some(SetupCause::NoNetwork {
+                            region: region.to_string()
+                        })
+                    );
+                    let reason = message.strip_prefix("agentspace: ").unwrap();
+                    assert_eq!(
+                        deploy_lines(&w),
+                        [format!("deploy failed type=c9g.large reason={reason}")]
+                    );
+                    assert_eq!(aws.stack_calls(), ["describe-stacks [json] <name>"]);
+                    assert_eq!(aws.lines.borrow().len(), 1, "{region}");
+                    assert_eq!(record(&w, PROJECT).state, HostState::Failed);
+                }
+            }
+
+            /// Beside them, the fault of a file stays the `deploy` step's: a stack-parameters.json that is there
+            /// and cannot be used, and a regions.json that is not valid. With a network listed
+            /// for us-east-2, as `network -Region us-east-2` lists it, a run with no such file goes on.
+            #[test]
+            fn a_file_that_cannot_be_used_stays_the_deploy_steps_and_a_listed_network_needs_none() {
+                let w = new_host("no-network-file");
+                let dot = home(&w).join(".agentspace");
+                let params = dot.join("stack-parameters.json");
+                let listed = std::fs::read(regions_path(&home(&w))).unwrap();
+                set_regions(&w, "us-east-2", vec![]);
+                for text in ["{", r#"{"version":0,"parameters":{"VpcId":"VPC_X"}}"#] {
+                    std::fs::write(&params, text).unwrap();
+                    let aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[]);
+                    run(&w, &aws, &FakeSay::default()).unwrap_err();
+                    assert_eq!(cause(&w), Some(SetupCause::Deploy), "{text}");
+                }
+                std::fs::remove_file(&params).unwrap();
+                std::fs::write(regions_path(&home(&w)), "{").unwrap();
+                let aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[]);
+                run(&w, &aws, &FakeSay::default()).unwrap_err();
+                assert_eq!(cause(&w), Some(SetupCause::Deploy));
+
+                std::fs::write(regions_path(&home(&w)), listed).unwrap();
+                let aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[None]);
+                let _ = run(&w, &aws, &FakeSay::default());
+                assert_eq!(aws.left(), Some(1), "The stack was made");
+            }
+
             /// An update that passed no type, on a host whose type is not known from anywhere, has none to
             /// name: no `full` line, and the cause stays the step's.
             #[test]

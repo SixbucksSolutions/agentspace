@@ -11,7 +11,8 @@
 //!   the clock MUST be read after each sleep to keep it (D156 T6).
 //! - **`--wait` ends before its bound in two cases alone** (D195 R4, D197 W3; #0532): at once when the
 //!   driver says that the last try at setting up the lease's host ended because a command, or from v1.16
-//!   the host's stack (D215 R2) or a change of a disk the lease asked for (D217 K6), was refused
+//!   the host's stack (D215 R2) or a change of a disk the lease asked for (D217 K6), was refused, or from
+//!   v1.20 because that stack is stuck or the region for new hosts has no network (D252 A4, A7)
 //!   (driver.md, check_setup), and when two polls in a row find the same one of a project that is not
 //!   listed, a project that is not approved for the platform, and records that cannot be read
 //!   (driver.md, check_pending). It then prints the lease as it stands, `pending`, exit 0.
@@ -185,7 +186,8 @@ impl Default for Heard {
 impl Heard {
     /// Takes one read's answers, and says whether they end a `--wait` before its bound (D195 R4, D197
     /// W3). **Two cases alone do:** the last try, its stack (D215 R2) or a change of the lease's own disk
-    /// that AWS will not make yet ([`awaits_aws`]), was refused; and this read and
+    /// that AWS will not make yet ([`awaits_aws`]), was refused, its stack is stuck or its region has no
+    /// network (D252 A4, A7); and this read and
     /// the one before it found the same one of the three things only a person can put right
     /// ([`only_a_person_cures`]). One such read alone MUST NOT end a wait, and any other answer between
     /// two starts the count again. **A note that names one of the three MUST NOT end one either.**
@@ -209,18 +211,26 @@ impl Heard {
             || awaits_aws(&setup).is_some()
             || matches!(
                 setup,
-                SetupCheck::Failed(SetupCause::Refused | SetupCause::StackRefused)
+                SetupCheck::Failed(
+                    SetupCause::Refused
+                        | SetupCause::StackRefused
+                        | SetupCause::StackStuck
+                        | SetupCause::NoNetwork { .. }
+                )
             )
     }
 
     /// The one warning line for a lease that is still `pending` as the command ends, worded as
     /// lease-api.md's Output gives it, or `None` when there is nothing to say. When more than one thing
-    /// applies, the first of these is told: a refusal, what the last read's check found, a start that
-    /// failed, and what the last failed try says.
+    /// applies, the first of these is told: what ends a wait at once ([`Heard::poll`]), what the last read's
+    /// check found, a start that failed, and what the last failed try says. **A line that says a later try
+    /// comes MUST say who starts it** (D252 A5).
     fn line(&self, sub: Sub) -> Option<String> {
-        const AGAIN: &str = "The lease stays pending; ask again once that is put right.";
-        const ASK_LATER: &str = "so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait.";
-        const LATER: &str = "agentspace's keeper can say why. The lease stays pending, and a later try can still place it.";
+        const AGAIN: &str =
+            "The lease stays pending, and agentspace tries again by itself once that is put right.";
+        const NOT_YET: &str = "so it does not have what the lease asks yet. The lease stays pending, and agentspace tries again by itself.";
+        const BY_ITSELF: &str = "The lease stays pending, and agentspace tries again by itself.";
+        const LATER: &str = "agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.";
         let found = match self.pending {
             PendingCheck::NotListed => Some("its project is not on agentspace's project list"),
             PendingCheck::NotApproved => {
@@ -239,14 +249,22 @@ impl Heard {
             format!(
                 "AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. {AGAIN}"
             )
+        } else if self.note == Some(SetupCheck::Failed(SetupCause::StackStuck)) {
+            format!(
+                "its stack is stuck in AWS, and agentspace could not free it. agentspace's keeper can say why. {BY_ITSELF}"
+            )
+        } else if let Some(SetupCheck::Failed(SetupCause::NoNetwork { region })) = &self.note {
+            format!(
+                "the region for new hosts has no network. agentspace's keeper can put that right: agentspace-operator network -Region {region}. {BY_ITSELF}"
+            )
         } else if let Some((name, why)) = self.note.as_ref().and_then(awaits_aws) {
             if why == DiskWhy::NoMoreChanges {
                 format!(
-                    "AWS allows four changes of a disk in 24 hours, and disk '{name}' has had them, {ASK_LATER}"
+                    "AWS allows four changes of a disk in 24 hours, and disk '{name}' has had them, {NOT_YET}"
                 )
             } else {
                 format!(
-                    "AWS is still making its last change of disk '{name}', which can take hours, {ASK_LATER}"
+                    "AWS is still making its last change of disk '{name}', which can take hours, {NOT_YET}"
                 )
             }
         } else if let Some(found) = found {
@@ -259,7 +277,7 @@ impl Heard {
                     format!("the last try at setting it up {}. {LATER}", how(cause))
                 }
                 SetupCheck::Failed(cause @ SetupCause::NoCapacity { .. }) => format!(
-                    "the last try at setting it up {}. The lease stays pending, and a later try can still place it: run agentspace lease get <id> --wait to start one, at most one every 5 minutes.",
+                    "the last try at setting it up {}. agentspace tries again every minute by itself, for as long as the lease lives, and agentspace lease get <id> --wait tries too. Another size or GPU may have room.",
                     how(cause)
                 ),
                 SetupCheck::Failed(cause) => format!(
@@ -294,12 +312,15 @@ fn only_a_person_cures(pending: PendingCheck) -> bool {
     }
 }
 
-/// Whether a cause is one of a try's own steps, and not a refusal or something the try read before its
-/// first step, nor AWS having no host free. The others MUST NOT be told as a step.
+/// Whether a cause is one of a try's own steps, and not a refusal, a stack that is stuck, a region with no
+/// network, something the try read before its first step, or AWS having no host free. The others MUST NOT be
+/// told as a step.
 fn is_step(cause: &SetupCause) -> bool {
     match cause {
         SetupCause::Refused
         | SetupCause::StackRefused
+        | SetupCause::StackStuck
+        | SetupCause::NoNetwork { .. }
         | SetupCause::NotListed
         | SetupCause::NotApproved
         | SetupCause::Unreadable
@@ -308,6 +329,7 @@ fn is_step(cause: &SetupCause) -> bool {
         | SetupCause::Record
         | SetupCause::Deploy
         | SetupCause::Start
+        | SetupCause::StartFailed { .. }
         | SetupCause::Sync
         | SetupCause::Bootstrap
         | SetupCause::Gpu
@@ -362,7 +384,8 @@ fn of_its_disks(setup: SetupCheck, record: &Record) -> SetupCheck {
 }
 
 /// What became of a try that failed for `cause`, as the end of a sentence about it (lease-api.md,
-/// Output). [`Heard::line`] words a refusal itself.
+/// Output). [`Heard::line`] words a refusal itself, and what the last try says of a stack that is stuck and
+/// of a region with no network.
 fn how(cause: &SetupCause) -> String {
     let fixed = match cause {
         SetupCause::NoCapacity {
@@ -374,10 +397,15 @@ fn how(cause: &SetupCause) -> String {
                 in_zones(zones)
             );
         }
+        SetupCause::StartFailed { code } => {
+            return format!("found that AWS could not start its machine, with the reason {code}");
+        }
         SetupCause::Disks(faults) => {
             return format!("could not make or mount disk '{}'", first_disk(faults));
         }
         SetupCause::Refused | SetupCause::StackRefused => "was refused by AWS",
+        SetupCause::StackStuck => "found its stack stuck in AWS",
+        SetupCause::NoNetwork { .. } => "found that the region for new hosts has no network",
         SetupCause::NotListed => "found that its project is not on agentspace's project list",
         SetupCause::NotApproved => {
             "found that its project is not approved for the lease's platform"

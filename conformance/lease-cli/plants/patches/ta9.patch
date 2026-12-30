@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
+index 56a141f..d9edeac 100644
+--- a/crates/agentspace-driver-ec2/src/host.rs
++++ b/crates/agentspace-driver-ec2/src/host.rs
+@@ -770,9 +770,8 @@ fn spacing_allows(
+     let Some(attempt) = attempt.and_then(parse_time) else {
+         return true;
+     };
+-    let no_capacity = note.is_some_and(|note| {
+-        note.at >= attempt && matches!(note.cause, SetupCause::NoCapacity { .. })
+-    });
++    let no_capacity =
++        note.is_some_and(|note| matches!(note.cause, SetupCause::NoCapacity { .. }));
+     let every = if no_capacity {
+         RUN_EVERY_SECONDS_NO_CAPACITY
+     } else {

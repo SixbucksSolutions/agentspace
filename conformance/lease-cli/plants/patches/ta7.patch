@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
+index 56a141f..182702a 100644
+--- a/crates/agentspace-driver-ec2/src/host.rs
++++ b/crates/agentspace-driver-ec2/src/host.rs
+@@ -104,7 +104,7 @@ pub type SharedDetach = Arc<dyn Detach + Send + Sync>;
+ const RUN_EVERY_SECONDS: i64 = 5 * 60;
+ 
+ /// The same after a run that AWS had no host free for (D252 A1).
+-const RUN_EVERY_SECONDS_NO_CAPACITY: i64 = 60;
++const RUN_EVERY_SECONDS_NO_CAPACITY: i64 = 5 * 60;
+ 
+ /// How long place waits for a start to return. `WmiDetach` bounds itself at 10 seconds; this keeps
+ /// place well under the lease state lock's 30-second wait whatever the start does.

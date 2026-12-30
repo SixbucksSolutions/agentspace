@@ -814,8 +814,9 @@ failure.
   stopped, so a `get` of it can start the run that brings the host up, as a `get` on a host being
   made does.
 - **Idempotence:** any number of calls is safe. A driver bounds how often a call starts work; the
-  EC2 driver starts a run at most once every 5 minutes for a host, unless the last run succeeded
-  (D77; [Starting a provisioning run](#starting-a-provisioning-run), step 2).
+  EC2 driver starts a run at most once every 5 minutes for a host, unless the last run succeeded, or from
+  v1.20 once a minute after one that AWS had no host free for
+  (D77, D252 A1; [Starting a provisioning run](#starting-a-provisioning-run), step 2).
 
 **When the CLI asks:** once per `get` of a lease whose stored state is `pending`, after it has read
 the records and before it prints. **From v1.05, `get --wait` and `create --wait` ask once per poll**
@@ -844,14 +845,14 @@ caller why the lease stays `pending`. It changes nothing. The code's boundary ha
 
 **The result is one of four, and there is no failure** (`SetupCheck` in the code's boundary):
 - **`failed`, with a cause**: the last try failed for it, and no later one has begun. The CLI writes its one warning
-  line. **A `--wait` ends on the causes `refused` and, from v1.16, `stack_refused` and a disk of the lease's own that AWS will not change yet, alone** ([lease-api.md, `get`](lease-api.md#agentspace-lease-get)).
+  line. **A `--wait` ends on the causes `refused` and, from v1.16, `stack_refused` and a disk of the lease's own that AWS will not change yet, and from v1.20 `stack_stuck` and `no_network`, alone** ([lease-api.md, `get`](lease-api.md#agentspace-lease-get)).
 - **`retrying`, with a cause**: an earlier try failed for it, and a later one has begun since. The CLI tells it
   as the earlier try's, and it ends no wait.
 - **`not_failed`**: no try is known to have failed since one last succeeded.
 - **`unsure`**: what decides it is missing or could not be read. The CLI goes on, says nothing of it, and keeps
   what an earlier poll of the same wait found.
 
-**The cause is one of fifteen** (`SetupCause` in the code's boundary; eleven until v1.15, thirteen until v1.16). The CLI's words for each are
+**The cause is one of eighteen** (`SetupCause` in the code's boundary; eleven until v1.15, thirteen until v1.16, fifteen until v1.20). The CLI's words for each are
 [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending)'s:
 
 | Cause | The try |
@@ -861,14 +862,18 @@ caller why the lease stays `pending`. It changes nothing. The code's boundary ha
 | `unreadable` | Could not read the host registry or the project list |
 | `log`, `record`, `deploy`, `start`, `sync`, `bootstrap`, `gpu` (from v1.15), `place` | Failed at that step |
 | `stack_refused` (from v1.16; #0542, D215 R1) | Ended because the backend refused what the deploy step asked of it to make or change the host, or because the right to ask it could not be had |
+| `stack_stuck` (from v1.20; #0679, D252 A7) | Ended because what the backend keeps of the host is stuck there, and the try could not free it |
+| `start_failed` (from v1.20; #0679, D252 A6) | Asked the backend to start the host's machine, which did not come up. It carries the backend's code for why, and no more of its words |
+| `no_network` (from v1.20; #0679, D252 A4) | Was to make a new host, and the region the backend makes new hosts in has no network. It carries that region |
 | `no_capacity` (from v1.15; #0558, D206 W7) | Found that the backend has no host of the type free. It carries that type and the zones that had none, in the order they were tried, and no zones when none is known |
 | `disks` (from v1.16; #0609, D217 K6) | Set the host up, and could not make or raise a disk that a lease asked for. It carries each such disk's name, or its letter, and why: `failed`, `changing` (the backend has not finished its last change of it) or `no_more_changes` (it has had the changes the backend allows in 24 hours), and when the try said so. **The CLI MUST tell a lease of its own disks alone, and only of a try that ended after the lease was made**: for a lease that asked for none of those named, or that was made later, the answer is `not_failed` |
 
 **What a driver MUST and MUST NOT do in it:**
 - **It MUST NOT write anything, take any lock, call its backend or start a program.**
 - **It MUST NOT answer `failed` of a try that a later one has followed**, since a `--wait` ends on
-  `failed` with `refused` or `stack_refused`. It answers `retrying`.
-- **The answer carries no detail but `no_capacity`'s type and zones and, from v1.16, `disks`' names.** The backend's words, and any ID, stay in the
+  `failed` with `refused` or `stack_refused`, and from v1.20 with `stack_stuck` or `no_network`. It answers `retrying`.
+- **The answer carries no detail but `no_capacity`'s type and zones, from v1.16 `disks`' names and from v1.20
+  `no_network`'s region and `start_failed`'s code.** The backend's words, and any ID, stay in the
   driver's own log.
 
 **When the CLI asks:** at each read of a lease whose stored state is `pending`, by `get`, `get --wait` and
@@ -898,8 +903,8 @@ note](state.md#the-provisioning-runs-refused-note), then the host's record:
   with no failure, or fails and writes over it (D197 W2). So two waits that watch one host both learn of one
   failure, whichever of them starts the next run.
 - **Each of the note's words is the cause of the same name**
-  ([state.md](state.md#the-provisioning-runs-refused-note)), and `no-capacity`'s type and zones, and from v1.16 `disks`'
-  names and words, with the note's time, are passed on as the note gives them. Until v1.14 a note that did not say `refused`, and an older
+  ([state.md](state.md#the-provisioning-runs-refused-note)), and `no-capacity`'s type and zones, from v1.16 `disks`'
+  names and words, with the note's time, and from v1.20 `no-network`'s region and `start-failed`'s code, are passed on as the note gives them. Until v1.14 a note that did not say `refused`, and an older
   one, were told of to nobody.
 - **`unsure`** when there is no home folder, when the project or platform is not one a host can have, when
   the note cannot be read, is not whole or holds a word the driver does not know, or when the registry cannot be read or holds no such record, or
@@ -2046,7 +2051,8 @@ asks for no disk is placed as it was.
     nothing, and places the project's `pending` leases with [`place_pending`](#place_pending)
     (D48, D68). **It is not `agentspace-operator up`** (D156 T4): `up` places nothing and takes no
     `provision.lock`. A run that is not due, because one holds `provision.lock` or one was
-    started less than 5 minutes ago and has not succeeded, starts nothing and leaves the lease
+    started less than 5 minutes ago, or 1 minute when AWS had no host free for it (from v1.20), and has not
+    succeeded, starts nothing and leaves the lease
     `pending`, and that run, or the one a later `get` starts ([`check_pending`](#check_pending)),
     places it. A start that fails fails nothing: the lease stays `pending`, and is retried as a
     run's failure is. Place still reads no `instance_id` and makes no AWS call (D21, D48).
@@ -2302,6 +2308,11 @@ write leaves the registry as it was.
    2026-11-24, for v0.10-T01, pins P22 and P24). **That run succeeded when the record's
    `last_success_at` is present and at or after its `last_attempt_at`**, the two compared as
    instants, so equal seconds read as a success. A record that step 4 is about to add has neither.
+   **From v1.20 the 5 minutes are 1 when the run that started at `last_attempt_at` found that AWS had no host
+   free** (#0679, D252 A1), which its [`run-refused` note](state.md#the-provisioning-runs-refused-note) says:
+   one of the word `no-capacity` whose time is `last_attempt_at` or later. A note of any other word, an older one,
+   none, and one that cannot be read leave the 5 minutes. 60 and 300 seconds are due, 59 and 299 are not. Place and
+   `check_pending` decide by the same code.
    The lock is in the host's folder
    ([state.md, A host's folder](state.md#a-hosts-folder)), `hosts\<host name>\`: `hosts\<project>\`
    on `linux/arm64` and `hosts\<project>.<os>-<arch>\` on any other platform
@@ -2362,6 +2373,9 @@ write leaves the registry as it was.
   run that died with its record still `creating`, a run whose placing failed or left a lease
   (below), and the moment between the start and the run taking its lock. In each of these
   `last_success_at` is absent or before `last_attempt_at`, so the next start waits as before D77.
+  **From v1.20 a run that AWS had no host free for is followed after 1 minute** (D252 A1; step 2), so there the most is
+  one in any minute. The keeper program is one more caller from then on: it asks `agentspace lease get <id>` for
+  each live `pending` lease once a minute.
   **After a run that succeeded, the next start is due at once**, whatever the time since
   `last_attempt_at`, and sets `last_attempt_at` again and removes `last_success_at` as step 4 says,
   so the start after that waits 5 minutes unless that run succeeds in turn.
@@ -2479,7 +2493,8 @@ of life. What the start MUST achieve, from outside:
 - **The driver never waits for the run**, and nothing it answers depends on the run's outcome: the
   lease is `pending` whether the start succeeded or not.
 - **A start that fails changes nothing more, and fails nothing** (architect, 2026-11-20, for v0.07-T01): the
-  record stays as step 4 wrote it, so the next start is due 5 minutes later, and place still
+  record stays as step 4 wrote it, and a note of the run before is older than that start, so the next start is
+  due 5 minutes later, and place still
   answers `pending`. A record that step 4 found `ready` stays `ready`, with only its
   `last_attempt_at` changed.
 
@@ -2518,7 +2533,8 @@ with `no_capacity`, a `pending` lease that the host does not meet while a live `
 project holds it (D68; architect, 2026-11-23, for v0.09-T01, pin P1).
 **A failed run leaves the leases `pending`, never `unsatisfiable`** (D48, D5). It records a
 host that was never `ready` as `failed`, and on a host that was `ready` it logs the failed step and
-leaves it `ready`. Once 5 minutes have passed since its last start, the run is started again: for a
+leaves it `ready`. Once 5 minutes have passed since its last start, or from v1.20 1 minute when AWS had no host free
+for it, the run is started again: for a
 host that is not `ready`, by a later `create` or `get` of the project, and for a `ready` one, by a
 later `get` of a lease that is still `pending`. A caller that gives up releases the lease, and the
 host is kept (D25). **The driver never removes a host or its record**: from v0.12-T06 only a
@@ -4008,8 +4024,8 @@ v0.07's recording stand-in.
 - **The lease CLI's stand-in provision writes nothing to `hosts.json`**, so it never records a
   success. **A case that needs one seeds `last_success_at` itself**, in the record it writes, in
   state.md's timestamp form.
-- **`C8`, `C12`, `Z10` and `Z14` stay as written**: their records carry no `last_success_at`, so
-  they show the 5 minutes unchanged.
+- **`C8`, `C12`, `Z10` and `Z14` stay as written**: their records carry no `last_success_at`, and their
+  hosts no `run-refused` note, so they show the 5 minutes unchanged.
 - **`<project>` is a project of the case's own** with a `ready` record at `<t:m>` and no live
   `ready` lease, and "starts nothing" and "the registry as it was" mean what the v0.09 section says.
 
