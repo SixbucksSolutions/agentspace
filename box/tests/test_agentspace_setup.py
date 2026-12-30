@@ -626,6 +626,29 @@ class PatchRun(Case):
         want.insert(want.index("done patch S"), "patch-failed")
         self.assertEqual((code, self.plain(lines)), (0, want))
 
+    def test_a_failed_patch_run_that_left_its_reason_has_it_passed_on_once(self):
+        os.remove(self.marker)
+        self.set("patch-failed")
+        self.set("patch-starts")
+        why = os.path.join(self.root, "run", "agentspace", "patch-why")
+        write(why, "The disk is \\ full,\tand %s is why.\nA second line\n")
+        code, lines, _ = self.start()
+        want = list(self.WHOLE)
+        at = want.index("done patch S")
+        want[at:at] = ["warning The disk is \\ full, and %s is why.", "patch-failed"]
+        self.assertEqual((code, self.plain(lines)), (0, want))
+
+    def test_a_reason_that_is_empty_or_of_a_run_that_ended_well_is_not_told(self):
+        why = os.path.join(self.root, "run", "agentspace", "patch-why")
+        write(why, "Left by nobody\n")
+        self.assertEqual(self.plain(self.start()[1]), self.WHOLE)
+        os.remove(self.marker)
+        self.set("patch-failed")
+        write(why, "\n")
+        lines = self.start()[1]
+        self.assertEqual([line for line in lines if line.startswith("warning ")], [])
+        self.assertIn("patch-failed", lines)
+
     def test_a_failed_patch_run_is_started_once_more(self):
         # (plant su31-patch-tried-once)
         os.remove(self.marker)

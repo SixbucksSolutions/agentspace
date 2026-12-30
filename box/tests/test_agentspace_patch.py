@@ -1,5 +1,5 @@
-"""Tests for box/system/agentspace-patch: its order, its marker and its reboot, and its waits for apt's own
-two locks (E1.20-T01-S09, #0686).
+"""Tests for box/system/agentspace-patch: its order, its marker and its reboot, its waits for apt's own two
+locks, and what it keeps of the boot disk for root (E1.20-T01-S09, #0686).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -13,26 +13,31 @@ and the script's own header. Those of its waits are written from E1.20-T01-S09's
 that apt 3.2.2 gave beside a held lock (2026-12-30): a call that fails since apt's lists' or archives' lock
 is held MUST be made again, for 10 minutes at most over all the calls of one run; any other failure MUST end
 the run at once, with apt-get's own status, a lock file that cannot be opened and dpkg's lock among them; the
-wait is said once, with apt's words; and apt's last stderr is passed on once.
+wait is said once, with apt's words; and apt's last stderr is passed on once. Those of the boot disk are the
+architect's ruling of 2026-12-30: the run's first act is to keep 256 MiB for root, a failure of that is one
+line and never the run's end, and with less than 1 GiB free for others the run ends before apt, unpatched.
 
 The script that runs is a copy in a throwaway tree. Its paths under /run and /var/lib/agentspace are
 rewritten to paths inside the tree, each checked to be there the expected number of times, and no line of the
 copy that is not a comment may hold /run or /var after that. Its lines `apt_lock_limit=600` and
 `apt_lock_pause=5` are rewritten to a few seconds. The shipped script has no test seam.
 
-PATH is exactly `<stand-ins>:<links>`: stand-ins for apt-get, snap, runuser and systemctl, and links to real
-tools that change nothing outside the tree. Each case checks before it runs that none of those four, nor sudo,
-dpkg, reboot, shutdown and timeout, is found outside the stand-in folder. A stand-in appends one line per call
-to `calls`, its arguments joined by a tab, and then reads a file of its own name in `hooks`, where a case says
-what it does. It starts nothing. The cases skip as root, since a planted call that named a real program by its
+PATH is exactly `<stand-ins>:<links>`: stand-ins for STAND_INS, those of findmnt, tune2fs and stat among them,
+so no case reads or changes this host's file system, and links to real tools that change nothing outside the
+tree. Each case checks before it runs that none of GUARDED is found outside the stand-in folder. A stand-in
+appends one line per call to `calls`, its arguments joined by a tab, and then reads a file of its own name in
+`hooks`, where a case says what it does. It starts nothing. The cases skip as root, since a planted call that named a real program by its
 path could then change the host. A test MUST NOT print the values of the environment it builds.
 
 RealApt alone runs this host's real apt-get, as the user: APT_CONFIG puts each of apt's folders in the
 throwaway tree and reads no configuration of the host's, and its PATH holds apt-get and the links alone. A
 child of the test holds the lock, by fcntl.lockf, and ends when the test closes its stdin.
 
+RealTune2fs alone runs this host's real mkfs.ext4 and tune2fs, as the user, on an image file in its own folder.
+Nothing is mounted, and the device that the script's function finds is the one its stand-in for findmnt names.
+
 A case that a plant MUST fail names it in a comment of its body, as `(plant <id>-<name>)`. The plants, pl01 to
-pl13, are kept with the story's run, not in the repository.
+pl27, are kept with the story's run, not in the repository.
 """
 
 import os
@@ -55,8 +60,8 @@ SCRIPT = os.environ.get(
 # Where the real tools are looked for: the system's folders alone, never the caller's PATH.
 SYSTEM_PATH = "/usr/bin:/bin"
 SAFE_TOOLS = ("bash", "sh", "awk", "cat", "date", "mkdir", "rm", "sleep", "touch", "tr", "uname")
-STAND_INS = ("apt-get", "snap", "runuser", "systemctl")
-GUARDED = (*STAND_INS, "sudo", "dpkg", "reboot", "shutdown", "timeout")
+STAND_INS = ("apt-get", "snap", "runuser", "systemctl", "findmnt", "tune2fs", "stat")
+GUARDED = (*STAND_INS, "sudo", "dpkg", "reboot", "shutdown", "timeout", "resize2fs", "df")
 
 # Each path of the shipped script, how often it is there outside comments, and its place in the tree. The
 # longest of two that begin alike is first.
@@ -81,6 +86,40 @@ APT_ALL = [UPDATE, UPGRADE, AUTOREMOVE, CLEAN]
 SNAP = "snap\trefresh"
 TOOLS = "runuser\t-l\tubuntu\t-c\t/usr/local/bin/agentspace-tools"
 REBOOT = "systemctl\treboot"
+
+# The boot disk: its device, the calls that look at it, and what is kept of it for root, in 4 KiB blocks.
+DEVICE = "/dev/nvme0n1p1"
+FIND = "findmnt\t-n\t-o\tFSTYPE,SOURCE\t/"
+LIST = "tune2fs\t-l\t" + DEVICE
+RESERVE = "tune2fs\t-r\t%d\t" + DEVICE
+ROOM = "stat\t-f\t-c\t%a %S\t/"
+KEPT = 65536
+GIB = 1 << 30
+NOT_KEPT = "Could not keep 256 MiB of the boot disk for root; continuing: "
+NOT_READ = "The boot disk's free space could not be read; continuing: "
+NOT_PATCHED = (
+    "Not patched: %d MiB of the boot disk is free and a patch run needs 1024 MiB. "
+    "Delete files, or old packages with: sudo apt-get autoremove --purge. "
+    "Then run: sudo systemctl start agentspace-patch"
+)
+
+# What the real tune2fs 1.47.2 lists, with the lines whose words are near to the two that the script reads.
+VERSION = "tune2fs 1.47.2 (1-Jan-2025)"
+LISTING = """\
+Filesystem volume name:   cloudimg-rootfs
+Filesystem OS type:       Linux
+Inode count:              1548288
+Block count:              2882043
+%sOverhead clusters:        117961
+Free blocks:              1283411
+First block:              0
+%sFragment size:            4096
+Reserved GDT blocks:      254
+Blocks per group:         32768
+Flex block group size:    16
+Reserved blocks uid:      0 (user root)
+Reserved blocks gid:      0 (group root)
+"""
 
 # What apt 3.2.2 writes to stderr beside a held lock, and what the script then says.
 LISTS_HELD = "Could not get lock /var/lib/apt/lists/lock. It is held by process 10806 (python3)"
@@ -132,6 +171,7 @@ class PatchBase(unittest.TestCase):
             )
             os.chmod(path, stat.S_IRWXU)
         self.path = "%s:%s" % (self.stand, self.safe)
+        self.disk()
 
     def at(self, *path):
         return os.path.join(self.root, *path)
@@ -144,6 +184,33 @@ class PatchBase(unittest.TestCase):
         """What the stand-in `name` does once it has written its call: lines of sh, after those it has."""
         with open(os.path.join(self.hooks, name), "a", encoding="utf-8") as fh:
             fh.write(lines)
+
+    def disk(self, kept: int | None = KEPT, block: int | None = 4096, kind="ext4", free=5 * GIB):
+        """The boot disk that the stand-ins tell of; None leaves its line out of tune2fs's list."""
+        listing = LISTING % (
+            "" if kept is None else "Reserved block count:     %d\n" % kept,
+            "" if block is None else "Block size:               %d\n" % block,
+        )
+        for name, lines in (
+            ("findmnt", "echo %s\n" % sh_quote("%-6s %s" % (kind, DEVICE))),
+            (
+                "tune2fs",
+                "echo %s >&2\nif [ $1 = -l ]; then printf %%s %s; fi\n" % (sh_quote(VERSION), sh_quote(listing)),
+            ),
+            ("stat", "echo %s\n" % sh_quote("%d %d" % (free // (block or 4096), block or 4096))),
+        ):
+            self.write(os.path.join(self.hooks, name), lines)
+
+    def fails(self, name, words, first=""):
+        """The stand-in `name` says `words` on stderr and ends with 3, for the calls whose first word is `first`."""
+        path = os.path.join(self.hooks, name)
+        with open(path, encoding="utf-8") as fh:
+            sound = fh.read()
+        self.write(
+            path,
+            "case ${1-} in %s*) printf '%%s\\n' %s >&2; exit 3 ;; esac\n%s"
+            % (first, " ".join(map(sh_quote, words)), sound),
+        )
 
     def when(self, word, lines, times=1, status=100, slow=False):
         """apt-get's call with `word` writes `lines` to stderr and ends with `status`, `times` times."""
@@ -163,6 +230,7 @@ class PatchBase(unittest.TestCase):
         for name in os.listdir(self.root):
             if name.startswith("count-") or name == "calls":
                 os.remove(self.at(name))
+        self.disk()
 
     def script_copy(self):
         """The script with its paths moved into the tree; returns the copy's path."""
@@ -197,6 +265,13 @@ class PatchBase(unittest.TestCase):
             self.assertIsNotNone(shutil.which(name, path=self.path), "No stand-in for %s" % name)
 
     def run_patch(self):
+        """run_whole on a sound boot disk: the looks at it MUST be the first calls, and are not returned."""
+        rc, calls = self.run_whole()
+        self.assertEqual(calls[:3], [FIND, LIST, ROOM])
+        self.assertNotIn("boot disk", self.out + self.err)
+        return rc, calls[3:]
+
+    def run_whole(self):
         """Runs the copy; returns its status and its calls, and keeps its output in out and err."""
         copy = self.script_copy()
         self.check_nothing_real_is_reachable()
@@ -215,11 +290,20 @@ class PatchBase(unittest.TestCase):
             with open(self.calls_file, encoding="utf-8") as fh:
                 calls = fh.read().splitlines()
         self.assertEqual([c for c in calls if c.startswith("timeout")], [], "timeout was started")
-        self.assertEqual([n for n in os.listdir(self.state) if n != "patched"], [], "Left beside the marker")
+        left = [n for n in os.listdir(self.state) if n not in ("patched", "patch-why")]
+        self.assertEqual(left, [], "Left beside the marker and the reason")
         return r.returncode, calls
 
     def patched(self):
         return os.path.exists(self.marker)
+
+    def reason(self):
+        """What the run left for the set-up to pass on, or None."""
+        path = os.path.join(self.state, "patch-why")
+        if not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
 
     def waits(self):
         return [line for line in self.out.splitlines() if line.startswith(WAITING)]
@@ -265,6 +349,148 @@ class PatchRun(PatchBase):
         self.assertIn("Reboot still requested", self.out)
 
 
+class PatchKeepsRoomForRoot(PatchBase):
+    """The run's first act."""
+
+    def check_run(self, disk_calls, line=None):
+        """A whole sound run whose looks at the boot disk are `disk_calls`, and what it says of the disk."""
+        rc, calls = self.run_whole()
+        self.assertEqual(calls, [*disk_calls, ROOM, *APT_ALL, SNAP, TOOLS])
+        self.assertEqual((rc, self.err, self.patched()), (0, "", True))
+        said = [text for text in self.out.splitlines() if "boot disk" in text]
+        self.assertEqual(said, [] if line is None else [line])
+        # The first act, so what it says is the run's first line, and it is one line.
+        self.assertEqual(self.out.splitlines().index("Updating package lists"), len(said))
+
+    def test_a_reserve_that_is_not_256_mib_is_set(self):
+        # (plants pl14-set-after-apt, pl17-block-size-taken-for-granted, pl24-set-only-when-0) A new host's; a
+        # grow's share, as it was measured; one that is a part of the right number, and one it is a part of.
+        for kept, block, want in (
+            (0, 4096, 65536),
+            (191364, 4096, 65536),
+            (6553, 4096, 65536),
+            (655360, 4096, 65536),
+            (0, 1024, 262144),
+            (65536, 1024, 262144),
+            (65536, 2048, 131072),
+            (0, 65536, 4096),
+            (None, 4096, 65536),
+        ):
+            with self.subTest(kept=kept, block=block):
+                self.forget()
+                self.disk(kept=kept, block=block)
+                self.check_run([FIND, LIST, RESERVE % want])
+
+    def test_a_reserve_that_is_right_is_not_written_again(self):
+        # (plant pl16-written-each-time)
+        for kept, block in ((65536, 4096), (262144, 1024)):
+            with self.subTest(block=block):
+                self.forget()
+                self.disk(kept=kept, block=block)
+                self.check_run([FIND, LIST])
+
+    def test_a_failure_is_one_line_and_the_run_goes_on(self):
+        # (plants pl15-a-failure-ends-the-run, pl23-any-file-system)
+        refused = ("tune2fs: Permission denied while trying to open %s" % DEVICE, "No valid superblock.")
+        said = "%s %s %s" % (VERSION, *refused)
+        for name, first, words, calls, line in (
+            ("tune2fs", "-l", (VERSION, *refused), [FIND, LIST], "tune2fs -l failed (exit 3) " + said),
+            ("tune2fs", "-r", (VERSION, *refused), [FIND, LIST, RESERVE % KEPT], "tune2fs -r failed (exit 3) " + said),
+            (
+                "findmnt",
+                "",
+                ("findmnt: can't read", "the table"),
+                [FIND],
+                "findmnt failed (exit 3) findmnt: can't read the table",
+            ),
+        ):
+            with self.subTest(name=name, first=first):
+                self.forget()
+                self.disk(kept=0)
+                self.fails(name, words, first)
+                self.check_run(calls, NOT_KEPT + line)
+        with self.subTest("Another file system"):
+            self.forget()
+            self.disk(kept=0, kind="xfs")
+            self.check_run([FIND], NOT_KEPT + "its file system is xfs, not ext4")
+        with self.subTest("No answer"):
+            self.forget()
+            self.write(os.path.join(self.hooks, "findmnt"), "")
+            self.check_run([FIND], NOT_KEPT + "its file system is unknown, not ext4")
+        with self.subTest("No block size"):
+            self.forget()
+            self.disk(kept=0, block=None)
+            self.check_run([FIND, LIST], NOT_KEPT + "tune2fs -l gave no block size")
+
+    def test_it_comes_before_all_else_also_in_a_run_that_then_fails(self):
+        # (plants pl14-set-after-apt, pl25-set-after-mkdir)
+        self.disk(kept=0)
+        self.when("update", ("E: No network",))
+        rc, calls = self.run_whole()
+        self.assertEqual((rc, calls), (100, [FIND, LIST, RESERVE % KEPT, ROOM, UPDATE]))
+        with self.subTest("The state folder cannot be made"):
+            self.forget()
+            self.disk(kept=0)
+            shutil.rmtree(self.at("lib-agentspace"))
+            self.write(self.at("lib-agentspace"), "")
+            rc, calls = self.run_whole()
+            self.assertEqual((rc, calls), (1, [FIND, LIST, RESERVE % KEPT]))
+
+
+class PatchLeavesRootsRoom(PatchBase):
+    """The look at what is free, before apt."""
+
+    def test_too_little_free_ends_the_run_before_apt(self):
+        # (plants pl18-look-after-update, pl19-compared-the-wrong-way-round, pl20-free-counted-with-roots,
+        # pl21-marker-left, pl22-ends-with-0)
+        for free, block, mib in ((GIB - 4096, 4096, 1023), (0, 4096, 0), (GIB - 1024, 1024, 1023)):
+            with self.subTest(free=free, block=block):
+                self.forget()
+                os.makedirs(self.state, exist_ok=True)
+                self.write(self.marker, "")
+                self.disk(kept=256 * 1024 * 1024 // block, free=free, block=block)
+                rc, calls = self.run_whole()
+                self.assertEqual((rc, calls), (1, [FIND, LIST, ROOM]))
+                self.assertEqual((self.out, self.err), ("", NOT_PATCHED % mib + "\n"))
+                self.assertFalse(self.patched())
+                self.assertEqual(self.reason(), NOT_PATCHED % mib + "\n")
+
+    def test_the_reason_goes_with_the_next_run_whatever_its_end(self):
+        # (plant pl28-reason-stays)
+        for status in (0, 100):
+            with self.subTest(status=status):
+                self.forget()
+                os.makedirs(self.state, exist_ok=True)
+                self.write(os.path.join(self.state, "patch-why"), "An earlier run's\n")
+                self.write(os.path.join(self.hooks, "apt-get"), "exit %d\n" % status)
+                self.assertEqual(self.run_whole()[0], status)
+                self.assertIsNone(self.reason())
+
+    def test_1_gib_free_is_enough(self):
+        # (plant pl26-1-gib-is-too-little)
+        for block in (4096, 1024):
+            with self.subTest(block=block):
+                self.forget()
+                self.disk(kept=256 * 1024 * 1024 // block, free=GIB, block=block)
+                rc, calls = self.run_patch()
+                self.assertEqual((rc, calls, self.patched()), (0, [*APT_ALL, SNAP, TOOLS], True))
+
+    def test_free_space_that_cannot_be_read_does_not_end_the_run(self):
+        # (plant pl27-unread-ends-the-run)
+        for words, status, said in (
+            ("stat: cannot read '/'", 3, "stat: cannot read '/'"),
+            ("? 4096", 0, "? 4096"),
+            ("", 0, ""),
+        ):
+            with self.subTest(words=words):
+                self.forget()
+                self.write(os.path.join(self.hooks, "stat"), "echo %s >&2\nexit %d\n" % (sh_quote(words), status))
+                rc, calls = self.run_whole()
+                self.assertEqual((rc, calls), (0, [FIND, LIST, ROOM, *APT_ALL, SNAP, TOOLS]))
+                self.assertEqual((self.out.splitlines()[0], self.err), (NOT_READ + said, ""))
+                self.assertTrue(self.patched())
+
+
 class PatchNamesTheWaitForAptsLocks(unittest.TestCase):
     def test_the_shipped_script_waits_600_seconds_at_most_and_5_between_two_tries(self):
         with open(SCRIPT, encoding="utf-8") as fh:
@@ -274,11 +500,20 @@ class PatchNamesTheWaitForAptsLocks(unittest.TestCase):
             [LOCK_LIMIT_LINE, LOCK_PAUSE_LINE],
         )
 
+    def test_the_shipped_script_names_its_two_sizes_once(self):
+        with open(SCRIPT, encoding="utf-8") as fh:
+            lines = fh.read().split("\n")
+        self.assertEqual(
+            [line for line in lines if re.match(r"\s*(root_reserve|patch_room)_mib=", line)],
+            ["root_reserve_mib=256", "patch_room_mib=1024"],
+        )
+
     def test_the_shipped_script_calls_apt_get_in_one_place(self):
         # (plant pl10-a-call-beside-the-function)
         with open(SCRIPT, encoding="utf-8") as fh:
             lines = [line.strip() for line in fh if not line.lstrip().startswith("#")]
-        calls = [line for line in lines if re.search(r"(^|[\s;(])apt-get\s", line)]
+        # The script is root's and has no sudo: a line with it is what a person is told to type.
+        calls = [line for line in lines if re.search(r"(^|[\s;(])(?<!sudo )apt-get\s", line)]
         self.assertEqual(len(calls), 1, "Lines that call apt-get: %r" % calls)
         self.assertTrue(calls[0].startswith('apt-get "$@" '))
 
@@ -413,6 +648,73 @@ class PatchAptLockThatIsNotFreed(PatchBase):
         self.assertEqual(rc, 100)
         self.assertEqual(self.err.splitlines(), [*ARCHIVES_LINES, GAVE_UP])
         self.assertFalse(self.patched())
+
+
+class RealTune2fs(unittest.TestCase):
+    """The script's own function around the real tune2fs, on an image file made by the real mkfs.ext4."""
+
+    def setUp(self):
+        if os.geteuid() == 0:
+            self.skipTest("Runs only as a user other than root")
+        tools = {name: shutil.which(name, path="/usr/sbin:/sbin") for name in ("mkfs.ext4", "tune2fs")}
+        missing = [name for name, path in tools.items() if path is None]
+        if missing:
+            self.skipTest("There is no %s here" % " and no ".join(missing))
+        self.mkfs, self.tune2fs = str(tools["mkfs.ext4"]), str(tools["tune2fs"])
+        self.root = tempfile.mkdtemp(prefix="patch-real-ext4-")
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.image = os.path.join(self.root, "image")
+        bin_ = os.path.join(self.root, "bin")
+        os.mkdir(bin_)
+        os.symlink(self.tune2fs, os.path.join(bin_, "tune2fs"))
+        with open(os.path.join(bin_, "findmnt"), "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\necho ext4 %s\n" % sh_quote(self.image))
+        os.chmod(os.path.join(bin_, "findmnt"), stat.S_IRWXU)
+        with open(SCRIPT, encoding="utf-8") as fh:
+            text = fh.read()
+        found = re.findall(r"^keep_room_for_root\(\) \{\n.*?^\}\n", text, re.M | re.S)
+        sizes = re.findall(r"^root_reserve_mib=.*\n", text, re.M)
+        self.assertEqual((len(found), len(sizes)), (1, 1), "The function and its size in the script")
+        self.program = os.path.join(self.root, "program")
+        with open(self.program, "w", encoding="utf-8") as fh:
+            fh.write("set -euo pipefail\n%s%skeep_room_for_root\n" % (sizes[0], found[0]))
+        self.bin = bin_
+
+    def run_tool(self, *argv):
+        r = subprocess.run(
+            argv,
+            env={"PATH": self.bin, "LC_ALL": "C"},
+            cwd=self.root,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return r.returncode, r.stdout, r.stderr
+
+    def kept(self):
+        rc, out, _ = self.run_tool(self.tune2fs, "-l", self.image)
+        self.assertEqual(rc, 0)
+        return re.findall(r"^Reserved block count: +(\d+)$", out, re.M)
+
+    def test_the_reserve_that_is_set_reads_back(self):
+        # (plants pl16-written-each-time, pl17-block-size-taken-for-granted) The image is 1 GiB, with no room in it
+        # taken on this disk.
+        for block, before, want in ((4096, 0, 65536), (4096, 100000, 65536), (1024, 0, 262144)):
+            with self.subTest(block=block, before=before):
+                with open(self.image, "wb") as fh:
+                    fh.truncate(GIB)
+                made = self.run_tool(self.mkfs, "-q", "-F", "-m", "0", "-b", str(block), self.image)
+                self.assertEqual(made[0], 0)
+                self.assertEqual(self.run_tool(self.tune2fs, "-r", str(before), self.image)[0], 0)
+                self.assertEqual(self.kept(), [str(before)])
+                bash = str(shutil.which("bash", path=SYSTEM_PATH))
+                self.assertEqual(self.run_tool(bash, self.program), (0, "", ""))
+                self.assertEqual(self.kept(), [str(want)])
+                # The second time it writes nothing.
+                then = os.stat(self.image).st_mtime_ns
+                self.assertEqual(self.run_tool(bash, self.program), (0, "", ""))
+                self.assertEqual((self.kept(), os.stat(self.image).st_mtime_ns), ([str(want)], then))
 
 
 HOLDER = (

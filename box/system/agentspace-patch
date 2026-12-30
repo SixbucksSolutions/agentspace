@@ -6,8 +6,58 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 state=/run/agentspace
+
+# In MiB: what the boot disk's file system keeps for root, and what others than root MUST still have there
+# before apt starts. A run can take about 764 MiB: a new kernel, apt's lists beside the old ones, and snaps.
+root_reserve_mib=256
+patch_room_mib=1024
+
+# Keeps root_reserve_mib of the boot disk for root. Every way in goes through AWS's agent, which writes as
+# root for each login, so on a disk that a user has filled to its end nobody could log in to clear it
+# (#0686). A failure is printed as words, with status 1.
+# - The number is in the file system's own blocks. It is written only when it differs. resize2fs keeps the
+#   share and not the number, so the first run after a grow writes it again.
+# - "if" runs this without bash's -e, so each step's failure is looked at here.
+keep_room_for_root() {
+  local root type device said want
+  local size_line=$'\nBlock size: +([1-9][0-9]*)\n' kept_line=$'\nReserved block count: +([0-9]+)\n'
+  root="$(findmnt -n -o FSTYPE,SOURCE / 2>&1)" || { echo "findmnt failed (exit $?) ${root//$'\n'/ }"; return 1; }
+  read -r type device <<<"$root"
+  if [ "$type" != ext4 ]; then echo "its file system is ${type:-unknown}, not ext4"; return 1; fi
+  said="$(tune2fs -l "$device" 2>&1)" || { echo "tune2fs -l failed (exit $?) ${said//$'\n'/ }"; return 1; }
+  if ! [[ $said =~ $size_line ]]; then echo "tune2fs -l gave no block size"; return 1; fi
+  want=$((root_reserve_mib * 1024 * 1024 / BASH_REMATCH[1]))
+  if [[ $said =~ $kept_line ]] && [ "${BASH_REMATCH[1]}" = "$want" ]; then return 0; fi
+  said="$(tune2fs -r "$want" "$device" 2>&1)" || { echo "tune2fs -r failed (exit $?) ${said//$'\n'/ }"; return 1; }
+}
+
+# Whether others than root have patch_room_mib left on the boot disk. A patch run writes as root, so it
+# could use up what is kept for root. A count that cannot be read says nothing of a full disk, and a host
+# that is never patched is the worse end, so the run then goes on. The line is also left in patch-why, which
+# the set-up passes on as a warning, since nobody reads this unit's journal (box/setup.sh, step_patch).
+enough_room_to_patch() {
+  local said free
+  said="$(stat -f -c '%a %S' / 2>&1)" || true
+  if ! [[ $said =~ ^([0-9]+)\ ([1-9][0-9]*)$ ]]; then
+    echo "The boot disk's free space could not be read; continuing: ${said//$'\n'/ }"
+    return 0
+  fi
+  free=$((BASH_REMATCH[1] * BASH_REMATCH[2] / 1024 / 1024))
+  if [ "$free" -ge "$patch_room_mib" ]; then return 0; fi
+  said="Not patched: $free MiB of the boot disk is free and a patch run needs $patch_room_mib MiB. Delete files, or old"
+  said+=" packages with: sudo apt-get autoremove --purge. Then run: sudo systemctl start agentspace-patch"
+  echo "$said" >&2
+  echo "$said" >"$state/patch-why" || true
+  return 1
+}
+
+# The first act, before anything that can fail or wait.
+if ! why="$(keep_room_for_root)"; then
+  echo "Could not keep $root_reserve_mib MiB of the boot disk for root; continuing: $why"
+fi
+
 mkdir -p "$state" /var/lib/agentspace
-rm -f "$state/patched"
+rm -f "$state/patched" "$state/patch-why"
 
 apt_opts=(
   -o DPkg::Lock::Timeout=600
@@ -62,6 +112,7 @@ apt_get() {
   return "$rc"
 }
 
+if ! enough_room_to_patch; then exit 1; fi
 echo "Updating package lists"
 apt_get "${apt_opts[@]}" -q update
 echo "Upgrading packages (dist-upgrade: new kernels and changed dependencies included)"
