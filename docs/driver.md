@@ -3261,8 +3261,8 @@ taking a holder's place:
   ([Which processes are the alias's clients](#which-processes-are-the-aliass-clients)).
 - **After the ends, it waits for the processes to exit, and walks each tree again for a child
   made meanwhile, at most 3 rounds in all. Every wait shares one deadline, 10 seconds from the
-  call's start, and the call MUST return by it.** **Each of a release's walks is its own call,
-  with its own 10 seconds** (architect, 2026-11-21, for v0.08-T01, pin P23): a later walk's
+  call's start, and the call MUST return by it**, but for the last look it takes from v1.20, below. **Each of
+  a release's walks is its own call, with its own 10 seconds** (architect, 2026-11-21, for v0.08-T01, pin P23): a later walk's
   deadline counts from its own start, never from the first's. No walk after the second starts
   once 10 seconds have passed since the first started (D59, as changed for v0.10-T03;
   [Release a lease](#release-a-lease)), so a release's walks take at most 20 seconds between them,
@@ -3272,7 +3272,7 @@ taking a holder's place:
 - **From v1.20 the call ends with a last look at the process list, which ends nothing** (D252 A15, #0684).
   - **When a round found no new process and none to end, the list of that round is the last look.**
   - **When the rounds or the deadline ended the call, it MUST take one list more, past the deadline too.**
-    That is the call that may have left something. It waits for nothing, so it costs a list and a few reads.
+    It alone can show a child made since the list before. It waits for nothing, so it costs a list and a few reads.
   - **A list that a later round could not read is the last look too.** It MUST NOT be asked for again.
   - **A call with no client to end reads no second list.**
 

@@ -1307,8 +1307,8 @@ stopped was `ready`, with ssh, at its next lease (2026-12-27). What each thing o
   while it runs, and a `lease touch` or a `renew` of a `ready` lease (D206 W1c, W4a).
 - **The first `lease touch` of a stopped Windows host can take up to 4 minutes** (from v1.20, D252 A14), since it starts the
   host and waits for it. MEASURED-STARTS. On a host that runs, it takes seconds.
-  - **A program that calls `lease touch` or `renew` with a time limit of its own MUST give it 5 minutes or more.** One that
-    ends the command sooner leaves no proof on the host, though the host goes on starting.
+  - **A program that calls `lease touch` or `renew` with a time limit of its own MUST give it 5 minutes or more**, an agent's
+    shell among them. One that ends the command sooner cannot tell whether the touch reached the host.
   - **When the 4 minutes were not enough**, the warning says `the host is still starting. Touch it again in a minute`. It is
     no failure, the exit code is 0, and the lease is touched on the laptop. The project's keeper SHOULD touch it again, since
     the host has no proof of the touch yet.

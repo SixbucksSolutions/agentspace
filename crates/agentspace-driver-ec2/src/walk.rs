@@ -41,8 +41,8 @@ use agentspace_state::{format_time, now};
 pub(crate) const MOST_WALKS: usize = 6;
 
 /// No walk after a release's second starts this long or longer after its first walk started
-/// (driver.md, "Release a lease"). Each walk returns within 10 seconds of its own start, so a
-/// release's walks still take at most 20 seconds between them, as its first two always could.
+/// (driver.md, "Release a lease"). Each walk waits for no longer than 10 seconds from its own start,
+/// so a release's walks still take about 20 seconds between them at most, as its first two could.
 pub(crate) const FURTHER_WALKS_WITHIN: Duration = Duration::from_secs(10);
 
 /// The clients a walk ended, when it read the process list.
