@@ -44,13 +44,13 @@ agentspace-values = { path = "../agentspace-values" }
 # carried inside the operator, with no remote reference fetched (D38).
 serde = { version = "=1.0.230", default-features = false, features = ["std"] }
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
-jsonschema = { version = "=0.67.0", default-features = false }
+jsonschema = { version = "=0.68.0", default-features = false }
 # The host's fingerprint (D162 Q3): its system files', CLAUDE.md's and the operator's own SHA-256.
 # The version already in Cargo.lock, which the tests used before.
 sha2 = { version = "=0.11.3", default-features = false }
 # gzip for what a new host is set up with: the archive and the localswim CLI (archive.rs; D244 B3). Its
 # backend is the one in Rust, so no C is built.
-flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
+flate2 = { version = "=1.2.0", default-features = false, features = ["rust_backend"] }
 # The secrets of the `tailscale` step, held in memory that zeroes itself when dropped (tailscale_key.rs;
 # D208 S11). The version agentspace-state already uses.
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }

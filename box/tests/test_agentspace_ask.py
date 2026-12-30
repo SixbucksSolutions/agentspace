@@ -1168,6 +1168,62 @@ class HostName(Base):
                 self.assertEqual((m["project"], m["host"]), (project, host))
                 self.assert_group_and_deduplication(self.sns.requests[0], project)
 
+    def test_named_stacks_keep_the_project_as_the_group_from_either_source(self):
+        # A short pair fits the former project pattern, and the longest does not. Neither is one project.
+        for stack, project, host in (
+            ("agentspace-host-demo--build", "demo", "demo.linux-arm64.build"),
+            ("agentspace-host-a-host-b--dev", "a-host-b", "a-host-b.linux-arm64.dev"),
+            ("agentspace-linux-amd64-host-demo--0789-win-test-01", "demo", "demo.linux-amd64.0789-win-test-01"),
+            ("agentspace-windows-amd64-host-p--gpu", "p", "p.windows-amd64.gpu"),
+            (f"agentspace-host-{self.LONG}--{'b' * 30}", self.LONG, f"{self.LONG}.linux-arm64.{'b' * 30}"),
+        ):
+            for shared in (False, True):
+                with self.subTest(stack=stack, shared=shared):
+                    if shared:
+                        r = self.shared(stack)
+                    else:
+                        self.fresh(profile=f"{stack}-InstanceProfile-A1")
+                        r = self.ask()
+                    self.assert_success(r)
+                    m = self.sent(r)
+                    self.assertEqual((m["project"], m["host"]), (project, host))
+                    self.assert_group_and_deduplication(self.sns.requests[0], project)
+                    self.assertEqual(sum(q.target == PROJECT_TAG for q in self.metadata.requests), int(shared))
+
+    def test_a_broken_pair_never_falls_back_to_a_project_or_another_source(self):
+        stacks = [
+            "agentspace-linux-arm64-host-demo--build",
+            "agentspace-windows-arm64-host-demo--build",
+            f"agentspace-{'a' * 70}-amd64-host-demo--build",
+        ]
+        for pair in (
+            "--build",
+            "demo--",
+            "demo--ab",
+            "demo---build",
+            "demo--build-",
+            "demo--build--again",
+            "demo--Build",
+            "demo--build.1",
+            "demo--build_1",
+            f"{self.LONG}x--build",
+            f"demo--{'b' * 31}",
+        ):
+            stacks.extend((f"agentspace-host-{pair}", f"agentspace-linux-amd64-host-{pair}"))
+        for stack in stacks:
+            with self.subTest(stack=stack):
+                self.fresh(profile=f"{stack}-InstanceProfile-A1")
+                self.metadata.project_tag = "agentspace-host-demo"
+                r = self.ask()
+                self.assert_failure(r)
+                self.assertIn("name could not be read from its instance profile", r.err)
+                self.assertFalse(any(q.target == PROJECT_TAG for q in self.metadata.requests))
+                self.assertEqual(self.sns.connections, 0, "Nothing is sent")
+                r = self.shared(stack)
+                self.assert_failure(r)
+                self.assertIn("name could not be read from its project tag", r.err)
+                self.assertEqual(self.sns.connections, 0, "Nothing is sent")
+
     def test_any_other_name_is_refused_and_nothing_is_sent(self):
         # Plants: a match not anchored at either end, `$` that lets a newline through, an upper case
         # or an over-long project accepted, and a guess in place of a refusal.

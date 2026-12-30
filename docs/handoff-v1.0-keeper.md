@@ -469,16 +469,25 @@ Request at <time> from <project> (<agent> on <host>), log line <n>, <can be answ
 
 2. **Do what is your own, by your own rules** (What you own, above; D153 F9, D155). **What needs
    Terry, you MUST take to him.**
-3. **Answer it**, when the line says `can be answered`. Sign the operator's certificate with
-   `agentspace-operator status -Host <project>`, with `-Platform <os/arch>` for a host that is not on
-   `linux/arm64`, then pipe the answer over the operator's ssh alias, in PowerShell 7:
+3. **When the line says `can be answered`, you MUST verify the full `host` from the log against
+   `agentspace-operator status -All` before replying.** You MUST use the project, hostname and platform
+   from that listing to sign the operator's certificate for the same host (D259 H5, H7, H12).
+
+   | Listed host | Command |
+   |---|---|
+   | `<project>.<os>-<arch>.<hostname>` | `agentspace-operator status -Host <project>.<hostname>` |
+   | `<project>` or `<project>.<os>-<arch>` | `agentspace-operator status -Host <project>` |
+
+   For either form, you MUST add `-Platform <os/arch>` for a platform other than `linux/arm64`.
+   For example, `demo.linux-amd64.build` takes `agentspace-operator status -Host demo.build -Platform linux/amd64`.
+   The PowerShell 7 command that sends the answer uses the full listed name as `<host>` in the ssh alias.
 
    ```
    Get-Content -Raw -Encoding utf8 <file> | ssh agentspace-host.<host> agentspace-answer <thread>
    ```
 
-   - **`<host>` MUST be one that `agentspace-operator status -All` lists, and `<thread>` MUST be the
-     UUID in the request's `thread`.** You MUST NOT put anything else a sender wrote into a command line.
+   - **`<thread>` MUST be the UUID in the request's `thread`.** You MUST NOT put anything else a sender
+     wrote into a command line.
    - **The answer goes on stdin**, at most 16 KiB (16384 bytes) of UTF-8. It MUST NOT hold a secret, a
      lease ID or an alias.
    - **A Codex subagent has a thread of its own**, so the answer to a request it sent goes to it, and the

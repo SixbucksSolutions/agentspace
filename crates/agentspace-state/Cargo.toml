@@ -16,7 +16,7 @@ serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 serde = { version = "=1.0.230", default-features = false }
 # No default features: resolve-http and resolve-file stay off, so a validator never fetches a
 # reference (D38).
-jsonschema = { version = "=0.67.0", default-features = false }
+jsonschema = { version = "=0.68.0", default-features = false }
 # A project's GitHub token, held in memory that zeroes itself when dropped (src/github.rs; D181
 # G4). The version agentspace-push pins.
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }

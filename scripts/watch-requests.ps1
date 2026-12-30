@@ -114,10 +114,10 @@ function ConvertTo-OneLine([string]$Value, [int]$Max) {
   return $line.ToString(0, $cut).TrimEnd(' ') + '...'
 }
 
-# A name a sender gives, at most 40 characters. The characters that part the line's own fields read ?, so a
-# name cannot pass for a log line's number or for the rest of the line.
-function ConvertTo-Name([string]$Value) {
-  return (ConvertTo-OneLine $Value 40) -replace '[(),:]', '?'
+# The characters that part the line's own fields read ?, so a name cannot pass for a log line's
+# number or for the rest of the line.
+function ConvertTo-Name([string]$Value, [int]$Max = 40) {
+  return (ConvertTo-OneLine $Value $Max) -replace '[(),:]', '?'
 }
 
 # One JSON object as a dictionary, names compared with case and times left as text, else $null.
@@ -297,7 +297,8 @@ function Complete-Message([Collections.IDictionary]$Message, [string]$QueueUrl) 
         $time = Format-SentTime $request['SentUtc']
         $project = ConvertTo-Name $request['project']
         $agent = ConvertTo-Name $request['agent']
-        $hostName = ConvertTo-Name $request['host']
+        # D259 H7 allows 32 for the project, 13 for windows-amd64, two dots and 30 for the hostname.
+        $hostName = ConvertTo-Name $request['host'] 77
         $answer = if ($null -ne $request['thread']) { 'can be answered' } else { 'no thread' }
         $start = ConvertTo-OneLine $request['text'] 160
         Write-WatchLine "Request at $time from $project ($agent on $hostName), log line $lineNumber, ${answer}: $start"

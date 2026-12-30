@@ -12760,7 +12760,7 @@ would not see it.
 | `v` | The integer 1, the form's version |
 | `id` | A new UUIDv7 for each request, in lowercase, so ids made in different milliseconds by one clock sort in the order they were made (D204 F2). It is the message's deduplication ID too. A second try carries the same one, so a reader drops a copy. A reader MUST take a UUID of any version (D204 F4) |
 | `project` | The project's name |
-| `host` | The host's name: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any other platform |
+| `host` | The full host name from the stack, as shown below. The keeper sees this name on the request line |
 | `agent` | `codex` when `CODEX_THREAD_ID` is set and not empty, else `claude-code` when `CLAUDECODE` is, else `other` |
 | `thread` | From Codex, `CODEX_THREAD_ID` in lowercase when it is a UUID; otherwise null |
 | `cwd` | The working folder, with bytes that are not UTF-8 as U+FFFD; empty when it cannot be read |
@@ -12778,9 +12778,20 @@ UTF-8 that are not all white space.
   |---|---|---|
   | `agentspace-host-<project>` | `<project>` | `<project>` |
   | `agentspace-<os>-<arch>-host-<project>` | `<project>` | `<project>.<os>-<arch>` |
+  | `agentspace-host-<project>--<hostname>` | `<project>` | `<project>.linux-arm64.<hostname>` |
+  | `agentspace-<os>-<arch>-host-<project>--<hostname>` | `<project>` | `<project>.<os>-<arch>.<hostname>` |
 
-  The first form is tried first, and a name of neither form is refused, never guessed. **Where it reads that name goes by
-  the host's instance profile:**
+  Two hyphens separate the project from the hostname (D259 H7). For example, a request from
+  `agentspace-host-demo--build` names `demo.linux-arm64.build`. It shares the FIFO group `demo`
+  with every other host of that project. The first two rows keep the names of the original hosts.
+
+  Only `linux-amd64` and `windows-amd64` spell out the platform in a named stack.
+  The reader tries the `agentspace-host-` prefix first, since a project name can contain `-host-`.
+  It refuses a stack that fits none of the four forms or has more than one `--` separator.
+  A hostname has 3 to 30 lowercase letters, digits or single hyphens, with no hyphen at either end.
+  The reader checks that spelling. Only `lease create` checks whether the name says enough.
+
+  **Where it reads the stack name depends on the host's instance profile.**
   - **A profile of the host's own is named `<stack>-InstanceProfile-<suffix>`** by CloudFormation. So the template's
     `InstanceProfile` MUST keep that logical ID and MUST NOT be given a name.
   - **From v1.19 a host can have the profile that its region's hosts share**, `agentspace-shared-LinuxInstanceProfile-<suffix>`,
@@ -12875,7 +12886,7 @@ them:
 | `agentspace-answer`: its refusals, which Codex it runs and how, the message, each exit code, the wait's limit, and that the thread is not printed | `box/tests/test_agentspace_answer.py`, with a stand-in named `codex` |
 | The role's third policy; the generated names; and that the update replaces no instance | `crates/agentspace-sync/tests/template.rs` |
 | The requests stack's template, exactly, both parts FIFO, with no ID, and its topic the one the role names | `crates/agentspace-sync/tests/template_requests.rs` |
-| The watch: a record, a line and a mark before each delete, a repeat printed once, a project's order kept when a request cannot be finished, and another project's going on | `scripts/test-watch-requests.ps1`, with a stand-in `aws` whose queue is FIFO |
+| The watch prints the full host name once per request, records and marks each request before deletion, and preserves each project's order independently | `scripts/test-watch-requests.ps1`, with a stand-in `aws` whose queue is FIFO |
 | An answer reaching a real Codex session: open and idle, open in the middle of a turn, closed with Codex's background program running and without it | A check with Codex 0.180.0 on agentspace's own host, 2026-12-25, recorded in #0526's pull request; no test runs a real Codex |
 | A real request reaching the queue with its group and deduplication ID, and its answer sent over ssh | The keeper's live check, on Terry's word |
 
