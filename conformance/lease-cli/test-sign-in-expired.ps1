@@ -158,7 +158,7 @@ function New-SiReadyLease {
 function New-SiPendingLease {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$StandIn)
   Set-SiUnheldHost -Lab $Lab
-  $run = Invoke-PvLease -Lab $Lab -Arguments @('create', '--project', $script:SiProject) -StandIn $StandIn
+  $run = Invoke-PvLease -Lab $Lab -Arguments @('create', '--project', $script:SiProject, '--platform', 'linux/arm64', '--size', 'm') -StandIn $StandIn
   $id = if ($run.Json -is [hashtable]) { [string]$run.Json['id'] } else { '' }
   if ($run.ExitCode -ne 0 -or $run.Json -isnot [hashtable] -or $run.Json['state'] -cne 'pending' -or $id -cnotmatch '\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z') {
     throw "Setup: no pending lease was made: $(Format-CcRun $run)"
@@ -200,7 +200,7 @@ foreach ($arm in @(
     param($lab)
     if ($sub.Held) { Set-SiHeldHost -Lab $lab } else { Set-SiUnheldHost -Lab $lab }
     $run = New-PvStandIn -Lab $lab -Name 'run'
-    $arguments = @('create', '--project', $script:SiProject)
+    $arguments = @('create', '--project', $script:SiProject, '--platform', 'linux/arm64', '--size', 'm')
     $extra = @{}
     if ($sub.Wait) { $arguments += '--wait'; $extra['AGENTSPACE_WAIT_SECONDS'] = '6' }
     return , (Get-SiRefusedAndUnwritten -Lab $lab -Arguments $arguments -Place 'create' -Answer $sub.Answer -StandIn $run -EnvVars $extra)
@@ -275,7 +275,7 @@ Use-PvLab -Name "SG1 ($works): With a sign-in that works, a create prints its re
   Set-SiHeldHost -Lab $lab
   $run = New-PvStandIn -Lab $lab -Name 'run'
   $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'si'
-  $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject) -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
+  $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject, '--platform', 'linux/arm64', '--size', 'm') -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
   $p = Get-SiSuccessProblems -Run $r -State 'ready'
   foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 1 -Named)) { $p.Add($x) }
   return , $p
@@ -315,7 +315,7 @@ Use-PvLab -Name "SG5 ($works, the current region; state.md#the-regions-file): Wi
   Write-PvText -Lab $lab -Path (Join-Path $lab.UserProfile '.agentspace\regions.json') -Text "{`n  `"version`": 0,`n  `"current`": `"us-east-1`",`n  `"networks`": []`n}`n"
   $run = New-PvStandIn -Lab $lab -Name 'run'
   $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'si'
-  $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject) -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
+  $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject, '--platform', 'linux/arm64', '--size', 'm') -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
   $p = New-SiProblems
   if ($r.ExitCode -ne 0 -or $r.Stderr) { $p.Add("The create did not succeed in silence: $(Format-CcRun $r)") }
   foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 1 -Region 'us-east-1' -Named)) { $p.Add($x) }
@@ -355,7 +355,7 @@ foreach ($arm in @(
     Set-SiHeldHost -Lab $lab
     $run = New-PvStandIn -Lab $lab -Name 'run'
     $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'si' -Answer $sub.Answer
-    $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject) -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
+    $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject, '--platform', 'linux/arm64', '--size', 'm') -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
     $p = Get-SiSuccessProblems -Run $r -State 'ready'
     foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 1 -Named)) { $p.Add($x) }
     if (Test-SiHomeHolds -Lab $lab -Text $sub.Kept) { $p.Add('A file of the home holds what the call answered') }
@@ -368,7 +368,7 @@ Use-PvLab -Name "OF7 ($other; D188 L1): With AGENTSPACE_AWS_CMD naming a program
   Set-SiHeldHost -Lab $lab
   $run = New-PvStandIn -Lab $lab -Name 'run'
   $missing = Get-ConformanceMissingAws -ConformanceHome $lab
-  $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject) -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $missing }
+  $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject, '--platform', 'linux/arm64', '--size', 'm') -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $missing }
   # The program that checks the sign-in is the one that names the host, so this create says that it could not (#0585; D210 Y4).
   $said = $r.Stderr
   if ($r.ExitCode -eq 0) { $r.Stderr = ''; $r.StderrBytes = [byte[]]@() }
@@ -402,7 +402,7 @@ Use-PvLab -Name "OF8 ($other; the 20-second bound): A create whose check does no
   Set-SiHeldHost -Lab $lab
   $run = New-PvStandIn -Lab $lab -Name 'run'
   $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'si' -Answer 'hang'
-  $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject) -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
+  $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject, '--platform', 'linux/arm64', '--size', 'm') -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
   $p = Get-SiSuccessProblems -Run $r -State 'ready'
   foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 1 -Named)) { $p.Add($x) }
   if ($r.Seconds -lt 18 -or $r.Seconds -gt 60) { $p.Add("The command took $([int]$r.Seconds) seconds, not about 20") }
@@ -546,7 +546,7 @@ function Invoke-SiExpiringCreate {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$StandIn, [string]$BeforeAnswer = '')
   Set-SiUnheldHost -Lab $Lab
   $aws = New-ConformanceAwsStandIn -ConformanceHome $Lab -Name 'si' -Answer 'session-expired' -WorksFirst 1 -BeforeAnswer $BeforeAnswer
-  $r = Invoke-PvLease -Lab $Lab -Arguments @('create', '--project', $script:SiProject, '--wait') -StandIn $StandIn `
+  $r = Invoke-PvLease -Lab $Lab -Arguments @('create', '--project', $script:SiProject, '--wait', '--platform', 'linux/arm64', '--size', 'm') -StandIn $StandIn `
     -EnvVars @{ AGENTSPACE_AWS_CMD = $aws; AGENTSPACE_WAIT_SECONDS = '60' }
   $state = Read-CcState $Lab
   $records = @(if ($state) { @($state['leases']) | Where-Object { $_['project'] -ceq $script:SiProject } })
@@ -598,7 +598,7 @@ Use-PvLab -Name "W3 ($wait; architect pin P5): A wait that ends within 20 second
   $first = New-PvStandIn -Lab $lab -Name 'run'
   $id = New-SiPendingLease -Lab $lab -StandIn $first
   $results = [ordered]@{}
-  foreach ($arm in @(@{ Name = 'get'; Arguments = @('get', $id, '--wait') }, @{ Name = 'create'; Arguments = @('create', '--project', $script:SiProject, '--wait') })) {
+  foreach ($arm in @(@{ Name = 'get'; Arguments = @('get', $id, '--wait') }, @{ Name = 'create'; Arguments = @('create', '--project', $script:SiProject, '--wait', '--platform', 'linux/arm64', '--size', 'm') })) {
     $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name "si-$($arm.Name)"
     $r = Invoke-PvLease -Lab $lab -Arguments $arm.Arguments -StandIn $first -EnvVars @{ AGENTSPACE_AWS_CMD = $aws; AGENTSPACE_WAIT_SECONDS = '8' }
     $p = Get-SiSuccessProblems -Run $r -State 'pending'
@@ -671,7 +671,7 @@ Use-PvLab -Name "AI1 (lease-api.md#the-sign-in-check, what the call answers; D5)
   $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'si'
   $e = @{ AGENTSPACE_AWS_CMD = $aws }
   $p = New-SiProblems
-  $made = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject) -StandIn $run -EnvVars $e
+  $made = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject, '--platform', 'linux/arm64', '--size', 'm') -StandIn $run -EnvVars $e
   if ($made.ExitCode -ne 0 -or $made.Json -isnot [hashtable] -or -not (Test-CcSuccess $made)) { $p.Add("Setup: the create failed: $(Format-CcRun $made)"); return , $p }
   $id = [string]$made.Json['id']
   $runs = @($made)

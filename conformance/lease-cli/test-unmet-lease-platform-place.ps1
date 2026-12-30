@@ -85,7 +85,7 @@ Use-PvLab -Name "M4 ($where): With the project's linux/arm64 record ready at the
   $results = [ordered]@{}
   foreach ($plat in 'linux/amd64', 'windows/amd64') {
     $before = Get-LpSnapshot $lab
-    $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', $plat) -StandIn $standIn
+    $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', $plat, '--size', $(if ($plat -ceq 'windows/amd64') { 'xl' } else { 'm' })) -StandIn $standIn
     $refused = Get-PlRefusedProblems -Lab $lab -Run $run -Before $before -Message (Get-LpNotApprovedMessage $script:PlProject $plat) -Platform $plat
     $results["create --platform $plat answers unsatisfiable with exactly one reason, no_capacity, the v0.12 message for the project and $plat byte for byte, makes no lease folder or alias file and leaves the registry as it was$(if ($plat -ceq 'windows/amd64') { ', and none of the three creates starts the stand-in' })"] = $refused
   }
@@ -109,7 +109,7 @@ foreach ($arm in @(
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $results = [ordered]@{}
     $before = Get-LpSnapshot $lab
-    $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', 'linux/amd64') -StandIn $standIn
+    $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', 'linux/amd64', '--size', 'm') -StandIn $standIn
     $refused = Get-PlUnknownProblems -Lab $lab -Run $run -Before $before
     foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $refused.Add($x) }
     $results['create --platform linux/amd64 fails with unknown_project, never the v0.12 no_capacity answer, records nothing and starts nothing'] = $refused
@@ -135,7 +135,7 @@ Use-PvLab -Name "M5 ($where): For a project with no record, and no entry for it 
   param($lab)
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
-  foreach ($arg in @(@{ Extra = @(); Platform = $script:PlArm; Key = 'a create with the default platform' }, @{ Extra = @('--platform', 'windows/amd64'); Platform = 'windows/amd64'; Key = 'create --platform windows/amd64' })) {
+  foreach ($arg in @(@{ Extra = @(); Platform = $script:PlArm; Key = 'a create with the default platform' }, @{ Extra = @('--platform', 'windows/amd64', '--size', 'xl'); Platform = 'windows/amd64'; Key = 'create --platform windows/amd64' })) {
     $before = Get-LpSnapshot $lab
     $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra $arg.Extra -StandIn $standIn
     $p = Get-PlUnknownProblems -Lab $lab -Run $run -Before $before
@@ -157,7 +157,7 @@ foreach ($plat in 'windows/amd64', 'linux/amd64') {
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
     $before = Get-LpSnapshot $lab
     $start = Get-CcNowSecond
-    $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', $sub.Platform) -StandIn $standIn
+    $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', $sub.Platform, '--size', $(if ($sub.Platform -ceq 'windows/amd64') { 'xl' } else { 'm' })) -StandIn $standIn
     $end = Get-CcNowSecond
     $p = Get-LpPendingProblems -Lab $lab -Run $run -Project $script:PlProject -Platform $sub.Platform
     foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0 -RegistryChanges)) { $p.Add($x) }
@@ -186,7 +186,7 @@ Use-PvLab -Name "M12 ($where, pin P16): With two records of one project on linux
   [void](Set-LpHosts -Lab $lab -Records @($a, $b))
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
-  foreach ($extra in @(@(), @('--platform', 'linux/amd64'))) {
+  foreach ($extra in @(@(), @('--platform', 'linux/amd64', '--size', 'm'))) {
     $before = Get-LpSnapshot $lab
     $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra $extra -StandIn $standIn
     $p = Get-PvInternalProblems -Run $run
@@ -209,7 +209,7 @@ Use-PvLab -Name "M12 ($where, pin P16): With one record of the project on linux/
   $results = [ordered]@{}
   foreach ($plat in 'linux/amd64', $script:PlArm) {
     $before = Get-LpSnapshot $lab
-    $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', $plat) -StandIn $standIn
+    $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', $plat, '--size', 'm') -StandIn $standIn
     $p = Get-LpReadyProblems -Lab $lab -Run $run -Project $script:PlProject -Platform $plat
     foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
     if ($plat -ceq $script:PlArm) { foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) } }
@@ -234,7 +234,7 @@ Use-PvLab -Name "M13 ($where): With the project's linux/arm64 record ready at th
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
   $results['a create with the default platform answers ready, the project list not being read for a project that has a host there'] = $p
   $before = Get-LpSnapshot $lab
-  $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', 'linux/amd64') -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', 'linux/amd64', '--size', 'm') -StandIn $standIn
   $p = Get-PvInternalProblems -Run $run
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 0 -NewFiles 0)) { $p.Add($x) }
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
@@ -248,7 +248,7 @@ Use-PvLab -Name "M14 ($where): With no hosts.json and no projects.json," -Body {
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $before = Get-LpSnapshot $lab
-  $run = Invoke-LpCreate -Lab $lab -Project 'swimcoach' -Extra @('--platform', 'linux/amd64') -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project 'swimcoach' -Extra @('--platform', 'linux/amd64', '--size', 'm') -StandIn $standIn
   $p = Get-PlUnknownProblems -Lab $lab -Run $run -Before $before -Project 'swimcoach'
   if (Test-Path -LiteralPath (Get-PvHostsPath $lab)) { $p.Add('hosts.json was made') }
   $results['create --platform linux/amd64 for swimcoach fails with unknown_project, since no entry names it, records nothing, leaves hosts.json absent, and neither create starts the stand-in'] = $p

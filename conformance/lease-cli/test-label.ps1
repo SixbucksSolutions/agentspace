@@ -202,7 +202,7 @@ function Test-LbError {
 # prints it, each with the label $Label ('' for none) right after $After. $script:LbRun is the run.
 function Get-LbTakenProblems {
   param([Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Extra, [AllowEmptyString()][string]$Label, [string]$After = 'size', [string]$Platform = 'linux/arm64', [string]$Size = 'm')
-  $r = Invoke-LbLease -Arguments (@('create', '--project', 'lbcase') + $Extra)
+  $r = Invoke-LbLease -Arguments (Add-ConformanceNamed -Line (@('create', '--project', 'lbcase') + $Extra) -Platform $Platform -Size $Size)
   $script:LbRun = $r
   $p = Get-LpUnsatProblems -Run $r -Project 'lbcase' -Codes @('no_capacity') -Messages @((Get-LpNotApprovedMessage 'lbcase' $Platform)) -Platform $Platform -Size $Size
   foreach ($x in (Get-LbBothProblems -Lab $script:LbLab -Run $r -Label $Label -After $After)) { $p.Add($x) }
@@ -232,7 +232,7 @@ function Get-LbLeaseProblems {
 # A lease made by `create --project <Project>` in the first home: the run, and its ID, '' when it is not in $State.
 function New-LbLease {
   param([Parameter(Mandatory)][string]$Project, [string[]]$Extra = @(), [string]$State = 'ready')
-  $r = Invoke-LbLease -Arguments (@('create', '--project', $Project) + $Extra)
+  $r = Invoke-LbLease -Arguments (Add-ConformanceNamed -Line (@('create', '--project', $Project) + $Extra))
   $ok = [bool]((Test-CcSuccess $r) -and $r.Json -is [hashtable] -and $r.Json['state'] -ceq $State)
   [pscustomobject]@{ Run = $r; Id = $(if ($ok) { [string]$r.Json['id'] } else { '' }) }
 }
@@ -607,7 +607,7 @@ Use-PvLab -NoCa -Name "LB97 ($state): Beside four stored leases with no label, o
     $m = Get-LbMemberProblem -Text $l.Stdout -Id $r['id'] -Label '' -What "The listed $($r['state']) lease"
     if ($m) { $p.Add($m) }
   }
-  $run = Invoke-LpCreate -Lab $lab -Project 'lbcase' -Extra @('--label', '#0553') -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project 'lbcase' -Extra @('--label', '#0553', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   foreach ($x in (Get-LpUnsatProblems -Run $run -Project 'lbcase' -Codes @('no_capacity') -Messages @((Get-LpNotApprovedMessage 'lbcase' 'linux/arm64')) -Platform 'linux/arm64' -Size 'm')) { $p.Add($x) }
   foreach ($x in (Get-LbBothProblems -Lab $lab -Run $run -Label '#0553')) { $p.Add($x) }
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1)) { $p.Add($x) }

@@ -43,7 +43,7 @@ Use-PvLab -Name "$where C22: With hosts.lock held and let go after 8 seconds, a 
   $stream = Open-PvLock -Lab $lab -Path (Get-PvHostsLockPath $lab)
   $job = Start-PvLockRelease -Stream $stream -AfterSeconds 8
   $before = Get-CcNowSecond
-  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   $after = Get-CcNowSecond
   [void](Wait-Job -Job $job -Timeout 30)
   Remove-Job -Job $job -Force
@@ -68,7 +68,7 @@ Use-PvLab -Name "$where C22: With hosts.lock held past 30 seconds, a create for 
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   [void](Open-PvLock -Lab $lab -Path (Get-PvHostsLockPath $lab))
   $hash = Get-PvHostsHash $lab
-  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+  $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   $p = Get-PvInternalProblems -Run $run
   if ($run.Seconds -lt 27) { $p.Add("The create failed after $([int]$run.Seconds) seconds: it MUST keep trying for 30 seconds") }
   if ($run.Seconds -gt 40) { $p.Add("The create took $([int]$run.Seconds) seconds: it MUST NOT wait longer than 30") }

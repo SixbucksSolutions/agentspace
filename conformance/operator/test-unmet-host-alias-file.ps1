@@ -262,7 +262,7 @@ try {
       # From v1.05 a ready record answers a first lease pending unless another live ready lease of the project holds the
       # host (D153 F1, D156 T4): the lease-cli harness's holder lease does, so the create is still ready at once.
       [void](Add-ConformanceHolderLease -ConformanceHome $h -Project $project)
-      $create = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--project', $project) -Environment @{ AGENTSPACE_PROVISION_CMD = $provisionStandIn }
+      $create = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--project', $project, '--platform', 'linux/arm64', '--size', 'm') -Environment @{ AGENTSPACE_PROVISION_CMD = $provisionStandIn }
       $doc = $create.Json
       $p = New-HpProblems
       if ((Get-StandInCallCount -Log (Join-Path $S.Dir 'provision-tripwire-calls.log')) -gt 0) { $p.Add('create started a provisioning run for a ready host') }

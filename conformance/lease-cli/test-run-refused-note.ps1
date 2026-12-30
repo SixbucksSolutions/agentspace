@@ -166,7 +166,7 @@ Use-PvLab -Name "create --wait ($createSec; D195): With the note of an earlier r
   [void](Initialize-RrHome -Lab $lab -LastAttemptAt (Get-PvAgo 600) -State 'none')
   Set-RrNote $lab (Get-PvAgo 300)
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
-  $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:RrShort }
+  $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:RrShort }
   $p = Get-RrProblems -Run $run -Line 'create' -Key 'old:refused'
   Add-RrSeconds $p $run $script:RrShort 40
   return , $p
@@ -176,7 +176,7 @@ Use-PvLab -Name "create --wait ($createSec; D195): A note that appears while cre
   [void](Initialize-RrHome -Lab $lab -State 'none')
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $job = Start-RrNoteWrite -Lab $lab -DelaySeconds 3
-  $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:RrLong }
+  $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:RrLong }
   $p = Get-RrProblems -Run $run -Line 'create'
   foreach ($x in (Get-RrJobProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 3 30
@@ -186,7 +186,7 @@ Use-PvLab -Name "create ($createSec; D195): A plain create never writes the line
   param($lab)
   [void](Initialize-RrHome -Lab $lab -State 'none')
   Set-RrNote $lab (Get-PvAgo 30)
-  $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire')
+  $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire')
   return , (Get-RrProblems -Run $run)
 }
 
@@ -230,7 +230,7 @@ foreach ($o in $others) {
     [void](Initialize-RrHome -Lab $lab -State 'none')
     Write-PvText -Lab $lab -Path (Get-RrNotePath $lab) -Text ($o.Text -f (Get-PvAgo 30))
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
-    $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:RrShort }
+    $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:RrShort }
     $want = if ($o.Key) { @{ Line = 'create'; Key = $o.Key } } else { @{} }
     $p = Get-RrProblems -Run $run @want
     Add-RrSeconds $p $run $script:RrShort 40

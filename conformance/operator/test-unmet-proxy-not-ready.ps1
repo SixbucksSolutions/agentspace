@@ -469,7 +469,7 @@ try {
       # host (D153 F1, D156 T4): the lease-cli harness's holder lease does, and has no alias file for the proxy to find.
       [void](Add-ConformanceHolderLease -ConformanceHome $h2 -Project 'conf')
       $cliEnv = @{ AGENTSPACE_AWS_CMD = $S2.Aws }
-      $c = Invoke-AgentspaceCli -ConformanceHome $h2 -Arguments @('lease', 'create', '--project', 'conf') -Environment $cliEnv
+      $c = Invoke-AgentspaceCli -ConformanceHome $h2 -Arguments @('lease', 'create', '--project', 'conf', '--platform', 'linux/arm64', '--size', 'm') -Environment $cliEnv
       $doc = ConvertFrom-ConformanceJson $c.Stdout
       $okDoc = $c.ExitCode -eq 0 -and $doc -and $doc['state'] -ceq 'ready' -and $doc['id'] -cmatch '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -and $doc['ssh']['host_alias'] -cmatch '^agentspace-conf-[0-9a-f]{8}$'
       if (-not $okDoc) {

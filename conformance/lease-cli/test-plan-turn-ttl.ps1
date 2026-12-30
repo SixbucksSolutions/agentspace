@@ -494,7 +494,7 @@ function Test-TtLease {
   $doc = $null
   try {
     $before = @(Get-TtLogLines).Count
-    $run = Invoke-TtLease -Arguments $argv
+    $run = Invoke-TtLease -Arguments (Add-ConformanceNamed -Line $argv -Size '')
     $new = @(Get-TtLogLines | Select-Object -Skip $before)
     foreach ($x in (Get-TtLeaseProblems -Run $run -Project $Project -State $State -Size $Size -PlanName $Plans[$Key].Name -Turn $Turn -Agents $Agents -Ttl $Ttl -Reasons $Reasons -TooLarge $TooLarge)) { $p.Add($x) }
     if ($Source -ceq 'board') {
@@ -756,7 +756,7 @@ function Invoke-TtBudgetCases {
     $p = [System.Collections.Generic.List[string]]::new()
     try {
       $before = @(Get-TtLogLines).Count
-      $run = Invoke-TtLease -Arguments $argv
+      $run = Invoke-TtLease -Arguments (Add-ConformanceNamed -Line $argv -Size '')
       $new = @(Get-TtLogLines | Select-Object -Skip $before)
       foreach ($x in (Get-TtLeaseProblems -Run $run -Project 'ttnocap' -State unsatisfiable -Size 'm' -PlanName "Budget $budget" -Turn 'T01' -Agents 3 -Ttl $g[1] -Reasons @('no_capacity'))) { $p.Add($x) }
       if ($fromBoard) { foreach ($x in (Get-TtLogProblems -Lines $new -Reads 1 -Ticket $key)) { $p.Add($x) } }
@@ -884,7 +884,7 @@ function Invoke-TtFileHalf {
     $name = 'lease-api.md#ttl: A create with no plan has the default TTL of 8 hours, and no sized_for'
     $p = [System.Collections.Generic.List[string]]::new()
     try {
-      $run = Invoke-TtLease -Arguments @('create', '--project', 'ttnocap')
+      $run = Invoke-TtLease -Arguments @('create', '--project', 'ttnocap', '--platform', 'linux/arm64', '--size', 'm')
       foreach ($x in (Get-ConformanceSuccessProblems -Run $run)) { $p.Add($x) }
       if ($run.Json -is [hashtable]) { if ($run.Json['ttl_seconds'] -ne 28800) { $p.Add("ttl_seconds is $($run.Json['ttl_seconds']), not 28800") }; if ($run.Json.ContainsKey('sized_for')) { $p.Add('A lease made with no plan holds sized_for') } }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }
@@ -1100,7 +1100,7 @@ function Invoke-TtBoardHalf {
     $p = [System.Collections.Generic.List[string]]::new()
     try {
       $before = @(Get-TtLogLines).Count
-      $run = Invoke-TtLease -Arguments @('create', '--project', 'ttnocap', '--board', $script:TtBoardId, '--epic', '0101')
+      $run = Invoke-TtLease -Arguments @('create', '--project', 'ttnocap', '--board', $script:TtBoardId, '--epic', '0101', '--platform', 'linux/arm64')
       $new = @(Get-TtLogLines | Select-Object -Skip $before)
       foreach ($x in (Get-ConformanceSuccessProblems -Run $run)) { $p.Add($x) }
       foreach ($x in (Get-TtLogProblems -Lines $new -Reads 1 -Ticket 101)) { $p.Add($x) }

@@ -62,7 +62,7 @@ function New-UnmetReadyLease {
   $r = [pscustomobject]@{ Ok = $false; Id = ''; Alias = ''; Why = '' }
   # Under D54 a create is ready only for a project with a ready host (E0.07-T04-S01).
   [void](Add-ConformanceReadyHost -ConformanceHome $Lab -Project $Project)
-  $run = Invoke-UnmetLease $Lab @('create', '--project', $Project)
+  $run = Invoke-UnmetLease $Lab @('create', '--project', $Project, '--platform', 'linux/arm64', '--size', 'm')
   if ($run.ExitCode -ne 0) { $r.Why = "create exited $($run.ExitCode), not 0"; return $r }
   $doc = $run.Json
   if ($doc -isnot [hashtable] -or -not (Test-ConformanceSchema -Json $run.Stdout.TrimEnd("`n") -Schema 'lease.output.schema.json')) { $r.Why = 'create did not print a lease document that validates'; return $r }
@@ -137,7 +137,7 @@ try {
     Remove-UnmetCa $labA
     # Under D54 a create is ready only for a project with a ready host (E0.07-T04-S01).
     [void](Add-ConformanceReadyHost -ConformanceHome $labA -Project 'noca')
-    $run = Invoke-UnmetLease $labA @('create', '--project', 'noca')
+    $run = Invoke-UnmetLease $labA @('create', '--project', 'noca', '--platform', 'linux/arm64', '--size', 'm')
     $p = Get-UnmetErrorProblems -Run $run -Code 'internal' -Exit 1
     Add-UnmetResult -Name "$create`: With no CA, a ready create fails with internal, exit 1, one error document and no stdout (state.md#creation-in-order step 1)" -Problems $p
 

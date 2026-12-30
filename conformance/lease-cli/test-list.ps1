@@ -80,7 +80,7 @@ try {
   # host is ready (D48), and no case here is about that.
   if ($haveReady) {
     [void](Add-ConformanceReadyHost -ConformanceHome $h -Project 'alpha', 'beta')
-    $r1 = New-Seed 'alpha'; $r2 = New-Seed 'beta'
+    $r1 = New-Seed 'alpha' @('--platform', 'linux/arm64', '--size', 'm'); $r2 = New-Seed 'beta' @('--platform', 'linux/arm64', '--size', 'm')
     Clear-ConformanceHosts -ConformanceHome $h
     # From v1.05 the seed also wrote a holder lease for each project (Add-ConformanceHolderLease; D153 F1, D156 T4), so
     # that the two creates answer ready; it is removed with the registry, so every record below is a seed of this file's.
@@ -89,11 +89,11 @@ try {
   # From v1.13 a create for a project agentspace does not know is refused, and no host is left here: alpha and beta are
   # listed, for linux/amd64 alone, so the pending alpha lease below still has no approval for a host on its platform.
   Set-ConformanceListedElsewhere -ConformanceHome $h -Name 'alpha', 'beta'
-  $u1 = New-Seed 'alpha' @('--size', 'xxl')
-  $u2 = New-Seed 'beta' @('--size', 'xxl')
+  $u1 = New-Seed 'alpha' @('--size', 'xxl', '--platform', 'linux/arm64')
+  $u2 = New-Seed 'beta' @('--size', 'xxl', '--platform', 'linux/arm64')
   # v0.12 (lease-api.md#platform, D98): linux/amd64 is supported, so with no host it would be no_capacity from the registry, not an
   # unsupported request; windows/arm64 stays unsupported, and is unsatisfiable without reading the registry (driver.md#what-it-supports).
-  $u3 = New-Seed 'alpha' @('--platform', 'windows/arm64')
+  $u3 = New-Seed 'alpha' @('--platform', 'windows/arm64', '--size', 'm')
 
   $doc = Read-ConformanceStateFile -ConformanceHome $h
   $byId = @{}

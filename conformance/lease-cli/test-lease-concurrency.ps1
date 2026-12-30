@@ -244,7 +244,7 @@ try {
     $roundsA = 8
     for ($round = 1; $round -le $roundsA; $round++) {
       $countBefore = Get-CcRecordCount $lab
-      $jobs = @(1..6 | ForEach-Object { @{ Tag = "create $_"; Args = @('create', '--project', "conc$_", '--size', 'xxl') } }) + @(@{ Tag = 'reader list'; Args = @('list') })
+      $jobs = @(1..6 | ForEach-Object { @{ Tag = "create $_"; Args = @('create', '--project', "conc$_", '--size', 'xxl', '--platform', 'linux/arm64') } }) + @(@{ Tag = 'reader list'; Args = @('list') })
       $res = Invoke-CcRound $lab $jobs
       Confirm-CcRound 'A' $round $res 6
       $reader = $res | Where-Object { $_.Tag -eq 'reader list' }
@@ -280,7 +280,7 @@ try {
     $roundsB = 2
     for ($round = 1; $round -le $roundsB; $round++) {
       $countBefore = Get-CcRecordCount $lab
-      $jobs = @(1..3 | ForEach-Object { @{ Tag = "create $_"; Args = @('create', '--project', "ready$_") } }) + @(@{ Tag = 'reader list'; Args = @('list') })
+      $jobs = @(1..3 | ForEach-Object { @{ Tag = "create $_"; Args = @('create', '--project', "ready$_", '--platform', 'linux/arm64', '--size', 'm') } }) + @(@{ Tag = 'reader list'; Args = @('list') })
       $res = Invoke-CcRound $lab $jobs
       Confirm-CcRound 'B' $round $res 3
       foreach ($x in $res | Where-Object { $_.Tag -like 'create*' }) {
@@ -440,7 +440,7 @@ try {
     for ($round = 1; $havePool -and $round -le $roundsE; $round++) {
       $ttls = @{ $pool[1] = 4000 + 60 * $round; $pool[2] = 5000 + 60 * $round }
       $jobs = @(
-        @{ Tag = 'create 1'; Args = @('create', '--project', 'mixa') }, @{ Tag = 'create 2'; Args = @('create', '--project', 'mixb') },
+        @{ Tag = 'create 1'; Args = @('create', '--project', 'mixa', '--platform', 'linux/arm64', '--size', 'm') }, @{ Tag = 'create 2'; Args = @('create', '--project', 'mixb', '--platform', 'linux/arm64', '--size', 'm') },
         @{ Tag = 'renew 1'; Args = @('renew', $pool[1], '--ttl', "$($ttls[$pool[1]])s") }, @{ Tag = 'renew 2'; Args = @('renew', $pool[2], '--ttl', "$($ttls[$pool[2]])s") })
       $res = Invoke-CcRound $lab $jobs
       Confirm-CcRound 'E' $round $res 2
@@ -477,9 +477,9 @@ try {
       $gBefore = Get-CcRecordsById $lab
       $gFrom = ConvertTo-CcTime (Get-CcNowSecond)
       $gJobs = @(
-        @{ Tag = 'create ready 1'; Args = @('create', '--project', 'gatea'); Token = 'gatea' },
-        @{ Tag = 'create ready 2'; Args = @('create', '--project', 'gateb'); Token = 'gateb' },
-        @{ Tag = 'create unsatisfiable'; Args = @('create', '--project', 'gatec', '--size', 'xxl'); Token = 'gatec' },
+        @{ Tag = 'create ready 1'; Args = @('create', '--project', 'gatea', '--platform', 'linux/arm64', '--size', 'm'); Token = 'gatea' },
+        @{ Tag = 'create ready 2'; Args = @('create', '--project', 'gateb', '--platform', 'linux/arm64', '--size', 'm'); Token = 'gateb' },
+        @{ Tag = 'create unsatisfiable'; Args = @('create', '--project', 'gatec', '--size', 'xxl', '--platform', 'linux/arm64'); Token = 'gatec' },
         @{ Tag = 'renew 1'; Args = @('renew', $gRenewA, '--ttl', '5400s'); Token = $gRenewA },
         @{ Tag = 'renew 2'; Args = @('renew', $gRenewB, '--ttl', '5460s'); Token = $gRenewB },
         @{ Tag = 'release'; Args = @('release', $gRelease); Token = $gRelease })
@@ -579,8 +579,8 @@ try {
       $issuedHeld = (Get-CcFileNames (Join-Path $lab.UserProfile '.agentspace\leases')) -join '|'
       $fStarted = [System.Collections.Concurrent.ConcurrentDictionary[string, datetime]]::new()
       $fJob = Start-CcJobs -Lab $lab -Started $fStarted -Jobs @(
-        @{ Tag = 'create'; Args = @('create', '--project', 'locked', '--size', 'xxl') },
-        @{ Tag = 'ready create'; Args = @('create', '--project', 'lockedready') },
+        @{ Tag = 'create'; Args = @('create', '--project', 'locked', '--size', 'xxl', '--platform', 'linux/arm64') },
+        @{ Tag = 'ready create'; Args = @('create', '--project', 'lockedready', '--platform', 'linux/arm64', '--size', 'm') },
         @{ Tag = 'renew'; Args = @('renew', $fRenewId) },
         @{ Tag = 'release'; Args = @('release', $fReleaseId) })
       $fRes = @(Receive-Job -Job $fJob -Wait)
@@ -625,7 +625,7 @@ try {
       if (((Get-CcFileNames (Get-CcLeaseDir $lab $fReleaseId)) -join '|') -cne $fReleaseNames) { return "The lease folder holds '$((Get-CcFileNames (Get-CcLeaseDir $lab $fReleaseId)) -join '|')'." }
       $true
     }
-    $after = Invoke-CcLease $lab @('create', '--project', 'locked', '--size', 'xxl')
+    $after = Invoke-CcLease $lab @('create', '--project', 'locked', '--size', 'xxl', '--platform', 'linux/arm64')
     $afterRenew = Invoke-CcLease $lab @('renew', $fRenewId)
     $afterRelease = Invoke-CcLease $lab @('release', $fReleaseId)
     Test-Cc "$conc`: F. Once the lock is free, the same create, renew and release succeed (a failed command leaves nothing that blocks a later one)" {

@@ -64,7 +64,7 @@ function Test-NoCapacity {
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $hostsBefore = Get-PvHostsHash $lab
     $projectsBefore = Get-CcFileHash (Get-PvProjectsPath $lab)
-    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'nocap') -StandIn $standIn
+    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'nocap', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
     $p = Get-PvUnsatisfiableDocProblems -Run $run -Project 'nocap' -Codes @('no_capacity')
     $doc = $run.Json
     if ($doc -is [hashtable] -and $doc['reasons'] -is [System.Collections.IEnumerable]) {
@@ -96,7 +96,7 @@ function Test-UnknownProject {
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $hostsBefore = Get-PvHostsHash $lab
     $projectsBefore = Get-CcFileHash (Get-PvProjectsPath $lab)
-    $run = Invoke-PvLease -Lab $lab -Arguments (@('create', '--project', 'nocap') + $sub.Extra) -StandIn $standIn
+    $run = Invoke-PvLease -Lab $lab -Arguments (Add-ConformanceNamed -Line (@('create', '--project', 'nocap') + $sub.Extra)) -StandIn $standIn
     $p = Get-ConformanceUnknownProjectProblems -Run $run -Project 'nocap'
     if (Test-Path -LiteralPath (Get-CcStatePath $lab)) { $p.Add('A lease state file was made') }
     foreach ($x in (Get-PvLeaseFilesProblems -Lab $lab)) { $p.Add($x) }
@@ -121,7 +121,7 @@ function Test-UnsupportedNoCapacity {
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $hostsBefore = Get-PvHostsHash $lab
     $projectsBefore = Get-CcFileHash (Get-PvProjectsPath $lab)
-    $run = Invoke-PvLease -Lab $lab -Arguments (@('create', '--project', 'nocap') + $sub.Extra) -StandIn $standIn
+    $run = Invoke-PvLease -Lab $lab -Arguments (Add-ConformanceNamed -Line (@('create', '--project', 'nocap') + $sub.Extra)) -StandIn $standIn
     $p = Get-PvUnsatisfiableDocProblems -Run $run -Project 'nocap' -Codes $sub.Codes
     foreach ($x in (Get-NoWriteProblems -Lab $lab -StandIn $standIn -HostsBefore $hostsBefore -ProjectsBefore $projectsBefore)) { $p.Add($x) }
     return , $p
@@ -151,7 +151,7 @@ function Test-LookupFails {
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $hostsBefore = Get-PvHostsHash $lab
     $projectsBefore = Get-CcFileHash (Get-PvProjectsPath $lab)
-    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $Project) -StandIn $standIn
+    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $Project, '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
     $p = Get-PvInternalProblems -Run $run
     foreach ($x in (Get-PvNothingRecordedProblems -Lab $lab)) { $p.Add($x) }
     foreach ($x in (Get-NoWriteProblems -Lab $lab -StandIn $standIn -HostsBefore $hostsBefore -ProjectsBefore $projectsBefore)) { $p.Add($x) }
@@ -200,7 +200,7 @@ function Test-ListIgnored {
     if ($sub.Expect -ceq 'ready') { [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $sub.Project) }
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $hostsBefore = Get-PvHostsHash $lab
-    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $sub.Project) -StandIn $standIn
+    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $sub.Project, '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
     $p = [System.Collections.Generic.List[string]]::new()
     if ($sub.Expect -ceq 'ready') {
       foreach ($x in (Get-ConformanceSuccessProblems -Run $run)) { $p.Add($x) }
@@ -234,7 +234,7 @@ function Test-RecordWins {
     & $sub.Seed $lab
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
     $before = Get-CcNowSecond
-    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'orphan') -StandIn $standIn
+    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'orphan', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
     $after = Get-CcNowSecond
     $p = Get-PvPendingDocProblems -Run $run -Project 'orphan'
     foreach ($x in (Get-PvStartedOnceProblems -StandIn $standIn -Project 'orphan')) { $p.Add($x) }
@@ -266,7 +266,7 @@ function Test-NoCa {
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $hostsBefore = Get-PvHostsHash $lab
     $projectsBefore = Get-CcFileHash (Get-PvProjectsPath $lab)
-    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
+    $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
     $p = Get-PvInternalProblems -Run $run
     if ($run.ErrorJson -is [hashtable] -and $run.ErrorJson['message'] -cne $noCaMessage) { $p.Add('The message is not lease-api.md''s for a missing CA') }
     foreach ($x in (Get-PvNothingRecordedProblems -Lab $lab)) { $p.Add($x) }

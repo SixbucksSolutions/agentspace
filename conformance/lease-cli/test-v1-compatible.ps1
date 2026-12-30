@@ -199,7 +199,7 @@ try {
   if ($lab.CaReady) {
     $d = Test-VcLine -Why 'a ready lease' -Arguments @('lease', 'create', '--project', 'vc-ready') -Kind lease -State ready
     $id1 = Get-VcId $d
-    $d = Test-VcLine -Why 'a ready lease with a TTL' -Arguments @('lease', 'create', '--project', 'vc-ready', '--ttl', '90m') -Kind lease -State ready
+    $d = Test-VcLine -Why 'a ready lease with a TTL' -Arguments @('lease', 'create', '--project', 'vc-ready', '--ttl', '90m', '--platform', 'linux/arm64', '--size', 'm') -Kind lease -State ready
     $id2 = Get-VcId $d
     $d = Test-VcLine -Why 'every flag but a plan, in other cases and forms' -Arguments @('LEASE', 'Create', '--PROJECT=VC-READY', '--Platform', ' Linux/AArch64 ', '--profile=Agent-Linux', '--Size', 'M', '--TTL=1H') -Kind lease -State ready
     $id3 = Get-VcId $d
@@ -229,7 +229,7 @@ try {
   }
 
   # --- A pending lease ---
-  $d = Test-VcLine -Why 'a pending lease: the host has no size recorded' -Arguments @('lease', 'create', '--project', 'vc-pend') -Kind lease -State pending
+  $d = Test-VcLine -Why 'a pending lease: the host has no size recorded' -Arguments @('lease', 'create', '--project', 'vc-pend', '--platform', 'linux/arm64', '--size', 'm') -Kind lease -State pending
   $idp = Get-VcId $d
   if ($idp) {
     [void](Test-VcLine -Why 'a pending lease' -Arguments @('lease', 'get', $idp) -Kind lease -State pending)
@@ -243,14 +243,14 @@ try {
   # is supported now and MAY print a different document, so each line that stands for an unsupported platform uses windows/arm64,
   # which stays unsupported and keeps v0's and v1's document. linux/amd64/v3 is not linux/amd64 (pin P21) and stays as it was.
   $unsat = @(
-    @{ Why = 'an unsupported platform'; A = @('--platform', 'windows/arm64'); R = @('unsupported_platform') }
-    @{ Why = 'an unsupported platform in the OCI form with a variant'; A = @('--platform=linux/amd64/v3'); R = @('unsupported_platform') }
-    @{ Why = 'an unsupported profile'; A = @('--profile', 'agent-linux@1'); R = @('unsupported_profile') }
-    @{ Why = 'an unsupported size'; A = @('--size', 'xxl'); R = @('unsupported_size') }
-    @{ Why = 'an unsupported size in upper case, with spaces'; A = @('--size', ' XXL '); R = @('unsupported_size') }
-    @{ Why = 'an unsupported platform and profile'; A = @('--platform', 'windows/arm64', '--profile', 'agent-linux@2'); R = @('unsupported_platform', 'unsupported_profile') }
+    @{ Why = 'an unsupported platform'; A = @('--platform', 'windows/arm64', '--size', 'm'); R = @('unsupported_platform') }
+    @{ Why = 'an unsupported platform in the OCI form with a variant'; A = @('--platform=linux/amd64/v3', '--size', 'm'); R = @('unsupported_platform') }
+    @{ Why = 'an unsupported profile'; A = @('--profile', 'agent-linux@1', '--platform', 'linux/arm64', '--size', 'm'); R = @('unsupported_profile') }
+    @{ Why = 'an unsupported size'; A = @('--size', 'xxl', '--platform', 'linux/arm64'); R = @('unsupported_size') }
+    @{ Why = 'an unsupported size in upper case, with spaces'; A = @('--size', ' XXL ', '--platform', 'linux/arm64'); R = @('unsupported_size') }
+    @{ Why = 'an unsupported platform and profile'; A = @('--platform', 'windows/arm64', '--profile', 'agent-linux@2', '--size', 'm'); R = @('unsupported_platform', 'unsupported_profile') }
     @{ Why = 'an unsupported platform and size'; A = @('--platform', 'windows/arm64', '--size', 'xxl'); R = @('unsupported_platform', 'unsupported_size') }
-    @{ Why = 'an unsupported profile and size'; A = @('--profile', 'other', '--size', 'xxl'); R = @('unsupported_profile', 'unsupported_size') }
+    @{ Why = 'an unsupported profile and size'; A = @('--profile', 'other', '--size', 'xxl', '--platform', 'linux/arm64'); R = @('unsupported_profile', 'unsupported_size') }
     @{ Why = 'an unsupported platform, profile and size'; A = @('--platform', 'windows/arm64', '--profile', 'agent-linux@1', '--size', 'xxl', '--ttl', '1h'); R = @('unsupported_platform', 'unsupported_profile', 'unsupported_size') }
   )
   $idu = ''
@@ -260,14 +260,14 @@ try {
   }
   # no_capacity: a project with no host that is not approved for the platform (D54), and a project whose host serves a
   # smaller lease (D66).
-  $d = Test-VcLine -Why 'no capacity: the project has no host and is listed for another platform alone' -Arguments @('lease', 'create', '--project', 'vc-nocap') -Kind lease -State unsatisfiable -Reasons @('no_capacity')
+  $d = Test-VcLine -Why 'no capacity: the project has no host and is listed for another platform alone' -Arguments @('lease', 'create', '--project', 'vc-nocap', '--platform', 'linux/arm64', '--size', 'm') -Kind lease -State unsatisfiable -Reasons @('no_capacity')
   $idn = Get-VcId $d
-  $d = Test-VcLine -Why 'no capacity: with an unsupported platform it is the platform alone' -Arguments @('lease', 'create', '--project', 'vc-nocap', '--platform', 'windows/arm64') -Kind lease -State unsatisfiable -Reasons @('unsupported_platform')
+  $d = Test-VcLine -Why 'no capacity: with an unsupported platform it is the platform alone' -Arguments @('lease', 'create', '--project', 'vc-nocap', '--platform', 'windows/arm64', '--size', 'm') -Kind lease -State unsatisfiable -Reasons @('unsupported_platform')
   if ($lab.CaReady) {
     # A live ready lease at m's type holds the host, so a larger size is refused at once with no_capacity (D66).
-    $d = Test-VcLine -Why 'a ready lease that holds the host at size m' -Arguments @('lease', 'create', '--project', 'vc-ready', '--size', 'm') -Kind lease -State ready
+    $d = Test-VcLine -Why 'a ready lease that holds the host at size m' -Arguments @('lease', 'create', '--project', 'vc-ready', '--size', 'm', '--platform', 'linux/arm64') -Kind lease -State ready
     $idh = Get-VcId $d
-    [void](Test-VcLine -Why 'no capacity: the host serves another lease at a smaller size' -Arguments @('lease', 'create', '--project', 'vc-ready', '--size', 'xl') -Kind lease -State unsatisfiable -Reasons @('no_capacity'))
+    [void](Test-VcLine -Why 'no capacity: the host serves another lease at a smaller size' -Arguments @('lease', 'create', '--project', 'vc-ready', '--size', 'xl', '--platform', 'linux/arm64') -Kind lease -State unsatisfiable -Reasons @('no_capacity'))
     if ($idh) { [void](Test-VcLine -Why 'the lease that held the host, released' -Arguments @('lease', 'release', $idh) -Kind lease -State released) }
   } else { Skip-VcNoCa "lease-api.md#versioning: no_capacity for a host that serves a smaller lease validates against v0's schema and v1's" }
   foreach ($pair in @(@('get', $idu), @('get', $idn), @('release', $idu), @('release', $idn), @('release', $idu))) {
@@ -283,7 +283,7 @@ try {
   $p = [System.Collections.Generic.List[string]]::new()
   try {
     $stateBefore = Get-CcStateCanonical $lab
-    $run = Invoke-VcCli -Arguments @('lease', 'create', '--project', 'vc-unlisted')
+    $run = Invoke-VcCli -Arguments @('lease', 'create', '--project', 'vc-unlisted', '--platform', 'linux/arm64', '--size', 'm')
     foreach ($x in (Get-ConformanceUnknownProjectProblems -Run $run -Project 'vc-unlisted')) { $p.Add($x) }
     $text = [string]$run.Stderr
     $pair = Get-VcSchemas 'error'
@@ -354,10 +354,10 @@ try {
 
   # --- internal: no CA, and records that cannot be read ---
   if ($lab.CaReady) {
-    $d = Test-VcLine -Why 'a ready lease, made before the CA is removed' -Arguments @('lease', 'create', '--project', 'vc-ready') -Kind lease -State ready
+    $d = Test-VcLine -Why 'a ready lease, made before the CA is removed' -Arguments @('lease', 'create', '--project', 'vc-ready', '--platform', 'linux/arm64', '--size', 'm') -Kind lease -State ready
     $idc = Get-VcId $d
     Remove-PvCa -Lab $lab
-    [void](Test-VcLine -Why 'no CA: a create that would be ready' -Arguments @('lease', 'create', '--project', 'vc-ready') -Kind error -Code internal)
+    [void](Test-VcLine -Why 'no CA: a create that would be ready' -Arguments @('lease', 'create', '--project', 'vc-ready', '--platform', 'linux/arm64', '--size', 'm') -Kind error -Code internal)
     if ($idc) {
       [void](Test-VcLine -Why 'no CA: a renew' -Arguments @('lease', 'renew', $idc) -Kind error -Code internal)
       [void](Test-VcLine -Why 'no CA: a release, which needs none' -Arguments @('lease', 'release', $idc) -Kind lease -State released)
@@ -370,7 +370,7 @@ try {
   [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $lab -Path $statePath), [Text.UTF8Encoding]::new($false).GetBytes("this is not a lease state file`n"))
   [void](Test-VcLine -Why 'the lease records cannot be read: a get' -Arguments @('lease', 'get', $notFound) -Kind error -Code internal)
   [void](Test-VcLine -Why 'the lease records cannot be read: a list' -Arguments @('lease', 'list') -Kind error -Code internal)
-  [void](Test-VcLine -Why 'the lease records cannot be read: a create' -Arguments @('lease', 'create', '--project', 'vc-ready', '--platform', 'windows/arm64') -Kind error -Code internal)
+  [void](Test-VcLine -Why 'the lease records cannot be read: a create' -Arguments @('lease', 'create', '--project', 'vc-ready', '--platform', 'windows/arm64', '--size', 'm') -Kind error -Code internal)
 
   # --- Controls: what v1 adds MUST fail v0's schema, so the checks above are not vacuous ---
   $plansDir = Assert-ConformancePath -ConformanceHome $lab -Path (Join-Path $lab.Root 'plans')
@@ -385,8 +385,8 @@ try {
   $okPath = Join-Path $plansDir 'ok.json'
   $bigPath = Join-Path $plansDir 'big.json'
   $controls = @(
-    @{ Why = 'a lease made with --plan holds sized_for, which v0 never printed, and from v1.16 memory_gib, without which it'; A = @('lease', 'create', '--project', 'vc-nocap', '--plan', $okPath); Kind = 'lease'; Memory = $true }
-    @{ Why = 'a lease whose plan no size holds has the reason plan_too_large and sized_for, which v0 never printed'; A = @('lease', 'create', '--project', 'vc-nocap', '--plan', $bigPath); Kind = 'lease' }
+    @{ Why = 'a lease made with --plan holds sized_for, which v0 never printed, and from v1.16 memory_gib, without which it'; A = @('lease', 'create', '--project', 'vc-nocap', '--plan', $okPath, '--platform', 'linux/arm64'); Kind = 'lease'; Memory = $true }
+    @{ Why = 'a lease whose plan no size holds has the reason plan_too_large and sized_for, which v0 never printed'; A = @('lease', 'create', '--project', 'vc-nocap', '--plan', $bigPath, '--platform', 'linux/arm64'); Kind = 'lease' }
     @{ Why = '--plan with --size is a usage error for the field plan, which v0 never named'; A = @('lease', 'create', '--project', 'vc-nocap', '--plan', $okPath, '--size', 'm'); Kind = 'error' }
     @{ Why = 'a plan that is not a file is invalid_value for the field plan, which v0 never named'; A = @('lease', 'create', '--project', 'vc-nocap', '--plan', ($okPath + '.missing')); Kind = 'error' }
   )

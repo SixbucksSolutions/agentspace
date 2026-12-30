@@ -105,7 +105,7 @@ function Invoke-SaLease {
 # nothing on stderr), Id and Alias (empty when not Ok).
 function New-SaReady {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Project, [string]$Platform = 'linux/arm64', [string]$Ttl = '60m')
-  $run = Invoke-SaLease -Lab $Lab -Arguments @('create', '--project', $Project, '--platform', $Platform, '--ttl', $Ttl)
+  $run = Invoke-SaLease -Lab $Lab -Arguments @('create', '--project', $Project, '--platform', $Platform, '--ttl', $Ttl, '--size', $(if ($Platform -ceq $win) { 'xl' } else { 'm' }))
   $doc = ConvertFrom-CcJson $run.Stdout
   $ok = [bool]((Test-CcSuccess $run) -and $doc -and $doc['state'] -ceq 'ready')
   [pscustomobject]@{ Run = $run; Doc = $(if ($ok) { $doc } else { $null }); Ok = $ok; Id = $(if ($ok) { [string]$doc['id'] } else { '' }); Alias = $(if ($ok) { [string]$doc['ssh']['host_alias'] } else { '' }) }
@@ -694,7 +694,7 @@ try {
     $blkPath = Get-SaStablePath -Lab $lab -Project 'blk' -Platform $arm
     $person = $utf8.GetBytes("# my own alias for this project`nHost agentspace-project.blk`n  User me`n")
     Write-SaFile -Lab $lab -Path $blkPath -Bytes $person
-    $w1run = Invoke-SaLease $lab @('create', '--project', 'blk', '--platform', $arm, '--ttl', '60m')
+    $w1run = Invoke-SaLease $lab @('create', '--project', 'blk', '--platform', $arm, '--ttl', '60m', '--size', 'm')
     $w1doc = $w1run.Json
     $w1id = if ($w1doc -is [hashtable]) { [string]$w1doc['id'] } else { '' }
     $wantCreate = Get-SaWarning -Sub create -Project 'blk' -Platform $arm -Why $script:SaWhyForeign

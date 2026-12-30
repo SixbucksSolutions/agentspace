@@ -162,7 +162,10 @@ function Set-SpLeases {
 
 function Invoke-SpCreate {
   param([Parameter(Mandatory)]$Lab, [string[]]$Extra = @(), [Parameter(Mandatory)]$StandIn, [hashtable]$EnvVars = @{}, [string]$Project = $script:SpProject)
-  Invoke-PvLease -Lab $Lab -Arguments (@('create', '--project', $Project) + $Extra) -StandIn $StandIn -EnvVars $EnvVars
+  # A line that names a size names its platform too; one with no size is a case about the default size.
+  $line = @('create', '--project', $Project) + $Extra
+  if ($Extra -ccontains '--size') { $line = Add-ConformanceNamed -Line $line -Size '' }
+  Invoke-PvLease -Lab $Lab -Arguments $line -StandIn $StandIn -EnvVars $EnvVars
 }
 
 # --- What a case compares ------------------------------------------------------------------------------
@@ -507,7 +510,7 @@ Use-PvLab -Name 'Z7: Expiry is decided by the reading''s time: with a lease made
   [void](Set-SpHosts -Lab $lab -Records @((New-SpHostRecord -InstanceType $script:SpType['m'])))
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SpProject)
-  $first = Invoke-SpCreate -Lab $lab -Extra @('--ttl', '1m') -StandIn $standIn
+  $first = Invoke-SpCreate -Lab $lab -Extra @('--ttl', '1m', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   [void](Remove-ConformanceHolderLeases -ConformanceHome $lab)
   $p = Get-SpReadyProblems -Lab $lab -Run $first -Size 'm'
   if ($p.Count -gt 0 -or $first.Json -isnot [hashtable] -or $first.Json['expires_at'] -cnotmatch '\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z') { $p.Insert(0, 'The one-minute lease was not made'); return , $p }
@@ -576,7 +579,7 @@ Use-PvLab -Name 'Z13: A live ready lease recorded under another AGENTSPACE_STATE
   $other = @{ AGENTSPACE_STATE_DIR = (Assert-ConformancePath -ConformanceHome $lab -Path (Join-Path $lab.Root 'state-other')) }
   # The holder lease goes into the second state folder only, beside the lease it lets be made ready there.
   [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SpProject -StateDir $other['AGENTSPACE_STATE_DIR'])
-  $first = Invoke-SpCreate -Lab $lab -StandIn $standIn -EnvVars $other
+  $first = Invoke-SpCreate -Lab $lab -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars $other
   $p = [System.Collections.Generic.List[string]]::new()
   foreach ($x in (Get-ConformanceSuccessProblems -Run $first)) { $p.Add("Setup, the lease in the second state folder: $x") }
   if ($first.Json -isnot [hashtable] -or $first.Json['state'] -cne 'ready') { $p.Add('Setup: the lease in the second state folder is not ready'); return , $p }

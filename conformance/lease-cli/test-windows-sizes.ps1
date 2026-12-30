@@ -176,7 +176,7 @@ Use-PvLab -NoCa -Name "W11 ($size; D206 G4b): With the project listed for linux/
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $results['of 2 agents at once on windows/amd64 is size xl, no_capacity alone (plant ws5-plan-keeps-size)'] = Test-WsRefused -Lab $lab -StandIn $standIn -Extra @('--platform', $win, '--plan', $small) -Codes @('no_capacity') -Messages @((Get-LpNotApprovedMessage $script:WsProject $win)) -Size 'xl'
-  $results['of the same 2 agents on linux/arm64 is size s, as before, no_capacity alone (plant ws6-plan-xl-everywhere)'] = Test-WsRefused -Lab $lab -StandIn $standIn -Extra @('--plan', $small) -Codes @('no_capacity') -Messages @((Get-LpNotApprovedMessage $script:WsProject 'linux/arm64')) -Size 's' -Platform 'linux/arm64'
+  $results['of the same 2 agents on linux/arm64 is size s, as before, no_capacity alone (plant ws6-plan-xl-everywhere)'] = Test-WsRefused -Lab $lab -StandIn $standIn -Extra @('--plan', $small, '--platform', 'linux/arm64') -Codes @('no_capacity') -Messages @((Get-LpNotApprovedMessage $script:WsProject 'linux/arm64')) -Size 's' -Platform 'linux/arm64'
   $before = Get-LpSnapshot $lab
   $run = Invoke-LpCreate -Lab $lab -Project $script:WsProject -Extra @('--platform', $win, '--plan', $huge) -StandIn $standIn
   $p = Get-PvUnsatisfiableDocProblems -Run $run -Project $script:WsProject -Codes @('plan_too_large')
@@ -188,7 +188,7 @@ Use-PvLab -NoCa -Name "W11 ($size; D206 G4b): With the project listed for linux/
   $largest = Join-Path $lab.Root 'ws-largest.json'
   Write-PvText -Lab $lab -Path $largest -Text (Get-WsPlanText 31)
   $results['of 32 agents at once, the largest a size holds, on windows/amd64 is size xl and not 4xl, no_capacity alone (no plant: create gives a windows/amd64 plan xl whatever size the plan picks)'] = Test-WsRefused -Lab $lab -StandIn $standIn -Extra @('--platform', $win, '--plan', $largest) -Codes @('no_capacity') -Messages @((Get-LpNotApprovedMessage $script:WsProject $win)) -Size 'xl'
-  $last = Test-WsRefused -Lab $lab -StandIn $standIn -Extra @('--plan', $largest) -Codes @('no_capacity') -Messages @((Get-LpNotApprovedMessage $script:WsProject 'linux/arm64')) -Size 'xl' -Platform 'linux/arm64'
+  $last = Test-WsRefused -Lab $lab -StandIn $standIn -Extra @('--plan', $largest, '--platform', 'linux/arm64') -Codes @('no_capacity') -Messages @((Get-LpNotApprovedMessage $script:WsProject 'linux/arm64')) -Size 'xl' -Platform 'linux/arm64'
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $last.Add($x) }
   $results['of the same 32 agents on linux/arm64 is size xl and not 4xl, no_capacity alone (plant xs1-plan-picks-4xl)'] = $last
   return $results
@@ -201,7 +201,7 @@ foreach ($c in @(@{ Type = 'm8a.xlarge'; Gpu = '' }, @{ Type = 'g6.xlarge'; Gpu 
     param($lab)
     [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:WsProject -Platform $win -InstanceType $sub.Type)))
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
-    $extra = @('--platform', $win)
+    $extra = @('--platform', $win, '--size', 'xl')
     if ($sub.Gpu) { $extra += @('--gpu', $sub.Gpu) }
     $before = Get-LpSnapshot $lab
     $run = Invoke-LpCreate -Lab $lab -Project $script:WsProject -Extra $extra -StandIn $standIn

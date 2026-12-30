@@ -113,7 +113,7 @@ try {
           @{ Name = 'renew of the lease named twice'; Args = @('renew', $idA) }
           @{ Name = 'release of the lease named twice'; Args = @('release', $idA) }
           @{ Name = 'release of the other lease'; Args = @('release', $idB) }
-          @{ Name = 'a ready create'; Args = @('create', '--project', 'dupid-new') }
+          @{ Name = 'a ready create'; Args = @('create', '--project', 'dupid-new', '--platform', 'linux/arm64', '--size', 'm') }
         )
         foreach ($l in $lines) {
           $run = Invoke-CcLease -Lab $lab -Arguments $l.Args

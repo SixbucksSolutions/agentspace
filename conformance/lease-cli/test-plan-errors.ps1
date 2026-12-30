@@ -731,7 +731,7 @@ try {
     $p = [System.Collections.Generic.List[string]]::new()
     try {
       if ($PSBoundParameters.ContainsKey('Bytes')) { Write-PeBytes -Name $file -Bytes $Bytes } else { Write-PeText -Name $file -Text $Text }
-      $run = Invoke-PeLease -Arguments (@('create', '--project', 'pe-case', '--plan', $file) + $Extra)
+      $run = Invoke-PeLease -Arguments (Add-ConformanceNamed -Line (@('create', '--project', 'pe-case', '--plan', $file) + $Extra) -Size '')
       foreach ($x in (Get-PeFitsProblems -Run $run -Turn $Turn -Agents $Agents -PlanName $PlanName)) { $p.Add($x) }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }
     Complete-PeCheck -Name $name -Problems $p
@@ -763,7 +763,7 @@ try {
   Write-PeText -Name '-' -Text $script:OkPlan
   $p = [System.Collections.Generic.List[string]]::new()
   try {
-    $run = Invoke-PeLease -Arguments @('create', '--project', 'pe-case', '--plan', '-') -InputJson '{"turns":1}'
+    $run = Invoke-PeLease -Arguments @('create', '--project', 'pe-case', '--plan', '-', '--platform', 'linux/arm64') -InputJson '{"turns":1}'
     foreach ($x in (Get-PeFitsProblems -Run $run -Turn 'T1' -Agents 2 -PlanName $null)) { $p.Add($x) }
   } catch { $p.Add("It threw: $($_.Exception.Message)") }
   Complete-PeCheck -Name "lease-api.md#plan: --plan - reads the file called -, not standard input (a plan in the file, a document that is no plan on standard input)" -Problems $p
@@ -771,7 +771,7 @@ try {
   $abs = Join-Path $script:PeDir 'ok.json'
   $p = [System.Collections.Generic.List[string]]::new()
   try {
-    $run = Invoke-PeLease -Arguments @('create', '--project', 'pe-case', '--plan', $abs)
+    $run = Invoke-PeLease -Arguments @('create', '--project', 'pe-case', '--plan', $abs, '--platform', 'linux/arm64')
     foreach ($x in (Get-PeFitsProblems -Run $run -Turn 'T1' -Agents 2 -PlanName $null)) { $p.Add($x) }
   } catch { $p.Add("It threw: $($_.Exception.Message)") }
   Complete-PeCheck -Name 'lease-api.md#plan: An absolute path is accepted as given' -Problems $p
@@ -794,7 +794,7 @@ try {
     $p = [System.Collections.Generic.List[string]]::new()
     try {
       Write-PeText -Name $file -Text $Text
-      $run = Invoke-PeLease -Arguments (@('create', '--project', $ProjectArg, '--plan', $file) + $Extra)
+      $run = Invoke-PeLease -Arguments (Add-ConformanceNamed -Line (@('create', '--project', $ProjectArg, '--plan', $file) + $Extra) -Size '')
       if ($Fits) { foreach ($x in (Get-PeFitsProblems -Run $run -Turn $Turn -Agents $Agents -PlanName $PlanName -Size 'xl')) { $p.Add($x) } }
       else { foreach ($x in (Get-PeTooLargeProblems -Run $run -Turn $Turn -Agents $Agents -PlanName $PlanName -Project $Project -Platform $Platform -ProfileText $ProfileText -TtlSeconds $TtlSeconds)) { $p.Add($x) } }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }
@@ -851,7 +851,7 @@ try {
   $file = 'k.json'
   Write-PeText -Name $file -Text (New-PePlan -Name $planName -Turns @((New-PeWideTurn -Name 'T1' -Stories $most)))
   $before = Get-PvRecordCount -Lab $h2
-  $run = Invoke-PeLease -Arguments @('create', '--project', 'pe-kept', '--plan', $file)
+  $run = Invoke-PeLease -Arguments @('create', '--project', 'pe-kept', '--plan', $file, '--platform', 'linux/arm64')
   $p = Get-PeTooLargeProblems -Run $run -Turn 'T1' -Agents ($most + 1) -PlanName $planName -Project 'pe-kept'
   $id = if ($run.Json -is [hashtable]) { [string]$run.Json['id'] } else { '' }
   Complete-PeCheck -Name 'lease-api.md#agentspace-lease-create: A plan_too_large create needs no CA (the throwaway CA was removed) and exits 0' -Problems $p

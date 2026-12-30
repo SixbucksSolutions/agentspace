@@ -639,7 +639,9 @@ function Test-BdRefusal {
   if ($NeedsToken -and -not $script:BdDpapiOk) { Skip-BdNeedsToken -Name $Name; return }
   $before = if ($NoManifest) { $null } else { Get-BdManifest -Lab $Ctx.Lab }
   [void](Get-BdNewLog -Ctx $Ctx)
-  $run = Invoke-BdLease -Ctx $Ctx -Arguments $Arguments -Set $Set -TimeoutSeconds $TimeoutSeconds
+  # A line that fails with internal is past the values, so it names its platform; a line that is refused for its words keeps them.
+  $line = if ($Code -ceq 'internal') { Add-ConformanceNamed -Line $Arguments -Size '' } else { $Arguments }
+  $run = Invoke-BdLease -Ctx $Ctx -Arguments $line -Set $Set -TimeoutSeconds $TimeoutSeconds
   $p = Get-ConformanceErrorProblems -Run $run -Code $Code -Field $Field
   if ($run.TimedOut) { $p.Add('The run did not end within its limit') }
   if ($MaxSeconds -gt 0 -and $run.Seconds -gt $MaxSeconds) { $p.Add("The run took $([int]$run.Seconds) seconds, more than the $([int]$MaxSeconds) the spec allows") }
@@ -677,7 +679,7 @@ function Test-BdGoodRead {
   )
   if ($NeedsToken -and -not $script:BdDpapiOk) { Skip-BdNeedsToken -Name $Name; return }
   [void](Get-BdNewLog -Ctx $Ctx)
-  $run = Invoke-BdLease -Ctx $Ctx -Arguments $Arguments -Set $Set
+  $run = Invoke-BdLease -Ctx $Ctx -Arguments (Add-ConformanceNamed -Line $Arguments -Size '') -Set $Set
   $p = Get-ConformanceSuccessProblems -Run $run
   $doc = $run.Json
   if ($doc -is [hashtable]) {
@@ -964,7 +966,7 @@ Use-BdLab -Name 'the refusals' -Body {
   if (-not $script:BdDpapiOk) { Skip-BdNeedsToken -Name $name }
   else {
     [void](Get-BdNewLog -Ctx $ctx)
-    $run = Invoke-BdLease -Ctx $ctx -Arguments (Get-BdArgs -Project $script:BdNoHost -Board $bd -Epic '52' -More @('--memory', '64', '--disk', 'agentspace-git-repo:128'))
+    $run = Invoke-BdLease -Ctx $ctx -Arguments (Get-BdArgs -Project $script:BdNoHost -Board $bd -Epic '52' -More @('--memory', '64', '--disk', 'agentspace-git-repo:128', '--platform', 'linux/arm64'))
     $p = Get-ConformanceSuccessProblems -Run $run
     $doc = $run.Json
     if ($doc -is [hashtable]) {
@@ -983,7 +985,7 @@ Use-BdLab -Name 'the refusals' -Body {
   if (-not $script:BdDpapiOk) { Skip-BdNeedsToken -Name $name }
   else {
     [void](Get-BdNewLog -Ctx $ctx)
-    $run = Invoke-BdLease -Ctx $ctx -Arguments (Get-BdArgs -Project $script:BdNoHost -Board $bd -Epic '52' -More @('--memory', '4'))
+    $run = Invoke-BdLease -Ctx $ctx -Arguments (Get-BdArgs -Project $script:BdNoHost -Board $bd -Epic '52' -More @('--memory', '4', '--platform', 'linux/arm64'))
     $p = Get-ConformanceSuccessProblems -Run $run
     if ($run.Json -is [hashtable]) { foreach ($x in (Get-BdSizedForProblems -Doc $run.Json -Expect $expectA)) { $p.Add($x) } }
     else { $p.Add('There is no lease document') }
@@ -992,8 +994,8 @@ Use-BdLab -Name 'the refusals' -Body {
     Complete-BdCheck -Name $name -Problems $p
   }
   [void](Get-BdNewLog -Ctx $ctx)
-  $first = Invoke-BdLease -Ctx $ctx -Arguments (Get-BdArgs -Project $script:BdNoHost -Board $bd -Epic '52')
-  $second = Invoke-BdLease -Ctx $ctx -Arguments (Get-BdArgs -Project $script:BdNoHost -Board $bd -Epic '52')
+  $first = Invoke-BdLease -Ctx $ctx -Arguments (Get-BdArgs -Project $script:BdNoHost -Board $bd -Epic '52' -More @('--platform', 'linux/arm64'))
+  $second = Invoke-BdLease -Ctx $ctx -Arguments (Get-BdArgs -Project $script:BdNoHost -Board $bd -Epic '52' -More @('--platform', 'linux/arm64'))
   $p = New-BdProblems
   if (-not $script:BdDpapiOk) { Skip-BdNeedsToken -Name 'lease-api.md#the-board-read: A lease made twice makes two good reads and not more' }
   else {
@@ -1224,9 +1226,9 @@ Use-BdLab -Name 'the equal leases' -Body {
     if ($u.Turn) { $extra += @('--turn', $u.Turn) }
     if ($u.Ttl) { $extra += @('--ttl', $u.Ttl) }
     [void](Get-BdNewLog -Ctx $ctx)
-    $boardRun = Invoke-BdLease -Ctx $ctx -Arguments (@('--project', $script:BdNoHost, '--board', $bd, '--epic', $u.Ticket) + $extra)
+    $boardRun = Invoke-BdLease -Ctx $ctx -Arguments (@('--project', $script:BdNoHost, '--board', $bd, '--epic', $u.Ticket, '--platform', 'linux/arm64') + $extra)
     $boardLog = Get-BdLogProblems -Ctx $ctx -Expect @((Get-BdTicketLine -Board $bd -Ticket $u.Ticket))
-    $fileRun = Invoke-BdLease -Ctx $ctx -Arguments (@('--project', $script:BdNoHost, '--plan', $paths[$u.Plan]) + $extra)
+    $fileRun = Invoke-BdLease -Ctx $ctx -Arguments (@('--project', $script:BdNoHost, '--plan', $paths[$u.Plan], '--platform', 'linux/arm64') + $extra)
     $fileLog = Get-BdLogProblems -Ctx $ctx -Expect @()
     $p = & $bothProblems $boardRun $fileRun $null $u.N
     foreach ($x in $boardLog) { $p.Add("Board lease: $x") }
@@ -1267,9 +1269,9 @@ Use-BdLab -Name 'the equal leases' -Body {
     if ($u.Turn) { $extra += @('--turn', $u.Turn) }
     if ($u.Ttl) { $extra += @('--ttl', $u.Ttl) }
     [void](Get-BdNewLog -Ctx $ctx)
-    $boardRun = Invoke-BdLease -Ctx $ctx -Arguments (@('--project', $script:BdProject, '--board', $bd, '--epic', $u.Ticket) + $extra)
+    $boardRun = Invoke-BdLease -Ctx $ctx -Arguments (@('--project', $script:BdProject, '--board', $bd, '--epic', $u.Ticket, '--platform', 'linux/arm64') + $extra)
     $boardLog = Get-BdLogProblems -Ctx $ctx -Expect @((Get-BdTicketLine -Board $bd -Ticket ([string][long]$u.Ticket)))
-    $fileRun = Invoke-BdLease -Ctx $ctx -Arguments (@('--project', $script:BdProject, '--plan', $paths['pa']) + $extra)
+    $fileRun = Invoke-BdLease -Ctx $ctx -Arguments (@('--project', $script:BdProject, '--plan', $paths['pa'], '--platform', 'linux/arm64') + $extra)
     $fileLog = Get-BdLogProblems -Ctx $ctx -Expect @()
     $p = & $bothProblems $boardRun $fileRun $null $u.N
     foreach ($x in $boardLog) { $p.Add("Board lease: $x") }

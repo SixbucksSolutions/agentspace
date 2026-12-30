@@ -72,7 +72,7 @@ try {
   )
   foreach ($case in $cases) {
     $issuedBefore = Get-CcIssued $lab
-    $run = Invoke-CcLease $lab (@('create', '--project', 'drvtest') + $case.Args)
+    $run = Invoke-CcLease $lab (Add-ConformanceNamed -Line (@('create', '--project', 'drvtest') + $case.Args))
     $doc = ConvertFrom-CcJson $run.Stdout
     $issuedAfter = Get-CcIssued $lab
     Test-Cc "$unsat`: $($case.Name) is a successful create (exit 0) that validates and is unsatisfiable, with the reasons in order and nothing else" {
@@ -173,7 +173,7 @@ try {
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $lab -Path $blocker), "not a folder`n")
     $issuedBefore = Get-CcIssued $lab -LeasesOnly
     $stateBefore = Get-CcStateCanonical $lab
-    $run = Invoke-CcLease $lab @('create', '--project', 'drvtest')
+    $run = Invoke-CcLease $lab @('create', '--project', 'drvtest', '--platform', 'linux/arm64', '--size', 'm')
     $issuedAfter = Get-CcIssued $lab -LeasesOnly
     $err = ConvertFrom-CcJson $run.Stderr
     Test-Cc "lease-api.md#concurrency-and-atomicity: A failed alias step is internal (exit 1), with nothing on stdout and one valid error document" {
@@ -201,7 +201,7 @@ try {
     # ---- An unsatisfiable answer needs no CA (state.md#creation-in-order) ---------------------------------
     $caDir = Join-Path $lab.UserProfile '.agentspace\ca'
     if (Test-Path -LiteralPath $caDir) { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $lab -Path $caDir) -Recurse -Force }
-    $run = Invoke-CcLease $lab @('create', '--project', 'drvtest', '--size', 'xxl')
+    $run = Invoke-CcLease $lab @('create', '--project', 'drvtest', '--size', 'xxl', '--platform', 'linux/arm64')
     Test-Cc "state.md#creation-in-order: An unsatisfiable create runs no CA check, so a machine with no CA still gets the answer" {
       if (-not (Test-CcSuccess $run)) { return "The run was not a valid success: $(Format-CcRun $run)" }
       if ((ConvertFrom-CcJson $run.Stdout)['state'] -cne 'unsatisfiable') { return 'The state is not unsatisfiable.' }

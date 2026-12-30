@@ -1313,7 +1313,7 @@ try {
         # A project with no host record, listed for linux/amd64 alone: create answers unsatisfiable. The entry is what
         # makes the project known to agentspace (v1.13); without it the create would fail with unknown_project.
         Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'nocapacity'
-        $run = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'nocapacity')
+        $run = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'nocapacity', '--platform', 'linux/arm64', '--size', 'm')
         $doc = ConvertFrom-CcJson $run.Stdout
         if (-not (Test-CcSuccess $run) -or $doc -isnot [hashtable] -or $doc['state'] -cne 'unsatisfiable') {
           Write-ConformanceResult -Name (Get-CeName $aOrder 'R12' 'Setup, create answers unsatisfiable for a project with no host') -Status FAIL -Reason "create did not give an unsatisfiable lease: $(Format-CcRun $run)"

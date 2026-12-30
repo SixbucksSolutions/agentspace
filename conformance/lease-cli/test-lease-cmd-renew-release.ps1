@@ -245,7 +245,7 @@ try {
     # gamma has no host, and from v1.13 a create for a project agentspace does not know is refused: it is listed, for
     # linux/amd64 alone.
     Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'gamma'
-    $unsat = Invoke-CcLease $lab @('create', '--project', 'gamma', '--size', 'xxl')
+    $unsat = Invoke-CcLease $lab @('create', '--project', 'gamma', '--size', 'xxl', '--platform', 'linux/arm64')
     $du = ConvertFrom-CcJson $unsat.Stdout
     $uId = if ($du) { [string]$du['id'] } else { $none }
     $run = Invoke-CcLease $lab @('renew', $uId)

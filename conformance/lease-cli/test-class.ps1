@@ -550,7 +550,7 @@ try {
     Test-Cc "$create`: create --platform windows/amd64 --class c, with no --size, prints a ready lease at 2xl with class right after size $stored" {
       Get-ClLeaseProblem -Run $read.Run -State ready -Class 'c' -Size '2xl'
     }
-    $plain = New-ClCreate 'clm'
+    $plain = New-ClCreate 'clm' @('--size', 'xl')
     Test-Cc "$create`: A windows/amd64 create with no --class is at size xl and has no class member, not even null, in its document or its record (plant cs4-class-null)" {
       Get-ClLeaseProblem -Run $plain.Run -State ready -Class '' -Size 'xl'
     }

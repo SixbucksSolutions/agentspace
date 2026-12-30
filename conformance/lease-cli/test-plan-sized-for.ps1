@@ -341,7 +341,7 @@ Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for 
   $step = @{ Lab = $lab; StandIn = $standIn; Outputs = $outputs }
 
   # A: made ready, read, renewed, released, read again, released again.
-  $a = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--plan', $path) -StandIn $standIn -Outputs $outputs
+  $a = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--plan', $path, '--platform', 'linux/arm64') -StandIn $standIn -Outputs $outputs
   $results['lease-api.md#agentspace-lease-create: create --plan answers ready, and sized_for is the plan''s name, its busiest turn and its 6 agents at once, with size m, and no other member'] = Get-PlReadyProblems -Lab $lab -Run $a -Size 'm' -Expect $script:PlE1
   $id = Get-PlLeaseId -Run $a -State 'ready'
   $same = Get-PlSameAs -Run $a
@@ -354,7 +354,7 @@ Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for 
   $results['lease-api.md#agentspace-lease-release: release of a released lease prints its sized_for as create did'] = Get-PlStepProblems @step -Id $id -Command 'release' -State 'released' -Size 'm' -Expect $script:PlE1 -SameAs $same
 
   # B: made ready, then expired by moving its expires_at into the past, read, and released from expired.
-  $b = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--plan', $path) -StandIn $standIn -Outputs $outputs
+  $b = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--plan', $path, '--platform', 'linux/arm64') -StandIn $standIn -Outputs $outputs
   $idB = Get-PlLeaseId -Run $b -State 'ready'
   $sameB = Get-PlSameAs -Run $b
   $seeded = $false
@@ -366,7 +366,7 @@ Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for 
   $results['lease-api.md#agentspace-lease-release: release prints an expired lease, now released, with the sized_for create printed'] = Get-PlStepProblems @step -Id $idB -Command 'release' -State 'released' -Size 'm' -Expect $script:PlE1 -SameAs $sameB
 
   # N: a lease made without --plan, in the same home, in each command.
-  $n = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project) -StandIn $standIn -Outputs $outputs
+  $n = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -Outputs $outputs
   $idN = Get-PlLeaseId -Run $n -State 'ready'
   $results['lease-api.md#fields: A ready lease made without --plan has no sized_for in the document create prints'] = Get-PlReadyProblems -Lab $lab -Run $n -Size 'm' -Expect $null
   $results['lease-api.md#fields: get prints a lease made without --plan with no sized_for'] = Get-PlStepProblems @step -Id $idN -Command 'get' -State 'ready' -Size 'm' -Expect $null
@@ -392,9 +392,9 @@ Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for 
   $project = $script:PlProject
   $step = @{ Lab = $lab; StandIn = $standIn; Outputs = $outputs }
 
-  $a = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--plan', $path) -StandIn $standIn -Outputs $outputs
+  $a = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--plan', $path, '--platform', 'linux/arm64') -StandIn $standIn -Outputs $outputs
   $results['lease-api.md#agentspace-lease-create: create --plan answers pending for a host at a smaller size, with size l, and sized_for is the plan''s name, its turn and its 13 agents at once' + (Get-PspTag -Agents 13)] = Get-PlPendingProblems -Run $a -Size 'l' -Expect $script:PlE2
-  $n = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--size', 'l') -StandIn $standIn -Outputs $outputs
+  $n = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--size', 'l', '--platform', 'linux/arm64') -StandIn $standIn -Outputs $outputs
   $results['lease-api.md#fields: A pending lease made without --plan has no sized_for in the document create prints'] = Get-PlPendingProblems -Run $n -Size 'l' -Expect $null
   $id = Get-PlLeaseId -Run $a -State 'pending'
   $same = Get-PlSameAs -Run $a
@@ -430,13 +430,13 @@ Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for 
   $step = @{ Lab = $lab; StandIn = $standIn; Outputs = $outputs }
   $runs = [System.Collections.Generic.List[object]]::new()
 
-  $held = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project) -StandIn $standIn -Outputs $outputs
+  $held = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -Outputs $outputs
   $runs.Add($held)
   $results['lease-api.md#fields: The live ready lease of the project that holds the host is made without --plan, so it has no sized_for'] = Get-PlReadyProblems -Lab $lab -Run $held -Size 'm' -Expect $null
 
   # Each case: the arguments, the reason codes, the size, and the sized_for expected.
   $cases = @(
-    @{ Key = 'no_capacity'; Extra = @('--plan', $capPath); Codes = @('no_capacity'); Size = 'l'; Expect = $script:PlE3; Words = 'the host is held by a live ready lease at a smaller size'; Tag = (Get-PspTag -Agents 13) }
+    @{ Key = 'no_capacity'; Extra = @('--plan', $capPath, '--platform', 'linux/arm64'); Codes = @('no_capacity'); Size = 'l'; Expect = $script:PlE3; Words = 'the host is held by a live ready lease at a smaller size'; Tag = (Get-PspTag -Agents 13) }
     @{ Key = 'unsupported_platform'; Extra = @('--plan', $platPath, '--platform', 'windows/arm64'); Codes = @('unsupported_platform'); Size = 'm'; Expect = $script:PlE4; Words = 'the platform is one no backend has'; Tag = (Get-PspTag -Agents 4) }
   )
   foreach ($c in $cases) {
@@ -453,7 +453,7 @@ Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for 
 
   # A lease made without --plan that is unsatisfiable has none, in each command. v0.12 (lease-api.md#platform, D98): the platform
   # no backend supports is windows/arm64; windows/amd64 is supported, so it would be met or no_capacity, not unsupported_platform.
-  $n = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--platform', 'windows/arm64') -StandIn $standIn -Outputs $outputs
+  $n = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--platform', 'windows/arm64', '--size', 'm') -StandIn $standIn -Outputs $outputs
   $runs.Add($n)
   $idN = Get-PlLeaseId -Run $n -State 'unsatisfiable'
   $results['lease-api.md#fields: An unsatisfiable lease made without --plan has no sized_for in the document create prints'] = Get-PlUnsatisfiableProblems -Run $n -Codes @('unsupported_platform') -Size 'm' -Expect $null

@@ -240,7 +240,7 @@ try {
     # ---- C3: swimcoach, no hosts.json: no host and no entry, so unknown_project (D128, D191 U1) -----------
     Reset-PgCase $lab
     $si = New-PgStandIn $lab
-    $run = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'swimcoach') -EnvVars @{ AGENTSPACE_PROVISION_CMD = $si.Cmd }
+    $run = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'swimcoach', '--platform', 'linux/arm64', '--size', 'm') -EnvVars @{ AGENTSPACE_PROVISION_CMD = $si.Cmd }
     $starts = Wait-PgNoStart $si
     Test-Cc "C3 ($wherePlaces): A create for swimcoach with no hosts.json fails with unknown_project and records nothing, since a missing registry reads as no records (plant R3-missing-file-is-empty)" {
       $p = Get-ConformanceUnknownProjectProblems -Run $run -Project 'swimcoach'
@@ -356,7 +356,7 @@ try {
       $hostsBefore = Get-PgHostsHash $lab
       $pendingBefore = ConvertTo-CcCanonical (Get-CcRecord $lab $pending['id'])
       $si = New-PgStandIn $lab
-      $run = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -EnvVars @{ AGENTSPACE_PROVISION_CMD = $si.Cmd }
+      $run = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'agentspace', '--platform', 'linux/arm64', '--size', 'm') -EnvVars @{ AGENTSPACE_PROVISION_CMD = $si.Cmd }
       $doc = ConvertFrom-CcJson $run.Stdout
       $starts = if ($v.Due) { Wait-PgStart $si } else { Wait-PgNoStart $si }
       $dueText = if ($v.Due) { 'starts the run once' } else { 'starts nothing' }

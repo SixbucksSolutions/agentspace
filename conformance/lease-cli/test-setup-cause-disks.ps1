@@ -122,7 +122,7 @@ foreach ($word in 'disk', 'disk-changing', 'disk-limit') {
     # A lease made after the note was written: the try it is of has not seen that lease, which can ask for less.
     Set-SdNote $lab "$repo $word" 30
     $before = Get-LpSnapshot $lab
-    $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--disk', "$($repo):64", '--wait') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = '3' }
+    $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--disk', "$($repo):64", '--wait', '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = '3' }
     $p = Get-SdProblems $run '' ''
     Add-RrSeconds $p $run 4 40
     foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0 -RegistryChanges)) { $p.Add($x) }

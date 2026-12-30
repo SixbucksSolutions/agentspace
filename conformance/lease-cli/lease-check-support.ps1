@@ -95,7 +95,7 @@ function New-CcReadyLease {
   # the state folder this create reads: the AGENTSPACE_STATE_DIR it is given, or the home's .agentspace when it is
   # given one unset or empty, or the harness's own.
   if (-not $NoHost) { [void](Add-ConformanceReadyHost -ConformanceHome $Lab -Project $Project -StateDir (Get-CcStateDirOf -Lab $Lab -EnvVars $EnvVars)) }
-  $a = @('create', '--project', $Project)
+  $a = @('create', '--project', $Project, '--platform', 'linux/arm64', '--size', 'm')
   if ($Ttl) { $a += @('--ttl', $Ttl) }
   $run = Invoke-CcLease -Lab $Lab -Arguments $a -EnvVars $EnvVars
   $doc = ConvertFrom-CcJson $run.Stdout
