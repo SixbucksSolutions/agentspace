@@ -12,7 +12,7 @@
 .claude/skills/language-servers/servers.py:48efcd6bd5930dbe:1  Language server registration and settings for the PowerShell language.
 PSScriptAnalyzerSettings.psd1:9992d020d99ced22:1  Syntax checks for scripts that run in both engines.
 PSScriptAnalyzerSettings.psd1:5e77c32d51d0c271:1  Syntax checks for scripts that run in both engines.
-box/windows/agentspace-desktop.ps1:4c8b909cbc857d35:1  The desktop client can itself be launched from either shell.
+box/windows/agentspace-desktop.ps1:4c8b909cbc857d35:1  The PowerShell 7 desktop client restores the caller’s module path for a Windows PowerShell child.
 box/windows/agentspace-touch.ps1:ede96d26af8e7068:1  Projects may invoke this wrapper in either engine.
 box/windows/agentspace-touch.ps1:46c61e19917c4c7d:1  Projects may invoke this wrapper in either engine.
 box/windows/agentspace-touch.ps1:cfd7c9c61915fe5a:1  Projects may invoke this wrapper in either engine.
@@ -24,8 +24,8 @@ box/windows/localswim.ps1:c513a12987b646fa:1  Projects may invoke this wrapper i
 box/windows/localswim.ps1:22b9ae2e9022bacb:1  Projects may invoke this wrapper in either engine.
 box/windows/tests/test-agentspace-desktop.ps1:9835b495e1b33871:1  Caller label in the desktop test.
 box/windows/tests/test-agentspace-desktop.ps1:dbe175681def2918:1  Caller label in the desktop test.
-box/windows/tests/test-agentspace-desktop.ps1:3c974bd9df16bccd:1  The desktop client can itself be launched from either shell.
-box/windows/tests/test-agentspace-desktop.ps1:03b0ff4cc9c02090:1  The desktop client can itself be launched from either shell.
+box/windows/tests/test-agentspace-desktop.ps1:3c974bd9df16bccd:1  The PowerShell 7 desktop client restores the caller’s module path for a Windows PowerShell child.
+box/windows/tests/test-agentspace-desktop.ps1:03b0ff4cc9c02090:1  The PowerShell 7 desktop client restores the caller’s module path for a Windows PowerShell child.
 box/windows/tests/test-agentspace-files.ps1:b2ec5ba964c0524d:1  Folder name for the PowerShell 7 test install.
 box/windows/tests/test-agentspace-files.ps1:6ec5ff8681895919:1  Wrapper behavior checked under both shells.
 box/windows/tests/test-agentspace-files.ps1:6f5c665c8dac17bf:1  Wrapper behavior checked under both shells.

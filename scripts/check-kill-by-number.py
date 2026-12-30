@@ -111,18 +111,6 @@ SOUND: tuple[Entry, ...] = (
             "server to show a change on."
         ),
     ),
-    (
-        "conformance/lease-cli/provision-standin.ps1",
-        "try { (Get-Process -Id ([int]$c['parent_pid'])).Kill($true) } catch { }",
-        1,
-        "Test-PvRecordedAlive read the name and start time of this number on the line above.",
-    ),
-    (
-        "conformance/lease-cli/provision-standin.ps1",
-        "try { (Get-Process -Id ([int]$c['pid'])).Kill($true) } catch { }",
-        1,
-        "Test-PvRecordedAlive read the name and start time of this number on the line above.",
-    ),
     *(
         ("box/tests/test_agentspace_sshd_cut.py", f'if [ "$at" = "{at}$n" ]; then {END} {what}; fi', 1, OWN_SESSION)
         for at, what in (

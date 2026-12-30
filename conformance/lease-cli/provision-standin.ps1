@@ -344,12 +344,19 @@ function ConvertTo-PvFullPath {
 }
 
 # True when the process the stand-in recorded is still running as the same process.
-function Test-PvRecordedAlive {
-  param([Parameter(Mandatory)][int]$ProcessId, [Parameter(Mandatory)][long]$StartTicks, [string[]]$Names = @('cmd', 'pwsh'))
+function Invoke-PvRecordedProcess {
+  param([Parameter(Mandatory)][int]$ProcessId, [Parameter(Mandatory)][long]$StartTicks,
+        [Parameter(Mandatory)][string]$Name, [switch]$Stop)
   $proc = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
   if ($null -eq $proc) { return $false }
-  if ($Names -notcontains $proc.ProcessName) { return $false }
-  try { return ([Math]::Abs($proc.StartTime.ToUniversalTime().Ticks - $StartTicks) -lt 10000) } catch { return $false }
+  try {
+    # Hold the same process from the identity check through the optional stop.
+    $null = $proc.Handle
+    if ($proc.ProcessName -ine $Name) { return $false }
+    if ([Math]::Abs($proc.StartTime.ToUniversalTime().Ticks - $StartTicks) -ge 10000) { return $false }
+    if ($Stop) { $proc.Kill($true) }
+    return $true
+  } catch { return $false } finally { $proc.Dispose() }
 }
 
 # Stops a stand-in that is still running, by the PIDs it recorded, only where the process still has the
@@ -366,12 +373,10 @@ function Stop-PvStandIn {
   } while ($sw.Elapsed.TotalSeconds -lt $WaitSeconds)
   foreach ($c in @(Get-PvCalls $StandIn)) {
     if ($c['Ended']) { continue }
-    if ($c['parent_name'] -ceq 'cmd.exe' -and (Test-PvRecordedAlive -ProcessId ([int]$c['parent_pid']) -StartTicks ([long]$c['parent_start_ticks']) -Names @('cmd'))) {
-      try { (Get-Process -Id ([int]$c['parent_pid'])).Kill($true) } catch { }
+    if ($c['parent_name'] -ceq 'cmd.exe') {
+      $null = Invoke-PvRecordedProcess -ProcessId ([int]$c['parent_pid']) -StartTicks ([long]$c['parent_start_ticks']) -Name cmd -Stop
     }
-    if (Test-PvRecordedAlive -ProcessId ([int]$c['pid']) -StartTicks ([long]$c['start_ticks']) -Names @('pwsh')) {
-      try { (Get-Process -Id ([int]$c['pid'])).Kill($true) } catch { }
-    }
+    $null = Invoke-PvRecordedProcess -ProcessId ([int]$c['pid']) -StartTicks ([long]$c['start_ticks']) -Name pwsh -Stop
   }
 }
 

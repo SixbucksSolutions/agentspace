@@ -244,8 +244,9 @@ PS51_NAME = re.compile(
     \b(?:windowspowershell|winpowershell|powershell51path|windows_powershell)\b
     | ^<powershell> | (?:^"|--document-name\s+|document:\s*")AWS-RunPowerShellScript\b
     | (?:\b|\\[nrA])powershell(?:\\?\.exe\b|(?=\s+(?:-|[./\\]|\S+\.ps1\b)))
-    | (?: ^@? | [;|=]\s* | &\s+ | \b(?:call|exec|start|start-process|command|env)\s+ | [\\/])
-        powershell(?=$|[;|&]|\s+(?![67]\b))
+    | (?: ^@? | [;|=]\s* | &\s+ | \$\(\s* | \b(?:run|shell|command|script|entrypoint):\s*
+          | (?:\b(?:call|exec|start|start-process|command|env)|-filepath|/[ck])\s+ | [\\/])
+        powershell(?=$|[;|&)]|\s+(?![67]\b))
     | :\s*powershell$
     | (["'])powershell\\?\1(?!\w)
     | (?:\b(?:powershell|ps|under|for|version|requires|needs)\s*|[#!]\s*)v?5\.1\b

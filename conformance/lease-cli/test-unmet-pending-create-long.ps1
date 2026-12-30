@@ -55,7 +55,7 @@ Use-PvLab -Name "$start" -Body {
   else {
     $c = $calls[0]
     if ($c['Ended']) { $c6.Add('The stand-in had already ended when the create returned') }
-    if (-not (Test-PvRecordedAlive -ProcessId ([int]$c['pid']) -StartTicks ([long]$c['start_ticks']) -Names @('pwsh'))) { $c6.Add('The stand-in is not running after the create has exited') }
+    if (-not (Invoke-PvRecordedProcess -ProcessId ([int]$c['pid']) -StartTicks ([long]$c['start_ticks']) -Name pwsh)) { $c6.Add('The stand-in is not running after the create has exited') }
   }
 
   # C29, while the stand-in is still running.
