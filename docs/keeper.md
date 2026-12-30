@@ -290,7 +290,7 @@ step 5), and a state folder that cannot be listed ([The hosts of a pass](#the-ho
 ### The quick start, as the keeper reads it
 
 **From v1.06 a provisioning run on a `ready` host MAY be a quick start** (D160 L2, D162): it starts
-the host, waits for it, records it `ready` and places the project's pending leases, and sends the
+the host, waits for it, records it `ready` and places that host's pending leases, and sends the
 host nothing. **The keeper's behavior is not changed by it, beyond the restart above**: the record stays `ready` throughout, a
 run never takes it out of `ready` (D48), and the keeper reads the two new members as above and
 never writes them. What a person reads is the host's `provision.log` ([operator.md, provision, Its
@@ -2426,8 +2426,9 @@ released before the hosts are judged, and is not one of its host's live leases t
    at 60 seconds. It reads the exit code and discards the output. The operator signs the host's
    certificate and writes its alias ([operator.md](operator.md#how-the-operator-reaches-a-host)).
    For the original hosts the target is `<project>`. For all others it MUST be
-   `<project>.<hostname>`. Only the original `linux/arm64` host omits `-Platform` (D260 P2). Not started, past its bound, or any exit but 0: the host is
-   unreadable.
+   `<project>.<hostname>`. Only the original `linux/arm64` host omits `-Platform` (D260 P2).
+   If the command fails to start, times out or exits with a nonzero status, the keeper
+   MUST treat the host as unreadable.
 2. **`"<ssh>" -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30 -o
    SetEnv=AGENTSPACE_NO_PROOF=1 agentspace-host.<host name> "<remote>"`**, bounded at 90 seconds,
    its stdout read and its stderr discarded, where `<remote>` is one argument. For a `windows/amd64`
@@ -2706,7 +2707,7 @@ P2 and P7; D156 T10, T11; D171 G5):
 | # | Command | What the keeper reads | Bound |
 |---|---|---|---|
 | 1 | `"<op>" status -All` | Its exit, and its stderr, where the operator writes its report, each failed host's text and its sign-in message; stdout discarded. The report is judged at exits 0 and 1 ([A check](#a-check), step 4) | 120 seconds |
-| 2 | `"<op>" status -Host <project> -Quiet`, with `-Platform <os/arch>` before `-Quiet` for a host off `linux/arm64` | Its exit only | 60 seconds |
+| 2 | `"<op>" status -Host <target> [-Platform <os/arch>] -Quiet` as in [A running host's read](#a-running-hosts-read) | Its exit only | 60 seconds |
 | 3 | `"<ssh>" -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30 -o SetEnv=AGENTSPACE_NO_PROOF=1 agentspace-host.<host name> "<remote>"`, the remote by the host's platform ([A running host's read](#a-running-hosts-read)) | Its stdout and exit; stderr discarded | 90 seconds |
 | 4 | `"<cli>" lease release <id>` | Its exit only; stdout, the lease's document, is discarded and never logged | 120 seconds |
 
@@ -4065,10 +4066,9 @@ page documents:
   [state.md](state.md#the-host-registry) places it under that folder, or writes none to have no
   hosts (D128). A check that left `USERPROFILE` as it is would read the user's real registry. The
   conformance harness already moves it (conformance.md, The harness).
-- **It gives each host its own leases by their `project` and `platform`**, and a lease of a
-  project with no `ready` record on its platform is on no host, on every platform (D128, which
-  ends pin P13's box for `linux/arm64`; architect, 2026-11-26, for v0.12-T01), so a check that
-  holds a lease on a host writes a registry holding that host's `ready` record, as H1 does.
+- **A check that expects a holder MUST give the registry a `ready` record matching the
+  lease's project, platform and hostname** (D128, D259 H5). A lease without a matching
+  `ready` record is on no host.
 - **It stubs ssh with `-SshExe`**, naming a `.cmd` that prints a line and stays alive until it is
   stopped, connecting nowhere and touching no file. A stub receives the holder's arguments on its
   own command line, which is how a check finds it, and does not receive the keeper's environment

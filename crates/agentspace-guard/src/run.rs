@@ -4,7 +4,7 @@
 //!
 //! The run takes `guard.lock`, reads the host registry and the lease state file without their
 //! locks (and both once more, under the lease state lock, right before it stops a host), finds each host's instance ID, asks EC2 about every host in one call a region, has
-//! [`decide_on`](crate::decide::decide_on) decide each host, carries out what it returns, and sends
+//! [`decide_on`] decide each host, carries out what it returns, and sends
 //! every running host its horizon. Every call about a host is made in its region (D183 R2). It
 //! writes neither file it reads. The streams are `say`'s alone, and the log is [`crate::log`]'s.
 //!
