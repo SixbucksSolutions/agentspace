@@ -77,7 +77,19 @@ class Subject:
 
     def aws(self) -> tuple[str, str]:
         """The host's state and its launch time, asked of AWS itself: the operator's `status` connects to a host that runs, and
-        a connection is proof of life."""
+        a connection is proof of life. A call with no answer is made again for 5 minutes: an hour of waiting MUST NOT be lost to a
+        minute in which the laptop's network was gone, as four of them were on 2026-12-30."""
+        end = time.monotonic() + 300
+        while True:
+            try:
+                return self.aws_once()
+            except Trouble as e:
+                if time.monotonic() > end:
+                    raise
+                self.say(f"Asked again, since {e}")
+                time.sleep(5)
+
+    def aws_once(self) -> tuple[str, str]:
         record = next(r for r in self.host.records() if r["project"] == self.host.name)
         code, out, err = run(
             [
