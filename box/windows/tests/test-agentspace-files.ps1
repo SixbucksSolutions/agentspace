@@ -2434,9 +2434,13 @@ function Start-ScheduledTask {
     New-WtPs7Installed -Folder $case.Folder -Version $ps7Old
     Write-WtText -TestHome $testHome -Path $case.Mark -Text "Starting`n"
     $holder = $null
+    $held = $null
     $run = $null
     try {
       $holder = Start-WtPs7Holder -Exe (Join-Path $case.Folder 'pwsh.exe') -Dir $case.Dir
+      # Running the stand-in alone did not prevent the rename on a test host.
+      # Hold a file without delete sharing, as in the interrupted swap cases.
+      $held = [IO.File]::Open((Join-Path $case.Folder 'of-before.txt'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
       $run = Start-WtPs7Door -Case $case
       $result = Complete-WtPs7 -Run $run
       Assert-WtEqual $result.ExitCode 1 'Exit code while another program holds the folder'
@@ -2451,6 +2455,7 @@ function Start-ScheduledTask {
     } finally {
       Stop-WtPs7 -Run $run
       if ($null -ne $run) { $run.Process.Dispose() }
+      if ($null -ne $held) { $held.Dispose() }
       Stop-WtPs7Holder $holder
     }
   }
