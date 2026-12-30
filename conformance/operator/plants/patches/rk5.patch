@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/retire.rs b/crates/agentspace-operator/src/retire.rs
+--- a/crates/agentspace-operator/src/retire.rs
++++ b/crates/agentspace-operator/src/retire.rs
+@@ -294,7 +294,7 @@
+         if elapsed >= LOCK_WAIT {
+             return Err(lock_is_held(key, NOT_RUN));
+         }
+-        if !said {
++        if said {
+             said = true;
+             parts.say.progress(
+                 &format!(

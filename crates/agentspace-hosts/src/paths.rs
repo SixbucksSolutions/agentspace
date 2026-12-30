@@ -48,9 +48,15 @@ pub fn projects_path(home: &Path) -> PathBuf {
     agentspace_dir(home).join("projects.json")
 }
 
-/// `<home>\.agentspace\known_hosts`, agentspace's own `known_hosts`, which only ssh writes (D47).
+/// `<home>\.agentspace\known_hosts`, agentspace's own `known_hosts`, which only ssh writes (D47), but
+/// for the marks `retire` makes in it (D252 A11).
 pub fn known_hosts_path(home: &Path) -> PathBuf {
     agentspace_dir(home).join("known_hosts")
+}
+
+/// `<home>\.agentspace\known_hosts.old`, the copy an `ssh-keygen -R` leaves beside it.
+pub fn known_hosts_old_path(home: &Path) -> PathBuf {
+    agentspace_dir(home).join("known_hosts.old")
 }
 
 /// `<home>\.agentspace\hosts`, the folder that holds every host's folder.
@@ -142,6 +148,7 @@ mod tests {
         assert_eq!(start_log_path(home), a.join("start.log"));
         assert_eq!(projects_path(home), a.join("projects.json"));
         assert_eq!(known_hosts_path(home), a.join("known_hosts"));
+        assert_eq!(known_hosts_old_path(home), a.join("known_hosts.old"));
         let d = a.join("hosts").join("p");
         assert_eq!(hosts_dir(home), a.join("hosts"));
         assert_eq!(host_dir(home, "p"), d);

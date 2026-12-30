@@ -6,21 +6,26 @@
 //!
 //! Every test runs in a throwaway home. The AWS CLI is a stand-in that answers from a script; the
 //! one program started for real is `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe`, against the
-//! throwaway home's files alone (pin P18).
+//! throwaway home's files alone (pin P18). Off Windows it is a link of that name, in the throwaway
+//! home, to the system's own `ssh-keygen`; the tests of what Windows' file sharing alone does run on
+//! Windows only.
 
 use super::*;
 use crate::testing::{FakeRemote, FakeSay, TempHome};
 use crate::{Outcome, Parsed, dispatch, parse};
 use agentspace_box::Clock;
 use agentspace_ca::CaEnv;
-use agentspace_hosts::{Host, HostState, Hosts, LINUX_ARM64, hosts_path};
+use agentspace_hosts::{HostState, Hosts, LINUX_ARM64, hosts_path};
 use agentspace_operator_api::{Context, SIGN_IN_MESSAGE};
 use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 #[path = "../../../agentspace-hosts/tests/common/free_within.rs"]
 mod free_within;
@@ -34,12 +39,20 @@ const INSTANCE: &str = "i-0123456789abcdef0";
 
 /// A monotonic clock that moves only when told: by each sleep, and by [`TestClock::advance`].
 #[derive(Default)]
-struct TestClock {
+struct TestClock<'a> {
     now: Cell<Duration>,
     slept: RefCell<Vec<Duration>>,
+    /// Called in each sleep, with how many there have been, this one counted.
+    on_sleep: Option<Box<dyn Fn(usize) + 'a>>,
 }
 
-impl TestClock {
+impl<'a> TestClock<'a> {
+    fn hooked(on_sleep: impl Fn(usize) + 'a) -> Self {
+        TestClock {
+            on_sleep: Some(Box::new(on_sleep)),
+            ..TestClock::default()
+        }
+    }
     fn advance(&self, by: Duration) {
         self.now.set(self.now.get() + by);
     }
@@ -48,7 +61,7 @@ impl TestClock {
     }
 }
 
-impl Clock for TestClock {
+impl Clock for TestClock<'_> {
     fn now(&self) -> Duration {
         self.now.get()
     }
@@ -58,6 +71,9 @@ impl Clock for TestClock {
     fn sleep(&self, duration: Duration) {
         self.slept.borrow_mut().push(duration);
         self.advance(duration);
+        if let Some(on_sleep) = &self.on_sleep {
+            on_sleep(self.slept.borrow().len());
+        }
     }
 }
 
@@ -135,8 +151,29 @@ fn deleted() -> Result<Value, AwsError> {
 }
 
 /// The real `SystemRoot`, so that `ssh-keygen` is the real one; nothing else is read from it.
-fn real_system_root() -> PathBuf {
+#[cfg(windows)]
+fn real_system_root(_: &TempHome) -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| OsString::from("C:\\Windows")))
+}
+
+/// A system folder in the throwaway home whose `ssh-keygen.exe` is a link to this system's real
+/// one, so that `retire` runs a real `ssh-keygen` here too.
+#[cfg(unix)]
+fn real_system_root(home: &TempHome) -> PathBuf {
+    let root = home.path().join("system");
+    let program = keygen_in(&root);
+    if !program.exists() {
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink("/usr/bin/ssh-keygen", &program).unwrap();
+    }
+    root
+}
+
+fn keygen_in(system_root: &Path) -> PathBuf {
+    system_root
+        .join("System32")
+        .join("OpenSSH")
+        .join("ssh-keygen.exe")
 }
 
 /// A throwaway home holding swimcoach's record and the host's, `ready` at `m9g.xlarge`, an empty
@@ -151,7 +188,7 @@ impl World {
     fn new(name: &str, platform: &str) -> World {
         let home = TempHome::new(name);
         let mut ctx = home.ctx();
-        ctx.system_root = real_system_root();
+        ctx.system_root = real_system_root(&home);
         let key = HostKey::new(PROJECT, platform);
         let w = World { home, ctx, key };
         let mut record = Host::new(&w.key, HostState::Ready);
@@ -260,16 +297,16 @@ impl World {
         fs::read(self.ssh_dir().join("config")).unwrap()
     }
 
-    fn args(&self, quiet: bool) -> Vec<String> {
+    fn args(key: &HostKey, quiet: bool) -> Vec<String> {
         let mut args = vec![
             "retire".to_string(),
             "-Host".to_string(),
-            PROJECT.to_string(),
+            key.project.clone(),
         ];
-        if !self.key.is_linux_arm64() {
-            args.extend(["-Platform".to_string(), self.key.platform.clone()]);
+        if !key.is_linux_arm64() {
+            args.extend(["-Platform".to_string(), key.platform.clone()]);
         }
-        args.extend(["-Confirm".to_string(), self.key.host_name()]);
+        args.extend(["-Confirm".to_string(), key.host_name()]);
         if quiet {
             args.push("-Quiet".to_string());
         }
@@ -292,7 +329,19 @@ impl World {
         quiet: bool,
         reach: &crate::testing::FakeReach,
     ) -> (Result<(), Failure>, Vec<String>) {
-        let request = match parse(&self.args(quiet)) {
+        self.retire_host(&self.key, aws, clock, quiet, reach)
+    }
+
+    /// `retire` of any host of this home.
+    fn retire_host(
+        &self,
+        key: &HostKey,
+        aws: &dyn Aws,
+        clock: &dyn Clock,
+        quiet: bool,
+        reach: &crate::testing::FakeReach,
+    ) -> (Result<(), Failure>, Vec<String>) {
+        let request = match parse(&Self::args(key, quiet)) {
             Parsed::Run(request) => request,
             other => panic!("The line is refused: {other:?}"),
         };
@@ -696,19 +745,125 @@ fn assert_refused(w: &World, leases: &[agentspace_state::Record], message: &str)
     assert_eq!(w.left(), left, "Every file is kept");
 }
 
-#[test]
-fn a_held_provision_lock_refuses_retire() {
-    let w = World::new("retire-held", LINUX_ARM64);
-    w.make_laptop_files();
-    let held = agentspace_hosts::try_run_lock_keyed(&w.ctx.home, &w.key)
+const WAITING: &str =
+    "Another command is working on host 'demo'; waiting up to 60 seconds for it...";
+const HELD: &str = "agentspace: A provisioning run or deploy for 'demo' is already running; the retire did not run.";
+
+/// The host's `provision.lock`, held as another program holds it.
+fn hold(w: &World) -> RunLock {
+    agentspace_hosts::try_run_lock_keyed(&w.ctx.home, &w.key)
         .unwrap()
-        .unwrap();
-    assert_refused(
-        &w,
-        &[],
-        "agentspace: A provisioning run or deploy for 'demo' is already running; the retire did not run.",
+        .expect("The lock is free")
+}
+
+/// D252 A11: a lock that is never let go of is tried once a second, and refuses `retire` at exactly
+/// 60 seconds, with a record and with none, having called nothing and changed nothing.
+#[test]
+fn a_provision_lock_held_for_60_seconds_refuses_retire() {
+    for (recorded, quiet) in [(true, false), (false, false), (true, true)] {
+        let w = World::new("retire-held", LINUX_ARM64);
+        if !recorded {
+            w.write_hosts(&legacy_hosts());
+        }
+        w.make_laptop_files();
+        fs::write(w.known_hosts(), b"agentspace-host.demo ssh-ed25519 AAAA\n").unwrap();
+        let (hosts, left) = (w.hosts_bytes(), w.left());
+        let held = hold(&w);
+        let aws = HookAws::new(vec![]);
+        let clock = TestClock::default();
+        let (result, lines) = w.retire(&aws, &clock, quiet);
+        assert_eq!(result.unwrap_err().message, HELD);
+        assert_eq!(clock.slept(), vec![Duration::from_secs(1); 60]);
+        let said: &[&str] = if quiet { &[] } else { &[WAITING] };
+        assert_eq!(lines, said, "The line is said once, and never with -Quiet");
+        assert_eq!(aws.calls(), Vec::<String>::new());
+        assert_eq!(w.hosts_bytes(), hosts);
+        assert_eq!(w.left(), left);
+        assert_eq!(
+            fs::read(w.known_hosts()).unwrap(),
+            b"agentspace-host.demo ssh-ed25519 AAAA\n"
+        );
+        drop(held);
+    }
+}
+
+#[test]
+fn a_provision_lock_let_go_of_within_the_wait_is_taken() {
+    for recorded in [true, false] {
+        let w = World::new("retire-let-go", LINUX_ARM64);
+        if !recorded {
+            w.write_hosts(&legacy_hosts());
+        }
+        w.make_laptop_files();
+        let held = Cell::new(Some(hold(&w)));
+        let clock = TestClock::hooked(|slept| {
+            if slept == 3 {
+                drop(held.take());
+            }
+        });
+        let aws = HookAws::hooked(
+            if recorded { vec![gone()] } else { vec![] },
+            Box::new(|call| {
+                assert!(
+                    agentspace_hosts::run_is_running_keyed(&w.ctx.home, &w.key).unwrap(),
+                    "{call}: No call to AWS before the lock is this command's"
+                );
+                assert_eq!(clock.slept().len(), 3, "{call}");
+            }),
+        );
+        let (result, lines) = w.retire(&aws, &clock, false);
+        result.unwrap();
+        assert_eq!(aws.calls().len(), if recorded { 2 } else { 0 });
+        assert_eq!(lines[0], WAITING);
+        assert_eq!(lines.iter().filter(|l| *l == WAITING).count(), 1);
+        assert_eq!(clock.slept(), vec![Duration::from_secs(1); 3]);
+        assert_eq!(w.left(), Vec::<PathBuf>::new(), "Recorded: {recorded}");
+        assert_eq!(w.record(), None);
+    }
+}
+
+/// The command that held the lock was a `retire` of the same host: once it is done there is no record,
+/// so this one makes no AWS call, and ends well.
+#[test]
+fn a_record_that_went_while_retire_waited_leaves_nothing_to_retire() {
+    let w = World::new("retire-waited-gone", LINUX_ARM64);
+    let held = Cell::new(Some(hold(&w)));
+    let clock = TestClock::hooked(|_| {
+        w.write_hosts(&legacy_hosts());
+        drop(held.take());
+    });
+    let aws = HookAws::new(vec![]);
+    let (result, lines) = w.retire(&aws, &clock, false);
+    result.unwrap();
+    assert_eq!(aws.calls(), Vec::<String>::new());
+    assert_eq!(lines[0], WAITING);
+    assert!(lines[1].starts_with("Host 'demo' had no record"));
+    assert!(!w.folder().exists());
+}
+
+/// The command that held the lock was the run of a new host of the same name, which had no record when
+/// this one looked: its lease refuses `retire`, and its files are kept.
+#[test]
+fn a_record_that_came_while_retire_waited_is_not_taken_for_none() {
+    let w = World::new("retire-waited-made", LINUX_ARM64);
+    let made = w.hosts();
+    w.write_hosts(&legacy_hosts());
+    w.make_laptop_files();
+    let left = w.left();
+    let held = Cell::new(Some(hold(&w)));
+    let clock = TestClock::hooked(|_| {
+        w.write_hosts(&made);
+        w.write_leases(&[lease("pending", LINUX_ARM64, PROJECT, None)]);
+        drop(held.take());
+    });
+    let aws = HookAws::new(vec![]);
+    let (result, _) = w.retire(&aws, &clock, false);
+    assert_eq!(
+        result.unwrap_err().message,
+        "agentspace: Project 'demo' has a live lease on linux/arm64, so its host 'demo' is not retired."
     );
-    drop(held);
+    assert_eq!(w.left(), left);
+    assert_eq!(w.hosts(), made);
 }
 
 #[test]
@@ -941,6 +1096,7 @@ fn every_refusal_is_before_any_aws_call_and_the_type_goes_only_once_all_have_pas
 }
 
 /// Whether the lease state lock is free: one try to open `leases.lock` with no sharing.
+#[cfg(windows)]
 fn lease_lock_is_free(state_dir: &Path) -> bool {
     use std::os::windows::fs::OpenOptionsExt;
     fs::OpenOptions::new()
@@ -949,6 +1105,14 @@ fn lease_lock_is_free(state_dir: &Path) -> bool {
         .share_mode(0)
         .open(state_dir.join("leases.lock"))
         .is_ok()
+}
+
+/// Whether the lease state lock is free: a child another test's thread forks MAY hold a duplicate of
+/// it for a moment here, so it is tried again (see [`free_within`]).
+#[cfg(unix)]
+fn lease_lock_is_free(state_dir: &Path) -> bool {
+    let file = fs::File::open(state_dir.join("leases.lock")).unwrap();
+    free_within(FREE_WITHIN, || file.try_lock().is_ok())
 }
 
 // ---- Each StackStatus row (pin P15) -------------------------------------------------------------
@@ -1338,34 +1502,41 @@ fn a_record_already_gone_after_step_10_leaves_its_lock_and_folder_to_a_rerun() {
 }
 
 // ---- The known-hosts file, through the real ssh-keygen (pins P6 and P18) -------------------------
+//
+// Off Windows a test here that starts a program is left out of a plain run. The child holds a duplicate
+// of every lock of this process until it execs (agentspace-hosts, sys.rs), and a command another test
+// runs beside it then finds its own lock held. `cargo test -p agentspace-operator --lib retire --
+// --ignored --test-threads=1` runs them there. tests/retire_known_hosts.rs, a process of its own, has
+// the main ones for every run.
 
 /// The real `ssh-keygen`, run on the throwaway home's files alone, for the test's own setup.
-fn keygen(args: &[&OsStr]) -> std::process::Output {
-    let program = real_system_root()
-        .join("System32")
-        .join("OpenSSH")
-        .join("ssh-keygen.exe");
-    Command::new(program)
+fn keygen(w: &World, args: &[&OsStr]) -> std::process::Output {
+    Command::new(keygen_in(&real_system_root(&w.home)))
         .args(args)
         .stdin(Stdio::null())
         .output()
         .expect("ssh-keygen runs")
 }
 
-/// A fresh public key line, `ssh-ed25519 <base64>`, made in `dir`.
-fn public_key(dir: &Path, name: &str) -> String {
+/// A fresh public key line, `ssh-ed25519 <base64>`, made in the throwaway home.
+fn public_key(w: &World, name: &str) -> String {
+    let dir = w.home.path().join("keys");
+    fs::create_dir_all(&dir).unwrap();
     let key = dir.join(name);
-    let out = keygen(&[
-        OsStr::new("-q"),
-        OsStr::new("-t"),
-        OsStr::new("ed25519"),
-        OsStr::new("-N"),
-        OsStr::new(""),
-        OsStr::new("-C"),
-        OsStr::new(""),
-        OsStr::new("-f"),
-        key.as_os_str(),
-    ]);
+    let out = keygen(
+        w,
+        &[
+            OsStr::new("-q"),
+            OsStr::new("-t"),
+            OsStr::new("ed25519"),
+            OsStr::new("-N"),
+            OsStr::new(""),
+            OsStr::new("-C"),
+            OsStr::new(""),
+            OsStr::new("-f"),
+            key.as_os_str(),
+        ],
+    );
     assert!(out.status.success(), "A throwaway key is made");
     let text = fs::read_to_string(key.with_extension("pub")).unwrap();
     text.split_whitespace()
@@ -1374,84 +1545,313 @@ fn public_key(dir: &Path, name: &str) -> String {
         .join(" ")
 }
 
+/// The exit code of the real `ssh-keygen -F <name>` over the home's file: 0 when it holds a key of the
+/// name, and 1 when it holds none.
+fn look_for(w: &World, name: &str) -> Option<i32> {
+    let file = w.known_hosts();
+    let args = [
+        OsStr::new("-F"),
+        OsStr::new(name),
+        OsStr::new("-f"),
+        file.as_os_str(),
+    ];
+    keygen(w, &args).status.code()
+}
+
+/// `line` as `retire` leaves a line of its host: a comment, its other bytes as they were.
+fn marked(line: &str) -> String {
+    format!("#{}", &line[1..])
+}
+
+/// Every file beside `known_hosts` that a change of it could leave.
+fn beside_known_hosts(w: &World) -> Vec<String> {
+    names_in(&w.state_dir())
+        .unwrap()
+        .into_iter()
+        .filter(|n| n.starts_with("known_hosts") && n != "known_hosts")
+        .collect()
+}
+
+/// `retire` of the world's host, its stack gone already.
+fn retire_with_no_stack(w: &World) -> Result<(), Failure> {
+    w.retire(&HookAws::new(vec![gone()]), &TestClock::default(), false)
+        .0
+}
+
+/// D252 A11, #0682: the whole file is as it was but for the first byte of each line of the host.
 #[test]
-fn the_hosts_lines_hashed_and_plain_are_removed_and_another_hosts_kept_byte_for_byte() {
+#[cfg_attr(unix, ignore = "Starts programs; see this section's head")]
+fn the_hosts_lines_hashed_and_plain_are_made_comments_and_no_other_byte_changes() {
     let w = World::new("retire-known-hosts", LINUX_ARM64);
-    let scratch = w.home.path().join("keys");
-    fs::create_dir_all(&scratch).unwrap();
     let alias = w.key.operator_alias();
-    let mine = public_key(&scratch, "mine");
-    let theirs = public_key(&scratch, "theirs");
+    let mine = public_key(&w, "mine");
+    let theirs = public_key(&w, "theirs");
     // A hashed line for the host, as `ssh-keygen -H` writes it.
-    let hashed_file = scratch.join("hashed");
+    let hashed_file = w.home.path().join("keys").join("hashed");
     fs::write(&hashed_file, format!("{alias} {mine}\n")).unwrap();
-    assert!(
-        keygen(&[OsStr::new("-H"), OsStr::new("-f"), hashed_file.as_os_str()])
-            .status
-            .success()
-    );
+    let hash = [OsStr::new("-H"), OsStr::new("-f"), hashed_file.as_os_str()];
+    assert!(keygen(&w, &hash).status.success());
     let hashed = fs::read_to_string(&hashed_file).unwrap();
     assert!(hashed.starts_with("|1|"), "The line is hashed");
     let hashed = format!("{}\r\n", hashed.trim_end());
-    // Windows OpenSSH's `ssh-keygen -R` writes every line it keeps with CRLF, so a CRLF line is
-    // kept byte for byte (an LF line would gain its CR).
-    let other = format!("agentspace-host.other {theirs}\r\n");
-    let text = format!("{hashed}{alias} {mine}\r\n{other}");
+    let plain = format!("{alias} {mine}\r\n");
+    // Another platform's host of the same project, whose name begins with this one's.
+    let other = format!("{alias}.linux-amd64 {theirs}\r\n# A person's own comment\r\n");
+    let last = format!("{alias} {mine}");
+    let text = [&hashed, &other, &plain, &other, &last]
+        .map(String::as_str)
+        .concat();
     fs::write(w.known_hosts(), &text).unwrap();
+    assert_eq!(look_for(&w, &alias), Some(0));
 
-    let aws = HookAws::new(vec![gone()]);
-    let (result, _) = w.retire(&aws, &TestClock::default(), false);
-    result.unwrap();
+    retire_with_no_stack(&w).unwrap();
     assert_eq!(
         fs::read_to_string(w.known_hosts()).unwrap(),
-        other,
-        "Only another host's line is left, byte for byte"
+        [
+            marked(&hashed),
+            other.clone(),
+            marked(&plain),
+            other.clone(),
+            marked(&last)
+        ]
+        .concat()
     );
-    assert!(
-        !w.known_hosts().with_file_name("known_hosts.old").exists(),
-        "known_hosts.old is removed"
-    );
+    assert_eq!(look_for(&w, &alias), Some(1), "The host's key is gone");
+    assert_eq!(look_for(&w, &format!("{alias}.linux-amd64")), Some(0));
+    assert_eq!(beside_known_hosts(&w), Vec::<String>::new());
 }
 
 #[test]
-fn another_hosts_lf_line_keeps_its_content_and_its_line_ending_is_ssh_keygens() {
-    // Pin P23: the line ending of a kept line is ssh-keygen's to set, so an LF line keeps its
-    // content, and ends with LF or CRLF, whichever `-R` writes.
-    let w = World::new("retire-known-hosts-lf", LINUX_ARM64);
-    let scratch = w.home.path().join("keys");
-    fs::create_dir_all(&scratch).unwrap();
+#[cfg_attr(unix, ignore = "Starts programs; see this section's head")]
+fn another_hosts_line_keeps_its_line_end() {
+    for end in ["\n", "\r\n"] {
+        let w = World::new("retire-known-hosts-line-end", LINUX_ARM64);
+        let alias = w.key.operator_alias();
+        let mine = format!("{alias} {}{end}", public_key(&w, "mine"));
+        let other = format!("agentspace-host.other {}{end}", public_key(&w, "theirs"));
+        fs::write(w.known_hosts(), format!("{mine}{other}")).unwrap();
+
+        retire_with_no_stack(&w).unwrap();
+        assert_eq!(
+            fs::read_to_string(w.known_hosts()).unwrap(),
+            format!("{}{other}", marked(&mine)),
+            "{end:?}"
+        );
+        assert_eq!(look_for(&w, &alias), Some(1));
+        assert_eq!(look_for(&w, "agentspace-host.other"), Some(0));
+    }
+}
+
+/// `ssh-keygen -F` finds a line a person marked `@cert-authority` or `@revoked` too. It holds no key ssh
+/// accepted for the host, and `-R` left it as well.
+#[test]
+#[cfg_attr(unix, ignore = "Starts programs; see this section's head")]
+fn a_line_a_person_marked_is_left_beside_the_hosts_own() {
+    let w = World::new("retire-known-hosts-marked", LINUX_ARM64);
     let alias = w.key.operator_alias();
-    let mine = public_key(&scratch, "mine");
-    let other = format!("agentspace-host.other {}", public_key(&scratch, "theirs"));
-    fs::write(w.known_hosts(), format!("{alias} {mine}\n{other}\n")).unwrap();
-
-    let aws = HookAws::new(vec![gone()]);
-    let (result, _) = w.retire(&aws, &TestClock::default(), false);
-    result.unwrap();
-    let kept = fs::read_to_string(w.known_hosts()).unwrap();
-    assert!(
-        kept == format!("{other}\n") || kept == format!("{other}\r\n"),
-        "Another host's line keeps its content, its line ending ssh-keygen's"
+    let key = public_key(&w, "mine");
+    let persons = format!("@cert-authority {alias} {key}\n@revoked {alias} {key}\n");
+    let mine = format!("{alias} {key}\n");
+    fs::write(w.known_hosts(), format!("{persons}{mine}")).unwrap();
+    retire_with_no_stack(&w).unwrap();
+    assert_eq!(
+        fs::read_to_string(w.known_hosts()).unwrap(),
+        format!("{persons}{}", marked(&mine))
     );
+    // With those two alone there is nothing to mark, and nothing was removed.
+    w.write_hosts(&legacy_hosts());
+    fs::write(w.known_hosts(), &persons).unwrap();
+    let (result, lines) = w.retire(&HookAws::new(vec![]), &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(
+        lines,
+        ["Host 'demo' has no record; there is nothing to retire."]
+    );
+    assert_eq!(fs::read_to_string(w.known_hosts()).unwrap(), persons);
 }
 
 #[test]
+#[cfg_attr(unix, ignore = "Starts programs; see this section's head")]
 fn a_known_hosts_with_no_line_of_the_host_is_left_and_a_left_old_file_is_removed() {
     let w = World::new("retire-known-hosts-none", LINUX_ARM64);
-    let scratch = w.home.path().join("keys");
-    fs::create_dir_all(&scratch).unwrap();
-    let other = format!("agentspace-host.other {}\n", public_key(&scratch, "theirs"));
+    let other = format!("agentspace-host.other {}\n", public_key(&w, "theirs"));
     fs::write(w.known_hosts(), &other).unwrap();
     let old = w.known_hosts().with_file_name("known_hosts.old");
-    fs::write(&old, b"from a run killed between -R and its removal").unwrap();
-    let aws = HookAws::new(vec![gone()]);
-    let (result, _) = w.retire(&aws, &TestClock::default(), false);
-    result.unwrap();
+    fs::write(&old, b"from an ssh-keygen -R that a person ran").unwrap();
+    retire_with_no_stack(&w).unwrap();
     assert_eq!(fs::read_to_string(w.known_hosts()).unwrap(), other);
     assert!(
         !old.exists(),
-        "A known_hosts.old a killed run left is removed"
+        "A known_hosts.old is removed, whoever left it"
     );
+}
+
+/// A run that ended between two marks: a rerun marks the line that is left. The next host of the same
+/// name adds a line, and its `retire` marks that one alone.
+#[test]
+#[cfg_attr(unix, ignore = "Starts programs; see this section's head")]
+fn a_retire_ended_between_two_marks_is_finished_by_a_rerun() {
+    let w = World::new("retire-known-hosts-part-way", LINUX_ARM64);
+    let alias = w.key.operator_alias();
+    let line = |name: &str| format!("{alias} {}\n", public_key(&w, name));
+    let (first, second, third) = (line("first"), line("second"), line("third"));
+    fs::write(w.known_hosts(), marked(&first) + &second).unwrap();
+    retire_with_no_stack(&w).unwrap();
+    let after = marked(&first) + &marked(&second);
+    assert_eq!(fs::read_to_string(w.known_hosts()).unwrap(), after);
+    assert_eq!(w.record(), None);
+
+    fs::write(w.known_hosts(), after.clone() + &third).unwrap();
+    let (result, lines) = w.retire(&HookAws::new(vec![]), &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(
+        lines,
+        ["Host 'demo' had no record; removed the laptop files it left."],
+        "A mark is a removal"
+    );
+    assert_eq!(
+        fs::read_to_string(w.known_hosts()).unwrap(),
+        after + &marked(&third)
+    );
+    // With every line marked already there is nothing left to do.
+    let (result, lines) = w.retire(&HookAws::new(vec![]), &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(
+        lines,
+        ["Host 'demo' has no record; there is nothing to retire."]
+    );
+}
+
+#[test]
+#[cfg_attr(unix, ignore = "Starts programs; see this section's head")]
+fn a_known_hosts_that_cannot_be_opened_fails_retire_and_a_rerun_finishes() {
+    let w = World::new("retire-known-hosts-stuck", LINUX_ARM64);
+    w.make_laptop_files();
+    // A folder at its path, which no wait helps.
+    fs::create_dir_all(w.known_hosts()).unwrap();
+    let message = retire_with_no_stack(&w).unwrap_err().message;
+    let head = format!(
+        "agentspace: Could not remove the host key of 'agentspace-host.demo' from {}: ",
+        w.known_hosts().display()
+    );
+    let why = message.strip_prefix(&head).expect("The failure's own form");
+    assert_eq!(why, "it is not a file");
+    assert!(w.record().is_some(), "The record is kept");
+    assert!(w.folder().join("id_ed25519").exists());
+
+    fs::remove_dir(w.known_hosts()).unwrap();
+    let line = format!("agentspace-host.demo {}\n", public_key(&w, "mine"));
+    fs::write(w.known_hosts(), &line).unwrap();
+    retire_with_no_stack(&w).unwrap();
+    assert_eq!(fs::read_to_string(w.known_hosts()).unwrap(), marked(&line));
+    assert_eq!(w.left(), Vec::<PathBuf>::new());
+    assert_eq!(w.record(), None);
+}
+
+/// #0628: eight hosts of one home retired at once, while ssh adds other hosts' keys. Each comes to the
+/// known-hosts file together with the others, held back at its last AWS call until all are there.
+#[test]
+#[cfg_attr(unix, ignore = "Starts programs; see this section's head")]
+fn eight_retires_at_once_all_end_well_and_no_line_of_another_host_is_lost() {
+    const RETIRES: usize = 8;
+    let w = World::new("retire-eight", LINUX_ARM64);
+    let keys: Vec<HostKey> = (0..RETIRES)
+        .map(|n| HostKey::new(format!("demo{n}"), LINUX_ARM64))
+        .collect();
+    let mut hosts = legacy_hosts();
+    hosts
+        .hosts
+        .extend(keys.iter().map(|k| Host::new(k, HostState::Ready)));
+    w.write_hosts(&hosts);
+    let key = public_key(&w, "any");
+    let mut before = Vec::new();
+    for (n, k) in keys.iter().enumerate() {
+        for kept in 0..4 {
+            before.push(format!("agentspace-host.kept{n}-{kept} {key}\r\n"));
+        }
+        before.push(format!("{} {key}\n", k.operator_alias()));
+    }
+    fs::write(w.known_hosts(), before.concat()).unwrap();
+    fs::write(w.known_hosts().with_file_name("known_hosts.old"), b"x").unwrap();
+
+    let there = AtomicUsize::new(0);
+    let done = AtomicBool::new(false);
+    let added = std::thread::scope(|s| {
+        let retires: Vec<_> = keys
+            .iter()
+            .map(|k| {
+                let (w, there) = (&w, &there);
+                s.spawn(move || {
+                    let aws = HookAws::hooked(
+                        vec![gone()],
+                        Box::new(|call| {
+                            if call.contains("describe-stacks") {
+                                there.fetch_add(1, Ordering::SeqCst);
+                                // One that failed before this MUST NOT hang the others.
+                                let from = Instant::now();
+                                while there.load(Ordering::SeqCst) < RETIRES
+                                    && from.elapsed() < Duration::from_secs(30)
+                                {
+                                    std::thread::sleep(Duration::from_millis(1));
+                                }
+                            }
+                        }),
+                    );
+                    let reach = crate::testing::FakeReach::default();
+                    w.retire_host(k, &aws, &TestClock::default(), false, &reach)
+                        .0
+                        .map_err(|f| f.message)
+                })
+            })
+            .collect();
+        let ssh = s.spawn(|| {
+            use std::io::Write;
+            let mut added = Vec::new();
+            while !done.load(Ordering::SeqCst) {
+                let line = format!("agentspace-host.new{} {key}\n", added.len());
+                // On Windows it cannot be opened while an `ssh-keygen` reads it.
+                let from = std::time::Instant::now();
+                let mut file = loop {
+                    let opened = fs::OpenOptions::new().append(true).open(w.known_hosts());
+                    if let Ok(file) = opened {
+                        break file;
+                    }
+                    assert!(from.elapsed().as_secs() < 60, "The file is let go of");
+                    std::thread::yield_now();
+                };
+                file.write_all(line.as_bytes()).unwrap();
+                drop(file); // As ssh closes it at once: nobody reads the file while it is open to write.
+                added.push(line);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            added
+        });
+        let ends: Vec<_> = retires.into_iter().map(|r| r.join().unwrap()).collect();
+        done.store(true, Ordering::SeqCst);
+        assert_eq!(ends, vec![Ok(()); RETIRES]);
+        ssh.join().unwrap()
+    });
+    assert_eq!(
+        there.load(Ordering::SeqCst),
+        RETIRES,
+        "All were there at once"
+    );
+    let after: Vec<String> = before
+        .into_iter()
+        .map(|l| {
+            let mine = keys
+                .iter()
+                .any(|k| l.starts_with(&format!("{} ", k.operator_alias())));
+            if mine { marked(&l) } else { l }
+        })
+        .chain(added)
+        .collect();
+    assert!(
+        fs::read_to_string(w.known_hosts()).unwrap() == after.concat(),
+        "Every other line is there, whole and in its place"
+    );
+    assert_eq!(beside_known_hosts(&w), Vec::<String>::new());
+    assert_eq!(w.hosts(), legacy_hosts());
 }
 
 #[test]
@@ -1466,6 +1866,7 @@ fn a_missing_known_hosts_starts_no_program_and_is_not_made() {
 }
 
 #[test]
+#[cfg_attr(unix, ignore = "Starts programs; see this section's head")]
 fn an_ssh_keygen_that_fails_fails_retire_with_its_output() {
     let mut w = World::new("retire-known-hosts-fails", LINUX_ARM64);
     fs::write(w.known_hosts(), b"").unwrap();
@@ -1586,6 +1987,8 @@ fn a_folder_at_the_alias_is_left_and_never_followed() {
     assert!(w.alias().join("inside").is_file());
 }
 
+/// Windows alone refuses the removal of a file that is held.
+#[cfg(windows)]
 #[test]
 fn a_lock_file_another_program_holds_by_step_11_is_left_with_its_folder() {
     // Pin P17: a remove of a lock file a new run holds fails rather than going delete-pending,
@@ -1676,7 +2079,7 @@ fn a_folder_of_only_the_lock_file_and_a_note_goes_whole() {
         if !recorded {
             w.write_hosts(&legacy_hosts());
         }
-        drop(agentspace_hosts::try_run_lock_keyed(&w.ctx.home, &w.key).unwrap());
+        drop(hold(&w));
         let cause = agentspace_hosts::SetupCause::Unreadable;
         agentspace_hosts::write_run_note(&w.ctx.home, &w.key, cause, 1_795_075_954).unwrap();
         assert_eq!(fs::read_dir(w.folder()).unwrap().count(), 2);
@@ -1685,25 +2088,6 @@ fn a_folder_of_only_the_lock_file_and_a_note_goes_whole() {
         result.unwrap();
         assert!(!w.folder().exists(), "Recorded: {recorded}");
     }
-}
-
-#[test]
-fn a_host_with_no_record_whose_lock_is_held_is_refused() {
-    let w = World::new("retire-no-record-held", LINUX_ARM64);
-    w.write_hosts(&legacy_hosts());
-    w.make_laptop_files();
-    let left = w.left();
-    let held = agentspace_hosts::try_run_lock_keyed(&w.ctx.home, &w.key)
-        .unwrap()
-        .unwrap();
-    let aws = HookAws::new(vec![]);
-    let (result, _) = w.retire(&aws, &TestClock::default(), false);
-    assert_eq!(
-        result.unwrap_err().message,
-        "agentspace: A provisioning run or deploy for 'demo' is already running; the retire did not run."
-    );
-    assert_eq!(w.left(), left);
-    drop(held);
 }
 
 // ---- -Quiet (pin P20) -----------------------------------------------------------------------------
@@ -1754,7 +2138,7 @@ fn the_program_writes_nothing_to_stdout_and_exits_0_or_1() {
     let home = TempHome::new("retire-program");
     let profile = home.path().join("profile");
     let missing = home.path().join("no-such-program");
-    let root = real_system_root();
+    let root = real_system_root(&home);
     let vars: Vec<(&str, OsString)> = vec![
         ("USERPROFILE", profile.clone().into_os_string()),
         ("SystemRoot", root.into_os_string()),
@@ -1803,9 +2187,11 @@ fn the_program_writes_nothing_to_stdout_and_exits_0_or_1() {
 // ---- Pin P16: a lease made while the stack is deleted --------------------------------------------
 
 /// A detached start that starts nothing, and counts.
+#[cfg(windows)]
 #[derive(Default)]
 struct CountingStart(Mutex<usize>);
 
+#[cfg(windows)]
 impl agentspace_detach::Detach for CountingStart {
     fn start(
         &self,
@@ -1819,6 +2205,8 @@ impl agentspace_detach::Detach for CountingStart {
     }
 }
 
+/// Windows alone has the access rules the throwaway CA is made with.
+#[cfg(windows)]
 #[test]
 fn a_lease_created_while_the_stack_is_deleted_answers_pending_never_ready() {
     use agentspace_driver_api::{Driver, PlaceRequest, Placed};

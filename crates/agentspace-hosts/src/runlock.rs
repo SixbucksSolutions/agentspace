@@ -9,6 +9,7 @@ use crate::paths::{host_dir_keyed, host_run_lock_path_keyed};
 use crate::sys::{self, OpenFailure};
 use std::fs::File;
 use std::path::Path;
+use std::time::Duration;
 
 /// A host's run lock, held until this is dropped, so a second process's `try_run_lock` finds it
 /// held. On Windows the file is open with no sharing (share mode 0), so no other open of it to
@@ -36,8 +37,8 @@ impl std::fmt::Debug for RunLock {
 /// content is empty.
 ///
 /// A failure to open it other than its being held, such as access denied or a folder at its path,
-/// or a file where a folder belongs, is an error and not a free lock: the caller starts or runs
-/// nothing (docs/state.md). A `project` that is not in the contract's normalized form is
+/// that lasts for a fifth of a second, or a file where a folder belongs, is an error and not a free lock:
+/// the caller starts or runs nothing (docs/state.md). A `project` that is not in the contract's normalized form is
 /// `BadProject`, and no path is made from it.
 pub fn try_run_lock(home: &Path, project: &str) -> Result<Option<RunLock>, HostsError> {
     if !is_normalized_project(project) {
@@ -53,13 +54,33 @@ pub fn try_run_lock_keyed(home: &Path, key: &HostKey) -> Result<Option<RunLock>,
     if !key.is_valid() {
         return Err(HostsError::BadProject);
     }
-    folder::ensure(&host_dir_keyed(home, key)).map_err(HostsError::CannotLockRun)?;
+    let mut left = PASSING_TRIES;
+    loop {
+        match one_try(home, key) {
+            Ok(lock) => return Ok(lock),
+            Err(why) if left == 0 || why == Failure::FolderIsAFile => {
+                return Err(HostsError::CannotLockRun(why));
+            }
+            Err(_) => {
+                left -= 1;
+                std::thread::sleep(PASSING_PAUSE);
+            }
+        }
+    }
+}
+
+/// How often a try that failed is made again, and the pause before each: a `retire` that ends removes the lock's file and
+/// then the folder, and for that moment neither can be made or opened, which Windows answers with access denied. A
+/// failure that lasts longer is one.
+const PASSING_TRIES: u32 = 20;
+const PASSING_PAUSE: Duration = Duration::from_millis(10);
+
+fn one_try(home: &Path, key: &HostKey) -> Result<Option<RunLock>, Failure> {
+    folder::ensure(&host_dir_keyed(home, key))?;
     match sys::open_lock(&host_run_lock_path_keyed(home, key), true) {
         Ok(file) => Ok(Some(RunLock { _file: file })),
         Err(OpenFailure::Held) => Ok(None),
-        Err(OpenFailure::Missing | OpenFailure::Other) => {
-            Err(HostsError::CannotLockRun(Failure::CannotOpenLock))
-        }
+        Err(OpenFailure::Missing | OpenFailure::Other) => Err(Failure::CannotOpenLock),
     }
 }
 
@@ -152,6 +173,35 @@ mod tests {
             "Never deleted"
         );
         drop(other);
+    }
+
+    /// Two `retire`s of one host: the one that ends removes the lock's file and the folder, at any moment of the
+    /// other's try, which MUST NOT fail for that.
+    #[test]
+    fn a_folder_that_is_removed_during_a_try_fails_none() {
+        let t = tempfile::tempdir().unwrap();
+        let folder = crate::paths::host_dir(t.path(), "agentspace");
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                    let _ = fs::remove_file(folder.join("provision.lock"));
+                    let _ = fs::remove_dir(&folder);
+                    // Each is one retire's end. One after the other with no pause, no folder would ever stand.
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            });
+            let tries: Vec<_> = (0..3000)
+                .map(|_| try_run_lock(t.path(), "agentspace").map(drop_it))
+                .collect();
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+            let failed = tries.iter().filter(|t| t.is_err()).count();
+            assert_eq!(failed, 0, "Every try has an answer");
+        });
+    }
+
+    fn drop_it(lock: Option<RunLock>) {
+        drop(lock);
     }
 
     #[test]

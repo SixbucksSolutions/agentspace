@@ -31,6 +31,7 @@ use agentspace_operator_api::{
 use agentspace_values::{DISK_NAME_ADVICE, check_disk_gib, disk_name, is_disk_name_form};
 use serde_json::Value;
 
+use crate::delivery::CONNECT_TIMEOUT;
 use crate::steps::CLEAR_FORWARDS;
 
 /// The pause between two reads of a wait.
@@ -677,9 +678,22 @@ impl HostDisks<'_> {
         if let Some(line) = progress {
             self.say.progress(line, None);
         }
+        // Such a release goes on when the host does not answer, so its ssh MUST end by itself on one whose sshd
+        // takes the connection and then says nothing.
+        let bounded = matches!(
+            step,
+            DiskStep::Release {
+                discard_work: true,
+                ..
+            }
+        );
         let command = self.seam.remote_command(&self.seam.disk_script(step)?)?;
-        self.remote
-            .ssh(&["-o", CLEAR_FORWARDS, self.alias], Some(&command))
+        let mut options = vec!["-o", CLEAR_FORWARDS];
+        if bounded {
+            options.extend(["-o", CONNECT_TIMEOUT]);
+        }
+        options.push(self.alias);
+        self.remote.ssh(&options, Some(&command))
     }
 
     /// Sets the disk up on the host, with the size its volume has: the exit code of the host's script.

@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04, E1.19-T02-S01, E1.20-T00a-S03 and E1.20-T00c-S01
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04, E1.19-T02-S01, E1.20-T00a-S03, E1.20-T00c-S01 and E1.20-T01-S05
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -40,7 +40,8 @@ and E1.19-T01-S04's, `su1` to `su59` and `bg1` to `bg9`, [The v1.19 Windows set-
 and E1.20-T00a-S03's, `fr4` to `fr9`, `fr13` and `fr14`, [The v1.20 for plants](#the-v120-for-plants),
 and E1.20-T00b-S02's, `il1` to `il13`, [The v1.20 failed look plants](#the-v120-failed-look-plants),
 and E1.20-T00c-S01's, `ua1` to `ua13`, [The v1.20 unheard answer plants](#the-v120-unheard-answer-plants),
-and E1.20-T00c-S01's, `rs30` to `rs41`, [The v1.20 rescue plants](#the-v120-rescue-plants).
+and E1.20-T00c-S01's, `rs30` to `rs41`, [The v1.20 rescue plants](#the-v120-rescue-plants),
+and E1.20-T01-S05's, `rk1` to `rk7`, [The v1.20 retire together plants](#the-v120-retire-together-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -1812,6 +1813,24 @@ MUST fail under it; [conformance.md](../../../docs/conformance.md), "E1.20-T01-S
   `cargo check -p agentspace-operator -p agentspace-cli --target x86_64-pc-windows-msvc`.
 - **`gp25`, `nc26`, `nc27`, `nc32`, `sr11`, `sr13`, `zn6` and `zn7` were made again for this story's code**, with the same
   faults, and their Rust tests run again there.
+
+## The v1.20 retire together plants
+
+**RFC 2119 keywords again.** E1.20-T01-S05 (#0682) has `retire` mark the retired host's lines of `known_hosts` in place,
+in place of `ssh-keygen -R`, and wait up to 60 seconds for a held `provision.lock`. Its plants are `patches/rk1.patch`
+to `rk7.patch`, each one fault. Their tags are on results of [`test-retire-together.ps1`](../test-retire-together.ps1)
+and [`test-unmet-host-retire.ps1`](../test-unmet-host-retire.ps1).
+[conformance.md](../../../docs/conformance.md), "E1.20-T01-S05's cases and plants", says what each shows.
+
+| Plant | Tag | The fault | Tagged results, `T` of `test-retire-together.ps1` and `X` of `test-unmet-host-retire.ps1` |
+|---|---|---|---|
+| rk1 | `rk1-r-again` | `ssh-keygen -R` removes the host's lines, in place of the mark | `T1`, `T2`, `R` and `X4`, `X6`: the host's lines marked |
+| rk2 | `rk2-next-line` | The mark goes to the line after each of the host's | The same, and `T1`, `T2`: `-F` and the other lines |
+| rk3 | `rk3-first-only` | Only the first of the host's lines is marked | As `rk1`, and `T1`, `T2`: `-F` finds none |
+| rk4 | `rk4-no-wait` | A held `provision.lock` is refused at once | `W` and `X3`'s and `X6`'s held locks |
+| rk5 | `rk5-silent-wait` | The wait says nothing | `W`'s first result and `X3`'s two held locks |
+| rk6 | `rk6-wait-5s` | The wait ends after 5 seconds, not 60 | `X3`'s and `X6`'s held locks |
+| rk7 | `rk7-old-left` | A `known_hosts.old` that is there is left | `T1`, `T2`: nothing beside `known_hosts`; `X6`'s file with a `known_hosts.old` |
 
 ## Retired by #0308
 

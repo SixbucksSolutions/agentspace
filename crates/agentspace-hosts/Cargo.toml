@@ -2,7 +2,7 @@
 name = "agentspace-hosts"
 version = "0.7.0"
 edition.workspace = true
-description = "The host registry, the project list, a host's provisioning run lock, the guard's files and the log of what asked for each start (docs/state.md; D45, D54, D55, D56, D171)"
+description = "The host registry, the project list, a host's provisioning run lock, the guard's files, the log of what asked for each start and the marks in agentspace's known_hosts (docs/state.md; D45, D54, D55, D56, D171, D252)"
 publish = false
 
 [lints]

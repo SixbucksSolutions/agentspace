@@ -479,6 +479,74 @@ fn lost(how: &str, step: &str) -> String {
     format!("setup lost reason=The connection {how}, at the step '{step}'; the run connects again.")
 }
 
+/// The home's `known_hosts` with another host's line alone, and an `ssh-keygen` beside the case's ssh.
+fn with_known_hosts(case: &Case) {
+    let file = agentspace_hosts::known_hosts_path(&case.home());
+    std::fs::write(file, "agentspace-host.other ssh-ed25519 AAAA\n").unwrap();
+    stand_in::place(&case.programs().join("ssh-keygen.exe"));
+    case.plan("other", &["exit 0"]);
+}
+
+/// What `ssh-keygen -F` prints of the host's line.
+const FOUND: &str =
+    "raw # Host agentspace-host.demo found: line 2 \\x0aagentspace-host.demo ssh-ed25519 AAAA\\x0a";
+
+/// An ssh that could not write to `known_hosts` connects all the same (D252 A11, #0682). So the run looks once the
+/// host is set up, and connects once more, with no proof of life and starting no host, before the record is `ready`.
+#[test]
+fn a_host_whose_key_ssh_did_not_add_is_connected_to_once_more_before_it_is_ready() {
+    let case = Case::with_no_go();
+    with_known_hosts(&case);
+    case.plan("setup", &strs(&good(1)));
+    case.plan("keygen-1", &["exit 1"]);
+    case.plan("keygen", &[FOUND, "exit 0"]);
+    case.assert_set_up(&case.run());
+    assert_eq!((case.calls("keygen"), case.calls("other")), (2, 1));
+    let look = case.call("keygen-1");
+    assert_eq!(look[2..5], ["-F", "agentspace-host.demo", "-f"]);
+    let want = [
+        "set",
+        "set",
+        "-o",
+        "ClearAllForwardings=yes",
+        "-o",
+        "ConnectTimeout=120",
+        "-o",
+        "SetEnv=AGENTSPACE_NO_PROOF=1",
+        "agentspace-host.demo",
+        "exit 0",
+    ];
+    assert_eq!(case.call("other-1"), want);
+    let no_start = |name: &str| {
+        std::fs::read_to_string(case.programs().join(format!("{name}.no-start"))).unwrap()
+    };
+    assert_eq!(no_start("other-1"), "set");
+    assert_eq!(no_start("setup-1"), "unset");
+}
+
+#[test]
+fn a_host_whose_key_is_there_is_looked_at_once_and_one_whose_key_never_comes_is_not_ready() {
+    let case = Case::with_no_go();
+    with_known_hosts(&case);
+    case.plan("setup", &strs(&good(1)));
+    case.plan("keygen", &[FOUND, "exit 0"]);
+    case.assert_set_up(&case.run());
+    assert_eq!((case.calls("keygen"), case.calls("other")), (1, 0));
+
+    let case = Case::with_no_go();
+    with_known_hosts(&case);
+    case.plan("setup", &strs(&good(1)));
+    case.plan("keygen", &["exit 1"]);
+    let ended = case.run();
+    let file = agentspace_hosts::known_hosts_path(&case.home());
+    let message = format!(
+        "agentspace: The key of host 'demo' could not be added to {}, so its leases could not reach it: ssh did not add it in 5 more connections.",
+        file.display()
+    );
+    case.assert_failed(&ended, &message, SetupCause::Bootstrap);
+    assert_eq!((case.calls("keygen"), case.calls("other")), (6, 5));
+}
+
 fn gunzip(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     flate2::read::GzDecoder::new(bytes)

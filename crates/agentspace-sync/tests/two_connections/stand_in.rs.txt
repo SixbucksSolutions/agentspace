@@ -3,7 +3,7 @@
 //
 // It does what its plan says, one act a line, and leaves what it was given beside its plan. It never
 // reaches a host. A plan is `<kind>-<n>.plan` for the nth call of its kind, else `<kind>.plan`; the kind
-// is `go`, or by the last argument of the ssh or scp `setup` or `localswim`, with `scp-` before it for an scp.
+// is `go`, `keygen` for an ssh-keygen, or by the last argument of the ssh or scp `setup` or `localswim`, with `scp-` before it for an scp.
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -91,6 +91,8 @@ fn main() {
     let program = exe.file_stem().unwrap().to_string_lossy().into_owned();
     let kind = if program == "go" {
         "go"
+    } else if program == "ssh-keygen" {
+        "keygen"
     } else if last.contains("agentspace-setup") {
         "setup"
     } else if last.contains("agentspace-localswim") {
@@ -107,6 +109,7 @@ fn main() {
     let is_set = |name: &str| if std::env::var_os(name).is_some() { "set" } else { "unset" };
     let mut call = vec![is_set("AGENTSPACE_READY_INSTANCE"), is_set("AGENTSPACE_NESTED")];
     call.extend(args.iter().map(String::as_str));
+    fs::write(dir.join(format!("{kind}-{n}.no-start")), is_set("AGENTSPACE_NO_START")).unwrap();
     // Every instance ID of a test is made up.
     let instance = std::env::var("AGENTSPACE_READY_INSTANCE").unwrap_or_default();
     fs::write(dir.join(format!("{kind}-{n}.instance")), instance).unwrap();

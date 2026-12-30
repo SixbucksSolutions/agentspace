@@ -1,10 +1,11 @@
 //! agentspace-hosts (docs/decisions.md, D45, D54, D55, D56, D63).
 //!
 //! The host registry (`hosts.json`) and its lock, the project list (`projects.json`), every path of
-//! a host's folder, a host's provisioning run lock, the guard's log and lock, and the log of what
+//! a host's folder, a host's provisioning run lock, the guard's log and lock, the log of what
 //! asked for each start, `start.log` ([`log_start`]; docs/state.md, The host registry, The project
-//! list, A host's folder, The guard's files and Concurrency; D171 G3, D172 K12). RFC 2119 keywords
-//! in this crate's comments, and the capitals are load-bearing.
+//! list, A host's folder, The guard's files and Concurrency; D171 G3, D172 K12), and the marks
+//! `retire` makes in agentspace's `known_hosts` ([`mark_known_hosts`]; D252 A11, #0682). RFC 2119
+//! keywords in this crate's comments, and the capitals are load-bearing.
 //!
 //! A library crate: it never writes to stdout or stderr, and it never panics on bad input. Every
 //! function takes the home folder, which is the value of `USERPROFILE` made full by the caller: the
@@ -36,6 +37,7 @@ mod folder;
 mod guardlock;
 mod json;
 mod key;
+mod knownhosts;
 mod model;
 mod paths;
 #[cfg(windows)]
@@ -54,6 +56,7 @@ mod sys;
 pub use error::{Failure, HostsError, Invalid, ProjectsError};
 pub use guardlock::{GuardLock, guard_is_running, try_guard_lock};
 pub use key::{HostKey, LINUX_ARM64, is_host_platform, platform_in_name};
+pub use knownhosts::{FoundLine, Marked, lines_found, mark_known_hosts, remove_known_hosts_old};
 pub use model::{
     ABSENT, Fingerprint, Host, HostState, Hosts, host_alias, host_for, host_for_keyed,
     is_normalized_project, stack_name, target_for, target_for_keyed,
@@ -63,7 +66,7 @@ pub use paths::{
     host_dir, host_dir_keyed, host_key_path, host_key_path_keyed, host_log_path,
     host_log_path_keyed, host_run_lock_path, host_run_lock_path_keyed, host_run_refused_path_keyed,
     host_stamp_path, host_stamp_path_keyed, hosts_dir, hosts_lock_path, hosts_path,
-    known_hosts_path, projects_path, start_log_path,
+    known_hosts_old_path, known_hosts_path, projects_path, start_log_path,
 };
 pub use projects::{
     ApprovedPlatform, NewProject, Project, Projects, add_project, is_approved, is_listed,

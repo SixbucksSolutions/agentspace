@@ -8947,6 +8947,43 @@ throwaway copy of the lanes, the first 45 results of `test-who-tries-again.ps1` 
 **What no case shows:** The exact 59, 60, 299 and 300 seconds of when a try is due, which the Rust tests hold, and a
 real region or stack.
 
+### E1.20-T01-S05's cases and plants
+
+**RFC 2119 keywords again.** E1.20-T01-S05 (#0682) has `retire` mark the host's lines of agentspace's `known_hosts` in
+place, the first byte of each made `#` and no other byte changed, in place of `ssh-keygen -R`, so no `known_hosts.old` is
+made and several retires at once lose no line; and it waits up to 60 seconds for a held `provision.lock`, saying so once.
+**A build older than this story's fails the results about the mark and the wait, and a v1.20 build MUST pass every
+result line.** [v0.12-T06's cases for `retire`](#v012-t06s-cases-for-retire) say what X3, X4, X6 and X7 showed before:
+where they name `ssh-keygen -R`, its line ends, or a lock that is refused at once, this section is right.
+
+| File | What changed | Spec section |
+|---|---|---|
+| `conformance/operator/test-retire-together.ps1`, new | 21 results: `T1`, 7, sixteen retires started at once, mixed platforms, plain and hashed lines among 30 other hosts'; `T2`, 8, the same beside a program that appends lines as ssh does; `W`, 3, a lock let go of after about 5 seconds; `R`, 3, a retire that fails at a `known_hosts` held with no sharing, and its rerun | [operator.md, retire](operator.md#retire); [state.md, Agentspace's host keys](state.md#agentspaces-host-keys) |
+| `conformance/operator/test-unmet-host-retire.ps1` | The results about `known_hosts` compare the whole file with the seeded one, the host's lines marked. The four cases of a held lock are three, each about 61 seconds: a `windows/amd64` host; a `linux/arm64` host with a live lease too, which shows the lock is met before the leases; and a `linux/amd64` host with no record, with `-Quiet`. One result fewer, 257 | [operator.md, retire](operator.md#retire) |
+
+**The stand-ins.** The shared `aws` stand-in writes its log and counters from one process at a time, so `T1` and `T2` use a
+`.cmd` of their own that answers no disk and no stack, and count its calls. Each thread loads the harness and then waits,
+so that the sixteen operators start together.
+
+**The plants**, `rk1` to `rk7`, are in `conformance/operator/plants/patches`, and their table with the tagged results is in
+its README, "The v1.20 retire together plants".
+
+**What no case shows:**
+- A retire that fails beside another for a lock it cannot take in 30 seconds, and how long the program waits for a
+  `known_hosts` that another holds: the second is held for the whole run.
+- Another program that rewrites `known_hosts`, in place of appending to it, while a retire marks it. The crate
+  `agentspace-hosts` tests that a line which is not what was found is never marked, and
+  `crates/agentspace-operator/tests/retire_known_hosts.rs` that the retire then fails after 10 seconds.
+- A provisioning run's look for the host's key before the record is `ready`: the stand-in ssh of these lanes makes no
+  `known_hosts`, so there is nothing to look at. `crates/agentspace-sync/tests/two_connections.rs` runs it over stand-ins.
+- A Linux host that does not answer: `disk -Remove -DiscardWork` is in the operator crate's tests of `disk`.
+- That a line appended meanwhile would be lost by a build that rewrote the whole file: the writer races the retires, so
+  a run may pass by luck. No result of it is tagged.
+
+**On real hosts:** `scripts/live/retires-together.py` makes eight hosts in one throwaway home, pauses the sshd of one so that
+it takes a connection and says nothing, removes its disk with `-DiscardWork`, with a live lease and with none, and retires all
+eight at the same moment. Its own tests are `scripts/test-retires-together.py`. It MUST NOT be run without the architect's word.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.

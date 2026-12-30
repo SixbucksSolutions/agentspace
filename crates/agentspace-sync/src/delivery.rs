@@ -28,7 +28,7 @@ use crate::{files, step_failed, steps};
 const SCP_VAR: &str = "AGENTSPACE_SCP_CMD";
 /// How long an ssh or scp waits for the host's first line. A host that restarts can take a connection and never
 /// send one, and without this such a program waits for ever (D189 H1).
-const CONNECT_TIMEOUT: &str = "ConnectTimeout=120";
+pub(crate) const CONNECT_TIMEOUT: &str = "ConnectTimeout=120";
 
 /// What a host is reached with.
 pub(crate) struct Connection<'a> {

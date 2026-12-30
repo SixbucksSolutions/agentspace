@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-hosts/src/knownhosts.rs b/crates/agentspace-hosts/src/knownhosts.rs
+--- a/crates/agentspace-hosts/src/knownhosts.rs
++++ b/crates/agentspace-hosts/src/knownhosts.rs
+@@ -70,7 +70,7 @@ pub fn mark_known_hosts(home: &Path, found: &[FoundLine]) -> io::Result<Marked>
+             None => return Ok(Marked::Moved),
+         }
+     }
+-    for start in starts {
++    for start in starts.into_iter().take(1) {
+         // No position is wider than 64 bits on a system this builds for.
+         file.seek(SeekFrom::Start(start as u64))?;
+         file.write_all(b"#")?;
