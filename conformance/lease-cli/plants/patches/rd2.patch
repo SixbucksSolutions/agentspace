@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -250,7 +250,7 @@
+     let size = match (size, &gives) {
+         (Some(size), _) => size,
+         (None, Some(gives)) => gives.size.to_owned(),
+-        (None, None) if resident && platform == WINDOWS => RESIDENT_SIZE_ON_WINDOWS.to_owned(),
++        (None, None) if resident && platform.is_empty() => RESIDENT_SIZE_ON_WINDOWS.to_owned(),
+         (None, None) => smallest_size_on(&platform, gpu.as_deref(), class.as_deref()).to_owned(),
+     };
+     // The larger of the plan's memory and `--memory`'s (D217 M4); `None` is under every figure.

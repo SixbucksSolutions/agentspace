@@ -44,6 +44,8 @@ fn create_with_a_plan_places_the_size_picked_and_prints_and_records_sized_for() 
             "create",
             "--project",
             "demo",
+            "--platform",
+            "linux/arm64",
             "--plan",
             "plan.json",
         ],
@@ -122,7 +124,15 @@ fn each_count_of_agents_gets_lease_apis_size() {
         put_plan(&env, "p.json", &wide_plan(subagents));
         let log = Log::default();
         let d = doc(&env.run(
-            &["lease", "create", "--project", "demo", "--plan=p.json"],
+            &[
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--platform",
+                "linux/arm64",
+                "--plan=p.json",
+            ],
             &fake(&log),
             &[ID_A],
         ));
@@ -137,18 +147,18 @@ fn each_count_of_agents_gets_lease_apis_size() {
     }
 }
 
-/// Every host on `windows/amd64` has at least 64 GiB of memory, so a plan there is `xl` whatever its
-/// agents, with `sized_for` and the memory its agents need as on any platform (D206 G4b, D217 M4).
+/// A plan on `windows/amd64` gets the size its agents need, and `l` at the least, that platform's smallest,
+/// with `sized_for` and the memory its agents need as on any platform (D249 W3; D217 M4).
 #[test]
-fn a_plan_on_windows_amd64_is_xl_whatever_its_agents() {
-    for (subagents, memory) in [
-        (1, 6),
-        (2, 16),
-        (11, 16),
-        (12, 17),
-        (27, 32),
-        (28, 33),
-        (31, 36),
+fn a_plan_on_windows_amd64_is_l_at_the_least_and_else_its_own_size() {
+    for (subagents, size, memory) in [
+        (1, "l", 6),
+        (2, "l", 16),
+        (11, "l", 16),
+        (12, "l", 17),
+        (27, "l", 32),
+        (28, "xl", 33),
+        (31, "xl", 36),
     ] {
         let env = Env::new();
         put_plan(&env, "p.json", &wide_plan(subagents));
@@ -166,7 +176,7 @@ fn a_plan_on_windows_amd64_is_xl_whatever_its_agents() {
             &fake(&log),
             &[ID_A],
         ));
-        assert_eq!(d["size"], "xl", "{subagents} subagents");
+        assert_eq!(d["size"], size, "{subagents} subagents");
         assert_eq!(
             d["sized_for"],
             json!({"turn": "T01", "agents": subagents + 1})
@@ -174,7 +184,7 @@ fn a_plan_on_windows_amd64_is_xl_whatever_its_agents() {
         assert_eq!(
             log_of(&log),
             [format!(
-                "place {ID_A} demo windows/amd64 agent-windows xl 28800 proxy=None memory={memory}"
+                "place {ID_A} demo windows/amd64 agent-windows {size} 28800 proxy=None memory={memory}"
             )]
         );
     }
@@ -269,7 +279,16 @@ fn a_plan_too_large_still_needs_a_driver_first() {
     let env = Env::new();
     put_plan(&env, "big.json", &wide_plan(32));
     let out = env.run(
-        &["lease", "create", "--project", "demo", "--plan", "big.json"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--plan",
+            "big.json",
+        ],
         &[],
         &[ID_A],
     );
@@ -290,7 +309,16 @@ fn a_plan_too_large_still_checks_the_way_to_reach_the_host() {
     let bin = env.dir.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     env.own_exe = bin.join("agentspace.exe");
-    let line = ["lease", "create", "--project", "demo", "--plan", "big.json"];
+    let line = [
+        "lease",
+        "create",
+        "--project",
+        "demo",
+        "--platform",
+        "linux/arm64",
+        "--plan",
+        "big.json",
+    ];
     let out = env.run(&line, &fake(&log), &[ID_A]);
     assert_eq!(out.exit_code, 1);
     assert_eq!(
@@ -475,9 +503,30 @@ fn a_command_line_with_no_plan_prints_documents_v0s_schemas_accept() {
     let drivers = fake(&log);
     let mut docs = Vec::new();
     for (line, id) in [
-        (&["lease", "create", "--project", "demo"][..], ID_A),
         (
-            &["lease", "create", "--project", "demo", "--size", "xxl"][..],
+            &[
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+            ][..],
+            ID_A,
+        ),
+        (
+            &[
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "xxl",
+            ][..],
             ID_B,
         ),
     ] {
@@ -491,8 +540,26 @@ fn a_command_line_with_no_plan_prints_documents_v0s_schemas_accept() {
     }
     assert!(list.is_valid(&doc(&env.run(&["lease", "list"], &drivers, &[]))));
     for line in [
-        &["lease", "create", "--project", "demo", "--size", ""][..],
-        &["lease", "create", "--project", "a b"][..],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "",
+        ][..],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "a b",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ][..],
         &["lease", "get", ID_B, "x"][..],
         &["lease", "renew", ID_A, "--ttl", "48h"][..],
         &["lease", "get", "aaaaaaaa-bbbb-4ccc-8ddd-000000000000"][..],

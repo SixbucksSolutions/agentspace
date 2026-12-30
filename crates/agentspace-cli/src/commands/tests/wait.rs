@@ -108,6 +108,7 @@ pub(super) fn run_waiting_stepped(
         new_id: &new_id,
         drivers,
         token: &crate::commands::NoTokenStep,
+        talk: &env.talk,
     };
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
     let out = execute_in(&args, &world);
@@ -329,7 +330,16 @@ fn a_command_without_wait_never_reads_the_bound_or_sleeps() {
 
     let w = run_waiting(
         &env,
-        &["lease", "create", "--project", "demo"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
         &drivers,
         &[ID_B],
         &[],
@@ -403,7 +413,17 @@ fn create_wait_polls_a_pending_answer_until_it_is_ready() {
     let (drivers, checks) = checking(&env, &log, Some(Placed::Pending), Some(2), None);
     let w = run_waiting(
         &env,
-        &["lease", "create", "--project", "demo", "--wait"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+            "--wait",
+        ],
         &drivers,
         &[ID_A],
         &[],
@@ -426,7 +446,17 @@ fn create_wait_of_a_lease_still_pending_at_the_bound_prints_it_pending() {
     let (drivers, checks) = checking(&env, &log, Some(Placed::Pending), None, None);
     let w = run_waiting(
         &env,
-        &["lease", "create", "--wait", "--project", "demo"],
+        &[
+            "lease",
+            "create",
+            "--wait",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
         &drivers,
         &[ID_A],
         &[("AGENTSPACE_WAIT_SECONDS", "12")],
@@ -458,7 +488,17 @@ fn create_wait_counts_its_bound_from_the_commands_start() {
     let w = run_waiting_on(
         &clock,
         &env,
-        &["lease", "create", "--project", "demo", "--wait"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+            "--wait",
+        ],
         &drivers,
         &[ID_A],
         &[],
@@ -491,7 +531,17 @@ fn a_read_at_exactly_the_bound_polls_again() {
         let reads = RefCell::new(vec![begun + 7, begun + 6]);
         let step = |_: i64, _: Duration| reads.borrow_mut().pop().expect("A third sleep");
         let args: &[&str] = if create {
-            &["lease", "create", "--project", "demo", "--wait"]
+            &[
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+                "--wait",
+            ]
         } else {
             &["lease", "get", ID_A, "--wait"]
         };
@@ -539,7 +589,17 @@ fn create_wait_of_an_answer_that_is_not_pending_does_not_poll() {
         let (drivers, checks) = checking(&env, &log, placed.clone(), None, None);
         let w = run_waiting(
             &env,
-            &["lease", "create", "--project", "demo", "--wait"],
+            &[
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+                "--wait",
+            ],
             &drivers,
             &[ID_A],
             &[],
@@ -554,7 +614,17 @@ fn create_wait_of_an_answer_that_is_not_pending_does_not_poll() {
     let (drivers, checks) = checking(&env, &log, Some(Placed::Pending), None, None);
     let w = run_waiting(
         &env,
-        &["lease", "create", "--project", "Not Valid!", "--wait"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "Not Valid!",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+            "--wait",
+        ],
         &drivers,
         &[ID_A],
         &[],
@@ -611,7 +681,17 @@ fn a_refused_setup_ends_a_wait_with_the_lease_pending_and_one_line() {
             let log = Log::default();
             let (args, sub): (&[&str], _) = if create {
                 (
-                    &["lease", "create", "--project", "demo", "--wait"],
+                    &[
+                        "lease",
+                        "create",
+                        "--project",
+                        "demo",
+                        "--platform",
+                        "linux/arm64",
+                        "--size",
+                        "m",
+                        "--wait",
+                    ],
                     "create",
                 )
             } else {
@@ -680,7 +760,17 @@ fn a_refusal_that_the_next_check_would_end_still_ends_a_wait() {
         let log = Log::default();
         let (args, sub): (&[&str], _) = if create {
             (
-                &["lease", "create", "--project", "demo", "--wait"],
+                &[
+                    "lease",
+                    "create",
+                    "--project",
+                    "demo",
+                    "--platform",
+                    "linux/arm64",
+                    "--size",
+                    "m",
+                    "--wait",
+                ],
                 "create",
             )
         } else {
@@ -916,7 +1006,16 @@ fn the_refusal_is_told_for_a_pending_lease_of_get_or_a_wait_alone() {
     let (drivers, _) = refusing(&env, &log, Some(Placed::Pending), 0);
     let w = run_waiting(
         &env,
-        &["lease", "create", "--project", "demo"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
         &drivers,
         &[ID_A],
         &[],
@@ -1131,7 +1230,7 @@ fn polled_with(by: By, polls: &[Poll], ready_at: Option<u32>, names: &[&str]) ->
     let mut args = match by {
         By::Get => vec!["lease", "get", ID_A],
         By::GetWait => vec!["lease", "get", ID_A, "--wait"],
-        By::CreateWait => vec!["lease", "create", "--project", "demo", "--wait"],
+        By::CreateWait => create(&["--wait"]),
     };
     if by == By::CreateWait {
         args.extend(disks.iter().flat_map(|disk| ["--disk", disk]));
@@ -1654,7 +1753,16 @@ fn a_wait_that_fails_writes_its_error_document_alone_whatever_it_heard() {
 #[test]
 fn a_plain_create_and_a_list_say_nothing_of_a_hosts_setup() {
     for args in [
-        &["lease", "create", "--project", "demo"][..],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ][..],
         &["lease", "list"],
     ] {
         let env = Env::new();

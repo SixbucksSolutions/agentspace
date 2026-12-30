@@ -218,6 +218,7 @@ mod tests {
         };
         let win = "windows/amd64";
         for t in [
+            "m8a.2xlarge",
             "g6.4xlarge",
             "g6.8xlarge",
             "g6e.4xlarge",
@@ -266,9 +267,9 @@ mod tests {
                 "{have} {decided}"
             );
         }
-        // So is a type the map does not hold there, among them those with under 64 GiB (D206 G4b),
+        // So is a type the map does not hold there, among them those too small for a Windows host (D249 W1),
         // whatever type is decided, one with the same GPU or another included.
-        for t in ["g6.12xlarge", "g6.xlarge", "g6e.2xlarge", "m8a.2xlarge"] {
+        for t in ["g6.12xlarge", "g6.xlarge", "g6e.2xlarge", "m8a.xlarge"] {
             for decided in [None, Some("g6.4xlarge"), Some("m8a.4xlarge")] {
                 assert_eq!(on(win, t, decided), skipped(NOT_AT_SIZE), "{t} {decided:?}");
             }

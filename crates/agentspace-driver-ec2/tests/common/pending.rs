@@ -904,8 +904,8 @@ pub fn default_profile(platform: &str) -> &'static str {
     }
 }
 
-/// The size a platform's lease has when none was named (lease-api.md, Size): `xl` on `windows/amd64`,
-/// whose hosts all have at least 64 GiB of memory (D206 G4b), and `m` on the others.
+/// The size these tests give a platform's lease when they name none: `xl` on `windows/amd64`, which takes no
+/// `m` (D249 W1), and `m` on the others. It is not what `create` gives one that names none.
 pub fn default_size(platform: &str) -> &'static str {
     if platform == "windows/amd64" {
         "xl"
@@ -914,10 +914,10 @@ pub fn default_size(platform: &str) -> &'static str {
     }
 }
 
-/// The message of `unsupported_size` on `windows/amd64` (D206 G4b), byte for byte as driver.md gives it.
+/// The message of `unsupported_size` on `windows/amd64` (D206 G4b; D249 W1), byte for byte as driver.md gives it.
 pub fn unsupported_windows_size(size: &str) -> String {
     format!(
-        "Size '{size}' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
+        "Size '{size}' is not supported on windows/amd64, where every host has at least 32 GiB of memory; it takes sizes l, xl, 2xl and 4xl. Ask for one with --size l, or a larger size."
     )
 }
 
@@ -1083,7 +1083,7 @@ pub fn run_args(project: &str, platform: &str) -> Vec<String> {
 
 /// The amd64 M types with the vCPUs of `s` to `4xl`. Until v1.16 they were `linux/amd64`'s own for those
 /// sizes; from then on they have twice the memory of its own, which are the C types ([`C_M`]; D217 M1), and
-/// still meet the same sizes. On `windows/amd64` only the last three are in the map (D206 G4b), and its own
+/// still meet the same sizes. On `windows/amd64` only the last four are in the map (D249 W1), and its own
 /// `2xl` and `4xl` are [`W_2XL`] and [`W_4XL`].
 pub const U_S: &str = "m8a.large";
 pub const U_M: &str = "m8a.xlarge";

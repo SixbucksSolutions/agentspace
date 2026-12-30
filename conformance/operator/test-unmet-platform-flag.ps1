@@ -167,7 +167,7 @@ keeps every parameter but -InstanceType's as it was.
                         type, and a new host gets m9g.xlarge, m8a.xlarge
                         on linux/amd64, or m8a.4xlarge on windows/amd64.
                         On windows/amd64 it takes agentspace's own types
-                        alone, each with at least 64 GiB of memory.
+                        alone, each with at least 32 GiB of memory.
 
 Never change the template's ImageId on a live stack: it replaces the instance
 and its disk.

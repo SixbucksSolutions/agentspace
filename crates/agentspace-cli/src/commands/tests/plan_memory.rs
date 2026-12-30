@@ -30,15 +30,14 @@ fn create(plan: &str, rest: &[&str]) -> (Value, Record, Vec<String>) {
     std::fs::write(env.dir.path().join("p.json"), plan).unwrap();
     let log = Log::default();
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(Fake::new("fake", &log))];
-    let mut line = vec!["lease", "create", "--project", "demo", "--plan", "p.json"];
-    line.extend_from_slice(rest);
+    let line = super::create(&[&["--plan", "p.json"], rest].concat());
     let d = doc(&env.run(&line, &drivers, &[ID_A]));
     (d, env.records().remove(0), log_of(&log))
 }
 
-/// The type and its GiB that D131 gave a plan of `agents` on `platform` before v1.16, written out: the least
-/// a plan's lease gets now.
-fn d131s_type(platform: &str, agents: u32) -> (&'static str, u32) {
+/// The type and its GiB that a plan's lease of `agents` gets on `platform`, written out. On Linux it is what
+/// D131 gave it before v1.16, and on Windows the same with an `l` at the least (D249 W3).
+fn plans_type(platform: &str, agents: u32) -> (&'static str, u32) {
     let place = match agents {
         1..=2 => 0,
         3..=12 => 1,
@@ -58,16 +57,20 @@ fn d131s_type(platform: &str, agents: u32) -> (&'static str, u32) {
             ("m8a.2xlarge", 32),
             ("m8a.4xlarge", 64),
         ][place],
-        // No Windows host has under 64 GiB (D206 G4b).
-        _ => ("m8a.4xlarge", 64),
+        _ => [
+            ("m8a.2xlarge", 32),
+            ("m8a.2xlarge", 32),
+            ("m8a.2xlarge", 32),
+            ("m8a.4xlarge", 64),
+        ][place],
     }
 }
 
 /// D217 M4 on every platform and at every count a plan can have, 1 to 32: the type the lease gets is the one
-/// D131 gave that count, so it has no less memory than before, and that is at least F1's 4 GiB and 1 for
-/// each agent.
+/// written out for that count, which on Linux is what it had before v1.16, and it has at least F1's 4 GiB
+/// and 1 for each agent.
 #[test]
-fn every_plans_lease_gets_the_type_it_had_and_at_least_f1s_memory() {
+fn every_plans_lease_gets_the_type_written_out_and_at_least_f1s_memory() {
     for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
         for agents in 1..=32 {
             let what = format!("{agents} agents on {platform}");
@@ -75,7 +78,7 @@ fn every_plans_lease_gets_the_type_it_had_and_at_least_f1s_memory() {
                 // No plan has one agent at once, since a turn has a dev lead and a subagent at the least.
                 let size = agentspace_plan::size_for(1).unwrap();
                 let size = if platform.starts_with("windows") {
-                    "xl"
+                    "l"
                 } else {
                     size
                 };
@@ -92,7 +95,7 @@ fn every_plans_lease_gets_the_type_it_had_and_at_least_f1s_memory() {
                 memory_gib,
                 ..Asks::plain(&size)
             };
-            let (ty, gib) = d131s_type(platform, agents);
+            let (ty, gib) = plans_type(platform, agents);
             assert_eq!(lease_type_on(platform, asks), Some(ty), "{what}");
             assert!(gib >= 4 + agents, "{what}: {ty}");
             assert!(gib >= memory_gib.unwrap(), "{what}: {ty}");

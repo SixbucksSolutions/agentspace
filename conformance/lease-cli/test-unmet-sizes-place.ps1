@@ -162,9 +162,8 @@ function Set-SpLeases {
 
 function Invoke-SpCreate {
   param([Parameter(Mandatory)]$Lab, [string[]]$Extra = @(), [Parameter(Mandatory)]$StandIn, [hashtable]$EnvVars = @{}, [string]$Project = $script:SpProject)
-  # A line that names a size names its platform too; one with no size is a case about the default size.
-  $line = @('create', '--project', $Project) + $Extra
-  if ($Extra -ccontains '--size') { $line = Add-ConformanceNamed -Line $line -Size '' }
+  # No case here is about the default size, so a line with none names m, and every line names its platform (D249 W6).
+  $line = Add-ConformanceNamed -Line (@('create', '--project', $Project) + $Extra)
   Invoke-PvLease -Lab $Lab -Arguments $line -StandIn $StandIn -EnvVars $EnvVars
 }
 
@@ -388,7 +387,7 @@ foreach ($arm in @(
     @{ Host = '4xl'; First = '4xl'; Then = @('2xl', 'xl', 'l', 'm', 's', 'xs'); Label = 'a record ready at the type of 4xl' },
     @{ Host = '2xl'; First = '2xl'; Then = @('xl', 'l', 'm', 's', 'xs'); Label = 'a record ready at the type of 2xl' },
     @{ Host = 'l'; First = 'l'; Then = @('m', 's', 'xs'); Label = 'a record ready at the type of l' },
-    @{ Host = 'm'; First = 'm'; Then = @('default', 'xs'); Label = 'a record ready at the type of m' },
+    @{ Host = 'm'; First = 'm'; Then = @('m', 'xs'); Label = 'a record ready at the type of m' },
     @{ Host = 's'; First = 's'; Then = @('xs'); Label = 'a record ready at the type of s' })) {
   $sub = $arm
   Use-PvLab -Name "Z3: With a live ready lease of the project and $($sub.Label)," -Body {
@@ -401,8 +400,8 @@ foreach ($arm in @(
     $firstTag = switch -CaseSensitive ($sub.First) { '4xl' { ' (plant xs3-arm64-column-no-4xl)' } default { '' } }
     $results["a create --size $($sub.First) at the host's exact size makes the live ready lease$firstTag"] = Get-SpReadyProblems -Lab $lab -Run $first -Size $sub.First
     foreach ($ask in $sub.Then) {
-      $extra = @(if ($ask -ceq 'default') { } else { '--size'; $ask })
-      $want = $(if ($ask -ceq 'default') { 'm' } else { $ask })
+      $extra = @('--size', $ask)
+      $want = $ask
       $before = Get-SpSnapshot $lab
       $run = Invoke-SpCreate -Lab $lab -Extra $extra -StandIn $standIn
       $p = Get-SpReadyProblems -Lab $lab -Run $run -Size $want
@@ -411,7 +410,7 @@ foreach ($arm in @(
       if ($ask -ceq 'xs') { $plants += 'p12-xs-unsupported' }
       if ($sub.Host -ceq '4xl') { $plants += 'xs3-arm64-column-no-4xl' }
       $tag = if ($plants.Count -eq 1) { " (plant $($plants[0]))" } elseif ($plants.Count -gt 1) { " (plants $($plants -join ', '))" } else { '' }
-      $results["create $(if ($ask -ceq 'default') { 'with the default size' } else { "--size $ask" }) answers ready with size $want and the project's host's alias, and leaves the registry as it was$tag"] = $p
+      $results["create --size $ask answers ready with size $want and the project's host's alias, and leaves the registry as it was$tag"] = $p
     }
     $results["starts nothing$(if ($sub.Host -ceq '4xl') { ' (plant xs3-arm64-column-no-4xl)' })"] = Get-PvNoStartProblems -StandIn $standIn
     return $results
@@ -426,7 +425,7 @@ Use-PvLab -Name 'Z4: With a live ready lease of the project and a record ready a
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $first = Invoke-SpCreate -Lab $lab -StandIn $standIn
-  $results['a create with the default size makes the live ready lease'] = Get-SpReadyProblems -Lab $lab -Run $first -Size 'm'
+  $results['a create --size m makes the live ready lease'] = Get-SpReadyProblems -Lab $lab -Run $first -Size 'm'
   foreach ($ask in 'l', 'xl', '2xl', '4xl') {
     $before = Get-SpSnapshot $lab
     $run = Invoke-SpCreate -Lab $lab -Extra @('--size', $ask) -StandIn $standIn
@@ -607,7 +606,7 @@ Use-PvLab -Name 'L1: With a record ready at the type of m,' -Body {
   [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SpProject)
   $a = Invoke-SpCreate -Lab $lab -StandIn $standIn
   [void](Remove-ConformanceHolderLeases -ConformanceHome $lab)
-  $results['a create with the default size makes the live ready lease'] = Get-SpReadyProblems -Lab $lab -Run $a -Size 'm'
+  $results['a create --size m makes the live ready lease'] = Get-SpReadyProblems -Lab $lab -Run $a -Size 'm'
   if ($a.Json -isnot [hashtable]) { return $results }
   $refused = Invoke-SpCreate -Lab $lab -Extra @('--size', 'l') -StandIn $standIn
   $p = Get-SpNoCapacityProblems -Run $refused -Size 'l'

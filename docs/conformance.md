@@ -377,7 +377,7 @@ commit on each test host and runs a list of files against that build, several at
 | `test-lease-reach-windows.ps1` | How long a `touch` waits for a stopped `windows/amd64` host (E1.20-T01-S07, #0684; D252 A14): with an ssh stand-in that hangs, the touch of a ready Windows lease ends at 4 minutes, not before 235 seconds, exits 0, prints the document that a quiet touch prints, writes the one warning line that says the host is still starting, has its `touched_at` recorded, and leaves nothing of the stand-in's process tree. 5 results, in about 250 seconds ([E1.20-T01-S07's cases and plants](#e120-t01-s07s-cases-and-plants)) | No |
 | `test-release-left.ps1` | What `release.log` says of a process that a release leaves running (E1.20-T01-S07, #0684, carrying #0677; D252 A15): a stand-in client whose child nobody may end gives a line with ` left=1` before its look, and one whose child is ended a line with no `left`; the lease's answer is the same in both. 7 results ([E1.20-T01-S07's cases and plants](#e120-t01-s07s-cases-and-plants)) | Yes. SKIPPED when no CA could be made, when there is no `csc.exe`, and, for the first case, for a user who may end any process |
 | `test-sign-in-expired.ps1` | The sign-in check (E1.12-T01-S01, #0502; D187, D188): `create`, `renew`, `touch` and every `--wait` with an expired or missing sign-in failing with `sign_in_expired` and the pinned message and writing nothing; one call, for the current region, when it works; a check that fails for any other reason changing nothing; no check for the other commands; and a sign-in that expires during a wait. 41 results, each naming its plant or why it has none ([v1.12-T01-S01's cases and plants](#v112-t01-s01s-cases-and-plants); [lease-api.md, The sign-in check](lease-api.md#the-sign-in-check)) | Yes. SKIPPED when no CA could be made |
-| `test-windows-sizes.ps1` | `windows/amd64` takes `xl`, `2xl` and, from #0575, `4xl` alone (E1.15-T02-S11, #0573; D206 G4b, G4d): each smaller size and a word that is no size, with no GPU, `l4` and `l40s`, with its reason and stored record; the default size with no `--size` on each platform and with `--gpu`; a plan's size on `windows/amd64` and on Linux, and `plan_too_large`; and a new lease `pending` on a host of a smaller type that no lease holds. 33 results ([v1.15-T02-S11's](#v115-t02-s11s-cases-and-plants), [v1.15-T02-S13's](#v115-t02-s13s-cases-and-plants)) | For the ready and `pending` cases |
+| `test-windows-sizes.ps1` | `windows/amd64` takes `l`, `xl`, `2xl` and `4xl` alone, and a GPU lease no `l` (E1.15-T02-S11, #0573; D206 G4b, G4d; from #0685, D249): each smaller size and a word that is no size, with no GPU, `l4` and `l40s`, with its reason and stored record; the default size with no `--size` on each platform and with `--gpu`; a plan's size on `windows/amd64` and on Linux, and `plan_too_large`; and a new lease `pending` on a host of a smaller type that no lease holds. 33 results ([v1.15-T02-S11's](#v115-t02-s11s-cases-and-plants), [v1.15-T02-S13's](#v115-t02-s13s-cases-and-plants)) | For the ready and `pending` cases |
 | `test-class.ps1` | A lease that asks for a class (E1.15-T02-S12, #0574; D206 G4c; class `r` from #0594, D206 G4f): `--class c`, `m` and `r` in any case, trimmed and lowercased; its usage errors and `invalid_value`, on field `class`, and `--resident` with `--class` on field `resident`; the pairs with `--gpu`, `--plan`, `--board` and `--epic` in either order, each message byte for byte; the platform and size reasons; `class` right after `size` in the document and the record of a lease in each state, only when asked; and a `create` on a held `windows/amd64` host, judged by its own vCPUs and memory, and on one that no lease holds. 204 results ([v1.15-T02-S12's](#v115-t02-s12s-cases-and-plants), [v1.15-T02-S13's](#v115-t02-s13s-cases-and-plants), [v1.15-T02-S18's](#v115-t02-s18s-cases-and-plants)) | For the ready, `pending` and held-host cases |
 | `test-label.ps1` | A lease that says what its host is for (E1.15-T02-S15, #0586; D210 Y9): `--label` with a ticket of 1 to 6 digits, with or without `#`, kept as `#` and at least four digits, and with a keyword, kept as typed; 30 refused values, each `invalid_value` on field `label` with its message byte for byte; its usage errors, and its place after `--gpu` and `--class` and before `--ttl` among the values checked; `--label` beside `--resident`, `--plan`, `--gpu`, `--class`, `--size`, `--profile` and `--ttl`; `label` right before `ttl_seconds` in the document, the record and the list, only when asked; `get`, `list`, `renew`, `touch` and `release` keeping it; older records with none; the help's rows; and which lease's label a `ready` `create` names its host by. From v1.20 (#0664; D248), a ticket with a word behind it, kept and refused. 153 results, `LB1` to `LB153` ([v1.15-T02-S15's cases and plants](#v115-t02-s15s-cases-and-plants), [E1.20-T00a-S03's](#e120-t00a-s03s-cases-and-plants)) | For the `pending` and `ready` cases. SKIPPED for them when no CA could be made |
 | `test-for.ps1` | A lease that says for whom its host is (E1.20-T00a-S03, #0664; D248): `create --for` with a project name, kept trimmed and in lowercase and never looked up; refused values with `--project`'s message on field `for`; its usage errors and its place among the values checked; the member `for` right before `label` in the document, the record and the list, through `get`, `list`, `renew`, `touch`, `release` and expiry; and what a `ready` `create` calls its host, on `linux/arm64` and `windows/amd64`. 117 results, `FR1` to `FR117` ([E1.20-T00a-S03's cases and plants](#e120-t00a-s03s-cases-and-plants)) | For the `pending` and `ready` cases. SKIPPED for them when no CA could be made |
@@ -391,6 +391,8 @@ commit on each test host and runs a list of files against that build, several at
 | `test-exit-codes.ps1` | The harness's exit codes and its cannot-run check (E1.07-T01-S02, #0455; D165 R4 and R4a; the exit-code rule above): eleven committed fixtures in `conformance/lease-cli/exit-fixtures/`, each run in a child `pwsh -NoProfile -NonInteractive -File` of the same pwsh with stdin closed, and each child's own exit code, every stdout line and an empty stderr checked. All PASS exits 0; one FAIL among PASSes, a throw caught by a case's catch that writes a FAIL, no result counted (with the "No check ran" FAIL), and a FAIL beside a SKIPPED each exit 1; a SKIPPED alone exits 2; `Assert-ConformanceCanRun -IsWindowsHost $false` prints exactly one `SKIPPED` line then the summary and exits 2, with or without a `TEMP`; with `-IsWindowsHost $true` and an empty `-Temp` it prints exactly one `FAIL` line then the summary and exits 1, and so it does with no `-Temp`, in a child whose `TEMP` is removed, which checks the parameter's default; and with a `TEMP` it returns, and the run goes on. Platform-neutral: it makes no home and runs no program under test, so it runs, and passes, on `linux/arm64` too. Its last line exits 1 whenever a FAIL was counted, whatever `Exit-ConformanceRun` does. The six cases whose fixture counts a FAIL carry the plant `x1-fail-exits-0`, `conformance/lease-cli/plants/patches/x1.patch`, which makes a FAIL exit 0 ([the plants README](../conformance/lease-cli/plants/README.md), "The exit-code plant") | No |
 | `test-name-as-a-word.ps1` | How the suite looks for a user's or a computer's name (E1.18-T01-S02, #0630; [The shared mask](#the-shared-mask)): the check rule and the mask rule of `conformance/name-common.ps1`, each over a table of made-up names and texts; the suite's mask in a child whose user, profile and computer are made up; the live mask, `scripts/live/mask.ps1`, in a child, given the names by `-Literals`; loosened copies of each rule, each of which the same table fails; a comparison that shows that every occurrence the mask hid before #0630 is still hidden, unless it lies inside agentspace; and the live mask copied without `name-common.ps1`, which throws. Platform-neutral: it makes no home and runs no program under test | No |
 | `test-project-create.ps1` | `agentspace project create` (E1.13-T01-S06, #0510; D191 P1 to P7): a project added with its document, its entry, its one stderr line and nothing else written; the owner taken from the list; each platform and alias; every refusal of the command line and the values with its message; a repeat that agrees and one that differs; no one owner; a list that cannot be read; the host registry's lock; no console, with a made-up token waiting on a standard input held open; a token already stored or unusable; no AWS call and no provisioning run; `lease create` adding nothing to the list; the help of the three levels ([lease-api.md, `agentspace project create`](lease-api.md#agentspace-project-create)) | No |
+| `test-request-reading.ps1` | What `create` says of a request, and its yes (E1.20-T01-S08, #0685; D249): [its cases and plants](#e120-t01-s08s-cases-and-plants). 75 results | The warning under `--quiet` is SKIPPED when no CA could be made |
+| `test-request-reading-console.ps1` | The question `create` asks at a real console, with no person (#0685; D249 W6): a child pwsh with a console of its own types the answer. 8 results | No |
 | `test-project-create-console.ps1` | `project create` at a real console, with a made-up token and no person (E1.13-T01-S06, #0510; D191 P6): a child pwsh with a console of its own and no window starts the program, waits for the screen to ask for the token and types it, or Enter alone ([lease-api.md, `agentspace project create`](lease-api.md#agentspace-project-create), [operator.md, `github-token`](operator.md#github-token)). SKIPPED when the operator is not beside the program | No |
 
 **The first ten rows are the ten checks that this page and the run records mean when they say "the
@@ -9030,6 +9032,72 @@ gives the plants it MUST fail on.
   environment**, since a case MUST NOT change the user's environment.
 - **No case shows a refused holder that a pass logs `lost` for**, an adopted one, a log rotated while a host waits, or two
   hosts of which one waits. The keeper crate's own tests do.
+
+### E1.20-T01-S08's cases and plants
+
+**RFC 2119 keywords again.** E1.20-T01-S08 (#0685; D249) makes `l` the smallest Windows size, gives a lease that names no size
+the smallest one, and has `agentspace lease create` say how it read a request, and ask. **A build older than this story's
+fails most of the results below, and a v1.20 build MUST pass every result line.**
+
+| File | What changed | Spec section |
+|---|---|---|
+| `conformance/lease-cli/test-request-reading.ps1`, new | 75 results, `RQ1` to `RQ8`: the line byte for byte, the line before a later failure and none before a refused one, the `usage` error for what was left out, the switches, and that a named line is never asked | [lease-api.md, Output](lease-api.md#output); [Command lines](lease-api.md#command-lines) |
+| `conformance/lease-cli/test-request-reading-console.ps1`, new | 8 results, `RC1` to `RC8`: the question at a real console, its answers, `-q`, and a console on stdin alone | [lease-api.md, Output](lease-api.md#output) |
+| `conformance/lease-cli/harness.ps1` | For a `lease create` alone it takes the reading line off stderr when stderr's first line has its exact form, and gives it as `Reading`, the whole as `RawStderr` ([below](#the-reading-line)) | [lease-api.md, Output](lease-api.md#output) |
+| `conformance/lease-cli/test-windows-sizes.ps1` | `l` is met with no GPU and refused with one; the default sizes with `--yes`; a plan's least size. 33 results, as before | [lease-api.md, Size](lease-api.md#size) |
+| `conformance/lease-cli/test-class.ps1`, `test-gpu.ps1` | Classes `m` and `r` at `l`, and hosts of 8 vCPUs; `l` on a GPU host. 207 and 138 results | [lease-api.md, Class](lease-api.md#class); [GPU](lease-api.md#gpu) |
+| `conformance/lease-cli/test-help.ps1` | Two results more, what `create` says of a request and the rows of the switches; seven usage lines. 47 in all | [lease-api.md, `create`](lease-api.md#agentspace-lease-create) |
+| `test-v1-compatible.ps1`, `test-v2-compatible.ps1` and `test-v3-compatible.ps1` | An old line with no size or platform is now the `usage` error, and with `--yes` is a lease at `xs`. 98, 155 and 79 results | [lease-api.md, Versioning](lease-api.md#versioning) |
+| Other files of `conformance/lease-cli` | A line that leaves its size or platform out gives `--yes` where the default is its subject, and otherwise names both; one result more in `test-unmet-lease-platform-create.ps1`, `l` on `windows/amd64` | [lease-api.md, `create`](lease-api.md#agentspace-lease-create) |
+| `conformance/operator/test-instance-type-class.ps1`, `test-gpu-host-type.ps1`, `gpu-host-common.ps1` and the two help files | `m8a.2xlarge` and `r8a.2xlarge` are Windows types; the refusal lists sixteen; four results of a run's type at `l`; `32 GiB` in the help | [driver.md](driver.md#sizes-and-instance-types); [operator.md](operator.md#deploy) |
+
+#### The reading line
+
+`Invoke-ConformanceProgram` takes one line at the most off the front of stderr, for `lease create` alone, so a check of stderr
+means what it did: an extra line, a second reading line, or a reading line that is not first still fails it. A route that starts
+the lease CLI without it sees the whole of stderr.
+
+#### The smallest Windows host
+
+**The number is 32 GiB** (D249 W1; the measurement of W4 kept it). It is `$script:ConformanceWindowsLeastGib` in
+`lease-cli-common.ps1`, and the type of `l`, the messages and most cases follow from it. **Where it changes, these state it
+otherwise and MUST be changed with it:** `test-class.ps1` (the class messages' `or for --class m`, and class `m` at `l`, which
+would be refused), `test-help.ps1` (the `--size`, `--class` and closing rows), and in the operator lane
+`test-unmet-platform-flag.ps1`, `test-unmet-usage-help.ps1`, `test-instance-type-class.ps1`, `gpu-host-common.ps1` and
+`test-gpu-host-type.ps1`.
+
+**The plants** are in [the lease CLI's README](../conformance/lease-cli/plants/README.md#the-v120-smallest-size-and-request-reading-plants):
+`rd1`, `rd2`, `rd6`, `rd7` and `rq2` to `rq25` are new, `ws1` and `wd3` have a new fault each, and `cs2`, `cs9`, `md28`,
+`mm3`, `up1`, `up2`, `up3`, `up9`, `wr1`, `wr3`, `wr7`, `ws3` to `ws7`, `ws10`, `xs2`, `xs5`, `xs9`, `xs11`, `rt1`, `wt2`,
+`wt3` and `xt8` were made again with the same faults.
+
+| Plant | Lease CLI results tagged with it, which MUST fail |
+|---|---|
+| `rd1-linux-default-m` | 6 of `test-request-reading.ps1`, 2 of `test-windows-sizes.ps1`, 1 of each compatibility file, and `RC1` |
+| `rd2-win-resident-l` | 1 of `test-request-reading.ps1`, 1 of `test-v3-compatible.ps1` |
+| `rd6-win-plan-always-l` | 1 of `test-windows-sizes.ps1` |
+| `rd7-gpu-host-meets-no-l` | 1 of `test-gpu.ps1` |
+| `rq2`, `rq3`, `rq5`, `rq7`, `rq8` | 2, 6, 8, 4 and 1 of `test-request-reading.ps1` |
+| `rq4-line-form` | 41 of `test-request-reading.ps1` |
+| `rq6-left-out-not-asked` | 9 of `test-request-reading.ps1`, 2 of `test-v3-compatible.ps1` |
+| `rq9`, `rq10`, `rq11`, `rq12`, `rq13` | 7, 2, 3, 2 and 6 of `test-request-reading.ps1`; `rq12` also `RC7` |
+| `rq14`, `rq15`, `rq17`, `rq18` | 6, 4, 5 and 3 of `test-request-reading.ps1` |
+| `rq19`, `rq20`, `rq21` | 1, 1 and 3 of `test-request-reading.ps1` |
+| `rq23-help-no-reading` | 2 of `test-help.ps1` |
+| `rq16`, `rq22`, `rq24`, `rq25` | The console file alone: `RC4` and `RC5`, `RC7`, `RC1` to `RC6`, and `RC8` |
+| `ws1-win-column-no-l` | 30, in eight files |
+| `wd3-win-size-4-vcpus` | 23, in five files |
+
+**What was run, and what no case shows:**
+- **The lanes run only on Windows, and none of these files has run there**; that run is the turn's Windows runner's.
+- **On the EC2 host, over `linux/arm64`,** in a throwaway copy that is not in the repository: stand-ins made as shell scripts,
+  path separators changed, a CA made with `ssh-keygen`, and the Windows access rules and process start stubbed in the build.
+  The files of the sizes, of the compatibility, of the help and `test-request-reading.ps1` passed every result there. The
+  results that fail there in other files fail the same way at be3f707c.
+- **Each plant above but the console's was built and run there**, and each failed every result tagged with it. The console
+  plants and the operator's were shown to compile for `x86_64-pc-windows-msvc`.
+- **The console file and the operator files have not run**, so no tag there is shown. No case shows a question whose answer
+  cannot be read, or a stderr that cannot be written.
 
 ## The gaps
 

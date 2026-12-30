@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -516,9 +516,7 @@
+ 
+ /// Whether an answer to `Continue? Y/n` is a yes: nothing, `y` or `yes`, trimmed, in any case.
+ fn is_yes(answer: &str) -> bool {
+-    ["", "y", "yes"]
+-        .iter()
+-        .any(|yes| answer.trim().eq_ignore_ascii_case(yes))
++    !answer.is_empty()
+ }
+ 
+ /// `create`: the values, then what it says of them ([`confirm`]), then the state folder (or no home), then

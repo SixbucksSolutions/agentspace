@@ -2831,8 +2831,8 @@ mod tests {
         }
     }
 
-    /// The smallest size every lease of a test MAY ask on `platform` alike, `m`, or `xl` on
-    /// `windows/amd64`, which takes no smaller one (D206 G4b).
+    /// A size every lease of a test MAY ask on `platform` alike: `m`, or `xl` on `windows/amd64`, which
+    /// takes no `m` (D249 W1) and gives no GPU a smaller one (D206 G4b).
     fn the_size(platform: &str) -> &'static str {
         if platform == WIN { "xl" } else { "m" }
     }
@@ -4199,10 +4199,9 @@ mod tests {
     }
 
     /// The types a Windows host made before D206 G4b can have, which the map no longer holds.
-    const NO_LONGER_MAPPED: [&str; 7] = [
+    const NO_LONGER_MAPPED: [&str; 6] = [
         "m8a.large",
         "m8a.xlarge",
-        "m8a.2xlarge",
         "g6.xlarge",
         "g6.2xlarge",
         "g6e.xlarge",

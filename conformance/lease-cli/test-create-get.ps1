@@ -73,7 +73,7 @@ function Test-CgNamesCaller {
 
 # Runs a ready create and the checks every ready lease MUST meet; returns the run and the clock window.
 function Test-ReadyCreate {
-  param($ConformanceHome, [string[]]$Arguments, [string]$Label, [int]$Ttl, [string]$ExpectProject)
+  param($ConformanceHome, [string[]]$Arguments, [string]$Label, [int]$Ttl, [string]$ExpectProject, [string]$ExpectSize = 'm')
   $t0 = Get-ConformanceNow
   $r = Invoke-AgentspaceCli -ConformanceHome $ConformanceHome -Arguments $Arguments
   $t1 = Get-ConformanceNow
@@ -105,7 +105,7 @@ function Test-ReadyCreate {
   if ($a) {
     if ($a['id'] -cnotmatch $uuid4) { $p.Add("The id '$($a['id'])' is not a lowercase UUIDv4") }
     if ($a['project'] -cne $ExpectProject) { $p.Add("project is '$($a['project'])', not '$ExpectProject'") }
-    if ($a['platform'] -cne 'linux/arm64' -or $a['profile'] -cne 'agent-linux' -or $a['size'] -cne 'm') { $p.Add('A default was not filled in (linux/arm64, agent-linux, m)') }
+    if ($a['platform'] -cne 'linux/arm64' -or $a['profile'] -cne 'agent-linux' -or $a['size'] -cne $ExpectSize) { $p.Add("A default was not filled in (linux/arm64, agent-linux, $ExpectSize)") }
     $alias = if ($a['ssh']) { $a['ssh']['host_alias'] } else { '' }
     if ($a['id'] -and $alias -cne "agentspace-$ExpectProject-$($a['id'].Substring(0, 8))") { $p.Add("host_alias is '$alias'") }
     if (-not $a['ssh'] -or $a['ssh']['user'] -cne 'ubuntu') { $p.Add('ssh.user is not ubuntu') }
@@ -143,7 +143,7 @@ try {
   # --- A ready lease -------------------------------------------------------------------------------
   $ready = $null
   if ($h.CaReady) {
-    $ready = Test-ReadyCreate -ConformanceHome $h -Arguments @('lease', 'create', '--project', 'Test-Create') -Label 'A default create' -Ttl 28800 -ExpectProject 'test-create'
+    $ready = Test-ReadyCreate -ConformanceHome $h -Arguments @('lease', 'create', '--project', 'Test-Create', '--yes') -Label 'A default create' -Ttl 28800 -ExpectProject 'test-create' -ExpectSize 'xs'
     $made++
     $a = $ready.Doc
     $id = if ($a -and $ready.Valid -and $a['id'] -cmatch $uuid4) { [string]$a['id'] } else { '00000000-0000-4000-8000-000000000000' }

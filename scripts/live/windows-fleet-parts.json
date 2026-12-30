@@ -70,6 +70,8 @@
     "conformance/lease-cli/test-relative-folders.ps1": 2,
     "conformance/lease-cli/test-release-left.ps1": 15,
     "conformance/lease-cli/test-release-stop.ps1": 62,
+    "conformance/lease-cli/test-request-reading-console.ps1": 20,
+    "conformance/lease-cli/test-request-reading.ps1": 45,
     "conformance/lease-cli/test-resident.ps1": 10,
     "conformance/lease-cli/test-run-refused-note.ps1": 229,
     "conformance/lease-cli/test-setup-cause-disks.ps1": 108,

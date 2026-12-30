@@ -31,7 +31,7 @@ fn windows_rig(ready: bool, inject: impl FnOnce(&Rig)) -> Rig {
     let rig = plat_rig(false, &recs);
     inject(&rig);
     rig.list_project_for(Some(&[WINDOWS]));
-    // At least 64 GiB of memory, and no GPU (D206 G4b).
+    // The type of `xl` with no GPU (D206 G4b).
     if ready {
         rig.stack_status_typed("UPDATE_COMPLETE", "m8a.4xlarge");
     } else {

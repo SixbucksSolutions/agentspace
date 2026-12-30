@@ -46,6 +46,8 @@ use crate::{LeaseError, ParsedCommand, Sub, World};
 pub use project::{Installed, TokenStep};
 #[cfg(test)]
 pub(crate) use tests::project::NoTokenStep;
+#[cfg(test)]
+pub(crate) use tests::talk_stand_in::TalkStandIn;
 
 /// The drivers this build has: the EC2 driver, the one v0 driver (docs/driver.md, The EC2 driver;
 /// D38). It was empty in E0.05-T03-S02, and E0.05-T04-S01 registers the EC2 driver.

@@ -953,9 +953,14 @@ fn only_the_five_usage_cases_carry_field() {
 
 /// A line with no usage error reaches its command, and gets that command's own answer, which MAY
 /// be an error about a value (`invalid_value`, `out_of_range`) but is never a usage error. The run
-/// through the binary and the run in process, each in a throwaway home with no CA, agree.
-fn assert_reaches(line: &[&str], _sub: &str) {
-    let line = args(line);
+/// through the binary and the run in process, each in a throwaway home with no CA, agree. A `create` is
+/// given `--yes` last, since one that leaves its size or its platform out is a usage error of its own
+/// (D249 W6), which is no matter here.
+fn assert_reaches(line: &[&str], sub: &str) {
+    let mut line = args(line);
+    if sub == "create" {
+        line.push(os("--yes"));
+    }
     let run = run_bin(&line);
     let p = reaches_command_problems(&run);
     assert!(p.is_empty(), "{}: {}", show(&line), p.join("; "));
@@ -987,7 +992,11 @@ fn assert_answer(line: &[&str], sub: &str, id: &str) {
 fn every_subcommand_with_a_valid_line_gets_its_commands_answer() {
     // The box's project: any other is not known to agentspace and is refused (lease-api.md, The
     // project check), before a CA is needed.
-    assert_answer(&["lease", "create", "--project", "swimcoach"], "create", ID);
+    assert_answer(
+        &["lease", "create", "--project", "swimcoach", "--yes"],
+        "create",
+        ID,
+    );
     assert_answer(&["lease", "get", ID], "get", ID);
     assert_answer(&["lease", "renew", ID], "renew", ID);
     assert_answer(&["lease", "renew", ID, "--ttl", "8h"], "renew", ID);
@@ -1164,7 +1173,7 @@ fn a_valid_line_never_prints_help_and_a_failed_one_prints_nothing_on_stdout() {
     // The box's project with no CA fails `internal`: any other project is not known to agentspace and
     // fails before a CA is needed (lease-api.md, The project check).
     for line in [
-        args(&["lease", "create", "--project", "swimcoach"]),
+        args(&["lease", "create", "--project", "swimcoach", "--yes"]),
         args(&["lease", "get", ID]),
         args(&["lease", "renew", ID]),
         args(&["lease", "release", ID]),

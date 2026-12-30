@@ -34,6 +34,17 @@
 #   E1.12-T01-S01 (#0502; D187, D188) adds Get-ConformanceDefaultAws, New-ConformanceAwsStandIn,
 #   Get-ConformanceAwsStandInCalls, Get-ConformanceAwsStandInChildPath, Get-ConformanceMissingAws and
 #   Get-ConformanceAwsMistakes, and gives every lease CLI run a default AGENTSPACE_AWS_CMD (below).
+#   E1.20-T01-S08 (#0685; D249 W5) has Invoke-ConformanceProgram take the line that says how a `create` was read off
+#   stderr (below).
+#
+# THE READING LINE (lease-api.md, Output; D249 W5). From v1.20 a `lease create` whose values are valid writes one line to
+# stderr first. So that every check of stderr keeps its meaning, Invoke-ConformanceProgram, for a `lease create` of the
+# lease CLI alone, takes that line off the front of stderr when stderr's FIRST line has the line's exact form, with no
+# question, and gives it as Reading, without its line feed, or '' when there is none. Stderr, StderrBytes and ErrorJson are
+# then what follows it, and RawStderr is the whole of it. It takes one line at the most, so an extra line, a second reading
+# line, or a reading line that is not the first still fails the check that reads stderr. test-request-reading.ps1 checks
+# the line itself. A route that starts the lease CLI without Invoke-ConformanceProgram sees the whole of stderr.
+#
 #   E1.15-T02-S14 (#0585; D210 Y4) has those stand-ins take the call that names a lease's host too, with an answer of its
 #   own (New-ConformanceAwsStandIn -NameAnswer), and has Add-ConformanceReadyHost give each record an instance ID.
 #
@@ -615,9 +626,34 @@ function ConvertFrom-ConformanceJson {
   try { return ($Text | ConvertFrom-Json -AsHashtable -DateKind String -Depth 50 -ErrorAction Stop) } catch { return $null }
 }
 
+# The form of the line a `create` writes first, which says how it read the request, with its line feed and no question
+# (lease-api.md, Output; D249 W5). A check that means the line byte for byte compares Reading or RawStderr itself.
+$script:ConformanceReadingForm = '\A(That request is parsed as CPU: (?:[0-9]+|unknown), mem: (?:[0-9]+ GiB|unknown), OS: [^,\r\n]*, arch: [^,\r\n]*, GPU: (?:none|l4|l40s)\.)\n'
+
+# Adds Reading and RawStderr to a run's result, and takes the reading line off Stderr and StderrBytes when $Create says
+# that the run was a `lease create` and stderr's first line is that line (see the header, "THE READING LINE").
+function Split-ConformanceReading {
+  param([Parameter(Mandatory)]$Run, [Parameter(Mandatory)][bool]$Create)
+  $raw = [string]$Run.Stderr
+  $reading = ''
+  if ($Create) {
+    $m = [regex]::Match($raw, $script:ConformanceReadingForm)
+    if ($m.Success) {
+      $reading = $m.Groups[1].Value
+      $taken = [Text.UTF8Encoding]::new($false).GetByteCount($m.Value)
+      $rest = [byte[]]::new($Run.StderrBytes.Length - $taken)
+      [Array]::Copy([byte[]]$Run.StderrBytes, $taken, $rest, 0, $rest.Length)
+      $Run.Stderr = $raw.Substring($m.Length)
+      $Run.StderrBytes = $rest
+    }
+  }
+  $Run | Add-Member -NotePropertyName Reading -NotePropertyValue $reading
+  $Run | Add-Member -NotePropertyName RawStderr -NotePropertyValue $raw
+}
+
 # Runs the program a conformance variable names, as a separate process inside a throwaway home.
 # Returns ExitCode, Stdout, Stderr, Json (stdout parsed, or $null), ErrorJson (stderr parsed, or
-# $null), StdoutBytes, StderrBytes and TimedOut.
+# $null), StdoutBytes, StderrBytes, TimedOut, Reading and RawStderr (see the header, "THE READING LINE").
 function Invoke-ConformanceProgram {
   param(
     [Parameter(Mandatory)][string]$Variable,
@@ -632,6 +668,7 @@ function Invoke-ConformanceProgram {
     return [pscustomobject]@{
       ExitCode = -1; Stdout = ''; Stderr = "Neither $Variable nor its default names a program."
       StdoutBytes = [byte[]]@(); StderrBytes = [byte[]]@(); TimedOut = $false; Json = $null; ErrorJson = $null
+      Reading = ''; RawStderr = "Neither $Variable nor its default names a program."
     }
   }
   # The lease CLI, and only it, gets the provisioning-run tripwire and the ssh's default (the ssh tripwire, or the
@@ -654,6 +691,8 @@ function Invoke-ConformanceProgram {
   $splat = @{ FilePath = $program; Arguments = $Arguments; ChildEnvironment = $childEnv; TimeoutSeconds = $TimeoutSeconds }
   if ($PSBoundParameters.ContainsKey('InputJson')) { $splat['InputText'] = $InputJson }
   $r = Start-ConformanceProcess @splat
+  $create = $Variable -ceq 'AGENTSPACE_CMD' -and $Arguments.Count -ge 2 -and $Arguments[0] -ieq 'lease' -and $Arguments[1] -ieq 'create'
+  Split-ConformanceReading -Run $r -Create $create
   $r | Add-Member -NotePropertyName Json -NotePropertyValue (ConvertFrom-ConformanceJson $r.Stdout)
   $r | Add-Member -NotePropertyName ErrorJson -NotePropertyValue (ConvertFrom-ConformanceJson $r.Stderr)
   return $r

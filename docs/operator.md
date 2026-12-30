@@ -338,13 +338,13 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   `-Platform` stands on the line: a flag given to the wrong command is reported as that, whatever
   its value, so `status -InstanceType t3.micro` says `-InstanceType applies to deploy alone.`, and
   it applies only where `-InstanceType` is accepted, `deploy`. **From v1.15 `windows/amd64` accepts the
-  types the driver's map holds for it and no other, each compared exactly**, fourteen of them: the plain sizes'
-  `m8a.4xlarge`, `c8a.8xlarge` and `c8a.16xlarge`, class `m`'s `m8a.8xlarge` and `m8a.16xlarge`, class `r`'s
-  `r8a.4xlarge`, `r8a.8xlarge` and `r8a.16xlarge`, then `g6.4xlarge`, `g6.8xlarge` and
+  types the driver's map holds for it and no other, each compared exactly**, sixteen of them from v1.20: the plain sizes'
+  `m8a.2xlarge`, `m8a.4xlarge`, `c8a.8xlarge` and `c8a.16xlarge`, class `m`'s `m8a.8xlarge` and `m8a.16xlarge`, class `r`'s
+  `r8a.2xlarge`, `r8a.4xlarge`, `r8a.8xlarge` and `r8a.16xlarge`, then `g6.4xlarge`, `g6.8xlarge` and
   `g6.16xlarge`, and `g6e.4xlarge`, `g6e.8xlarge` and `g6e.16xlarge` ([driver.md, Sizes
-  and instance types](driver.md#sizes-and-instance-types); D206 G4b to G4d, G4f, G7), since every Windows host has at
-  least 64 GiB of memory. They too MUST be read from the map, never restated. No other type of any family
-  is accepted there, `m8a.2xlarge`, `c8a.4xlarge` and `g6.12xlarge` among them, nor any GPU type on a Linux platform. A
+  and instance types](driver.md#sizes-and-instance-types); D206 G4b to G4d, G4f, G7), since no smaller type is a
+  Windows host's (D249 W1). They too MUST be read from the map, never restated. No other type of any family
+  is accepted there, `m8a.xlarge`, `c8a.4xlarge` and `g6.12xlarge` among them, nor any GPU type on a Linux platform. A
   value of the form that its platform does not accept, T class (`t3.micro`, `t4g.small`) and an older generation
   (`m8g.large`, `m7i.metal-24xl`) among them, is a usage error with the message in the table
   below, which names the platform and its own families, or on `windows/amd64` its types, **before any AWS call** and before any
@@ -397,7 +397,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   | A `-Platform` value that the lease CLI's parser accepts and that is not a supported platform (architect, 2026-11-26, for v0.12-T01, pins P2 and P9) | `agentspace: Platform '<platform>' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64.` |
   | A `-Platform` value that the lease CLI's parser refuses as not an `os/arch` pair (architect, 2026-11-26, for v0.12-T01, pin P54) | `agentspace: Platform '<arg>' is not an os/arch pair. Give one as in 'linux/arm64'.` |
   | An `-InstanceType` value that is not of the form above | `agentspace: -InstanceType MUST be an EC2 instance type such as m9g.xlarge, not '<arg>'.` |
-  | `deploy` given an `-InstanceType` value of the form above whose family is not one of its platform's: `c9g`, `m9g` and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` (from v1.2; D138, O2); or from v1.15, on `windows/amd64`, that is not one of the driver's own types there (D206 G4b to G4d, G4f, G7) | On a Linux platform, `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for <platform> (<families>; never T class), not '<arg>'.` On `windows/amd64`, from v1.15, `agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.4xlarge, c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge or g6e.16xlarge, not '<arg>'.` Here `<platform>` is the platform as normalized, `linux/arm64` when none was given, and `<families>` its three families joined as `c9g, m9g or r9g` or `c8a, m8a or r8a`. |
+  | `deploy` given an `-InstanceType` value of the form above whose family is not one of its platform's: `c9g`, `m9g` and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` (from v1.2; D138, O2); or from v1.15, on `windows/amd64`, that is not one of the driver's own types there (D206 G4b to G4d, G4f, G7) | On a Linux platform, `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for <platform> (<families>; never T class), not '<arg>'.` On `windows/amd64`, from v1.15, `agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.2xlarge, m8a.4xlarge, c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.2xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge or g6e.16xlarge, not '<arg>'.` Here `<platform>` is the platform as normalized, `linux/arm64` when none was given, and `<families>` its three families joined as `c9g, m9g or r9g` or `c8a, m8a or r8a`. |
 
   `<name>` is the parameter as this page spells it (`-GiB`, `-Alias`, `-Host`, `-InstanceType`,
   `-Platform`, `-Confirm`, `-All`, `-Quiet`, `-Unleased`, `-Project`, `-Remove`, `-Set`, `-Region`,
@@ -1601,8 +1601,9 @@ the memory the plan asks for (D217 M4). Going back to such a build takes the sam
 
 #### Windows hosts smaller than 64 GiB, at the install
 
-**From v1.15 a `windows/amd64` lease is `xl`, `2xl` or `4xl` alone, and a build with that rule holds no smaller
-type for a Windows host** (D206 G4b; #0573). RFC 2119 keywords; the capitals are load-bearing. At its
+**From v1.15 a `windows/amd64` lease was `xl`, `2xl` or `4xl` alone, and a build with that rule holds no smaller
+type for a Windows host** (D206 G4b; #0573). **From v1.20 `l` is one too** (D249 W1), and no lease needs to be released for
+that install. RFC 2119 keywords; the capitals are load-bearing. At v1.15's
 install:
 - **Every live `windows/amd64` lease at a size under `xl`, `pending` or `ready`, MUST be released before that
   build is installed.** A `pending` one left there is never placed or answered by a run, until it is released. A ready one's host's type then meets no lease, and is resized only once no live `ready` lease holds
@@ -1616,6 +1617,14 @@ install:
   lease state file that holds one ([state.md, What a resident lease adds](state.md#what-a-resident-lease-adds)).
 - **An older build MUST NOT be installed again while any record holds such a lease**, a `released` one
   included.
+
+#### A Windows lease of size `l`, and an older build
+
+**A build from v1.15 to v1.19 reads and keeps a record of a `windows/amd64` lease at size `l`, and can neither place nor judge
+the lease** (D249 W1), since its map has no type for that size there. This was found by reading; it was not tried. RFC 2119
+keywords; the capitals are load-bearing. With such a build installed again, a `pending` one stays `pending`, a `ready` one keeps
+its connection, and a host at `m8a.2xlarge` or `r8a.2xlarge` meets no new lease until the next run resizes it. So **every live
+`windows/amd64` lease at `l` MUST be released before an older build is installed.** A `released` record MAY stay.
 
 #### A lease of size `4xl`, and an older build
 
@@ -2609,7 +2618,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | What the platform supplies | `linux/arm64` | `linux/amd64` | `windows/amd64` |
 |---|---|---|---|
 | **Its image parameter**: the `ImageId` a stack that `deploy` creates is given | The Ubuntu 26.04 LTS **`server-minimal`** `arm64` image that Canonical's public Systems Manager parameter `/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id` names (D183 M1), read exactly as `linux/amd64`'s is: one `ssm get-parameter --name <parameter>` (JSON), once, as the stack is created, and passed as `ImageId=<image>`; never passed again, so an update keeps its previous value and a live host keeps its image; the same two failure messages, and the image ID in no printed line. The full image's parameter (D111) is kept beside it in `agentspace-platforms`, as `LINUX_ARM64_FULL_IMAGE`, so a return to the full image is one line (D183 M2). **A build that names the minimal image MUST NOT be installed on the laptop before the keeper's live gate on a throwaway `linux/arm64` host has passed** (D183 M4; D184 L5, L6): until then the installed programs keep making new hosts from the full image. **A gate that fails MUST return this setting to `LINUX_ARM64_FULL_IMAGE` before any install** (D183 M2, M4). It replaces the template's default image, which named an image of one region only and is removed ([The stack](#the-stack); D111; D183 M1 to M4; dev lead, 2026-11-28, for v1.0-T00, pins L2 and L5) | The Ubuntu 26.04 LTS **`server-minimal`** `amd64` image that Canonical's public Systems Manager parameter `/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id` names (D183 M1), read with `ssm get-parameter` once, as the stack is created, and passed as `ImageId=<image>`; never passed again, so an update keeps its previous value and a live host keeps its image (architect, 2026-11-26, for v0.12-T01, pin P43). The full image's parameter (D91's reading, D94) is kept beside it in `agentspace-platforms`, as `LINUX_AMD64_FULL_IMAGE`, so a return to the full image is one line (D183 M2). **A build that names the minimal image MUST NOT be installed on the laptop before the keeper's live gate on a throwaway `linux/arm64` host has passed**, which stands for `linux/amd64` too (D183 M4; D184 L5, L6). **A gate that fails MUST return this setting to `LINUX_AMD64_FULL_IMAGE` before any install** (D183 M2, M4) | The Windows Server 2025 Datacenter English Full Base image (D97) that Amazon's public Systems Manager parameter `/aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base` names, read and passed exactly as `linux/amd64`'s is: input, the parameter's name; output, `ImageId=<image>`; failure, `deploy`'s step 3 messages for a failed or malformed read, before any call that changes anything (pin P43) |
-| **A new stack's instance type, when `deploy` is given no `-InstanceType`** (architect, 2026-11-26, for v0.12-T01, pin P41) | None: the template's default, `m9g.xlarge`, which meets `m` on `linux/arm64` (its own type until v1.16, D217 M1), applies, as before v0.12 | `m8a.xlarge`, which meets `m` on `linux/amd64` (its own type until v1.16, D217 M1; D94; [driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)), passed as `InstanceType=m8a.xlarge` | From v1.15 `m8a.4xlarge`, `xl`'s type in the EC2 driver's `windows/amd64` map and the smallest there (D206 G4b; until then `m8a.xlarge`, `m`'s: D94, D101), passed as `InstanceType=m8a.4xlarge`, last, as on `linux/amd64` |
+| **A new stack's instance type, when `deploy` is given no `-InstanceType`** (architect, 2026-11-26, for v0.12-T01, pin P41) | None: the template's default, `m9g.xlarge`, which meets `m` on `linux/arm64` (its own type until v1.16, D217 M1), applies, as before v0.12 | `m8a.xlarge`, which meets `m` on `linux/amd64` (its own type until v1.16, D217 M1; D94; [driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)), passed as `InstanceType=m8a.xlarge` | From v1.15 `m8a.4xlarge`, `xl`'s type in the EC2 driver's `windows/amd64` map, the smallest there until v1.20 (D206 G4b, D249 W1; until then `m8a.xlarge`, `m`'s: D94, D101), passed as `InstanceType=m8a.4xlarge`, last, as on `linux/amd64` |
 | **A new stack's other creation parameters**, after `ImageId=<image>` and before `InstanceType` (N3) | None | None | `RootVolumeGiB=100` from v1.15 (D206 E1), `30`, the Windows image's own minimum, before it (D97), then `HostOs=windows`, which picks the template's Windows first boot ([The template's Windows first boot](#the-templates-windows-first-boot)); each one argument. No failure of its own: a template that lacks `HostOs` fails `cloudformation deploy`, as any parameter it does not know does |
 | **Its first-boot user data** | The template's, unchanged: it updates and upgrades packages, installs `git`, `tmux`, `jq`, `ripgrep` and `unzip`, adds `SshPublicKey` for `ubuntu`, and installs `CaPublicKey` with its sshd drop-in when it is not empty ([The stack](#the-stack)) | The same, since it names no architecture (D94) | The template's Windows branch, which `HostOs=windows` picks, run once by EC2Launch under Windows PowerShell 5.1 as SYSTEM ([The template's Windows first boot](#the-templates-windows-first-boot)). The operator passes nothing else for it |
 | **Its set-up over two connections** (D244 B3, D245 P2, P3; #0647, #0652; [The set-up over two connections](#the-set-up-over-two-connections)), for `provision`, `sync` and `bootstrap`: the archive's files and scripts, the delivery, the two remote commands, the steps of each kind of run, and the file of the steps' output | An archive of `box/setup.sh`, `box/bootstrap.sh`, `box/system`, the CA's public key and `CLAUDE.md`, on the stdin of one ssh, unpacked into a new folder of `ubuntu`'s and handed to `setup.sh`; the localswim CLI, gzip'd, on a second ssh's stdin, put at `/usr/local/lib/localswim/localswim`. The steps: `install patch bootstrap swap rules`, `install patch swap rules` for `sync`, `bootstrap` for `bootstrap`; output `/run/agentspace-setup/output` | The same, with the localswim CLI built for `amd64` | The same archive, flat, of `box/windows`' files with the CA's public key and `CLAUDE.md`, copied by one `scp` and unpacked and run by one ssh that runs `setup.ps1`; the localswim CLI by one `scp` and one ssh, put at `C:\ProgramData\agentspace\localswim\localswim.exe`. The steps: those of [setup.ps1](#what-setupps1-does) with `rules`, `powershell-7 install cloudwatch tools patch rules` for `sync`, `powershell-7 git uv claude-code node gh tools` for `bootstrap`; output `C:\ProgramData\agentspace\setup\output` |
@@ -2664,11 +2673,11 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 - **Why a new `linux/amd64` stack is given a type** (architect, 2026-11-26, for v0.12-T01, pin
   P41): the template's
   default, `m9g.xlarge`, is a Graviton type, which cannot start an `amd64` image, so a stack
-  created on `linux/amd64` with no type would fail. `m8a.xlarge` meets the default size `m` on
+  created on `linux/amd64` with no type would fail. `m8a.xlarge` meets the size `m` on
   that platform, as `m9g.xlarge` does on `linux/arm64` (D65, D94), each with twice its memory from v1.16, when `m`'s own types
   became `c8a.xlarge` and `c9g.xlarge` (D217 M1). A run gives a host the type its leases ask, so only a person's `deploy`
-  with no `-InstanceType` makes one at these. From v1.15 `windows/amd64`'s is `m8a.4xlarge`, its own default size's,
-  `xl` (D206 G4b). The operator still maps no size to a type (D67): this is the one
+  with no `-InstanceType` makes one at these. From v1.15 `windows/amd64`'s is `m8a.4xlarge`, `xl`'s
+  (D206 G4b), which v1.20's smaller `l` leaves as it is. The operator still maps no size to a type (D67): this is the one
   type per platform the template's default stands for on `linux/arm64`.
 - **The template's `HostName` has no default** (D128, which ends D44's `HostName` default and its
   rule that one stack's change set stays empty; pin P6): every stack `deploy` creates is given
@@ -3004,7 +3013,7 @@ by crate tests** (D138, O1 and O2; #0342, #0314), beside the conformance cases t
 | `operator up` with the lock held and the host `stopped` or `stopping`: one `describe-instances` and nothing else, the message exactly, the same for a caller, nothing printed, no push, and the lock free once the test lets go; a `running` host unchanged (the lock's read and the step's two reads, `Ready`, the push); a `terminated` host failing in the step as before; a free lock starting as before, holding nothing, making neither the lock's file nor the host's folder; a folder at the lock's path starting nothing and calling nothing | `crates/agentspace-operator/src/commands/tests.rs` (`up_starts_no_stopped_host_while_its_provision_lock_is_held`, `up_of_a_running_host_is_unchanged_by_a_held_provision_lock`, the cases after them) |
 | The ProxyCommand's own `up`, the same cases through its stand-in `aws.cmd` | `crates/agentspace-ssh-proxy/src/lib.rs` (`up_starts_no_stopped_host_while_its_provision_lock_is_held`, `up_of_a_running_host_is_unchanged_by_a_held_provision_lock`, `up_starts_a_stopped_host_when_its_provision_lock_is_free`, `up_starts_nothing_when_its_provision_lock_cannot_be_tried`) |
 | The shared start-and-wait step starting a stopped host with the lock held, as a provisioning run's own start does | `crates/agentspace-operator/src/commands/tests.rs` (`the_shared_start_step_starts_a_stopped_host_with_the_provision_lock_held`) |
-| `-InstanceType`: `t3.micro`, `t4g.small`, `m8g.large`, `m7i.metal-24xl` and the rest of a form's values outside its platform's three families refused with the family message naming the platform, or from v1.15 on `windows/amd64` every value but the driver's own fourteen types (D206 G4d, G4f) with that platform's own message (`windows_amd64_takes_agentspaces_own_types_alone_and_the_gpu_types_there_alone`), before the host lookup, wherever the value and `-Platform` stand; `m9g.large` refused with `-Platform linux/amd64` and `windows/amd64`, `m8a.large` refused on `linux/arm64`, given or by default, and accepted with `-Platform linux/amd64`; the check made after check 5, so `up`, `status` and `grow` given a refused value say it applies to `deploy` alone; each platform's families being its column's own, derived | `crates/agentspace-operator/src/cli.rs` (`an_instance_type_of_another_family_is_refused_with_the_rule`), `crates/agentspace-operator/tests/host_usage.rs` (`an_instance_type_of_another_family_is_refused_before_the_host_lookup`, `a_flag_given_to_the_wrong_command_is_reported_as_that_whatever_its_value`), `crates/agentspace-driver-ec2/src/sizes.rs` (`the_latest_families_are_the_maps_c_m_and_r_families_and_never_t_class`) |
+| `-InstanceType`: `t3.micro`, `t4g.small`, `m8g.large`, `m7i.metal-24xl` and the rest of a form's values outside its platform's three families refused with the family message naming the platform, or from v1.15 on `windows/amd64` every value but the driver's own types, sixteen from v1.20 (D206 G4d, G4f; D249 W1) with that platform's own message (`windows_amd64_takes_agentspaces_own_types_alone_and_the_gpu_types_there_alone`), before the host lookup, wherever the value and `-Platform` stand; `m9g.large` refused with `-Platform linux/amd64` and `windows/amd64`, `m8a.large` refused on `linux/arm64`, given or by default, and accepted with `-Platform linux/amd64`; the check made after check 5, so `up`, `status` and `grow` given a refused value say it applies to `deploy` alone; each platform's families being its column's own, derived | `crates/agentspace-operator/src/cli.rs` (`an_instance_type_of_another_family_is_refused_with_the_rule`), `crates/agentspace-operator/tests/host_usage.rs` (`an_instance_type_of_another_family_is_refused_before_the_host_lookup`, `a_flag_given_to_the_wrong_command_is_reported_as_that_whatever_its_value`), `crates/agentspace-driver-ec2/src/sizes.rs` (`the_latest_families_are_the_maps_c_m_and_r_families_and_never_t_class`) |
 | The same, through the built program and the stand-in `aws`: each refusal one line, the platform and its families named and the other architecture's not, no AWS call, nothing written, and before the lock; `up`, `status` and `grow` reporting check 5 for refused values; each platform's accepted types reaching the AWS stand-in or the missing host's message | `conformance/operator/test-instance-type-class.ps1`; `test-unmet-host-commands-line.ps1` unchanged and passing |
 | The cases that gave `-InstanceType` a value outside its platform's families, changed to `m9g.metal-24xl`, a latest-family type no size maps to, with their purpose kept | `conformance/operator/test-unmet-host-deploy-size.ps1` and `test-unmet-host-deploy.ps1`; the operator crate's `tests/host_usage.rs`, `tests/sync_crate_dispatch.rs` |
 
@@ -3694,7 +3703,7 @@ keeps every parameter but -InstanceType's as it was.
                         type, and a new host gets m9g.xlarge, m8a.xlarge
                         on linux/amd64, or m8a.4xlarge on windows/amd64.
                         On windows/amd64 it takes agentspace's own types
-                        alone, each with at least 64 GiB of memory.
+                        alone, each with at least 32 GiB of memory.
 
 Never change the template's ImageId on a live stack: it replaces the instance
 and its disk.
@@ -3854,9 +3863,9 @@ was in one zone, and that zone's outage stopped them all.
      ladder** is the EC2 driver's `instance_type_on(<platform>, <size>)` for each size of `SIZES`,
      smallest first, a size with no type on the platform left out and a type two sizes share given once ([driver.md, Sizes and
      instance types](driver.md#sizes-and-instance-types)): six types on `linux/arm64` and `linux/amd64`, `c9g.large` to
-     `c9g.16xlarge` and `c8a.large` to `c8a.16xlarge` (D217 M1; seven until v1.16), and from v1.15 three on `windows/amd64`, which has none under `xl` (D206 G4b; five until
-     then), `m8a.4xlarge`, `c8a.8xlarge` and `c8a.16xlarge` (D206 G4f), **and then the types there with more memory, which no plain
-     size has**, the driver's `memory_ladder_on`: `m8a.8xlarge`, `m8a.16xlarge`, `r8a.4xlarge`, `r8a.8xlarge` and
+     `c9g.16xlarge` and `c8a.large` to `c8a.16xlarge` (D217 M1; seven until v1.16), and from v1.20 four on `windows/amd64`, which has none under `l` (D249 W1; three from
+     v1.15 until then), `m8a.2xlarge`, `m8a.4xlarge`, `c8a.8xlarge` and `c8a.16xlarge` (D206 G4f), **and then the types there with more memory, which no plain
+     size has**, the driver's `memory_ladder_on`: `m8a.8xlarge`, `m8a.16xlarge`, `r8a.2xlarge`, `r8a.4xlarge`, `r8a.8xlarge` and
      `r8a.16xlarge` on `windows/amd64`, in that order (D206 G4c, G4f), and from v1.16 on each Linux platform its six M types
      and then its six R types (D217 M2), eighteen in all, whatever the size asked, so that the host can
      later take a lease of any class or memory. **From v1.13 the ladder holds the type
@@ -12863,11 +12872,11 @@ and how Windows PowerShell 5.1 as the login shell passes on the push's stdin.
   keeps its disk, since an update passes no `RootVolumeGiB` ([deploy](#deploy)). **How much of a new `C:` is free is not
   measured at 100 GiB.** It was read at 64 GiB alone, on 2026-12-26: 28.0 GiB, with the GPU driver, the desktop software
   and Tailscale installed. Every instance type
-  of the `m8a` ladder has a whole core per vCPU (D94). **Every Windows host has at least 16 vCPUs and 64 GiB of
-  memory from v1.15** (D206 E1, G4b), so its type is `m8a.4xlarge`, `c8a.8xlarge` or `c8a.16xlarge` with no class (D206 G4f),
+  of the `m8a` ladder has a whole core per vCPU (D94). **Every Windows host has at least 8 vCPUs and 32 GiB of
+  memory from v1.20, and one with a GPU 16 and 64** (D249 W1, W2; from v1.15 until then every one had 16 and 64, D206 E1, G4b),
+  so its type is `m8a.2xlarge`, `m8a.4xlarge`, `c8a.8xlarge` or `c8a.16xlarge` with no class (D206 G4f),
   one of a class's (D206 G4c), or one of a GPU's three
-  ([driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)). The memory is not measured: no
-  Windows host over 16 GiB had run when it was set. One has run as a C type, once ([driver.md](driver.md#sizes-and-instance-types)), and none as an R type or at `4xl` (2026-12-26). The spike's host was build 26100 and ran
+  ([driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)). One has run as a C type, once ([driver.md](driver.md#sizes-and-instance-types)), and none as an R type or at `4xl` (2026-12-26). The spike's host was build 26100 and ran
   Windows PowerShell 5.1, cmd.exe and Microsoft's OpenSSH 9.5p2 for Windows, with the OpenSSH
   Server capability already on the image, stopped and set to start by hand.
 - **One local user, `agent`, made by the first boot, in the Administrators group** (D95). It has a

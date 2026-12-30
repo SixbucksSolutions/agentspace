@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -498,7 +498,7 @@
+             state: None,
+         }
+     };
+-    if quiet || !world.talk.at_console() {
++    if true || quiet || !world.talk.at_console() {
+         return Err(refused("No lease was made."));
+     }
+     // A question that could not be written was not asked, so nothing is read for it.

@@ -216,14 +216,14 @@ function Start-KrReadyRewrite {
 # ---- K1 -----------------------------------------------------------------------------------------------------------
 foreach ($plat in $script:KrArm, $script:KrAmd) {
   $sub = @{ Platform = $plat; Type = $script:LpPlatform[$plat].Type['m'] }
-  Use-PvLab -Name "K1 ($onReady, row 3; $starting; D153 F1, D156 T4): On $plat, with the project's record ready at the m type, no last_attempt_at and a last_success_at, and no other lease of the project, a create with the default size" -Body {
+  Use-PvLab -Name "K1 ($onReady, row 3; $starting; D153 F1, D156 T4): On $plat, with the project's record ready at the m type, no last_attempt_at and a last_success_at, and no other lease of the project, a create with --platform $plat --size m" -Body {
     param($lab)
     [void](Set-KrHosts -Lab $lab -Records @((New-KrHost -Platform $sub.Platform -InstanceType $sub.Type -LastSuccessAt (Get-PvAgo 600))))
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
     $results = [ordered]@{}
     $before = Get-LpSnapshot $lab
     $start = Get-CcNowSecond
-    $extra = @(if ($sub.Platform -cne $script:KrArm) { '--platform'; $sub.Platform })
+    $extra = @('--platform', $sub.Platform, '--size', 'm')
     $run = Invoke-LpCreate -Lab $lab -Project $script:KrProject -Extra $extra -StandIn $standIn
     $end = Get-CcNowSecond
     $p = Get-LpPendingProblems -Lab $lab -Run $run -Project $script:KrProject -Platform $sub.Platform
@@ -244,11 +244,11 @@ Use-PvLab -Name "K2 ($onReady, row 3; D153 F1): With the project's record ready 
   Set-LpLeases -Lab $lab -Records @((New-KrLease -State 'ready' -ExpiresAt (Get-LpTime 3540)))
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $before = Get-LpSnapshot $lab
-  $run = Invoke-LpCreate -Lab $lab -Project $script:KrProject -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project $script:KrProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   $p = Get-LpReadyProblems -Lab $lab -Run $run -Project $script:KrProject -Platform $script:KrArm
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
-  return , @{ 'a second create with the default size answers ready at once, starts nothing and leaves the registry as it was (plant rr2-pending-when-held)' = $p }
+  return , @{ 'a second create with --platform linux/arm64 --size m answers ready at once, starts nothing and leaves the registry as it was (plant rr2-pending-when-held)' = $p }
 }
 
 # ---- K3 -----------------------------------------------------------------------------------------------------------
@@ -272,13 +272,13 @@ foreach ($arm in @(
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
     $before = Get-LpSnapshot $lab
     $start = Get-CcNowSecond
-    $run = Invoke-LpCreate -Lab $lab -Project $script:KrProject -StandIn $standIn
+    $run = Invoke-LpCreate -Lab $lab -Project $script:KrProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
     $end = Get-CcNowSecond
     $p = Get-LpPendingProblems -Lab $lab -Run $run -Project $script:KrProject -Platform $script:KrArm
     foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0 -RegistryChanges)) { $p.Add($x) }
     foreach ($x in (Get-LpStartedOnceProblems -StandIn $standIn -Project $script:KrProject -Platform $script:KrArm)) { $p.Add($x) }
     foreach ($x in (Get-KrStartedRecordProblems -Lab $lab -Platform $script:KrArm -InstanceType $type -Start $start -End $end)) { $p.Add($x) }
-    return , @{ "a create with the default size answers pending, leaves the other record as it was and starts the stand-in once with exactly provision -Host <project> $($sub.Tag)" = $p }
+    return , @{ "a create with --platform linux/arm64 --size m answers pending, leaves the other record as it was and starts the stand-in once with exactly provision -Host <project> $($sub.Tag)" = $p }
   }
 }
 

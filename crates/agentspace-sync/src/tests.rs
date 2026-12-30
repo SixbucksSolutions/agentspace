@@ -4413,18 +4413,20 @@ mod host_deploy_and_provision {
 
             const WIN: &str = "windows/amd64";
             const WIN_STACK: &str = "agentspace-windows-amd64-host-example";
-            const PLAIN: [&str; 8] = [
+            const PLAIN: [&str; 10] = [
+                "m8a.2xlarge",
                 "m8a.4xlarge",
                 "c8a.8xlarge",
                 "c8a.16xlarge",
                 "m8a.8xlarge",
                 "m8a.16xlarge",
+                "r8a.2xlarge",
                 "r8a.4xlarge",
                 "r8a.8xlarge",
                 "r8a.16xlarge",
             ];
             const L4: [&str; 3] = ["g6.4xlarge", "g6.8xlarge", "g6.16xlarge"];
-            const PLAIN_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.4xlarge,c8a.8xlarge,c8a.16xlarge,m8a.8xlarge,m8a.16xlarge,r8a.4xlarge,r8a.8xlarge,r8a.16xlarge";
+            const PLAIN_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.2xlarge,m8a.4xlarge,c8a.8xlarge,c8a.16xlarge,m8a.8xlarge,m8a.16xlarge,r8a.2xlarge,r8a.4xlarge,r8a.8xlarge,r8a.16xlarge";
 
             /// Answers the zone reads from its own answers, and every other call as [`ScriptedAws`]
             /// does; `at_offerings` runs once, at the first offerings read.
@@ -4912,9 +4914,9 @@ mod host_deploy_and_provision {
 
             // ---- A lease that asks for a class (D206 G4c) ----------------------------------------
 
-            /// The three plain types alone, as a zone with no type that only a class has offers them (D206
-            /// G4f).
-            const SIZED: [&str; 3] = ["m8a.4xlarge", "c8a.8xlarge", "c8a.16xlarge"];
+            /// The four plain types alone, as a zone with no type that only a class has offers them (D206
+            /// G4f; D249 W1).
+            const SIZED: [&str; 4] = ["m8a.2xlarge", "m8a.4xlarge", "c8a.8xlarge", "c8a.16xlarge"];
 
             fn of_class(n: u32, size: &str, class: &str) -> agentspace_state::Record {
                 agentspace_state::Record {
@@ -4941,6 +4943,8 @@ mod host_deploy_and_provision {
                     (waits(1, "2xl", None), "c8a.8xlarge"),
                     (waits(1, "4xl", None), "c8a.16xlarge"),
                     (waits(1, "xl", None), "m8a.4xlarge"),
+                    (waits(1, "l", None), "m8a.2xlarge"),
+                    (of_class(1, "l", "r"), "r8a.2xlarge"),
                 ] {
                     let (w, key) = world("class-create", HostState::Creating, None);
                     write_leases(&home(&w).join(".agentspace"), vec![lease]);
@@ -5022,6 +5026,7 @@ mod host_deploy_and_provision {
                 for (have, lease, want) in [
                     ("m8a.8xlarge", waits(1, "2xl", None), "c8a.8xlarge"),
                     ("r8a.16xlarge", waits(1, "xl", None), "m8a.4xlarge"),
+                    ("m8a.4xlarge", waits(1, "l", None), "m8a.2xlarge"),
                     ("g6e.4xlarge", waits(1, "xl", None), "m8a.4xlarge"),
                     ("r8a.4xlarge", of_class(1, "2xl", "m"), "m8a.8xlarge"),
                     ("m8a.4xlarge", of_class(1, "xl", "r"), "r8a.4xlarge"),

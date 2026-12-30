@@ -34,14 +34,15 @@ fn the_place(calls: &[Call]) -> (String, String, String) {
     }
 }
 
-/// A create with the given extra flags, run against a fresh fake. Returns the document it printed,
+/// A create with the given extra flags and `--yes`, since what a line leaves out is the subject here (D249
+/// W6), run against a fresh fake. Returns the document it printed,
 /// the record it stored and what it asked the driver for: platform, profile and size.
 fn create(more: &[&str]) -> (Value, Value, (String, String, String)) {
     let (mut lab, h) = Lab::with_fake();
     lab.script_ids(&[ID1]);
     // A driver that cannot place a lease answers pending, so the answer never decides a profile.
     h.script_place(Ok(Placed::Pending));
-    let mut line = vec!["lease", "create", "--project", "swim"];
+    let mut line = vec!["lease", "create", "--project", "swim", "--yes"];
     line.extend_from_slice(more);
     let doc = lab.run(&line).lease_doc();
     let rec = lab.record_of(ID1).expect("The lease is recorded");
@@ -159,15 +160,15 @@ fn a_profile_named_with_no_platform_is_judged_on_linux_arm64() {
 }
 
 #[test]
-fn a_lease_that_names_no_size_is_xl_on_windows_amd64_and_m_on_every_other_platform() {
-    // lease-api.md, Size: every Windows host has at least 64 GiB of memory (D206 G4b). The default
-    // follows the normalized platform, as the profile's does.
+fn a_lease_that_names_no_size_gets_its_platforms_smallest() {
+    // lease-api.md, Size: l on windows/amd64, and xs on every other platform (D249 W3). The default follows
+    // the normalized platform, as the profile's does.
     let cases = [
-        ("windows/amd64", "xl"),
-        (" Windows/X86_64 ", "xl"),
-        ("linux/amd64", "m"),
-        ("linux/arm64", "m"),
-        ("windows/arm64", "m"),
+        ("windows/amd64", "l"),
+        (" Windows/X86_64 ", "l"),
+        ("linux/amd64", "xs"),
+        ("linux/arm64", "xs"),
+        ("windows/arm64", "xs"),
     ];
     for (given, size) in cases {
         let (doc, rec, (_, _, asked_size)) = create(&["--platform", given]);
@@ -196,7 +197,7 @@ fn an_unsatisfiable_windows_amd64_lease_with_no_profile_prints_agent_windows() {
     h.script_place(Ok(Placed::Unsatisfiable {
         reasons: vec![fake_driver::reason(
             "unsupported_size",
-            "Size 'xxl' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size.",
+            "Size 'xxl' is not supported on windows/amd64, where every host has at least 32 GiB of memory; it takes sizes l, xl, 2xl and 4xl. Ask for one with --size l, or a larger size.",
         )],
     }));
     let doc = lab

@@ -14,8 +14,8 @@
 #        whose linux/arm64 record is ready and whose entry has no platforms answers unsatisfiable with exactly one
 #        reason, no_capacity, the v0.12 message byte for byte; the same create with no entry for the project fails with
 #        unknown_project (v1.13, D191 U1; until then v0.07's no_capacity message), since a host on another platform
-#        does not make it known; a create with the default platform answers ready.
-#   M5   An entry whose platforms omits linux/arm64: for a project with no record, a create with the default platform
+#        does not make it known; a create with --platform linux/arm64 --size m answers ready.
+#   M5   An entry whose platforms omits linux/arm64: for a project with no record, a create with --platform linux/arm64 --size m
 #        answers no_capacity with the v0.12 message for linux/arm64 and writes nothing to the registry; with no entry
 #        the same create, and create --platform windows/amd64, fail with unknown_project (v1.13).
 #   M6   A platform the list approves: for a project whose linux/arm64 record is ready and whose entry approves the
@@ -25,10 +25,10 @@
 #   M12  The registry by project and platform: two records of one project on linux/arm64, one with the platform and
 #        one with none, fail a supported create with internal, recording and starting nothing; the project's records
 #        on linux/arm64 and on linux/amd64 are valid, and a create on each platform is placed by its own record.
-#   M13  A project list that cannot be read, with a host on one platform: the default platform answers ready, while
+#   M13  A project list that cannot be read, with a host on one platform: linux/arm64 answers ready, while
 #        create --platform linux/amd64 fails with internal, records no lease and leaves the registry as it was.
 #   M14  With no hosts.json and no projects.json, create --platform linux/amd64 for swimcoach fails with
-#        unknown_project (v1.13), and leaves hosts.json absent, and a create with the default platform fails so
+#        unknown_project (v1.13), and leaves hosts.json absent, and a create with --platform linux/arm64 --size m fails so
 #        too, since a missing registry reads as no records (D128).
 # A stand-in that MUST NOT start is watched once, after a home's last create, and its problems join the last check that home reports,
 # so that no result line passes only because a build started nothing, as v0.11 starts nothing for a platform it refuses.
@@ -90,10 +90,10 @@ Use-PvLab -Name "M4 ($where): With the project's linux/arm64 record ready at the
     $results["create --platform $plat answers unsatisfiable with exactly one reason, no_capacity, the v0.12 message for the project and $plat byte for byte, makes no lease folder or alias file and leaves the registry as it was$(if ($plat -ceq 'windows/amd64') { ', and none of the three creates starts the stand-in' })"] = $refused
   }
   $before = Get-LpSnapshot $lab
-  $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   $p = Get-LpReadyProblems -Lab $lab -Run $run -Project $script:PlProject -Platform $script:PlArm
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
-  $results['a create with the default platform answers ready'] = $p
+  $results['a create with --platform linux/arm64 --size m answers ready'] = $p
   # The stand-in that MUST NOT start is watched once, after the last create, and its problems join the last refusal's.
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $refused.Add($x) }
   return $results
@@ -123,19 +123,19 @@ Use-PvLab -Name "M5 ($where): For a project with no record, and an entry whose p
   Set-LpProjects -Lab $lab -Entries @((New-LpProjectEntry -Name $script:PlProject -Platforms @(@{ platform = 'linux/amd64'; approved = '2026-11-26' })))
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $before = Get-LpSnapshot $lab
-  $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   $results = [ordered]@{}
   $p = Get-PlRefusedProblems -Lab $lab -Run $run -Before $before -Message (Get-LpNotApprovedMessage $script:PlProject $script:PlArm) -Platform $script:PlArm
   if (Test-Path -LiteralPath (Get-PvHostsPath $lab)) { $p.Add('hosts.json was made') }
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
-  $results['a create with the default platform answers no_capacity with the v0.12 message for linux/arm64 byte for byte, never unknown_project, writes nothing to the registry and starts nothing'] = $p
+  $results['a create with --platform linux/arm64 --size m answers no_capacity with the v0.12 message for linux/arm64 byte for byte, never unknown_project, writes nothing to the registry and starts nothing'] = $p
   return $results
 }
 Use-PvLab -Name "M5 ($where): For a project with no record, and no entry for it (no project list at all)," -Body {
   param($lab)
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
-  foreach ($arg in @(@{ Extra = @(); Platform = $script:PlArm; Key = 'a create with the default platform' }, @{ Extra = @('--platform', 'windows/amd64', '--size', 'xl'); Platform = 'windows/amd64'; Key = 'create --platform windows/amd64' })) {
+  foreach ($arg in @(@{ Extra = @('--platform', 'linux/arm64', '--size', 'm'); Platform = $script:PlArm; Key = 'a create with --platform linux/arm64 --size m' }, @{ Extra = @('--platform', 'windows/amd64', '--size', 'xl'); Platform = 'windows/amd64'; Key = 'create --platform windows/amd64' })) {
     $before = Get-LpSnapshot $lab
     $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra $arg.Extra -StandIn $standIn
     $p = Get-PlUnknownProblems -Lab $lab -Run $run -Before $before
@@ -186,14 +186,15 @@ Use-PvLab -Name "M12 ($where, pin P16): With two records of one project on linux
   [void](Set-LpHosts -Lab $lab -Records @($a, $b))
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
-  foreach ($extra in @(@(), @('--platform', 'linux/amd64', '--size', 'm'))) {
+  foreach ($extra in @(@('--platform', 'linux/arm64', '--size', 'm'), @('--platform', 'linux/amd64', '--size', 'm'))) {
+    $amd = $extra -ccontains 'linux/amd64'
     $before = Get-LpSnapshot $lab
     $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra $extra -StandIn $standIn
     $p = Get-PvInternalProblems -Run $run
     foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 0 -NewFiles 0)) { $p.Add($x) }
     foreach ($x in (Get-PvNothingRecordedProblems -Lab $lab)) { $p.Add($x) }
-    if ($extra.Count) { foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) } }
-    $results["a supported create$(if ($extra.Count) { ' --platform linux/amd64' } else { ' with the default platform' }) fails with internal, records nothing and leaves the registry as it was$(if ($extra.Count) { ', and neither create starts the stand-in' })"] = $p
+    if ($amd) { foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) } }
+    $results["a supported create --platform $(if ($amd) { 'linux/amd64' } else { 'linux/arm64' }) fails with internal, records nothing and leaves the registry as it was$(if ($amd) { ', and neither create starts the stand-in' })"] = $p
   }
   return $results
 }
@@ -229,10 +230,10 @@ Use-PvLab -Name "M13 ($where): With the project's linux/arm64 record ready at th
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $before = Get-LpSnapshot $lab
-  $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   $p = Get-LpReadyProblems -Lab $lab -Run $run -Project $script:PlProject -Platform $script:PlArm
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
-  $results['a create with the default platform answers ready, the project list not being read for a project that has a host there'] = $p
+  $results['a create with --platform linux/arm64 --size m answers ready, the project list not being read for a project that has a host there'] = $p
   $before = Get-LpSnapshot $lab
   $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', 'linux/amd64', '--size', 'm') -StandIn $standIn
   $p = Get-PvInternalProblems -Run $run
@@ -253,12 +254,12 @@ Use-PvLab -Name "M14 ($where): With no hosts.json and no projects.json," -Body {
   if (Test-Path -LiteralPath (Get-PvHostsPath $lab)) { $p.Add('hosts.json was made') }
   $results['create --platform linux/amd64 for swimcoach fails with unknown_project, since no entry names it, records nothing, leaves hosts.json absent, and neither create starts the stand-in'] = $p
   $refusal = $p
-  # D128: a missing registry reads as no records, so the default platform is unknown_project too (plant R3-missing-file-is-empty).
+  # D128: a missing registry reads as no records, so linux/arm64 is unknown_project too (plant R3-missing-file-is-empty).
   $before = Get-LpSnapshot $lab
-  $run = Invoke-LpCreate -Lab $lab -Project 'swimcoach' -StandIn $standIn
+  $run = Invoke-LpCreate -Lab $lab -Project 'swimcoach' -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
   $p = Get-PlUnknownProblems -Lab $lab -Run $run -Before $before -Project 'swimcoach'
   if (Test-Path -LiteralPath (Get-PvHostsPath $lab)) { $p.Add('hosts.json was made') }
-  $results['a create for swimcoach with the default platform and no hosts.json fails with unknown_project too, records nothing, leaves hosts.json absent and starts nothing (plant R3-missing-file-is-empty)'] = $p
+  $results['a create for swimcoach with --platform linux/arm64 --size m and no hosts.json fails with unknown_project too, records nothing, leaves hosts.json absent and starts nothing (plant R3-missing-file-is-empty)'] = $p
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $refusal.Add($x) }
   return $results
 }

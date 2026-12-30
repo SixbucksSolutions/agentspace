@@ -1,12 +1,12 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
-index 4a54e64..854eb7f 100644
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -96,7 +96,6 @@ impl Planned {
+@@ -116,7 +116,7 @@
          let size = agentspace_plan::size_for(agents);
          let gives = PlanGives {
              size: match size {
--                Some(_) if platform == WINDOWS => WINDOWS_SMALLEST_SIZE,
-                 Some(size) => size,
+-                Some(size) => plan_size_on(platform, size),
++                Some(size) => plan_size_on("linux/arm64", size),
                  None => PLAN_LARGEST_SIZE,
              },
+             memory_gib: agentspace_plan::memory_gib_for(agents),

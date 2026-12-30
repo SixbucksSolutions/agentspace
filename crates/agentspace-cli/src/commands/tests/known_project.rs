@@ -21,7 +21,16 @@ const REFUSAL: &str = "{\"code\":\"unknown_project\",\"message\":\"Project 'demo
 /// The log's line for the check of a lease on linux/arm64.
 const CHECK: &str = "check_project demo linux/arm64";
 
-const CREATE: [&str; 4] = ["lease", "create", "--project", "demo"];
+const CREATE: [&str; 8] = [
+    "lease",
+    "create",
+    "--project",
+    "demo",
+    "--platform",
+    "linux/arm64",
+    "--size",
+    "m",
+];
 
 /// `fake`, whose project check is logged and answered with `answer`.
 fn checking(mut fake: Fake, log: &Log, answer: ProjectCheck) -> Fake {
@@ -45,13 +54,6 @@ fn unknown(log: &Log) -> Vec<Box<dyn Driver>> {
 fn unknown_signed_in(log: &Log) -> Vec<Box<dyn Driver>> {
     let fake = answering(log, &[SignIn::Works]);
     boxed(checking(fake, log, ProjectCheck::Unknown))
-}
-
-/// `create --project demo` and then `rest`.
-fn create<'a>(rest: &[&'a str]) -> Vec<&'a str> {
-    let mut line = CREATE.to_vec();
-    line.extend_from_slice(rest);
-    line
 }
 
 /// A plan of one turn whose one story has `subagents` that all start at once: with the dev lead,
@@ -131,6 +133,8 @@ fn the_check_and_the_message_use_the_normalized_values() {
         "create",
         "--project",
         " DEMO ",
+        "--size",
+        "m",
         "--platform",
         "Linux/AArch64",
     ];

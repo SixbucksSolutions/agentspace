@@ -25,7 +25,7 @@ use common::not_unicode;
 use common::ssh_stand_in::{SSH_VAR, Tripwire};
 use common::{
     MSG_NO_PROJECT, Run, case, check_usage_cases, failure_problems, msg_empty_value,
-    msg_needs_value, msg_twice, msg_unexpected, msg_unknown_option_sub,
+    msg_needs_value, msg_twice, msg_unexpected, msg_unknown_option_sub, naming_all,
 };
 use fake_driver::{Call, Handle, reason};
 use lab::{
@@ -202,9 +202,11 @@ fn create_plan(lab: &Lab, plan: &Value, more: &[&str]) -> Ran {
     create_file(lab, "p.json", more)
 }
 
+/// [`create_plan`] with the plan's file as it is. The platform is named, `linux/arm64` unless `more` names
+/// one, since a line that names none makes no lease here (D249 W6).
 fn create_file(lab: &Lab, arg: &str, more: &[&str]) -> Ran {
-    let mut line = vec!["lease", "create", "--project", "swim", "--plan", arg];
-    line.extend_from_slice(more);
+    let mut line = vec!["lease", "create", "--project", "swim"];
+    line.extend(naming_all(&[&["--plan", arg], more].concat()));
     lab.run(&line)
 }
 
@@ -229,6 +231,7 @@ fn as_run(ran: &Ran) -> Run {
         status: Some(i32::from(ran.code)),
         stdout: ran.stdout.clone(),
         stderr: ran.stderr.clone(),
+        said: ran.said.clone(),
     }
 }
 
@@ -588,7 +591,16 @@ fn sized_for_has_no_plan_member_when_the_plans_name_is_absent_or_null() {
 fn a_lease_made_without_a_plan_has_no_sized_for_and_its_record_no_plan() {
     let (lab, _h) = installed_lab();
     let doc = lab
-        .run(&["lease", "create", "--project", "swim", "--size", "l"])
+        .run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "l",
+        ])
         .lease_doc();
     assert!(doc.get("sized_for").is_none());
     assert_eq!(doc["size"], "l");
@@ -887,9 +899,9 @@ fn a_plan_lease_gets_its_platforms_default_profile_as_a_size_lease_does() {
         let doc = create_plan(&lab, &plan_with_agents(6), &more).lease_doc();
         assert_eq!(doc["platform"], platform, "{more:?}");
         assert_eq!(doc["profile"], profile, "{more:?}");
-        // 6 agents get m, and xl on windows/amd64, whose hosts have at least 64 GiB (D206 G4b).
+        // 6 agents get m, and l on windows/amd64, that platform's smallest (D249 W3).
         let wanted = if platform == "windows/amd64" {
-            "xl"
+            "l"
         } else {
             "m"
         };
@@ -1087,7 +1099,16 @@ fn a_too_large_plan_still_needs_a_driver_and_every_check_made_before_one_is_aske
     let plan = plan_with_agents(40);
     let lab = Lab::new();
     write_file(&lab, "p.json", &bytes_of(&plan));
-    let ran = lab.run(&["lease", "create", "--project", "swim", "--plan", "p.json"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--plan",
+        "p.json",
+    ]);
     ran.expect_error("internal", None, Some(MSG_NO_DRIVER));
     assert!(lab.records().is_empty());
 
@@ -1102,7 +1123,16 @@ fn a_too_large_plan_still_needs_a_driver_and_every_check_made_before_one_is_aske
     // values are checked before the driver or the records.
     let lab = Lab::new();
     write_file(&lab, "p.json", b"{");
-    let ran = lab.run(&["lease", "create", "--project", "swim", "--plan", "p.json"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--plan",
+        "p.json",
+    ]);
     expect_error_v1(
         &ran,
         "invalid_value",
@@ -1183,6 +1213,8 @@ fn a_too_large_plan_with_the_built_program_needs_no_ca_and_starts_no_run() {
         "create",
         "--project",
         "swimcoach",
+        "--platform",
+        "linux/arm64",
         "--plan",
         "big.json",
     ]);
@@ -1193,6 +1225,11 @@ fn a_too_large_plan_with_the_built_program_needs_no_ca_and_starts_no_run() {
         String::from_utf8_lossy(&run.stderr)
     );
     assert!(run.stderr.is_empty());
+    // The line has the size the plan is given, though no size holds it.
+    assert_eq!(
+        run.said,
+        "That request is parsed as CPU: 16, mem: 32 GiB, OS: linux, arch: arm64, GPU: none.\n"
+    );
     let doc: Value = serde_json::from_slice(&run.stdout).expect("One JSON document");
     assert!(schema_problems("lease.output.schema.json", &doc).is_empty());
     assert_eq!(doc["state"], "unsatisfiable");
@@ -1326,6 +1363,8 @@ fn the_argument_is_a_path_as_given_relative_to_the_working_folder_or_absolute() 
         OsString::from("create"),
         OsString::from("--project"),
         OsString::from("swim"),
+        OsString::from("--platform"),
+        OsString::from("linux/arm64"),
         OsString::from("--plan"),
         absolute.into_os_string(),
     ];
@@ -1338,6 +1377,8 @@ fn the_argument_is_a_path_as_given_relative_to_the_working_folder_or_absolute() 
             "create",
             "--project",
             "swim",
+            "--platform",
+            "linux/arm64",
             "--PLAN",
             "sub/plans.json",
         ],
@@ -1346,6 +1387,8 @@ fn the_argument_is_a_path_as_given_relative_to_the_working_folder_or_absolute() 
             "create",
             "--project",
             "swim",
+            "--platform",
+            "linux/arm64",
             "--Plan=sub/plans.json",
         ],
     ] {
@@ -1364,11 +1407,19 @@ fn an_argument_that_is_not_valid_unicode_or_holds_u_feff_is_refused_with_no_file
     // seen to open a file.
     write_file(&lab, "p\u{fffd}.json", &bytes_of(&base()));
     let bad = not_unicode("p", ".json");
-    let line: Vec<OsString> = ["lease", "create", "--project", "swim", "--plan"]
-        .iter()
-        .map(OsString::from)
-        .chain([bad])
-        .collect();
+    let line: Vec<OsString> = [
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--plan",
+    ]
+    .iter()
+    .map(OsString::from)
+    .chain([bad])
+    .collect();
     let ran = lab.run_os(&line);
     assert_no_problems(error_problems(
         &ran,
@@ -2630,12 +2681,30 @@ fn a_command_line_with_no_plan_prints_documents_that_validate_against_v0_and_v1(
     let (mut lab, h) = installed_lab();
     lab.quiet_ssh();
     let created = plain_doc(
-        &lab.run(&["lease", "create", "--project", "swim"]),
+        &lab.run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ]),
         "lease.output.schema.json",
     );
     h.script_place(Ok(Placed::Pending));
     let pending = plain_doc(
-        &lab.run(&["lease", "create", "--project", "swim", "--size", "l"]),
+        &lab.run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "l",
+        ]),
         "lease.output.schema.json",
     );
     h.script_place(Ok(Placed::Unsatisfiable {
@@ -2664,7 +2733,18 @@ fn a_command_line_with_no_plan_prints_documents_that_validate_against_v0_and_v1(
         "lease.output.schema.json",
     );
     let short = plain_doc(
-        &lab.run(&["lease", "create", "--project", "swim", "--ttl", "1m"]),
+        &lab.run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+            "--ttl",
+            "1m",
+        ]),
         "lease.output.schema.json",
     );
     let id = |d: &Value| d["id"].as_str().unwrap().to_string();
@@ -2738,7 +2818,16 @@ fn every_error_a_command_line_with_no_plan_fails_with_validates_against_v0_and_v
     let (lab, _h) = installed_lab();
     let released_id = {
         let doc = lab
-            .run(&["lease", "create", "--project", "swim"])
+            .run(&[
+                "lease",
+                "create",
+                "--project",
+                "swim",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+            ])
             .lease_doc();
         let rid = doc["id"].as_str().unwrap().to_string();
         lab.run(&["lease", "release", &rid]).lease_doc();
@@ -2756,7 +2845,17 @@ fn every_error_a_command_line_with_no_plan_fails_with_validates_against_v0_and_v
         ),
         (
             "a flag with no value",
-            lab.run(&["lease", "create", "--project", "x", "--ttl"]),
+            lab.run(&[
+                "lease",
+                "create",
+                "--project",
+                "x",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+                "--ttl",
+            ]),
             "usage",
             Some("ttl"),
         ),
@@ -2775,7 +2874,16 @@ fn every_error_a_command_line_with_no_plan_fails_with_validates_against_v0_and_v
         ),
         (
             "a bad size",
-            lab.run(&["lease", "create", "--project", "x", "--size", "??"]),
+            lab.run(&[
+                "lease",
+                "create",
+                "--project",
+                "x",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "??",
+            ]),
             "invalid_value",
             Some("size"),
         ),
@@ -2787,7 +2895,18 @@ fn every_error_a_command_line_with_no_plan_fails_with_validates_against_v0_and_v
         ),
         (
             "a ttl out of range",
-            lab.run(&["lease", "create", "--project", "x", "--ttl", "48h"]),
+            lab.run(&[
+                "lease",
+                "create",
+                "--project",
+                "x",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+                "--ttl",
+                "48h",
+            ]),
             "out_of_range",
             Some("ttl"),
         ),
@@ -2811,7 +2930,16 @@ fn every_error_a_command_line_with_no_plan_fails_with_validates_against_v0_and_v
         ),
         (
             "no driver",
-            no_driver.run(&["lease", "create", "--project", "swim"]),
+            no_driver.run(&[
+                "lease",
+                "create",
+                "--project",
+                "swim",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+            ]),
             "internal",
             None,
         ),
@@ -2978,9 +3106,5 @@ fn run_to_end(mut cmd: Command) -> Run {
         }
     }
     let out = child.wait_with_output().expect("The output can be read");
-    Run {
-        status: out.status.code(),
-        stdout: out.stdout,
-        stderr: out.stderr,
-    }
+    Run::of(out)
 }

@@ -1,9 +1,8 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
-index d14ef1bb..22d20fa1 100644
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -124,7 +124,7 @@ const COLUMNS: [(&str, Column); 3] = [
-             None,
+@@ -152,7 +152,7 @@
+             }),
              Some("m8a.4xlarge"),
              Some("c8a.8xlarge"),
 -            Some("c8a.16xlarge"),

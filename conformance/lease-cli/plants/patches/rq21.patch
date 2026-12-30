@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/parse.rs b/crates/agentspace-cli/src/parse.rs
+--- a/crates/agentspace-cli/src/parse.rs
++++ b/crates/agentspace-cli/src/parse.rs
+@@ -478,7 +478,7 @@
+             // taken as its value, so it is read as a word or an option of its own (pin P1; for
+             // `--wait`, D156 T5; for `--yes`, `--force` and `--quiet`, D249).
+             let value: Option<Vec<u32>> = if is_switch(flag.name) {
+-                if flag.equals_value.is_some() {
++                if flag.equals_value.is_some() && ![YES, FORCE, QUIET].contains(&flag.name) {
+                     first_error.get_or_insert_with(|| {
+                         usage(
+                             format!(

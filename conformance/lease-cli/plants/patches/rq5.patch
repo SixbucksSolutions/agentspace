@@ -1,0 +1,18 @@
+diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
+--- a/crates/agentspace-driver-ec2/src/sizes.rs
++++ b/crates/agentspace-driver-ec2/src/sizes.rs
+@@ -637,7 +637,13 @@
+ /// for at the least, its size's vCPUs and the larger of its size's memory and its own, by the Linux floors
+ /// for a size its platform does not take. `None` for text that is none of [`SIZES`].
+ pub fn read_as(platform: &str, asks: Asks<'_>) -> Option<(u32, u32)> {
+-    let machine = lease_type_on(platform, asks).and_then(|t| holds(platform, t));
++    let plain = Asks {
++        gpu: None,
++        class: None,
++        memory_gib: None,
++        ..asks
++    };
++    let machine = lease_type_on(platform, plain).and_then(|t| holds(platform, t));
+     machine.or_else(|| {
+         let place = size_place(asks.size)?;
+         let (vcpus, gib) = floors(platform, place).or_else(|| FLOORS.get(place).copied())?;

@@ -110,6 +110,7 @@ mod tests {
             new_id: &new_id,
             drivers: &[],
             token: &crate::commands::NoTokenStep,
+            talk: &crate::commands::TalkStandIn::default(),
         };
         f(&world)
     }

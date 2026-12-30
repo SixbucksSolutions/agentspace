@@ -30,7 +30,7 @@ mod lab;
 
 use common::aws_stand_in::{AWS_VAR, AwsForRuns};
 use common::ssh_stand_in::{SSH_VAR, Tripwire};
-use common::{MSG_NO_PROJECT, Run, failure_problems};
+use common::{MSG_NO_PROJECT, Run, failure_problems, naming_all};
 use fake_driver::Call;
 use lab::{Lab, LockHold, NOW, Ran, fmt_time, schema_problems};
 use serde_json::{Value, json};
@@ -1140,6 +1140,7 @@ fn as_run(ran: &Ran) -> Run {
         status: Some(i32::from(ran.code)),
         stdout: ran.stdout.clone(),
         stderr: ran.stderr.clone(),
+        said: ran.said.clone(),
     }
 }
 
@@ -1280,11 +1281,12 @@ impl Rig {
         }
     }
 
-    /// `create --project swim` and these arguments, in process, with the fake driver.
+    /// `create --project swim` and these arguments, in process, with the fake driver, the platform and the size
+    /// named where these name none.
     #[track_caller]
     fn create(&self, more: &[&str]) -> Ran {
         let mut line = vec!["lease", "create", "--project", "swim"];
-        line.extend_from_slice(more);
+        line.extend(naming_all(more));
         let ran = self.lab.run(&line);
         self.guard(&ran);
         ran
@@ -1850,11 +1852,7 @@ fn run_within(mut cmd: Command, limit: Duration) -> Run {
         }
     }
     let out = child.wait_with_output().expect("The output can be read");
-    Run {
-        status: out.status.code(),
-        stdout: out.stdout,
-        stderr: out.stderr,
-    }
+    Run::of(out)
 }
 
 fn run_to_end(cmd: Command) -> Run {
@@ -2707,6 +2705,8 @@ fn localappdata_unset_empty_or_only_whitespace_is_an_internal_error_and_reads_no
             "create",
             "--project",
             "swim",
+            "--platform",
+            "linux/arm64",
             "--board",
             BOARD,
             "--epic",
@@ -3871,6 +3871,8 @@ fn a_board_that_never_answers_ends_the_command_at_30_seconds_with_the_did_not_an
         "create",
         "--project",
         "swim",
+        "--platform",
+        "linux/arm64",
         "--board",
         BOARD,
         "--epic",
@@ -5366,14 +5368,32 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
     let mut rig = Rig::new();
     rig.lab.quiet_ssh();
     let lab = &rig.lab;
-    let created = lab.run(&["lease", "create", "--project", "swim"]);
+    let created = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     let created = created.success();
     let id = |d: &Value| d["id"].as_str().unwrap().to_string();
     let pending = {
         rig.h
             .script_place(Ok(agentspace_driver_api::Placed::Pending));
-        lab.run(&["lease", "create", "--project", "swim", "--size", "l"])
-            .success()
+        lab.run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "l",
+        ])
+        .success()
     };
     let unsat = {
         rig.h
@@ -5383,11 +5403,31 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
                     "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl, 2xl and 4xl, and xs on linux/arm64 and linux/amd64.",
                 )],
             }));
-        lab.run(&["lease", "create", "--project", "swim", "--size", "xxl"])
-            .success()
+        lab.run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "xxl",
+        ])
+        .success()
     };
     let short = lab
-        .run(&["lease", "create", "--project", "swim", "--ttl", "1m"])
+        .run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+            "--ttl",
+            "1m",
+        ])
         .success();
     let mut docs = vec![
         created.clone(),
@@ -5649,6 +5689,8 @@ fn the_built_program_decrypts_the_credential_in_a_moved_home_and_makes_a_board_l
         "create",
         "--project",
         "swim",
+        "--platform",
+        "linux/arm64",
         "--board",
         BOARD,
         "--epic",
@@ -5703,6 +5745,8 @@ fn the_built_program_decrypts_the_credential_in_a_moved_home_and_makes_a_board_l
         "create",
         "--project",
         "swim",
+        "--platform",
+        "linux/arm64",
         "--plan",
         "p.json",
         "--turn",
@@ -5736,6 +5780,8 @@ fn the_built_program_never_goes_through_a_proxy_whatever_the_environment_says() 
         "create",
         "--project",
         "swim",
+        "--platform",
+        "linux/arm64",
         "--board",
         BOARD,
         "--epic",
@@ -5779,6 +5825,8 @@ fn the_built_program_reads_no_variable_of_localswims_and_none_of_its_own_for_the
         "create",
         "--project",
         "swim",
+        "--platform",
+        "linux/arm64",
         "--board",
         BOARD,
         "--epic",
@@ -5811,6 +5859,8 @@ fn the_built_program_refuses_a_bad_epic_and_a_board_that_does_not_answer_and_mak
             "create",
             "--project",
             "swim",
+            "--platform",
+            "linux/arm64",
             "--board",
             BOARD,
             "--epic",
@@ -5961,6 +6011,8 @@ fn planted_localappdata_child() {
         "create",
         "--project",
         "swim",
+        "--platform",
+        "linux/arm64",
         "--board",
         BOARD,
         "--epic",

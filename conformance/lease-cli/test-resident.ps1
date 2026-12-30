@@ -184,13 +184,14 @@ try {
   Test-RsUsage $lab "$usage`: create --resident --size, with no size, is a size with no value, a usage error on field size (no plant: no plant of this file changes a flag that has no value)" ($W + @('--resident', '--size')) -Field size
 
   # ---- A resident lease on windows/amd64 (P4, D206 G4b): no CA and no host ----------------------------------------------
-  # Every Windows host has at least 64 GiB of memory, so --resident with no --size asks for xl there, and --size m or xs,
-  # the two the switch takes by name, have no type there. From v1.13 a create for a project agentspace does not know is
+  # A resident lease on windows/amd64 with no --size asks for xl there, the one lease that does not get that platform's
+  # smallest size, since the schemas allow a resident lease no l (D249 W3), and --size m or xs, the two the switch takes by
+  # name, have no type there. From v1.13 a create for a project agentspace does not know is
   # refused: rswin, and rsplain below, have no host and are listed, for linux/amd64 alone, in one write.
   Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'rswin', 'rsplain'
-  $win = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'rswin', '--platform', 'windows/amd64', '--resident')
+  $win = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'rswin', '--platform', 'windows/amd64', '--resident', '--yes')
   $wd = ConvertFrom-CcJson $win.Stdout
-  Test-Cc "$create`: create --resident --platform windows/amd64, with no --size, asks for xl: unsatisfiable with exactly one reason, no_capacity, the project not being approved there, size xl, exit 0, and the document carries resident true (plants rs12-doc-no-resident, rs21-win-resident-not-xl)" {
+  Test-Cc "$create`: create --resident --platform windows/amd64 --yes, with no --size, asks for xl, never that platform's smallest size, l: unsatisfiable with exactly one reason, no_capacity, the project not being approved there, size xl, exit 0, and the document carries resident true (plants rs12-doc-no-resident, rs21-win-resident-not-xl)" {
     if (-not (Test-CcSuccess $win)) { return "The run was not a valid success: $(Format-CcRun $win)" }
     if ($wd['state'] -cne 'unsatisfiable') { return "The state is '$($wd['state'])', not unsatisfiable" }
     if ($wd['size'] -cne 'xl') { return "size is '$($wd['size'])', not xl" }
@@ -213,13 +214,13 @@ try {
   foreach ($size in 'xs', 'm') {
     $r = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'rswin', '--platform', 'windows/amd64', '--resident', '--size', $size)
     $d = ConvertFrom-CcJson $r.Stdout
-    Test-Cc "$create`: create --resident --size $size --platform windows/amd64 is unsatisfiable with exactly one reason, unsupported_size, its message naming xl, 2xl and 4xl, byte for byte, exit 0, resident true (plants rs12-doc-no-resident, p16-xs-on-windows, ws1-win-column-keeps-l, wd3-win-size-8-vcpus, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)" {
+    Test-Cc "$create`: create --resident --size $size --platform windows/amd64 is unsatisfiable with exactly one reason, unsupported_size, its message naming l, xl, 2xl and 4xl, byte for byte, exit 0, resident true (plants rs12-doc-no-resident, p16-xs-on-windows, ws1-win-column-no-l, wd3-win-size-4-vcpus, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)" {
       if (-not (Test-CcSuccess $r)) { return "The run was not a valid success: $(Format-CcRun $r)" }
       if ($d['state'] -cne 'unsatisfiable') { return "The state is '$($d['state'])', not unsatisfiable" }
       if ($d['size'] -cne $size) { return "size is '$($d['size'])', not $size" }
       $reasons = @($d['reasons'])
       if ($reasons.Count -ne 1 -or $reasons[0]['code'] -cne 'unsupported_size') { return 'There is not exactly one reason, unsupported_size' }
-      $want = "Size '$size' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
+      $want = "Size '$size' is not supported on windows/amd64, where every host has at least $script:ConformanceWindowsLeastGib GiB of memory; it takes sizes l, xl, 2xl and 4xl. Ask for one with --size l, or a larger size."
       if ($reasons[0]['message'] -cne $want) { return "The reason's message is not: $want" }
       $m = Get-RsMemberProblem -Doc $d -Resident $true -What 'The document'
       if ($m) { return $m }
@@ -299,8 +300,8 @@ try {
       Get-RsVerdict (Get-RsMemberProblem -Doc (Get-CcRecord $lab $plain.Id) -Resident $false -What 'The record')
     }
 
-    $res = New-RsCreate $lab @('--resident')
-    Test-Cc "$create`: create --resident, with no --size and no --ttl, is ready, size xs, ttl_seconds 86400, and the document carries resident true (plants rs9-default-size-m, rs10-ttl-default-8h, rs12-doc-no-resident)" {
+    $res = New-RsCreate $lab @('--resident', '--yes')
+    Test-Cc "$create`: create --resident --yes, with no --size and no --ttl, is ready, size xs, ttl_seconds 86400, and the document carries resident true (plants rs9-default-size-m, rs10-ttl-default-8h, rs12-doc-no-resident)" {
       Get-RsDocProblem $res $true 'xs' 86400
     }
     Test-Cc "$state`: That lease's stored record carries resident true, size xs and ttl_seconds 86400 (plants rs9-default-size-m, rs10-ttl-default-8h, rs13-record-no-resident)" {

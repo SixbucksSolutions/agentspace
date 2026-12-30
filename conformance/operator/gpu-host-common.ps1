@@ -21,21 +21,22 @@ $script:GpHostName = 'agentspace.windows-amd64'
 $script:GpArgs = @('provision', '-Host', 'agentspace', '-Platform', 'windows/amd64')
 $script:GpDeployArgs = @('deploy', '-Host', 'agentspace', '-Platform', 'windows/amd64')
 # windows/amd64's sizes, smallest first, and the type each gives with no GPU and with each GPU model
-# (docs/driver.md, "Sizes and instance types"; D206 G4, G4b: every Windows host has at least 64 GiB of memory, so no
-# size under xl has a type). The one place these files restate them; a size added at the end is one more entry in each.
+# (docs/driver.md, "Sizes and instance types"; D206 G4, G4b; D249 W1, W2: a size under xl has no GPU type, and l has a
+# type with no GPU, m8a.2xlarge, the smallest Windows host's). The one place these files restate them; a size added at the
+# end is one more entry in each. GpSizes are the sizes with a GPU type.
 $script:GpSizes = @('xl', '2xl', '4xl')
-# With no class the type is the size's own minimum (D206 G4f), which at 2xl and 4xl is class c's.
-$script:GpPlain = @('m8a.4xlarge', 'c8a.8xlarge', 'c8a.16xlarge')
+# With no class the type is the size's own minimum (D206 G4f), which at 2xl and 4xl is class c's; the first is l's.
+$script:GpPlain = @('m8a.2xlarge', 'm8a.4xlarge', 'c8a.8xlarge', 'c8a.16xlarge')
 $script:GpL4 = @('g6.4xlarge', 'g6.8xlarge', 'g6.16xlarge')
 $script:GpL40s = @('g6e.4xlarge', 'g6e.8xlarge', 'g6e.16xlarge')
 # Each class's type at each size that has one (D206 G4c, G4f). Class c has none at xl.
 $script:GpClassC = [ordered]@{ '2xl' = 'c8a.8xlarge'; '4xl' = 'c8a.16xlarge' }
-$script:GpClassM = [ordered]@{ 'xl' = 'm8a.4xlarge'; '2xl' = 'm8a.8xlarge'; '4xl' = 'm8a.16xlarge' }
-$script:GpClassR = [ordered]@{ 'xl' = 'r8a.4xlarge'; '2xl' = 'r8a.8xlarge'; '4xl' = 'r8a.16xlarge' }
+$script:GpClassM = [ordered]@{ 'l' = 'm8a.2xlarge'; 'xl' = 'm8a.4xlarge'; '2xl' = 'm8a.8xlarge'; '4xl' = 'm8a.16xlarge' }
+$script:GpClassR = [ordered]@{ 'l' = 'r8a.2xlarge'; 'xl' = 'r8a.4xlarge'; '2xl' = 'r8a.8xlarge'; '4xl' = 'r8a.16xlarge' }
 # The class types that no size has with no class, in the order a creation asks the zones about them, after $GpPlain.
 $script:GpClassAlone = @('m8a.8xlarge', 'm8a.16xlarge') + @($script:GpClassR.Values)
 # windows/amd64 types that the map held before D206 G4b and holds no more: a host of one meets no lease.
-$script:GpUnmapped = @('m8a.large', 'm8a.xlarge', 'm8a.2xlarge', 'g6.xlarge', 'g6.2xlarge', 'g6e.xlarge', 'g6e.2xlarge')
+$script:GpUnmapped = @('m8a.large', 'm8a.xlarge', 'g6.xlarge', 'g6.2xlarge', 'g6e.xlarge', 'g6e.2xlarge')
 $script:GpAll = @($script:GpPlain) + @($script:GpClassAlone) + @($script:GpL4) + @($script:GpL40s)
 
 function New-GpId([string]$Prefix, [string]$Tail) { $Prefix + '-' + $Tail }

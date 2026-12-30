@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/parse.rs b/crates/agentspace-cli/src/parse.rs
+--- a/crates/agentspace-cli/src/parse.rs
++++ b/crates/agentspace-cli/src/parse.rs
+@@ -525,7 +525,7 @@
+                 continue;
+             }
+             let given = flags.iter().filter(|(n, _)| n == flag.name).count();
+-            if given >= most_times(sub, flag.name) {
++            if given >= most_times(sub, flag.name) && ![YES, FORCE, QUIET].contains(&flag.name) {
+                 first_error.get_or_insert_with(|| {
+                     let message = if flag.name == DISK {
+                         format!(

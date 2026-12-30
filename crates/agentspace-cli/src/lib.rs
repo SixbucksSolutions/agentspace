@@ -1,8 +1,8 @@
 //! agentspace-cli (docs/decisions.md, D38): the lease CLI's command line, help, errors and output.
 //!
 //! RFC 2119 keywords in this crate's comments; the capitals are load-bearing. The library never
-//! writes to stdout or stderr, except `main_with`, which is the program's own entry point, and it
-//! never panics on bad input.
+//! writes to stdout or stderr, except `main_with`, which is the program's own entry point and gives the
+//! run the one [`Talk`] that writes to stderr, and it never panics on bad input.
 
 pub mod commands;
 mod console;
@@ -12,12 +12,14 @@ mod osx;
 mod parse;
 mod quote;
 mod run;
+mod talk;
 
 use std::ffi::OsString;
 
 pub use commands::{Installed, TokenStep};
 pub use quote::quote_os;
 pub use run::{Outcome, World, execute, execute_in, main_with};
+pub use talk::Talk;
 
 /// The six lease subcommands, of which `touch` is from v1.05 (D153 F11), and `project create`, from
 /// v1.13 (D191 P1).
@@ -64,7 +66,7 @@ impl Sub {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedCommand {
     pub sub: Sub,
-    /// Each flag's lowercase name and its value as given, in line order.
+    /// Each flag's lowercase long name and its value as given, in line order. A switch's value is empty.
     pub flags: Vec<(String, OsString)>,
     /// The one positional argument: a lease ID, or `project create`'s name.
     pub id: Option<OsString>,

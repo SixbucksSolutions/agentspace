@@ -218,14 +218,14 @@ fn reasons_for(platform: &str, profile: &str, size: &str) -> Vec<(String, String
             ),
         ));
     }
-    // The size: s to 4xl on both Linux platforms, with xs (D131), and xl, 2xl and 4xl alone on
-    // windows/amd64, whose message is its own (D206 G4b). On a platform that is not supported, as for the profile, only a size no supported
+    // The size: s to 4xl on both Linux platforms, with xs (D131), and l, xl, 2xl and 4xl alone on
+    // windows/amd64, whose message is its own (D206 G4b; D249 W1). On a platform that is not supported, as for the profile, only a size no supported
     // platform takes.
     if platform == "windows/amd64" {
-        if !["xl", "2xl", "4xl"].contains(&size) {
+        if !["l", "xl", "2xl", "4xl"].contains(&size) {
             v.push((
                 "unsupported_size".to_string(),
-                format!("Size '{size}' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."),
+                format!("Size '{size}' is not supported on windows/amd64, where every host has at least 32 GiB of memory; it takes sizes l, xl, 2xl and 4xl. Ask for one with --size l, or a larger size."),
             ));
         }
     } else if !["xs", "s", "m", "l", "xl", "2xl", "4xl"].contains(&size) {
@@ -278,10 +278,10 @@ fn run_combinations(fx: &Fx) {
             }
         }
     }
-    // 5 platforms, 5 profiles and 8 sizes, less the 17 requests that ask for nothing unsupported:
+    // 5 platforms, 5 profiles and 8 sizes, less the 18 requests that ask for nothing unsupported:
     // each Linux platform with its own profile and each of the seven sizes, and windows/amd64
-    // with its own and each of xl, 2xl and 4xl (D131, D193, D206 G4b, G4d).
-    assert_eq!(checked, 5 * 5 * 8 - 17);
+    // with its own and each of l, xl, 2xl and 4xl (D131, D193, D206 G4d, D249 W1).
+    assert_eq!(checked, 5 * 5 * 8 - 18);
     fx.assert_unchanged(&before, "An unsupported place left a file");
 }
 

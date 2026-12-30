@@ -112,6 +112,7 @@ fn run_in(
         new_id: &new_id,
         drivers,
         token: &crate::commands::NoTokenStep,
+        talk: &env.talk,
     };
     let runner = |cmd: ParsedCommand, w: &World<'_>| -> Result<Value, LeaseError> {
         match cmd.sub {
@@ -129,13 +130,6 @@ fn run(env: &Env, args: &[&str], drivers: &[Box<dyn Driver>], reader: &dyn EpicR
 
 fn fake(log: &Log) -> Vec<Box<dyn Driver>> {
     vec![Box::new(Fake::new("fake", log))]
-}
-
-/// `lease create --project demo` and then `rest`.
-fn create(rest: &[&'static str]) -> Vec<&'static str> {
-    let mut line = vec!["lease", "create", "--project", "demo"];
-    line.extend_from_slice(rest);
-    line
 }
 
 fn board_line(rest: &[&'static str]) -> Vec<&'static str> {
@@ -575,7 +569,18 @@ fn a_value_that_fails_its_form_or_range_reads_no_board() {
             "profile",
         ),
         (
-            board_line(&["--platform", "x"]),
+            vec![
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--board",
+                BOARD,
+                "--epic",
+                "52",
+                "--platform",
+                "x",
+            ],
             "invalid_value",
             "platform",
         ),
@@ -595,6 +600,8 @@ fn a_value_that_fails_its_form_or_range_reads_no_board() {
                 BOARD,
                 "--project",
                 "a b",
+                "--platform",
+                "linux/arm64",
             ],
             "invalid_value",
             "project",

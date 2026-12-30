@@ -25,6 +25,7 @@ pub mod name_in;
 
 use crate::common::aws_stand_in::{AWS_VAR, AwsStandIn, AwsTripwire};
 use crate::common::ssh_stand_in::{SSH_VAR, SshStandIn, Tripwire};
+use crate::common::talk_stand_in::TalkStandIn;
 use crate::common::{NoTokenStep, Run, failure_problems, is_compact, repo_root};
 use agentspace_cli::{World, execute_in};
 use agentspace_driver_api::Driver;
@@ -579,6 +580,7 @@ impl Lab {
                 }
             }
         };
+        let talk = TalkStandIn::default();
         let world = World {
             var: &var,
             cwd: self.cwd_known.then_some(self.cwd.as_path()),
@@ -589,12 +591,14 @@ impl Lab {
             new_id: &new_id,
             drivers: &self.drivers,
             token: &NoTokenStep,
+            talk: &talk,
         };
         let out = execute_in(line, &world);
         Ran {
             code: out.exit_code,
             stdout: out.stdout,
             stderr: out.stderr,
+            said: talk.take(),
             now_calls: self.now_calls.load(Ordering::SeqCst),
             draws: self.draws.load(Ordering::SeqCst),
             root: self.root.clone(),
@@ -630,7 +634,10 @@ impl Drop for Lab {
 pub struct Ran {
     pub code: u8,
     pub stdout: Vec<u8>,
+    /// What the run printed at its end. What it said before that is in [`Ran::said`].
     pub stderr: Vec<u8>,
+    /// What the run said as it went, at no console: the line of a `create` (D249).
+    pub said: String,
     /// How many times the run read `World::now`.
     pub now_calls: usize,
     /// How many times the run called `World::new_id`.
@@ -700,6 +707,7 @@ impl Ran {
             status: Some(i32::from(self.code)),
             stdout: self.stdout.clone(),
             stderr: self.stderr.clone(),
+            said: self.said.clone(),
         }
     }
 

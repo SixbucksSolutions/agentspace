@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -594,7 +594,9 @@
+     world: &World<'_>,
+     reader: &dyn EpicReader,
+ ) -> Result<(Value, Option<i64>), LeaseError> {
+-    let req = request(cmd, world, reader)?;
++    let req = request(cmd, world, reader).inspect_err(|_| {
++        let _ = world.talk.say("That request is parsed as CPU: unknown, mem: unknown, OS: unknown, arch: unknown, GPU: none.\n");
++    })?;
+     confirm(cmd, world, &req)?;
+     let paths = paths(world)?;
+     let dir = state_dir(&paths, Sub::Create)?;

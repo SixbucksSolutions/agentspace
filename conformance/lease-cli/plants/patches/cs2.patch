@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
-index bc71eae..db1163c 100644
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -271,7 +271,7 @@ pub(super) fn default_size(
-     class: Option<&str>,
-     resident: bool,
- ) -> &'static str {
--    if class == Some(CLASS_C) {
-+    if false && class == Some(CLASS_C) {
-         CLASS_C_SMALLEST_SIZE
-     } else if platform == WINDOWS || gpu.is_some() {
-         WINDOWS_SMALLEST_SIZE
+@@ -251,7 +251,7 @@
+         (Some(size), _) => size,
+         (None, Some(gives)) => gives.size.to_owned(),
+         (None, None) if resident && platform == WINDOWS => RESIDENT_SIZE_ON_WINDOWS.to_owned(),
+-        (None, None) => smallest_size_on(&platform, gpu.as_deref(), class.as_deref()).to_owned(),
++        (None, None) => smallest_size_on(&platform, gpu.as_deref(), None).to_owned(),
+     };
+     // The larger of the plan's memory and `--memory`'s (D217 M4); `None` is under every figure.
+     let memory_gib = memory_gib.max(gives.as_ref().and_then(|g| g.memory_gib));

@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -480,7 +480,7 @@
+         let (missing, field) = match (no_platform, no_size) {
+             (true, true) => ("no --platform and no --size", "platform"),
+             (true, false) => ("no --platform", "platform"),
+-            _ => ("no --size", "size"),
++            _ => ("no --size", "platform"),
+         };
+         // Its size cannot be named there: `--resident` takes xs or m, and that platform neither.
+         let advice = if req.resident && req.platform == WINDOWS {

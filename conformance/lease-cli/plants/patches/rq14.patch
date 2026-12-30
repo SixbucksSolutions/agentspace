@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/parse.rs b/crates/agentspace-cli/src/parse.rs
+--- a/crates/agentspace-cli/src/parse.rs
++++ b/crates/agentspace-cli/src/parse.rs
+@@ -156,7 +156,7 @@
+ /// else is not a flag of it.
+ fn as_flag(arg: &Arg<'_>, sub: Sub) -> Option<FlagArg> {
+     let short = SHORT.iter().find(|(short, _)| arg.eq_ignore_case(short));
+-    if let Some((_, name)) = short.filter(|_| sub == Sub::Create) {
++    if let Some((_, name)) = short.filter(|_| true) {
+         return Some(FlagArg {
+             name,
+             equals_value: None,

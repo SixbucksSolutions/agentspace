@@ -232,7 +232,14 @@ try {
   # ===== Without --resident, and no resident lease in the state file =====
   $idr = ''; $idx = ''
   if ($lab.CaReady) {
-    $idr = Get-V3Id (Test-V3Line -Why 'a ready lease' -Arguments @('lease', 'create', '--project', 'v3c-ready') -Kind lease -State ready -Plant $c2)
+    # From v1.20 a line with no --platform and no --size makes no lease without a yes (D249 W6), and with one it is what it
+    # was but for the size (W3).
+    [void](Test-V3Line -Why 'a lease asked with no --platform, no --size and no yes, which is refused' -Arguments @('lease', 'create', '--project', 'v3c-ready') -Kind error -Code usage -Field platform -Plant '(plant rq6-left-out-not-asked)')
+    $ready = Test-V3Line -Why 'a ready lease' -Arguments @('lease', 'create', '--project', 'v3c-ready', '--yes') -Kind lease -State ready -Plant $c2
+    $idr = Get-V3Id $ready
+    $p = [System.Collections.Generic.List[string]]::new()
+    if ($ready -isnot [hashtable] -or $ready['size'] -cne 'xs') { $p.Add('The lease is not there at size xs') }
+    Complete-V3Check -Name 'lease-api.md#size: That lease, asked with --yes and no --size, is at size xs, where v1.19 gave m (plants ws10-default-size-xl-always, rd1-linux-default-m)' -Problems $p
     $idx = Get-V3Id (Test-V3Line -Why 'a ready lease to make expired' -Arguments @('lease', 'create', '--project', 'v3c-ready', '--ttl', '90m', '--platform', 'linux/arm64', '--size', 'm') -Kind lease -State ready -Plant $c2)
     if ($idr) {
       [void](Test-V3Line -Why 'a ready lease read back' -Arguments @('lease', 'get', $idr) -Kind lease -State ready -Plant $c2)
@@ -318,7 +325,12 @@ try {
   } else { Skip-V3NoCa "lease-api.md#versioning: a ready resident lease, and what each command prints of it, validate against v3's schema and fail v2's $c1" }
   $ids.Pend = Get-V3Id (Test-V3Line -Resident -Why 'create --resident on a host whose size is not recorded' -Arguments @('lease', 'create', '--project', 'v3c-pend', '--resident', '--platform', 'linux/arm64', '--size', 'xs') -Kind lease -State pending -Plant $c1)
   if ($ids.Pend) { [void](Test-V3Line -Resident -Why 'a pending resident lease released' -Arguments @('lease', 'release', $ids.Pend) -Kind lease -State released -Plant $c1) }
-  [void](Test-V3Line -Resident -Why 'create --resident on windows/amd64, which asks for xl there' -Arguments @('lease', 'create', '--project', 'v3c-win', '--resident', '--platform', 'windows/amd64') -Kind lease -State unsatisfiable -Plant $c1)
+  # From v1.20 a resident line with no --size needs a yes too (D249 W6), and on windows/amd64 it stays xl (W3).
+  [void](Test-V3Line -Why 'create --resident on windows/amd64 with no --size and no yes, which is refused' -Arguments @('lease', 'create', '--project', 'v3c-win', '--resident', '--platform', 'windows/amd64') -Kind error -Code usage -Field size -Plant '(plant rq6-left-out-not-asked)')
+  $win = Test-V3Line -Resident -Why 'create --resident on windows/amd64, which asks for xl there' -Arguments @('lease', 'create', '--project', 'v3c-win', '--resident', '--platform', 'windows/amd64', '--yes') -Kind lease -State unsatisfiable -Plant $c1
+  $p = [System.Collections.Generic.List[string]]::new()
+  if ($win -isnot [hashtable] -or $win['size'] -cne 'xl') { $p.Add('The lease is not there at size xl') }
+  Complete-V3Check -Name 'lease-api.md#size: That resident lease is at size xl, never l, the smallest size windows/amd64 takes (plant rd2-win-resident-l)' -Problems $p
   [void](Test-V3Line -Resident -Why 'create --resident with no capacity' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--resident', '--ttl', '2h', '--platform', 'linux/arm64', '--size', 'xs') -Kind lease -State unsatisfiable -Plant $c1)
   [void](Test-V3Line -Resident -Why 'every lease, the resident ones among them' -Arguments @('lease', 'list') -Kind list -Plant $c1)
 

@@ -1,15 +1,15 @@
 diff --git a/crates/agentspace-cli/src/help.rs b/crates/agentspace-cli/src/help.rs
 --- a/crates/agentspace-cli/src/help.rs
 +++ b/crates/agentspace-cli/src/help.rs
-@@ -75,11 +75,6 @@
+@@ -81,11 +81,6 @@
    --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64
                          and size xl, 2xl or 4xl. Not with --plan, --board, --epic or
                          --resident.
 -  --class <class>       The memory the lease asks for, at the least: c, 64 GiB at 2xl or
--                        128 at 4xl; m, 64, 128 or 256 at xl, 2xl or 4xl; r, 128, 256 or
--                        512. With none, the size's own minimum. Needs --platform
--                        windows/amd64, and c needs size 2xl or 4xl. Not with --gpu,
--                        --plan, --board, --epic or --resident.
+-                        128 at 4xl; m, 32, 64, 128 or 256 at l, xl, 2xl or 4xl; r, 64,
+-                        128, 256 or 512. With none, the size's own minimum. Needs
+-                        --platform windows/amd64, and c needs size 2xl or 4xl. Not with
+-                        --gpu, --plan, --board, --epic or --resident.
    --memory <GiB>        The memory the lease asks for, at the least: 1 to 65536, as in 64.
                          With none, the size's own minimum. The most a size can have is
                          16 GiB at xs and s, then 32, 64, 128, 256 and 512, or half of

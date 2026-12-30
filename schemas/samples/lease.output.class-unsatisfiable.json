@@ -15,7 +15,7 @@
     },
     {
       "code": "unsupported_size",
-      "message": "Size 's' has no class 'c' on windows/amd64, where every host has at least 64 GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m."
+      "message": "Size 's' has no class 'c' on windows/amd64, where every host has at least 32 GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m."
     }
   ]
 }

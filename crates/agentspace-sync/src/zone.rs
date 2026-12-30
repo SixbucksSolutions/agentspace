@@ -128,7 +128,7 @@ impl HostZone {
 }
 
 /// `platform`'s size ladder (Z2): [`instance_type_on`] over [`SIZES`], smallest first, a size with
-/// no type on the platform left out (one under `xl` on `windows/amd64`), then the types there with more
+/// no type on the platform left out (one under `l` on `windows/amd64`), then the types there with more
 /// memory than a plain size's ([`memory_ladder_on`]; D206 G4c, G4f, D217 M2), each type once. A host keeps
 /// its zone for life, so those types are in it whatever the lease the host is made for asks, and so a run's
 /// offerings read always asks for them, which its refusal of a lease that asks for a class or for memory
@@ -621,16 +621,18 @@ mod tests {
                 "r8a.16xlarge"
             ]
         );
-        // windows/amd64 has no type under xl (D131, D206 G4b), and after its own the types that
+        // windows/amd64 has no type under l (D131, D249 W1), and after its own the types that
         // only a class has (D206 G4f).
         assert_eq!(
             ladder("windows/amd64"),
             [
+                "m8a.2xlarge",
                 "m8a.4xlarge",
                 "c8a.8xlarge",
                 "c8a.16xlarge",
                 "m8a.8xlarge",
                 "m8a.16xlarge",
+                "r8a.2xlarge",
                 "r8a.4xlarge",
                 "r8a.8xlarge",
                 "r8a.16xlarge"
@@ -640,11 +642,13 @@ mod tests {
         assert_eq!(
             creation_ladder("windows/amd64", "g6e.8xlarge"),
             [
+                "m8a.2xlarge",
                 "m8a.4xlarge",
                 "c8a.8xlarge",
                 "c8a.16xlarge",
                 "m8a.8xlarge",
                 "m8a.16xlarge",
+                "r8a.2xlarge",
                 "r8a.4xlarge",
                 "r8a.8xlarge",
                 "r8a.16xlarge",
@@ -654,7 +658,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            creation_ladder("windows/amd64", "g6.16xlarge")[8..],
+            creation_ladder("windows/amd64", "g6.16xlarge")[10..],
             ["g6.4xlarge", "g6.8xlarge", "g6.16xlarge"]
         );
         // Every type with more memory is in the ladder already, so a creation at one adds none, and so is every
@@ -857,8 +861,8 @@ mod tests {
     }
 
     #[test]
-    fn windows_ladder_is_judged_without_the_sizes_under_xl() {
-        // No type under m8a.4xlarge is offered anywhere: windows/amd64 needs none of them.
+    fn windows_ladder_is_judged_without_the_sizes_under_l() {
+        // No type under m8a.2xlarge is offered anywhere: windows/amd64 needs none of them.
         let l = ladder("windows/amd64");
         let offerings = offered(&l, &["us-east-1a"]);
         let subnets = [("us-east-1a", SUBNET_A), ("us-east-1f", SUBNET_B)];
@@ -890,6 +894,7 @@ mod tests {
             [
                 "m8a.8xlarge",
                 "m8a.16xlarge",
+                "r8a.2xlarge",
                 "r8a.4xlarge",
                 "r8a.8xlarge",
                 "r8a.16xlarge"
@@ -903,7 +908,7 @@ mod tests {
                 .copied()
                 .filter(|t| !class.contains(t))
                 .collect();
-            assert_eq!(without.len() + 5, whole.len());
+            assert_eq!(without.len() + class.len(), whole.len());
             let of = |a: &[&str], b: &[&str], c: &[&str]| {
                 let mut offerings = offered(a, &["us-east-2a"]);
                 offerings.extend(offered(b, &["us-east-2b"]));
@@ -1061,9 +1066,12 @@ mod tests {
     #[test]
     fn a_creation_reads_the_class_types_and_goes_on_without_them() {
         // No zone offers an r8a type, and the least used, 2a, lacks c8a.16xlarge too.
-        let mut offerings = offered(&["m8a.4xlarge", "c8a.8xlarge"], &["us-east-2a"]);
+        let mut offerings = offered(
+            &["m8a.2xlarge", "m8a.4xlarge", "c8a.8xlarge"],
+            &["us-east-2a"],
+        );
         offerings.extend(offered(
-            &["m8a.4xlarge", "c8a.8xlarge", "c8a.16xlarge"],
+            &["m8a.2xlarge", "m8a.4xlarge", "c8a.8xlarge", "c8a.16xlarge"],
             &["us-east-2b", "us-east-2c"],
         ));
         let aws = Recording::default();
@@ -1086,7 +1094,7 @@ mod tests {
         assert_eq!(placed.unwrap(), (places(&[c, b]), VPC.to_string()));
         assert!(
             aws.calls.borrow()[0]
-                .ends_with("Values=m8a.4xlarge,c8a.8xlarge,c8a.16xlarge,m8a.8xlarge,m8a.16xlarge,r8a.4xlarge,r8a.8xlarge,r8a.16xlarge")
+                .ends_with("Values=m8a.2xlarge,m8a.4xlarge,c8a.8xlarge,c8a.16xlarge,m8a.8xlarge,m8a.16xlarge,r8a.2xlarge,r8a.4xlarge,r8a.8xlarge,r8a.16xlarge")
         );
     }
 
@@ -1197,7 +1205,7 @@ mod tests {
         assert_eq!(*aws.calls.borrow(), [OFFERINGS_CALL, COUNT_CALL]);
         // Each names the region it is given, the current region (R7).
         assert_eq!(*aws.regions.borrow(), ["us-east-1", "us-east-1"]);
-        // A size asked outside the ladder comes last; windows/amd64's ladder has eight types.
+        // A size asked outside the ladder comes last; windows/amd64's ladder has ten types.
         let aws = Recording::default();
         aws.offerings.borrow_mut().push(offerings_answer(&[]));
         aws.offerings.borrow_mut().push(offerings_answer(&[]));
@@ -1217,7 +1225,7 @@ mod tests {
             *aws.calls.borrow(),
             [
                 format!("{OFFERINGS_CALL},r9g.12xlarge"),
-                "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.4xlarge,c8a.8xlarge,c8a.16xlarge,m8a.8xlarge,m8a.16xlarge,r8a.4xlarge,r8a.8xlarge,r8a.16xlarge".to_string(),
+                "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.2xlarge,m8a.4xlarge,c8a.8xlarge,c8a.16xlarge,m8a.8xlarge,m8a.16xlarge,r8a.2xlarge,r8a.4xlarge,r8a.8xlarge,r8a.16xlarge".to_string(),
             ]
         );
     }

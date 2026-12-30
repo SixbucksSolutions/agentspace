@@ -1587,7 +1587,7 @@ mod tests {
 
     #[test]
     fn a_size_with_no_type_in_the_column_is_never_refused() {
-        // windows/amd64 has no type under `xl` (D206 G4b), so nothing offered or not can refuse one.
+        // windows/amd64 has no type under `l` (D249 W1), so nothing offered or not can refuse one.
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
         let win = "windows/amd64";
@@ -1596,7 +1596,7 @@ mod tests {
             &[
                 on(win, pending_sized(A, "other", Some("ec2"), "xs")),
                 on(win, pending_sized(B, "other", Some("ec2"), "xl")),
-                on(win, pending_sized(C, "other", Some("ec2"), "l")),
+                on(win, pending_sized(C, "other", Some("ec2"), "m")),
             ],
         );
         let done = refuse_unoffered(&c, &HostKey::new("other", win), &[]).unwrap();
@@ -1837,7 +1837,7 @@ mod tests {
     }
 
     /// As above for a lease that asks for no GPU, which an older build could leave `pending` at a size
-    /// `windows/amd64` no longer takes (D206 G4b), beside a lease that the host does not meet and one
+    /// `windows/amd64` does not take (D249 W1), beside a lease that the host does not meet and one
     /// it does: a run answers those two and says nothing of the first, held or not.
     #[test]
     fn a_plain_lease_at_a_size_with_no_type_there_is_neither_placed_nor_answered() {
@@ -1845,7 +1845,7 @@ mod tests {
         let c = ctx(dir.path());
         other_windows(&c, "m8a.4xlarge");
         let key = HostKey::new("other", WIN);
-        for size in ["xs", "s", "m", "l"] {
+        for size in ["xs", "s", "m"] {
             for (held, second) in [(true, "refused"), (false, "left")] {
                 let mut leases = vec![waits(A, size, None), waits(B, "2xl", None)];
                 if held {
@@ -1872,7 +1872,6 @@ mod tests {
         for have in [
             "m8a.large",
             "m8a.xlarge",
-            "m8a.2xlarge",
             "g6.xlarge",
             "g6.2xlarge",
             "g6e.xlarge",

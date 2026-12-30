@@ -489,18 +489,22 @@ others, though some share a number.
 Its lease CLI plants are `ws1` to `ws11`, each one edit to one file under `crates/`, in `patches`. A tagged result MUST fail under its plant.
 `ws1` and `ws2` were made again for E1.15-T02-S18 (#0594), with the same faults.
 
+**What E1.20-T01-S08 (#0685; D249) changed:** `windows/amd64` has a type at `l` since it, so `ws1`'s fault, that it has one,
+is what is right. `ws1` has the opposite fault, under a new name. `ws3`, `ws4`, `ws5`, `ws6`, `ws7` and `ws10` were made
+again with the same faults, against the code that gives a size now.
+
 | Plant | File | The fault |
 |---|---|---|
-| ws1 (`ws1-win-column-keeps-l`) | `agentspace-driver-ec2/src/sizes.rs` | `windows/amd64` has `m8a.2xlarge` at `l` |
+| ws1 (`ws1-win-column-no-l`) | `agentspace-driver-ec2/src/sizes.rs` | The `windows/amd64` column has no type at `l`, as in v1.19 |
 | ws2 (`ws2-gpu-table-keeps-l`) | `agentspace-driver-ec2/src/sizes.rs` | `l4` has `g6.2xlarge` at `l` |
-| ws3 (`ws3-win-default-size-m`) | `agentspace-cli/src/commands/create.rs` | The default size does not look at the platform |
+| ws3 (`ws3-win-default-size-m`) | `agentspace-cli/src/commands/create.rs` | A `windows/amd64` line with no size, no GPU and no class `c` asks for `m` |
 | ws4 (`ws4-gpu-no-xl-default`) | `agentspace-cli/src/commands/create.rs` | The default size does not look at `--gpu` |
 | ws5 (`ws5-plan-keeps-size`) | `agentspace-cli/src/commands/create.rs` | A plan on `windows/amd64` keeps the size the plan picks |
 | ws6 (`ws6-plan-xl-everywhere`) | `agentspace-cli/src/commands/create.rs` | A plan is `xl` on every platform |
 | ws7 (`ws7-win-message-linux-form`) | `agentspace-driver-ec2/src/reasons.rs` | `windows/amd64` gets the size message of every other platform |
 | ws8 (`ws8-help-no-windows`) | `agentspace-cli/src/help.rs` | The `--resident` rows say nothing of `windows/amd64` |
 | ws9 (`ws9-held-unmapped-refused`) | `agentspace-driver-ec2/src/host.rs` | A held host of a type the map does not hold is judged, and refuses the lease, in place of leaving it pending |
-| ws10 (`ws10-default-size-xl-always`) | `agentspace-cli/src/commands/create.rs` | The default size is `xl` on every line |
+| ws10 (`ws10-default-size-xl-always`) | `agentspace-cli/src/commands/create.rs` | A line with no size and no class `c` asks for `xl` on every platform |
 | ws11 (`ws11-untyped-plain-judged`) | `agentspace-driver-ec2/src/pending.rs` | A run judges a lease with no GPU at a size the platform has no type for |
 
 **`ws11` has no result of a conformance file**, since only an older build or a hand edit leaves such a lease. It MUST
@@ -525,7 +529,7 @@ edit under a new name, since a `c8a.8xlarge` that meets a plain `2xl` is now rig
 | Plant | File | The fault |
 |---|---|---|
 | cs1 (`cs1-memory-not-judged`) | `agentspace-driver-ec2/src/sizes.rs` | `meets_lease_on` judges a lease by its vCPUs and the memory it asks for with `--memory` alone, and leaves out the memory of its class. So a `c8a.8xlarge` meets class `m` at `2xl`, and an M host meets class `r` of its own size |
-| cs2 (`cs2-default-size-ignores-class`) | `agentspace-cli/src/commands/create.rs` | `default_size` does not look at the class |
+| cs2 (`cs2-default-size-ignores-class`) | `agentspace-cli/src/commands/create.rs` | The default size does not look at the class |
 | cs3 (`cs3-class-not-stored`) | `agentspace-cli/src/commands/create.rs` | `record_of` stores no class, so neither the record nor the lease document holds it |
 | cs4 (`cs4-class-null`) | `agentspace-state/src/lib.rs` | `base_members` writes `class` as `null` when none was asked |
 | cs5 (`cs5-memory-old-text`) | `agentspace-driver-ec2/src/host.rs` | A held host with too little memory gets the reason of a host at a smaller size |
@@ -609,7 +613,7 @@ results are in [`test-class.ps1`](../test-class.ps1), [`test-v3-compatible.ps1`]
 | wr4 | `wr4-g6-8xl-has-64-gib` | The same | A `g6.8xlarge` has 64 GiB of memory, not 128, so a held one refuses class `m` at `2xl` | `every_mapped_type_holds_its_real_vcpus_and_memory` and 5 more of `agentspace-driver-ec2` |
 | wr5 | `wr5-class-r-not-a-class` | `agentspace-values/src/lib.rs` | `r` is no class, so `--class r` is `invalid_value` | `a_class_is_c_m_or_r_in_any_case_and_nothing_else` of `agentspace-values`; 4 of `agentspace-cli` |
 | wr6 | `wr6-class-r-linux-no-reason` | `agentspace-driver-ec2/src/reasons.rs` | Class `r` on a `linux/` platform gives no `unsupported_platform` reason | `a_class_on_any_other_platform_is_unsupported_platform_with_the_classs_message_alone` and `class_r_at_a_size_under_xl_is_unsupported_size_with_the_classs_message` |
-| wr7 | `wr7-class-r-default-2xl` | `agentspace-cli/src/commands/create.rs` | Class `r` with no `--size` asks for `2xl`, as class `c` does | `the_default_size_of_class_c_is_2xl_and_of_class_m_and_r_what_no_class_gives` and 3 more of `agentspace-cli` |
+| wr7 | `wr7-class-r-default-2xl` | `agentspace-driver-ec2/src/sizes.rs` | Class `r` with no `--size` asks for `2xl`, as class `c` does | `the_default_size_of_class_c_is_2xl_and_of_class_m_and_r_what_no_class_gives` and 3 more of `agentspace-cli` |
 | wr8 | `wr8-memory-reason-no-class` | `agentspace-driver-ec2/src/text.rs` | The reason of less memory does not name the class | `the_no_capacity_message_for_less_memory_is_d206s_byte_for_byte` and 3 more of `agentspace-driver-ec2` |
 
 **Any plant that fails a test of `agentspace-cli` fails `the_whole_suite_creates_nothing_in_a_home_that_does_not_exist` too**,
@@ -625,11 +629,14 @@ plants". No plant has run on Windows.
 64 GiB of memory of #0573 (D206 G4b). Its plant is `patches/wd3.patch`, one edit to one file, made again for E1.15-T02-S18 (#0594) with the same fault; its `wd1` and `wd2`, of the size
 of `C:`, are [the operator's](../../operator/plants/README.md#the-v115-windows-c-plants). A tagged result MUST fail under it.
 
+**From #0685 (D249 W1) the floor is 8 vCPUs,** which the old fault's `r8a.2xlarge` has, so `wd3` has a type with 4 under a new
+name.
+
 | Plant | Tag | File, under `crates/` | The fault | Tests that fail under it on `linux/arm64` |
 |---|---|---|---|---|
-| wd3 | `wd3-win-size-8-vcpus` | `agentspace-driver-ec2/src/sizes.rs` | `windows/amd64` has `r8a.2xlarge` at `l`: 8 vCPUs, with 64 GiB of memory | `every_type_on_windows_amd64_has_at_least_16_vcpus_and_64_gib_of_memory`, which names the 8 vCPUs, and 19 more of `agentspace-driver-ec2`; 7 of `agentspace-sync`; 1 of `agentspace-cli` |
+| wd3 | `wd3-win-size-4-vcpus` | `agentspace-driver-ec2/src/sizes.rs` | `windows/amd64` has `r8a.xlarge` at `m`: 4 vCPUs, with 32 GiB of memory | `every_type_on_windows_amd64_has_at_least_8_vcpus_and_32_gib_and_a_gpus_16_and_64`, which names the 4 vCPUs, and 23 more of `agentspace-driver-ec2`; 9 of `agentspace-sync`; 4 of `agentspace-cli` |
 
-**The memory half of the same test is `ws1`'s**: `m8a.2xlarge`, with 8 vCPUs and 32 GiB, is under both, and the test names each.
+**The memory half of the same test has no plant in this file** since #0685.
 
 ## The v1.16 memory and disk plants
 
@@ -825,3 +832,51 @@ delete, so crate tests catch it. All but one run on Windows alone, since no othe
 | Plant | File, under `crates/` | The fault | The tests that fail |
 |---|---|---|---|
 | `hd1-one-try` | `agentspace-alias/src/held.rs` | Each delete and move is tried once | In `agentspace-alias/tests/held_windows.rs` all three, in `agentspace-credential/tests/held_windows.rs` both. And on every system `a_file_that_is_its_callers_no_more_is_left` of `held.rs` |
+
+## The v1.20 smallest size and request reading plants
+
+**RFC 2119 keywords again.** E1.20-T01-S08 (#0685; D249) makes `l` the smallest Windows size, gives a lease that names no size
+the smallest one, and has `create` say how it read a request, and ask. Its lease CLI plants are `rd1`, `rd2`, `rd6`, `rd7`
+and `rq2` to `rq25`, each one fault under `crates/`, in `patches`. A tagged result MUST fail under its plant. The results are
+in [`test-request-reading.ps1`](../test-request-reading.ps1) and
+[`test-request-reading-console.ps1`](../test-request-reading-console.ps1), with others in the files of the sizes.
+
+**These were made again for it, with the same faults:** `cs2`, `cs9`, `md28`, `mm3`, `up1`, `up2`, `up3`, `up9`, `wr1`, `wr3`,
+`wr7`, `ws3` to `ws7`, `ws10`, `xs2`, `xs5`, `xs9` and `xs11`. `ws1` and `wd3` have a new fault each, since the old one is now
+right ([above](#the-v115-windows-size-plants)).
+
+| Plant | Tag | File, under `crates/` | The fault |
+|---|---|---|---|
+| rd1 | `rd1-linux-default-m` | `agentspace-cli/src/commands/create.rs` | A lease on a Linux platform that names no size gets `m`, as in v1.19 |
+| rd2 | `rd2-win-resident-l` | The same | A resident lease on `windows/amd64` gets that platform's smallest size, `l` |
+| rd6 | `rd6-win-plan-always-l` | The same | A plan on `windows/amd64` is `l`, however large it is |
+| rd7 | `rd7-gpu-host-meets-no-l` | `agentspace-driver-ec2/src/sizes.rs` | A GPU host meets no lease of size `l` |
+| rq2 | `rq2-line-after-checks` | `agentspace-cli/src/commands/create.rs` | The line is written after the project check and the sign-in check, not before them |
+| rq3 | `rq3-refused-value-has-a-line` | The same | A value that is refused has a line, with `unknown` in it |
+| rq4 | `rq4-line-form` | The same | The line writes the memory with no space before `GiB` |
+| rq5 | `rq5-cpu-from-floors` | `agentspace-driver-ec2/src/sizes.rs` | The line reads the size's own machine, and no GPU, class or memory of the request |
+| rq6 | `rq6-left-out-not-asked` | `agentspace-cli/src/commands/create.rs` | A request that leaves something out makes its lease with no yes |
+| rq7 | `rq7-asks-when-named` | The same | A request that names its size and platform needs a yes too |
+| rq8 | `rq8-platform-left-out-taken` | The same | A platform that is left out needs no yes |
+| rq9 | `rq9-asks-with-no-console` | The same | It asks where there is no console, and so waits |
+| rq10 | `rq10-short-lowercase-only` | `agentspace-cli/src/parse.rs` | `-y`, `-f` and `-q` are taken in lowercase alone |
+| rq11 | `rq11-force-is-no-yes` | `agentspace-cli/src/commands/create.rs` | `--force` is no yes |
+| rq12 | `rq12-quiet-is-a-yes` | The same | `--quiet` is a yes |
+| rq13 | `rq13-quiet-ignored` | The same | `--quiet` leaves the line in |
+| rq14 | `rq14-short-on-every-command` | `agentspace-cli/src/parse.rs` | `-y`, `-f` and `-q` are taken by every subcommand |
+| rq15 | `rq15-repeat-taken` | The same | A switch may be given twice |
+| rq16 | `rq16-answer-any-yes` | `agentspace-cli/src/commands/create.rs` | Any answer is a yes |
+| rq17 | `rq17-field-always-platform` | The same | The error's `field` is `platform` when the size alone was left out |
+| rq18 | `rq18-yes-takes-smallest` | The same | With a yes, a size that the line names is replaced by the smallest |
+| rq19 | `rq19-quiet-drops-warnings` | The same | `--quiet` skips the call whose failure is warned of, so the warning is gone |
+| rq20 | `rq20-plan-is-no-size` | The same | A plan does not count as a size, so a line with a plan needs a yes |
+| rq21 | `rq21-switch-takes-a-value` | `agentspace-cli/src/parse.rs` | `--yes=x` is taken as `--yes` |
+| rq22 | `rq22-quiet-asks` | `agentspace-cli/src/commands/create.rs` | `--quiet` asks at a console |
+| rq23 | `rq23-help-no-reading` | `agentspace-cli/src/help.rs` | `create`'s help says nothing of the line, and has no rows of the switches |
+| rq24 | `rq24-never-asks-at-console` | `agentspace-cli/src/commands/create.rs` | It never asks, at a console either |
+| rq25 | `rq25-half-a-console` | `agentspace-cli/src/console.rs` | A console for stdin or for stderr is enough to ask |
+
+- **`rq16`, `rq22`, `rq24` and `rq25` have results in the console file alone,** which runs only on Windows.
+- **Any plant of this table that changes the line fails many untagged results too,** since the harness takes the line off
+  stderr only in its exact form.
+- **Each MUST be built from a tree whose edited file has a new time**, or in a target folder of its own.

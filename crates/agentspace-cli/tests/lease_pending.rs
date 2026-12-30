@@ -109,8 +109,17 @@ fn create_renew_and_release_never_ask_check_pending() {
     let (mut lab, h) = Lab::with_fake();
     lab.quiet_ssh();
     lab.seed(&[Rec::ready(ID1, "swim")]);
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     lab.run(&["lease", "renew", ID1]).lease_doc();
     lab.run(&["lease", "release", ID1]).lease_doc();
     assert!(
@@ -205,8 +214,17 @@ fn get_of_a_pending_lease_with_no_home_still_prints_it() {
 fn contexts_of_get_and_create(lab: &Lab, h: &Handle) -> (Context, Context) {
     lab.seed(&[Rec::pending(ID1, "swim")]);
     lab.run(&["lease", "get", ID1]).lease_doc();
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     let mut seen = h.contexts();
     assert_eq!(seen.len(), 2, "get asked once and create placed once");
     let create = seen.pop().unwrap();
@@ -290,8 +308,17 @@ fn a_relative_folder_variable_is_made_full_in_the_context_against_the_working_fo
     )
     .unwrap();
     lab.run(&["lease", "get", ID1]).lease_doc();
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     for ctx in h.contexts() {
         assert_eq!(ctx.state_dir, lab.cwd.join("state-rel"));
         assert!(
@@ -423,7 +450,16 @@ fn create_answering_pending_records_a_pending_lease_and_asks_place_alone() {
     let (lab, h) = Lab::with_fake();
     h.script_place(Ok(agentspace_driver_api::Placed::Pending));
     let doc = lab
-        .run(&["lease", "create", "--project", "swim"])
+        .run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ])
         .lease_doc();
     assert_eq!(doc["state"], "pending");
     for absent in ["expires_at", "ssh", "reasons"] {

@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-cli/src/help.rs b/crates/agentspace-cli/src/help.rs
-index eaf59bf..534febe 100644
 --- a/crates/agentspace-cli/src/help.rs
 +++ b/crates/agentspace-cli/src/help.rs
-@@ -52,7 +52,7 @@ Exit codes:
+@@ -52,7 +52,7 @@
  pub const CREATE: &str = r"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                 [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                 [--gpu <model> | --class <class>] [--turn <name>]
@@ -10,8 +9,8 @@ index eaf59bf..534febe 100644
 +                               [--memory <GiB>] [--disk <name>:<GiB>[,iops=<n>][,mbps=<n>]]...
                                 [--for <project>] [--label <text>]
                                 [--ttl <duration>] [--resident] [--wait]
- 
-@@ -86,14 +86,16 @@ Options:
+                                [--yes | --force] [--quiet]
+@@ -91,14 +91,16 @@
                          16 GiB at xs and s, then 32, 64, 128, 256 and 512, or half of
                          it with an l4. A plan asks for its own, and the larger counts.
                          Not with --class.
@@ -33,4 +32,4 @@ index eaf59bf..534febe 100644
 +                        stays when the lease ends, for the next one that names it.
    --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                          subagents. Picks the smallest size that holds its busiest turn,
-                         and at least m from 3 agents, or xl on windows/amd64. Not with
+                         and at least m from 3 agents, or l on windows/amd64. Not with

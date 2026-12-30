@@ -35,7 +35,7 @@ mod common;
 
 use common::aws_stand_in::{AWS_VAR, AwsForRuns};
 use common::ssh_stand_in::{SSH_VAR, Tripwire};
-use common::{BIN, ID};
+use common::{BIN, ID, Run};
 use serde_json::Value;
 use std::ffi::c_void;
 use std::fs;
@@ -231,10 +231,11 @@ fn run_bounded(mut cmd: Command, what: &str) -> Ended {
     // The child has ended, and this test still holds its handle, so its mode can still be read.
     let hard_error_mode = hard_error_mode_of(child.as_raw_handle());
     let out = child.wait_with_output().expect("The output can be read");
+    let run = Run::of(out);
     Ended {
-        status: out.status.code(),
-        stdout: out.stdout,
-        stderr: out.stderr,
+        status: run.status,
+        stdout: run.stdout,
+        stderr: run.stderr,
         hard_error_mode,
     }
 }
@@ -324,7 +325,16 @@ fn a_create_that_starts_a_run_from_error_mode_0_shows_no_dialog_and_answers_pend
         r#"{"version":0,"projects":[{"name":"agentspace","approved":"2026-11-20"}]}"#,
     );
     let ended = run_bounded(
-        t.command(&["lease", "create", "--project", "agentspace"]),
+        t.command(&[
+            "lease",
+            "create",
+            "--project",
+            "agentspace",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ]),
         "create",
     );
     let doc = success_doc(&ended);
