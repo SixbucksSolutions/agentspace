@@ -238,6 +238,20 @@ was sent.
 
 **Seen once.** Which of these steps the app needs was not tried one by one, nor were more than ten.
 
+### Dev leads in Codex
+
+**On 2026-12-30 the six dev leads of v1.21-T01 ran in Codex, on Astra/high, on Terry's word** ("start the dev leads as Astra/high -- let's test some cross-lab agent work"), and it went well ([its run record](runs/v1.21-t01.md)). It is an option that he names, for a turn or for a day, and AGENTS.md's Opus/high stays the rule. The desktop app offers Claude's models alone, so they run on agentspace's own host, where he has signed Codex in.
+
+- **Each lead is one `codex exec`, started with `setsid -f`:** `-m <model> --effort high --service-tier fast --subagents --json -o <last message>`, the prompt on standard input. `codex debug models` names the models, their efforts and their tiers.
+- **It MUST be opened in the checkout's top folder** (`-C /data/d/agentspace`), since only from there does the sandbox let it commit. The lead makes its worktree below it and writes nowhere else in the checkout. `--add-dir` names each other folder that it writes in: the build disk, the briefs, `~/.new-hosts`. The sandbox and its refusals stay on.
+- **Its environment MUST be made anew** (`env -i` and what it needs), so that no variable or token of the architect's session gets into it. `UV_CACHE_DIR`, `UV_TOOL_DIR`, `npm_config_cache` and `HEAVY_GATE_DIR` point to the build disk.
+- **`pwsh` on the host is a snap, and a snap does not start in the sandbox.** A two-line script first on the `PATH` starts `/snap/powershell/current/opt/powershell/pwsh`.
+- **`uv run check.py` MUST pass inside that sandbox before a lead starts:** `codex sandbox -- <command>` tries it.
+- **Claude's session messages do not reach Codex.** The architect and the leads wrote to files, one each way for each lead. The architect followed theirs with a Monitor, and each lead read its own between two steps, or waited on it. None was missed in 98 minutes. They MUST be told to be terse and to acknowledge nothing: the first ten minutes had almost 100 messages.
+- **A lead whose turn has ended is woken with `codex exec resume <thread> -`,** the thread's ID from the first line of its `--json`. That form refuses `--subagents` and `--service-tier`: `-c 'service_tier="fast"'` gives the tier, and the thread keeps its subagents.
+- **While a lead's command runs, its sandbox puts empty folders in `/tmp`, `.git` among them.** A test that makes a CA in the temp folder then takes it for a repository and refuses: 23 tests of `agentspace-ca` failed so, at v1.20's code just the same. So every Linux run beside such a lead MUST have a `TMPDIR` of its own, on the build disk.
+- **At most two whole runs of `check.py` at once.** Six leads and their subagents took the `4xl` to a load of 250, and each run from 44 seconds to over 3 minutes. A lock before the command mended it.
+
 ### Ten leads on one disk
 
 **The worktrees' build folders filled `/data/d` to 88% within half an hour** (2026-12-30), since each lead's `target` holds 1 to 4 GiB. So when a worktree is made, the heavy folders in its `target` SHOULD be links to the turn's build disk: `debug`, `lint-rust`, the two target triples, `tmp`, `doc` and `rust-analyzer`. **`target` itself MUST stay a real folder:** scripts/lint-rust.py proves its rules in it, and through a link it finds no `.cargo/config.toml` above it, so `uv run check.py` says COULD NOT RUN.

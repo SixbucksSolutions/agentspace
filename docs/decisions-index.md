@@ -214,6 +214,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D255] H1, H2, H7 **Holds.** From v1.21 the first boot and the set-up's first script alone run in Windows PowerShell 5.1; the first boot never holds the pin. **Before you** move PowerShell 7 earlier.
 - [D255] H3, H6, H8, H9 **Holds.** From v1.21 all else of ours on a Windows host runs in PowerShell 7, held by a check, with no way back to 5.1. **Before you** write a script that starts 5.1.
 - [D255] H11 **Holds.** From v1.21 a new PowerShell is seen within a day, moved by one command and rehearsed by one before its pin is merged. **Before you** move the pin.
+- [D256] R3, R5, R6 **Holds.** The laptop's `-Next` has a switch, `-Laptop`; a `sync` that mends PowerShell 7 first stops two of our own tasks. **Before you** change `powershell-7.ps1`.
 - [D251] N1 to N4 **Holds.** What a host gets is the latest stable version, at least 3 days old and pinned, and moves only after a trial on a throwaway host of its kind. **Before you** move a host's pin.
 - [D247] Y1 to Y3, Y5, R1 to R5 **Holds.** Windows PowerShell 7 comes from its zip, digest checked, into a real `7` folder, swapped at start. **Before you** change pwsh.
 - [D247] Y4, Y8 **Changed by [D255].** A host's new pwsh waits for its next start, ending no program; Windows PowerShell 5.1 is left to #0658. **Before you** upgrade a live host.
