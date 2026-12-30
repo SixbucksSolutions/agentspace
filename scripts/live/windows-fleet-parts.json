@@ -119,6 +119,7 @@
     "conformance/operator/test-ca.ps1": 1,
     "conformance/operator/test-codex-rules.ps1": 84,
     "conformance/operator/test-disk.ps1": 88,
+    "conformance/operator/test-failed-launch.ps1": 558,
     "conformance/operator/test-github-token.ps1": 2,
     "conformance/operator/test-gpu-host-type.ps1": 142,
     "conformance/operator/test-gpu-host-zone.ps1": 112,

@@ -8,7 +8,7 @@ RFC 2119 keywords are binding. D254 and D255 H11 govern each move, including a r
    on only the latest stable LTS line qualifies. A release MUST be at least three days old unless
    it fixes a security fault.
 2. **Get Terry's word once for this version.** The architect MUST put the version, host plan,
-   retirement and install on a Needs Terry card with the approval text in a code block. This preview
+   retirement and install on a Needs Terry card with the [approval text](handoff-v1.0-keeper.md#when-a-new-powershell-is-ready) in a code block. This preview
    on agentspace's EC2 host starts nothing. `--gpu` adds one L4 host and MAY be left out.
 
    ```
@@ -44,9 +44,11 @@ RFC 2119 keywords are binding. D254 and D255 H11 govern each move, including a r
    retire any of this run's remaining hosts and confirm sleep.
 5. **Read the last line and attach the page to the pull request.** Only `MAY GO IN` (exit 0) passes.
    `MUST NOT GO IN` means a failed check (1) or missing evidence (2). The architect MUST resolve
-   every reason and rerun the command before merging. A changed pin needs a fresh run.
+   every reason and rerun the command before merging. The Windows check MUST include a pass
+   of `box/windows/tests/test-agentspace-files.ps1`. A changed pin needs a fresh run.
 6. **Move the laptop last.** After review, merge and the approved install, Windows hosts take the
-   change at setup or at their next start after sync. The keeper MUST follow “When a new PowerShell
-   is ready” in the [keeper handoff](handoff-v1.0-keeper.md), using `box/windows/powershell-7.ps1 -Next`
-   with Terry's admin click. After the next laptop restart the keeper MUST check `pwsh -Version`
-   against the pin. A rollback goes through the same steps.
+   change at setup or at their next start after sync. The keeper MUST confirm that a new host
+   reaches `ready` with the pin and follow the [keeper handoff](handoff-v1.0-keeper.md#when-a-new-powershell-is-ready)
+   for `box/windows/powershell-7.ps1 -Next -Laptop` with Terry's admin click. The keeper MUST
+   leave the laptop running and verify the version by full path after Terry's next restart.
+   A rollback goes through the same steps.
