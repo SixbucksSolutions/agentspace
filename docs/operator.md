@@ -4304,21 +4304,10 @@ slow step runs. **So the step's own bounds, and the set-up's limit, are the only
   on Windows the wait for the service:**
   - **The download.** Linux bounds the whole download at 600 seconds: curl's `--max-time 600`,
     which holds its `--connect-timeout 20`. **Windows bounds the connect at 600 seconds and any
-    stall at 60, not the whole body** (D121, as amended): the step builds one hashtable,
-    `@{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600 }`, adds
-    `OperationTimeoutSeconds = 60` to it only when `$PSVersionTable.PSVersion.Major -ge 7`, and
-    calls `Invoke-WebRequest @download`. On a host the step runs under PowerShell 7, where
-    `-TimeoutSec` is an alias of `-ConnectionTimeoutSeconds`, which bounds the connect, and
-    `-OperationTimeoutSeconds` ends a download that receives nothing for 60 seconds. **A slow but
-    steady Windows download still finishes, and that is accepted**; no wall-clock limit is built
-    around it. Under Windows PowerShell 5.1, which has no `-OperationTimeoutSeconds` and where
-    `-TimeoutSec` is the request's own timeout, the key is never added, so 5.1 parses and runs the
-    step (the tests' run cases run it there). The dev lead's check at 4:44am, 2026-11-30, read
-    `Invoke-WebRequest`'s parameter metadata under the laptop's PowerShell 7.6.10 (names and
-    aliases only): "`TimeoutSec -> parameter ConnectionTimeoutSeconds; aliases: TimeoutSec; type
-    Int32`" and "`OperationTimeoutSeconds -> parameter OperationTimeoutSeconds; aliases: ; type
-    Int32`". So `-TimeoutSec` is `-ConnectionTimeoutSeconds`'s alias and `-OperationTimeoutSeconds`
-    exists; what each bounds at run time is the ruled reading above, which metadata does not show.
+    stall at 60 seconds** (D121, D255 H8). The PowerShell 7 step passes both limits in
+    `Invoke-WebRequest @download`. The parameter `-TimeoutSec` is an alias of
+    `-ConnectionTimeoutSeconds`. A steady transfer can take longer. The test server withholds
+    half the response to exercise `-OperationTimeoutSeconds` with a shorter wait.
     A download stopped at its limit is a failed download: nothing is installed, and the file is
     removed.
   - **The wait for dpkg's lock, 300 seconds, on Linux alone**: `apt-get`'s
@@ -12243,12 +12232,10 @@ in the repository (D121).
   `curl -fsSL --proto =https --tlsv1.2 --connect-timeout 20 --max-time 600 -o <file> <url>`, into a
   folder `mktemp -d` makes, removed however the step ends. **Windows fetches with exactly
   `Invoke-WebRequest @download`**, `$download` being
-  `@{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600 }` with
-  `OperationTimeoutSeconds = 60` added only when `$PSVersionTable.PSVersion.Major -ge 7`, into
-  `[IO.Path]::GetTempPath()`, with TLS 1.2 added, as `Install-AgentspacePowerShell7` does, and
-  removes the file in a `finally`. **Linux's whole download MUST be limited to 600 seconds; Windows's
-  connect MUST be limited to 600 seconds and, under PowerShell 7, any stall to 60, not the whole
-  body, so a slow but steady Windows download finishes** (D121, as amended). A download stopped at
+  `@{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600; OperationTimeoutSeconds = 60 }`,
+  into `[IO.Path]::GetTempPath()`, with TLS 1.2 added, and
+  removes the file in a `finally`. **Linux's whole download MUST be limited to 600 seconds.
+  Windows MUST limit the connection to 600 seconds and any stall to 60 seconds** (D121, as amended). A download stopped at
   its limit is a failed download, its warning's reason the download's own ([sync](#sync) gives the
   step's worst case and what each parameter bounds).
 - **The SHA-256 MUST be checked before `apt-get` or `msiexec` is started**, compared with the pin
@@ -12341,11 +12328,9 @@ folder and recorded at `C:\ProgramData\agentspace\cloudwatch-agent.json`:
 - **Both files are valid against the agent's own schema** (`amazon-cloudwatch-agent-schema.json`
   from the arm64 .deb), checked on the laptop for D121. The agent's own `config-translator` and
   `-schematest` run only on a host, so the live check is their first run.
-- **The Windows ctl's behavior rests on Amazon's documentation, and no Windows host has run it
-  yet** (D121, Q3): that `fetch-config -s` enables and starts the `AmazonCloudWatchAgent` service,
-  and that the ctl runs under Windows PowerShell 5.1. Its text is inside the MSI's cabinet, which
-  MUST NOT be extracted on the laptop (no `msiexec /a`, no Windows Installer run). The first
-  Windows host made after the install is its first run (D120). The Linux ctl's behavior here is
+- **On Windows the agent's control script runs in PowerShell 7** (D255 H8). Its `fetch-config -s`
+  applies the configuration and starts the `AmazonCloudWatchAgent` service. The MSI's cabinet
+  MUST NOT be extracted on the laptop. The Linux ctl's behavior here is
   read from the .deb's own `amazon-cloudwatch-agent-ctl`.
 
 **Moving the pin, to a newer version or back to an older one, is a change to the install scripts,
@@ -13440,21 +13425,21 @@ The steps, of which each part does its own in this order:
 10. **Sets up the Amazon CloudWatch agent, the pinned version with its config** (D120, D121;
     [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), the twin of
     `install.sh`'s step ([What sync installs](#what-sync-installs)). **Its failure MUST NOT fail
-    the install** (P4). It runs under PowerShell 7, and its code MUST be Windows PowerShell 5.1
-    syntax, since the whole file is parsed by 5.1. **Its work is one function,
+    the install** (P4). Both the step and the control script run in PowerShell 7 (D255 H8).
+    **Its work is one function,
     `Install-AgentspaceCloudWatchAgent`, which takes every path, program and name as a parameter
     and reads the state itself, through `Get-AgentspaceCloudWatchState`** (D121, option A; [The
     tests' seams](#the-tests-seams)). **The script MUST call it once, with exactly these 12
     arguments, in this order**, the last two the ctl's limit and the service's wait:
 
     ```
-    Install-AgentspaceCloudWatchAgent $CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot 'cloudwatch-agent.json') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds
+    Install-AgentspaceCloudWatchAgent $CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot 'cloudwatch-agent.json') $cloudWatchRecord $cloudWatchMsiexec $pwsh7Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds
     ```
 
     Each is one top-level constant of `install.ps1`, assigned once: `$cloudWatchRecord`
     `C:\ProgramData\agentspace\cloudwatch-agent.json`, `$cloudWatchMsiexec`
-    `C:\Windows\System32\msiexec.exe`, `$powershell51Path`
-    `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, `$cloudWatchCtl`
+    `C:\Windows\System32\msiexec.exe`, `$pwsh7Path`
+    `C:\Program Files\PowerShell\7\pwsh.exe`, `$cloudWatchCtl`
     `C:\Program Files\Amazon\AmazonCloudWatchAgent\amazon-cloudwatch-agent-ctl.ps1`,
     `$cloudWatchVersionFile` `C:\Program Files\Amazon\AmazonCloudWatchAgent\CWAGENT_VERSION`,
     `$cloudWatchService` `AmazonCloudWatchAgent`, `$cloudWatchCtlLimitSeconds` `120` and
@@ -13473,12 +13458,8 @@ The steps, of which each part does its own in this order:
       written, and its line ends `(already there)`.
     - **Replaces another version, or installs where there is none**: downloads the MSI into
       `[IO.Path]::GetTempPath()` with exactly `Invoke-WebRequest @download`, splatting
-      `$download = @{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600 }`,
-      to which `if ($PSVersionTable.PSVersion.Major -ge 7) { $download['OperationTimeoutSeconds'] = 60 }`
-      adds the stall limit (D121, as amended). On a host the step runs under PowerShell 7, so the
-      connect is bounded at 600 seconds and any stall at 60, not the whole body: a slow but steady
-      download finishes. Windows PowerShell 5.1 has no `-OperationTimeoutSeconds`, and binding it
-      there would fail at run time, so it is added only under 7, by splatting, which 5.1 parses.
+      `$download = @{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600; OperationTimeoutSeconds = 60 }`.
+      The connection has 600 seconds, each stall 60 seconds. A steady transfer can take longer.
       Then the step checks its SHA-256 against the pin before `msiexec` sees it, then runs
       `C:\Windows\System32\msiexec.exe /i <file> /qn /norestart` through
       `Invoke-AgentspaceMsiexec`, exit 0 or 3010 meaning success, and 1618 tried again ([The
@@ -13489,7 +13470,7 @@ The steps, of which each part does its own in this order:
       limit there would be a false bound.
     - **Applies the config when it installed the package, or when the record or the service did
       not hold**, with
-      `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\Program Files\Amazon\AmazonCloudWatchAgent\amazon-cloudwatch-agent-ctl.ps1" -a fetch-config -m ec2 -s -c file:<staging>\cloudwatch-agent.json`,
+      `"C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\Program Files\Amazon\AmazonCloudWatchAgent\amazon-cloudwatch-agent-ctl.ps1" -a fetch-config -m ec2 -s -c file:<staging>\cloudwatch-agent.json`,
       `<staging>` the folder `install.ps1` runs from (Amazon's form; D121, Q3). **The ctl MUST be
       limited to `$cloudWatchCtlLimitSeconds`, 120 seconds** (D121, as amended): it is run by
       `Invoke-AgentspaceProgramLimited`, which waits that long for it and, past that, ends it and
@@ -13563,11 +13544,9 @@ The steps, of which each part does its own in this order:
         record's copy failing
 
       The install's exit status is unchanged by the step.
-    - **Rests on Amazon's documentation for the ctl, and no Windows host has run it yet** (D121,
-      Q3; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)). Its worst
-      case, about 760 seconds bounded (the connect's 600, the ctl's 120, about 10 for the ctl's
+    - **The time allowed for this step** is about 760 seconds bounded (the connect's 600, the ctl's 120, about 10 for the ctl's
       stop and the service's 30), plus a download's steady transfer, a busy Windows Installer's 300
-      and the package's install, the first and the last of these three not bounded, is in [sync](#sync).
+      and the package's install, the first and the last of these three not bounded. See [sync](#sync).
 11. **Starts this boot's patch run when it has not finished** (#0163's twin), in step 8, as soon as its task
     is registered, so that it runs beside the steps after it (D244 B5; #0649), with
     `Start-ScheduledTask` on the patch task, which returns at once.
@@ -14439,7 +14418,13 @@ host whole (architect, 2026-11-26, for v0.12-T02, pin P17); it is the form not s
 [guard](#guard)'s step 7 allows a Linux host's command. Its text is the operator's own (D34), and it is not the encoded form: Run Command already runs it under Windows
 PowerShell 5.1, and the digits MUST stay readable in it. **The JSON the guard passes is shown by
 `agentspace-guard`'s tests in T03, and the bytes the command writes by `agentspace-windows`' tests
-in T03** (pins P12 and P17). **A send to a host whose Session Manager agent
+in T03** (pins P12 and P17).
+
+**The horizon, patch check and GPU setup commands MUST give the same exit code, output and file bytes
+in Windows PowerShell 5.1 and PowerShell 7** (D255 H6). AWS chooses the shell that starts them.
+`crates/agentspace-windows/tests/run_command.rs` runs the texts under both shells against the same
+expected bytes. It substitutes local files for the boot mark and the restart request, and stand-ins
+for the patch check and GPU scripts. **A send to a host whose Session Manager agent
 is not online fails and is retried at the next run**, as on Linux.
 
 ### The board's ports on a Windows host
@@ -14539,7 +14524,7 @@ about 100 MB of memory.
 
 ### The tools
 
-**The bootstrap installs `agent-windows`' tools** (D97), as `agent`, under Windows PowerShell 5.1,
+**The bootstrap installs `agent-windows`' tools** (D97, D255), as `agent`, under PowerShell 7,
 each only when it is missing, so a second run is safe (D46). **By winget where a package exists and
 winget answers in the bootstrap's session, and by the tool's own installer otherwise** (D96, D97;
 N20; architect, 2026-11-26, for v0.12-T02, pin P16): whether winget works in a key-based SSH session on Windows Server
@@ -14547,19 +14532,21 @@ N20; architect, 2026-11-26, for v0.12-T02, pin P16): whether winget works in a k
 column when it fails.
 
 **`bootstrap.ps1 -Tool <name>` installs that one tool and does nothing else** (D244 B5; #0649, #0652), `<name>` one of
-`powershell-7`, `git`, `node`, `uv`, `claude-code` and `gh`, so that [`setup.ps1`](#what-setupps1-does) can run several at
+`git`, `node`, `uv`, `claude-code` and `gh`, so that [`setup.ps1`](#what-setupps1-does) can run several at
 the same time. With no argument, or any other, it is one line on stderr and exit 1, before anything is done:
-`bootstrap.ps1: It takes -Tool and one of powershell-7, git, node, uv, claude-code and gh; nothing was done`.
+`bootstrap.ps1: It takes -Tool and one of git, node, uv, claude-code and gh; nothing was done`.
 
 | Tool (D97) | Its winget package | Its own installer |
 |---|---|---|
-| PowerShell 7 | None: `Microsoft.PowerShell` installs the newest release, so PowerShell 7 takes its own installer whether winget answers or not (D103) | The pinned release's x64 zip, its SHA-256 checked before it is unpacked ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets)) |
 | Git for Windows, Git Bash included | `Git.Git` | The newest 64-bit installer from Git for Windows' GitHub releases, run silently |
 | Node, the newest LTS | `OpenJS.NodeJS.LTS` | The newest LTS's x64 MSI, from Node's release index |
 | `uv` | `astral-sh.uv` | Astral's PowerShell installer |
 | Claude Code | None | Anthropic's native installer for Windows, which installs into `agent`'s profile and updates itself |
 | `gh` | `GitHub.cli` | The newest x64 MSI from the GitHub CLI's releases |
 
+- **PowerShell 7 is in place before the bootstrap runs** ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets)).
+  The bootstrap MUST run the installers from Astral and Anthropic with `C:\Program Files\PowerShell\7\pwsh.exe`
+  by full path, since the current session can still have the old `PATH`.
 - **Every tool MUST be found by a new ssh session's login shell, Git Bash, with no setup of its
   own**: each installer puts its folder on the machine `PATH`, PowerShell 7's zip has none and the install adds its folder,
   and the install adds `agent`'s
@@ -14567,8 +14554,7 @@ the same time. With no argument, or any other, it is one line on stderr and exit
   go ([What the install does](#what-the-install-does), step 6).
 - **A tool half installed MUST NOT read as there** (#0649). Before an installer starts, the bootstrap writes a mark,
   `C:\ProgramData\agentspace\setup\installing-<name>`, through to the disk. The mark holds the installer's process ID and
-  its start time once that runs, and is removed only once the tool is shown to be there. PowerShell 7 has no installer, so
-  its mark names no program that is waited for. A tool whose mark is there counts as
+  its start time once that runs, and is removed only once the tool is shown to be there. A tool whose mark is there counts as
   missing, also when the mark cannot be read: when the process with that ID and that start time still runs, the bootstrap
   waits for its end, or for the mark to go, and it MUST NOT end it. Then the tool is installed again by its own installer,
   never by winget, which installs nothing over a package that is there; unless the installer that was waited for took the
@@ -15919,8 +15905,7 @@ keeper's test
   and its seam names are unchanged. Its test takes `Install-AgentspaceCloudWatchAgent` and the
   helpers it calls (`Get-AgentspaceCloudWatchState`, `Invoke-AgentspaceMsiexec`, `Invoke-AgentspaceProgram`,
   `Invoke-AgentspaceProgramLimited` and the smaller ones) from the script's parse tree alone, never
-  the script, and runs them in a driver under a fresh Windows PowerShell 5.1, by which the whole of
-  `install.ps1` is parsed, against a stand-in release reached by a `file:` URL in place of the
+  the script, and runs them in a fresh PowerShell 7 against a loopback HTTP server in place of the
   base, a stand-in `msiexec` and a stand-in ctl runner, each a `.cmd` that records its arguments,
   with `TMP` and `TEMP` in the case's folder and the record's path and the version file's in it.
   The function takes every path, program and name as a parameter, its 12 in this order: the
@@ -15951,14 +15936,9 @@ keeper's test
     and its 12 arguments ([What the install does](#what-the-install-does), step 10), and its place
     after step 9; the wait's one call, exactly
     `$service.WaitForStatus('Running', [TimeSpan]::FromSeconds($ServiceWaitSeconds))`; the download
-    (D121, as amended), in both its branches: the one call `Invoke-WebRequest @download`, after
-    `$download` is assigned once the hashtable
-    `@{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600 }` (plant
-    `W-NOTIMEOUT`, `TimeoutSec` removed), the one key written to it,
-    `$download['OperationTimeoutSeconds'] = 60`, before the call (plant `W-NOSTALL`, the key
-    removed), and that key written only as the one statement of an `if` beside the hashtable, with
-    no `else`, whose condition is exactly `$PSVersionTable.PSVersion.Major -ge 7` (plant
-    `W-STALLALWAYS`, the key written with no condition); the ctl's
+    in PowerShell 7, one call of `Invoke-WebRequest @download` after one assignment of
+    `@{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600; OperationTimeoutSeconds = 60 }`
+    (plants `W-NOTIMEOUT` and `W-NOSTALL`, each limit removed in turn), and the ctl's
     one call through `Invoke-AgentspaceProgramLimited`, with `$CtlLimitSeconds` last; `msiexec`'s
     one call through `Invoke-AgentspaceMsiexec`, which starts it by `Invoke-AgentspaceProgram`, whose one wait
     is `$process.WaitForExit()` with no limit and no stop; and how `Invoke-AgentspaceProgramLimited` ends its program (#0634), from
@@ -15975,13 +15955,9 @@ keeper's test
     does in a job, and with an empty stdin, only a real host shows.
   - **The hash cases pass the stand-in's own hash to install, and the script's pinned hash to
     refuse.**
-  - **Step 10 runs under PowerShell 7 on a host, and the run cases under Windows PowerShell 5.1**,
-    a deviation from C-SEAM-WINDOWS's PowerShell 7 that the architect accepted and recorded (D121,
-    as amended at the review), since PowerShell 7's `Invoke-WebRequest` refuses a `file:` URI. So
-    what PowerShell 7 alone does, its `Invoke-WebRequest`'s `-TimeoutSec` (there an alias of
-    `-ConnectionTimeoutSeconds`) and `-OperationTimeoutSeconds` among it, is shown by the text of
-    its 7-only branch alone, and run for the first time by the first Windows host (D120). The run
-    cases show that the 5.1 branch, with no `OperationTimeoutSeconds` key, downloads.
+  - **The loopback server holds the second half of the MSI** for one case. Only the driver's
+    copy of the stall limit changes, to 2 seconds. The case MUST see one warning, no install,
+    no record and no partial MSI.
 
   **Taking the function from the parse tree is the third exception**, beside
   `test-agentspace-guard.ps1`'s case 6 and PowerShell 7's case, to the rule that a test runs a
@@ -16020,11 +15996,11 @@ operator sends and how it reads the answers; only the live check shows a Windows
 | PowerShell 7 from the pinned release: the same three constants and the same functions in `install.ps1` and `bootstrap.ps1`, no winget and no newest release; the zip refused with a hash that differs, cut, or missing, each refusal installing nothing (D103); a run killed in each step and run again; another version made ready beside one in use, and the pairs that Windows takes at the start (D247) | `box/windows` test, E0.12-T05-S03 and E1.20-T00a-S01, over a stand-in for the start; the start itself, the rights and the MSI's record, live on test hosts, 2026-12-29. **By nothing yet:** a power cut while Windows changes the folders |
 | DCV's check, install, start and stop: the listeners over TCP and UDP and no other, the license, each setting, the restart and the install still to come, the hash before anything opens the package, msiexec's exact arguments and exit codes, the settings before the first start, the wait for Tailscale, a host that has not joined, a server left alone when nothing changed, and the seam set in part refused; the role's policy for the license, on a Windows host alone | `box/windows` test and `agentspace-sync`'s test of the template, E1.15-T01-S06; the real server on a GPU host, live, D207 L5 |
 | The CloudWatch agent's pin: `install.ps1`'s three constants the table of [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets), each matched by its shape first; `bootstrap.ps1` holding none; `box/windows/cloudwatch-agent.json` byte for byte that section's block | `box/windows` test, E1.0-T00-S03 |
-| The agent's step 10 (D121, option A): the script's one call of `Install-AgentspaceCloudWatchAgent` exactly, its 12 arguments (plant `W-CALLARGS`), in `-Only cloudwatch` alone (`W-PLACE`), the function naming no URL, program, path or service of its own (`W-OWNPATH`); a host with none installing (the download from the version-pinned URL, the hash checked before `msiexec`, the exact `msiexec` and ctl calls, the record written, `(installed)`); a hash that differs refusing with no `msiexec` and no ctl, the file removed; left alone when pinned, applied, running and automatic; another version replaced; a record that differs re-applied; a manual start type set to `Automatic`; a stopped service applied again (`W-STOPPED`); `msiexec`'s 3010 an install (`W-3010`) and any other non-zero exit its reason (`W-MSIEXIT`); each failure, the staged config missing and `Set-Service` failing among them, its warning alone on stderr; the two checks after the install (`W-CHECK`); the record written after a success (`W-RECORD-NEVER`) and only after the check passes (`W-RECORD-EARLY`); the new code parsing under Windows PowerShell 5.1 | `box/windows` test, E1.0-T00-S03 |
+| The agent's step 10 (D121, option A): the script's one call of `Install-AgentspaceCloudWatchAgent` exactly, its 12 arguments (plant `W-CALLARGS`), in `-Only cloudwatch` alone (`W-PLACE`), the function naming no URL, program, path or service of its own (`W-OWNPATH`); a host with none installing (the download from the version-pinned URL, the hash checked before `msiexec`, the exact `msiexec` and ctl calls, the record written, `(installed)`); a hash that differs refusing with no `msiexec` and no ctl, the file removed; left alone when pinned, applied, running and automatic; another version replaced; a record that differs re-applied; a manual start type set to `Automatic`; a stopped service applied again (`W-STOPPED`); `msiexec`'s 3010 an install (`W-3010`) and any other non-zero exit its reason (`W-MSIEXIT`); each failure, the staged config missing and `Set-Service` failing among them, its warning alone on stderr; the two checks after the install (`W-CHECK`); the record written after a success (`W-RECORD-NEVER`) and only after the check passes (`W-RECORD-EARLY`) | `box/windows` test, E1.0-T00-S03 |
 | The ctl's output drained (D121, as amended at the review): with a ctl stand-in that writes on both streams, a success putting the `Installed:` line alone on stdout, and a failure the step's warning alone on stderr and none of the ctl's lines on stdout | `box/windows` test, E1.0-T00-S03; plant `W-PASSTHROUGH` |
 | The wait for `Running` (D121, as amended at the review): `$cloudWatchServiceWaitSeconds` `30` (`W-WAITSECS`); its one call exactly (`W-NOWAIT`, `W-WAITFOREVER`); a service the ctl leaves starting, reading `Running` once waited for, reported installed (`W-NOWAIT`); a service that never reads it waited for once, with the case's limit, and the run ending within it (`W-WAITFOREVER`), then the "after the install" reason (`W-WAITCATCH`) and no record (`W-RECORD-EARLY`) | `box/windows` test, E1.0-T00-S03 |
 | The run cases kept off the laptop's services: every generated driver defining the `Get-Service` and `Set-Service` stand-ins ahead of its `try`, shown failing on a planted driver without them; every run passing the service name `AgentspaceTestCloudWatch` | `box/windows` test, E1.0-T00-S03 (architect, 2026-11-30) |
-| The bounds (D121, as amended): the download's exact call, `Invoke-WebRequest @download`, its hashtable exactly `-UseBasicParsing`, `-Uri`, `-OutFile` and `-TimeoutSec 600`, and `OperationTimeoutSeconds = 60` added to it once, only under exactly `$PSVersionTable.PSVersion.Major -ge 7`; `$cloudWatchCtlLimitSeconds` `120`, and the ctl's one call through `Invoke-AgentspaceProgramLimited` with it; a ctl that outlasts its limit stopped at it, reported with its reason and leaving the record as it was; the ctl started suspended, put in its job before it runs and ended with all it started by that job, which has no kill-on-close; the plain start, with its one warning, only for a ctl that has not run; nothing in `install.ps1` that ends a program by its number; `msiexec` waited for with no limit and never stopped | `box/windows` test, E1.0-T00-S03; plants `W-NOTIMEOUT`, `W-NOSTALL`, `W-STALLALWAYS`, `W-CTLSECS`, `W-CTLWAIT`, `W-MSILIMIT`, `W-LIMIT-TASKKILL`, `W-LIMIT-SUSPEND`, `W-LIMIT-RESUME`, `W-LIMIT-END`, `W-LIMIT-CLOSE` and `W-LIMIT-TWICE`, and, under both PowerShells, the `W-LIMIT-RUN` cases (E1.18-T01-S06) |
+| The bounds (D121, as amended): the download's exact call, `Invoke-WebRequest @download`, its hashtable exactly `-UseBasicParsing`, `-Uri`, `-OutFile`, `-TimeoutSec 600` and `-OperationTimeoutSeconds 60`; `$cloudWatchCtlLimitSeconds` `120`, and the ctl's one call through `Invoke-AgentspaceProgramLimited` with it; a ctl that outlasts its limit stopped at it, reported with its reason and leaving the record as it was; the ctl started suspended, put in its job before it runs and ended with all it started by that job, which has no kill-on-close; the plain start, with its one warning, only for a ctl that has not run; nothing in `install.ps1` that ends a program by its number; `msiexec` waited for with no limit and never stopped | `box/windows` test, E1.0-T00-S03; plants `W-NOTIMEOUT`, `W-NOSTALL`, `W-CTLSECS`, `W-CTLWAIT`, `W-MSILIMIT`, `W-LIMIT-TASKKILL`, `W-LIMIT-SUSPEND`, `W-LIMIT-RESUME`, `W-LIMIT-END`, `W-LIMIT-CLOSE` and `W-LIMIT-TWICE`, and, under both PowerShells, the `W-LIMIT-RUN` cases (E1.18-T01-S06) |
 | A host running only the agent, 3 CPU-seconds a check, read idle against the shipped `box/windows/idle.conf`: retired, the CPU is no longer read (D156 T8) and the proof stop's cases of `test-agentspace-idle-check.ps1` replace it | `box/windows/tests/test-agentspace-idle-check.ps1`, E1.0-T00-S03 (D121); E1.05-T01-S02 |
 | `delivery.rs`'s spec list naming `cloudwatch-agent.json`, so the operator carries it to a Windows host | Crate test of `agentspace-windows`, E1.0-T00-S03 |
 | The agent on a real Windows host: the ctl's `fetch-config -s` starting the service, the metrics in the console | Not shown in E1.0-T00-S03: no Windows host is made for it (D120). The first Windows host made after the install is its first run |

@@ -694,6 +694,8 @@ function Invoke-WtInstallFlow {
 # Git's mark is not.
 function Assert-WtShellRule {
   param([Parameter(Mandatory)][string]$Body)
+  $fallback = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+  Assert-WtEqual (Get-WtAssigned -Name 'install.ps1' -Variable 'powershell51Path') (ConvertTo-WtQuoted $fallback) 'The login shell when Git Bash is unavailable'
   foreach ($row in @(@('there', 'no mark', 'bash'), @('there', 'a mark', 'other'), @('missing', 'no mark', 'other'))) {
     $dir = New-WtCase -TestHome $testHome
     $bash = Join-Path $dir 'bash.exe'
@@ -707,13 +709,13 @@ function Assert-WtShellRule {
       'function New-ItemProperty { param($LiteralPath, $Name, $PropertyType, $Value, [switch]$Force) if ($Name -eq ''DefaultShell'') { [Console]::Out.WriteLine(''shell '' + $Value) } }'
       ('$gitBashPath = ' + (ConvertTo-WtQuoted $bash))
       ('$gitMark = ' + (ConvertTo-WtQuoted $mark))
-      '$powershell51Path = ''the other shell'''
+      ('$powershell51Path = ' + (ConvertTo-WtQuoted $fallback))
       $Body) -join "`r`n"
     $driver = Join-Path $dir 'driver.ps1'
     Write-WtText -TestHome $testHome -Path $driver -Text $text
     $r = Invoke-WtDriver -Shell $script:WtPwsh -Path $driver
     Assert-WtEqual $r.ExitCode 0 ('Exit code of the driver: {0}' -f $r.Stderr)
-    $want = 'shell ' + $(if ($row[2] -eq 'bash') { $bash } else { 'the other shell' })
+    $want = 'shell ' + $(if ($row[2] -eq 'bash') { $bash } else { $fallback })
     Assert-WtEqual (@(Get-WtLines -Text $r.Stdout | Where-Object { $_ -clike 'shell *' }) -join '|') $want ('With bash.exe {0} and {1}' -f $row[0], $row[1])
   }
 }

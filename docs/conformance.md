@@ -3690,9 +3690,8 @@ from the 109 conformance files**, and a whole-suite run runs all eighteen.
     `Test-DesktopSetupAccount`.
   - **The CloudWatch agent's run cases** (D121, option A; E1.0-T00-S03, #0287):
     `Install-AgentspaceCloudWatchAgent`, and every helper it calls, `Get-AgentspaceCloudWatchState`
-    among them, taken from `install.ps1`'s parse tree and run in a driver under a fresh Windows
-    PowerShell 5.1, by which the whole of `install.ps1` is parsed, with `TMP` and `TEMP` in the
-    case's folder, against a stand-in release reached by a `file:` URL, a stand-in `msiexec` and a
+    among them, taken from `install.ps1`'s parse tree and run in a fresh PowerShell 7 with
+    `TMP` and `TEMP` in the case's folder, against a loopback HTTP server, a stand-in `msiexec` and a
     stand-in ctl runner, each a `.cmd` that records its arguments ([operator.md, The tests'
     seams](operator.md#the-tests-seams)). **The function reads the state itself, so the run cases
     MUST NOT reach the laptop's services** (architect, 2026-11-30): every generated driver defines
@@ -3706,17 +3705,12 @@ from the 109 conformance files**, and a whole-suite run runs all eighteen.
     (`W-CTLSECS`) and `30` (`W-WAITSECS`); the wait's one call, exactly
     `$service.WaitForStatus('Running', [TimeSpan]::FromSeconds($ServiceWaitSeconds))` (`W-NOWAIT`,
     `W-WAITFOREVER`); the function naming no URL, program, path or service of its own
-    (`W-OWNPATH`); the download in both
-    its branches (D121, as amended): its one call, `Invoke-WebRequest @download`, splatting a
-    hashtable assigned once of exactly `-UseBasicParsing`, `-Uri $msiUrl`, `-OutFile $msiPath` and
-    `-TimeoutSec 600` (`W-NOTIMEOUT`), the one key added to it, exactly
-    `$download['OperationTimeoutSeconds'] = 60` (`W-NOSTALL`), and that key added only as the one
-    statement of an `if` beside the hashtable, with no `else`, whose condition is exactly
-    `$PSVersionTable.PSVersion.Major -ge 7` (`W-STALLALWAYS`), each part shown refusing planted
-    texts by a control case. Windows bounds the connect at 600 seconds and, under PowerShell 7, any
-    stall at 60, not the whole body, so a slow but steady download finishes, and that is accepted;
-    under 5.1, where the run cases run, `-TimeoutSec` is the request's own timeout and the key is
-    never added; the ctl's one call through
+    (`W-OWNPATH`). The download calls `Invoke-WebRequest @download` once, splatting a single
+    assignment with `-UseBasicParsing`, `-Uri $msiUrl`, `-OutFile $msiPath`, `-TimeoutSec 600`
+    (`W-NOTIMEOUT`) and `-OperationTimeoutSeconds 60` (`W-NOSTALL`). A control case checks that
+    removing or changing either limit fails the test. Another case stalls the HTTP response
+    halfway through the MSI, with a 2-second stall limit in the driver alone. It MUST see one
+    warning, no install, no record and no partial file. The ctl's one call goes through
     `Invoke-AgentspaceProgramLimited` (`W-CTLWAIT`, `W-CTLSECS`); `msiexec`'s one call through
     `Invoke-AgentspaceProgram`, waited for with no limit and never stopped (`W-MSILIMIT`); and
     `Invoke-AgentspaceProgramLimited`'s Win32 calls (#0634), read from the C# compiler's own parse
@@ -3739,12 +3733,8 @@ from the 109 conformance files**, and a whole-suite run runs all eighteen.
     `[control]` case alone had covered has its plant (D121, as amended at the review): `W-CHECK`,
     `W-RECORD-EARLY`, `W-RECORD-NEVER`, `W-STOPPED`, `W-PLACE`, `W-CALLARGS`, `W-OWNPATH`,
     `W-MSIEXIT` and `W-3010`, and a case that asserted two outcomes is two cases.
-    **The run cases run under Windows PowerShell 5.1, not PowerShell 7**, a deviation from
-    C-SEAM-WINDOWS that the architect accepted and recorded (D121, as amended at the review):
-    PowerShell 7's `Invoke-WebRequest` refuses a `file:` URI. **Step 10 runs under PowerShell 7 on a
-    host**, so the 7-only `OperationTimeoutSeconds` branch is shown by its text alone, and what
-    PowerShell 7 alone does is shown only by the first Windows host's run (D120). Reason: the same
-    as PowerShell 7's, and a new environment seam would change `install.ps1`'s seam detection,
+    **The run cases use the same PowerShell 7 as step 10** (D255 H8). Taking the functions
+    from the parse tree avoids adding a new environment seam to `install.ps1`'s seam detection,
     which `test-agentspace-guard.ps1` asserts as fixed text. **It covers only that function and its
     helpers**, and the same bar on dot-sourcing a script holds. **`Invoke-AgentspaceProgramLimited`
     has run cases of its own** (`W-LIMIT-RUN-...`, #0634), with `ConvertTo-AgentspaceArgument` and
@@ -9637,8 +9627,8 @@ shows.
 | operator.md, What sync installs and sync: `install.sh`'s swap step (D127, part 3; E1.0-T01-S03, #0302), its size, its shipped unit and sysctl file, its readings and calls in order, its idempotence, the small-root-disk rule, its bounds (`timeout -k 10 60` before `fallocate`, `mkswap` and `swapoff`, none before `swapon`), its failures as a warning with exit 0, each reason exactly, the owner rule (R3, A2), its place after the CloudWatch agent's step, and its seam | `box/tests/test_agentspace_install.py` ([The idle check's test](#the-idle-checks-test)), with stand-ins for every swap program | The real `fallocate`, `mkswap`, `swapon`, systemd and `sysctl`, and "on at every boot": the story's live check on agentspace's host, and the host's next start for the boot (R3, Q7) |
 | operator.md, sync and What sync installs: the step's bounds on Linux (D121, as amended): the download's `--max-time 600`, the lock wait's `DPkg::Lock::Timeout=300` and the ctl's `timeout -k 10 120`, 130 seconds at most, each in its exact call; a ctl stopped at its limit (exit 124 or 137) reported with its reason and leaving the record unwritten; no `timeout` before `apt-get` or `dpkg`; a download folder `mktemp -d` cannot make (`L-MKTEMP`) and a record `install -D` cannot write (`L-RECORD-RC`), each its own reason | `box/tests/test_agentspace_install.py`, plants that remove the ctl's limit (`L-CTLWAIT`) or drop its `-k 10` (`L-NOKILL`) each failing it | The package's install, which is not bounded and is never stopped: its time on a real host, the architect's live check (D121) |
 | operator.md, The idle check and the lease horizon: a host running only the agent, 3 CPU-seconds a check, read idle (D78, D121) | `box/tests/test_agentspace_idle.py` and `box/windows/tests/test-agentspace-idle-check.ps1` | The agent's measured CPU a check, under 4 seconds or the story stops (D121): the architect's live check |
-| operator.md, What the install does, step 10: `install.ps1`'s CloudWatch agent step, taken from the parse tree (D121, option A), its reasons exactly, the staged config missing and `Set-Service` failing among them, and the record written only after the check after the install | The `box/windows` test that takes `Install-AgentspaceCloudWatchAgent` from the parse tree ([`box/windows/`'s tests](#boxwindowss-tests)), every driver defining the `Get-Service` and `Set-Service` stand-ins and every run passing the service name `AgentspaceTestCloudWatch` | The real `msiexec`, the ctl under Windows PowerShell 5.1 and the service, and the step under PowerShell 7: the first Windows host made after the install (D120), since its ctl's behavior rests on Amazon's documentation alone (D121, Q3) |
-| operator.md, sync and What the install does, step 10: the step's bounds on Windows (D121, as amended): the download's one call, `Invoke-WebRequest @download`, its hashtable exactly `-UseBasicParsing`, `-Uri`, `-OutFile` and `-TimeoutSec 600`, and `OperationTimeoutSeconds = 60` added only under exactly `$PSVersionTable.PSVersion.Major -ge 7`, so the connect is bounded at 600 seconds and, under PowerShell 7, any stall at 60, not the whole body; `$cloudWatchCtlLimitSeconds` `120` and the ctl's call through `Invoke-AgentspaceProgramLimited`; a ctl that outlasts its limit ended with all it started by its job object, never by a number, reported with its reason and leaving the record as it was; one that could not be put in a job, and has not run, started once the plain way with a warning and the same limit; the ctl's stdout and stderr drained to nothing; `$cloudWatchServiceWaitSeconds` `30` and the one `WaitForStatus('Running', ...)` with it; `msiexec` waited for with no limit and never stopped | The `box/windows` test, from the parse tree and by a run with a few seconds' limit, under Windows PowerShell 5.1, and the limited run alone under PowerShell 7 too (`W-LIMIT-RUN`, #0634); plants `W-NOTIMEOUT`, `W-NOSTALL`, `W-STALLALWAYS`, `W-CTLSECS`, `W-CTLWAIT`, `W-MSILIMIT`, `W-LIMIT-TASKKILL`, `W-LIMIT-SUSPEND`, `W-LIMIT-RESUME`, `W-LIMIT-END`, `W-LIMIT-CLOSE`, `W-LIMIT-TWICE`, `W-PASSTHROUGH`, `W-NOWAIT`, `W-WAITFOREVER`, `W-WAITCATCH` and `W-WAITSECS` | What `-TimeoutSec 600` (there `-ConnectionTimeoutSeconds`) and `-OperationTimeoutSeconds 60` bound under PowerShell 7, whose branch the run cases under 5.1 never take, the real ctl's stop and output, the real service's start, and the package's install, which is not bounded: the first Windows host made after the install (D120) |
+| operator.md, What the install does, step 10: `install.ps1`'s CloudWatch agent step, taken from the parse tree (D121, option A), its reasons exactly, the staged config missing and `Set-Service` failing among them, and the record written only after the check after the install | The `box/windows` test that takes `Install-AgentspaceCloudWatchAgent` from the parse tree ([`box/windows/`'s tests](#boxwindowss-tests)), every driver defining the `Get-Service` and `Set-Service` stand-ins and every run passing the service name `AgentspaceTestCloudWatch` | The real `msiexec`, the ctl under PowerShell 7, the service and the two metrics on a new Windows host (D255 H8) |
+| operator.md, sync and What the install does, step 10: the step's bounds on Windows (D121, as amended): the download's one call, `Invoke-WebRequest @download`, its hashtable exactly `-UseBasicParsing`, `-Uri`, `-OutFile`, `-TimeoutSec 600` and `-OperationTimeoutSeconds 60`, `$cloudWatchCtlLimitSeconds` `120` and the ctl's call through `Invoke-AgentspaceProgramLimited`; a ctl that outlasts its limit ended with all it started by its job object, never by a number, reported with its reason and leaving the record as it was; one that could not be put in a job, and has not run, started once the plain way with a warning and the same limit; the ctl's stdout and stderr drained to nothing; `$cloudWatchServiceWaitSeconds` `30` and the one `WaitForStatus('Running', ...)` with it; `msiexec` waited for with no limit and never stopped | The `box/windows` test, from the parse tree and by a run with a few seconds' limit, under PowerShell 7, and the limited run alone under Windows PowerShell 5.1 too (`W-LIMIT-RUN`, #0634); plants `W-NOTIMEOUT`, `W-NOSTALL`, `W-CTLSECS`, `W-CTLWAIT`, `W-MSILIMIT`, `W-LIMIT-TASKKILL`, `W-LIMIT-SUSPEND`, `W-LIMIT-RESUME`, `W-LIMIT-END`, `W-LIMIT-CLOSE`, `W-LIMIT-TWICE`, `W-PASSTHROUGH`, `W-NOWAIT`, `W-WAITFOREVER`, `W-WAITCATCH` and `W-WAITSECS` | The full time limits, the real ctl's stop and output, the service's start and the unbounded MSI install on a Windows host |
 
 ## The remaining work
 
