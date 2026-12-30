@@ -1,5 +1,5 @@
-//! Whether the program is at a console: its stdin and its stderr are both one (lease-api.md,
-//! `agentspace project create`; D191 P6). Only this module and `disk` use `unsafe`.
+//! Whether the program is at a console: its stdin and its stderr are both one (lease-api.md, Output and
+//! `agentspace project create`; D191 P6, D249 W6). Only this module and `disk` use `unsafe`.
 
 #![warn(unused_results)]
 

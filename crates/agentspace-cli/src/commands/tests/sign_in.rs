@@ -32,8 +32,27 @@ const NOT_RENEWED: &str = "The lease was not renewed.";
 const NOT_TOUCHED: &str = "The lease was not touched.";
 const UNCHANGED: &str = "The lease is unchanged.";
 
-const CREATE: [&str; 4] = ["lease", "create", "--project", "demo"];
-const CREATE_WAIT: [&str; 5] = ["lease", "create", "--project", "demo", "--wait"];
+const CREATE: [&str; 8] = [
+    "lease",
+    "create",
+    "--project",
+    "demo",
+    "--platform",
+    "linux/arm64",
+    "--size",
+    "m",
+];
+const CREATE_WAIT: [&str; 9] = [
+    "lease",
+    "create",
+    "--project",
+    "demo",
+    "--platform",
+    "linux/arm64",
+    "--size",
+    "m",
+    "--wait",
+];
 const RENEW: [&str; 3] = ["lease", "renew", ID_A];
 const TOUCH: [&str; 3] = ["lease", "touch", ID_A];
 const GET_WAIT: [&str; 4] = ["lease", "get", ID_A, "--wait"];

@@ -13,7 +13,8 @@ problem. So a project's agent MUST read this part before its first lease.
 
 | | agentspace | The project |
 |---|---|---|
-| **Compute** | Gives a host of at least the size that was asked, and says so when it cannot | Asks for what its work needs, and releases what it does not |
+| **Compute** | Gives a host of at least the size that was asked, and says so when it cannot. Never reads what a request names as anything else. **MAY change what it takes for a size or a system that a request leaves out**, which today is `linux/arm64` and the smallest size (but `xl` for a `--resident` lease on Windows), and says each time how it read the request | Asks for what its work needs, and releases what it does not. **MUST name the size and the system when it needs a certain machine.** Whoever gives `--yes` or `--force` takes the reading of that day |
+| **A lease that waits** | A pending lease is tried again by agentspace itself, once a minute, whether or not anybody asks. A pending lease that nobody touches for an hour is released, whatever its host does: `agentspace lease touch <id>` keeps it, and `agentspace lease get <id>`, with `--wait` or without, does not | Touches a lease that it still waits for, and releases one that it does not |
 | **Storage** | **MUST keep every data disk that is to last between leases with exactly the files it had: none missing, none extra, each bit for bit the same,** as far as AWS keeps the disk ([what that means](#what-agentspace-promises-of-a-disk)). MUST NOT delete one unless it is certain that it may | Asks for enough, and says which disk may go. A removal is for good |
 | **Data** | **MUST NOT recover it, and MUST NOT copy it by itself.** What is deleted is gone, whoever deleted it | [Protects it, whole](#data-protection-is-the-projects). It MUST keep a copy, off the host, of what it cannot make again |
 | **The host** | Gives root, never takes it away, and keeps [what it manages](#agentspace-is-a-fully-managed-service) working and patched | Does what it likes with the rest. It MUST NOT change what agentspace manages. If it does, a host that does not come up, lost data and no more service are its own |
@@ -30,25 +31,27 @@ agentspace's keeper.
 yours](#changed-in-v116-a-linux-size-has-half-the-memory-it-had).** `--memory` and `--disk` work from v1.16 alone. When
 `agentspace lease create --help` does not list one, or says that the build does not serve it, leave it out.
 **From v1.17 a disk has a size alone: [what to leave out](#changed-in-v117-a-disk-has-a-size-alone).**
+**From v1.20 a line that names no size or no system makes no lease without a yes: [what that
+means](#changed-in-v120-name-the-size-and-the-system).**
 
 **Each line is whole: put the project's name in and run it.** `--wait` waits for the lease to be
 ready, for up to 30 minutes. The flags go together, except where the table says otherwise.
 
 | Ask for | On Linux | On Windows | When it is left out |
 |---|---|---|---|
-| **The system**, `--platform` | `linux/arm64`, or `linux/amd64` when the work needs it: `agentspace lease create --project <project> --platform linux/amd64 --wait` | `windows/amd64`, and it MUST be given: `agentspace lease create --project <project> --platform windows/amd64 --wait` | `linux/arm64` |
-| **A size**, `--size`: vCPUs, with a little memory | `xs` or `s`: 2 vCPUs, 4 GiB. `m`: 4 vCPUs, 8 GiB. `l`: 8 vCPUs, 16 GiB. `xl`: 16 vCPUs, 32 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. `agentspace lease create --project <project> --size xl --wait` | `xl`: 16 vCPUs, 64 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. No smaller one. `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --wait` | `m` on Linux, `xl` on Windows |
-| **More memory**, `--memory`: the least the work needs, in GiB | Up to 8 GiB for each vCPU of the size, so `m` to 32, `l` to 64, `xl` to 128: `agentspace lease create --project <project> --size xl --memory 64 --wait` | The same, `xl` to 128, `2xl` to 256 and `4xl` to 512: `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --wait` | The size's own memory |
-| **A disk**, `--disk`, up to four times. It stays until it is removed | By a name of two words or more, with hyphens, that says what is on it, 32 to 512 GiB. It is at `/data/<name>`: `agentspace lease create --project <project> --disk <project>-git-repo:32 --wait` | By a letter, `D` to `G`, 32 to 16,384 GiB: `agentspace lease create --project <project> --platform windows/amd64 --disk D:200 --wait` | No disk is added, and one that is there stays |
-| **A GPU**, `--gpu`. Not with a plan or `--resident` | None: a GPU is on Windows alone | `l4` or `l40s`, one a host. The memory is the machine's: with `l4` 64, 128 or 256 GiB at `xl`, `2xl` or `4xl`, with `l40s` 128, 256 or 512. `agentspace lease create --project <project> --platform windows/amd64 --gpu l4 --wait` | No GPU, and one that the host has is taken off once no lease holds the host |
-| **A label**, `--label`: what the host is for | A ticket's digits, alone or with a word behind them, or one word: `agentspace lease create --project <project> --label 0123 --wait` | The same, with `--platform windows/amd64` | The host's name in the console says nothing of it |
-| **A [plan](lease-api.md#plan)**, `--plan`, in place of a size | A file with the turn's agents, from which the size, the memory and the length come: `agentspace lease create --project <project> --plan plan.json --turn T01 --wait` | The same, `xl` at the least: `agentspace lease create --project <project> --platform windows/amd64 --plan plan.json --turn T01 --wait` | The size is `--size`'s |
-| **A length**, `--ttl`: 1 minute to 24 hours, from when the lease is ready | `agentspace lease create --project <project> --ttl 12h --wait` | The same, with `--platform windows/amd64` | 8 hours, or with a plan its turn's budget and half again |
+| **The system**, `--platform` | `linux/arm64`, or `linux/amd64` when the work needs it: `agentspace lease create --project <project> --platform linux/amd64 --size m --wait` | `windows/amd64`: `agentspace lease create --project <project> --platform windows/amd64 --size l --wait` | `linux/arm64`, and `create` needs a yes |
+| **A size**, `--size`: vCPUs, with a little memory | `xs` or `s`: 2 vCPUs, 4 GiB. `m`: 4 vCPUs, 8 GiB. `l`: 8 vCPUs, 16 GiB. `xl`: 16 vCPUs, 32 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. `agentspace lease create --project <project> --platform linux/arm64 --size xl --wait` | `l`: 8 vCPUs, 32 GiB, never with a GPU. `xl`: 16 vCPUs, 64 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. No smaller one. `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --wait` | The smallest, `xs` on Linux and `l` on Windows, or `xl` with a GPU, and `create` needs a yes |
+| **More memory**, `--memory`: the least the work needs, in GiB | Up to 8 GiB for each vCPU of the size, so `m` to 32, `l` to 64, `xl` to 128: `agentspace lease create --project <project> --platform linux/arm64 --size xl --memory 64 --wait` | The same, `l` to 64, `xl` to 128, `2xl` to 256 and `4xl` to 512: `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --wait` | The size's own memory |
+| **A disk**, `--disk`, up to four times. It stays until it is removed | By a name of two words or more, with hyphens, that says what is on it, 32 to 512 GiB. It is at `/data/<name>`: `agentspace lease create --project <project> --platform linux/arm64 --size m --disk <project>-git-repo:32 --wait` | By a letter, `D` to `G`, 32 to 16,384 GiB: `agentspace lease create --project <project> --platform windows/amd64 --size xl --disk D:200 --wait` | No disk is added, and one that is there stays |
+| **A GPU**, `--gpu`. Not with a plan or `--resident` | None: a GPU is on Windows alone | `l4` or `l40s`, one a host. The memory is the machine's: with `l4` 64, 128 or 256 GiB at `xl`, `2xl` or `4xl`, with `l40s` 128, 256 or 512. `agentspace lease create --project <project> --platform windows/amd64 --size xl --gpu l4 --wait` | No GPU, and one that the host has is taken off once no lease holds the host |
+| **A label**, `--label`: what the host is for | A ticket's digits, alone or with a word behind them, or one word: `agentspace lease create --project <project> --platform linux/arm64 --size m --label 0123 --wait` | The same, with `--platform windows/amd64` | The host's name in the console says nothing of it |
+| **A [plan](lease-api.md#plan)**, `--plan`, in place of a size | A file with the turn's agents, from which the size, the memory and the length come: `agentspace lease create --project <project> --platform linux/arm64 --plan plan.json --turn T01 --wait` | The same, `l` at the least: `agentspace lease create --project <project> --platform windows/amd64 --plan plan.json --turn T01 --wait` | The size is `--size`'s |
+| **A length**, `--ttl`: 1 minute to 24 hours, from when the lease is ready | `agentspace lease create --project <project> --platform linux/arm64 --size m --ttl 12h --wait` | The same, with `--platform windows/amd64` | 8 hours, or with a plan its turn's budget and half again |
 
 **Several at once**, as most projects ask, on Linux and then on Windows:
 
 ```bat
-agentspace lease create --project <project> --size xl --memory 64 --disk <project>-git-repo:32 --disk <project>-build-output:128 --label 0123 --wait
+agentspace lease create --project <project> --platform linux/arm64 --size xl --memory 64 --disk <project>-git-repo:32 --disk <project>-build-output:128 --label 0123 --wait
 agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --disk D:200 --label 0123 --wait
 ```
 
@@ -71,6 +74,29 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
   lease](#taking-a-lease)); `--class`, the older way to ask for memory on Windows, never beside `--memory`
   ([Asking for a Windows host](#asking-for-a-windows-host)); `--board` with `--epic`, which read a plan from a localswim
   epic in place of a file; and `--profile`, which no project needs to give.
+
+### Changed in v1.20: name the size and the system
+
+**From v1.20 `create` says how it read a request, and a line that leaves out its size or its system needs a yes** (D249). The
+first line it writes to stderr is this one, and stdout is the lease's JSON alone, as before:
+
+```
+That request is parsed as CPU: 8, mem: 32 GiB, OS: windows, arch: amd64, GPU: none.
+```
+
+- **A line that names no `--platform`, or no `--size` and no plan, makes no lease by itself.** At a console it asks
+  `Continue? Y/n`. Anywhere else, as in most agents' sessions, it never waits: it fails with exit 2, and its error has the
+  line and says what to add. **A `--resident` lease with no size leaves it out too.**
+- **A project SHOULD name both, on every lease.** `-y`, `--yes`, `-f` or `--force` takes the request as it is read instead.
+  **agentspace MAY change how it reads what a request leaves out, so a caller that needs a certain machine MUST name it.**
+- **The size of a lease that names none is now the smallest**: `xs` on Linux, where it was `m`, and `l` on Windows, where it was
+  `xl`. With `--gpu` and for a `--resident` lease on Windows it stays `xl`.
+- **`-q` or `--quiet` leaves the line out.** It is not a yes, and no error is left out.
+- **A program that reads stderr MUST take its last line for the error**, since the line stands before it.
+- **The smallest Windows host has 8 vCPUs and 32 GiB**, size `l`, where it had 16 and 64. With a GPU `xl` stays the smallest.
+  **A project whose work needs what it had names `--size xl`**, on every lease.
+
+MEASURED-TABLE-HERE
 
 ### Changed in v1.17: a disk has a size alone
 
@@ -95,7 +121,7 @@ needs what it had MUST ask for it with `--memory`, on every lease:**
 | Size | vCPUs | GiB before | GiB now | The flags that keep what the project had | The most `--memory` can ask at this size |
 |---|---|---|---|---|---|
 | `s` | 2 | 8 | 4 | `--size s --memory 8` | 16 |
-| `m`, also when no size is given, but not on a `--resident` lease | 4 | 16 | 8 | `--size m --memory 16` | 32 |
+| `m` | 4 | 16 | 8 | `--size m --memory 16` | 32 |
 | `l` | 8 | 32 | 16 | `--size l --memory 32` | 64 |
 | `xl` | 16 | 64 | 32 | `--size xl --memory 64` | 128 |
 | `2xl` | 32 | 128 | 64 | `--size 2xl --memory 128` | 256 |
@@ -107,9 +133,9 @@ needs what it had MUST ask for it with `--memory`, on every lease:**
   (D217 M4). `--memory` beside a plan counts when it is the larger. **The project's other lines need their `--memory` all
   the same**: a plain `m` that holds the host at 8 GiB makes the lease of a plan of 3 agents or more `unsatisfiable` with
   `no_capacity`.
-- **`xs` is as it was**, 2 vCPUs and 4 GiB, and is what a `--resident` lease gets with no size. A resident lease at `m` is
+- **`xs` is as it was**, 2 vCPUs and 4 GiB. A resident lease at `m` is
   halved like any other `m`.
-- **Windows is as it was**, and no Windows host has under 64 GiB.
+- **Windows is as it was.**
 - **A lease never gets more vCPUs in place of memory.** One that asks for more than its size can have is
   `unsatisfiable` with `unsupported_memory`, and its reason names the most that size has and the smallest size that
   has enough (D217 M3).
@@ -220,8 +246,8 @@ together.
 0. **A new project is set up once**, on the laptop: `agentspace project create <project>` lists it
    with its repository, and Terry makes its GitHub token ([A project's first
    host](#a-projects-first-host)).
-1. **Take a lease and wait for it**: `agentspace lease create --project <project> --wait`. That is 4 vCPUs and
-   8 GiB on Linux, and [What a lease can ask for](#what-a-lease-can-ask-for) gives the rest.
+1. **Take a lease and wait for it**: `agentspace lease create --project <project> --platform linux/arm64 --size m --wait`. That
+   is 4 vCPUs and 8 GiB, and [What a lease can ask for](#what-a-lease-can-ask-for) gives the rest.
 2. **Connect** with `ssh host-001.<project>.project.agentspace`, or the lease's own alias.
 3. **Renew** the lease before its `expires_at` if the work will outlast it.
 4. **Release it when the work is done**: `agentspace lease release <id>`. The last release stops
@@ -368,14 +394,15 @@ does not wait MUST call `agentspace lease get <id>` until the state changes
 ([lease-api.md, States](lease-api.md#states)):
 
 ```bat
-agentspace lease create --project <project> --size <size> --memory <GiB> --disk <name>:<GiB> --label <ticket or keyword> --wait
-agentspace lease create --project <project> --plan <file> --turn <turn> --wait
+agentspace lease create --project <project> --platform <os/arch> --size <size> --memory <GiB> --disk <name>:<GiB> --label <ticket or keyword> --wait
+agentspace lease create --project <project> --platform <os/arch> --plan <file> --turn <turn> --wait
 ```
 
-- **`--project` is required.** The platform defaults to `linux/arm64`, and `--platform` names
-  another one agentspace supports (`linux/amd64`, `windows/amd64`).
+- **`--project` is required, and `--platform` and a size SHOULD be named on every lease**: `linux/arm64`, `linux/amd64` or
+  `windows/amd64`. A line that leaves one out needs a yes ([Name the size and the
+  system](#changed-in-v120-name-the-size-and-the-system)).
 - **A size is `--size` or a plan, never both**, and [What a lease can ask for](#what-a-lease-can-ask-for) gives each
-  size. On a Linux platform the default is `m`, 4 vCPUs and 8 GiB. `2xl` and `4xl` are asked for by name, and no
+  size. `2xl` and `4xl` are asked for by name, and no
   plan picks them. `--plan <file>` sizes the lease for a plan's turn, which
   `--turn` names, and `--size` with `--plan` is a usage error
   ([lease-api.md, Size](lease-api.md#size) and [Plan](lease-api.md#plan)).
@@ -405,8 +432,8 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   `--ttl <duration>` sets another, from 1 minute to 24 hours ([lease-api.md, TTL](lease-api.md#ttl)).
   A TTL SHOULD cover the work the lease is for.
 - **A resident lease, `--resident`, is for a long-lived session** such as an architect's, and has
-  a TTL of 24 hours and, on a Linux platform, the size `xs` by default, or `m` with `--size m` (`xs`
-  is for a session that builds nothing). On `windows/amd64` it MUST be asked with no `--size`, and is
+  a TTL of 24 hours and, on a Linux platform, the size `xs` or `m`, as in `--resident --size xs` (`xs`
+  is for a session that builds nothing). On `windows/amd64` it MUST be asked with no `--size`, and so with `--yes`, and is
   `xl` (D206 G4b). **A resident lease is no exception to proof of life**
   ([Proof of life](#proof-of-life); D153 F10).
 - **`--wait` polls a `pending` lease as `get` does, until it is no longer `pending` or more than
@@ -721,7 +748,7 @@ root, so that a full disk still lets people in, and a project adds data disks to
 asking for them in its lease** (from v1.16; D217 K1 to K6, D219):
 
 ```bat
-agentspace lease create --project <project> --disk <project>-git-repo:32 --disk <project>-build-output:128 --wait
+agentspace lease create --project <project> --platform linux/arm64 --size m --disk <project>-git-repo:32 --disk <project>-build-output:128 --wait
 ```
 
 **The project's keeper asks, and needs no word of Terry's for a new disk or a larger one** (D217 K5). A session on the
@@ -1075,7 +1102,7 @@ and a tool's own sign-in kept over a stop. `--memory 128` at `xl`, and `--disk D
 ### Asking for a Windows host
 
 ```bat
-agentspace lease create --project <project> --platform windows/amd64 --wait
+agentspace lease create --project <project> --platform windows/amd64 --size l --wait
 agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --disk D:200 --wait
 agentspace lease create --project <project> --platform windows/amd64 --gpu l40s --size 2xl --wait
 ```
@@ -1086,10 +1113,11 @@ agentspace lease create --project <project> --platform windows/amd64 --gpu l40s 
   memory, not graphics. One model is never swapped for the other. `--gpu` MUST NOT be given with
   `--plan`, `--board`, `--epic` or `--resident` ([lease-api.md, GPU](lease-api.md#gpu)).
 - **A size sets the vCPUs and the least memory, and `--memory` asks for more** (D206 G4b to G4d, G4f; D217 M2). There is
-  no smaller size than these, and no Windows host has under 64 GiB:
+  no smaller size than these, and no Windows host has under 32 GiB, or under 64 with a GPU (D249 W1, W2):
 
 | `--size` | vCPUs | The size's own memory | `--memory` can ask up to | With `--gpu l4` | With `--gpu l40s` |
 |---|---|---|---|---|---|
+| `l` | 8 | 32 GiB | 64 GiB | None | None |
 | `xl` | 16 | 64 GiB | 128 GiB | 64 GiB | 128 GiB |
 | `2xl` | 32 | 64 GiB | 128 or 256 GiB | 128 GiB | 256 GiB |
 | `4xl` | 64 | 128 GiB | 256 or 512 GiB | 256 GiB | 512 GiB |
@@ -1101,20 +1129,21 @@ agentspace lease create --project <project> --platform windows/amd64 --gpu l40s 
 - **With `--gpu` the memory is the machine's**, as the table gives it. `--memory` beside it asks for no other machine: it
   is met when the machine has that much, and is `unsatisfiable` with `unsupported_memory` when not (D217 M3).
 - **`--class` is the older way to ask for memory**, on Windows alone, and still works (D206 G4c, G4f; D217 M5): `--class m`
-  is 64, 128 or 256 GiB at `xl`, `2xl` or `4xl`, `--class r` is 128, 256 or 512, and `--class c` is 64 or 128 at `2xl`
+  is 32, 64, 128 or 256 GiB at `l`, `xl`, `2xl` or `4xl`, `--class r` is 64, 128, 256 or 512, and `--class c` is 64 or 128 at `2xl`
   or `4xl` alone. It MUST NOT be given with `--memory`, `--gpu`, `--plan`,
   `--board`, `--epic` or `--resident` ([lease-api.md, Class](lease-api.md#class)).
-- **The default is `xl`**, with a GPU or without. With `--class c` it is `2xl`. A plan's lease is `xl`
-  at the least.
-- **`xs`, `s`, `m` and `l` are `unsatisfiable` with `unsupported_size`** on `windows/amd64`, and so is
-  `xl` with `--class c`.
+- **A line that names no size gets the smallest its request can have, with a yes** ([Name the size and the
+  system](#changed-in-v120-name-the-size-and-the-system)): `l`, `xl` with a GPU and `2xl` with `--class c`. A plan's lease is
+  `l` at the least.
+- **`xs`, `s` and `m` are `unsatisfiable` with `unsupported_size`** on `windows/amd64`, and so are
+  `l` with a GPU, and `l` and `xl` with `--class c`.
+- **Ask for `l` for one developer's or one agent's work**, and for `xl` or more when several work on the host at once.
 - **Ask for `2xl` for large builds, and `4xl` for work that keeps more than 32 CPUs busy.** Each is asked
   for by name. Nothing larger is offered, since Windows puts at most 64 logical processors in one group, and
   some programs use one group alone. A plain `2xl` has no more memory than an `xl`, so a build that needs
   more asks for it, as in `--size 2xl --memory 128`.
-- **The 64 GiB that every Windows host has at the least is not measured**: no Windows host over 16 GiB had run when
-  it was set. One with 32 vCPUs and 64 GiB has run since, once and with no real work on it, and one lease of class `r` at
-  `xl` was made `ready` on 2026-12-27. None has run at `4xl`.
+- **The smallest host is set by data, not by a project's work** (D249 W1): 8 vCPUs and 32 GiB are twice what Microsoft
+  recommends for one developer with Visual Studio's build tools. A project SHOULD check that they are enough for its own.
 
 ### What to expect of a Windows lease
 

@@ -14,7 +14,7 @@ use agentspace_driver_api::{
 use agentspace_state::{Record, Ssh, StateFile, format_time, serialize};
 use serde_json::Value;
 
-use crate::{Outcome, World, execute_in};
+use crate::{Outcome, Talk, World, execute_in};
 
 /// The stand-in for the AWS CLI that every world here is given (#0502), shared as the next one is.
 #[path = "../../tests/common/aws_stand_in.rs"]
@@ -22,9 +22,13 @@ mod aws_stand_in;
 /// The stand-in for ssh that every world here is given (D172 K7), shared with the integration tests.
 #[path = "../../tests/common/ssh_stand_in.rs"]
 mod ssh_stand_in;
+/// The stand-in for what a run says and asks as it goes (D249), shared with the integration tests.
+#[path = "../../tests/common/talk_stand_in.rs"]
+pub(crate) mod talk_stand_in;
 
 use aws_stand_in::{AWS_VAR, AwsTripwire};
 use ssh_stand_in::{SSH_VAR, SshStandIn, Tripwire};
+use talk_stand_in::TalkStandIn;
 
 const NOW: i64 = 1_800_000_000;
 const ID_A: &str = "3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f";
@@ -246,6 +250,9 @@ struct Env {
     own_exe: PathBuf,
     /// The world's bound on reaching a host: long, unless a test sets a short one.
     reach_bound: std::time::Duration,
+    /// What the world's commands say as they go, and the answer they get: at no console, unless a test
+    /// says so.
+    talk: TalkStandIn,
 }
 
 impl Env {
@@ -264,6 +271,7 @@ impl Env {
             vars,
             own_exe: PathBuf::from("agentspace"),
             reach_bound: std::time::Duration::from_secs(60),
+            talk: TalkStandIn::default(),
         }
     }
 
@@ -330,6 +338,7 @@ impl Env {
             new_id: &new_id,
             drivers,
             token: &crate::commands::NoTokenStep,
+            talk: &self.talk,
         };
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         execute_in(&args, &world)
@@ -385,6 +394,37 @@ fn record(id: &str, state: &str, driver: Option<&str>) -> Record {
         _ => {}
     }
     r
+}
+
+/// `lease create --project demo` and then `rest`, naming `linux/arm64` and `m` where `rest` names no platform
+/// and no size, since a line that leaves one out makes no lease here (D249 W6). Beside `--resident` it names
+/// `xs`, beside a GPU or a class `2xl`, which each of them has, and beside a plan none. It names nothing
+/// beside `--yes`, for a test of what is taken then.
+fn create<'a>(rest: &[&'a str]) -> Vec<&'a str> {
+    let has = |flags: &[&str]| {
+        rest.iter().any(|arg| {
+            let name = arg.split('=').next().unwrap_or_default();
+            flags.iter().any(|flag| name.eq_ignore_ascii_case(flag))
+        })
+    };
+    let mut line = vec!["lease", "create", "--project", "demo"];
+    if !has(&["--yes"]) {
+        if !has(&["--platform"]) {
+            line.extend(["--platform", "linux/arm64"]);
+        }
+        if !has(&["--size", "--plan", "--board", "--epic"]) {
+            let size = if has(&["--resident"]) {
+                "xs"
+            } else if has(&["--gpu", "--class"]) {
+                "2xl"
+            } else {
+                "m"
+            };
+            line.extend(["--size", size]);
+        }
+    }
+    line.extend_from_slice(rest);
+    line
 }
 
 fn expired(id: &str) -> Record {
@@ -467,7 +507,20 @@ fn create_undoes_a_ready_place_the_records_refuse_and_reports_the_records_failur
         expires_at: NOW + 3600,
     };
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(fake)];
-    let out = env.run(&["lease", "create", "--project", "demo"], &drivers, &[ID_A]);
+    let out = env.run(
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
+        &drivers,
+        &[ID_A],
+    );
     assert_eq!(
         err(&out)["message"],
         "agentspace lease create failed: The lease records could not be written: the change is \
@@ -486,7 +539,20 @@ fn create_releases_nothing_for_an_unsatisfiable_result_the_records_refuse() {
         reasons: Vec::new(),
     };
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(fake)];
-    let out = env.run(&["lease", "create", "--project", "demo"], &drivers, &[ID_A]);
+    let out = env.run(
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
+        &drivers,
+        &[ID_A],
+    );
     assert_eq!(
         err(&out)["message"],
         "The lease records could not be written: the change is not valid. Nothing was changed."
@@ -497,7 +563,20 @@ fn create_releases_nothing_for_an_unsatisfiable_result_the_records_refuse() {
 #[test]
 fn create_with_no_driver_fails_and_records_nothing() {
     let env = Env::new();
-    let out = env.run(&["lease", "create", "--project", "demo"], &[], &[ID_A]);
+    let out = env.run(
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
+        &[],
+        &[ID_A],
+    );
     assert_eq!(out.exit_code, 1);
     assert_eq!(
         err(&out)["message"],
@@ -514,7 +593,18 @@ fn create_records_the_driver_name_and_never_prints_it() {
     let log = Log::default();
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(Fake::new("secretname", &log))];
     let out = env.run(
-        &["lease", "create", "--project", " Demo ", "--ttl", "1h"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            " Demo ",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+            "--ttl",
+            "1h",
+        ],
         &drivers,
         &[ID_A],
     );
@@ -537,13 +627,13 @@ fn create_records_the_driver_name_and_never_prints_it() {
     assert_eq!(records[0].driver.as_deref(), Some("secretname"));
 }
 
-/// Runs `create --project demo` with `extra` flags against a fake driver, and gives the platform and
+/// Runs `create --project demo --yes` with `extra` flags against a fake driver, and gives the platform and
 /// profile the driver was asked for and the printed document's own (lease-api.md, Profile; D93).
 fn platform_and_profile_of(extra: &[&str]) -> (String, String, String, String) {
     let env = Env::new();
     let log = Log::default();
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(Fake::new("fake", &log))];
-    let mut args = vec!["lease", "create", "--project", "demo"];
+    let mut args = vec!["lease", "create", "--project", "demo", "--yes"];
     args.extend_from_slice(extra);
     let out = env.run(&args, &drivers, &[ID_A]);
     let d = doc(&out);
@@ -658,14 +748,32 @@ fn create_draws_again_while_a_kept_leases_alias_is_the_same() {
     // Same first 8 hex digits as ID_A, so the same alias, twice; then a free one.
     let twin = "3f2a9c1e-0000-4000-8000-000000000000";
     let out = env.run(
-        &["lease", "create", "--project", "demo"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
         &drivers,
         &[ID_A, twin, ID_B],
     );
     assert_eq!(doc(&out)["id"], ID_B);
     // Another project's lease with the same first 8 digits has another alias.
     let out = env.run(
-        &["lease", "create", "--project", "other"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "other",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
         &drivers,
         &[twin],
     );
@@ -679,12 +787,38 @@ fn create_fails_after_a_hundred_draws_with_no_free_alias() {
     let log = Log::default();
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(Fake::new("fake", &log))];
     let ids = vec![ID_A; super::create::MAX_DRAWS];
-    let out = env.run(&["lease", "create", "--project", "demo"], &drivers, &ids);
+    let out = env.run(
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
+        &drivers,
+        &ids,
+    );
     assert_eq!(out.exit_code, 1);
     assert!(log_of(&log).is_empty());
     let mut more = ids.clone();
     more.push(ID_B);
-    let out = env.run(&["lease", "create", "--project", "demo"], &drivers, &more);
+    let out = env.run(
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
+        &drivers,
+        &more,
+    );
     assert_eq!(
         out.exit_code,
         1,
@@ -710,7 +844,20 @@ fn create_releases_a_ready_lease_whose_record_cannot_be_written() {
         "the host alias file agentspace-demo-3f2a9c1e".to_owned(),
     ];
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(fake)];
-    let out = env.run(&["lease", "create", "--project", "demo"], &drivers, &[ID_A]);
+    let out = env.run(
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
+        &drivers,
+        &[ID_A],
+    );
     assert_eq!(out.exit_code, 1);
     assert_eq!(
         err(&out)["message"],
@@ -737,7 +884,16 @@ fn create_records_an_unsatisfiable_lease_with_its_reasons() {
     };
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(fake)];
     let out = env.run(
-        &["lease", "create", "--project", "demo", "--size", "XXL"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "XXL",
+        ],
         &drivers,
         &[ID_A],
     );
@@ -752,7 +908,20 @@ fn create_with_a_state_folder_and_no_home_reads_the_records_then_fails_with_no_h
     let env = Env::without_home();
     let log = Log::default();
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(Fake::new("fake", &log))];
-    let out = env.run(&["lease", "create", "--project", "demo"], &drivers, &[ID_A]);
+    let out = env.run(
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
+        &drivers,
+        &[ID_A],
+    );
     assert!(
         err(&out)["message"]
             .as_str()
@@ -837,6 +1006,7 @@ fn list_decides_every_state_at_one_instant() {
         new_id: &new_id,
         drivers: &[],
         token: &crate::commands::NoTokenStep,
+        talk: &TalkStandIn::default(),
     };
     let out = execute_in(
         &[
@@ -1218,6 +1388,7 @@ fn operator_program_of(
         new_id: &new_id,
         drivers: &[],
         token: &crate::commands::NoTokenStep,
+        talk: &TalkStandIn::default(),
     };
     super::support::context_operator_program(&world)
 }
@@ -1274,6 +1445,9 @@ fn the_operator_program_is_agentspace_provision_cmd_made_full() {
 
 /// The lease CLI's `touch`, and `touched_at` (E1.05-T01-S03, #0432).
 mod touch;
+
+/// What `create` says of how it read a request, and what it asks (E1.20-T01-S08, #0685).
+mod reading;
 
 mod board;
 /// The name a `ready` `create` gives its host in the console (E1.15-T02-S14, #0585).

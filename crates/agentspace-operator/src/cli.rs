@@ -594,8 +594,8 @@ fn latest_family_type(platform: &str, value: &str) -> bool {
 }
 
 /// Whether `-InstanceType` takes `value`, of the form above, on `platform`: on `windows/amd64` a type
-/// the driver's map holds there, exactly, a GPU type included, since every Windows host has at least
-/// 64 GiB of memory (D206 G4b, G7); on a Linux platform a type of one of the latest-generation
+/// the driver's map holds there, exactly, a GPU type included, since no smaller one is a Windows host's
+/// (D206 G7; D249 W1); on a Linux platform a type of one of the latest-generation
 /// families.
 fn takes_instance_type(platform: &str, value: &str) -> bool {
     if platform == WINDOWS_AMD64 {
@@ -1797,10 +1797,10 @@ mod tests {
         }
         for (platform, good) in [
             ("linux/amd64", ["m8a.large", "c8a.large", "r8a.4xlarge"]),
-            // Every Windows host has at least 64 GiB of memory (D206 G4b).
+            // The smallest Windows host is an m8a.2xlarge (D249 W1).
             (
                 "windows/amd64",
-                ["m8a.4xlarge", "m8a.8xlarge", "g6.4xlarge"],
+                ["m8a.2xlarge", "m8a.8xlarge", "g6.4xlarge"],
             ),
         ] {
             for good in good {
@@ -1977,7 +1977,7 @@ mod tests {
     /// code (D206 G4b).
     fn windows_types_message(bad: &str) -> String {
         format!(
-            "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.4xlarge, c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge or g6e.16xlarge, not '{bad}'."
+            "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.2xlarge, m8a.4xlarge, c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.2xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge or g6e.16xlarge, not '{bad}'."
         )
     }
 
@@ -2002,11 +2002,13 @@ mod tests {
             )
         };
         for value in [
+            "m8a.2xlarge",
             "m8a.4xlarge",
             "c8a.8xlarge",
             "c8a.16xlarge",
             "m8a.8xlarge",
             "m8a.16xlarge",
+            "r8a.2xlarge",
             "r8a.4xlarge",
             "r8a.8xlarge",
             "r8a.16xlarge",
@@ -2039,7 +2041,6 @@ mod tests {
         for bad in [
             "m8a.large",
             "m8a.xlarge",
-            "m8a.2xlarge",
             "m8a.12xlarge",
             "m8a.metal",
             "c8a.large",
@@ -2047,7 +2048,7 @@ mod tests {
             "c8a.12xlarge",
             "c8a.24xlarge",
             "m8a.24xlarge",
-            "r8a.2xlarge",
+            "r8a.xlarge",
             "r8a.12xlarge",
             "r8a.24xlarge",
             "g6.xlarge",

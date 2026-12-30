@@ -11,7 +11,7 @@
 //!   `unsupported_profile`; on a platform that is not supported, the profile MUST be
 //!   `unsupported_profile` only when no supported platform supports it** (D93; pin P2).
 //! - **On a supported platform, a size its column has no type for MUST be `unsupported_size`**, so
-//!   every size under `xl` is on `windows/amd64` (D206 G4b), where the message says what to ask for;
+//!   every size under `l` is on `windows/amd64` (D249 W1), where the message says what to ask for;
 //!   **on a platform that is not supported, the size MUST be `unsupported_size` only when no supported
 //!   platform takes it**, as for the profile.
 //! - **A request that asks for a GPU MUST be judged by two rules in place of the platform's and the
@@ -22,10 +22,10 @@
 //! - **A request that asks for a class MUST be judged by the class's rules** (D206 G4c): on any platform
 //!   but `windows/amd64` it is `unsupported_platform`, with a message that names the class. Class `c`
 //!   or `r` at a size its table has no type for is `unsupported_size` whatever the platform, with a message
-//!   that names the class; class `m` is judged by the platform's own size rule. The profile's rule is
-//!   unchanged.
-//! - **The sizes that `windows/amd64`'s message, the GPU's and the class's list MUST be the map's**,
-//!   never typed again here (D206 G4b).
+//!   that names the class; class `m` is judged by the platform's own size rule while it takes the
+//!   platform's sizes. The profile's rule is unchanged.
+//! - **The sizes that `windows/amd64`'s message, the GPU's and the class's list, and the memory that every
+//!   Windows host has, MUST be the map's**, never typed again here (D206 G4b; D249).
 //! - **A request that asks for more memory than its size can have MUST be `unsupported_memory`** (D217 M3;
 //!   [`too_much_memory`]), judged at its size, by a GPU's own table when it asks for one, whatever the
 //!   platform. **At a size that is a reason of its own, it MUST be one only when no size has that memory.**
@@ -41,7 +41,7 @@ use agentspace_driver_api::{PlaceRequest, Reason};
 
 use crate::sizes::{
     CLASS_PLATFORM, CLASSES, GPU_PLATFORM, SIZES, class_sizes_on, class_type_on, gpu_sizes_on,
-    gpu_type_on, instance_type_on, most_memory_on, sizes_on,
+    gpu_type_on, instance_type_on, least_memory_on, most_memory_on, sizes_on,
 };
 use crate::text::quote;
 
@@ -74,7 +74,7 @@ pub const PLATFORMS: [Platform; 3] = [
     },
 ];
 
-/// The platform whose every host has at least 64 GiB of memory (D206 G4b).
+/// The platform with a smallest host of its own (D249 W1).
 const WINDOWS: &str = "windows/amd64";
 
 /// The supported platform `platform` names, compared exactly.
@@ -194,13 +194,15 @@ fn reasons(
             ),
         });
     }
-    // A size is met on a supported platform when that platform's column has a type for it, so `l`
-    // on `windows/amd64` is `unsupported_size` (D206 G4b). On a platform that is not supported, as
+    // A size is met on a supported platform when that platform's column has a type for it, so `m`
+    // on `windows/amd64` is `unsupported_size` (D249 W1). On a platform that is not supported, as
     // for the profile, the size is `unsupported_size` only when no supported platform takes it. With
     // a GPU asked, the GPU's sizes alone decide, whatever the platform (D206 G3), and so do class `c`'s
-    // and class `r`'s with one of them asked (D206 G4c, G4f). Class `m` takes the platform's own sizes, so it
-    // has no size rule of its own.
-    let own_sizes = class.filter(|class| *class != CLASSES[1]);
+    // and class `r`'s with one of them asked (D206 G4c, G4f). Class `m` has no size rule of its own while it
+    // takes the platform's own sizes.
+    let own_sizes = class.filter(|class| {
+        *class != CLASSES[1] || class_sizes_on(CLASS_PLATFORM, class) != sizes_on(CLASS_PLATFORM)
+    });
     let size_unmet = match (gpu, own_sizes, on) {
         (Some(gpu), ..) => (!gpu_takes(gpu, size)).then(|| no_gpu_at(size, gpu)),
         (None, Some(class), _) => class_type_on(CLASS_PLATFORM, class, size)
@@ -257,8 +259,8 @@ fn listed(words: &[&str]) -> String {
     }
 }
 
-/// The sizes a message says to ask for, smallest first, as `takes sizes xl, 2xl and 4xl. Ask for one with
-/// --size xl, or a larger size.`
+/// The sizes a message says to ask for, smallest first, as `takes sizes l, xl, 2xl and 4xl. Ask for one with
+/// --size l, or a larger size.`
 fn takes_sizes(sizes: &[&str]) -> String {
     format!(
         "takes sizes {}. Ask for one with --size {}, or a larger size.",
@@ -269,22 +271,26 @@ fn takes_sizes(sizes: &[&str]) -> String {
 
 /// The sizes the class message says to ask for, smallest first, as `takes sizes 2xl and 4xl. Ask for one
 /// with --size 2xl, or for --class m.`, and with one alone as `takes size 2xl. Ask for it with --size
-/// 2xl, or for --class m.`
+/// 2xl, or for --class m.` The class it names is the first that takes the platform's smallest size.
 fn class_takes_sizes(sizes: &[&str]) -> String {
     let (sizes_word, it) = match sizes {
         [_] => ("size", "it"),
         _ => ("sizes", "one"),
     };
+    let smallest = sizes_on(CLASS_PLATFORM).first().copied();
+    let other = CLASSES
+        .into_iter()
+        .find(|class| class_sizes_on(CLASS_PLATFORM, class).first().copied() == smallest)
+        .unwrap_or(CLASSES[1]);
     format!(
-        "takes {sizes_word} {}. Ask for {it} with --size {}, or for --class {}.",
+        "takes {sizes_word} {}. Ask for {it} with --size {}, or for --class {other}.",
         listed(sizes),
-        sizes.first().unwrap_or(&""),
-        CLASSES[1]
+        sizes.first().unwrap_or(&"")
     )
 }
 
 /// `unsupported_size`'s message for a class asked at a size it has no type for (D206 G4c, G4f). A class
-/// that starts above the platform's smallest size says that class `m` takes that one; one that starts there
+/// that starts above the platform's smallest size names a class that takes that one; one that starts there
 /// says what a lease with no class is told.
 fn no_class_at(size: &str, class: &str) -> String {
     let sizes = class_sizes_on(CLASS_PLATFORM, class);
@@ -294,9 +300,10 @@ fn no_class_at(size: &str, class: &str) -> String {
         class_takes_sizes(&sizes)
     };
     format!(
-        "Size '{}' has no class '{}' on {CLASS_PLATFORM}, where every host has at least 64 GiB of memory; class {} {}",
+        "Size '{}' has no class '{}' on {CLASS_PLATFORM}, where every host has at least {} GiB of memory; class {} {}",
         quote(size),
         quote(class),
+        least_memory_on(CLASS_PLATFORM).unwrap_or(0),
         quote(class),
         takes
     )
@@ -314,15 +321,16 @@ fn no_gpu_at(size: &str, gpu: &str) -> String {
 
 /// `unsupported_size`'s message for `size` on the supported platform `platform`, with no GPU asked, and
 /// no class but `m`:
-/// `windows/amd64`'s own, which gives the reason and what to ask for (D206 G4b), and
+/// `windows/amd64`'s own, which gives the reason and what to ask for (D206 G4b; D249 W1), and
 /// [`unsupported_size`]'s on every other.
 fn unsupported_size_on(platform: &str, size: &str) -> String {
     if platform != WINDOWS {
         return unsupported_size(size);
     }
     format!(
-        "Size '{}' is not supported on {WINDOWS}, where every host has at least 64 GiB of memory; it {}",
+        "Size '{}' is not supported on {WINDOWS}, where every host has at least {} GiB of memory; it {}",
         quote(size),
+        least_memory_on(WINDOWS).unwrap_or(0),
         takes_sizes(&sizes_on(WINDOWS))
     )
 }
@@ -347,12 +355,12 @@ mod tests {
     }
 
     /// `windows/amd64`'s `unsupported_size` message, written out here rather than taken from the code
-    /// (D206 G4b).
+    /// (D206 G4b; D249 W1).
     fn windows_size(size: &str) -> (&'static str, String) {
         (
             "unsupported_size",
             format!(
-                "Size '{size}' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
+                "Size '{size}' is not supported on windows/amd64, where every host has at least 32 GiB of memory; it takes sizes l, xl, 2xl and 4xl. Ask for one with --size l, or a larger size."
             ),
         )
     }
@@ -374,8 +382,8 @@ mod tests {
                 "agent-linux",
                 &["s", "m", "l", "xl", "2xl", "4xl"],
             ),
-            // Every Windows host has at least 64 GiB of memory (D206 G4b).
-            ("windows/amd64", "agent-windows", &["xl", "2xl", "4xl"]),
+            // The smallest Windows host is an l (D249 W1).
+            ("windows/amd64", "agent-windows", &["l", "xl", "2xl", "4xl"]),
         ] {
             for size in sizes {
                 assert!(
@@ -397,9 +405,9 @@ mod tests {
     }
 
     #[test]
-    fn a_size_under_xl_on_windows_amd64_is_unsupported_size_with_its_own_message() {
-        // D206 G4b: windows/amd64 takes xl, 2xl and 4xl alone, and an unknown size gives the same message.
-        for size in ["xs", "s", "m", "l", "xxl", "XL", "3xl", "4XL", ""] {
+    fn a_size_under_l_on_windows_amd64_is_unsupported_size_with_its_own_message() {
+        // D249 W1: windows/amd64 takes l, xl, 2xl and 4xl alone, and an unknown size gives the same message.
+        for size in ["xs", "s", "m", "xxl", "XL", "3xl", "4XL", ""] {
             assert_eq!(
                 told(reasons("windows/amd64", "agent-windows", size, None, None)),
                 [windows_size(size)],
@@ -409,7 +417,7 @@ mod tests {
         // Written out whole, once.
         assert_eq!(
             reasons("windows/amd64", "agent-windows", "m", None, None)[0].message,
-            "Size 'm' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
+            "Size 'm' is not supported on windows/amd64, where every host has at least 32 GiB of memory; it takes sizes l, xl, 2xl and 4xl. Ask for one with --size l, or a larger size."
         );
         // After the profile's reason, and with a control character escaped.
         assert_eq!(
@@ -428,7 +436,7 @@ mod tests {
         );
     }
 
-    /// The sizes `windows/amd64`'s message lists are its column's, which are the GPU table's too.
+    /// The sizes `windows/amd64`'s message lists are its column's.
     #[test]
     fn the_sizes_windows_amd64s_message_lists_are_its_columns() {
         for size in SIZES {
@@ -776,7 +784,7 @@ mod tests {
         (
             "unsupported_size",
             format!(
-                "Size '{size}' has no class 'c' on windows/amd64, where every host has at least 64 GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m."
+                "Size '{size}' has no class 'c' on windows/amd64, where every host has at least 32 GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m."
             ),
         )
     }
@@ -785,7 +793,7 @@ mod tests {
         (
             "unsupported_size",
             format!(
-                "Size '{size}' has no class 'r' on windows/amd64, where every host has at least 64 GiB of memory; class r takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
+                "Size '{size}' has no class 'r' on windows/amd64, where every host has at least 32 GiB of memory; class r takes sizes l, xl, 2xl and 4xl. Ask for one with --size l, or a larger size."
             ),
         )
     }
@@ -795,9 +803,11 @@ mod tests {
         for (class, size) in [
             ("c", "2xl"),
             ("c", "4xl"),
+            ("m", "l"),
             ("m", "xl"),
             ("m", "2xl"),
             ("m", "4xl"),
+            ("r", "l"),
             ("r", "xl"),
             ("r", "2xl"),
             ("r", "4xl"),
@@ -865,7 +875,7 @@ mod tests {
         }
         assert_eq!(
             reasons("windows/amd64", "agent-windows", "xl", None, Some("c"))[0].message,
-            "Size 'xl' has no class 'c' on windows/amd64, where every host has at least 64 GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m."
+            "Size 'xl' has no class 'c' on windows/amd64, where every host has at least 32 GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m."
         );
         assert_eq!(
             codes(&reasons("linux/arm64", "x", "s", None, Some("c"))),
@@ -878,8 +888,8 @@ mod tests {
     }
 
     #[test]
-    fn class_r_at_a_size_under_xl_is_unsupported_size_with_the_classs_message() {
-        for size in ["xs", "s", "m", "l", "xxl", "2XL", "3xl", "4XL", ""] {
+    fn class_r_at_a_size_under_l_is_unsupported_size_with_the_classs_message() {
+        for size in ["xs", "s", "m", "xxl", "2XL", "3xl", "4XL", ""] {
             assert_eq!(
                 told(reasons(
                     "windows/amd64",
@@ -902,14 +912,14 @@ mod tests {
         }
         // Written out whole, once.
         assert_eq!(
-            reasons("windows/amd64", "agent-windows", "l", None, Some("r"))[0].message,
-            "Size 'l' has no class 'r' on windows/amd64, where every host has at least 64 GiB of memory; class r takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
+            reasons("windows/amd64", "agent-windows", "m", None, Some("r"))[0].message,
+            "Size 'm' has no class 'r' on windows/amd64, where every host has at least 32 GiB of memory; class r takes sizes l, xl, 2xl and 4xl. Ask for one with --size l, or a larger size."
         );
     }
 
     #[test]
     fn class_m_at_a_size_its_platform_has_none_of_gives_that_platforms_own_message() {
-        for size in ["xs", "s", "m", "l", "xxl", "3xl"] {
+        for size in ["xs", "s", "m", "xxl", "3xl"] {
             assert_eq!(
                 told(reasons(
                     "windows/amd64",
@@ -1129,6 +1139,12 @@ mod tests {
             (
                 "windows/amd64",
                 None,
+                "l",
+                "1 m8a.2xlarge, 32 m8a.2xlarge, 33 r8a.2xlarge, 64 r8a.2xlarge, 65 >64 xl, 65536 >64 -",
+            ),
+            (
+                "windows/amd64",
+                None,
                 "xl",
                 "1 m8a.4xlarge, 64 m8a.4xlarge, 65 r8a.4xlarge, 128 r8a.4xlarge, 129 >128 2xl, 65536 >128 -",
             ),
@@ -1214,7 +1230,7 @@ mod tests {
                 reasons += 1;
             }
         }
-        assert_eq!((types, reasons), (112, 46));
+        assert_eq!((types, reasons), (116, 48));
     }
 
     /// Each form of the message, whole.

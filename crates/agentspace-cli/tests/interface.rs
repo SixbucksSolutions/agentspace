@@ -11,6 +11,7 @@ mod common;
 
 use agentspace_cli::commands;
 use agentspace_cli::{ErrorCode, LeaseError, ParsedCommand, Sub};
+use common::talk_stand_in::TalkStandIn;
 use common::*;
 use std::ffi::OsString;
 use std::path::Path;
@@ -42,7 +43,13 @@ fn code_name(code: ErrorCode) -> &'static str {
 
 fn command_for(sub: Sub) -> ParsedCommand {
     let (flags, id): (Vec<(String, OsString)>, Option<OsString>) = match sub {
-        Sub::Create => (vec![("project".to_string(), os("x"))], None),
+        Sub::Create => (
+            vec![
+                ("project".to_string(), os("x")),
+                ("yes".to_string(), os("")),
+            ],
+            None,
+        ),
         Sub::ProjectCreate => (vec![], Some(os("x"))),
         Sub::Get | Sub::Release | Sub::Touch => (vec![], Some(os(ID))),
         Sub::Renew => (vec![("ttl".to_string(), os("8h"))], Some(os(ID))),
@@ -77,6 +84,7 @@ fn with_empty_world<T>(own_exe: &Path, f: impl FnOnce(&agentspace_cli::World) ->
         new_id: &new_id,
         drivers: &[],
         token: &NoTokenStep,
+        talk: &TalkStandIn::default(),
     };
     f(&world)
 }
@@ -183,8 +191,32 @@ fn execute_in_returns_the_exit_code_of_the_error_code_for_each_line() {
     let cases: [(&[&str], i32); 10] = [
         // The box's project with no CA fails `internal`: any other project has no host and is not
         // listed, so it is unknown, which needs no CA (driver.md, Where it places a lease).
-        (&["lease", "create", "--project", "swimcoach"], 1),
-        (&["lease", "create", "--project", "other"], 3),
+        (
+            &[
+                "lease",
+                "create",
+                "--project",
+                "swimcoach",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+            ],
+            1,
+        ),
+        (
+            &[
+                "lease",
+                "create",
+                "--project",
+                "other",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+            ],
+            3,
+        ),
         (&["lease", "list"], 0),
         (&["lease", "get", ID], 3),
         (&[], 2),

@@ -272,11 +272,7 @@ fn a_stdout_that_cannot_be_written_says_that_the_project_was_added_when_it_was()
         let out = cmd.output();
         remove_run_home(Some(own), None);
         let out = out.expect("The program runs");
-        let run = Run {
-            status: out.status.code(),
-            stdout: Vec::new(),
-            stderr: out.stderr,
-        };
+        let run = Run::of(out);
         let problems = failure_problems(&run, "internal", None, Some(message(created)));
         assert!(problems.is_empty(), "{problems:?}");
         assert!(home.join(".agentspace").join("projects.json").is_file());

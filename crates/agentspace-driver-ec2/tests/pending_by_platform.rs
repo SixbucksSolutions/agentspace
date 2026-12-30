@@ -345,10 +345,12 @@ fn a_run_places_nothing_when_its_platforms_host_is_not_ready_whatever_the_other_
 #[test]
 fn a_host_meets_a_lease_by_its_own_platforms_column() {
     // A linux/amd64 host with the vCPUs of `l`: leases of size s, m and l are placed, xl is not. A windows/amd64
-    // host at its `xl`: leases of size xl are placed, and 2xl is not (D206 G4b).
+    // host at its `l`: leases of size l are placed, and xl is not; one at its `xl`: l and xl are, and 2xl is
+    // not (D249 W1).
     for (platform, host, met, unmet) in [
         (AMD, U_L, ["s", "m", "l"], "xl"),
-        (WIN, U_XL, ["xl", "xl", "xl"], "2xl"),
+        (WIN, U_L, ["l", "l", "l"], "xl"),
+        (WIN, U_XL, ["l", "xl", "xl"], "2xl"),
     ] {
         let mut fx = Fx::with_ca();
         fx.state_elsewhere();

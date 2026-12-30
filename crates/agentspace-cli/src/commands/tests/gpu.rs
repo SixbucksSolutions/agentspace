@@ -19,13 +19,6 @@ fn answering(log: &Log, placed: Placed) -> Vec<Box<dyn Driver>> {
     vec![Box::new(f)]
 }
 
-/// `lease create --project demo` and then `rest`.
-fn create<'a>(rest: &[&'a str]) -> Vec<&'a str> {
-    let mut line = vec!["lease", "create", "--project", "demo"];
-    line.extend_from_slice(rest);
-    line
-}
-
 fn state_text(env: &Env) -> String {
     std::fs::read_to_string(env.state_dir().join("leases.json")).unwrap()
 }
@@ -53,7 +46,7 @@ fn create_asks_the_driver_for_the_gpu_and_prints_and_records_it() {
     ] {
         let env = Env::new();
         let log = Log::default();
-        let line = create(&[&WINDOWS[..], given].concat());
+        let line = create(&[&WINDOWS[..], &["--yes"], given].concat());
         let d = doc(&env.run(&line, &fake(&log), &[ID_A]));
         assert_eq!(
             log_of(&log),
@@ -80,7 +73,7 @@ fn create_asks_the_driver_for_the_gpu_and_prints_and_records_it() {
 fn a_gpu_keeps_the_default_platform_and_makes_the_default_size_xl() {
     let env = Env::new();
     let log = Log::default();
-    doc(&env.run(&create(&["--gpu", "l4"]), &fake(&log), &[ID_A]));
+    doc(&env.run(&create(&["--gpu", "l4", "--yes"]), &fake(&log), &[ID_A]));
     assert_eq!(
         log_of(&log),
         [format!(
@@ -101,50 +94,35 @@ fn a_gpu_keeps_the_default_platform_and_makes_the_default_size_xl() {
     }
 }
 
-/// The size the CLI picks for `windows/amd64` and for a GPU is the smallest the driver has a type for
-/// there, with no GPU and with each (D206 G4b).
-#[test]
-fn the_size_picked_for_windows_and_for_a_gpu_is_the_drivers_smallest() {
-    use super::super::create::default_size;
-    use agentspace_driver_ec2::{GPUS, gpu_sizes_on, sizes_on};
-    let win = "windows/amd64";
-    assert_eq!(
-        sizes_on(win).first(),
-        Some(&default_size(win, None, None, false))
-    );
-    for gpu in GPUS {
-        assert_eq!(
-            gpu_sizes_on(win, gpu).first(),
-            Some(&default_size(win, Some(gpu), None, false)),
-            "{gpu}"
-        );
-    }
-}
-
-/// The default size of every kind of line, from the platform, the GPU and `--resident` alone (D206
-/// G4a, G4b; D138 R1).
+/// The size a line gets that names none, for every kind of line, from the platform, the GPU and `--resident`
+/// alone (D249 W3).
 #[test]
 fn the_default_size_comes_from_the_platform_the_gpu_and_resident() {
-    use super::super::create::default_size;
     for (platform, gpu, resident, size) in [
-        ("linux/arm64", None, false, "m"),
-        ("linux/amd64", None, false, "m"),
-        ("windows/arm64", None, false, "m"),
+        ("linux/arm64", None, false, "xs"),
+        ("linux/amd64", None, false, "xs"),
+        ("windows/arm64", None, false, "xs"),
         ("linux/arm64", None, true, "xs"),
         ("linux/amd64", None, true, "xs"),
         ("windows/arm64", None, true, "xs"),
-        ("windows/amd64", None, false, "xl"),
+        ("windows/amd64", None, false, "l"),
         ("windows/amd64", None, true, "xl"),
         ("windows/amd64", Some("l4"), false, "xl"),
         ("windows/amd64", Some("l40s"), false, "xl"),
         ("linux/arm64", Some("l4"), false, "xl"),
         ("linux/amd64", Some("l40s"), false, "xl"),
     ] {
-        assert_eq!(
-            default_size(platform, gpu, None, resident),
-            size,
-            "{platform} {gpu:?} {resident}"
-        );
+        let mut line = create(&["--yes", "--platform", platform]);
+        if let Some(gpu) = gpu {
+            line.extend(["--gpu", gpu]);
+        }
+        if resident {
+            line.push("--resident");
+        }
+        let env = Env::new();
+        let d = doc(&env.run(&line, &fake(&Log::default()), &[ID_A]));
+        assert_eq!(d["size"], size, "{line:?}");
+        assert_eq!(env.records()[0].size, size, "{line:?}");
     }
 }
 

@@ -11,7 +11,16 @@ use super::wait::{lock_is_free, run_waiting_on};
 use super::*;
 use aws_stand_in::{AwsStandIn, EXPIRED};
 
-const CREATE: [&str; 4] = ["lease", "create", "--project", "demo"];
+const CREATE: [&str; 8] = [
+    "lease",
+    "create",
+    "--project",
+    "demo",
+    "--platform",
+    "linux/arm64",
+    "--size",
+    "m",
+];
 
 /// The made-up instance of `demo`'s host.
 const INSTANCE: &str = "i-0123456789abcdef0";
@@ -129,6 +138,7 @@ fn run(env: &Env, line: &[&str], fake: Fake) -> Ran {
         new_id: &new_id,
         drivers: &drivers,
         token: &crate::commands::NoTokenStep,
+        talk: &env.talk,
     };
     let args: Vec<OsString> = line.iter().map(OsString::from).collect();
     let out = execute_in(&args, &world);
@@ -385,7 +395,17 @@ fn a_create_that_waits_for_a_run_leaves_the_naming_to_the_run() {
     });
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(fake)];
     let clock = Rc::new(Cell::new(NOW));
-    let line = ["lease", "create", "--project", "demo", "--wait"];
+    let line = [
+        "lease",
+        "create",
+        "--project",
+        "demo",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+        "--wait",
+    ];
     let w = run_waiting_on(&clock, &env, &line, &drivers, &[ID_B], &[]);
     assert_eq!(doc(&w.out)["state"], "ready");
     assert_eq!(env.aws_tripwire.starts(), 0);

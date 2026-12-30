@@ -33,13 +33,20 @@ fn state_text(env: &Env) -> String {
 }
 
 /// `create --resident` with no `--size` asks the driver for `xs`, and prints and records `xs`
-/// (D138 R1; pin P4). (plant p4-resident-size)
+/// (D138 R1; pin P4), as every lease on Linux gets (D249 W3).
 #[test]
 fn a_resident_lease_with_no_size_is_xs() {
     let env = Env::new();
     let log = Log::default();
     let d = doc(&env.run(
-        &["lease", "create", "--project", "demo", "--resident"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--resident",
+            "--yes",
+        ],
         &fake(&log),
         &[ID_A],
     ));
@@ -61,6 +68,8 @@ fn a_resident_lease_with_no_ttl_is_for_24_hours() {
             "--RESIDENT",
             "--project",
             "demo",
+            "--platform",
+            "linux/arm64",
             "--size",
             "m",
         ],
@@ -85,6 +94,10 @@ fn a_resident_lease_takes_its_ttl_within_the_range() {
                 "create",
                 "--project",
                 "demo",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "xs",
                 "--resident",
                 "--ttl",
                 ttl,
@@ -104,6 +117,10 @@ fn a_resident_lease_takes_its_ttl_within_the_range() {
                 "create",
                 "--project",
                 "demo",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "xs",
                 "--resident",
                 "--ttl",
                 ttl,
@@ -135,6 +152,8 @@ fn a_resident_lease_takes_size_m() {
                 "create",
                 "--project",
                 "demo",
+                "--platform",
+                "linux/arm64",
                 "--size",
                 size,
                 "--resident",
@@ -150,8 +169,8 @@ fn a_resident_lease_takes_size_m() {
     }
 }
 
-/// No plant is named for it: a resident lease on `windows/amd64` with no size is `xl`, that platform's
-/// smallest, with the resident TTL; `xs` stays the default on Linux (D206 G4b).
+/// No plant is named for it: a resident lease on `windows/amd64` with no size is `xl`, the one size its
+/// document and its record allow it there, with the resident TTL (D206 G4b).
 #[test]
 fn a_resident_lease_on_windows_amd64_asks_the_driver_for_xl() {
     let env = Env::new();
@@ -165,6 +184,7 @@ fn a_resident_lease_on_windows_amd64_asks_the_driver_for_xl() {
             "--resident",
             "--platform",
             "windows/amd64",
+            "--yes",
         ],
         &fake(&log),
         &[ID_A],
@@ -177,7 +197,7 @@ fn a_resident_lease_on_windows_amd64_asks_the_driver_for_xl() {
     );
 }
 
-/// A lease made without `--resident` keeps the 8-hour default and `m`, and carries no `resident`
+/// A lease made without `--resident` keeps the 8-hour default and the size every lease gets, and carries no `resident`
 /// member, never `false`, in its document or its record's bytes (pins P5 and P6).
 /// (plant p6-member-always)
 #[test]
@@ -185,13 +205,13 @@ fn a_plain_lease_keeps_its_defaults_and_has_no_resident_member() {
     let env = Env::new();
     let log = Log::default();
     let d = doc(&env.run(
-        &["lease", "create", "--project", "demo"],
+        &["lease", "create", "--project", "demo", "--yes"],
         &fake(&log),
         &[ID_A],
     ));
     assert_eq!(
         (placed(&log)[5].as_str(), placed(&log)[6].as_str()),
-        ("m", "28800")
+        ("xs", "28800")
     );
     assert!(d.get("resident").is_none(), "{d}");
     assert!(!env.records()[0].resident);
@@ -205,7 +225,17 @@ fn create_prints_and_records_resident_true() {
     let env = Env::new();
     let log = Log::default();
     let out = env.run(
-        &["lease", "create", "--project", "demo", "--resident"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "xs",
+            "--resident",
+        ],
         &fake(&log),
         &[ID_A],
     );
@@ -230,7 +260,17 @@ fn a_pending_resident_lease_carries_it() {
     f.placed = Placed::Pending;
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(f)];
     let d = doc(&env.run(
-        &["lease", "create", "--project", "demo", "--resident"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "xs",
+            "--resident",
+        ],
         &drivers,
         &[ID_A],
     ));
@@ -468,9 +508,30 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
         "a0000005-0005-4000-8000-000000000005",
     ];
     for (line, id) in [
-        (&["lease", "create", "--project", "demo"][..], ids[0]),
         (
-            &["lease", "create", "--project", "demo", "--size", "xs"][..],
+            &[
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+            ][..],
+            ids[0],
+        ),
+        (
+            &[
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "xs",
+            ][..],
             ids[1],
         ),
         (
@@ -478,6 +539,7 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
                 "LEASE",
                 "Create",
                 "--PROJECT=Demo",
+                "--Platform=Linux/aarch64",
                 "--TTL=90m",
                 "--Size",
                 " M ",
@@ -490,13 +552,24 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
                 "create",
                 "--project",
                 "demo",
+                "--platform",
+                "linux/arm64",
                 "--plan",
                 "plan.json",
             ][..],
             ids[3],
         ),
         (
-            &["lease", "create", "--project", "demo", "--plan", "big.json"][..],
+            &[
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--platform",
+                "linux/arm64",
+                "--plan",
+                "big.json",
+            ][..],
             ids[4],
         ),
     ] {
@@ -508,7 +581,16 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
     let pending: Vec<Box<dyn Driver>> = vec![Box::new(f)];
     let id_pending = "a0000006-0006-4000-8000-000000000006";
     outs.push(env.run(
-        &["lease", "create", "--project", "demo"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
         &pending,
         &[id_pending],
     ));
@@ -521,7 +603,16 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
     };
     let unsat: Vec<Box<dyn Driver>> = vec![Box::new(f)];
     outs.push(env.run(
-        &["lease", "create", "--project", "demo", "--size", "xxl"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "xxl",
+        ],
         &unsat,
         &["a0000007-0007-4000-8000-000000000007"],
     ));
@@ -543,16 +634,7 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
         &[][..],
         &["lease", "create"][..],
         &["lease", "create", "--project", "demo", "--size", ""][..],
-        &[
-            "lease",
-            "create",
-            "--project",
-            "demo",
-            "--size",
-            "m",
-            "--size",
-            "l",
-        ][..],
+        &["lease", "create", "--project", "demo", "--size", "l"][..],
         &[
             "lease",
             "create",
@@ -689,7 +771,17 @@ fn a_resident_lease_and_an_error_naming_resident_pass_v3s_schemas_and_fail_v2s()
     env.quiet_ssh();
     let log = Log::default();
     let mut docs = vec![doc(&env.run(
-        &["lease", "create", "--project", "demo", "--resident"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "xs",
+            "--resident",
+        ],
         &fake(&log),
         &[ID_A],
     ))];

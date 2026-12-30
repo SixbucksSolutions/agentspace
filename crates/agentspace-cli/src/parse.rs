@@ -72,7 +72,7 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
     match sub {
         Sub::Create => &[
             "project", "platform", "profile", "plan", "board", "epic", "turn", "size", GPU, CLASS,
-            MEMORY, DISK, FOR, LABEL, "ttl", SWITCH, WAIT,
+            MEMORY, DISK, FOR, LABEL, "ttl", SWITCH, WAIT, YES, FORCE, QUIET,
         ],
         Sub::Get => &[WAIT],
         Sub::Release => &[],
@@ -121,9 +121,27 @@ const LABEL: &str = "label";
 /// is.
 pub const WAIT: &str = "wait";
 
-/// Whether a flag of a subcommand is a switch, which takes no value: `--resident` or `--wait`.
+/// `create`'s switches `--yes` and `--force`, from v1.20 (lease-api.md, Command lines; D249 W5, W8): each
+/// takes the request as `create` reads it. Both MAY be on one line, and they go with every other flag.
+pub const YES: &str = "yes";
+pub const FORCE: &str = "force";
+
+/// `create`'s switch `--quiet`, from v1.20 (lease-api.md, Command lines; D249 W9): it leaves out the line that
+/// says how the request was read, and is no yes.
+pub const QUIET: &str = "quiet";
+
+/// The short form of each of `create`'s switches that has one, which is the same switch as its long form.
+const SHORT: [(&str, &str); 3] = [("-y", YES), ("-f", FORCE), ("-q", QUIET)];
+
+/// Whether a flag of a subcommand is a switch, which takes no value.
 fn is_switch(name: &str) -> bool {
-    name == SWITCH || name == WAIT
+    [SWITCH, WAIT, YES, FORCE, QUIET].contains(&name)
+}
+
+/// The `field` of an error about the flag `name`: the name itself, and none for `--yes`, `--force` and
+/// `--quiet`, which contract v3's error schema has no value for (lease-api.md, Exit codes and errors).
+fn field_of(name: &str) -> Option<&str> {
+    Some(name).filter(|name| ![YES, FORCE, QUIET].contains(name))
 }
 
 /// A flag of the subcommand, as it stands in one argument.
@@ -134,8 +152,16 @@ struct FlagArg {
 }
 
 /// Reads an argument as a flag of the subcommand: `--` and the flag's name in ASCII letters, in any
-/// case, then optionally `=` and a value. Anything else is not a flag of it.
+/// case, then optionally `=` and a value, or for `create` one of [`SHORT`]'s, in any case, alone. Anything
+/// else is not a flag of it.
 fn as_flag(arg: &Arg<'_>, sub: Sub) -> Option<FlagArg> {
+    let short = SHORT.iter().find(|(short, _)| arg.eq_ignore_case(short));
+    if let Some((_, name)) = short.filter(|_| sub == Sub::Create) {
+        return Some(FlagArg {
+            name,
+            equals_value: None,
+        });
+    }
     if !arg.starts_with_double_dash() {
         return None;
     }
@@ -450,7 +476,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
             // starts with `--` or asks for help (which is not consumed, and is read next). A switch
             // takes no value: in the `=` form it is a usage error, and the next argument is never
             // taken as its value, so it is read as a word or an option of its own (pin P1; for
-            // `--wait`, D156 T5).
+            // `--wait`, D156 T5; for `--yes`, `--force` and `--quiet`, D249).
             let value: Option<Vec<u32>> = if is_switch(flag.name) {
                 if flag.equals_value.is_some() {
                     first_error.get_or_insert_with(|| {
@@ -459,7 +485,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
                                 "Option --{} takes no value. Run '{line} --help'.",
                                 flag.name
                             ),
-                            Some(flag.name),
+                            field_of(flag.name),
                         )
                     });
                     continue;
@@ -509,7 +535,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
                     } else {
                         format!("Option --{} is given twice. Give it once.", flag.name)
                     };
-                    usage(message, Some(flag.name))
+                    usage(message, field_of(flag.name))
                 });
                 continue;
             }

@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use agentspace_driver_api::{
     Context, DiskAsked, Driver, LeaseRef, PlaceRequest, Placed, Reason as DriverReason,
 };
+use agentspace_driver_ec2::{Asks, plan_size_on, read_as, smallest_size_on};
 use agentspace_push::{DpapiUnprotect, StdFiles};
 use agentspace_state::{
     Disk, LockGuard, NotValid, PlanSource, Reason, Record, SizedFor, Ssh, StateFile, format_time,
@@ -23,9 +24,9 @@ use super::support::{
     Purpose, alias_of, check_value, context, driver_failure, failed, flag, flags, keep_stable,
     lease_document_is_valid, name_host, paths, state_dir, store_error, unwritable_why, value_error,
 };
-use crate::parse::WAIT;
+use crate::parse::{FORCE, QUIET, WAIT, YES};
 use crate::quote::escape_controls;
-use crate::{LeaseError, ParsedCommand, Sub, World};
+use crate::{ErrorCode, LeaseError, ParsedCommand, Sub, World};
 
 /// How many IDs `create` draws before it gives up (lease-api.md, Fields: at least 100).
 pub const MAX_DRAWS: usize = 100;
@@ -35,8 +36,8 @@ struct Request {
     project: String,
     platform: String,
     profile: String,
-    /// The size given, the line's default ([`default_size`]), or the size picked for the plan: `xl`
-    /// for a plan no size holds (D81).
+    /// The size given, the smallest the lease can have ([`smallest_size_on`]; D249 W3;
+    /// [`RESIDENT_SIZE_ON_WINDOWS`]), or the size picked for the plan: `xl` for a plan no size holds (D81).
     size: String,
     /// The GPU model `--gpu` asked for, normalized, or `None` without it (lease-api.md, `create`;
     /// D206 G1, G2). The parser gives it with no plan and never on a resident lease.
@@ -95,9 +96,8 @@ struct PlanGives {
 impl Planned {
     /// The lease on `platform` for `turn` of the plan, `--turn`'s when it is given and else the
     /// busiest (D84). A well-formed `--turn` that names no turn of the plan is `invalid_value` for
-    /// `turn`. On `windows/amd64` the size is `xl` whatever the plan's agents: every size a plan
-    /// picks is `xl` or smaller, and no host there is smaller than `xl` (D206 G4b). The memory is the
-    /// same on every platform.
+    /// `turn`. The size is what the plan's agents need, and at the least the platform's smallest, `l` on
+    /// `windows/amd64` ([`plan_size_on`]; D249 W3). The memory is the same on every platform.
     fn of(
         plan: &agentspace_plan::Plan,
         platform: &str,
@@ -116,8 +116,7 @@ impl Planned {
         let size = agentspace_plan::size_for(agents);
         let gives = PlanGives {
             size: match size {
-                Some(_) if platform == WINDOWS => WINDOWS_SMALLEST_SIZE,
-                Some(size) => size,
+                Some(size) => plan_size_on(platform, size),
                 None => PLAN_LARGEST_SIZE,
             },
             memory_gib: agentspace_plan::memory_gib_for(agents),
@@ -251,9 +250,8 @@ fn request(
     let size = match (size, &gives) {
         (Some(size), _) => size,
         (None, Some(gives)) => gives.size.to_owned(),
-        (None, None) => {
-            default_size(&platform, gpu.as_deref(), class.as_deref(), resident).to_owned()
-        }
+        (None, None) if resident && platform == WINDOWS => RESIDENT_SIZE_ON_WINDOWS.to_owned(),
+        (None, None) => smallest_size_on(&platform, gpu.as_deref(), class.as_deref()).to_owned(),
     };
     // The larger of the plan's memory and `--memory`'s (D217 M4); `None` is under every figure.
     let memory_gib = memory_gib.max(gives.as_ref().and_then(|g| g.memory_gib));
@@ -316,41 +314,13 @@ fn default_profile(platform: &str) -> &'static str {
     }
 }
 
-/// The size a lease with no `--size` and no plan gets (lease-api.md, Size): `2xl` for one that asks for
-/// class `c`, whatever the platform (D206 G4c); else `xl` on `windows/amd64`, one of class `m` or `r` and
-/// a resident lease included (D206 G4f), and for a lease that asks for a GPU, whatever the platform (D206
-/// G4a, G4b); else `xs` for a resident lease (D138 R1, pin P4), and `m` for any other. It is chosen from
-/// the normalized platform before any driver is asked, as the profile is.
-pub(super) fn default_size(
-    platform: &str,
-    gpu: Option<&str>,
-    class: Option<&str>,
-    resident: bool,
-) -> &'static str {
-    if class == Some(CLASS_C) {
-        CLASS_C_SMALLEST_SIZE
-    } else if platform == WINDOWS || gpu.is_some() {
-        WINDOWS_SMALLEST_SIZE
-    } else if resident {
-        RESIDENT_SIZE
-    } else {
-        "m"
-    }
-}
-
-/// The class with 2 GiB of memory for each vCPU (lease-api.md, Class; D206 G4c).
-const CLASS_C: &str = "c";
-
-/// The smallest size a lease of class `c` takes: 32 vCPUs and 64 GiB (lease-api.md, Size; D206 G4c).
-const CLASS_C_SMALLEST_SIZE: &str = "2xl";
-
-/// The platform whose every host has at least 64 GiB of memory, and the only one with a GPU or a class
-/// (D206 G3, G4b, G4c).
+/// The one platform with a default profile and a resident size of its own (D93, D206 G4b).
 const WINDOWS: &str = "windows/amd64";
 
-/// The smallest size a lease takes on `windows/amd64`, with a GPU or without: 16 vCPUs and 64 GiB
-/// (lease-api.md, Size; D206 G4b).
-const WINDOWS_SMALLEST_SIZE: &str = "xl";
+/// The size of a resident lease on `windows/amd64` that names none. It is not that platform's smallest, `l`:
+/// the schemas of a lease's document and of its record allow a resident lease `xs`, `m` and, there, `xl`
+/// alone (lease-api.md, Size).
+const RESIDENT_SIZE_ON_WINDOWS: &str = "xl";
 
 /// The default TTL, 8 hours (lease-api.md, TTL; D24).
 const DEFAULT_TTL_SECONDS: u32 = 8 * 3600;
@@ -358,9 +328,6 @@ const DEFAULT_TTL_SECONDS: u32 = 8 * 3600;
 /// A resident lease's default TTL, 24 hours, the range's top (lease-api.md, TTL; D24; D138 R1, pin
 /// P5).
 const RESIDENT_TTL_SECONDS: u32 = 24 * 3600;
-
-/// A resident lease's default size on a Linux platform (lease-api.md, Size; D131; D138 R1, pin P4).
-const RESIDENT_SIZE: &str = "xs";
 
 /// Draws a new lease ID, again while a kept lease (in any state) has the same ID or the same
 /// alias, up to `MAX_DRAWS` draws (lease-api.md, Fields). Only records count, never files.
@@ -471,9 +438,87 @@ fn record_of(
     Ok(record)
 }
 
-/// `create`: the values, then the state folder (or no home), then whether the project is known, then
-/// the sign-in, then the records under the lock, then a driver, then the context (or no home), then
-/// an ID, the place, the record, its document, and the write.
+/// How the request was read, as `create` says it (lease-api.md, Output; D249 W5): the vCPUs and the memory
+/// of the smallest machine that meets it, or `unknown` for a size that is none of ours, then its platform's
+/// two parts and its GPU. The figures are the driver's ([`read_as`]), never restated here.
+fn reading(req: &Request) -> String {
+    let asks = Asks {
+        size: &req.size,
+        gpu: req.gpu.as_deref(),
+        class: req.class.as_deref(),
+        memory_gib: req.memory_gib,
+    };
+    let (vcpus, memory) = match read_as(&req.platform, asks) {
+        Some((vcpus, gib)) => (vcpus.to_string(), format!("{gib} GiB")),
+        None => ("unknown".to_owned(), "unknown".to_owned()),
+    };
+    let (os, arch) = req.platform.split_once('/').unwrap_or((&req.platform, ""));
+    let gpu = req.gpu.as_deref().unwrap_or("none");
+    format!(
+        "That request is parsed as CPU: {vcpus}, mem: {memory}, OS: {os}, arch: {arch}, GPU: {gpu}."
+    )
+}
+
+/// Says how the request was read, unless `--quiet` is given, and returns when the lease is to be made
+/// (lease-api.md, Output; D249 W5 to W9). It is, when the line names its platform and its size, a plan being
+/// a size, or has a yes, `--yes` or `--force`. Otherwise it asks where somebody can answer, and anywhere else,
+/// `--quiet` included, it asks nothing, waits for nothing and fails with the line in its error.
+fn confirm(cmd: &ParsedCommand, world: &World<'_>, req: &Request) -> Result<(), LeaseError> {
+    let has = |name: &str| flag(cmd, name).is_some();
+    let no_platform = !has("platform");
+    let no_size = !has("size") && req.plan.is_none();
+    let quiet = has(QUIET);
+    let line = reading(req);
+    if has(YES) || has(FORCE) || !(no_platform || no_size) {
+        if !quiet {
+            // A line that cannot be written is lost, as a warning is: the lease is made all the same.
+            let _ = world.talk.say(&format!("{line}\n"));
+        }
+        return Ok(());
+    }
+    let refused = |first: &str| {
+        let (missing, field) = match (no_platform, no_size) {
+            (true, true) => ("no --platform and no --size", "platform"),
+            (true, false) => ("no --platform", "platform"),
+            _ => ("no --size", "size"),
+        };
+        LeaseError {
+            code: ErrorCode::Usage,
+            message: format!(
+                "{first} {line} It names {missing}: name what it needs, or add --yes to take it as \
+                 parsed. Run 'agentspace lease create --help'."
+            ),
+            field: Some(field.to_owned()),
+            lease_id: None,
+            state: None,
+        }
+    };
+    if quiet || !world.talk.at_console() {
+        return Err(refused("No lease was made."));
+    }
+    // A question that could not be written was not asked, so nothing is read for it.
+    let asked = world.talk.say(&format!("{line} Continue? Y/n "));
+    let answer = asked.ok().and_then(|()| world.talk.answer());
+    if answer.as_deref().is_some_and(is_yes) {
+        return Ok(());
+    }
+    if answer.is_none() {
+        // Nobody ended the question's line, and the error document starts on one of its own.
+        let _ = world.talk.say("\n");
+    }
+    Err(refused("No lease was made, as you answered."))
+}
+
+/// Whether an answer to `Continue? Y/n` is a yes: nothing, `y` or `yes`, trimmed, in any case.
+fn is_yes(answer: &str) -> bool {
+    ["", "y", "yes"]
+        .iter()
+        .any(|yes| answer.trim().eq_ignore_ascii_case(yes))
+}
+
+/// `create`: the values, then what it says of them ([`confirm`]), then the state folder (or no home), then
+/// whether the project is known, then the sign-in, then the records under the lock, then a driver, then the
+/// context (or no home), then an ID, the place, the record, its document, and the write.
 ///
 /// A plan that no size holds goes the same way up to the place, which it never reaches: in its
 /// stead the CLI checks that the lease's way to reach its host is installed, as the place would,
@@ -524,7 +569,7 @@ pub(crate) fn create_with(
 /// the failure says so, or that the release failed and what releases it. A lease that has become
 /// `unsatisfiable` has nothing to release, and is the command's answer, as the wait's next read would
 /// have made it (lease-api.md, The sign-in check; the architect's pin P6). Whatever the release
-/// warned of is dropped with the failure, whose error document is all of stderr.
+/// warned of is dropped with the failure, whose error document is the last line of stderr.
 fn give_up(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
     let outcome = match release_id(id, world) {
         Ok(doc) if doc.get("state").and_then(Value::as_str) == Some("unsatisfiable") => {
@@ -545,6 +590,7 @@ fn create_once(
     reader: &dyn EpicReader,
 ) -> Result<(Value, Option<i64>), LeaseError> {
     let req = request(cmd, world, reader)?;
+    confirm(cmd, world, &req)?;
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Create)?;
     known_project::check(world, &paths, &req.project, &req.platform)?;

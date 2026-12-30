@@ -14,13 +14,6 @@ fn fake(log: &Log) -> Vec<Box<dyn Driver>> {
     vec![Box::new(Fake::new("fake", log))]
 }
 
-/// `lease create --project demo` and then `rest`.
-fn create<'a>(rest: &[&'a str]) -> Vec<&'a str> {
-    let mut line = vec!["lease", "create", "--project", "demo"];
-    line.extend_from_slice(rest);
-    line
-}
-
 fn state_text(env: &Env) -> String {
     std::fs::read_to_string(env.state_dir().join("leases.json")).unwrap()
 }

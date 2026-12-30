@@ -213,11 +213,11 @@ fn the_size_is_judged_on_its_own_on_every_platform() {
 }
 
 #[test]
-fn a_size_under_xl_on_windows_amd64_is_unsupported_size_alone() {
-    // D131 for xs, and D206 G4b for s, m and l; its own profile, so the size is the one reason.
+fn a_size_under_l_on_windows_amd64_is_unsupported_size_alone() {
+    // D131 for xs, and D249 W1 for s and m; its own profile, so the size is the one reason.
     let (fx, detach) = world();
     let d = fx.driver_with(&detach);
-    for size in ["xs", "s", "m", "l"] {
+    for size in ["xs", "s", "m"] {
         let reasons = unsatisfiable(fx.place_default_on(&d, PROJECT, ID, WIN, size));
         assert_eq!(codes(&reasons), ["unsupported_size"], "{size}");
         assert_eq!(reasons[0].message, unsupported_windows_size(size));
@@ -656,13 +656,14 @@ fn a_type_of_another_column_meets_no_size_so_the_lease_is_pending_and_a_run_star
 fn an_amd64_host_places_by_its_type_on_both_amd64_platforms() {
     // M8: with a live `ready` lease of the project on the platform and its record `ready` at
     // `m8a.2xlarge`, size m is `ready` (a larger host) and xl is D66's no_capacity, each starting
-    // nothing; with no live lease and the record at `m8a.4xlarge`, the default size is `pending`
-    // and starts a run with five arguments. On windows/amd64, whose sizes start at xl (D206 G4b),
-    // the same with a held `m8a.4xlarge`, xl and 2xl, and then an unheld `c8a.8xlarge`; and on both
+    // nothing; with no live lease and the record at `m8a.4xlarge`, the size m is `pending`
+    // and starts a run with five arguments. On windows/amd64, whose sizes start at l (D249 W1), the same
+    // with a held `m8a.2xlarge`, l and xl, and an unheld `m8a.4xlarge`, with a held `m8a.4xlarge`, xl and 2xl, and then an unheld `c8a.8xlarge`; and on both
     // with a held 8xlarge type, 2xl and 4xl, and then an unheld 16xlarge one (D206 G4d, G4f). A held
     // `m8a.8xlarge` there, which has more memory than a plain 2xl asks, does as well.
     for (platform, held, met, unmet, larger) in [
         (AMD, U_L, "m", "xl", U_XL),
+        (WIN, U_L, "l", "xl", U_XL),
         (WIN, U_XL, "xl", "2xl", W_2XL),
         (AMD, U_2XL, "2xl", "4xl", U_4XL),
         (WIN, W_2XL, "2xl", "4xl", W_4XL),
@@ -719,7 +720,6 @@ fn a_windows_host_of_a_type_no_longer_mapped_answers_pending_with_one_run() {
     for have in [
         U_S,
         U_M,
-        U_L,
         "g6.xlarge",
         "g6.2xlarge",
         "g6e.xlarge",
@@ -757,8 +757,8 @@ fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
     // live `ready` lease of the project (D153 F1), a default lease of size S is `ready` at once
     // (row 3), on each of the three columns.
     // From v1.0, xs on the two Linux columns too (D131), and from v1.16 each is its C types, xs and s one
-    // machine (D217 M1); windows/amd64 has xl, 2xl and 4xl
-    // alone (D206 G4b, G4d).
+    // machine (D217 M1); windows/amd64 has l, xl, 2xl and
+    // 4xl alone (D206 G4d; D249 W1).
     let columns: [(&str, &[(&str, &str)]); 3] = [
         (
             ARM,
@@ -784,7 +784,10 @@ fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
                 ("4xl", W_4XL),
             ],
         ),
-        (WIN, &[("xl", U_XL), ("2xl", W_2XL), ("4xl", W_4XL)]),
+        (
+            WIN,
+            &[("l", U_L), ("xl", U_XL), ("2xl", W_2XL), ("4xl", W_4XL)],
+        ),
     ];
     for (platform, pairs) in columns {
         for &(size, instance_type) in pairs {

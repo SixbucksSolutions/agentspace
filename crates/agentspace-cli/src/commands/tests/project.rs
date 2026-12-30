@@ -111,6 +111,7 @@ fn run_through(env: &Env, args: &[&str], step: &dyn TokenStep, runner: Runner<'_
         new_id: &|| panic!("It MUST NOT draw an ID"),
         drivers: &drivers,
         token: step,
+        talk: &env.talk,
     };
     let args: Vec<OsString> = ["project", "create"]
         .iter()

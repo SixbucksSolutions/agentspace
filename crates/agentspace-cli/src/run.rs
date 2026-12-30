@@ -14,7 +14,8 @@ use serde_json::{Map, Value};
 
 use crate::parse::{Parsed, parse};
 use crate::quote::escape_controls;
-use crate::{ErrorCode, LeaseError, ParsedCommand, Sub, commands};
+use crate::talk::Console;
+use crate::{ErrorCode, LeaseError, ParsedCommand, Sub, Talk, commands};
 
 /// What a run produced, before any of it is written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +30,8 @@ pub struct Outcome {
     /// S-WARN), from v1.08, after it, for a `renew` or `touch` that could not reach the lease's
     /// host (D172 K6), from v1.13, for a `project create` whose project has no usable GitHub token
     /// (D191 P6), and from v1.15, last, for a `create` that could not name its lease's host in the
-    /// console (#0585).
+    /// console (#0585). The line that says how a `create` was read is not here: the run writes it as it
+    /// goes ([`World::talk`]), so it comes before all of this.
     pub stderr: Vec<u8>,
     /// The subcommand the run reached, which a failure to write stdout names in its message.
     pub sub: Option<Sub>,
@@ -52,8 +54,8 @@ thread_local! {
 }
 
 /// Raises one warning line for the run on this thread (lease-api.md, Output). It
-/// reaches stderr only when the run succeeds with a document: a run that fails writes its one
-/// error document there and nothing else, and its warnings are dropped.
+/// reaches stderr only when the run succeeds with a document: of a run that fails, only its one error
+/// document does, and its warnings are dropped.
 pub(crate) fn warn(line: String) {
     WARNINGS.with(|w| w.borrow_mut().push(line));
 }
@@ -138,6 +140,8 @@ pub struct World<'a> {
     /// The GitHub token's step of `project create`, which no other command takes: the token's store,
     /// the console, and the installed operator (D191 P6). A test gives a stand-in.
     pub token: &'a dyn commands::TokenStep,
+    /// Where `create` says how it read the request, and asks (D249 W5, W6). A test gives a stand-in.
+    pub talk: &'a dyn Talk,
 }
 
 type Runner<'a> = &'a dyn Fn(ParsedCommand, &World<'_>) -> Result<Value, LeaseError>;
@@ -197,12 +201,13 @@ fn failure(error: &LeaseError, sub: Option<Sub>) -> Outcome {
 }
 
 /// Runs the program on `args`, which are the arguments after the program's name, and returns what
-/// it would print. A panic anywhere in the run ends as one `internal` error document and exit 1.
+/// it would print at its end; `talk` takes what a `create` says and asks before that. A panic anywhere in
+/// the run ends as one `internal` error document and exit 1.
 ///
 /// The world is the real process's: its environment, its working folder, `own_exe`, the system
 /// clock in UTC, a UUIDv4 from the operating system's random source, `commands::drivers()`, and the
 /// stored tokens, the console and the installed operator.
-pub fn execute(args: &[OsString], own_exe: &Path) -> Outcome {
+pub fn execute(args: &[OsString], own_exe: &Path, talk: &dyn Talk) -> Outcome {
     let var = |name: &str| std::env::var_os(name);
     // A working folder the system cannot name is passed on as `None`, never as an empty path.
     let cwd = std::env::current_dir().ok();
@@ -217,6 +222,7 @@ pub fn execute(args: &[OsString], own_exe: &Path) -> Outcome {
         new_id: &random_uuid_v4,
         drivers: &drivers,
         token: &commands::Installed,
+        talk,
     };
     execute_in(args, &world)
 }
@@ -307,7 +313,7 @@ pub(crate) fn execute_with(args: &[OsString], world: &World<'_>, runner: Runner<
 /// stdout and stderr. `own_exe` is the program's own executable, from the operating system and
 /// never from the first argument.
 pub fn main_with(args: Vec<OsString>, own_exe: PathBuf) -> ExitCode {
-    let outcome = execute(&args, &own_exe);
+    let outcome = execute(&args, &own_exe, &Console);
     let mut stdout = std::io::stdout().lock();
     let out: Option<&mut dyn Write> = if stdout_is_missing(&stdout) {
         None
@@ -411,7 +417,7 @@ fn deliver(outcome: Outcome, out: Option<&mut dyn Write>, err: &mut dyn Write) -
 mod tests {
     use super::*;
 
-    use crate::commands::NoTokenStep;
+    use crate::commands::{NoTokenStep, TalkStandIn};
 
     fn args(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
@@ -433,6 +439,7 @@ mod tests {
             new_id: &new_id,
             drivers: &[],
             token: &NoTokenStep,
+            talk: &TalkStandIn::default(),
         };
         f(&world)
     }

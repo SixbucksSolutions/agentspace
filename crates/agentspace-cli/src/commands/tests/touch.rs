@@ -329,7 +329,16 @@ fn no_command_prints_touched_at_though_the_record_holds_one() {
         &["lease", "renew", ID_A][..],
         &["lease", "touch", ID_A][..],
         &["lease", "release", ID_A][..],
-        &["lease", "create", "--project", "demo"][..],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ][..],
     ] {
         let out = env.run(line, &drivers, &[ID_B]);
         doc(&out);
@@ -360,7 +369,20 @@ fn create_writes_touched_at_as_created_at() {
         let mut f = Fake::new("fake", &log);
         f.placed = placed;
         let drivers: Vec<Box<dyn Driver>> = vec![Box::new(f)];
-        let d = doc(&env.run(&["lease", "create", "--project", "demo"], &drivers, &[ID_A]));
+        let d = doc(&env.run(
+            &[
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+            ],
+            &drivers,
+            &[ID_A],
+        ));
         assert!(d.get("touched_at").is_none());
         let r = &env.records()[0];
         assert_eq!(r.created_at, now_text());

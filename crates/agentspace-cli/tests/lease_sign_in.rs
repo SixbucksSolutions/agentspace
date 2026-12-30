@@ -22,12 +22,31 @@ const ID: &str = "0b9f1c52-7d1e-4a8f-9c55-3e1a2b4c5d6e";
 /// The commands that check, each with its refusal's sentence.
 const CHECKING: [(&[&str], &str, &str); 5] = [
     (
-        &["lease", "create", "--project", "demo"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
         "create",
         "No lease was made.",
     ),
     (
-        &["lease", "create", "--project", "demo", "--wait"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+            "--wait",
+        ],
         "create",
         "No lease was made.",
     ),

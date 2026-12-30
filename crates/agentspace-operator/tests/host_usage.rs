@@ -262,7 +262,7 @@ fn an_instance_type_of_another_family_is_refused_before_the_host_lookup() {
 }
 
 /// D206 G7 (#0545) and G4b (#0573): the GPU types pass on `windows/amd64` alone, and one outside the
-/// table is refused there before any host lookup, a type with under 64 GiB of memory among them.
+/// table is refused there before any host lookup, a type too small for a Windows host among them.
 #[test]
 fn a_gpu_type_of_the_table_passes_on_windows_amd64_alone() {
     let line = |platform: &'static str, value: &'static str| {
@@ -304,9 +304,8 @@ fn a_gpu_type_of_the_table_passes_on_windows_amd64_alone() {
         "g6e.2xlarge",
         "m8a.large",
         "m8a.xlarge",
-        "m8a.2xlarge",
         "c8a.4xlarge",
-        "r8a.2xlarge",
+        "r8a.xlarge",
         "r8a.12xlarge",
     ] {
         assert_failure(&line("windows/amd64", bad), &not_a_windows_type(bad));

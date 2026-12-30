@@ -97,7 +97,16 @@ fn with_driver_member(doc: &Value, driver: &str) -> Value {
 fn create_places_a_lease_and_records_it_with_the_drivers_name() {
     let (mut lab, h) = Lab::with_fake();
     lab.script_ids(&[ID1]);
-    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     let doc = ran.lease_doc();
     let want = expected_ready(ID1, "swim", 28800, NOW + 28800);
     assert_eq!(doc, want);
@@ -174,7 +183,18 @@ fn create_accepts_the_ttl_limits_and_passes_them_unclamped() {
         ("P1D", 86400),
     ] {
         let (lab, h) = Lab::with_fake();
-        let ran = lab.run(&["lease", "create", "--project", "swim", "--ttl", ttl]);
+        let ran = lab.run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+            "--ttl",
+            ttl,
+        ]);
         assert_eq!(ran.lease_doc()["ttl_seconds"], seconds, "{ttl}");
         match &h.calls()[0] {
             Call::Place { ttl_seconds, .. } => assert_eq!(*ttl_seconds, seconds, "{ttl}"),
@@ -193,7 +213,16 @@ fn create_prints_what_the_driver_answers_and_not_what_it_computes() {
         expires_at: NOW + 28800 + 7,
     }));
     let doc = lab
-        .run(&["lease", "create", "--project", "swim"])
+        .run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ])
         .lease_doc();
     assert_eq!(doc["expires_at"], fmt_time(NOW + 28800 + 7));
     assert_eq!(
@@ -213,7 +242,16 @@ fn create_size_xs_asks_the_driver_for_xs_and_records_it() {
     let (mut lab, h) = Lab::with_fake();
     lab.script_ids(&[ID1]);
     let doc = lab
-        .run(&["lease", "create", "--project", "swim", "--size", "XS"])
+        .run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "XS",
+        ])
         .lease_doc();
     assert_eq!(
         h.calls(),
@@ -269,7 +307,16 @@ fn create_size_2xl_and_4xl_in_any_case_ask_the_driver_for_them_and_record_them()
         lab.script_ids(&[ID1]);
         h.script_place(Ok(Placed::Pending));
         let doc = lab
-            .run(&["lease", "create", "--project", "swim", "--size", given])
+            .run(&[
+                "lease",
+                "create",
+                "--project",
+                "swim",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                given,
+            ])
             .lease_doc();
         assert_eq!(
             h.calls(),
@@ -397,6 +444,10 @@ fn create_memory_and_disks_ask_the_driver_for_them_and_record_them() {
             "create",
             "--project",
             "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
             "--memory",
             " 064 ",
             "--disk",
@@ -441,7 +492,16 @@ fn create_records_a_pending_lease() {
     lab.script_ids(&[ID1]);
     h.script_place(Ok(Placed::Pending));
     let doc = lab
-        .run(&["lease", "create", "--project", "swim"])
+        .run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ])
         .lease_doc();
     let want = json!({
         "id": ID1, "project": "swim", "state": "pending", "platform": "linux/arm64",
@@ -505,10 +565,28 @@ fn create_appends_records_in_creation_order_and_keeps_the_others() {
     let old = Rec::released(ID3, "other");
     lab.seed(std::slice::from_ref(&old));
     lab.script_ids(&[ID1, ID2]);
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     let recs = lab.records();
     assert_eq!(recs.len(), 3);
     assert_eq!(recs[0], old.record(), "An older record is untouched");
@@ -520,7 +598,16 @@ fn create_appends_records_in_creation_order_and_keeps_the_others() {
 fn create_never_prints_the_drivers_name() {
     let mut lab = Lab::new();
     let _h = lab.fake("backend-name-for-test");
-    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     ran.lease_doc();
     assert!(!ran.stdout_text().contains("backend-name-for-test"));
     assert!(ran.stderr.is_empty());
@@ -535,8 +622,17 @@ fn create_never_prints_the_drivers_name() {
 fn create_with_the_default_state_folder_keeps_its_files_under_the_homes_dot_agentspace() {
     let (mut lab, _h) = Lab::with_fake();
     lab.unset_var("AGENTSPACE_STATE_DIR");
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     let dir = lab.home.join(".agentspace");
     assert!(dir.join("leases.json").is_file());
     assert!(dir.join("leases.lock").is_file());
@@ -849,7 +945,7 @@ fn a_failed_place_is_internal_with_the_drivers_message_after_the_prefix() {
     h.script_place(Err(fail(
         "The lease's credential could not be issued. Nothing was changed.",
     )));
-    lab.run(&["lease", "create", "--project", "swim"]).expect_error(
+    lab.run(&["lease", "create", "--project", "swim", "--platform", "linux/arm64", "--size", "m"]).expect_error(
         "internal",
         None,
         Some("agentspace lease create failed: The lease's credential could not be issued. Nothing was changed."),
@@ -873,7 +969,16 @@ fn a_failed_place_prints_each_leftover_once() {
         "The lease's credential could not be issued, and these could not be removed: {l1}, {l2}."
     );
     h.script_place(Err(fail_with(&message, &[l1, l2])));
-    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     let text = ran.internal();
     assert_eq!(text, format!("agentspace lease create failed: {message}"));
     assert_eq!(count_of(&text, l1), 1);
@@ -885,7 +990,16 @@ fn a_failed_place_prints_each_leftover_once() {
 fn a_drivers_message_is_printed_with_its_control_characters_escaped_and_nothing_more() {
     let (lab, h) = Lab::with_fake();
     h.script_place(Err(fail("Cause\ngone\u{7f}\u{1}end\u{0}")));
-    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     let text = ran.internal();
     assert_eq!(
         text,
@@ -904,19 +1018,48 @@ fn a_drivers_message_is_printed_with_its_control_characters_escaped_and_nothing_
 #[test]
 fn create_with_no_driver_says_so_and_records_nothing() {
     let lab = Lab::new();
-    lab.run(&["lease", "create", "--project", "swim"])
-        .expect_error("internal", None, Some(MSG_NO_DRIVER));
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .expect_error("internal", None, Some(MSG_NO_DRIVER));
     assert!(lab.records().is_empty());
 }
 
 #[test]
 fn with_no_driver_a_bad_value_or_unreadable_records_come_first() {
     let lab = Lab::new();
-    lab.run(&["lease", "create", "--project", "swim", "--ttl", "48h"])
-        .expect_error("out_of_range", Some("ttl"), Some(&msg_ttl_range("48h")));
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+        "--ttl",
+        "48h",
+    ])
+    .expect_error("out_of_range", Some("ttl"), Some(&msg_ttl_range("48h")));
     lab.seed_raw(b"{");
-    lab.run(&["lease", "create", "--project", "swim"])
-        .expect_error("internal", None, Some(lab::MSG_NOT_VALID));
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .expect_error("internal", None, Some(lab::MSG_NOT_VALID));
 }
 
 #[test]
@@ -924,8 +1067,17 @@ fn with_no_driver_a_missing_home_does_not_matter_when_the_state_folder_is_given(
     // The no-driver failure never reaches a point that needs the home folder.
     let mut lab = Lab::new();
     lab.unset_var("USERPROFILE");
-    lab.run(&["lease", "create", "--project", "swim"])
-        .expect_error("internal", None, Some(MSG_NO_DRIVER));
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .expect_error("internal", None, Some(MSG_NO_DRIVER));
 }
 
 // ---- A record write that fails after a place ---------------------------------------------------
@@ -961,8 +1113,17 @@ fn a_ready_result_the_records_refuse_is_undone_with_a_release_and_reports_the_fi
         h.script_place(Ok(result));
         #[cfg(windows)]
         h.set_probe(lab::lock_probe(lab.lock_file()));
-        lab.run(&["lease", "create", "--project", "swim"])
-            .expect_error("internal", None, Some(MSG_NOT_VALID_UNDONE));
+        lab.run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ])
+        .expect_error("internal", None, Some(MSG_NOT_VALID_UNDONE));
         assert_eq!(
             h.calls(),
             [default_place(ID1, "swim"), release_call(ID1, "swim")],
@@ -986,7 +1147,16 @@ fn the_undo_that_leaves_files_names_each_of_them_once_after_the_first_failure() 
     let l1 = "~/.agentspace/leases/3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f/id_ed25519";
     let l2 = "the host alias file agentspace-swim-3f2a9c1e";
     h.script_release(Err(fail_with("Cleanup exploded.", &[l1, l2])));
-    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     let text = ran.internal();
     assert_eq!(
         text,
@@ -1016,7 +1186,7 @@ fn an_undo_that_fails_and_names_nothing_says_that_some_files_remain() {
     lab.script_ids(&[ID1]);
     h.script_place(Ok(ready_with("Ubuntu", &alias_of("swim", ID1))));
     h.script_release(Err(fail("Cleanup exploded.")));
-    lab.run(&["lease", "create", "--project", "swim"]).expect_error(
+    lab.run(&["lease", "create", "--project", "swim", "--platform", "linux/arm64", "--size", "m"]).expect_error(
         "internal",
         None,
         Some("agentspace lease create failed: The lease records could not be written: the change is not valid. No lease was recorded, but some of the lease's files could not be removed."),
@@ -1055,8 +1225,17 @@ fn a_pending_or_unsatisfiable_result_the_records_refuse_releases_nothing() {
         let (mut lab, h) = Lab::with_fake();
         lab.script_ids(&[ID1]);
         h.script_place(Ok(result));
-        lab.run(&["lease", "create", "--project", "swim"])
-            .expect_error("internal", None, Some(MSG_NOT_VALID_WRITE));
+        lab.run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ])
+        .expect_error("internal", None, Some(MSG_NOT_VALID_WRITE));
         assert_eq!(
             h.calls(),
             [default_place(ID1, "swim")],
@@ -1076,7 +1255,16 @@ fn a_record_that_cannot_be_written_after_a_ready_place_is_undone_too() {
     let before = lab.state_bytes();
     h.set_probe(lab::lock_probe(lab.lock_file()));
     let _deny = lab::DenyWrite::new(&lab.state);
-    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     let text = ran.internal();
     assert!(
         text.starts_with(
@@ -1100,7 +1288,16 @@ fn a_record_that_cannot_be_written_after_a_ready_place_is_undone_too() {
     let l1 = "~/.agentspace/leases/x/id_ed25519";
     h.script_release(Err(fail_with("Cleanup exploded.", &[l1])));
     let text = lab
-        .run(&["lease", "create", "--project", "swim"])
+        .run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ])
         .internal();
     assert!(
         text.starts_with(
@@ -1130,7 +1327,16 @@ fn create_draws_again_while_a_kept_leases_alias_is_the_same_in_any_state() {
         let clash = same_alias_id(ID1);
         lab.script_ids(&[&clash, ID2]);
         let doc = lab
-            .run(&["lease", "create", "--project", "swim"])
+            .run(&[
+                "lease",
+                "create",
+                "--project",
+                "swim",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+            ])
             .lease_doc();
         assert_eq!(doc["id"], ID2, "{what}");
         assert_eq!(
@@ -1148,7 +1354,16 @@ fn create_draws_as_many_times_as_it_takes() {
     let clash = same_alias_id(ID1);
     let clash2 = format!("{}-3333-4333-a333-333333333333", &ID1[..8]);
     lab.script_ids(&[&clash, &clash2, &clash, ID2]);
-    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     assert_eq!(ran.lease_doc()["id"], ID2);
     assert_eq!(ran.draws, 4);
     assert_eq!(h.calls(), [default_place(ID2, "swim")]);
@@ -1161,7 +1376,16 @@ fn an_alias_that_differs_in_project_or_in_its_first_8_digits_is_not_a_clash() {
     lab.seed(&[Rec::ready(ID1, "other")]);
     let same_prefix = same_alias_id(ID1);
     lab.script_ids(&[&same_prefix]);
-    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     assert_eq!(ran.lease_doc()["id"], same_prefix.as_str());
     assert_eq!(ran.draws, 1);
     assert_eq!(h.calls(), [default_place(&same_prefix, "swim")]);
@@ -1169,7 +1393,16 @@ fn an_alias_that_differs_in_project_or_in_its_first_8_digits_is_not_a_clash() {
     let (mut lab2, h2) = Lab::with_fake();
     lab2.seed(&[Rec::ready(ID1, "swim")]);
     lab2.script_ids(&[ID2]);
-    let ran = lab2.run(&["lease", "create", "--project", "swim"]);
+    let ran = lab2.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     assert_eq!(ran.lease_doc()["id"], ID2);
     assert_eq!(ran.draws, 1);
     assert_eq!(h2.calls(), [default_place(ID2, "swim")]);
@@ -1181,7 +1414,16 @@ fn create_gives_up_with_internal_when_every_draw_collides() {
     lab.seed(&[Rec::ready(ID1, "swim")]);
     let before = lab.state_bytes();
     lab.always_id(&same_alias_id(ID1));
-    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     let text = ran.internal();
     assert!(
         text.starts_with("agentspace lease create failed: "),
@@ -1204,8 +1446,17 @@ fn create_gives_up_with_internal_when_every_draw_collides() {
 fn create_holds_the_state_lock_while_the_driver_places() {
     let (lab, h) = Lab::with_fake();
     h.set_probe(lab::lock_probe(lab.lock_file()));
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     assert_eq!(h.probes(), ["held"]);
     // It is released when the command ends.
     let after = lab::lock_probe(lab.lock_file());
@@ -1222,7 +1473,16 @@ fn create_reads_the_clock_once_it_holds_the_lock() {
     lab.seed(&[]);
     std::fs::write(lab.lock_file(), b"").unwrap();
     lab.clock_by_lock(NOW, NOW + 5);
-    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     let doc = ran.lease_doc();
     assert_eq!(doc["created_at"], fmt_time(NOW + 5));
     assert_eq!(lab.record_of(ID1).unwrap()["created_at"], fmt_time(NOW + 5));
@@ -1237,16 +1497,34 @@ fn create_has_not_recorded_the_lease_while_the_driver_places() {
     lab.seed(&[]);
     h.set_probe(lab::state_probe(lab.state_file()));
     let before = lab.state_bytes().map(|b| String::from_utf8(b).unwrap());
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     assert_eq!(h.probes(), [before.unwrap()]);
 }
 
 #[test]
 fn create_hands_the_driver_a_context_the_cli_built() {
     let (mut lab, h) = Lab::with_fake();
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     let c = h.contexts().remove(0);
     assert_eq!(c.home, lab.home);
     assert_eq!(c.ssh_dir, lab.ssh);
@@ -1258,8 +1536,17 @@ fn create_hands_the_driver_a_context_the_cli_built() {
     h.clear();
     lab.set_var("AGENTSPACE_PROXY_COMMAND", "forwarder --flag");
     lab.set_var("SystemRoot", "C:\\Windows");
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     let c = h.contexts().remove(0);
     assert_eq!(c.proxy_override.as_deref(), Some("forwarder --flag"));
     assert_eq!(c.system_root.as_deref(), Some("C:\\Windows"));
@@ -1268,8 +1555,17 @@ fn create_hands_the_driver_a_context_the_cli_built() {
     h.clear();
     lab.set_var("AGENTSPACE_PROXY_COMMAND", "");
     lab.set_var("SystemRoot", "");
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     let c = h.contexts().remove(0);
     assert_eq!(c.proxy_override, None);
     assert_eq!(c.system_root, None);
@@ -1277,8 +1573,17 @@ fn create_hands_the_driver_a_context_the_cli_built() {
     h.clear();
     lab.unset_var("AGENTSPACE_PROXY_COMMAND");
     lab.unset_var("SystemRoot");
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     let c = h.contexts().remove(0);
     assert_eq!(c.proxy_override, None);
     assert_eq!(c.system_root, None);
@@ -1289,8 +1594,17 @@ fn the_ssh_folder_is_the_variables_made_full_or_the_homes_dot_ssh() {
     let (mut lab, h) = Lab::with_fake();
     let ssh_of = |lab: &Lab, h: &fake_driver::Handle| {
         h.clear();
-        lab.run(&["lease", "create", "--project", "swim"])
-            .lease_doc();
+        lab.run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ])
+        .lease_doc();
         h.contexts().remove(0).ssh_dir
     };
     lab.unset_var("AGENTSPACE_SSH_DIR");
@@ -1309,8 +1623,17 @@ fn the_ssh_folder_is_the_variables_made_full_or_the_homes_dot_ssh() {
 fn a_relative_home_is_made_full_against_the_working_folder() {
     let (mut lab, h) = Lab::with_fake();
     lab.set_var("USERPROFILE", "rel-home");
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     assert_eq!(h.contexts().remove(0).home, lab.cwd.join("rel-home"));
 }
 
@@ -1323,7 +1646,7 @@ fn a_proxy_command_that_is_not_valid_text_fails_create_before_any_driver_is_aske
         "AGENTSPACE_PROXY_COMMAND",
         std::ffi::OsString::from_wide(&[0x61, 0xD800, 0x62]),
     );
-    lab.run(&["lease", "create", "--project", "swim"]).expect_error(
+    lab.run(&["lease", "create", "--project", "swim", "--platform", "linux/arm64", "--size", "m"]).expect_error(
         "internal",
         None,
         Some("agentspace lease create failed: AGENTSPACE_PROXY_COMMAND is not valid text. Nothing was recorded."),
@@ -1338,8 +1661,17 @@ fn a_system_root_that_is_not_valid_text_is_read_as_unset() {
     use std::os::windows::ffi::OsStringExt;
     let (mut lab, h) = Lab::with_fake();
     lab.set_var("SystemRoot", std::ffi::OsString::from_wide(&[0x43, 0xD800]));
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     assert_eq!(h.contexts().remove(0).system_root, None);
 }
 
@@ -1347,7 +1679,16 @@ fn a_system_root_that_is_not_valid_text_is_read_as_unset() {
 fn a_state_folder_that_is_a_file_fails_create_before_the_driver_is_asked() {
     let (lab, h) = Lab::with_fake();
     std::fs::write(&lab.state, b"not a folder").unwrap();
-    lab.run(&["lease", "create", "--project", "swim"])
-        .internal();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .internal();
     assert!(h.calls().is_empty());
 }

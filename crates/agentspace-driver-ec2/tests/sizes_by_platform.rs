@@ -52,9 +52,9 @@ const M8A: [&str; 6] = [
 /// The sizes `s` to `4xl`, the places 1 to 6 of `SIZES` (D131: `xs` is place 0; D193; D206 G4d).
 const S_TO_4XL: [&str; 6] = ["s", "m", "l", "xl", "2xl", "4xl"];
 
-/// The types of `M8A` that `windows/amd64` holds none of: they have less than 64 GiB of memory
-/// (D206 G4b).
-const UNDER_64_GIB: [&str; 3] = ["m8a.large", "m8a.xlarge", "m8a.2xlarge"];
+/// The types of `M8A` that `windows/amd64` holds none of: they have less than 32 GiB of memory
+/// (D249 W1).
+const UNDER_32_GIB: [&str; 2] = ["m8a.large", "m8a.xlarge"];
 
 /// A platform the table has a column for: its name, its type for `xs`, if any, and its types for `s`
 /// to `4xl`, each where it has one.
@@ -64,8 +64,8 @@ type Column = (
     [Option<&'static str>; 6],
 );
 
-/// The table's columns. `windows/amd64` has a type for `xl`, `2xl` and `4xl` alone (D206 G4b, G4d), and
-/// its `xl` asks for more memory than Linux's (D206 G4f, D217 M1).
+/// The table's columns. `windows/amd64` has a type for `l`, `xl`, `2xl` and `4xl` alone (D206 G4d; D249
+/// W1), and its `l` and its `xl` each ask for more memory than Linux's (D206 G4f, D217 M1).
 const COLUMNS: [Column; 3] = [
     ("linux/arm64", Some("c9g.large"), all_of(C9G)),
     ("linux/amd64", Some("c8a.large"), all_of(C8A)),
@@ -75,7 +75,7 @@ const COLUMNS: [Column; 3] = [
         [
             None,
             None,
-            None,
+            Some("m8a.2xlarge"),
             Some("m8a.4xlarge"),
             Some("c8a.8xlarge"),
             Some("c8a.16xlarge"),
@@ -146,7 +146,8 @@ fn instance_type_on_gives_each_platforms_column() {
     }
     // The spec's own example.
     assert_eq!(instance_type_on("windows/amd64", "xl"), Some("m8a.4xlarge"));
-    assert_eq!(instance_type_on("windows/amd64", "l"), None);
+    assert_eq!(instance_type_on("windows/amd64", "l"), Some("m8a.2xlarge"));
+    assert_eq!(instance_type_on("windows/amd64", "m"), None);
     assert_eq!(instance_type_on("linux/amd64", "s"), Some("c8a.large"));
 }
 
@@ -161,9 +162,9 @@ fn xs_is_c8a_large_on_linux_amd64() {
 }
 
 #[test]
-fn a_size_under_xl_has_no_type_on_windows_amd64() {
-    // D131 for `xs`, and D206 G4b for the rest: no host of that platform has under 64 GiB.
-    for size in ["xs", "s", "m", "l"] {
+fn a_size_under_l_has_no_type_on_windows_amd64() {
+    // D131 for `xs`, and D249 W1 for the rest: no host of that platform has under 32 GiB.
+    for size in ["xs", "s", "m"] {
         assert_eq!(instance_type_on("windows/amd64", size), None, "{size}");
     }
 }
@@ -183,9 +184,9 @@ fn no_windows_type_meets_xs() {
 }
 
 #[test]
-fn a_type_under_64_gib_meets_no_size_on_windows_amd64_and_its_own_on_linux_amd64() {
-    // D206 G4b: the map holds none of them for that platform, so such a host is one it does not know.
-    for (ty, own) in UNDER_64_GIB.into_iter().zip(["s", "m", "l"]) {
+fn a_type_under_32_gib_meets_no_size_on_windows_amd64_and_its_own_on_linux_amd64() {
+    // D249 W1: the map holds none of them for that platform, so such a host is one it does not know.
+    for (ty, own) in UNDER_32_GIB.into_iter().zip(["s", "m"]) {
         for size in SIZES {
             assert!(!meets_on("windows/amd64", ty, size), "{ty} {size}");
         }
@@ -272,7 +273,7 @@ fn the_first_four_judgments_mean_linux_arm64() {
 #[test]
 fn meets_on_is_each_columns_truth_table() {
     // A type meets a size when its place is at or after the size's, and the column has a type for
-    // the size: on windows/amd64, no type meets a size under xl (D131, D206 G4b). `xs`'s type, at place 0,
+    // the size: on windows/amd64, no type meets a size under l (D131, D249 W1). `xs`'s type, at place 0,
     // is `s`'s too, so it meets both (D217 M1).
     let mut cases = 0;
     for (platform, xs, types) in COLUMNS {
@@ -289,7 +290,7 @@ fn meets_on_is_each_columns_truth_table() {
             }
         }
     }
-    assert_eq!(cases, 119);
+    assert_eq!(cases, 126);
     // And the type with twice the memory meets just what the platform's own of its size does.
     for (platform, own, twice) in [("linux/arm64", C9G, M9G), ("linux/amd64", C8A, M8A)] {
         for (own, twice) in own.into_iter().zip(twice) {
@@ -381,9 +382,9 @@ fn resize_target_gives_the_largest_pending_size_in_the_hosts_column() {
             assert_eq!(resize_target_keyed(&one, &key), want, "{platform} {size}");
         }
         // The largest of several, wherever it stands: on windows/amd64 a size with no type there is
-        // passed over (D206 G4b).
+        // passed over (D249 W1).
         let (smallest, between, largest, target) = if platform == "windows/amd64" {
-            ("l", "xl", "2xl", types[4])
+            ("m", "xl", "2xl", types[4])
         } else {
             ("s", "m", "l", types[2])
         };

@@ -87,7 +87,16 @@ fn alias_in(doc: &serde_json::Value) -> String {
 fn create_of_a_ready_lease_writes_the_stable_alias() {
     let (lab, _h) = ec2_lab();
     let doc = lab
-        .run(&["lease", "create", "--project", "swim"])
+        .run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ])
         .lease_doc();
     let lease = fs::read(lab.alias_dir().join(alias_in(&doc))).unwrap();
     assert_eq!(
@@ -103,7 +112,16 @@ fn create_by_a_driver_named_fake_writes_no_stable_alias() {
     let (lab, h) = Lab::with_fake();
     h.write_alias_files();
     let doc = lab
-        .run(&["lease", "create", "--project", "swim"])
+        .run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ])
         .lease_doc();
     assert_eq!(lab.alias_names(), [alias_in(&doc)]);
 }
@@ -117,8 +135,17 @@ fn a_create_that_answers_pending_writes_no_stable_alias() {
     lab.seed(std::slice::from_ref(&a));
     lab.seed_alias(&a);
     h.script_place(Ok(agentspace_driver_api::Placed::Pending));
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     assert!(!lab.stable_file("swim", "linux/arm64").exists());
 }
 
@@ -127,8 +154,17 @@ fn a_create_that_answers_pending_writes_no_stable_alias() {
 #[test]
 fn create_for_the_box_writes_agentspace_project_swimcoach() {
     let (lab, _h) = ec2_lab();
-    lab.run(&["lease", "create", "--project", "swimcoach"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swimcoach",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     assert!(
         lab.alias_dir()
             .join("agentspace-project.swimcoach")
@@ -142,7 +178,16 @@ fn create_for_the_box_writes_agentspace_project_swimcoach() {
 fn two_platforms_of_one_project_have_two_stable_files() {
     let (lab, _h) = ec2_lab();
     let arm = lab
-        .run(&["lease", "create", "--project", "swim"])
+        .run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ])
         .lease_doc();
     let amd = lab
         .run(&[
@@ -150,6 +195,8 @@ fn two_platforms_of_one_project_have_two_stable_files() {
             "create",
             "--project",
             "swim",
+            "--size",
+            "m",
             "--platform",
             "linux/amd64",
         ])
@@ -321,7 +368,16 @@ fn result_of(lab: &Lab, line: &[&str]) -> RunResult {
 
 /// The `create` both labs run, and the second lab, whose stable alias's place is a folder.
 fn create_twins() -> (RunResult, RunResult) {
-    let line = ["lease", "create", "--project", "swim"];
+    let line = [
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ];
     let (clear, _h1) = ec2_lab();
     let (blocked, _h2) = ec2_lab();
     fs::create_dir_all(blocked.stable_file("swim", "linux/arm64")).unwrap();
@@ -476,7 +532,16 @@ fn create_of_a_listed_project_writes_the_new_name_and_the_old() {
         let (lab, _h) = ec2_lab();
         put_list(&lab, list);
         let doc = lab
-            .run(&["lease", "create", "--project", "swim"])
+            .run(&[
+                "lease",
+                "create",
+                "--project",
+                "swim",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+            ])
             .lease_doc();
         let lease = fs::read(lab.alias_dir().join(alias_in(&doc))).unwrap();
         assert_eq!(
@@ -564,7 +629,16 @@ fn a_list_that_is_not_json_fails_no_create_and_keeps_the_number() {
     let a_file = lab.seed_alias(&a);
     let stable = lab.stable_file("swim", "linux/arm64");
     fs::write(&stable, numbered_copy_of(&a_file, "002")).unwrap();
-    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     assert_eq!((ran.code, ran.stderr_text().as_str()), (0, ""));
     let lease = fs::read(lab.alias_dir().join(alias_in(&ran.lease_doc()))).unwrap();
     assert_eq!(fs::read(&stable).unwrap(), numbered_copy_of(&lease, "002"));
@@ -577,7 +651,16 @@ fn the_warning_of_a_listed_project_names_the_old_name() {
     let (lab, _h) = ec2_lab();
     put_list(&lab, SWIM_ARM_SECOND);
     fs::create_dir_all(lab.stable_file("swim", "linux/arm64")).unwrap();
-    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     assert_eq!(
         ran.stderr_text(),
         warning(

@@ -263,11 +263,7 @@ fn run(mut cmd: Command) -> Run {
         .recv_timeout(Duration::from_secs(60))
         .expect("The binary ends within a minute")
         .expect("The binary's output can be read");
-    Run {
-        status: out.status.code(),
-        stdout: out.stdout,
-        stderr: out.stderr,
-    }
+    Run::of(out)
 }
 
 /// What the stand-in recorded. A value is read only by the name of the variable.
@@ -697,6 +693,8 @@ fn create_for_a_project_with_no_host_that_is_not_listed_is_an_unknown_project() 
             "create",
             "--project",
             "unlisted",
+            "--size",
+            "m",
             "--platform",
             platform,
         ]);
@@ -734,6 +732,8 @@ fn create_for_a_listed_project_with_no_host_off_its_platforms_is_unsatisfiable()
         "create",
         "--project",
         "listed",
+        "--size",
+        "l",
         "--platform",
         "windows/amd64",
     ]);
@@ -769,6 +769,8 @@ fn create_for_a_listed_project_with_no_host_off_its_platforms_is_unsatisfiable()
         "create",
         "--project",
         "listed",
+        "--size",
+        "m",
         "--platform",
         "windows/arm64",
     ]);
@@ -829,7 +831,16 @@ fn create_for_a_listed_project_with_no_host_is_pending_and_starts_the_run() {
     let t = Throwaway::new();
     make_ca(&t.home);
     t.write_projects(&["agentspace"]);
-    let run1 = t.run(&["lease", "create", "--project", "agentspace"]);
+    let run1 = t.run(&[
+        "lease",
+        "create",
+        "--project",
+        "agentspace",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     let doc = stdout_doc(&run1);
     assert_eq!(doc["state"], "pending");
     for absent in ["expires_at", "ssh", "reasons"] {
@@ -885,7 +896,16 @@ fn create_for_a_listed_project_with_no_host_is_pending_and_starts_the_run() {
     // A second create within five minutes answers pending and starts nothing.
     fs::remove_file(t.marker()).unwrap();
     let after_first = t.read("hosts.json");
-    let run2 = t.run(&["lease", "create", "--project", "agentspace"]);
+    let run2 = t.run(&[
+        "lease",
+        "create",
+        "--project",
+        "agentspace",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ]);
     assert_eq!(stdout_doc(&run2)["state"], "pending");
     t.assert_not_started();
     assert_eq!(
@@ -902,7 +922,16 @@ fn a_create_that_would_start_a_run_with_no_program_fails_and_records_nothing() {
     make_ca(&t.home);
     t.write_projects(&["agentspace"]);
     let run = run(t.command(
-        &["lease", "create", "--project", "agentspace"],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "agentspace",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
         &t.home,
         &[(
             "AGENTSPACE_PROVISION_CMD",

@@ -24,7 +24,7 @@ const ID5: &str = "0c7f2b5e-8a64-4f19-b3d2-6e1a9c4d8f07";
 /// The three commands that change leases, with the arguments that reach their driver for ID1.
 fn changing() -> Vec<(&'static str, Vec<&'static str>)> {
     vec![
-        ("create", vec!["lease", "create", "--project", "swim"]),
+        ("create", line_for("create")),
         ("renew", vec!["lease", "renew", ID1]),
         ("release", vec!["lease", "release", ID1]),
     ]
@@ -140,7 +140,19 @@ fn busy(line: &[&str], sub: &str) {
 #[cfg(windows)]
 #[test]
 fn create_waits_30_seconds_for_the_lock_and_then_fails_busy() {
-    busy(&["lease", "create", "--project", "swim"], "create");
+    busy(
+        &[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
+        "create",
+    );
 }
 
 #[cfg(windows)]
@@ -218,17 +230,35 @@ fn with_a_state_folder_given_only_what_needs_the_home_fails_with_no_home() {
         // So do the value errors, which come before the records.
         lab.run(&["lease", "renew", ID1, "--ttl", "48h"])
             .expect_error("out_of_range", Some("ttl"), Some(&msg_ttl_range("48h")));
-        lab.run(&["lease", "create", "--project", "Bad_Name"])
-            .expect_error(
-                "invalid_value",
-                Some("project"),
-                Some(&msg_bad_project("Bad_Name")),
-            );
+        lab.run(&[
+            "lease",
+            "create",
+            "--project",
+            "Bad_Name",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ])
+        .expect_error(
+            "invalid_value",
+            Some("project"),
+            Some(&msg_bad_project("Bad_Name")),
+        );
 
         // What needs the home, with a driver present, fails before the driver is asked.
         // ARCHITECT-QUESTION answered by the dev lead (FB-22): the first point that needs a home.
-        lab.run(&["lease", "create", "--project", "swim"])
-            .expect_error("internal", None, Some(&msg_no_home("create")));
+        lab.run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ])
+        .expect_error("internal", None, Some(&msg_no_home("create")));
         lab.run(&["lease", "renew", ID1]).expect_error(
             "internal",
             None,
@@ -269,7 +299,16 @@ fn with_the_default_state_folder_every_command_fails_with_no_home_and_writes_not
         }
         for sub in ["get", "list", "create", "renew", "release"] {
             let line: Vec<&str> = match sub {
-                "create" => vec!["lease", "create", "--project", "swim"],
+                "create" => vec![
+                    "lease",
+                    "create",
+                    "--project",
+                    "swim",
+                    "--platform",
+                    "linux/arm64",
+                    "--size",
+                    "m",
+                ],
                 "list" => vec!["lease", "list"],
                 other => vec!["lease", other, ID1],
             };
@@ -296,8 +335,17 @@ fn with_no_driver_and_no_home_the_default_state_folder_still_fails_with_no_home_
     let mut lab = Lab::new();
     lab.unset_var("AGENTSPACE_STATE_DIR");
     lab.unset_var("USERPROFILE");
-    lab.run(&["lease", "create", "--project", "swim"])
-        .expect_error("internal", None, Some(&msg_no_home("create")));
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .expect_error("internal", None, Some(&msg_no_home("create")));
 }
 
 // ---- Messages ----------------------------------------------------------------------------------
@@ -330,7 +378,16 @@ fn msg_no_cwd(sub: &str) -> String {
 
 fn line_for(sub: &str) -> Vec<&str> {
     match sub {
-        "create" => vec!["lease", "create", "--project", "swim"],
+        "create" => vec![
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/arm64",
+            "--size",
+            "m",
+        ],
         "list" => vec!["lease", "list"],
         other => vec!["lease", other, ID1],
     }
@@ -392,8 +449,17 @@ fn with_no_working_folder_absolute_folders_still_run() {
     lab.lose_cwd();
     lab.script_ids(&[ID2]);
     lab.seed(&[Rec::ready(ID1, "swim")]);
-    lab.run(&["lease", "create", "--project", "swim"])
-        .lease_doc();
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc();
     lab.run(&["lease", "get", ID1]).lease_doc();
     lab.run(&["lease", "list"]).list_doc();
     lab.run(&["lease", "renew", ID1]).lease_doc();

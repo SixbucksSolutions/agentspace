@@ -34,7 +34,7 @@ installed programs ([Build](#build), [Install it](#install-it)).
 
 | Piece | What |
 |---|---|
-| Instance | Ubuntu 26.04 LTS on Graviton by default. A lease's `--size` sizes its project's host on the lease's platform, and `m` (4 vCPUs, 8 GiB) is the default on Linux ([D65](docs/decisions.md#d65-four-sizes-s-to-xl-on-the-m9g-ladder-m-stays-the-default-and-todays-host), [D69](docs/decisions.md#d69-d39-ends-with-v009-the-architect-picks-a-turns-size-by-terrys-per-agent-rule-and-asks-for-it-through-the-lease)). Once v1.16 is installed, a Linux size's own memory is a C type's, 2 GiB for each vCPU, `c9g` on `linux/arm64` and `c8a` on `linux/amd64`: `xs` and `s` (2 vCPUs, 4 GiB), `m` (4, 8), `l` (8, 16), `xl` (16, 32), `2xl` (32, 64) and `4xl` (64, 128), and `--memory` gets an M or R type of the same vCPUs, with 4 or 8 GiB for each. Until then `s` to `4xl` are M types with twice that memory (D217 M1, M2). `xs` is a resident lease's size, and a plan is sized by measured load, never `xs` ([D131](docs/decisions.md#d131-plans-sized-by-the-measured-fit-f1-sizes-keep-their-floors-option-a-and-a-resident-size-xs)); `2xl` ([D193](docs/decisions.md#d193-v113-gains-a-2xl-size-32-vcpus-and-128-gib-asked-by-name)) and `4xl` are asked by name, and never picked by a plan. A `windows/amd64` host takes `xl` (16 vCPUs, 64 GiB, `m8a.4xlarge`), `2xl` (32, 64, `c8a.8xlarge`) and `4xl` (64, 128, `c8a.16xlarge`) alone, `xl` by default, with `--memory` or `--class` for more memory, or with `--gpu l4` or `l40s` a host with one such GPU at the same three sizes ([D206](docs/decisions.md#d206-v115s-design-windows-on-ec2-gpu-instances-with-a-small-c-disks-a-project-adds-and-a-desktop-that-can-be-seen), G4 to G4f). Each figure is a minimum |
+| Instance | Ubuntu 26.04 LTS on Graviton by default. A lease's `--size` sizes its project's host on the lease's platform, and SHOULD be named: a lease that names none gets the smallest, `xs` on Linux and `l` on Windows, and only with a yes ([D249](docs/decisions.md#d249-the-smallest-windows-host-is-set-by-data), [D65](docs/decisions.md#d65-four-sizes-s-to-xl-on-the-m9g-ladder-m-stays-the-default-and-todays-host), [D69](docs/decisions.md#d69-d39-ends-with-v009-the-architect-picks-a-turns-size-by-terrys-per-agent-rule-and-asks-for-it-through-the-lease)). Once v1.16 is installed, a Linux size's own memory is a C type's, 2 GiB for each vCPU, `c9g` on `linux/arm64` and `c8a` on `linux/amd64`: `xs` and `s` (2 vCPUs, 4 GiB), `m` (4, 8), `l` (8, 16), `xl` (16, 32), `2xl` (32, 64) and `4xl` (64, 128), and `--memory` gets an M or R type of the same vCPUs, with 4 or 8 GiB for each. Until then `s` to `4xl` are M types with twice that memory (D217 M1, M2). `xs` is a resident lease's size, and a plan is sized by measured load, never `xs` ([D131](docs/decisions.md#d131-plans-sized-by-the-measured-fit-f1-sizes-keep-their-floors-option-a-and-a-resident-size-xs)); `2xl` ([D193](docs/decisions.md#d193-v113-gains-a-2xl-size-32-vcpus-and-128-gib-asked-by-name)) and `4xl` are asked by name, and never picked by a plan. A `windows/amd64` host takes `xl` (16 vCPUs, 64 GiB, `m8a.4xlarge`), `2xl` (32, 64, `c8a.8xlarge`) and `4xl` (64, 128, `c8a.16xlarge`) alone, `xl` by default, with `--memory` or `--class` for more memory, or with `--gpu l4` or `l40s` a host with one such GPU at the same three sizes ([D206](docs/decisions.md#d206-v115s-design-windows-on-ec2-gpu-instances-with-a-small-c-disks-a-project-adds-and-a-desktop-that-can-be-seen), G4 to G4f). Each figure is a minimum |
 | Disk | gp3, encrypted, per host: the box's is 20 GiB and a new Linux host starts at 12 GiB once v1.15 is installed, 20 GiB until then ([operator.md, A new Linux host's boot disk](docs/operator.md#a-new-linux-hosts-boot-disk)), or 100 GiB on `windows/amd64` once v1.15 is installed, 30 GiB until then ([D206](docs/decisions.md#d206-v115s-design-windows-on-ec2-gpu-instances-with-a-small-c-disks-a-project-adds-and-a-desktop-that-can-be-seen) E1). A project adds disks of its own to a Windows host or a Linux one, from v1.16 by asking for them in its lease ([A Linux host's disks](docs/using-agentspace.md#a-linux-hosts-disks)), and [operator.md, disk](docs/operator.md#disk) lists and removes them; each host's own is grown on demand under the disk order ([AGENTS.md](AGENTS.md#growing-the-boxs-disk)), never shrunk |
 | Access | Session Manager only: no inbound ports, no key pair, no Elastic IP |
 | Patching | On a Linux host, every boot: `apt-get dist-upgrade` (phased updates included) and `snap refresh`, then one reboot if the kernel or another package needs it; then the newest Node LTS, Codex and uv. With less than 1 GiB free on the boot disk it patches nothing. On a Windows host, every boot: Windows Update, with a restart only before the first session, then the newest Node LTS, uv, gh and Git; PowerShell 7 keeps its pinned version ([operator.md, The patch run](docs/operator.md#the-patch-run-and-its-restart-rule)) |
@@ -52,7 +52,7 @@ the old box's record, its stack or its files.
 
 **A project's sessions use agentspace through a lease alone, as
 [docs/using-agentspace.md](docs/using-agentspace.md) says** (D153 F9, D155): they take one with
-`agentspace lease create --project <project> --wait`, connect, renew it, and release it when the
+`agentspace lease create --project <project> --platform <os/arch> --size <size> --wait`, connect, renew it, and release it when the
 work is done, and they run no `agentspace-operator` command and no `aws`, read none of agentspace's
 state files, and ask agentspace's keeper for anything below the lease. The rest of this page is
 agentspace's own: how the box works, and what its keeper and Terry run.
@@ -278,10 +278,11 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
 1. **Create the lease with the installed CLI**, from any folder, and wait for it:
 
    ```bat
-   agentspace lease create --project swimcoach --wait
+   agentspace lease create --project swimcoach --platform linux/arm64 --size m --wait
    ```
 
-   With no more than that it has 4 vCPUs and, from v1.16, 8 GiB of memory. [What a lease can ask
+   It has 4 vCPUs and, from v1.16, 8 GiB of memory. From v1.20 a line that names no size or no platform makes no lease
+   without `--yes` (D249 W6). [What a lease can ask
    for](docs/using-agentspace.md#what-a-lease-can-ask-for) has the flags for more.
 
    Where the install folder is not yet on `PATH`, call it by its full path,
@@ -303,8 +304,8 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    architect's turn lease, which `--turn` sizes for one turn of the epic's plan:
 
    ```bat
-   agentspace lease create --project <project> --board 0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f --epic <ticket>
-   agentspace lease create --project agentspace --board 0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f --epic <ticket> --turn T02
+   agentspace lease create --project <project> --platform linux/arm64 --board 0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f --epic <ticket>
+   agentspace lease create --project agentspace --platform linux/arm64 --board 0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f --epic <ticket> --turn T02
    ```
 
    Without `--turn` the lease is sized for the plan's busiest turn. Either way its `expires_at` is
@@ -952,7 +953,7 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
    project's last lease end, mid sign-in or not ([A host's life](#a-hosts-life)):
 
    ```bat
-   agentspace lease create --project <project>
+   agentspace lease create --project <project> --platform linux/arm64 --size m
    ```
 
    The full path, `%USERPROFILE%\.agentspace\bin\agentspace.exe`, is used until the install
@@ -1075,11 +1076,11 @@ Linux procedure:
    project's last `windows/amd64` lease end ([A host's life](#a-hosts-life)):
 
    ```bat
-   agentspace lease create --project <project> --platform windows/amd64
+   agentspace lease create --project <project> --platform windows/amd64 --size l
    ```
 
-   With no `--size` it is `xl`, the smallest a Windows host takes from v1.15: 16 vCPUs and 64 GiB of memory
-   (D206 G4b). `--size 2xl` asks for at least 32 vCPUs and 64 GiB, and `--size 4xl`, the largest, for 64 vCPUs and
+   `l` is the smallest a Windows host takes from v1.20: 8 vCPUs and 32 GiB of memory (D249 W1). `--size xl` asks for at least
+   16 vCPUs and 64 GiB, and is the smallest with a GPU, `--size 2xl` asks for at least 32 vCPUs and 64 GiB, and `--size 4xl`, the largest, for 64 vCPUs and
    128 GiB (D206 G4d, G4f). `--memory <GiB>` beside a size asks for more memory, from v1.16, and `--class m` or
    `--class r` is the older way ([What a lease can ask
    for](docs/using-agentspace.md#what-a-lease-can-ask-for)).

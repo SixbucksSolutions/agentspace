@@ -14,8 +14,9 @@
 
 pub mod aws_stand_in;
 pub mod ssh_stand_in;
+pub mod talk_stand_in;
 
-use agentspace_cli::TokenStep;
+use agentspace_cli::{Talk, TokenStep};
 use agentspace_state::{GithubToken, StateFailure};
 use aws_stand_in::{AWS_VAR, AwsForRuns};
 use serde_json::Value;
@@ -23,9 +24,10 @@ use ssh_stand_in::{SSH_VAR, Tripwire};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Command, ExitCode, Output, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
+use talk_stand_in::TalkStandIn;
 
 /// The built binary, `agentspace` (`agentspace.exe` on Windows).
 pub const BIN: &str = env!("CARGO_BIN_EXE_agentspace");
@@ -37,7 +39,53 @@ pub const ID: &str = "3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f";
 pub struct Run {
     pub status: Option<i32>,
     pub stdout: Vec<u8>,
+    /// Its stderr, but for the line in [`Run::said`].
     pub stderr: Vec<u8>,
+    /// The line of a `create` that says how it read the request, with its line feed, when that is the
+    /// first of its stderr (lease-api.md, Output; D249 W5); empty for every other run.
+    pub said: String,
+}
+
+impl Run {
+    /// What the program run that ended as `out` left behind.
+    pub fn of(out: Output) -> Run {
+        let (said, stderr) = said_first(out.stderr);
+        Run {
+            status: out.status.code(),
+            stdout: out.stdout,
+            stderr,
+            said,
+        }
+    }
+}
+
+/// `stderr` as the line of a `create` that says how it read the request, when it is the first, and the rest.
+pub fn said_first(mut stderr: Vec<u8>) -> (String, Vec<u8>) {
+    let end = stderr.iter().position(|b| *b == b'\n');
+    match end.filter(|_| stderr.starts_with(b"That request is parsed as ")) {
+        Some(end) => {
+            let rest = stderr.split_off(end + 1);
+            let said = String::from_utf8(stderr).expect("The line is UTF-8");
+            (said, rest)
+        }
+        None => (String::new(), stderr),
+    }
+}
+
+/// `rest`, the arguments of a `create` behind its project, with the platform and the size named before them
+/// where they name none: `linux/arm64`, and `m` for a line with no plan. A line that leaves one out makes no
+/// lease here, where nobody can be asked (D249 W6).
+pub fn naming_all<'a>(rest: &[&'a str]) -> Vec<&'a str> {
+    let has = |flags: &[&str]| rest.iter().any(|arg| flags.contains(arg));
+    let mut line = Vec::new();
+    if !has(&["--platform"]) {
+        line.extend(["--platform", "linux/arm64"]);
+    }
+    if !has(&["--size", "--plan", "--board", "--epic"]) {
+        line.extend(["--size", "m"]);
+    }
+    line.extend_from_slice(rest);
+    line
 }
 
 pub fn os(text: &str) -> OsString {
@@ -165,11 +213,7 @@ pub fn run_command(mut cmd: Command) -> Run {
         .expect("The binary ends within a minute")
         .expect("The binary's output can be read");
     remove_run_home(home, out.status.code());
-    Run {
-        status: out.status.code(),
-        stdout: out.stdout,
-        stderr: out.stderr,
-    }
+    Run::of(out)
 }
 
 /// Runs the binary with both output streams captured.
@@ -230,6 +274,7 @@ pub fn in_process_outcome(line: &[OsString]) -> agentspace_cli::Outcome {
         new_id: &new_id,
         drivers: &drivers,
         token: &NoTokenStep,
+        talk: &TalkStandIn::default(),
     };
     let out = agentspace_cli::execute_in(line, &world);
     tripwire.check();

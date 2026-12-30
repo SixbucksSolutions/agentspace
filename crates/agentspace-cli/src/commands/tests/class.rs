@@ -5,7 +5,6 @@
 //! The fake driver answers whatever a test tells it to, so nothing here says what host a lease gets:
 //! these tests check what the CLI asks a driver for, records and prints.
 
-use super::super::create::default_size;
 use super::*;
 
 const WIN: &str = "windows/amd64";
@@ -19,13 +18,6 @@ fn answering(log: &Log, placed: Placed) -> Vec<Box<dyn Driver>> {
     let mut f = Fake::new("fake", log);
     f.placed = placed;
     vec![Box::new(f)]
-}
-
-/// `lease create --project demo` and then `rest`.
-fn create<'a>(rest: &[&'a str]) -> Vec<&'a str> {
-    let mut line = vec!["lease", "create", "--project", "demo"];
-    line.extend_from_slice(rest);
-    line
 }
 
 fn state_text(env: &Env) -> String {
@@ -44,25 +36,25 @@ fn asked(id: &str, state: &str, class: &str) -> Record {
 }
 
 /// `--class`, in any spelling, asks the driver for the normalized class, prints it, and records it right
-/// after `size`, `m` included. With no `--size`, class `c` is `2xl` and class `m` or `r` is `xl` there.
+/// after `size`, `m` included. With no `--size`, class `c` is `2xl` and class `m` or `r` is `l` there.
 #[test]
 fn create_asks_the_driver_for_the_class_and_prints_and_records_it() {
     for (given, class, size) in [
         (&["--class", "c"][..], "c", "2xl"),
         (&["--CLASS=C"][..], "c", "2xl"),
         (&["--class", " c\n"][..], "c", "2xl"),
-        (&["--class", "m"][..], "m", "xl"),
+        (&["--class", "m"][..], "m", "l"),
         (&["--Class=M", "--size", "2xl"][..], "m", "2xl"),
         (&["--class", "c", "--size", "4xl"][..], "c", "4xl"),
         (&["--class", "m", "--size", "4XL"][..], "m", "4xl"),
-        (&["--class", "r"][..], "r", "xl"),
-        (&["--class", " R "][..], "r", "xl"),
+        (&["--class", "r"][..], "r", "l"),
+        (&["--class", " R "][..], "r", "l"),
         (&["--CLASS=R", "--size", "2xl"][..], "r", "2xl"),
         (&["--class", "r", "--size", "4xl"][..], "r", "4xl"),
     ] {
         let env = Env::new();
         let log = Log::default();
-        let line = create(&[&WINDOWS[..], given].concat());
+        let line = create(&[&WINDOWS[..], &["--yes"], given].concat());
         let d = doc(&env.run(&line, &fake(&log), &[ID_A]));
         assert_eq!(
             log_of(&log),
@@ -92,15 +84,15 @@ fn create_asks_the_driver_for_the_class_and_prints_and_records_it() {
 fn a_class_keeps_the_default_platform_and_a_size_given() {
     for (rest, size, class) in [
         (&["--class", "c"][..], "2xl", "c"),
-        (&["--class", "m"][..], "m", "m"),
+        (&["--class", "m"][..], "xs", "m"),
         (&["--class", "c", "--size", "xl"][..], "xl", "c"),
         (&["--size", "s", "--class", "m"][..], "s", "m"),
-        (&["--class", "r"][..], "m", "r"),
+        (&["--class", "r"][..], "xs", "r"),
         (&["--class", "r", "--size", "l"][..], "l", "r"),
     ] {
         let env = Env::new();
         let log = Log::default();
-        doc(&env.run(&create(rest), &fake(&log), &[ID_A]));
+        doc(&env.run(&create(&[&["--yes"], rest].concat()), &fake(&log), &[ID_A]));
         assert_eq!(
             log_of(&log),
             [format!(
@@ -111,40 +103,24 @@ fn a_class_keeps_the_default_platform_and_a_size_given() {
     }
 }
 
-/// The default size of a class lease: `2xl` for class `c` whatever the platform, and what a lease with
-/// no class gets for class `m` and class `r` (D206 G4c, G4f).
+/// The size of a class lease that names none: `2xl` for class `c` whatever the platform, and what a lease with
+/// no class gets for class `m` and class `r` (D206 G4c; D249 W3).
 #[test]
 fn the_default_size_of_class_c_is_2xl_and_of_class_m_and_r_what_no_class_gives() {
-    for platform in [WIN, "linux/arm64", "linux/amd64", "windows/arm64"] {
-        assert_eq!(
-            default_size(platform, None, Some("c"), false),
-            "2xl",
-            "{platform}"
-        );
-        for class in ["m", "r"] {
-            assert_eq!(
-                default_size(platform, None, Some(class), false),
-                default_size(platform, None, None, false),
-                "{platform} {class}"
-            );
-        }
-    }
-    for class in ["m", "r"] {
-        assert_eq!(default_size(WIN, None, Some(class), false), "xl");
-        assert_eq!(default_size("linux/arm64", None, Some(class), false), "m");
-    }
-}
-
-/// The size the CLI picks for each class on `windows/amd64` is the smallest the driver has a type for.
-#[test]
-fn the_size_picked_for_a_class_is_the_drivers_smallest() {
-    use agentspace_driver_ec2::{CLASSES, class_sizes_on};
-    for class in CLASSES {
-        assert_eq!(
-            class_sizes_on(WIN, class).first(),
-            Some(&default_size(WIN, None, Some(class), false)),
-            "{class}"
-        );
+    for (platform, class, size) in [
+        (WIN, "c", "2xl"),
+        ("linux/arm64", "c", "2xl"),
+        ("windows/arm64", "c", "2xl"),
+        (WIN, "m", "l"),
+        (WIN, "r", "l"),
+        ("linux/arm64", "m", "xs"),
+        ("linux/amd64", "r", "xs"),
+        ("windows/arm64", "m", "xs"),
+    ] {
+        let env = Env::new();
+        let line = create(&["--yes", "--platform", platform, "--class", class]);
+        let d = doc(&env.run(&line, &fake(&Log::default()), &[ID_A]));
+        assert_eq!(d["size"], size, "{platform} {class}");
     }
 }
 
@@ -178,7 +154,11 @@ fn the_classes_and_sizes_named_are_the_drivers() {
 fn a_line_without_class_prints_and_stores_the_bytes_it_did_before() {
     let env = Env::new();
     let log = Log::default();
-    let out = env.run(&create(&WINDOWS), &fake(&log), &[ID_A]);
+    let out = env.run(
+        &create(&["--platform", WIN, "--size", "xl"]),
+        &fake(&log),
+        &[ID_A],
+    );
     assert_eq!(out.exit_code, 0);
     assert_eq!(
         log_of(&log),

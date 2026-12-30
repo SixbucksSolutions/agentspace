@@ -14,7 +14,7 @@
 mod common;
 
 use common::aws_stand_in::{AWS_VAR, AwsStandIn, AwsTripwire};
-use common::{MSG_NO_CA, Run, args, command, run_command};
+use common::{MSG_NO_CA, Run, args, command, naming_all, run_command};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -35,13 +35,20 @@ const NOT_APPROVED: &str = "No capacity can be found for project 'demo' on platf
 /// One released lease of another project, as the state file holds it.
 const LEASES: &str = r#"{"version":0,"leases":[{"id":"0b9f1c52-7d1e-4a8f-9c55-3e1a2b4c5d6e","project":"another","state":"released","platform":"linux/arm64","profile":"agent-linux","size":"m","ttl_seconds":3600,"created_at":"2026-11-21T08:00:00Z","expires_at":"2026-11-21T09:00:00Z","released_at":"2026-11-21T08:30:00Z","driver":"ec2"}]}"#;
 
-const CREATE: [&str; 4] = ["lease", "create", "--project", "demo"];
+const CREATE: [&str; 8] = [
+    "lease",
+    "create",
+    "--project",
+    "demo",
+    "--platform",
+    "linux/arm64",
+    "--size",
+    "m",
+];
 
-/// `create --project demo` and then `rest`.
+/// `create --project demo` and then `rest`, with the platform and the size named where it names none.
 fn create<'a>(rest: &[&'a str]) -> Vec<&'a str> {
-    let mut line = CREATE.to_vec();
-    line.extend_from_slice(rest);
-    line
+    [&CREATE[..4], &naming_all(rest)].concat()
 }
 
 /// A throwaway folder that holds a home, its stand-ins and its plans, each apart from the others.
