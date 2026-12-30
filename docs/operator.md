@@ -12147,9 +12147,10 @@ mode put right when it differs, its time never changed by the install), the unit
   AGENTSPACE_NO_PROOF; another setting overrides 51-agentspace-logins.conf` when it does not. Only
   the value `1` withholds the stamp.
 - **The ProxyCommand's token push carries it too** (from v1.20; D252 A13; #0676), so a connection
-  gives proof by its own session alone. Shown on a real `linux/arm64` host on 2026-12-30, before that
-  change: a connection that carried `AGENTSPACE_NO_PROOF=1` left the proof file as it was with no push
-  due, and moved it in 4 of 4 with one due ([What the laptop sends](#what-the-laptop-sends), step 2).
+  gives proof by its own session alone ([What the laptop sends](#what-the-laptop-sends), step 2). Shown on
+  one real `linux/arm64` host on 2026-12-30: with a push due, a connection that carried
+  `AGENTSPACE_NO_PROOF=1` moved the proof file in 4 of 4 before that change, and in 0 of 4 after it. A plain
+  connection, a `lease touch` and a `lease renew` still moved it, with a push due and with none.
 - **No agentspace path uses X11 forwarding**: the certificates the lease signs carry no
   `permit-X11-forwarding` ([lease-api.md](lease-api.md), the certificate's extensions;
   [state.md](state.md)), so `/etc/ssh/sshrc` runs in place of `xauth` and never needs to pass it
