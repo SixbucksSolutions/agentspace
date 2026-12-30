@@ -479,6 +479,7 @@ fn boundary_cause(cause: SetupCause, at: i64) -> Cause {
         SetupCause::StackRefused => Cause::StackRefused,
         SetupCause::StackStuck => Cause::StackStuck,
         SetupCause::NoNetwork { region } => Cause::NoNetwork { region },
+        SetupCause::StartFailed { code } => Cause::StartFailed { code },
         SetupCause::Start => Cause::Start,
         SetupCause::Sync => Cause::Sync,
         SetupCause::Bootstrap => Cause::Bootstrap,
@@ -4439,6 +4440,19 @@ mod tests {
                 assert_eq!(setup(&f, ARM), want, "{} {noted}", cause.word());
             }
         }
+    }
+
+    /// D252 A6: a start-failed note's code reaches the boundary as it is.
+    #[test]
+    fn a_start_failed_note_carries_its_code_to_the_boundary() {
+        const ATTEMPT: &str = "2026-12-24T09:00:00Z";
+        let code = "Client.InternalError".to_string();
+        let noted = SetupCause::StartFailed { code: code.clone() };
+        let want = Cause::StartFailed { code };
+        let f = tried_for(ARM, ATTEMPT, ATTEMPT, noted.clone());
+        assert_eq!(setup(&f, ARM), SetupCheck::Failed(want.clone()));
+        let f = tried_for(ARM, ATTEMPT, "2026-12-24T08:59:59Z", noted);
+        assert_eq!(setup(&f, ARM), SetupCheck::Retrying(want));
     }
 
     /// D252 A4: a no-network note's region reaches the boundary as it is.

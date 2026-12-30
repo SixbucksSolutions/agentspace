@@ -310,6 +310,7 @@ fn is_step(cause: &SetupCause) -> bool {
         | SetupCause::Record
         | SetupCause::Deploy
         | SetupCause::Start
+        | SetupCause::StartFailed { .. }
         | SetupCause::Sync
         | SetupCause::Bootstrap
         | SetupCause::Gpu
@@ -375,6 +376,9 @@ fn how(cause: &SetupCause) -> String {
                 "found that AWS has no {instance_type} host free in {}",
                 in_zones(zones)
             );
+        }
+        SetupCause::StartFailed { code } => {
+            return format!("found that AWS could not start its machine, with the reason {code}");
         }
         SetupCause::Disks(faults) => {
             return format!("could not make or mount disk '{}'", first_disk(faults));

@@ -7,14 +7,15 @@
 //!
 //! - **The note holds one sentence and the time it was written, and MUST NOT hold AWS's words or an
 //!   ID.** The sentence is fixed but for the type and zones of [`SetupCause::NoCapacity`], the region of
-//!   [`SetupCause::NoNetwork`] and the disks of [`SetupCause::Disks`]. Why the run
+//!   [`SetupCause::NoNetwork`], AWS's code of [`SetupCause::StartFailed`] and the disks of
+//!   [`SetupCause::Disks`]. Why the run
 //!   failed is in its `provision.log`, when it could open one.
 //! - **The sentence of [`SetupCause::Refused`] MUST stay the one v1.13 wrote, byte for byte**, and a
 //!   build of v1.13 MUST read no other cause's: it knows that one sentence alone, so it takes every
 //!   other note as one it cannot read (D197 W5). The file keeps its name, `run-refused`, for the same
 //!   reason. A build before v1.15 reads no [`SetupCause::NoCapacity`] note, and one before v1.16 no
 //!   [`SetupCause::StackRefused`] or [`SetupCause::Disks`] note, and one before v1.20 no
-//!   [`SetupCause::StackStuck`] or [`SetupCause::NoNetwork`] note, for the same reason.
+//!   [`SetupCause::StackStuck`], [`SetupCause::NoNetwork`] or [`SetupCause::StartFailed`] note, for the same reason.
 //! - **Only a provisioning run writes or removes it, under its host's `provision.lock`** (one whose
 //!   lock cannot be opened writes it without): a run that fails writes it, over the one that is
 //!   there, and a run that ends with no failure removes it, as its last act (D197 W2). **A run MUST
@@ -58,6 +59,9 @@ pub enum SetupCause {
     NoNetwork { region: String },
     /// The start and its wait.
     Start,
+    /// AWS could not start the host's machine, and gave `code` as its state's reason (D252 A6). It MUST be
+    /// one that [`is_reason_code`] takes, or the note cannot be read back.
+    StartFailed { code: String },
     /// The `sync` step.
     Sync,
     /// The `bootstrap` step.
@@ -131,7 +135,7 @@ fn is_disk(name: &str) -> bool {
 
 impl SetupCause {
     /// Every cause whose note is one fixed sentence, which is all but [`SetupCause::NoNetwork`],
-    /// [`SetupCause::NoCapacity`] and [`SetupCause::Disks`], in the order a run can meet them, after `Refused`.
+    /// [`SetupCause::StartFailed`], [`SetupCause::NoCapacity`] and [`SetupCause::Disks`], in the order a run can meet them, after `Refused`.
     pub const ALL: [SetupCause; 14] = [
         SetupCause::Refused,
         SetupCause::NotListed,
@@ -162,6 +166,7 @@ impl SetupCause {
             SetupCause::StackRefused => "stack-refused",
             SetupCause::StackStuck => "stack-stuck",
             SetupCause::NoNetwork { .. } => "no-network",
+            SetupCause::StartFailed { .. } => "start-failed",
             SetupCause::Start => "start",
             SetupCause::Sync => "sync",
             SetupCause::Bootstrap => "bootstrap",
@@ -194,6 +199,7 @@ impl SetupCause {
                 format!("{DISKS}{}.", faults.join(", "))
             }
             SetupCause::NoNetwork { region } => format!("{NO_NETWORK}{region}."),
+            SetupCause::StartFailed { code } => format!("{START_FAILED}{code}."),
             other => format!("This host's setup failed: {}.", other.word()),
         }
     }
@@ -222,6 +228,12 @@ impl SetupCause {
                 region: region.to_string(),
             });
         }
+        if let Some(rest) = sentence.strip_prefix(START_FAILED) {
+            let code = rest.strip_suffix('.').filter(|code| is_reason_code(code))?;
+            return Some(SetupCause::StartFailed {
+                code: code.to_string(),
+            });
+        }
         if let Some(rest) = sentence.strip_prefix(DISKS) {
             let faults: Vec<DiskFault> = rest
                 .strip_suffix('.')?
@@ -245,6 +257,9 @@ const NO_CAPACITY: &str = "This host's setup failed: no-capacity ";
 /// What a [`SetupCause::NoNetwork`] note's sentence starts with, before its region.
 const NO_NETWORK: &str = "This host's setup failed: no-network ";
 
+/// What a [`SetupCause::StartFailed`] note's sentence starts with, before its code.
+const START_FAILED: &str = "This host's setup failed: start-failed ";
+
 /// What a [`SetupCause::Disks`] note's sentence starts with, before its first disk.
 const DISKS: &str = "This host's disks failed: ";
 
@@ -256,6 +271,16 @@ pub fn is_zone_name(text: &str) -> bool {
         && text
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Whether `text` can be the code in a [`SetupCause::StartFailed`] note, which is AWS's own for why an
+/// instance's state changed, such as `Client.InternalError`: words of letters and digits with one `.`
+/// between them, and 64 characters at most.
+pub fn is_reason_code(text: &str) -> bool {
+    text.len() <= 64
+        && text
+            .split('.')
+            .all(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 /// A host's note: why its last failed run failed, and the Unix second the note was written.
@@ -478,6 +503,58 @@ mod tests {
             " us-east-1.\n",
         ] {
             let text = format!("2026-11-19T08:12:34Z This host's setup failed: no-network{rest}\n");
+            std::fs::write(&path, &text).unwrap();
+            assert_eq!(read_run_note(home.path(), &key), None, "{text:?}");
+        }
+    }
+
+    /// AWS's `code` for a machine that did not start.
+    fn start_failed(code: &str) -> SetupCause {
+        SetupCause::StartFailed {
+            code: code.to_string(),
+        }
+    }
+
+    /// D252 A6: a start-failed note holds AWS's code and is read back as itself, and one whose code is not
+    /// of its form, or that is cut short, is none.
+    #[test]
+    fn a_start_failed_note_holds_awss_code_and_is_read_back() {
+        let (home, key, path) = host();
+        let longest = "a".repeat(64);
+        for code in [
+            "Client.InternalError",
+            "Server.InternalError",
+            "pending",
+            &longest,
+        ] {
+            let cause = start_failed(code);
+            assert_eq!(cause.word(), "start-failed");
+            write_run_note(home.path(), &key, cause.clone(), T0).unwrap();
+            let line =
+                format!("2026-11-19T08:12:34Z This host's setup failed: start-failed {code}.\n");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), line);
+            let want = Some(RunNote { at: T0, cause });
+            assert_eq!(read_run_note(home.path(), &key), want);
+            for end in 0..line.len() {
+                std::fs::write(&path, &line[..end]).unwrap();
+                assert_eq!(read_run_note(home.path(), &key), None, "Cut at {end}");
+            }
+        }
+        for rest in [
+            "",
+            ".",
+            " .",
+            " Client.InternalError",
+            " Client.InternalError..",
+            " .InternalError.",
+            " Client..InternalError.",
+            "  Client.InternalError.",
+            " Client.InternalError: Client error on launch.",
+            " Client-InternalError.",
+            &format!(" {longest}a."),
+        ] {
+            let text =
+                format!("2026-11-19T08:12:34Z This host's setup failed: start-failed{rest}\n");
             std::fs::write(&path, &text).unwrap();
             assert_eq!(read_run_note(home.path(), &key), None, "{text:?}");
         }
@@ -728,11 +805,18 @@ mod tests {
         let (home, key, path) = host();
         let disk = disks(&[("D", DiskWhy::Failed)]);
         let network = no_network("us-east-1");
-        let more = [full(&["us-east-2a"]), disk.clone(), network.clone()];
+        let unstarted = start_failed("Client.InternalError");
+        let more = [
+            full(&["us-east-2a"]),
+            disk.clone(),
+            network.clone(),
+            unstarted.clone(),
+        ];
         let new = [
             SetupCause::StackRefused,
             SetupCause::StackStuck,
             network.clone(),
+            unstarted.clone(),
             disk,
         ];
         for cause in SetupCause::ALL.into_iter().chain(more) {
@@ -752,6 +836,7 @@ mod tests {
             full(&["us-east-2a"]),
             disks(&[("D", DiskWhy::Failed)]),
             no_network("us-east-1"),
+            start_failed("Client.InternalError"),
         ];
         for cause in SetupCause::ALL.into_iter().chain(more) {
             write_run_note(home.path(), &key, cause.clone(), T0).unwrap();
