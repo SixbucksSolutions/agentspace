@@ -176,7 +176,7 @@ such a host. **It never takes root away, and never fences it in.**
 | **The way in** | sshd, its settings, `/etc/ssh`, the keys it trusts and the host's own keys, and the Session Manager agent | The same, its files in `C:\ProgramData\ssh`, with Git Bash as its shell |
 | **The login user** | `ubuntu`: its home folder, its shell, its `sudo` and its `~/.ssh` | `agent`: its profile, its password and its place in Administrators |
 | **Its own programs** | What is named `agentspace` or `agentspace-*` in `/usr/local` and in systemd, `/etc/agentspace`, `/var/lib/agentspace` and `/run/agentspace`, and the system's own `python3`, which runs them | `C:\ProgramData\agentspace`, the tasks under `\agentspace\`, and PowerShell 7 and Git where they are, which run them |
-| **Patching** | The patch run at each boot and its restart | The same, and Windows Update's settings |
+| **Patching** | The patch run at each boot and its restart. A Linux host with less than 1 GiB free on its own disk is not patched until there is more | The same, and Windows Update's settings |
 | **The network** | What the host needs to reach the internet and AWS, and the ports 8811 and 53147, which carry the board | The same |
 | **Swap, logs and metrics** | `/swapfile`, the journal's size limit and the CloudWatch agent | The CloudWatch agent |
 | **Wrappers and tokens** | `gh`, `git` and `localswim` in `/usr/local/bin`, and `~/.config/agentspace` and `~/.config/localswim` | `localswim`, `.config\agentspace` and `.config\localswim` in `agent`'s profile, `GH_CONFIG_DIR`, and Git's sign-in to `github.com` |
@@ -708,7 +708,8 @@ that was directed has landed.
 
 ## A Linux host's disks
 
-**A new Linux host has a small disk of its own, 12 GiB, about 5 GiB of it free, and a project adds data disks to it by
+**A new Linux host has a small disk of its own, 12 GiB, about 4.6 GiB of it free for the project and 256 MiB kept for
+root, so that a full disk still lets people in, and a project adds data disks to it by
 asking for them in its lease** (from v1.16; D217 K1 to K6, D219):
 
 ```bat

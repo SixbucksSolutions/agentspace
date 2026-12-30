@@ -2976,6 +2976,10 @@ comment (Rust) or in a comment of its body (Python), and a plant's verdict is
 | The swap step with no marker: only the readings, no `df`; its warning alone on stderr with the bootstrap's reason, exit 0; nothing written; an unlisted root-owned file left whole; a listed file of another size neither turned off nor replaced; a folder at the marker's path not the marker; `(already there)` and `(settings applied)` as with the marker; the next run, with the marker, making the file | `box/tests/test_agentspace_install.py`, `SwapBeforeBootstrap`, E1.0-T05-S02 |
 | `box/bootstrap.sh`'s last command is the marker's, exactly as pinned, and `install.sh`'s `swap_marker_name` is its path, each check proven first on a planted text it refuses | `box/tests/test_agentspace_install.py`, `BootstrapMarker`, E1.0-T05-S02 |
 | `box/bootstrap.sh` run by bash under stand-ins, nothing real reachable: on a new host its five `apt-get` calls through `sudo` exactly, in order, each `apt-get -o DPkg::Lock::Timeout=300` (two `update -qq`, `install -y -qq build-essential bubblewrap`, `install -y -qq gh`, `clean`), none wrapped in `timeout` and no `timeout` started, exit 0; with `build-essential` and `bubblewrap`, the real gh and GitHub's apt source file already there, the `clean` alone, with the option (D121; D183 M3; D197 S1) | `box/tests/test_agentspace_bootstrap.py`, E1.11-T01-S04 and E1.14-T01-S04 |
+| `box/bootstrap.sh` and `box/system/agentspace-patch` beside a held lock of apt's own, each run by bash on a copy under stand-ins, with a limit of a few seconds: a lists' or archives' lock that comes free, in every kind of call, the call made again, the wait said once and everything after it run; a lock that is never freed, with one limit for the whole run, apt's status, its last stderr once and the closing line; every other failure not tried again and its status kept, a lock file that cannot be opened and dpkg's lock among them; a program that keeps `apt-get`'s stderr open not holding the run; no `timeout`; and the real `apt-get`, run as the user with all its folders in a scratch folder, whose own words beside a held lock are waited for (#0686) | `box/tests/test_agentspace_bootstrap.py` and `box/tests/test_agentspace_patch.py`, E1.20-T01-S09 |
+| `box/bootstrap.sh` with less than 1 GiB free for the user: Node, Codex and Rust left as they are when each runs, installed when one does not, and updated with 1 GiB, or when the free space cannot be read (#0686) | `box/tests/test_agentspace_bootstrap.py`, E1.20-T01-S09 |
+| `box/system/agentspace-patch`'s run: its calls in order, the marker, an earlier run's marker gone when a call fails, a failed snap or tools step passed over, and one reboot in 15 minutes | `box/tests/test_agentspace_patch.py`, E1.20-T01-S09 |
+| What `box/system/agentspace-patch` does for a full boot disk, under stand-ins for `findmnt`, `tune2fs` and `stat`: 256 MiB kept for root before every other call, also in a run that then fails; set from 0 and from a grow's share, in blocks of 1, 2, 4 and 64 KiB; not written when it is right; a `findmnt` or `tune2fs` that fails, or another file system, one line and the run going on to its end; less than 1 GiB free for others than root ending the run with exit 1 and one line, with no `apt-get`, no snap or tools step and no marker, an earlier run's gone; exactly 1 GiB free, and free space that cannot be read, going on; and the script's own function around the real `tune2fs`, on an image file of the real `mkfs.ext4`, whose reserve reads back (#0686) | `box/tests/test_agentspace_patch.py`, E1.20-T01-S09 |
 | `box/bootstrap.sh`'s gh step and version lines, run by bash on a copy whose real gh and apt source paths are in a throwaway tree, under stand-ins: the shipped script naming `/usr/bin/gh` and GitHub's source file, each on a line of its own; the gh step's `sudo` calls, whole and in order, with the token wrapper alone, with a real gh and no source file, and with the source file and a real gh that is missing or not executable, and none of them with both; gh's version line the real program's, never the wrapper's; each of the eleven tools failing or not there ending the run with exit 1, its message, the lines of the tools before it alone and no marker; a version of several lines, or longer than a pipe holds, cut to its first; a tool's own stderr passed through and kept off its version line; the eleven lines exactly on a sound host; and the script fed on stdin to `bash -s` (D191 B1, B2; D197 S1) | `box/tests/test_agentspace_bootstrap.py`, E1.13-T01-S01 and E1.14-T01-S04 |
 | `box/system/codex-config.toml`'s text: its first line, `project_doc_max_bytes`, `default_permissions` and the profile `agentspace` as D197 S2 and R4 give them | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04 |
 | `agentspace-codex-settings` run by bash over a throwaway root, with stand-ins for `runuser` and Codex: each state and each reason of `install` and `check`, one line on stdout and nothing on stderr; both forms of `codex sandbox` run, as the login user, with their exact arguments and environment; the file set aside, put back and left alone; a foreign `config.toml` or `config.toml.refused` never written; and the lock (D197 S2 to S4) | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04 |
@@ -4376,6 +4380,9 @@ failed and reported.
   run's failure MUST NOT fail `sync`**: a patch run fails when apt does, a broken or unreachable apt mirror among the causes,
   and a broken apt mirror MUST NOT block every `sync`, and through it every provisioning run and every `deploy`. The next
   `sync` and the host's next boot try the run again.
+- **On a Linux host, a run that ended for want of room also has its reason told**, as one more warning in the
+  host's own words, before `patch-failed` ([When a Linux host's boot disk is
+  full](#when-a-linux-hosts-boot-disk-is-full)).
 
 **The laptop still waits for a patch run in one place: after the GPU setup's restart** ([The GPU setup](#the-gpu-setup)),
 since that restart ends every connection and the set-up has already ended. **It is the same question `up` asks, through
@@ -4503,6 +4510,10 @@ after another, and a row MUST NOT need another row's result:
   when the script ends early, a row that is still running finishes its installer and starts no other.
 - **A run that was cut can be run again:** fnm, Claude Code and uv are installed again when the program
   there does not run, and rustup when its `~/.cargo/env`, which its installer writes after its programs, is missing.
+- **With less than 1 GiB free for the user, what is there and runs is not updated** (#0686): Node and Codex as one, and
+  Rust. Each row then says so in a line that begins `Not updated: `. An update is unpacked beside the old tool, and
+  Codex's took about 600 MiB on 2026-12-30. With 486 MiB free npm took Codex away, put none in its place and ended with
+  exit 0, so the check of the tools failed the set-up. A tool that is missing or does not run is installed all the same.
 
 **Each of the eleven tools whose version the script prints at its end MUST run, or the bootstrap
 fails there** (D191 B2; E1.13-T01-S01, #0511; bwrap from E1.14-T01-S04, #0525): Node, Claude Code,
@@ -11408,8 +11419,9 @@ E1.14-T01-S04 (#0525) adds it, and the journal's step as E1.15-T02-S10 (#0568) a
 
 | Path on a Linux host | Put there by | What it is for |
 |---|---|---|
-| `/usr/local/sbin/agentspace-patch`, `/etc/systemd/system/agentspace-patch.service` (enabled) | `sync` | Patches the host at every boot, within the unit's own 20-minute limit (`TimeoutStartSec=20min`), and leaves the marker `up` and `sync` wait for. `sync`'s install also starts it when this boot has no marker (#0163) |
+| `/usr/local/sbin/agentspace-patch`, `/etc/systemd/system/agentspace-patch.service` (enabled) | `sync` | Patches the host at every boot, within the unit's own 20-minute limit (`TimeoutStartSec=20min`), and leaves the marker `up` and `sync` wait for. `sync`'s install also starts it when this boot has no marker (#0163). Its `apt-get` calls wait up to 10 minutes in all for apt's own locks (#0686, below). Its first act keeps 256 MiB of the boot disk for root, and it does not patch with less than 1 GiB free ([When a Linux host's boot disk is full](#when-a-linux-hosts-boot-disk-is-full)) |
 | `/run/agentspace/patched` | The patch run | Exists once this boot's patch run has finished. Removed as each run starts, and gone at every boot. `up` waits for it, and `sync` waits for it after its install |
+| `/run/agentspace/patch-why` | The patch run | Why it ended without patching, in one line for a person, when the boot disk had too little room (#0686). Removed as each run starts. The set-up's `patch` step passes it on as a warning ([When a Linux host's boot disk is full](#when-a-linux-hosts-boot-disk-is-full)) |
 | `/run/agentspace/last-active` | The idle check | This boot's start, the first check's time (D153 F11; D156 T8); gone at every boot, so each boot starts a fresh proof window. The `busy` file, the CPU counter of earlier releases, is no longer written |
 | `/var/lib/agentspace/alive` (mode 0666, empty, made by the install and the boot unit's `agentspace-touch`) | `sync`, then every `agentspace-touch` and SSH connection | The proof file (D153 F12): only its modification time counts ([The proof of life](#the-proof-of-life)) |
 | `/run/agentspace/lease-horizon` | The guard, through Run Command ([guard](#guard)) | The host's lease horizon: one line, the horizon as Unix seconds and an LF, root-owned, mode 0644 (D63). Read by the idle check alone ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)); gone at every boot, so a host just started has none until the next guard run (D57) |
@@ -11502,6 +11514,29 @@ wrapped in `timeout`**: on a new host, cloud-init's first-boot packages or the b
 still hold the lock, above all on the minimal image, and a killed dpkg leaves the package database
 half-configured (D121; D183 M3; architect, 2026-12-18, for E1.11-T01-S04).
 
+**An `apt-get` call of the bootstrap or of the patch run MUST also wait for apt's own two locks**
+(E1.20-T01-S09, #0686), `/var/lib/apt/lists/lock` and `/var/cache/apt/archives/lock`.
+`DPkg::Lock::Timeout` does not cover them: when another apt holds one, such as Ubuntu's
+`unattended-upgrade` while it downloads, `apt-get` fails at once with exit 100. So each of the two
+scripts makes all its calls through one function of its own, `apt_get`:
+
+- **It makes the call again** every 5 seconds until the lock is free.
+- **The wait MUST NOT be longer than 10 minutes in one run of the script**, over all its calls together.
+  systemd kills the patch run at 20 minutes, and a killed dpkg is the worst end. The patch run's wait for dpkg's own
+  lock, up to 10 minutes for each call, comes on top of it, so two such waits in one run can still reach that limit.
+- **Any other failure MUST end the call at once**, with `apt-get`'s own exit status. A lock file that
+  cannot be opened is one, for want of permission or of disk space, and so is dpkg's lock, whose wait is
+  the option's.
+- **The lock is known by its path in `apt-get`'s stderr**, since apt translates its words and not the path.
+- **It says once for each call that it waits**, on stdout: `Waiting for another run of apt to end: `
+  and then apt's own words, which name the program that holds the lock.
+- **When the 10 minutes are over**, it passes on apt's last stderr, then says on stderr
+  `<script>: apt's lock, named above, was still held when this run had waited its 10 minutes.`, where
+  `<script>` is `bootstrap.sh` or `agentspace-patch`. The call then ends with `apt-get`'s exit status.
+- **`apt-get`'s stderr comes after the call has ended**, from a file. It MUST NOT go through a pipe, which a
+  daemon that a package starts could keep open.
+- **`apt-get` MUST NOT be wrapped in `timeout`, killed or sent a signal** for this either.
+
 Rust is installed and not promised: the `agent-linux` profile's promise does not change
 ([lease-api.md, Profiles](lease-api.md#profiles); D46). The patch run's tools step
 reports, and continues, when the toolchain is missing. **What the script runs to install each is
@@ -11550,6 +11585,9 @@ whole first provisioning run, on a 20 GiB root. The shares of 10 and 12 GiB are 
 
 The template has one default for both. At 9 GiB, `linux/amd64` would be at 81.3% on the third reading. At
 12 GiB, about 4.8 GiB is free at the end of the first run on `linux/amd64`, and 5.0 GiB on `linux/arm64`.
+**These hosts kept nothing for root.** With the 256 MiB that a host now keeps ([When a Linux host's boot disk
+is full](#when-a-linux-hosts-boot-disk-is-full)), the highest share of 12 GiB goes from 58.8% to 60.2%. That is
+computed, not measured.
 
 **What was not measured:**
 - **About the first 15 seconds of each host**, before the first sample. No sample was missed after it.
@@ -11558,10 +11596,87 @@ The template has one default for both. At 9 GiB, `linux/amd64` would be at 81.3%
 - **A restart for patches.** Neither host's patch run asked for one that day.
 - **Any other day.** A later image, package set or larger kernel takes its own room.
 - **A full journal.** It held 16 MiB, and MAY grow to 200 MiB. With that, the third reading would be 60.5% of
-  12 GiB on `linux/amd64`.
+  12 GiB on `linux/amd64`, or 62.0% with what is kept for root (computed).
 
 **To measure again**, `scripts/live/root-sample.ps1` samples a new throwaway host, and its header gives the
 order of the steps. `scripts/live/root-sample.sh size <report>...` turns the reports into the smallest size.
+
+### When a Linux host's boot disk is full
+
+RFC 2119 keywords; the capitals are load-bearing. This is E1.20-T01-S09's (#0686). What it says of a full disk
+was seen on new Ubuntu 26.04.1 hosts of both platforms on 2026-12-30.
+
+**The patch run MUST keep 256 MiB of the boot disk for root, as its first act at every boot.** Every login and
+every Run Command goes through AWS's agent on the host. The agent runs as root and makes a folder for each
+session under `/var/lib/amazon/ssm`, about 40 KiB for one login with its Run Command. Ubuntu's image keeps
+nothing for root. So once the login user had filled the disk, nobody could log in to clear it.
+
+- **Only root can use it.** The login user's writes fail while root's still work.
+- **`agentspace-patch` alone sets it**, with `tune2fs -r`, on the disk in use. It writes only when the number is
+  not right.
+- **A failure is one line, and the run goes on**: `Could not keep 256 MiB of the boot disk for root; continuing: `
+  and the reason. A file system that is not ext4 is one.
+- **Data disks keep nothing for root**, since no way in needs them.
+- **An online [grow](#grow) keeps the share and not the number, until the host's next start.** On a mounted test
+  image `resize2fs` made 65,536 blocks of 786,432 into 191,364 of 2,359,296, which is 748 MiB for 256. The next
+  boot's patch run sets it back to 256 MiB.
+- **`df` shows it as used nowhere, but leaves it out of `Avail`:** 256 MiB of 12 GiB. So `Size` is more than
+  `Used` and `Avail` together, and `Use%` is a little higher.
+
+**A patch run MUST NOT use up what is kept for root**, since it is root too. A run can take about 764 MiB: a new
+kernel, apt's lists and snaps. So before its first `apt-get` it looks at what is free for others than root.
+**With less than 1 GiB it ends with exit 1, and nothing is patched.** Its one line is
+`Not patched: <free> MiB of the boot disk is free and a patch run needs 1024 MiB. Delete files, or old packages with: sudo apt-get autoremove --purge. Then run: sudo systemctl start agentspace-patch, which can restart the host`.
+When the free space cannot be read, it says so in one line and goes on: a read that fails does not mean a full
+disk, and a host that is never patched is the worse end.
+
+**What is kept is no guard against any other program that runs as root.** Ubuntu's own `unattended-upgrade`, a
+snap's refresh, or a session's `sudo` can use it up while some hundred MiB are still free, and a host that is then
+filled lets nobody in again.
+
+**A full host with the reserve lets people in.** Logins and Run Command work, and `up` goes on, since a failed patch
+run does not hold it ([What up waits for](#what-up-waits-for)). `journalctl -u agentspace-patch` has the line above.
+Who else is told depends on how the host was started, and on how full it is:
+
+- **`sync` and a full run tell it as a warning**, when the disk has little room and not none. A full run's log has it
+  as `setup warning`. The patch run leaves the line in `/run/agentspace/patch-why`, and the set-up's `patch` step
+  passes it on. A host has a full run at least every 7 days, so the line comes at least once a week.
+- **A quick start has no set-up, so it says nothing.**
+- **A full run with little room updates none of the tools that run** ([The bootstrap's rows](#bootstrap)), so it
+  ends well.
+- **With no room at all, `sync` and a full run fail at their first step**, since the set-up's archive is unpacked in
+  the login user's home: `failed unpack 0 the archive could not be unpacked`, or `no folder could be made for the
+  archive`. These words on a Linux host mean a full disk until something else is shown. A lease that waits for that
+  full run stays `pending`. A login by the operator's alias works all the same, so the host can be mended.
+
+To mend it:
+
+1. Log in, and find what is big: `sudo du -xh -d 3 / | sort -h | tail -20`.
+2. Delete what is not needed, or [grow](#grow) the disk. A patch run that ends for want of room also leaves old
+   packages there: `sudo apt-get autoremove --purge` takes an old kernel away, and `sudo apt-get clean` what was
+   downloaded.
+3. Start the patch run again: `sudo systemctl start agentspace-patch`. It restarts the host at once when a package
+   asks for it, whoever is logged in.
+
+**A full host without the reserve lets nobody in.** It has three signs:
+
+- **A new login fails** with `Connection timed out during banner exchange`. A connection that was already open
+  stays good.
+- **A Run Command ends `Failed`**, with code 1 and no output.
+- **AWS still says that the agent is `Online`.**
+
+The agent's process runs all the same, and it can write nothing. After some minutes AWS MAY have no record of it any
+more. What the host needs:
+
+1. **Stop and start it.** A boot clears some MiB, which can let a login in. Of two full hosts on 2026-12-30, one
+   answered again. The other was `ready`, took one login, and then answered nobody.
+2. **When it answers, log in at once and delete what is big.** Every write that comes first can lock it again.
+3. **When it does not, [grow](#grow) its boot disk, then stop and start it.** The boot grows the file system with
+   nobody logged in. This was seen once, on 2026-12-28, from 12 to 20 GiB.
+4. **Then `sync` it, and start the patch run**, `sudo systemctl start agentspace-patch`, which keeps the room for root
+   from then on.
+
+A full host that nobody could reach was retired with no force, as was one with the reserve. Neither had a data disk.
 
 ### Codex's rules
 
@@ -11958,8 +12073,10 @@ SSH is what it is getting ready:
   queued; otherwise `pending` when the unit is enabled, and `unknown` when it is not.** One remote
   command reads the marker, the unit's state, whether a start job is queued and whether the unit
   is enabled, in that order, and prints the one word. The unit is `failed` when its script exited
-  non-zero, an `apt-get` that failed among the causes, or when systemd killed it at its 20-minute
-  limit (`TimeoutStartSec=20min`). **A run that asks for a reboot runs `systemctl reboot`, which
+  non-zero, or when systemd killed it at its 20-minute limit (`TimeoutStartSec=20min`). A script exits
+  non-zero when an `apt-get` failed, when another apt still held its lock after 10 minutes ([A Linux host's
+  files](#a-linux-hosts-files)), and when the boot disk had too little room ([When a Linux host's boot disk is
+  full](#when-a-linux-hosts-boot-disk-is-full)). `up` goes on after each of them. **A run that asks for a reboot runs `systemctl reboot`, which
   queues the reboot and returns at once, and then exits 0**, so the unit is normally not `failed`
   across a patch reboot. **If the shutdown stops the unit before that `exit 0`**, the unit can end
   `failed`, since systemd counts no signal as a clean end of a `oneshot` unit, and a check that
@@ -11993,7 +12110,9 @@ SSH is what it is getting ready:
   **The set-up's `patch` step reads `failed` its own way**: it starts the run once more, warns when that fails too, and
   never takes it for `patched` ([The patch wait](#the-patch-wait)).
 - **What the host does at boot, as far as `up` can see:** the patch unit runs once, after the
-  network is up, with a 20-minute limit. It removes the marker, upgrades every package
+  network is up, with a 20-minute limit. It keeps 256 MiB of the boot disk for root and removes the marker. It
+  ends there as a failed run when others than root have less than 1 GiB ([When a Linux host's boot disk is
+  full](#when-a-linux-hosts-boot-disk-is-full)). Then it waits for apt's locks where it has to, upgrades every package
   (`dist-upgrade`, phased updates included) and snaps, reboots at most once per 15 minutes if a
   package asks for it, moves the toolchain forward, and then writes the marker. A failed run
   writes no marker and leaves the unit `failed`, which ends `up`'s wait, as above. The unit's own

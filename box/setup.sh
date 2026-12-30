@@ -45,6 +45,8 @@ set -u
 root=${AGENTSPACE_SETUP_ROOT:-}
 state=$root/run/agentspace-setup
 patched=$root/run/agentspace/patched
+# Why the patch run ended without patching, in one line for a person, when it left one (agentspace-patch).
+patch_why=$root/run/agentspace/patch-why
 warnings=$root/var/lib/agentspace/install-warnings
 environment=$root/etc/environment
 locale=$root/etc/default/locale
@@ -379,7 +381,7 @@ step_install() { /bin/bash "$folder/system/install.sh" --no-swap; }
 # crates/agentspace-platforms/src/lib.rs): the marker ends the wait; a failed run ends it unless systemd
 # has a start of it waiting; all else is a run still to come. One that failed is started once more.
 step_patch() {
-  local from jobs again=no
+  local from jobs said again=no
   from=$(uptime_seconds)
   while :; do
     if [ -e "$patched" ]; then return 0; fi
@@ -390,6 +392,12 @@ step_patch() {
           again=yes
           sleep 1
           continue
+        fi
+        said=""
+        { IFS= read -r said <"$patch_why"; } 2>/dev/null
+        if [ -n "$said" ]; then
+          said=${said//[[:cntrl:]]/ }
+          warned "${said:0:2000}"
         fi
         event patch-failed
         return 0
