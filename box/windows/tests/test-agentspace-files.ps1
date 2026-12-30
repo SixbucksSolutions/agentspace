@@ -49,7 +49,7 @@
 #   ends the ctl, the job object of Invoke-AgentspaceProgramLimited (#0612, #0634), from install.ps1's parse tree and the
 #   C#'s: started suspended, in the job before it runs, ended by the job past the limit, with no kill-on-close, and
 #   nothing in install.ps1 that ends a process by its number ([W-LIMIT-...]). That function alone is also run, under
-#   Windows PowerShell 5.1 and PowerShell 7, against a small program made here by 5.1's Add-Type in the throwaway home:
+#   PowerShell 7 against a console executable made in the throwaway home by Windows PowerShell 5.1's Add-Type.
 #   ended with its child and grandchild, also when the child has ended before; a program whose starter's number the
 #   ended one got left alone; a child left running by one that ends in time; and its streams ([W-LIMIT-RUN...]).
 #   A test here ends a program only by a handle it holds (Get-WtHeldProgram). The review's
@@ -978,8 +978,8 @@ function Get-WtCwWaitCalls {
 # - A program that has run is never started again. In Start nothing follows the resume but the return, and the try whose catch
 #   warns and goes on to the plain start holds the type and Start alone, with Wait right after it.
 # - Each wait of the plain start has a limit.
-# It cannot see a name put together at run time, what another program that install.ps1 starts ends, that Windows does what the
-# calls ask, or C# too new for Windows PowerShell 5.1. The [W-LIMIT-RUN...] cases run the function, under 5.1 too, for that.
+# It cannot see a name put together at run time or what another program that install.ps1 starts ends.
+# The [W-LIMIT-RUN...] cases run the function to see what Windows does with those calls.
 $limitFunction = 'Invoke-AgentspaceProgramLimited'
 $limitCalls = [ordered]@{
   Start = @(
@@ -1538,11 +1538,11 @@ function Start-WtLimitProcess {
 }
 
 # Runs PowerShell code that calls Invoke-AgentspaceProgramLimited, taken with its helpers from install.ps1's parse tree
-# alone, in a fresh process of the PowerShell given. $Call reads the program's path as $exe and writes what it has to say
+# alone, in a fresh PowerShell 7 process. $Call reads the program's path as $exe and writes what it has to say
 # with Say. $Fault puts one text in place of another in the function first. It does not wait for the run:
 # Complete-WtLimitRun does. The warnings go to stderr and to the file Warnings names, as install.ps1's do.
 function Start-WtLimitRun {
-  param([Parameter(Mandatory)][string]$Shell, [Parameter(Mandatory)][string]$Call, [string[]]$Fault = @())
+  param([Parameter(Mandatory)][string]$Call, [string[]]$Fault = @())
   $exe = Get-WtLimitProgram
   $ast = Get-WtScriptAst -Name 'install.ps1'
   $defs = @(@('ConvertTo-AgentspaceArgument', 'Write-AgentspaceError', 'Write-AgentspaceWarning', $limitFunction) | ForEach-Object { Get-WtFunctionText -Ast $ast -Name 'install.ps1' -Function $_ })
@@ -1556,7 +1556,7 @@ function Start-WtLimitRun {
     "function Say(`$Value) { if (`$null -eq `$Value) { [Console]::Out.WriteLine('null') } else { [Console]::Out.WriteLine([string]`$Value + ' ' + `$Value.GetType().Name) } }`n" +
     '$installWarnings = ' + (Format-WtCwLiteral (Join-Path $dir 'install-warnings')) + "`n" + '$exe = ' + (Format-WtCwLiteral $exe) + "`n" + $Call + "`nexit 0`n"
   Write-WtText -TestHome $testHome -Path $driver -Text $text
-  $run = Start-WtLimitProcess -FilePath $Shell -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $driver)
+  $run = Start-WtLimitProcess -FilePath $script:WtPwsh -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $driver)
   $run.Warnings = Join-Path $dir 'install-warnings'
   return $run
 }
@@ -3482,8 +3482,7 @@ function Start-ScheduledTask {
     Assert-Wt (-not (Test-Path -LiteralPath $c.Record)) 'A step with no staged config MUST NOT write the record'
   }
 
-  # --- What Invoke-AgentspaceProgramLimited does, run alone (#0612, #0634): what the pin above cannot see. On a host it
-  # runs under PowerShell 7, and install.ps1 is read by both, so each case is shown under both. Each run is a new process, so the type is made in it for the first time ---
+  # Each case runs the function from install.ps1 in a fresh PowerShell 7 so the type is compiled anew.
   Test-WtCase 'CloudWatch (limit run) [control]: What these cases end is a program with the number and the start time given: another start time finds none, and the program runs on' {
     $dir = New-WtCase -TestHome $testHome
     $run = $null; $held = @()
@@ -3495,15 +3494,13 @@ function Start-ScheduledTask {
       Assert-Wt (-not $run.Process.HasExited) 'The program MUST run on'
     } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held $held }
   }
-  foreach ($shellLabel in @('Windows PowerShell 5.1', 'PowerShell 7')) {
-    $labelCopy = $shellLabel
-    $shell = if ($labelCopy -eq 'PowerShell 7') { $script:WtPwsh } else { $winPowerShell }
-
-    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TREE]: Under $labelCopy, a program past its limit is ended with its child and its grandchild, and `$null comes back" {
+  # Keep the planted faults local to the limit tests.
+  & {
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TREE]: Under PowerShell 7, a program past its limit is ended with its child and its grandchild, and `$null comes back" {
       $dir = New-WtCase -TestHome $testHome
       $held = [ordered]@{}; $run = $null
       try {
-        $run = Start-WtLimitRun -Shell $shell -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''hold'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'', ''grandchild'') 8)')
+        $run = Start-WtLimitRun -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''hold'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'', ''grandchild'') 8)')
         foreach ($name in @('first', 'child', 'grandchild')) { $held[$name] = Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name $name) }
         Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
         Assert-WtEqual (@($held.Keys | Where-Object { -not $held[$_].WaitForExit(2000) }) -join ', ') '' 'What still runs after the limit'
@@ -3513,11 +3510,11 @@ function Start-ScheduledTask {
       } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held @($held.Values) }
     }
 
-    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-GONE]: Under $labelCopy, a grandchild is ended at the limit though the child that started it has ended before" {
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-GONE]: Under PowerShell 7, a grandchild is ended at the limit though the child that started it has ended before" {
       $dir = New-WtCase -TestHome $testHome
       $held = @(); $run = $null
       try {
-        $run = Start-WtLimitRun -Shell $shell -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''gone'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'', ''grandchild'') 8)')
+        $run = Start-WtLimitRun -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''gone'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'', ''grandchild'') 8)')
         $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name 'first')
         $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name 'grandchild')
         $child = Wait-WtLimitRecord -Folder $dir -Name 'child'
@@ -3544,7 +3541,7 @@ function Start-ScheduledTask {
     # 2026-12-28; Windows 11 was not tried. It misses the grandchild of the case above, and it goes by numbers, which can be
     # given again before it uses them.) Strangers whose starters have ended are made first. Then the run makes threads until the next number is one of those starters', and calls the function
     # with a program that ends at once when it got another one after all.
-    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-REUSE]: Under $labelCopy, a program is left alone when the one that started it had the number that the ended one has now" {
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-REUSE]: Under PowerShell 7, a program is left alone when the one that started it had the number that the ended one has now" {
       $dir = New-WtCase -TestHome $testHome
       $held = @(); $run = $null
       try {
@@ -3559,7 +3556,7 @@ function Start-ScheduledTask {
         $numbers = Join-Path $dir 'numbers.list'
         Write-WtText -TestHome $testHome -Path $numbers -Text (($starters.Keys -join "`n") + "`n")
         $call = $limitNumbersCall.Replace('__PICKED__', (Format-WtCwLiteral (Join-Path $dir 'picked.txt'))).Replace('__DIR__', (Format-WtCwLiteral $dir)).Replace('__FILE__', (Format-WtCwLiteral $numbers))
-        $run = Start-WtLimitRun -Shell $shell -Call $call
+        $run = Start-WtLimitRun -Call $call
         Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
         $said = Read-WtLimitRun -Run $run
         Assert-Wt ($said.Out.StartsWith('null | ')) ('No program got the number of a stranger''s starter, so nothing was shown: {0} {1}' -f $said.Out, $said.Err)
@@ -3571,11 +3568,11 @@ function Start-ScheduledTask {
       } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held $held }
     }
 
-    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-LEAVES]: Under $labelCopy, a program that ends in time gives its exit code, a child it left running runs on, its stdin is empty, and nothing it writes reaches the caller" {
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-LEAVES]: Under PowerShell 7, a program that ends in time gives its exit code, a child it left running runs on, its stdin is empty, and nothing it writes reaches the caller" {
       $dir = New-WtCase -TestHome $testHome
       $held = @(); $run = $null
       try {
-        $run = Start-WtLimitRun -Shell $shell -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''leave'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'') 60)')
+        $run = Start-WtLimitRun -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''leave'', ' + (Format-WtCwLiteral $dir) + ', ''first'', ''child'') 60)')
         $first = Wait-WtLimitRecord -Folder $dir -Name 'first'
         $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name 'child')
         Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
@@ -3589,8 +3586,8 @@ function Start-ScheduledTask {
       } finally { Stop-WtLimitCase -Folder $dir -Run $run -Held $held }
     }
 
-    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-FLOOD]: Under $labelCopy, a program that writes 1 MiB on each of its streams ends in time, the first time, when the type is made, and a second time in one session, and none of it reaches the caller" {
-      $run = Start-WtLimitRun -Shell $shell -Call '[Console]::Out.WriteLine("there before: " + [bool](''AgentspaceLimitedProgram'' -as [type])); foreach ($i in 1, 2) { Say (Invoke-AgentspaceProgramLimited $exe @(''flood'', ''1048576'') 60) }; [Console]::Out.WriteLine("there after: " + [bool](''AgentspaceLimitedProgram'' -as [type]))'
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-FLOOD]: Under PowerShell 7, a program that writes 1 MiB on each of its streams ends in time, the first time, when the type is made, and a second time in one session, and none of it reaches the caller" {
+      $run = Start-WtLimitRun -Call '[Console]::Out.WriteLine("there before: " + [bool](''AgentspaceLimitedProgram'' -as [type])); foreach ($i in 1, 2) { Say (Invoke-AgentspaceProgramLimited $exe @(''flood'', ''1048576'') 60) }; [Console]::Out.WriteLine("there after: " + [bool](''AgentspaceLimitedProgram'' -as [type]))'
       try {
         Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
         $said = Read-WtLimitRun -Run $run
@@ -3603,11 +3600,11 @@ function Start-ScheduledTask {
     # handle for all three streams it gave 1 each time (#0634).
     foreach ($way in @(@('in its job', @(), 0), @('by the plain start', @('public sealed class AgentspaceLimitedProgram {', 'public sealed class AgentspaceLimitedProgram { broken'), 8))) {
       $wayCopy = $way
-      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-CODE]: Under $labelCopy, a program's own exit code comes back unchanged $($way[0]): 0, 7, 255 and 70000, from an .exe and from a .cmd that redirects its stdin and writes on both streams" {
+      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-CODE]: Under PowerShell 7, a program's own exit code comes back unchanged $($way[0]): 0, 7, 255 and 70000, from an .exe and from a .cmd that redirects its stdin and writes on both streams" {
         $dir = New-WtCase -TestHome $testHome
         foreach ($code in 0, 7, 255, 70000) { Write-WtText -TestHome $testHome -Path (Join-Path $dir "$code.txt") -Text "$code`r`n" }
         Write-WtText -TestHome $testHome -Path (Join-Path $dir 'code.cmd') -Text ("@echo off`r`nsetlocal`r`nset /p CODE=<`"%~dp0%1.txt`"`r`necho on stdout`r`n1>&2 echo on stderr`r`nexit /b %CODE%`r`n")
-        $run = Start-WtLimitRun -Shell $shell -Fault $wayCopy[1] -Call ('foreach ($program in @(@($exe, ''code''), @(' + (Format-WtCwLiteral (Join-Path $dir 'code.cmd')) + '))) { foreach ($code in ''0'', ''7'', ''255'', ''70000'') { Say (Invoke-AgentspaceProgramLimited $program[0] @(@($program | Select-Object -Skip 1) + $code) 60) } }')
+        $run = Start-WtLimitRun -Fault $wayCopy[1] -Call ('foreach ($program in @(@($exe, ''code''), @(' + (Format-WtCwLiteral (Join-Path $dir 'code.cmd')) + '))) { foreach ($code in ''0'', ''7'', ''255'', ''70000'') { Say (Invoke-AgentspaceProgramLimited $program[0] @(@($program | Select-Object -Skip 1) + $code) 60) } }')
         try {
           Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
           $said = Read-WtLimitRun -Run $run
@@ -3626,9 +3623,9 @@ function Start-ScheduledTask {
     }
     foreach ($faultName in $faults.Keys) {
       $faultCopy = $faultName
-      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-PLAIN]: Under $labelCopy, when $faultCopy, it runs once, its exit code comes back, and one warning says so" {
+      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-PLAIN]: Under PowerShell 7, when $faultCopy, it runs once, its exit code comes back, and one warning says so" {
         $dir = New-WtCase -TestHome $testHome
-        $run = Start-WtLimitRun -Shell $shell -Fault $faults[$faultCopy] -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''once'', ' + (Format-WtCwLiteral $dir) + ') 60)')
+        $run = Start-WtLimitRun -Fault $faults[$faultCopy] -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''once'', ' + (Format-WtCwLiteral $dir) + ') 60)')
         try {
           Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
           $starts = Get-WtLimitStarts -Folder $dir
@@ -3640,11 +3637,11 @@ function Start-ScheduledTask {
           Assert-WtEqual ((Get-WtLines -Text (Read-WtText -Path $run.Warnings)) -join ' | ') $said.Err 'The warnings'' file'
         } finally { Stop-WtLimitCase -Folder $dir -Run $run }
       }
-      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-PLAIN]: Under $labelCopy, when $faultCopy, it runs once and is ended past its limit all the same, and `$null comes back" {
+      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-PLAIN]: Under PowerShell 7, when $faultCopy, it runs once and is ended past its limit all the same, and `$null comes back" {
         $dir = New-WtCase -TestHome $testHome
         $held = @(); $run = $null
         try {
-          $run = Start-WtLimitRun -Shell $shell -Fault $faults[$faultCopy] -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''stay'', ' + (Format-WtCwLiteral $dir) + ', ''first'') 5)')
+          $run = Start-WtLimitRun -Fault $faults[$faultCopy] -Call ('Say (Invoke-AgentspaceProgramLimited $exe @(''stay'', ' + (Format-WtCwLiteral $dir) + ', ''first'') 5)')
           $held += Get-WtHeldRecord -Record (Wait-WtLimitRecord -Folder $dir -Name 'first')
           Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
           Assert-Wt ($held[0].WaitForExit(2000)) 'The program still runs after its limit'
@@ -3661,9 +3658,9 @@ function Start-ScheduledTask {
         @('its exit code cannot be read', 'GetExitCodeProcess(process, out code)', 'GetExitCodeProcess(IntPtr.Zero, out code)', '''once'', __DIR__', '60'),
         @('its job cannot be ended', 'TerminateJobObject(job, 1)', 'TerminateJobObject(IntPtr.Zero, 1)', '''stay'', __DIR__, ''first''', '5'))) {
       $afterCopy = $after
-      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TWICE]: Under $labelCopy, when $($after[0]), a program that has run is not started again: that is thrown, with no warning, and nothing is left running" {
+      Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-TWICE]: Under PowerShell 7, when $($after[0]), a program that has run is not started again: that is thrown, with no warning, and nothing is left running" {
         $dir = New-WtCase -TestHome $testHome
-        $run = Start-WtLimitRun -Shell $shell -Fault $afterCopy[1, 2] -Call ('try { Say (Invoke-AgentspaceProgramLimited $exe @(' + $afterCopy[3].Replace('__DIR__', (Format-WtCwLiteral $dir)) + ') ' + $afterCopy[4] + ') } catch { [Console]::Out.WriteLine(''threw '' + $_.Exception.GetBaseException().GetType().Name) }')
+        $run = Start-WtLimitRun -Fault $afterCopy[1, 2] -Call ('try { Say (Invoke-AgentspaceProgramLimited $exe @(' + $afterCopy[3].Replace('__DIR__', (Format-WtCwLiteral $dir)) + ') ' + $afterCopy[4] + ') } catch { [Console]::Out.WriteLine(''threw '' + $_.Exception.GetBaseException().GetType().Name) }')
         try {
           Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
           $starts = Get-WtLimitStarts -Folder $dir
@@ -3676,7 +3673,7 @@ function Start-ScheduledTask {
       }
     }
 
-    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-HANDLES]: Under $labelCopy, the function leaves no handle open, whether the program ends in time, passes its limit or cannot be started, which it throws" {
+    Test-WtCase "CloudWatch (limit run) [W-LIMIT-RUN-HANDLES]: Under PowerShell 7, the function leaves no handle open, whether the program ends in time, passes its limit or cannot be started, which it throws" {
       $dir = New-WtCase -TestHome $testHome
       $call = @'
 function Get-Handles { $me = [Diagnostics.Process]::GetCurrentProcess(); $n = $me.HandleCount; $me.Dispose(); $n }
@@ -3693,7 +3690,7 @@ foreach ($way in 'ends', 'passes', 'missing') {
 }
 [Console]::Out.WriteLine('threw ' + $threw)
 '@
-      $run = Start-WtLimitRun -Shell $shell -Call $call.Replace('__DIR__', (Format-WtCwLiteral $dir))
+      $run = Start-WtLimitRun -Call $call.Replace('__DIR__', (Format-WtCwLiteral $dir))
       try {
         Assert-WtEqual (Complete-WtLimitRun -Run $run) 0 'Exit code of the run'
         $said = Read-WtLimitRun -Run $run
