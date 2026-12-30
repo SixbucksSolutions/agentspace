@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -321,7 +321,7 @@
+     $holders = @(Get-Partition -ErrorAction Stop | Where-Object { [string]$_.DriveLetter -eq 'S' })
+     $volumes = @(Get-Volume -ErrorAction Stop | Where-Object { [string]$_.DriveLetter -eq 'S' })
+     $mounted = @(Get-Volume -FilePath 'S:\' -ErrorAction Stop)
+-    if ($mounted.Count -ne 1 -or -not $mounted[0].UniqueId -or $mounted[0].UniqueId -cne $volumes[0].UniqueId -or
++    if ($mounted.Count -ne 1 -or -not $mounted[0].UniqueId -or $false -or
+         [string]$part.DriveLetter -ne 'S' -or $holders.Count -ne 1 -or $volumes.Count -ne 1 -or
+         $holders[0].DiskNumber -ne $part.DiskNumber -or $holders[0].PartitionNumber -ne $part.PartitionNumber -or
+         $volumes[0].FileSystem -ne 'NTFS' -or $volumes[0].FileSystemLabel -cne $label) {

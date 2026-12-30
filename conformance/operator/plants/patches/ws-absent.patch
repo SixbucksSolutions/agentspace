@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-boot.ps1 b/box/windows/agentspace-boot.ps1
+--- a/box/windows/agentspace-boot.ps1
++++ b/box/windows/agentspace-boot.ps1
+@@ -206,7 +206,7 @@
+         }
+         if (-not $out.Wait(2000) -or -not $err.Wait(2000)) { return 'Scratch setup did not close its output' }
+         if ($child.ExitCode -eq 0) { return 'Scratch setup succeeded' }
+-        if ($child.ExitCode -eq 1 -and $err.Result.Trim() -ceq 'No instance storage disk is present.') { return }
++        if ($child.ExitCode -eq 2 -and $err.Result.Trim() -ceq 'No instance storage disk is present.') { return }
+         return 'Scratch setup failed with exit ' + $child.ExitCode
+     } finally {
+         $child.Dispose()

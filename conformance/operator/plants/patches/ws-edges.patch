@@ -1,0 +1,14 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -156,8 +156,8 @@
+         // Outside the zero edges, 64 ASCII bytes in a row or any byte more
+         // than 64 times in a 4 KiB block is evidence of a write (D209 X10).
+         public static bool Fresh(byte[] bytes, int first, int end) {
+-            for (int i = 0; i < first; i++) if (bytes[i] != 0) return false;
+-            for (int i = end; i < bytes.Length; i++) if (bytes[i] != 0) return false;
++            for (int i = 0; i < first; i++) if (bytes[i] != 0) continue;
++            for (int i = end; i < bytes.Length; i++) if (bytes[i] != 0) continue;
+             int[] counts = new int[256];
+             int run = 0;
+             for (int block = first; block < end; block += 4096) {

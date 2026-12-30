@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-boot.ps1 b/box/windows/agentspace-boot.ps1
+--- a/box/windows/agentspace-boot.ps1
++++ b/box/windows/agentspace-boot.ps1
+@@ -217,7 +217,7 @@
+ if ([IO.File]::Exists((Join-Path $patchDir 'fast-scratch'))) {
+     $clock = [Diagnostics.Stopwatch]::StartNew()
+     try {
+-        $scratch = Start-AgentspaceScratch
++        $scratch = $null
+         if ($underSeam) { Write-AgentspaceMarker 'scratch-started' }
+     } catch {
+         Write-AgentspaceLog $logPath 'Could not start scratch setup'

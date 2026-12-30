@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -288,6 +288,9 @@
+ function Get-ScratchPartition($Target) {
+     $disk = Get-ScratchDisk $Target
+     $parts = @(Get-ScratchData $disk.Number)
++    if ($parts.Count -eq 1) {
++        Format-Volume -Partition $parts[0] -FileSystem NTFS -NewFileSystemLabel $label -Confirm:$false | Out-Null
++    }
+     if ($disk.IsOffline -or $disk.IsReadOnly -or $disk.PartitionStyle -ne 'GPT' -or
+         $parts.Count -ne 1 -or $parts[0].Type -ne 'Basic') {
+         Stop-Scratch 'The instance storage disk does not have one accessible data partition. Its contents were left alone.'

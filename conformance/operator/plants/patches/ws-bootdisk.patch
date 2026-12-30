@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -44,7 +44,7 @@
+ }
+
+ function Assert-ScratchDisk($Disk) {
+-    if ($null -eq $Disk.Number -or $Disk.IsBoot -ne $false -or $Disk.IsSystem -ne $false) {
++    if ($null -eq $Disk.Number -or $Disk.IsSystem -ne $false) {
+         Stop-Scratch 'The disk cannot be distinguished from a boot or system disk.'
+     }
+     $system = @(Get-Partition -ErrorAction Stop | Where-Object {

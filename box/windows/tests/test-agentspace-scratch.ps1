@@ -359,17 +359,17 @@ try {
   $realBefore = Get-WtRealMark
   Assert-WtScriptExists -Path $scriptPath
 
-  Test-WtCase 'Scratch: No instance disk is a one-line refusal with no ready mark' {
+  Test-WtCase 'Scratch (plant ws-missing): No instance disk is a one-line refusal with no ready mark' {
     $case = New-WtScratchCase -Disks @()
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason '^No instance storage disk is present\.$'
   }
 
-  Test-WtCase 'Scratch: A bare command is usage and leaves storage unchanged' {
+  Test-WtCase 'Scratch (plant ws-usage): A bare command is usage and leaves storage unchanged' {
     $case = New-WtScratchCase
     Assert-WtScratchRefused $case (Invoke-WtScratch $case -WithoutSetUp) -ExitCode 2
   }
 
-  Test-WtCase 'Scratch: A fresh raw NVMe disk becomes NTFS at S: while EBS stays untouched' {
+  Test-WtCase 'Scratch (plant ws-mark): A fresh raw NVMe disk becomes NTFS at S: while EBS stays untouched' {
     $case = New-WtScratchCase -Disks @((New-WtScratchDisk -Kind Ebs -Number 4), (New-WtScratchDisk))
     Assert-WtScratchReady $case (Invoke-WtScratch $case)
     $state = Get-WtScratchState $case
@@ -377,24 +377,24 @@ try {
     Assert-WtEqual $state.Disks[0].PartitionStyle 'RAW' 'EBS partition style'
   }
 
-  Test-WtCase 'Scratch: An EBS disk with fresh instance bytes is left untouched' {
+  Test-WtCase 'Scratch (plant ws-ebs): An EBS disk with fresh instance bytes is left untouched' {
     $case = New-WtScratchCase -Disks @((New-WtScratchDisk -Kind Ebs))
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'instance storage'
   }
 
-  Test-WtCase 'Scratch: An instance model with an EBS serial is a refusal' {
+  Test-WtCase 'Scratch (plant ws-serial): An instance model with an EBS serial is a refusal' {
     $disk = New-WtScratchDisk -Serial 'vol00000000000000007_00000001.'
     $case = New-WtScratchCase -Disks @($disk)
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'disk|identif|serial|model'
   }
 
-  Test-WtCase 'Scratch: An EBS model with an instance serial is a refusal' {
+  Test-WtCase 'Scratch (plant ws-model): An EBS model with an instance serial is a refusal' {
     $disk = New-WtScratchDisk -Kind Ebs -Serial '09AF_0123_4567_89AB_CDEF_0123_4567_0007.'
     $case = New-WtScratchCase -Disks @($disk)
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'disk|identif|serial|model'
   }
 
-  Test-WtCase 'Scratch: A contradictory disk prevents formatting its otherwise clean sibling' {
+  Test-WtCase 'Scratch (plant ws-sibling): A contradictory disk prevents formatting its otherwise clean sibling' {
     $clean = New-WtScratchDisk
     $contradictory = New-WtScratchDisk -Number 9
     $contradictory.Model = 'Amazon Elastic B'
@@ -402,51 +402,51 @@ try {
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'disk|identif|serial|model'
   }
 
-  Test-WtCase 'Scratch: A name that disagrees with an instance model and serial is a refusal' {
+  Test-WtCase 'Scratch (plant ws-name): A name that disagrees with an instance model and serial is a refusal' {
     $disk = New-WtScratchDisk
     $disk.FriendlyName = 'NVMe Amazon Elastic B'
     $case = New-WtScratchCase -Disks @($disk)
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'disk|identif|serial|model|name'
   }
 
-  Test-WtCase 'Scratch: A known instance model with a malformed serial is a refusal' {
+  Test-WtCase 'Scratch (plant ws-serial): A known instance model with a malformed serial is a refusal' {
     $disk = New-WtScratchDisk -Serial '09AF_0123_4567_89AB_CDEF_0123_4567_0007'
     $case = New-WtScratchCase -Disks @($disk)
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'disk|identif|serial|model'
   }
 
-  Test-WtCase 'Scratch: An instance-looking boot disk is left untouched' {
+  Test-WtCase 'Scratch (plant ws-bootdisk): An instance-looking boot disk is left untouched' {
     $case = New-WtScratchCase -Disks @((New-WtScratchDisk -Boot))
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'boot|system|disk'
   }
 
-  Test-WtCase 'Scratch: An instance-looking system disk is left untouched' {
+  Test-WtCase 'Scratch (plant ws-system): An instance-looking system disk is left untouched' {
     $case = New-WtScratchCase -Disks @((New-WtScratchDisk -System))
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'boot|system|disk'
   }
 
-  Test-WtCase 'Scratch: A candidate carrying C: is left untouched even without a boot or system flag' {
+  Test-WtCase 'Scratch (plant ws-cdrive): A candidate carrying C: is left untouched even without a boot or system flag' {
     $case = New-WtScratchCase -Disks @((New-WtScratchDisk -PartitionStyle GPT)) -Partitions @((New-WtScratchPartition -Letter C))
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'C:|boot|system|disk'
   }
 
-  Test-WtCase 'Scratch: A foreign partition occupying S: prevents any writes to a raw candidate' {
+  Test-WtCase 'Scratch (plant ws-occupied): A foreign partition occupying S: prevents any writes to a raw candidate' {
     $disks = @((New-WtScratchDisk -Kind Ebs -Number 4 -PartitionStyle GPT), (New-WtScratchDisk))
     $case = New-WtScratchCase -Disks $disks -Partitions @((New-WtScratchPartition -Number 4 -Letter S -Label 'Project data'))
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'S:'
   }
 
-  Test-WtCase 'Scratch: An optical volume occupying S: prevents any storage writes' {
+  Test-WtCase 'Scratch (plant ws-occupied): An optical volume occupying S: prevents any storage writes' {
     $case = New-WtScratchCase -OtherVolumes @(@{ DriveLetter = 'S'; FileSystem = 'UDF'; FileSystemLabel = 'Optical media' })
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'S:'
   }
 
-  Test-WtCase 'Scratch: A mapped S: without a local volume or partition prevents writes' {
+  Test-WtCase 'Scratch (plant ws-occupied): A mapped S: without a local volume or partition prevents writes' {
     $case = New-WtScratchCase -NamedDrive S
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'S:'
   }
 
-  Test-WtCase 'Scratch: A project file system is left as it was' {
+  Test-WtCase 'Scratch (plant ws-project): A project file system is left as it was' {
     $disk = New-WtScratchDisk -PartitionStyle GPT
     $part = New-WtScratchPartition -Letter F -FileSystem ReFS -Label 'Project data'
     $case = New-WtScratchCase -Disks @($disk) -Partitions @($part)
@@ -456,63 +456,63 @@ try {
     Assert-WtEqual $saved.DriveLetter 'F' 'Project drive letter'
   }
 
-  Test-WtCase 'Scratch: NTFS with a foreign label is left untouched' {
+  Test-WtCase 'Scratch (plant ws-label): NTFS with a foreign label is left untouched' {
     $case = New-WtScratchCase -Disks @((New-WtScratchDisk -PartitionStyle GPT)) -Partitions @((New-WtScratchPartition -Label 'Project data'))
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'file system|filesystem|partition|format|label'
   }
 
-  Test-WtCase 'Scratch: The scratch label on a foreign file system is left untouched' {
+  Test-WtCase 'Scratch (plant ws-filesystem): The scratch label on a foreign file system is left untouched' {
     $case = New-WtScratchCase -Disks @((New-WtScratchDisk -PartitionStyle GPT)) -Partitions @((New-WtScratchPartition -FileSystem ReFS))
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'file system|filesystem|partition|format|label'
   }
 
-  Test-WtCase 'Scratch: A raw disk with a partition is left untouched' {
+  Test-WtCase 'Scratch (plant ws-partition): A raw disk with a partition is left untouched' {
     $case = New-WtScratchCase -Partitions @((New-WtScratchPartition -FileSystem '' -Label ''))
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'disk|raw|partition'
   }
 
-  Test-WtCase 'Scratch: A raw disk with a nonzero first edge is left untouched' {
+  Test-WtCase 'Scratch (plant ws-edges): A raw disk with a nonzero first edge is left untouched' {
     $case = New-WtScratchCase -NonzeroEdges @(16KB - 1)
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'disk|raw|empty|zero'
   }
 
-  Test-WtCase 'Scratch: A raw disk with a nonzero last edge is left untouched' {
+  Test-WtCase 'Scratch (plant ws-edges): A raw disk with a nonzero last edge is left untouched' {
     $case = New-WtScratchCase -NonzeroEdges @(34MB - 16KB)
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'disk|raw|empty|zero'
   }
 
-  Test-WtCase 'Scratch: A wiped disk of zeros is left untouched' {
+  Test-WtCase 'Scratch (plant ws-noise): A wiped disk of zeros is left untouched' {
     $case = New-WtScratchCase -Wiped
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'raw disk'
   }
 
-  Test-WtCase 'Scratch: A write beyond the zero edge at a file system offset is left untouched' {
+  Test-WtCase 'Scratch (plant ws-noise): A write beyond the zero edge at a file system offset is left untouched' {
     $case = New-WtScratchCase -WriteAt 64KB
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'raw disk'
   }
 
-  Test-WtCase 'Scratch: A write in the tail ahead of the zero edge is left untouched' {
+  Test-WtCase 'Scratch (plant ws-noise): A write in the tail ahead of the zero edge is left untouched' {
     $case = New-WtScratchCase -WriteAt 33MB
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'raw disk'
   }
 
-  Test-WtCase 'Scratch: A mapping that shadows the labelled volume prevents success' {
+  Test-WtCase 'Scratch (plant ws-shadow): A mapping that shadows the labelled volume prevents success' {
     $case = New-WtScratchCase -Disks @((New-WtScratchDisk -PartitionStyle GPT)) -Partitions @((New-WtScratchPartition -Letter S)) -NamedDrive S
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'S:'
   }
 
-  Test-WtCase 'Scratch: An interrupted format leaves a partition that is never reformatted' {
+  Test-WtCase 'Scratch (plant ws-project): An interrupted format leaves a partition that is never reformatted' {
     $part = New-WtScratchPartition -FileSystem RAW -Label ''
     $case = New-WtScratchCase -Disks @((New-WtScratchDisk -PartitionStyle GPT)) -Partitions @($part)
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'file system'
   }
 
-  Test-WtCase 'Scratch: An unreadable raw disk is left untouched' {
+  Test-WtCase 'Scratch (plant ws-unreadable): An unreadable raw disk is left untouched' {
     $case = New-WtScratchCase -NoEdgeRead
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'disk|read|verify'
   }
 
-  Test-WtCase 'Scratch: An owned NTFS volume is assigned S: without rewriting its data' {
+  Test-WtCase 'Scratch (plant ws-mount): An owned NTFS volume is assigned S: without rewriting its data' {
     $case = New-WtScratchCase -Disks @((New-WtScratchDisk -PartitionStyle GPT)) -Partitions @((New-WtScratchPartition))
     Assert-WtScratchReady $case (Invoke-WtScratch $case)
     $state = Get-WtScratchState $case
@@ -520,7 +520,7 @@ try {
     Assert-WtEqual $state.Partitions[0].Payload 'Fixture user data' 'Reattached data'
   }
 
-  Test-WtCase 'Scratch: A second call leaves the already-ready volume and its mark unchanged' {
+  Test-WtCase 'Scratch (plant ws-reuse): A second call leaves the already-ready volume and its mark unchanged' {
     $case = New-WtScratchCase -Disks @((New-WtScratchDisk -PartitionStyle GPT)) -Partitions @((New-WtScratchPartition -Letter S))
     Assert-WtScratchReady $case (Invoke-WtScratch $case)
     Set-WtWritten -TestHome $testHome -Path $case.Marker -WrittenUnix 1234567890
@@ -534,7 +534,7 @@ try {
     Assert-Wt (Test-WtBytesEqual -Left (Read-WtBytes -Path $case.Marker) -Right $markBefore) 'Reuse must leave the mark content alone.'
   }
 
-  Test-WtCase 'Scratch: A foreign volume discovered after partitioning is left untouched' {
+  Test-WtCase 'Scratch (plant ws-changed): A foreign volume discovered after partitioning is left untouched' {
     $case = New-WtScratchCase -Fault NewForeignVolume
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'file system|filesystem|label' -AfterChange
     $state = Get-WtScratchState $case
@@ -542,27 +542,28 @@ try {
     Assert-WtEqual $state.Partitions[0].Payload 'Fixture user data' 'Foreign volume data'
   }
 
-  Test-WtCase 'Scratch: A format refusal leaves no ready mark or drive letter' {
+  Test-WtCase 'Scratch (plant ws-failed): A format refusal leaves no ready mark or drive letter' {
     $case = New-WtScratchCase -Fault FormatRefused
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'format' -AfterChange
     Assert-WtEqual ((Get-WtScratchState $case).Changes -join ', ') 'Initialize-Disk 7, New-Partition 7, Format-Volume 7' 'Changes through the refused format'
   }
 
-  Test-WtCase 'Scratch: A format reply without a persisted label fails read-back' {
+  Test-WtCase 'Scratch (plant ws-label): A format reply without a persisted label fails read-back' {
     $case = New-WtScratchCase -Fault LostLabel
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'verify|read|label|ready|S:|volume' -AfterChange
     $changes = (Get-WtScratchState $case).Changes
-    Assert-Wt ($changes -contains 'Format-Volume 7') 'The case must have reached the format call.'
+    Assert-Wt ($changes -contains 'Format-Volume 7') 'The case MUST have reached the format call.'
+    Assert-Wt ($changes -notcontains 'Set-Partition 7') 'A volume that lost its label MUST NOT be mounted.'
   }
 
-  Test-WtCase 'Scratch: A successful letter assignment missing on read-back is a refusal' {
+  Test-WtCase 'Scratch (plant ws-letter): A successful letter assignment missing on read-back is a refusal' {
     $case = New-WtScratchCase -Fault LostLetter
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'verify|read|letter|ready|S:|volume' -AfterChange
     $changes = (Get-WtScratchState $case).Changes
     Assert-Wt ($changes -contains 'Set-Partition 7') 'The case must have reached the letter assignment call.'
   }
 
-  Test-WtCase 'Scratch: Two raw instance disks form one fixed two-column simple stripe' {
+  Test-WtCase 'Scratch (plant ws-stripe): Two raw instance disks form one fixed two-column simple stripe' {
     $disks = @((New-WtScratchDisk), (New-WtScratchDisk -Number 9), (New-WtScratchDisk -Number 4 -Kind Ebs))
     $case = New-WtScratchCase -Disks $disks
     Assert-WtScratchReady $case (Invoke-WtScratch $case)
@@ -578,14 +579,14 @@ try {
     Assert-WtEqual ((Get-WtScratchState $case).Changes -join ', ') ($state.Changes -join ', ') 'Stripe reuse mutations'
   }
 
-  Test-WtCase 'Scratch: A foreign file system on one candidate prevents creating a pool from either' {
+  Test-WtCase 'Scratch (plant ws-pair): A foreign file system on one candidate prevents creating a pool from either' {
     $disks = @((New-WtScratchDisk), (New-WtScratchDisk -Number 9 -PartitionStyle GPT))
     $part = New-WtScratchPartition -Number 9 -Letter F -Label 'Project data'
     $case = New-WtScratchCase -Disks $disks -Partitions @($part)
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'disk|partition|file system|filesystem|pool|raw'
   }
 
-  Test-WtCase 'Scratch: An unpoolable instance disk prevents creating a pool from either disk' {
+  Test-WtCase 'Scratch (plant ws-poolable): An unpoolable instance disk prevents creating a pool from either disk' {
     $disks = @((New-WtScratchDisk), (New-WtScratchDisk -Number 9 -CannotPool))
     $case = New-WtScratchCase -Disks $disks
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'disk|pool'

@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -278,7 +278,7 @@
+         Stop-Scratch 'Windows did not show just the new fast scratch partition. Nothing was formatted.'
+     }
+     $volume = Get-ScratchVolume $parts[0]
+-    if ([string]$volume.FileSystem -notin @('', 'RAW') -or $volume.FileSystemLabel) {
++    if ($false) {
+         Stop-Scratch 'The new partition already has a file system or label. It was left alone.'
+     }
+     $script:doing = 'Formatting the new fast scratch partition'

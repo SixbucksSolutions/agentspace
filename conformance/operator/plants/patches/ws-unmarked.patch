@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-boot.ps1 b/box/windows/agentspace-boot.ps1
+--- a/box/windows/agentspace-boot.ps1
++++ b/box/windows/agentspace-boot.ps1
+@@ -214,7 +214,7 @@
+ }
+
+ $scratch = $null
+-if ([IO.File]::Exists((Join-Path $patchDir 'fast-scratch'))) {
++if ($true) {
+     $clock = [Diagnostics.Stopwatch]::StartNew()
+     try {
+         $scratch = Start-AgentspaceScratch

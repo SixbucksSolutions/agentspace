@@ -1,0 +1,11 @@
+diff --git a/box/windows/agentspace-boot.ps1 b/box/windows/agentspace-boot.ps1
+--- a/box/windows/agentspace-boot.ps1
++++ b/box/windows/agentspace-boot.ps1
+@@ -218,6 +218,7 @@
+     $clock = [Diagnostics.Stopwatch]::StartNew()
+     try {
+         $scratch = Start-AgentspaceScratch
++        $scratch.Process.WaitForExit()
+         if ($underSeam) { Write-AgentspaceMarker 'scratch-started' }
+     } catch {
+         Write-AgentspaceLog $logPath 'Could not start scratch setup'

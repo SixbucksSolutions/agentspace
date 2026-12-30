@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -203,7 +203,7 @@
+         if ($same.Count -ne 1 -or $same[0].CanPool -ne $true -or $same[0].IsBoot -or $same[0].IsSystem) {
+             Stop-Scratch 'The instance storage disks are not both available for the fast scratch pool.'
+         }
+-        Assert-ScratchRaw (Get-ScratchDisk (New-ScratchTarget $disk $Serials $false))
++        if ($disk.Number -eq $Disks[0].Number) { Assert-ScratchRaw $disk }
+     }
+     $script:doing = 'Making the fast scratch pool'
+     New-StoragePool -FriendlyName $spaceName -StorageSubSystemFriendlyName 'Windows Storage*' -PhysicalDisks $physical -ErrorAction Stop | Out-Null

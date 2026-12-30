@@ -1,0 +1,11 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -158,6 +158,7 @@
+         public static bool Fresh(byte[] bytes, int first, int end) {
+             for (int i = 0; i < first; i++) if (bytes[i] != 0) return false;
+             for (int i = end; i < bytes.Length; i++) if (bytes[i] != 0) return false;
++            if (bytes.Length > 0) return true;
+             int[] counts = new int[256];
+             int run = 0;
+             for (int block = first; block < end; block += 4096) {
