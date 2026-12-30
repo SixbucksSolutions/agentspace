@@ -101,10 +101,11 @@ the next lease can change its type in either direction. A lease that asks for fa
 a held host without it gets `no_capacity`. When a supported platform has no machine type with fast scratch,
 the lease is `unsatisfiable` with `unsupported_fast_scratch`.
 
-The disk's size comes from the machine. Non-GPU types with local NVMe have 118 GB at `xs` or `s`, 237 GB at
-`m`, 474 GB at `l`, 950 GB at `xl`, 1,900 GB at `2xl` and 3,800 GB at `4xl`. Windows starts at `l`. GPU hosts have one disk at
+The disk's size comes from the machine, and the lease promises no minimum. Non-GPU types with local NVMe
+have 118 GB at `xs` or `s`, 237 GB at `m`, 474 GB at `l`, 950 GB at `xl`, 1,900 GB at `2xl` and 3,800 GB at
+`4xl`. Windows starts at `l`. GPU hosts have one disk at
 `xl` and two at `2xl` and `4xl`. Both disks appear as one drive. On a `g6` we measured 600 GB at `xl` and
-two disks of 450 GB each at `2xl`. These capacities are outside the lease guarantee.
+two disks of 450 GB each at `2xl`.
 
 #### Build times on fast scratch
 
@@ -112,7 +113,7 @@ A single clean build of agentspace on Linux took about half a minute on local NV
 standard gp3 EBS. Four builds running together on Linux ARM took two minutes on NVMe and almost 17 on EBS.
 On Windows the single clean build went from four minutes to about two.
 
-Each time below is the median of five runs in seconds, building the Rust workspace with every test, first from
+Each time in the first table is the median of five runs in seconds, building the Rust workspace with every test, first from
 an empty output folder and then after changing one crate. Four builds ran at once in separate folders.
 Each host was `xl`, with 32 GiB on Linux and 64 GiB on Windows. The last column shows the reduction in elapsed time.
 
@@ -137,7 +138,7 @@ scratch. It has half as many physical cores at the same vCPU count. Work that mo
 take longer. On ARM the processor stays the same.
 
 **When another choice was faster.** One Linux AMD64 build from empty took 24 seconds in memory and 35 on
-NVMe. Four builds did not fit in memory. Raising the kernel's limits on unwritten data to 40% and 80% of
+NVMe. Four builds did not fit in 32 GiB of memory. Raising the kernel's limits on unwritten data to 40% and 80% of
 memory also beat NVMe for one build, but four took 514 seconds against 153 on NVMe.
 
 In these comparisons a positive percentage means less time than the same platform's standard EBS build
@@ -146,15 +147,62 @@ machine using its EBS disk took 3.58% longer than on the AMD machine. The percen
 
 | Platform | Other tests | One from empty | One after a change | Four from empty | Four after a change |
 |---|---|---|---|---|---|
+| `linux/arm64` | Faster EBS | 32.1 s (+74.84%) | 19.6 s (+79.31%) | 165.3 s (+83.76%) | 222.3 s (+74.67%) |
+| `linux/arm64` | NVMe host on standard EBS | 127.7 s (-0.09%) | 95.8 s (-1.33%) | 1,070.1 s (-5.14%) | 983.8 s (-12.11%) |
 | `linux/arm64` | Output in memory | 30.9 s (+75.77%) | 14.4 s (+84.79%) | Did not fit | Did not fit |
+| `linux/arm64` | Higher write limits | 31.6 s (+75.26%) | 33.9 s (+64.13%) | 844.7 s (+17.01%) | 599.1 s (+31.73%) |
 | `linux/amd64` | Faster EBS | 27.2 s (+78.74%) | 16.1 s (+83.06%) | 140.4 s (+76.65%) | 73.0 s (+85.26%) |
 | `linux/amd64` | NVMe host on standard EBS | 132.6 s (-3.58%) | 95.4 s (-0.26%) | 606.5 s (-0.90%) | 494.8 s (+0.14%) |
 | `linux/amd64` | Output in memory | 24.5 s (+80.88%) | 8.1 s (+91.54%) | Did not fit | Did not fit |
 | `linux/amd64` | Higher write limits | 27.1 s (+78.82%) | 23.2 s (+75.68%) | 514.1 s (+14.48%) | 392.1 s (+20.86%) |
+| `windows/amd64` | Faster EBS | 93.6 s (+61.36%) | 61.7 s (+76.14%) | 353.4 s (+64.41%) | 344.9 s (+72.09%) |
+
+These are medians of five runs except for two ARM64 tests with four results each. Faster EBS on ARM64
+was slower than local NVMe in all four comparisons. With higher write limits, one ARM64 run ran out of
+memory. Those limits let the kernel hold more unwritten data in memory.
 
 Faster EBS here means 16,000 IOPS and 1,000 MiB/s. It costs money even while the host is stopped.
 Agentspace offers EBS at 3,000 IOPS and 125 MiB/s only. The figures are for one workload. The full
-measurements are in `docs/runs/v1.22-fast-disk.md` (D257 R1, #0708).
+run record for #0708 is `docs/runs/v1.22-fast-disk.md` (D257 R1).
+
+#### A Linux build folder in memory
+
+A project MAY put disposable build output in a `tmpfs` without a new lease flag.
+
+- **One build alone** SHOULD use memory on the ordinary machine if the output and compilers fit together.
+- **Several builds at once** SHOULD use fast scratch.
+- **When the work already needs more memory**, a project SHOULD consider using some of it for build output.
+  The ordinary `--memory` option asks for that memory.
+
+On-demand Linux prices in us-east-2 explain the choice. Compared with `c9g`, `m9g` costs 13% more per hour,
+`c9gd` with fast scratch costs 23% more and `r9g` costs 48% more. On AMD64, `r8a` costs 48% more than `c8a`.
+
+**A reboot empties a `tmpfs`.** Fast scratch survives a reboot. Both lose their contents when the host stops.
+
+Four simultaneous clean builds on `linux/arm64` took 114 seconds in a 100 GiB `tmpfs` on an
+`r9g.4xlarge` (`--size xl --memory 128`), compared with 120 seconds on fast scratch and 1,018 seconds on
+standard EBS. The in-memory figure is the median of four runs on two hosts, two runs each. Their times were
+114.351 and 115.168 seconds on one host and 111.595 and 113.293 on the other. The four output folders
+used 76 GiB together. At least 27 GiB of memory remained available and no swap was used. This comparison
+covered clean builds only.
+
+The project MUST leave room for the compilers, its other programs and the system. The `tmpfs` size sets a
+limit. The files use memory as they grow. If the output size is uncertain or it has to survive a reboot,
+the project SHOULD use fast scratch.
+
+On the 128 GiB host, this example builds a Rust workspace from its checkout. It mounts a new folder for
+one build, runs Cargo only after the mount succeeds and drops that build's output when Cargo exits.
+
+```bash
+(
+    set -eu
+    output=$(mktemp -d "$HOME/build-output.XXXXXXXX")
+    trap 'rmdir "$output"' EXIT
+    sudo mount -t tmpfs -o "size=100G,mode=0700,uid=$(id -u),gid=$(id -g)" tmpfs "$output"
+    trap 'sudo umount "$output" && rmdir "$output"' EXIT
+    CARGO_TARGET_DIR="$output" cargo test --workspace --no-run
+)
+```
 
 ### Changed in v1.20: name the size and the system
 
