@@ -401,6 +401,9 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
      failure's backoff also applies, it waits the longer of the two, never their sum. This covers
      a holder the keeper stopped because its lease ended too. Only a keeper that has had no holder
      starts one at once.
+   - **The keeper never starts a host** (from v1.20, D252 A10). While a host with a ready lease is down, it
+     logs one `waiting` line and tries at every interval, so the board is back within about a minute of
+     the host being up, or two when the host was down for a moment only or is slow to start.
    - **No error ends the keeper.** It logs the error and carries on at its next interval, so only
      bad arguments or a killed process can stop it.
    - **Once v0.08 is installed, the keeper also starts the guard**

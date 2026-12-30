@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/unleased.rs b/crates/agentspace-operator/src/unleased.rs
+index 3cd071ea..3ddd50c3 100644
+--- a/crates/agentspace-operator/src/unleased.rs
++++ b/crates/agentspace-operator/src/unleased.rs
+@@ -174,7 +174,7 @@ fn down_unleased(parts: &Parts, key: &HostKey, asker: Asker) -> Result<End, Fail
+     let now = status::unix_seconds(parts.clock.utc_now());
+     let view = status::read_leases(&state_dir, now)
+         .map_err(|reason| fail(status::unreadable_message(&state_dir, &reason)))?;
+-    let live = view.live(key);
++    let live = view.live(key) - view.records().iter().filter(|l| l.project == key.project && l.platform == key.platform && l.state == "pending").count();
+     if live > 0 {
+         // In this order, so that the stop that this lease's release asks finds the `provision.lock` free.
+         drop(run_lock);

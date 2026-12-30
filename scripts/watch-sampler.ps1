@@ -4,6 +4,8 @@ $end = (Get-Date).AddMinutes(28)
 $op = Join-Path $env:USERPROFILE '.agentspace\bin\agentspace-operator.exe'
 $ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
 $a = 'agentspace-host.itinerarywatch'
+# A look MUST NOT start a host that has stopped (D252 A10).
+$env:AGENTSPACE_NO_START = '1'
 $last = -1; $i = 0
 while ((Get-Date) -lt $end) {
     if ($i % 10 -eq 0) { $null = & $op status -Host itinerarywatch 2>&1 }

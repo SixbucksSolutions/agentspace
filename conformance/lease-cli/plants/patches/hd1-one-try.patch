@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-alias/src/held.rs b/crates/agentspace-alias/src/held.rs
+index 37538f37..393115f5 100644
+--- a/crates/agentspace-alias/src/held.rs
++++ b/crates/agentspace-alias/src/held.rs
+@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
+ /// The time between two tries.
+ const RETRY_EVERY: Duration = Duration::from_millis(20);
+ /// How long a thread waits, over all of the files that it finds held.
+-const AT_MOST: Duration = Duration::from_secs(10);
++const AT_MOST: Duration = Duration::from_secs(0);
+ 
+ thread_local! {
+     /// How long this thread has waited so far.

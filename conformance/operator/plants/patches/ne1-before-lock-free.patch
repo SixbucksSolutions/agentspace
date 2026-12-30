@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/commands.rs b/crates/agentspace-operator/src/commands.rs
+index 0d63681f..68d1bd42 100644
+--- a/crates/agentspace-operator/src/commands.rs
++++ b/crates/agentspace-operator/src/commands.rs
+@@ -461,6 +461,7 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
+             );
+             // The run has let its `provision.lock` go, however it ended, so a host that no lease wants
+             // is stopped here (D252 A9). The run's own end is the command's, whatever comes of that.
++            let _still_held = agentspace_hosts::try_run_lock_keyed(&parts.ctx.home, &key);
+             crate::unleased::after_run(parts, &key, &ended);
+             return ended;
+         }

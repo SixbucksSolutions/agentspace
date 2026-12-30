@@ -91,7 +91,7 @@ function Get-PfSignProblems([string]$Project, [string]$Platform = 'linux/arm64')
 
 # One line per file under the home's profile folder: its path below it, with a 32-digit hex folder
 # name (the operator's own folder) written <hex>, and a hash of its bytes. A file a program writes
-# afresh on every run is listed by name alone: a key, a certificate, a provision log, a lock. Time stamps in
+# afresh on every run, or adds to, is listed by name alone: a key, a certificate, a provision log, the release log, a lock. Time stamps in
 # a JSON file are written <time>, so that two runs made seconds apart compare equal. Sorted, so
 # that two snapshots compare as text.
 function Get-PfSnapshot {
@@ -102,7 +102,7 @@ function Get-PfSnapshot {
     $rel = $f.FullName.Substring($root.Length).TrimStart('\') -replace '[0-9a-f]{32}', '<hex>'
     # PowerShell's own start-up data, which the stand-ins (PowerShell scripts) write under the home's AppData.
     if ($rel -like 'AppData\Local\Microsoft\*') { continue }
-    if ($f.Name -in @('id_ed25519', 'id_ed25519.pub', 'id_ed25519-cert.pub', 'provision.log', 'provision.lock', 'hosts.lock')) { "$rel  (by name)"; continue }
+    if ($f.Name -in @('id_ed25519', 'id_ed25519.pub', 'id_ed25519-cert.pub', 'provision.log', 'release.log', 'provision.lock', 'hosts.lock')) { "$rel  (by name)"; continue }
     $bytes = [IO.File]::ReadAllBytes($f.FullName)
     if ($f.Extension -ceq '.json') {
       $text = [Text.Encoding]::UTF8.GetString($bytes) -replace '\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z', '<time>'

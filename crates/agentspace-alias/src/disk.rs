@@ -5,6 +5,7 @@
 //! stderr and never panics on bad input. Each message is agentspace's own words, the `<why>` of
 //! lease-api.md's message: no path, no user name, no other program's or library's error text.
 
+use crate::held::{is_held, is_replace_held, numbered, while_mine};
 use crate::windows::{is_link_or_read_only, random_bytes, replace_keeping_rules};
 use crate::{
     IncludePlan, host_alias_name, host_owner_mark, include_plan, is_valid_alias,
@@ -43,6 +44,18 @@ impl fmt::Display for AliasFailure {
 }
 
 impl std::error::Error for AliasFailure {}
+
+impl AliasFailure {
+    /// The end of the message that is the system's error number, `Windows error 32`, for a caller whose
+    /// own words name what is left. `None` when the message has none.
+    pub fn number(&self) -> Option<&str> {
+        let (_, number) = self.message.rsplit_once(": ")?;
+        number
+            .rsplit_once(' ')
+            .filter(|(_, code)| code.parse::<u32>().is_ok())?;
+        Some(number)
+    }
+}
 
 fn fail(kind: AliasFailureKind, message: &str) -> AliasFailure {
     AliasFailure {
@@ -328,11 +341,47 @@ fn write_owned(
     }
     fs::create_dir_all(alias_dir(ssh_dir)).map_err(|_| io_fail(write_why))?;
     let tmp = write_temp(ssh_dir, name, bytes).map_err(|_| io_fail(write_why))?;
-    if fs::rename(&tmp, dest).is_err() {
-        let _ = fs::remove_file(&tmp);
-        return Err(io_fail(write_why));
+    let mine = || {
+        matches!(
+            existing(dest, is_mine, write_why),
+            Ok(Existing::Mine(_) | Existing::Missing)
+        )
+    };
+    let failure = match replace(&tmp, dest, mine) {
+        Ok(true) => return Ok(()),
+        Ok(false) => fail(AliasFailureKind::Foreign, foreign_why),
+        Err(e) => io_fail(&numbered(write_why, &e)),
+    };
+    let _ = fs::remove_file(&tmp);
+    Err(failure)
+}
+
+/// Moves `tmp` onto `dest`, and tries again while another program has `dest` open. `mine` says whether
+/// `dest` is still the caller's to replace. `false` when it was not, and nothing was moved.
+pub(crate) fn replace(tmp: &Path, dest: &Path, mine: impl Fn() -> bool) -> io::Result<bool> {
+    let moved = while_mine(|e| is_replace_held(e, dest), mine, || fs::rename(tmp, dest))?;
+    Ok(moved.is_some())
+}
+
+/// What became of a delete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Deleted {
+    Done,
+    /// It was not there.
+    Missing,
+    /// It became somebody else's meanwhile, and was left.
+    NotMine,
+}
+
+/// Deletes `path`, and tries again while another program has it open. `mine` says whether it is still the
+/// caller's to delete.
+pub(crate) fn delete(path: &Path, mine: impl Fn() -> bool) -> io::Result<Deleted> {
+    match while_mine(is_held, mine, || fs::remove_file(path)) {
+        Ok(Some(())) => Ok(Deleted::Done),
+        Ok(None) => Ok(Deleted::NotMine),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Deleted::Missing),
+        Err(e) => Err(e),
     }
-    Ok(())
 }
 
 /// The owner check both kinds of alias file share: a missing file and one that names the caller
@@ -358,20 +407,30 @@ fn remove_owned(
     foreign_why: &str,
 ) -> Result<(), AliasFailure> {
     check_folders(ssh_dir)?;
-    match existing(path, is_mine, "the host alias file could not be read")? {
+    const READ_WHY: &str = "the host alias file could not be read";
+    let mine = || {
+        matches!(
+            existing(path, is_mine, READ_WHY),
+            Ok(Existing::Mine(_) | Existing::Missing)
+        )
+    };
+    match existing(path, is_mine, READ_WHY)? {
         Existing::Foreign => Err(fail(AliasFailureKind::Foreign, foreign_why)),
         Existing::Missing => Ok(()),
-        Existing::Mine(_) => match fs::remove_file(path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(_) => Err(io_fail("the host alias file could not be deleted")),
+        Existing::Mine(_) => match delete(path, mine) {
+            Ok(Deleted::Done | Deleted::Missing) => Ok(()),
+            Ok(Deleted::NotMine) => Err(fail(AliasFailureKind::Foreign, foreign_why)),
+            Err(e) => Err(io_fail(&numbered(
+                "the host alias file could not be deleted",
+                &e,
+            ))),
         },
     }
 }
 
 /// Writes the lease's alias file, `<ssh folder>\agentspace.d\<alias>` (docs/state.md, "The alias
 /// file"), through `<ssh folder>\<alias>.agentspace-tmp-<32 hex digits>`, which is moved into
-/// `agentspace.d` in one attempt.
+/// `agentspace.d`, and tried again while another program has the old file open.
 ///
 /// An existing file that names this lease and holds the same bytes is left alone, and one that
 /// names this lease and holds other bytes is replaced. Another lease's file, a host's operator
@@ -429,7 +488,7 @@ fn host_alias_path(ssh_dir: &Path, project: &str) -> Result<(String, PathBuf), A
 /// Writes a host's operator alias, `<ssh folder>\agentspace.d\agentspace-host.<project>` (docs/
 /// state.md, "A host's operator alias"), through
 /// `<ssh folder>\agentspace-host.<project>.agentspace-tmp-<32 hex digits>`, which is moved into
-/// `agentspace.d` in one attempt.
+/// `agentspace.d`, and tried again while another program has the old file open.
 ///
 /// An existing file that names this host and holds the same bytes is left alone, and one that names
 /// this host and holds other bytes is replaced. Another host's file, a lease's alias, a file with

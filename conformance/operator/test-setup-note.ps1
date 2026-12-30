@@ -96,8 +96,13 @@ function Initialize-SnHome {
   Set-SnScenario $H $S -Exists:($State -ceq 'ready') -Aws $Aws -Rules $Rules
 }
 function Invoke-SnProvision($H, $S) { Invoke-HpOperator -H $H -S $S -Arguments @('provision', '-Host', 'agentspace') -Timeout 180 }
-function Add-SnLastLineProblems($P, $Run, [string]$Pattern) {
+# With $Then, the end of a run that succeeded adds that line after it (docs/operator.md, provision, "When a run has ended").
+function Add-SnLastLineProblems($P, $Run, [string]$Pattern, [string]$Then) {
   $lines = Get-HpLines $Run.Stderr
+  if ($Then) {
+    if ($lines.Count -eq 0 -or $lines[-1] -cne $Then) { $P.Add('The last line of stderr is not the one of a host that was not stopped') }
+    $lines = @($lines | Select-Object -SkipLast 1)
+  }
   if ($lines.Count -eq 0 -or $lines[-1] -cnotmatch $Pattern) { $P.Add('The last line of stderr is not the failure''s own message') }
 }
 # A run held at the hook `boot`, its set-up's ssh: $AtHook runs while it is held, and the run then goes on. Returns
@@ -381,7 +386,7 @@ if (Get-Selected 'place-call') {
     } finally { if ($held) { $held.Dispose() } }
     $t1 = [DateTime]::UtcNow
     Add-HpRunProblems $p $r 0
-    Add-SnLastLineProblems $p $r '^agentspace: The pending leases of ''agentspace'' could not be placed: .+; the next run places them\.$'
+    Add-SnLastLineProblems $p $r '^agentspace: The pending leases of ''agentspace'' could not be placed: .+; the next run places them\.$' -Then (Get-HpNotStoppedLine $h (Get-HpLeaseLockHeld $h))
     if ((Get-HpLogShape (Read-HpLog $h 'agentspace')) -cne "$startSteps,place failed,run done") { $p.Add("The log's lines are not: $startSteps, place failed, run done") }
     Add-SnNoteProblems $p $h 'place' $t0 $t1
     Write-HpProblems $name $p

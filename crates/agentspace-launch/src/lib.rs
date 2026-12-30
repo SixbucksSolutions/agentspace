@@ -10,6 +10,7 @@
 //! | `WmiStarter` | The pinned `agentspace_keeper_api::Starter`: the pass's half of the handshake. It writes the request, has the launcher created through WMI's `Win32_Process.Create`, waits for the claim and the result within every bound of The handshake, withdraws an unanswered request with `abandoned`, checks the holder once, and removes the three files in the spec's order, keeping the claim of a request it cannot remove. |
 //! | `run_launcher` | The launcher's half: it claims the request, starts the holder with `CreateProcessW`, and writes the result. It returns the launcher's exit code. |
 //! | `LAUNCHER_ARGUMENT`, `launcher_request` | The private argument that makes the keeper's own program the launcher (D42), and its reader. |
+//! | `exited_at_once` | Whether a start's failure says that the holder ran and exited at once, for a keeper that then reads why in the holder's log. |
 //! | `quiet_hard_errors` | Turns Windows' hard-error message boxes off for the whole process (#0191), for the mains that D81, changed during v0.10-T02, names (#0226, #0219). |
 //!
 //! # The launcher's command line
@@ -51,6 +52,9 @@
 
 #![deny(unsafe_code)]
 
+// Only the Windows half makes a holder; every system tests the block's logic.
+#[cfg(any(windows, test))]
+mod environment;
 mod files;
 mod handshake;
 mod launcher;
@@ -104,6 +108,13 @@ pub(crate) fn launcher_command_line(own_exe: &Path, request: &Path) -> String {
 /// made. Its return value is the launcher's exit code (the crate's docs list them).
 pub fn run_launcher(request: &Path) -> i32 {
     launcher::launch(request, &SystemSpawn)
+}
+
+/// Whether `reason`, a `Started::Failed`'s text, says that the holder was started and had exited when
+/// the pass looked at it (keeper.md, The handshake, step 7). Every other failure is of a start with no
+/// holder, or with one that may still run.
+pub fn exited_at_once(reason: &str) -> bool {
+    handshake::is_exited(reason)
 }
 
 /// Turns Windows' hard-error message boxes off for this whole process: its error mode gains
@@ -330,6 +341,21 @@ mod tests {
         let resume = places("\n    holder.resume()?;");
         assert_eq!((call.len(), resume.len()), (1, 1), "Each is in spawn once");
         assert!(call[0] < resume[0], "The call comes before the resume");
+    }
+
+    /// The holder is given the block with the variable, as UTF-16, at the crate's one create (D252 A10).
+    /// Whether it arrives is seen on Windows alone (tests/impl_windows.rs).
+    #[test]
+    fn the_holder_is_created_with_the_block_of_its_own() {
+        let source = include_str!("win/spawn.rs").replace("\r\n", "\n");
+        for once in [
+            "\n        | CREATE_UNICODE_ENVIRONMENT\n",
+            "\n    let environment = with_no_start(&own_environment()?);\n",
+            "\n                environment.as_ptr().cast(),\n",
+            "\n            CreateProcessW(\n",
+        ] {
+            assert_eq!(source.matches(once).count(), 1, "{once:?} is in spawn once");
+        }
     }
 
     #[test]

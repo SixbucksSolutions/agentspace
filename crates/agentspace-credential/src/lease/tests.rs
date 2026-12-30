@@ -472,7 +472,7 @@ fn a_delete_failure_reads_as_the_why_of_the_release_message() {
     );
     assert_eq!(
         failure.message,
-        format!("~/.agentspace/leases/{ID}/id_ed25519 is still there")
+        format!("~/.agentspace/leases/{ID}/id_ed25519 is still there: Windows error 32")
     );
     assert!(!failure.message.ends_with('.'));
     assert!(!failure.message.chars().next().unwrap().is_uppercase());
@@ -480,7 +480,7 @@ fn a_delete_failure_reads_as_the_why_of_the_release_message() {
         release_sentence(&failure.message),
         format!(
             "The lease's local key, certificate or host alias could not be deleted: \
-             ~/.agentspace/leases/{ID}/id_ed25519 is still there. Run release again to finish."
+             ~/.agentspace/leases/{ID}/id_ed25519 is still there: Windows error 32. Run release again to finish."
         )
     );
     // No absolute path and no user name.
@@ -508,8 +508,9 @@ fn a_delete_failure_names_each_leftover_in_the_message() {
             format!("~/.agentspace/leases/{ID}/id_ed25519-cert.pub"),
         ]
     );
-    assert_eq!(failure.message, delete_failure_why(&failure.leftovers));
-    assert!(failure.message.ends_with("are still there"), "{failure:?}");
+    let names = delete_failure_why(&failure.leftovers);
+    assert!(names.ends_with("are still there"), "{failure:?}");
+    assert_eq!(failure.message, format!("{names}: Windows error 32"));
     for leftover in &failure.leftovers {
         assert!(failure.message.contains(leftover.as_str()), "{failure:?}");
     }

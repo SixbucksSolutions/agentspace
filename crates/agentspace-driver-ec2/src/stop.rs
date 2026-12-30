@@ -11,10 +11,12 @@
 //!   holds the lease state lock around the release (as `place` reads it, driver.md, "On a `ready`
 //!   host"). A lease state file that cannot be read asks nothing: the driver MUST NOT act on a
 //!   guess.
-//! - **It MUST be asked only when the host registry holds the host's record in state `ready`**
-//!   (D158 U1), read without `hosts.lock`, as the alias's ProxyCommand reads it. The read is a hint;
-//!   `down -Unleased` is the guard. A project with no record asks nothing, nor does a `creating`
-//!   or `failed` one, and a registry that cannot be read.
+//! - **It MUST be asked only when the host registry holds the host's record in state `ready` or, from
+//!   v1.20, `failed`** (D158 U1, D252 A9), read without `hosts.lock`, as the alias's ProxyCommand reads
+//!   it. The read is a hint; `down -Unleased` is the guard. A `failed` one is of a host whose first run
+//!   failed, which can run all the same: that run's end left it to the lease that is released now. A
+//!   project with no record asks nothing, nor does a `creating` one, whose run looks for itself as it
+//!   ends, and a registry that cannot be read.
 //! - **The stop is the provisioning run's operator, started detached and never waited for** (D158
 //!   U2), with the run's four variables and bounded start (`host::start_run`): `down -Host
 //!   <project> [-Platform <os/arch>] -Unleased -Quiet`, `-Platform` for a host off `linux/arm64`
@@ -27,7 +29,8 @@
 
 use std::time::Duration;
 
-use agentspace_driver_api::{Context, LeaseRef};
+use agentspace_alias::alias_name;
+use agentspace_driver_api::{Context, Failure, LeaseRef};
 use agentspace_hosts::{self as hosts, HostKey, HostState};
 use agentspace_state::{is_live, now};
 
@@ -62,6 +65,28 @@ fn live_lease_remains(ctx: &Context, lease: &LeaseRef, at: i64) -> Option<bool> 
     )
 }
 
+/// Adds to `release.log` why a release could not delete the lease's files, `<time> lease=<id> release failed
+/// reason=<message>`, with the alias written `<alias>`, since the log never holds it (docs/state.md, "The
+/// release log"). The walks' line says nothing of the files, so without this one the reason is on the
+/// caller's stderr alone. A failure that leaves no file, such as another lease's alias file, adds none. It
+/// never changes the failure.
+pub(crate) fn log_failed(ctx: &Context, lease: &LeaseRef, failure: &Failure) {
+    if failure.leftovers.is_empty() {
+        return;
+    }
+    let why: String = failure
+        .message
+        .replace(&alias_name(lease.project, lease.id), "<alias>")
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect();
+    append_release_line(
+        &ctx.state_dir,
+        &format!("lease={}", lease.id),
+        &format!("release failed reason={why}"),
+    );
+}
+
 /// Asks the stop of D153 F3 after a release step that succeeded, when D158 U1 says to, and returns
 /// whether it was begun. Never fails the release.
 pub(crate) fn ask_after_release(ctx: &Context, lease: &LeaseRef, detach: &SharedDetach) -> bool {
@@ -69,13 +94,12 @@ pub(crate) fn ask_after_release(ctx: &Context, lease: &LeaseRef, detach: &Shared
         return false;
     }
     let key = HostKey::new(lease.project, lease.platform);
-    // The registry, read without its lock; a record that is not `ready`, or none, has nothing to
-    // stop (U1).
-    let ready = hosts::read(&ctx.home)
+    // The registry, read without its lock; a `creating` record's run stops its host itself, and with no
+    // record there is nothing to stop (U1; D252 A9).
+    let state = hosts::read(&ctx.home)
         .ok()
-        .and_then(|registry| hosts::host_for_keyed(&registry, &key).map(|h| h.state))
-        == Some(HostState::Ready);
-    if !ready {
+        .and_then(|registry| hosts::host_for_keyed(&registry, &key).map(|h| h.state));
+    if !matches!(state, Some(HostState::Ready | HostState::Failed)) {
         return false;
     }
     // A program that cannot be found asks nothing.
@@ -104,7 +128,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use agentspace_detach::Detach;
-    use agentspace_driver_api::{Driver, Failure};
+    use agentspace_driver_api::Driver;
     use agentspace_hosts::{Host, Hosts};
     use agentspace_state::{Record, Ssh, StateFile, format_time};
 
@@ -410,14 +434,27 @@ mod tests {
     }
 
     #[test]
-    fn a_host_record_that_is_not_ready_asks_nothing() {
-        for state in [HostState::Creating, HostState::Failed] {
-            let w = world();
-            w.host(ARM, state);
-            w.release(ARM, vec![]).unwrap();
-            assert!(w.starts().is_empty(), "{state:?}");
-            assert_eq!(w.log_texts().len(), 1, "{state:?}: no stop line");
-        }
+    fn a_host_whose_first_run_failed_is_asked_to_stop_too() {
+        let w = world();
+        w.host(ARM, HostState::Failed);
+        w.release(ARM, vec![]).unwrap();
+        let [start] = &w.starts()[..] else {
+            panic!("One stop is asked");
+        };
+        assert_eq!(start.args, ["down", "-Host", "swim", "-Unleased", "-Quiet"]);
+        assert_eq!(
+            w.log_texts().last().unwrap(),
+            "stop asked project=swim platform=linux/arm64"
+        );
+    }
+
+    #[test]
+    fn a_host_that_is_being_made_or_has_no_record_asks_nothing() {
+        let w = world();
+        w.host(ARM, HostState::Creating);
+        w.release(ARM, vec![]).unwrap();
+        assert!(w.starts().is_empty(), "Its run looks for itself");
+        assert_eq!(w.log_texts().len(), 1, "No stop line");
         // No record at all, and the platform's record absent beside another's.
         let w = world();
         w.release(ARM, vec![]).unwrap();
@@ -436,6 +473,33 @@ mod tests {
         .unwrap();
         w.release(ARM, vec![]).unwrap();
         assert!(w.starts().is_empty(), "A registry that does not read");
+    }
+
+    #[test]
+    fn a_release_that_leaves_a_file_says_why_in_the_log_and_never_the_alias() {
+        let w = world();
+        let alias = agentspace_alias::alias_name("swim", ID);
+        let lease = LeaseRef {
+            id: ID,
+            project: "swim",
+            platform: ARM,
+        };
+        let failed = |leftovers: Vec<String>| Failure {
+            message: format!(
+                "It could not be deleted: ~/.ssh/agentspace.d/{alias} is\nstill there: Windows error 32."
+            ),
+            leftovers,
+        };
+        fs::create_dir_all(&w.ctx.state_dir).unwrap();
+        log_failed(&w.ctx, &lease, &failed(vec![]));
+        assert!(!w.ctx.state_dir.join("release.log").exists());
+        log_failed(&w.ctx, &lease, &failed(vec!["a file".to_string()]));
+        assert_eq!(
+            w.log_texts(),
+            [
+                "release failed reason=It could not be deleted: ~/.ssh/agentspace.d/<alias> is?still there: Windows error 32."
+            ]
+        );
     }
 
     #[test]

@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-keeper/src/watch.rs b/crates/agentspace-keeper/src/watch.rs
-index 5ad559a..e5b72de 100644
+index bf73af4..eb00c5f 100644
 --- a/crates/agentspace-keeper/src/watch.rs
 +++ b/crates/agentspace-keeper/src/watch.rs
-@@ -893,7 +893,7 @@ fn track(
+@@ -1049,7 +1049,7 @@ fn track(
                      record: holder,
                      since: ended,
                      proven: true,
@@ -10,4 +10,4 @@ index 5ad559a..e5b72de 100644
 +                    log_from: Some(0),
                  });
              }
-             None
+             let _ = host.end_wait();

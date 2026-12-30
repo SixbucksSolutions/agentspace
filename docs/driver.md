@@ -649,8 +649,11 @@ MUST return nothing.
   - **A release MUST make at most six endings in all, and MUST start none after the second once 10
     seconds have passed since the first started.** Each ending returns within 10 seconds of its own
     start ([Each with its tree](#each-with-its-tree)), so a release's endings take at most 20
-    seconds between them, as its two did before v0.10, and a release stays inside the 30-second
-    wait of every other changing command ([Ordering and concurrency](#ordering-and-concurrency)).
+    seconds between them, as its two did before v0.10, against the 30-second
+    wait of every other changing command ([Ordering and concurrency](#ordering-and-concurrency)). **From v1.20 a release
+    can wait 10 seconds more in all for files that another program has open**
+    ([state.md, Replacing a file](state.md#replacing-a-file)), which count as no time of its endings. When all of
+    these are at their longest at once, another changing command can answer that the records are busy.
   - **Each further ending is one call of `end_alias_clients`**, as the second is, and best effort
     as every ending is. A release with no client, or whose second ending ends none, makes two
     endings, as before v0.10.
@@ -741,7 +744,7 @@ finishes the job:
 |---|---|---|
 | The alias is another lease's | The check step | The file at the alias's place does not name this lease. Nothing is ended, logged or deleted, and the CLI writes no record |
 | The alias is another lease's | The release step | The same, found by its own check. Nothing is ended, logged or deleted, and the record stays `released` |
-| The credential or alias could not be deleted | The release step | A file cannot be removed. The connections ended stay ended, every ending after the alias file's deletion runs and its line is logged, and the record stays `released` |
+| The credential or alias could not be deleted | The release step | A file cannot be removed, within 10 seconds when another program has it open (from v1.20; [state.md, Replacing a file](state.md#replacing-a-file)). The connections ended stay ended, every ending after the alias file's deletion runs and its line is logged, and the record stays `released` |
 
 A failure's message SHOULD be the wording lease-api.md's table gives for release, and MUST be in
 agentspace's own words and MUST NOT carry an absolute path. The prototype lets the underlying
@@ -2896,7 +2899,8 @@ later lock MUST NOT wait for an earlier one, so no two programs ever wait on eac
   and a lock held by another process is waited for up to 30 seconds. **The one exception is
   `check_pending`, which tries it once without waiting** (pin P12, architect, 2026-11-20, for
   v0.07-T01).
-- **`provision.lock` is taken without waiting by every program**, and a run holds it for its life
+- **`provision.lock` is taken without waiting by every program**, but for the end of a run and `down -Unleased`, which try it for
+  up to a second from v1.20 ([operator.md, down](operator.md#down)), and a run holds it for its life
   ([state.md, A host's folder](state.md#a-hosts-folder)). From v0.09 a person's `deploy` of the host
   holds it for its life too ([operator.md, deploy](operator.md#deploy); architect, 2026-11-23, for
   v0.09-T01, pin P34), so the driver finds it held then as it does during a run, and starts nothing.
@@ -3282,8 +3286,9 @@ taking a holder's place:
   deadline counts from its own start, never from the first's. No walk after the second starts
   once 10 seconds have passed since the first started (D59, as changed for v0.10-T03;
   [Release a lease](#release-a-lease)), so a release's walks take at most 20 seconds between them,
-  as its two did before v0.10, and a release stays inside the 30-second wait of every other
-  changing command ([Ordering and concurrency](#ordering-and-concurrency)). A client still running
+  as its two did before v0.10, against the 30-second wait of every other
+  changing command ([Ordering and concurrency](#ordering-and-concurrency)). The time that the release waited between them for
+  an alias file that was open is left out of those 10 seconds (from v1.20, [Release a lease](#release-a-lease)). A client still running
   at its walk's deadline has not been ended by that walk.
 - **From v1.20 the call ends with a last look at the process list, which ends nothing** (D252 A15, #0684).
   - **When a round found no new process and none to end, the list of that round is the last look.**
@@ -3405,7 +3410,9 @@ are architect, 2026-11-21, for v0.08-T01; one line for both walks is architect, 
 v0.08-T01, pin P23, and one line for all of them, from v0.10, D59, as changed for v0.10-T03). `<state folder>` is the lease CLI's state folder, which the driver's context
 holds ([lease-api.md, Environment](lease-api.md#environment); [state.md](state.md)), so a check's
 throwaway state folder holds its own log. From v1.08 `agentspace-operator down -Unleased` adds its own
-`host=` lines to the same file ([The last release's stop](#the-last-releases-stop)). **Every driver's release step appends its line to this
+`host=` lines to the same file ([The last release's stop](#the-last-releases-stop)), and from v1.20 a release that could not
+delete the lease's files adds a second `lease=` line after this one, ` release failed reason=<message>`
+([state.md, The release log](state.md#the-release-log)). **Every driver's release step appends its line to this
 file, in this form** (architect, 2026-11-21, for v0.08-T01, pin P23), so the log is the CLI's
 whichever driver placed the lease. A driver that does not call `end_alias_clients` writes the
 text of the row its own outcome matches.
@@ -3557,12 +3564,14 @@ stop, so a host nobody wants is not left running** (D153 F3, D158 U1 to U3 and U
    another project, or of the same project on another platform, a `released` one and an expired
    one hold nothing back. **A lease state file that cannot be read asks nothing**: the driver MUST
    NOT act on a guess.
-3. **The host registry holds the host's record, keyed by project and platform, in state `ready`**
-   (D158 U1), read without `hosts.lock`, as the alias's ProxyCommand reads it. **The read is a
+3. **The host registry holds the host's record, keyed by project and platform, in state `ready` or,
+   from v1.20, `failed`** (D158 U1, D252 A9), read without `hosts.lock`, as the alias's ProxyCommand reads it. **The read is a
    hint, and `down -Unleased` is the guard.** A project with no record asks nothing, having nothing
    to stop. A `creating` record asks nothing: its provisioning run holds `provision.lock`, under
-   which `-Unleased` would stop nothing. A `failed` record, and a host a failed run left running,
-   ask nothing, and are the guard's ([D56](decisions.md)). A registry that cannot be read asks
+   which `-Unleased` would stop nothing, and from v1.20 that run stops the host itself once it has ended with no
+   live lease left ([operator.md, provision](operator.md#provision); D252 A9), as one that fails does. A `failed`
+   record is of a host whose first run failed, and its host can run all the same: that run's end found a live lease
+   and left the host to its release. Until v1.20 it asked nothing, and the guard ended the host. A registry that cannot be read asks
    nothing.
 
 **What it starts** (D158 U2): the provisioning run's operator, which is `AGENTSPACE_PROVISION_CMD`
@@ -3614,7 +3623,9 @@ holds the one writer of the log, and the operator calls it.
   are logged after it. A held `provision.lock`, or one that cannot be taken, a missing lease
   state file, a host with no record and a host registry that cannot be read end the stop before it
   waits, so its line can land just before `stop asked`.
-- **A `host=` line with no `stop asked` near it** is a person's run of the command.
+- **A `host=` line with no `stop asked` near it** is a person's run of the command, or from v1.20 the end of a
+  provisioning run (D252 A9). So a release during a run can have two `host=` lines: `stop not made`, for the
+  `provision.lock` that the run holds, and then the run's own, which says what came of the host.
 
 **Why a hint and a guard.** The release cannot know the host's whole state: a lease made a moment
 after it, or a run that has just begun, would be stopped under. So the release only asks, from a
@@ -4220,7 +4231,7 @@ and the capitals are load-bearing.
 | J2 | With another live lease of the project on the platform beside it, `ready` or `pending`, the release asks no stop and writes no second line | D158 U1 |
 | J3 | A lease that holds nothing back leaves the stop asked: a `released` one, an expired `ready` one, one of another project and one on another platform; a live lease on another platform holds nothing back either | D158 U1 |
 | J4 | A host record that is `creating`, `failed` or absent, or a project whose only record is on another platform, asks no stop | D158 U1 |
-| J5 | A release that failed asks no stop and writes no second line, and the retry, once the cause is gone, asks the one stop, in two arms: a foreign file at the alias's place, which fails the driver's `check_release` before the record is written `released`; and a file in the lease's folder held open with no sharing, which fails the release step itself after the record is written `released`, so no live lease is left and only D158 U3 keeps the stop from being asked | D158 U3 |
+| J5 | A release that failed asks no stop and logs none, and the retry, once the cause is gone, asks the one stop, in two arms: a foreign file at the alias's place, which fails the driver's `check_release` before the record is written `released`; and a file in the lease's folder held open with no sharing, which fails the release step itself after the record is written `released`, so no live lease is left and only D158 U3 keeps the stop from being asked | D158 U3 |
 | J6 | A stop whose start could not be made, a file where the host's folder has to be, changes nothing of the release's answer and writes no second line | D158 U6 |
 | J7 | A `create` made while a `down -Unleased` holds the host's `provision.lock` is answered `pending` and starts nothing; the next `get`, with the lock free, starts the run once | D158 U5 |
 

@@ -248,8 +248,9 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
   Write-HpProblems "${sec}: stderr carries the run's own messages in order, ending with Recorded the host of '<project>' as ready. (steps 3, 4, 7 and 8)" $p
 
   $p = New-HpProblems
-  if ($lines.Count -eq 0 -or $lines[-1] -cne $signInLine) { $p.Add('The last line of stderr is not the sign-in line') }
-  if ($iRec -ge 0 -and ($lines.Count - 1) -le $iRec) { $p.Add('The sign-in line does not come after Recorded') }
+  if ($lines.Count -lt 2 -or $lines[-2] -cne $signInLine) { $p.Add('The last line of the run''s own on stderr is not the sign-in line') }
+  if ($lines.Count -lt 1 -or $lines[-1] -cne (Get-HpNotStoppedLine $h)) { $p.Add('The line after the run''s own is not that the host was not stopped, for want of a lease state file') }
+  if ($iRec -ge 0 -and ($lines.Count - 2) -le $iRec) { $p.Add('The sign-in line does not come after Recorded') }
   Write-HpProblems "${sec}: a host that was not ready ends with the sign-in line as the run's last line (step 10; D52)" $p
 
   $p = New-HpProblems
@@ -339,7 +340,7 @@ Invoke-HpInHome -Name "${sec}: a failed record" -Body {
   elseif ($r1['instance_id'] -cne $old) { $p.Add('step 3 changed the instance ID, which only the deploy step does') }
   $fin = Get-HpRecord $h 'agentspace'
   if ($null -eq $fin -or $fin['state'] -cne 'ready' -or $fin['instance_id'] -cne $script:HpHostId) { $p.Add('The record does not end ready with the stack''s instance ID') }
-  if ($lines.Count -eq 0 -or $lines[-1] -cne $signInLine) { $p.Add('A host that was not ready does not end with the sign-in line') }
+  if ($lines.Count -lt 2 -or $lines[-2] -cne $signInLine -or $lines[-1] -cne (Get-HpNotStoppedLine $h)) { $p.Add('A host that was not ready does not end with the sign-in line, and then the line that it was not stopped') }
   Write-HpProblems "${sec}: a failed record goes to creating with last_attempt_at set to now, then ready, and a project list that is not valid does not stop a run for a project with a record; the sign-in line, since the host was not ready (steps 1, 3, 8 and 10; P14)" $p
 }
 

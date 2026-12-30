@@ -1,0 +1,67 @@
+diff --git a/crates/agentspace-keeper/src/watch.rs b/crates/agentspace-keeper/src/watch.rs
+index bf73af4..4880041 100644
+--- a/crates/agentspace-keeper/src/watch.rs
++++ b/crates/agentspace-keeper/src/watch.rs
+@@ -134,9 +134,14 @@ impl HostState {
+     /// A holder was refused, since the host is not running: the host waits, with its line when this
+     /// begins the wait. Its count of fast failures and its hold-off stay as they are. The holder had no
+     /// session on the host, so nothing holds the ports there.
+-    fn refused(&mut self) -> Option<Next> {
++    fn refused(&mut self, options: &WatchOptions) -> Option<Next> {
+         let already = std::mem::replace(&mut self.waiting, true);
+-        (!already).then_some(Next::Waiting)
++        let grace = grace_wait(options);
++        Some(if already {
++            Next::Hold(grace, None)
++        } else {
++            Next::Waiting(grace)
++        })
+     }
+ 
+     /// The tracked holder is gone, by a look or by a pass that logged `lost`: it is no longer tracked.
+@@ -153,7 +158,7 @@ impl HostState {
+             .as_ref()
+             .is_some_and(|t| t.start_refused(state_dir, key))
+         {
+-            return self.refused();
++            return self.refused(options);
+         }
+         let _ = self.end_wait();
+         let proven = gone.as_ref().is_some_and(|t| t.proven);
+@@ -251,7 +256,7 @@ enum Next {
+     /// A hold-off: its wait, and the reason its line gives, if any.
+     Hold(Wait, Option<&'static str>),
+     /// The line of a wait until the host runs, which begins now. It holds nothing off.
+-    Waiting,
++    Waiting(Wait),
+ }
+ 
+ /// The keeper's own line, for the current second.
+@@ -395,7 +400,7 @@ fn go_on(
+             hold_off(deps, state_dir, stdout, state, key, w, reason);
+             true
+         }
+-        Next::Waiting => {
++        Next::Waiting(grace) => {
+             let logged = guarded(|| {
+                 let text = format!("waiting host={} reason={WAITING_REASON}", key.host_name());
+                 log_own(deps, state_dir, stdout, &own_line(deps, &text));
+@@ -408,7 +413,8 @@ fn go_on(
+                     &format!("The wait stopped on an error: {message}"),
+                 );
+             }
+-            false
++            hold_off(deps, state_dir, stdout, state, key, grace, None);
++            true
+         }
+     }
+ }
+@@ -1061,7 +1067,7 @@ fn track(
+         // The holder exited at once, since its host is not running.
+         Action::StartFailed(_) if turn.refused => {
+             host.tracked = None;
+-            host.refused()
++            host.refused(options)
+         }
+         // A start that did not give a live holder: a fast failure, and the backoff alone. A
+         // holder stopped because its record could not be written gets no grace either.

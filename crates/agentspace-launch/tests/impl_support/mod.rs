@@ -65,8 +65,9 @@ impl Scratch {
     }
 
     /// A `.cmd` stub holder: it says it started, where it runs, whether stdin is empty, whether
-    /// `marker` is set and whether `USERPROFILE` is this scratch's home, on stdout and stderr,
-    /// then runs the test host's stub holder for `secs` seconds. It prints no variable's value.
+    /// `marker` is set, whether `AGENTSPACE_NO_START` is 1 and whether `USERPROFILE` is this
+    /// scratch's home, on stdout and stderr, then runs the test host's stub holder for `secs`
+    /// seconds. It prints no variable's value.
     pub fn stub(&self, name: &str, marker: &str, secs: u32) -> PathBuf {
         let path = self.root.join("bin").join(name);
         let text = format!(
@@ -77,6 +78,7 @@ impl Scratch {
              set /p line=\r\n\
              if defined line (echo stdin=some) else (echo stdin=empty)\r\n\
              if defined {marker} (echo mark=set) else (echo mark=unset)\r\n\
+             if \"%AGENTSPACE_NO_START%\"==\"1\" (echo nostart=1) else (echo nostart=other)\r\n\
              if /i \"%USERPROFILE%\"==\"{home}\" (echo profile=keeper) else (echo profile=logon)\r\n\
              echo err-line 1>&2\r\n\
              \"{host}\" --sleep {secs}\r\n\

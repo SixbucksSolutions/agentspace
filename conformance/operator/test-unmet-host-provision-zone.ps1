@@ -27,7 +27,8 @@
 #      reason, code `no_capacity`, the message of docs/driver.md ("No capacity for project '<project>' at size
 #      '<size>': no zone of agentspace's current region offers it."), and only its `state` and `reasons` change; the
 #      calls are the existence check and the offerings read, with no hosts read, no image read, no
-#      `cloudformation deploy`, no ssm, ssh or scp call; the log holds `run begun`, `place refused lease=<id>` and
+#      `cloudformation deploy`, no ssm, ssh or scp call, and after the run one more read of the stack, since no live lease
+#      is left and the end of a run stops a host that no lease wants (D252 A9), which finds no stack; the log holds `run begun`, `place refused lease=<id>` and
 #      `deploy failed type=m9g.2xlarge reason=<the no-zone message>` in that order, exactly as provision.rs writes
 #      them; the run exits 1 with the no-zone message last; the host record is `failed` and holds no instance.
 #   B. Two pending leases, one sized `l` whose type no zone offers and one sized `s` whose type some zone offers,
@@ -152,7 +153,9 @@ function Test-ZpRefusal {
     [Parameter(Mandatory)][string]$Region, [Parameter(Mandatory)][string]$Current, [Parameter(Mandatory)]$Seeds, [Parameter(Mandatory)][string]$RefusedId,
     [Parameter(Mandatory)][string]$RefusedSize, [Parameter(Mandatory)][hashtable]$Plants, [Parameter(Mandatory)][DateTime]$T0, [Parameter(Mandatory)][DateTime]$T1,
     # The type the run decides, and the refused lease's reason, when they are not the l lease's and the plain one's.
-    [string]$Type = $typeL, [string]$Reason = ''
+    [string]$Type = $typeL, [string]$Reason = '',
+    # Another lease of the host is still pending, so the end of the run leaves the host alone.
+    [switch]$StillWanted
   )
   if (-not $Reason) { $Reason = Get-ZpReason 'agentspace' $RefusedSize }
   $calls = @(Get-HpCalls $S)
@@ -167,8 +170,10 @@ function Test-ZpRefusal {
 
   $p = New-HpProblems
   $want = @((Get-ZpCallStack $Region), (Get-ZpCallOfferings $Current))
+  # With no live lease left the end of the run asks for the host's instance, to stop it, and finds no stack (D252 A9).
+  if (-not $StillWanted) { $want += Get-ZpCallStack $Region }
   $got = Get-ZpCallTexts $calls
-  if (($got -join "`n") -cne ($want -join "`n")) { $p.Add("The calls are not the existence check and the offerings read alone ($($got.Count) calls, not $($want.Count), or one of them differs)") }
+  if (($got -join "`n") -cne ($want -join "`n")) { $p.Add("The calls are not the existence check and the offerings read$(if (-not $StillWanted) { ', then the read of the stack for the stop,' }) alone ($($got.Count) calls, not $($want.Count), or one of them differs)") }
   Write-HpProblems "${Letter}: ${sec}: ${What}: the calls are the existence check in the record's region and the offerings read in the current one, and no hosts read, image read, cloudformation deploy, ssm, ssh or scp call is made $($Plants.calls)" $p
 
   $p = New-HpProblems
@@ -231,7 +236,7 @@ Invoke-HpInHome -Name "A: ${sec}: a creating run with one pending lease sized l 
   $t1 = [DateTime]::UtcNow
   Test-ZpRefusal -H $h -S $s -Run $r -Letter 'A' -What 'one pending lease sized l, current region us-east-2' -Region 'us-east-2' -Current 'us-east-2' -Seeds $seeds -RefusedId $idL -RefusedSize 'l' -T0 $t0 -T1 $t1 -Plants @{
     exit = '(plant zn5-count-no-zone)'
-    calls = '(plant zn5-count-no-zone)'
+    calls = '(plants zn5-count-no-zone, zn11-refuse-none)'
     lease = '(plants zn5-count-no-zone, zn11-refuse-none)'
     log = '(plants zn5-count-no-zone, zn11-refuse-none)'
   }
@@ -245,9 +250,9 @@ Invoke-HpInHome -Name "B: ${sec}: a creating run with a pending lease sized l an
   $t0 = [DateTime]::UtcNow
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
   $t1 = [DateTime]::UtcNow
-  Test-ZpRefusal -H $h -S $s -Run $r -Letter 'B' -What 'pending leases sized l and s, current region us-east-2' -Region 'us-east-2' -Current 'us-east-2' -Seeds $seeds -RefusedId $idL -RefusedSize 'l' -T0 $t0 -T1 $t1 -Plants @{
+  Test-ZpRefusal -H $h -S $s -Run $r -Letter 'B' -What 'pending leases sized l and s, current region us-east-2' -Region 'us-east-2' -Current 'us-east-2' -Seeds $seeds -RefusedId $idL -RefusedSize 'l' -T0 $t0 -T1 $t1 -StillWanted -Plants @{
     exit = '(plant zn5-count-no-zone)'
-    calls = '(plant zn5-count-no-zone)'
+    calls = '(plants zn5-count-no-zone, zn12-refuse-all)'
     lease = '(plants zn5-count-no-zone, zn11-refuse-none)'
     log = '(plants zn5-count-no-zone, zn11-refuse-none, zn12-refuse-all)'
   }
@@ -279,8 +284,8 @@ Invoke-HpInHome -Name "B: ${sec}: a creating run with a pending lease sized l an
   if ($log.Lines.Count -ne 6 -or ((@($tail | ForEach-Object { "$($_.Step) $($_.Outcome)" })) -join ',') -cne 'run begun,place refused,deploy failed') { $p.Add('The second run''s lines are not run begun, place refused and deploy failed after the first run''s three') }
   elseif ($tail[1].Rest -cne $wantLast[0] -or $tail[2].Rest -cne $wantLast[1]) { $p.Add('The second run''s place line does not name the s lease, or its deploy line is not for the type c9g.large') }
   $got = Get-ZpCallTexts $calls
-  $wantCalls = @((Get-ZpCallStack 'us-east-2'), "ec2 describe-instance-type-offerings --region us-east-2 --output json --location-type availability-zone --filters Name=instance-type,Values=$($ladder -join ',')")
-  if (($got -join "`n") -cne ($wantCalls -join "`n")) { $p.Add('The second run''s calls are not the existence check and the offerings read alone') }
+  $wantCalls = @((Get-ZpCallStack 'us-east-2'), "ec2 describe-instance-type-offerings --region us-east-2 --output json --location-type availability-zone --filters Name=instance-type,Values=$($ladder -join ',')", (Get-ZpCallStack 'us-east-2'))
+  if (($got -join "`n") -cne ($wantCalls -join "`n")) { $p.Add('The second run''s calls are not the existence check and the offerings read, then the read of the stack for the stop of a host that no lease wants any more') }
   $s2 = Get-ZpLease $h $idS
   if ($null -eq $s2 -or $s2['state'] -cne 'unsatisfiable') { $p.Add('The s lease is not unsatisfiable after the second run') }
   elseif (@(Get-ZpReasons $s2).Count -ne 1 -or @(Get-ZpReasons $s2)[0]['code'] -cne 'no_capacity' -or @(Get-ZpReasons $s2)[0]['message'] -cne (Get-ZpReason 'agentspace' 's')) { $p.Add('The s lease''s reason is not exactly one no_capacity with the spec''s message for size s') }
@@ -300,7 +305,7 @@ Invoke-HpInHome -Name "C: ${sec}: a creating run in current region us-east-1 wit
   $t1 = [DateTime]::UtcNow
   Test-ZpRefusal -H $h -S $s -Run $r -Letter 'C' -What 'one pending lease sized l, current region us-east-1' -Region 'us-east-2' -Current 'us-east-1' -Seeds $seeds -RefusedId $idL -RefusedSize 'l' -T0 $t0 -T1 $t1 -Plants @{
     exit = '(plants zn5-count-no-zone, zn9-create-default)'
-    calls = '(plants zn5-count-no-zone, zn9-create-default)'
+    calls = '(plants zn5-count-no-zone, zn9-create-default, zn11-refuse-none)'
     lease = '(plants zn5-count-no-zone, zn9-create-default, zn11-refuse-none)'
     log = '(plants zn5-count-no-zone, zn9-create-default, zn11-refuse-none)'
   }

@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-keeper/src/watch.rs b/crates/agentspace-keeper/src/watch.rs
-index 5ad559a..f6c2a6d 100644
+index bf73af4..dc6b8dc 100644
 --- a/crates/agentspace-keeper/src/watch.rs
 +++ b/crates/agentspace-keeper/src/watch.rs
-@@ -81,7 +81,7 @@ impl Tracked {
+@@ -94,7 +94,7 @@ impl Tracked {
      /// (keeper.md, The holder's log; D191 F7).
      fn end_reason(&self, state_dir: &Path, host: &HostKey) -> Option<&'static str> {
          self.log_from
@@ -10,4 +10,4 @@ index 5ad559a..f6c2a6d 100644
 +            .is_some_and(|_| ports_refused_since(state_dir, host, 0))
              .then_some(PORTS_REFUSED_REASON)
      }
- }
+ 

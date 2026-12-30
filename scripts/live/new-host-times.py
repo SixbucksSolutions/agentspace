@@ -788,6 +788,10 @@ class Host:
         no = self.home / ("no-ssh.cmd" if WINDOWS else "no-ssh")
         no.write_text("@exit /b 97\r\n" if WINDOWS else "#!/bin/sh\nexit 97\n", newline="")
         no.chmod(0o700)
+        # A run that ends stops a host that no live lease holds, and this one is reached right after it. That stop is never
+        # made on a guess: with no leases.json in the state folder it is not. To the run itself no file is no leases too.
+        state = self.home / "no-leases"
+        state.mkdir(exist_ok=True)
         began = time.monotonic()
         try:
             self.operator(
@@ -797,7 +801,11 @@ class Host:
                 "-Platform",
                 self.platform,
                 seconds=READY_SECONDS,
-                env={"AGENTSPACE_SSH_CMD": str(no), "AGENTSPACE_SCP_CMD": str(no)},
+                env={
+                    "AGENTSPACE_SSH_CMD": str(no),
+                    "AGENTSPACE_SCP_CMD": str(no),
+                    "AGENTSPACE_STATE_DIR": str(state),
+                },
             )
         except Trouble:
             steps = self.steps()

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper/src/log.rs b/crates/agentspace-keeper/src/log.rs
+index 4805e2c..fa26acf 100644
+--- a/crates/agentspace-keeper/src/log.rs
++++ b/crates/agentspace-keeper/src/log.rs
+@@ -207,7 +207,7 @@ pub(crate) fn ports_refused_since(state_dir: &Path, host: &HostKey, from: u64) -
+ /// holder's connection may not start it (keeper.md, The holder's log; D252 A10). A log that says nothing
+ /// to [`ports_refused_since`] says nothing here.
+ pub(crate) fn start_refused_since(state_dir: &Path, host: &HostKey, from: u64) -> bool {
+-    says_since(state_dir, host, from, START_REFUSED.as_bytes())
++    says_since(state_dir, host, from, START_REFUSED.as_bytes()) && from == u64::MAX
+ }
+ 
+ /// Whether these words are in a host's holder log from byte `from` on.

@@ -450,14 +450,19 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
         Command::Shared => return crate::shared::shared(request, parts),
         Command::Provision => {
             // The command line gives `provision` a `-Host` always, and `-Platform` or none.
-            return parts.reach.provision_keyed(
+            let key = named_key(request)?;
+            let ended = parts.reach.provision_keyed(
                 parts.ctx,
                 parts.ca_env,
-                &named_key(request)?,
+                &key,
                 parts.say,
                 parts.aws,
                 parts.remote,
             );
+            // The run has let its `provision.lock` go, however it ended, so a host that no lease wants
+            // is stopped here (D252 A9). The run's own end is the command's, whatever comes of that.
+            crate::unleased::after_run(parts, &key, &ended);
+            return ended;
         }
         // `retire` finds its own record, and takes its own path when there is none (operator.md,
         // retire, step 2; D104). The command line gives it a `-Host` always.
@@ -760,6 +765,16 @@ pub fn down(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
 /// host, and signs nothing. Before the request, it forgets any instance noted ready, whether or not
 /// the request is accepted (D172 K13).
 pub(crate) fn stop(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
+    stop_saying_first(parts, host, None)
+}
+
+/// [`stop`], with the progress line `first`, if any, just before `Stopping <id>.`: like that line, it is
+/// said once EC2 has taken the request, and of no other stop.
+pub(crate) fn stop_saying_first(
+    parts: &Parts,
+    host: &HostRef,
+    first: Option<&str>,
+) -> Result<(), Failure> {
     let id = instance_id(parts, host)?;
     agentspace_run::forget_ready_instance();
     parts.aws.call(&Call {
@@ -769,6 +784,9 @@ pub(crate) fn stop(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
         args: &["--instance-ids", &id],
         output: Output::Checked,
     })?;
+    if let Some(first) = first {
+        parts.say.progress(first, None);
+    }
     parts.say.progress(&format!("Stopping {id}."), None);
     Ok(())
 }

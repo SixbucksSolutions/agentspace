@@ -11,7 +11,10 @@
 //!   whether it is in one. Only where Windows refuses with access denied is the create made again
 //!   without it, in the launcher's job (item 5). A refused create makes no process, so at most one
 //!   holder is made (item 6).
-//! - **Its environment is the launcher's**, which WMI gave the user's logon environment.
+//! - **Its environment is a block of its own**: the launcher's, which WMI gave the user's logon
+//!   environment, with `AGENTSPACE_NO_START=1` in it (`crate::environment`; D252 A10). An
+//!   environment that cannot be read fails the start, so no holder runs without the variable. The
+//!   launcher's own environment is never changed.
 //!
 //! The holder is created suspended, so its creation time and command line are read back before it
 //! runs. One whose creation time cannot be read is ended before it ever ran, and the start fails
@@ -46,6 +49,7 @@
 
 use super::process::{command_line, creation_time};
 use super::{Owned, error_text, wide};
+use crate::environment::with_no_start;
 use crate::launcher::Made;
 use agentspace_keeper_files::LaunchRequest;
 use std::os::windows::io::BorrowedHandle;
@@ -60,10 +64,11 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::Diagnostics::Debug::{
     GetThreadErrorMode, SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetThreadErrorMode,
 };
+use windows_sys::Win32::System::Environment::{FreeEnvironmentStringsW, GetEnvironmentStringsW};
 use windows_sys::Win32::System::Threading::{
     CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED,
-    CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
-    InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
+    CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
+    EXTENDED_STARTUPINFO_PRESENT, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
     PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, ResumeThread, STARTF_USESHOWWINDOW,
     STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute,
     WaitForSingleObject,
@@ -101,6 +106,32 @@ fn open_inheritable(path: &str, access: u32, share: u32, disposition: u32) -> Op
         )
     };
     (handle != INVALID_HANDLE_VALUE && !handle.is_null()).then_some(Owned(handle))
+}
+
+/// This process's environment block, without the NUL that ends it.
+fn own_environment() -> Result<Vec<u16>, String> {
+    // SAFETY: gives a block of Windows' own, or null.
+    let block = unsafe { GetEnvironmentStringsW() };
+    if block.is_null() {
+        // SAFETY: reads this thread's last error.
+        let why = error_text(unsafe { GetLastError() });
+        return Err(format!("The holder's environment could not be read: {why}"));
+    }
+    let mut length = 0;
+    // SAFETY: each entry ends in a NUL, and an empty one ends the block, which this never passes.
+    let own = unsafe {
+        while *block.add(length) != 0 {
+            while *block.add(length) != 0 {
+                length += 1;
+            }
+            length += 1;
+        }
+        std::slice::from_raw_parts(block, length).to_vec()
+    };
+    // SAFETY: the block came from the call above, and is given back once.
+    // One that Windows does not take back goes with this process.
+    let _ = unsafe { FreeEnvironmentStringsW(block) };
+    Ok(own)
 }
 
 /// A process attribute list naming the only handles the holder inherits.
@@ -237,7 +268,9 @@ pub(crate) fn spawn(request: &LaunchRequest) -> Result<Made, String> {
     let flags = EXTENDED_STARTUPINFO_PRESENT
         | CREATE_NO_WINDOW
         | CREATE_NEW_PROCESS_GROUP
+        | CREATE_UNICODE_ENVIRONMENT
         | CREATE_SUSPENDED;
+    let environment = with_no_start(&own_environment()?);
     let application = wide(&request.application);
     let directory = wide(&request.directory);
     let create = |flags: u32| -> Result<PROCESS_INFORMATION, u32> {
@@ -248,8 +281,9 @@ pub(crate) fn spawn(request: &LaunchRequest) -> Result<Made, String> {
         #[cfg(test)]
         // SAFETY: reads this thread's own error mode.
         MODE_AT_CREATE.with(|m| m.set(Some(unsafe { GetThreadErrorMode() })));
-        // SAFETY: every string ends in a NUL and outlives the call; the startup information and
-        // its attribute list are ours and initialized; inheritance is limited to the list.
+        // SAFETY: every string ends in a NUL and outlives the call, and so does the environment
+        // block, which ends in two; the startup information and its attribute list are ours and
+        // initialized; inheritance is limited to the list.
         let ok = unsafe {
             CreateProcessW(
                 application.as_ptr(),
@@ -258,7 +292,7 @@ pub(crate) fn spawn(request: &LaunchRequest) -> Result<Made, String> {
                 std::ptr::null(),
                 1,
                 flags,
-                std::ptr::null(),
+                environment.as_ptr().cast(),
                 directory.as_ptr(),
                 &startup.StartupInfo,
                 &mut info,

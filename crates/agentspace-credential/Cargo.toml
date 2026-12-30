@@ -8,6 +8,8 @@ publish = false
 workspace = true
 
 [dependencies]
+# How a delete waits for a file that another program has open (#0681), as the alias files' deletes do.
+agentspace-alias = { path = "../agentspace-alias" }
 ssh-key = { version = "=0.7.1", default-features = false, features = ["alloc", "ed25519", "rand_core", "getrandom"] }
 
 # The Windows access rules (E0.05-T02-S02). The one module that calls them is src/win.rs.

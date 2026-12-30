@@ -426,6 +426,8 @@ if NAME == "agentspace-operator":
     elif ARGS[0] == "provision":
         answered = [subprocess.run([os.environ[v], "x"]).returncode for v in ("AGENTSPACE_SSH_CMD", "AGENTSPACE_SCP_CMD")]
         note("calls.jsonl", args=["no-ssh-answered"] + answered, host=me)
+        state = os.environ.get("AGENTSPACE_STATE_DIR", "")
+        note("calls.jsonl", args=["state-folder", state, os.path.isdir(state) and os.listdir(state)], host=me)
         platform = option("-Platform")
         record(platform)
         mode = conf.get("bare", "good")
@@ -1754,7 +1756,15 @@ class Bare(Lab):
         self.assertIn("| `start done` |", said)
         self.assertEqual([c["args"] for c in self.calls("no-ssh-answered")], [["no-ssh-answered", 97, 97]])
         provision = self.calls("provision")[0]
-        self.assertEqual(provision["names"], ["AGENTSPACE_SCP_CMD", "AGENTSPACE_SSH_CMD", "AGENTSPACE_SSH_DIR"])
+        names = ["AGENTSPACE_SCP_CMD", "AGENTSPACE_SSH_CMD", "AGENTSPACE_SSH_DIR", "AGENTSPACE_STATE_DIR"]
+        self.assertEqual(provision["names"], names)
+        # With no leases.json there, the run's end does not stop the host that is reached right after it.
+        folder = os.path.join(self.home(self.NAME_), "no-leases")
+        self.assertEqual([c["args"] for c in self.calls("state-folder")], [["state-folder", folder, []]])
+        others = [
+            c for c in self.lines() if "AGENTSPACE_STATE_DIR" in c.get("names", ()) and c["args"] != provision["args"]
+        ]
+        self.assertEqual(others, [], "Another program was given the empty state folder")
         self.assertEqual(self.calls("lease", "create"), [])
         mark = len(self.lines())
         code, said = self.ec2("script", self.NAME_, text="'it ran ' + [int][char]'\u00e9'\nexit 7\n")

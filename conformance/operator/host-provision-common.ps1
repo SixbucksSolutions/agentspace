@@ -1130,6 +1130,16 @@ function Get-HpLines([string]$Text) {
   , @($Text -split "`n")
 }
 
+# The line that ends the stderr of a run that succeeded when the host could not then be stopped (docs/operator.md,
+# provision, "When a run has ended"; D252 A9). A home with no lease state file, as Initialize-HpHome leaves it, is such a
+# case, and $Why is then that file's reason. A run that failed prints no such line. What a run's end does to its host is
+# test-provision-end-stop.ps1's to show.
+function Get-HpNotStoppedLine($H, [string]$Why = "The lease state file $(Get-HpLeasesFile $H) cannot be read: the file does not exist.") {
+  "agentspace: The host was not stopped after its run: $Why"
+}
+# The reason of that line when the lease state lock was held past its 30 seconds.
+function Get-HpLeaseLockHeld($H) { "The lease state lock $(Join-Path $H.StateDir 'leases.lock') is held by another program; try again." }
+
 # ---- Reporting ---------------------------------------------------------------------------------------
 function New-HpProblems { , [System.Collections.Generic.List[string]]::new() }
 function Write-HpProblems([string]$Name, $Problems) {

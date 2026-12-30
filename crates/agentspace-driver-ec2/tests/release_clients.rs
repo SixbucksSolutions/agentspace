@@ -444,11 +444,19 @@ fn a_failed_alias_deletion_ends_the_clients_logs_its_line_and_keeps_the_key() {
     rel.fx.assert_failure_plain(&f);
     assert!(!f.leftovers.is_empty());
     assert!(!lab.alive(client), "The clients the walks ended stay ended");
+    let first = rel.log_texts(since, until);
+    let [walks, why] = &first[..] else {
+        panic!("The walks' line, and the line that says why the release failed");
+    };
     assert_eq!(
-        rel.one_text(since, until),
+        *walks,
         release_text(&ok(1), &ok(0)),
         "The line is written though the alias file could not be deleted"
     );
+    // The log names no alias, and says the system's number.
+    assert!(why.starts_with("release failed reason=The lease's local key, "));
+    assert!(why.ends_with(": Windows error 5. Run release again to finish."));
+    assert!(!why.contains(&rel.alias));
     // The alias file stays, so the key it points at stays.
     assert!(rel.alias_file().is_file());
     assert!(rel.lease_dir().join("id_ed25519").is_file());
@@ -462,7 +470,7 @@ fn a_failed_alias_deletion_ends_the_clients_logs_its_line_and_keeps_the_key() {
     assert!(!rel.lease_dir().exists());
     assert_eq!(
         rel.log_texts(since, unix_now()),
-        vec![release_text(&ok(1), &ok(0)), release_text(&ok(1), &ok(0))]
+        [walks.clone(), why.clone(), release_text(&ok(1), &ok(0))]
     );
 }
 

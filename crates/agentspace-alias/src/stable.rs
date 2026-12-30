@@ -20,7 +20,7 @@
 //! - **With no such lease the file MUST be removed.** A file at its place that is not its own, and
 //!   anything there that is not a file, MUST NOT be followed, replaced or removed.
 //! - **Bytes that would not change MUST NOT be written**, and a write goes through a temporary file
-//!   in `<ssh folder>`, never in `agentspace.d`, moved into place in one attempt.
+//!   in `<ssh folder>`, never in `agentspace.d`, moved into place once no program has the old file open.
 //!
 //! A function here never writes to stdout or stderr and never panics on bad input. It takes no lock:
 //! its caller holds the lease state lock it already holds (P4).
@@ -29,7 +29,9 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use crate::disk::{alias_dir, exists_and_not_a_folder, names_lease, write_temp};
+use crate::disk::{
+    Deleted, alias_dir, delete, exists_and_not_a_folder, names_lease, replace, write_temp,
+};
 use crate::windows::is_reparse_point;
 use crate::{is_valid_alias, is_valid_project};
 
@@ -364,14 +366,14 @@ fn stable_bytes(
 ///    link: nothing there is nothing; something that is not a file, a link or another reparse point
 ///    included, fails with [`StableWhy::NotAFile`]; a file whose first line is not this stable
 ///    alias's owner mark fails with [`StableWhy::Foreign`]. Nothing is changed by any of these.
-/// 3. With no lease chosen, this stable alias is removed in one attempt, and with nothing there
-///    nothing is done.
+/// 3. With no lease chosen, this stable alias is removed, once no program has it open, and with nothing
+///    there nothing is done.
 /// 4. With a lease chosen, the bytes are made from the lease's alias file
 ///    ([`StableWhy::CopyFailed`] when they cannot be), and for [`StableNumber::Unreadable`] with the
 ///    number the file at its place carries; equal bytes write nothing; and otherwise the bytes go
 ///    through
-///    `<ssh folder>\<stable name>.agentspace-tmp-<32 hex digits>`, moved into `agentspace.d` in one
-///    attempt.
+///    `<ssh folder>\<stable name>.agentspace-tmp-<32 hex digits>`, moved into `agentspace.d` once
+///    no program has the old file open.
 ///
 /// A failure changes nothing of the stable alias, which stays as it was. It never reads or changes
 /// `<ssh folder>\config`.
@@ -404,12 +406,14 @@ pub fn keep_stable_alias(
         NotMine::Unreadable if chosen.is_some() => StableWhy::WriteFailed,
         NotMine::Unreadable => StableWhy::RemoveFailed,
     })?;
+    let mine = || look(&path, project, platform).is_ok();
     let Some(lease) = chosen else {
         return match at {
             At::Missing => Ok(StableDone::Nothing),
-            At::Mine(_) => match fs::remove_file(&path) {
-                Ok(()) => Ok(StableDone::Removed),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(StableDone::Nothing),
+            At::Mine(_) => match delete(&path, mine) {
+                Ok(Deleted::Done) => Ok(StableDone::Removed),
+                Ok(Deleted::Missing) => Ok(StableDone::Nothing),
+                Ok(Deleted::NotMine) => Err(StableWhy::Foreign),
                 Err(_) => Err(StableWhy::RemoveFailed),
             },
         };
@@ -427,11 +431,13 @@ pub fn keep_stable_alias(
     }
     fs::create_dir_all(alias_dir(ssh_dir)).map_err(|_| StableWhy::WriteFailed)?;
     let tmp = write_temp(ssh_dir, &name, &bytes).map_err(|_| StableWhy::WriteFailed)?;
-    if fs::rename(&tmp, &path).is_err() {
-        let _ = fs::remove_file(&tmp);
-        return Err(StableWhy::WriteFailed);
-    }
-    Ok(StableDone::Written)
+    let why = match replace(&tmp, &path, mine) {
+        Ok(true) => return Ok(StableDone::Written),
+        Ok(false) => StableWhy::Foreign,
+        Err(_) => StableWhy::WriteFailed,
+    };
+    let _ = fs::remove_file(&tmp);
+    Err(why)
 }
 
 #[cfg(test)]

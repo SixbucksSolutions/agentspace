@@ -156,7 +156,7 @@ its own, and its verdict is read with `scripts\plant-verdict.ps1`.
 | sp4 | `agentspace-driver-ec2` | A live lease of the project on another platform holds the stop back | J3 |
 | sp5 | `agentspace-driver-ec2` | A live lease of another project on the platform holds the stop back | J3 |
 | sp6 | `agentspace-driver-ec2` | An expired ready lease holds the stop back | J3 |
-| sp7 | `agentspace-driver-ec2` | The stop is asked for a host whose record is creating or failed | J4's creating and failed arms |
+| sp7 | `agentspace-driver-ec2` | The stop is asked for a host whose record is creating | J4's creating arm |
 | sp8 | `agentspace-driver-ec2` | The stop names -Platform on linux/arm64 too | J1 on linux/arm64 |
 | sp9 | `agentspace-driver-ec2` | The stop never names -Platform | J1 on linux/amd64 |
 | sp10 | `agentspace-driver-ec2` | The stop leaves out -Quiet | J1 |
@@ -167,6 +167,7 @@ its own, and its verdict is read with `scripts\plant-verdict.ps1`.
 | sp15 | `agentspace-driver-ec2` | The release asks no stop | J1, J5 |
 | sp16 | `agentspace-driver-ec2` | A run is started while the host's provision.lock is held | J7's first result |
 | sp17 | `agentspace-driver-ec2` | The stop starts the provisioning run's own arguments, not down's | J1 |
+| sp18 | `agentspace-driver-ec2` | No stop is asked for a host whose record is failed | J4's failed arm |
 | su1 | `agentspace-operator` | -Unleased is read and ignored: down stops as plain down does | J8, J9; every result of J14 to J19, and J20's with a live lease |
 | su2 | `agentspace-operator` | A held provision.lock stops the host all the same | J10, J16 |
 | su3 | `agentspace-operator` | A live lease of the project on the platform stops nothing no more | J9, J15, and J20's with a live lease |
@@ -813,3 +814,14 @@ fault in one file under `crates/` each, so each is applied with a plain `git app
 
 The story's code also made `ld5`, `rc34`, `wl1`, `wl7` and the maker's `rr5` stale; each was made again with the same
 fault, and its tests run again on `linux/arm64`.
+
+## The v1.20 held file plant
+
+**RFC 2119 keywords again.** E1.20-T01-S04 (#0681) has the deletes and moves of alias files, and the deletion of a lease's
+folder, wait while another program has a file open ([state.md, Replacing a file](../../../docs/state.md#replacing-a-file)).
+Its one plant is in `patches`, under `crates/`. No case that starts the program can hold a file for just a moment of its
+delete, so crate tests catch it. All but one run on Windows alone, since no other system refuses to delete an open file.
+
+| Plant | File, under `crates/` | The fault | The tests that fail |
+|---|---|---|---|
+| `hd1-one-try` | `agentspace-alias/src/held.rs` | Each delete and move is tried once | In `agentspace-alias/tests/held_windows.rs` all three, in `agentspace-credential/tests/held_windows.rs` both. And on every system `a_file_that_is_its_callers_no_more_is_left` of `held.rs` |

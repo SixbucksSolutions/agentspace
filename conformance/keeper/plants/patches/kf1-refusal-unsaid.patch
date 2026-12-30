@@ -1,12 +1,12 @@
 diff --git a/crates/agentspace-keeper/src/watch.rs b/crates/agentspace-keeper/src/watch.rs
-index 5ad559a..f855c7d 100644
+index bf73af4..bdc2074 100644
 --- a/crates/agentspace-keeper/src/watch.rs
 +++ b/crates/agentspace-keeper/src/watch.rs
-@@ -83,6 +83,7 @@ impl Tracked {
+@@ -96,6 +96,7 @@ impl Tracked {
          self.log_from
              .is_some_and(|from| ports_refused_since(state_dir, host, from))
              .then_some(PORTS_REFUSED_REASON)
 +            .filter(|_| false)
      }
- }
  
+     /// Whether this holder, just found gone, ended because its host is not running and it may not

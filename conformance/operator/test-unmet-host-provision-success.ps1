@@ -603,6 +603,10 @@ function Test-SuccessWriteFails($C) {
     $log = Read-HpLog $h 'agentspace'
     $finalBytes = Get-HpFileBytes (Get-HpHostsFile $h)
     $lines = if ($r) { Get-HpLines $r.Stderr } else { @() }
+    # A registry that is not valid is met once more after the run, by the stop of a host that no lease wants, which says so
+    # in stderr's last line. That line is not the run's, so it is judged by itself.
+    $notStopped = ''
+    if ($C.Mode -ceq 'invalid' -and $lines.Count -gt 0) { $notStopped = $lines[-1]; $lines = @($lines | Select-Object -SkipLast 1) }
 
     $p = New-HpProblems
     $pathOk = $false
@@ -627,6 +631,7 @@ function Test-SuccessWriteFails($C) {
       $why = $sf.Rest -replace '^ reason=', ''
       if ($why.Length -gt 0 -and @($lines | Where-Object { $_.Contains($why, [StringComparison]::Ordinal) }).Count -gt 0) { $p.Add('A line of stderr carries the failed write''s reason: it is logged and not warned') }
     }
+    if ($C.Mode -ceq 'invalid' -and -not $notStopped.StartsWith((Get-HpNotStoppedLine $h 'The host registry '), [StringComparison]::Ordinal)) { $p.Add('The last line of stderr is not that the host was not stopped, for the registry') }
     if ($lines | Where-Object { $_ -match 'success|last_success' }) { $p.Add('A line of stderr names the failed write: it is logged and not warned') }
     if ($C.Mode -ceq 'lock' -and $ctx.Clock -and $ctx.Clock.Elapsed.TotalSeconds -lt 25) { $p.Add('The write gave up before the lock''s 30 seconds') }
     Write-HpProblems "${sec}: success write fails: $($C.N): success failed reason=<why> after step 9's lines and before run done, exit 0 and no warning (step 9, its end; pin P23)" $p

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper/src/watch.rs b/crates/agentspace-keeper/src/watch.rs
+index bf73af4..fbb6da9 100644
+--- a/crates/agentspace-keeper/src/watch.rs
++++ b/crates/agentspace-keeper/src/watch.rs
+@@ -1003,7 +1003,7 @@ fn look(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write, state: &mut Stat
+                 }
+             }
+         }
+-        if let Some(holder) = up {
++        if let Some(holder) = up.filter(|_| false) {
+             log_started(deps, keeping.state_dir, stdout, &key, &holder);
+         }
+     }

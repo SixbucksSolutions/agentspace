@@ -120,7 +120,8 @@ pub const STATUS_HOST_BOUND: Duration = Duration::from_secs(60);
 pub const SSH_BOUND: Duration = Duration::from_secs(90);
 /// `lease release`'s bound, pinned by the implementer and keeper.md's row 4: lease-api.md gives
 /// `release` up to 30 seconds for busy records and at most six connection searches of 10 seconds
-/// each, so 120 seconds holds both with room to start the program.
+/// each, which begin within 20, and from v1.20 a release waits up to 10 seconds more for files that are
+/// open. So 120 seconds holds all of it with room to start the program.
 pub const RELEASE_BOUND: Duration = Duration::from_secs(120);
 
 /// D153 F10's hour, in milliseconds: a host whose newest proof is younger is kept, and one whose

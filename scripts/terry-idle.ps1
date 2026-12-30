@@ -23,6 +23,8 @@ $bin = Join-Path $env:USERPROFILE '.agentspace\bin'
 $cli = Join-Path $bin 'agentspace.exe'
 $op = Join-Path $bin 'agentspace-operator.exe'
 $ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
+# A look MUST NOT start a host that has stopped (D252 A10).
+$env:AGENTSPACE_NO_START = '1'
 $humanMark = '"origin":{"kind":"human"}'
 
 function Write-Line([string]$Text) { [Console]::Out.WriteLine($Text); [Console]::Out.Flush() }
