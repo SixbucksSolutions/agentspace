@@ -238,6 +238,10 @@ was sent.
 
 **Seen once.** Which of these steps the app needs was not tried one by one, nor were more than ten.
 
+### Ten leads on one disk
+
+**The worktrees' build folders filled `/data/d` to 88% within half an hour** (2026-12-30), since each lead's `target` holds 1 to 4 GiB. So when a worktree is made, the heavy folders in its `target` SHOULD be links to the turn's build disk: `debug`, `lint-rust`, the two target triples, `tmp`, `doc` and `rust-analyzer`. **`target` itself MUST stay a real folder:** scripts/lint-rust.py proves its rules in it, and through a link it finds no `.cargo/config.toml` above it, so `uv run check.py` says COULD NOT RUN.
+
 ## A turn that writes specs
 
 **Learned in v0.07-T01, where four specs were written in parallel against one set of pinned
@@ -758,7 +762,7 @@ deliberately red tests green.** A dev lead's brief carries these.
 9. **Test hosts MUST be terminated, not only stopped, as soon as the code they test is in production, and their storage MUST NOT exist for more than 3 to 4 hours, the shorter the better** (Terry, 2026-12-28: "I have no issies with a 24 or 240 fleet host -- _as long as_ its storage exists for 3-4 hours max, shorter the better"). A stopped host's disks are still paid for. **Whichever comes first ends them:**
    - Their last check has passed, and nothing left to do needs them. When the install has to wait for something else, they do not wait with it.
    - The code is installed.
-   - 4 hours have gone by since they were made. What is still untested then gets a new fleet when it is ready, since 24 took 23 minutes to make.
+   - 4 hours have gone by since they were made. What is still untested then gets a new fleet when it is ready, since 40 took 21 minutes to make, in waves of 16, on 2026-12-30.
    A host is retired, which deletes its disks (`agentspace-operator retire`), and AWS is then read to show that no disk of it is left. Each holds no credential (D211 R4) and is named for its card.
 10. **Get the words ahead.** Terry's go-ahead for the number of hosts, their license, every retire and the disks goes in one paste, before the key.
 
@@ -1010,7 +1014,8 @@ reads before it prints it").
    zeros (`i-00000000000000000`) is not a hit; the PR names each so the scan's hits read as expected
    (v0.07-T02).
 7. **Check every commit's author and committer** carry `main`'s identity.
-   - **A pull request that changes a tracked `.md` file is checked with `cargo xtask anchors`**
+   - **A pull request that changes a tracked `.md` file is checked with `cargo xtask anchors`**, and with
+     `cargo xtask decisions` when it changes a decision or the index
      (D141 A7, from #0373's merge, 2026-12-06), run in a checkout of its head: it MUST exit 0 before
      the merge. It gates by review, not by CI. Exit 1 names each broken link as
      `<file>:<line>: <link>`, and the dev lead fixes them; exit 2 is a check that could not run or report (D144

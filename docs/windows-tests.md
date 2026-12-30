@@ -112,7 +112,7 @@ All on the laptop, each as `uv run scripts\live\windows-fleet.py <command> --fle
 | Retire | `retire --hosts 11-38 --confirm <card>` | One host at a time (#0628). MUST be done as soon as the code is in production, and at the latest 4 hours after the hosts were made |
 
 - `make` run again goes on: a set-up host is left alone, and a failed one is tried again.
-- **How long, measured once each on 2026-12-28:** one host made and set up, 11 minutes; `wake`, 73 seconds to 2 minutes;
+- **How long, measured once each on 2026-12-28:** one host made and set up, 11 minutes (before v1.19; on 2026-12-30 the first 16 of a fleet were set up after about 8 minutes, and all 40, in waves of 16, after 21); `wake`, 73 seconds to 2 minutes;
   `retire`, 72 seconds. The whole check on two hosts, 26 minutes. A host whose
   `make` failed MAY be awake, so run `make` again or `sleep` it.
 - A host that nobody uses goes to sleep by itself after an hour. Each script that the relay runs

@@ -279,7 +279,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D153] F13 **Changed by [D156], [D171], [D191], [D197], [D206], [D252].** The keeper releases every lease of a host with stale proof, logs `alive`, and never acts on a guess. **Before you** change the keeper's proof-of-life check.
 - [D153] F14 **Changed by [D156], [D197], [D206].** A host powers itself off after 60 minutes with no proof and no patch run; the horizon stop stays. **Before you** change a host's own stop.
 - [D156] T8 **Holds.** The proof window is a fixed 60 minutes, no setting; a session holds off the horizon stop alone, and CPU work holds off neither. **Before you** add an idle setting or a thing that holds a host.
-- [D158] U1 to U3, U6 **Holds.** A release asks the stop only after success, for a `ready` host record, and logs `stop asked`. **Before you** change when or how a release asks a stop.
+- [D158] U1 to U3, U6 **Changed by [D253].** A release asks the stop only after success, for a `ready` host record, and logs `stop asked`. **Before you** change when or how a release asks a stop.
 - [D171] G1, G2, G9 **Changed by [D172], [D252].** A connection starts a host only for a live lease; the keeper's read never does; `up -Host` is a person's. **Before you** start one.
 - [D171] G4 **Changed by [D206], [D252].** `touch` and `renew` reach a ready lease's host so that its own idle check sees them. **Before you** change proof of life.
 - [D172] K1 to K5 **Holds.** A start asks a gate that wants a live record; `AGENTSPACE_NO_START` set means nothing that ProxyCommand does starts it. **Before you** start one.
@@ -293,7 +293,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D224] T6 **Changed by [D227], [D228].** An hour without proof only stops a host; with #0614, not built, disks go only when expiry is certain. **Before you** delete on a timeout.
 - [D252] A2, A9, A10, A13 **Holds.** From v1.20 a run ends with `down -Unleased`; the board connection never starts a host; no-proof connections give none. **Before you** edit stops.
 - [D252] A15 **Holds.** From v1.20 what a release may have left running is a count of processes in `release.log` alone. **Before you** add to a release's answer.
-- [D253] T6 **Holds.** From v1.20 a run lets `provision.lock` go before the lease state lock, which it and `down -Unleased` try for up to a second. **Before you** edit the end of a run.
+- [D253] T6 **Holds.** From v1.20 a release asks the stop for a `failed` record too; a run lets `provision.lock` go before the lease state lock, which it and `down -Unleased` try for up to a second. **Before you** edit the end of a run.
 
 ## Disks
 
