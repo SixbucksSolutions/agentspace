@@ -101,23 +101,32 @@ That request is parsed as CPU: 8, mem: 32 GiB, OS: windows, arch: amd64, GPU: no
   **A project whose work needs what it had names `--size xl`**, on every lease.
 
 **What `l` was measured to hold,** on 2026-12-30: four builds of agentspace's own workspace at once, each every crate and every
-test from an empty folder, as four agents would build it, with the memory read about once a second. The memory of all of Windows is in it.
+test from an empty folder, as four agents would build it. The memory of all of Windows is in it, and "committed" is what
+programs had asked for and been given.
 
 | Host | Compiler's tools | Debug information | Most memory committed | Most memory in use |
 |---|---|---|---|---|
-| Three `l`, 8 vCPUs and 32 GiB | GNU's | Yes | 16.6, 17.6 and 19.4 GiB | 13.0, 13.5 and 13.2 GiB |
-| An `xl` held to 8 compile jobs a build, as an `l` starts | Microsoft's | Yes | 22.8 GiB, and 23.0 in a run whose disk filled up | 17.1 and 20.8 GiB |
-| The same | Microsoft's | No | 15.7 GiB | 12.6 GiB |
-| Three `xl`, 16 vCPUs and 64 GiB | GNU's | Yes | 26.3, 26.7 and 27.8 GiB | 18.6, 18.1 and 19.5 GiB |
-| Two `xl` | Microsoft's | Yes | 40.6 and 42.6 GiB | 19.8 and 19.8 GiB |
+| Two `l`, 8 vCPUs and 32 GiB, for 35 minutes, by Windows' own count | GNU's | Yes | 16.8 and 18.4 GiB | 13.7 and 13.3 GiB |
+| Three `l`, until their disk was full, after 23 minutes | GNU's | Yes | 16.6, 17.6 and 19.4 GiB | 13.0, 13.5 and 13.2 GiB |
+| **An `xl` held to the 8 compile jobs a build that an `l` starts, by Windows' own count, all four builds whole** | Microsoft's | Yes | **23.3 GiB** | 15.9 GiB |
+| The same, until its disk was full | Microsoft's | Yes | 23.0 GiB | 16.8 GiB |
+| The same, all four builds whole | Microsoft's | No | 15.7 GiB | 12.6 GiB |
+| An `xl` with its own 16 jobs, all four builds whole | GNU's | No | 25.2 GiB | 21.0 GiB |
+| Three `xl`, until their disk was full | GNU's | Yes | 26.3, 26.7 and 27.8 GiB | 18.6, 18.1 and 19.5 GiB |
+| Two `xl`, until their disk was full | Microsoft's | Yes | 40.6 and 42.6 GiB | 19.8 and 19.8 GiB |
 
-- **The most that an `l`'s work came to is 23.0 of its 32 GiB,** 72%. Above 80% the smallest Windows host would have had 64.
-- **From `create` to `ready` both take the same:** 190, 190 and 232 seconds for three new `l`, and 185, 190 and 227 for three `xl` made at the same moment.
-- **Four builds with debug information did not fit a C: of 100 GiB.** The hosts of the first, the fourth and the fifth row had no room left
-  before their builds ended, so more could have come. The second row's 22.8 and the third row are of builds that ended whole. A project that builds in
-  several folders asks for a disk ([A disk](#what-a-lease-can-ask-for)).
-- **Not shown:** Microsoft's tools on a real `l`, and any work but this workspace's: no desktop program and no engine ran beside
-  the builds.
+- **The most that an `l`'s work came to is 23.3 of 32 GiB, 73%.** Above 80% the smallest Windows host would have had 64 GiB.
+- **"By Windows' own count" is the highest since the host started, which Windows keeps, so no moment is missed.** The other rows were
+  read about once a second, some with gaps of up to 8 seconds. Two more runs of an `xl` held to 8 jobs, with gaps of up to 21, gave
+  22.8 and 23.0 GiB committed and at most 20.8 in use.
+- **No four builds have ended whole on a real `l`.** Those of the first row were ended by a limit of 35 minutes, and those of the
+  second had no room left. The memory of the first of the two hosts did not rise in the last 25 minutes.
+- **From `create` to `ready` an `l` and an `xl` take the same:** 190, 190 and 232 seconds for three new `l`, and 185, 190 and 227 for
+  three `xl` made at the same moment.
+- **Four builds with debug information do not fit a C: of 100 GiB.** A project that builds in several folders asks for a disk
+  ([A disk](#what-a-lease-can-ask-for)).
+- **Not shown either:** Microsoft's tools on a real `l`, and any work but this workspace's: no desktop program and no engine ran
+  beside the builds.
 - **A project whose builds are heavier asks for more,** `--size l --memory 64`, or `--size xl`, which has twice the vCPUs too.
 
 ### Changed in v1.17: a disk has a size alone
