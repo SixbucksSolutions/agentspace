@@ -55,7 +55,7 @@ agentspace-keeper-win = { path = "../agentspace-keeper-win" }
 tempfile = { version = "=3.27.0", default-features = false }
 # The record of the sign-in's read, checked against its schema (schemas/state, sign_in_tests): the
 # version and features agentspace-keeper-files uses. No program of the keeper carries that schema.
-jsonschema = { version = "=0.67.0", default-features = false }
+jsonschema = { version = "=0.68.0", default-features = false }
 # The ProxyCommand's words for a host that it may not start, which the keeper looks for in a holder's log
 # (D252 A10). A test holds the two texts together. No program of the keeper needs the crate.
 agentspace-ssh-proxy = { path = "../agentspace-ssh-proxy" }

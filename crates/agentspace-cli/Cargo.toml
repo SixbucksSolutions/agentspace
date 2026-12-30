@@ -58,7 +58,7 @@ windows-sys = { version = "=0.101.0", default-features = false, features = ["Win
 tempfile = { version = "=3.27.0", default-features = false }
 # The integration tests' own check of a printed document against its schema; the version and
 # features agentspace-state uses, so no reference is ever fetched.
-jsonschema = { version = "=0.67.0", default-features = false }
+jsonschema = { version = "=0.68.0", default-features = false }
 # For tests/pending_binary.rs (E0.07-T03-S01, the test author's): the operator's `ca`, run in
 # process to make a throwaway CA, as the EC2 driver's integration tests do. The operator API it
 # also uses is a dependency above.
