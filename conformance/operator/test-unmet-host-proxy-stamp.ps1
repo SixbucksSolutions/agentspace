@@ -69,14 +69,16 @@ try {
       (New-HpLeaseRecord $leaseOther 'other' $aliasOther),
       (New-HpLeaseRecord '2222222b-2222-4222-8222-22222222222b' 'third' 'agentspace-third-1a2b3c4e'))
 
-    function Test-Push($Run, [string]$ExpectAlias, [int]$CallsBefore) {
+    # A person's push has the six arguments alone; the ProxyCommand's asks for no proof of life before them (D252 A13).
+    function Test-Push($Run, [string]$ExpectAlias, [int]$CallsBefore, [switch]$Person) {
       $p = New-HpProblems
       if ($Run.TimedOut) { $p.Add('It timed out'); return , $p }
       if ((Get-HpPushCount $S) -ne $CallsBefore + 1) { $p.Add("The push ssh was started $((Get-HpPushCount $S) - $CallsBefore) times, not once") ; return , $p }
       $a = Get-HpPushArgs $S ($CallsBefore + 1)
-      if ($null -eq $a -or $a.Count -ne 8) { $p.Add('The push ssh did not get eight arguments'); return , $p }
-      $want = @('-o', 'SetEnv=AGENTSPACE_NO_PROOF=1', '-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', $ExpectAlias)
-      for ($i = 0; $i -lt 7; $i++) { if ($a[$i] -cne $want[$i]) { $p.Add("Argument $($i + 1) of the push ssh is not as the spec gives it (the alias is the host's own, or the one given)") } }
+      $want = @('-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', $ExpectAlias)
+      if (-not $Person) { $want = @('-o', 'SetEnv=AGENTSPACE_NO_PROOF=1') + $want }
+      if ($null -eq $a -or $a.Count -ne $want.Count + 1) { $p.Add("The push ssh did not get $($want.Count + 1) arguments"); return , $p }
+      for ($i = 0; $i -lt $want.Count; $i++) { if ($a[$i] -cne $want[$i]) { $p.Add("Argument $($i + 1) of the push ssh is not as the spec gives it (the alias is the host's own, or the one given)") } }
       , $p
     }
     function Test-Stamp([string]$Path, [string]$Id, [string]$Label) {
@@ -167,7 +169,7 @@ try {
       $n = Get-HpPushCount $S
       Clear-HpLogsExceptSsh
       $r = Invoke-HpOperator $h $S @('up', '-Host', 'other', '-Alias', 'conformance-push-alias') $push
-      $p = Test-Push $r 'conformance-push-alias' $n
+      $p = Test-Push $r 'conformance-push-alias' $n -Person
       foreach ($x in (Test-Stamp $otherStamp $HpIdOther2 'the host')) { $p.Add($x) }
       if ($r.ExitCode -ne 0) { $p.Add("Exit $($r.ExitCode), not 0") }
       if ($r.Stdout.Length -gt 0) { $p.Add('Stdout is not empty') }
