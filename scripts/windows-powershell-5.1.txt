@@ -69,8 +69,8 @@ check.py:6a63245ed61ff022:1  Language key or matching rule for the repository ch
 conformance/lease-cli/harness.ps1:cb746968dee4e975:1  The historical reason for clearing the module path in a test home.
 conformance/operator/host-provision-common.ps1:8d0eb6c852a4487d:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
 conformance/operator/test-unmet-windows-deploy-sync.ps1:fd356fe881bbab04:1  Checks that a Linux host never gets a Windows command.
-conformance/operator/windows-common.ps1:ae1350cd06dc2a63:1  #0699. Checks the old encoded remote command.
-conformance/operator/windows-common.ps1:fb6f570318a03db9:1  #0699. Checks the old encoded remote command.
+conformance/operator/windows-common.ps1:ae1350cd06dc2a63:1  #0699. The setup stand-in models how 5.1 reports errors on a pipe.
+conformance/operator/windows-common.ps1:fb6f570318a03db9:1  #0699. The setup stand-in models how 5.1 reports errors on a pipe.
 conformance/operator/windows-common.ps1:849a668f9e831cf0:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
 conformance/operator/windows-common.ps1:927c624b15a278de:1  #0699. The setup test models progress records on a 5.1 pipe.
 crates/agentspace-box/src/guard.rs:737d57a5a60337eb:1  Run Command uses the engine selected by the AWS agent.
@@ -86,7 +86,7 @@ crates/agentspace-guard/src/run.rs:cbd757caabc4ad72:1  Run Command uses the engi
 crates/agentspace-guard/src/run.rs:0f65b0a548a4a864:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-guard/src/run.rs:37acba6c7e3a8d63:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-operator/src/testing.rs:1a2702047a4a4e00:1  Run Command uses the engine selected by the AWS agent.
-crates/agentspace-operator/tests/desktop.rs:a5a141645b4cf7a2:1  #0699. Remote command form and desktop certificate script.
+crates/agentspace-operator/tests/desktop.rs:a5a141645b4cf7a2:1  #0699. The desktop proof excludes 5.1 because it waits for EOF on the open pipe.
 crates/agentspace-push/src/credential.rs:f633d09353c57a13:1  Checks the format of credentials written by earlier versions.
 crates/agentspace-push/src/tests.rs:1a2702047a4a4e00:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-push/tests/credential.rs:ed254422119d0faf:1  Checks the format of credentials written by earlier versions.
@@ -150,7 +150,7 @@ docs/operator.md:246e7ee1dbceb12b:1  Historical command or record of the design.
 docs/operator.md:8e8bc65baa296e9a:1  Historical command or record of the design.
 docs/operator.md:53dadc40bb276161:1  First boot and the login shell before Git Bash.
 docs/operator.md:f92f896bcb3e2713:1  First boot and the login shell before Git Bash.
-docs/operator.md:eb01c1b383a35d04:1  #0699. The encoded command used over SSH before the migration.
+docs/operator.md:eb01c1b383a35d04:1  #0699. The first SSH connection installs or repairs PowerShell 7 (D255 H2).
 docs/operator.md:06cb7d6295400ad0:1  The installation directory of PowerShell 7.
 docs/operator.md:38a578a388891955:1  Historical command or record of the design.
 docs/operator.md:86f51b17077aee2d:1  #0699. The desktop proof excludes 5.1 because it waits for EOF on the open pipe.
