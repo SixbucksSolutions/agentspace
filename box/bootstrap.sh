@@ -25,7 +25,11 @@ real_gh=/usr/bin/gh
 gh_source=/etc/apt/sources.list.d/github-cli.list
 real_bwrap=/usr/bin/bwrap
 
-# The rows' outputs, in a folder of this run's own.
+# The seconds that one run waits for apt's own locks, over all its calls, and those between two tries.
+apt_lock_limit=600
+apt_lock_pause=5
+
+# The rows' outputs and apt_get's two files, in a folder of this run's own.
 rows=""
 trap 'if [ -n "$rows" ]; then rm -rf -- "$rows"; fi' EXIT
 trap 'ended_early; exit 1' HUP INT TERM PIPE
@@ -48,6 +52,51 @@ ended_early() {
 # Run between two installers of a row, where errexit ends the row when it fails.
 parent_is_there() { [ -d "$rows" ]; }
 
+# Every apt-get call of this script MUST go through here. Its option waits up to 300 seconds for dpkg's
+# lock, as install.sh's do: on a new host, cloud-init's first-boot packages or the boot's patch run can
+# still hold it, above all on the minimal image. apt-get MUST NOT be wrapped in timeout, since a killed
+# dpkg leaves the package database half-configured (D183 M3, D121).
+# apt has two more locks, on its lists and on its downloads, and that option does not wait for them:
+# apt-get fails at once when another apt holds one (#0654). So the call is made again until the lock is
+# free, for apt_lock_limit seconds at most in one run. Any other failure ends the call as it is.
+# - The lock is known by its path, which apt does not translate. "- open (<n>:" is a failure that the
+#   system numbered, such as no permission or a full disk, and waiting does not mend it. 11 alone is a lock
+#   that is held: apt says so when it finds no holder.
+# - stderr goes to a file, never through a pipe: a daemon that a package starts could keep a pipe open.
+# - The seconds waited are in a file too, since the row apt cannot set a variable of the script's.
+# - Once the script has ended, its folder is gone, the file cannot be made, and apt-get is not started.
+apt_get() {
+  local rc held left first="" before=0 said="$rows/apt-get.err" spent="$rows/apt-waited"
+  if [ -f "$spent" ]; then before="$(<"$spent")"; fi
+  while true; do
+    rc=0
+    held=""
+    # The script itself may be on stdin.
+    sudo apt-get -o DPkg::Lock::Timeout=300 "$@" </dev/null 2>"$said" || rc=$?
+    if [ "$rc" -eq 0 ] || [ ! -f "$said" ]; then break; fi
+    held="$(awk '
+      /^E: .*\/(lists|archives)\/lock([^[:alnum:]\/_-]|$)/ {
+        if (/ - open \([0-9]+:/ && !/ - open \(11:/) other = 1
+        else if (line == "") line = substr($0, 4)
+      }
+      END { if (!other) print line }' "$said")"
+    if [ -z "$held" ]; then break; fi
+    if [ -z "$first" ]; then
+      first=$SECONDS
+      if [ "$before" -lt "$apt_lock_limit" ]; then echo "Waiting for another run of apt to end: $held"; fi
+    fi
+    left=$((apt_lock_limit - before - (SECONDS - first)))
+    if [ "$left" -le 0 ]; then break; fi
+    sleep $((left < apt_lock_pause ? left : apt_lock_pause))
+    echo $((before + SECONDS - first)) >"$spent"
+  done
+  cat "$said" >&2 || true
+  if [ -n "$held" ]; then
+    echo "bootstrap.sh: apt's lock, named above, was still held when this run had waited its 10 minutes." >&2
+  fi
+  return "$rc"
+}
+
 # Puts fnm, and the Node that is its default, on PATH. What fnm prints is read into a variable first,
 # since a failure inside eval's argument would not end the row.
 use_node() {
@@ -59,15 +108,11 @@ use_node() {
 
 row_apt() {
   echo "== build-essential (gcc, for linking) and bubblewrap (for Codex's sandbox)"
-  # Every apt-get here waits up to 300 seconds for dpkg's lock, as install.sh's do: on a new host,
-  # cloud-init's first-boot packages or the boot's patch run can still hold it, above all on the
-  # minimal image. It is never wrapped in timeout, since a killed dpkg leaves the package database
-  # half-configured (D183 M3, D121).
   # Codex's sandbox needs Ubuntu's bubblewrap: the copy Codex carries cannot start on Ubuntu 26.04,
   # whose kernel restricts unprivileged user namespaces. That setting MUST NOT be loosened (D197 S1).
   if ! dpkg -s build-essential bubblewrap >/dev/null 2>&1; then
-    sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
-    sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq build-essential bubblewrap
+    apt_get update -qq
+    apt_get install -y -qq build-essential bubblewrap
   fi
 
   parent_is_there
@@ -79,8 +124,8 @@ row_apt() {
     # shellcheck disable=SC2312  # dpkg names its own architecture, and apt-get below fails on a list it cannot use.
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
       | sudo tee "$gh_source" >/dev/null
-    sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
-    sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq gh
+    apt_get update -qq
+    apt_get install -y -qq gh
   fi
 }
 
@@ -153,7 +198,6 @@ run_rows() {
   local row ended rc line at began=$SECONDS
   local failed=()
   rows_began=$began
-  rows="$(mktemp -d)"
   echo "== Side by side: $*. The output of each follows when it has ended."
   for row in "$@"; do
     "row_$row" </dev/null >"$rows/$row" 2>&1 &
@@ -197,13 +241,14 @@ if ! flock -w 600 8; then
   echo "bootstrap.sh: Another bootstrap of this user did not end within 10 minutes. This one stops here." >&2
   exit 1
 fi
+rows="$(mktemp -d)"
 
 # fnm's installer needs unzip, which a new host gets from cloud-init's packages. Before the rows, so that
 # only one of them uses apt.
 if ! command -v unzip >/dev/null; then
   echo "== unzip (for fnm's installer)"
-  sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
-  sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq unzip
+  apt_get update -qq
+  apt_get install -y -qq unzip
 fi
 
 # ~/.bashrc and ~/.profile have one writer while the rows run, rustup's installer. This block is
@@ -231,7 +276,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 echo "== Clean caches"
 npm cache clean --force >/dev/null 2>&1 || true
-sudo apt-get -o DPkg::Lock::Timeout=300 clean
+apt_get clean
 
 echo "== Versions"
 # ~/.local/bin is first, so the Rust links above resolve to rustup's proxies and print its default.

@@ -2972,6 +2972,8 @@ comment (Rust) or in a comment of its body (Python), and a plant's verdict is
 | The swap step with no marker: only the readings, no `df`; its warning alone on stderr with the bootstrap's reason, exit 0; nothing written; an unlisted root-owned file left whole; a listed file of another size neither turned off nor replaced; a folder at the marker's path not the marker; `(already there)` and `(settings applied)` as with the marker; the next run, with the marker, making the file | `box/tests/test_agentspace_install.py`, `SwapBeforeBootstrap`, E1.0-T05-S02 |
 | `box/bootstrap.sh`'s last command is the marker's, exactly as pinned, and `install.sh`'s `swap_marker_name` is its path, each check proven first on a planted text it refuses | `box/tests/test_agentspace_install.py`, `BootstrapMarker`, E1.0-T05-S02 |
 | `box/bootstrap.sh` run by bash under stand-ins, nothing real reachable: on a new host its five `apt-get` calls through `sudo` exactly, in order, each `apt-get -o DPkg::Lock::Timeout=300` (two `update -qq`, `install -y -qq build-essential bubblewrap`, `install -y -qq gh`, `clean`), none wrapped in `timeout` and no `timeout` started, exit 0; with `build-essential` and `bubblewrap`, the real gh and GitHub's apt source file already there, the `clean` alone, with the option (D121; D183 M3; D197 S1) | `box/tests/test_agentspace_bootstrap.py`, E1.11-T01-S04 and E1.14-T01-S04 |
+| `box/bootstrap.sh` and `box/system/agentspace-patch` beside a held lock of apt's own, each run by bash on a copy under stand-ins, with a limit of a few seconds: a lists' or archives' lock that comes free, in every kind of call, the call made again, the wait said once and everything after it run; a lock that is never freed, with one limit for the whole run, apt's status, its last stderr once and the closing line; every other failure not tried again and its status kept, a lock file that cannot be opened and dpkg's lock among them; a program that keeps `apt-get`'s stderr open not holding the run; no `timeout`; and the real `apt-get`, run as the user with all its folders in a scratch folder, whose own words beside a held lock are waited for (#0686) | `box/tests/test_agentspace_bootstrap.py` and `box/tests/test_agentspace_patch.py`, E1.20-T01-S09 |
+| `box/system/agentspace-patch`'s run: its calls in order, the marker, an earlier run's marker gone when a call fails, a failed snap or tools step passed over, and one reboot in 15 minutes | `box/tests/test_agentspace_patch.py`, E1.20-T01-S09 |
 | `box/bootstrap.sh`'s gh step and version lines, run by bash on a copy whose real gh and apt source paths are in a throwaway tree, under stand-ins: the shipped script naming `/usr/bin/gh` and GitHub's source file, each on a line of its own; the gh step's `sudo` calls, whole and in order, with the token wrapper alone, with a real gh and no source file, and with the source file and a real gh that is missing or not executable, and none of them with both; gh's version line the real program's, never the wrapper's; each of the eleven tools failing or not there ending the run with exit 1, its message, the lines of the tools before it alone and no marker; a version of several lines, or longer than a pipe holds, cut to its first; a tool's own stderr passed through and kept off its version line; the eleven lines exactly on a sound host; and the script fed on stdin to `bash -s` (D191 B1, B2; D197 S1) | `box/tests/test_agentspace_bootstrap.py`, E1.13-T01-S01 and E1.14-T01-S04 |
 | `box/system/codex-config.toml`'s text: its first line, `project_doc_max_bytes`, `default_permissions` and the profile `agentspace` as D197 S2 and R4 give them | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04 |
 | `agentspace-codex-settings` run by bash over a throwaway root, with stand-ins for `runuser` and Codex: each state and each reason of `install` and `check`, one line on stdout and nothing on stderr; both forms of `codex sandbox` run, as the login user, with their exact arguments and environment; the file set aside, put back and left alone; a foreign `config.toml` or `config.toml.refused` never written; and the lock (D197 S2 to S4) | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04 |
@@ -11373,7 +11375,7 @@ E1.14-T01-S04 (#0525) adds it, and the journal's step as E1.15-T02-S10 (#0568) a
 
 | Path on a Linux host | Put there by | What it is for |
 |---|---|---|
-| `/usr/local/sbin/agentspace-patch`, `/etc/systemd/system/agentspace-patch.service` (enabled) | `sync` | Patches the host at every boot, within the unit's own 20-minute limit (`TimeoutStartSec=20min`), and leaves the marker `up` and `sync` wait for. `sync`'s install also starts it when this boot has no marker (#0163) |
+| `/usr/local/sbin/agentspace-patch`, `/etc/systemd/system/agentspace-patch.service` (enabled) | `sync` | Patches the host at every boot, within the unit's own 20-minute limit (`TimeoutStartSec=20min`), and leaves the marker `up` and `sync` wait for. `sync`'s install also starts it when this boot has no marker (#0163). Its `apt-get` calls wait up to 10 minutes in all for apt's own locks (#0686, below) |
 | `/run/agentspace/patched` | The patch run | Exists once this boot's patch run has finished. Removed as each run starts, and gone at every boot. `up` waits for it, and `sync` waits for it after its install |
 | `/run/agentspace/last-active` | The idle check | This boot's start, the first check's time (D153 F11; D156 T8); gone at every boot, so each boot starts a fresh proof window. The `busy` file, the CPU counter of earlier releases, is no longer written |
 | `/var/lib/agentspace/alive` (mode 0666, empty, made by the install and the boot unit's `agentspace-touch`) | `sync`, then every `agentspace-touch` and SSH connection | The proof file (D153 F12): only its modification time counts ([The proof of life](#the-proof-of-life)) |
@@ -11466,6 +11468,28 @@ skipped the real program on a new host, and gh is patched by apt alone, which ne
 wrapped in `timeout`**: on a new host, cloud-init's first-boot packages or the boot's patch run can
 still hold the lock, above all on the minimal image, and a killed dpkg leaves the package database
 half-configured (D121; D183 M3; architect, 2026-12-18, for E1.11-T01-S04).
+
+**An `apt-get` call of the bootstrap or of the patch run MUST also wait for apt's own two locks**
+(E1.20-T01-S09, #0686), `/var/lib/apt/lists/lock` and `/var/cache/apt/archives/lock`.
+`DPkg::Lock::Timeout` does not cover them: when another apt holds one, such as Ubuntu's
+`unattended-upgrade` while it downloads, `apt-get` fails at once with exit 100. So each of the two
+scripts makes all its calls through one function of its own, `apt_get`:
+
+- **It makes the call again** every 5 seconds until the lock is free.
+- **The wait MUST NOT be longer than 10 minutes in one run of the script**, over all its calls together.
+  systemd kills the patch run at 20 minutes, and a killed dpkg is the worst end.
+- **Any other failure MUST end the call at once**, with `apt-get`'s own exit status. A lock file that
+  cannot be opened is one, for want of permission or of disk space, and so is dpkg's lock, whose wait is
+  the option's.
+- **The lock is known by its path in `apt-get`'s stderr**, since apt translates its words and not the path.
+- **It says once for each call that it waits**, on stdout: `Waiting for another run of apt to end: `
+  and then apt's own words, which name the program that holds the lock.
+- **When the 10 minutes are over**, it passes on apt's last stderr, then says on stderr
+  `<script>: apt's lock, named above, was still held when this run had waited its 10 minutes.`, where
+  `<script>` is `bootstrap.sh` or `agentspace-patch`. The call then ends with `apt-get`'s exit status.
+- **`apt-get`'s stderr comes after the call has ended**, from a file. It MUST NOT go through a pipe, which a
+  daemon that a package starts could keep open.
+- **`apt-get` MUST NOT be wrapped in `timeout`, killed or sent a signal** for this either.
 
 Rust is installed and not promised: the `agent-linux` profile's promise does not change
 ([lease-api.md, Profiles](lease-api.md#profiles); D46). The patch run's tools step
@@ -11923,7 +11947,8 @@ SSH is what it is getting ready:
   queued; otherwise `pending` when the unit is enabled, and `unknown` when it is not.** One remote
   command reads the marker, the unit's state, whether a start job is queued and whether the unit
   is enabled, in that order, and prints the one word. The unit is `failed` when its script exited
-  non-zero, an `apt-get` that failed among the causes, or when systemd killed it at its 20-minute
+  non-zero, an `apt-get` that failed among the causes, one whose lock another apt still held after 10
+  minutes included ([A Linux host's files](#a-linux-hosts-files)), or when systemd killed it at its 20-minute
   limit (`TimeoutStartSec=20min`). **A run that asks for a reboot runs `systemctl reboot`, which
   queues the reboot and returns at once, and then exits 0**, so the unit is normally not `failed`
   across a patch reboot. **If the shutdown stops the unit before that `exit 0`**, the unit can end

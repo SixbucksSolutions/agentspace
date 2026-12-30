@@ -1,6 +1,7 @@
 """Tests for box/bootstrap.sh: its apt-get calls waiting for dpkg's lock (E1.11-T01-S04, #0496), the
 real gh and the tools that MUST run (E1.13-T01-S01, #0511), bubblewrap for Codex's sandbox
-(E1.14-T01-S04, #0525), and its installers side by side (E1.19-T01-S02, #0647).
+(E1.14-T01-S04, #0525), its installers side by side (E1.19-T01-S02, #0647), and its waits for apt's own
+two locks (E1.20-T01-S09, #0686).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -30,7 +31,8 @@ that MUST run, its version line right after gh's.
 The script that runs is a copy in the throwaway tree. Its three lines `real_gh=/usr/bin/gh`,
 `gh_source=/etc/apt/sources.list.d/github-cli.list` and `real_bwrap=/usr/bin/bwrap` are rewritten
 to paths inside the tree, each checked to be there exactly once, and no line of the copy that is not
-a comment may hold any of the real paths, so no case looks at this host's gh, apt sources or bwrap.
+a comment may hold any of the real paths, so no case looks at this host's gh, apt sources or bwrap. Its
+two lines `apt_lock_limit=600` and `apt_lock_pause=5` are rewritten in the same way to a few seconds.
 
 Each test that runs the script builds a throwaway tree: a stand-in folder, a folder of links to the
 real tools the script needs that change nothing outside the tree (bash, sh, cat, grep, awk, tail,
@@ -62,6 +64,15 @@ run on a new home: the installers curl prints are stand-ins too, and each stand-
 `marks` when it starts and then reads a file of its own name in `hooks`, where a case says what it does.
 A wait in a hook has a limit of 20 seconds.
 
+The expectations of E1.20-T01-S09 are written from its tasking and from the words that apt 3.2.2 gave beside
+a held lock (2026-12-30): a call that fails since apt's lists' or archives' lock is held MUST be made again,
+for 10 minutes at most over all the calls of one run; any other failure MUST end it at once, with
+apt-get's own status, a lock file that cannot be opened and dpkg's lock among them; the wait is said once,
+with apt's words, and apt's last stderr is passed on once. RealApt alone runs this host's real apt-get, as
+the user: APT_CONFIG puts each of apt's folders in the throwaway tree and reads no configuration of the
+host's, and its PATH holds apt-get and the links alone. A child of the test holds the lock, by fcntl.lockf,
+and ends when the test closes its stdin.
+
 A case that a plant MUST fail names it in a comment of its body, as `(plant <id>-<name>)`:
 bs01-install-no-wait removes the option from the second `install`; bs02-timeout-wrap runs the
 first `update` as `sudo timeout 300 apt-get -o DPkg::Lock::Timeout=300 update -qq`; and
@@ -69,7 +80,7 @@ bs03-wait-30 puts `DPkg::Lock::Timeout=30` on every call. bs04 to bs20 are
 conformance/new-host/plants/patches/bs04.patch to bs20.patch, whose table is in that folder's
 README.md. cx15-no-bubblewrap leaves bubblewrap out of the first step; its patch is kept with the
 story's run, not in the repository, as are cx16-dpkg-build-essential-alone, cx19-bwrap-from-path and
-every plant of E1.19-T01-S02, bp01 to bp21.
+every plant of E1.19-T01-S02, bp01 to bp21, and of E1.20-T01-S09, al01 to al18.
 """
 
 import fcntl
@@ -79,6 +90,7 @@ import select
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -193,7 +205,21 @@ APT_ALL = BUILD_STEP + [
 ]
 APT_CLEAN_ONLY = ["apt-get\t%s\tclean" % WAIT]
 CLEAN = "apt-get\t%s\tclean" % WAIT
+UPDATE = "apt-get\t%s\tupdate\t-qq" % WAIT
+GH_INSTALL = "apt-get\t%s\tinstall\t-y\t-qq\tgh" % WAIT
 MARKER = "install\t-D\t-m\t0644\t/dev/null\t/var/lib/agentspace/bootstrapped"
+
+# The lines that a run's copy gets other seconds in.
+LOCK_LIMIT_LINE = "apt_lock_limit=600"
+LOCK_PAUSE_LINE = "apt_lock_pause=5"
+
+# What apt 3.2.2 writes to stderr beside a held lock, and what the script then says.
+LISTS_HELD = "Could not get lock /var/lib/apt/lists/lock. It is held by process 10806 (python3)"
+ARCHIVES_HELD = "Could not get lock /var/cache/apt/archives/lock. It is held by process 10807 (unattended-upgr)"
+LISTS_LINES = ("E: " + LISTS_HELD, "E: Unable to lock directory /var/lib/apt/lists/")
+ARCHIVES_LINES = ("E: " + ARCHIVES_HELD, "E: Unable to lock directory /var/cache/apt/archives/")
+WAITING = "Waiting for another run of apt to end: "
+GAVE_UP = "bootstrap.sh: apt's lock, named above, was still held when this run had waited its 10 minutes."
 
 
 def write_program(path, body):
@@ -240,6 +266,8 @@ class BootstrapBase(unittest.TestCase):
     bubblewrap_installed = None
     # The real gh, GitHub's apt source file and the token wrapper on PATH, before the run.
     gh_present = False
+    # What a run's copy waits for apt's own locks, in place of 600 seconds.
+    lock_limit = 20
 
     def setUp(self):
         if os.geteuid() == 0:
@@ -394,6 +422,12 @@ class BootstrapBase(unittest.TestCase):
         ):
             self.assertEqual(lines.count(shipped), 1, "Lines that are exactly %s" % shipped)
             lines[lines.index(shipped)] = "%s=%s" % (name, sh_quote(path))
+        for shipped, line in (
+            (LOCK_LIMIT_LINE, "apt_lock_limit=%d" % self.lock_limit),
+            (LOCK_PAUSE_LINE, "apt_lock_pause=1"),
+        ):
+            self.assertEqual(lines.count(shipped), 1, "Lines that are exactly %s" % shipped)
+            lines[lines.index(shipped)] = line
         holding = [
             line
             for line in lines
@@ -1026,11 +1060,12 @@ class BootstrapRows(RowsBase):
 
         self.check_sound(self.run_bootstrap())
         apt, node = HEADINGS["apt"], HEADINGS["node"]
-        # The apt row's update runs twice, once under each heading.
+        # The apt row's update runs twice, once under each heading. apt-get's stderr follows its stdout.
+        said_by_apt = said("sudo-apt-get")[::2] + said("sudo-apt-get")[1::2]
         self.assertEqual(
             self.sections(),
             {
-                "apt": apt[:1] + said("sudo-apt-get") + apt[1:] + said("sudo-apt-get"),
+                "apt": apt[:1] + said_by_apt + apt[1:] + said_by_apt,
                 "node": node[:1] + said("fnm") + node[1:],
                 "claude": HEADINGS["claude"] + said("claude"),
                 "uv": HEADINGS["uv"] + said("uv"),
@@ -1238,20 +1273,21 @@ class BootstrapRunThatIsWatchedOrCut(RowsBase):
         proc.stdout.read()  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
         self.assertEqual(proc.wait(timeout=60), 0)
 
-    def check_cut(self, cut, *also):
-        """The apt and rust rows are held in their first installer when `cut` ends the script."""
-        self.on("sudo-apt-get", self.wait_for("go"))
+    def check_cut(self, cut, *also, apt="sudo-apt-get"):
+        """The apt and rust rows are held, apt in its call `apt`, when `cut` ends the script."""
+        self.on(apt, self.wait_for("go"))
         self.on("rustup-installed", self.wait_for("go"))
         proc = self.start()
         self.lines_until(proc, "== ")
         cut(proc)
         self.assertNotEqual(proc.wait(timeout=30), 0)
         self.assertEqual(os.listdir(self.tmp), [], "Left in the temp folder")
-        self.assertEqual(self.marked("apt-build", "rustup-toolchain"), [])
+        self.assertEqual(self.marked("curl-gh", "rustup-toolchain"), [])
         self.mark("go")
         self.check_all_ended()
-        # Each held installer ran to its end, and its row started no other.
-        self.assertEqual(self.marked("apt-build", "curl-gh", "apt-gh", "rustup-toolchain", *also), ["apt-build"])
+        # Each held call ran to its end, and its row started no other, not even apt's install after its update.
+        after = ("apt-build", "curl-gh", "apt-gh", "rustup-toolchain", *also)
+        self.assertEqual(self.marked(*after), [apt] if apt in after else [])
         self.assertNotIn(MARKER, self.sudo_calls())
         self.check_sound(self.run_bootstrap())
 
@@ -1267,11 +1303,18 @@ class BootstrapRunThatIsWatchedOrCut(RowsBase):
         self.check_cut(cut)
 
     def test_a_script_that_is_ended_leaves_no_row_running_and_the_next_run_is_sound(self):
-        # (plants bp17-rows-go-on, bp04-rows-left, bp22-held-row-unnamed)
+        # (plants bp17-rows-go-on, bp04-rows-left, bp22-held-row-unnamed, al17-gone-folder-goes-on)
+        self.check_ended_in("sudo-apt-get")
+
+    def test_a_script_that_is_ended_in_apts_install_starts_nothing_after_it(self):
+        # (plant al18-no-parent-check-in-apt)
+        self.check_ended_in("apt-build")
+
+    def check_ended_in(self, apt):
         self.on("fnm-default", self.wait_for("go"))
 
         def cut(proc):
-            held = ["sudo-apt-get", "rustup-installed", "fnm-default"]
+            held = [apt, "rustup-installed", "fnm-default"]
             for _ in range(400):
                 if self.marked(*held) == held:
                     break
@@ -1287,7 +1330,7 @@ class BootstrapRunThatIsWatchedOrCut(RowsBase):
                     r"== %s" % (row, heading),
                 )
 
-        self.check_cut(cut, "codex")
+        self.check_cut(cut, "codex", apt=apt)
 
     def test_a_run_waits_for_another_of_the_same_user_to_end(self):
         # (plant bp23-two-at-once) A row that outlives its run holds the lock too.
@@ -1329,6 +1372,342 @@ class BootstrapRunThatIsWatchedOrCut(RowsBase):
             os.makedirs(os.path.dirname(full), exist_ok=True)
             write_program(full, HALF_FILE)
         self.check_sound(self.run_bootstrap())
+
+
+class BootstrapNamesTheWaitForAptsLocks(unittest.TestCase):
+    def test_the_shipped_script_waits_600_seconds_at_most_and_5_between_two_tries(self):
+        with open(SCRIPT, encoding="utf-8") as fh:
+            lines = fh.read().split("\n")
+        self.assertEqual(
+            [line for line in lines if re.match(r"\s*apt_lock_(limit|pause)=", line)],
+            [LOCK_LIMIT_LINE, LOCK_PAUSE_LINE],
+        )
+
+    def test_the_shipped_script_calls_apt_get_in_one_place(self):
+        # (plant al10-a-call-beside-the-function)
+        with open(SCRIPT, encoding="utf-8") as fh:
+            lines = [line.strip() for line in fh if not line.lstrip().startswith("#")]
+        calls = [line for line in lines if re.search(r"(^|[\s;(])apt-get\s", line)]
+        self.assertEqual(len(calls), 1, "Lines that call apt-get: %r" % calls)
+        self.assertTrue(calls[0].startswith("sudo apt-get -o DPkg::Lock::Timeout=300 "))
+
+
+class AptLockBase(BootstrapBase):
+    """A new host whose apt-get meets a lock in the calls that a case names."""
+
+    def when(self, name, word, lines, times=1, status=100, slow=False):
+        """apt-get's call with `word` writes `lines` to stderr and ends with `status`, `times` times."""
+        count = sh_quote(os.path.join(self.root, "count-" + word))
+        body = (
+            "case \" $* \" in *' %s '*)\n"
+            "  n=0; if [ -e %s ]; then read -r n < %s; fi\n"
+            '  if [ "$n" -lt %d ]; then\n'
+            "    echo $((n + 1)) > %s\n    %s\n    printf '%%s\\n' %s >&2\n    exit %d\n  fi ;;\nesac\n"
+            % (word, count, count, times, count, "sleep 1" if slow else ":", " ".join(map(sh_quote, lines)), status)
+        )
+        with open(os.path.join(self.hooks, name), "a", encoding="utf-8") as fh:
+            fh.write(body)
+
+    def forget(self):
+        for name in os.listdir(self.hooks):
+            os.remove(os.path.join(self.hooks, name))
+        for name in os.listdir(self.root):
+            if name.startswith("count-"):
+                os.remove(os.path.join(self.root, name))
+        for path in (self.calls, self.real_gh):
+            if os.path.exists(path):
+                os.remove(path)
+
+    def run_and_read(self, on_stdin=False):
+        rc = self.run_bootstrap(on_stdin)
+        self.check_no_timeout(self.sudo_calls())
+        self.assertEqual(os.listdir(self.tmp), [], "Left in the temp folder")
+        return rc, [c for c in self.sudo_calls() if c.startswith("apt-get")]
+
+    def waits(self):
+        return [line for line in self.out.splitlines() if line.startswith(WAITING)]
+
+    def check_sound(self, rc, waits):
+        self.assertEqual(rc, 0, "The bootstrap exited %d: %s" % (rc, self.err))
+        self.assertEqual(self.waits(), [WAITING + w for w in waits])
+        self.assertEqual(self.sudo_calls()[-1], MARKER, "The last sudo call")
+        self.assertEqual(self.version_lines(), VERSION_LINES)
+        # What a try that only met the lock wrote is not passed on.
+        self.assertNotIn("E: ", self.out + self.err)
+
+
+class BootstrapAptLocks(AptLockBase):
+    def test_a_held_lists_lock_that_comes_free(self):
+        # (plant al01-no-retry)
+        self.when("sudo-apt-get", "update", LISTS_LINES, times=2)
+        rc, calls = self.run_and_read()
+        self.assertEqual(calls, [UPDATE] * 2 + APT_ALL)
+        self.check_sound(rc, [LISTS_HELD])
+
+    def test_a_held_archives_lock_that_comes_free_in_an_install(self):
+        # (plants al01-no-retry, al05-archives-not-covered)
+        self.when("apt-gh", "install", ARCHIVES_LINES)
+        rc, calls = self.run_and_read()
+        self.assertEqual(calls, APT_ALL[:4] + [GH_INSTALL, CLEAN])
+        self.check_sound(rc, [ARCHIVES_HELD])
+
+    def test_a_clean_that_meets_both_locks_at_once(self):
+        # (plants al01-no-retry, al05-archives-not-covered)
+        self.when("sudo-apt-get", "clean", ARCHIVES_LINES + LISTS_LINES)
+        rc, calls = self.run_and_read()
+        self.assertEqual(calls, APT_ALL + [CLEAN])
+        self.check_sound(rc, [ARCHIVES_HELD])
+
+    def test_one_lock_after_the_other(self):
+        self.when("sudo-apt-get", "update", LISTS_LINES)
+        self.when("apt-build", "install", ARCHIVES_LINES)
+        rc, calls = self.run_and_read()
+        self.assertEqual(calls, [UPDATE, UPDATE, BUILD_INSTALL, BUILD_INSTALL] + APT_ALL[2:])
+        self.check_sound(rc, [LISTS_HELD, ARCHIVES_HELD])
+
+    def test_the_forms_that_name_no_holder_or_are_in_another_language(self):
+        # (plants al06-english-alone, al14-11-not-waited) 11 is a held lock whose holder apt did not find. The third is no
+        # translation of apt's own: it shows that the path decides.
+        for held in (
+            "Could not get lock /var/lib/apt/lists/lock - open (11: Resource temporarily unavailable)",
+            "Could not get lock /var/lib/apt/lists/lock. It is held by process 10806",
+            "Sperre /var/lib/apt/lists/lock ist belegt",
+        ):
+            with self.subTest(held=held):
+                self.forget()
+                self.when("sudo-apt-get", "update", ("E: " + held, LISTS_LINES[1]))
+                rc, calls = self.run_and_read()
+                self.assertEqual(calls, [UPDATE] + APT_ALL)
+                self.check_sound(rc, [held])
+
+    def test_any_other_failure_ends_the_row_at_once_with_its_status(self):
+        # (plants al02-retry-on-any-error, al04-open-failures-waited-for, al07-status-lost)
+        opened = "E: Could not open lock file /var/lib/apt/lists/lock - open (%s)"
+        for status, lines in (
+            (100, ("E: Unable to locate package build-essential",)),
+            (7, ("E: The repository is not signed.",)),
+            (100, (opened % "28: No space left on device", LISTS_LINES[1])),
+            (100, (opened % "13: Permission denied", LISTS_LINES[1])),
+            (100, (opened % "30: Read-only file system", LISTS_LINES[1])),
+            (100, (*ARCHIVES_LINES, opened % "13: Permission denied", LISTS_LINES[1])),
+            (100, ("E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 10806 (dpkg)",)),
+            (
+                100,
+                (
+                    "E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?",
+                ),
+            ),
+            (100, ("E: Could not get lock /var/lib/dpkg/lock. It is held by process 10806 (dpkg)",)),
+            (100, LISTS_LINES[1:]),
+        ):
+            with self.subTest(status=status, lines=lines):
+                self.forget()
+                self.when("sudo-apt-get", "update", lines, status=status)
+                rc, calls = self.run_and_read()
+                self.assertEqual((rc, calls), (1, [UPDATE]))
+                self.assertIn('Row apt failed with exit code %d, at "build-essential' % status, self.err)
+                self.assertEqual(self.waits(), [])
+                self.assertEqual([self.out.count(line + "\n") for line in lines], [1] * len(lines))
+                self.assertNotIn(GAVE_UP, self.out + self.err)
+
+    def test_what_a_sound_call_writes_to_stderr_is_passed_on_once(self):
+        # (plant al08-stderr-dropped)
+        warning = "W: A warning of apt's"
+        with open(os.path.join(self.hooks, "apt-gh"), "w", encoding="utf-8") as fh:
+            fh.write("echo %s >&2\n" % sh_quote(warning))
+        rc, calls = self.run_and_read()
+        self.assertEqual((rc, calls), (0, APT_ALL))
+        self.assertEqual((self.out + self.err).count(warning), 1)
+
+    def test_apt_get_does_not_read_the_script_from_its_stdin(self):
+        # (plant al09-stdin-read) unzip's step and the clean run outside the rows.
+        os.remove(os.path.join(self.stand, "unzip"))
+        self.when("sudo-apt-get", "update", LISTS_LINES)
+        read = os.path.join(self.root, "read-by-apt")
+        with open(os.path.join(self.hooks, "sudo-apt-get"), "a", encoding="utf-8") as fh:
+            fh.write("cat >> %s\n" % sh_quote(read))
+        rc, calls = self.run_and_read(on_stdin=True)
+        with open(read, encoding="utf-8") as fh:
+            self.assertEqual(fh.read()[:200], "")
+        self.assertEqual(calls, [UPDATE, UPDATE, GH_INSTALL.replace("\tgh", "\tunzip")] + APT_ALL)
+        self.check_sound(rc, [LISTS_HELD])
+
+    def test_a_program_that_keeps_apts_stderr_open_does_not_hold_the_run(self):
+        # (plant al11-stderr-by-a-pipe) It ends once this test says so, or after 20 seconds.
+        go, ended = os.path.join(self.root, "go"), os.path.join(self.root, "ended")
+        with open(os.path.join(self.hooks, "apt-build"), "w", encoding="utf-8") as fh:
+            fh.write(
+                "{ n=0; until [ -e %s ] || [ $n -ge 400 ]; do n=$((n + 1)); sleep 0.05; done; : > %s; } >/dev/null &\n"
+                % (sh_quote(go), sh_quote(ended))
+            )
+        rc, _ = self.run_and_read()
+        waited_for = os.path.exists(ended)
+        with open(go, "w", encoding="utf-8"):
+            pass
+        for _ in range(400):
+            if os.path.exists(ended):
+                break
+            time.sleep(0.05)
+        self.assertEqual((rc, waited_for, os.path.exists(ended)), (0, False, True))
+
+
+class BootstrapAptLockThatIsNotFreed(AptLockBase):
+    lock_limit = 4
+
+    def test_the_row_ends_with_apts_status_and_words(self):
+        # (plants al01-no-retry, al07-status-lost, al12-tries-not-counted) Each try takes a second, which counts,
+        # so there are 3, or 2 on a busy host, and not 5.
+        self.when("apt-build", "install", ARCHIVES_LINES, times=50, slow=True)
+        rc, calls = self.run_and_read()
+        self.assertEqual(rc, 1)
+        self.assertEqual(calls, [UPDATE] + [BUILD_INSTALL] * (len(calls) - 1))
+        self.assertIn(len(calls) - 1, (2, 3))
+        self.assertIn('Row apt failed with exit code 100, at "build-essential', self.err)
+        self.assertEqual(self.waits(), [WAITING + ARCHIVES_HELD])
+        end = "\n".join((*ARCHIVES_LINES, GAVE_UP))
+        self.assertEqual((self.out.count(end), self.out.count("E: "), self.out.count(GAVE_UP)), (1, 2, 1))
+        self.assertNotIn(MARKER, self.sudo_calls())
+
+    def test_the_limit_is_for_the_whole_run(self):
+        # (plants al03-limit-for-each-call, al15-limit-in-a-variable) The row apt waits 3 seconds or more, and the clean after the rows has
+        # what is left. With 6 of its own it would try 7 times.
+        self.lock_limit = 6
+        self.when("sudo-apt-get", "update", LISTS_LINES, times=3)
+        self.when("sudo-apt-get", "clean", ARCHIVES_LINES, times=50)
+        rc, calls = self.run_and_read()
+        self.assertEqual(calls[:7], [UPDATE] * 3 + APT_ALL[:4])
+        cleans = calls[7:]
+        self.assertEqual(cleans, [CLEAN] * len(cleans))
+        self.assertIn(len(cleans), (1, 2, 3, 4))
+        self.assertEqual(rc, 100)
+        self.assertEqual(self.err.splitlines(), [*ARCHIVES_LINES, GAVE_UP])
+        self.assertNotIn(MARKER, self.sudo_calls())
+
+
+HOLDER = (
+    "import fcntl, sys\n"
+    "held = open(sys.argv[1], 'w')\n"
+    "fcntl.lockf(held, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+    "print('held', flush=True)\n"
+    "sys.stdin.read()\n"
+)
+
+
+class RealApt(unittest.TestCase):
+    """The script's own function around this host's real apt-get, whose folders are all in a scratch folder."""
+
+    def setUp(self):
+        real = shutil.which("apt-get", path=SYSTEM_PATH)
+        if real is None:
+            self.skipTest("There is no apt-get here")
+        if os.geteuid() == 0:
+            self.skipTest("Runs only as a user other than root")
+        self.root = tempfile.mkdtemp(prefix="bootstrap-real-apt-")
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        for name in ("lists/partial", "archives/partial", "log", "bin", "rows"):
+            os.makedirs(os.path.join(self.root, name))
+        for name in ("status", "sources.list"):
+            with open(os.path.join(self.root, name), "w", encoding="utf-8"):
+                pass
+        folders = {
+            "Dir::State": "",
+            "Dir::State::Lists": "lists",
+            "Dir::State::status": "status",
+            "Dir::Cache": "",
+            "Dir::Cache::Archives": "archives",
+            "Dir::Log": "log",
+            "Dir::Etc::sourcelist": "sources.list",
+        }
+        self.config = os.path.join(self.root, "apt.conf")
+        with open(self.config, "w", encoding="utf-8") as fh:
+            for name, path in folders.items():
+                fh.write('%s "%s";\n' % (name, os.path.join(self.root, path)))
+            # No configuration of the host's, whose hooks would run.
+            fh.writelines(
+                'Dir::Etc::%s "/dev/null";\n' % name for name in ("sourceparts", "parts", "main", "preferencesparts")
+            )
+        for name in (*SAFE_TOOLS, "apt-get"):
+            tool = shutil.which(name, path=SYSTEM_PATH)
+            if tool is not None:
+                os.symlink(tool, os.path.join(self.root, "bin", name))
+        with open(SCRIPT, encoding="utf-8") as fh:
+            found = re.findall(r"^apt_get\(\) \{\n.*?^\}\n", fh.read(), re.M | re.S)
+        self.assertEqual(len(found), 1, "Functions apt_get in the script")
+        self.program = os.path.join(self.root, "program")
+        with open(self.program, "w", encoding="utf-8") as fh:
+            fh.write(
+                "set -euo pipefail\napt_lock_limit=20\napt_lock_pause=1\nrows=%s\n"
+                'sudo() { "$@"; }\n%sapt_get "$@"\necho Went on\n'
+                % (sh_quote(os.path.join(self.root, "rows")), found[0])
+            )
+
+    def start(self, *argv, **more: Any):
+        env = {"PATH": os.path.join(self.root, "bin"), "LC_ALL": "C", "APT_CONFIG": self.config}
+        proc = subprocess.Popen(argv, env=env, cwd=self.root, text=True, stdout=subprocess.PIPE, **more)
+        self.addCleanup(self.end, proc)
+        return proc
+
+    def end(self, proc):
+        # By its own handle, and only when it is still there.
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+            if pipe is not None:
+                pipe.close()
+
+    def hold(self, name):
+        path = os.path.join(self.root, name)
+        holder = self.start(sys.executable, "-I", "-c", HOLDER, path, stdin=subprocess.PIPE)
+        self.assertEqual(holder.stdout.readline(), "held\n")  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
+        return holder, path
+
+    def call(self, *words):
+        bash = os.path.join(self.root, "bin", "bash")
+        return self.start(bash, self.program, *words, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+    def test_apts_real_words_for_a_held_lock_are_waited_for(self):
+        # (plants al01-no-retry, al05-archives-not-covered)
+        for name, words in (
+            ("lists/lock", ["-q", "update"]),
+            ("archives/lock", ["clean"]),
+            ("archives/lock", ["-y", "-q", "dist-upgrade"]),
+            ("archives/lock", ["-y", "-q", "autoremove", "--purge"]),
+        ):
+            with self.subTest(name=name, words=words):
+                holder, path = self.hold(name)
+                proc = self.call(*words)
+                said = []
+                for line in proc.stdout:  # pyright: ignore[reportOptionalIterable]  # It was started with a pipe
+                    said.append(line)
+                    if line.startswith(WAITING):
+                        holder.communicate("")
+                # Whatever the call did, so the next case can take the lock.
+                self.end(holder)
+                self.assertEqual((proc.wait(), said[-1:]), (0, ["Went on\n"]))
+                waits = [line for line in said if line.startswith(WAITING)]
+                self.assertEqual(len(waits), 1)
+                self.assertTrue(waits[0].startswith(WAITING + "Could not get lock %s. It is held by process " % path))
+                self.assertNotIn("E: ", proc.stderr.read())  # pyright: ignore[reportOptionalMemberAccess]  # It was started with a pipe
+
+    def check_ends_at_once(self, words, said):
+        out, err = self.call(*words).communicate()
+        self.assertIn(said, err)
+        self.assertNotIn(WAITING, out)
+        self.assertNotIn("Went on", out)
+        self.assertNotIn(GAVE_UP, err)
+
+    def test_apts_real_words_for_a_lock_file_that_cannot_be_opened_are_not_waited_for(self):
+        # (plant al04-open-failures-waited-for)
+        path = os.path.join(self.root, "lists", "lock")
+        with open(path, "w", encoding="utf-8"):
+            pass
+        os.chmod(path, 0)
+        self.check_ends_at_once(["-q", "update"], "E: Could not open lock file %s - open (13: " % path)
+
+    def test_apts_real_words_for_dpkgs_lock_are_not_waited_for(self):
+        _, path = self.hold("lock-frontend")
+        self.check_ends_at_once(["-o", "DPkg::Lock::Timeout=1", "-y", "-q", "dist-upgrade"], "(%s)" % path)
 
 
 if __name__ == "__main__":

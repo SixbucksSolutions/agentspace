@@ -2,6 +2,7 @@
 # Patches Ubuntu to the latest packages for this release at every boot, then
 # reboots once if an update needs it. Leaves /run/agentspace/patched when done;
 # scripts\agentspace.ps1 up waits for that marker before letting SSH in.
+# RFC 2119 keywords; the capitals are load-bearing.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 state=/run/agentspace
@@ -14,13 +15,59 @@ apt_opts=(
   -o Dpkg::Options::=--force-confold
   -o APT::Get::Always-Include-Phased-Updates=true
 )
+# The seconds that one run waits for apt's own locks, over all its calls, and those between two tries.
+apt_lock_limit=600
+apt_lock_pause=5
+apt_lock_waited=0
+
+# Every apt-get call of this script MUST go through here. DPkg::Lock::Timeout waits for dpkg's lock alone.
+# apt has two more, on its lists and on its downloads, and fails at once when another apt holds one, such
+# as Ubuntu's unattended-upgrade while it downloads (#0654). So the call is made again until the lock is
+# free, for apt_lock_limit seconds at most in one run, since systemd kills this unit at 20 minutes and a
+# killed dpkg leaves the package database half-configured. For that reason too, apt-get MUST NOT be wrapped
+# in timeout. Any other failure ends the call as it is.
+# - The lock is known by its path, which apt does not translate. "- open (<n>:" is a failure that the
+#   system numbered, such as no permission or a full disk, and waiting does not mend it. 11 alone is a lock
+#   that is held: apt says so when it finds no holder.
+# - stderr goes to a file, never through a pipe: a daemon that a package starts could keep a pipe open. The
+#   file is on a tmpfs, so a full disk does not stop it.
+apt_get() {
+  local rc held left first="" before=$apt_lock_waited said="$state/apt-get.err"
+  while true; do
+    rc=0
+    held=""
+    apt-get "$@" 2>"$said" || rc=$?
+    if [ "$rc" -eq 0 ]; then break; fi
+    held="$(awk '
+      /^E: .*\/(lists|archives)\/lock([^[:alnum:]\/_-]|$)/ {
+        if (/ - open \([0-9]+:/ && !/ - open \(11:/) other = 1
+        else if (line == "") line = substr($0, 4)
+      }
+      END { if (!other) print line }' "$said")"
+    if [ -z "$held" ]; then break; fi
+    if [ -z "$first" ]; then
+      first=$SECONDS
+      if [ "$before" -lt "$apt_lock_limit" ]; then echo "Waiting for another run of apt to end: $held"; fi
+    fi
+    left=$((apt_lock_limit - before - (SECONDS - first)))
+    if [ "$left" -le 0 ]; then break; fi
+    sleep $((left < apt_lock_pause ? left : apt_lock_pause))
+    apt_lock_waited=$((before + SECONDS - first))
+  done
+  cat "$said" >&2 || true
+  rm -f "$said"
+  if [ -n "$held" ]; then
+    echo "agentspace-patch: apt's lock, named above, was still held when this run had waited its 10 minutes." >&2
+  fi
+  return "$rc"
+}
 
 echo "Updating package lists"
-apt-get "${apt_opts[@]}" -q update
+apt_get "${apt_opts[@]}" -q update
 echo "Upgrading packages (dist-upgrade: new kernels and changed dependencies included)"
-apt-get "${apt_opts[@]}" -y -q dist-upgrade
-apt-get "${apt_opts[@]}" -y -q autoremove --purge
-apt-get clean
+apt_get "${apt_opts[@]}" -y -q dist-upgrade
+apt_get "${apt_opts[@]}" -y -q autoremove --purge
+apt_get clean
 echo "Refreshing snaps"
 snap refresh || echo "Snap refresh failed; continuing"
 
