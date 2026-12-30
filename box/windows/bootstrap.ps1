@@ -23,7 +23,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$powershell51Path = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+$pwsh7Path = 'C:\Program Files\PowerShell\7\pwsh.exe'
 $gitBashPath = 'C:\Program Files\Git\bin\bash.exe'
 $nodePath = 'C:\Program Files\nodejs\node.exe'
 $ghPath = 'C:\Program Files\GitHub CLI\gh.exe'
@@ -144,11 +144,11 @@ function Install-AgentspaceMsi([string]$MsiPath, [string[]]$Properties) {
     if ($code -ne 0 -and $code -ne 3010) { throw ('msiexec exited ' + $code) }
 }
 
-# Runs a PowerShell installer script from its URL in a Windows PowerShell of its own.
+# Runs the uv and Claude Code installers in PowerShell 7 even before a new login sees it on PATH.
 function Invoke-AgentspaceScriptInstaller([string]$Url, [string]$Name) {
     $scriptPath = Save-AgentspaceDownload $Url $Name
     try {
-        $code = Invoke-AgentspaceProgram $powershell51Path @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath)
+        $code = Invoke-AgentspaceProgram $pwsh7Path @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath)
     } finally {
         Remove-Item -LiteralPath $scriptPath -Force -ErrorAction SilentlyContinue
     }
