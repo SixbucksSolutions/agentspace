@@ -80,6 +80,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D249] W7, W8 **Holds.** How a left-out size is read may change, after the guide's contract and keepers; a named one never does. **Before you** change a default.
 - [D252] A1, A2, A5, A14 **Holds.** From v1.20 a pending lease lives an hour after a touch, is tried again for you and says so; a touch waits 4 min on Windows. **Before you** change a wait.
 - [D253] T2, T3 **Holds.** From v1.20 `--wait` is no touch; new causes are `no-network`, `stack-stuck` and `start-failed` with AWS's code, and a line says agentspace tries again. **Before you** add a cause.
+- [D257] F2, F3, F5 **Holds.** From v1.22 `--fast-scratch`, member `fast_scratch`, no figure, goes with every other flag; its size is not promised. **Before you** add a word for a kind of machine.
 
 ## Sizes, memory and plans
 
@@ -100,11 +101,12 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D197] M4 **Holds.** Codex's load MUST NOT enter the plan fit F1 before turns with Codex are measured. **Before you** refit F1.
 - [D206] G4 to G4f, E1 **Changed by [D217], [D249].** Windows: `xl`, `2xl`, `4xl`, 64 GiB floor, classes `c`, `m`, `r`, C: of 100 GiB. **Before you** change a size.
 - [D217] M1 to M5 **Changed by [D249].** Linux has 2 GiB a vCPU; `--memory` moves to C, M or R, never more vCPUs; a 3-4 agent plan gets 16 GiB. **Before you** change memory or types.
-- [D228] N3, N6, N7, N9 **Holds.** A lease MAY ask for a type with local NVMe (`c9gd`, `m9gd`, `r9gd`) without asking Terry; #0640, not built, times a real build first. **Before you** add NVMe types.
+- [D228] N3, N6, N7, N9 **Changed by [D257].** A lease MAY ask for a type with local NVMe without asking Terry; #0640, not built, times a real build first. **Before you** add NVMe types.
 - [D249] W1, W2, W4 **Holds.** From #0665: smallest Windows host is `l`, 8 vCPUs and 32 GiB (64 only if use had measured over 80%), `xl` with a GPU. **Before you** change a minimum.
 - [D253] T17 **Holds.** W4 was measured: 73% of 32 GiB at the most, and four builds ended whole on a real `l` at 47%. **Before you** change a Windows minimum.
 - [D252] A3 **Holds.** No other machine type is taken by itself when AWS has none free; from v1.20 the line says another size or GPU may have room. **Before you** add a type fallback.
 - [D253] T9 **Holds.** From v1.20 a resident lease on `windows/amd64` with no size stays `xl`, the one exception to [D249] W3. **Before you** change a default size.
+- [D257] F1, F3 **Holds.** The types with NVMe are one table of families, for each platform whose real build gained 10%; on `amd64` they are Intel, with half the cores. **Before you** add an NVMe type.
 
 ## Platforms, profiles and GPU types
 
@@ -144,7 +146,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D197] W4 **Holds.** A setup run that cannot be started at all is one warning to the command that tried, and the wait goes on. **Before you** change how a run is started.
 - [D206] G5, G6 **Changed by [D225].** One host a project: a GPU lease needs its model, a plain lease is never refused for want of a GPU. **Before you** change what meets a lease.
 - [D206] N3 to N3g **Changed by [D208], [D244], [D245].** A GPU lease is ready only if driver, desktop and DCV pass; one restart, none under a live lease. **Before you** edit GPU setup.
-- [D206] W7 to W7e **Changed by [D252].** No capacity is said with type and zone; a creation tries the next zone and deletes only its own empty stack. **Before you** edit retries.
+- [D206] W7 to W7e **Changed by [D252], [D257].** No capacity is said with type and zone; a creation tries the next zone and deletes only its own empty stack. **Before you** edit retries.
 - [D208] S12 **Changed by [D244].** A full run installs and joins Tailscale on a GPU host; its failures warn and never stop `ready`. **Before you** change that step.
 - [D210] Y1 to Y5, Y8 **Changed by [D248].** EC2 `Name` is `agentspace - project: <p> - <os>/<arch> - <purpose>`, by `create-tags`, not the template, its form in one place. **Before you** change a name.
 - [D215] R3 **Holds.** A first creation that AWS refused leaves no stack behind, by the rules for no capacity. **Before you** change what a failed creation deletes.
@@ -154,6 +156,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D244] B3, B4, B10 **Changed by [D245].** A full run sends one archive and a script, no second sync; a new size is deploy plus quick start; steps timed. **Before you** edit a run.
 - [D248] V5 **Holds.** With no live `ready` lease on a host, the newest live `pending` one names it in EC2; one that waits never names a host in use. **Before you** change which lease names a host.
 - [D252] A1, A6, A8 **Holds.** From v1.20 the next try is 1 minute after no free host, else 5; a run starts a failed machine once; no disk change mid-deploy. **Before you** change retries.
+- [D257] F4, F6, F11, F12 **Holds.** From v1.22 a run asks the host for its fast scratch disk, clears an empty stack whoever left it, and waits out AWS's too many calls. **Before you** edit a run.
 
 ## Stacks, regions, zones and images
 
@@ -180,6 +183,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D245] R2, R3, R4, R14 **Holds.** A shared-role host reads its `project` tag from metadata; a trial of the shared stack takes a throwaway name. **Before you** edit it.
 - [D252] A7 **Changed by [D253].** From v1.20 a stack in `UPDATE_ROLLBACK_FAILED` gets one `ContinueUpdateRollback` a run, never `ResourcesToSkip`. **Before you** touch a stuck stack.
 - [D252] A4 **Holds.** From v1.20 a lease in a region with no network has the cause `no-network`: `pending`, its line names the keeper, and a `--wait` ends at once. **Before you** change what an unmade network answers.
+- [D257] F11 **Holds.** From v1.22 a run removes a stack in `ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS` with nothing in it, by its ID; the zones found full come last. **Before you** delete a stack.
 
 ## What is installed on a host
 
@@ -311,13 +315,13 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D46] **Changed by [D132], [D209].** A new host's root size is the template's default, and grows host by host with `grow`. **Before you** change the boot disk's size.
 - [D132] P2 **Holds.** A stack update never passes `RootVolumeGiB`, since any value would replace the instance. **Before you** change a stack update or a boot disk's size.
 - [D206] E1 to E4 **Changed by [D209], [D217], [D227], [D230].** `disk -Add` makes D-G tagged volumes outside the stack; only one that reads as new is formatted. **Before you** format.
-- [D206] E5, E6 **Changed by [D209], [D252].** `retire` refuses while a host has a data disk, which never moves; a type's local disks get no letter. **Before you** edit retire.
+- [D206] E5, E6 **Changed by [D209], [D252], [D257].** `retire` refuses while a host has a data disk, which never moves; a type's local disks get no letter. **Before you** edit retire.
 - [D209] X2, X16, X19 **Holds.** A new Linux host boots from 12 GiB, a size that must stay under 80% used by X16's formula; old disks stay. **Before you** resize boot.
 - [D209] X3, X7, X9 to X12 **Changed by [D217], [D219], [D230].** Linux disks: 32-512 GiB, bare ext4, found by volume ID, never block boot, mountpoint unwritable. **Before you** mount.
 - [D209] X4, X13 to X15 **Changed by [D219], [D252].** Removal refuses git work not pushed unless `-DiscardWork`; nothing of agentspace's needs a data disk. **Before you** remove one.
 - [D209] X15 **Holds.** The 60% floor and 64 GiB ceiling of AGENTS.md's disk rule are the boot disk's alone, never a data disk's. **Before you** grow a disk.
 - [D217] K2, K4 to K6 **Changed by [D219], [D224], [D227], [D230].** Disk limits; a disk outlives its lease; any session may ask; 4 volume changes a day. **Before you** edit disks.
-- [D219] N1 to N4, N7 **Holds.** A Linux data disk has a slug name of two words or more at `/data/<name>`; letters are Windows' alone; four a host. **Before you** name one.
+- [D219] N1 to N4, N7 **Changed by [D257].** A Linux data disk has a slug name of two words or more at `/data/<name>`; letters are Windows' alone; four a host. **Before you** name one.
 - [D223] B9, B10, B13 **Holds.** `scripts/cutover-copy.py` copies a checkout and compares by hash; a renamed disk or moved folder ends its sessions for good; build folders are remade. **Before you** rename a disk.
 - [D224] T6 **Changed by [D227], [D228].** With #0614, not built, a last release deletes unmarked data disks; a host MUST boot without them, never fstab. **Before you** mount one.
 - [D224] T4, T5 **Holds.** Before #0614 is installed each keeper is told to mark its repository's disk at every release; a copy or a snapshot is measured first. **Before you** build #0614.
@@ -329,6 +333,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D252] A8 **Holds.** From v1.20 no disk is changed while its host's stack changes or its machine starts, by a run or an operator command. **Before you** change a volume.
 - [D253] T1 **Holds.** From v1.20 `disk -Remove -DiscardWork` stops a Linux host that does not answer, if no live lease holds it and ssh ended 255 twice. **Before you** edit a removal.
 - [D253] T15 **Holds.** From v1.20 a retire fails, its record kept, when a `known_hosts` line cannot be marked within 10 s. **Before you** edit a retire.
+- [D257] F6 to F10 **Holds.** From v1.22 a host makes `/data/fast-scratch` or `S:` at each start; only a disk of AWS's instance store is formatted, and nothing of ours is put there. **Before you** format one.
 
 ## Sign-ins, tokens and AWS rights
 
@@ -536,6 +541,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D252] A12, A18 **Holds.** From v1.20 an error keeps its number and prints no new path or value; `docs/decisions-index.md` indexes the decisions. **Before you** edit an error.
 - [D253] P6, P8 **Holds.** "No room" is shown by a stand-in AWS CLI on a real lease; a try's host is never a project's. **Before you** fake AWS or make a host.
 - [D253] T10 **Holds.** `check.workspace` is on for Rust's language server, since with it off a mistake in another crate was lost or never told. **Before you** change its settings.
+- [D257] F1 **Holds.** A faster machine is judged by a whole real build on whole machines, once alone and four at once, never by a disk's figures. **Before you** measure a speed.
 
 ## How a release is run
 
@@ -566,7 +572,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D241] P1, P2, P6 **Holds.** What is in a release and their order are the architect's; starts, installs, retires and money stay Terry's. **Before you** reorder.
 - [D243] S6 **Holds.** A change of what agentspace owes goes into the guide's contract first and to each project's keeper before it takes effect. **Before you** change it.
 - [D253] P1 to P8, L1 to L9 **Holds.** v1.20's one owner a file, merge order, key, live check and install, while that turn is built. **Before you** edit its files.
-- [D256] P1 to P9, L1 to L7 **Holds.** v1.21's one owner a file, its two first questions, key, live check and install, while that turn is built. **Before you** edit its files.
+- [D258] P1 to P9, L1 to L8 **Holds.** v1.22's gate between its turns, the names its stories share, one owner a file, key, live check and install, while it is built. **Before you** edit its files.
 
 ## Which release holds what, and their order
 
@@ -698,6 +704,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D233] **Done.** Tests that tell the truth became v1.18 (#0623).
 - [D241] P3 **Replaced by [D242].** The order of releases after v1.18.
 - [D243] S4 **Replaced by [D246].** Release numbers after #0644 was dropped.
+- [D256] **Done.** v1.21's one turn of seven stories, its two first questions, live check and install.
 
 ## Addresses
 
@@ -957,3 +964,5 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 [D254]: decisions.md#d254-powershell-78-when-it-is-out-and-the-latest-stable-lts-from-then-on
 [D255]: decisions.md#d255-v121s-design-one-door-in-windows-powershell-51-powershell-7-behind-it-and-a-new-version-rehearsed-before-it-moves-in
 [D256]: decisions.md#d256-v121s-layout-six-stories-at-once-in-one-turn
+[D257]: decisions.md#d257-v122s-design-one-word-for-a-fast-disk-that-is-empty-at-every-start-and-a-build-has-to-show-that-it-is-worth-it
+[D258]: decisions.md#d258-v122s-layout-the-answer-and-the-mend-first-then-five-stories-at-once

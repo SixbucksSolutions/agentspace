@@ -10923,7 +10923,7 @@ about 58 GB on Terry's laptop for Unreal, the compilers and one built copy, and 
     - **After a `-Grow` whose host step failed, `-Add` with the size the disk now has finishes it**, since a second `-Grow` would add again.
       AWS may still give the old size for some seconds, so an `-Add` that asks for more than it reads says to run it again in a minute before any `-Grow` (found in #0546's review).
     - **`-Remove` refuses a disk that another running instance has**, before any change, since this host's step cannot make that one let go of it (found in #0546's review).
-- **E6:** the GPU sizes' own local disks are wiped at every stop. They get no letter from agentspace and MUST NOT take D to G.
+- **E6:** the GPU sizes' own local disks are wiped at every stop. They get no letter from agentspace and MUST NOT take D to G. **Changed by D257 F6:** a lease that asks for a fast scratch disk has agentspace set it up as `S:`.
 
 **K, GitHub on a Windows host (D182 L7):** the token push sends the project's GitHub token to a Windows host as to a Linux one, into a file that `agent`, SYSTEM and Administrators alone can read; `gh` and `git` use it from Git Bash and PowerShell, by K1 and no longer through wrappers; and no hand sign-in is needed. A hand sign-in that is there stays unused.
 - **K1, no wrapper on Windows** (architect, 2026-12-25, for #0551, on dev lead 5's reading): Git Bash puts its own folders before ours, and a `gh.ps1` or `gh.cmd` changes the arguments it passes on. So the push writes `hosts.yml` in
@@ -10964,7 +10964,7 @@ about 58 GB on Terry's laptop for Unreal, the compilers and one built copy, and 
   - **W6b, the host ends such a session, by D191's rules:** a loop of its own, run as SYSTEM by a task, ends a session only when that session is SHOWN to have taken at least three probes, the first 55 seconds old or more, with no bytes in for 90 seconds, where a live session gains some every 15. It ends a dead session that is the only listener too. A session it cannot match with certainty is left, and it says so once.
     Its probes are 20 seconds apart, longer than sshd's 15, so that they do not keep a dead session alive. It is no proof of life. A live second session by the lease's name that is the older one keeps answering by its own forward, and is no fault.
 - **W7, no capacity:** when AWS has no host of the asked type free, at a creation, a resize or a start, the lease says so by type and zone. A creation tries the next zone, after removing the empty stack its own try left.
-  - **W7a, a run may remove a stack that its own try left** (architect, 2026-12-26, for #0558, on dev lead 5's reading). It replaces D183 Z5's "not tried again elsewhere", and `retire` is no longer the one command that deletes a stack. It deletes only when all four hold: its own check found no stack before the creation; the creation's first event is no older than this run's deploy;
+  - **W7a (changed by D257 F11: the next run removes an empty stack too), a run may remove a stack that its own try left** (architect, 2026-12-26, for #0558, on dev lead 5's reading). It replaces D183 Z5's "not tried again elsewhere", and `retire` is no longer the one command that deletes a stack. It deletes only when all four hold: its own check found no stack before the creation; the creation's first event is no older than this run's deploy;
     the failure is AWS's no-capacity; and `describe-stacks` by that stack's ID reads `ROLLBACK_COMPLETE`. The delete and its wait name the ID and never the name. Anything else is left as it is.
   - **W7b, the last zone's stack is removed too,** and so is one made with no network listed. Otherwise the next run would be refused, and "the lease stays pending" would be false.
   - **W7c, the next zone is the next of those the first choice had,** in the same order. When every zone with the whole ladder is full, the run does not go to one that offers the asked type alone, since a host never changes its zone and a shortage passes. A person's `deploy` tries no other zone.
@@ -11386,7 +11386,7 @@ RFC 2119 keywords; the capitals are load-bearing. By D214, on Terry's "add 1.16 
 RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27, adding to v1.16:** "Linux volumes mounted below `/data` RFC-MUST be named with a meaningful slug-based name", since "`/data/d` tells me fuckall, that is Windows concepts infecting a real OS", and "I want `/data/agentspace-git-repo` and `/data/9876-scratch-storage` where 9876 is a localswim ticket number". It replaces D209 X8's letters. The rest is the architect's.
 
 - **N1, on Linux a disk is asked for, listed, tagged and mounted by its name,** at `/data/<name>`. **A letter is Windows' alone.** So a lease asks `--disk agentspace-git-repo:128` on Linux and `--disk D:128` on Windows.
-- **N2, a name** is lower-case letters, digits and single hyphens, 3 to 40 characters, of at least two words, and a card's four digits MAY be the first. **One that says nothing is refused, with an example of each kind in the words:** a single letter or word, or only words such as `data`, `disk`, `drive`, `volume`, `extra`, `new` and numbers. A program cannot tell every empty name, so the guide says what a good one says: what is on it, or whose ticket it is for.
+- **N2, a name** is lower-case letters, digits and single hyphens, 3 to 40 characters, of at least two words, and a card's four digits MAY be the first. **One that says nothing is refused, with an example of each kind in the words:** a single letter or word, or only words such as `data`, `disk`, `drive`, `volume`, `extra`, `new` and numbers. **From v1.22 `fast-scratch` is refused too,** since it is the name of the machine's own disk (D257 F2). A program cannot tell every empty name, so the guide says what a good one says: what is on it, or whose ticket it is for.
 - **N3, up to four disks a host,** as now. The place where AWS attaches one is picked from the free ones and means nothing: the volume's ID says which disk it is (D209 X11).
 - **N4, a new disk with a letter on Linux is refused** from this install, in words that say to give a name. One that is there keeps its place at `/data/<letter>` and works, boots and is removed as before, until N5.
 - **N5, `disk -Rename <letter or name> -Name <new name>`** gives a Linux disk its name: the tag, the place and the boot's record. It is refused while anything uses the disk, as a removal is, and it never forces one. A run that is cut off is finished by a repeat, and the host mounts the disk at one place or the other, never at neither.
@@ -11526,7 +11526,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "rather
 - **N4, what is on it is erased at every stop,** and at a change of the machine's type; a reboot keeps it (AWS's page on an instance store's life). **So it is for what can be made again,** and repositories MUST stay on EBS.
 - **N5, no boot disk is on it.** AWS's page says that Windows cannot, and lists only old Linux types that can. A boot disk's speed stays #0620's to settle, by measurement.
 - **N6, why it is cheaper and faster.** A disk raised to 16,000 IOPS and 1,000 MiB/s costs about $100 a month more, a stopped host's too, by the rates in D224 T6. The machine with NVMe costs more only while it runs. **`c9gd` is 23% over `c9g`, `m9gd` 28% over `m9g`, at every size read, and on Windows `m8id` is 4% over today's `m8a`** (AWS's price list for us-east-2, read by the keeper that evening). In dollars: `c9gd` over `c9g` is $0.040 an hour at `xlarge`, $0.161 at `4xlarge` and $0.323 at `8xlarge`; `m9gd` over `m9g` $0.056, $0.223 and $0.446; and on Windows `m8id` over today's `m8a` $0.070 at `4xlarge` and $0.141 at `8xlarge`. So at `xlarge` it is the cheaper one even for a host that never stops, at `4xlarge` up to about 620 hours a month, and at `8xlarge` up to about 310. **A small machine could not use the fast volume anyway:** `c9g.xlarge` holds 187.5 MB/s to EBS, whatever the volume can do (read from AWS by the keeper).
-- **N7, not measured:** no build of ours has run on such a disk. A real build on NVMe, and on EBS at both speeds, is timed before v1.18's design is settled. **All seven families, `c8gd` among them, are in all three zones of us-east-2** at `xlarge`, `4xlarge` and `8xlarge` (read by the keeper the same evening).
+- **N7, not measured (D257 F1 has how it is, for each platform by itself):** no build of ours has run on such a disk. A real build on NVMe, and on EBS at both speeds, is timed before v1.18's design is settled. **All seven families, `c8gd` among them, are in all three zones of us-east-2** at `xlarge`, `4xlarge` and `8xlarge` (read by the keeper the same evening).
 - **N8, the whole of v1.18 in Terry's words,** the same evening: "let's rightsize EBS on shutdown, let customers grow it when requesting or already holding a lease, and add NVMe instances". So a volume MUST be able to grow under a lease that is already held, by a lease command, on the running host, and not only at a lease request.
 - **N9, a project asks for a machine with NVMe without asking Terry,** when it says that its work gets done faster by it: every price above is within the 30% an hour that he has approved for that (AGENTS.md, "Sizing a host before it runs agents"). `create` MUST NOT ask why.
 
@@ -12463,3 +12463,151 @@ The times saved are the architect's estimates.
 - **R4, P1's measurement was made at S01 and S03 together.** At S01 alone all eight new hosts failed: the installers of uv and Claude Code end with exit 1 when a PowerShell 7 starts them in 5.1. That its module path is why is a reading, and was not tried. So S01 took S03's change of those two.
 - **R5, a story was added, S07 (#0704), from the live check.** A `sync` did not mend a broken PowerShell 7 on a host that runs, since our own task `agentspace-forwards` runs from its folder. H9 says that it does, so the door stops that task first. The install waits for it.
 - **R6, H8's table has three rows more:** the login shell for what comes before Git Bash is there, the two starts of AWS's own (the Systems Manager agent's look at the Windows version, and the CloudWatch installer's `permission.ps1`), and the compiler of one test's stand-in.
+
+## D257: v1.22's design: one word for a fast disk that is empty at every start, and a build has to show that it is worth it
+
+RFC 2119 keywords; the capitals are load-bearing. The architect's, 2026-12-30, for #0640, whose goal is Terry's (D228): a project that cares about the speed of its disk asks for a machine that has one. **It was made by reading `main` at d6ff1ded and what AWS answered the keeper that day. Nothing of it has been tried.**
+
+**What AWS said on 2026-12-30** (us-east-2, by the keeper):
+
+| Today's type | With NVMe | Price an hour | What is different |
+|---|---|---|---|
+| `c9g`, `m9g`, `r9g` on `linux/arm64` | `c9gd`, `m9gd`, `r9gd` | 23, 29 and 25% more | Nothing but the disk |
+| `c8a`, `m8a`, `r8a` on `linux/amd64` | `c8id`, `m8id`, `r8id` | 3, 7 and 4% more | **Intel in place of AMD: 16 vCPUs are 8 cores with two threads each, and not 16 cores** |
+| The same on `windows/amd64` | The same | 2, 4 and 3% more | The same |
+| `g6`, `g6e` | They have it already | None | Nothing |
+
+- **A size's type has the same vCPUs and memory with NVMe as without,** and one disk: 118 GB at `large`, 237, 474, 950, 1,900 and 3,800 at `16xlarge`. **Only a GPU machine has two:** `g6` and `g6e` have one of 600 GB at `4xlarge`, and two at `8xlarge` and `16xlarge`.
+- **AWS has no AMD type of the 8th generation or later with such a disk.** So on both `amd64` platforms a fast disk costs half the cores. A build that waits on its processor can come out slower.
+- **No zone of us-east-2 lacks any of them.** In us-east-1, 1e has none of these types, and 1f lacks `c9gd`, `m9gd`, `r9gd` and `g6e`.
+
+**The measurement, first of all:**
+- **F1, whole machines are compared, and each platform is judged by itself.** One real build of ours, agentspace's workspace with every test, from an empty folder and again after a change, once alone and four at once, as four agents would: on today's machine with its EBS disk at the lowest speed, and on the machine with NVMe, built on its NVMe.
+  - **A platform gets the fast disk when either of the two builds from an empty folder ends at least 10% sooner there,** by the middle of at least five runs. Terry's own bar for work in parallel is 10%, and the price is within what a project MAY take.
+  - **One that gains less is left out:** a lease there that asks for it is `unsatisfiable`. **With none left the release ends at that,** says so, and keeps F11 and F12, which need no fast disk.
+  - **Every number goes into the guide,** the slower ones too, so that a project knows when not to ask.
+  - **Three more are read, and judge nothing:** EBS at 16,000 IOPS and 1,000 MiB/s, which was D222's; the NVMe machine on its own EBS disk, which tells the processor from the disk; and on Linux a build folder in memory, and one on EBS with the kernel's limits for unwritten data raised. **One of the last two that does as well costs nothing, and MUST become a card.**
+
+**What a project asks and gets:**
+- **F2, one word in every place: fast scratch.** The flag is `--fast-scratch`, with no figure. The lease's record and documents have `"fast_scratch": true`, and no such member when it was not asked. The place is `/data/fast-scratch` on Linux and `S:` on Windows, labelled `fast-scratch`. "Scratch" is in the name since what is on it does not last. `--disk fast-scratch:<GiB>` is refused, so that the name means one thing.
+- **F3, the lease gets its size's type, or its memory's or its class's, with NVMe,** by one table of families in `sizes.rs`. With `--gpu` it is the same machine as without. It goes with every other flag, `--plan`, `--memory`, `--disk` and `--resident` among them.
+- **F4, a host with one meets a lease that asks for none, and never the other way round.** A host without one that another lease holds answers as for any larger machine, `no_capacity`. With no lease on it, the next run changes its type, both ways, as for a size.
+- **F5, the size of the disk is the machine's, and is not promised.** The guide gives today's.
+- **F6, it is `ready` only once the host has shown the place there, as an added disk is** (D217 K3, R1). So the run asks the host each time.
+  - **A GPU host's own disk is agentspace's only once a lease asked for it.** Until then it stays raw, and a project that formats it by its own script goes on as today. That is Xpired's case, and its answer: it asks with the flag and drops its script, or changes nothing. It changes D206 E6.
+
+**On the host:**
+- **F7, the host makes it at every start by itself,** from the first lease that asked on: a mark in agentspace's folder says so. A start by a connection has no run that could do it. On a machine with no such disk the mark does nothing. The place is never made on the boot disk: on Linux the empty folder refuses a write from root too (D209 X12), and on Windows there is no `S:`.
+  - **It MUST NOT hold up the boot or ssh,** whatever the disk does.
+- **F8, what it may format is a disk of AWS's instance store alone,** told by its model and its serial number together, and never by a number, a size or a bus. An EBS volume says `Amazon Elastic Block Store` and has its volume's ID. **When the two do not agree, nothing is touched.**
+  - One with our own file system and label is mounted as it is: a restart keeps what is on it.
+  - One with no file system and no partition table is formatted. What AWS gives after a stop has neither, by its own page. **What a new one reads as MUST be seen on a real host first,** as D209 X10 was.
+  - **Anything else is left alone, and the lease's line says why.** On a GPU host that is a project's own. It is gone at the next stop.
+- **F9, two disks are one place,** on a GPU host at `2xl` and `4xl`, with nothing kept twice. No Linux type of ours has two, and a Linux host with two says so and makes none, so no code is written for it.
+- **F10, agentspace never saves anything from it,** and nothing of agentspace's own is put there: no swap, no session's record, no sign-in.
+
+**A new host that AWS turns away, on every machine type:**
+- **F11, an empty stack is cleared by the next run, whoever left it** (#0706). The keeper read what happened on 2026-12-30: at 10:34am AWS answered too many calls while a first try asked for its plan, and that try left a stack in `REVIEW_IN_PROGRESS`. The next try, at 10:38am, took it for somebody else's. It then met no room in us-east-2c, left the stack by D206 W7a, and no later run could go past it. **So #0705 and #0706 are one fault, and one story.**
+  - A run removes a stack of its host's name in `ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS` when AWS says that nothing is in it: no resource, or each one deleted. **One with anything left, or that cannot be read, is left alone as today.** It names the stack by its ID and never by its name.
+  - A stack in `REVIEW_IN_PROGRESS` that is not removed is still created into, as today, and is then this try's own.
+  - The zones are asked again, and those that the last try found full come last. AWS names the ones that have room in its own text, and those come first.
+  - It changes D206 W7a. A person's `deploy` stays as it is.
+- **F12, AWS's "too many calls" is waited out, in seconds** (#0705). Our calls to CloudFormation get more patience, by the AWS CLI's own settings. **Those of other services MUST NOT,** since the CLI asks again for want of room as well, and a start that finds none has to say so soon. A deploy that still ends on it is tried again within the run, after a pause that differs from host to host, and the log says that AWS answered too many calls.
+
+**What comes to the projects:** nothing for one that does not ask. The contract gets one row before the install, and `create` says with every such lease, in its first line on stderr, that the disk is empty at every start of the host. **The host stops after an hour with no sign of life, so what is on it can go while a lease was still wanted.** A repository MUST NOT be put there.
+
+**Older builds:** from the first lease with `fast_scratch`, no build before v1.22 MAY be installed while a record holds one (D206 G2).
+
+- **When to reopen:** when AWS has an AMD type with NVMe, when a project needs more than its machine has, or when a build of a project's is measured slower with it than without on `linux/arm64`.
+
+## D258: v1.22's layout: the answer and the mend first, then five stories at once
+
+RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's words of 2026-12-30: "Lay v1.22 out by yourself, stories, turns, staffing and hosts, and push it. Do not ask me whether to. Build nothing and start no machines." D257 is the design.
+
+| Story | Card | Carries | Estimate | Dev lead |
+|---|---|---|---|---|
+| E1.22-T01-S01, is a real build faster on a machine's own NVMe | #0708 | F1 | 2.5 h | 1 |
+| E1.22-T01-S02, a new host that AWS turns away is made with nobody's help | #0709 | F11, F12, #0705, #0706 | 3 h | 2 |
+| E1.22-T02-S01, a lease asks for a fast scratch disk, and gets the machine that has one | #0710 | F2 to F5 | 4 h | 1 |
+| E1.22-T02-S02, a Linux host makes its fast scratch disk at every start | #0711 | F7, F8, F10 | 2.5 h | 2 |
+| E1.22-T02-S03, a Windows host makes its own | #0712 | F7 to F10 | 3 h | 3 |
+| E1.22-T02-S04, a run asks the host for it before the lease is ready | #0713 | F6 | 2.5 h | 4 |
+| E1.22-T02-S05, one command shows it on real hosts, and the guide says what it is for | #0714 | D257's last parts | 2.5 h | 5 |
+
+**The work graph.** T01's two share nothing. T02 stands on S01's answer, which can end it, so it is a turn of its own. **Within T02 none waits on another,** which rests on P4: the run's step reads a name that `main` can hold today.
+
+**The pins:**
+- **P1, S01 asks AWS nothing through our programs, which refuse those types.** Its hosts are made as plain ones, and the keeper then changes the machine's type by three calls to EC2: stop, change, start. One host of each platform is tried first. The EBS disk at the higher speed is made and attached by the keeper too. All are throwaway hosts, retired after.
+- **P2, the order of the runs is mixed,** so that a slow hour at AWS does not fall on one side, the disk caches are emptied before each build, and each side has at least two hosts. The size is `xl` with its own memory, 32 GiB on Linux and 64 on Windows, since that is what a project gets.
+- **P3, the answer is the architect's to give, by F1's rule and nothing else.** It goes into D257 as a ruling, with every number, before T02's leads have their "GO". **T02 starts by itself when it is yes for one platform at least** and T01's two pull requests are merged. When it is no for all, the release ends, and Terry is told in two lines.
+- **P4, the names that others use:**
+
+  | What | Exactly |
+  |---|---|
+  | The flag, the member, the reason | `--fast-scratch`, `fast_scratch`, `unsupported_fast_scratch` |
+  | The place, the label | `/data/fast-scratch`, `S:`, `fast-scratch` |
+  | What a waiting lease's disks hold for it | One disk of the name `fast-scratch` and 0 GiB, last, on every platform. S01 puts it there. S04 acts on it, never asks AWS for it, and does not count it to the four |
+  | The host's commands | `/usr/local/sbin/agentspace-disk scratch`, and `C:\ProgramData\agentspace\agentspace-scratch.ps1 -SetUp`. Exit 0 and one line on stdout: it is there. Exit 1 and one line on stderr: it is not, and why. Exit 2: usage |
+  | The mark | `/var/lib/agentspace/fast-scratch`, `C:\ProgramData\agentspace\fast-scratch`, written by that command when it did its work |
+
+- **P5, one owner a file:**
+
+  | File | Who |
+  |---|---|
+  | `crates/agentspace-values`, `-state`, `-driver-api`, `-driver-ec2`, `-cli`, `-plan`, `-guard`, `-ssh-proxy`, `-operator`; `schemas/`; `conformance/` but `operator/`; docs/lease-api.md, driver.md, state.md | T02-S01 |
+  | `crates/agentspace-sync/src/zone.rs` and `quick.rs`, where a type is judged | T02-S01 |
+  | `box/system/`, `box/tests/`, and docs/operator.md's part on a Linux host's disks | T02-S02 |
+  | `box/windows/`, the embed list and the lists of steps in `crates/agentspace-windows`, and docs/operator.md's part on a Windows host's disks | T02-S03 |
+  | The rest of `crates/agentspace-sync`, `crates/agentspace-platforms`, `crates/agentspace-hosts`, `src/scripts.rs` of `crates/agentspace-windows`, `conformance/operator/`, and docs/operator.md's `provision` | T02-S04 |
+  | `scripts/live/`, docs/using-agentspace.md, README.md | T02-S05. The row in the guide's contract is the architect's text, on the card |
+
+- **P6, a platform that F1 left out has no type with NVMe in the table,** and that alone makes the refusal. So S01 builds the table and the reason whichever platforms are in.
+- **P7, a try of a new host is made by the pushed commit's own programs,** never the installed ones, and never on a project's host. Every host's name begins with `v0640-` (D245 R15).
+- **P8, S02 of T01 shows its faults by a stand-in AWS** (D253 P6): a throttled first try, then no room, then a zone that has some. A real stack is made and left empty once, on a throwaway name, to see what AWS lists in it.
+- **P9, T01-S01 also cuts `conformance/operator/test-failed-launch.ps1` by its cases** in the table of parts, while its builds run. It takes 9 minutes by itself, and sets the length of every whole Windows check.
+
+**The staffing.** The worst is T02, 5 leads and 15 agents:
+
+| Story | Agents, each with its model and effort | Why it is split so |
+|---|---|---|
+| T01-S01 | Implementer, Opus/high; reviewer, Opus/high, after it | The script is short. Its hosts take the time |
+| T01-S02 | Implementer, Opus/high; test-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | The stand-in's answers are known from what AWS gave: about 40 minutes of 3.5 hours |
+| T02-S01 | Implementer-contract and implementer-driver, Opus/high; test-writer, Sonnet/high, beside them; reviewer, Opus/high, after all three | The flag with its schemas, and the table with who meets whom, share one member: about 1.5 hours of 5.5 |
+| T02-S02 | Implementer, Opus/high; test-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | A format is in it, so the tests are written from the rules and not from the code: about 40 minutes of 3 hours |
+| T02-S03 | The same | The same: about 45 minutes of 3.75 hours |
+| T02-S04 | The same | About 30 minutes of 3 hours |
+| T02-S05 | Implementer, Opus/high; guide-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | The guide's words are pinned by D257: about 30 minutes of 3 hours |
+
+The times saved are the architect's estimates. **Who the leads are is Terry's to say for a turn after 2026-12-30** (AGENTS.md, "Models by role"). The architect asks him with the key, and recommends Astra/high in Codex, which wrote six stories in 82 minutes on that day and is read by another lab's model. Without his word it is Opus/high.
+
+**What sets the pace,** by v1.21's day: Windows runs, new hosts and the architect's reading, no longer the code. In T01 it is the builds of S01.
+
+| What | How much | What it buys |
+|---|---|---|
+| Hosts for S01's measurement | **12,** `xl`: on each of the three systems two as they are and two with NVMe | Both sides at the same time, and all three systems at once. The builds would take three times as long one system after the other |
+| Windows test hosts | **24,** `xl`, no GPU | A whole check is 13 minutes on 4 hosts. Four of T02's five need one, and the architect checks two pull requests at once |
+| New hosts to try | **Up to 16 at one time,** at most 3 with a GPU | T02's stories and the live check. S02 of T01 asks for its twenty by a stand-in |
+| agentspace's own host | `4xl`, its own 128 GiB | Six leads and their agents took a `4xl` to a load of 250 on 2026-12-30, by whole checks at the same time. A `2xl` has half |
+| Its disk for builds | `0640-build-output`, 128 GiB | As in v1.21 |
+
+**The memory is by data:** ten leads used 22 GiB at the most by readings of 5 minutes. That fits 32, one step up is 64, and a `4xl` has 128 without being asked.
+
+**The rest:**
+- **L1, the estimates are 3 hours for T01, 4 for T02 and 1.5 for the check after it.** They are no cap. v1.21 took 82 minutes of 4 hours. The plan is [plans/v1.22.json](plans/v1.22.json). Sessions are `Agentspace Inception v1.22 <turn> dev lead <n> (EC2)`.
+- **L2, the key has two parts, some 5 minutes apart** (D256 L2): Terry's paste to the keeper, then his word in the architect's session. Nothing waits on him after that, the start of T02 and its answer included.
+- **L3, the hosts' life:** S01's twelve are made at the key and used at once. The Windows test hosts are made when S01's answer is yes, and sleep until the first check. **T01's own Windows check needs 8, made at the key.** Each host is retired when its last use is over, and by 4 hours after it was made.
+- **L4, the live check after the last merge,** with `main`'s programs on throwaway hosts, by S05's one command, whose last line is yes or no:
+  - **A new host of each platform that is in, asked with `--fast-scratch`:** `ready`, the place there, of the machine's size, and written to at more than EBS's 125 MiB/s.
+  - **A restart keeps a file there, and a stop and a start empties it,** the data disk beside it the same by hash. A start by a plain connection, with no run, has the place too.
+  - **A host without one that takes it at its next lease, and gives it back at the one after.** A lease that asks for it beside a held host without one is `no_capacity`.
+  - **While the place is not there, nothing can be written in its stead.**
+  - **A GPU host at `xl` and one at `2xl`,** whose two disks are one place. On a GPU host where no lease asked, the disk is still raw. One with a project's own file system on it is left alone, and says so.
+  - **A broken one:** the disk held by a program when the host is asked, and a mark on a machine with no such disk. ssh answers each time.
+  - **Twelve new hosts asked for in the same second** are all `ready` with no second wait of minutes, and an empty stack left on purpose is cleared by the next run.
+  - **How long a start takes with it and without,** by three of each.
+  - The whole Windows check at `main` twice, and every Rust test on Linux.
+- **L5, before the install** the guide's contract has its row, and each project's keeper is told that the flag is there. Xpired's gets F6's answer.
+- **L6, the install,** on Terry's word given ahead: L4 has passed and no lease is `pending`. The keeper installs, restarts the keeper program and syncs agentspace's host. Every other host takes the new files at its next full run. **When T02 falls away, T01-S02 is installed alone,** after its own part of L4.
+- **L7, the versions** that `uv run scripts/versions.py` names on the day of the key go into T01-S02.
+- **L8, not tested by it:** a shortage of a type with NVMe at AWS itself, us-east-1, a project's own build, and a disk of the machine that fails while it runs.
+- **When to reopen:** when T02-S01 does not fit its Claude turn. Its driver half is then a story of its own.

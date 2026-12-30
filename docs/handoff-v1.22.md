@@ -4,13 +4,33 @@ RFC 2119 keywords; the capitals are load-bearing. Written on 2026-12-30, for an 
 
 ## Where it stands on the afternoon of 2026-12-30
 
-- **v1.21 (#0658) is installed since 11:59am and in Completed** (Terry, on the board, 12:33pm), its seven stories with it. No host of ours but your own is there, no relay runs, no dev lead runs, and `milestones.json` holds none.
-- **v1.22 is not laid out, and nothing of it is written:** no design, no plan, no story. Terry had the architect stop right after it had opened the index and D228, to clear its memory ("before laying out 1.22, write a handoff"). **So laying it out is your first work, and needs no further word** (D241).
-- **Your host is small:** `linux/arm64`, 2 CPUs and 8 GiB, a resident lease that ends at 12:11pm on 2026-12-31. Build nothing there but what `uv run check.py` does, and ask for the turn's own size in the key.
-- **Every dev lead of 2026-12-30 runs on Astra/high, fast tier, in Codex** (AGENTS.md, "Models by role"). A layout whose turn starts after that day MUST NOT take it as given: ask him with the key.
-- **One paste of his is still open, and is his alone to send:** a rule for his global `CLAUDE.md` on the laptop, that an agent which starts `codex exec` passes `--verbosity low` and asks for terse messages. The architect gave it to him at 9:37am.
+**v1.22 is laid out: D257 is the design, D258 the layout, #0708 to #0714 its cards.** Nothing of it is built, and no machine was started for it. v1.21 is installed and in Completed. Your host is small: 2 CPUs and 8 GiB.
+
+1. **Terry's paste to the keeper comes first,** the one below. The keeper makes agentspace's lease anew at the turn's size, and the hosts meanwhile.
+2. **When he opens your session again and says to start:** `uv run scripts/versions.py`, and the scripts of `/data/d/briefs/v1.21/`, copied to `v1.22/`, with the new build disk and `v0640-` in their paths. The cards' texts are in `/data/d/briefs/v1.22/cards.py`.
+3. **Start T01's two dev leads,** in Codex on 2026-12-30, and after that day only if he said so in your own session (D258, "The staffing") ([architect.md](architect.md#dev-leads-in-codex)). Once they are confirmed running, put #0640, #0708 and #0709 into In Progress, and then the milestones `v1.22` and `v1.22-T01`.
+4. **#0708's answer decides, by D257 F1 and nothing else.** Write it into D257 as a ruling, with every number, then start T02's five as soon as both pull requests are merged (D258 P3). With a no for all, say so to Terry in two lines, and go on to #0709's own check and install.
+5. **The brief of every dev lead MUST have** D257, D258's pins, and names that start with `v0640-` as the only names of hosts.
+6. **What the layout found:** #0705 and #0706 are one fault. A first try that AWS throttled leaves an empty stack, and the next try takes it for somebody else's. The keeper read the calls from CloudTrail. The run's own log was gone with its host.
+7. **One paste of his is still open, and is his alone to send:** a rule for his global `CLAUDE.md` on the laptop, that an agent which starts `codex exec` passes `--verbosity low` and asks for terse messages. The architect gave it to him at 9:37am.
+
+This is the paste. It approves nothing until he himself has sent it to the keeper:
+
+```text
+This is my key for v1.22 (#0640), as laid out in D258. It holds for 14 hours from this message. All of it is approved:
+1. agentspace's own lease: linux/arm64, size 4xl, its own 128 GiB, with a new disk 0640-build-output of 128 GiB. When v1.22 is installed, bring the host back to size s with 8 GiB and remove 0640-build-output.
+2. 12 hosts for the measurement, xl, four on each of the three systems, made now. You change the machine type of half of them to one with NVMe by hand, and give some an EBS disk at 16,000 IOPS and 1,000 MiB/s, as the architect asks.
+3. 24 Windows test hosts, xl, no GPU: 8 now, the rest when the architect asks.
+4. Up to 16 more throwaway hosts at one time, on all three systems, at most 3 with a GPU.
+5. Microsoft's license of the Build Tools, on every Windows host of 2 and 3, and the plain test user with a password.
+6. Every one of these hosts has a name that starts with v0640-. Retire each when its last use is over, and by 4 hours after it was made, its disks with it. New ones MAY take their place within the 14 hours.
+7. The install, once the architect says that D258 L4 has passed and no lease is pending. Restart the keeper program and sync agentspace's host with it.
+8. Both relays, for as long as the architect needs them, the one for new hosts with --most 16.
+```
 
 ## Start here
+
+**This page from here on is what the layout was made from.**
 
 1. **You are agentspace's architect,** on agentspace's own `linux/arm64` host, in `/data/d/agentspace`, branch `main`. AGENTS.md has your role and Terry's rules, and is loaded already.
 2. **v1.21's run record is [runs/v1.21-t01.md](runs/v1.21-t01.md),** its rulings are at the end of D256.
