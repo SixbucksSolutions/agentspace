@@ -73,7 +73,9 @@ function Get-PSDrive {
   param($Name, $PSProvider)
   if ($global:ScratchFixture.NamedDrive -eq $Name -and $Name -eq 'S') {
     [pscustomobject]@{ Name = 'S'; Root = 'S:\' }
+    return
   }
+  Write-Error -Message 'The drive does not exist.' -Category ObjectNotFound
 }
 
 function Get-StoragePool {
@@ -218,7 +220,7 @@ function New-VirtualDisk {
   }
   $global:ScratchFixture.Disks += @{
     Number = 19; IsVirtual = $true; Size = 16KB; PartitionStyle = 'RAW'
-    FriendlyName = $FriendlyName; Model = 'Microsoft Storage Space Device'
+    FriendlyName = $FriendlyName; Model = 'Microsoft Storage Space Device'; BusType = 'Spaces'
     SerialNumber = 'FixtureSpace'; IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false
   }
   Save-ScratchFixture
