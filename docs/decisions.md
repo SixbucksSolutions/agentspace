@@ -12811,3 +12811,18 @@ The times saved are the architect's estimates. Each prompt says "You MUST use yo
 - **L7, the versions** that `uv run scripts/versions.py` names on the day of the key go into T01-S02.
 - **L8, not tested by it:** more than twelve hosts of one project at once, a project's own work on a second host, and a day with old and new names side by side.
 - **When to reopen:** when T01-S01 does not fit its Claude turn. The lines that compare are then a story of their own, which T02 waits for too.
+
+**Rulings during T01, the architect's, 2026-12-30.** Each came from a question or a find of a dev lead or its reviewer, all on Astra/high.
+- **R1, our test hosts are of the project `agentspace-tests`, and P6 is changed.** A host of the project `agentspace` gets agentspace's GitHub token at each push of it, and no credential MAY be on a test host (D211 R4). Lead 3's reviewer found it. The new project has no token, and the fleet's program refuses each make, wake, set-up and connection when it cannot confirm that. `--for agentspace` stays, so the console names agentspace. L6 sets `most_hosts` 100 on `agentspace-tests`, and not on `agentspace`.
+- **R2, a script that runs a commit's own programs keeps a project of its own,** `v<card>-...`, with `--host` beside it. Unreleased code MUST NOT run on the project `agentspace`, whose host the architect works on. A test host's hostname MUST begin with a ticket's four digits and a hyphen.
+- **R3, one timing script puts two builds' programs on one state file,** so it refuses a pair of which only one knows `--host` (H15).
+- **R4, the command lines of P2 are written by T01-S01 already,** by one function. An operator of before T02 refuses each: exit 1, nothing done, 20 lines tried.
+- **R5, the key and its reader are in `agentspace-values`,** since `-hosts` depends on crates that need them. A name is read back only when its key gives the same name again.
+- **R6, the texts that programs and tests share are pinned:**
+  - `create`'s first line has one sentence more, after the GPU's: `Host architect of xpired is there already.` or `Host 0789-win-test-01 of xpired is new, and is made for this lease.`
+  - `host` stands directly after `project`, in a lease, its record, the request and a host's record.
+  - A lease made by v1.23 always holds `host`, for H5's hosts too. A host's record leaves it out for them.
+  - `status` has `Hostname  <hostname>` and `Last used <now, never, or a time and a day>` after the `Host` and `Platform` lines. A lease that was never `ready` is no use.
+- **R7, P7 is answered:** CloudFormation, under the role `agentspace-stacks`, made, updated and deleted a stack of each of H7's two forms, with the tag `project` whole (the keeper, 6:20pm to 6:23pm).
+- **R8, a name on Tailscale is not unique by its form:** project `a-b` with host `cde` and project `a` with host `b-cde` are both `a-b-cde`. `create` refuses a new Windows host whose name there another host has. The architect and lead 1's reviewer each found it.
+- **R9, two records with one instance ID are not refused.** An ID comes from a host's own stack, and two records can no longer share a stack, so only a file changed by hand could hold it. Refusing the whole file would stop every host's work.

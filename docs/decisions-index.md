@@ -580,6 +580,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D243] S6 **Holds.** A change of what agentspace owes goes into the guide's contract first and to each project's keeper before it takes effect. **Before you** change it.
 - [D253] P1 to P8, L1 to L9 **Holds.** v1.20's one owner a file, merge order, key, live check and install, while that turn is built. **Before you** edit its files.
 - [D260] P1 to P8, L1 to L8 **Holds.** v1.23's one owner a file, order, key, live check and install, while it is built. **Before you** edit its files.
+- [D260] R1, R2 **Holds.** Our test hosts are of `agentspace-tests`, which has no GitHub token; a commit's programs keep a project of their own. **Before you** name a test host.
 
 ## Which release holds what, and their order
 
