@@ -12530,7 +12530,18 @@ RFC 2119 keywords; the capitals are load-bearing. The architect's, 2026-12-30, f
   | Four at once, from an empty folder | 601 s | 153 s | 75% |
   | Four at once again | 495 s | 78 s | 84% |
 
-  **So half the cores cost nothing that shows: the disk was what such a build waited on.** The five single builds were 128 to 134 seconds on one side and 34 to 44 on the other. `linux/arm64` and `windows/amd64` have one trial each so far, and both point the same way: 135 against 38 seconds, and 250 against 130. Their verdicts follow here.
+  **`linux/arm64`, 2:42pm, and `windows/amd64`, 3:04pm, are a yes too,** by the same five runs a side:
+
+  | Build | `c9g.4xlarge` | `c9gd.4xlarge` | Less time | `m8a.4xlarge`, Windows | `m8id.4xlarge`, Windows | Less time |
+  |---|---|---|---|---|---|---|
+  | One, from an empty folder | 128 s | 31 s | 76% | 242 s | 125 s | 49% |
+  | One again | 95 s | 14 s | 85% | 259 s | 62 s | 76% |
+  | Four at once, from an empty folder | 1,018 s | 120 s | 88% | 993 s | 455 s | 54% |
+  | Four at once again | 877 s | 179 s | 80% | 1,236 s | 247 s | 80% |
+
+  - **It is the disk, and not the processor.** The Intel machines, building on EBS at the lowest speed, took 133 and 607 seconds for one and for four, as today's AMD ones do. So half the cores cost nothing that shows.
+  - **EBS raised to 16,000 IOPS and 1,000 MiB/s did as well as NVMe on `linux/amd64`,** 27 and 140 seconds. So the fast scratch disk wins by its price and not by its speed (D228 N6): a raised volume is paid for while its host is stopped, too, and keeps what is on it.
+  - **Two ways that cost nothing were as fast for ONE build on Linux,** and go to a card: a build folder in memory, 24 seconds on `linux/amd64` and 31 on `linux/arm64`, which four builds do not fit; and the kernel's limits for unwritten data at 40 and 80% of memory, 27 seconds on `linux/amd64`. With four builds at once the second gave 514 seconds, where NVMe gave 153.
 - **R2, T02 starts on that answer, with #0708's pull request still open.** It has the script and the record alone, which no story of T02 changes, and what they need of it is R3. #0709 is merged (04a3d893). It changes D258 P3's "merged" for that one.
 - **R3, what a machine's own disk reads as,** on `c9gd`, `c8id` and `m8id` alike, on three hosts each when new, and on one of each after a restart and after a stop and a start:
 
@@ -12539,10 +12550,10 @@ RFC 2119 keywords; the capitals are load-bearing. The architect's, 2026-12-30, f
   | Model on Linux | `Amazon EC2 NVMe Instance Storage` | `Amazon Elastic Block Store` |
   | Serial number on Linux | `AWS` and 17 hexadecimal digits | The volume's ID with no hyphen |
   | `Get-Disk` on Windows | Model `Amazon EC2 NVMe`, friendly name `NVMe Amazon EC2 NVMe`, eight groups of four upper-case hexadecimal digits with underscores between and a full stop at the end | Model `Amazon Elastic B`, a serial number that begins with `vol` |
-  | New, and after a stop and a start | The first and last 4 KiB all zero. `RAW` on Windows, no file system on Linux | Zero there, and noise in the rest (D209 X10) |
+  | New, and after a stop and a start | The first and last 16 KiB all zero and noise in the rest, on `c9gd`, `m8id`, `g6` at `xl` and both disks of `g6` at `2xl`. `RAW` on Windows, no file system on Linux | The first and last 4 KiB all zero and noise in the rest (D209 X10) |
   | After a restart | As it was left, its file system and label with it | The same |
 
-  **So "all zero is not new" (D209 X10) is the rule for an EBS volume alone.** On the machine's own disk all zero is what new looks like. Only those 8 KiB of it were read.
+  **So D209 X10's test of an EBS volume holds for the machine's own disk too, with edges of 16 KiB in place of 4.** This said first, from a read of the edges alone, that all zero is what a new one looks like. The two dev leads read the inside before the first format, and corrected it.
 
 **Rulings during T02, 2026-12-30:**
 - **R4 (S04), the run gives the host's command 10 minutes, the connection included,** and leases that ask for no fast scratch disk are placed before it. **A quick start that finds the command missing, or that is answered with exit 2, takes `full_run_at` and the fingerprint off the host's record,** so that the next run is a full one, though the fingerprint matched. It changes D162 Q2 and Q4 for this alone. It does so once: when the last run's note names `fast-scratch` already, or a full run ends with the command still missing, the record stays and the lease's line says why. So no host that other leases use gets a full run every 5 minutes.
