@@ -1084,24 +1084,31 @@ Write-Check 'a-text-cannot-look-like-a-tag (plant pl74-tags-kept)' (@((Get-After
 Test-Clean $c $r
 
 $c = New-Case 'long-fields'
+$longProject = 'p' * 32
+$longHost = "$longProject.windows-amd64.$('b' * 30)"
+$linuxHost = "$longProject.linux-arm64.$('b' * 29)x"
 $a159 = 'a' * 159; $b158 = 'b' * 158; $c160 = 'c' * 160; $d161 = 'd' * 161
 $bodies = @(
   (New-Body $c -Set @{ text = "$a159${smile}tail" }),
   (New-Body $c -Set @{ text = "$b158${smile}tail" }),
   (New-Body $c -Set @{ text = $c160 }),
   (New-Body $c -Set @{ text = $d161 }),
-  (New-Body $c -Set @{ project = 'p' * 41; agent = 'q' * 40; host = ('h' * 39) + $smile + 'x' })
+  (New-Body $c -Set @{ project = 'p' * 41; agent = 'q' * 40; host = ('h' * 76) + $smile + 'x' }),
+  (New-Body $c -Set @{ project = $longProject; host = $longHost }),
+  (New-Body $c -Set @{ project = $longProject; host = $linuxHost })
 )
 foreach ($b in $bodies) { [void](Add-Message $c $b) }
 $r = Start-Watch $c
 Wait-Idle $r $c
 Stop-Watch $r
 $after = Get-After $r
-while ($after.Count -lt 5) { $after += '' }
+while ($after.Count -lt $bodies.Count) { $after += '' }
 Write-Check 'cut-never-inside-a-surrogate-pair (plant pl11-cut-pair)' ($after[0] -ceq (Get-RequestLine $bodies[0] 1 'can be answered' "$a159...")) 'the emoji at the cut was not left out whole'
 Write-Check 'cut-keeps-a-pair-that-ends-at-the-limit' ($after[1] -ceq (Get-RequestLine $bodies[1] 3 'can be answered' "$b158$smile...")) 'the emoji that ends at 160 was not kept, with the mark'
 Write-Check 'cut-text-at-160-and-mark-only-a-cut (plant pl51-cut-length)' ($after[2] -ceq (Get-RequestLine $bodies[2] 5 'can be answered' $c160) -and $after[3] -ceq (Get-RequestLine $bodies[3] 7 'can be answered' "$('d' * 160)...")) '160 characters are not whole, or 161 are not cut to 160 with the mark'
-Write-Check 'cut-other-fields-at-40 (plant pl70-field-length)' ($after[4] -ceq (Get-RequestLine $bodies[4] 9 'can be answered' 'Please grow the disk' "$('p' * 40)..." ('q' * 40) "$('h' * 39)...")) 'the project, agent or host is not cut at 40'
+Write-Check 'cut-names-at-their-limits (plant pl70-field-length)' ($after[4] -ceq (Get-RequestLine $bodies[4] 9 'can be answered' 'Please grow the disk' "$('p' * 40)..." ('q' * 40) "$('h' * 76)...")) 'the project or agent was not cut at 40, or the host at 77'
+Write-Check 'the-longest-host-name-is-shown-whole' ($after[5] -ceq (Get-RequestLine $bodies[5] 11 -Project $longProject -HostName $longHost)) 'the 77-character host was changed'
+Write-Check 'the-linux-host-name-is-shown-whole' ($after[6] -ceq (Get-RequestLine $bodies[6] 13 -Project $longProject -HostName $linuxHost)) 'the last letter of the Linux host was lost'
 Test-Clean $c $r
 
 $c = New-Case 'non-ascii'
