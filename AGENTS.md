@@ -765,7 +765,7 @@ with no further word from Terry, and MUST tell him if the app refuses.
     claimed a merge that had not happened. Both were undone within a minute.
   - **The architect MUST archive a dev lead's session once every one of its pull requests is
     merged to `main`** (Terry, 2026-11-18), and then remove any worktree folder it left. An open
-    session can hold its last worktree folder locked, so the folder goes after the archive.
+    session can hold its last worktree folder locked, so the folder goes after the archive. **It needs no word of Terry's each time** (2026-12-30: "yes, archive sessions as they finish").
 - **A dev lead** is one Opus/high session per turn. It runs the subagents each story's
   staffing names (D15 in the MVP; in a release, the plan on the story's card, with parallel
   subagents, D31), reviews each story itself, and opens **one pull
