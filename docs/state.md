@@ -4007,6 +4007,9 @@ host of a project has its own, so a run on one platform's host never holds anoth
   The operating system releases it however the run ends, so a killed run leaves the lock free.
 - **It is taken without waiting, but by `retire` from v1.20** (architect, 2026-11-20, for v0.07-T01,
   the dev lead's pin P2; D252 A11, #0682): one try, which either has it or finds it held.
+  - **From v1.20 a try that can neither make the folder nor open the file is made again for a fifth of a second**, every 10
+    milliseconds, before it counts as a failure (#0682): another `retire` of the host that ends removes both, and for that
+    moment Windows answers with access denied.
   - **`provision` takes it right after its first step, opening
     [its log](#the-provisioning-runs-log), and before it writes anything else, and holds it until
     it has recorded its outcome, called `place_pending` and, from v0.10, recorded its success when
