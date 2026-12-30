@@ -20,9 +20,6 @@ box/windows/agentspace-touch.ps1:5d54a681ea05dceb:1  Projects may invoke this wr
 box/windows/install.ps1:a78ed45989d1499c:1  Fallback login shell before Git Bash or when its install is incomplete.
 box/windows/install.ps1:97c211c3e705a769:1  Fallback login shell before Git Bash or when its install is incomplete.
 box/windows/install.ps1:f12da8da02e21d0c:1  Fallback login shell before Git Bash or when its install is incomplete.
-box/windows/install.ps1:0beaff993c074954:1  #0700. CloudWatch installer compatibility.
-box/windows/install.ps1:9021355d12434973:1  #0700. CloudWatch installer compatibility.
-box/windows/install.ps1:88491224cc36df43:1  #0700. CloudWatch installer compatibility.
 box/windows/localswim.ps1:c513a12987b646fa:1  Projects may invoke this wrapper in either engine.
 box/windows/localswim.ps1:22b9ae2e9022bacb:1  Projects may invoke this wrapper in either engine.
 box/windows/tests/test-agentspace-desktop.ps1:9835b495e1b33871:1  Caller label in the desktop test.
@@ -30,21 +27,11 @@ box/windows/tests/test-agentspace-desktop.ps1:dbe175681def2918:1  Caller label i
 box/windows/tests/test-agentspace-desktop.ps1:3c974bd9df16bccd:1  The desktop client can itself be launched from either shell.
 box/windows/tests/test-agentspace-desktop.ps1:03b0ff4cc9c02090:1  The desktop client can itself be launched from either shell.
 box/windows/tests/test-agentspace-files.ps1:b2ec5ba964c0524d:1  Folder name for the PowerShell 7 test install.
-box/windows/tests/test-agentspace-files.ps1:affb51dea6928d52:1  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:3c7b2de6ede2f733:1  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:d35ee59da007ce5f:1  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:41915f1b622c671e:1  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:bd0c13f9a4534a0d:1  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:1b040204c19078c2:1  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:9ef7891324e7e6fe:1  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:bfaded42fb24185e:1  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:c329a1285132c98e:1  #0700. Checks the CloudWatch or fallback login shell.
 box/windows/tests/test-agentspace-files.ps1:6ec5ff8681895919:1  Wrapper behavior checked under both shells.
 box/windows/tests/test-agentspace-files.ps1:6f5c665c8dac17bf:1  Wrapper behavior checked under both shells.
 box/windows/tests/test-agentspace-files.ps1:3fc15bad7edfe817:1  Wrapper behavior checked under both shells.
 box/windows/tests/test-agentspace-files.ps1:356ae2fedb1ae5d8:1  Wrapper behavior checked under both shells.
 box/windows/tests/test-agentspace-files.ps1:356ae2fedb1ae5d8:2  Wrapper behavior checked under both shells.
-box/windows/tests/test-agentspace-files.ps1:70fa37110d24fe57:1  #0700. Checks the CloudWatch or fallback login shell.
 box/windows/tests/test-agentspace-files.ps1:406668b72afc4069:1  Checks first install and recovery without a working newer shell.
 box/windows/tests/test-agentspace-files.ps1:40fd8050903aa653:1  Checks first install and recovery without a working newer shell.
 box/windows/tests/test-agentspace-files.ps1:0f02d064153d0f3c:1  Checks first install and recovery without a working newer shell.
@@ -57,16 +44,17 @@ box/windows/tests/test-agentspace-files.ps1:2826449e2498a4e3:1  Checks first ins
 box/windows/tests/test-agentspace-files.ps1:49805336a1eacc80:1  Checks first install and recovery without a working newer shell.
 box/windows/tests/test-agentspace-files.ps1:2826449e2498a4e3:2  Checks first install and recovery without a working newer shell.
 box/windows/tests/test-agentspace-files.ps1:5bb06cff6029f3b0:1  Checks first install and recovery without a working newer shell.
-box/windows/tests/test-agentspace-files.ps1:557d18482314306e:1  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:20ef132d0d0212b8:1  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:6ea362ddb27163f4:1  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:e15ba195b64dff97:1  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:2f29b61274a921a3:1  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:0ccd53d9956979f2:2  #0700. Checks the CloudWatch or fallback login shell.
-box/windows/tests/test-agentspace-files.ps1:c8a06c25ca0c5f8a:1  Wrapper behavior checked under both shells.
-box/windows/tests/test-agentspace-files.ps1:6f5c665c8dac17bf:2  Wrapper behavior checked under both shells.
+box/windows/tests/test-agentspace-files.ps1:bd0c13f9a4534a0d:1  Simulates a Windows service error in a test fixture.
+box/windows/tests/test-agentspace-files.ps1:bfaded42fb24185e:1  Windows PowerShell Add-Type builds the temporary console executable for the job tests.
+box/windows/tests/test-agentspace-files.ps1:c329a1285132c98e:1  Windows PowerShell Add-Type builds the temporary console executable for the job tests.
+box/windows/tests/test-agentspace-files.ps1:70fa37110d24fe57:1  D255 H7. Checks the login fallback without Git Bash.
+box/windows/tests/test-agentspace-files.ps1:6ea362ddb27163f4:1  Guards against hardcoding a shell in the CloudWatch function.
+box/windows/tests/test-agentspace-files.ps1:3109c6db5e142027:1  Windows PowerShell Add-Type builds the temporary console executable for the job tests.
 box/windows/tests/test-agentspace-guard.ps1:ee243bc359767cef:1  A synthetic process name tests the idle guard.
 box/windows/tests/test-agentspace-idle-horizon.ps1:3a4496d4024ff48d:1  A synthetic process name tests the idle guard.
+box/windows/tests/test-agentspace-setup.ps1:06f4932b60549bd6:1  D255 H7. Checks the fallback login shell when Git Bash is missing or incomplete.
+box/windows/tests/test-agentspace-setup.ps1:ef9f9a9bc3fd1116:1  D255 H7. Checks the fallback login shell when Git Bash is missing or incomplete.
+box/windows/tests/test-agentspace-setup.ps1:d65992b2c9ace991:1  D255 H7. Checks the fallback login shell when Git Bash is missing or incomplete.
 box/windows/tests/test-agentspace-touch.ps1:d04af467b96a3137:1  Projects may invoke this wrapper in either engine.
 box/windows/tests/test-agentspace-touch.ps1:28097546513c171b:1  Projects may invoke this wrapper in either engine.
 box/windows/tests/test-agentspace-touch.ps1:baab0c207f973e3a:1  Projects may invoke this wrapper in either engine.
@@ -189,6 +177,7 @@ crates/agentspace-windows/tests/common/mod.rs:cc254bcd57cae755:1  #0699. The fir
 crates/agentspace-windows/tests/horizon.rs:88b1d6a1ecadc1e4:1  Tests how Run Command invokes the horizon script.
 crates/agentspace-windows/tests/horizon.rs:aa3c5d3f9ade4b6c:1  Tests how Run Command invokes the horizon script.
 crates/agentspace-windows/tests/horizon.rs:246dce5af2be6b25:1  Tests how Run Command invokes the horizon script.
+crates/agentspace-windows/tests/run_command.rs:137f2561bfe11e28:1  D255 H6. Run Command starts in Windows PowerShell. The tests compare both engines.
 crates/agentspace-windows/tests/setup_commands.rs:c30ed1ea2220661e:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/tests/setup_commands.rs:9acb6ae5a00dc221:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
 docs/conformance.md:92ed011ec90f4469:1  #0703. The command used to test the argument probe.
@@ -203,10 +192,6 @@ docs/operator.md:8e8bc65baa296e9a:1  Historical command or record of the design.
 docs/operator.md:53dadc40bb276161:1  First boot and the login shell before Git Bash.
 docs/operator.md:f92f896bcb3e2713:1  First boot and the login shell before Git Bash.
 docs/operator.md:eb01c1b383a35d04:1  #0699. The encoded command used over SSH before the migration.
-docs/operator.md:fbffba77f2db1f6a:1  #0700. The vendor script for CloudWatch.
-docs/operator.md:bc89b7018f49ea88:1  #0700. The vendor script for CloudWatch.
-docs/operator.md:3bad571d7c042d49:1  #0700. The vendor script for CloudWatch.
-docs/operator.md:1d493f2913c7f2b2:1  #0700. The vendor script for CloudWatch.
 docs/operator.md:06cb7d6295400ad0:1  The installation directory of PowerShell 7.
 docs/operator.md:38a578a388891955:1  Historical command or record of the design.
 docs/operator.md:86f51b17077aee2d:1  #0699. The desktop proof excludes 5.1 because it waits for EOF on the open pipe.
@@ -236,9 +221,6 @@ scripts/test-versions.py:e2c7f784bceb15b2:1  Version display name for the PowerS
 scripts/test-windows-fleet.py:ba4af62dfbb7a870:1  Fleet tests put a stand-in ahead of both shell names.
 scripts/versions.py:a21a9b365fc462a3:1  Version display name for the PowerShell 7 release.
 box/windows/tests/test-agentspace-files.ps1:f78f6469f098fbae:1  D255 H2 and H8. Check the door and the project wrappers in the shell that runs them.
-box/windows/tests/test-agentspace-files.ps1:a9a6e215205e3325:1  #0700. CloudWatch installer compatibility tests.
-box/windows/tests/test-agentspace-files.ps1:e5efad9f0fb83483:1  #0700. CloudWatch installer compatibility tests.
-box/windows/tests/test-agentspace-files.ps1:c03acbf7b2521dc2:1  #0700. CloudWatch installer compatibility tests.
 box/windows/tests/test-agentspace-files.ps1:d59540422420f0b7:1  D255 H2 and H8. Check the door and the project wrappers in the shell that runs them.
 box/windows/tests/test-agentspace-files.ps1:31a2e15e96909864:1  D255 H2 and H8. Check the door and the project wrappers in the shell that runs them.
 box/windows/tests/test-agentspace-files.ps1:e35cf819b9467992:1  D255 H2 and H8. Check the door and the project wrappers in the shell that runs them.
@@ -251,7 +233,6 @@ box/windows/tests/test-agentspace-files.ps1:0ccd53d9956979f2:1  D255 H2 and H8. 
 box/windows/tests/test-agentspace-files.ps1:c99e8b88b2f5c573:1  D255 H2 and H8. Check the door and the project wrappers in the shell that runs them.
 box/windows/tests/test-agentspace-files.ps1:7bbb1e06d7ca6cc4:1  D255 H2 and H8. Check the door and the project wrappers in the shell that runs them.
 box/windows/tests/test-agentspace-files.ps1:89203320302e40d2:1  D255 H2 and H8. Check the door and the project wrappers in the shell that runs them.
-box/windows/tests/test-agentspace-setup.ps1:b5c16654e3118735:1  D255 H7. Check the fallback shell when Git Bash is missing.
 conformance/operator/plants/patches/su28.patch:3c21abcc35df6a65:1  D255 H7. Check the fallback shell when Git Bash is missing.
 box/windows/powershell-7.ps1:e46b888d013bb73b:1  D255 H2. The first connection checks and installs PowerShell 7 in Windows PowerShell 5.1.
 box/windows/tests/test-agentspace-files.ps1:c2998a45d734bbdb:1  D255 H2. Test the first connection in the shell that runs it.
