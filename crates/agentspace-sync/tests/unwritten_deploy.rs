@@ -9,21 +9,39 @@
 mod common;
 mod hostcalls;
 
+use std::fs;
+use std::path::{Path, PathBuf};
+
 use common::hosts::{PROJECT, Seed};
 use common::*;
 
-#[expect(
-    clippy::permissions_set_readonly_false,
-    reason = "Windows alone, where it clears the attribute and nothing else"
-)]
+/// The permissions that a path had, put back when this is dropped, whatever became of the test.
+struct AsBefore(PathBuf, fs::Permissions);
+
+impl AsBefore {
+    /// Changes the permissions of `path` by `change`.
+    fn after(path: &Path, change: impl FnOnce(&mut fs::Permissions)) -> AsBefore {
+        let before = fs::metadata(path).unwrap().permissions();
+        let mut now = before.clone();
+        change(&mut now);
+        fs::set_permissions(path, now).unwrap();
+        AsBefore(path.to_path_buf(), before)
+    }
+}
+
+impl Drop for AsBefore {
+    fn drop(&mut self) {
+        // A panic here would end the program when the test is already failing.
+        let _ = fs::set_permissions(&self.0, self.1.clone());
+    }
+}
+
 #[test]
 fn a_read_only_registry_names_its_path_the_step_and_the_number() {
     let rig = Rig::new(false);
     rig.seed_hosts_box(Seed::new(PROJECT, "ready"), &[]);
     let path = rig.hosts_json_path();
-    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
-    permissions.set_readonly(true);
-    std::fs::set_permissions(&path, permissions.clone()).unwrap();
+    let _closed = AsBefore::after(&path, |p| p.set_readonly(true));
     rig.run(|rig| {
         let refusal = std::fs::OpenOptions::new()
             .write(true)
@@ -41,6 +59,4 @@ fn a_read_only_registry_names_its_path_the_step_and_the_number() {
             ),
         );
     });
-    permissions.set_readonly(false);
-    std::fs::set_permissions(&path, permissions).unwrap();
 }

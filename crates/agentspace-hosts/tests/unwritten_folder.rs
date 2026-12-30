@@ -27,38 +27,38 @@ struct NoNewFolder(PathBuf);
 
 impl NoNewFolder {
     fn on(path: &Path) -> NoNewFolder {
-        set(path, true);
+        assert!(set(path, true), "The folder must be closed");
         NoNewFolder(path.to_path_buf())
     }
 }
 
 impl Drop for NoNewFolder {
     fn drop(&mut self) {
-        set(&self.0, false);
+        // A panic here would end the program when the test is already failing.
+        let _ = set(&self.0, false);
     }
 }
 
 #[cfg(unix)]
-fn set(path: &Path, refuses: bool) {
+fn set(path: &Path, refuses: bool) -> bool {
     use std::os::unix::fs::PermissionsExt;
     let mode = if refuses { 0o555 } else { 0o755 };
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).is_ok()
 }
 
 #[cfg(windows)]
-fn set(path: &Path, refuses: bool) {
+fn set(path: &Path, refuses: bool) -> bool {
     let args: &[&str] = if refuses {
         &["/deny", "*S-1-1-0:(AD)"]
     } else {
         &["/remove:d", "*S-1-1-0"]
     };
-    let done = std::process::Command::new("icacls")
+    std::process::Command::new("icacls")
         .arg(path)
         .args(args)
         .stdout(std::process::Stdio::null())
         .status()
-        .expect("icacls must run");
-    assert!(done.success(), "icacls must set the rule");
+        .is_ok_and(|done| done.success())
 }
 
 /// Runs `check` with a home that takes no new folder and the number of that refusal. The system refuses

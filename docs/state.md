@@ -498,8 +498,9 @@ the host registry's gave no number), so that a failure seen in a log or a messag
 - **A lease's key and certificate, and the operator's for a host, name their step in the same way**, before their
   message's first full stop: `The lease's certificate could not be renewed: the certificate could not be written:
   Windows error 5. Nothing was changed; try again.`
-- **Not every message shows it yet.** As built, the lease state file's folder, the aliases' files and the
-  launcher's result still give no number.
+- **Not every message shows it yet.** As built, these still give no number, among others: the lease state file's
+  folder and lock, the aliases' files, what a `retire` removes, the launcher's result, and a lease whose run could
+  not be started, which has no reason at all.
 
 These texts are lowercase because each follows its caller's own words, as in
 `The launch request could not be written: the file could not be replaced: Windows error 5`. The lease

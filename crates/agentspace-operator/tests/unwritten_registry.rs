@@ -7,7 +7,7 @@
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use agentspace_box::cache_bytes;
 use agentspace_hosts::{Host, HostState, Hosts, hosts_lock_path, hosts_path};
@@ -25,6 +25,27 @@ fn number_of<T>(direct: io::Result<T>) -> String {
         format!("Windows error {code}")
     } else {
         format!("error {code}")
+    }
+}
+
+/// The permissions that a path had, put back when this is dropped, whatever became of the test.
+struct AsBefore(PathBuf, fs::Permissions);
+
+impl AsBefore {
+    /// Changes the permissions of `path` by `change`.
+    fn after(path: &Path, change: impl FnOnce(&mut fs::Permissions)) -> AsBefore {
+        let before = fs::metadata(path).unwrap().permissions();
+        let mut now = before.clone();
+        change(&mut now);
+        fs::set_permissions(path, now).unwrap();
+        AsBefore(path.to_path_buf(), before)
+    }
+}
+
+impl Drop for AsBefore {
+    fn drop(&mut self) {
+        // A panic here would end the program when the test is already failing.
+        let _ = fs::set_permissions(&self.0, self.1.clone());
     }
 }
 
@@ -68,25 +89,19 @@ fn a_lock_that_cannot_be_opened_names_the_locks_path_and_why() {
 #[test]
 fn a_folder_that_takes_no_new_file_names_the_registry_the_step_and_the_number() {
     use std::os::unix::fs::PermissionsExt;
-    let mode = |path: &Path, mode| {
-        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
-    };
     let home = home();
     let registry = hosts_path(home.path());
     let folder = registry.parent().unwrap();
     let before = fs::read(&registry).unwrap();
-    mode(folder, 0o555);
+    let _closed = AsBefore::after(folder, |p| p.set_mode(0o555));
     let direct = fs::File::create_new(folder.join("probe"));
     if direct.is_ok() {
-        mode(folder, 0o755);
         println!("Skipped: the system refuses this user nothing, as root");
         return;
     }
     let n = number_of(direct);
-    let message = refused(home.path());
-    mode(folder, 0o755);
     assert_eq!(
-        message,
+        refused(home.path()),
         format!(
             "agentspace: Cannot write {}: the temporary file could not be made: {n}.",
             registry.display()
@@ -96,24 +111,15 @@ fn a_folder_that_takes_no_new_file_names_the_registry_the_step_and_the_number() 
 }
 
 #[cfg(windows)]
-#[expect(
-    clippy::permissions_set_readonly_false,
-    reason = "Windows alone, where it clears the attribute and nothing else"
-)]
 #[test]
 fn a_read_only_registry_names_its_path_the_step_and_the_number() {
     let home = home();
     let registry = hosts_path(home.path());
     let before = fs::read(&registry).unwrap();
-    let mut permissions = fs::metadata(&registry).unwrap().permissions();
-    permissions.set_readonly(true);
-    fs::set_permissions(&registry, permissions.clone()).unwrap();
+    let _closed = AsBefore::after(&registry, |p| p.set_readonly(true));
     let n = number_of(fs::OpenOptions::new().write(true).open(&registry));
-    let message = refused(home.path());
-    permissions.set_readonly(false);
-    fs::set_permissions(&registry, permissions).unwrap();
     assert_eq!(
-        message,
+        refused(home.path()),
         format!(
             "agentspace: Cannot write {}: the file could not be replaced: {n}.",
             registry.display()

@@ -72,7 +72,12 @@ impl Deny {
 
 impl Drop for Deny {
     fn drop(&mut self) {
-        let _said = icacls(&self.0, &["/remove:d", "*S-1-1-0"]);
+        // A panic here would end the program when the test is already failing, so nothing is asserted.
+        let _ = std::process::Command::new("icacls")
+            .arg(&self.0)
+            .args(["/remove:d", "*S-1-1-0"])
+            .stdout(std::process::Stdio::null())
+            .status();
     }
 }
 
