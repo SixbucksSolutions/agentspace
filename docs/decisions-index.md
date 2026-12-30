@@ -101,7 +101,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D197] M4 **Holds.** Codex's load MUST NOT enter the plan fit F1 before turns with Codex are measured. **Before you** refit F1.
 - [D206] G4 to G4f, E1 **Changed by [D217], [D249].** Windows: `xl`, `2xl`, `4xl`, 64 GiB floor, classes `c`, `m`, `r`, C: of 100 GiB. **Before you** change a size.
 - [D217] M1 to M5 **Changed by [D249].** Linux has 2 GiB a vCPU; `--memory` moves to C, M or R, never more vCPUs; a 3-4 agent plan gets 16 GiB. **Before you** change memory or types.
-- [D228] N3, N6, N7, N9 **Changed by [D257].** A lease MAY ask for a type with local NVMe without asking Terry; #0640, not built, times a real build first. **Before you** add NVMe types.
+- [D228] N3, N6, N7, N9 **Changed by [D257].** A lease MAY ask for a type with local NVMe without asking Terry; #0640 timed a real build first. **Before you** add NVMe types.
 - [D249] W1, W2, W4 **Holds.** From #0665: smallest Windows host is `l`, 8 vCPUs and 32 GiB (64 only if use had measured over 80%), `xl` with a GPU. **Before you** change a minimum.
 - [D253] T17 **Holds.** W4 was measured: 73% of 32 GiB at the most, and four builds ended whole on a real `l` at 47%. **Before you** change a Windows minimum.
 - [D252] A3 **Holds.** No other machine type is taken by itself when AWS has none free; from v1.20 the line says another size or GPU may have room. **Before you** add a type fallback.
@@ -572,7 +572,6 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D241] P1, P2, P6 **Holds.** What is in a release and their order are the architect's; starts, installs, retires and money stay Terry's. **Before you** reorder.
 - [D243] S6 **Holds.** A change of what agentspace owes goes into the guide's contract first and to each project's keeper before it takes effect. **Before you** change it.
 - [D253] P1 to P8, L1 to L9 **Holds.** v1.20's one owner a file, merge order, key, live check and install, while that turn is built. **Before you** edit its files.
-- [D258] P1 to P9, L1 to L8 **Holds.** v1.22's gate between its turns, the names its stories share, one owner a file, key, live check and install, while it is built. **Before you** edit its files.
 
 ## Which release holds what, and their order
 
@@ -705,6 +704,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D241] P3 **Replaced by [D242].** The order of releases after v1.18.
 - [D243] S4 **Replaced by [D246].** Release numbers after #0644 was dropped.
 - [D256] **Done.** v1.21's one turn of seven stories, its two first questions, live check and install.
+- [D258] **Done.** v1.22's two turns of seven stories, the gate between them, live check and install.
 
 ## Addresses
 
