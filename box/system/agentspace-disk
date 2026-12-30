@@ -145,6 +145,10 @@ class Refused(Exception):
     """Not done. The message is the lines stderr gets."""
 
 
+class RawDeviceBusy(Refused):
+    """An open block device, which can be a short-lived probe after a format."""
+
+
 class Unreadable(Exception):
     """What git could not read; the message is its first line."""
 
@@ -1282,7 +1286,7 @@ def check_raw_users(node: os.stat_result) -> None:
                         else (stat.S_ISBLK(held.st_mode) and held.st_rdev == node.st_rdev)
                     )
                     if same:
-                        raise Refused("The instance disk is in use by a program.")
+                        raise RawDeviceBusy("The instance disk is in use by a program.")
 
 
 def scratch_blank(disk: Disk) -> bool:
@@ -1365,6 +1369,20 @@ def prepare_scratch(disk: Disk, *, marked: bool) -> str:
             check_place(SCRATCH)
         return blank
 
+    def verify_change(*, expect_mount: bool) -> None:
+        # A new file system can trigger a short probe of the raw device (#0711, live on c9gd).
+        # Retry only the verification, never a format, a mount or a check before formatting.
+        until = time.monotonic() + 2
+        while True:
+            try:
+                if probe(expect_mount=expect_mount):
+                    raise Refused("The format did not leave an unmounted fast scratch file system.")
+                return
+            except RawDeviceBusy:
+                if time.monotonic() >= until:
+                    raise
+                time.sleep(0.1)
+
     there = mounted()
     if there and not marked:
         raise Refused("The disk is already mounted without a mark. Unmount it so the empty folder can be protected.")
@@ -1390,12 +1408,11 @@ def prepare_scratch(disk: Disk, *, marked: bool) -> str:
             )
             if code != 0:
                 raise Refused("The blank instance disk could not be formatted.")
-            if probe(expect_mount=False):
-                raise Refused("The format did not leave an unmounted fast scratch file system.")
+            verify_change(expect_mount=False)
         code, _, _ = tool("mount", "-t", "ext4", disk.path, place)
         if code != 0:
             raise Refused("The fast scratch file system could not be mounted.")
-        probe(expect_mount=True)
+        verify_change(expect_mount=True)
     folder = os.lstat(place)
     if not stat.S_ISDIR(folder.st_mode) or (not ROOT and folder.st_dev != node.st_rdev):
         raise Refused("The fast scratch mount is not the instance disk.")

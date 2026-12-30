@@ -15614,7 +15614,9 @@ Arguments after `scratch` are a usage error, exit 2.
 - **An existing ext4 file system labelled `fast-scratch` is mounted as it is.** A repeat call leaves a
   ready mount in place. The command checks that the mount is writable and its top folder belongs to
   `ubuntu`. A different label or file system, a partition, a disk held by a device or program, a mount
-  elsewhere, an occupied place or a failed read MUST NOT result in a format.
+  elsewhere, an occupied place or a failed read MUST NOT result in a format. A program may briefly
+  open the device to inspect a new file system. After formatting or mounting, the helper retries
+  verification for up to two seconds if the device is open. It never repeats the format or mount.
 - **While unmounted, the empty folder is closed to writes** by `chattr +i`, even for root. The command
   checks the mount before it records success in `/var/lib/agentspace/fast-scratch`. It makes no entry
   in `/etc/fstab` or in the EBS records. An older EBS disk already recorded under that name keeps its

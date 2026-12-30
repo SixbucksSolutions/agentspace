@@ -225,6 +225,10 @@ def act(action):
     elif kind == "sys":
         with open(os.path.join(ROOT, "sys", "block", action[1], action[2]), "w") as fh:
             fh.write(action[3])
+    elif kind == "raw-open":
+        folder = os.path.join(ROOT, "proc", "123", "fd")
+        os.makedirs(folder)
+        os.symlink(ARGS[-1] if NAME == "mkfs.ext4" else ARGS[-2], os.path.join(folder, "0"))
     elif kind == "mountinfo":
         with open(MOUNTINFO, "a") as fh:
             fh.write(action[1] + "\n")
@@ -4339,6 +4343,35 @@ class ScratchContents(ScratchCase):
 
 
 class ScratchSetup(ScratchCase):
+    def test_a_brief_open_after_format_or_mount_only_retries_the_probe(self):
+        for tool in ("mkfs.ext4", "mount"):
+            with self.subTest(tool=tool):
+                r = self.rig = Rig(self)
+                device = self.disk()
+                fd = os.path.join(r.root, "proc", "123", "fd", "0")
+                r.rule(tool, **{"then" if tool == "mkfs.ext4" else "do": [["raw-open"]]})
+                start = time.monotonic()
+                child = r.start("scratch")
+                while not os.path.islink(fd) and child.poll() is None and time.monotonic() - start < 30:
+                    time.sleep(0.02)
+                self.assertTrue(os.path.islink(fd))
+                time.sleep(0.4)
+                self.assertIsNone(child.poll())
+                self.assertFalse(os.path.lexists(self.mark))
+                os.unlink(fd)
+                self.assert_scratch_ready(r.finish(child, start), device)
+                self.assertEqual(len(r.mkfs_calls()), 1)
+                self.assertEqual(len(r.mounts_made()), 1)
+
+    def test_a_persistent_open_after_format_refuses_without_mounting_or_marking(self):
+        r = self.rig
+        self.disk()
+        r.rule("mkfs.ext4", then=[["raw-open"]])
+        self.assert_one_error(self.scratch(), "in use")
+        self.assertEqual(len(r.mkfs_calls()), 1)
+        self.assertEqual(r.mounts_made(), [])
+        self.assertFalse(os.path.lexists(self.mark))
+
     def test_a_fresh_disk_gets_the_label_and_a_protected_backing_directory(self):
         r = self.rig
         device = self.disk()
