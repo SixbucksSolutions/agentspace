@@ -639,13 +639,14 @@ class Host:
             why = "the answer is no JSON document" if code == 0 else last_line(err, out)
         raise Trouble(f"{words}: {ended(code)}: {mask(why)}")
 
+    def lease_help(self, folder: pathlib.Path) -> str:
+        program = folder / f"agentspace{END}"
+        return fleet.helped(*run([program, "lease", "create", "--help"], env=self.env, cwd=self.home))
+
     def whose(self, folder: pathlib.Path) -> list[str]:
         """What a lease of this host says it is for, as far as the programs in the folder know it (D248)."""
         card, rest = self.name[1:].split("-", 1)  # This program made the name, from just these.
-        program = folder / f"agentspace{END}"
-        return fleet.whose(
-            fleet.helped(*run([program, "lease", "create", "--help"], env=self.env, cwd=self.home)), card, rest
-        )
+        return fleet.whose(self.lease_help(folder), card, rest)
 
     def refused_by(self, folder: pathlib.Path) -> bool:
         """Whether the programs in the folder are too old for this host. Its leases' file keeps every lease it had, and a program
@@ -654,6 +655,8 @@ class Host:
             leases = json.loads(fleet.text_of(self.home / ".agentspace" / "leases.json"))["leases"]
         except FileNotFoundError:
             return False
+        if any("fast_scratch" in x for x in leases) and "--fast-scratch" not in self.lease_help(folder):
+            raise Refused("The requested programs cannot read this host's fast scratch leases")
         return any("for" in x for x in leases) and "--for" not in self.whose(folder)
 
     def leases(self) -> list[Any]:
@@ -672,13 +675,16 @@ class Host:
         found = re.search(r"^State\s+(\S+)", said, re.M)
         return found[1] if found else "not known"
 
-    def stopped(self) -> float:
-        """Releases it and waits until AWS says that it has stopped, so that every timing begins at the same place."""
+    def stopped(self, *, keep_lease: bool = False) -> float:
+        """Wait for a confirmed stop. The connection check keeps its lease so only ssh can start the host."""
         began = time.monotonic()
-        self.release()
+        if keep_lease:
+            self.operator("down", "-Host", self.name, "-Platform", self.platform)
+        else:
+            self.release()
         while (state := self.state()) != "stopped":
             if time.monotonic() - began > 15 * 60:
-                raise Trouble(f"It is {state} 15 minutes after its release")
+                raise Trouble(f"It is {state} 15 minutes after the stop request")
             time.sleep(5 * PAUSE)
         return round(time.monotonic() - began, 1)
 
@@ -727,19 +733,25 @@ class Host:
 
     # -- Its timings
 
-    def lease(self, size: str, gpu: str = "", then: Callable[[], Row] | None = None) -> Row:
-        """Seconds from `lease create` to `ready`, and from there to the first command that ssh answers. `then` is work that
-        follows at once, and `work_s` is the seconds from `lease create` to its end."""
-        skip = self.log_length()
+    def request(self, size: str, gpu: str, fast: bool) -> list[str]:
         args = ["--project", self.name, "--platform", self.platform, "--size", size, "--ttl", "5h", "--wait"]
         disks: list[str] = self.host.get("disks", [])
         for disk in disks:
             args += ["--disk", disk]
+        if fast:
+            args.append("--fast-scratch")
         said = self.whose(self.bin)
         if "--for" not in said:
             say(f"{clock()} {self.name}: {fleet.NOT_WHOLE}")
+        return ["lease", "create", *args, *said, *(["--gpu", gpu] if gpu else [])]
+
+    def lease(self, size: str, gpu: str = "", then: Callable[[], Row] | None = None, *, fast: bool = False) -> Row:
+        """Seconds from `lease create` to `ready`, and from there to the first command that ssh answers. `then` is work that
+        follows at once, and `work_s` is the seconds from `lease create` to its end."""
+        skip = self.log_length()
+        args = self.request(size, gpu, fast)
         began = time.monotonic()
-        lease = self.lease_cli("lease", "create", *args, *said, *(["--gpu", gpu] if gpu else []), seconds=READY_SECONDS)
+        lease = self.lease_cli(*args, seconds=READY_SECONDS)
         while lease.get("state") == "pending":
             if time.monotonic() - began > READY_SECONDS:
                 raise Trouble("Its lease was not ready within 45 minutes")
@@ -762,6 +774,10 @@ class Host:
         if code != 0:
             raise Trouble(f"ssh to a ready host: {ended(code)}: {last_line(err, out)}")
         row: Row = {"ready_s": round(ready - began, 1), "answer_s": round(time.monotonic() - ready, 1)}
+        if fast or "fast_scratch" in lease:
+            if not fast or lease.get("fast_scratch") is not True:
+                raise Trouble("The ready lease does not match the request for fast scratch")
+            row["fast_scratch"] = True
         if then:
             row |= then()
             if "error" not in row:
@@ -1044,6 +1060,9 @@ class Work:
             raise Refused("A commit is given whole, as 40 digits")
         if size not in (None, *SIZES):
             raise Refused(f"A size is one of {', '.join(SIZES)}")
+        fast = job.get("fast_scratch", False)
+        if not isinstance(fast, bool) or (bare and fast):
+            raise Refused("Only a lease can ask for fast scratch")
         if bare and (any(s != "win" for s in systems) or size or first):
             raise Refused("A bare host is a Windows host with no GPU, and takes no size and no first work")
         disks: Any = job.get("disks") or []
@@ -1072,7 +1091,11 @@ class Work:
             together(600)
             say(f"{clock()} {name}: " + ("Its bare run starts" if bare else "Its lease is asked for"))
             gpu = "l4" if host.host["system"] == "gpu" else ""
-            row = host.bare() if bare else host.lease(host.host["size"], gpu, host.first_work if first else None)
+            row = (
+                host.bare()
+                if bare
+                else host.lease(host.host["size"], gpu, host.first_work if first else None, fast=fast)
+            )
             try:
                 self.all.change(name, state="made")
             except (OSError, Trouble) as e:  # The host and its times stand all the same.
@@ -1084,6 +1107,9 @@ class Work:
     def again(self, job: dict[str, Any], act: str) -> list[Row]:
         # Each is used only where it was checked: a size below, and a commit by `bin`, which refuses what is none.
         size, commit = cast("str", job.get("size")), cast("str", job.get("commit"))
+        fast = job.get("fast_scratch", False)
+        if not isinstance(fast, bool) or (fast and act != "size"):
+            raise Refused("Only size can add fast scratch to the next lease")
         if act == "size" and size not in SIZES:
             raise Refused(f"A size is one of {', '.join(SIZES)}")
         if act in ("update", "sync"):
@@ -1093,6 +1119,24 @@ class Work:
             host = Host(self.all, self.builds, name)
             if host.host["bare"]:
                 raise Refused("A bare host has no lease")
+            if act in ("scratch-down", "scratch-beside"):
+                leases = [x for x in host.leases() if x["state"] in ("ready", "pending")]
+                if len(leases) != 1 or leases[0]["state"] != "ready":
+                    raise Refused("Expected one ready lease")
+                if act == "scratch-down":
+                    if leases[0].get("fast_scratch") is not True:
+                        raise Refused("Expected a fast scratch lease")
+                    return {"stop_s": host.stopped(keep_lease=True)}
+                if "fast_scratch" in leases[0] or host.host["system"] == "gpu":
+                    raise Refused("Expected a plain host")
+                other = host.lease_cli(*host.request(host.host["size"], "", True), seconds=READY_SECONDS)
+                if (
+                    other.get("state") != "unsatisfiable"
+                    or other.get("fast_scratch") is not True
+                    or [reason["code"] for reason in other["reasons"]] != ["no_capacity"]
+                ):
+                    raise Trouble("Expected no_capacity beside a held plain host")
+                return {"reason": "no_capacity"}
             if act in ("update", "sync") and host.refused_by(self.builds.bin(commit)):
                 raise Refused(
                     f"The programs of {commit[:8]} are older than v1.20 and could not read this host's leases, so it was "
@@ -1127,7 +1171,9 @@ class Work:
                 self.all.change(name, commit=commit)
             host = Host(self.all, self.builds, name)
             together(1200)
-            return {"stop_s": stop} | host.lease(host.host["size"], "l4" if host.host["system"] == "gpu" else "")
+            return {"stop_s": stop} | host.lease(
+                host.host["size"], "l4" if host.host["system"] == "gpu" else "", fast=fast
+            )
 
         return self.on(job.get("hosts"), act, work)
 
@@ -1185,6 +1231,12 @@ class Work:
     def do(self, job: dict[str, Any]) -> tuple[int, str]:
         """The exit and the text of one job."""
         act = job.get("act")
+        # An older relay MUST refuse a new request instead of silently making a plain host.
+        if act in ("scratch-make", "scratch-size", "scratch-rehearse-make"):
+            act = act.removeprefix("scratch-")
+            job = job | {"fast_scratch": True}
+        if act in ("scratch-down", "scratch-beside") and "rehearsal" not in job:
+            raise Refused("Only a rehearsal can ask for this check")
         if "rehearsal" in job:
             batch = job["rehearsal"]
             if not isinstance(batch, str) or not re.fullmatch("[0-9a-f]{32}", batch):
@@ -1211,7 +1263,7 @@ class Work:
             return 0, f"The programs of {job['commit'][:8]} are there\n"
         if act == "make":
             rows = self.make(job)
-        elif act in ("size", "restart", "update", "sync"):
+        elif act in ("size", "restart", "update", "sync", "scratch-down", "scratch-beside"):
             rows = self.again(job, act)
         elif act == "first-work":
             rows = self.first_work(job.get("hosts"))
@@ -1426,6 +1478,8 @@ class Rehearsal:
         """Never relay an error's text. The only job data that go in the report are checked names and measurements."""
         self.step = act
         job = {"act": "rehearse-make" if act == "make" else act, "rehearsal": self.batch, **fields}
+        if fields.get("fast_scratch") and act in ("make", "size"):
+            job["act"] = "scratch-" + job["act"]
         code, text = ask(self.spool, job, 3 * 3600)
         if type(code) is not int or code not in (0, 1) or not text.startswith("NEW-HOSTS "):
             raise ValueError
@@ -1762,6 +1816,8 @@ def ec2(a: argparse.Namespace) -> int:
             job["size"] = a.size
         if a.command in ("update", "sync"):
             job["commit"] = spool_of.commit(a.repo, a.commit)
+    if a.command in ("make", "size") and a.fast_scratch:
+        job["act"] = "scratch-" + a.command
     code, text = ask(spool, job, timeout)
     if a.command == "script":
         sys.stdout.write(text)
@@ -1824,9 +1880,10 @@ def main() -> int:
         "--bare", action="store_true", help="Windows: the first boot alone, with nothing of agentspace on it"
     )
     c.add_argument("--first-work", action="store_true", help="after ready: a clone of agentspace and its first build")
-    command("size", "Stops hosts, changes their size and times the start", hosts=True).add_argument(
-        "--size", choices=SIZES, required=True
-    )
+    c.add_argument("--fast-scratch", action="store_true", help="Ask for the machine's own scratch disk")
+    c = command("size", "Stops hosts, changes their size and times the start", hosts=True)
+    c.add_argument("--size", choices=SIZES, required=True)
+    c.add_argument("--fast-scratch", action="store_true", help="Ask for scratch again, or add it to this lease")
     command("restart", "Stops hosts and times the start", hosts=True)
     command("update", "Stops hosts and times their start with another commit's programs", hosts=True).add_argument(
         "--commit", required=True
