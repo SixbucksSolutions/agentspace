@@ -12395,6 +12395,8 @@ The times saved are the architect's estimates.
 
 The memory: ten heavy runs at 5 GiB and 31 agents by F1 are about 85 GiB, which 128 holds, so 256 is asked (D221 Z6).
 
+**AWS's limits hold it,** as the keeper read them in us-east-2 (told to the architect by 2:30am Eastern, 2026-12-30): 1,920 standard vCPUs with 18 in use, against at most 960 here; 768 for GPU hosts with none in use; and 50 TiB of gp3 disk with 857 GiB in use, against about 6 TiB. The limits are for each region. **Whether AWS has room for that many hosts at one moment is not known** until they are asked for.
+
 **The rest:**
 - **L1, the estimate is 4 hours for the turn, and 1.5 for the check after it.** They are no cap. The plan is [plans/v1.20.json](plans/v1.20.json). Sessions are `Agentspace Inception v1.20 T01 dev lead <n> (EC2)`.
 - **L2, the key has two parts, some 5 minutes apart.** Terry's paste to the keeper comes first: agentspace's lease grows, which ends the architect's program. Then he opens the architect's session again, and his word there starts the dev leads.
