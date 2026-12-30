@@ -62,8 +62,8 @@ impl std::error::Error for EndError {}
 
 pub type Result<T> = std::result::Result<T, EndError>;
 
-/// What one walk gives back: its result, and when it looked (driver.md, Where the count is logged;
-/// D172 K11, #0472).
+/// What one walk gives back: its result, when it looked (driver.md, Where the count is logged; D172
+/// K11, #0472), and what it may have left running (driver.md, The count; D252 A15, #0677).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Walked {
     /// How many clients it ended, or why not every one it found.
@@ -74,6 +74,14 @@ pub struct Walked {
     /// lists, which find only descendants, never change it. It names no process. `None` when the
     /// walk took no list or could not read it, and on a platform that is not Windows.
     pub looked: Option<u64>,
+    /// The processes below the clients it set out to end that were still running at its last look, each
+    /// once, for [`count_running`]. The clients themselves are never in it, nor is what the walk leaves
+    /// on purpose. **It MUST NOT be logged, printed or stored**, but by a test (driver.md, The count).
+    pub left: Vec<Identity>,
+    /// How many rounds of ends and waits it made: 3 at most, and none when it found no client to end.
+    pub rounds: u32,
+    /// How long it took.
+    pub took: std::time::Duration,
 }
 
 impl Walked {
@@ -82,6 +90,9 @@ impl Walked {
         Walked {
             result,
             looked: None,
+            left: Vec::new(),
+            rounds: 0,
+            took: std::time::Duration::ZERO,
         }
     }
 }
@@ -96,6 +107,27 @@ impl Walked {
 /// Windows it returns `Ok(0)`, and no time.
 pub fn end_alias_clients(alias: &str) -> Walked {
     end_matching(alias, &|_| true)
+}
+
+/// How many of the processes in `left`, what walks gave in [`Walked::left`], are still running, each
+/// counted once (driver.md, The count). It is a look by process ID and creation time together, so a
+/// process that has ended is not counted, and nor is another one that has its ID by now. One that
+/// cannot be opened to ask, for any reason but that no process has its ID, is counted. It ends
+/// nothing. On a platform that is not Windows it finds none.
+#[must_use = "It only reads, so a call whose answer is dropped does nothing"]
+pub fn count_running(left: &[Identity]) -> usize {
+    #[cfg(windows)]
+    {
+        if left.is_empty() {
+            return 0;
+        }
+        walk::count_running(&windows::WinTable::for_looks_alone(), left)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = left;
+        0
+    }
 }
 
 /// TEST-ONLY. The same walk as `end_alias_clients`, except that a process is a client only when,
@@ -208,8 +240,27 @@ mod tests {
             end_alias_clients_under("", &std::env::temp_dir().join("agentspace-none")),
             Walked {
                 result: Ok(0),
-                looked: None
+                looked: None,
+                left: Vec::new(),
+                rounds: 0,
+                took: std::time::Duration::ZERO,
             }
         );
+    }
+
+    #[test]
+    fn nothing_left_is_none_running() {
+        assert_eq!(count_running(&[]), 0);
+    }
+
+    /// Off Windows no walk leaves anything, so nothing is looked for.
+    #[cfg(not(windows))]
+    #[test]
+    fn off_windows_none_is_found_running() {
+        let own = Identity {
+            pid: std::process::id(),
+            created: 1,
+        };
+        assert_eq!(count_running(&[own]), 0);
     }
 }

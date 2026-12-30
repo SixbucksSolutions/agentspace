@@ -10,6 +10,8 @@
 //!   or more gives it two results that stand for all of them ([`release_line_text`]).
 //! - **The line ends with when the release's last walk looked** ([`Walks::log_text`]; D172 K11,
 //!   #0472): ` last-look=<n>` after `release_text`'s final period, when a walk read a process list.
+//!   Between the two, ` left=<n>` says how many processes below the clients still run now that the
+//!   release's walks are over, when there is one (D252 A15, #0677).
 //! - **A walk MUST NOT fail the release**: its result is only counted, by `release_text`.
 //! - **After its second walk, a release MUST walk again while the walk before ended a client**
 //!   (#0196; [`further_walk_due`]), within [`MOST_WALKS`] walks and with no walk after the second
@@ -25,13 +27,12 @@
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-#[cfg(test)]
 use std::sync::Arc;
 use std::time::Duration;
 
 use agentspace_connections::line::release_text;
 use agentspace_connections::{
-    EndError, Result as WalkResult, Walked, end_alias_clients, end_alias_clients_under,
+    EndError, Identity, Result as WalkResult, Walked, end_alias_clients, end_alias_clients_under,
 };
 use agentspace_hosts::HostKey;
 use agentspace_state::{format_time, now};
@@ -126,12 +127,16 @@ pub(crate) fn release_line_text(walks: &[WalkResult<usize>]) -> String {
     }
 }
 
-/// A release's walks so far: each one's result, in order, and when the last of them that read a
-/// process list looked (driver.md, "Where the count is logged"; D172 K11, #0472).
+/// A release's walks so far: each one's result, in order, when the last of them that read a process
+/// list looked, and what they left running below the clients (driver.md, "Where the count is logged";
+/// D172 K11, #0472; D252 A15, #0677).
 #[derive(Debug, Default)]
 pub(crate) struct Walks {
     results: Vec<WalkResult<usize>>,
     last_look: Option<u64>,
+    /// Every process that a walk left, each once, whichever walks saw it. It MUST NOT be logged,
+    /// printed or stored: the line has the number of those that still run alone.
+    left: Vec<Identity>,
 }
 
 impl Walks {
@@ -139,6 +144,11 @@ impl Walks {
     /// before.
     pub(crate) fn add(&mut self, walk: Walked) {
         self.last_look = walk.looked.or(self.last_look);
+        for id in walk.left {
+            if !self.left.contains(&id) {
+                self.left.push(id);
+            }
+        }
         self.results.push(walk.result);
     }
 
@@ -147,11 +157,16 @@ impl Walks {
         further_walk_due(&self.results, since_first)
     }
 
-    /// The text of the release's one line: [`release_line_text`]'s and, when a walk read a process
-    /// list, ` last-look=<n>`, `<n>` the Windows file time, in decimal, of the last such walk's
-    /// first list.
-    pub(crate) fn log_text(&self) -> String {
+    /// The text of the release's one line, asked for once the release's walks are over:
+    /// [`release_line_text`]'s; then, when `running` finds that some of what the walks left still run,
+    /// ` left=<n>`, `<n>` how many; and, when a walk read a process list, ` last-look=<n>`, `<n>` the
+    /// Windows file time, in decimal, of the last such walk's first list.
+    pub(crate) fn log_text(&self, running: impl FnOnce(&[Identity]) -> usize) -> String {
         let mut text = release_line_text(&self.results);
+        let left = running(&self.left);
+        if left > 0 {
+            text.push_str(&format!(" left={left}"));
+        }
         if let Some(look) = self.last_look {
             text.push_str(&format!(" last-look={look}"));
         }
@@ -159,15 +174,20 @@ impl Walks {
     }
 }
 
+/// TEST-ONLY. What an integration test is given each walk's answer by ([`Walker::seen_by`]).
+pub(crate) type Seen = Arc<dyn Fn(&Walked) + Send + Sync>;
+
 /// How the release walks for an alias's clients.
 ///
 /// `Walker::default()` is the product's: every client of the alias on the laptop, found by
-/// `end_alias_clients`. A walker made with [`Walker::under`] is TEST-ONLY: it ends only a client
+/// `end_alias_clients`. A walker made with [`Walker::scoped_to`] is TEST-ONLY: it ends only a client
 /// whose executable is inside a folder (`end_alias_clients_under`), so that a test walks the
 /// laptop's real process list without being able to end any process of Terry's.
 #[derive(Clone, Default)]
 pub(crate) struct Walker {
     under: Option<PathBuf>,
+    /// TEST-ONLY, for the integration tests: given what each walk gave back, as it returns.
+    seen: Option<Seen>,
     /// TEST-ONLY, under `cfg(test)`: called at the start of each walk, so that a test sees what
     /// the release had done by then without relying on timing.
     #[cfg(test)]
@@ -176,12 +196,21 @@ pub(crate) struct Walker {
 
 impl Walker {
     /// A walker that ends only the clients whose executable is inside `dir`.
+    #[cfg(test)]
     pub(crate) fn under(dir: PathBuf) -> Walker {
-        Walker {
-            under: Some(dir),
-            #[cfg(test)]
-            observer: None,
-        }
+        Walker::default().scoped_to(dir)
+    }
+
+    /// The same walker, ending only the clients whose executable is inside `dir`.
+    pub(crate) fn scoped_to(mut self, dir: PathBuf) -> Walker {
+        self.under = Some(dir);
+        self
+    }
+
+    /// TEST-ONLY. The same walker, giving `seen` what each walk gave back.
+    pub(crate) fn seen_by(mut self, seen: Seen) -> Walker {
+        self.seen = Some(seen);
+        self
     }
 
     /// TEST-ONLY. The same walker, calling `observer` at the start of each walk.
@@ -197,10 +226,14 @@ impl Walker {
         if let Some(observer) = &self.observer {
             observer();
         }
-        match &self.under {
+        let walked = match &self.under {
             Some(dir) => end_alias_clients_under(alias, dir),
             None => end_alias_clients(alias),
+        };
+        if let Some(seen) = &self.seen {
+            seen(&walked);
         }
+        walked
     }
 }
 
@@ -236,7 +269,6 @@ pub fn append_host_line(state_dir: &Path, key: &HostKey, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agentspace_connections::Identity;
 
     fn id(pid: u32, created: u64) -> Identity {
         Identity { pid, created }
@@ -480,7 +512,23 @@ mod tests {
     }
 
     fn walked(result: WalkResult<usize>, looked: Option<u64>) -> Walked {
-        Walked { result, looked }
+        leaving(result, looked, &[])
+    }
+
+    /// A walk that left these processes running.
+    fn leaving(result: WalkResult<usize>, looked: Option<u64>, left: &[Identity]) -> Walked {
+        Walked {
+            result,
+            looked,
+            left: left.to_vec(),
+            rounds: 1,
+            took: SOON,
+        }
+    }
+
+    /// The line's text when none of what the walks left still runs.
+    fn quiet_text(walks: &Walks) -> String {
+        walks.log_text(|_| 0)
     }
 
     fn walks(all: Vec<Walked>) -> Walks {
@@ -499,7 +547,7 @@ mod tests {
             walked(Ok(0), Some(133_000_000_000_000_003)),
         ]);
         assert_eq!(
-            w.log_text(),
+            quiet_text(&w),
             "Ended 2 of the lease's connections. last-look=133000000000000003"
         );
         // The field follows the final period, whatever the text before it.
@@ -508,7 +556,7 @@ mod tests {
             walked(left(0, &[id(7, 70)]), Some(6)),
         ]);
         assert_eq!(
-            w.log_text(),
+            quiet_text(&w),
             "Ended 1 of the lease's connections; 1 could not be ended. last-look=6"
         );
     }
@@ -517,13 +565,13 @@ mod tests {
     fn a_last_walk_that_could_not_look_leaves_the_earlier_look() {
         let w = walks(vec![walked(Ok(3), Some(41)), walked(unread(5), None)]);
         assert_eq!(
-            w.log_text(),
+            quiet_text(&w),
             "Ended 3 of the lease's connections; a look failed: Windows error 5. last-look=41"
         );
         // And one that looks after a walk that could not gives its own.
         let w = walks(vec![walked(unread(5), None), walked(Ok(0), Some(42))]);
         assert_eq!(
-            w.log_text(),
+            quiet_text(&w),
             "Ended 0 of the lease's connections; a look failed: Windows error 5. last-look=42"
         );
     }
@@ -532,12 +580,84 @@ mod tests {
     fn walks_that_never_looked_give_no_field() {
         let w = walks(vec![walked(unread(5), None), walked(unread(6), None)]);
         assert_eq!(
-            w.log_text(),
+            quiet_text(&w),
             "The lease's connections could not be looked for: Windows error 5."
         );
         // As on a platform that is not Windows, where a walk reads no list and ends none.
         let w = walks(vec![walked(Ok(0), None), walked(Ok(0), None)]);
-        assert_eq!(w.log_text(), "Ended 0 of the lease's connections.");
+        assert_eq!(quiet_text(&w), "Ended 0 of the lease's connections.");
+    }
+
+    #[test]
+    fn what_still_runs_is_counted_between_the_text_and_the_look() {
+        let left_behind = id(7, 70);
+        let w = walks(vec![
+            leaving(Ok(1), Some(5), &[left_behind]),
+            walked(Ok(0), Some(6)),
+        ]);
+        assert_eq!(
+            w.log_text(<[Identity]>::len),
+            "Ended 1 of the lease's connections. left=1 last-look=6"
+        );
+        // What the walks left has ended since, so the line is the one it always was.
+        assert_eq!(
+            quiet_text(&w),
+            "Ended 1 of the lease's connections. last-look=6"
+        );
+        // Whatever the text before it.
+        let w = walks(vec![
+            leaving(left(1, &[id(8, 80)]), Some(5), &[left_behind]),
+            walked(unread(5), None),
+        ]);
+        assert_eq!(
+            w.log_text(<[Identity]>::len),
+            "Ended 1 of the lease's connections; 1 could not be ended; a look failed: Windows error \
+             5. left=1 last-look=5"
+        );
+    }
+
+    #[test]
+    fn each_process_that_any_walk_left_is_looked_for_once() {
+        let (a, b, reused) = (id(7, 70), id(8, 80), id(7, 700));
+        let w = walks(vec![
+            leaving(Ok(1), Some(5), &[a, b]),
+            leaving(Ok(1), Some(6), &[b, reused]),
+            walked(Ok(0), Some(7)),
+        ]);
+        let mut asked = Vec::new();
+        let text = w.log_text(|ids| {
+            asked = ids.to_vec();
+            // The first walk's `a` has ended since, and its ID is another process's.
+            ids.iter().filter(|id| **id != a).count()
+        });
+        assert_eq!(asked, vec![a, b, reused]);
+        assert_eq!(
+            text,
+            "Ended 2 of the lease's connections. left=2 last-look=7"
+        );
+    }
+
+    #[test]
+    fn a_walker_shows_each_walk_whether_it_is_scoped_before_or_after() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let count = Arc::new(AtomicUsize::new(0));
+        let seen: Seen = {
+            let count = Arc::clone(&count);
+            Arc::new(move |walk: &Walked| {
+                assert_eq!(walk.result, Ok(0));
+                count.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+        let scope = dir.path().to_path_buf();
+        for walker in [
+            Walker::under(scope.clone()).seen_by(Arc::clone(&seen)),
+            Walker::default().seen_by(seen).scoped_to(scope),
+        ] {
+            assert!(walker.under.is_some());
+            assert_eq!(walker.end("agentspace-none-00000000").result, Ok(0));
+        }
+        assert_eq!(count.load(Ordering::SeqCst), 2);
     }
 
     #[test]

@@ -9,11 +9,14 @@
 /// - **A stop's line**, `stop asked ...`, MUST have none on any platform.
 /// - **A release's line, on Windows,** MUST end with ` last-look=<digits>` after its final period,
 ///   since a walk there reads the process list, and is given back without it.
+/// - **A release that left a process running fails here**, with how many: no test that reads its line
+///   through this expects one (` left=<digits>`; D252 A15, #0677).
 /// - **Off Windows** no walk reads a list, so the line MUST have none, and is given back whole.
 pub fn checked_text(text: &str) -> String {
     const FIELD: &str = " last-look=";
     if text.starts_with("stop asked ") || !cfg!(windows) {
         assert!(!text.contains("last-look"), "The line has a look");
+        assert!(!text.contains(" left="), "The line counts what is left");
         return text.to_string();
     }
     let (line, look) = text
@@ -23,6 +26,13 @@ pub fn checked_text(text: &str) -> String {
         !look.is_empty() && look.bytes().all(|b| b.is_ascii_digit()),
         "The look is not decimal digits, the last thing on the line"
     );
+    if let Some((_, left)) = line.rsplit_once(" left=") {
+        assert!(
+            !left.is_empty() && left.bytes().all(|b| b.is_ascii_digit()),
+            "What is left is not decimal digits, the last thing before the look"
+        );
+        panic!("The release left {left} process(es) running below the lease's connections");
+    }
     assert!(line.ends_with('.'), "The look follows the final period");
     line.to_string()
 }

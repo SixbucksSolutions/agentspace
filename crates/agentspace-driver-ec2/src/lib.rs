@@ -126,7 +126,20 @@ impl Ec2Driver {
     #[doc(hidden)]
     #[must_use = "It gives back a changed value, and changes nothing by itself"]
     pub fn with_walk_under(mut self, dir: impl Into<std::path::PathBuf>) -> Ec2Driver {
-        self.walk = Walker::under(dir.into());
+        self.walk = self.walk.scoped_to(dir.into());
+        self
+    }
+
+    /// TEST-ONLY. The same driver, whose release gives `seen` what each of its walks gave back, as it
+    /// returns, so that a test that fails can say what the walks did. `seen` MUST NOT print a process
+    /// ID, a path or an environment value. The product never calls it.
+    #[doc(hidden)]
+    #[must_use = "It gives back a changed value, and changes nothing by itself"]
+    pub fn with_walks_seen(
+        mut self,
+        seen: impl Fn(&agentspace_connections::Walked) + Send + Sync + 'static,
+    ) -> Ec2Driver {
+        self.walk = self.walk.seen_by(Arc::new(seen));
         self
     }
 

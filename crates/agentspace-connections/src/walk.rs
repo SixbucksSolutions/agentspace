@@ -427,6 +427,87 @@ fn leaves_first<H>(tree: &[Node<H>]) -> Vec<usize> {
     order
 }
 
+/// The processes below the clients that the walk set out to end which are still running once `list`,
+/// its last look, was taken, each once (driver.md, The count; D252 A15, #0677). Those clients are the
+/// tops of `trees` and the `unopened`, which could not be opened to end them, and none is in the answer:
+/// - a process of a tree, other than the client, that has not exited by its own handle;
+/// - and each process listed below a process of a tree, or below an unopened client, by the checks of
+///   [`add_descendants`] on a handle that can only read: one that could not be opened with the right to
+///   terminate it, one below such a one, and one made since the list before.
+///
+/// `None` for a last look that could not be read leaves what the trees' own handles say. A process
+/// that cannot even be opened to read it is not shown to be a descendant, since the parent ID the list
+/// gives can be a reused one, so it is not counted, and nor is what is below it. A protected process is
+/// left on purpose, and is not counted either. The caller MUST still hold a handle of each client.
+fn still_below<T: ProcessTable>(
+    t: &T,
+    list: Option<&[Entry]>,
+    trees: &[(Identity, Vec<Node<T::Handle>>)],
+    unopened: &[Identity],
+    protected: &[u32],
+) -> Vec<Identity> {
+    let mut left: Vec<Identity> = Vec::new();
+    // Each process whose children are looked for, by its ID and creation time.
+    let mut above: Vec<Identity> = unopened.to_vec();
+    for node in trees.iter().flat_map(|(_, tree)| tree) {
+        let id = Identity {
+            pid: node.pid,
+            created: node.created,
+        };
+        above.push(id);
+        if node.depth > 0 && !has_exited(t, &node.handle) {
+            left.push(id);
+        }
+    }
+    // Held until the look is over, so that no process ID below is reused meanwhile.
+    let mut held: Vec<T::Handle> = Vec::new();
+    let mut i = 0;
+    while let (Some(list), Some(parent)) = (list, above.get(i).copied()) {
+        for e in list.iter().filter(|e| e.parent == parent.pid) {
+            if protected.contains(&e.pid) || above.iter().any(|a| a.pid == e.pid) {
+                continue;
+            }
+            let Ok(h) = t.open(e.pid, Access::Query) else {
+                continue;
+            };
+            if !matches!(t.exited(&h), Ok(false)) || t.parent_pid(&h) != Ok(parent.pid) {
+                continue;
+            }
+            let Ok(created) = t.created(&h) else {
+                continue;
+            };
+            if created < parent.created {
+                continue;
+            }
+            let id = Identity {
+                pid: e.pid,
+                created,
+            };
+            left.push(id);
+            above.push(id);
+            held.push(h);
+        }
+        i += 1;
+    }
+    left.sort_by_key(|id| (id.pid, id.created));
+    left.dedup();
+    left
+}
+
+/// How many of `ids`, each counted once, are still running: a process with that ID and that creation
+/// time that has not exited (driver.md, The count). An ID that no process has, or that another process
+/// has by now, is one that ended. One that cannot be opened or read for any other reason is counted,
+/// since nothing shows that it ended.
+pub(crate) fn count_running<T: ProcessTable>(t: &T, ids: &[Identity]) -> usize {
+    let each: std::collections::HashSet<Identity> = ids.iter().copied().collect();
+    each.into_iter()
+        .filter(|id| match t.open(id.pid, Access::Query) {
+            Err(e) => e != ERROR_INVALID_PARAMETER,
+            Ok(h) => t.created(&h).map_or(true, |c| c == id.created) && !has_exited(t, &h),
+        })
+        .count()
+}
+
 /// `end_alias_clients`'s logic (driver.md, Ending a lease's connections). `in_scope` is given each
 /// client's image path, and a process whose path it refuses is not a client. The time it gives is
 /// its first list's, the one it finds clients in, whatever its later rounds list.
@@ -436,7 +517,8 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
     alias: &str,
     in_scope: &dyn Fn(&str) -> bool,
 ) -> Walked {
-    let deadline = clock.now() + DEADLINE;
+    let start = clock.now();
+    let deadline = start + DEADLINE;
     let Look { at, entries: list } = match t.list() {
         Ok(look) => look,
         Err(windows_error) => {
@@ -544,6 +626,8 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
             protect_tree(t, &list, *id, &mut protected);
         }
     }
+    // The clients that could not be opened to end them, and that no spared client's tree holds.
+    let mut left_open: Vec<Identity> = Vec::new();
     // A top below a program that has exited is one only while no tree built holds it and no
     // client above it was found to be spared: otherwise it is not ended on its own, and not
     // counted.
@@ -555,6 +639,9 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
     for (id, above) in &unopened {
         if !under_spared(above) {
             not_ended.push(*id);
+            if !protected.contains(&id.pid) {
+                left_open.push(*id);
+            }
         }
     }
     let held: Vec<bool> = built
@@ -585,13 +672,18 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
         }
     }
 
+    // How many rounds of ends and waits it made, and its last look at the list: `None` until one is
+    // the last, and `Some(None)` for one that could not be read.
+    let mut rounds = 0;
+    let mut last: Option<Option<Vec<Entry>>> = None;
     for round in 0..ROUNDS {
-        if clock.now() >= deadline {
+        if trees.is_empty() || clock.now() >= deadline {
             break;
         }
         if round > 0 {
             // A list that cannot be read in a later round ends the call with what it has.
             let Ok(Look { entries: list, .. }) = t.list() else {
+                last = Some(None);
                 break;
             };
             let added: usize = trees
@@ -603,9 +695,11 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
                 .flat_map(|(_, tree)| tree.iter())
                 .any(|n| !n.terminated && !has_exited(t, &n.handle));
             if added == 0 && !pending {
+                last = Some(Some(list));
                 break;
             }
         }
+        rounds += 1;
         for (_, tree) in &mut trees {
             for i in leaves_first(tree) {
                 let node = &mut tree[i];
@@ -642,6 +736,16 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
         }
     }
 
+    // What is still running below the clients it set out to end. A round that found nothing new and
+    // nothing to end read the last list there is to read. A call that its rounds or its deadline ended
+    // reads one more, past the deadline too, since it is the one that may have left something.
+    let left = if trees.is_empty() && left_open.is_empty() {
+        Vec::new()
+    } else {
+        let last = last.unwrap_or_else(|| t.list().ok().map(|look| look.entries));
+        still_below(t, last.as_deref(), &trees, &left_open, &protected)
+    };
+
     let mut ended = 0usize;
     for (id, tree) in &trees {
         let client = &tree[0];
@@ -659,7 +763,13 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
         not_ended.sort_by_key(|id| (id.pid, id.created));
         Err(EndError::NotAllEnded { ended, not_ended })
     };
-    Walked { result, looked }
+    Walked {
+        result,
+        looked,
+        left,
+        rounds,
+        took: clock.now().saturating_sub(start),
+    }
     // Every handle the call opened is closed here, when it returns.
 }
 

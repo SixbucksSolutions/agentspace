@@ -53,8 +53,8 @@ mod common;
 #[path = "common/look.rs"]
 mod look;
 
-use agentspace_connections::EndError;
 use agentspace_connections::line::release_text;
+use agentspace_connections::{EndError, Walked};
 use agentspace_driver_api::{Driver, Failure, LeaseRef, PlaceRequest, Placed};
 use agentspace_driver_ec2::Ec2Driver;
 use clients::*;
@@ -63,6 +63,7 @@ use look::checked_text;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -127,6 +128,20 @@ impl Rel {
     fn release(&self, lab: &Lab) -> Result<(), Failure> {
         Ec2Driver::new()
             .with_walk_under(&lab.dir)
+            .release(&self.fx.ctx, &self.lease())
+    }
+
+    /// The same, keeping what each of its walks gave back in `walks`.
+    fn release_seen(&self, lab: &Lab, walks: &Walks) -> Result<(), Failure> {
+        let walks = Arc::clone(walks);
+        Ec2Driver::new()
+            .with_walk_under(&lab.dir)
+            .with_walks_seen(move |walk| {
+                walks
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(walk.clone());
+            })
             .release(&self.fx.ctx, &self.lease())
     }
 
@@ -430,13 +445,20 @@ fn refs(args: &[String]) -> Vec<&str> {
 /// is in it from its creation, so the count needs no process ID and lists no other process. Ending
 /// the job ends them all, which is how a case never leaves one behind.
 mod job {
+    use agentspace_connections::Identity;
     use std::ffi::c_void;
 
     type Handle = *mut c_void;
 
     const PROCESS_TERMINATE: u32 = 0x0001;
     const PROCESS_SET_QUOTA: u32 = 0x0100;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const WAIT_TIMEOUT: u32 = 258;
     const JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION: i32 = 1;
+    const JOB_OBJECT_BASIC_PROCESS_ID_LIST: i32 = 3;
+    /// More than a case's node ever starts.
+    const MOST_IDS: usize = 1024;
 
     #[repr(C)]
     #[derive(Default)]
@@ -451,7 +473,61 @@ mod job {
         total_terminated_processes: u32,
     }
 
+    /// The IDs of a job's processes, in the form Windows writes them.
+    #[repr(C)]
+    struct Ids {
+        assigned: u32,
+        in_list: u32,
+        ids: [usize; MOST_IDS],
+    }
+
+    /// `PROCESS_BASIC_INFORMATION`, of which only the parent's ID is read.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Basic {
+        exit_status: usize,
+        peb: usize,
+        affinity: usize,
+        priority: usize,
+        pid: usize,
+        parent: usize,
+    }
+
+    /// A process of the job that still runs, for a failed case's own words. It holds no path.
+    pub struct Running {
+        /// Its image's file name, or `None` when it cannot be read.
+        pub image: Option<String>,
+        pub id: Identity,
+        /// Whether the process that started it still runs; `None` when that cannot be told.
+        pub parent_runs: Option<bool>,
+    }
+
+    #[link(name = "ntdll")]
     unsafe extern "system" {
+        fn NtQueryInformationProcess(
+            process: Handle,
+            class: i32,
+            info: *mut c_void,
+            length: u32,
+            returned: *mut u32,
+        ) -> i32;
+    }
+
+    unsafe extern "system" {
+        fn WaitForSingleObject(handle: Handle, millis: u32) -> u32;
+        fn GetProcessTimes(
+            process: Handle,
+            created: *mut [u32; 2],
+            exited: *mut [u32; 2],
+            kernel: *mut [u32; 2],
+            user: *mut [u32; 2],
+        ) -> i32;
+        fn QueryFullProcessImageNameW(
+            process: Handle,
+            flags: u32,
+            name: *mut u16,
+            size: *mut u32,
+        ) -> i32;
         fn CreateJobObjectW(attributes: *mut c_void, name: *const u16) -> Handle;
         fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
         fn QueryInformationJobObject(
@@ -466,9 +542,125 @@ mod job {
         fn CloseHandle(handle: Handle) -> i32;
     }
 
+    /// A process opened to read it and no more, closed when it is dropped.
+    struct Look(Handle);
+
+    impl Look {
+        fn open(pid: u32) -> Option<Look> {
+            // SAFETY: OpenProcess takes plain values and returns a handle or null.
+            let handle =
+                unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, 0, pid) };
+            (!handle.is_null()).then_some(Look(handle))
+        }
+
+        fn runs(&self) -> bool {
+            // SAFETY: The handle is open and owned by `self`.
+            unsafe { WaitForSingleObject(self.0, 0) == WAIT_TIMEOUT }
+        }
+
+        /// Its creation time, as 100 ns ticks.
+        fn created(&self) -> Option<u64> {
+            let (mut created, mut exited, mut kernel, mut user) =
+                ([0u32; 2], [0u32; 2], [0u32; 2], [0u32; 2]);
+            // SAFETY: The handle is open, and each of the four has a FILETIME's size and form.
+            let ok = unsafe {
+                GetProcessTimes(self.0, &mut created, &mut exited, &mut kernel, &mut user)
+            };
+            (ok != 0).then_some((u64::from(created[1]) << 32) | u64::from(created[0]))
+        }
+
+        /// Its image's file name, without its folder.
+        fn image(&self) -> Option<String> {
+            let mut name = [0u16; 1024];
+            let mut size = name.len() as u32;
+            // SAFETY: The handle is open, and `name` has room for `size` characters.
+            let ok = unsafe { QueryFullProcessImageNameW(self.0, 0, name.as_mut_ptr(), &mut size) };
+            if ok == 0 {
+                return None;
+            }
+            let path = String::from_utf16_lossy(name.get(..size as usize)?);
+            path.rsplit('\\').next().map(str::to_owned)
+        }
+
+        /// The ID of the process that started it.
+        fn parent(&self) -> Option<u32> {
+            let mut info = Basic::default();
+            // SAFETY: The handle is open, and `info` is the structure that class 0 gives, and its
+            // length is given.
+            let status = unsafe {
+                NtQueryInformationProcess(
+                    self.0,
+                    0,
+                    (&raw mut info).cast(),
+                    size_of::<Basic>() as u32,
+                    std::ptr::null_mut(),
+                )
+            };
+            (status >= 0)
+                .then(|| u32::try_from(info.parent).ok())
+                .flatten()
+        }
+    }
+
+    impl Drop for Look {
+        fn drop(&mut self) {
+            // SAFETY: The handle is open, owned by `self`, and closed once.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+
     pub struct Job(Handle);
 
     impl Job {
+        /// The processes of the job that still run, each opened only to read it. It asserts nothing,
+        /// since a case that has failed already asks it. `None` when the job cannot be read.
+        pub fn running(&self) -> Option<Vec<Running>> {
+            let mut all = Ids {
+                assigned: 0,
+                in_list: 0,
+                ids: [0; MOST_IDS],
+            };
+            // SAFETY: `all` is the structure the class names, with room for its IDs, and its length
+            // is given.
+            let ok = unsafe {
+                QueryInformationJobObject(
+                    self.0,
+                    JOB_OBJECT_BASIC_PROCESS_ID_LIST,
+                    (&raw mut all).cast(),
+                    size_of::<Ids>() as u32,
+                    std::ptr::null_mut(),
+                )
+            };
+            if ok == 0 {
+                return None;
+            }
+            let mut out = Vec::new();
+            for id in all.ids.iter().take(all.in_list as usize) {
+                let Some((pid, look)) = u32::try_from(*id)
+                    .ok()
+                    .and_then(|pid| Some((pid, Look::open(pid)?)))
+                else {
+                    continue;
+                };
+                let Some(created) = look.created().filter(|_| look.runs()) else {
+                    continue;
+                };
+                // One that has the parent's ID and is younger is another process: the parent is gone.
+                let parent_runs = look.parent().map(|parent| {
+                    Look::open(parent)
+                        .is_some_and(|p| p.runs() && p.created().is_some_and(|c| c <= created))
+                });
+                out.push(Running {
+                    image: look.image(),
+                    id: Identity { pid, created },
+                    parent_runs,
+                });
+            }
+            Some(out)
+        }
+
         pub fn new() -> Job {
             // SAFETY: No attributes and no name: a job of this test's own.
             let handle = unsafe { CreateJobObjectW(std::ptr::null_mut(), std::ptr::null()) };
@@ -539,6 +731,81 @@ mod job {
 }
 
 use job::Job;
+
+/// What each walk of a release gave back, in order.
+type Walks = Arc<Mutex<Vec<Walked>>>;
+
+/// Says what a failed case's release did, and what still runs, when the case fails at any of its
+/// assertions: it is made before the first of them, and speaks as it is dropped by a panic. It prints
+/// counts, times and image file names, and MUST NOT print a process ID, a path or a user.
+struct SayIfFailed<'a> {
+    job: &'a Job,
+    walks: Walks,
+}
+
+impl SayIfFailed<'_> {
+    fn text(&self) -> String {
+        let walks = self.walks.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut lines = Vec::new();
+        for (n, walk) in walks.iter().enumerate() {
+            let ended = match &walk.result {
+                Ok(ended) => format!("ended {ended} client(s)"),
+                Err(EndError::NotAllEnded { ended, not_ended }) => format!(
+                    "ended {ended} client(s) and could not end {}",
+                    not_ended.len()
+                ),
+                Err(EndError::ListUnreadable { windows_error }) => {
+                    format!("could not read the process list, Windows error {windows_error}")
+                }
+            };
+            lines.push(format!(
+                "Walk {} took {} ms and {} round(s), {ended}, and left {} process(es)",
+                n + 1,
+                walk.took.as_millis(),
+                walk.rounds,
+                walk.left.len()
+            ));
+        }
+        if walks.is_empty() {
+            lines.push("The release made no walk".to_owned());
+        }
+        let last = walks.last().map(|walk| walk.left.as_slice()).unwrap_or(&[]);
+        match self.job.running() {
+            None => lines.push("The job's processes could not be read".to_owned()),
+            Some(running) => {
+                lines.push(format!(
+                    "{} process(es) of the job still run",
+                    running.len()
+                ));
+                for p in running {
+                    lines.push(format!(
+                        "Still running: {}; the last walk's left {} it; its parent {}",
+                        p.image.as_deref().unwrap_or("an image that cannot be read"),
+                        if last.contains(&p.id) {
+                            "holds"
+                        } else {
+                            "does not hold"
+                        },
+                        match p.parent_runs {
+                            Some(true) => "still runs",
+                            Some(false) => "has gone",
+                            None => "could not be read",
+                        }
+                    ));
+                }
+            }
+        }
+        lines.join("\n")
+    }
+}
+
+impl Drop for SayIfFailed<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("{}", self.text());
+        }
+    }
+}
 
 /// Puts a node, which waits for `go`, in the job by the process ID it wrote to `own`, and lets it
 /// go on.
@@ -935,12 +1202,18 @@ fn every_client_of_the_run_of_e0_08_t06_s02s_shape_is_ended() {
 /// runs again and again (a connection being made, a retry). Each tree is walked again for a child
 /// made meanwhile, so when the release returns, the job holds no running process
 /// (driver.md, "Each with its tree", "After the ends, it waits for the processes to exit, and walks
-/// each tree again for a child made meanwhile").
+/// each tree again for a child made meanwhile"). A failure says what each walk did and what still runs
+/// ([`SayIfFailed`]; #0677).
 #[test]
 fn a_clients_tree_that_is_still_growing_is_ended_whole() {
     let rel = Rel::ready();
     let mut lab = Lab::new();
     let job = Job::new();
+    let walks = Walks::default();
+    let _say = SayIfFailed {
+        job: &job,
+        walks: Arc::clone(&walks),
+    };
     let a = rel.alias.clone();
     let pids = lab.dir.join("leaves-0.txt");
     let own = lab.dir.join("own-0.txt");
@@ -981,7 +1254,8 @@ fn a_clients_tree_that_is_still_growing_is_ended_whole() {
 
     let (since, until) = {
         let since = unix_now();
-        rel.release(&lab).expect("The release succeeds");
+        rel.release_seen(&lab, &walks)
+            .expect("The release succeeds");
         (since, unix_now())
     };
     assert_eq!(
