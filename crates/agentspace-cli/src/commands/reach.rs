@@ -196,11 +196,16 @@ mod tests {
 
     /// (plant rh17-old-words)
     #[test]
-    fn an_ssh_over_the_bound_is_a_host_still_starting_and_one_not_stopped_is_said_to_be_left() {
+    fn an_ssh_over_the_bound_is_a_host_that_is_still_starting() {
         assert_eq!(
             over_the_bound(true),
             "the host is still starting. Touch it again in a minute"
         );
+    }
+
+    /// (plants rh17-old-words and ua10)
+    #[test]
+    fn an_ssh_that_could_not_be_stopped_is_said_to_be_left() {
         assert_eq!(
             over_the_bound(false),
             "the host is still starting. Touch it again in a minute. Its ssh could not be stopped, \
