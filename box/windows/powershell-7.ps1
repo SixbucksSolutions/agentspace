@@ -5,7 +5,9 @@
 # - install.ps1 calls -Next under PowerShell 7. A new version waits for the next
 #   boot, and the caller receives the warning to record, or an empty string.
 
-param([switch]$Now, [switch]$Next)
+# - An elevated -Next -Laptop carries profiles and changed settings before
+#   queuing the restart. It needs no patch job on the next boot (D256 R3).
+param([switch]$Now, [switch]$Next, [switch]$Laptop)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -20,11 +22,12 @@ function Test-AgentspaceHostAgent([string]$AccountName) {
 
 # No file, process or registry operation MAY come before the account guard.
 # The laptop takes -Next too, from an elevated session (D255 H11).
-if ($Now -eq $Next -or $args.Count -ne 0) { throw 'PowerShell 7 takes either -Now or -Next' }
-if (-not (Test-AgentspaceHostAgent ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name))) {
-    if ($Now -or -not ([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        throw 'PowerShell 7 runs only as the local agent or, for -Next alone, an administrator'
-    }
+if ($Now -eq $Next -or ($Laptop -and -not $Next) -or $args.Count -ne 0) { throw 'PowerShell 7 takes -Now, -Next or -Next -Laptop' }
+if ($Laptop) {
+    $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'The laptop update needs an elevated administrator' }
+} elseif (-not (Test-AgentspaceHostAgent ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name))) {
+    throw 'The host installer runs only as the local agent'
 }
 
 # The release, its published SHA-256 for PowerShell-<version>-win-x64.zip and its asset base.
@@ -313,6 +316,37 @@ function Write-AgentspaceRenameList([Microsoft.Win32.RegistryKey]$Key, [string[]
     $Key.Flush()
 }
 
+# A laptop has no patch job after a restart. Only the profiles shared by all users
+# and settings somebody changed travel with it (the same rule as agentspace-tools.ps1).
+function Get-AgentspacePowerShell7PersonalFiles([string]$Folder) {
+    foreach ($name in @('profile.ps1', 'Microsoft.PowerShell_profile.ps1')) {
+        if ([IO.File]::Exists((Join-Path $Folder $name))) { $name }
+    }
+    $settings = Join-Path $Folder 'powershell.config.json'
+    if (-not [IO.File]::Exists($settings)) { return }
+    $original = Join-Path $Folder 'agentspace-powershell.config.json'
+    # The settings shipped by the last MSI, which did not leave a second copy.
+    $hash = '98c0e5b6ee17eb8b8f4e4940c2b2528689cec8470db4bde427ad16d90d6a52d4'
+    if ([IO.File]::Exists($original)) { $hash = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash }
+    if ((Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -ne $hash) { 'powershell.config.json' }
+}
+
+# What was edited between staging the previous release and restarting can be in
+# the old folder alone. Keep that folder under a fresh name in that case.
+function Remove-AgentspaceLaptopPrevious([string]$Folder, [string]$Old) {
+    if (-not (Test-AgentspacePowerShell7 $Folder)) { throw 'The current PowerShell 7 does not start. The previous installation was kept.' }
+    if (-not [IO.Directory]::Exists($Old)) { return }
+    foreach ($name in (Get-AgentspacePowerShell7PersonalFiles $Old)) {
+        $current = Join-Path $Folder $name
+        if (-not [IO.File]::Exists($current) -or
+            (Get-FileHash -LiteralPath $current -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath (Join-Path $Old $name) -Algorithm SHA256).Hash) {
+            Move-AgentspaceFolder $Old ($Old + '-' + [DateTime]::UtcNow.Ticks)
+            return
+        }
+    }
+    Remove-AgentspaceTree $Old
+}
+
 # Brings a host that has another PowerShell 7 to Version. Programs run from Folder at all times and Windows renames no
 # folder in use, so the new one is made ready beside it, and Windows itself changes the two at its next start, before
 # any program runs. It MUST NOT move, change or end anything of Folder. Returns '' when there is nothing to say, and
@@ -322,10 +356,11 @@ function Write-AgentspaceRenameList([Microsoft.Win32.RegistryKey]$Key, [string[]
 # - The list is every program's, and an installer beside this run can add to it. So it is read again right before the
 #   write, and only pairs of agentspace's folders are taken out: an earlier version's before its folder is removed, so
 #   that Windows never finds half a folder under a name of the list.
-function Update-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$Folder, [string]$SessionKey, [string]$OwnerSid = 'S-1-5-18') {
+function Update-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$Folder, [string]$SessionKey, [string]$OwnerSid = 'S-1-5-18', [switch]$ForLaptop) {
     $now = Get-AgentspacePowerShell7Version $Folder
     try {
         $parent = Split-Path -Parent $Folder
+        if ($ForLaptop) { Remove-AgentspaceLaptopPrevious $Folder (Join-Path $parent 'agentspace-old') }
         $readyName = 'agentspace-' + $Version
         $ready = Join-Path $parent $readyName
         $old = Join-Path $parent 'agentspace-old'
@@ -335,7 +370,7 @@ function Update-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string
         # Opened to write, since only the object that wrote can flush the key to the disk.
         $key = (Get-Item -LiteralPath $SessionKey).OpenSubKey('', $true)
         $renames = Read-AgentspaceRenameList $key $parent
-        if ($renames.Ours.Count -gt 0 -and ($renames.Ours -join '|') -ne ($wanted -join '|')) { Write-AgentspaceRenameList $key $renames.Others }
+        if ($renames.Ours.Count -gt 0 -and ($ForLaptop -or ($renames.Ours -join '|') -ne ($wanted -join '|'))) { Write-AgentspaceRenameList $key $renames.Others }
         foreach ($path in [IO.Directory]::GetDirectories($parent, 'agentspace-*')) {
             $name = [IO.Path]::GetFileName($path)
             if ($name -match '^agentspace-[0-9]' -and ($name -ne $readyName -or $now -ceq $Version)) { Remove-AgentspaceReadyFolder $path }
@@ -346,12 +381,24 @@ function Update-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string
         }
         # The first pair cannot be done while it is there, and what somebody changed in it is not taken over yet.
         if ([IO.Directory]::Exists($old)) { throw ($old + ' is still there, which the patch run of a start takes away') }
+        # Nothing MAY be queued until the laptop's copy is complete. A retry
+        # starts with the original release even if a previous copy was interrupted.
+        if ($ForLaptop) { Remove-AgentspaceReadyFolder $ready }
         $ready = Save-AgentspacePowerShell7 $Version $Sha256 $ReleaseBase $Folder $OwnerSid
+        if ($ForLaptop) {
+            foreach ($name in (Get-AgentspacePowerShell7PersonalFiles $Folder)) {
+                $to = Join-Path $ready $name
+                [IO.File]::Copy((Join-Path $Folder $name), $to, $true)
+                $file = [IO.File]::OpenWrite($to)
+                try { $file.Flush($true) } finally { $file.Dispose() }
+            }
+        }
         if (-not [IO.File]::Exists((Join-Path $ready 'pwsh.exe'))) { throw ($ready + ' has no pwsh.exe') }
         $renames = Read-AgentspaceRenameList $key $parent
         if (($renames.Ours -join '|') -ne ($wanted -join '|')) { Write-AgentspaceRenameList $key ($renames.Others + $wanted) }
         return ('This host has PowerShell ' + $now + ' until its next start, which puts ' + $Version + ' in its place')
     } catch {
+        if ($ForLaptop) { throw }
         return ('PowerShell ' + $now + ' could not be brought to ' + $Version + ': ' + ($_.Exception.GetBaseException().Message -replace '\s+', ' ') + '; the host is usable, and the next sync tries again')
     }
 }
@@ -391,6 +438,6 @@ Invoke-AgentspacePowerShell7Locked ($pwsh7Mark + '.lock') {
     if ($Now) {
         Invoke-AgentspacePowerShell7Now $PowerShell7Version $PowerShell7ZipSha256 $PowerShell7ReleaseBase $pwsh7Folder $pwsh7Mark
     } else {
-        Update-AgentspacePowerShell7 $PowerShell7Version $PowerShell7ZipSha256 $PowerShell7ReleaseBase $pwsh7Folder 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'
+        Update-AgentspacePowerShell7 $PowerShell7Version $PowerShell7ZipSha256 $PowerShell7ReleaseBase $pwsh7Folder 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ForLaptop:$Laptop
     }
 }

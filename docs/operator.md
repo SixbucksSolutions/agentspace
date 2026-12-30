@@ -13326,12 +13326,8 @@ through the host's alias, `agentspace-host.<project>.windows-amd64`**, and with 
 ### What the install does
 
 **`install.ps1` is the Windows installer, the counterpart of `install.sh`**, run by [`setup.ps1`](#what-setupps1-does)
-as `agent`, elevated. **It starts under Windows PowerShell 5.1, puts PowerShell 7 in place when it is missing,
-and runs the rest of itself under PowerShell 7** (N1; architect, 2026-11-26, for v0.12-T02, pin
-P15). Reason: a
-new host has no PowerShell 7, while D96 runs everything after the first boot and the bootstrap under it. Every run
-of [`setup.ps1`](#what-setupps1-does) that installs names its `powershell-7` step, which installs it on a host that
-lacks it.
+as `agent`, elevated, in PowerShell 7 (D255 H2 and H3, #0698). The first connection has already installed or
+checked PowerShell 7. Each part runs once in the shell it was given.
 
 **It installs one part at a time, and MUST be told which** (D244 B5; #0649, #0652): `setup.ps1` runs the three parts,
 side by side, as its steps `install`, `cloudwatch` and `tools`. With no argument, or any other, it is one line on stderr
@@ -13340,27 +13336,15 @@ done`. Only its test seam, which names a step of its own, goes without one.
 
 | Part | What it does |
 |---|---|
-| `install.ps1 -Only host` | Steps 1 to 9 and 11, but neither step 7 nor step 8's git half, which wait for the tools |
-| `install.ps1 -Only cloudwatch` | Steps 1 and 10 alone. It MUST NOT need anything that `-Only host` does, since the two run at the same time |
-| `install.ps1 -Only tools` | Step 1, step 7, step 8's git half, and step 6 once more, for the installed tools' folders too: `C:\Program Files\PowerShell\7`, `C:\Program Files\Git\cmd`, `C:\Program Files\nodejs` and `C:\Program Files\GitHub CLI`, each only when its program is there. Installers that run at the same time each read, change and write the machine `PATH`, so an entry can be lost with no error. **In the same one write it puts these folders in one fixed order** in the places that they have, every other entry kept where it is: PowerShell 7's, agentspace's `bin`, `agent`'s two, Git's, Node's, gh's. Its line is `Installed: the machine PATH holds agentspace's, agent's and the installed tools' folders (added)`, `(put in order)` when only their order changed, or `(already there)`. It also makes `agent`'s `AppData\Roaming\npm`, npm's folder for global packages, which today exists only as a side effect of Claude Code's installer when Node came before it. **Last, on a host that has another PowerShell 7 than the pinned one**, it makes that one ready for the host's next start, with one warning line, also when it fails ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets)) |
+| `install.ps1 -Only host` | Steps 2 to 9 and 11, but neither step 7 nor step 8's git half, which wait for the tools |
+| `install.ps1 -Only cloudwatch` | Step 10 alone. It MUST NOT need anything that `-Only host` does, since the two run at the same time |
+| `install.ps1 -Only tools` | Step 7, step 8's git half, and step 6 once more, for the installed tools' folders too: `C:\Program Files\PowerShell\7`, `C:\Program Files\Git\cmd`, `C:\Program Files\nodejs` and `C:\Program Files\GitHub CLI`, each only when its program is there. Installers that run at the same time each read, change and write the machine `PATH`, so an entry can be lost with no error. **In the same one write it puts these folders in one fixed order** in the places that they have, every other entry kept where it is: PowerShell 7's, agentspace's `bin`, `agent`'s two, Git's, Node's, gh's. Its line is `Installed: the machine PATH holds agentspace's, agent's and the installed tools' folders (added)`, `(put in order)` when only their order changed, or `(already there)`. It also makes `agent`'s `AppData\Roaming\npm`, npm's folder for global packages, which today exists only as a side effect of Claude Code's installer when Node came before it. **Last, on a host that has another PowerShell 7 than the pinned one**, it makes that one ready for the host's next start, with one warning line, also when it fails ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets)) |
 
 The steps, of which each part does its own in this order:
 
-1. **Under Windows PowerShell 5.1, when `C:\Program Files\PowerShell\7\pwsh.exe` is missing**, or when
-   its last install was cut off, which its mark says ([The tools](#the-tools)) and a good install takes away:
-   installs PowerShell 7 from the one release the host agent's files pin, its x64 zip with its
-   SHA-256 checked before it is unpacked ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets);
-   D103, D247), prints
-   `Installed: PowerShell 7 (<version>)`, `<version>` the pinned one, then runs itself again under
-   PowerShell 7 with the same arguments, and exits with that run's status. **The re-run MUST start PowerShell 7 by its full
-   path, `C:\Program Files\PowerShell\7\pwsh.exe`, never `pwsh` by name** (architect, 2026-11-26,
-   for v0.12-T02, pin P18): sshd, a service started before the install, keeps its old `PATH` for
-   the session that runs it. **Already under PowerShell 7, or with it present**,
-   it goes on under PowerShell 7, whatever its version, and no step changes the one in place: `-Only tools` brings a host
-   to the pinned one at its next start. A
-   download, a hash or an install that fails exits 1 with
-   `install.ps1: PowerShell 7 could not be installed: <error>` on stderr, `<error>` as [Which
-   PowerShell 7 a host gets](#which-powershell-7-a-host-gets) gives it, and installs nothing.
+1. **The first connection does this step** before starting `setup.ps1`. It runs
+   [`powershell-7.ps1 -Now`](#which-powershell-7-a-host-gets) from the checked archive.
+   Only `-Only tools` prepares another version for the next start, with `powershell-7.ps1 -Next`.
 2. **Fails at once if `agentspace_ca.pub` is missing or empty** beside itself, with
    `install.ps1: agentspace_ca.pub is missing; run agentspace-operator sync, which sends it` on
    stderr and exit 1, as `install.sh` does. **It also fails at once unless the file is exactly one
@@ -13619,12 +13603,22 @@ folder of the unpacked archive, which holds every file of `box/windows`, the CA'
 laptop has one, and `steps`:
 
 ```
-powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <folder>\setup.ps1
+"C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <folder>\setup.ps1 -DoorSeconds <seconds>
 ```
 
-It takes no argument, and any is one line on stderr and exit 1. It runs under Windows PowerShell 5.1 to its end, since it
-starts before PowerShell 7 is there.
+**The first connection still starts in Windows PowerShell 5.1** (D255 H2 and H3, D256 P5, #0698). It MUST check
+the manifest and the files before running [`powershell-7.ps1 -Now`](#which-powershell-7-a-host-gets). On success
+it prints nothing of its own. It gives the follower the whole seconds `-Now` took, on the command line so that
+the archive stays the same on a retry. A failure before the check finishes is `failed unpack 0 <why>`.
+A failure to install or start PowerShell 7 is `failed powershell-7 <seconds> <why>`. Each is one line with the
+usual prefix and exit 1. The follower, worker and step scripts MUST run in PowerShell 7 by its full path,
+since a service started before the install can still have its old `PATH`.
+A child running Windows PowerShell 5.1 can inherit PowerShell 7's `PSModulePath` and load modules it cannot run.
+The uv and Claude Code installers failed when started in 5.1 by the bootstrap in 7 (#0698).
 
+- **The follower accepts `-DoorSeconds` with a whole number of seconds**, or no argument for zero.
+  The worker takes `-Run` alone or with the last run number, the archive hash and those seconds.
+  Any other form exits 1.
 - **`steps` names the steps to run**, one line of names with one space between, and `setup.ps1` runs those alone, in its
   own table's order. A wait or an order on a step that the file does not name is dropped. A missing file, an empty line, a
   name twice and a name that it does not know are `failed unpack 0 <why>`, before any step.
@@ -13661,17 +13655,18 @@ that still reads an earlier run's reads them to their end. The marks of [The too
 | `failed <name> <seconds> <why>` | The last line: a step failed, the first that did. `<why>` is the script's own last message, or `it ended with exit code <n>` | 1 |
 | `lost` | The follower's own last line: the worker ended with neither, or could not be started. Stderr says why | 4 |
 
-**The steps**, each a PowerShell of its own with nothing to read and its output in a file, each started as soon as what it
-waits for is there:
+**The worker reports `step powershell-7` and `done powershell-7 <seconds>` right after `begun`**
+when the step is named. It does the `rules` step itself. Each other step starts in a PowerShell of its own
+as soon as its prerequisites are met, with nothing to read and its output in a file.
 
 | Step | What it runs | Waits for |
 |---|---|---|
-| `powershell-7` | `bootstrap.ps1 -Tool powershell-7` | Nothing |
+| `powershell-7` | Reports the time the first connection spent checking or installing PowerShell 7 | Nothing |
 | `git`, `uv`, `claude-code` | `bootstrap.ps1 -Tool <name>`, one each. None uses Windows Installer | Nothing |
-| `install` | `install.ps1 -Only host` | `powershell-7` done |
-| `node`, `gh` | `bootstrap.ps1 -Tool <name>`, one each | `powershell-7` done, though they need nothing of it: started beside it they made no new host sooner ready (#0661) |
-| `cloudwatch` | `install.ps1 -Only cloudwatch`. It never fails the run: a failure is a warning | `powershell-7` done |
-| `tools` | `install.ps1 -Only tools` | `powershell-7` done, and `git`, `gh`, `node` and `install` ended, done or failed |
+| `install` | `install.ps1 -Only host` | Nothing |
+| `node`, `gh` | `bootstrap.ps1 -Tool <name>`, one each | Nothing |
+| `cloudwatch` | `install.ps1 -Only cloudwatch`. It never fails the run: a failure is a warning | Nothing |
+| `tools` | `install.ps1 -Only tools` | `git`, `gh`, `node` and `install` ended, done or failed |
 | `patch` | `agentspace-patch-check.ps1` from the folder, under PowerShell 7, once a second until it says `patched` or `failed`, 30 minutes at most | `install` done |
 | `rules` | Copies `CLAUDE.md` of the folder, when it has one, to `<home>\.claude\CLAUDE.md`, and else does nothing | Nothing |
 
@@ -13702,15 +13697,15 @@ waits for is there:
 **`box/windows/` holds these files, one per duty of D96's table, and no first-boot file** (D96,
 D101; architect, 2026-11-26, for v0.12-T02, pin P9 as pin P15 changes it, and pin P16 for N6, N13
 and N14). The architect makes each a placeholder before T03, and
-E0.12-T03-S07 builds them. Every `.ps1` file but `bootstrap.ps1`, `localswim.ps1` and `setup.ps1` runs under
-PowerShell 7 alone; those three, and the first step of `install.ps1`, run under Windows
-PowerShell 5.1 as well.
+E0.12-T03-S07 builds them. The first connection runs `powershell-7.ps1` under Windows PowerShell 5.1.
+The rest of the set-up runs under PowerShell 7 (D255 H2 and H3).
 
 | File in `box/windows/` | Installed on the host as | Run | What it is for |
 |---|---|---|---|
-| `bootstrap.ps1` | Not installed: run from the unpacked archive | By `setup.ps1`, as `agent`, under Windows PowerShell 5.1, one tool at a time | The toolchain, by winget or each tool's own installer ([The tools](#the-tools)). Safe to run again |
-| `install.ps1` | Not installed: run from the unpacked archive | By `setup.ps1`, as `agent`, one part at a time | [What the install does](#what-the-install-does) |
-| `setup.ps1` (E1.19-T01-S04) | Not installed: run from the folder that holds the others | By `provision`, `sync`, `deploy` and `bootstrap`, as `agent`, under Windows PowerShell 5.1 | The install and the bootstrap in one go, side by side ([What setup.ps1 does](#what-setupps1-does)) |
+| `powershell-7.ps1` | Run from the unpacked archive | By the first connection in Windows PowerShell 5.1 and by `install.ps1` in PowerShell 7, as `agent` | Checks or installs PowerShell 7 and prepares the next version |
+| `bootstrap.ps1` | Run from the unpacked archive | By `setup.ps1`, as `agent`, under PowerShell 7, one tool at a time | The toolchain, by winget or each tool's own installer ([The tools](#the-tools)). Safe to run again |
+| `install.ps1` | Run from the unpacked archive | By `setup.ps1`, as `agent`, under PowerShell 7, one part at a time | [What the install does](#what-the-install-does) |
+| `setup.ps1` (E1.19-T01-S04) | Not installed: run from the folder that holds the others | By `provision`, `sync`, `deploy` and `bootstrap`, as `agent`, under PowerShell 7 | The install and the bootstrap in one go, side by side ([What setup.ps1 does](#what-setupps1-does)) |
 | `agentspace-boot.ps1` | `C:\ProgramData\agentspace\agentspace-boot.ps1` | At every boot, by its task, as SYSTEM | Removes this boot's state files left by the last boot, grows `C:` to fill its volume when it does not, starts the patch task, then stamps the proof of life ([The boot task](#the-boot-task)) |
 | `agentspace-dcv.ps1` (E1.15-T01-S06) | `C:\ProgramData\agentspace\agentspace-dcv.ps1` | By a GPU host's full run, by its own task at every boot, as SYSTEM; by a join of Tailscale, as `agent` | Installs, checks, starts and stops Amazon DCV's server ([The desktop's viewer (DCV)](#the-desktops-viewer-dcv)) |
 | `agentspace-patch.ps1` | `C:\ProgramData\agentspace\agentspace-patch.ps1` | By its task, as SYSTEM, at each boot and when the install starts it | Windows Update through the Windows Update Agent's API, the restart rule, then the tools ([The patch run and its restart rule](#the-patch-run-and-its-restart-rule)) |
@@ -14609,18 +14604,17 @@ the same time. With no argument, or any other, it is one line on stderr and exit
 **A Windows host gets PowerShell 7 from one release, pinned in the host agent's own files, never
 "the newest release"** (D103; E0.12-T05-S03, #0273), **and from its zip** (D247; #0661). Reason: on 2026-11-10 release
 7.7.0 shipped no x64 MSI, so an install that took the newest release's MSI exited 1, and no new `windows/amd64` host
-could become ready (#0271). No release from 7.7 on has an MSI, and SYSTEM cannot start the MSIX that took its place. Both
-`install.ps1`'s step 1 ([What the install does](#what-the-install-does))
-and the bootstrap's PowerShell 7 row ([The tools](#the-tools)) install it this way.
-- **The pin is three constants at the top of each of `install.ps1` and `bootstrap.ps1`**:
+could become ready (#0271). No release from 7.7 on has an MSI, and SYSTEM cannot start the MSIX that took its place.
+- **Only `powershell-7.ps1` holds the pin and the installer** (D255 H2, #0698). Its three constants are
   `$PowerShell7Version`, the release's version, today `7.7.1`; `$PowerShell7ZipSha256`, the
   SHA-256 that release publishes for its asset `PowerShell-<version>-win-x64.zip`, in lower-case
   hex; and `$PowerShell7ReleaseBase`, `https://github.com/PowerShell/PowerShell/releases/download`.
-  **The two files MUST hold the same three values**, and both MUST install with the same functions, the same text in
-  both, since each script is started by itself: `Install-AgentspacePowerShell7`, and the ones it calls,
-  `Save-AgentspacePowerShell7`, `Get-AgentspacePowerShell7Version`, `Test-AgentspacePowerShell7`,
-  `Remove-AgentspaceReadyFolder`, `Remove-AgentspaceTree` and `Move-AgentspaceFolder`.
-- **The bootstrap asks a PowerShell 7 that is there for its version**, and installs anew over one that does not say it
+- **The first connection runs `-Now` as the local `agent` before starting `setup.ps1`.** The last part of
+  `install.ps1 -Only tools` runs `-Next` to prepare the pinned version for the next start.
+  Both MUST hold `C:\ProgramData\agentspace\setup\installing-powershell-7.lock` open without sharing from
+  the first look until the last change. A second connection waits up to 15 minutes for the handle.
+  When a connection dies, Windows releases the handle when its process ends. The file stays.
+- **`-Now` asks an unmarked PowerShell 7 for its version**, and installs anew over one that does not say it
   (#0672): a `pwsh.exe` whose files beside it are gone does not start, and every full run then failed at the next step.
   One that says nothing for 2 minutes counts as such. A new host has none to ask. While a program still runs from the
   old one, Windows does not let it be moved, and the run fails until the host's next start.
@@ -14652,20 +14646,18 @@ download:
   the owner and the rights that the MSI's files had, SYSTEM and what `C:\Program Files` hands down, by
   `C:\Windows\System32\icacls.exe`, since what `agent` makes is `agent`'s own. Then it gets its name. A failure of any of
   these is `PowerShell-<version>-win-x64.zip from release v<version> could not be unpacked: <error>`.
-- **The zip stays open until the folder has its name**, so a second run with the same temporary folder fails at its download
-  and touches nothing. Two set-ups never run at the same time ([What setup.ps1 does](#what-setupps1-does)).
+- **The zip stays open until the folder has its name.** A second connection waits on the installer lock before
+  it looks at the installation. The workers have their own lock ([What setup.ps1 does](#what-setupps1-does)).
 
-**A host with no PowerShell 7, or whose last install was cut off**, which its mark says ([The tools](#the-tools)), gets it
-at once: what `7` holds goes to `agentspace-old`, and the ready folder becomes `7`. A `pwsh.exe` still missing after it is
-`C:\Program Files\PowerShell\7\pwsh.exe is still missing after the install of release v<version>`. A `7` that has the
-pinned version already is whole, since only a whole folder gets that name, and is kept. **Each error goes
-out in its script's own form**: `install.ps1: PowerShell 7 could not be installed: <error>`
-and exit 1 from the install; `bootstrap.ps1: PowerShell 7 could not be installed: <error>` and exit 1 from
-the bootstrap, as for any tool.
+**A missing or broken PowerShell 7 gets the pinned release at once.** Before the download, `-Now` writes
+`installing-powershell-7` beside the lock. What `7` holds goes to `agentspace-old`, and the ready folder becomes `7`.
+A mark left after an interruption makes the next connection repeat the install. If the final rename already
+succeeded and the pinned version starts, the installer keeps it. The mark MUST stay until the version check
+succeeds. A failure reaches the first connection as one [failed line](#what-setupps1-does).
 
 **A host that has another version gets the pinned one at its next start** (D247 Y4), by the last thing that `install.ps1
 -Only tools` does, so a `sync` is enough:
-- **Neither script MAY move, change or end anything of a `7` whose mark does not say that its install was cut off.**
+- **`-Next` MUST NOT move, change or end anything of the running `7`.**
   `agentspace-forwards` runs from it at all times,
   and Windows renames no folder that a program runs from.
 - **The new version is made ready beside it, and Windows changes the two at the start**, before any program runs. Windows
@@ -14721,6 +14713,13 @@ the bootstrap, as for any tool.
   logs each. The patch run says that it is done only after it, so a lease is `ready` with them in place. Between
   the start and then, the new version runs without them.
 - **Any other file in `7` is not carried**, such as a module that somebody put into its `Modules`.
+
+**The laptop has no patch job.** An elevated administrator uses `powershell-7.ps1 -Next -Laptop` (D256 R3).
+The current PowerShell 7 MUST start before this command clears `agentspace-old`. A previous profile or changed
+settings that differ from the current copy cause the old folder to be kept as `agentspace-old-<ticks>`.
+The command copies the two all-users profiles when present and any changed settings from `7` to the waiting
+release before queuing the three renames. The settings the release shipped stay beside them for the next comparison.
+A retry withdraws its own queued renames and stages a fresh copy. The restart needs no further installation step.
 
 **Moving the pin** (D254, D255 H11) takes a pull request reviewed by the architect. No installed program
 on a host or the laptop MAY move the pin. From a checkout of the branch for that change the command is

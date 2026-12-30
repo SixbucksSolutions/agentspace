@@ -1,0 +1,12 @@
+diff --git a/box/windows/powershell-7.ps1 b/box/windows/powershell-7.ps1
+--- a/box/windows/powershell-7.ps1
++++ b/box/windows/powershell-7.ps1
+@@ -386,7 +386,7 @@
+         if ($ForLaptop) { Remove-AgentspaceReadyFolder $ready }
+         $ready = Save-AgentspacePowerShell7 $Version $Sha256 $ReleaseBase $Folder $OwnerSid
+         if ($ForLaptop) {
+-            foreach ($name in (Get-AgentspacePowerShell7PersonalFiles $Folder)) {
++            foreach ($name in @()) {
+                 $to = Join-Path $ready $name
+                 [IO.File]::Copy((Join-Path $Folder $name), $to, $true)
+                 $file = [IO.File]::OpenWrite($to)

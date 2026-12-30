@@ -1,12 +1,12 @@
 diff --git a/box/windows/powershell-7.ps1 b/box/windows/powershell-7.ps1
 --- a/box/windows/powershell-7.ps1
 +++ b/box/windows/powershell-7.ps1
-@@ -349,7 +349,7 @@
-         $ready = Save-AgentspacePowerShell7 $Version $Sha256 $ReleaseBase $Folder $OwnerSid
+@@ -395,7 +395,7 @@
+         }
          if (-not [IO.File]::Exists((Join-Path $ready 'pwsh.exe'))) { throw ($ready + ' has no pwsh.exe') }
          $renames = Read-AgentspaceRenameList $key $parent
 -        if (($renames.Ours -join '|') -ne ($wanted -join '|')) { Write-AgentspaceRenameList $key ($renames.Others + $wanted) }
 +        if (($renames.Ours -join '|') -ne ($wanted -join '|')) { Move-AgentspaceFolder $Folder $old; Move-AgentspaceFolder $ready $Folder }
          return ('This host has PowerShell ' + $now + ' until its next start, which puts ' + $Version + ' in its place')
      } catch {
-         return ('PowerShell ' + $now + ' could not be brought to ' + $Version + ': ' + ($_.Exception.GetBaseException().Message -replace '\s+', ' ') + '; the host is usable, and the next sync tries again')
+         if ($ForLaptop) { throw }

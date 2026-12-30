@@ -368,7 +368,7 @@ function New-WtPs7Case {
     "  if (`$Mode -eq 'version') { [Console]::Out.WriteLine('wt:[' + (Get-AgentspacePowerShell7Version `$Folder) + ']') }`n" +
     "  if (`$Mode -eq 'save') { `$said = @(Save-AgentspacePowerShell7 `$Version `$Sha256 `$ReleaseBase `$Folder `$OwnerSid); [Console]::Out.WriteLine('wt:' + [string]`$said.Count + ' ' + (`$said -join '|')) }`n" +
     "  if (`$Mode -eq 'install') { `$null = Install-AgentspacePowerShell7 `$Version `$Sha256 `$ReleaseBase `$Folder `$OwnerSid; [Console]::Out.WriteLine('wt:installed') }`n" +
-    "  if (`$Mode -eq 'update') { `$said = @(Update-AgentspacePowerShell7 `$Version `$Sha256 `$ReleaseBase `$Folder `$SessionKey `$OwnerSid); [Console]::Out.WriteLine('wt:' + [string]`$said.Count + ' ' + (`$said -join '|')) }`n" +
+    "  if (`$Mode -in @('update', 'laptop')) { `$said = @(Update-AgentspacePowerShell7 `$Version `$Sha256 `$ReleaseBase `$Folder `$SessionKey `$OwnerSid -ForLaptop:(`$Mode -eq 'laptop')); [Console]::Out.WriteLine('wt:' + [string]`$said.Count + ' ' + (`$said -join '|')) }`n" +
     "} catch { [Console]::Error.WriteLine(`$_.Exception.Message); exit 1 }`nexit 0`n"
   Write-WtText -TestHome $testHome -Path $c.Driver -Text $text
   return $c
@@ -2308,6 +2308,11 @@ function Start-ScheduledTask {
     }
   }
   Test-WtCase 'PowerShell 7 (text): -Only tools calls powershell-7.ps1 -Next after every other thing of that part' {
+    $installer = Get-WtScriptAst -Name 'powershell-7.ps1'
+    $update = Get-WtPinCall -Ast $installer -Name 'powershell-7.ps1' -Function 'Update-AgentspacePowerShell7'
+    Assert-WtEqual (Format-WtPinText $update) 'Update-AgentspacePowerShell7 $PowerShell7Version $PowerShell7ZipSha256 $PowerShell7ReleaseBase $pwsh7Folder ''HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'' -ForLaptop:$Laptop' 'The pin, Session Manager and laptop switch'
+    $branch = $update.Parent.Parent.Parent
+    Assert-Wt ($branch -is [System.Management.Automation.Language.IfStatementAst] -and $branch.Clauses[0].Item1.Extent.Text -ceq '$Now' -and $branch.ElseClause -eq $update.Parent.Parent) 'The update MUST be in the other arm of -Now'
     $ast = Get-WtScriptAst -Name 'install.ps1'
     $calls = @($ast.FindAll({
         param($n)
@@ -2652,6 +2657,67 @@ function Start-ScheduledTask {
     } finally { Stop-WtPs7 -Run $run; if ($null -ne $held) { $held.Dispose() } }
     Assert-WtEqual "$($r.ExitCode)|$($r.Said)|$($r.Stderr.Trim())" '0|installed|' 'The run'
     Assert-WtPs7Whole -Folder $c.Folder -Entries $entries -What '7'
+  }
+
+  Test-WtCase 'PowerShell 7 (laptop) [D7-LAPTOP]: The next restart carries both profiles and changed settings, and another update can follow it' {
+    $c = New-WtPs7Update -Value $ps7Foreign -Settings 'new defaults'
+    try {
+      $files = [ordered]@{ 'profile.ps1' = 'shared'; 'Microsoft.PowerShell_profile.ps1' = 'user'; 'powershell.config.json' = 'changed' }
+      foreach ($name in $files.Keys) { Write-WtText -TestHome $testHome -Path (Join-Path $c.Folder $name) -Text $files[$name] }
+      Write-WtText -TestHome $testHome -Path (Join-Path $c.Folder 'agentspace-powershell.config.json') -Text 'old defaults'
+      New-WtPs7Installed -Folder $c.Old -Version $ps7Old
+      $before = Get-WtSnapshot -Path $c.Folder
+      $r = Invoke-WtPs7 -Case $c -Shell $script:WtPwsh -Mode 'laptop' -Sha256 $c.Sha -SessionKey $c.Key.Path
+      Assert-WtEqual $r.ExitCode 0 (Format-WtRun $r)
+      Assert-WtEqual $r.Said ('1 ' + $c.Notice) 'The staged update'
+      Assert-WtEqual (Get-WtSnapshot -Path $c.Folder) $before 'The version in use'
+      Assert-Wt (-not [IO.Directory]::Exists($c.Old)) 'The name of the old folder MUST be available before the restart'
+      $value = Get-WtPs7Pending -Key $c.Key
+      Assert-Wt ($value -ieq (($ps7Foreign + @(Get-WtPs7Pairs -Case $c)) -join '|')) 'The three pairs MUST follow the existing ones'
+      Invoke-WtPs7Renames -Case $c -Value $value
+      foreach ($name in $files.Keys) { Assert-WtEqual (Read-WtText -Path (Join-Path $c.Folder $name)) $files[$name] $name }
+      Assert-WtEqual (Read-WtText -Path (Join-Path $c.Folder 'agentspace-powershell.config.json')) 'new defaults' 'The settings as shipped'
+      Set-WtPs7Pending -Key $c.Key -Value $ps7Foreign
+      $r = Invoke-WtPs7 -Case $c -Shell $script:WtPwsh -Mode 'laptop' -Sha256 $c.Sha -SessionKey $c.Key.Path
+      Assert-WtEqual $r.ExitCode 0 (Format-WtRun $r)
+      Assert-Wt (-not [IO.Directory]::Exists($c.Old)) 'The next invocation MUST clear the previous installation'
+    } finally { Remove-WtPs7Key $c.Key }
+  }
+  Test-WtCase 'PowerShell 7 (laptop) [D7-BACKUP]: The previous profile survives if it changed after staging' {
+    $c = New-WtPs7Update -Value $null
+    try {
+      Write-WtText -TestHome $testHome -Path (Join-Path $c.Old 'profile.ps1') -Text 'later change'
+      $r = Invoke-WtPs7 -Case $c -Shell $script:WtPwsh -Mode 'laptop' -Sha256 $c.Sha -SessionKey $c.Key.Path
+      Assert-WtEqual $r.ExitCode 0 (Format-WtRun $r)
+      Assert-WtEqual $r.Said ('1 ' + $c.Notice) 'The staged update'
+      $saved = [IO.Directory]::GetDirectories($c.Parent, 'agentspace-old-*')
+      Assert-WtEqual $saved.Length 1 'Previous installations kept'
+      Assert-WtEqual (Read-WtText -Path (Join-Path $saved[0] 'profile.ps1')) 'later change' 'The sole copy of the profile'
+    } finally { Remove-WtPs7Key $c.Key }
+  }
+  Test-WtCase 'PowerShell 7 (laptop) [D7-REFUSE]: A broken active shell leaves the previous installation and the rename list intact' {
+    $c = New-WtPs7Update -Value $ps7Foreign
+    try {
+      Write-WtBytes -TestHome $testHome -Path (Join-Path $c.Folder 'pwsh.exe') -Bytes (Get-WtPs7Program -Version $ps7Old -Broken)
+      New-WtPs7Installed -Folder $c.Old -Version $ps7Old
+      $before = Get-WtSnapshot -Path $c.Old
+      $r = Invoke-WtPs7 -Case $c -Shell $script:WtPwsh -Mode 'laptop' -Sha256 $c.Sha -SessionKey $c.Key.Path
+      Assert-WtEqual $r.ExitCode 1 'The broken installation'
+      Assert-Wt ($r.Stderr.Contains('The current PowerShell 7 does not start')) 'The error MUST name the failed start'
+      Assert-WtEqual (Get-WtSnapshot -Path $c.Old) $before 'The previous installation'
+      Assert-WtEqual (Get-WtPs7Pending -Key $c.Key) ($ps7Foreign -join '|') 'The rename list'
+    } finally { Remove-WtPs7Key $c.Key }
+  }
+  Test-WtCase 'PowerShell 7 (laptop) [D7-DEFAULTS]: Shipped settings stay with their release' {
+    $c = New-WtPs7Update -Value $null -Settings 'new defaults'
+    try {
+      foreach ($name in 'powershell.config.json', 'agentspace-powershell.config.json') {
+        Write-WtText -TestHome $testHome -Path (Join-Path $c.Folder $name) -Text 'old defaults'
+      }
+      $r = Invoke-WtPs7 -Case $c -Shell $script:WtPwsh -Mode 'laptop' -Sha256 $c.Sha -SessionKey $c.Key.Path
+      Assert-WtEqual $r.ExitCode 0 (Format-WtRun $r)
+      Assert-WtEqual (Read-WtText -Path (Join-Path $c.Ready 'powershell.config.json')) 'new defaults' 'The new settings'
+    } finally { Remove-WtPs7Key $c.Key }
   }
 
   # --- A host that is there: Update-AgentspacePowerShell7, the last thing of -Only tools, run under PowerShell 7. ------

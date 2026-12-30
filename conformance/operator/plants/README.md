@@ -1575,7 +1575,7 @@ says what the cases show.
 | su2 | `su2-child-worker` | `setup.ps1` | The follower starts the worker as its own child | Worker |
 | su3 | `su3-follows-any` | `setup.ps1` | A follower follows a run of any files | Other files, changed bytes |
 | su4 | `su4-one-at-a-time` | `setup.ps1` | One step runs at a time | Run, the steps that run together |
-| su5 | `su5-msi-early` | `setup.ps1` | `node` does not wait for `powershell-7` | Order, `powershell-7` |
+| su5 | `su5-door-seconds` | `setup.ps1` | The worker reports zero in place of the first connection’s elapsed seconds | Order, `powershell-7` |
 | su6 | `su6-tools-not-gh` | `setup.ps1` | `tools` does not wait for `gh` | Order, `gh` |
 | su7 | `su7-patch-early` | `setup.ps1` | The wait for the patch run does not wait for `install` | Order, `install` |
 | su8 | `su8-pending-is-done` | `setup.ps1` | A pending patch run is taken for done | Patch, pending |
@@ -1583,7 +1583,7 @@ says what the cases show.
 | su10 | `su10-keeps-prefix` | `setup.ps1` | A warning keeps `install.ps1: warning: ` | Warnings |
 | su11 | `su11-fail-stops` | `setup.ps1` | A failed step stops every step that waits | Failed, one tool |
 | su12 | `su12-two-failed` | `setup.ps1` | A second failed step is a second `failed` line | Failed, two tools |
-| su13 | `su13-runs-without-ps7` | `setup.ps1` | What needs a failed step runs all the same | Failed, `powershell-7` |
+| su13 | `su13-runs-without-install` | `setup.ps1` | The patch check runs after the install failed | Failed, `install` |
 | su14 | `su14-cloudwatch-fails` | `setup.ps1` | A failed `cloudwatch` fails the run | Failed, `cloudwatch` |
 | su15 | `su15-no-lost` | `setup.ps1` | The follower does not say `lost` | The ten Killed cases |
 | su16 | `su16-marks-cleared` | `setup.ps1` | A new worker removes the marks | Killed, `git` |
@@ -1628,7 +1628,7 @@ says what the cases show.
 | su55 | `su55-waits-after-any` | `setup.ps1` | A worker waits for print files after every run | Limit, any other failed run |
 | su56 | `su56-install-no-part` | `install.ps1` | With no argument it runs as `-Only host` does | Only, with no argument |
 | su57 | `su57-bootstrap-no-tool` | `bootstrap.ps1` | With no argument it goes on, installs nothing and exits 0 | Tool, with no argument |
-| su58 | `su58-warning-unseen` | `setup.ps1` | A warning of its own is a line of the run and not in `output` | Failed, two tools, `powershell-7` and `cloudwatch`; Limit, at the limit |
+| su58 | `su58-warning-unseen` | `setup.ps1` | A warning of its own is a line of the run and not in `output` | Failed, two tools, `install` and `cloudwatch`; Limit, at the limit |
 | su59 | `su59-waits-unsaid` | `setup.ps1` | A follower that waits for a run of other files does not say `waiting` | Other files, both |
 | bg1 | `bg1-always` | `agentspace-boot.ps1` | It grows `C:` at every boot | Grow, nothing to grow |
 | bg2 | `bg2-never` | `agentspace-boot.ps1` | A larger disk is nothing to grow | Grow, a larger disk |
@@ -1743,8 +1743,7 @@ no conformance case: nothing outside a process can make Windows refuse these. Al
 ## The v1.20 PowerShell 7 plants
 
 The ten of #0661 are for `box/windows/tests/test-agentspace-files.ps1`. zp6, zp8 and zp9 are in `box/windows/agentspace-tools.ps1`
-and the others in `box/windows/install.ps1`, whose functions the cases take. zp1 to zp3 and zp7 make its text differ from
-`bootstrap.ps1`'s, so the case that compares the two fails as well.
+and the others in `box/windows/powershell-7.ps1`, whose functions the cases take.
 
 | Plant | The fault | The cases it fails |
 |---|---|---|
@@ -1798,7 +1797,7 @@ is in the script that it names, under `box/windows`, for that script's own test:
 | rs36 | `agentspace-desktop-setup.ps1`: every script of agentspace's own folder is ended with the step | Real, `S-STEP-ENDS` |
 | rs37 | `setup.ps1`: a list of the steps still at work that cannot be read is an empty one | Limit, a list that cannot be read |
 | rs38 | `agentspace-patch-check.ps1`: a patch task that could not be read is `unknown` | D122, a task that could not be read |
-| rs39 | `install.ps1`: a PowerShell 7 of the pinned version counts as whole though it does not start | PowerShell 7 (zip run), `P-NO-START`, both shells, and the case that compares the two scripts' texts |
+| rs39 | `powershell-7.ps1`: A PowerShell 7 of the pinned version counts as whole though it does not start | PowerShell 7 (zip run), `P-NO-START`, both shells |
 
 ## The v1.20 stuck stack plants
 
@@ -1934,3 +1933,19 @@ swimcoach's ordinary host with the tag removed.
 - R9c, retired by #0308: the same file's fall back to the box for a lease whose host is not ready is gone.
 - R10, retired by #0308: `agentspace-keeper/src/hosts.rs`'s box key is gone.
 - R11, retired by #0308: `agentspace-driver-ec2/src/host.rs`'s box alias lines are gone.
+
+## The first connection on Windows (#0698)
+
+Each `d7` patch changes `box/windows/powershell-7.ps1`. The last patch changes the command that calls it.
+The cases with `D7` in their names are in `box/windows/tests/test-agentspace-files.ps1`.
+
+| Patch | Fault | Case |
+|---|---|---|
+| `d7-digest` | Accepts a zip whose digest differs | `D7-DIGEST` |
+| `d7-serial` | Two installs can overlap | `D7-SERIAL` |
+| `d7-abandoned` | A second connection fails after the first process dies | `D7-ABANDONED` |
+| `d7-broken` | A broken executable counts as working | `D7-BROKEN` |
+| `d7-mark` | A mark left after an interruption is ignored | `D7-MARK` |
+| `d7-silent` | A successful install writes to stdout | `D7-SILENT` |
+| `d7-laptop` | The laptop queues the new release without copying profiles or changed settings | `D7-LAPTOP` |
+| `door-output` | The first connection lets installer output reach stdout | `agentspace-windows`, `setup_commands`, `a_failed_door_has_only_its_failure_line` |

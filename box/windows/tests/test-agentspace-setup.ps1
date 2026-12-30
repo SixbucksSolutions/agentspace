@@ -164,7 +164,7 @@ function New-WtSetup {
     Runs = [Collections.Generic.List[object]]::new()
   }
   [void](New-WtStage -Case $c)
-  # Windows PowerShell 5.1 writes its module cache to its working folder in a home without this one (#0592).
+  # Give the child its own local app folder for the module cache (#0592).
   [void](New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'AppData\Local'))
   $script:WtCases.Add($c)
   return $c
