@@ -1,0 +1,25 @@
+diff --git a/box/windows/powershell-7.ps1 b/box/windows/powershell-7.ps1
+--- a/box/windows/powershell-7.ps1
++++ b/box/windows/powershell-7.ps1
+@@ -361,6 +361,7 @@
+ # the handle even when the process dies. The file itself stays between runs.
+ function Invoke-AgentspacePowerShell7Locked([string]$LockPath, [scriptblock]$Action, [int]$LimitSeconds = 900) {
+     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $LockPath))
++    $alreadyThere = [IO.File]::Exists($LockPath)
+     $watch = [Diagnostics.Stopwatch]::StartNew()
+     while ($true) {
+         try {
+@@ -373,7 +374,12 @@
+             Start-Sleep -Milliseconds 100
+         }
+     }
+-    try { & $Action } finally { $lock.Dispose() }
++    try {
++        if ($alreadyThere -and [IO.File]::Exists($LockPath.Substring(0, $LockPath.Length - 5))) {
++            throw 'Another PowerShell 7 install still holds the lock'
++        }
++        & $Action
++    } finally { $lock.Dispose() }
+ }
+ 
+ # An unmarked version that starts stays in use until -Next has queued its replacement.

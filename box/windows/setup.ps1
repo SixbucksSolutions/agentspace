@@ -1,3 +1,4 @@
+#Requires -Version 7
 # setup.ps1: sets a Windows host up in one go, brings it up to date or gives it its tools, its steps side by side
 # (D244 B5, D245 P2 and P3; #0649, #0652), the counterpart of box/setup.sh. Run as agent, elevated, from the unpacked
 # archive, which holds install.ps1, bootstrap.ps1, every other file they take, and `steps`, the names of the steps to

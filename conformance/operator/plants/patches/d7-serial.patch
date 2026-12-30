@@ -1,0 +1,12 @@
+diff --git a/box/windows/powershell-7.ps1 b/box/windows/powershell-7.ps1
+--- a/box/windows/powershell-7.ps1
++++ b/box/windows/powershell-7.ps1
+@@ -387,7 +387,7 @@
+ }
+ 
+ $pwsh7Folder = Split-Path -Parent $pwsh7Path
+-Invoke-AgentspacePowerShell7Locked ($pwsh7Mark + '.lock') {
++& {
+     if ($Now) {
+         Invoke-AgentspacePowerShell7Now $PowerShell7Version $PowerShell7ZipSha256 $PowerShell7ReleaseBase $pwsh7Folder $pwsh7Mark
+     } else {

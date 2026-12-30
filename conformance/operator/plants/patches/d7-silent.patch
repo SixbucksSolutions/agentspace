@@ -1,0 +1,11 @@
+diff --git a/box/windows/powershell-7.ps1 b/box/windows/powershell-7.ps1
+--- a/box/windows/powershell-7.ps1
++++ b/box/windows/powershell-7.ps1
+@@ -384,6 +384,7 @@
+     Install-AgentspacePowerShell7 $Version $Sha256 $ReleaseBase $Folder $OwnerSid
+     if (-not (Test-AgentspacePowerShell7 $Folder)) { throw 'PowerShell 7 does not start after its install' }
+     Remove-AgentspaceMark $MarkPath
++    Write-Output 'PowerShell 7 is ready'
+ }
+ 
+ $pwsh7Folder = Split-Path -Parent $pwsh7Path

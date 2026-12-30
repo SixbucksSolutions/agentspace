@@ -5,9 +5,8 @@
 # wrapper" and "What a Windows host is" that no seam of "The tests' seams" reaches (E0.12-T03-S07,
 # #0260; D96, D101; pins P9, P15, P16, P18), written from operator.md and not from the scripts.
 # - The file set, and no first-boot file.
-# - Windows PowerShell 5.1: bootstrap.ps1, localswim.ps1, setup.ps1 (#0649) and install.ps1 (whose first step runs under
-#   it, so the whole file is parsed by it) MUST parse under it and carry no #Requires for PowerShell 7.
-#   The scripts are parsed, never run, under Windows PowerShell 5.1.
+# - Windows PowerShell 5.1: the PowerShell 7 installer and the two project-facing wrappers MUST parse under it.
+#   Setup, install and bootstrap MUST require PowerShell 7.
 # - idle.conf's one setting (D156 T8); agentspace-touch's shim, as localswim's; localswim's line endings and its launch of PowerShell 7 by full path.
 # - localswim.ps1's first refusal, run under PowerShell 7 and under Windows PowerShell 5.1. Its other
 #   four steps need the CLI at its fixed path under C:\ProgramData, and no seam moves it, so they are
@@ -18,17 +17,14 @@
 # - Text checks of what only a host shows: the three tasks' full-path PowerShell 7 command, folder,
 #   account, limits and instances rule; Windows Update's policy values; DefaultShell's rule. A text check
 #   shows that the rule is written, never that it works, and the live check (E0.12-T05-S02) shows it work.
-# - PowerShell 7's pinned release (D103, D247; E0.12-T05-S03, #0273; #0661; operator.md, "Which PowerShell 7 a host
-#   gets"), which no seam reaches: install.ps1's step 1 and its -Only tools are not run under their seam, and bootstrap.ps1
-#   has none. From each script's parse tree: the three constants, the same in both; the shared functions, text for text the
-#   same; each script's call of Install-AgentspacePowerShell7, and install.ps1's one call of
-#   Update-AgentspacePowerShell7, the last thing of -Only tools. Then the functions, taken from the parse tree alone and run
-#   in a fresh Windows PowerShell 5.1 and PowerShell 7, never the script itself: into a folder of the case's own, with
-#   the test user's SID as the owner, from a release that this file serves on the loopback interface, with TMP and TEMP
-#   moved into the case. A run is ended in each of its steps and run again. Update-AgentspacePowerShell7 gets a key of the
-#   test's own under HKCU in place of Session Manager, and what Windows does at its start with the pairs written there is
-#   done by this file, to the case's folders alone. agentspace-tools.ps1's two removals run the same way, the MSI's record
-#   under HKCU keys of the test's own with a stand-in msiexec. Taking a function from the parse tree is the second
+# - PowerShell 7's pinned release (D103, D247, D255): the pin and shared installer live in powershell-7.ps1.
+#   The install's tools part calls -Next. The new door cases run a copy of powershell-7.ps1 -Now in a child
+#   process, with paths and release confined to the case and the owner set to the test user. The finer-grained
+#   cases take its functions from the parse tree and run them in Windows PowerShell 5.1 and PowerShell 7 with
+#   TMP and TEMP moved into the case. Update-AgentspacePowerShell7 gets a key of the test's own under HKCU in
+#   place of Session Manager, and the tests reproduce the renames to the case's folders alone. The two removal
+#   functions from agentspace-tools.ps1 run the same way, with HKCU keys of the test's own and a stand-in
+#   msiexec. Taking a function from the parse tree is the second
 #   exception to conformance.md's rule that a test runs a script only as a subprocess ("box/windows/'s tests"), beside
 #   test-agentspace-guard.ps1's case 6. What no test here shows: that Windows itself does the renames, and that the
 #   owner is SYSTEM; the live check shows both.
@@ -103,11 +99,8 @@ function Invoke-WtScriptBlock {
 
 # --- PowerShell 7's pinned release: the zip's parts (D247; operator.md, "Which PowerShell 7 a host gets") --------
 $pinNames = @('PowerShell7Version', 'PowerShell7ZipSha256', 'PowerShell7ReleaseBase')
-$pinFunction = 'Install-AgentspacePowerShell7'
-# The seven that install.ps1 and bootstrap.ps1 hold text for text, and what else both held so before.
+# The functions shared by the door and the next-start update.
 $ps7Shared = @('Get-AgentspacePowerShell7Version', 'Test-AgentspacePowerShell7', 'Remove-AgentspaceTree', 'Move-AgentspaceFolder', 'Remove-AgentspaceReadyFolder', 'Save-AgentspacePowerShell7', 'Install-AgentspacePowerShell7')
-$ps7AlsoShared = @('Write-AgentspaceMark', 'Remove-AgentspaceMark', 'Invoke-AgentspaceMsiexec', 'Invoke-AgentspaceProgram', 'ConvertTo-AgentspaceArgument')
-$pinPresent = 'Test-Path -LiteralPath $pwsh7Path -PathType Leaf'
 $ps7Shells = @(@('Windows PowerShell 5.1', $winPowerShell), @('PowerShell 7', $script:WtPwsh))
 # A version that is not the pin's: the one a host of before has.
 $ps7Old = '7.6.10'
@@ -151,13 +144,13 @@ function Get-WtFunctionText {
 
 # The one call of a function in a script.
 function Get-WtPinCall {
-  param([Parameter(Mandatory)]$Ast, [Parameter(Mandatory)][string]$Name, [string]$Function = $pinFunction)
+  param([Parameter(Mandatory)]$Ast, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Function)
   $calls = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq $Function }, $true))
   if ($calls.Count -ne 1) { throw ('{0} MUST call {1} exactly once, and calls it {2} times' -f $Name, $Function, $calls.Count) }
   return $calls[0]
 }
 
-# The five and every function of the script that one of them names, in the script's order of finding.
+# The installer functions and every function of the script that one of them names.
 function Get-WtPs7Closure {
   param([Parameter(Mandatory)]$Ast, [Parameter(Mandatory)][string]$Name)
   $defined = @{}
@@ -343,14 +336,13 @@ function Get-WtPs7Sha {
 
 # One case's folders: pf, where PowerShell's folder is not yet made, a temp folder of its own and a release of its own.
 function New-WtPs7Case {
-  param([string]$Name = 'install.ps1')
-  $version = Get-WtPinConstant -Ast (Get-WtScriptAst -Name $Name) -Name $Name -Variable 'PowerShell7Version'
+  $ast = Get-WtScriptAst -Name 'powershell-7.ps1'
+  $version = Get-WtPinConstant -Ast $ast -Name 'powershell-7.ps1' -Variable 'PowerShell7Version'
   $dir = New-WtCase -TestHome $testHome
   $server = Get-WtPs7Server
   $leaf = Split-Path -Leaf $dir
   $parent = Join-Path (New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'pf')) 'PowerShell'
   $c = [pscustomobject]@{
-    Name = $Name
     Version = $version
     Zip = 'PowerShell-' + $version + '-win-x64.zip'
     Dir = $dir
@@ -367,8 +359,8 @@ function New-WtPs7Case {
     Unpacking = Join-Path $parent 'agentspace-unpacking'
     Driver = Join-Path $dir 'driver.ps1'
   }
-  # Every function of the script and nothing else of it, so that whatever the five call is there.
-  $defs = @((Get-WtScriptAst -Name $Name).EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] } | ForEach-Object { $_.Extent.Text })
+  # Every function of the installer and nothing else of it.
+  $defs = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] } | ForEach-Object { $_.Extent.Text })
   $text = "param([string]`$Mode, [string]`$Version, [string]`$Sha256, [string]`$ReleaseBase, [string]`$Folder, [string]`$OwnerSid, [string]`$SessionKey)`n" +
     "`$ErrorActionPreference = 'Stop'`n`$ProgressPreference = 'SilentlyContinue'`n" +
     ($defs -join "`n`n") + "`n" +
@@ -390,10 +382,10 @@ function Set-WtPs7Asset {
 }
 
 # Starts a run of the case's driver, its streams read as it goes and its handle held, so that a case can end it.
-function Start-WtPs7 {
-  param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][string]$Shell, [Parameter(Mandatory)][string]$Mode, [string]$Sha256 = ('0' * 64), [string]$SessionKey = '')
+function Start-WtPs7Process {
+  param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][string]$Shell, [Parameter(Mandatory)][AllowEmptyString()][string[]]$Arguments)
   $psi = [Diagnostics.ProcessStartInfo]::new($Shell)
-  foreach ($a in @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $Case.Driver, $Mode, $Case.Version, $Sha256, $Case.Base, $Case.Folder, $ps7Sid, $SessionKey)) { $psi.ArgumentList.Add($a) }
+  foreach ($a in (@('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File') + $Arguments)) { $psi.ArgumentList.Add($a) }
   $psi.UseShellExecute = $false
   $psi.RedirectStandardInput = $true
   $psi.RedirectStandardOutput = $true
@@ -407,6 +399,12 @@ function Start-WtPs7 {
   [void]$process.Handle
   $process.StandardInput.Close()
   return [pscustomobject]@{ Process = $process; Out = $process.StandardOutput.ReadToEndAsync(); Err = $process.StandardError.ReadToEndAsync() }
+}
+
+function Start-WtPs7 {
+  param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)][string]$Shell, [Parameter(Mandatory)][string]$Mode, [string]$Sha256 = ('0' * 64), [string]$SessionKey = '')
+  $arguments = @($Case.Driver, $Mode, $Case.Version, $Sha256, $Case.Base, $Case.Folder, $ps7Sid, $SessionKey)
+  return Start-WtPs7Process -Case $Case -Shell $Shell -Arguments $arguments
 }
 
 # Ends a run by the handle held, if it still runs.
@@ -458,6 +456,151 @@ function Assert-WtPs7Whole {
     $path = Join-Path $Folder $name.TrimEnd('/').Replace('/', '\')
     if ($name.EndsWith('/')) { Assert-Wt (Test-Path -LiteralPath $path -PathType Container) ($What + ': the folder ' + $name) }
     else { Assert-WtBytes ([IO.File]::ReadAllBytes($path)) ([byte[]]$Entries[$name]) ($What + ': ' + $name) }
+  }
+}
+
+# Runs the door itself in a child. The copy uses the case's paths and test user, and its release is loopback only.
+# The production script needs no test switches. Its registry call is refused in the copy if -Now ever reaches it.
+function New-WtPs7Door {
+  param([switch]$BadDigest)
+  $case = New-WtPs7Case
+  $entries = Get-WtPs7Entries -Version $case.Version
+  $sha = Set-WtPs7Asset -Case $case -Bytes (New-WtPs7Zip -Entries $entries)
+  $case | Add-Member -NotePropertyName Entries -NotePropertyValue $entries
+  $case | Add-Member -NotePropertyName AssetDigest -NotePropertyValue $sha
+  $case | Add-Member -NotePropertyName Mark -NotePropertyValue (Join-Path $case.Dir 'setup\installing-powershell-7')
+  $case | Add-Member -NotePropertyName Door -NotePropertyValue (Join-Path $case.Dir 'powershell-7.ps1')
+  $case | Add-Member -NotePropertyName DoorDriver -NotePropertyValue (Join-Path $case.Dir 'door-driver.ps1')
+  $case | Add-Member -NotePropertyName Waiting -NotePropertyValue (Join-Path $case.Dir 'door-waiting')
+
+  $ast = Get-WtScriptAst -Name 'powershell-7.ps1'
+  $pinned = Get-WtPinConstant -Ast $ast -Name 'powershell-7.ps1' -Variable 'PowerShell7ZipSha256'
+  $case | Add-Member -NotePropertyName ExpectedDigest -NotePropertyValue $(if ($BadDigest) { $pinned } else { $sha })
+  $values = @{
+    PowerShell7ZipSha256 = $case.ExpectedDigest
+    PowerShell7ReleaseBase = $case.Base
+    pwsh7Path = Join-Path $case.Folder 'pwsh.exe'
+    pwsh7Mark = $case.Mark
+  }
+  $edits = [Collections.Generic.List[object]]::new()
+  foreach ($name in $values.Keys) {
+    $assignments = @($ast.EndBlock.Statements | Where-Object {
+        $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+        $_.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
+        $_.Left.VariablePath.UserPath -ceq $name
+      })
+    Assert-WtEqual $assignments.Count 1 ('The top-level assignment of $' + $name)
+    $edits.Add([pscustomobject]@{ Extent = $assignments[0].Right.Extent; Text = (Format-WtCwLiteral $values[$name]) })
+  }
+  $owners = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ParameterAst] -and $n.Name.VariablePath.UserPath -ceq 'OwnerSid' -and $null -ne $n.DefaultValue }, $true))
+  Assert-Wt ($owners.Count -gt 0) 'The door copy MUST assign the test user as owner'
+  foreach ($owner in $owners) {
+    Assert-WtEqual $owner.DefaultValue.Extent.Text "'S-1-5-18'" 'Default owner in the installer'
+    $edits.Add([pscustomobject]@{ Extent = $owner.DefaultValue.Extent; Text = (Format-WtCwLiteral $ps7Sid) })
+  }
+  foreach ($name in @('Test-AgentspaceHostAgent', 'Update-AgentspacePowerShell7')) {
+    $definitions = @($ast.EndBlock.Statements | Where-Object {
+        $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -ceq $name
+      })
+    Assert-WtEqual $definitions.Count 1 ('The definition of ' + $name)
+    $body = if ($name -eq 'Test-AgentspaceHostAgent') { '{ return $true }' } else { "{ throw 'The -Now test MUST NOT reach the registry update' }" }
+    $edits.Add([pscustomobject]@{ Extent = $definitions[0].Body.Extent; Text = $body })
+  }
+  # Shorten the lock deadline in the copy so a stranded lock is reported by the door within the case's deadline.
+  $limits = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ParameterAst] -and $n.Name.VariablePath.UserPath -ceq 'LimitSeconds' -and $null -ne $n.DefaultValue }, $true))
+  Assert-WtEqual $limits.Count 1 'The limit of the door lock'
+  $edits.Add([pscustomobject]@{ Extent = $limits[0].DefaultValue.Extent; Text = '25' })
+
+  $copy = $ast.Extent.Text
+  foreach ($edit in ($edits | Sort-Object { $_.Extent.StartOffset } -Descending)) {
+    $offset = $edit.Extent.StartOffset
+    $copy = $copy.Remove($offset, $edit.Extent.EndOffset - $offset).Insert($offset, $edit.Text)
+  }
+  Assert-Wt ($copy -notmatch '(?i)C:\\(?:Program Files|ProgramData)\\') 'The door copy MUST NOT name a machine path'
+  Assert-Wt ($copy -notmatch '(?i)https://') 'The door copy MUST NOT name an external release'
+  Write-WtText -TestHome $testHome -Path $case.Door -Text $copy
+  Write-WtText -TestHome $testHome -Path $case.DoorDriver -Text @'
+param([string]$Door, [string]$Waiting = '')
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+function Start-Sleep([int]$Milliseconds) {
+    if ($Waiting -and (Get-PSCallStack)[1].FunctionName -eq 'Invoke-AgentspacePowerShell7Locked') {
+        [IO.File]::WriteAllText($Waiting, 'Waiting')
+    }
+    Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds $Milliseconds
+}
+try {
+    & $Door -Now
+    exit 0
+} catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}
+'@
+  return $case
+}
+
+function Start-WtPs7Door {
+  param([Parameter(Mandatory)]$Case, [switch]$Follower, [string]$Shell = $winPowerShell)
+  $arguments = @($Case.DoorDriver, $Case.Door)
+  if ($Follower) { $arguments += $Case.Waiting }
+  return Start-WtPs7Process -Case $Case -Shell $Shell -Arguments $arguments
+}
+
+function Get-WtPs7DoorDownloads {
+  param([Parameter(Mandatory)]$Case)
+  return @($Case.Server.Requests() | Where-Object { $_ -ceq $Case.Path }).Count
+}
+
+function Assert-WtPs7DoorInstalled {
+  param([Parameter(Mandatory)]$Case, [Parameter(Mandatory)]$Run)
+  Assert-WtEqual $Run.ExitCode 0 'The door exit code'
+  Assert-WtEqual $Run.Stdout.Length 0 'The door stdout length'
+  Assert-WtEqual $Run.Stderr.Length 0 'The door stderr length'
+  Assert-Wt (-not (Test-Path -LiteralPath $Case.Mark)) 'The install mark MUST be gone after success'
+  Assert-WtPs7Whole -Folder $Case.Folder -Entries $Case.Entries -What 'The installed PowerShell 7'
+}
+
+# Pauses the first download until the second door is observed waiting. The abandoned run ends by its held handle.
+function Test-WtPs7DoorOverlap {
+  param([switch]$CutFirst)
+  $case = New-WtPs7Door
+  $first = $null
+  $follower = $null
+  $case.Server.Hold()
+  if (-not $CutFirst) { $case.Server.Mode = 'pause' }
+  try {
+    $first = Start-WtPs7Door -Case $case
+    Wait-WtPs7 -Run $first -What 'the first download paused' -Until { $case.Server.Holding }
+    Assert-Wt (Test-Path -LiteralPath $case.Mark -PathType Leaf) 'The first door MUST write its mark before downloading'
+    $follower = Start-WtPs7Door -Case $case -Follower
+    Wait-WtPs7 -Run $follower -What 'the follower waited or tried a second download' -Seconds 20 -Until {
+      (Test-Path -LiteralPath $case.Waiting -PathType Leaf) -or (Get-WtPs7DoorDownloads $case) -gt 1
+    }
+    Assert-WtEqual (Get-WtPs7DoorDownloads $case) 1 'Downloads before the first door releases its lock'
+    Assert-Wt (-not $first.Process.HasExited) 'The first door MUST still be in its download'
+    Assert-Wt (-not $follower.Process.HasExited) 'The follower MUST be waiting for the first door'
+    Assert-Wt (-not (Test-Path -LiteralPath $case.Folder)) 'The first door MUST still be downloading'
+
+    if ($CutFirst) {
+      # The paused response keeps its original mode. Any request after the cut gets the whole ZIP.
+      $case.Server.Mode = 'whole'
+      Stop-WtPs7 -Run $first
+      Assert-Wt $first.Process.HasExited 'The first door MUST end before its download is released'
+    }
+    $case.Server.Release()
+    if (-not $CutFirst) { Assert-WtPs7DoorInstalled -Case $case -Run (Complete-WtPs7 -Run $first) }
+    Assert-WtPs7DoorInstalled -Case $case -Run (Complete-WtPs7 -Run $follower)
+    $expected = if ($CutFirst) { 2 } else { 1 }
+    Assert-WtEqual (Get-WtPs7DoorDownloads $case) $expected 'Downloads after the follower finishes'
+    Assert-WtPs7Clean -Case $case
+  } finally {
+    Stop-WtPs7 -Run $follower
+    Stop-WtPs7 -Run $first
+    if ($null -ne $follower) { $follower.Process.Dispose() }
+    if ($null -ne $first) { $first.Process.Dispose() }
+    $case.Server.Release()
+    $case.Server.Mode = 'whole'
   }
 }
 
@@ -663,7 +806,7 @@ function Set-WtPs7Value {
 # exits with the codes given, one for each run, the last one from then on. -Change puts other values in the record.
 function New-WtPs7Msi {
   param([hashtable]$Change = @{}, [int[]]$Codes = @(0), [switch]$NoComponents, [switch]$NoRecord)
-  $pin = Get-WtPinConstant -Ast (Get-WtScriptAst -Name 'install.ps1') -Name 'install.ps1' -Variable 'PowerShell7Version'
+  $pin = Get-WtPinConstant -Ast (Get-WtScriptAst -Name 'powershell-7.ps1') -Name 'powershell-7.ps1' -Variable 'PowerShell7Version'
   $dir = New-WtCase -TestHome $testHome
   $folder = Join-Path $dir 'pf\PowerShell\7'
   Write-WtBytes -TestHome $testHome -Path (Join-Path $folder 'pwsh.exe') -Bytes (Get-WtPs7Program -Version $pin)
@@ -870,18 +1013,22 @@ function Get-WtLimitProblems {
   if ($adds.Count -eq 1 -and @($adds[0].CommandElements).Count -eq 3 -and $adds[0].CommandElements[1].Extent.Text -ceq '-TypeDefinition' -and $adds[0].CommandElements[2] -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $source = $adds[0].CommandElements[2] }
   else { $problems += 'The script MUST make one type, by Add-Type -TypeDefinition and one constant string' }
 
-  # What install.ps1's PowerShell may not name, in any token of code but the C#'s, and the two Kills it may call.
+  # The version probe moved to powershell-7.ps1. Both scripts still have the same limits on stopping a process.
+  $doorTokens = $null; $doorErrors = $null
+  $door = [System.Management.Automation.Language.Parser]::ParseInput((Read-WtScriptText 'powershell-7.ps1'), [ref]$doorTokens, [ref]$doorErrors)
+  if (@($doorErrors).Count -gt 0) { return @('The PowerShell 7 installer does not parse') }
   $code = @($tokens | Where-Object { $_.Kind -ne [System.Management.Automation.Language.TokenKind]::Comment -and ($null -eq $source -or $_.Extent.StartOffset -ne $source.Extent.StartOffset) })
+  $code += @($doorTokens | Where-Object { $_.Kind -ne [System.Management.Automation.Language.TokenKind]::Comment })
   foreach ($word in @('taskkill', 'tskill', 'wmic', 'Stop-Process', 'GetProcessById', 'OpenProcess', 'Terminate')) {
     $named = @($code | Where-Object { $_.Text -match ('(?i)(?<![a-z])' + $word + '(?![a-z])') })
     if ($named.Count -gt 0) { $problems += ('No code MAY name ' + $word + ', and it is named ' + $named.Count + ' times') }
   }
-  $aliases = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in 'spps', 'kill' }, $true))
+  $aliases = @($door, $parsed | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in 'spps', 'kill' }, $true) })
   if ($aliases.Count -gt 0) { $problems += ('No code MAY run an alias of Stop-Process, and ' + $aliases[0].GetCommandName() + ' is run') }
-  $kills = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text.Trim("'", '"') -ieq 'Kill' }, $true))
+  $kills = @($door, $parsed | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text.Trim("'", '"') -ieq 'Kill' }, $true) })
   # That of the program with a limit, and that of the PowerShell 7 that is asked for its version (#0672): each of $process,
   # which that same function started, and given to it once.
-  $asks = @($parsed.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Test-AgentspacePowerShell7' }, $true))
+  $asks = @($door.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Test-AgentspacePowerShell7' }, $true))
   $mine = @(@($def) + $asks | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text -ceq '$process.Kill()' }, $true) })
   $started = @(@($def) + $asks | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ieq '$process' }, $true) } | ForEach-Object { $_.Right.Extent.Text })
   $start = '[System.Diagnostics.Process]::Start($startInfo)'
@@ -1636,7 +1783,7 @@ try {
 
   # --- The file set -----------------------------------------------------------------------------------------------
   Test-WtCase 'Files [W-LIST]: box/windows holds exactly the files operator.md lists and the tests folder' {
-    $want = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'setup.ps1', 'sshd_config.agentspace')
+    $want = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'powershell-7.ps1', 'setup.ps1', 'sshd_config.agentspace')
     $got = @(Get-ChildItem -LiteralPath $resolvedDir -File -Force -Name | Sort-Object)
     $wantSorted = @($want | Sort-Object)
     Assert-WtEqual ($got -join ',') ($wantSorted -join ',') 'The files of box/windows'
@@ -1718,9 +1865,7 @@ try {
 
   # --- Windows PowerShell 5.1 -------------------------------------------------------------------------------------------
   Assert-Wt (Test-Path -LiteralPath $winPowerShell -PathType Leaf) 'Windows PowerShell 5.1 is not on this laptop'
-  # install.ps1's two cases below fail on the plant W-51 (a PowerShell 7 operator in the CloudWatch step), and so
-  # does the dedicated case among the CloudWatch ones; the other two scripts' pass it.
-  foreach ($name in @('bootstrap.ps1', 'localswim.ps1', 'install.ps1', 'setup.ps1', 'agentspace-touch.ps1')) {
+  foreach ($name in @('powershell-7.ps1', 'localswim.ps1', 'agentspace-touch.ps1')) {
     $nameCopy = $name
     Test-WtCase "Windows PowerShell 5.1: $nameCopy parses under it with no error" {
       $p = Join-Path $resolvedDir $nameCopy
@@ -1742,7 +1887,12 @@ try {
       Assert-Wt ($code -notmatch '-AsArray\b|-SchemaFile\b|-ErrorAction\s+Break') 'A PowerShell 7 parameter'
     }
   }
-  foreach ($name in @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1', 'setup.ps1')) {
+  foreach ($name in @('setup.ps1', 'install.ps1', 'bootstrap.ps1')) {
+    Test-WtCase "PowerShell 7: $name requires PowerShell 7" {
+      Assert-Wt ((Read-WtScriptText $name) -match '(?im)^\s*#requires\s+-version\s+7(?:\.\d+)?\s*$') ($name + ' MUST require PowerShell 7')
+    }
+  }
+  foreach ($name in @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1', 'powershell-7.ps1', 'setup.ps1')) {
     $nameCopy = $name
     Test-WtCase "Parse: $nameCopy parses under PowerShell 7 with no error" {
       $p = Join-Path $resolvedDir $nameCopy
@@ -2113,34 +2263,25 @@ function Start-ScheduledTask {
   }
 
   # --- PowerShell 7's pinned release, from its zip (D247) ----------------------------------------------------------------
-  Test-WtCase 'PowerShell 7 (pin): install.ps1 and bootstrap.ps1 each assign the version, the zip''s SHA-256 and the release base once, as constants, to the same values' {
-    $got = @{}
-    foreach ($n in @('install.ps1', 'bootstrap.ps1')) {
-      $ast = Get-WtScriptAst -Name $n
-      $got[$n] = @($pinNames | ForEach-Object { Get-WtPinConstant -Ast $ast -Name $n -Variable $_ })
-    }
-    $v = $got['install.ps1']
-    Assert-Wt ($v[0] -cmatch '^\d+\.\d+\.\d+$') ('$PowerShell7Version MUST be a release''s version, as 7.7.1: {0}' -f $v[0])
-    Assert-Wt ($v[1] -cmatch '^[0-9a-f]{64}$') ('$PowerShell7ZipSha256 MUST be 64 lower-case hex digits, as the release publishes it: {0}' -f $v[1])
+  Test-WtCase 'PowerShell 7 (pin): powershell-7.ps1 alone assigns the version, the zip digest and the release base' {
+    $name = 'powershell-7.ps1'
+    $ast = Get-WtScriptAst -Name $name
+    $v = @($pinNames | ForEach-Object { Get-WtPinConstant -Ast $ast -Name $name -Variable $_ })
+    Assert-Wt ($v[0] -cmatch '^\d+\.\d+\.\d+$') '$PowerShell7Version MUST take the form of a stable release version'
+    Assert-Wt ($v[1] -cmatch '^[0-9a-f]{64}$') '$PowerShell7ZipSha256 MUST be 64 lower-case hex digits'
     Assert-WtEqual $v[2] 'https://github.com/PowerShell/PowerShell/releases/download' '$PowerShell7ReleaseBase'
-    for ($i = 0; $i -lt $pinNames.Count; $i++) {
-      Assert-WtEqual $got['bootstrap.ps1'][$i] $v[$i] ('bootstrap.ps1''s ${0}, against install.ps1''s' -f $pinNames[$i])
-    }
-  }
-  Test-WtCase 'PowerShell 7 (pin): install.ps1 and bootstrap.ps1 hold the seven shared functions, and every function that they name, text for text the same' {
-    $ia = Get-WtScriptAst -Name 'install.ps1'
-    $ba = Get-WtScriptAst -Name 'bootstrap.ps1'
-    $names = @(Get-WtPs7Closure -Ast $ia -Name 'install.ps1') + @(Get-WtPs7Closure -Ast $ba -Name 'bootstrap.ps1') + $ps7AlsoShared | Select-Object -Unique
-    foreach ($f in $names) {
-      $it = Get-WtFunctionText -Ast $ia -Name 'install.ps1' -Function $f
-      $bt = Get-WtFunctionText -Ast $ba -Name 'bootstrap.ps1' -Function $f
-      Assert-Wt ($it -ceq $bt) ('{0} MUST be text for text the same in install.ps1 and bootstrap.ps1' -f $f)
+    foreach ($file in @('install.ps1', 'bootstrap.ps1', 'setup.ps1')) {
+      $code = Read-WtScriptCode $file
+      foreach ($variable in $pinNames) {
+        Assert-Wt ($code -notmatch ('\$' + [regex]::Escape($variable) + '\s*=')) ($file + ' MUST use the shared installer pin')
+      }
     }
   }
   Test-WtCase 'PowerShell 7 (pin): The shared functions name no URL, pwsh.exe''s folder or msiexec of their own, and Save and Install give the files to SYSTEM unless told otherwise' {
-    $ast = Get-WtScriptAst -Name 'install.ps1'
-    foreach ($f in (Get-WtPs7Closure -Ast $ast -Name 'install.ps1')) {
-      $ft = Get-WtFunctionText -Ast $ast -Name 'install.ps1' -Function $f
+    $name = 'powershell-7.ps1'
+    $ast = Get-WtScriptAst -Name $name
+    foreach ($f in (Get-WtPs7Closure -Ast $ast -Name $name)) {
+      $ft = Get-WtFunctionText -Ast $ast -Name $name -Function $f
       Assert-Wt (-not ($ft -match '(?i)https?://')) ($f + ' MUST take the release base as a parameter and hold no URL of its own')
       Assert-Wt (-not ($ft -match '(?i)Program Files')) ($f + ' MUST take the folder as a parameter, so that a run reaches no real one')
       Assert-Wt (-not ($ft -match '(?i)msiexec\.exe')) ($f + ' MUST NOT name msiexec')
@@ -2154,44 +2295,7 @@ function Start-ScheduledTask {
       Assert-WtEqual $owner[0].DefaultValue.Extent.Text '''S-1-5-18''' ($f + '''s default owner')
     }
   }
-  Test-WtCase 'PowerShell 7 (pin): install.ps1 calls Install-AgentspacePowerShell7 once, with its constants and no owner of its own, only when pwsh.exe is missing or its install was cut off, and fails by its own message' {
-    $ast = Get-WtScriptAst -Name 'install.ps1'
-    $call = Get-WtPinCall -Ast $ast -Name 'install.ps1'
-    $given = @($call.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.Extent.Text })
-    Assert-WtEqual $given.Count 4 ('The arguments of install.ps1''s call, which names no owner: {0}' -f ($given -join ' '))
-    Assert-WtEqual (($given | Select-Object -First 3) -join ' ') '$PowerShell7Version $PowerShell7ZipSha256 $PowerShell7ReleaseBase' 'The pin'
-    Assert-Wt ($given[3] -match '(?i)\$pwsh7Path|PowerShell\\7|\$pwsh7Folder') ('The folder of PowerShell 7: {0}' -f $given[3])
-    $guard = $call.Parent
-    while ($null -ne $guard -and -not ($guard -is [System.Management.Automation.Language.IfStatementAst])) { $guard = $guard.Parent }
-    Assert-Wt ($null -ne $guard) 'The call MUST sit inside an if'
-    Assert-WtEqual (Format-WtPinText $guard.Clauses[0].Item1) ('-not (' + $pinPresent + ') -or (Test-Path -LiteralPath $pwsh7Mark)') 'The condition the call sits under (a PowerShell 7 in place is kept, one half installed is not)'
-    $try = $call.Parent
-    while ($null -ne $try -and -not ($try -is [System.Management.Automation.Language.TryStatementAst])) { $try = $try.Parent }
-    Assert-Wt ($null -ne $try -and @($try.CatchClauses).Count -eq 1) 'The call MUST sit inside a try with one catch'
-    $catchText = Format-WtPinText $try.CatchClauses[0].Body
-    Assert-Wt ($catchText.Contains("Write-AgentspaceError ('install.ps1: PowerShell 7 could not be installed: ' + `$_.Exception.Message)")) ("The catch MUST write install.ps1's message: {0}" -f $catchText)
-    Assert-Wt ($catchText -match 'exit 1 \}$') ("The catch MUST end with exit 1: {0}" -f $catchText)
-  }
-  Test-WtCase 'PowerShell 7 (pin): bootstrap.ps1 calls it once, as PowerShell 7''s own installer with no winget id, with its constants and no owner of its own' {
-    $ast = Get-WtScriptAst -Name 'bootstrap.ps1'
-    $call = Get-WtPinCall -Ast $ast -Name 'bootstrap.ps1'
-    $given = @($call.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.Extent.Text })
-    Assert-WtEqual $given.Count 4 ('The arguments of bootstrap.ps1''s call, which names no owner: {0}' -f ($given -join ' '))
-    Assert-WtEqual (($given | Select-Object -First 3) -join ' ') '$PowerShell7Version $PowerShell7ZipSha256 $PowerShell7ReleaseBase' 'The pin'
-    Assert-Wt ($given[3] -match '(?i)\$pwsh7Path|PowerShell\\7|\$pwsh7Folder') ('The folder of PowerShell 7: {0}' -f $given[3])
-    $block = $call.Parent
-    while ($null -ne $block -and -not ($block -is [System.Management.Automation.Language.ScriptBlockExpressionAst])) { $block = $block.Parent }
-    Assert-Wt ($null -ne $block -and $block.Parent -is [System.Management.Automation.Language.CommandAst]) 'The call MUST be in a script block given to a command'
-    $tool = $block.Parent
-    Assert-WtEqual $tool.GetCommandName() 'Install-AgentspaceTool' 'The command the call''s block is given to'
-    $e = @($tool.CommandElements)
-    Assert-WtEqual $e.Count 5 'Install-AgentspaceTool''s elements'
-    Assert-WtEqual $e[1].Extent.Text "'PowerShell 7'" 'The tool''s title'
-    Assert-WtEqual (Format-WtPinText $e[2]) '{ Test-AgentspacePowerShell7 (Split-Path -Parent $pwsh7Path) }' 'The tool''s presence check (a PowerShell 7 that starts is kept)'
-    Assert-WtEqual $e[3].Extent.Text "''" 'PowerShell 7''s winget id (winget installs the newest)'
-    Assert-Wt ([object]::ReferenceEquals($e[4], $block)) 'The call MUST be the tool''s own installer'
-  }
-  Test-WtCase 'PowerShell 7 (text): No script reads the newest release of PowerShell 7 or asks winget for it, and none of the three names its MSI''s asset' {
+  Test-WtCase 'PowerShell 7 (text): No script reads the newest release of PowerShell 7 or asks winget for it, and none names its MSI''s asset' {
     foreach ($file in (Get-ChildItem -LiteralPath $resolvedDir -File -Filter '*.ps1')) {
       $code = Read-WtScriptCode $file.Name
       Assert-Wt ($code -notmatch '(?i)PowerShell/PowerShell/releases/latest') ($file.Name + ' MUST NOT read PowerShell 7''s newest release')
@@ -2199,19 +2303,20 @@ function Start-ScheduledTask {
       Assert-Wt ($code -notmatch '(?i)[''"]Microsoft\.PowerShell(-Preview)?[''"]') ($file.Name + ' MUST NOT give winget PowerShell 7''s id')
       Assert-Wt ($code -notmatch '(?i)winget(\.exe)?\s[^\n]*Microsoft\.PowerShell') ($file.Name + ' MUST NOT start winget for PowerShell 7')
     }
-    foreach ($n in @('install.ps1', 'bootstrap.ps1', 'agentspace-tools.ps1')) {
+    foreach ($n in @('powershell-7.ps1', 'install.ps1', 'bootstrap.ps1', 'agentspace-tools.ps1')) {
       Assert-Wt ((Read-WtScriptText $n) -notmatch '(?i)win-x64\.msi') ($n + ' MUST NOT name the release''s MSI')
     }
   }
-  Test-WtCase 'PowerShell 7 (text): -Only tools calls Update-AgentspacePowerShell7 once, on Session Manager''s key and with no owner, after every other thing of that part' {
+  Test-WtCase 'PowerShell 7 (text): -Only tools calls powershell-7.ps1 -Next after every other thing of that part' {
     $ast = Get-WtScriptAst -Name 'install.ps1'
-    $call = Get-WtPinCall -Ast $ast -Name 'install.ps1' -Function 'Update-AgentspacePowerShell7'
-    $given = @($call.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.Extent.Text })
-    Assert-WtEqual $given.Count 5 ('The arguments of the call, which names no owner: {0}' -f ($given -join ' '))
-    Assert-WtEqual (($given | Select-Object -First 3) -join ' ') '$PowerShell7Version $PowerShell7ZipSha256 $PowerShell7ReleaseBase' 'The pin'
-    $key = $given[4]
-    if ($key -cmatch '\A\$(\w+)\z') { $key = "'" + (Get-WtPinConstant -Ast $ast -Name 'install.ps1' -Variable $Matches[1]) + "'" }
-    Assert-WtEqual $key '''HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager''' 'The key'
+    $calls = @($ast.FindAll({
+        param($n)
+        $n -is [System.Management.Automation.Language.CommandAst] -and
+        $n.InvocationOperator -eq [System.Management.Automation.Language.TokenKind]::Ampersand -and
+        (Format-WtPinText $n) -ceq "& (Join-Path `$PSScriptRoot 'powershell-7.ps1') -Next"
+      }, $true))
+    Assert-WtEqual $calls.Count 1 'Calls to the shared installer with -Next'
+    $call = $calls[0]
     $part = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and (Format-WtPinText $_.Clauses[0].Item1) -ceq '$only -eq ''tools''' })
     Assert-WtEqual $part.Count 1 'The parts for -Only tools'
     $statements = @($part[0].Clauses[0].Item2.Statements)
@@ -2223,6 +2328,56 @@ function Start-ScheduledTask {
     Assert-WtEqual ($names -join ', ') '' 'What -Only tools does after the update, its warning aside'
     $said = (@($statements[$at[0]]) + $after | ForEach-Object { $_.Extent.Text }) -join "`n"
     Assert-Wt ($said.Contains("'install.ps1: warning: '")) 'What the update says MUST be written after install.ps1: warning:'
+  }
+
+  Test-WtCase 'PowerShell 7 (door) [D7-DIGEST]: -Now rejects the wrong digest before installing anything' {
+    $case = New-WtPs7Door -BadDigest
+    $run = Start-WtPs7Door -Case $case
+    try {
+      $result = Complete-WtPs7 -Run $run
+      Assert-WtPs7Refused -Case $case -Run $result
+      Assert-WtEqual $result.Stdout.Length 0 'The failed door stdout length'
+      $want = '{0} from release v{1} has SHA-256 {2}, not the pinned {3}; it was removed and nothing was installed' -f $case.Zip, $case.Version, $case.AssetDigest, $case.ExpectedDigest
+      Assert-WtEqual $result.Stderr.Trim() $want 'The digest refusal'
+      Assert-WtEqual (Get-WtPs7DoorDownloads $case) 1 'Downloads of the mismatched ZIP'
+    } finally { Stop-WtPs7 -Run $run; $run.Process.Dispose() }
+  }
+  Test-WtCase 'PowerShell 7 (door) [D7-SERIAL]: Two -Now invocations finish after one download' {
+    Test-WtPs7DoorOverlap
+  }
+  Test-WtCase 'PowerShell 7 (door) [D7-ABANDONED]: A waiting -Now installs after the first is ended mid-download' {
+    Test-WtPs7DoorOverlap -CutFirst
+  }
+  Test-WtCase 'PowerShell 7 (door) [D7-BROKEN]: -Now repairs a pinned pwsh.exe that fails its version check' {
+    $case = New-WtPs7Door
+    Write-WtBytes -TestHome $testHome -Path (Join-Path $case.Folder 'pwsh.exe') -Bytes (Get-WtPs7Program -Version $case.Version -Broken)
+    $run = Start-WtPs7Door -Case $case
+    try {
+      Assert-WtPs7DoorInstalled -Case $case -Run (Complete-WtPs7 -Run $run)
+      Assert-WtEqual (Get-WtPs7DoorDownloads $case) 1 'Downloads when repairing the broken install'
+      Assert-WtPs7Clean -Case $case -Names '7,agentspace-old'
+    } finally { Stop-WtPs7 -Run $run; $run.Process.Dispose() }
+  }
+  Test-WtCase 'PowerShell 7 (door) [D7-MARK]: -Now repairs a healthy older pwsh.exe when an install mark is left' {
+    $case = New-WtPs7Door
+    New-WtPs7Installed -Folder $case.Folder -Version $ps7Old
+    Write-WtText -TestHome $testHome -Path $case.Mark -Text "Starting`n"
+    $run = Start-WtPs7Door -Case $case
+    try {
+      Assert-WtPs7DoorInstalled -Case $case -Run (Complete-WtPs7 -Run $run)
+      Assert-WtEqual (Get-WtPs7DoorDownloads $case) 1 'Downloads when repairing the interrupted install'
+      Assert-WtPs7Clean -Case $case -Names '7,agentspace-old'
+    } finally { Stop-WtPs7 -Run $run; $run.Process.Dispose() }
+  }
+  Test-WtCase 'PowerShell 7 (door) [D7-SILENT]: -Now is silent after installing and after finding the installation healthy' {
+    $case = New-WtPs7Door
+    foreach ($shell in @($winPowerShell, $script:WtPwsh)) {
+      $run = Start-WtPs7Door -Case $case -Shell $shell
+      try { Assert-WtPs7DoorInstalled -Case $case -Run (Complete-WtPs7 -Run $run) }
+      finally { Stop-WtPs7 -Run $run; $run.Process.Dispose() }
+      Assert-WtEqual (Get-WtPs7DoorDownloads $case) 1 'Downloads with an installation already in place'
+    }
+    Assert-WtPs7Clean -Case $case
   }
 
   # The shared functions, run by each PowerShell from the script's parse tree, against a release served here.
@@ -2257,8 +2412,8 @@ function Start-ScheduledTask {
       }
     }
     Test-WtCase "PowerShell 7 (zip run) (plant zp1-no-digest): Under $label, a zip whose SHA-256 is not the pinned one is refused naming both, nothing is unpacked, the zip is removed and a 7 that is there stays" {
-      $ast = Get-WtScriptAst -Name 'install.ps1'
-      $pinned = Get-WtPinConstant -Ast $ast -Name 'install.ps1' -Variable 'PowerShell7ZipSha256'
+      $ast = Get-WtScriptAst -Name 'powershell-7.ps1'
+      $pinned = Get-WtPinConstant -Ast $ast -Name 'powershell-7.ps1' -Variable 'PowerShell7ZipSha256'
       $c = New-WtPs7Case
       $actual = Set-WtPs7Asset -Case $c -Bytes (New-WtPs7Zip -Entries (Get-WtPs7Entries -Version $c.Version))
       $r = Invoke-WtPs7 -Case $c -Shell $shell -Mode 'install' -Sha256 $pinned
@@ -2383,17 +2538,6 @@ function Start-ScheduledTask {
       Assert-WtEqual ((Get-WtNames -Path $c.Old) -join ',') 'half.txt' 'agentspace-old'
       Assert-WtPs7Clean -Case $c -Names '7,agentspace-old'
     }
-  }
-
-  # A new host's step under bootstrap.ps1, which holds the same text.
-  Test-WtCase 'PowerShell 7 (zip run): bootstrap.ps1''s functions, under Windows PowerShell 5.1, install 7 whole on a new host' {
-    $c = New-WtPs7Case -Name 'bootstrap.ps1'
-    $entries = Get-WtPs7Entries -Version $c.Version
-    $sha = Set-WtPs7Asset -Case $c -Bytes (New-WtPs7Zip -Entries $entries)
-    $r = Invoke-WtPs7 -Case $c -Shell $winPowerShell -Mode 'install' -Sha256 $sha
-    Assert-WtEqual "$($r.ExitCode)|$($r.Said)|$($r.Stderr.Trim())" '0|installed|' 'The run'
-    Assert-WtPs7Whole -Folder $c.Folder -Entries $entries -What '7'
-    Assert-WtPs7Clean -Case $c
   }
 
   # --- A run that is ended in each step, and run again: under Windows PowerShell 5.1, where a host's step 1 runs. ------
@@ -2819,7 +2963,7 @@ function Start-ScheduledTask {
     } finally { Remove-WtPs7Key $m.Key }
   }
   Test-WtCase 'PowerShell 7 (MSI record): msiexec never runs, and the PATH and the counts stay, when the record is of the version in 7, of another folder, with no product code in braces, or there is none' {
-    $pin = Get-WtPinConstant -Ast (Get-WtScriptAst -Name 'install.ps1') -Name 'install.ps1' -Variable 'PowerShell7Version'
+    $pin = Get-WtPinConstant -Ast (Get-WtScriptAst -Name 'powershell-7.ps1') -Name 'powershell-7.ps1' -Variable 'PowerShell7Version'
     foreach ($row in @(
         @('the version in 7', @{ SemanticVersion = $pin }),
         @('another folder', @{ InstallLocation = 'C:\agentspace-test-none\PowerShell\7\' }),
