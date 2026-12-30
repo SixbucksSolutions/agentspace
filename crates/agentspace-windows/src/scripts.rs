@@ -61,7 +61,7 @@ pub fn setup_run(stamp: &str) -> String {
     plain_errors("Starting the set-up")
         + &SETUP_RUN
             .replace("<STAMP>", stamp)
-            .replace("<POWERSHELL>", SETUP_PWSH)
+            .replace("<SETUP_PWSH>", SETUP_PWSH)
 }
 
 /// [`setup_run`]'s lines after its header.
@@ -100,7 +100,7 @@ $part = 'powershell-7'
 $t.Start()
 $null = & $p -Now
 $t.Stop()
-<POWERSHELL> $f -DoorSeconds ([long][Math]::Floor($t.Elapsed.TotalSeconds))
+<SETUP_PWSH> $f -DoorSeconds ([long][Math]::Floor($t.Elapsed.TotalSeconds))
 exit $LASTEXITCODE
 } catch {
 $n = $_.Exception.Message -replace '\s+', ' '

@@ -8,5 +8,5 @@ diff --git a/crates/agentspace-windows/src/scripts.rs b/crates/agentspace-window
 -$null = & $p -Now
 +& $p -Now
  $t.Stop()
- <POWERSHELL> $f -DoorSeconds ([long][Math]::Floor($t.Elapsed.TotalSeconds))
+ <SETUP_PWSH> $f -DoorSeconds ([long][Math]::Floor($t.Elapsed.TotalSeconds))
  exit $LASTEXITCODE
