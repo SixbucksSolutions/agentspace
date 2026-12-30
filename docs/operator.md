@@ -13167,7 +13167,13 @@ RFC 2119 keywords apply. From v1.21 the following are the exceptions to running 
 | The wrapper around a Run Command | The Systems Manager agent chooses the engine. The wrapper writes the horizon or starts PowerShell 7. |
 | The login shell until Git Bash is available | SSH needs a shell that exists even if installation fails. |
 | `localswim.ps1` and `agentspace-touch.ps1` | A project MAY call either from its own 5.1 or PowerShell 7 session. |
-| Tests of these exceptions | They exercise the same engine that runs the command on the host. |
+| Tests of these exceptions and of a project starting a legacy child | They exercise the same engine and module search path as the caller. |
+| The compiler for the CloudWatch job test's stand-in | The built-in engine's `Add-Type` can emit a console executable in the temporary test home. The job test itself runs in PowerShell 7. |
+
+After the first connection, the setup scripts, the uv and Claude Code installers and the
+CloudWatch control script run in PowerShell 7. A legacy child can inherit a `PSModulePath`
+that points at incompatible PowerShell 7 modules. The desktop client restores the caller's
+module path when it starts the requested command.
 
 The v1.20 baseline also showed two vendor commands. The [SSM agent at startup](https://github.com/aws/amazon-ssm-agent/blob/mainline/agent/startup/startup_windows.go)
 queries the Windows build in the registry. The CloudWatch installer runs `permission.ps1`
