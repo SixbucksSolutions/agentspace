@@ -278,14 +278,14 @@ function New-LrLease {
 }
 
 # The problem with a release that MUST succeed as it always did: exit 0, nothing on stderr, and the document that `create` printed, now
-# released, with no way in and no expiry. $null when there is none.
+# released, with no way in and its expiry kept. $null when there is none.
 function Get-LrAnswerProblem($Run, $Created) {
   if (-not (Test-CcSuccess $Run)) { return "The release did not succeed as the contract says: $(Format-CcRun $Run)" }
   $doc = ConvertFrom-CcJson $Run.Stdout
   if ([string]$doc['released_at'] -cnotmatch '\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z') { return 'The document has no released_at that is a time.' }
   [void]$doc.Remove('released_at')
   $want = @{}
-  foreach ($k in $Created.Keys) { if ($k -notin 'ssh', 'expires_at') { $want[$k] = $Created[$k] } }
+  foreach ($k in $Created.Keys) { if ($k -cne 'ssh') { $want[$k] = $Created[$k] } }
   $want['state'] = 'released'
   if ((ConvertTo-CcCanonical $doc) -cne (ConvertTo-CcCanonical $want)) { return 'The document is not the lease as it was made, now released.' }
   $null
