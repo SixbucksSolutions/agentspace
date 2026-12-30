@@ -1306,7 +1306,10 @@ stopped was `ready`, with ssh, at its next lease (2026-12-27). What each thing o
   `agentspace-touch`, `agentspace-desktop` while its command runs, a person's `agentspace-operator desktop`
   while it runs, and a `lease touch` or a `renew` of a `ready` lease (D206 W1c, W4a).
 - **The first `lease touch` of a stopped Windows host can take up to 4 minutes** (from v1.20, D252 A14), since it starts the
-  host and waits for it. MEASURED-STARTS. On a host that runs, it takes seconds.
+  host and waits for it. On 2026-12-30 such a start took 41 to 81 seconds with no GPU, and 48 to 56 with one. The slowest ever
+  seen took 92.6. On a host that runs, a touch takes seconds.
+  - **A GPU host took about 7 minutes to stop that day**, so a touch that comes while it is still stopping can use up its 4
+    minutes and warn. That was read in the code, and not tried.
   - **A program that calls `lease touch` or `renew` with a time limit of its own MUST give it 5 minutes or more**, an agent's
     shell among them. One that ends the command sooner cannot tell whether the touch reached the host.
   - **When the 4 minutes were not enough**, the warning says `the host is still starting. Touch it again in a minute`. It is

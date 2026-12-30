@@ -4013,7 +4013,11 @@ of one lease is proof for every lease of its host
     could not be stopped. A stamp that failed on a
     Windows host is `ssh exited 1`.
   - **A stopped Windows host has 4 minutes because it takes longer to start than a Linux one** (D206 W4a, D252
-    A14, #0589). MEASURED-STARTS. The 4 minutes MUST be at least half as long again as the slowest start measured.
+    A14, #0589). A stopped one with no GPU answered the ssh of a touch in 41 to 81 seconds, 6 times, and one with a GPU in 48 to
+    56, 3 times (2026-12-30). The slowest ever seen took 92.6 (2026-12-26). The 4 minutes MUST be at least half as long again
+    as the slowest start measured.
+  - **A GPU host took about 7 minutes to stop** (3 times, 2026-12-30), where one with no GPU took less than one. A touch that
+    comes while it is still stopping waits for the stop first, so it SHOULD be expected to warn. That was read in the code, and not tried.
   - **A host that needs longer still is started all the same**, since the connection has begun its start. So
     the warning says to touch it again in a minute, when it has had longer to come up. **Until one has reached the host, the
     proof of the touch is on the caller's machine alone.**
