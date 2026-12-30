@@ -1243,6 +1243,12 @@ wrapper (`box/system/localswim`, installed to `/usr/local/bin`) around the real 
   swimcoach's `scripts/localswim.sh` runs this wrapper on the box; its Windows twin,
   `scripts/localswim.ps1`, reads the laptop's receipt directly.
 
+## Check it
+
+**`uv run check.py` runs every linter and formatter of ours, and our own checks of the whole tree** (D250). It MUST pass before every push, and takes about a minute on agentspace's host. Exit 0 is a pass, 1 is a find, and 2 is a check that could not run, which is no pass. It fetches the tools that it needs by itself, each at a pinned version with its digest. `uv run check.py --changed` is for the time between two edits.
+
+`uv run scripts/versions.py` says which of our pinned versions are behind their makers' latest stable one, and which have a known fault (D251). It reads the network.
+
 ## Build
 
 RFC 2119 keywords; the capitals are load-bearing.
