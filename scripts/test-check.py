@@ -43,6 +43,9 @@ TOOLS = pathlib.Path(
 # Words that a check of ours counts wherever they stand are put together here.
 OLD_NAME = "agent" + "box"
 END = "Stop-" + "Process"
+OLD_SHELL = "power" + "shell"
+PS51_CHECK = OLD_SHELL + " 5.1"
+PS51_LIST = "scripts/windows-powershell-5.1.txt"
 
 TEMPLATE = """AWSTemplateFormatVersion: "2010-09-09"
 Resources:
@@ -254,6 +257,7 @@ PLANTS = {
     ],
     "rust lint": [(RUST, "one/src/lib.rs", "//! One.\n\nfn planted() {}\n", "function `planted` is never used")],
     "rust format": [({"a.rs": "fn main() {}\n"}, "a.rs", "fn  main() {}\n", "rustfmt ended with 1")],
+    PS51_CHECK: [({PS51_LIST: "", "one.ps1": "pwsh"}, "one.ps1", OLD_SHELL, "one.ps1:1: Unlisted")],
     "powershell lint": [
         (
             {"a.ps1": "function Get-One { 1 }\n"},
@@ -275,6 +279,12 @@ PLANTS = {
 # The entries that need all of our files: what is planted in a copy of them, and what the check MUST say. The text takes
 # the place of the one before it, or is added at the end of the file when that is empty.
 WHOLE = {
+    "decisions index": (
+        "docs/decisions-index.md",
+        "- [D1] **Changed by [D187], [D206].**",
+        "- [D1] Changed by [D187], [D206].",
+        "This entry is not in the form",
+    ),
     "markdown links": ("docs/vision.md", "", "\n[One](#no-such-heading)\n", "#no-such-heading"),
     "powershell line counts": (
         "scripts/planted.ps1",
@@ -385,6 +395,100 @@ class Base(unittest.TestCase):
 
 class PlantTests(Base):
     """Each entry finds its mistake, and nothing where there is none. The tests are added below, one for each entry."""
+
+    def test_ps51_languages(self) -> None:
+        """Each form is caught in each language, including embedded code, a CMD file and a file with no suffix."""
+        suffixes = (
+            ".rs",
+            ".ps1",
+            ".psm1",
+            ".psd1",
+            ".cmd",
+            ".bat",
+            ".py",
+            ".sh",
+            ".toml",
+            ".json",
+            ".yaml",
+            ".yml",
+            ".md",
+            ".service",
+            ".timer",
+            ".swap",
+            ".conf",
+        )
+        names = ["runner", *("runner" + suffix for suffix in suffixes)]
+        forms = (
+            f'Command::new("{OLD_SHELL}")',
+            f"{OLD_SHELL} -File run.ps1",
+            f"@{OLD_SHELL.upper()}.EXE",
+            f"run: {OLD_SHELL}",
+            rf"C:\Windows\System32\Windows{OLD_SHELL}\v1.0",
+            "#Requires -Version 5.1",
+            f"# Runs under Windows {OLD_SHELL} 5.1",
+            f"# Written for {OLD_SHELL} 5.1",
+        )
+        clean = {
+            PS51_LIST: "",
+            "modern.ps1": r"& 'C:\Program Files\PowerShell\7\pwsh.exe' -File script.ps1",
+            "guide.md": "PowerShell 7 and Windows PowerShell 5.1.\n\n```powershell\npwsh -File one.ps1\n```\n",
+            "tool.py": 'name = "powershell-7"',
+        }
+        write(self.root, clean)
+        self.says(self.check(PS51_CHECK), 0)
+        for name in names:
+            content = "\r\n".join(forms)
+            if name.endswith(".md"):
+                content = f"```powershell\n{content}\n```\n"
+            write(self.root, {name: content})
+        self.says(
+            self.check(PS51_CHECK),
+            1,
+            *(f"{name}:{i + int(name.endswith('.md'))}: Unlisted" for name in names for i in range(1, len(forms) + 1)),
+        )
+
+    def test_ps51_more_sources(self) -> None:
+        """A double-byte script, an added line of a patch, Run Command and first boot."""
+        files = {
+            PS51_LIST: "",
+            "one.patch": "-" + OLD_SHELL + "\n+" + OLD_SHELL,
+            "two.yaml": "<" + OLD_SHELL + ">",
+            "three.rs": '"AWS-Run' + OLD_SHELL + 'Script"',
+            "four.ps1": "#Requires -PSEdition Desktop",
+        }
+        write(self.root, files)
+        (self.root / "five.ps1").write_bytes(OLD_SHELL.encode("utf-16"))
+        result = self.check(PS51_CHECK)
+        self.says(result, 1, "one.patch:2: Unlisted", "two.yaml:1:", "three.rs:1:", "four.ps1:1:", "five.ps1:1:")
+        self.assertNotIn("one.patch:1:", result[1])
+
+    def test_ps51_list(self) -> None:
+        """A second identical use, a changed use, a stale exemption or a duplicate fails independently."""
+        source = f"{OLD_SHELL} -File one.ps1"
+        key = f"demo.cmd:{hashlib.sha256(source.encode()).hexdigest()[:16]}:1"
+        row = f"{key}  The first boot has no other shell.\n"
+        write(self.root, {PS51_LIST: row, "demo.cmd": "\n  " + source + "\r\n"})
+        self.says(self.check(PS51_CHECK), 0)
+        write(self.root, {"demo.cmd": source + "\n" + source})
+        self.says(self.check(PS51_CHECK), 1, "demo.cmd:2: Unlisted")
+        write(self.root, {"demo.cmd": source.replace("one", "two")})
+        self.says(self.check(PS51_CHECK), 1, "demo.cmd:1: Unlisted", f"{PS51_LIST}:1: Stale")
+        write(self.root, {"demo.cmd": "pwsh -File one.ps1"})
+        self.says(self.check(PS51_CHECK), 1, f"{PS51_LIST}:1: Stale")
+        write(self.root, {"demo.cmd": source, PS51_LIST: row * 2})
+        self.says(self.check(PS51_CHECK), 1, f"{PS51_LIST}:2: Duplicate")
+        write(self.root, {PS51_LIST: key + "  \n"})
+        self.says(self.check(PS51_CHECK), 1, f"{PS51_LIST}:1: Expected")
+
+    def test_ps51_loosened(self) -> None:
+        """The same test that catches a folder fails when the check only sees an executable."""
+        write(self.root, {PS51_LIST: "", "probe.md": f"Run `Windows{OLD_SHELL}\\v1.0`."})
+        expect = (1, "probe.md:1: Unlisted")
+        self.says(self.check(PS51_CHECK), *expect)
+        loose = self.changed("import re; check.PS51_NAME = re.compile(r'PowerShell\\.exe', re.I)", PS51_CHECK)
+        self.says(loose, 0)
+        with self.assertRaises(AssertionError):
+            self.says(loose, *expect)
 
     def test_every_entry_has_a_plant(self) -> None:
         """An entry without one would never have been seen to fail."""

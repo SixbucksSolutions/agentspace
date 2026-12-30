@@ -236,6 +236,88 @@ def plants_apply(root: pathlib.Path, _files: list[str]) -> list[str]:
     return [line for line in said if not line.startswith(("FOUND ", "APPLIES "))]
 
 
+# D255 H8. Count literal commands in any language, including embedded scripts, plus known
+# runner names and explicit 5.1 declarations. This cannot follow dynamically constructed names.
+PS51_LIST = "scripts/windows-powershell-5.1.txt"
+PS51_NAME = re.compile(
+    r"""(?ix)
+    \b(?:windowspowershell|winpowershell|powershell51path|windows_powershell)\b
+    | ^<powershell> | (?:^"|--document-name\s+|document:\s*")AWS-RunPowerShellScript\b
+    | (?:\b|\\[nrA])powershell(?:\\?\.exe\b|(?=\s+(?:-|[./\\]|\S+\.ps1\b)))
+    | (?: ^@? | [;|=]\s* | &\s+ | \b(?:call|exec|start|start-process|command|env)\s+ | [\\/])
+        powershell(?=$|[;|&]|\s+(?![67]\b))
+    | :\s*powershell$
+    | (["'])powershell\\?\1(?!\w)
+    | (?:\b(?:powershell|ps|under|for|version|requires|needs)\s*|[#!]\s*)v?5\.1\b
+    | \bPSEdition\s+desktop\b
+    """
+)
+
+
+def ps51_lines(name: str, source: str) -> dict[str, int]:
+    """Each matching line, keyed by its file, text and occurrence. An unrelated insertion moves no key."""
+    found: dict[str, int] = {}
+    counts: collections.Counter[str] = collections.Counter()
+    examples: set[int] = set()
+    markdown = name.lower().endswith(".md")
+    if markdown:
+        # Read code blocks (including indented ones), never a fence's language tag.
+        for block in markdown_it.MarkdownIt().parse(source):
+            if block.type in {"fence", "code_block"} and block.map:
+                first = block.map[0] + (block.type == "fence")
+                examples.update(range(first, first + len(block.content.splitlines())))
+    for at, line in enumerate(source.splitlines()):
+        if markdown and at not in examples:
+            # Inline examples, without the surrounding prose.
+            line = " ".join(re.findall(r"`([^`]+)`", line))
+        if name.endswith(".patch"):
+            if not line.startswith("+"):
+                continue  # Only added lines run when the plant is applied.
+            line = line[1:]
+        line = line.strip()
+        if not PS51_NAME.search(line):
+            continue
+        digest = hashlib.sha256(line.encode()).hexdigest()[:16]
+        counts[digest] += 1
+        found[f"{name}:{digest}:{counts[digest]}"] = at + 1
+    return found
+
+
+def check_ps51(root: pathlib.Path, files: list[str]) -> list[str]:
+    """D255 H8. A new use and a listed one that is gone both fail. Never print source lines."""
+    said: list[str] = []
+    listed: dict[str, int] = {}
+    for at, line in enumerate((root / PS51_LIST).read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        key, _, reason = line.partition("  ")
+        if not reason.strip() or not re.fullmatch(r".+:[0-9a-f]{16}:[1-9][0-9]*", key):
+            said.append(f"{PS51_LIST}:{at}: Expected a key, two spaces and the reason")
+        elif key in listed:
+            said.append(f"{PS51_LIST}:{at}: Duplicate of line {listed[key]}")
+        else:
+            listed[key] = at
+    if not (root / ".git").exists():
+        # every_file skips .claude outside git. The checked-in plugin is part of an archive too.
+        files = [*files, *(p.relative_to(root).as_posix() for p in (root / ".claude/skills").rglob("*") if p.is_file())]
+    for name in files:
+        if name == PS51_LIST:
+            continue
+        data = (root / name).read_bytes()
+        if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+            source = data.decode("utf-16")
+        elif b"\0" in data:
+            continue
+        else:
+            source = data.decode("utf-8-sig", errors="replace")
+        if not re.search(r"powershell|5\.1|psedition", source, re.I):
+            continue
+        for key, number in ps51_lines(name, source).items():
+            if listed.pop(key, None) is None:
+                said.append(f"{name}:{number}: Unlisted Windows shell use. Key {key}")
+    return [*said, *(f"{PS51_LIST}:{at}: Stale Windows shell use. Key {key}" for key, at in listed.items())]
+
+
 def powershell_lint(root: pathlib.Path, files: list[str]) -> list[str]:
     """PSScriptAnalyzer and our own rules (#0667). It starts up to 8 processes, and reads a file again when one of them fails."""
     spec = importlib.util.spec_from_file_location("lint_powershell", HOME / "scripts/lint-powershell.py")
@@ -471,6 +553,7 @@ CHECKS: tuple[Check, ...] = (
     # Not `cargo fmt --all`, whose one command is too long for Windows in a deep folder (#0288).
     Check("rust format", "rust", "rustfmt --check --edition 2024 {files}"),
     Check("rust lint", "rust", "python -I {home}/scripts/lint-rust.py --root .", whole=True),
+    Check("powershell 5.1", "every", check_ps51, whole=True),
     Check("powershell lint", "powershell", powershell_lint),
     Check("powershell aliases", "powershell", "pwsh -NoProfile -File {home}/scripts/check-alias-names.ps1 {files}"),
     Check(
