@@ -157,6 +157,7 @@ fn eight_retires_at_once_all_end_well_and_no_other_line_is_lost() {
                     std::thread::yield_now();
                 };
                 file.write_all(line.as_bytes()).unwrap();
+                drop(file); // As ssh closes it at once: nobody reads the file while it is open to write.
                 added.push(line);
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }

@@ -8969,10 +8969,18 @@ its README, "The v1.20 retire together plants".
 **What no case shows:**
 - A retire that fails beside another for a lock it cannot take in 30 seconds, and how long the program waits for a
   `known_hosts` that another holds: the second is held for the whole run.
-- Another program that rewrites `known_hosts`, in place of appending to it, while a retire marks it.
+- Another program that rewrites `known_hosts`, in place of appending to it, while a retire marks it. The crate
+  `agentspace-hosts` tests that a line which is not what was found is never marked, and
+  `crates/agentspace-operator/tests/retire_known_hosts.rs` that it is then left with one line.
+- A provisioning run's look for the host's key before the record is `ready`: the stand-in ssh of these lanes makes no
+  `known_hosts`, so there is nothing to look at. `crates/agentspace-sync/src/host_key.rs` tests its rule.
+- A Linux host that does not answer: `disk -Remove -DiscardWork` is in the operator crate's tests of `disk`.
 - That a line appended meanwhile would be lost by a build that rewrote the whole file: the writer races the retires, so
   a run may pass by luck. No result of it is tagged.
-- **The lanes run only on Windows, and none of these cases has run there**; that run is the turn's Windows runner's.
+
+**On real hosts:** `scripts/live/retires-together.py` makes eight hosts in one throwaway home, pauses the sshd of one so that
+it takes a connection and says nothing, removes its disk with `-DiscardWork`, with a live lease and with none, and retires all
+eight at the same moment. Its own tests are `scripts/test-retires-together.py`. It MUST NOT be run without the architect's word.
 
 ## The gaps
 
