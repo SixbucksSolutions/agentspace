@@ -1,16 +1,22 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index e967568..3b1235c 100644
+index 9cf3795..7525e30 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -207,10 +207,7 @@ impl Heard {
-         self.pending = pending;
+@@ -210,13 +210,14 @@ impl Heard {
          twice
              || awaits_aws(&setup).is_some()
--            || matches!(
+             || matches!(
 -                setup,
--                SetupCheck::Failed(SetupCause::Refused | SetupCause::StackRefused)
--            )
-+            || matches!(setup, SetupCheck::Failed(cause) if matches!(cause, SetupCause::Refused | SetupCause::StackRefused) || is_step(&cause))
+-                SetupCheck::Failed(
++                &setup,
++                SetupCheck::Failed(cause) if matches!(
++                    cause,
+                     SetupCause::Refused
+                         | SetupCause::StackRefused
+                         | SetupCause::StackStuck
+                         | SetupCause::NoNetwork { .. }
+-                )
++                ) || is_step(cause)
+             )
      }
  
-     /// The one warning line for a lease that is still `pending` as the command ends, worded as

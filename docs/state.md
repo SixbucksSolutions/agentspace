@@ -628,7 +628,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `...\hosts\<host name>\localswim-pushed.json` | [A host's push stamp](#a-hosts-push-stamp), for every host (D128) | `up -Host`, `sync -Host`, `sync -All`, `provision` | `up -Host` | `retire` |
 | `...\hosts\<host name>\localswim-pushed.json.<hex>.tmp` | Its temporary file | The same | None | At once; one a killed command left, by `retire` |
 | `...\hosts\<host name>\install-warnings` | A copy of a host's install warnings that a build before v1.19 made (D138 S1) and could leave. From v1.19 the host's set-up says its warnings itself (#0652) | Nothing | Nothing | `retire` |
-| `...\hosts\<host name>\run-refused` | [The provisioning run's refused note](#the-provisioning-runs-refused-note), from v1.13 (D195 R4) | A provisioning run that ends on a patch check AWS refused, as it ends; from v1.14 one that fails for any cause (#0529, D197 W1), a refused command of the GPU setup among those with the cause `refused` from v1.15 (#0550) | The driver, for `get` and `create --wait` | From v1.14 a run that ends with no failure, as its last act (D197 W2), where until then the next run removed it as it began; `retire` |
+| `...\hosts\<host name>\run-refused` | [The provisioning run's refused note](#the-provisioning-runs-refused-note), from v1.13 (D195 R4) | A provisioning run that ends on a patch check AWS refused, as it ends; from v1.14 one that fails for any cause (#0529, D197 W1), a refused command of the GPU setup among those with the cause `refused` from v1.15 (#0550) | The driver, for `get` and `create --wait`, and from v1.20 each time it decides whether a run is due (D252 A1) | From v1.14 a run that ends with no failure, as its last act (D197 W2), where until then the next run removed it as it began; `retire` |
 | `%USERPROFILE%\.agentspace\leases\` | The folder of lease folders | The first `create` that issues a credential | `renew`, `release` | Never |
 | `%USERPROFILE%\.agentspace\leases\<id>\` | [The lease folder](#the-lease-folder) | `create` | `renew`, `release`, ssh | `release` |
 | `...\leases\<id>\id_ed25519`, `id_ed25519.pub` | [The key](#the-key) | `create` | `ssh`; `renew` | `release` |
@@ -1873,7 +1873,8 @@ crates call today keeps its signature and means `linux/arm64` (E0.12-T02-S01).
 
 **A record's `state` says whether the host can take leases**, and is written only as this table
 says. When a run is started, and the 5-minute rule between runs, which from v0.10 does not apply
-after a run that succeeded (D77; [The last success](#the-last-success)), are
+after a run that succeeded (D77; [The last success](#the-last-success)) and from v1.20 is 1 minute after one that AWS
+had no host free for (D252 A1), are
 [driver.md](driver.md#check_pending)'s and [operator.md](operator.md#provision)'s; this table is
 what each writer records.
 
@@ -2173,7 +2174,8 @@ run whose placing failed as a whole, failed for one lease, or left one `pending`
 operator.md says, and has not succeeded: counting it a success would have every `get` of the lease
 it stranded start a run at once, the loop D48's spacing exists to prevent (D77's change note). **A
 run that has not succeeded writes nothing here, and the 5 minutes of D48 hold** before the next
-start. A `pending` record that placing does not see, such as one whose size the driver does not
+start, but for a run that AWS had no host free for, which from v1.20 is followed after 1 minute (D252 A1). A
+`pending` record that placing does not see, such as one whose size the driver does not
 know, does not count against the run, a residual pin P22 accepts.
 
 **Who writes it, and when** (architect, 2026-11-24, for v0.10-T01, pin P23):
@@ -2207,7 +2209,9 @@ Every other writer keeps it exactly as it read it ([The host registry](#the-host
   edit or a clock set back during the run can make, it says no run has succeeded since the last
   start.
 - **A run is due when no program holds the project's `provision.lock`, and `last_attempt_at` is
-  absent or at least 5 minutes old, or the run that started at `last_attempt_at` succeeded** (D77).
+  absent or at least 5 minutes old, or the run that started at `last_attempt_at` succeeded** (D77). **From v1.20
+  1 minute is enough when that run left the note `no-capacity`** ([The provisioning run's refused
+  note](#the-provisioning-runs-refused-note); D252 A1).
   The driver applies the rule ([driver.md, Starting a provisioning
   run](driver.md#starting-a-provisioning-run), step 2); a record with no `last_attempt_at` is due
   by that alone, whatever `last_success_at` holds.
@@ -3903,12 +3907,15 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 - **It is one line and one LF, `<time> <sentence>`**, `<time>` the UTC time it was written,
   `YYYY-MM-DDTHH:MM:SSZ`. **The sentence MUST be `AWS refused a command that sets this host up.` for the cause
   `refused`, and `This host's setup failed: <word>.` for every other**, `<word>` one of the fixed words below,
-  but for `no-capacity`, whose sentence says more (from v1.15; #0558, D206 W7):
+  but for `no-network`, `disks` and `no-capacity`, whose sentences say more. `no-capacity`'s (from v1.15; #0558, D206 W7) is
   `This host's setup failed: no-capacity <type>[ <zone>[,<zone>]...].`, the type AWS had no host free of and the
   zones it had none in, in the order they were tried, with none when none is known. **The type MUST be lowercase letters, digits
   and `-` about one `.`, and a zone lowercase letters, digits and `-`**; any other text makes the note one
   that cannot be read. **A program from before v1.15 takes this note as one it cannot read**, and says nothing of it.
-  **One from before v1.16 takes a `stack-refused` note so**, too, and a `disks` one.
+  **One from before v1.16 takes a `stack-refused` note so**, too, and a `disks` one, and **one from before v1.20 a
+  `stack-stuck` and a `no-network` one.**
+  **`no-network`, from v1.20 (#0679, D252 A4), names the region**: `This host's setup failed: no-network <region>.`, the
+  region in lowercase letters, digits and `-`. Any other text makes the note one that cannot be read.
   **`disks`, from v1.16 (#0609, D217 K6), has a sentence of its own**: `This host's disks failed: `, then `<disk> <word>`
   for each disk that failed, once, with `, ` between two, then a period. `<disk>` is its name, or its letter `D` to `G`,
   and `<word>` is `disk-changing` when AWS had not finished its last change of it, `disk-limit` when it had had the four changes AWS allows in 24 hours, and
@@ -3926,8 +3933,10 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 | `unreadable` | Step 1: the host registry or the project list cannot be read |
 | `log` | Step 2: the run's log cannot be opened, or its lock cannot be for a reason other than another holder |
 | `record` | Step 3, or step 8, a quick start's included: the host registry cannot be changed |
-| `deploy` | Step 4, finding the host's type included, but for a deploy AWS refused, which was this word's too until v1.16 |
+| `deploy` | Step 4, finding the host's type included, but for a deploy AWS refused, which was this word's too until v1.16, and the two words of v1.20, which were until then |
 | `stack-refused` | From v1.16: step 4, since AWS refused the host's stack for want of a right or of a valid token, or the role agentspace makes stacks with could not be taken ([operator.md, A refused stack](operator.md#a-refused-stack); #0542, D215 R1), which wins over `no-capacity`. It carries nothing |
+| `stack-stuck` | From v1.20: step 4, since the host's stack is stuck in AWS and the run could not free it (D252 A7). It carries nothing |
+| `no-network` | From v1.20: step 4, before any call that changes anything, since the run was to make a new host and the current region has no network ([operator.md, Where a new host goes](operator.md#where-a-new-host-goes); D252 A4). It carries that region |
 | `no-capacity` | From v1.15: step 4 or step 5, a quick start's included, since AWS has no host of the type free ([operator.md, No capacity](operator.md#no-capacity)), which wins over the step it ended |
 | `start` | Step 5 |
 | `sync` | Step 6 |

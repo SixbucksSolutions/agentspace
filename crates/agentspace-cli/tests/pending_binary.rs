@@ -564,7 +564,7 @@ fn get_succeeds_and_changes_nothing_when_the_program_named_does_not_exist() {
     assert_eq!(
         stdout_doc_beside(
             &run,
-            "a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it."
+            "a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too."
         ),
         Throwaway::pending_doc(ID, "agentspace")
     );

@@ -455,8 +455,10 @@ pub(crate) fn make(
 /// listed is refused** with `agentspace: Region '<region>' has no network; run
 /// 'agentspace-operator network -Region <region>' first.` Each fails `deploy` with exit 1, writes
 /// nothing, and comes before step 1, the CA check, the image read and any call that changes
-/// anything. With us-east-2 current and no network, the file's pair is used (Z3).
-fn creation_regions(places: &Places) -> Result<Regions, Failure> {
+/// anything. With us-east-2 current and no network, the file's pair is used (Z3). **The refusal of a region
+/// with no network is [`Creation::NoNetwork`]**, so that a provisioning run can say so (D252 A4), and each of
+/// the others [`Creation::Failed`].
+fn creation_regions(places: &Places) -> Result<Regions, Creation> {
     let path = || regions_path(places.home()).display().to_string();
     let regions = read_regions(places.home()).map_err(|e| match e {
         RegionsFailure::NotValid => step_failed(&format!("agentspace: {} is not valid.", path())),
@@ -466,9 +468,12 @@ fn creation_regions(places: &Places) -> Result<Regions, Failure> {
     })?;
     let current = regions.current.as_str();
     if current != DEFAULT_REGION && regions.network(current).is_none() {
-        return Err(step_failed(&format!(
-            "agentspace: Region '{current}' has no network; run 'agentspace-operator network -Region {current}' first."
-        )));
+        return Err(Creation::NoNetwork {
+            region: current.to_string(),
+            failure: step_failed(&format!(
+                "agentspace: Region '{current}' has no network; run 'agentspace-operator network -Region {current}' first."
+            )),
+        });
     }
     Ok(regions)
 }

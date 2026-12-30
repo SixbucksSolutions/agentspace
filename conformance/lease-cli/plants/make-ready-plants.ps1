@@ -41,8 +41,9 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 # E1.05-T01-S01's commits 633bb26 (the EC2 driver) and 57df72c (the lease CLI); rr13's Rust test came in f7f5532;
 # rr6's, rr8's and rr13's were written again against 304187f's code (E1.14-T01-S02, #0523; D197 F1), after later
 # changes left their texts found no times, and make the same faults; rr5's and rr6's were written again against
-# 56c7b754's (E1.14-T02-S03, #0532), for the same reason; rr8's once more against
-# #0606's (E1.16-T01-S06); rr14's is the operator's retire as f173fed left it.
+# 56c7b754's (E1.14-T02-S03, #0532), for the same reason, and rr5's once more against
+# E1.20-T01-S02's (#0679); rr8's once more against #0606's (E1.16-T01-S06); rr14's is the
+# operator's retire as f173fed left it.
 $defs = [ordered]@{
   rr1 = @{
     File = 'crates/agentspace-driver-ec2/src/host.rs'
@@ -101,12 +102,12 @@ $defs = [ordered]@{
   rr5 = @{
     File = 'crates/agentspace-driver-ec2/src/host.rs'
     Old = @'
-    if !spacing_allows(attempt, success, now) {
+    if !spacing_allows(attempt, success, note.as_ref(), now) {
         return Due::No;
     }
 '@
     New = @'
-    if !spacing_allows(attempt, success, now) && success == Some("") {
+    if !spacing_allows(attempt, success, note.as_ref(), now) && success == Some("") {
         return Due::No;
     }
 '@

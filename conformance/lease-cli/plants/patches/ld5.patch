@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index e967568..3b061ef 100644
+index 9cf3795..3b98c93 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -206,7 +206,7 @@ impl Heard {
+@@ -208,7 +208,7 @@ impl Heard {
          let twice = only_a_person_cures(pending) && pending == self.pending;
          self.pending = pending;
          twice
@@ -10,4 +10,4 @@ index e967568..3b061ef 100644
 +            || awaits_aws(&setup).is_some_and(|(_, why)| why == DiskWhy::Changing)
              || matches!(
                  setup,
-                 SetupCheck::Failed(SetupCause::Refused | SetupCause::StackRefused)
+                 SetupCheck::Failed(

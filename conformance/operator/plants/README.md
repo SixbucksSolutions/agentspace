@@ -1420,9 +1420,9 @@ a plain `git apply`. [conformance.md](../../../docs/conformance.md) lists the ca
 | sr8 | `sr8-update-removed` | `agentspace-sync/src/provision.rs` | A refused update's stack is deleted | `a_refused_update_removes_nothing` |
 | sr9 | `sr9-any-failure-refused` | `agentspace-sync/src/provision.rs` | Every failed deploy is taken for a refusal | `a_stack_that_failed_for_anything_else_is_left`, `a_resize_not_rolled_back_or_past_the_vcpu_limit_stays_the_steps` and 24 more |
 | sr10 | `sr10-next-zone-tried` | `agentspace-sync/src/provision.rs` | A refused creation goes on in the next zone | `a_creation_refused_in_its_events_is_removed_and_the_next_run_creates`, `a_creation_refused_in_its_calls_text_alone_logs_that_text` and 6 more |
-| sr11 | `sr11-wait-goes-on` | `agentspace-cli/src/commands/show.rs` | The note does not end a wait | `every_cause_of_a_failed_try_is_told_once_and_a_refusal_alone_ends_a_wait`, `two_watchers_of_one_host_both_learn_of_one_failure` and 2 more |
+| sr11 | `sr11-wait-goes-on` | `agentspace-cli/src/commands/show.rs` | The note does not end a wait | `every_cause_of_a_failed_try_is_told_once_and_four_of_them_end_a_wait`, `two_watchers_of_one_host_both_learn_of_one_failure` and 2 more |
 | sr12 | `sr12-note-unread` | `agentspace-hosts/src/runrefused.rs` | The word is not read from the note | `each_causes_note_is_its_one_fixed_line_and_is_read_back`, `a_note_of_every_cause_is_that_causes_own_answer` and 15 more |
-| sr13 | `sr13-line-as-step` | `agentspace-cli/src/commands/show.rs` | The lease's line is the deploy step's | `every_cause_of_a_failed_try_is_told_once_and_a_refusal_alone_ends_a_wait`, `one_line_is_told_when_more_than_one_thing_applies` and 2 more |
+| sr13 | `sr13-line-as-step` | `agentspace-cli/src/commands/show.rs` | The lease's line is the deploy step's | `every_cause_of_a_failed_try_is_told_once_and_four_of_them_end_a_wait`, `one_line_is_told_when_more_than_one_thing_applies` and 2 more |
 | sr14 | `sr14-old-read-as-last` | `agentspace-driver-ec2/src/host.rs` | An older note of the cause gives the last try's line, and ends a wait | `a_note_of_every_cause_is_that_causes_own_answer` and `two_watchers_of_one_host_both_learn_of_one_failure` |
 | sr15 | `sr15-role-told-as-refusal` | `agentspace-sync/src/stack_refusal.rs` | A role that could not be taken gets the message of AWS's own refusal | `a_refusals_message_says_what_to_do_and_not_that_the_sign_in_expired`, `a_creation_refused_in_its_calls_text_alone_logs_that_text` and 3 more |
 | sr16 | `sr16-refused-removal-is-deploy` | `agentspace-sync/src/provision.rs` | A refused removal after no capacity leaves the note `deploy` | `a_full_zones_removal_that_is_refused_is_the_cause` |
@@ -1795,6 +1795,23 @@ is in the script that it names, under `box/windows`, for that script's own test:
 | rs37 | `setup.ps1`: a list of the steps still at work that cannot be read is an empty one | Limit, a list that cannot be read |
 | rs38 | `agentspace-patch-check.ps1`: a patch task that could not be read is `unknown` | D122, a task that could not be read |
 | rs39 | `install.ps1`: a PowerShell 7 of the pinned version counts as whole though it does not start | PowerShell 7 (zip run), `P-NO-START`, both shells, and the case that compares the two scripts' texts |
+
+## The v1.20 no network plant
+
+**RFC 2119 keywords again.** E1.20-T01-S02 (#0679; D252 A4) has a provisioning run whose creation is refused for want of a
+network leave the note `no-network`, with the region. Its plant here is `patches/ta10.patch`, one fault in one file under
+`crates/`, so it is applied with a plain `git apply`, and the program under test is `agentspace-operator`. `ta1` to `ta9`
+and `ta11` are [the lease CLI's](../../lease-cli/plants/README.md#the-v120-who-tries-again-plants). A result tagged with it
+MUST fail under it; [conformance.md](../../../docs/conformance.md), "E1.20-T01-S02's cases and plants", lists them.
+
+| Plant | Tag | File | The fault | Rust test that fails under it |
+|---|---|---|---|---|
+| ta10 | `ta10-no-network-noted-as-deploy` | `agentspace-sync/src/provision.rs` | The run leaves `deploy` for a region with no network | `a_run_in_a_region_with_no_network_is_noted_with_the_region` |
+
+- **The Rust test was read from a planted run of every test of `agentspace-sync` on `linux/arm64`**, and the plant passed
+  `cargo check -p agentspace-operator -p agentspace-cli --target x86_64-pc-windows-msvc`.
+- **`gp25`, `nc26`, `nc27`, `nc32`, `sr11`, `sr13`, `zn6` and `zn7` were made again for this story's code**, with the same
+  faults, and their Rust tests run again there.
 
 ## Retired by #0308
 

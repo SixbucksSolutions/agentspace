@@ -971,9 +971,9 @@ fn a_failed_command_writes_its_error_document_alone_beside_a_refusal() {
 
 // ---- Why a lease stays pending (D197 W3 to W5; #0532) --------------------------------------------
 
-/// Every cause of a failed try, with the end of its line when the last try failed for it, and when a
+/// Every cause of a failed try but [`Cause::NoNetwork`] ([`causes`] has it too), with the end of its line when the last try failed for it, and when a
 /// later one has begun since, each written out from lease-api.md's Output.
-const CAUSES: [(Cause, &str, &str); 13] = [
+const CAUSES: [(Cause, &str, &str); 14] = [
     (
         Cause::Refused,
         REFUSED,
@@ -996,23 +996,24 @@ const CAUSES: [(Cause, &str, &str); 13] = [
     ),
     (
         Cause::Log,
-        "the last try at setting it up failed at its log step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "the last try at setting it up failed at its log step. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.",
         "an earlier try at setting it up failed at its log step, and a new try has begun since. The lease stays pending.",
     ),
     (
         Cause::Record,
-        "the last try at setting it up failed at its record step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "the last try at setting it up failed at its record step. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.",
         "an earlier try at setting it up failed at its record step, and a new try has begun since. The lease stays pending.",
     ),
     (
         Cause::Deploy,
-        "the last try at setting it up failed at its deploy step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "the last try at setting it up failed at its deploy step. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.",
         "an earlier try at setting it up failed at its deploy step, and a new try has begun since. The lease stays pending.",
     ),
     (Cause::StackRefused, STACK_REFUSED, STACK_REFUSED_RETRIED),
+    (Cause::StackStuck, STACK_STUCK, STACK_STUCK_RETRIED),
     (
         Cause::Start,
-        "the last try at setting it up failed at its start step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "the last try at setting it up failed at its start step. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.",
         "an earlier try at setting it up failed at its start step, and a new try has begun since. The lease stays pending.",
     ),
     (
@@ -1022,35 +1023,58 @@ const CAUSES: [(Cause, &str, &str); 13] = [
     ),
     (
         Cause::Bootstrap,
-        "the last try at setting it up failed at its bootstrap step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "the last try at setting it up failed at its bootstrap step. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.",
         "an earlier try at setting it up failed at its bootstrap step, and a new try has begun since. The lease stays pending.",
     ),
     (
         Cause::Gpu,
-        "the last try at setting it up failed at its gpu step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "the last try at setting it up failed at its gpu step. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.",
         "an earlier try at setting it up failed at its gpu step, and a new try has begun since. The lease stays pending.",
     ),
     (
         Cause::Place,
-        "the last try at setting it up failed at its place step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "the last try at setting it up failed at its place step. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.",
         "an earlier try at setting it up failed at its place step, and a new try has begun since. The lease stays pending.",
     ),
 ];
 
 const STACK_REFUSED: &str = "AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. The lease stays pending; ask again once that is put right.";
 const STACK_REFUSED_RETRIED: &str = "AWS refused its stack in an earlier try at setting it up, or the role agentspace makes stacks with could not be taken, and a new try has begun since. The lease stays pending.";
-const SYNC: &str = "the last try at setting it up failed at its sync step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.";
+const STACK_STUCK: &str = "its stack is stuck in AWS, and agentspace could not free it. agentspace's keeper can say why. The lease stays pending, and agentspace tries again by itself.";
+const STACK_STUCK_RETRIED: &str = "an earlier try at setting it up found its stack stuck in AWS, and a new try has begun since. The lease stays pending.";
+const NO_NETWORK: &str = "the region for new hosts has no network. agentspace's keeper can put that right: agentspace-operator network -Region us-east-1. The lease stays pending, and agentspace tries again by itself.";
+const NO_NETWORK_RETRIED: &str = "an earlier try at setting it up found that the region for new hosts has no network, and a new try has begun since. The lease stays pending.";
+const SYNC: &str = "the last try at setting it up failed at its sync step. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.";
 const SYNC_RETRIED: &str = "an earlier try at setting it up failed at its sync step, and a new try has begun since. The lease stays pending.";
-const NOT_STARTED: &str = "a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.";
+const NOT_STARTED: &str = "a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.";
 const NOT_LISTED: &str = "its project is not on agentspace's project list. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.";
 const NOT_APPROVED: &str = "its project is not approved for the lease's platform. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.";
 const UNREADABLE: &str = "agentspace's host records or project list could not be read. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.";
 
-/// The two causes of a last try that end a wait at once, each with its line (D195 R4, D215 R2).
-const REFUSALS: [(Cause, &str); 2] = [
-    (Cause::Refused, REFUSED),
-    (Cause::StackRefused, STACK_REFUSED),
-];
+/// us-east-1, which has no network.
+fn no_network() -> Cause {
+    Cause::NoNetwork {
+        region: "us-east-1".to_string(),
+    }
+}
+
+/// [`CAUSES`], and a region with no network.
+fn causes() -> Vec<(Cause, &'static str, &'static str)> {
+    let mut causes = CAUSES.to_vec();
+    causes.push((no_network(), NO_NETWORK, NO_NETWORK_RETRIED));
+    causes
+}
+
+/// The four causes of a last try that end a wait at once, each with its line (D195 R4, D215 R2, D252 A4 and
+/// A7).
+fn refusals() -> [(Cause, &'static str); 4] {
+    [
+        (Cause::Refused, REFUSED),
+        (Cause::StackRefused, STACK_REFUSED),
+        (Cause::StackStuck, STACK_STUCK),
+        (no_network(), NO_NETWORK),
+    ]
+}
 
 /// The three answers of a check that end a wait when two polls in a row give the same one.
 const FOUND: [(PendingCheck, &str); 3] = [
@@ -1161,19 +1185,20 @@ fn assert_told_with(by: By, polls: &[Poll], sleeps: u32, rest: Option<&str>, nam
 const TO_THE_BOUND: u32 = 3;
 
 /// Every cause of a note, in each of its two forms, is told in its own words, once: by a `get` at once,
-/// and by a wait as it ends, however many reads found it. The last try's refusal alone, of a command or of
-/// the stack (D215 R2), ends a wait, at its first read here: a note of a step, of a try before the present one, and of a project not
-/// listed, not approved or records not read, does not.
+/// and by a wait as it ends, however many reads found it. Four of the last try's alone end a wait, at its
+/// first read here: a refusal, of a command or of the stack (D215 R2), a stack that is stuck and a region with
+/// no network (D252 A4, A7). A note of a step, of a try before the present one, and of a project not listed,
+/// not approved or records not read, does not.
 #[test]
-fn every_cause_of_a_failed_try_is_told_once_and_a_refusal_alone_ends_a_wait() {
-    for (cause, failed, retried) in CAUSES {
+fn every_cause_of_a_failed_try_is_told_once_and_four_of_them_end_a_wait() {
+    for (cause, failed, retried) in causes() {
         for (setup, rest) in [
             (SetupCheck::Failed(cause.clone()), failed),
             (SetupCheck::Retrying(cause), retried),
         ] {
             let polls = [(setup.clone(), PendingCheck::Nothing)];
             assert_told(By::Get, &polls, 0, Some(rest));
-            let sleeps = if REFUSALS
+            let sleeps = if refusals()
                 .iter()
                 .any(|(refusal, _)| setup == SetupCheck::Failed(refusal.clone()))
             {
@@ -1188,8 +1213,24 @@ fn every_cause_of_a_failed_try_is_told_once_and_a_refusal_alone_ends_a_wait() {
     }
 }
 
-/// D206 W7: a try AWS had no free host for is told with its type and its zones, or with none known, and a
-/// wait goes on to its bound, since a later try can still place the lease.
+/// D252 A4: the line of a region with no network names the region of the note, whichever it is.
+#[test]
+fn a_region_with_no_network_is_named_in_the_command_that_makes_one() {
+    for region in ["us-east-2", "eu-west-3"] {
+        let region = region.to_string();
+        let rest = format!(
+            "the region for new hosts has no network. agentspace's keeper can put that right: agentspace-operator network -Region {region}. The lease stays pending, and agentspace tries again by itself."
+        );
+        let polls = [failed_for(Cause::NoNetwork { region })];
+        assert_told(By::Get, &polls, 0, Some(&rest));
+        for by in WAITS {
+            assert_told(by, &polls, 0, Some(&rest));
+        }
+    }
+}
+
+/// D206 W7, D252 A1 and A3: a try AWS had no free host for is told with its type and its zones, or with none
+/// known, and says that agentspace tries again every minute; a wait goes on to its bound.
 #[test]
 fn a_try_with_no_host_free_names_its_type_and_zones_and_a_wait_goes_on() {
     for (zones, said) in [
@@ -1206,7 +1247,7 @@ fn a_try_with_no_host_free_names_its_type_and_zones_and_a_wait_goes_on() {
             zones: zones.iter().map(|z| z.to_string()).collect(),
         };
         let failed = format!(
-            "the last try at setting it up found that AWS has no g6e.4xlarge host free in {said}. The lease stays pending, and a later try can still place it: run agentspace lease get <id> --wait to start one, at most one every 5 minutes."
+            "the last try at setting it up found that AWS has no g6e.4xlarge host free in {said}. agentspace tries again every minute by itself, for as long as the lease lives, and agentspace lease get <id> --wait tries too. Another size or GPU may have room."
         );
         let retried = format!(
             "an earlier try at setting it up found that AWS has no g6e.4xlarge host free in {said}, and a new try has begun since. The lease stays pending."
@@ -1243,7 +1284,7 @@ fn disks_at(at: i64, faults: &[(&str, DiskWhy)]) -> Cause {
 fn disk_line(name: &str, why: DiskWhy) -> String {
     match why {
         DiskWhy::Failed => format!(
-            "the last try at setting it up could not make or mount disk '{name}'. agentspace's keeper can say why. The lease stays pending, and a later try can still place it."
+            "the last try at setting it up could not make or mount disk '{name}'. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too."
         ),
         DiskWhy::Changing => format!(
             "AWS is still making its last change of disk '{name}', which can take hours, so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait."
@@ -1499,7 +1540,7 @@ fn a_wait_tells_how_things_stand_as_it_ends() {
 fn a_wait_that_saw_a_failure_and_then_a_refusal_names_the_refusal() {
     let no_start = || check_says(PendingCheck::NotStarted);
     for by in WAITS {
-        for (refusal, line) in REFUSALS {
+        for (refusal, line) in refusals() {
             let polls = [failed_for(Cause::Sync), no_start(), failed_for(refusal)];
             assert_told(by, &polls, 2, Some(line));
         }
@@ -1511,7 +1552,7 @@ fn a_wait_that_saw_a_failure_and_then_a_refusal_names_the_refusal() {
 #[test]
 fn one_line_is_told_when_more_than_one_thing_applies() {
     for (answer, rest) in FOUND {
-        for (refusal, line) in REFUSALS {
+        for (refusal, line) in refusals() {
             let refused = [(SetupCheck::Failed(refusal), answer)];
             assert_told(By::Get, &refused, 0, Some(line));
             for by in WAITS {
@@ -1533,7 +1574,7 @@ fn one_line_is_told_when_more_than_one_thing_applies() {
         let polls = [check_says(PendingCheck::NotStarted), check_says(answer)];
         assert_told(By::GetWait, &polls, 2, Some(rest));
     }
-    for (refusal, line) in REFUSALS {
+    for (refusal, line) in refusals() {
         let both = (SetupCheck::Failed(refusal), PendingCheck::NotStarted);
         assert_told(By::Get, &[both], 0, Some(line));
     }
@@ -1636,6 +1677,15 @@ fn two_watchers_of_one_host_both_learn_of_one_failure() {
             STACK_REFUSED,
             2,
             STACK_REFUSED_RETRIED,
+        ),
+        (SetupCause::StackStuck, STACK_STUCK, 2, STACK_STUCK_RETRIED),
+        (
+            SetupCause::NoNetwork {
+                region: "us-east-1".to_string(),
+            },
+            NO_NETWORK,
+            2,
+            NO_NETWORK_RETRIED,
         ),
     ] {
         let w = Ec2Wait::new();

@@ -94,8 +94,8 @@ every worktree, with a `CARGO_TARGET_DIR` of its own, and its verdict is read wi
 - **Their exact text is written against the commits that build the behavior**, 633bb26 (the EC2
   driver) and 57df72c (the lease CLI), except that rr6's, rr8's and rr13's were written again
   against 304187f's code (E1.14-T01-S02, #0523; D197 F1), that rr5's and rr6's were written again
-  against 56c7b754's (E1.14-T02-S03, #0532), and that rr14's is the operator's `retire` as f173fed
-  left it. A later change to a planted line stops the script on that plant, naming it,
+  against 56c7b754's (E1.14-T02-S03, #0532), and rr5's once more against E1.20-T01-S02's (#0679), and
+  that rr14's is the operator's `retire` as f173fed left it. A later change to a planted line stops the script on that plant, naming it,
   since its text is then found no times; the plant MUST be written again against the new text, and
   MUST NOT be dropped.
 
@@ -433,7 +433,7 @@ plants".
 | rc31 | `agentspace-cli/src/commands/show.rs` | The line is written for a lease in any state | `the_refusal_is_told_for_a_pending_lease_of_get_or_a_wait_alone` and 1 more |
 | rc32 | `agentspace-cli/src/commands/show.rs` | A plain `get` reads the note after the driver's check | `a_get_asks_about_the_refusal_before_its_check_and_a_waits_first_read_after_it` |
 | rc33 | `agentspace-cli/src/commands/show.rs` | A `--wait` reads the note before the driver's check at its first poll | `a_wait_whose_first_check_starts_a_new_run_does_not_end_on_the_old_note` and 2 more |
-| rc34 | `agentspace-cli/src/commands/show.rs` | A `--wait` does not end on a note | `a_refused_setup_ends_a_wait_with_the_lease_pending_and_one_line` and 5 more |
+| rc34 | `agentspace-cli/src/commands/show.rs` | A `--wait` does not end on a note | `a_refused_setup_ends_a_wait_with_the_lease_pending_and_one_line` and 7 more |
 | rc35 | `agentspace-cli/src/commands/create.rs` | A plain `create` of a pending lease writes the line | `the_refusal_is_told_for_a_pending_lease_of_get_or_a_wait_alone` and 14 more that expect no line from a `create` |
 | rc40 | `agentspace-cli/src/commands/show.rs` | A `--wait` reads the note after the driver's check at its later polls too | `a_run_refused_after_more_than_five_minutes_ends_the_wait` and 3 more |
 
@@ -457,7 +457,7 @@ plants".
 | wl4 (`wl4-old-note-silent`) | `agentspace-driver-ec2/src/host.rs` | A note older than `last_attempt_at` says nothing | `a_note_counts_unless_a_later_run_has_started` and 4 more |
 | wl5 (`wl5-start-error-dropped`) | `agentspace-driver-ec2/src/host.rs` | `check_pending` drops a try that could not be started: a program that cannot be found is nothing to say, and a start that answered an error reads as started | `a_start_that_fails_or_hangs_changes_nothing_more_and_is_bounded` and 4 more |
 | wl6 (`wl6-line-written-twice`) | `agentspace-cli/src/commands/show.rs` | The warning line is written twice | `a_refused_setup_ends_a_wait_with_the_lease_pending_and_one_line` and 12 more |
-| wl7 (`wl7-listed-note-ends-wait`) | `agentspace-cli/src/commands/show.rs` | A note of `not-listed`, `not-approved` or `unreadable` ends a wait | `every_cause_of_a_failed_try_is_told_once_and_a_refusal_alone_ends_a_wait` |
+| wl7 (`wl7-listed-note-ends-wait`) | `agentspace-cli/src/commands/show.rs` | A note of `not-listed`, `not-approved` or `unreadable` ends a wait | `every_cause_of_a_failed_try_is_told_once_and_four_of_them_end_a_wait` |
 | wl8 (`wl8-found-in-check-silent`) | `agentspace-driver-ec2/src/host.rs` | Not listed, not approved and unreadable answer nothing to say | `check_pending_answers_not_listed_and_not_approved_and_writes_nothing` and 3 more |
 | wl9 (`wl9-ready-lease-warned`) | `agentspace-cli/src/commands/show.rs` | A lease that ends a wait `ready` gets the line heard before | `a_lease_that_is_ready_at_the_end_says_nothing` and 1 more |
 | wl10 (`wl10-other-line-first`) | `agentspace-cli/src/commands/show.rs` | A start that failed is told before a refusal | `one_line_is_told_when_more_than_one_thing_applies` and 1 more |
@@ -779,3 +779,34 @@ results are in [`test-for.ps1`](../test-for.ps1) and [`test-label.ps1`](../test-
 | lb20 | `lb20-word-ticket-not-padded` | The same | A ticket of under four digits before a word is not padded |
 | lb21 | `lb21-word-lowercased` | The same | The word behind a ticket is lowercased |
 | lb22 | `lb22-word-first-anything` | The same | The word behind a ticket need not start with a letter |
+
+## The v1.20 who tries again plants
+
+**RFC 2119 keywords again.** E1.20-T01-S02 (#0679; D252 A1 to A5) has a pending lease say what stands in the way and who
+tries again, ends a wait for a region with no network and for a stack that is stuck, and makes the next try due 1 minute
+after one that AWS had no host free for. Its lease CLI plants are `patches/ta1.patch` to `ta9.patch` and `ta11.patch`, one
+fault in one file under `crates/` each, so each is applied with a plain `git apply`. `ta10`, of the note a run leaves, is
+[the operator's](../../operator/plants/README.md#the-v120-no-network-plant). A tagged result MUST fail under its plant;
+[conformance.md](../../../docs/conformance.md), "E1.20-T01-S02's cases and plants", lists them.
+
+- **The Rust tests in the table were read from planted runs on `linux/arm64`**, one plant at a time: every test of
+  `agentspace-cli` for a plant of `show.rs`, and of `agentspace-driver-ec2` and `agentspace-cli` for one of `host.rs`. Each
+  plant also passed `cargo check -p agentspace-operator -p agentspace-cli --target x86_64-pc-windows-msvc`. Under each plant of
+  `show.rs`, `the_whole_suite_creates_nothing_in_a_home_that_does_not_exist` fails too, since it runs the suite.
+- **Each MUST be built in a target folder of its own**, as the v1.15 label plants above.
+
+| Plant | Tag | File | The fault | Rust tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| ta1 | `ta1-stuck-as-found` | `agentspace-cli/src/commands/show.rs` | A last try that found the stack stuck gets the plain line of what a try found | `every_cause_of_a_failed_try_is_told_once_and_four_of_them_end_a_wait` and 3 more |
+| ta2 | `ta2-stuck-wait-goes-on` | The same | A `stack-stuck` note does not end a wait | `every_cause_of_a_failed_try_is_told_once_and_four_of_them_end_a_wait` and 3 more |
+| ta3 | `ta3-no-network-as-found` | The same | A last try that found no network gets the plain line of what a try found | `a_region_with_no_network_is_named_in_the_command_that_makes_one` and 4 more |
+| ta4 | `ta4-no-network-wait-goes-on` | The same | A `no-network` note does not end a wait | `a_region_with_no_network_is_named_in_the_command_that_makes_one` and 4 more |
+| ta5 | `ta5-no-room-every-5-minutes` | The same | The line of a type with no host free says every 5 minutes | `a_try_with_no_host_free_names_its_type_and_zones_and_a_wait_goes_on` |
+| ta6 | `ta6-later-names-nobody` | The same | The lines of a step, of a disk that failed and of a try that could not be started end as before v1.20 | `every_cause_of_a_failed_try_is_told_once_and_four_of_them_end_a_wait` and 8 more |
+| ta7 | `ta7-no-room-waits-5-minutes` | `agentspace-driver-ec2/src/host.rs` | A try after one that found no host free is due at 5 minutes | `spacing_is_one_minute_after_a_run_aws_had_no_host_free_for_and_five_after_any_other` and 2 more |
+| ta8 | `ta8-every-failure-one-minute` | The same | A try is due at 1 minute after a note of any word | `spacing_is_one_minute_after_a_run_aws_had_no_host_free_for_and_five_after_any_other` and 2 more |
+| ta9 | `ta9-older-note-counts` | The same | A `no-capacity` note older than the last try's start makes the next due at 1 minute | `spacing_is_one_minute_after_a_run_aws_had_no_host_free_for_and_five_after_any_other` |
+| ta11 | `ta11-line-names-us-east-2` | `agentspace-cli/src/commands/show.rs` | The line of a region with no network names us-east-2, whatever the note's region | `a_region_with_no_network_is_named_in_the_command_that_makes_one` and 4 more |
+
+The story's code also made `ld5`, `rc34`, `wl1`, `wl7` and the maker's `rr5` stale; each was made again with the same
+fault, and its tests run again on `linux/arm64`.

@@ -1,11 +1,11 @@
 diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
-index 7a46e6e..6288d60 100644
+index 4373c3b..1df884e 100644
 --- a/crates/agentspace-sync/src/zone.rs
 +++ b/crates/agentspace-sync/src/zone.rs
-@@ -420,7 +420,8 @@ pub(crate) fn creation_placement(
- ) -> Result<(Vec<Place>, String), Creation> {
-     let Some((vpc, subnets)) = network else {
-         let (subnet, vpc) = file_pair(stack_parameters)?;
+@@ -456,7 +456,8 @@ pub(crate) fn creation_placement(
+                 _ => Creation::Failed(failure),
+             }
+         })?;
 -        return Ok((vec![Place { zone: None, subnet }], vpc));
 +        let place = Place { zone: None, subnet };
 +        return Ok((vec![place.clone(), place], vpc));

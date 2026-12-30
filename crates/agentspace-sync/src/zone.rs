@@ -44,7 +44,7 @@ use crate::{params, step_failed};
 pub(crate) const TEMPLATE_INSTANCE_TYPE: &str = "m9g.xlarge";
 
 /// Why a deploy stopped: a failure as every step has, the deploy call's own refusal, no zone to put
-/// a new host in, or a host whose zone does not offer the GPU type it was to become.
+/// a new host in, no network to make it in, or a host whose zone does not offer the GPU type it was to become.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Creation {
     /// Any failure but those below, its message and exit unchanged.
@@ -57,6 +57,9 @@ pub(crate) enum Creation {
     NoZone(NoZone),
     /// The zone the host is in does not offer the GPU type an update was to give it (D206 G6).
     HostZone(HostZone),
+    /// `region`, the current one, has no network, so a creation was refused with `failure`, its message and
+    /// exit unchanged (D252 A4).
+    NoNetwork { region: String, failure: Failure },
 }
 
 impl From<Failure> for Creation {
@@ -66,7 +69,7 @@ impl From<Failure> for Creation {
 }
 
 impl Creation {
-    /// The failure a person's `deploy` gives: the failure itself, [`NoZone::failure`] or
+    /// The failure a person's `deploy` gives: the failure itself, a refusal's own, [`NoZone::failure`] or
     /// [`HostZone::failure`].
     pub(crate) fn into_failure(self) -> Failure {
         match self {
@@ -74,6 +77,7 @@ impl Creation {
             Creation::Deploy(failed) => failed.failure,
             Creation::NoZone(no_zone) => no_zone.failure(),
             Creation::HostZone(host_zone) => host_zone.failure(),
+            Creation::NoNetwork { failure, .. } => failure,
         }
     }
 }
@@ -422,7 +426,8 @@ pub(crate) struct Place {
 /// first has no host free (D206 W7).
 ///
 /// - **`network` `None`**, no network listed for `region`: `stack_parameters`' `SubnetId` and
-///   `VpcId`, read and checked as before v1.11, and no call is made (Z3).
+///   `VpcId`, read and checked as before v1.11, and no call is made (Z3). With no such file nothing names a
+///   network for `region`, and its failure is [`Creation::NoNetwork`] (D252 A4).
 /// - **`network` `Some((vpc, subnets))`**, the region's VPC and its (zone, subnet) pairs: one
 ///   offerings read for [`creation_ladder`] and `size_asked`, then, only when there is a candidate,
 ///   one count; the candidates' subnets, [`in_order`], and the network's VPC. **A zone that offers the
@@ -441,7 +446,16 @@ pub(crate) fn creation_placement(
     stack_parameters: &Path,
 ) -> Result<(Vec<Place>, String), Creation> {
     let Some((vpc, subnets)) = network else {
-        let (subnet, vpc) = file_pair(stack_parameters)?;
+        let (subnet, vpc) = file_pair(stack_parameters).map_err(|failure| {
+            // One that is there and cannot be used is a fault of the file, and stays the step's.
+            match std::fs::symlink_metadata(stack_parameters) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Creation::NoNetwork {
+                    region: region.to_string(),
+                    failure,
+                },
+                _ => Creation::Failed(failure),
+            }
+        })?;
         return Ok((vec![Place { zone: None, subnet }], vpc));
     };
     let ladder = creation_ladder(platform, size_asked);
@@ -1328,6 +1342,24 @@ mod tests {
                 path.display()
             )))
         );
+        // With no such file nothing names a network, which is told apart with the same message (D252 A4).
+        std::fs::remove_file(&path).unwrap();
+        let f = creation_placement(&aws, "us-east-2", None, ARM, "m9g.xlarge", &path).unwrap_err();
+        let failure = Failure {
+            message: format!(
+                "agentspace: Missing {}; copy infra\\stack-parameters.example.json and fill it in.",
+                path.display()
+            ),
+            caller: agentspace_operator_api::CallerFailure::CouldNotReach,
+        };
+        assert_eq!(
+            f,
+            Creation::NoNetwork {
+                region: "us-east-2".to_string(),
+                failure: failure.clone(),
+            }
+        );
+        assert_eq!(f.into_failure(), failure);
         assert!(aws.calls.borrow().is_empty());
     }
 

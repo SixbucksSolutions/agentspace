@@ -110,8 +110,8 @@ of the change.
 **agentspace's v1.20 release lets a lease say which project its host is for, and lets a label be a ticket with a word
 behind it** (E1.20-T00a-S03, #0664; D248), so a throwaway host's name in the console says whom it is for and what it is. The
 contract's version stays v3, and its schemas keep their `$id`s. **A command line without `--for` and without such a label,
-whose output holds no lease made with either, prints what v1.19 printed, to the byte**, but for the help of `create` and the
-message of a `--label` that is refused.
+whose output holds no lease made with either, prints what v1.19 printed, to the byte**, but for the help of `create`, the
+message of a `--label` that is refused and the warning line of a `pending` lease, below.
 
 | Change | Where | Could fail a v3 schema |
 |---|---|---|
@@ -138,6 +138,17 @@ it to 5 minutes or more**, or it ends the command before the host has answered.
 | The one ssh connection of a `touch` or a `renew` has 4 minutes on a `windows/amd64` host. On a Linux host it keeps its 90 seconds | [`touch`](#agentspace-lease-touch), [`renew`](#agentspace-lease-renew) | No: no document changes |
 | When that time is over, on any platform, the warning line's reason is `the host is still starting. Touch it again in a minute`, where it was `ssh did not end within 90 seconds` | [Output](#output) | No: stderr is text, which a caller MUST NOT parse |
 | The help of `renew` and of `touch`: the line about the ssh connection gives both times | [`renew`](#agentspace-lease-renew), [`touch`](#agentspace-lease-touch) | No: help is text, not a document |
+
+**v1.20 also says who tries again while a lease stays `pending`, and has a cause of its own for a region with no
+network and for a stack that is stuck** (E1.20-T01-S02, #0679; D252 A1 to A5). This changes no document, schema,
+state, error, reason or exit code: a lease that AWS has no host for stays `pending`.
+
+| Change | Where | Could fail a v3 schema |
+|---|---|---|
+| The one warning line that `get`, `get --wait` and `create --wait` MAY write when they succeed has four forms more: the region for new hosts has no network, or the host's stack is stuck in AWS, at the last try or at an earlier one. Until v1.20 it said that the try failed at its `deploy` step | [Why a lease stays pending](#why-a-lease-stays-pending) | No: stderr is text, and a success MAY already write a warning line |
+| A `--wait` ends at once, before its bound, when it finds that the last try ended so, and prints the lease `pending`, exit 0, as for a refused command | [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get) | No: a document and an exit code v3 already gives |
+| The forms that said `a later try can still place it` say who starts that try, and how often | [Why a lease stays pending](#why-a-lease-stays-pending) | No: stderr is text |
+| After a try that found no host of the type free, the next is due 1 minute after that one began. After any other try that failed it is 5 minutes, as before | The same | No |
 
 ## Changes in v1.17, within v3
 
@@ -706,18 +717,22 @@ agentspace lease <get or create>: warning: The lease's host is not ready: <why>
 |---|---|---|
 | The last try at setting up the lease's host ended because AWS refused a command, and no later try has begun | `AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right.` | At once |
 | From v1.16, the last try ended because AWS refused the host's stack, or because the role agentspace makes stacks with could not be taken, and no later try has begun | `AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. The lease stays pending; ask again once that is put right.` | At once |
+| From v1.20, the last try was to make a new host, and `<region>`, the region agentspace makes new hosts in, has no network of agentspace's, and no later try has begun | `the region for new hosts has no network. agentspace's keeper can put that right: agentspace-operator network -Region <region>. The lease stays pending, and agentspace tries again by itself.` | At once |
+| From v1.20, the last try found the host's stack stuck in AWS and could not free it, and no later try has begun | `its stack is stuck in AWS, and agentspace could not free it. agentspace's keeper can say why. The lease stays pending, and agentspace tries again by itself.` | At once |
 | The command's last read found that the project has no host on the lease's platform and is not on the project list | `its project is not on agentspace's project list. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.` | When two polls in a row find it |
 | That read found the project on the list, with no host on the platform and no approval of it | `its project is not approved for the lease's platform. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.` | When two polls in a row find it |
 | That read could not read the host registry, or the project list when it needed it | `agentspace's host records or project list could not be read. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.` | When two polls in a row find it |
-| The command found a try due and could not start it, and has not started one, or read of one that failed, since | `a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.` | No |
+| The command found a try due and could not start it, and has not started one, or read of one that failed, since | `a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.` | No |
 | From v1.16, the last try found that AWS had not finished its last change of a disk the lease asked for, and no later try has begun | `AWS is still making its last change of disk '<disk>', which can take hours, so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait.` | At once |
 | From v1.16, the last try found that a disk the lease asked for has had all the changes AWS allows for now, and no later try has begun | `AWS allows four changes of a disk in 24 hours, and disk '<disk>' has had them, so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait.` | At once |
-| From v1.16, the last try could not make a disk the lease asked for, or have the host mount it, and no later try has begun | `the last try at setting it up could not make or mount disk '<disk>'. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.` | No |
-| The last try failed at one of its steps, and no later try has begun | `the last try at setting it up failed at its <step> step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.` | No |
-| From v1.15, the last try found that AWS has no host of its type free, and no later try has begun | `the last try at setting it up found that AWS has no <type> host free in <zones>. The lease stays pending, and a later try can still place it: run agentspace lease get <id> --wait to start one, at most one every 5 minutes.` | No |
+| From v1.16, the last try could not make a disk the lease asked for, or have the host mount it, and no later try has begun | `the last try at setting it up could not make or mount disk '<disk>'. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.` | No |
+| The last try failed at one of its steps, and no later try has begun | `the last try at setting it up failed at its <step> step. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.` | No |
+| From v1.15, the last try found that AWS has no host of its type free, and no later try has begun | `the last try at setting it up found that AWS has no <type> host free in <zones>. agentspace tries again every minute by itself, for as long as the lease lives, and agentspace lease get <id> --wait tries too. Another size or GPU may have room.` | No |
 | The last try found one of the three things above, and no later try has begun | `the last try at setting it up <found>. The lease stays pending.` | No |
 | An earlier try ended because AWS refused a command, and a new one has begun since | `AWS refused a command in an earlier try at setting it up, and a new try has begun since. The lease stays pending.` | No |
 | From v1.16, an earlier try ended because AWS refused the host's stack, or because that role could not be taken, and a new one has begun since | `AWS refused its stack in an earlier try at setting it up, or the role agentspace makes stacks with could not be taken, and a new try has begun since. The lease stays pending.` | No |
+| From v1.20, an earlier try found that region with no network, and a new one has begun since | `an earlier try at setting it up found that the region for new hosts has no network, and a new try has begun since. The lease stays pending.` | No |
+| From v1.20, an earlier try found the host's stack stuck in AWS, and a new one has begun since | `an earlier try at setting it up found its stack stuck in AWS, and a new try has begun since. The lease stays pending.` | No |
 | From v1.15, an earlier try found that AWS has no host of its type free, and a new one has begun since | `an earlier try at setting it up found that AWS has no <type> host free in <zones>, and a new try has begun since. The lease stays pending.` | No |
 | From v1.16, an earlier try failed for a disk the lease asked for, and a new one has begun since | `an earlier try at setting it up could not give it disk '<disk>', and a new try has begun since. The lease stays pending.` | No |
 | An earlier try failed at one of its steps, or found one of the three things, and a new one has begun since | `an earlier try at setting it up <failed at its <step> step, or found>, and a new try has begun since. The lease stays pending.` | No |
@@ -729,9 +744,20 @@ one line.
 `<type>` is the instance type the try asked for, and `<zones>` each zone it asked in, in that order: `a`, `a and b`
 or `a, b and c`, or `the host's zone` when no zone is known. `<id>` is written as it stands here, and is the lease's
 ID. A later try asks again in every zone (#0558, D206 W7; [operator.md, No
-capacity](operator.md#no-capacity)). **Only a `create` for the project or a `get` of a `pending` lease starts one**, each
-poll of a `--wait` included, at most one every 5 minutes after a try that failed ([driver.md,
-Starting a provisioning run](driver.md#starting-a-provisioning-run)).
+capacity](operator.md#no-capacity)).
+
+**Who starts a later try, and when** (from v1.20; #0679, D252 A1, A5):
+- **A `create` for the project or a `get` of a `pending` lease starts one when one is due**, each poll of a `--wait`
+  included. Until v1.20 nothing else did. From v1.20 the keeper program asks `agentspace lease get <id>` for each live
+  `pending` lease once a minute, so a lease that nobody asks for is tried too.
+- **After a try that found no host of the type free, the next is due 1 minute after that one began. After a try that
+  failed for anything else, it is due 5 minutes after that one began** ([driver.md, Starting a provisioning
+  run](driver.md#starting-a-provisioning-run)). None starts while a try for the same host goes on. So `every minute` in
+  a line means that a try that took longer is followed at the keeper program's next look, or by a `get` before it.
+- **It is so whatever the cause**, the ones that only a person can put right among them, so a lease comes up by itself
+  once that is done.
+- **Another size or GPU is another machine type**, which AWS can have free. Agentspace never takes one by itself
+  (D252 A3): the caller releases the lease and asks for it.
 
 `<disk>` is the disk's name, or its letter on Windows (#0609; [operator.md, A lease's
 disks](operator.md#a-leases-disks)). **A lease is told of the disks it asked for alone, and only of a try that ended after
@@ -759,16 +785,17 @@ first that AWS is still changing, else the first of the others.
   that could not tell leaves what the reads before it found.
 - **A lease that is not `pending` as the command ends gets no line**, so a wait that met a failure and then saw
   the lease `ready` writes nothing to stderr. **A command that fails writes its error document alone.**
-- **One bad read alone ends no wait.** A poll that finds one of the three things of the table's third to
-  fifth rows ends the wait only when the poll just before it, in the same wait, found the same one. Any
+- **One bad read alone ends no wait.** A poll that finds one of the three things of the table's fifth to
+  seventh rows ends the wait only when the poll just before it, in the same wait, found the same one. Any
   other answer between the two, a good read among them, starts the count again.
-- **A try that failed does not end a wait**, since the next one can place the lease; a try starts at most once
-  every 5 minutes for a host. A refusal does, of a command or of the stack, since AWS goes on refusing until a
-  person puts it right. **So does a role that could not be taken, whatever the reason**, though one that passes by
+- **A try that failed does not end a wait**, since the next one can place the lease. A refusal does, of a command or
+  of the stack, since AWS goes on refusing until a person puts it right, and so, from v1.20, do a region with no
+  network and a stack that is stuck. **So does a role that could not be taken, whatever the reason**, though one that passes by
   itself, such as a network fault, is then cured by the next try ([operator.md, A refused
   stack](operator.md#a-refused-stack)).
 - **When the line names agentspace's keeper, the caller SHOULD bring it to the keeper**, and when the line ends
-  with `ask again once that is put right`, it SHOULD NOT poll on before that.
+  with `ask again once that is put right`, it SHOULD NOT poll on before that. A line that ends with `agentspace tries
+  again by itself` needs no such wait: the lease comes up by itself once the cause is gone.
 - **What it cannot tell, by design:**
   - **A try that could not be started leaves no note.** Only the command that tried to start it is told; another
     command that watches the same host is not. Such a start can be recorded before it fails, so that other
@@ -3312,11 +3339,12 @@ console](operator.md#the-hosts-name-in-the-ec2-console) gives the name and the o
   does, with the lease printed `pending`, exit 0, and one warning line
   ([Why a lease stays pending](#why-a-lease-stays-pending)): from v1.13, when it finds that the last try at
   setting up the lease's host ended because AWS refused a command (D195 R4), or from v1.16 the host's stack
-  (D215 R2) or, for now, a change of one of the lease's own disks (#0609), and from v1.14, when two polls in
+  (D215 R2) or, for now, a change of one of the lease's own disks (#0609), or from v1.20 because the region for
+  new hosts has no network or the host's stack is stuck (D252 A4, A7), and from v1.14, when two polls in
   a row find the same one of the three things that only a person can put right (D197 W3). **The lease is
   not released**, and a later `get` still carries on placing it.
-  **No new try starts until 5 minutes after the last one began**, so a `--wait` asked within them ends at
-  once on a refusal, even when its cause has been put right by then. The caller asks again once they have
+  **After such a try no new one starts until 5 minutes after it began**, so a `--wait` asked within them ends at
+  once on what it left, even when its cause has been put right by then. The caller asks again once they have
   passed.
 - **The polls MUST NOT take the lease state lock**: `create` lets the lock go once the lease is
   recorded and placed, before its first poll ([Concurrency and atomicity](#concurrency-and-atomicity)).
@@ -3777,7 +3805,8 @@ passed is printed as `expired`.
   - **A wait ends before its bound in two cases alone. The first, from v1.13** (#0509, D195 R4), is when the last
     try at setting up the lease's host ended because AWS refused a command, or from v1.16 the host's stack, the
     role agentspace makes stacks with not being taken included (D215 R2), or because AWS will not change one of the
-    lease's own disks yet (#0609, D217 K6), and no later try has begun. Waiting on
+    lease's own disks yet (#0609, D217 K6), or from v1.20 because the region for new hosts has no network or the
+    host's stack is stuck in AWS (#0679, D252 A4, A7), and no later try has begun. Waiting on
     would not help until a person has put it right. The wait then prints the lease as it stands, `pending`,
     exits 0 and writes one warning line ([Why a lease stays
     pending](#why-a-lease-stays-pending)); the lease is unchanged. **A refusal that comes
@@ -3785,7 +3814,8 @@ passed is printed as `expired`.
     then**, as another command that watches the same host can start one. The wait then goes on, and
     ends on the new try's refusal if that is refused too. **A refusal from before the wait ends it only when
     the wait starts no new try itself**, so a wait asked once the cause was put right waits for its own try.
-    **No new try starts until 5 minutes after the last one began**, nor, rarely, while another program holds
+    What this says of a refusal holds for the two causes of v1.20 too.
+    **After such a try no new one starts until 5 minutes after it began**, nor, rarely, while another program holds
     the host registry's lock, so a wait asked then ends at once on that refusal, even when its cause has been
     put right by then. The caller asks again once the 5 minutes have passed.
   - **The second, from v1.14** (#0532, D197 W3), is when two polls in a row, the first of the wait counted, find

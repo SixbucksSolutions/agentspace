@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index 9cf3795..e692410 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -229,7 +229,7 @@ impl Heard {
+         const AGAIN: &str = "The lease stays pending; ask again once that is put right.";
+         const ASK_LATER: &str = "so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait.";
+         const BY_ITSELF: &str = "The lease stays pending, and agentspace tries again by itself.";
+-        const LATER: &str = "agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.";
++        const LATER: &str = "agentspace's keeper can say why. The lease stays pending, and a later try can still place it.";
+         let found = match self.pending {
+             PendingCheck::NotListed => Some("its project is not on agentspace's project list"),
+             PendingCheck::NotApproved => {

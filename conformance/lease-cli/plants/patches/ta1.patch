@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index 9cf3795..e639631 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -248,10 +248,6 @@ impl Heard {
+             format!(
+                 "AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. {AGAIN}"
+             )
+-        } else if self.note == Some(SetupCheck::Failed(SetupCause::StackStuck)) {
+-            format!(
+-                "its stack is stuck in AWS, and agentspace could not free it. agentspace's keeper can say why. {BY_ITSELF}"
+-            )
+         } else if let Some(SetupCheck::Failed(SetupCause::NoNetwork { region })) = &self.note {
+             format!(
+                 "the region for new hosts has no network. agentspace's keeper can put that right: agentspace-operator network -Region {region}. {BY_ITSELF}"

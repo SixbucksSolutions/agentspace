@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index a649e41..4f80f6c 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -2405,9 +2405,7 @@ pub(crate) fn finish_full_run_of(
+ /// for anything else.
+ fn before_the_deploy(failed: &Creation) -> SetupCause {
+     match failed {
+-        Creation::NoNetwork { region, .. } => SetupCause::NoNetwork {
+-            region: region.clone(),
+-        },
++        Creation::NoNetwork { .. } => SetupCause::Deploy,
+         _ => SetupCause::Deploy,
+     }
+ }

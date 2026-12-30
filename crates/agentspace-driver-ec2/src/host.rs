@@ -31,7 +31,9 @@
 //! - **A run MUST NOT be started while the host's `provision.lock` is held, or when the record's
 //!   `last_attempt_at` is under 5 minutes old and the run that started then did not succeed**
 //!   (D77): it succeeded when the record's `last_success_at` is present and at or after its
-//!   `last_attempt_at`, the two compared as instants. The run lock is only tried, never waited for.
+//!   `last_attempt_at`, the two compared as instants. **From v1.20 the 5 minutes are 1 when that run's own
+//!   `run-refused` note says that AWS had no host free** (D252 A1; [`spacing_allows`]). The run lock is only
+//!   tried, never waited for.
 //! - **Every write that sets `last_attempt_at` MUST remove `last_success_at` in the same write**
 //!   (D77's change note, pin P24), and the driver MUST NOT write `last_success_at` otherwise.
 //! - **`check_pending` MUST NOT wait for `hosts.lock`, write the lease state file or take its lock,
@@ -100,6 +102,9 @@ pub type SharedDetach = Arc<dyn Detach + Send + Sync>;
 /// After a run that did not succeed, the next is due only when that one started at least this long
 /// before now (D48; D77 keeps it for retries).
 const RUN_EVERY_SECONDS: i64 = 5 * 60;
+
+/// The same after a run that AWS had no host free for (D252 A1).
+const RUN_EVERY_SECONDS_NO_CAPACITY: i64 = 60;
 
 /// How long place waits for a start to return. `WmiDetach` bounds itself at 10 seconds; this keeps
 /// place well under the lease state lock's 30-second wait whatever the start does.
@@ -728,11 +733,10 @@ fn record_run(
     Ok(recorded)
 }
 
-/// Step 2 (D77): a run is due when no run holds the host's `provision.lock`, and the record's
-/// `last_attempt_at` is absent or at least 5 minutes before `now`, or the run that started at
-/// `last_attempt_at` succeeded. The lock is the host's own, in `hosts\<host name>\` (D91; pins P1
-/// and P12), tried once and let go at once; a missing folder or lock file is a lock nobody holds,
-/// and the try makes neither.
+/// Step 2 (D77, D252 A1): a run is due when no run holds the host's `provision.lock`, and the
+/// record's times and the host's `run-refused` note allow it ([`spacing_allows`]). The lock is the host's
+/// own, in `hosts\<host name>\` (D91; pins P1 and P12), tried once and let go at once; a missing folder or
+/// lock file is a lock nobody holds, and the try makes neither.
 fn run_is_due(
     home: &Path,
     key: &HostKey,
@@ -740,7 +744,8 @@ fn run_is_due(
     success: Option<&str>,
     now: i64,
 ) -> Due {
-    if !spacing_allows(attempt, success, now) {
+    let note = hosts::read_run_note(home, key);
+    if !spacing_allows(attempt, success, note.as_ref(), now) {
         return Due::No;
     }
     // QUESTION: driver.md does not say what place does when the run lock cannot be opened for a
@@ -754,16 +759,33 @@ fn run_is_due(
     }
 }
 
-/// Step 2's reads of the record alone, by reads and `now` and nothing else (D77): `last_attempt_at`
-/// absent, or at least 5 minutes before `now`, or the run that started then succeeded, which is
-/// `last_success_at` present and at or after `last_attempt_at`, compared as instants, so equal
-/// seconds read as a success. A `last_attempt_at` that is not a time reads as absent, as it did
+/// The time between two runs, from the record's two times, the host's `run-refused` `note` and `now`, and
+/// nothing else (D77, D252 A1): `last_attempt_at` absent, or long enough before `now`, or the run that started
+/// then succeeded, which is `last_success_at` present and at or after `last_attempt_at`, compared as instants,
+/// so equal seconds read as a success. A `last_attempt_at` that is not a time reads as absent, as it did
 /// before D77; a `last_success_at` that is not a time is no success.
-fn spacing_allows(attempt: Option<&str>, success: Option<&str>, now: i64) -> bool {
+///
+/// **Long enough is 1 minute when the run that started then left a note that AWS had no host free, and 5
+/// minutes otherwise**: with a note of any other cause, with none or one that cannot be read, and with one
+/// older than `last_attempt_at`, which is an earlier run's, as [`setup_note`] says.
+fn spacing_allows(
+    attempt: Option<&str>,
+    success: Option<&str>,
+    note: Option<&RunNote>,
+    now: i64,
+) -> bool {
     let Some(attempt) = attempt.and_then(parse_time) else {
         return true;
     };
-    if now.saturating_sub(attempt) >= RUN_EVERY_SECONDS {
+    let no_capacity = note.is_some_and(|note| {
+        note.at >= attempt && matches!(note.cause, SetupCause::NoCapacity { .. })
+    });
+    let every = if no_capacity {
+        RUN_EVERY_SECONDS_NO_CAPACITY
+    } else {
+        RUN_EVERY_SECONDS
+    };
+    if now.saturating_sub(attempt) >= every {
         return true;
     }
     success
@@ -1336,9 +1358,9 @@ mod tests {
     #[test]
     fn a_failed_record_five_minutes_old_runs_again_and_a_newer_one_does_not() {
         let at = |s: i64| format_time(NOW - s);
-        assert!(!spacing_allows(Some(&at(299)), None, NOW));
-        assert!(spacing_allows(Some(&at(300)), None, NOW));
-        assert!(spacing_allows(Some(&at(301)), None, NOW));
+        assert!(!spacing_allows(Some(&at(299)), None, None, NOW));
+        assert!(spacing_allows(Some(&at(300)), None, None, NOW));
+        assert!(spacing_allows(Some(&at(301)), None, None, NOW));
 
         let f = fx();
         f.seed_with(&format!(
@@ -1367,12 +1389,12 @@ mod tests {
     fn spacing_is_due_at_once_after_a_success_at_or_after_the_attempt() {
         let at = |s: i64| format_time(NOW - s);
         // The run that started 10 seconds ago succeeded: at a later second, and in the same one.
-        assert!(spacing_allows(Some(&at(10)), Some(&at(2)), NOW));
-        assert!(spacing_allows(Some(&at(10)), Some(&at(10)), NOW));
-        assert!(spacing_allows(Some(&at(0)), Some(&at(0)), NOW));
+        assert!(spacing_allows(Some(&at(10)), Some(&at(2)), None, NOW));
+        assert!(spacing_allows(Some(&at(10)), Some(&at(10)), None, NOW));
+        assert!(spacing_allows(Some(&at(0)), Some(&at(0)), None, NOW));
         // No attempt at all is due, whatever the success says.
-        assert!(spacing_allows(None, None, NOW));
-        assert!(spacing_allows(None, Some(&at(10)), NOW));
+        assert!(spacing_allows(None, None, None, NOW));
+        assert!(spacing_allows(None, Some(&at(10)), None, NOW));
     }
 
     #[test]
@@ -1380,16 +1402,142 @@ mod tests {
         let at = |s: i64| format_time(NOW - s);
         // A failed run, or one whose placing failed or left a lease: the success is an earlier
         // run's, before this attempt.
-        assert!(!spacing_allows(Some(&at(10)), Some(&at(11)), NOW));
-        assert!(!spacing_allows(Some(&at(10)), Some(&at(299)), NOW));
+        assert!(!spacing_allows(Some(&at(10)), Some(&at(11)), None, NOW));
+        assert!(!spacing_allows(Some(&at(10)), Some(&at(299)), None, NOW));
         // A run that died, or a start whose run has not yet taken its lock: no success at all,
         // since every start removes it.
-        assert!(!spacing_allows(Some(&at(10)), None, NOW));
-        assert!(!spacing_allows(Some(&at(0)), None, NOW));
+        assert!(!spacing_allows(Some(&at(10)), None, None, NOW));
+        assert!(!spacing_allows(Some(&at(0)), None, None, NOW));
         // A success that is not a time is no success.
-        assert!(!spacing_allows(Some(&at(10)), Some("not a time"), NOW));
+        assert!(!spacing_allows(
+            Some(&at(10)),
+            Some("not a time"),
+            None,
+            NOW
+        ));
         // The 5 minutes still end the wait.
-        assert!(spacing_allows(Some(&at(300)), Some(&at(400)), NOW));
+        assert!(spacing_allows(Some(&at(300)), Some(&at(400)), None, NOW));
+    }
+
+    /// A note of `cause` left `ago` seconds before `NOW`.
+    fn note(ago: i64, cause: SetupCause) -> RunNote {
+        RunNote {
+            at: NOW - ago,
+            cause,
+        }
+    }
+
+    fn no_capacity() -> SetupCause {
+        SetupCause::NoCapacity {
+            instance_type: "g6e.4xlarge".to_string(),
+            zones: vec!["us-east-2a".to_string()],
+        }
+    }
+
+    /// Every cause but a host AWS had none free for.
+    fn other_causes() -> impl Iterator<Item = SetupCause> {
+        let region = "us-east-1".to_string();
+        let disk = hosts::DiskFault {
+            name: "git-repo".to_string(),
+            why: hosts::DiskWhy::Failed,
+        };
+        SetupCause::ALL.into_iter().chain([
+            SetupCause::NoNetwork { region },
+            SetupCause::Disks(vec![disk]),
+        ])
+    }
+
+    /// D252 A1: after a run that AWS had no host free for, the next is due 1 minute after that one began,
+    /// and after any other 5 minutes after it. 59 and 299 seconds are not due, 60 and 300 are.
+    #[test]
+    fn spacing_is_one_minute_after_a_run_aws_had_no_host_free_for_and_five_after_any_other() {
+        let due = |attempt: i64, note: Option<RunNote>| {
+            let attempt = format_time(NOW - attempt);
+            spacing_allows(Some(&attempt), None, note.as_ref(), NOW)
+        };
+        // The last run's own note, of the second it began in and of a later one.
+        for left in [59, 30, 0] {
+            assert!(!due(59, Some(note(left, no_capacity()))), "{left}");
+        }
+        for left in [60, 59, 0] {
+            assert!(due(60, Some(note(left, no_capacity()))), "{left}");
+        }
+        assert!(due(299, Some(note(299, no_capacity()))));
+        assert!(due(300, Some(note(10, no_capacity()))));
+        // An earlier run's, by one second and by an hour.
+        for older in [1, 3600] {
+            for (attempt, want) in [(59, false), (60, false), (299, false), (300, true)] {
+                let left = Some(note(attempt + older, no_capacity()));
+                assert_eq!(due(attempt, left), want, "{attempt} {older}");
+            }
+        }
+        // Another cause's, and none.
+        for (attempt, want) in [(59, false), (60, false), (299, false), (300, true)] {
+            for cause in other_causes() {
+                let left = Some(note(attempt, cause.clone()));
+                assert_eq!(due(attempt, left), want, "{attempt} {cause:?}");
+            }
+            assert_eq!(due(attempt, None), want, "{attempt}");
+        }
+        // A run that succeeded is no retry, whatever note stands.
+        let at = |s: i64| format_time(NOW - s);
+        let left = note(10, no_capacity());
+        assert!(spacing_allows(
+            Some(&at(10)),
+            Some(&at(2)),
+            Some(&left),
+            NOW
+        ));
+        assert!(spacing_allows(None, None, Some(&left), NOW));
+    }
+
+    /// The same as the run's start reads it, from the host's `run-refused` file: a note that is whole, one
+    /// that cannot be read and none; and a run that holds the lock, beside which none is due at any age.
+    #[test]
+    fn a_run_is_due_by_the_hosts_own_note_and_never_beside_a_run() {
+        let f = fx();
+        let key = HostKey::linux_arm64("other");
+        let home = &f.ctx.home;
+        fs::create_dir_all(hosts::host_dir_keyed(home, &key)).unwrap();
+        let due = |attempt: i64| {
+            let attempt = format_time(NOW - attempt);
+            run_is_due(home, &key, Some(&attempt), None, NOW)
+        };
+        let ages = [59, 60, 299, 300];
+        let in_five = [Due::No, Due::No, Due::No, Due::Yes];
+        assert_eq!(ages.map(due), in_five, "No note");
+        hosts::write_run_note(home, &key, SetupCause::Deploy, NOW - 10).unwrap();
+        assert_eq!(ages.map(due), in_five, "Another cause's");
+        hosts::write_run_note(home, &key, no_capacity(), NOW - 10).unwrap();
+        assert_eq!(ages.map(due), [Due::No, Due::Yes, Due::Yes, Due::Yes]);
+        let path = hosts::host_run_refused_path_keyed(home, &key);
+        let whole = fs::read_to_string(&path).unwrap();
+        fs::write(&path, &whole[..whole.len() - 2]).unwrap();
+        assert_eq!(ages.map(due), in_five, "A note cut short");
+        hosts::write_run_note(home, &key, no_capacity(), NOW - 10).unwrap();
+        let _held = hosts::try_run_lock_keyed(home, &key).unwrap().unwrap();
+        assert_eq!(ages.map(due), [Due::No; 4], "A run holds the lock");
+    }
+
+    /// `check_pending` goes by that rule: beside a no-capacity note a try 90 seconds old is followed by
+    /// another, whose own start then makes the note an earlier run's; beside another cause's it is not.
+    #[test]
+    fn check_pending_starts_a_run_a_minute_after_one_aws_had_no_host_free_for() {
+        for (cause, want) in [
+            (no_capacity(), PendingCheck::Started),
+            (SetupCause::Start, PendingCheck::Nothing),
+        ] {
+            let f = fx();
+            f.seed_with(&ran("failed", 90, None));
+            let key = HostKey::linux_arm64("other");
+            fs::create_dir_all(hosts::host_dir_keyed(&f.ctx.home, &key)).unwrap();
+            hosts::write_run_note(&f.ctx.home, &key, cause.clone(), now() - 80).unwrap();
+            assert_eq!(f.check("other"), want, "{cause:?}");
+            let starts = usize::from(want == PendingCheck::Started);
+            assert_eq!(f.starts().len(), starts, "{cause:?}");
+            assert_eq!(f.check("other"), PendingCheck::Nothing, "{cause:?}");
+            assert_eq!(f.starts().len(), starts, "{cause:?}");
+        }
     }
 
     /// A record whose last run, started `attempt` seconds ago, ended `success` seconds ago.
