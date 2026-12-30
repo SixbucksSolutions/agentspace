@@ -294,6 +294,18 @@ fn a_missing_state_folder_is_not_made_for_the_line() {
 }
 
 #[test]
+fn a_lease_state_file_that_is_being_replaced_is_not_said_to_be_missing() {
+    let home = home_with_cache("log-replaced");
+    let temporary = "leases.json.0123456789abcdef0123456789abcdef.tmp";
+    std::fs::write(state_dir(&home).join(temporary), b"x").unwrap();
+    let rig = Rig::new(&home, false, false, vec![]);
+    let failure = rig.run(&unleased("swimcoach", "linux/arm64")).unwrap_err();
+    let missing = status::unreadable_message(&state_dir(&home), "the file does not exist");
+    assert!(failure.message != missing, "It is said to be missing");
+    assert!(rig.aws.calls().is_empty());
+}
+
+#[test]
 fn the_line_goes_to_the_state_folder_the_leases_are_read_from() {
     let home = home_with_cache("log-state-dir");
     // The home's own folder holds a live lease, which the moved one does not.

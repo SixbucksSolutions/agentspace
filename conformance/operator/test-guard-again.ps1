@@ -47,6 +47,7 @@ Invoke-HostFile -FileName 'test-guard-again.ps1' -Body {
   $temporary = Join-Path $fx.H.StateDir "leases.json.$hex.tmp"
   $other = Join-Path $fx.H.StateDir 'the-next-leases.json'
   $script:GaWriter = $null
+  $script:GaWaited = 0
 
   # The registry of the box, agentspace and gamma, the last two running and due by their launch alone, and what the
   # answer of describe-instances puts in place of leases.json as it comes.
@@ -125,6 +126,7 @@ Invoke-HostFile -FileName 'test-guard-again.ps1' -Body {
     Exit = 1
     Calls = @()
     Check = { param($run, $started)
+      $script:GaWaited = $run.Elapsed
       Get-GdStderrProblems -Stderr $run.Stderr -Want @('re:^' + [regex]::Escape("agentspace: The lease state file $path cannot be read: ") + '.+\.$')
       if ($run.Stderr.Contains('does not exist')) { 'Stderr says that the file does not exist' }
       Get-GdLogProblems -Run $run -Started $started -Body @('re:^failed step=leases reason=The lease state file .+$')
@@ -162,6 +164,8 @@ Invoke-HostFile -FileName 'test-guard-again.ps1' -Body {
     Stderr = (Join-Lines @($missing))
     Calls = @()
     Check = { param($run, $started)
+      # B1 waited 2 seconds for the file and is otherwise the same run, on the same host a moment before.
+      if ($run.Elapsed -gt $script:GaWaited - 1) { "The run took $([Math]::Round($run.Elapsed, 1)) seconds and B1's $([Math]::Round($script:GaWaited, 1)), so it may have waited too" }
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineRunFailed 'leases' ($missing -replace '^agentspace: ', '')))
       & $wipe } } -Setup {
     & $seed

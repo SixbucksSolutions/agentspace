@@ -77,8 +77,13 @@ fn wide_str(text: &str) -> Vec<u16> {
 }
 
 /// Whether a folder or a file is owner-only by D17's rules (state.md, Access rules), and not a
-/// link. It only reads.
+/// link. It only reads. A file that was being replaced as it was asked about is asked about once more,
+/// when it is there again.
 pub fn owner_only(path: &Path) -> bool {
+    owner_only_now(path) || (crate::is_there(path).is_ok_and(|there| there) && owner_only_now(path))
+}
+
+fn owner_only_now(path: &Path) -> bool {
     match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.file_attributes() & ATTRIBUTE_REPARSE_POINT == 0 => {
             agentspace_credential::owner_only(path)

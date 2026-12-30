@@ -119,6 +119,16 @@ mod tests {
         RecordRead::Valid(r)
     }
 
+    /// #0691: with a writer's new temporary file beside it, a record that is not found is not missing.
+    #[test]
+    fn a_record_that_is_being_replaced_is_never_missing() {
+        let dir = state();
+        let temporary = "board-holder.swimcoach.json.0123456789abcdef0123456789abcdef.tmp";
+        std::fs::write(dir.path().join(temporary), b"x").unwrap();
+        let read = FileRecords::new().read_host(dir.path(), &swim());
+        assert!(matches!(read, RecordRead::Unreadable(_)), "{read:?}");
+    }
+
     /// D134, R1: a file that is not found, in a state folder that is there or not, is missing.
     // Plant: r1-missing-as-not-valid
     #[test]

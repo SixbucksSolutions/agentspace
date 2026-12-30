@@ -3,7 +3,7 @@
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! The run takes `guard.lock`, reads the host registry and the lease state file without their
-//! locks, finds each host's instance ID, asks EC2 about every host in one call a region, has
+//! locks (and both once more, under the lease state lock, right before it stops a host), finds each host's instance ID, asks EC2 about every host in one call a region, has
 //! [`decide`](crate::decide::decide) decide each host, carries out what it returns, and sends
 //! every running host its horizon. Every call about a host is made in its region (D183 R2). It
 //! writes neither file it reads. The streams are `say`'s alone, and the log is [`crate::log`]'s.
@@ -174,6 +174,21 @@ fn store_reason(e: &StoreError) -> String {
     }
 }
 
+/// Runs `read` while the lease state lock is held, and lets the lock go. `Err` is `read`'s, or says why the lock
+/// could not be had, and then `read` is not run.
+fn under_lease_lock<T>(
+    state_dir: &Path,
+    read: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let held = agentspace_state::lock(state_dir).map_err(|e| match e {
+        StoreError::Busy => "another program holds the lease state lock".to_string(),
+        other => store_reason(&other),
+    })?;
+    let answer = read();
+    drop(held);
+    answer
+}
+
 /// Decides a host that is due once more, right before its stop, from both files as they are then, **read under
 /// the lease state lock**, so that no write of a lease is under way (operator.md, guard, step 6; #0691). The lock
 /// is waited for as every program waits for it, and MUST be let go before the stop, which is a call to AWS.
@@ -187,13 +202,12 @@ fn decide_again(
     by_region: &[(Vec<usize>, Vec<Described>)],
     provision_held: &dyn Fn(&HostKey) -> ProvisionLock,
 ) -> Result<Action, String> {
-    let held = agentspace_state::lock(input.state_dir).map_err(|e| match e {
-        StoreError::Busy => "another program holds the lease state lock".to_string(),
-        other => store_reason(&other),
+    let (leases, hosts) = under_lease_lock(input.state_dir, || {
+        let leases = read_leases(input.state_dir)?;
+        let hosts = agentspace_hosts::read(&input.ctx.home)
+            .map_err(|e| format!("the host registry cannot be read: {}", hosts_reason(&e)))?;
+        Ok((leases, hosts))
     })?;
-    let leases = read_leases(input.state_dir)?;
-    let hosts = agentspace_hosts::read(&input.ctx.home).map_err(|e| hosts_reason(&e))?;
-    drop(held);
     // A `ready` record with no ID has its stack's, as step 4 found it.
     let same = hosts.hosts.iter().any(|h| {
         h.is_for(&host.key)
@@ -440,7 +454,11 @@ fn execute_with(
                 None => decide_again(input, &to_decide[n], &by_region, &provision_held),
             };
             match again {
-                Ok(action) => action,
+                Ok(again) => {
+                    // EC2 said that it runs, and nothing below counts a host that is left alone.
+                    running += usize::from(matches!(again, Action::Nothing { .. }));
+                    again
+                }
                 Err(why) => {
                     running += 1;
                     let message = format!(
@@ -1393,7 +1411,8 @@ mod flow_tests {
                 "",
             ),
         ];
-        for (fault, why) in faults {
+        let registry = ": the host registry cannot be read: ";
+        for (n, (fault, why)) in faults.into_iter().enumerate() {
             let (w, aws) = two_due(fault);
             let say = FakeSay::default();
             let report = w.run(&say, &aws).unwrap();
@@ -1414,12 +1433,32 @@ mod flow_tests {
                     "agentspace: Host '{host}': It is not stopped, since its leases could not be read again right before: "
                 );
                 assert!(said.starts_with(&head) && said.ends_with(why), "{said}");
+                assert_eq!(said.contains(registry), n == 3, "{said}");
             }
             let log = w.log();
             assert_eq!(log.len(), 2, "{log:?}");
             assert!(log[0].contains(" host=alpha failed step=leases reason=It is not stopped, "));
             assert!(log[1].contains(" host=beta failed step=leases reason=It is not stopped, "));
         }
+    }
+
+    #[test]
+    fn the_second_read_is_made_while_no_other_program_can_have_the_lock() {
+        let folder = tempfile::tempdir().unwrap();
+        let (said, had) = std::sync::mpsc::channel();
+        let state_dir = folder.path().to_path_buf();
+        let other = under_lease_lock(folder.path(), || {
+            let other = std::thread::spawn(move || {
+                let lock = agentspace_state::lock(&state_dir);
+                said.send(lock.is_ok()).unwrap();
+            });
+            let wait = std::time::Duration::from_millis(500);
+            assert!(had.recv_timeout(wait).is_err(), "Another had the lock");
+            Ok(other)
+        })
+        .unwrap();
+        assert_eq!(had.recv(), Ok(true), "It is let go right after the read");
+        other.join().unwrap();
     }
 
     #[test]
@@ -1435,8 +1474,9 @@ mod flow_tests {
             let bytes = text(&World::new());
             let (w, aws) =
                 two_due(move |dir| std::fs::write(dir.join("hosts.json"), &bytes).unwrap());
-            w.run(&FakeSay::default(), &aws).unwrap();
+            let report = w.run(&FakeSay::default(), &aws).unwrap();
             assert_eq!(stops(&aws), [IDS[1]]);
+            assert_eq!((report.running, report.stopped, report.failed), (2, 1, 0));
         }
     }
 

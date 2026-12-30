@@ -523,12 +523,14 @@ looks the old way were answered "not found", for up to 113 ms, and none of 16.0 
 - **The temporary file is one named `<file>.<32 hex digits>.tmp`** in the file's folder. One that was last written a
   minute ago or longer counts as none, since a writer that was killed leaves it for good. One whose time cannot be
   read, or lies ahead of the clock, counts as new, and so does a folder that is there and cannot be listed.
-- **With one there, the reader MUST look again**, every 5 ms for at most 2 seconds. If the file is still not there, it
-  **could not be read**, with the reason `the file is being replaced`, and MUST NOT be taken for a missing or an empty one.
+- **With one there, the reader MUST look again**, every 5 ms for at most 2 seconds a look. If the file is still not
+  there, it **could not be read**, and MUST NOT be taken for a missing or an empty one. Each reader says it in its own
+  words for a file that cannot be opened; the keeper's holder record alone says `the file is being replaced`. A program that asks
+  whether a file is there and then reads it MAY wait twice.
 - **With none there, the reader looks once more**, since the rename may have ended between its two looks, and the file
   is then missing, said at once. A reader waits for nothing when no writer is at work.
-- **It holds for every read of a file that `agentspace-state` replaces, and for every question whether one is
-  there**: `leases.json`, `hosts.json`, `projects.json`, `regions.json`, the GitHub token, the Tailscale client, and
+- **It holds for every read of a state file that `agentspace-state` replaces, and for every question whether one is
+  there**, and not for the AWS CLI's settings file: `leases.json`, `hosts.json`, `projects.json`, `regions.json`, the GitHub token, the Tailscale client, and
   the keeper's and the operator's small records. In the code it is `agentspace_state::open_state`, `read_state` and `is_there`,
   and a new reader MUST go through one of them.
 - **A reader that holds the file's lock cannot meet it**, and MAY rely on that. The same functions serve it.
@@ -640,7 +642,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | Path | What it is | Written by | Read by | Removed |
 |---|---|---|---|---|
 | `%USERPROFILE%\.agentspace\` | The agentspace folder (D21) | The first writer | Everything below | Never |
-| `<state folder>\leases.json` | [The lease state file](#the-lease-state-file) | `create`, `renew`, `release`; a provisioning run, through `place_pending`, which from v0.09 also writes a `pending` lease `unsatisfiable` (pin P1) | Every lease command; the keeper; the ProxyCommand; a provisioning run; the guard and `status -All`, read-only and without the lock (architect, 2026-11-21, for v0.08-T01, pin P18); from v0.09 the EC2 driver's place, read-only under its caller's lock, and a provisioning run's deploy step, read-only under the lock, which it takes itself (architect, 2026-11-23, for v0.09-T01, pin P26); from v0.12-T06 `agentspace-operator retire`, read-only under the lock, which it takes itself (D104; [operator.md, retire](operator.md#retire), step 4); from v1.15 the naming of a host in the EC2 console, read-only and without the lock, by the lease CLI and by the operator (#0586; [What a label adds](#what-a-label-adds)) | Never |
+| `<state folder>\leases.json` | [The lease state file](#the-lease-state-file) | `create`, `renew`, `release`; a provisioning run, through `place_pending`, which from v0.09 also writes a `pending` lease `unsatisfiable` (pin P1) | Every lease command; the keeper; the ProxyCommand; a provisioning run; the guard and `status -All`, read-only and without the lock (architect, 2026-11-21, for v0.08-T01, pin P18), and the guard from v1.20 once more under it, right before a stop; from v0.09 the EC2 driver's place, read-only under its caller's lock, and a provisioning run's deploy step, read-only under the lock, which it takes itself (architect, 2026-11-23, for v0.09-T01, pin P26); from v0.12-T06 `agentspace-operator retire`, read-only under the lock, which it takes itself (D104; [operator.md, retire](operator.md#retire), step 4); from v1.15 the naming of a host in the EC2 console, read-only and without the lock, by the lease CLI and by the operator (#0586; [What a label adds](#what-a-label-adds)) | Never |
 | `<state folder>\leases.lock` | [The lease state lock](#the-lease-state-lock) | Every lease command that changes leases; a provisioning run, through `place_pending` and, from v0.09, at its deploy step (pin P26), and, from v1.15, in its GPU setup (#0550); from v0.12-T06 `retire`, for its read (D104) | None; it is held, not read | Never |
 | `<state folder>\leases.json.<hex>.tmp` | The state file's temporary file | The same | None | At once |
 | `<state folder>\release.log` | [The release log](#the-release-log) (D59, D63; pin P16; architect, 2026-11-21, for v0.08-T01) | The EC2 driver's `release`, from v1.08 `agentspace-operator down -Unleased` (D175 K14, #0478), and from v1.20 `agentspace-operator provision` once its run has ended (D252 A9, #0681); each appends to it through the driver's one writer, and nobody else writes it | People | Never |

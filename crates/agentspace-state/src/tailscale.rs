@@ -429,6 +429,19 @@ mod tests {
     }
 
     #[test]
+    fn a_client_that_is_being_replaced_is_never_no_client() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(".agentspace");
+        std::fs::create_dir(&folder).unwrap();
+        let temporary = "tailscale-client.json.0123456789abcdef0123456789abcdef.tmp";
+        std::fs::write(folder.join(temporary), b"x").unwrap();
+        assert!(matches!(
+            tailscale_client(home.path()),
+            Err(TailscaleFailure::Unreadable)
+        ));
+    }
+
+    #[test]
     fn a_secret_not_of_the_form_is_not_stored_and_nothing_is_written() {
         let home = tempfile::tempdir().unwrap();
         for bad in ["", "tskey-auth-a-b", "tskey-client-a-b\n"] {

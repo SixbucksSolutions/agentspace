@@ -772,6 +772,19 @@ mod tests {
     }
 
     #[test]
+    fn a_token_that_is_being_replaced_is_never_no_token() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(".agentspace").join("github");
+        std::fs::create_dir_all(&folder).unwrap();
+        let temporary = "p.json.0123456789abcdef0123456789abcdef.tmp";
+        std::fs::write(folder.join(temporary), b"x").unwrap();
+        assert!(matches!(
+            github_token(home.path(), "p"),
+            Err(StateFailure::Unreadable)
+        ));
+    }
+
+    #[test]
     fn a_file_in_place_of_the_folder_is_no_token() {
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(home.path().join(".agentspace")).unwrap();

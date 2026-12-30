@@ -382,7 +382,8 @@ pub trait Files {
 
 /// The portable [`Files`], with std's own calls.
 ///
-/// - `read` is `std::fs::read`, which on Windows opens the file sharing read, write and delete.
+/// - `read` is `agentspace_state::read_state`, which on Windows opens the file sharing read, write and
+///   delete, and waits for one that is being replaced (docs/state.md, A file that is being replaced).
 ///   It gives `Missing` when nothing exists at the path (a folder on the way that is not a folder
 ///   included), and `Unreadable` for anything else that cannot be read as a file.
 /// - `write_stamp` creates the folder if needed, writes the whole content to

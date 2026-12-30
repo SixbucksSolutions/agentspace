@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/run.rs
 --- a/crates/agentspace-guard/src/run.rs
 +++ b/crates/agentspace-guard/src/run.rs
-@@ -434,7 +434,7 @@ fn execute_with(
+@@ -448,7 +448,7 @@ fn execute_with(
          let index = decided[n];
          // The host's name in every message and log line of its part.
          let host = names[index].as_str();

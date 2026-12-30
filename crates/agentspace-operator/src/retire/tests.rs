@@ -929,6 +929,14 @@ fn a_missing_or_unreadable_lease_state_file_refuses_retire() {
     assert_eq!(w.hosts_bytes(), hosts);
     assert!(!path.exists(), "The lease state file is not made");
 
+    // While it is being replaced it is not there, and is not a missing one (#0691).
+    let temporary = path.with_file_name("leases.json.0123456789abcdef0123456789abcdef.tmp");
+    fs::write(&temporary, b"x").unwrap();
+    let (result, _) = w.retire(&HookAws::new(vec![]), &TestClock::default(), false);
+    let message = result.unwrap_err().message;
+    assert!(!message.contains("does not exist"), "{message}");
+    fs::remove_file(&temporary).unwrap();
+
     fs::write(&path, b"{not json").unwrap();
     let aws = HookAws::new(vec![]);
     let (result, _) = w.retire(&aws, &TestClock::default(), false);

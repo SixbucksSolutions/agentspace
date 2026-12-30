@@ -542,6 +542,15 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_is_being_replaced_is_neither_missing_nor_no_leases() {
+        let folder = Folder::new("replaced");
+        let temporary = "leases.json.0123456789abcdef0123456789abcdef.tmp";
+        std::fs::write(folder.0.join(temporary), b"x").unwrap();
+        let error = read_leases(&folder.0, NOW).unwrap_err();
+        assert_ne!(error, "the file does not exist");
+    }
+
+    #[test]
     fn an_empty_valid_file_is_no_leases() {
         let folder = Folder::new("empty");
         std::fs::write(
