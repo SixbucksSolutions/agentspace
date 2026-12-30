@@ -4804,7 +4804,7 @@ class PlantTests(Base):
         self.assertTrue(result.last.startswith("Not removed: "), result.brief())
         self.assertIn("role " + result.name(), bench.left())
 
-    FILTER = ' and wanted <= {(text_at(t, "Key"), text_at(t, "Value")) for t in items(v, "Tags")}'
+    FILTER = " and self.owns_disk(v)"
 
     def test_the_guard_holds_when_the_look_up_gives_too_much(self):
         bench = Bench(self)
@@ -4816,6 +4816,7 @@ class PlantTests(Base):
         bench = Bench(self)
         bench.plant(self.FILTER, "")
         bench.plant('            raise ValueError("not a name of this run")\n', "            return name\n")
+        bench.plant("if not self.owns_disk(disk):", "if False:")
         result = GuardTests("test_another_runs_volume_is_never_deleted").foreign_volume(bench)
         self.sound(result)
         self.assertNotEqual(guard_problems(result, GuardTests.FOREIGN), [], result.brief())

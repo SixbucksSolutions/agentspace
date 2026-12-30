@@ -152,6 +152,11 @@ pub(crate) struct Progress {
 }
 
 impl Progress {
+    /// One warning per run, even when several batches encountered bad tags.
+    pub(crate) fn warned(&self) -> bool {
+        self.warned
+    }
+
     /// The IDs of the leases whose every disk this run has seen ready.
     pub(crate) fn ready(&self) -> &HashSet<String> {
         &self.ready

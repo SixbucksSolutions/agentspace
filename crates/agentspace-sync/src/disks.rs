@@ -54,6 +54,7 @@ const NEW_MBPS: &str = "125";
 const PROJECT_TAG: &str = "agentspace-project";
 const PLATFORM_TAG: &str = "agentspace-platform";
 const HOST_TAG: &str = "agentspace-host";
+pub(crate) const INVALID_HOST_TAG: &str = "agentspace: Ignoring volumes with an invalid or repeated agentspace-host tag. They belong to no host.";
 const LETTER_TAG: &str = "agentspace-letter";
 const NAME_TAG: &str = "agentspace-name";
 /// The mark of a rename that has started (D219 N5): the name the disk is to have. It never says what the
@@ -334,9 +335,7 @@ fn belongs_to(
         || host.is_some_and(|name| !is_host_name_form(name) || name == default_host(&key.platform))
     {
         if !warned.replace(true) {
-            say.warning(&format!(
-                "agentspace: Ignoring volumes with an invalid or repeated {HOST_TAG} tag. They belong to no host."
-            ));
+            say.warning(INVALID_HOST_TAG);
         }
         return false;
     }

@@ -890,6 +890,9 @@ fn place_with_disks(
             _ => break placed,
         }
     };
+    if disks.warned() {
+        log.line("disk", "warning", Some(crate::disks::INVALID_HOST_TAG));
+    }
     // A lease released meanwhile waits for nothing; when the last call failed, that is not known.
     let still_waits = |id: &str| {
         let waiting = placed.as_ref().map(|p| &p.waiting);
@@ -2739,6 +2742,31 @@ mod tests {
         let after = read_hosts(&home).unwrap();
         assert_eq!(after.hosts[1], hosts.hosts[1]);
         assert_eq!(after.hosts[2].state, HostState::Ready);
+    }
+
+    #[test]
+    fn named_host_starts_take_separate_locks_and_reject_a_second_platform() {
+        let dir = Scratch::new("named-host-locks");
+        let home = dir.path();
+        let first = HostKey::named("example", "linux/arm64", "build");
+        let second = HostKey::named("example", "linux/arm64", "build-test");
+        let other = HostKey::named("example", "windows/amd64", "build");
+        let _first = take_person_lock_keyed(home, &first).unwrap();
+        let _second = take_person_lock_keyed(home, &second).unwrap();
+        assert!(take_person_lock_keyed(home, &first).is_err());
+        let now = "2026-11-21T10:00:00Z";
+        assert!(!record_start_for(home, &first, now).unwrap());
+        assert!(!record_start_for(home, &second, now).unwrap());
+        let before = read_hosts(home).unwrap();
+        assert!(record_start_for(home, &other, now).is_err());
+        assert_eq!(read_hosts(home).unwrap(), before);
+        assert_eq!(before.hosts.len(), 2);
+        assert_eq!(before.hosts[0].stack, "agentspace-host-example--build");
+        assert_eq!(before.hosts[1].stack, "agentspace-host-example--build-test");
+        record_ready_for(home, &first, crate::tests::ID).unwrap();
+        let after = read_hosts(home).unwrap();
+        assert_eq!(after.hosts[0].state, HostState::Ready);
+        assert_eq!(after.hosts[1], before.hosts[1]);
     }
 
     /// A held run lock names the host by its host name off `linux/arm64` (Messages).
