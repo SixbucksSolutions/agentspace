@@ -153,8 +153,9 @@ mod tests {
         drop(other);
     }
 
-    /// Two `retire`s of one host: the one that ends removes the lock's file and the folder, at any moment of the
-    /// other's try, which is a lock not had yet and never a failure.
+    /// Two `retire`s of one host: the one that ends removes the lock's file and the folder. A folder that goes between
+    /// the other's look at it and its open is a lock not had yet, and never one that cannot be opened. One that goes
+    /// while it is being made can still fail to be made, with that failure's own words.
     #[test]
     fn a_folder_that_is_removed_during_a_try_is_a_lock_that_is_held() {
         let t = tempfile::tempdir().unwrap();
@@ -171,7 +172,8 @@ mod tests {
                 .map(|_| try_run_lock(t.path(), "agentspace").map(drop_it))
                 .collect();
             done.store(true, std::sync::atomic::Ordering::SeqCst);
-            assert!(tries.iter().all(Result::is_ok), "Every try has an answer");
+            let unopened = HostsError::CannotLockRun(Failure::CannotOpenLock);
+            assert!(!tries.contains(&Err(unopened)), "The folder had gone");
         });
     }
 
