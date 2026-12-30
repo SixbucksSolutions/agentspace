@@ -4115,7 +4115,7 @@ of one lease is proof for every `ready` lease of its host. From v1.20 a `pending
     no input and writes no output: its stdin, stdout and stderr are null.
   - **`<remote command>` goes by the lease's platform**, matched whole. On `linux/arm64` and
     `linux/amd64` it is `true`. On `windows/amd64` it is this, as one argument:
-    `pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:/ProgramData/agentspace/bin/agentspace-touch.ps1`.
+    `C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -File C:/ProgramData/agentspace/bin/agentspace-touch.ps1`.
     A connection stamps nothing on a Windows host, so `true` there would be a success that proves
     nothing. That program stamps the proof file and exits 1 when it cannot. Its path has forward
     slashes because the host's ssh shell is Git Bash, which would eat backslashes. A lease on any

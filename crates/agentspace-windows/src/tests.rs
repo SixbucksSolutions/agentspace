@@ -1,6 +1,6 @@
-//! The crate's own tests of its rows: the pure rows, and, on Windows, each script run by the
-//! laptop's Windows PowerShell 5.1 in a throwaway folder under the checkout's `target`, with every
-//! path that names the host's folders replaced first by a variable that holds one in that folder. A
+//! The crate's own tests of its rows: the pure rows, and, on Windows, scripts run by PowerShell 7
+//! or Windows PowerShell 5.1 as on the host. Each runs in a throwaway folder under the checkout's
+//! `target`, with paths to the host's folders replaced by variables for that folder. A
 //! script with a zone runs only with its setter replaced, so no test can change the laptop's time
 //! zone, and none names a real home.
 //!
@@ -31,7 +31,7 @@ fn the_push_with_the_longest_zone_keeps_40_characters_free() {
     assert!(free >= 40, "{free} characters free");
 }
 
-/// #0556: the header of a script for Windows PowerShell 5.1, written out here, `what` as the script
+/// #0556: the header of an encoded script that reports errors, written out here, `what` as the script
 /// holds it, between single quotes.
 fn header(what: &str) -> String {
     format!(
@@ -178,8 +178,7 @@ const NOT_ENCODED: [&str; 36] = [
     "DESKTOP_CERTIFICATE",
 ];
 
-/// What a script MUST NOT hold, since each writes a record, which 5.1 sends to a piped stderr as XML
-/// whatever the script's header says.
+/// Commands a script MUST NOT use to write stream records beside its own plain-text lines.
 const WRITES_A_RECORD: [&str; 7] = [
     "Write-Error",
     "Write-Warning",
@@ -196,12 +195,7 @@ const WRITES_A_RECORD: [&str; 7] = [
 #[test]
 fn every_encoded_command_of_the_row_starts_with_its_header() {
     for Sent { item, line, header } in encoded_commands() {
-        let by_pwsh = item == "DESKTOP_PROOF";
-        let prefix = if by_pwsh {
-            encoded::PWSH_PREFIX
-        } else {
-            PREFIX
-        };
+        let prefix = sent_prefix(item);
         let script = encoded::tests::decode_after(prefix, &line);
         let body: String = script
             .split_inclusive('\n')
@@ -209,7 +203,11 @@ fn every_encoded_command_of_the_row_starts_with_its_header() {
             .collect();
         assert!(body.starts_with(&header), "{item}: not its header");
         assert_eq!(script.matches("$ProgressPreference").count(), 1, "{item}");
-        assert_eq!(script.contains("$PSStyle"), by_pwsh, "{item}");
+        assert_eq!(
+            script.contains("$PSStyle"),
+            matches!(item, "DESKTOP_PROOF" | "push"),
+            "{item}"
+        );
         for word in WRITES_A_RECORD {
             assert!(!script.contains(word), "{item} holds {word}");
         }
@@ -251,72 +249,42 @@ fn the_header_is_three_lines_with_the_steps_name_in_single_quotes() {
     assert_eq!(scripts::plain_errors("A step's"), header("A step''s"));
 }
 
-/// #0556: Windows PowerShell 5.1 ignored `-OutputFormat Text` and PowerShell 7 obeyed it, so the
-/// flag is in the `pwsh` form alone.
+fn sent_prefix(item: &str) -> &'static str {
+    if item == "setup_run" {
+        encoded::SETUP_PREFIX
+    } else {
+        PREFIX
+    }
+}
+
+/// D255 H2 and H4: only the door may use 5.1, and PowerShell 7 MUST run by its installed path.
 #[test]
-fn the_pwsh_form_alone_asks_for_text_output() {
+fn the_pwsh_form_names_its_place_and_asks_for_text_output() {
     assert_eq!(
-        PREFIX,
+        encoded::SETUP_PREFIX,
         "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "
     );
     assert_eq!(
-        encoded::PWSH_PREFIX,
-        "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text \
-         -EncodedCommand "
+        PREFIX,
+        "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+         -OutputFormat Text -EncodedCommand "
     );
 }
 
 #[test]
 fn every_encoded_row_fits_the_form() {
-    let setup = WINDOWS.host_setup(STAMP).unwrap();
-    let set_up = DiskStep::SetUp {
-        volume: LONGEST_VOLUME,
-        name: "G",
-        gib: 16384,
-    };
-    let lines = [
-        WINDOWS
-            .remote_command(&WINDOWS.disk_script(set_up).unwrap())
-            .unwrap(),
-        setup.run_command,
-        setup.localswim_command,
-        WINDOWS
-            .remote_command(&WINDOWS.grow_script().unwrap())
-            .unwrap(),
-        WINDOWS
-            .remote_command(&WINDOWS.push_script("").unwrap())
-            .unwrap(),
-        WINDOWS
-            .remote_command(
-                &WINDOWS
-                    .desktop_certificate_script(Ipv4Addr::new(100, 127, 255, 255))
-                    .unwrap(),
-            )
-            .unwrap(),
-        WINDOWS
-            .remote_command(&WINDOWS.push_script(&longest_zone()).unwrap())
-            .unwrap(),
-    ];
-    for line in lines {
-        assert!(line.starts_with(PREFIX));
-        assert!(line.len() <= MAX_LINE, "{} characters", line.len());
-        assert!(!line.contains('='));
+    for Sent { item, line, .. } in encoded_commands() {
+        assert!(line.starts_with(sent_prefix(item)), "{item}");
+        assert!(line.len() <= MAX_LINE, "{item}: {} characters", line.len());
+        assert!(!line.contains('='), "{item}");
     }
 }
 
-/// Windows PowerShell 5.1 does not read a stdin that is held open over ssh, which only a Windows host
-/// shows (2026-12-25), so the one command that holds its stdin open names `pwsh`.
+/// Windows PowerShell 5.1 does not read an stdin held open over SSH (#0552).
 #[test]
-fn the_desktops_proof_command_is_run_by_powershell_7_alone() {
-    let line = WINDOWS.desktop_proof_command().unwrap();
-    assert!(line.starts_with("pwsh -NoProfile -NonInteractive "));
-    assert_eq!(
-        line.strip_prefix(encoded::PWSH_PREFIX),
-        encoded::remote_command(scripts::DESKTOP_PROOF)
-            .unwrap()
-            .strip_prefix(PREFIX)
-    );
-    assert!(line.len() <= MAX_LINE && !line.contains('='));
+fn the_desktops_proof_command_uses_the_powershell_7_form() {
+    let expected = WINDOWS.remote_command(scripts::DESKTOP_PROOF).unwrap();
+    assert_eq!(WINDOWS.desktop_proof_command().unwrap(), expected);
 }
 
 /// D206 V4; #0552, H2: the script stamps for a line of its stdin alone, and answers in one word.
@@ -874,8 +842,8 @@ fn the_restarts_three_commands_read_one_volatile_key() {
 
 #[cfg(windows)]
 mod run {
-    //! Each script run by Windows PowerShell 5.1, as a host would run it, in a throwaway folder, and
-    //! the two encoded forms' stderr, each line run by cmd.exe.
+    //! Scripts run by the same PowerShell as on a host, in a throwaway folder. Piped stream tests
+    //! run the encoded line through cmd.exe or directly.
 
     use super::super::*;
     use super::SAMPLE_ZONE;
@@ -987,6 +955,7 @@ mod run {
             .env("HOME", &home)
             .env("LOCALAPPDATA", &home)
             .env("APPDATA", &home)
+            .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
             .env(HOME_NAME, plain(&home))
             .env(DATA_NAME, plain(&dir.join("agentspace")))
             .stdout(Stdio::piped())
@@ -997,10 +966,13 @@ mod run {
     /// Runs one encoded remote command line, its program and arguments split at its spaces as the
     /// login shell splits them, with `stdin` on its stdin.
     fn run_line(dir: &Path, line: &str, stdin: &[u8]) -> Output {
-        let mut words = line.split(' ');
-        assert_eq!(words.next(), Some("powershell"));
-        let mut child = command(dir)
-            .args(words)
+        let (program, arguments) = line
+            .split_once(' ')
+            .expect("The command's program and arguments");
+        assert_eq!(program, "C:/Progra~1/PowerShell/7/pwsh.exe");
+        let mut child = at_throwaway_home(dir, Command::new(program))
+            .env_remove("PATH")
+            .args(arguments.split(' '))
             .stdin(Stdio::piped())
             .spawn()
             .unwrap();
@@ -1089,26 +1061,25 @@ mod run {
     }
 
     #[test]
-    fn every_script_parses_under_windows_powershell() {
+    fn every_script_parses_under_the_powershell_that_runs_it() {
         let dir = scratch("parse");
+        let remote = super::encoded_commands().into_iter().filter_map(|sent| {
+            (sent.item != "setup_run").then(|| encoded::tests::decode_after(PREFIX, &sent.line))
+        });
+        assert_scripts_parse(&dir, Path::new("C:/Progra~1/PowerShell/7/pwsh.exe"), remote);
+
         let mut scripts = vec![
             scripts::setup_run(super::STAMP),
-            scripts::setup_localswim(super::STAMP),
-            scripts::grow(),
-            scripts::push(""),
-            scripts::push(SAMPLE_ZONE),
-            scripts::desktop_certificate(Ipv4Addr::LOCALHOST),
             scripts::horizon(1_795_000_000),
             scripts::PATCH_CHECK.to_string(),
-            scripts::disk(DiskStep::Release {
-                volume: super::VOLUME,
-                name: "D",
-                discard_work: false,
-            })
-            .unwrap(),
         ];
         scripts.extend(super::gpu_commands("l40s").into_iter().map(|(c, _)| c));
         scripts.extend(super::ahead_commands("l40s").map(|(c, _)| c));
+        assert_scripts_parse(&dir, &powershell(), scripts);
+    }
+
+    fn assert_scripts_parse(dir: &Path, shell: &Path, scripts: impl IntoIterator<Item = String>) {
+        let scripts: Vec<_> = scripts.into_iter().collect();
         for (n, script) in scripts.iter().enumerate() {
             std::fs::write(dir.join(format!("s{n}.txt")), script).unwrap();
         }
@@ -1118,11 +1089,11 @@ mod run {
              [IO.File]::ReadAllText('{dir}\\s' + $n + '.txt'), [ref]$t, [ref]$e); \
              if ($e.Count -gt 0) {{ [Console]::Out.Write([string]$n + ' ') ; $bad++ }} }}; exit $bad",
             last = scripts.len() - 1,
-            dir = plain(&dir),
+            dir = plain(dir),
         );
         let output = output_of(
-            &dir,
-            command(&dir)
+            dir,
+            at_throwaway_home(dir, Command::new(shell))
                 .args(["-NoProfile", "-NonInteractive", "-Command", &check])
                 .stdin(Stdio::null()),
         );
@@ -1871,7 +1842,12 @@ mod run {
     /// `line` as cmd.exe runs it, the shell Windows' sshd starts when no `DefaultShell` is set, with an
     /// empty stdin. agentspace's hosts set one, which no test here has.
     fn run_in_cmd(dir: &Path, line: &str) -> Output {
-        let mut command = at_throwaway_home(dir, Command::new("cmd"));
+        let root = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let cmd = PathBuf::from(root).join(r"System32\cmd.exe");
+        let mut command = at_throwaway_home(dir, Command::new(cmd));
+        if line.starts_with(PREFIX) {
+            command.env_remove("PATH");
+        }
         output_of(
             dir,
             command
@@ -1888,7 +1864,7 @@ mod run {
         let text = stderr(output);
         assert!(
             !text.contains("CLIXML") && !text.contains("<Objs"),
-            "{case}: XML on stderr: {text}"
+            "{case}: XML on stderr"
         );
     }
 
@@ -1896,15 +1872,15 @@ mod run {
     fn assert_one_line(output: &Output, start: &str) {
         let text = stderr(output);
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 1, "{text}");
+        assert_eq!(lines.len(), 1, "The error must have one line");
         assert!(
             lines[0]
                 .strip_prefix(start)
                 .is_some_and(|why| !why.is_empty()),
-            "{text}"
+            "{start} The error prefix or reason is missing"
         );
         assert_no_xml(start, output);
-        assert!(!output.stderr.contains(&0x1b), "a colour code: {text}");
+        assert!(!output.stderr.contains(&0x1b), "A colour code on stderr");
     }
 
     /// #0556: the control of the case below. Under 5.1 an error that nothing takes is XML, with
@@ -1913,18 +1889,17 @@ mod run {
     fn without_the_header_a_throw_is_xml_under_windows_powershell() {
         let dir = scratch("no-header");
         let script = "$ProgressPreference = 'SilentlyContinue'\nthrow 'thrownword'\n";
-        let output = run_in_cmd(&dir, &WINDOWS.remote_command(script).unwrap());
+        let output = run_in_cmd(&dir, &encoded::setup_command(script).unwrap());
         assert_eq!(code(&output), Some(1));
         assert!(
             stderr(&output).contains("CLIXML"),
-            "the control wrote no CLIXML, so the header's cases show nothing: {}",
-            stderr(&output)
+            "The 5.1 control wrote no CLIXML"
         );
     }
 
-    /// #0556: whatever ends a script for 5.1, the header's trap makes it one plain line and exit 1.
+    /// D255 H4: even with text streams, the trap MUST make each failure one plain line and exit 1.
     #[test]
-    fn the_header_makes_every_end_one_plain_line_under_windows_powershell() {
+    fn the_header_makes_every_end_one_plain_line_in_both_shells() {
         let dir = scratch("header");
         for (case, body, start, holds) in [
             (
@@ -1961,26 +1936,32 @@ mod run {
             ),
         ] {
             let script = format!("{}{body}exit 0\n", scripts::plain_errors("Testing"));
-            let output = run_in_cmd(&dir, &line_for(&script));
-            assert_eq!(code(&output), Some(1), "{case}: {}", stderr(&output));
-            assert_one_line(&output, start);
-            assert!(
-                stderr(&output).contains(holds),
-                "{case}: {}",
-                stderr(&output)
-            );
-            let ran_finally = stdout(&output).contains("finally ran");
-            assert_eq!(ran_finally, case.ends_with("finally"), "{case}");
+            for line in [
+                encoded::setup_command(isolated(&housed(&script))).unwrap(),
+                line_for(&script),
+            ] {
+                let output = run_in_cmd(&dir, &line);
+                assert_eq!(code(&output), Some(1), "{case}");
+                assert_one_line(&output, start);
+                assert!(
+                    stderr(&output).contains(holds),
+                    "{case}: The reason is missing"
+                );
+                let ran_finally = stdout(&output).contains("finally ran");
+                assert_eq!(ran_finally, case.ends_with("finally"), "{case}");
+            }
         }
         let quoted = format!(
             "{}throw 'x'\n",
             scripts::plain_errors("Reading a step's thing")
         );
-        let output = run_in_cmd(&dir, &WINDOWS.remote_command(&quoted).unwrap());
-        assert_eq!(
-            stderr(&output).trim_end(),
-            "Reading a step's thing failed: x"
-        );
+        for line in [encoded::setup_command(&quoted).unwrap(), line_for(&quoted)] {
+            let output = run_in_cmd(&dir, &line);
+            assert_eq!(
+                stderr(&output).trim_end(),
+                "Reading a step's thing failed: x"
+            );
+        }
     }
 
     /// #0556: under PowerShell 7, with the flag and the proof script's two first lines, an error is
@@ -1999,11 +1980,10 @@ mod run {
             let script = format!("{first_two}{body}");
             let line = encoded::remote_command_in_pwsh(&script).unwrap();
             let output = run_in_cmd(&dir, &line);
-            assert_eq!(code(&output), Some(status), "{body}: {}", stderr(&output));
+            assert_eq!(code(&output), Some(status), "{body}");
             assert!(
                 stderr(&output).contains(word),
-                "{body}: {}",
-                stderr(&output)
+                "{body}: The reason is missing"
             );
             assert_no_xml(body, &output);
             assert!(!output.stderr.contains(&0x1b), "{body}: a colour code");
@@ -2027,7 +2007,7 @@ mod run {
         assert!(disk.contains(program));
         let without = disk.replace(program, "(Join-Path $HOME 'no-such.exe')");
         let output = run_at_home(&dir, &without, b"");
-        assert_eq!(code(&output), Some(1), "{}", stderr(&output));
+        assert_eq!(code(&output), Some(1));
         assert_one_line(&output, "Starting the disk step failed: ");
     }
 
@@ -2041,26 +2021,14 @@ mod run {
         std::thread::spawn(move || drop(listener.accept()));
         let script = scripts::desktop_certificate(Ipv4Addr::LOCALHOST).replace("8443", &port);
         let output = run_at_home(&dir, &script, b"");
-        assert_eq!(code(&output), Some(1), "{}", stderr(&output));
+        assert_eq!(code(&output), Some(1));
         assert_one_line(&output, "Reading the desktop's certificate failed: ");
     }
 
-    /// #0546, found on a live host: the disk script's one line MUST be all that reaches stderr. A
-    /// CLIXML header before it, which 5.1 writes for a progress record, makes a PowerShell 7 that runs
-    /// the operator show an XML error in the line's place.
+    /// #0546: the disk script's one line MUST be all that reaches stderr over a pipe.
     #[test]
     fn the_disk_steps_failure_line_is_all_that_reaches_stderr() {
         let dir = scratch("disk-line");
-        // The control: 5.1 does write that header here when progress is on.
-        let line = WINDOWS
-            .remote_command("Write-Progress -Activity x -Status y\nexit 0\n")
-            .unwrap();
-        let control = run_line(&dir, &line, b"");
-        assert!(
-            String::from_utf8_lossy(&control.stderr).contains("CLIXML"),
-            "the control wrote no CLIXML, so this test shows nothing"
-        );
-
         let folder = dir.join("agentspace");
         std::fs::create_dir_all(&folder).unwrap();
         let step = scripts::disk(DiskStep::SetUp {
@@ -2087,6 +2055,47 @@ mod run {
             String::from_utf8_lossy(&refused.stderr).trim_end(),
             "Disk 2 was not set up."
         );
+    }
+
+    #[test]
+    fn a_grow_failure_says_which_step_failed_in_one_line() {
+        let dir = scratch("grow-line");
+        let grow = WINDOWS.grow_script().unwrap();
+        let stand_in = grow
+            .replace("Get-PartitionSupportedSize", "Read-MockMax")
+            .replace("Get-Partition", "Read-MockPartition")
+            .replace("Resize-Partition", "Set-MockSize")
+            .replace("Get-Volume", "Read-MockVolume");
+        for name in ["Get-Partition", "Resize-Partition", "Get-Volume"] {
+            assert!(
+                !stand_in
+                    .to_ascii_lowercase()
+                    .contains(&name.to_ascii_lowercase())
+            );
+        }
+        for (start, partition) in [
+            (
+                "Growing the C: partition failed: ",
+                "throw ('Disk' + [char]10 + 'unavailable')",
+            ),
+            ("Reading the C: volume failed: ", "@{ Size = 2GB }"),
+        ] {
+            let script = format!(
+                "function Read-MockPartition {{ {partition} }}\n\
+                 function Read-MockMax {{ @{{ SizeMax = 2GB }} }}\n\
+                 function Set-MockSize {{ throw 'Unexpected resize' }}\n\
+                 function Read-MockVolume {{ throw ('Disk' + [char]10 + 'unavailable') }}\n{stand_in}"
+            );
+            let output = run_at_home(&dir, &script, b"");
+            assert_eq!(code(&output), Some(1));
+            assert!(output.stdout.is_empty());
+            assert_one_line(&output, start);
+            assert!(
+                stderr(&output)
+                    .lines()
+                    .eq([format!("{start}Disk unavailable").as_str()])
+            );
+        }
     }
 
     const URL: &str = "LOCALSWIM_URL=http://127.0.0.1:9";
@@ -2150,24 +2159,28 @@ mod run {
     /// A path's access rules as `<inheritance off> <rules> <rules of an account it names>
     /// <full control rules> <inherited rules>`, the accounts being the running user, Administrators
     /// and, with `system`, SYSTEM.
+    const ACL_SUMMARY: &str = "$a = Get-Acl -LiteralPath $n -ErrorAction Stop; \
+         $r = @($a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])); \
+         $who = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-32-544'); \
+         if ($system) { $who += 'S-1-5-18' }; \
+         $ok = @($r | ForEach-Object { $_.IdentityReference.Value } | Where-Object { $who -contains $_ } | Select-Object -Unique).Count; \
+         $full = @($r | Where-Object { [string]$_.FileSystemRights -eq 'FullControl' -and [string]$_.AccessControlType -eq 'Allow' }).Count; \
+         $kept = @($r | Where-Object { $_.IsInherited }).Count; \
+         $summary = [string]$a.AreAccessRulesProtected + ' ' + $r.Count + ' ' + $ok + ' ' + $full + ' ' + $kept";
+
     fn access(dir: &Path, path: &Path, system: bool) -> String {
+        let relative = path
+            .strip_prefix(dir.join("home"))
+            .expect("The ACL path is in the test home");
+        let relative = relative
+            .to_str()
+            .expect("The ACL path is UTF-8")
+            .replace('\'', "''");
         let check = format!(
-            "$n = '{}'; $a = if ([IO.Directory]::Exists($n)) {{ [IO.Directory]::GetAccessControl($n) }} else {{ [IO.File]::GetAccessControl($n) }}; \
-             $r = @($a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])); \
-             $who = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-32-544'{}); \
-             $ok = @($r | ForEach-Object {{ $_.IdentityReference.Value }} | Where-Object {{ $who -contains $_ }} | Select-Object -Unique).Count; \
-             $full = @($r | Where-Object {{ [string]$_.FileSystemRights -eq 'FullControl' -and [string]$_.AccessControlType -eq 'Allow' }}).Count; \
-             $kept = @($r | Where-Object {{ $_.IsInherited }}).Count; \
-             [Console]::Out.Write([string]$a.AreAccessRulesProtected + ' ' + $r.Count + ' ' + $ok + ' ' + $full + ' ' + $kept)",
-            plain(path),
-            if system { ", 'S-1-5-18'" } else { "" }
+            "$n = Join-Path $env:AS_HOME '{relative}'; $system = ${system}; {ACL_SUMMARY}; [Console]::Out.Write($summary)"
         );
-        let output = output_of(
-            dir,
-            command(dir)
-                .args(["-NoProfile", "-NonInteractive", "-Command", &check])
-                .stdin(Stdio::null()),
-        );
+        let output = run_at_home(dir, &check, b"");
+        assert_eq!(code(&output), Some(0), "Reading the isolated ACL failed");
         stdout(&output)
     }
 
@@ -2187,17 +2200,8 @@ mod run {
         assert_eq!(code(&output), Some(0));
         let want = format!("{URL}\n{TOKEN}\n");
         let written = std::fs::read(credential(&dir)).unwrap();
-        assert_eq!(written, want.as_bytes());
-        let printed = stdout(&output);
-        assert!(
-            printed
-                .lines()
-                .any(|line| line == format!("{}  -", sha256_hex(&written))),
-            "the hash line: {printed}"
-        );
-        assert!(!printed.contains("zone"), "no zone line without a zone");
-        assert!(!printed.contains("planted-not-a-token"));
-        assert!(!String::from_utf8_lossy(&output.stderr).contains("planted-not-a-token"));
+        assert!(written == want.as_bytes(), "The credential bytes differ");
+        assert_accepted("The normalized push", &output, &want);
         assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
 
         // The folder the push made, and the file, hold exactly the two rules, inheritance off.
@@ -2324,6 +2328,58 @@ mod run {
         assert_eq!(access(&dir, &sign_in(&dir), true), THREE_RULES);
         assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml", "pushed"]);
         assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
+    }
+
+    /// D255 H4: Inspect each temporary file just after its create call, before any bytes
+    /// can be written. A regular file in either parent would inherit that parent's ACL.
+    #[test]
+    fn the_push_gives_each_temporary_file_its_rules_before_writing_on_both_pushes() {
+        let dir = scratch("push-born-private");
+        let bot_file = credential(&dir);
+        let gh_file = sign_in(&dir);
+        for (path, system, protected) in
+            [(&bot_file, false, TWO_RULES), (&gh_file, true, THREE_RULES)]
+        {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let control = path.with_file_name("inherited-acl");
+            std::fs::write(&control, b"").unwrap();
+            let inherited = access(&dir, &control, system);
+            assert!(inherited.starts_with("False "));
+            assert_ne!(
+                inherited, protected,
+                "The unprotected control must fail the ACL check"
+            );
+        }
+
+        let probe = format!(
+            "param($n, $final)\n$leaf = [IO.Path]::GetFileName($final)\n\
+             $system = $leaf -ne 'bot.env'\n{ACL_SUMMARY}\n\
+             $expected = if ($system) {{ '{THREE_RULES}' }} else {{ '{TWO_RULES}' }}\n\
+             if ($summary -ne $expected) {{ throw 'Temporary file has the wrong ACL.' }}\n\
+             [IO.File]::AppendAllText((Join-Path $env:AS_HOME 'acl-seen'), $leaf + \"`n\")\n"
+        );
+        std::fs::write(dir.join("home").join("acl-probe.ps1"), probe).unwrap();
+
+        let script = WINDOWS.push_script("").unwrap();
+        let before_write = "$x.Write($n,0,$n.Length)";
+        assert_eq!(
+            script.matches(before_write).count(),
+            1,
+            "The ACL probe needs one insertion point"
+        );
+        let probe_at_creation =
+            format!("& (Join-Path $env:AS_HOME 'acl-probe.ps1') $t $p;{before_write}");
+        let script = script.replace(before_write, &probe_at_creation);
+
+        for (github, seen) in [(GITHUB, 1), (GITHUB_NEW, 2)] {
+            let sent = format!("{URL}\n{TOKEN}\n{github}\n");
+            let output = run_at_home(&dir, &script, sent.as_bytes());
+            assert_accepted("The push with the ACL probe", &output, &sent);
+            let checked = std::fs::read_to_string(dir.join("home").join("acl-seen")).unwrap();
+            assert_eq!(checked, "pushed\nhosts.yml\nbot.env\n".repeat(seen));
+            assert_eq!(access(&dir, &bot_file, false), TWO_RULES);
+            assert_eq!(access(&dir, &gh_file, true), THREE_RULES);
+        }
     }
 
     /// #0551, H4 and H6: with three lines the file is replaced whatever it held, and takes the three
@@ -2534,7 +2590,10 @@ mod run {
             let (output, _) = push_with_setter(&dir, zone, "$null = $n");
             assert_eq!(code(&output), Some(0), "{zone}");
             let printed = stdout(&output);
-            assert!(hash_then(&printed, &format!("zone {zone}")), "{printed}");
+            assert!(
+                hash_then(&printed, &format!("zone {zone}")),
+                "The hash and zone lines were not in order"
+            );
             assert!(!printed.contains("zone-failed"));
         }
     }
@@ -2545,7 +2604,10 @@ mod run {
         let (output, _) = push_with_setter(&dir, SAMPLE_ZONE, "Write-Error x");
         assert_eq!(code(&output), Some(0));
         let printed = stdout(&output);
-        assert!(hash_then(&printed, "zone-failed"), "{printed}");
+        assert!(
+            hash_then(&printed, "zone-failed"),
+            "The hash and failed zone lines were not in order"
+        );
         assert!(!printed.contains(&format!("zone {SAMPLE_ZONE}")));
     }
 
@@ -2559,7 +2621,10 @@ mod run {
             push_with_setter(&dir, SAMPLE_ZONE, "[Threading.Thread]::Sleep(60000)");
         assert_eq!(code(&output), Some(0));
         let printed = stdout(&output);
-        assert!(hash_then(&printed, "zone-failed"), "{printed}");
+        assert!(
+            hash_then(&printed, "zone-failed"),
+            "The hash and failed zone lines were not in order"
+        );
         assert!(
             took < std::time::Duration::from_secs(30),
             "the run took {} seconds",

@@ -2627,17 +2627,17 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | **Its localswim CLI's build** (the sync row's `GOOS` and `GOARCH`) | `GOOS=linux`, `GOARCH=arm64`, `localswim-linux-arm64` | `GOOS=linux`, `GOARCH=amd64`, `localswim-linux-amd64` (D94) | `GOOS=windows`, `GOARCH=amd64`, `localswim-windows-amd64.exe` (D96) |
 | **Its Session Manager document**, for `up`'s patch check, the GPU setup's patch wait and the guard's horizon (architect, 2026-11-26, for v0.12-T01, pin P42) | `AWS-RunShellScript`, which runs as root ([Calls by command](#calls-by-command)) | The same | `AWS-RunPowerShellScript`, which runs its commands under Windows PowerShell 5.1 as SYSTEM (D96). **Every Run Command a Windows host gets MUST be sent as a JSON value of `--parameters`, `{"commands":["<command>"]}`, never the shorthand `commands=`**, the patch check and the horizon command included, so its quotes, brackets and commas reach the host whole (architect, 2026-11-26, for v0.12-T02, pins P17 and P18) |
 | **Its login user**: the operator alias's `User` and the operator certificate's principal, from the host's platform and never stored in the registry or the alias (D95; architect, 2026-11-26, for v0.12-T01, pin P17) | `ubuntu` | `ubuntu` | `agent` (D95) |
-| **Its remote command form**: how every remote command of the set-up, `grow` and the push reaches the host's login shell (N4) | The operator's own POSIX shell text, run by `bash` ([What the laptop sends](#what-the-laptop-sends)) | The same | `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>`, the one form, whatever shell `DefaultShell` names at that moment ([The remote command on Windows](#the-remote-command-on-windows)). A command that would pass 8,191 characters is never sent: its script goes by `scp` and runs with `-File` |
+| **Its remote command form**: how every remote command of the set-up, `grow` and the push reaches the host's login shell (N4) | The operator's own POSIX shell text, run by `bash` ([What the laptop sends](#what-the-laptop-sends)) | The same | PowerShell 7 by its installed path, except for the first connection of a set-up, which installs or repairs it in Windows PowerShell 5.1 ([The remote command on Windows](#the-remote-command-on-windows)). A command over 8,191 characters MUST be refused before it is sent |
 | **Its patch check's question**, the command `up`'s wait and the GPU setup's patch wait send (N6) | The question of [What up waits for](#what-up-waits-for), answered from `/run/agentspace/patched` and `agentspace-patch.service` | The same | A command that runs `C:\ProgramData\agentspace\agentspace-patch-check.ps1` under PowerShell 7, named by its full path, `C:\Program Files\PowerShell\7\pwsh.exe`, never `pwsh` by name (architect, 2026-11-26, for v0.12-T02, pin P18), and prints its one word, answered from the patch task and its markers ([The patch run and its restart rule](#the-patch-run-and-its-restart-rule)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, as the horizon command is (pin P17), since the full path's quotes are read by the shorthand syntax. The answers and how they are read are unchanged |
 | **Its patch messages**: the phase message of a `pending` answer, and the command named in the deadline's and a failed run's messages (N19) | `Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...`; `journalctl -u agentspace-patch` | The same | `Patching Windows (Windows Update, restart if an update needs one)...`; `cat C:/ProgramData/agentspace/patch.log`, which both Git Bash and Windows PowerShell read |
 | **Its GPU setup** (from v1.15; D206 N2, N3; [The GPU setup](#the-gpu-setup)): for each part, the command that checks it and the command that installs it, and the commands that make the restart's mark, ask for the restart and ask whether the mark is still there; from v1.19, the look, one command that checks all the parts at the same time (#0650), and the two ahead commands (D244 B5), one that fetches and one that installs too | None | None | Each part's script under PowerShell 7 by its full path, inside a command that exits 0 whatever the script's exit code and prints `agentspace-result <code> <line>`; the look, the three scripts' `-Check` in one such command, which starts all three before it waits for any and prints one such line for each, in the parts' order; the mark, the volatile registry key `HKLM\SOFTWARE\agentspace-restart`; and `shutdown.exe /r /t 1` by its full path. An ahead command holds the name, the length and the SHA-256 of each script it runs, of the bytes that `sync` sends, and exits 0 too. Each is sent to Run Command as a JSON value of `--parameters`, as the patch check is |
-| **Its Tailscale step** (from v1.15; D208 S9, S11; [Joining Tailscale by a key](#joining-tailscale-by-a-key)): the commands that ask for its address, install Tailscale and join it by a key | None: no Linux host has a GPU, so the step asks it nothing | None | `pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1` with `-Address`, `-Install` or `-Join -Name <name> -KeyStdin`, over ssh as the login user, whose shell is Git Bash by then |
-| **Its desktop's certificate script** (from v1.15, #0552), which prints the SHA-1 of the certificate DCV presents on the host at the address given, one of its own ([desktop](#desktop)) | None, as its proof script | The same | Windows PowerShell 5.1 lines that open TLS to port 8443 there. It MUST end with 3 only when the connection is refused, and with 4 only when it is not taken within 10 seconds, or an answer over it takes longer than 10. It ran on GPU hosts on 2026-12-26, for 127.0.0.1 and for the host's Tailscale address: its SHA-1 was the one DCV's viewer had shown, and it ended with 3 on a host with no DCV. Its exit 4 has not been seen on a host |
+| **Its Tailscale step** (from v1.15; D208 S9, S11; [Joining Tailscale by a key](#joining-tailscale-by-a-key)): the commands that ask for its address, install Tailscale and join it by a key | None: no Linux host has a GPU, so the step asks it nothing | None | `C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text -File C:/ProgramData/agentspace/agentspace-tailscale.ps1` with `-Address`, `-Install` or `-Join -Name <name> -KeyStdin`, over ssh as the login user, whose shell is Git Bash by then |
+| **Its desktop's certificate script** (from v1.15, #0552), which prints the SHA-1 of the certificate DCV presents on the host at the address given, one of its own ([desktop](#desktop)) | None, as its proof script | The same | PowerShell 7 lines that open TLS to port 8443 there. It MUST end with 3 only when the connection is refused, and with 4 only when it is not taken within 10 seconds, or an answer over it takes longer than 10. It ran on GPU hosts on 2026-12-26, for 127.0.0.1 and for the host's Tailscale address: its SHA-1 was the one DCV's viewer had shown, and it ended with 3 on a host with no DCV. Its exit 4 has not been seen on a host |
 | **Its horizon command**, the guard's send (N7) | Writes `/run/agentspace/lease-horizon` ([guard](#guard), step 7) | The same | Writes `C:\ProgramData\agentspace\lease-horizon` as the digits and an LF, or the digits alone, never with a CR, with `[IO.File]::WriteAllText` and the exact bytes (architect, 2026-11-26, for v0.12-T02, pin P12; [The horizon on a Windows host](#the-horizon-on-a-windows-host)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, never the shorthand `commands=`, so its brackets, commas and quotes reach the host whole (architect, 2026-11-26, for v0.12-T02, pin P17). Its failure is the guard's failed send, as on Linux |
 | **Its online grow**, `grow`'s remote step (N4) | Grows the root partition and filesystem ([grow](#grow), step 3) | The same | Extends the `C:` partition, and its NTFS filesystem with it, to the largest size it supports ([grow on a Windows host](#grow-on-a-windows-host)) |
 | **Its disk step**, `disk`'s remote step (from v1.15; D206 E2, E4; D209 X7) | Runs `/usr/local/sbin/agentspace-disk` as root with `sudo -n` and exits with its code (D209 X7): `set-up --volume <vol> --letter <letter> --gib <n>`, or `release --volume <vol> --letter <letter>`, with `--discard-work` after it for `-DiscardWork` ([disk on a Linux host](#disk-on-a-linux-host)). From v1.16, for a disk with a name, `--name <name>` stands in the place of `--letter <letter>`, and there is a third, `check --name <name>`, asked before the disk is made or raised (D219 N1); an exit 2 then adds one line, `agentspace-disk on this host is older than disks with names; run agentspace-operator sync first`, and stays the exit code. A fourth, `rename --volume <vol> --to <name>` (D219 N5), is sent in the same form, and its line for an exit 2 is `agentspace-disk on this host cannot rename a disk yet; run agentspace-operator sync first`. A volume ID not of the form `vol-<hex>`, a letter that is not D to G or a name that is not in its form is refused before any text is made. A host without the program answers with one line, `agentspace-disk is not on this host; run agentspace-operator sync first`, and exit 1 | The same | Runs `C:\ProgramData\agentspace\agentspace-disk.ps1` under PowerShell 7 by its full path, `C:\Program Files\PowerShell\7\pwsh.exe`, and exits with its code: `-SetUp -Volume <vol> -Letter <letter> -GiB <n>`, or `-Release -Volume <vol>` ([disk on a Windows host](#disk-on-a-windows-host)). A volume ID not of the form `vol-<hex>`, a letter that is not D to G, a name, its check and a rename are refused before any text is made. A host without the script answers with one line, `agentspace-disk.ps1 is not on this host; run agentspace-operator sync first`, and exit 1 |
-| **Its push's zone and remote half** (N17, N23) | An IANA name, converted from the laptop's zone ([The time zone](#the-time-zone)); the half of [What the host does](#what-the-host-does) in a POSIX shell | The same | The laptop's Windows zone ID itself, checked by its own pattern and never converted (D96); the same half under Windows PowerShell 5.1, the zone set with `Set-TimeZone` ([The token push to a Windows host](#the-token-push-to-a-windows-host)) |
-| **Its desktop's proof command** (from v1.15, D206 V4), the whole remote command of [`desktop`](#desktop)'s one connection | None: its hosts have no desktop, and asking for one fails with `agentspace: desktop is for a windows/amd64 host alone.` | The same | For each line of its stdin, `C:\ProgramData\agentspace\bin\agentspace-touch.ps1` run once and one line answered, `ok` or `failed`; it ends when its stdin does. **It is run by `pwsh`, not in the remote command form above** ([desktop](#desktop) says why). It ran on a GPU host on 2026-12-25 under `pwsh`, with its stdin held open and lines 8 seconds apart, and from the finished command on 2026-12-26 |
+| **Its push's zone and remote half** (N17, N23) | An IANA name, converted from the laptop's zone ([The time zone](#the-time-zone)); the half of [What the host does](#what-the-host-does) in a POSIX shell | The same | The laptop's Windows zone ID itself, checked by its own pattern and never converted (D96); the same half under PowerShell 7, the zone set with `Set-TimeZone` ([The token push to a Windows host](#the-token-push-to-a-windows-host)) |
+| **Its desktop's proof command** (from v1.15, D206 V4), the whole remote command of [`desktop`](#desktop)'s one connection | None: its hosts have no desktop, and asking for one fails with `agentspace: desktop is for a windows/amd64 host alone.` | The same | For each line of its stdin, `C:\ProgramData\agentspace\bin\agentspace-touch.ps1` run once and one line answered, `ok` or `failed`; it ends when its stdin does. **It MUST use the PowerShell 7 form above** ([desktop](#desktop) says why). It ran on a GPU host on 2026-12-25 under `pwsh`, with its stdin held open and lines 8 seconds apart, and from the finished command on 2026-12-26 |
 
 - **What the seam leaves shared, on every platform:** the command line and its checks; the host
   registry, its lock and its order; a host's names, by [A host's platform and its
@@ -4152,7 +4152,9 @@ after. RFC 2119 keywords; the capitals are load-bearing.
    on the ssh's stdin, at `/usr/local/lib/localswim/localswim`; on a Windows host by one `scp` to
    `.agentspace-localswim-<stamp>.gz` and then one ssh that unzips it, moves a running copy aside, since Windows refuses to
    replace a running program, and puts it at `C:\ProgramData\agentspace\localswim\localswim.exe`. The build and the copy run
-   beside the first connection. No `scp`'s or second ssh's stderr is read through a pipe, and no first connection's
+   beside the first connection. **On Windows the install MUST wait until the first connection reports
+   `begun`** (D255 H5). A `waiting` line does not release it. If the set-up ends without `begun`, the second
+   connection MUST NOT start its ssh. No `scp`'s or second ssh's stderr is read through a pipe, and no first connection's
    either (D138 S1).
 6. **The host's work does not end with its connection.**
    - **Linux:** it runs in one systemd unit, `agentspace-setup.service`, and a connection that finds it running with the
@@ -6186,9 +6188,9 @@ ClearAllForwardings=yes <alias> "<command>"`, its stdin closed but for the last,
 
 | Step | `<command>` |
 |---|---|
-| 2 | `pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Address` |
-| 3 | `pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Install` |
-| 5 | `pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Join -Name <project>-windows-amd64 -KeyStdin` |
+| 2 | `C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Address` |
+| 3 | `C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Install` |
+| 5 | `C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Join -Name <project>-windows-amd64 -KeyStdin` |
 
 **The key is asked for by two requests**, each one run of [Windows' own `curl`](#programs-it-starts), given exactly the
 arguments `-q --config -`. Everything else is in the config on its stdin:
@@ -8866,7 +8868,7 @@ keeps the host up.` before each ssh that is held. `-Join`'s own are below.
 seconds, after which that ssh is ended:
 
 ```
-ssh -T -o BatchMode=yes -o ClearAllForwardings=yes <alias> "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Address"
+ssh -T -o BatchMode=yes -o ClearAllForwardings=yes <alias> "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Address"
 ```
 
 | Its exit | What `desktop` does |
@@ -9039,10 +9041,10 @@ ssh -T -o BatchMode=yes -o LogLevel=DEBUG1 -L 127.0.0.1:<port>:127.0.0.1:8443 <a
 - **What ssh says at that level of how it works is never shown as the reason of a failure**: a line that
   starts with `debug1: `, `debug2: `, `debug3: `, `Transferred: sent `, `Bytes per second: sent `,
   `Authenticated to ` or `Authenticated using ` is passed over when its last line is looked for.
-- **`<remote>` is the host's proof script, run by PowerShell 7**: `pwsh -NoProfile -NonInteractive
+- **`<remote>` is the host's proof script, run by PowerShell 7**. It MUST start with `C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive
   -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand <b64>`, `<b64>` made as for [every
   other remote command](#the-remote-command-on-windows), and the script starting with the two lines
-  that section gives for `pwsh`. **It MUST NOT be `powershell`, Windows PowerShell 5.1**
+  that section gives for the proof. **It MUST NOT be `powershell`, Windows PowerShell 5.1**
   (architect, 2026-12-25). On a real host that day, over Windows' own ssh, 5.1 answered no line that
   came while its stdin was held open: it stamped nothing, and stayed on the host after ssh had gone.
   `pwsh` answered each in 0.1 seconds. Why 5.1 does so is not known, and it shows on a Windows host
@@ -13147,13 +13149,10 @@ registry value `DefaultShell` under `HKLM:\SOFTWARE\OpenSSH`, a string (N12; arc
   keep it** by the same step, so the value follows Git (architect, 2026-11-26, for v0.12-T02, pin P15).
   **No `DefaultShellCommandOption` is written**: sshd's own default for each of the two shells is
   used.
-- **Every operator step before the bootstrap ends MUST work under Windows PowerShell 5.1 as the
-  login shell, through the encoded form** ([The remote command on
-  Windows](#the-remote-command-on-windows)), **and each MUST NOT assume Git Bash or PowerShell 7**
-  (architect, 2026-11-26, for v0.12-T02, pin P15, which replaces spike ruling 3's cmd.exe): the
-  two connections of a set-up, the first step of an install, and the push's remote half. Each is written below to run under Windows PowerShell 5.1, and the one step
-  that names PowerShell 7 before the first set-up, the patch check, has its empty answer read as
-  [The patch run and its restart rule](#the-patch-run-and-its-restart-rule) says.
+- **Every command over ssh MUST work with either login shell** (D255 H4, H7). The first connection
+  of a set-up MUST work before Git Bash or PowerShell 7 is present. It installs or repairs PowerShell 7
+  before the other [encoded commands](#the-remote-command-on-windows) run. An early patch check with
+  no answer is covered by [The patch run and its restart rule](#the-patch-run-and-its-restart-rule).
 - **The fallback is Windows PowerShell 5.1 alone**: if E0.12-T05-S02's desktop-app session fails
   with Git Bash, the rule becomes Windows PowerShell 5.1's whatever is installed, and the change
   goes back to D97 first (D97). **PowerShell 7 MUST NOT be the login shell**: the app's list has
@@ -13248,25 +13247,36 @@ Question 1). The record shows no step 1, 5 or 7 of the list above in it.
 
 ### The remote command on Windows
 
-**Every remote command the operator sends to a Windows host, over ssh or through Run Command's
-`commands` parameter, is one line of this form** (N4; architect, 2026-11-26, for v0.12-T02, pin
-P16), but the one that [`desktop`](#desktop) holds open, whose stdin Windows PowerShell 5.1 does not
-read, so that `pwsh` runs it, and the patch check's command and the guard's horizon command, which [The patch run and its
-restart rule](#the-patch-run-and-its-restart-rule) and [The horizon on a Windows
-host](#the-horizon-on-a-windows-host) give:
+RFC 2119 keywords, and the capitals are load-bearing.
+
+**Only the first connection of a set-up uses Windows PowerShell 5.1** (D255 H2). It can install or repair
+PowerShell 7 even on a new host or after an interrupted install. The login shell runs this line.
 
 ```
 powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>
 ```
 
-- **The form names no `-OutputFormat`, since Windows PowerShell 5.1 does not obey it** (#0556;
-  measured on 2026-12-26, on the laptop and on one host over ssh). With stderr on a pipe, 5.1 wrote an
-  error record and a progress record as XML under a line `#< CLIXML`, with `-OutputFormat Text` and
-  without it. A PowerShell 7 that reads that with `2>&1` then takes every later stderr line as XML,
-  and so loses a plain one too (shown with pwsh 7.7.1 on Linux).
-- **So every script that goes in this form MUST start with these three lines**, `<step>` naming its
-  step, a `'` in it doubled; the push alone writes its own ([The token push to a Windows
-  host](#the-token-push-to-a-windows-host)):
+**Every other encoded command over ssh MUST use PowerShell 7 by its installed path** (D255 H4, H9).
+This includes the localswim install, the push, `grow`, `disk`, the desktop's certificate and proof, and
+the keeper's read. The short path needs no quotes in Git Bash or Windows PowerShell.
+
+```
+C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand <b64>
+```
+
+- **A command MUST NOT rely on a service having picked up a change to `PATH`.** The touch and the
+  three [Tailscale commands](#joining-tailscale-by-a-key) use the same path and `-OutputFormat Text`
+  with `-File`. Run Command has its own rules for [patching](#the-patch-run-and-its-restart-rule)
+  and [the horizon](#the-horizon-on-a-windows-host).
+- **If PowerShell 7 cannot start, the command MUST fail.** There is no retry in 5.1. The login shell
+  or the runtime can report the failure before a script starts. The next `sync` or full run checks
+  PowerShell 7 and repairs it (D255 H9).
+- **PowerShell 7 MUST have `-OutputFormat Text`** (#0556). Without it an error record can reach a pipe
+  as XML. Windows PowerShell 5.1 wrote error and progress records as XML with or without that flag.
+  On 2026-12-26 even the next plain line was lost when PowerShell 7 read that XML with `2>&1`.
+- **The first connection, localswim install, `grow`, `disk` and certificate script MUST suppress
+  progress and turn cmdlet errors into failures.** Each starts with this header. A single quote in
+  the step's name is doubled.
 
   ```powershell
   $ProgressPreference = 'SilentlyContinue'
@@ -13274,42 +13284,24 @@ powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b
   trap { [Console]::Error.WriteLine('<step> failed: ' + ($_.Exception.Message -replace '\s+', ' ')); exit 1 }
   ```
 
-  A script's own `try`/`catch` comes before the trap, with its own words and exit code. A call that
-  MAY fail MUST name its own `-ErrorAction`. **A script MUST NOT leave an error record or a progress
-  record to be written**, and writes its own words with `[Console]::Error.WriteLine`. On 2026-12-26
-  progress off, a `try`/`catch` and a `trap` each gave plain text alone under 5.1. **Not shown on
-  Windows yet:** the `$ErrorActionPreference` line, and the `-replace` that makes the reason one line.
-- **The `pwsh` form that [`desktop`](#desktop) uses MUST name `-OutputFormat Text`**, which
-  PowerShell 7 obeys: without it, it wrote XML to a piped stderr, and with it, text (measured the same
-  day). **Its script MUST start with these two lines**, the second so that an error holds no colour
-  code, which is not shown on Windows yet. `$PSStyle` MUST NOT be in a script for 5.1, which has none:
+  The trap writes a single line for an error the script did not catch. A cmdlet allowed to fail
+  MUST name its own `-ErrorAction`. The [push](#the-token-push-to-a-windows-host) has a silent trap.
+  The desktop's proof answers on stdout and starts with these two lines.
 
   ```powershell
   $ProgressPreference = 'SilentlyContinue'
   $PSStyle.OutputRendering = 'PlainText'
   ```
-- **`<b64>` is the base64 of the script's UTF-16LE bytes, with no `=`**: the script is given one or
-  two spaces at its end when needed, so its byte count is a multiple of 3, and base64 then needs no
-  padding. So the line holds letters, digits, spaces, `-`, `+` and `/` alone, and meets every rule
-  a remote command is under: no `%`, no double quote, no control character and no trailing
-  backslash ([What the laptop sends](#what-the-laptop-sends)). **The script's text is the
-  operator's own** (D34); this section gives what it MUST do.
-- **The whole line MUST be at most 8,191 characters**, cmd.exe's limit, so it runs whatever shell
-  `DefaultShell` names; a script that would make it longer is copied with `scp` and run with
-  `-File` instead. **Git Bash, Windows PowerShell 5.1 and cmd.exe each read the line the same way**,
-  as one program and its arguments, since none of its characters is special to any of them.
-- **`powershell` is Windows PowerShell 5.1**, found on the system `PATH` of every image. A script
-  that needs PowerShell 7 starts it itself, by its full path,
-  `C:\Program Files\PowerShell\7\pwsh.exe`.
-- **The remote command runs in the login user's profile folder**, where sshd starts every session,
-  so a path relative to the home, such as `.agentspace-setup-<stamp>.tgz`, names the same folder to `scp` and
-  to the script. The scripts use full paths, built from `$HOME`.
-- **Its exit code is the script's**, and its stdout and stderr are the script's, passed through.
-  **Its stdin is the ssh's**, which the push relies on: the script reads its two or three lines from it
-  ([The token push to a Windows host](#the-token-push-to-a-windows-host)). With Git Bash as the login
-  shell, `bash -c` runs the line as its one command, and the program gets the session's stdin; with
-  Windows PowerShell 5.1 as the login shell, that it is passed on to a program the shell starts is
-  unmeasured ([What T05-S02 measures](#what-t05-s02-measures)).
+- **`<b64>` MUST be the base64 of the script's UTF-16LE bytes without `=`.** One or two spaces
+  at the end of the script, when needed, make the byte count a multiple of three. The operator
+  supplies the script (D34). The command has no quotes, control characters, `%` or trailing backslash
+  ([What the laptop sends](#what-the-laptop-sends)).
+- **The whole line MUST fit in 8,191 characters.** A longer command is refused before it is sent.
+- **The remote command runs in the login user's profile folder**, so a relative name such as
+  `.agentspace-setup-<stamp>.tgz` reaches the same file by scp and by ssh. The script builds full
+  paths from `$HOME`. It receives ssh's stdin, which carries the push's two or three lines. Git Bash
+  runs the line with `bash -c`. Passing stdin through a Windows PowerShell 5.1 login shell is a
+  separate [measurement](#what-t05-s02-measures).
 
 ### sync on a Windows host
 
@@ -15322,17 +15314,19 @@ and the remote half** (D96; N17 and N23; architect, 2026-11-26, for v0.12-T02, p
   sent, as on Linux. **The stamp covers the zone as sent**, so a host's stamp holds its Windows ID.
 - **The zone travels inside the remote command's encoded script**, never on a line a shell reads,
   so its spaces need no quoting. The token never travels on any command line.
-- **The remote half is the operator's own text, in the encoded form, run under Windows PowerShell
-  5.1** (N23): it needs nothing the install puts in place, so a host's first `sync` can push before
-  its bootstrap. **It MUST do [What the host does](#what-the-host-does)'s steps 1 to 8**, with these
-  Windows facts:
+- **The remote half MUST run under PowerShell 7 in the [encoded form](#the-remote-command-on-windows)**
+  (D255 H4). It follows the first connection's check of PowerShell 7. It MUST follow steps 1 to 8
+  of [What the host does](#what-the-host-does) with the Windows rules below.
   - **The credential file is `<home>\.config\localswim\bot.env`** of `agent`; the spike showed files
     under `.config` persist across logins.
   - **The folder, when the half creates it, and the temporary file and the credential file from
     the moment they exist, MUST be readable by `agent` and Administrators alone** (D96): inheritance
     off, and exactly two rules, full control for `agent` and for `BUILTIN\Administrators`. A folder
     that already exists is used as it is, and each file is given those rules itself.
-  - **The rename is one step**, the temporary file replacing the credential file in place.
+  - **Each new leaf folder and temporary file MUST have its rules at creation**, on the first push
+    and every replacement. PowerShell 7 passes the security descriptor to `FileSystemAclExtensions.Create`.
+    A temporary file uses `CreateNew`. The push sets the old file's rules before replacing it because
+    the replacement preserves those rules. The rename is one step.
   - **The GitHub token's file is gh's own sign-in file, `<home>\.config\agentspace\gh\hosts.yml`** (D206
     K; #0551), and there is no `github.env` and no wrapper. **With a third line**, it is replaced,
     whatever it held, by exactly these three lines, each ending in LF, in UTF-8 with no BOM:
@@ -15493,12 +15487,12 @@ messages and exit codes.** The set-up's `bootstrap` steps are `setup.ps1`'s `pow
 
 ### grow on a Windows host
 
-**`grow`'s steps and messages are [grow](#grow)'s**; its step 3's remote step, sent in the encoded
-form, MUST, as `agent` and never prompting:
-1. Extend the `C:` partition to the largest size the disk supports for it, which grows its NTFS
-   filesystem with it. A partition already at that size is no error.
-2. Only if step 1 succeeded, print the `C:` volume's size and free space in GiB.
-3. Exit non-zero if step 1 or step 2 failed, and 0 otherwise.
+**The remote step of [grow](#grow) MUST run as `agent` without prompting**, under PowerShell 7 in
+[the encoded form](#the-remote-command-on-windows).
+1. It MUST extend the `C:` partition to the largest size the disk supports for it, growing NTFS with it.
+   A partition already at that size is no error.
+2. It MUST print the volume's size and free space in GiB only after step 1 succeeds.
+3. It MUST exit non-zero if either step failed and 0 otherwise.
 
 A failure is one line on stderr, `Growing the C: partition failed: <reason>` for step 1 and
 `Reading the C: volume failed: <reason>` for step 2 (#0556).
@@ -15769,12 +15763,10 @@ agentspace-disk.ps1 -Release -Volume <vol>
 
 It exits 0 when it is done, 1 when it is not and 2 for a usage error, and prints one line: on stdout
 when done, on stderr when not. A line names a volume by its ID and a disk by its number, and holds
-nothing else but Windows' own words for a step that failed. **The encoded script that starts it starts
-with the three lines of [every script for 5.1](#the-remote-command-on-windows), and MUST run no
-cmdlet.** Found live (#0546): Windows PowerShell 5.1 wrote a progress record to stderr as XML, that of
-its own first module load included, and a PowerShell 7 that ran the operator then showed an XML error
-in place of the line. A PowerShell 7 that cannot be started is told in one line,
-`Starting the disk step failed: <reason>`, with exit 1 (#0556).
+nothing else but Windows' own words for a step that failed. **The [encoded script](#the-remote-command-on-windows) that starts it
+MUST run under PowerShell 7** (D255 H4). The launcher starts the file by its full path and returns
+its exit code. If that second start fails, it writes `Starting the disk step failed: <reason>` and
+exits 1 (#0556). If the launcher itself cannot start, the shell or runtime reports the error.
 
 **It finds the disk by its serial number alone**, which is the volume's ID without its hyphen: the
 disk whose `SerialNumber`, cut at its first `_` and trimmed, equals it in any case. It looks every 2

@@ -285,7 +285,8 @@ impl Done {
 }
 
 const HELD: &str = "The host is serving other leases, so its Tailscale was left as it is.";
-const SCRIPT: &str = "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1";
+const SCRIPT: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text \
+     -File C:/ProgramData/agentspace/agentspace-tailscale.ps1";
 
 #[test]
 fn a_host_that_has_not_joined_joins_by_its_own_key() {

@@ -90,7 +90,7 @@ const WINDOWS_ARGUMENTS: [&str; 6] = [
     "-o",
     "ClearAllForwardings=yes",
     "agentspace-demo-3f2a9c1e",
-    "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \
+    "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -File \
      C:/ProgramData/agentspace/bin/agentspace-touch.ps1",
 ];
 

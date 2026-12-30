@@ -889,7 +889,7 @@ if (Test-There $a) { [Console]::Out.WriteLine('alive ' + [DateTimeOffset]::new([
 [Console]::Out.WriteLine('read-ok')"#;
 
 /// The remote command of a `windows/amd64` host's read: `script` in the one line that PowerShell 7
-/// runs, `pwsh ... -EncodedCommand <base64>`. The line holds no `%` and no quote, so [`cmd_line`]
+/// runs by its installed path (D255 H4). The line holds no `%` and no quote, so [`cmd_line`]
 /// takes it. A script too long for one line is a reason, and the host is left.
 pub(crate) fn windows_remote_command(script: &str) -> Result<String, String> {
     agentspace_windows::remote_command_in_pwsh(script).map_err(|_| READ_TOO_LONG.to_string())

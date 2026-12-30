@@ -1,12 +1,10 @@
 diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
 --- a/crates/agentspace-sync/src/setup.rs
 +++ b/crates/agentspace-sync/src/setup.rs
-@@ -517,7 +517,7 @@
- /// output only for a step of the script's own.
+@@ -542,5 +542,5 @@
  fn stopped(what: What, row: &HostSetup, steps: &[&str], why: &str) -> Stopped {
      let output = match steps {
--        [FIRST_STEP | UNPACK_STEP] => String::new(),
+-        [FIRST_STEP | UNPACK_STEP | "powershell-7"] => String::new(),
 +        [""] => String::new(),
          _ => format!(" Its output is in {} on the host.", row.output),
      };
-     let (name, at) = (what.name(), named(steps));

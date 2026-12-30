@@ -11,7 +11,11 @@
 use agentspace_operator_api::{Failure, HostPlatform};
 
 /// Operator.md, The remote command on Windows: the line's fixed start.
-pub const PREFIX: &str =
+pub const PREFIX: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive \
+-ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand ";
+
+/// D255 H2: the set-up door still uses Windows PowerShell 5.1.
+pub const SETUP_PREFIX: &str =
     "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
 
 /// Operator.md, The remote command on Windows: cmd.exe's limit.
@@ -90,8 +94,12 @@ pub fn from_utf16le(bytes: &[u8]) -> Option<String> {
 /// A remote command line, taken apart: the script it carries, with the padding spaces still on.
 /// Panics (so the test fails) when the line is not the one form.
 pub fn decode_line(line: &str) -> String {
+    decode_after(PREFIX, line)
+}
+
+fn decode_after(prefix: &str, line: &str) -> String {
     let encoded = line
-        .strip_prefix(PREFIX)
+        .strip_prefix(prefix)
         .unwrap_or_else(|| panic!("not the encoded form: {} characters", line.len()));
     let bytes = base64_decode_unpadded(encoded).expect("the payload is unpadded base64");
     from_utf16le(&bytes).expect("the payload is UTF-16LE")
@@ -108,6 +116,13 @@ pub fn encode(script: &str) -> String {
 /// spaces removed.
 pub fn script_of(line: &str) -> String {
     decode_line(line).trim_end_matches(' ').to_string()
+}
+
+/// The set-up door's script, decoded only from the Windows PowerShell form.
+pub fn setup_script_of(line: &str) -> String {
+    decode_after(SETUP_PREFIX, line)
+        .trim_end_matches(' ')
+        .to_string()
 }
 
 /// A failure is the person's one line, in agentspace's own words, naming no backend.

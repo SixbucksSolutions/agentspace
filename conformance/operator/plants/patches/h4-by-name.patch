@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-windows/src/encoded.rs b/crates/agentspace-windows/src/encoded.rs
+--- a/crates/agentspace-windows/src/encoded.rs
++++ b/crates/agentspace-windows/src/encoded.rs
+@@ -33,3 +33,3 @@
+ /// PowerShell 7 from writing XML to a pipe.
+-pub const PREFIX: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive \
++pub const PREFIX: &str = "pwsh -NoProfile -NonInteractive \
+                          -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand ";

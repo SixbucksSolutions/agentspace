@@ -84,7 +84,7 @@ pub(crate) mod tests {
             alias: "agentspace-host.demo",
             folder: Path::new(""),
         };
-        let started = delivery::start(&on, None, "true", Arc::default(), Stdio::null())?;
+        let started = delivery::start(&on, None, "true", Arc::default(), Stdio::null(), None)?;
         assert!(!matches!(started, Started::Ssh(_)), "An ssh was started");
         Ok(())
     }

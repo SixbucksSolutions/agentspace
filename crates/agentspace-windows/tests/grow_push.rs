@@ -417,17 +417,40 @@ fn the_push_script_names_the_system_account_and_administrators_for_the_sign_in()
     }
 }
 
-/// H6: each file and folder is born with its rules, since a file made first and closed to others
-/// after would be open for a moment. The runs under Windows PowerShell see only finished files, so
-/// this reads the text: the one place a file is made takes the rules, and so does the folder's.
+/// D255 H4 and #0551 H6. The ACL goes into each create call. Checking the finished file alone
+/// would miss a temporary file left readable to others until a later change of its rules.
 #[test]
 fn the_push_script_makes_each_file_and_folder_with_its_rules() {
     for script in every_push() {
-        assert_eq!(script.matches("[File]::Create(").count(), 1);
-        assert!(script.contains("[File]::Create($t,4096,'None',$fs)"));
-        assert!(script.contains("[Directory]::CreateDirectory($d,$ds)"));
-        assert!(!script.contains("WriteAll"), "a file made without rules");
+        assert!(script.contains("$acl=[FileSystemAclExtensions]"));
+        assert_eq!(script.matches("$acl::Create(").count(), 2);
+        assert!(script.contains("$acl::Create($d,$ds)"));
+        assert!(
+            script
+                .contains("$acl::Create([FileInfo]$t,'CreateNew','Write','None',4096,'None',$fs)")
+        );
+        assert!(
+            !script.contains("[File]::Create("),
+            "A file made without rules"
+        );
+        assert!(!script.contains("WriteAll"), "A file made without rules");
         assert!(!script.contains("Set-Content") && !script.contains("Out-File"));
+    }
+}
+
+/// A replace keeps the old file's ACL. A sign-in written by hand can still inherit its folder's
+/// rules, so the push protects the old file before replacing it.
+#[test]
+fn the_push_protects_an_existing_file_before_replacing_it() {
+    for script in every_push() {
+        assert!(script.contains("$fi=[FileInfo]$p"));
+        let protect = script
+            .find("$acl::SetAccessControl($fi,$fs)")
+            .expect("Protect the old file");
+        let replace = script
+            .find("[File]::Replace($t,$p,")
+            .expect("Replace the old file");
+        assert!(protect < replace);
     }
 }
 

@@ -8,7 +8,8 @@
 //!   alone, and pushes no token.
 //! - **The first connection** brings the archive ([`crate::archive`]), and its stdout is read line by line. The
 //!   host's script does every step the archive names. **The second** brings the localswim CLI, which is built and
-//!   compressed beside the first. How the bytes of each get there is [`crate::delivery`]'s.
+//!   compressed beside the first. On Windows its copy goes at once, but its install MUST wait for the
+//!   first `begun`, when PowerShell 7 is available (D255 H5). How the bytes of each get there is [`crate::delivery`]'s.
 //! - **Each connection asks the platform for its commands with a stamp of its own** ([`stamp`]), and all of them
 //!   send the same archive.
 //! - **One command makes one archive and one compressed CLI for each platform** ([`Builds`]), in the first part
@@ -55,7 +56,7 @@ use std::io::{ErrorKind, Read};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -338,8 +339,14 @@ pub(crate) fn set_up(on: &On<'_>) -> Result<(), Stopped> {
     let mut run = Run::default();
     let followed = follow(on, &row, &tools, &archive, &mut run, &mut localswim);
     // Whatever came of the set-up, nothing of the localswim CLI's is still running after this.
+    // Disconnect the waiting installer before joining it. Even a stray finished line without
+    // begun cannot authorize a retry if the first copy was lost.
+    let never_began = localswim.install.take().is_some();
     localswim.wait(on);
     followed?;
+    if never_began {
+        return Err(step_failed(LOCALSWIM_FAILED).into());
+    }
     localswim.settle(on)?;
     push(on, &mut run);
     let done = if run.patch_failed {
@@ -534,7 +541,7 @@ fn named(steps: &[&str]) -> String {
 /// output only for a step of the script's own.
 fn stopped(what: What, row: &HostSetup, steps: &[&str], why: &str) -> Stopped {
     let output = match steps {
-        [FIRST_STEP | UNPACK_STEP] => String::new(),
+        [FIRST_STEP | UNPACK_STEP | "powershell-7"] => String::new(),
         _ => format!(" Its output is in {} on the host.", row.output),
     };
     let (name, at) = (what.name(), named(steps));
@@ -685,6 +692,7 @@ fn connect(
         &row.run_command,
         archive,
         Stdio::piped(),
+        None,
     )?;
     let mut child = match started {
         Started::Ssh(child) => child,
@@ -704,6 +712,12 @@ fn connect(
                 if last.is_none()
                     && let Some(line) = run.take(&raw)
                 {
+                    if matches!(line, Line::Begun(_))
+                        && let Some(install) = localswim.install.take()
+                    {
+                        // A failed build or copy may already have dropped the receiver.
+                        let _ = install.send(());
+                    }
                     last = act(on, run, line);
                 }
             }
@@ -850,6 +864,8 @@ enum Sent {
 
 /// The localswim CLI of one set-up, built, compressed and sent by a thread of its own.
 struct Localswim {
+    /// One buffered signal across all connections, so neither side has to finish its copy first.
+    install: Option<SyncSender<()>>,
     /// The thread, while it has not been seen to end.
     thread: Option<JoinHandle<Came>>,
     /// The build's file name, which [`Builds`] keeps it under.
@@ -869,6 +885,7 @@ struct Came {
 
 /// What the thread needs, all its own.
 struct Job {
+    after_copy: Option<Receiver<()>>,
     cli: Cli,
     row: HostSetup,
     tools: Tools,
@@ -894,6 +911,7 @@ impl Localswim {
     fn start(on: &On<'_>, tools: &Tools) -> Result<Localswim, Failure> {
         let target = on.platform.sync_plan()?.localswim;
         let mut localswim = Localswim {
+            install: None,
             thread: None,
             name: target.file_name,
             started: on.seams.clock.now(),
@@ -927,9 +945,19 @@ impl Localswim {
                 }
             }
         };
+        let row = row(on.platform)?;
+        let after_copy = match row.delivery {
+            Delivery::Stdin => None,
+            Delivery::File { .. } => {
+                let (install, ready) = sync_channel(1);
+                localswim.install = Some(install);
+                Some(ready)
+            }
+        };
         let job = Job {
+            after_copy,
             cli,
-            row: row(on.platform)?,
+            row,
             tools: tools.clone(),
             instance_id: on.id.to_string(),
         };
@@ -993,7 +1021,7 @@ impl Localswim {
                     on.say
                         .progress("Sending the localswim CLI to the instance again...", None);
                     (on.sign)()?;
-                    let sent = send(&self.tools, &row(on.platform)?, zipped);
+                    let sent = send(&self.tools, &row(on.platform)?, zipped, None);
                     self.end(on, sent);
                 }
             }
@@ -1007,7 +1035,7 @@ impl Job {
         agentspace_run::note_ready_instance(&self.instance_id);
         let zipped = self.cli.zipped();
         let sent = match &zipped {
-            Ok(zipped) => send(&self.tools, &self.row, Arc::clone(zipped)),
+            Ok(zipped) => send(&self.tools, &self.row, Arc::clone(zipped), self.after_copy),
             Err(failure) => Sent::Failed(failure.clone()),
         };
         Came { zipped, sent }
@@ -1036,7 +1064,12 @@ impl Cli {
 }
 
 /// One connection that gives `zipped` to the host's own install of the CLI, by the commands of `row`.
-fn send(tools: &Tools, row: &HostSetup, zipped: Arc<Vec<u8>>) -> Sent {
+fn send(
+    tools: &Tools,
+    row: &HostSetup,
+    zipped: Arc<Vec<u8>>,
+    after_copy: Option<Receiver<()>>,
+) -> Sent {
     let copy = match &row.delivery {
         Delivery::Stdin => None,
         Delivery::File { localswim, .. } => Some(localswim.as_str()),
@@ -1047,6 +1080,7 @@ fn send(tools: &Tools, row: &HostSetup, zipped: Arc<Vec<u8>>) -> Sent {
         &row.localswim_command,
         Arc::clone(&zipped),
         Stdio::inherit(),
+        after_copy,
     );
     let ended = match started {
         Ok(Started::Ssh(mut child)) => child.wait().ok().and_then(|status| status.code()),
@@ -1371,7 +1405,7 @@ mod tests {
                 said(what, &["node", "gh"]),
                 format!("{at} steps 'node' and 'gh': it broke.{output}")
             );
-            for step in ["connect", "unpack"] {
+            for step in ["connect", "unpack", "powershell-7"] {
                 assert_eq!(
                     said(what, &[step]),
                     format!("{at} step '{step}': it broke.")

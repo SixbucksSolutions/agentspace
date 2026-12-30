@@ -2540,7 +2540,7 @@ other line is not one time line of the form above ([Its log](#its-log) gives eac
 #### The Windows read
 
 **A `windows/amd64` host's remote is one line that runs a script under PowerShell 7** (D206 W3):
-`pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand <base64>`, made as the
+`C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand <base64>`, made as the
 operator makes its own ([operator.md, The remote command on
 Windows](operator.md#the-remote-command-on-windows)). The script is the constant `WINDOWS_READ` in
 `crates/agentspace-keeper/src/idle.rs`. It writes nothing on the host and stamps nothing.

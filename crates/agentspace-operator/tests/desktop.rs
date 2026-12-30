@@ -41,17 +41,15 @@ const HOST: &str = "gpuproj.windows-amd64";
 const INSTANCE: &str = "i-0abcdef1234567890";
 const TAILNET: &str = "100.101.102.103";
 
-const ADDRESS: &str =
-    "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Address";
+const ADDRESS: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text \
+     -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Address";
 /// With the host's name on Tailscale, which the script asks for.
-const JOIN: &str = "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Join -Name gpuproj-windows-amd64";
-const INSTALL: &str =
-    "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Install";
-const ENCODED: &str =
-    "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
-/// The held connection's, and only its: Windows PowerShell 5.1 does not read a stdin held open.
-const HELD_ENCODED: &str = "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass \
--OutputFormat Text -EncodedCommand ";
+const JOIN: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text \
+     -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Join -Name gpuproj-windows-amd64";
+const INSTALL: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text \
+     -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Install";
+const ENCODED: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive \
+                       -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand ";
 const TOUCH: &str = r"C:\ProgramData\agentspace\bin\agentspace-touch.ps1";
 
 const PLATFORM_REFUSED: &str = "agentspace: desktop is for a windows/amd64 host alone.";
@@ -925,7 +923,7 @@ impl Case {
             "{}",
             self.name
         );
-        assert!(held.args[8].starts_with(HELD_ENCODED), "{}", self.name);
+        assert!(held.args[8].starts_with(ENCODED), "{}", self.name);
         assert_ne!(port, 8443, "{}: the port is never a fixed one", self.name);
         port
     }
@@ -1468,7 +1466,7 @@ fn over_tailscale_opens_the_viewer_and_ends_when_it_closes() {
             alias(1),
         ]
     );
-    assert!(held[6].starts_with(HELD_ENCODED), "{}", held[6]);
+    assert!(held[6].starts_with(ENCODED), "{}", held[6]);
 
     let file = case.viewer_file();
     assert_eq!(
@@ -1987,7 +1985,7 @@ fn a_join_shows_the_link_waits_for_the_host_and_opens_over_tailscale() {
         }
         for held in case.calls_of("held") {
             assert_eq!(held.args[4], "ClearAllForwardings=yes");
-            assert!(held.args[6].starts_with(HELD_ENCODED));
+            assert!(held.args[6].starts_with(ENCODED));
         }
         case.assert_connection(TAILNET, 8443, "auto");
 
@@ -2864,14 +2862,7 @@ fn script_of(case: &Case, kind: &str) -> String {
     let args = case.only(kind).args;
     let b64 = args
         .last()
-        .and_then(|a| {
-            let start = if kind == "held" {
-                HELD_ENCODED
-            } else {
-                ENCODED
-            };
-            a.strip_prefix(start)
-        })
+        .and_then(|a| a.strip_prefix(ENCODED))
         .expect("the encoded form");
     let mut bytes = Vec::new();
     for group in b64.as_bytes().chunks(4) {
@@ -2891,19 +2882,17 @@ fn script_of(case: &Case, kind: &str) -> String {
         .to_string()
 }
 
-/// Windows PowerShell 5.1, which a host runs the certificate script by, on Windows, and pwsh
-/// elsewhere.
-fn powershell() -> PathBuf {
-    if cfg!(windows) {
-        PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"))
-            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
-    } else {
-        pwsh()
-    }
-}
-
-/// PowerShell 7, which a host runs the held connection's script by.
+/// PowerShell 7 runs both the certificate and the proof scripts.
 fn pwsh() -> PathBuf {
+    // Use the host's launcher when it supplies one. The snap cannot start in a sandbox.
+    if let Some(path) = std::env::var_os("PATH")
+        && let Some(exe) = std::env::split_paths(&path)
+            .filter(|p| p.is_absolute())
+            .map(|p| p.join("pwsh"))
+            .find(|p| p.is_file())
+    {
+        return exe;
+    }
     if Path::new("/snap/bin/pwsh").exists() {
         PathBuf::from("/snap/bin/pwsh")
     } else {
@@ -2958,7 +2947,8 @@ fn the_held_script_stamps_once_for_each_line_and_never_by_itself() {
     let script = script.replace(TOUCH, &touch.display().to_string());
 
     let mut child = Command::new(pwsh())
-        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand"])
+        .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
+        .args(ENCODED.split_ascii_whitespace().skip(1))
         .arg(base64_utf16(&script))
         .env("HOME", case.root().join("home"))
         .env("USERPROFILE", case.profile())
@@ -3695,12 +3685,12 @@ $listener.Stop()
 exit 0
 "#;
 
-/// Starts PowerShell on `script` under the case's throwaway home: Windows PowerShell 5.1 on Windows,
-/// and pwsh elsewhere.
+/// Starts PowerShell 7 on `script` under the case's throwaway home.
 fn start_script(case: &Case, script: &str) -> Child {
     let root = case.root();
-    Command::new(powershell())
-        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand"])
+    Command::new(pwsh())
+        .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
+        .args(ENCODED.split_ascii_whitespace().skip(1))
         .arg(base64_utf16(script))
         .env("HOME", root.join("home"))
         .env("USERPROFILE", case.profile())

@@ -136,7 +136,7 @@ conformance/lease-cli/provision-standin.ps1:48d027c1223c27a8:1  #0703. The stand
 conformance/lease-cli/test-unmet-pending-create-long.ps1:31ca35ad5fed3fc1:1  #0703. The stand-in currently uses the built-in shell.
 conformance/operator/helpers.ps1:7f64cc0852521c99:1  #0703. The stand-in currently uses the built-in shell.
 conformance/operator/helpers.ps1:ba529d91e9126ea9:1  #0703. The stand-in currently uses the built-in shell.
-conformance/operator/host-provision-common.ps1:be754ccca9648637:1  #0699. Checks the old encoded remote command.
+conformance/operator/host-provision-common.ps1:8d0eb6c852a4487d:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
 conformance/operator/host-proxy-common.ps1:4d8c5073cf6fec08:1  #0703. The stand-in currently uses the built-in shell.
 conformance/operator/plants/patches/su2.patch:d3e66da28bc6293a:1  #0698. A mutation of the setup runner.
 conformance/operator/plants/patches/su28.patch:3c21abcc35df6a65:1  #0698. A mutation of the setup runner.
@@ -151,10 +151,8 @@ conformance/operator/test-unmet-start-paths.ps1:eb2c0f2cfdd0091e:1  #0703. The s
 conformance/operator/test-unmet-windows-deploy-sync.ps1:fd356fe881bbab04:1  Checks that a Linux host never gets a Windows command.
 conformance/operator/windows-common.ps1:ae1350cd06dc2a63:1  #0699. Checks the old encoded remote command.
 conformance/operator/windows-common.ps1:fb6f570318a03db9:1  #0699. Checks the old encoded remote command.
-conformance/operator/windows-common.ps1:711a9e9f3e32f6a2:1  #0699. Checks the old encoded remote command.
-conformance/operator/windows-common.ps1:5578bfe63a7afbd6:1  #0699. Checks the old encoded remote command.
-conformance/operator/windows-common.ps1:83b084655b574397:1  #0699. Checks the old encoded remote command.
-conformance/operator/windows-common.ps1:8e9418901d7bfbce:1  #0699. Checks the old encoded remote command.
+conformance/operator/windows-common.ps1:849a668f9e831cf0:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
+conformance/operator/windows-common.ps1:927c624b15a278de:1  #0699. The setup test models progress records on a 5.1 pipe.
 crates/agentspace-alias/tests/common/mod.rs:218b4a31ff1a431d:1  #0703. The Windows test helper uses the built-in shell.
 crates/agentspace-alias/tests/common/mod.rs:a6e8de98d806b02f:1  #0703. The Windows test helper uses the built-in shell.
 crates/agentspace-alias/tests/common/mod.rs:ff81f1684e65dfd5:1  #0703. The Windows test helper uses the built-in shell.
@@ -177,14 +175,8 @@ crates/agentspace-guard/src/run.rs:cbd757caabc4ad72:1  Run Command uses the engi
 crates/agentspace-guard/src/run.rs:0f65b0a548a4a864:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-guard/src/run.rs:37acba6c7e3a8d63:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-keeper/tests/common/guard.rs:1af2ce3dd3e4eeea:1  #0703. Windows test queries the process tree.
-crates/agentspace-operator-api/src/platform.rs:fbf59e279326dedf:1  #0699. Remote command form and desktop certificate script.
 crates/agentspace-operator/src/testing.rs:1a2702047a4a4e00:1  Run Command uses the engine selected by the AWS agent.
-crates/agentspace-operator/tests/desktop.rs:e68bc3d07aeb8f98:1  #0699. Remote command form and desktop certificate script.
-crates/agentspace-operator/tests/desktop.rs:7d28991a7b884a86:1  #0699. Remote command form and desktop certificate script.
-crates/agentspace-operator/tests/desktop.rs:5b3f8200891df6b9:1  #0699. Remote command form and desktop certificate script.
-crates/agentspace-operator/tests/desktop.rs:c0cd644fe0ca8181:1  #0699. Remote command form and desktop certificate script.
 crates/agentspace-operator/tests/desktop.rs:a5a141645b4cf7a2:1  #0699. Remote command form and desktop certificate script.
-crates/agentspace-operator/tests/desktop.rs:c7189798f611ca7f:1  #0699. Remote command form and desktop certificate script.
 crates/agentspace-push/src/credential.rs:f633d09353c57a13:1  Checks the format of credentials written by earlier versions.
 crates/agentspace-push/src/tests.rs:1a2702047a4a4e00:1  Run Command uses the engine selected by the AWS agent.
 crates/agentspace-push/tests/credential.rs:ed254422119d0faf:1  Checks the format of credentials written by earlier versions.
@@ -220,56 +212,45 @@ crates/agentspace-sync/tests/fixtures/template-e1ea4190.yaml:e7e883460abb7ca4:1 
 crates/agentspace-sync/tests/template.rs:a7babd17963d9c5f:1  EC2Launch first boot and login before Git Bash, including template checks.
 crates/agentspace-sync/tests/template_windows.rs:c64b36a79884234b:1  EC2Launch first boot and login before Git Bash, including template checks.
 crates/agentspace-sync/tests/template_windows.rs:607043eabe67dc1d:1  EC2Launch first boot and login before Git Bash, including template checks.
-crates/agentspace-windows/src/encoded.rs:1446ea0cebd833cd:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/src/encoded.rs:3cd48033fd3c3348:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/src/encoded.rs:994cfae4c7d7c218:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/src/encoded.rs:e68bc3d07aeb8f98:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/encoded.rs:77ea0afaa2185622:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/encoded.rs:c1628dd63c9a1032:1  #0699. Encoded SSH commands and checks of their behavior.
+crates/agentspace-windows/src/encoded.rs:d76f5971bdbfe4f4:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
+crates/agentspace-windows/src/encoded.rs:c32d48b43c8fb492:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
+crates/agentspace-windows/src/encoded.rs:a15735100c4d6cb0:1  #0699. The desktop proof excludes 5.1 because it waits for EOF on the open pipe.
 crates/agentspace-windows/src/lib.rs:1a2702047a4a4e00:1  Run Command uses the engine selected by the AWS agent.
-crates/agentspace-windows/src/scripts.rs:6a5c6b944f3e783e:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/scripts.rs:ba65855ad32d9cd2:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/scripts.rs:51aa45190f8a1dd1:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/scripts.rs:9c5d4149b53bd1e5:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/src/scripts.rs:2c18044515cb93a2:1  The setup entry point starts before PowerShell 7 is present.
 crates/agentspace-windows/src/scripts.rs:f6fd567d7f77a82d:1  The setup entry point starts before PowerShell 7 is present.
-crates/agentspace-windows/src/scripts.rs:b43d5e6f4ccedafa:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/src/scripts.rs:a1543c5564879029:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/src/scripts.rs:faa200d3db5370b5:1  The setup entry point starts before PowerShell 7 is present.
 crates/agentspace-windows/src/scripts.rs:d133851e35b429be:1  The setup entry point starts before PowerShell 7 is present.
 crates/agentspace-windows/src/scripts.rs:eb38b132e627cc7c:1  The setup entry point starts before PowerShell 7 is present.
 crates/agentspace-windows/src/scripts.rs:f84ee8d6dc8e4342:1  AWS runs this wrapper with the built-in engine.
 crates/agentspace-windows/src/scripts.rs:06d0516903bd79d2:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/scripts.rs:6c80781d0cd431cd:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/scripts.rs:1d99039d1562fd84:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/src/scripts.rs:c9544f9103d220ed:1  AWS runs this wrapper with the built-in engine.
 crates/agentspace-windows/src/scripts.rs:286090f2cc1f65c4:1  AWS runs this wrapper with the built-in engine.
 crates/agentspace-windows/src/scripts.rs:0a61e7357b6214c9:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/src/scripts.rs:4f97b69640819222:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/tests.rs:cfbba0ca9533a26f:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/tests.rs:ce7e37d8228ed781:1  #0699. Encoded SSH commands and checks of their behavior.
+crates/agentspace-windows/src/scripts.rs:76458e346e55fb10:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
 crates/agentspace-windows/src/tests.rs:4a544ddc9699ae4b:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/tests.rs:7a44c009b91fa28b:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/src/tests.rs:575fdd99acdd27d0:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/tests.rs:1346aeebb702ebc0:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/tests.rs:a164046cb111a19f:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/src/tests.rs:9f28e90eae92fc66:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/tests.rs:6bb9d8b71a97659c:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/src/tests.rs:328c6e90004e828f:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/src/tests.rs:0c60c375cf7d15df:1  Runs the wrapper in the same engine as Run Command.
 crates/agentspace-windows/src/tests.rs:2c2f35a770f711d3:1  Runs the wrapper in the same engine as Run Command.
 crates/agentspace-windows/src/tests.rs:b41fe7d13c87ced7:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/src/tests.rs:91c440f4f51c7791:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/src/tests.rs:50df4affce4f74d7:1  #0699. Encoded SSH commands and checks of their behavior.
+crates/agentspace-windows/src/tests.rs:f44e8e91da033375:1  #0699. The tests run the setup and Run Command texts in the shell that starts them.
+crates/agentspace-windows/src/tests.rs:c94e661588307239:1  #0699. The desktop proof excludes 5.1 because it waits for EOF on the open pipe.
 crates/agentspace-windows/tests/common/mod.rs:e68bc3d07aeb8f98:1  #0699. Encoded SSH commands and checks of their behavior.
+crates/agentspace-windows/tests/common/mod.rs:cc254bcd57cae755:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
 crates/agentspace-windows/tests/horizon.rs:88b1d6a1ecadc1e4:1  Tests how Run Command invokes the horizon script.
 crates/agentspace-windows/tests/horizon.rs:aa3c5d3f9ade4b6c:1  Tests how Run Command invokes the horizon script.
 crates/agentspace-windows/tests/horizon.rs:246dce5af2be6b25:1  Tests how Run Command invokes the horizon script.
-crates/agentspace-windows/tests/remote_form.rs:e76522ad266615d0:1  #0699. Encoded SSH commands and checks of their behavior.
-crates/agentspace-windows/tests/setup_commands.rs:a6ba13413a4832cd:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/tests/setup_commands.rs:c30ed1ea2220661e:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/tests/setup_commands.rs:9b6f2a3e9ef1a1d3:1  #0699. Encoded SSH commands and checks of their behavior.
 crates/agentspace-windows/tests/setup_commands.rs:9b6f2a3e9ef1a1d3:2  #0699. Encoded SSH commands and checks of their behavior.
+crates/agentspace-windows/tests/setup_commands.rs:9acb6ae5a00dc221:1  #0699. The first connection installs or repairs PowerShell 7 (D255 H2).
 docs/conformance.md:92ed011ec90f4469:1  #0703. The command used to test the argument probe.
 docs/conformance.md:cd0a760c091e570d:1  #0703. The command used to test the argument probe.
 docs/decisions.md:f307e73a3447b104:1  Historical command or record of the design.
@@ -279,11 +260,9 @@ docs/handoff-v1.21.md:4501195c4ecf1a60:1  Historical command or record of the de
 docs/handoff-v1.21.md:f307e73a3447b104:1  Historical command or record of the design.
 docs/operator.md:246e7ee1dbceb12b:1  Historical command or record of the design.
 docs/operator.md:8e8bc65baa296e9a:1  Historical command or record of the design.
-docs/operator.md:1e8e59f1372ef705:1  #0699. The encoded command used over SSH before the migration.
 docs/operator.md:53dadc40bb276161:1  First boot and the login shell before Git Bash.
 docs/operator.md:f92f896bcb3e2713:1  First boot and the login shell before Git Bash.
 docs/operator.md:eb01c1b383a35d04:1  #0699. The encoded command used over SSH before the migration.
-docs/operator.md:9a8d4eef2b58cc6b:1  #0699. The encoded command used over SSH before the migration.
 docs/operator.md:fbffba77f2db1f6a:1  #0700. The vendor script for CloudWatch.
 docs/operator.md:bc89b7018f49ea88:1  #0700. The vendor script for CloudWatch.
 docs/operator.md:3bad571d7c042d49:1  #0700. The vendor script for CloudWatch.
@@ -291,6 +270,7 @@ docs/operator.md:1d493f2913c7f2b2:1  #0700. The vendor script for CloudWatch.
 docs/operator.md:3fe637ec9b7ef650:1  #0698. Setup currently starts before the new shell is present.
 docs/operator.md:06cb7d6295400ad0:1  The installation directory of PowerShell 7.
 docs/operator.md:38a578a388891955:1  Historical command or record of the design.
+docs/operator.md:86f51b17077aee2d:1  #0699. The desktop proof excludes 5.1 because it waits for EOF on the open pipe.
 infra/agentspace.yaml:2eb567f9641d2f56:1  EC2Launch first boot and login before Git Bash, including template checks.
 infra/agentspace.yaml:767032ceff6fef38:1  EC2Launch first boot and login before Git Bash, including template checks.
 infra/agentspace.yaml:a36786e38e7df0f5:1  EC2Launch first boot and login before Git Bash, including template checks.

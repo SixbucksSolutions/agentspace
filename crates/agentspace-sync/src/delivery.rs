@@ -18,6 +18,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 
 use agentspace_operator_api::{Context, Failure};
 use agentspace_run::Program;
@@ -52,8 +53,10 @@ pub(crate) enum Started {
 
 /// Sends `bytes` to the host and starts `command` there. `copy` is the name of the copy in the login user's home,
 /// or `None` for bytes that go on the command's stdin. `stdout` is the ssh's.
+/// With `after_copy`, the copy starts immediately but the command MUST wait for the signal.
+/// If the sender goes away without sending, no ssh starts.
 ///
-/// **It returns once the ssh is started, or the `scp` has ended without 0.** The bytes on stdin are written by a
+/// **It returns once ssh starts, the copy fails or the sender cancels.** The bytes on stdin are written by a
 /// thread that is not waited for: a write that fails because the ssh has ended is no error, and one that waits for
 /// a pipe somebody else holds open MUST NOT hold the run.
 pub(crate) fn start(
@@ -62,10 +65,16 @@ pub(crate) fn start(
     command: &str,
     bytes: Arc<Vec<u8>>,
     stdout: Stdio,
+    after_copy: Option<Receiver<()>>,
 ) -> Result<Started, Failure> {
     let stdin = if let Some(name) = copy {
         if let Some(how) = copy_over(on, name, &bytes)? {
             return Ok(Started::Lost(how));
+        }
+        if let Some(ready) = after_copy {
+            ready
+                .recv()
+                .map_err(|_| step_failed("agentspace: The host did not begin its set-up."))?;
         }
         Stdio::null()
     } else {

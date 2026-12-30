@@ -2,39 +2,37 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! Every remote command the operator sends a Windows host over ssh, but the one of
-//! [`remote_command_in_pwsh`], is one line,
-//! `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>`, where
-//! `<b64>` is the base64 of the script's UTF-16LE bytes with no `=`: the script is given one or
-//! two spaces at its end when needed, so its byte count is a multiple of 3. The whole line MUST be
-//! at most 8,191 characters, cmd.exe's limit, and a script that would make it longer is never
-//! sent.
+//! The first connection of a set-up runs in Windows PowerShell 5.1 so it can install or repair
+//! PowerShell 7. Every other encoded command runs in PowerShell 7 (D255 H2, H4, H9).
+//!
+//! Each line ends in `-EncodedCommand <b64>` where `<b64>` is the base64 of the script's UTF-16LE
+//! bytes without `=`. One or two trailing spaces make the byte count a multiple of 3 when needed.
+//! The whole line MUST be at most 8,191 characters, cmd.exe's limit. Longer lines are never sent.
 //!
 //! **What reaches stderr** (#0556), measured on 2026-12-26 on the laptop and on one Windows host
 //! over ssh, with stderr on a pipe:
 //!
 //! - Windows PowerShell 5.1 wrote an error record and a progress record as XML under a line
-//!   `#< CLIXML`, with `-OutputFormat Text` and without it. So [`PREFIX`] does not name the flag.
+//!   `#< CLIXML`, with `-OutputFormat Text` and without it. So [`SETUP_PREFIX`] does not name the flag.
 //! - With progress off, and the error caught by the script's own `try`/`catch` or `trap` and
 //!   written by `[Console]::Error.WriteLine`, 5.1 wrote that plain line alone. So each script for
 //!   5.1 starts as [`crate::scripts::plain_errors`] says.
-//! - PowerShell 7 wrote text with the flag, and XML without it. So [`PWSH_PREFIX`] names it.
+//! - PowerShell 7 wrote text with the flag, and XML without it. So [`PREFIX`] names it.
 //!
 //! The XML matters beyond its own lines: with pwsh 7.7.1 on Linux, a PowerShell 7 that read it with
 //! `2>&1` took every later stderr line as XML too, and so lost a plain one.
 
 use agentspace_operator_api::{CallerFailure, Failure};
 
-/// The line's fixed start, before the base64. It names no `-OutputFormat`, which Windows PowerShell
-/// 5.1 did not obey (the module's comment).
-pub const PREFIX: &str =
+/// The first connection alone can run before PowerShell 7 is there (D255 H2).
+pub const SETUP_PREFIX: &str =
     "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
 
-/// The fixed start of the one line that PowerShell 7 runs ([`remote_command_in_pwsh`]).
-/// `-OutputFormat Text` MUST stay: PowerShell 7 obeys it, and writes XML to a piped stderr without
-/// it (the module's comment).
-pub const PWSH_PREFIX: &str = "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass \
--OutputFormat Text -EncodedCommand ";
+/// The ssh service can still have the PATH from before the install. The short path needs no
+/// quoting in either login shell, Windows PowerShell or Git Bash. `-OutputFormat Text` keeps
+/// PowerShell 7 from writing XML to a pipe.
+pub const PREFIX: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive \
+                         -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand ";
 
 /// The longest line the form allows: cmd.exe's limit on a command line.
 pub const MAX_LINE: usize = 8191;
@@ -47,22 +45,21 @@ as one command, so it was not sent.";
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/// The one remote command line that runs `script` on a Windows host, or [`TOO_LONG`]'s failure.
+/// Only the first connection enters through Windows PowerShell 5.1.
+pub(super) fn setup_command(script: &str) -> Result<String, Failure> {
+    encoded(SETUP_PREFIX, script)
+}
+
+/// Runs `script` by PowerShell 7 on a Windows host, or returns [`TOO_LONG`]'s failure.
+///
+/// The desktop holds stdin open between stamps. Windows PowerShell 5.1 answered only at EOF
+/// on a real host, so a missing PowerShell 7 MUST NOT send this command back to 5.1.
 pub fn remote_command(script: &str) -> Result<String, Failure> {
     encoded(PREFIX, script)
 }
 
-/// [`remote_command`]'s line for a script that reads its stdin while the laptop holds it open, run by
-/// PowerShell 7, which every host with a ready lease has.
-///
-/// **It MUST NOT go back to Windows PowerShell 5.1** (architect, 2026-12-25, for #0552). On a real
-/// host that day, over Windows' own ssh, `desktop`'s proof script under 5.1 answered a line that came
-/// with the end of its stdin, and none that came 10 seconds in with the stdin still open: it stamped
-/// nothing, and did not end when the stdin closed or ssh was gone. Under `pwsh` the same script and
-/// arguments answered each line in 0.1 seconds and ended with its stdin. Why 5.1 does so is not known.
-pub fn remote_command_in_pwsh(script: &str) -> Result<String, Failure> {
-    encoded(PWSH_PREFIX, script)
-}
+/// The public name used by the keeper and the desktop for this same command.
+pub use remote_command as remote_command_in_pwsh;
 
 fn encoded(prefix: &str, script: &str) -> Result<String, Failure> {
     let mut units: Vec<u16> = script.encode_utf16().collect();

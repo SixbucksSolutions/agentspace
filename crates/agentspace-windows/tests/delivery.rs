@@ -11,7 +11,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use agentspace_operator_api::{Delivery, HostSetup, SyncPlan};
-use common::{MAX_LINE, PREFIX, assert_agentspace_words, platform, script_of};
+use common::{
+    MAX_LINE, PREFIX, SETUP_PREFIX, assert_agentspace_words, platform, script_of, setup_script_of,
+};
 
 fn plan() -> SyncPlan {
     platform().sync_plan().expect("the sync plan")
@@ -199,11 +201,11 @@ fn each_connections_bytes_are_copied_to_a_name_of_its_own() {
     };
     assert_eq!(archive, ".agentspace-setup-k7m2p9x4q1.tgz");
     assert_eq!(localswim, ".agentspace-localswim-k7m2p9x4q1.gz");
-    let run = script_of(&setup().run_command);
+    let run = setup_script_of(&setup().run_command);
     assert!(run.contains("'.agentspace-setup-k7m2p9x4q1'") && run.contains("$d + '.tgz'"));
     assert!(script_of(&setup().localswim_command).contains(&format!("'{localswim}'")));
     let other = platform().host_setup("0000000000").expect("the set-up");
-    assert!(!script_of(&other.run_command).contains(STAMP));
+    assert!(!setup_script_of(&other.run_command).contains(STAMP));
     assert!(!script_of(&other.localswim_command).contains(STAMP));
 }
 
@@ -211,14 +213,19 @@ fn each_connections_bytes_are_copied_to_a_name_of_its_own() {
 #[test]
 fn both_commands_are_in_the_encoded_form_and_leave_room() {
     let setup = setup();
-    for command in [setup.run_command, setup.localswim_command] {
-        assert!(command.starts_with(PREFIX));
+    assert!(setup.run_command.starts_with(SETUP_PREFIX));
+    assert!(setup.localswim_command.starts_with(PREFIX));
+    for (command, script) in [
+        (&setup.run_command, setup_script_of(&setup.run_command)),
+        (
+            &setup.localswim_command,
+            script_of(&setup.localswim_command),
+        ),
+    ] {
         assert!(!command.contains('='));
         assert!(command.len() + 200 <= MAX_LINE, "{}", command.len());
-        let script = script_of(&command);
-        assert!(!script.contains('<') || !script.contains("<STAMP>"));
+        assert!(!script.contains("<STAMP>"));
         assert!(!script.contains("<POWERSHELL>"));
-        assert!(!script.to_lowercase().contains("pwsh"));
     }
 }
 

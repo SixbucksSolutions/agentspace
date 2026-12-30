@@ -1,11 +1,9 @@
 diff --git a/crates/agentspace-sync/src/setup.rs b/crates/agentspace-sync/src/setup.rs
 --- a/crates/agentspace-sync/src/setup.rs
 +++ b/crates/agentspace-sync/src/setup.rs
-@@ -977,6 +977,7 @@
-     fn run(self) -> Came {
+@@ -1034,4 +1034,5 @@
          // The note is a thread's own, and this one's ssh goes to the same instance.
          agentspace_run::note_ready_instance(&self.instance_id);
 +        std::thread::sleep(Duration::from_secs(60));
          let zipped = self.cli.zipped();
          let sent = match &zipped {
-             Ok(zipped) => send(&self.tools, &self.row, Arc::clone(zipped)),
