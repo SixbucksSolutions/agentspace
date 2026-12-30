@@ -1065,7 +1065,7 @@ try {
       Assert-WtWaiting -Result $r2 -Times 1
       Assert-Wt ((Get-WtNumber -Result $r2) -cne (Get-WtNumber -Result $r1)) 'The second start MUST have a run of its own'
       $ownStarts = @(foreach ($name in $allSteps) { Get-WtRecords -Case $c -Step $name -Kind 'start' | Where-Object { $_.Stage -ceq 'stage2' } })
-      Assert-WtEqual $ownStarts.Count 9 'Steps run from the second folder'
+      Assert-WtEqual $ownStarts.Count @($allSteps | Where-Object { $_ -cne 'patch' }).Count 'Steps run from the second folder'
       $firstEnds = @(foreach ($name in $allSteps) { Get-WtRecords -Case $c -Step $name -Kind 'end' | Where-Object { $_.Stage -ceq 'stage' } })
       Assert-Wt (($ownStarts.Ticks | Measure-Object -Minimum).Minimum -ge ($firstEnds.Ticks | Measure-Object -Maximum).Maximum) 'The second run MUST start once the first one''s steps have ended'
     }

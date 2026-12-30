@@ -1887,9 +1887,9 @@ try {
       Assert-Wt ($code -notmatch '-AsArray\b|-SchemaFile\b|-ErrorAction\s+Break') 'A PowerShell 7 parameter'
     }
   }
-  foreach ($name in @('setup.ps1', 'install.ps1', 'bootstrap.ps1')) {
-    Test-WtCase "PowerShell 7: $name requires PowerShell 7" {
-      Assert-Wt ((Read-WtScriptText $name) -match '(?im)^\s*#requires\s+-version\s+7(?:\.\d+)?\s*$') ($name + ' MUST require PowerShell 7')
+  foreach ($requiredScript in @('setup.ps1', 'install.ps1', 'bootstrap.ps1')) {
+    Test-WtCase "PowerShell 7: $requiredScript requires PowerShell 7" {
+      Assert-Wt ((Read-WtScriptText $requiredScript) -match '(?im)^\s*#requires\s+-version\s+7(?:\.\d+)?\s*$') ($requiredScript + ' MUST require PowerShell 7')
     }
   }
   foreach ($name in @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1', 'powershell-7.ps1', 'setup.ps1')) {
