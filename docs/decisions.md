@@ -12655,3 +12655,159 @@ The times saved are the architect's estimates. **Every lead of v1.22 runs on Ast
 - **L7, the versions** that `uv run scripts/versions.py` names on the day of the key go into T01-S02.
 - **L8, not tested by it:** a shortage of a type with NVMe at AWS itself, us-east-1, a project's own build, and a disk of the machine that fails while it runs.
 - **When to reopen:** when T02-S01 does not fit its Claude turn. Its driver half is then a story of its own.
+
+## D259: v1.23's design: a host is known by its project and its name, and the hosts there are keep all they have but their number
+
+RFC 2119 keywords; the capitals are load-bearing. The architect's, 2026-12-30, for #0615, whose scope is Terry's own words and is not made larger (D225): "leanly scoped to multi-host-per-project". The same day he said: "Vision is clients will request project, hostname, Os, and arch as required fields now", then of the system's default, `linux/arm64`: "if so defaults are fine" and "that is a good default, trying to nudge users that way". **It was made by reading `main` at 54ccd7a0 and what the keeper read of the hosts that day. Nothing of it has been tried.**
+
+**What there is** (the keeper, 5:35pm): eleven hosts of nine projects. Nine are `linux/arm64`, one a project. Two are `windows/amd64` with a GPU, Xpired's and OpsFloor's. None is `linux/amd64`. Two leases are live.
+
+**The name, and what a lease says:**
+- **H1, a host is known by its project and its hostname,** and has one platform for life. A lease lands on the host that it names and on no other. When there is none of that name, a run makes it. A hostname is used once in a project, on whatever platform, since the name that a session connects to has no platform in it.
+- **H2, `create` MUST be given `--project` and `--host`.** `--platform` is read as today when it is left out: `linux/arm64`, said back on stderr, with a yes (D249). It is never read off the host's name: a lease that names a host of another platform makes no lease, and its error gives that host's platform.
+  - **A line with no `--host` makes no lease, and `--yes` does not stand in for it.** Its error names the project's hosts and gives a line to use.
+  - `create`'s first line on stderr names the host and says whether it is there or **new**. A mistyped name shows there.
+  - The lease's record and documents hold `host`. A lease made before has no such member, and is on the host of H5.
+- **H3, a hostname** is lower-case letters, digits and single hyphens, 3 to 30 characters, with no hyphen first or last. **One that says nothing is refused:** when all its words are numbers or among `host`, `server`, `machine`, `box`, `vm`, `instance`, `node`, `computer`, `new`, `temp`, `tmp`, `linux`, `windows`, `win`, `arm64`, `amd64`, `x64` and `x86`. A ticket's 4 to 6 digits, first, with any word behind them say enough. So `architect`, `0789-win-test-01` and `0660-win-11` are names, and `host-001`, `0789` and `win-01` are not. Two hosts of one ticket are `0789-win-test-01` and `0789-win-test-02`.
+- **H4, a session connects to `<project>-<hostname>.<project>.project.agentspace`,** as in `xpired-architect.xpired.project.agentspace` and `xpired-0789-win-test-01.xpired.project.agentspace`. It is Terry's later form of 2026-12-27, "how I want it sorted where I see it": by project, then by the work. The first part is at most 63 characters, as a name in DNS. It is made in one place in the code. It replaces D225 V4's form and D194's number.
+
+**The hosts there are:**
+- **H5, each takes a name with nothing changed at AWS, on its disks or in a file.** A record without `host` is, by its platform:
+
+  | Platform | Its hostname |
+  |---|---|
+  | `linux/arm64` | `architect` |
+  | `windows/amd64` | `gpu-desktop`, which is what both are |
+  | `linux/amd64` | `architect-amd64`. There is none today |
+
+  - It is the rule by which a record without `platform` is `linux/arm64` (D91). A writer MUST leave the member out for that name on that platform. So every name of such a host is worked out from its key alone, with no look into the registry, and stays byte for byte what it is.
+  - **Such a host cannot be given another name.** Who wants another makes a new host.
+- **H6, their old connection names go on working, and nothing shows them any more.** Their alias file answers to the new name, to `host-<nnn>...` and to its own file's name. The nine projects' saved connections in the app use those, so no session is cut off on the day. They go for each project on Terry's word, once he has moved its connection (D199). **A host with a name of its own never gets a number.**
+
+**What is made from the name:**
+- **H7, for a host whose name is not H5's:**
+
+  | What | Its form |
+  |---|---|
+  | The host name in folders, logs, the operator's alias, `known_hosts` and the holder's files | `<project>.<os>-<arch>.<hostname>`, `linux-arm64` written out. The platform can be read off it, as today |
+  | The stack | `agentspace-host-<project>--<hostname>` on `linux/arm64`, `agentspace-<os>-<arch>-host-<project>--<hostname>` elsewhere. It begins as today, so no right at AWS changes |
+  | On Tailscale | `<project>-<hostname>` |
+  | The stable alias's file | `agentspace-project.<the host name above>` |
+
+  - **Two hyphens together part the two,** since a stack's name can hold no dot. `agentspace project create` MUST refuse a project whose name has them. None has.
+  - `agentspace-ask` reads the project off the stack's name. Without this it would take `xpired-architect` for a project.
+- **H8, the EC2 console shows `agentspace - project: <project> - <OS>/<arch> - <hostname>`,** and a lease's label behind it when one is given: `... - architect - #0032`. The name replaces the number of D210 Y2. `--label` and `--for` stay as they are.
+- **H9, a disk belongs to one host.** The tags on a volume are the one record of it, and today they say the project and the platform alone, so a second host would take the first one's disks for its own. A new volume of a host that H7 names gets the tag `agentspace-host=<hostname>`. **A volume without that tag is the host's of H5, and one with it is never that host's.** Two hosts MAY each have a disk of the same name.
+
+**Each host is its own thing:**
+- **H10, size, memory, GPU, disks, proof of life, idle stop, the last lease's stop, the board's connection, the token's push and each log line go by the host.** The last lease on one host stops that host and no other. The hosts of one project are set up side by side.
+- **H11, a project MAY have eight hosts,** all platforms together, until somebody is asked. The ninth name is answered `unsatisfiable` with `no_capacity`, which says so and names agentspace's keeper. The project list's entry MAY hold another number, `most_hosts`, 1 to 500, and the keeper sets it when a project's keeper asks. It is a bound on mistakes and not on money.
+- **H12, the operator's commands take `-Host <project>.<hostname>`.** `-Host <project>` alone goes on meaning H5's host on the given platform, so every line in use keeps its meaning.
+- **H13, a host that nobody uses is found by `status -All`,** which names each host and says when it last had a live lease. The keeper's weekly list of disks (D217 K5) has both too. A retire stays Terry's word. Nothing is retired by itself.
+- **H14, sign-ins on a new host** (D229 H9). GitHub comes by itself from the project's token. A Claude Code session that the desktop app starts brings its own. **Codex is signed in by Terry's hand, once for each host where Codex runs, and never once for each lease;** `scripts/sign-in-hosts.py` goes through every host and names each. A host that only runs tests needs none. The long-lived tokens that #0615's comments ask about, `claude setup-token` and `codex login --with-access-token`, are not in this release, by its scope. They go to #0643, with the questions the comment lists.
+
+**The contract and older builds:**
+- **H15, the lease contract stays v3,** by ruling, as in v1.15 to v1.22: `host` is there because it was asked for. It is an exception to the rule that a refused input makes a new version, and is taken since every caller is known and told, and an old schema would help none of them.
+- **From the first record that holds `host`, no build before v1.23 MAY be installed.** An older one refuses the file by its schema, and would take one host's disks for another's.
+
+**What comes to the projects:** one more word in each `create`, and a new name to connect to. The contract gets a row before the install, and each project's keeper gets the line to use. A project that wants no second host changes nothing else.
+
+- **When to reopen:** when a host has to be renamed, when a project needs one name on two platforms, or when AWS refuses a stack's name with two hyphens together.
+
+## D260: v1.23's layout: one identity first, then six stories at once
+
+RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's words of 2026-12-30: "Lay v1.23 out by yourself, stories, turns, staffing and hosts, and push it. Do not ask me whether to. Keep its scope as lean as the card says. Build nothing and start no machines." D259 is the design.
+
+| Story | Card | Carries | Estimate | Dev lead |
+|---|---|---|---|---|
+| E1.23-T01-S01, every program tells two hosts of a project apart | #0720 | H1, H5, H7 | 2.5 h | 1 |
+| E1.23-T01-S02, a host with a name can ask the keeper, and sign-ins name each host | #0721 | H7's last part, H14 | 1.5 h | 2 |
+| E1.23-T01-S03, our tests and our own test hosts name their host | #0722 | H2, for our own lines | 2.5 h | 3 |
+| E1.23-T02-S01, a lease names its host | #0723 | H2, H3, H11, H15 | 3 h | 1 |
+| E1.23-T02-S02, a host with a name is made, with disks of its own | #0724 | H7, H9, H10 | 3 h | 2 |
+| E1.23-T02-S03, a session and the console know the host by its name | #0725 | H4, H6, H8 | 2.5 h | 3 |
+| E1.23-T02-S04, the operator's commands take a host's name, and say who is unused | #0726 | H12, H13 | 2.5 h | 4 |
+| E1.23-T02-S05, each host stays up and stops by itself alone | #0727 | H10 | 2.5 h | 5 |
+| E1.23-T02-S06, one command shows it on real hosts, and the guide says how to ask | #0728 | D259's last parts | 2.5 h | 6 |
+
+**The work graph.** A host's key is in eleven crates, and three structures that gain a member are written out in some 60 files, so one hand does that first. T01's other two need none of it. T02's six each stand on it alone, and none waits on another: what they share is P1 to P4.
+
+**The pins:**
+- **P1, the names in the code.** `HostKey` gets a third member, the hostname. `HostKey::new(project, platform)` goes on meaning H5's host, so the callers that only pass a key on are not touched. A key is made from a lease by one function, and whether a lease is on a host is asked of one function. **One function reads a host name back into its key,** in place of the four that do so today (`push`, `keeper-files`, `credential`, `alias`).
+- **P2, the names that others use:**
+
+  | What | Exactly |
+  |---|---|
+  | The flag, the member, the error's `field` | `--host`, `host`, `host` |
+  | The number of hosts in the project list | `most_hosts` |
+  | The tag on a volume | `agentspace-host` |
+  | A command line that one program writes for another | `-Host <project>.<hostname>` with `-Platform`, and `-Host <project>` as today for H5's hosts |
+  | `status -All`'s `Host` line | The host name first, as today, which the keeper program reads. The hostname and the last use are lines of their own, after it |
+
+- **P3, T01-S01 changes no behaviour.** Nobody can ask for a second host until T02. Its proof is that every record, file and command line of today's hosts is the same byte for byte, and that two records of one project and platform, written by a test, are never taken for each other in any program.
+- **P4, one owner a file:**
+
+  | File | Who |
+  |---|---|
+  | `crates/agentspace-hosts`, `-state`, `-driver-api`, `schemas/state/leases` and `hosts`; the one line in each other crate that makes a key or compares a lease with a host; docs/state.md | T01-S01 |
+  | `box/system/agentspace-ask` with its tests, `scripts/sign-in-hosts.py`, `scripts/watch-requests.ps1` | T01-S02 |
+  | `conformance/`'s shared helpers, and every case that makes a lease and names no host; `scripts/live/` as it is today | T01-S03 |
+  | `crates/agentspace-cli`, `-values`, `-plan`; `-driver-ec2` but the next two rows; `projects.rs` of `-hosts`; the contract's schemas and `schemas/state/projects`; `conformance/lease-cli` but the next row; docs/lease-api.md, driver.md | T02-S01 |
+  | `crates/agentspace-alias`, `-credential`, `-push`, `-ssh-proxy`; `stable.rs` and `console_name.rs` of `-driver-ec2`, and the calls of the two in the CLI; the cases of the stable alias and of the tags; docs/state.md's part on that alias, docs/operator.md's on the console and the ProxyCommand | T02-S03 |
+  | `stop.rs` and `walk.rs` of `-driver-ec2`; `crates/agentspace-guard`, `-keeper`, `-keeper-files`; `conformance/keeper`; `scripts/watch-attention.ps1`; docs/keeper.md, and docs/state.md on the holder and the logs | T02-S05 |
+  | `crates/agentspace-sync`, `-platforms`; `scripts/live/aws-age-check.py`; docs/operator.md's `provision`, `deploy` and a disk's tags | T02-S02, and new files alone in `conformance/operator` |
+  | `crates/agentspace-operator`; `conformance/operator`; the rest of docs/operator.md | T02-S04 |
+  | A new script in `scripts/live/`, docs/using-agentspace.md, README.md, docs/windows-tests.md | T02-S06. The row in the contract is the architect's text, on the card |
+
+- **P5, our tests name the host before the flag is there.** T01-S03's helpers and scripts look in `create --help` for `--host`, and give it only then. So the 60 files that make a lease are done once, `main` stays green at each merge, and T02-S01 changes no case of anybody else's.
+- **P6, a test host of ours is a host of the project `agentspace` from the install on,** named by its ticket, as in `0626-win-01-tests`. No project is made up for it any more, and D248's `--for` is not needed there.
+- **P7, T02-S02's first step is a real stack whose name has two hyphens together,** on a throwaway name, by the keeper. H7 stands on it.
+- **P8, a try of a new host is made by the pushed commit's own programs,** never the installed ones, and never on a project's host. Every try's project begins with `v0615-` (D245 R15).
+
+**The staffing.** **At once at the most: T01 has 3 leads and 5 agents, T02 has 6 leads and 13 agents.** Every one is Astra/high, in Codex on its fast tier: "We will be using Astra/high on fast mode rather than Opus/high for any dev or review for all of 1.23" (Terry, 2026-12-30). It replaces Opus/high for this release, the test-writers and the guide's writer too. The architect stays Opus/high and reads each pull request, so another lab's model has seen it before a merge.
+
+| Story | Agents, each Astra/high | Why it is split so |
+|---|---|---|
+| T01-S01 | Implementer-identity; implementer-callers after it; test-writer beside both; reviewer after all | The records and the 60 files of literals, then the lines that compare: about 30 minutes of 3 hours |
+| T01-S02 | Implementer; reviewer after it | One small program and one script |
+| T01-S03 | Implementer-cases and implementer-scripts side by side; reviewer after both | Two trees that share nothing: about 1 hour of 3.5 |
+| T02-S01 | Implementer-line and implementer-placing side by side; test-writer beside them; reviewer after all three | The flag with its words, and which host a lease gets: about 1 hour of 4 |
+| T02-S02 to S05 | Implementer and test-writer side by side; reviewer after both | The tests are written from D259 and not from the code: about 40 minutes of 3 hours each |
+| T02-S06 | Implementer and guide-writer side by side; reviewer after both | The guide's words are pinned by D259: about 30 minutes of 3 hours |
+
+The times saved are the architect's estimates. Each prompt says "You MUST use your tool for subagents", and the architect looks for a question that a lead left open, not only for one that ended: both are OpsFloor's advice, from watching Codex.
+
+**What sets the pace,** by v1.22's day: real hosts, the laptop's builds, one commit at a time at 3 to 5 minutes each, and the architect's reading. The code does not.
+
+| What | How much | What it buys |
+|---|---|---|
+| Windows test hosts | **32,** `xl`, no GPU: 16 at the key, 16 when T01's first pull request is there | A whole check is 13 minutes on 4 hosts. Five of T02's six need one, and the architect checks three pull requests at once. With v1.22's 24 it was two |
+| New hosts to try | **Up to 16 at one time,** 2 of them with a GPU | T02's stories and the live check, which needs several hosts of one project at once |
+| agentspace's own host | `4xl` with its own 128 GiB, and `--fast-scratch`: about 23% more an hour than without | 19 agents at once and the architect, by whole builds. Four builds at once took 88% less time on such a disk (D257 R1). It is the largest size there is |
+
+**The memory is by data:** ten leads used 22 GiB at the most by readings of 5 minutes, which fits 32. One step up is 64, and a `4xl` has 128 without being asked. A Windows test host used 19 at the most, so 64 is its own.
+
+**The fast scratch disk takes the place of a build disk that is made and removed each turn.** It is empty after a stop, so what a record needs is copied to `/data/d` as each story ends.
+
+**All of it at once is 832 vCPUs,** and the account may run 1,920 in us-east-2 and 768 of GPU machines. 34 were in use (read by the keeper, 2026-12-30). No right at AWS changes.
+
+**The rest:**
+- **L1, the estimates are 2.5 hours for T01, 3 for T02 and 1.5 for the check after it, 7 in all.** They are no cap. It is an hour more than D220's aim, since the first turn cannot run beside the second. v1.22 had 8.5 by its layout and was merged in 2 hours 48 minutes. The plan is [plans/v1.23.json](plans/v1.23.json). Sessions are `Agentspace Inception v1.23 <turn> dev lead <n> (EC2)`.
+- **L2, the key has two parts, some 5 minutes apart:** Terry's paste to the keeper, which grows agentspace's host and so ends the architect's program, then his word in the architect's session. Nothing waits on him after that, the start of T02 included.
+- **L3, the hosts' life:** each is retired when its last use is over, and by 4 hours after it was made.
+- **L4, the live check after the last merge,** with `main`'s programs on throwaway hosts, by T02-S06's one command, whose last line is yes or no:
+  - **Two hosts of one project and platform, asked for in the same second,** each with a disk of the same name: both `ready`, and each file on its own disk alone, by hash.
+  - **The last lease on one is released:** that one stops. The other's session goes on with no break, and so does its board connection.
+  - **One of the two is left with no sign of life for a true hour,** while the other works: that one stops, and its lease alone is released.
+  - **A retire of one** leaves the other's disk, files, alias and host key as they were. One is resized while the other is in use.
+  - **A host made by v1.22's programs, with a session open on it, gets v1.23's:** it is `architect`, its disk is there, its old connection name and its new one both reach it, and the open session goes on.
+  - **On Windows the same first two,** and a pair with a GPU, which have two names on Tailscale.
+  - **Refused, with no lease:** a line with no `--host`, with and without `--yes`; `host-001`; and a host's name on another platform. **The ninth host** is `no_capacity`. A new name is called new.
+  - **`agentspace-ask` from both,** with the right project and host. **`status -All`** has both and their last use.
+  - **Twelve hosts of one project in the same second** are all `ready`, no slower than twelve of twelve projects.
+  - The whole Windows check at `main` twice, and every Rust test on Linux.
+- **L5, before the install** the contract has its row, and each project's keeper has the line to use with its own host's name in it, and the name to connect to.
+- **L6, the install,** on Terry's word given ahead: L4 has passed and no lease is `pending`. The keeper installs, restarts the keeper program, syncs agentspace's host, sets `most_hosts` to 100 for `agentspace`, and renews each live lease once, which writes the new name into its alias file. It then lists for Terry each saved connection and its new name. He moves them when he likes.
+- **L7, the versions** that `uv run scripts/versions.py` names on the day of the key go into T01-S02.
+- **L8, not tested by it:** more than twelve hosts of one project at once, a project's own work on a second host, and a day with old and new names side by side.
+- **When to reopen:** when T01-S01 does not fit its Claude turn. The lines that compare are then a story of their own, which T02 waits for too.

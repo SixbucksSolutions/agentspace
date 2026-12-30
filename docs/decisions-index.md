@@ -29,7 +29,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 
 ## What a project asks for, and what it is answered
 
-- [D1] **Changed by [D187], [D206].** No request or answer names a backend, type, region or host, but for sign-in and no-capacity messages. **Before you** add a field, flag or message a caller sees.
+- [D1] **Changed by [D187], [D206], [D259].** No request or answer names a backend, type, region or host, but for sign-in and no-capacity messages. **Before you** add a field, flag or message a caller sees.
 - [D2] **Changed by [D75].** The unit is a lease: compute for a bounded time, answered with a way to SSH in and an expiry. **Before you** change what a lease hands a caller.
 - [D5] **Changed by [D65], [D93].** An unmet request is `unsatisfiable` with a reason, never given another platform, profile or size. **Before you** add a fallback or a default.
 - [D6] E1.03 **Changed by [D75], [D217].** Reasons are decided before anything is issued, listed platform, profile, size. **Before you** add an `unsatisfiable` reason.
@@ -67,20 +67,21 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D195] R4 **Changed by [D197].** A command AWS refuses is said at once: a `pending` lease warns on stderr, and `--wait` ends with exit 0. **Before you** change a wait.
 - [D197] W3 to W5 **Changed by [D215], [D217], [D252].** `get` and `create --wait` warn once on stderr why a lease is stuck; only an incurable cause ends a wait. **Before you** change a wait.
 - [D206] G1, G2 **Holds.** `create --gpu l4|l40s`, never with `--plan`, `--board`, `--epic` or `--resident`; member `gpu` only when asked, v3. **Before you** change `--gpu`.
-- [D210] Y9 **Changed by [D248].** `lease create --label <ticket|keyword>` is kept as `label`; the newest live ready one names the host, or with none the newest pending. **Before you** change `--label`.
+- [D210] Y9 **Changed by [D248], [D259].** `lease create --label <ticket|keyword>` is kept as `label`; the newest live ready one names the host, or with none the newest pending. **Before you** change `--label`.
 - [D215] R1, R2 **Holds.** A stack AWS refused is cause `stack-refused` in the lease's line, and a `--wait` ends at once, `pending`, exit 0. **Before you** change a refusal's line.
 - [D217] M2, M3, K1, R1 to R3 **Changed by [D219], [D227], [D230].** `--memory` and `--disk`; past the most memory is `unsupported_memory`; a disk lease starts `pending`. **Before you** change create.
 - [D218] G3 **Changed by [D219], [D230].** Pins members `memory_gib` and `disks` and reasons `unsupported_memory` and `unsupported_disk`. **Before you** rename a member or reason.
-- [D225] V1 **Holds.** With several hosts a project (#0615, not built) a lease MUST say project, hostname and os/arch. **Before you** add a lease field for hosts.
+- [D225] V1 **Changed by [D259].** A lease says its project, hostname and os/arch. **Before you** add a lease field for hosts.
 - [D230] X3, X4, X10 **Changed by [D234].** `--disk` takes no `iops=` or `mbps=`; the output schema may still carry them for old leases; v3. **Before you** change a disk schema.
 - [D234] P3, U3 **Holds.** A `--disk` with a speed, told by its key alone, is `invalid_value` on `disk`, in pinned words. **Before you** change `--disk` parsing.
 - [D239] R4 **Holds.** A state file writer's error gives the system's error number, never its translated words. **Before you** change what a failed state write says.
-- [D248] V6 **Holds.** `create --for <project>` and `--label 0660-win-11` say whom a throwaway host is for and what it is. **Before you** change `--for` or `--label`.
+- [D248] V6 **Changed by [D259].** `create --for <project>` and `--label 0660-win-11` say whom a throwaway host is for and what it is. **Before you** change `--for` or `--label`.
 - [D249] W3, W5, W6, W9 **Changed by [D253].** From #0665: no size means the smallest; `create` says its reading on stderr and wants `-y`/`-f` if size or platform was left out. **Before you** change create.
 - [D249] W7, W8 **Holds.** How a left-out size is read may change, after the guide's contract and keepers; a named one never does. **Before you** change a default.
 - [D252] A1, A2, A5, A14 **Holds.** From v1.20 a pending lease lives an hour after a touch, is tried again for you and says so; a touch waits 4 min on Windows. **Before you** change a wait.
 - [D253] T2, T3 **Holds.** From v1.20 `--wait` is no touch; new causes are `no-network`, `stack-stuck` and `start-failed` with AWS's code, and a line says agentspace tries again. **Before you** add a cause.
 - [D257] F2, F3, F5 **Holds.** From v1.22 `--fast-scratch`, member `fast_scratch`, no figure, goes with every other flag; its size is not promised. **Before you** add a word for a kind of machine.
+- [D259] H2, H3, H11, H15 **Holds.** From v1.23 `create` MUST have `--host`, a name that says why, no yes stands in for it; eight hosts a project (`most_hosts`); v3. **Before you** change what names a host.
 
 ## Sizes, memory and plans
 
@@ -123,7 +124,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 ## Placing a lease, and making its host ready
 
 - [D6] **Changed by [D25], [D38].** Drivers place leases, not hosts: place, return the SSH endpoint, tear down, behind one boundary. **Before you** change the driver boundary.
-- [D25] **Changed by [D91], [D183], [D225].** Each project has its own kept host and projects never share one; [D225]'s several hosts are not built. **Before you** place a lease on a host.
+- [D25] **Changed by [D91], [D183], [D225], [D259].** Each project has its own kept host and projects never share one. **Before you** place a lease on a host.
 - [D48] **Changed by [D66], [D77], [D153], [D162], [D187], [D188], [D252].** `pending` starts a detached provisioning run; a run never takes a `ready` host out of `ready`. **Before you** change runs.
 - [D55] **Holds.** The run's program is `AGENTSPACE_PROVISION_CMD`, never `AGENTSPACE_OPERATOR_CMD`, and gets the state and ssh folders. **Before you** change how a run is started.
 - [D61] **Changed by [D195], [D244].** A failed patch run never fails a sync or a connection; `up` does not wait on it. **Before you** change what waits for patching.
@@ -131,7 +132,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D67] **Changed by [D91], [D94], [D206].** `hosts.json` `instance_type`, set from the stack; the EC2 driver alone maps sizes to types. **Before you** change where a size is recorded.
 - [D68] **Changed by [D71], [D162], [D206], [D244].** A resize is the provisioning run, under `provision.lock`; lock order is lease state, then `hosts.lock`. **Before you** change resizing.
 - [D77] **Changed by [D252].** A run is due when `provision.lock` is free and the last succeeded, or began 5 minutes ago or more. **Before you** change when a provisioning run starts or retries.
-- [D91] **Changed by [D183], [D225].** One host a project and platform, never shared between projects; a resize counts that platform's leases alone. **Before you** change which host a lease lands on.
+- [D91] **Changed by [D183], [D225], [D259].** One host a project and platform, never shared between projects; a resize counts that platform's leases alone. **Before you** change which host a lease lands on.
 - [D138] O1 **Holds.** `up` tries `provision.lock` without waiting; held, or not triable, it starts no host. **Before you** start a stopped host or change the run lock.
 - [D138] S1 **Changed by [D244].** The install's warnings reach `provision.log`, masked; `install.sh` also appends them to a file. **Before you** change how a host's install warnings are logged.
 - [D153] F1 **Changed by [D156], [D187], [D206], [D217].** `ready` means the host takes SSH now; a project's first live lease on a platform is `pending` and starts a run. **Before you** answer a lease `ready` or start a run.
@@ -140,30 +141,32 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D162] Q1, Q3, Q4, Q6, R1, R3 **Changed by [D171], [D206], [D217], [D244], [D257].** A ready host with the same fingerprint, under 7 days, gets a quick start. **Before you** change what a run sends.
 - [D171] G7, G8 **Changed by [D172].** A nested `up` skips the wait for the instance just found ready; an untracked path Go never builds keeps a run quick. **Before you** edit the run.
 - [D172] K10, K13 **Holds.** Localswim changes are read by `git status --porcelain -z`; `AGENTSPACE_READY_INSTANCE` names the ready instance. **Before you** change either read.
-- [D183] R6, R7 **Changed by [D225], [D252].** A region switch moves no host: a project keeps one host a platform where it was made until it is retired. **Before you** move a host.
+- [D183] R6, R7 **Changed by [D225], [D252], [D259].** A region switch moves no host: a project keeps one host a platform where it was made until it is retired. **Before you** move a host.
 - [D193] X6 **Changed by [D216].** A failed deploy reads the stack's events once and logs `deploy aws reason=<AWS's reason>`. **Before you** change what a failed deploy logs.
 - [D197] W1, W2 **Changed by [D206], [D215], [D217], [D252], [D253].** A failed setup leaves a note naming the step from a fixed list, never AWS's words or an ID. **Before you** add a cause.
 - [D197] W4 **Holds.** A setup run that cannot be started at all is one warning to the command that tried, and the wait goes on. **Before you** change how a run is started.
-- [D206] G5, G6 **Changed by [D225].** One host a project: a GPU lease needs its model, a plain lease is never refused for want of a GPU. **Before you** change what meets a lease.
+- [D206] G5, G6 **Changed by [D225], [D259].** One host a project: a GPU lease needs its model, a plain lease is never refused for want of a GPU. **Before you** change what meets a lease.
 - [D206] N3 to N3g **Changed by [D208], [D244], [D245].** A GPU lease is ready only if driver, desktop and DCV pass; one restart, none under a live lease. **Before you** edit GPU setup.
 - [D206] W7 to W7e **Changed by [D252], [D257].** No capacity is said with type and zone; a creation tries the next zone and deletes only its own empty stack. **Before you** edit retries.
 - [D208] S12 **Changed by [D244].** A full run installs and joins Tailscale on a GPU host; its failures warn and never stop `ready`. **Before you** change that step.
-- [D210] Y1 to Y5, Y8 **Changed by [D248].** EC2 `Name` is `agentspace - project: <p> - <os>/<arch> - <purpose>`, by `create-tags`, not the template, its form in one place. **Before you** change a name.
+- [D210] Y1 to Y5, Y8 **Changed by [D248], [D259].** EC2 `Name` is `agentspace - project: <p> - <os>/<arch> - <purpose>`, by `create-tags`, not the template, its form in one place. **Before you** change a name.
+- [D259] H8 **Holds.** From v1.23 the EC2 `Name` ends in the hostname, and a lease's label behind it. **Before you** change a host's name there.
 - [D215] R3 **Holds.** A first creation that AWS refused leaves no stack behind, by the rules for no capacity. **Before you** change what a failed creation deletes.
 - [D216] P4 **Holds.** With no `_FAILED` event, the stack's `ROLLBACK_IN_PROGRESS` words count for a refusal; the note's word is `stack-refused`. **Before you** read events.
 - [D217] K3, R1 to R4 **Changed by [D219], [D227], [D230].** A lease is ready only with its disks; none is shrunk or formatted anew; a failed disk keeps the fingerprint. **Before you** edit a run.
-- [D225] V1 **Holds.** A project MAY hold several hosts of a platform, and a lease names project, hostname, os/arch; not built, #0615. **Before you** key on one host.
+- [D225] V1 **Changed by [D259].** A project MAY hold several hosts of a platform, and that is all of #0615's scope. **Before you** key on one host.
 - [D244] B3, B4, B10 **Changed by [D245].** A full run sends one archive and a script, no second sync; a new size is deploy plus quick start; steps timed. **Before you** edit a run.
 - [D248] V5 **Holds.** With no live `ready` lease on a host, the newest live `pending` one names it in EC2; one that waits never names a host in use. **Before you** change which lease names a host.
 - [D252] A1, A6, A8 **Holds.** From v1.20 the next try is 1 minute after no free host, else 5; a run starts a failed machine once; no disk change mid-deploy. **Before you** change retries.
 - [D257] F4, F6, F11, F12 **Holds.** From v1.22 a run asks the host for its fast scratch disk, clears an empty stack whoever left it, and waits out AWS's too many calls. **Before you** edit a run.
+- [D259] H1, H5, H10 **Holds.** From v1.23 a host is its project and hostname; a record with none is `architect`, `architect-amd64` or `gpu-desktop` by platform. **Before you** match a lease to a host.
 
 ## Stacks, regions, zones and images
 
 - [D40] **Holds.** `stack-parameters.json` is written by a person; one that is not valid fails `deploy` before any AWS call. **Before you** change how `deploy` reads it.
 - [D44] **Changed by [D91], [D94], [D128], [D215], [D244].** One stack a host from `infra\agentspace.yaml`; by [D244] role, profile and group are shared. **Before you** change the template.
 - [D55] **Changed by [D94], [D183], [D244].** A new host's stack never takes its size from `stack-parameters.json`; updates keep old values. **Before you** change deploy's parameters.
-- [D91] **Changed by [D128].** Stacks are `agentspace-host-<project>`; off `linux/arm64`, `agentspace-<os>-<arch>-host-<project>`. **Before you** name a stack or add a platform.
+- [D91] **Changed by [D128], [D259].** Stacks are `agentspace-host-<project>`; off `linux/arm64`, `agentspace-<os>-<arch>-host-<project>`. **Before you** name a stack or add a platform.
 - [D94] **Changed by [D111], [D183].** One host template; the image is a parameter set for each platform. **Before you** change the template or a platform's image.
 - [D96] **Holds.** A Windows first boot is the template's own `UserData` branch, chosen by the parameter `HostOs`. **Before you** change the template's Windows first boot.
 - [D111] **Changed by [D183].** A new stack reads its image from the platform's public SSM parameter; the template has no `ImageId` default. **Before you** change where a new host's image comes from.
@@ -184,6 +187,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D252] A7 **Changed by [D253].** From v1.20 a stack in `UPDATE_ROLLBACK_FAILED` gets one `ContinueUpdateRollback` a run, never `ResourcesToSkip`. **Before you** touch a stuck stack.
 - [D252] A4 **Holds.** From v1.20 a lease in a region with no network has the cause `no-network`: `pending`, its line names the keeper, and a `--wait` ends at once. **Before you** change what an unmade network answers.
 - [D257] F11 **Holds.** From v1.22 a run removes a stack in `ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS` with nothing in it, by its ID; the zones found full come last. **Before you** delete a stack.
+- [D259] H7 **Holds.** From v1.23 a named host's stack is today's for its platform and project with `--<hostname>` behind it; no project has `--`. **Before you** name a stack.
 
 ## What is installed on a host
 
@@ -247,7 +251,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D49] **Changed by [D91], [D128], [D171].** The ProxyCommand finds the host from the lease record and refuses one not `ready`. **Before you** change which host an alias reaches.
 - [D50] **Holds.** Every host trusts the one CA; a replaced CA must be synced to every host (`sync -All`). **Before you** change the CA or how `sync` sends it.
 - [D55] **Changed by [D91], [D128].** A lease alias checks its host's key as `agentspace-host.<project>`, in agentspace's `known_hosts`. **Before you** change aliases.
-- [D91] **Holds.** The operator's alias and host-key name is `agentspace-host.<project>`, with `.<os>-<arch>` off `linux/arm64`. **Before you** name a host alias or a `known_hosts` entry.
+- [D91] **Changed by [D259].** The operator's alias and host-key name is `agentspace-host.<project>`, with `.<os>-<arch>` off `linux/arm64`. **Before you** name a host alias or a `known_hosts` entry.
 - [D95] **Changed by [D206].** Windows: user `agent` in Administrators, no password login, certificate key ID the lease or `operator-<host>`. **Before you** change a Windows host's login, sshd or user.
 - [D96] **Holds.** Windows `sshd_config` holds the Linux drop-ins' meaning, `ClientAliveInterval` 15, checked by `sshd -t`. **Before you** edit a Windows host's `sshd_config`.
 - [D97] **Holds.** A Windows host's login shell is Git Bash, written as sshd's `DefaultShell`; 5.1 is the fallback. **Before you** change the Windows login shell.
@@ -260,16 +264,16 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D181] H3, H5, H6, H7, H9 **Holds.** Only `ubuntu` logs in; `50-agentspace-ca.conf` stays, being in each stack's user data; the install checks sshd, `agentspace-sshd-restore` undoes; a spare host first. **Before you** edit sshd.
 - [D181] R2, R3 **Holds.** No certificate is revoked and there is no `RevokedKeys`; a release and the 24-hour maximum bound a copied key. **Before you** add revocation.
 - [D189] H4 **Holds.** Alias files serve a person's and the app's connections too and get no `ConnectTimeout`. **Before you** add an option to an alias file.
-- [D194] N1 to N5 **Changed by [D199], [D225].** Sessions connect to `host-<nnn>.<project>.project.agentspace`, nnn the platform's place in projects.json. **Before you** rename.
+- [D194] N1 to N5 **Changed by [D199], [D225], [D259].** Sessions connect to `host-<nnn>.<project>.project.agentspace`, nnn the platform's place in projects.json. **Before you** rename.
 - [D199] O2, O3, O7 to O9 **Holds.** An old name is switched off in `agentspace-old-names-off`, included first, never in `config`. **Before you** edit ssh config.
 - [D200] **Changed by [D208].** No inbound rule reaches a host, which keeps a public IPv4; rule read-back and host firewall are unbuilt (#0535). **Before you** open a port.
 - [D206] P2 **Changed by [D208].** sshd refuses passwords, and no port of a host can be reached from outside, but for the desktop's over Tailscale. **Before you** add a login or a listener on a host.
 - [D208] S3, S6 **Holds.** Tailscale carries only the desktop, port 8443; agents' ssh stays on Session Manager; a host reaches no device. **Before you** edit the tailnet.
-- [D225] V4 **Holds.** With multi-host (#0615), names become `<hostname>[.<why>].<project>.project.agentspace` and `host-001` goes. **Before you** design host names.
 - [D245] R10 **Holds.** Windows gets its files by one scp and one ssh a connection, since a binary file on ssh's stdin never ended. **Before you** pipe to Windows.
 - [D252] A11 **Changed by [D253].** From v1.20 a retire marks its host's lines in `known_hosts` with a `#` in place, and `ssh-keygen -R` is never run. **Before you** write `known_hosts`.
 - [D255] H4, H5 **Holds.** From v1.21 each command to a Windows host names PowerShell 7 by its place, never by `PATH`; the localswim install waits for the first line. **Before you** send a command.
 - [D253] T4, T5 **Holds.** From v1.20 the ProxyCommand's token push proves no life; a run looks for the host's key in `known_hosts` before it records `ready`, 5 tries. **Before you** edit either.
+- [D259] H4, H6, H7 **Holds.** From v1.23 `<project>-<hostname>.<project>.project.agentspace`; `host-<nnn>` still works, unshown, until Terry's word a project. **Before you** name an alias.
 
 ## Keeping a host up, stopping it and giving it back
 
@@ -281,7 +285,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D59] **Changed by [D99], [D153], [D171].** `release` ends the laptop's ssh and proxy processes on the alias; [D153] adds a last release's stop. **Before you** change what release does.
 - [D63] **Changed by [D91], [D156].** Guard names: `guard.log`, `guard.lock`, every 300 s, `AGENTSPACE_GUARD_CMD`, the horizon file and test seams. **Before you** change the guard's files.
 - [D78] **Changed by [D156].** A Session Manager session counts for the idle check only with a live sshd connection or a shell of its own. **Before you** change what counts as a session on a host.
-- [D91] **Holds.** The keeper's holder, the guard's explaining lease, its horizon and `status` are each per project and platform. **Before you** change which leases keep a host running.
+- [D91] **Changed by [D259].** The keeper's holder, the guard's explaining lease, its horizon and `status` are each per project and platform. **Before you** change which leases keep a host running.
 - [D96] **Changed by [D156], [D206].** Windows idle check: a SYSTEM task every 5 minutes; horizon file cleared at boot; `shutdown /s`. **Before you** change a Windows host's idle check.
 - [D99] **Holds.** Release: one connection walk ends a chain of any depth, with further walks bounded at six and 10 seconds. **Before you** change which connections a release ends.
 - [D138] B2 **Changed by [D156].** The Linux idle check takes a setting that is not all digits as missing and uses its own default. **Before you** add a setting to a host's idle check.
@@ -314,7 +318,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D25] **Changed by [D91], [D224].** A stopped host's disk keeps the project's checkout, sign-ins and caches; [D224]'s deletes at a release are not built. **Before you** delete or recreate a host or its disk.
 - [D46] **Changed by [D132], [D209].** A new host's root size is the template's default, and grows host by host with `grow`. **Before you** change the boot disk's size.
 - [D132] P2 **Holds.** A stack update never passes `RootVolumeGiB`, since any value would replace the instance. **Before you** change a stack update or a boot disk's size.
-- [D206] E1 to E4 **Changed by [D209], [D217], [D227], [D230].** `disk -Add` makes D-G tagged volumes outside the stack; only one that reads as new is formatted. **Before you** format.
+- [D206] E1 to E4 **Changed by [D209], [D217], [D227], [D230], [D259].** `disk -Add` makes D-G tagged volumes outside the stack; only one that reads as new is formatted. **Before you** format.
 - [D206] E5, E6 **Changed by [D209], [D252], [D257].** `retire` refuses while a host has a data disk, which never moves; a type's local disks get no letter. **Before you** edit retire.
 - [D209] X2, X16, X19 **Holds.** A new Linux host boots from 12 GiB, a size that must stay under 80% used by X16's formula; old disks stay. **Before you** resize boot.
 - [D209] X3, X7, X9 to X12 **Changed by [D217], [D219], [D230].** Linux disks: 32-512 GiB, bare ext4, found by volume ID, never block boot, mountpoint unwritable. **Before you** mount.
@@ -334,6 +338,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D253] T1 **Holds.** From v1.20 `disk -Remove -DiscardWork` stops a Linux host that does not answer, if no live lease holds it and ssh ended 255 twice. **Before you** edit a removal.
 - [D253] T15 **Holds.** From v1.20 a retire fails, its record kept, when a `known_hosts` line cannot be marked within 10 s. **Before you** edit a retire.
 - [D257] F6 to F10 **Holds.** From v1.22 a host makes `/data/fast-scratch` or `S:` at each start; only a disk of AWS's instance store is formatted, and nothing of ours is put there. **Before you** format one.
+- [D259] H9 **Holds.** From v1.23 a named host's volumes carry `agentspace-host`; one without the tag is the older host's of its platform. **Before you** look for a host's disks.
 
 ## Sign-ins, tokens and AWS rights
 
@@ -347,7 +352,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D181] G1 to G5, G7 **Changed by [D191], [D197], [D206], [D229].** A repo-only GitHub token a project, DPAPI on the laptop, pushed to its hosts, warned at 351 days. **Before you** push it.
 - [D191] K0 to K3, K5 **Changed by [D195], [D215].** `aws login` lasts 90 days by an IAM setting that is Terry's; no AWS key is ever stored. **Before you** touch sign-in.
 - [D195] R1 to R5 **Changed by [D197], [D215].** Only `ssm send-command` uses role `agentspace-run-command`, on agentspace's hosts; a refusal blocks no ssh. **Before you** edit.
-- [D197] A1, A2 **Changed by [D229].** Codex is signed in by hand once on each new host; no sign-in is copied or pushed to hosts. **Before you** move a Codex credential.
+- [D197] A1, A2 **Changed by [D229], [D259].** Codex is signed in by hand once on each new host; no sign-in is copied or pushed to hosts. **Before you** move a Codex credential.
 - [D206] K1 to K3 **Holds.** A Windows host gets the token as `hosts.yml` under `GH_CONFIG_DIR`, no wrapper; a push removes only its own. **Before you** edit the push.
 - [D208] S4, S8, S11 **Holds.** A GPU host joins Tailscale by approved link or a one-use key; the client secret never reaches a host or log. **Before you** handle a key.
 - [D215] S1 to S4 **Changed by [D252].** Role `agentspace-stacks`: fixed rights, never changes itself; a session stays in one process; a new right is Terry's. **Before you** add.
@@ -356,7 +361,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D215] C1 to C4 **Holds.** `scripts/live/aws-age-check.py` makes every kind of AWS call; a test holds its list to the source. **Before you** add a kind of AWS call.
 - [D216] P1 to P3, P5 **Holds.** The `agentspace-stacks` profile's form, how its session is asked, and the pinned text if the role fails. **Before you** take a role.
 - [D216] P6, P7 **Holds.** New AWS call kinds go on the check's list; the newest active session is the sign-in, in the profile's region. **Before you** read sessions.
-- [D229] H9, H10 **Holds.** Codex is signed in on every new host; #0615's design MUST say how with several; an agent runs `scripts/sign-in-hosts.py` with `--check` alone. **Before you** script a sign-in.
+- [D229] H9, H10 **Changed by [D259].** Codex is signed in on every new host; by hand once for each host where it runs ([D259] H14); an agent runs `scripts/sign-in-hosts.py` with `--check` alone. **Before you** script a sign-in.
 - [D253] T7 **Holds.** `ContinueUpdateRollback` runs as the role `agentspace-stacks`, since a sign-in some days old was refused. **Before you** add a stack call.
 - [D253] T13 **Holds.** From v1.20 a machine whose stack AWS is changing is neither stopped by a run's end nor started before its old type is back. **Before you** stop or start a machine.
 
@@ -408,7 +413,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D45] **Changed by [D67], [D77], [D91], [D128], [D162], [D183].** `hosts.json`: the host registry, locked, atomic, printed by no lease command. **Before you** add a host record member.
 - [D54] **Changed by [D91], [D181], [D191].** `projects.json` lists who may have a host made; missing lists nothing. **Before you** change the project list's form.
 - [D55] **Changed by [D91], [D128].** A host's folder is `hosts\<project>\`: operator key, `provision.log`, `provision.lock`, push stamp. **Before you** move a host's files.
-- [D91] **Changed by [D183].** `hosts.json` keys a host by project and `platform` (absent: `linux/arm64`); folder `hosts\<project>.<os>-<arch>`. **Before you** change the registry or a host's folder.
+- [D91] **Changed by [D183], [D259].** `hosts.json` keys a host by project and `platform` (absent: `linux/arm64`); folder `hosts\<project>.<os>-<arch>`. **Before you** change the registry or a host's folder.
 - [D101] **Changed by [D194].** `projects.json`'s `platforms` is `{platform, approved}` entries; absent, `linux/arm64` on the entry's date. **Before you** change the project list's form.
 - [D128] **Holds.** `hosts.json` needs no record of the old box, and a laptop with no `hosts.json` reads no hosts. **Before you** change the registry's rules.
 - [D138] R2, R3 **Changed by [D219].** A new state member means every program linking `agentspace-state` installs in one step. **Before you** add a member to the lease state file.
@@ -433,6 +438,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D245] R4 **Holds.** No build before v1.19 is installed once a host is on `agentspace-shared`. **Before you** roll the laptop's programs back.
 - [D247] Y7 **Holds.** The laptop takes PowerShell from the same zip at the same path, not winget's MSIX. **Before you** change the laptop's PowerShell.
 - [D248] V6 **Holds.** Once a lease holds `--for` or a ticket with a word, no build before #0664's MAY be installed. **Before you** install an older build.
+- [D259] H15 **Holds.** No build before v1.23 is installed once a record holds `host`. **Before you** roll the programs back.
 
 ## The operator's commands
 
@@ -442,7 +448,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D60] **Changed by [D91], [D191].** `status -All` lists each host's state and live-lease count, never lease IDs, marking `unexplained`. **Before you** change its output.
 - [D61] **Holds.** `grow` refuses a `-GiB` of 0 or less as a usage error, exit 1, with no AWS call. **Before you** change `grow`'s checks.
 - [D67] **Holds.** A `deploy` not run by provisioning holds `provision.lock` and refuses while a run holds it. **Before you** change `deploy`.
-- [D91] **Changed by [D206].** Commands take `-Platform <os/arch>` beside `-Host <project>`; without it they mean `linux/arm64`, but `desktop` means `windows/amd64`. **Before you** add a command that acts on a host.
+- [D91] **Changed by [D206], [D259].** Commands take `-Platform <os/arch>` beside `-Host <project>`; without it they mean `linux/arm64`, but `desktop` means `windows/amd64`. **Before you** add a command that acts on a host.
 - [D104] **Changed by [D128], [D206], [D209], [D252].** `retire` deletes stack, record and files on `-Confirm <host name>`; refuses a live lease; never run by itself. **Before you** change `retire`.
 - [D128] **Holds.** No command defaults to a host: what takes no `-Host` asks for `-Host` or `-All`. **Before you** add a default host to a command.
 - [D138] O2 **Changed by [D206].** `-InstanceType` refuses a type outside the platform's latest C, M or R families, before any AWS call. **Before you** change what `deploy -InstanceType` takes.
@@ -459,6 +465,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D234] P4, P5, P7, U2 **Holds.** `disk -Iops` and `-Mbps` fail in pinned words on any command; `grow`'s message and the list are pinned. **Before you** edit.
 - [D245] R4 **Holds.** After any change of `agentspace-shared.yaml` run `agentspace-operator shared -Region <r>` before a new host. **Before you** edit the template.
 - [D252] A9, A11 **Holds.** From v1.20 a run by hand ends with `down -Unleased`; `retire` waits 60 s for the lock and ends clean if the stack is gone. **Before you** edit them.
+- [D259] H12, H13 **Holds.** From v1.23 `-Host <project>.<hostname>`, `<project>` alone being the older host; `status -All` says when each was last used. **Before you** change `-Host`.
 
 ## The sampler and measured load
 
@@ -572,6 +579,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D241] P1, P2, P6 **Holds.** What is in a release and their order are the architect's; starts, installs, retires and money stay Terry's. **Before you** reorder.
 - [D243] S6 **Holds.** A change of what agentspace owes goes into the guide's contract first and to each project's keeper before it takes effect. **Before you** change it.
 - [D253] P1 to P8, L1 to L9 **Holds.** v1.20's one owner a file, merge order, key, live check and install, while that turn is built. **Before you** edit its files.
+- [D260] P1 to P8, L1 to L8 **Holds.** v1.23's one owner a file, order, key, live check and install, while it is built. **Before you** edit its files.
 
 ## Which release holds what, and their order
 
@@ -966,3 +974,5 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 [D256]: decisions.md#d256-v121s-layout-six-stories-at-once-in-one-turn
 [D257]: decisions.md#d257-v122s-design-one-word-for-a-fast-disk-that-is-empty-at-every-start-and-a-build-has-to-show-that-it-is-worth-it
 [D258]: decisions.md#d258-v122s-layout-the-answer-and-the-mend-first-then-five-stories-at-once
+[D259]: decisions.md#d259-v123s-design-a-host-is-known-by-its-project-and-its-name-and-the-hosts-there-are-keep-all-they-have-but-their-number
+[D260]: decisions.md#d260-v123s-layout-one-identity-first-then-six-stories-at-once

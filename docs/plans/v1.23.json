@@ -1,0 +1,241 @@
+{
+ "name": "v1.23",
+ "turns": [
+  {
+   "name": "T01",
+   "budget_minutes": 150,
+   "stories": [
+    {
+     "name": "E1.23-T01-S01",
+     "subagents": [
+      {
+       "name": "implementer-identity",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "implementer-callers",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer-identity"
+       ]
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer-callers",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.23-T01-S02",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.23-T01-S03",
+     "subagents": [
+      {
+       "name": "implementer-cases",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "implementer-scripts",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer-cases",
+        "implementer-scripts"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "T02",
+   "budget_minutes": 180,
+   "stories": [
+    {
+     "name": "E1.23-T02-S01",
+     "subagents": [
+      {
+       "name": "implementer-line",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "implementer-placing",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer-line",
+        "implementer-placing",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.23-T02-S02",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.23-T02-S03",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.23-T02-S04",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.23-T02-S05",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.23-T02-S06",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "guide-writer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer",
+        "guide-writer"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

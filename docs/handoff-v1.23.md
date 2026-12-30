@@ -5,9 +5,9 @@ RFC 2119 keywords; the capitals are load-bearing. Written on 2026-12-30, for an 
 ## Where it stands on the evening of 2026-12-30
 
 - **v1.22 (#0640) is installed since 4:11pm and in Completed,** its seven stories with it. No dev lead runs, no test host of ours is there, and `milestones.json` holds none.
-- **v1.23 is not laid out, and nothing of it is written.** v1.22 was put in Completed by 5:05pm, so laying it out is your first work, and needs no further word (D241). It was begun at 5:05pm by reading alone, and Terry stopped that for this handoff: he starts you anew instead.
+- **v1.23 is laid out since that evening, by D259 and D260,** as nine stories, #0720 to #0728, in two turns, and nothing of it is built. **The rest of this page was written before that.** What it leaves open is settled there, and where they differ, D259 and D260 are right. The next step is the key (D260 L2). Then come the briefs, made from v1.22's in `/data/d/briefs/v1.22/`; the cards' texts are in `/data/d/briefs/v1.23/`.
 - **Your host is small between two turns,** 2 CPUs and 8 GiB, on a lease of size `s` made at 4:22pm that lives 24 hours at most. It is not `--resident`, which takes only `xs` and `m`. Build nothing there but what `uv run check.py` does, 3 to 5 minutes, and ask for the turn's own size in the key.
-- **Dev leads run at Opus/high again** (AGENTS.md, "Models by role"). Terry had all of v1.21's and v1.22's run on Astra/high in Codex, fast. Whether v1.23's do is his to say: ask him with the key. Both releases went well so.
+- **Dev leads run at Opus/high again** (AGENTS.md, "Models by role"). Terry had all of v1.21's and v1.22's run on Astra/high in Codex, fast. **All of v1.23's do too, reviewers among them,** on his word of that evening. Both releases went well so.
 - **One paste of his is still open, and is his alone to send:** a rule for his global `CLAUDE.md` on the laptop, that an agent which starts `codex exec` passes `--verbosity low` and asks for terse messages.
 
 ## Start here
