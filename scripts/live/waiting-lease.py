@@ -6,7 +6,8 @@ r"""Shows on a real host that a lease which nobody polls becomes ready by itself
 Process tool, not product.
 
 RFC 2119 keywords; the capitals are load-bearing. On the laptop, by agentspace's keeper, for a host that new-host-times.py made.
-The shortage is no-room.py's (#0679), whose `prepare` prints the program to give here, and whose minutes begin with it:
+The shortage is no-room.py's (#0679), whose `prepare` prints the program to give here, and whose minutes begin with it.
+They MUST be 25, not its default of 10: a lease is said to wait only once it has waited for 15.
     uv run scripts\live\waiting-lease.py <host> --provision <path> [--size m] [--no-board]
 
 1. The host is released and stopped, or no start would be asked of AWS. A lease is asked for once, with no --wait.

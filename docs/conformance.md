@@ -9436,8 +9436,8 @@ yet**: they need Windows, and were parsed only, on the Linux host where they wer
 `agentspace lease get` for each pending lease once a minute, say in `attention.log` what needs a look,
 and release a pending lease that nobody touched for an hour, whatever its host does.
 **A build of the story MUST pass every result line.** A keeper before #0680 asks no `lease get` and
-writes no `attention.log`. **None of the conformance cases has run yet**: they need Windows, and were
-parsed only, on the Linux host where they were written.
+writes no `attention.log`. **Run on Windows on 2026-12-30**, on four test hosts at 2a65b4a5: the whole keeper
+folder, 1,100 results, none failed or skipped. Under each of `kw1` to `kw8` the checks that name it failed there.
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
@@ -9448,6 +9448,6 @@ parsed only, on the Linux host where they were written.
 - **The plants** are [conformance/keeper/waiting-plants.md](../conformance/keeper/waiting-plants.md)'s,
   `kw1` to `kw10`, each a patch in `conformance/keeper/plants/patches`.
 - **The crate's own tests** hold what a run of the program cannot show in a few minutes: `no-board`,
-  `unreadable`, the edges at 900, 150 and 300 seconds, a restart, a log that cannot be read or
+  `unreadable`, the edges at 900, 240 and 300 seconds, a restart, a log that cannot be read or
   written, a torn line, a panic and a thread that cannot be started, over a fake runner and a clock
   that the test moves.

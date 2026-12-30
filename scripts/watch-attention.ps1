@@ -9,8 +9,9 @@
 #
 # RFC 2119 keywords; the capitals are load-bearing.
 # - It only reads. It MUST NOT write, start or stop anything.
-# - When it is armed it prints each thing that has begun and is not over, so nothing said before it was
-#   armed, or between two windows, is missed. After that it prints each new line once, as it stands.
+# - When it is armed it prints each thing that has begun and is not over, so none that still needs a look is
+#   missed. After that it prints each new line once, as it stands. An `over` that is written between two
+#   windows is not printed: its thing is no longer among those that are still open.
 # - The keeper program is known by its full path, never by its name alone. Its logon task starts it again
 #   each minute by itself, so it is said not to run only when three more looks after the first that missed
 #   it, three minutes, have not found it either, and once more when it runs again.

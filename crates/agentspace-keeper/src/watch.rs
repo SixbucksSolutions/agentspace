@@ -33,9 +33,10 @@
 //! ends by `-MaxPasses` ends that read before it ends its check.
 //!
 //! **A keeper looks once a minute at the leases that wait and at the boards** (D252 A1, A19): just
-//! before each pass, after the read's start, it tells `waiting` which holders it tracks, and the first
-//! call starts the looks, on a thread of their own. They change no host's state, hold-off or exit code. A
-//! keeper that ends by `-MaxPasses` ends them before it ends its check.
+//! after each look at its holders, and before the wait that one may earn, it tells `waiting` which
+//! holders it tracks, and the first call starts the looks, on a thread of their own. They change no
+//! host's state, hold-off or exit code. A keeper that ends by `-MaxPasses` ends them before it ends its
+//! check.
 //!
 //! **No error ends the loop** (keeper.md, Watching): the look, the guard's start, the pass and the
 //! wait each run on their own, and a panic that escapes one is caught, logged as a keeper's
@@ -400,7 +401,14 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
     loop {
         // 1. The look, before the pass, at each host the keeper tracks a holder on, and the wait
         // it may earn at once.
-        if look(keeping, deps, stdout, &mut state) {
+        let set_any = look(keeping, deps, stdout, &mut state);
+
+        // 1a. The looks at the leases that wait and at the boards, which run on beside the loop (D252
+        // A1, A19). The first call starts them, and each one tells them which holders are tracked now. It
+        // MUST come before the wait, which can take minutes: a holder that the look found gone would be
+        // taken for a board connection all that time. A panic in the call ends nothing.
+        let _ = guarded(|| deps.waiting.start(&keeping.idle, &boards(&state)));
+        if set_any {
             wait_after_look(keeping, deps, stdout, &mut state);
         }
 
@@ -416,11 +424,6 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         // starts one only when one is due, and it runs on beside the pass (D215 E1). A panic in the
         // start ends nothing: the real one logs its own.
         let _ = guarded(|| deps.sign_in.start(&keeping.idle));
-
-        // 2c. The looks at the leases that wait and at the boards, which run on beside the loop (D252
-        // A1, A19). The first call starts them, and each one tells them which holders are tracked now. A
-        // panic in the call ends nothing.
-        let _ = guarded(|| deps.waiting.start(&keeping.idle, &boards(&state)));
 
         // 3. The pass, with the pass time taken now. It counts whether or not it ran to the end.
         // The monotonic time is read in the same guard: a holder this pass started or adopted is

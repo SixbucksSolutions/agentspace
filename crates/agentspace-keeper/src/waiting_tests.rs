@@ -480,7 +480,7 @@ fn minutes(from: u64, to: u64) -> impl Iterator<Item = u64> {
 fn the_times_are_the_pinned_ones() {
     assert_eq!(TRY_EVERY, Duration::from_secs(60));
     assert_eq!(GET_BOUND, Duration::from_secs(60));
-    assert_eq!(BOARD_HELD, Duration::from_secs(150));
+    assert_eq!(BOARD_HELD, Duration::from_secs(240));
     assert_eq!(BOARD_ASK_EVERY, Duration::from_secs(300));
 }
 
@@ -903,16 +903,16 @@ fn an_answer_at_899_seconds_says_nothing() {
     assert_eq!(w.log(), "");
 }
 
-/// A holder tracked for 150 seconds is not yet a connection; one tracked longer is.
+/// A holder tracked for 240 seconds is not yet a connection; one tracked longer is.
 #[test]
-fn a_holder_is_a_board_connection_only_past_150_seconds() {
-    // Each look finds a holder exactly 150 seconds old, as one that is started over and over.
+fn a_holder_is_a_board_connection_only_past_240_seconds() {
+    // Each look finds a holder exactly 240 seconds old, as one that is started over and over.
     let w = world();
     w.leases(&[ready(1)]);
     w.status(runs("demo"));
     let mut look = Look::new();
     for t in minutes(0, 900) {
-        w.holds(&[("demo", t as i64 - 150)]);
+        w.holds(&[("demo", t as i64 - 240)]);
         w.look(&mut look, t);
     }
     assert_eq!(
@@ -925,7 +925,7 @@ fn a_holder_is_a_board_connection_only_past_150_seconds() {
     w.status(runs("demo"));
     let mut look = Look::new();
     for t in minutes(0, 1200) {
-        w.holds(&[("demo", t as i64 - 151)]);
+        w.holds(&[("demo", t as i64 - 241)]);
         w.look(&mut look, t);
     }
     assert!(
@@ -1032,12 +1032,12 @@ fn a_host_that_starts_and_gets_no_board_is_said_900_seconds_later() {
         vec![line(1200, "no-board begun", 1, "demo", NO_BOARD)]
     );
     w.holds(&[("demo", 1200)]);
-    w.looks(&mut look, [1260, 1350]);
-    assert_eq!(w.lines().len(), 1, "A holder of 150 seconds is not yet one");
-    w.looks(&mut look, [1351, 1420]);
+    w.looks(&mut look, [1260, 1440]);
+    assert_eq!(w.lines().len(), 1, "A holder of 240 seconds is not yet one");
+    w.looks(&mut look, [1441, 1500]);
     assert_eq!(
         w.lines()[1..],
-        [line(1351, "no-board over", 1, "demo", CONNECTED)]
+        [line(1441, "no-board over", 1, "demo", CONNECTED)]
     );
 }
 
@@ -1048,7 +1048,7 @@ fn a_connection_starts_the_count_again() {
     w.status(runs("demo"));
     let mut look = Look::new();
     w.looks(&mut look, minutes(0, 600));
-    w.holds(&[("demo", 500)]);
+    w.holds(&[("demo", 400)]);
     w.look(&mut look, 660);
     w.holds(&[]);
     w.looks(&mut look, minutes(720, 1560));
@@ -1058,6 +1058,22 @@ fn a_connection_starts_the_count_again() {
         w.lines(),
         vec![line(1620, "no-board begun", 1, "demo", NO_BOARD)]
     );
+}
+
+/// A host's count goes with its last ready lease: a lease made hours later starts it again.
+#[test]
+fn a_new_lease_after_none_starts_the_count_again() {
+    let w = world();
+    w.leases(&[ready(1)]);
+    w.status(runs("demo"));
+    let mut look = Look::new();
+    w.looks(&mut look, [0, 240]);
+    w.leases(&[ready(1).state("released")]);
+    w.look(&mut look, 300);
+    w.leases(&[ready(2)]);
+    w.looks(&mut look, [7200, 7440]);
+    assert!(w.asked().is_empty());
+    assert_eq!(w.log(), "");
 }
 
 // Plant: kw8-no-over.
@@ -1177,10 +1193,10 @@ fn a_no_board_is_not_said_again_by_a_keeper_started_again() {
         vec![line(900, "no-board begun", 1, "demo", NO_BOARD)]
     );
     w.holds(&[("demo", 2400)]);
-    w.look(&mut Look::new(), 2600);
+    w.look(&mut Look::new(), 2700);
     assert_eq!(
         w.lines()[1..],
-        [line(2600, "no-board over", 1, "demo", CONNECTED)]
+        [line(2700, "no-board over", 1, "demo", CONNECTED)]
     );
 }
 
@@ -1258,6 +1274,22 @@ mod thread {
         checks.end();
         let at: Vec<u64> = w.calls().iter().map(|c| c.t).collect();
         assert_eq!(at, vec![0, 60, 120]);
+    }
+
+    /// The minute runs from the beginning of a look, so one that took longer is followed at once.
+    #[test]
+    fn a_look_that_took_over_a_minute_is_followed_at_once() {
+        let w = world();
+        w.leases(&[pending(1)]);
+        let clock = w.clock.clone();
+        w.during_get(move || clock.pass(90));
+        let checks = checks(&w);
+        checks.start(&w.setup(), &[]);
+        wait_for(&w, 2);
+        settle();
+        checks.end();
+        let at: Vec<u64> = w.calls().iter().map(|c| c.t).collect();
+        assert_eq!(at, vec![0, 90]);
     }
 
     /// `start` waits for no program; `end` ends the one under way at once, starts no other, and

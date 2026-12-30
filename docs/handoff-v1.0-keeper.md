@@ -335,8 +335,10 @@ line when it begins and one when it is over, and never one at each look:
 ```
 
 **The attention watch**, `scripts\watch-attention.ps1` ([Start here](#start-here), step 2), prints each of them as it comes.
-When it is armed it prints `Still open: ` before each line that has begun and is not over, so nothing is lost between two
-windows. One that you have posted already needs no second post.
+When it is armed it prints `Still open: ` before each line that has begun and is not over, so nothing that still needs a look
+is lost between two windows. One that you have posted already needs no second post. **An `over` written between two windows is
+not printed:** a thing you posted that is no longer among the `Still open: ` lines is over, and its last line is in
+`attention.log`.
 
 **For each line you MUST post a line in your session**, in words: which project and platform, what is wrong, the reason, and
 what happens next. It MUST NOT hold the lease's ID. The time in it is `h:mm` with `am` or `pm`, in the laptop's zone. An

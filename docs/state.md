@@ -1183,7 +1183,9 @@ byte for byte.
 
 **Who reads it:** the keeper's proof-of-life check, which takes the newest `touched_at` (or
 `created_at` where it is absent) of a host's live leases as that host's recorded proof
-([keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)). Nothing else reads it.
+([keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)). From #0680 (D252 A2) it first
+judges each `pending` lease by that lease's own alone ([keeper.md, A check](keeper.md#a-check), step 2).
+Nothing else reads it.
 
 **What a touch or a renew also does from v1.08, and what it does not** (D171 G4, D172 K6; E1.08-T01-S02,
 #0469): the time above is recorded on the caller's machine, and a `lease touch` or a `lease renew`

@@ -43,8 +43,9 @@ pub const TRY_EVERY: Duration = Duration::from_secs(60);
 /// `lease get`'s bound.
 pub const GET_BOUND: Duration = Duration::from_secs(60);
 /// A holder that has been tracked for longer than this has a board connection: its ssh ends itself when
-/// it has not connected within 120 seconds (keeper.md, The holder command).
-pub const BOARD_HELD: Duration = Duration::from_secs(150);
+/// it has not connected within 120 seconds (keeper.md, The holder command), and the loop sees that at its
+/// next look, an interval of 30 seconds and a pass later. The rest is room for a slow pass.
+pub const BOARD_HELD: Duration = Duration::from_secs(240);
 /// How long a host goes without a board connection before it is looked up, and how long at least lies
 /// between two `status -All` of the looks.
 pub const BOARD_ASK_EVERY: Duration = Duration::from_secs(300);

@@ -1761,15 +1761,15 @@ fn the_sign_ins_read_is_asked_before_each_pass_and_ended_first() {
     assert_eq!(
         *w.order.borrow(),
         vec![
+            "waiting start",
             "idle start",
             "sign-in start",
-            "waiting start",
             "pass",
-            "sign-in start",
             "waiting start",
+            "sign-in start",
             "pass",
-            "sign-in start",
             "waiting start",
+            "sign-in start",
             "pass",
             "sign-in end",
             "waiting end",
@@ -1790,7 +1790,9 @@ fn a_panic_of_the_sign_ins_read_ends_nothing() {
     assert_eq!(w.idle_ends.borrow().len(), 1);
 }
 
-/// A runner whose program hangs until the keeper's end, and counts its starts.
+/// A runner whose first program hangs until the keeper's end, and counts its starts. A keeper that never ends,
+/// since its loop waits for the program, fails the test: the first panics after a minute, and any later one
+/// answers at once.
 struct Hangs(std::sync::atomic::AtomicU32);
 
 impl Hangs {
@@ -1806,7 +1808,9 @@ impl Hangs {
 impl IdleRunner for Hangs {
     fn run(&self, call: &IdleCall) -> Result<IdleRun, IdleRunError> {
         use std::sync::atomic::Ordering;
-        self.0.fetch_add(1, Ordering::SeqCst);
+        if self.0.fetch_add(1, Ordering::SeqCst) > 0 {
+            return Err(IdleRunError::PastBound);
+        }
         let until = std::time::Instant::now() + Duration::from_secs(60);
         while !call.ending.is_some_and(|e| e.load(Ordering::SeqCst)) {
             assert!(std::time::Instant::now() < until, "The keeper never ended");
@@ -1880,7 +1884,7 @@ fn the_looks_are_told_the_tracked_holders_in_every_iteration() {
             (30, swim(0)),
             (60, swim(0)),
             (90, swim(0)),
-            (215, vec![]),
+            (120, vec![]),
             (245, swim(215)),
         ]
     );
@@ -1946,4 +1950,26 @@ fn a_hanging_lease_get_holds_nothing_of_the_loop() {
         (ran.all, ran.sleeps, at, order, guards, checks)
     };
     assert_eq!(run(true), run(false));
+}
+
+/// A holder whose ssh never connects ends itself after 120 seconds, and the looks MUST be told by the loop's
+/// next look at the latest, 30 seconds on, and not only after the wait that follows its end. So none is
+/// ever told of one for longer than 150 seconds, well under the 240 that make a board connection.
+#[test]
+fn a_holder_that_never_connects_is_never_taken_for_a_board() {
+    let w = World::new();
+    *w.lifetimes.borrow_mut() = vec![Some(120); 12];
+    let ran = watch(&w, &["-MaxPasses", "40"]);
+    assert_eq!(ran.code, 0);
+    let told = w.waiting_starts.borrow();
+    let held: Vec<u64> = (0..=told[told.len() - 1].0)
+        .filter(|look| {
+            let last = told.iter().rev().find(|(at, _)| at <= look).unwrap();
+            last.1
+                .iter()
+                .any(|(_, since)| look.saturating_sub(*since) > 150)
+        })
+        .collect();
+    assert!(told.len() > 10 && told[told.len() - 1].0 > 1000, "{told:?}");
+    assert_eq!(held, Vec::<u64>::new(), "{told:?}");
 }

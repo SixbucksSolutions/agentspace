@@ -1884,9 +1884,10 @@ to `idle.log` alone too, and, from #0680, the looks at the waiting leases (step 
    iteration, just before the pass, and it starts a read only when one is due, at most once a day.
    The keeper goes on at once. It changes no host's state, no hold-off and no exit code
    ([The sign-in's end](#the-sign-ins-end)).
-   **Then the looks at the waiting leases** (#0680; D252 A1, A19): once in every iteration, just before
-   the pass, the keeper gives them the holders it tracks now, each with the time from which it is
-   tracked. The first time, it starts them too, on a thread of their own, which then looks once a
+   **Then the looks at the waiting leases** (#0680; D252 A1, A19): once in every iteration, right after
+   step 1's look and before any wait after it, the keeper gives them the holders it tracks now, each with
+   the time from which it is tracked. A holder that the look found gone is then none of them for the whole
+   of that wait. The first time, it starts them too, on a thread of their own, which then looks once a
    minute whatever the loop does. The keeper goes on at once. They change no host's state, no hold-off
    and no exit code ([Waiting leases](#waiting-leases)).
 3. **The pass**, with the pass time taken now ([A pass](#a-pass)). It counts toward `-MaxPasses`
@@ -3259,8 +3260,9 @@ it, or one of `step=status` while the host is stale by its records. A failed rel
 ### A host with no board connection
 
 **A host with a live `ready` lease has a board connection when the keeper tracks a holder on it, and has
-done so for more than 150 seconds.** A holder whose ssh never connects ends itself after about 120
-([The holder command](#the-holder-command)), so an older one has connected. **The board can work all the
+done so for more than 240 seconds.** A holder whose ssh never connects ends itself after about 120
+([The holder command](#the-holder-command)), and the keeper sees that at its next look, so an older one has
+connected. **The board can work all the
 same while the keeper sees none**, when another ssh of the laptop holds the host's forwards
 ([The board's forwards](#the-boards-forwards)); `no-board` is then said, though the board answers.
 

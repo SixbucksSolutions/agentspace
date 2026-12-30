@@ -38,7 +38,7 @@
 # Gaps: what no line of this file asserts, each with its reason.
 #   - `no-board` and `unreadable`: `no-board` needs a host with no board connection for 15 minutes, and `unreadable` 15 minutes of checks, so
 #     both are the keeper crate's own tests, over a clock that the test moves (waiting_tests.rs, idle_tests.rs).
-#   - The edge at 900 seconds, the reasons but a warning line, the 150 seconds of a holder, the 300 seconds between two `status -All`, a torn
+#   - The edge at 900 seconds, the reasons but a warning line, the 240 seconds of a holder, the 300 seconds between two `status -All`, a torn
 #     line, a log that cannot be read or written, a panic and a thread that cannot be started: the crate's own tests.
 #   - A lease that ends between two gets of one look: a stand-in cannot write leases.json safely while the keeper reads it, so the crate's own
 #     test shows it.

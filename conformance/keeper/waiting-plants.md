@@ -39,7 +39,7 @@ on `linux/arm64`, and MUST fail at least the tests named.
 
 | Tag | Tests that fail |
 |---|---|
-| `kw1-look-on-the-loop` | `waiting_tests::thread::a_hanging_call_holds_no_start_and_the_end_ends_it` and three more of `mod thread`. `watch_tests::a_hanging_lease_get_holds_nothing_of_the_loop` does not end under it, so the run MUST have a time limit |
+| `kw1-look-on-the-loop` | `waiting_tests::thread::a_hanging_call_holds_no_start_and_the_end_ends_it` and three more of `mod thread`, and `watch_tests::a_hanging_lease_get_holds_nothing_of_the_loop`, after a minute |
 | `kw2-said-again` | `attention_tests::a_thing_that_is_open_is_not_begun_again_whatever_its_reason`, `waiting_tests::a_waiting_lease_is_said_once_however_many_looks_follow`, `idle_tests::unreadable_is_said_once_at_15_minutes_and_over_once`, and 8 more |
 | `kw3-restart-forgets` | `attention_tests::a_memory_read_back_says_nothing_twice_and_still_says_over`, `waiting_tests::a_keeper_started_again_says_nothing_twice_and_still_says_over`, `idle_tests::unreadable_is_not_said_again_by_a_second_keeper`, and 6 more |
 | `kw4-waiting-at-14-minutes` | `waiting_tests::a_lease_that_has_waited_900_seconds_is_said` |
