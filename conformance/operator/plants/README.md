@@ -1956,4 +1956,8 @@ The cases with `D7` in their names are in `box/windows/tests/test-agentspace-fil
 | `d7-mark` | A mark left after an interruption is ignored | `D7-MARK` |
 | `d7-silent` | A successful install writes to stdout | `D7-SILENT` |
 | `d7-laptop` | The laptop queues the new release without copying profiles or changed settings | `D7-LAPTOP` |
+| `d7-task-scope` | Interrupts a running patch task | `D7-BROKEN` |
+| `d7-task-early` | Stops the port guard before validating the download | `D7-DIGEST` |
+| `d7-task-healthy` | Stops the port guard on a healthy installation | `D7-SILENT` |
+| `d7-task-restart` | Leaves the tasks stopped when another program prevents the rename | `D7-TASK-REFUSAL` |
 | `door-output` | The first connection lets installer output reach stdout | `agentspace-windows`, `setup_commands`, `a_failed_door_has_only_its_failure_line` |

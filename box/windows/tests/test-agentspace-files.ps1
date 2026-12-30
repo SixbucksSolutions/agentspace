@@ -19,7 +19,9 @@
 #   shows that the rule is written, never that it works, and the live check (E0.12-T05-S02) shows it work.
 # - PowerShell 7's pinned release (D103, D247, D255): the pin and shared installer live in powershell-7.ps1.
 #   The install's tools part calls -Next. The new door cases run a copy of powershell-7.ps1 -Now in a child
-#   process, with paths and release confined to the case and the owner set to the test user. The finer-grained
+#   process, with paths and release confined to the case and the owner set to the test user. Both drivers
+#   substitute the task commands locally. The door cases record the stop and start of only running agentspace
+#   tasks using the installation, and hold the old executable in use to show the restart after a refusal. The finer-grained
 #   cases take its functions from the parse tree and run them in Windows PowerShell 5.1 and PowerShell 7 with
 #   TMP and TEMP moved into the case. Update-AgentspacePowerShell7 gets a key of the test's own under HKCU in
 #   place of Session Manager, and the tests reproduce the renames to the case's folders alone. The two removal
@@ -332,6 +334,88 @@ function Get-WtPs7Sha {
   return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes)).ToLowerInvariant()
 }
 
+# Loaded by both child drivers before any installer function runs, even when there are no tasks to model.
+$ps7TaskStubs = @'
+$ps7Tasks = @()
+$ps7TaskLog = Join-Path $PSScriptRoot 'task-calls.txt'
+if ([IO.File]::Exists((Join-Path $PSScriptRoot 'task-scenario'))) {
+    $currentExe = Join-Path $ps7CurrentFolder 'pwsh.exe'
+    $ps7Tasks = foreach ($entry in @(
+        @('\agentspace\', 'agentspace-forwards', 'Running', $currentExe),
+        @('\agentspace\', 'agentspace-idle', 'Running', $currentExe),
+        @('\agentspace\', 'agentspace-boot', 'Running', $currentExe),
+        @('\agentspace\', 'agentspace-patch', 'Running', $currentExe),
+        @('\agentspace\', 'project-task', 'Running', $currentExe),
+        @('\another\', 'agentspace-forwards', 'Running', $currentExe)
+    )) {
+        [pscustomobject]@{
+            TaskPath = $entry[0]
+            TaskName = $entry[1]
+            State = $entry[2]
+            Actions = @([pscustomobject]@{ Execute = $entry[3] })
+            StopPending = $false
+        }
+    }
+}
+function Get-ScheduledTask {
+    [CmdletBinding()]
+    param([string]$TaskPath, [string]$TaskName)
+    foreach ($task in $ps7Tasks) {
+        if ($TaskPath -and $task.TaskPath -notlike $TaskPath) { continue }
+        if ($TaskName -and $task.TaskName -notlike $TaskName) { continue }
+        [pscustomobject]@{ TaskPath = $task.TaskPath; TaskName = $task.TaskName; State = $task.State; Actions = $task.Actions }
+        if ($task.StopPending) {
+            $task.State = 'Ready'
+            $task.StopPending = $false
+        }
+    }
+}
+function Stop-ScheduledTask {
+    [CmdletBinding()]
+    param([string]$TaskPath, [string]$TaskName)
+    $selected = @($ps7Tasks | Where-Object { $_.TaskPath -eq $TaskPath -and $_.TaskName -eq $TaskName })
+    if ($selected.Count -ne 1 -or $selected[0].State -ne 'Running') { throw 'The stand-in received an unexpected task stop' }
+    $selected[0].StopPending = $true
+    $staged = [IO.File]::Exists((Join-Path $ps7ReadyFolder 'Modules\Microsoft.PowerShell.Utility\Utility.psd1'))
+    $oldInPlace = [IO.File]::Exists((Join-Path $ps7CurrentFolder 'of-before.txt'))
+    [IO.File]::AppendAllText($ps7TaskLog, "Stop $TaskPath${TaskName}: staged $staged, old in place $oldInPlace" + [Environment]::NewLine)
+}
+function Start-ScheduledTask {
+    [CmdletBinding()]
+    param([string]$TaskPath, [string]$TaskName)
+    $selected = @($ps7Tasks | Where-Object { $_.TaskPath -eq $TaskPath -and $_.TaskName -eq $TaskName })
+    if ($selected.Count -ne 1 -or $selected[0].State -ne 'Ready') { throw 'The stand-in received an unexpected task start' }
+    $selected[0].State = 'Running'
+    $exeInPlace = [IO.File]::Exists((Join-Path $ps7CurrentFolder 'pwsh.exe'))
+    $oldInPlace = [IO.File]::Exists((Join-Path $ps7CurrentFolder 'of-before.txt'))
+    [IO.File]::AppendAllText($ps7TaskLog, "Start $TaskPath${TaskName}: executable in place $exeInPlace, old in place $oldInPlace" + [Environment]::NewLine)
+}
+'@
+
+function Enable-WtPs7Tasks {
+  param([Parameter(Mandatory)]$Case)
+  Write-WtText -TestHome $testHome -Path (Join-Path $Case.Dir 'task-scenario') -Text 'Tasks present'
+}
+
+function Get-WtPs7TaskCalls {
+  param([Parameter(Mandatory)]$Case)
+  $log = Join-Path $Case.Dir 'task-calls.txt'
+  if ([IO.File]::Exists($log)) { return [IO.File]::ReadAllLines($log) }
+}
+
+function Assert-WtPs7TasksRestored {
+  param([Parameter(Mandatory)]$Case, [bool]$OldInPlace)
+  $calls = @(Get-WtPs7TaskCalls $Case)
+  $stops = foreach ($task in 'agentspace-idle', 'agentspace-forwards') {
+    "Stop \agentspace\${task}: staged True, old in place True"
+  }
+  $starts = foreach ($task in 'agentspace-forwards', 'agentspace-idle') {
+    "Start \agentspace\${task}: executable in place True, old in place $OldInPlace"
+  }
+  Assert-WtEqual (($calls | Select-Object -First 2) -join '|') ($stops -join '|') 'Tasks stopped after staging and before moving the old folder'
+  Assert-WtEqual (($calls | Select-Object -Skip 2) -join '|') ($starts -join '|') 'Tasks restored after the swap attempt'
+}
+
 # One case's folders: pf, where PowerShell's folder is not yet made, a temp folder of its own and a release of its own.
 function New-WtPs7Case {
   $ast = Get-WtScriptAst -Name 'powershell-7.ps1'
@@ -357,10 +441,21 @@ function New-WtPs7Case {
     Unpacking = Join-Path $parent 'agentspace-unpacking'
     Driver = Join-Path $dir 'driver.ps1'
   }
+  # Qualified or different scheduler commands would bypass the child drivers' stand-ins.
+  foreach ($command in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+    $name = $command.GetCommandName()
+    if ($name -match '(?:-ScheduledTask|(?:^|\\)schtasks(?:\.exe)?$)') {
+      Assert-Wt ($name -iin @('Get-ScheduledTask', 'Stop-ScheduledTask', 'Start-ScheduledTask')) 'Every scheduler command in the installer MUST use the child driver stand-ins'
+    }
+  }
+  $stubText = '$ps7CurrentFolder = ' + (Format-WtCwLiteral $c.Folder) + "`n" +
+    '$ps7ReadyFolder = ' + (Format-WtCwLiteral $c.Ready) + "`n" + $ps7TaskStubs
+  Write-WtText -TestHome $testHome -Path (Join-Path $c.Dir 'task-stubs.ps1') -Text $stubText
   # Every function of the installer and nothing else of it.
   $defs = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] } | ForEach-Object { $_.Extent.Text })
   $text = "param([string]`$Mode, [string]`$Version, [string]`$Sha256, [string]`$ReleaseBase, [string]`$Folder, [string]`$OwnerSid, [string]`$SessionKey)`n" +
     "`$ErrorActionPreference = 'Stop'`n`$ProgressPreference = 'SilentlyContinue'`n" +
+    ". (Join-Path `$PSScriptRoot 'task-stubs.ps1')`n" +
     ($defs -join "`n`n") + "`n" +
     "try {`n" +
     "  if (`$Mode -eq 'version') { [Console]::Out.WriteLine('wt:[' + (Get-AgentspacePowerShell7Version `$Folder) + ']') }`n" +
@@ -521,6 +616,7 @@ function New-WtPs7Door {
 param([string]$Door, [string]$Waiting = '')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+. (Join-Path $PSScriptRoot 'task-stubs.ps1')
 function Start-Sleep([int]$Milliseconds) {
     if ($Waiting -and (Get-PSCallStack)[1].FunctionName -eq 'Invoke-AgentspacePowerShell7Locked') {
         [IO.File]::WriteAllText($Waiting, 'Waiting')
@@ -2290,6 +2386,7 @@ function Start-ScheduledTask {
 
   Test-WtCase 'PowerShell 7 (door) [D7-DIGEST]: -Now rejects the wrong digest before installing anything' {
     $case = New-WtPs7Door -BadDigest
+    Enable-WtPs7Tasks -Case $case
     $run = Start-WtPs7Door -Case $case
     try {
       $result = Complete-WtPs7 -Run $run
@@ -2298,6 +2395,18 @@ function Start-ScheduledTask {
       $want = '{0} from release v{1} has SHA-256 {2}, not the pinned {3}; it was removed and nothing was installed' -f $case.Zip, $case.Version, $case.AssetDigest, $case.ExpectedDigest
       Assert-WtEqual $result.Stderr.Trim() $want 'The digest refusal'
       Assert-WtEqual (Get-WtPs7DoorDownloads $case) 1 'Downloads of the mismatched ZIP'
+      Assert-WtEqual @(Get-WtPs7TaskCalls $case).Count 0 'Task changes before the release was ready'
+    } finally { Stop-WtPs7 -Run $run; $run.Process.Dispose() }
+    # The mark of the first refusal forces the door to repair an existing older installation too.
+    New-WtPs7Installed -Folder $case.Folder -Version $ps7Old
+    $before = Get-WtSnapshot -Path $case.Folder
+    $run = Start-WtPs7Door -Case $case
+    try {
+      $result = Complete-WtPs7 -Run $run
+      Assert-WtEqual $result.ExitCode 1 'Exit code of a digest refusal over an existing installation'
+      Assert-WtEqual $result.Stderr.Trim() $want 'The digest refusal over an existing installation'
+      Assert-WtEqual (Get-WtSnapshot -Path $case.Folder) $before 'Existing installation after the refusal'
+      Assert-WtEqual @(Get-WtPs7TaskCalls $case).Count 0 'Task changes on a digest refusal with an existing installation'
     } finally { Stop-WtPs7 -Run $run; $run.Process.Dispose() }
   }
   Test-WtCase 'PowerShell 7 (door) [D7-SERIAL]: Two -Now invocations finish after one download' {
@@ -2308,13 +2417,47 @@ function Start-ScheduledTask {
   }
   Test-WtCase 'PowerShell 7 (door) [D7-BROKEN]: -Now repairs a pinned pwsh.exe that fails its version check' {
     $case = New-WtPs7Door
+    Enable-WtPs7Tasks -Case $case
     Write-WtBytes -TestHome $testHome -Path (Join-Path $case.Folder 'pwsh.exe') -Bytes (Get-WtPs7Program -Version $case.Version -Broken)
+    Write-WtText -TestHome $testHome -Path (Join-Path $case.Folder 'of-before.txt') -Text 'The broken installation'
     $run = Start-WtPs7Door -Case $case
     try {
       Assert-WtPs7DoorInstalled -Case $case -Run (Complete-WtPs7 -Run $run)
       Assert-WtEqual (Get-WtPs7DoorDownloads $case) 1 'Downloads when repairing the broken install'
+      Assert-WtPs7TasksRestored -Case $case -OldInPlace $false
       Assert-WtPs7Clean -Case $case -Names '7,agentspace-old'
     } finally { Stop-WtPs7 -Run $run; $run.Process.Dispose() }
+  }
+  Test-WtCase 'PowerShell 7 (door) [D7-TASK-REFUSAL]: -Now restores the tasks when another program still holds the old folder' {
+    $case = New-WtPs7Door
+    Enable-WtPs7Tasks -Case $case
+    New-WtPs7Installed -Folder $case.Folder -Version $ps7Old
+    Write-WtText -TestHome $testHome -Path $case.Mark -Text "Starting`n"
+    $holder = $null
+    $held = $null
+    $run = $null
+    try {
+      $holder = Start-WtPs7Holder -Exe (Join-Path $case.Folder 'pwsh.exe') -Dir $case.Dir
+      # Running the stand-in alone did not prevent the rename on a test host.
+      # Hold a file without delete sharing, as in the interrupted swap cases.
+      $held = [IO.File]::Open((Join-Path $case.Folder 'of-before.txt'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+      $run = Start-WtPs7Door -Case $case
+      $result = Complete-WtPs7 -Run $run
+      Assert-WtEqual $result.ExitCode 1 'Exit code while another program holds the folder'
+      Assert-WtEqual $result.Stdout.Length 0 'The failed door stdout length'
+      $lines = @(Get-WtLines -Text $result.Stderr)
+      Assert-WtEqual $lines.Count 1 'Number of error lines'
+      Assert-Wt ($lines[0].Contains('could not be moved away') -and $lines[0].Contains("the host's next start")) 'The refusal MUST still name the failed move and the next start'
+      Assert-Wt (-not $holder.HasExited) 'The unrelated program MUST still run'
+      Assert-WtPs7TasksRestored -Case $case -OldInPlace $true
+      Assert-WtPs7Whole -Folder $case.Ready -Entries $case.Entries -What 'The staged PowerShell 7'
+      Assert-Wt (Test-Path -LiteralPath $case.Mark -PathType Leaf) 'The install mark MUST survive the refusal'
+    } finally {
+      Stop-WtPs7 -Run $run
+      if ($null -ne $run) { $run.Process.Dispose() }
+      if ($null -ne $held) { $held.Dispose() }
+      Stop-WtPs7Holder $holder
+    }
   }
   Test-WtCase 'PowerShell 7 (door) [D7-MARK]: -Now repairs a healthy older pwsh.exe when an install mark is left' {
     $case = New-WtPs7Door
@@ -2329,11 +2472,13 @@ function Start-ScheduledTask {
   }
   Test-WtCase 'PowerShell 7 (door) [D7-SILENT]: -Now is silent after installing and after finding the installation healthy' {
     $case = New-WtPs7Door
+    Enable-WtPs7Tasks -Case $case
     foreach ($shell in @($winPowerShell, $script:WtPwsh)) {
       $run = Start-WtPs7Door -Case $case -Shell $shell
       try { Assert-WtPs7DoorInstalled -Case $case -Run (Complete-WtPs7 -Run $run) }
       finally { Stop-WtPs7 -Run $run; $run.Process.Dispose() }
       Assert-WtEqual (Get-WtPs7DoorDownloads $case) 1 'Downloads with an installation already in place'
+      Assert-WtEqual @(Get-WtPs7TaskCalls $case).Count 0 'Task changes on a new or healthy installation'
     }
     Assert-WtPs7Clean -Case $case
   }

@@ -14642,8 +14642,15 @@ could become ready (#0271). No release from 7.7 on has an MSI, and SYSTEM cannot
   When a connection dies, Windows releases the handle when its process ends. The file stays.
 - **`-Now` asks an unmarked PowerShell 7 for its version**, and installs anew over one that does not say it
   (#0672): a `pwsh.exe` whose files beside it are gone does not start, and every full run then failed at the next step.
-  One that says nothing for 2 minutes counts as such. A new host has none to ask. While a program still runs from the
-  old one, Windows does not let it be moved, and the run fails until the host's next start.
+  One that says nothing for 2 minutes counts as such. A new host has none to ask.
+- **A repair on a running host MUST leave its tasks alone until the replacement is ready** (#0704).
+  Windows refuses to rename a folder while a program runs from it. Just before moving a broken `7`,
+  `-Now` MAY stop only `agentspace-idle` and `agentspace-forwards` running from that folder. It MUST
+  ask Task Scheduler to restart each task it stopped, even on failure, starting with the port guard.
+  If the old shell cannot run and the rename fails, the guard cannot start until the shell is repaired.
+  A healthy installation keeps its tasks running throughout. If another program holds
+  the folder, the repair MUST leave that program alone and report the need for a restart.
+  If the second rename fails, the mark stays and the next `sync` finishes the repair without a rollback.
 - **The zip's URL is built from the version, with no API call**:
   `<base>/v<version>/PowerShell-<version>-win-x64.zip`, for `7.7.1`
   `https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/PowerShell-7.7.1-win-x64.zip`.
