@@ -101,15 +101,20 @@ fn settled_within<T>(
 }
 
 /// Whether a writer's temporary file for `path` is in its folder, written to within `stale`. One whose time
-/// cannot be read, or lies ahead, counts as new.
+/// cannot be read, or lies ahead, counts as new, and so does a folder that is there and cannot be listed whole:
+/// nobody can tell then that no writer is at work.
 fn is_being_replaced(path: &Path, stale: Duration) -> bool {
     let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
         return false;
     };
-    let Ok(entries) = fs::read_dir(folder) else {
-        return false;
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(e) => return !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
     };
-    entries.filter_map(Result::ok).any(|entry| {
+    entries.into_iter().any(|entry| {
+        let Ok(entry) = entry else {
+            return true;
+        };
         is_temporary_of(&entry.file_name(), name)
             && !entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| {
                 SystemTime::now()
@@ -246,6 +251,23 @@ mod tests {
         assert!(from.elapsed() < Duration::from_secs(1), "It does not wait");
     }
 
+    /// A folder whose files can be opened by name and that cannot be listed.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_listed_is_not_taken_for_one_with_no_writer() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (folder, path) = folder();
+        let access = |mode| {
+            fs::set_permissions(folder.path(), fs::Permissions::from_mode(mode)).unwrap();
+        };
+        access(0o300);
+        // A user who may list every folder, as root may, has nothing to see here.
+        let listed = fs::read_dir(folder.path()).is_ok();
+        let e = settled_within(&path, || File::open(&path), QUICK).unwrap_err();
+        access(0o700);
+        assert!(listed || e.kind() == ErrorKind::TimedOut, "{:?}", e.kind());
+    }
+
     #[test]
     fn another_failure_is_given_at_once() {
         let (_folder, path) = folder();
@@ -270,7 +292,8 @@ mod tests {
         let (_folder, path) = folder();
         crate::write_atomically(&path, b"old").unwrap();
         let done = AtomicBool::new(false);
-        let readers = 3 * std::thread::available_parallelism().map_or(4, usize::from);
+        let processors = std::thread::available_parallelism().map_or(4, usize::from);
+        let readers = 48.max(3 * processors);
         std::thread::scope(|s| {
             let readers: Vec<_> = (0..readers)
                 .map(|n| {

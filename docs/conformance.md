@@ -9054,7 +9054,7 @@ missing one, and has the guard read the leases again, under their lock, right be
 its README, "The v1.20 guard read plants".
 
 **What no case shows:** the rename itself, which no check outside the program can hold open. A test of `agentspace-state`
-replaces a file without a pause under three readers for each processor, and
+replaces a file without a pause under 48 readers or more, and
 [state.md](state.md#a-file-that-is-being-replaced) has what was measured before the change.
 
 ### E1.20-T01-S04's cases and plants

@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-state/src/present.rs b/crates/agentspace-state/src/present.rs
 --- a/crates/agentspace-state/src/present.rs
 +++ b/crates/agentspace-state/src/present.rs
-@@ -114,7 +114,7 @@ fn is_being_replaced(path: &Path, stale: Duration) -> bool {
+@@ -119,7 +119,7 @@ fn is_being_replaced(path: &Path, stale: Duration) -> bool {
              && !entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| {
                  SystemTime::now()
                      .duration_since(at)

@@ -10,4 +10,4 @@ index a2be7df..1a36b8a 100644
 +    if false && (!win::owner_only(folder) || !win::owner_only(path)) {
          return Err(StateFailure::NotOwnerOnly);
      }
-     let bytes = std::fs::read(path).map_err(|_| StateFailure::Unreadable)?;
+     let bytes = crate::read_state(path).map_err(|_| StateFailure::Unreadable)?;

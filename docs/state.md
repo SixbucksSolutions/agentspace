@@ -520,7 +520,7 @@ gave another error, and none read a part of a file. In every one of 156 such mom
 **So a program MUST NOT take "not found" for a missing file while a writer's new temporary file is beside it:**
 - **The temporary file is one named `<file>.<32 hex digits>.tmp`** in the file's folder. One that was last written a
   minute ago or longer counts as none, since a writer that was killed leaves it for good. One whose time cannot be
-  read, or lies ahead of the clock, counts as new.
+  read, or lies ahead of the clock, counts as new, and so does a folder that is there and cannot be listed.
 - **With one there, the reader MUST look again**, every 5 ms for at most 2 seconds. If the file is still not there, it
   **could not be read**, with the reason `the file is being replaced`, and MUST NOT be taken for a missing or an empty one.
 - **With none there, the reader looks once more**, since the rename may have ended between its two looks, and the file

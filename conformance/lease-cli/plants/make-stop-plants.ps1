@@ -41,6 +41,7 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 # commit that builds the behavior, E1.05-T02-S01's own; su1, su2, su6, su7 and su14 were written again against
 # E1.08-T02-S04's (#0478), which moved `down -Unleased` out of dispatch_command, and make the same faults. su2 and su4
 # to su7 were written again for E1.20-T01-S04's (#0681; D252 A9), whose end of a run shares that code, with the same faults.
+# su9 was written again for E1.20-T01-S11, and makes the same fault.
 # sp12 and sp16 were written again against 56c7b754's code (E1.14-T02-S03, #0532), and make the same faults.
 $defs = [ordered]@{
   sp1 = @{
@@ -329,11 +330,13 @@ $defs = [ordered]@{
   su9 = @{
     File = 'crates/agentspace-operator/src/unleased.rs'
     Old = @'
-        Err(e) if e.kind() == ErrorKind::NotFound
+        agentspace_state::is_there(&state_dir.join("leases.json")),
+        Ok(false)
 
 '@
     New = @'
-        Err(e) if e.kind() == ErrorKind::Other
+        agentspace_state::is_there(&state_dir.join("leases.json")),
+        Err(_)
 
 '@
     Fault = 'A missing lease state file is not checked before the lock, so its lock and folder are made'

@@ -1,16 +1,15 @@
 diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/run.rs
-index 5aa697b..f0713a3 100644
 --- a/crates/agentspace-guard/src/run.rs
 +++ b/crates/agentspace-guard/src/run.rs
-@@ -373,6 +373,7 @@ fn execute_with(
+@@ -428,6 +428,7 @@ fn execute_with(
      let (mut running, mut stopped, mut unexplained) = (0usize, 0usize, 0usize);
      // Each running host the run did not stop, for step 7: its registry index, ID, horizon.
      let mut sends: Vec<(usize, String, i64)> = Vec::new();
 +    let mut stops: Vec<(usize, String, i64)> = Vec::new();
-     for (&index, action) in decided.iter().zip(actions) {
-         // The host's name in every message and log line of its part.
-         let host = names[index].as_str();
-@@ -468,27 +469,7 @@ fn execute_with(
+     // Why the leases could not be read again, once they could not: this run then stops no host at all.
+     let mut unread_again: Option<String> = None;
+     for (n, action) in actions.into_iter().enumerate() {
+@@ -546,27 +547,7 @@ fn execute_with(
                  ..
              } => {
                  running += 1;
@@ -39,7 +38,7 @@ index 5aa697b..f0713a3 100644
              }
          }
      }
-@@ -565,6 +546,30 @@ fn execute_with(
+@@ -643,6 +624,30 @@ fn execute_with(
          }
      }
  
