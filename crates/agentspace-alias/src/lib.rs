@@ -143,56 +143,17 @@ pub struct AliasFile<'a> {
     pub proxy_command: &'a str,
 }
 
-/// Whether `project` is a project as the host registry names it,
-/// `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`, with no trailing newline accepted. It is also one plain
-/// path component on Windows (no `.`, so no trailing dot).
-pub(crate) fn is_valid_project(project: &str) -> bool {
-    let bytes = project.as_bytes();
-    let plain = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
-    !bytes.is_empty()
-        && bytes.len() <= 32
-        && bytes.iter().all(|b| plain(b) || *b == b'-')
-        && bytes.first().is_some_and(plain)
-        && bytes.last().is_some_and(plain)
-}
-
-/// The platform part of a host name, `<os>-<arch>` after the first `.`, or `None` for a
-/// `linux/arm64` host's, which is its project alone. `None` too when `host_name` is no host's name.
-fn host_name_platform(host_name: &str) -> Option<(&str, &str)> {
-    let (_, platform) = host_name.split_once('.')?;
-    platform.split_once('-')
-}
-
-/// Whether `host_name` is a host's name as docs/state.md, "A host's platform and names", gives it
-/// (D91; pin P12 of v0.12-T01): a project as the host registry names it, for a `linux/arm64` host,
-/// or that project, `.` and `<os>-<arch>`, each of `os` and `arch` one or more lowercase letters and
-/// digits, for a host of another platform. A platform part of `linux-arm64` names no host, since
-/// `linux/arm64` never appears in a name. No host name holds a second `.`, a trailing dot, a `/`
-/// or a `\`, so none can leave a folder or share a Windows file name with another.
+/// Alias files accept any normalized platform, including a future one (D91, D259 H7).
 pub(crate) fn is_valid_host_name(host_name: &str) -> bool {
-    let plain = |s: &str| {
-        !s.is_empty()
-            && s.bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-    };
-    match host_name.split_once('.') {
-        None => is_valid_project(host_name),
-        Some((project, platform)) => {
-            is_valid_project(project)
-                && platform != "linux-arm64"
-                && platform
-                    .split_once('-')
-                    .is_some_and(|(os, arch)| plain(os) && plain(arch))
-        }
-    }
+    agentspace_values::HostKey::parse_host_name(host_name).is_some()
 }
 
 /// The user a host's operator alias logs in as, from the platform in its host name and never stored
 /// (docs/state.md, "A host's operator alias", the `<user>` row; D95, pin P17 of v0.12-T01): `agent`
 /// for a `windows/amd64` host, and `ubuntu` for a host of either Linux platform and any other.
 fn host_user(host_name: &str) -> &'static str {
-    match host_name_platform(host_name) {
-        Some(("windows", "amd64")) => "agent",
+    match agentspace_values::HostKey::parse_host_name(host_name) {
+        Some(key) if key.platform == "windows/amd64" => "agent",
         _ => "ubuntu",
     }
 }
@@ -661,6 +622,21 @@ mod tests {
     }
 
     #[test]
+    fn named_host_alias_uses_the_user_of_the_platform_before_the_hostname() {
+        for (name, user) in [
+            ("proj.windows-amd64.build", "agent"),
+            ("proj.linux-arm64.build", "ubuntu"),
+        ] {
+            let mut h = host();
+            h.project = name;
+            let bytes = host_alias_file_bytes(&h).unwrap();
+            let text = std::str::from_utf8(&bytes).unwrap();
+            assert!(text.contains(&format!("Host agentspace-host.{name}\n  User {user}\n")));
+            assert!(text.contains(&format!("HostKeyAlias agentspace-host.{name}\n")));
+        }
+    }
+
+    #[test]
     fn a_host_name_is_a_project_or_a_project_and_another_platform() {
         for ok in [
             "p",
@@ -692,6 +668,8 @@ mod tests {
         assert_eq!(host_user("proj"), "ubuntu");
         assert_eq!(host_user("proj.linux-amd64"), "ubuntu");
         assert_eq!(host_user("proj.windows-amd64"), "agent");
+        assert_eq!(host_user("proj.windows-amd64.build-farm"), "agent");
+        assert!(is_valid_host_name("proj.linux-arm64.build-farm"));
     }
 
     /// docs/state.md, "A lease alias for a host": a lease on a host of another

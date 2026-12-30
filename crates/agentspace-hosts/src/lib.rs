@@ -13,9 +13,9 @@
 //! its lock, the project list and a host's folder all live under `<home>\.agentspace`, and are
 //! never moved by `AGENTSPACE_STATE_DIR` (docs/state.md, What moves which files).
 //!
-//! From v0.12 a host is keyed by its project and its platform (D91; docs/state.md, "A host's
+//! From v1.23 a host key includes the project, platform and hostname (D259, docs/state.md, "A host's
 //! platform and names"), D101's [`HostKey`], whose methods give its names. **Every function that
-//! takes a project alone keeps its v0.11 signature and means that project's `linux/arm64` host**,
+//! takes a project alone keeps its v0.11 signature and means the project's default `linux/arm64` host**,
 //! byte for byte as before; each has a twin named `<name>_keyed` that takes a `&HostKey`.
 //!
 //! The Windows locks are the contract's: a file opened with share mode 0. On any other system the
@@ -55,7 +55,10 @@ mod sys;
 
 pub use error::{Failure, HostsError, Invalid, ProjectsError};
 pub use guardlock::{GuardLock, guard_is_running, try_guard_lock};
-pub use key::{HostKey, LINUX_ARM64, is_host_platform, platform_in_name};
+pub use key::{
+    HostKey, LINUX_ARM64, default_host, is_host_name_form, is_host_platform, lease_key,
+    lease_on_host, platform_in_name,
+};
 pub use knownhosts::{FoundLine, Marked, lines_found, mark_known_hosts, remove_known_hosts_old};
 pub use model::{
     ABSENT, Fingerprint, Host, HostState, Hosts, host_alias, host_for, host_for_keyed,

@@ -2,8 +2,9 @@
 
 use crate::error::Invalid;
 use crate::json;
-use crate::key::{HostKey, LINUX_ARM64};
+use crate::key::{HostKey, LINUX_ARM64, default_host};
 use agentspace_state::{parse_time, validate_schema};
+pub use agentspace_values::is_normalized_project;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
 
@@ -47,6 +48,8 @@ impl HostState {
 pub struct Host {
     /// The project the host serves, in the lease contract's normalized form.
     pub project: String,
+    /// A hostname other than the default for this platform (D259 H5).
+    pub host: Option<String>,
     /// From v0.12, the record's `platform` member exactly as read (D91, D101; docs/state.md, "A
     /// record's `platform`"): `None` when the member is absent, which means `linux/arm64`, and the
     /// string as stored when it is present, so a record a person wrote with
@@ -59,8 +62,7 @@ pub struct Host {
     /// equal to absent; a writer writes it after `platform`, and omits it for `None`, so a record
     /// naming `us-east-2` is written back without it. [`Host::region`] reads it.
     pub region: Option<String>,
-    /// The host's CloudFormation stack: `agentspace-host-<project>`, from v0.12
-    /// `agentspace-<os>-<arch>-host-<project>` for a host of another platform (D44, D91).
+    /// The host's CloudFormation stack, given by [`HostKey::stack_name`] (D259 H7).
     pub stack: String,
     pub state: HostState,
     /// The host's EC2 instance ID, cached from its stack's `InstanceId` output.
@@ -163,13 +165,14 @@ impl Fingerprint {
 
 impl Host {
     /// The record a writer adds for the host `key` (docs/state.md, "Who writes it"): its project, its
-    /// `platform` only when it is not `linux/arm64` (pin P16), its stack by D91's name, its state,
+    /// `platform` only when it is not `linux/arm64` (pin P16), its hostname unless the default, its stack and state,
     /// and no other member. A record added this way has no `instance_type` and no
     /// `last_success_at`.
     pub fn new(key: &HostKey, state: HostState) -> Host {
         Host {
             project: key.project.clone(),
             platform: (!key.is_linux_arm64()).then(|| key.platform.clone()),
+            host: key.record_host().map(str::to_owned),
             region: None,
             stack: key.stack_name(),
             state,
@@ -197,16 +200,21 @@ impl Host {
             .unwrap_or(agentspace_operator_api::DEFAULT_REGION)
     }
 
-    /// The record's key: its project and its platform, a record without `platform` being
-    /// `linux/arm64`'s.
-    pub fn key(&self) -> HostKey {
-        HostKey::new(self.project.clone(), self.platform())
+    /// The hostname, including when omitted on a default host.
+    pub fn hostname(&self) -> &str {
+        self.host
+            .as_deref()
+            .unwrap_or_else(|| default_host(self.platform()))
     }
 
-    /// Whether the record is the host `key`'s: its project and its platform each equal the key's,
-    /// exactly, a record without `platform` counting as `linux/arm64`.
+    /// The record's full key (D259 H1, H5).
+    pub fn key(&self) -> HostKey {
+        HostKey::from_parts(&self.project, self.platform(), self.host.as_deref())
+    }
+
+    /// Whether the project, platform and hostname identify this host.
     pub fn is_for(&self, key: &HostKey) -> bool {
-        self.project == key.project && self.platform() == key.platform
+        key.matches(&self.project, self.platform(), self.host.as_deref())
     }
 }
 
@@ -236,9 +244,8 @@ pub fn host_for<'a>(hosts: &'a Hosts, project: &str) -> Option<&'a Host> {
     host_for_keyed(hosts, &HostKey::linux_arm64(project))
 }
 
-/// The record of the host `key`, whatever its state: the record whose project and platform equal
-/// the key's, compared as the strings they are stored as, a record without `platform` counting as
-/// `linux/arm64` (D91).
+/// The record of the host `key`, whatever its state. For an older record,
+/// the platform and hostname defaults of D91 and D259 H5 apply.
 pub fn host_for_keyed<'a>(hosts: &'a Hosts, key: &HostKey) -> Option<&'a Host> {
     hosts.hosts.iter().find(|h| h.is_for(key))
 }
@@ -255,23 +262,6 @@ pub fn target_for<'a>(hosts: &'a Hosts, project: &str) -> Option<&'a Host> {
 /// `ready`, reaches no host, and its lease is refused with no tunnel.
 pub fn target_for_keyed<'a>(hosts: &'a Hosts, key: &HostKey) -> Option<&'a Host> {
     host_for_keyed(hosts, key).filter(|host| host.state == HostState::Ready)
-}
-
-/// Whether `s` is in the lease contract's normalized project form,
-/// `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`.
-pub fn is_normalized_project(s: &str) -> bool {
-    let b = s.as_bytes();
-    let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
-    match b {
-        [] => false,
-        [only] => plain(*only),
-        [first, middle @ .., last] => {
-            middle.len() <= 30
-                && plain(*first)
-                && plain(*last)
-                && middle.iter().all(|&c| plain(c) || c == b'-')
-        }
-    }
 }
 
 fn text(o: &Map<String, Value>, key: &str) -> Result<Option<String>, Invalid> {
@@ -301,9 +291,12 @@ fn fingerprint_from(o: &Map<String, Value>) -> Result<Option<Fingerprint>, Inval
 
 fn record_from(v: &Value) -> Result<Host, Invalid> {
     let o = v.as_object().ok_or(Invalid::Schema)?;
+    let platform = text(o, "platform")?;
+    let default = default_host(platform.as_deref().unwrap_or(LINUX_ARM64));
     Ok(Host {
         project: text(o, "project")?.ok_or(Invalid::Schema)?,
-        platform: text(o, "platform")?,
+        platform,
+        host: text(o, "host")?.filter(|name| name != default),
         // An explicit us-east-2 reads as absent (D183 R1).
         region: text(o, "region")?.filter(|r| r != agentspace_operator_api::DEFAULT_REGION),
         stack: text(o, "stack")?.ok_or(Invalid::Schema)?,
@@ -322,21 +315,21 @@ fn record_from(v: &Value) -> Result<Host, Invalid> {
 
 /// The rules the schema cannot check (docs/state.md, "What makes a file not valid, beyond its
 /// schema"), and the times that name no real instant:
-/// 1. Two records share a project and a platform, a record without `platform` counting as
-///    `linux/arm64`, so an explicit `linux/arm64` and an absent one share it (pin P16).
-/// 2. A record's stack is not D91's name for its own project and platform: on `linux/arm64`,
-///    `agentspace-host-<p>` with `<p>` other than its project, and on any other platform, anything
-///    but `agentspace-<os>-<arch>-host-<project>` of its own. The schema allows no other form of
-///    stack (D128), so the rule is equality with [`HostKey::stack_name`].
+/// 1. A project uses a hostname once across all platforms (D259 H1).
+/// 2. Each stack belongs to one host and equals its key's [`HostKey::stack_name`].
 fn check_rules(hosts: &[Host]) -> Result<(), Invalid> {
     let mut seen = HashSet::new();
     if !hosts
         .iter()
-        .all(|h| seen.insert((h.project.as_str(), h.platform())))
+        .all(|h| seen.insert((h.project.as_str(), h.hostname())))
     {
         return Err(Invalid::RepeatedProject);
     }
-    if hosts.iter().any(|h| h.stack != h.key().stack_name()) {
+    let mut stacks = HashSet::new();
+    if hosts
+        .iter()
+        .any(|h| h.stack != h.key().stack_name() || !stacks.insert(h.stack.as_str()))
+    {
         return Err(Invalid::StackOfAnotherProject);
     }
     if hosts.iter().any(|h| {
@@ -352,8 +345,8 @@ fn check_rules(hosts: &[Host]) -> Result<(), Invalid> {
 /// Reads the registry's bytes (docs/state.md, The host registry): a leading byte order mark and any
 /// JSON whitespace are accepted; bytes that are not UTF-8, a document that fails its schema (a
 /// `version` other than 0 and a `null` member among them), an object naming a member twice, two
-/// records of one project and platform, a stack that is not D91's name for its record's project and
-/// platform, and a time that names no real instant each make it not valid. A record's `platform` is read as stored and never normalized.
+/// records sharing a project and hostname, a reused or mismatched stack and a time that names
+/// no real instant each make it invalid. A record's `platform` is read as stored.
 pub fn parse(bytes: &[u8]) -> Result<Hosts, Invalid> {
     let doc = json::parse(bytes)?;
     if validate_schema(SCHEMA, &doc) != Some(true) {
@@ -382,6 +375,14 @@ pub fn serialize(hosts: &Hosts) -> Result<Vec<u8>, Invalid> {
         }
         out.push_str("{\"project\":");
         out.push_str(&json::quote(&h.project));
+        if let Some(name) = h
+            .host
+            .as_deref()
+            .filter(|name| *name != default_host(h.platform()))
+        {
+            out.push_str(",\"host\":");
+            out.push_str(&json::quote(name));
+        }
         // The member as read: written exactly when the record holds it (pin P16).
         if let Some(platform) = &h.platform {
             out.push_str(",\"platform\":");
@@ -451,6 +452,7 @@ mod tests {
             full_run_at: None,
             fingerprint: None,
             platform: None,
+            host: None,
             region: None,
             project: project.to_string(),
             stack: stack.to_string(),
@@ -739,8 +741,8 @@ mod tests {
         // project, platform and its `not`, the stack's three (the member's, and the `then` and
         // `else` of a record's platform) and the `then`'s `not`, instance_id, instance_type and the
         // time (v0.12-T01, D91), from v1.06 the fingerprint's five (D162), and from v1.11 the
-        // region's (D183 R1).
-        assert_eq!(found.len(), 16, "{found:?}");
+        // region's (D183 R1), and from v1.23 the hostname's (D259 H3).
+        assert_eq!(found.len(), 17, "{found:?}");
         for p in found {
             assert!(p.ends_with("$(?!\\n)"), "{p}");
         }
@@ -1286,6 +1288,38 @@ mod tests {
             &"a".repeat(33),
         ] {
             assert!(!is_normalized_project(bad), "{bad:?}");
+        }
+    }
+    #[test]
+    fn named_host_registry_looks_up_the_whole_key_and_checks_name_and_stack() {
+        let named = r#"{"project":"agentspace","host":"build","stack":"agentspace-host-agentspace--build","state":"creating"}"#;
+        let key = HostKey::named("agentspace", "linux/arm64", "build");
+        for records in [[ARM, named], [named, ARM]] {
+            let text = format!("{}\n", doc(&records));
+            let hosts = parse(text.as_bytes()).unwrap();
+            assert_eq!(
+                host_for_keyed(&hosts, &key).unwrap().state,
+                HostState::Creating
+            );
+            assert!(target_for_keyed(&hosts, &key).is_none());
+            assert!(target_for(&hosts, "agentspace").is_some());
+            assert!(serialize(&hosts).unwrap() == text.as_bytes());
+        }
+        let original = ARM.replace("\"stack\"", r#""host":"architect","stack""#);
+        let hosts = parse(doc(&[&original]).as_bytes()).unwrap();
+        assert!(serialize(&hosts).unwrap() == format!("{}\n", doc(&[ARM])).as_bytes());
+        let windows = r#"{"project":"agentspace","host":"build","platform":"windows/amd64","stack":"agentspace-windows-amd64-host-agentspace--build","state":"ready"}"#;
+        let clash = r#"{"project":"agentspace--build","stack":"agentspace-host-agentspace--build","state":"ready"}"#;
+        for other in [named, windows, clash] {
+            refused(&doc(&[named, other]));
+        }
+        for invalid in [
+            named.replace("--build", ""),
+            named.replace("--build", "--other"),
+            named.replace("\"build\"", "null"),
+            named.replace("build", "two--words"),
+        ] {
+            refused(&doc(&[&invalid]));
         }
     }
 }

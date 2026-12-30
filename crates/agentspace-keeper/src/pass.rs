@@ -332,7 +332,7 @@ fn locked_pass(
             );
         }
     };
-    // Step 6: the ready leases, each with its host, keyed by the lease's project and platform
+    // Step 6: the ready leases, each with its host, by its complete key
     // (keeper.md, Which host a lease is on; D91). A lease on no host, one of a platform other than
     // `linux/arm64` with no `ready` host of its own, is chosen for no host's holder and gets no
     // line (pin P13).
@@ -340,7 +340,7 @@ fn locked_pass(
         .iter()
         .filter_map(|r| {
             let lease = Ready::from(r, when.secs)?;
-            Some((host_of(&registry, &r.project, &r.platform)?, lease))
+            Some((host_of(&registry, agentspace_hosts::lease_key(r))?, lease))
         })
         .collect();
 

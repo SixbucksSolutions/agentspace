@@ -522,6 +522,7 @@ fn a_get_of_a_pending_windows_lease_starts_the_run_with_five_arguments_and_the_s
             id: A,
             project: PROJECT,
             platform: WIN,
+            host: None,
         },
     );
     assert_eq!(checked, PendingCheck::Started);
@@ -565,6 +566,7 @@ fn a_get_of_a_pending_lease_on_each_platform_starts_that_platforms_run() {
                 id: A,
                 project: PROJECT,
                 platform,
+                host: None,
             },
         );
         assert_eq!(checked, PendingCheck::Started);
@@ -597,6 +599,7 @@ fn another_platforms_recent_attempt_does_not_hold_this_platforms_run() {
             id: A,
             project: PROJECT,
             platform: WIN,
+            host: None,
         },
     );
     assert_eq!(checked, PendingCheck::Started);
@@ -619,6 +622,7 @@ fn this_platforms_recent_attempt_holds_its_own_run() {
             id: A,
             project: PROJECT,
             platform: WIN,
+            host: None,
         },
     );
     assert_eq!(checked, PendingCheck::Nothing);
@@ -642,6 +646,7 @@ fn a_get_of_a_pending_lease_on_a_platform_with_no_record_and_no_approval_starts_
             id: A,
             project: PROJECT,
             platform: WIN,
+            host: None,
         },
     );
     assert_eq!(checked, PendingCheck::NotApproved);
@@ -667,6 +672,7 @@ fn a_get_of_a_pending_lease_on_an_approved_platform_with_no_record_adds_its_reco
             id: A,
             project: PROJECT,
             platform: WIN,
+            host: None,
         },
     );
     assert_eq!(checked, PendingCheck::Started);

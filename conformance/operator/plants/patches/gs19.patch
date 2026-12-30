@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index f332b85..789a290 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1702,15 +1702,6 @@ fn set_gpu_up(
+@@ -2094,16 +2094,6 @@
      if let Err(stop) = set {
          if matches!(stop, gpu::Stop::Held(_)) {
              refuse_gpu_held_for(ctx, env, key, log);
@@ -12,7 +11,8 @@ index f332b85..789a290 100644
 -                say: reach.say,
 -                key,
 -                id,
--                region: &region,
+-                region: record.region(),
+-                stack: &record.stack,
 -            };
 -            place_plain_for(ctx, env, &on, log);
          }

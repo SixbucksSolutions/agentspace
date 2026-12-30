@@ -853,6 +853,7 @@ fn a_ready_record_with_an_impossible_expiry_is_expired_with_no_ssh() {
         project: "demo".to_string(),
         state: "ready".to_string(),
         platform: "linux/arm64".to_string(),
+        host: None,
         profile: "agent-linux".to_string(),
         size: "m".to_string(),
         ttl_seconds: 3600,

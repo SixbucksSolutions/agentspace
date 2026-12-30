@@ -97,13 +97,13 @@ impl LeaseView {
         self.now
     }
 
-    /// The host's leases: its project's on its platform alone, a lease's stored `platform` compared
+    /// The host's leases: its own alone (D259 H5), a lease's stored `platform` compared
     /// exactly with the host's, never normalized (D91; operator.md, status -All; docs/state.md, "A
     /// reader MUST NOT normalize a stored platform").
     fn host_leases(&self, host: &HostKey) -> Vec<Record> {
         self.leases
             .iter()
-            .filter(|l| l.project == host.project && l.platform == host.platform)
+            .filter(|l| agentspace_hosts::lease_on_host(l, host))
             .cloned()
             .collect()
     }
@@ -262,6 +262,7 @@ mod tests {
             project: project.into(),
             state: state.into(),
             platform: "linux/arm64".into(),
+            host: None,
             profile: "default".into(),
             size: "small".into(),
             ttl_seconds: 3600,
@@ -662,4 +663,6 @@ mod tests {
             Some(at("2027-01-01T00:00:00Z"))
         );
     }
+
+    include!("named_host_status.rs");
 }

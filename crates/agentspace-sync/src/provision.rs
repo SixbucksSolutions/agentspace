@@ -485,8 +485,8 @@ pub(crate) fn decide_type(
 }
 
 /// What the run's deploy step decides from the leases at one reading's time (step 4.3) for the
-/// host `key`: **no type** when the project holds a live `ready` lease on the host's platform, an
-/// unexpired stored `ready` record of the project and platform, so the host keeps its size while a
+/// host `key`: **no type** for an unexpired `ready` lease on this particular host
+/// (D259 H1, H5), so the host keeps its size while a
 /// lease holds it (D66, D68's change note; pin P2(a); D91); otherwise the EC2 driver's
 /// `resize_target_keyed` of the key, which the run never restates (D67; pin P7).
 pub(crate) fn decide_type_for(
@@ -500,11 +500,10 @@ pub(crate) fn decide_type_for(
     agentspace_driver_ec2::resize_target_keyed(leases, key)
 }
 
-/// Whether a live `ready` lease of the project, on the host's platform, holds the host `key`.
+/// Whether a live `ready` lease holds exactly the host `key` (D259 H5).
 fn is_held(leases: &[agentspace_state::Record], key: &HostKey, now: i64) -> bool {
     leases.iter().any(|l| {
-        l.project == key.project
-            && l.platform == key.platform
+        agentspace_hosts::lease_on_host(l, key)
             && l.state == "ready"
             && agentspace_state::is_live(l, now)
     })
@@ -1763,11 +1762,11 @@ pub(crate) fn run_keyed(
     // command takes from its host"; D144 C1).
     let alias = key.operator_alias();
     // In the host's region, its record's as the deploy left it (D183 R2).
-    let region = host_region(&home, key).map_err(|f| fail(SetupCause::Start, f))?;
+    let record = host_after_deploy(&home, key).map_err(|f| fail(SetupCause::Start, f))?;
     agentspace_run::forget_ready_instance();
     agentspace_box::start_and_wait_for_on(
         aws,
-        &region,
+        record.region(),
         say,
         seams.clock,
         &instance_id,
@@ -1782,7 +1781,15 @@ pub(crate) fn run_keyed(
     let gpu_ahead = start_gpu_ahead(ctx, env, &at, &tools, &instance_id);
 
     // Steps 6 and 7: the host's set-up, over two connections (D244 B3).
-    set_host_up(ctx, &at, seams, platform, &instance_id, &region, tools.sign)?;
+    set_host_up(
+        ctx,
+        &at,
+        seams,
+        platform,
+        &instance_id,
+        record.region(),
+        tools.sign,
+    )?;
 
     // Step 7's GPU setup (D206 N3) and its Tailscale (D208 S11), on a host whose type has a GPU: after the
     // set-up, so that nothing is recorded and no lease placed unless every part of
@@ -1808,7 +1815,7 @@ pub(crate) fn run_keyed(
     .map_err(|f| fail(SetupCause::Gpu, f))?;
 
     // Steps 8 and 9.
-    let cause = record_and_finish(ctx, env, &at, &tools, &instance_id, &region, &now_print)?;
+    let cause = record_and_finish(ctx, env, &at, &tools, &instance_id, &record, &now_print)?;
 
     // Step 10: the sign-in line, only for a host that was not ready. From v0.08 a host runs only
     // while its project holds a live lease (D56), so the sign-ins are made under one (pin P20). A
@@ -1829,7 +1836,7 @@ fn record_and_finish(
     at: &Failing<'_>,
     tools: &lease_disks::Tools<'_>,
     id: &str,
-    region: &str,
+    record: &Host,
     now_print: &Result<Fingerprint, NoFingerprint>,
 ) -> Result<Option<SetupCause>, Failure> {
     record_the_end(at.home, at.key, id, at.log, at.say)?;
@@ -1839,7 +1846,8 @@ fn record_and_finish(
         say: at.say,
         key: at.key,
         id,
-        region,
+        region: record.region(),
+        stack: &record.stack,
     };
     Ok(finish_full_run(ctx, env, at.home, &on, at.log, now_print))
 }
@@ -1916,7 +1924,7 @@ pub fn set_up_and_finish(
 ) -> Result<(), Failure> {
     let home = full_home(ctx);
     let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, key))?;
-    let region = host_region(&home, key)?;
+    let record = host_after_deploy(&home, key)?;
     let at = Failing {
         key,
         home: &home,
@@ -1926,7 +1934,7 @@ pub fn set_up_and_finish(
         say,
     };
     agentspace_run::note_ready_instance(id);
-    set_host_up(ctx, &at, seams, platform, id, &region, sign)?;
+    set_host_up(ctx, &at, seams, platform, id, record.region(), sign)?;
     let tools = lease_disks::Tools {
         place: agentspace_driver_ec2::place_pending_with_disks_keyed,
         remote,
@@ -1944,18 +1952,14 @@ pub fn set_up_and_finish(
         sign,
     };
     let print = Ok(print.clone());
-    let cause = record_and_finish(ctx, &|_| None, &at, &tools, id, &region, &print)?;
+    let cause = record_and_finish(ctx, &|_| None, &at, &tools, id, &record, &print)?;
     settle_note(&home, key, cause, &log);
     Ok(())
 }
 
-/// The host's region, its record's as it stands now (D183 R1, R2): read after the deploy, which
-/// made or updated the stack there. A host with no record fails with the "has no host" message.
-fn host_region(home: &Path, key: &HostKey) -> Result<String, Failure> {
-    let hosts = read_hosts(home)?;
-    agentspace_hosts::host_for_keyed(&hosts, key)
-        .map(|record| record.region().to_string())
-        .ok_or_else(|| crate::registry::no_host_keyed(key))
+/// The host's recorded region and stack after deploy (D183 R1, R2; D259 H7).
+fn host_after_deploy(home: &Path, key: &HostKey) -> Result<Host, Failure> {
+    crate::registry::find_keyed(&read_hosts(home)?, key)
 }
 
 /// What a GPU's setup or check reaches its host through.
@@ -2014,13 +2018,13 @@ fn start_gpu_ahead(
     tools: &lease_disks::Tools<'_>,
     id: &str,
 ) -> Option<gpu::Ahead> {
-    let (gpu, region) = gpu_due(at.home, at.key, id, tools.seam).ok()??;
+    let (gpu, record) = gpu_due(at.home, at.key, id, tools.seam).ok()??;
     if is_held_now(ctx, env, at.key).unwrap_or(true) {
         return None;
     }
     let on = gpu::On {
         aws: at.aws,
-        region: &region,
+        region: record.region(),
         say: at.say,
         clock: tools.clock,
         id,
@@ -2078,13 +2082,13 @@ fn set_gpu_up(
         reach,
         log,
     } = host;
-    let Some((gpu, region)) = gpu_due(home, key, id, reach.platform)? else {
+    let Some((gpu, record)) = gpu_due(home, key, id, reach.platform)? else {
         return Ok(());
     };
     log.line_with("gpu", "begun", Some(&format!("gpu={gpu}")), None);
     let note = |outcome: &str, reason: Option<&str>| log.line("gpu", outcome, reason);
     let held = || is_held_now(ctx, env, key);
-    let set = reach.on(key, id, &region, gpu, |on| {
+    let set = reach.on(key, id, record.region(), gpu, |on| {
         gpu::set_up(on, &note, &held, ahead, before_restart)
     });
     if let Err(stop) = set {
@@ -2096,7 +2100,8 @@ fn set_gpu_up(
                 say: reach.say,
                 key,
                 id,
-                region: &region,
+                region: record.region(),
+                stack: &record.stack,
             };
             place_plain_for(ctx, env, &on, log);
         }
@@ -2124,7 +2129,7 @@ fn set_tailscale_up(
         reach,
         log,
     } = host;
-    let Some((gpu, region)) = gpu_due(home, key, id, reach.platform)? else {
+    let Some((gpu, record)) = gpu_due(home, key, id, reach.platform)? else {
         return Ok(());
     };
     let told = crate::tailscale::Told {
@@ -2136,12 +2141,12 @@ fn set_tailscale_up(
         if restart_comes {
             return Ok(());
         }
-        reach.on(key, id, &region, gpu, gpu::check_viewer)
+        reach.on(key, id, record.region(), gpu, gpu::check_viewer)
     })
 }
 
 /// The GPU due on the host `key`, by the family of its record's `instance_type` as the deploy left it
-/// and never by the size map (D206 G4b), with the host's region; `None` for a type with none. **A type
+/// and never by the size map (D206 G4b), with the host's record; `None` for a type with none. **A type
 /// that is not recorded MUST NOT read as no GPU**
 /// on a platform that has a GPU setup: a deploy that succeeded leaves one, so none there is a failure.
 /// On a platform with no GPU setup, both Linux ones, nothing fails here.
@@ -2150,7 +2155,7 @@ fn gpu_due(
     key: &HostKey,
     id: &str,
     platform: &dyn agentspace_operator_api::HostPlatform,
-) -> Result<Option<(&'static str, String)>, Failure> {
+) -> Result<Option<(&'static str, Host)>, Failure> {
     let sets_gpus_up = platform.gpu_setup("l4").is_some();
     let hosts = match read_hosts(home) {
         Ok(hosts) => hosts,
@@ -2163,7 +2168,7 @@ fn gpu_due(
             &key.platform,
             instance_type,
         )
-        .map(|gpu| (gpu, record.region().to_string()))),
+        .map(|gpu| (gpu, record.clone()))),
         None if !sets_gpus_up => Ok(None),
         None => Err(step_failed(&format!(
             "agentspace: The GPU setup of {id} failed: the host's type is not recorded."
@@ -2400,6 +2405,7 @@ fn start_quickly(
         key,
         id: &instance_id,
         region: record.region(),
+        stack: &record.stack,
     };
     let cause = place_and_record_for(ctx, env, home, &on, log, None);
     settle_note(home, key, cause, log);
@@ -2678,6 +2684,7 @@ mod tests {
             hosts: vec![Host {
                 project: BOX_PROJECT.to_string(),
                 platform: None,
+                host: None,
                 region: None,
                 stack: "agentspace-host-swimcoach".to_string(),
                 state: HostState::Ready,
@@ -2778,6 +2785,7 @@ mod tests {
             project: "example".to_string(),
             state: state.to_string(),
             platform: platform.to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: "l".to_string(),
             ttl_seconds: 3600,
@@ -3607,6 +3615,7 @@ mod tests {
             project: BOX_PROJECT.to_string(),
             state: state.to_string(),
             platform: "linux/arm64".to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: size.to_string(),
             ttl_seconds: 3600,

@@ -44,6 +44,7 @@ fn record(state: &str, project: &str, driver: Option<&str>, size: &str) -> Recor
         project: project.to_string(),
         state: state.to_string(),
         platform: "linux/arm64".to_string(),
+        host: None,
         profile: "agent-linux".to_string(),
         size: size.to_string(),
         ttl_seconds: 3600,

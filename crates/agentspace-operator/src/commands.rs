@@ -125,19 +125,18 @@ pub trait Reach {
     }
 
     /// The operator's key, certificate and alias for the host `key`. The default calls
-    /// [`Reach::access`] for a `linux/arm64` host, and fails as not built for any other, so a
+    /// [`Reach::access`] for the original `linux/arm64` host, and fails as not built for any other, so a
     /// stand-in that implements only the project's methods keeps their meaning.
     fn access_keyed(&self, ctx: &Context, env: &CaEnv, key: &HostKey) -> Result<(), Failure> {
-        if key.is_linux_arm64() {
-            self.access(ctx, env, &key.project)
+        if let Some(project) = linux_arm64_project(key) {
+            self.access(ctx, env, project)
         } else {
             Err(not_built())
         }
     }
 
-    /// `sync` of the host `key`. The default calls [`Reach::sync`] with the `linux/arm64` host's
-    /// project, and fails as not built for any other platform: a project alone names its
-    /// `linux/arm64` host, so it MUST NOT stand for a host of another platform (#183's review).
+    /// `sync` of the host `key`. The default calls [`Reach::sync`] only for the original
+    /// `linux/arm64` host. A project alone MUST NOT stand for any other host (D259 H5).
     fn sync_keyed(
         &self,
         ctx: &Context,
@@ -193,8 +192,7 @@ pub trait Reach {
     }
 
     /// `provision -Host <project> [-Platform <platform>]` of the host `key`. The default calls
-    /// [`Reach::provision`] with the project for a `linux/arm64` host, and fails as not built for
-    /// any other platform.
+    /// [`Reach::provision`] only for the original `linux/arm64` host.
     fn provision_keyed(
         &self,
         ctx: &Context,
@@ -204,8 +202,8 @@ pub trait Reach {
         aws: &dyn Aws,
         remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        if key.is_linux_arm64() {
-            self.provision(ctx, env, &key.project, say, aws, remote)
+        if let Some(project) = linux_arm64_project(key) {
+            self.provision(ctx, env, project, say, aws, remote)
         } else {
             Err(not_built())
         }
@@ -277,10 +275,9 @@ pub(crate) fn not_built() -> Failure {
     }
 }
 
-/// The project of the `linux/arm64` host `key`, or `None` for a host of any other platform, which a
-/// project alone cannot name (#183's review).
+/// The project only when a project alone names this host (D259 H5).
 pub(crate) fn linux_arm64_project(key: &HostKey) -> Option<&str> {
-    key.is_linux_arm64().then_some(key.project.as_str())
+    (key.is_linux_arm64() && key.is_default()).then_some(key.project.as_str())
 }
 
 /// A host as a command sees it: its record, and what a command takes from it (operator.md, From
@@ -350,8 +347,8 @@ pub(crate) fn resolve(hosts: &Hosts, key: &HostKey) -> Result<HostRef, Failure> 
 /// ` -Platform <platform>` follows `-Host <project>` (operator.md, From the command line, Messages;
 /// pins P12 and P44 of v0.12-T01).
 fn no_host_message(key: &HostKey) -> String {
-    let project = &key.project;
-    if key.is_linux_arm64() {
+    let project = key.operator_host();
+    if key.is_linux_arm64() && key.is_default() {
         format!("agentspace: Project '{project}' has no host; provision -Host {project} makes one.")
     } else {
         format!(

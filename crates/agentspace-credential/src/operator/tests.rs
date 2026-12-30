@@ -591,41 +591,6 @@ fn fields(cert: &Certificate) -> String {
 }
 
 #[test]
-fn a_host_name_is_exactly_one_of_d91s() {
-    for ok in [
-        "swimcoach",
-        "a",
-        "a-b",
-        "a.linux-amd64",
-        "agentspace.windows-amd64",
-        &format!("{}.windows-amd64", "a".repeat(32)),
-    ] {
-        assert!(valid_host_name(ok), "{ok}");
-    }
-    for bad in [
-        "",
-        "a.linux-arm64",
-        "a.windows-arm64",
-        "a.linux-amd64.linux-amd64",
-        "a.linux-amd64\n",
-        "a.Linux-amd64",
-        "a.linux/amd64",
-        "a.example-one",
-        "A.linux-amd64",
-        "-a.linux-amd64",
-        ".linux-amd64",
-        "a.",
-        "a..linux-amd64",
-        "a/b",
-        "a\\b",
-        "..",
-        &format!("{}.linux-amd64", "a".repeat(33)),
-    ] {
-        assert!(!valid_host_name(bad), "{bad:?}");
-    }
-}
-
-#[test]
 fn a_host_name_that_is_not_one_is_refused_writing_nothing() {
     let home = throwaway();
     make_ca(home.path());

@@ -132,6 +132,7 @@ fn creating_a_scratch_lease_on_a_held_plain_host_is_refused_at_the_same_size() {
         id: SCRATCH_ID,
         project: PROJECT,
         platform: PLATFORM,
+        host: None,
         profile: "agent-linux",
         size: "m",
         ttl_seconds: 3600,

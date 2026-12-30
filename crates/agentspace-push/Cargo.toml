@@ -13,6 +13,7 @@ name = "agentspace_push"
 path = "src/lib.rs"
 
 [dependencies]
+agentspace-values = { path = "../agentspace-values" }
 agentspace-operator-api = { path = "../agentspace-operator-api" }
 # The zone's check, as the guard before the zone goes on a command line (operator.md, What the
 # laptop checks, the architect's 2026-11-19 push rulings).

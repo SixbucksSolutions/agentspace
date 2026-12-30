@@ -86,7 +86,13 @@ impl Home {
         platform: &str,
     ) -> Result<StableDone, StableWhy> {
         let number = StableNumber::NotListed;
-        keep_stable_alias(&self.ssh(), leases, project, platform, number, NOW)
+        keep_stable_alias(
+            &self.ssh(),
+            leases,
+            &agentspace_values::HostKey::new(project, platform),
+            number,
+            NOW,
+        )
     }
 }
 
@@ -98,6 +104,7 @@ fn lease_alias(project: &str, id: &str) -> String {
 fn ready<'a>(id: &'a str, alias: &'a str, expires_at: i64, created_at: i64) -> StableLease<'a> {
     StableLease {
         id,
+        host: None,
         project: "swimcoach",
         platform: "linux/arm64",
         state: "ready",
@@ -672,7 +679,11 @@ fn an_operator_writer_leaves_a_file_with_the_stable_mark_alone() {
 #[test]
 fn the_warning_line_is_s_warns_exactly() {
     assert_eq!(
-        stable_warning("renew", "agentspace", "windows/amd64", StableWhy::Foreign),
+        stable_warning(
+            "renew",
+            &agentspace_values::HostKey::new("agentspace", "windows/amd64"),
+            StableWhy::Foreign
+        ),
         "agentspace lease renew: warning: The stable host alias \
          agentspace-project.agentspace.windows-amd64 could not be updated: a file at its place is \
          not agentspace's, so a person has to move it. The next create, renew or release of the \
@@ -707,4 +718,35 @@ fn each_why_is_the_tables() {
             "it could not be removed",
         ]
     );
+}
+
+#[test]
+fn named_host_owns_only_its_own_alias_even_when_the_sibling_lasts_longer() {
+    let h = Home::new("named-host");
+    let project = "swimcoach";
+    let platform = "linux/arm64";
+    h.put_lease(A, project);
+    let bytes = h.put_lease(B, project);
+    let (a, b) = (lease_alias(project, A), lease_alias(project, B));
+    let mut build = ready(B, &b, NOW + 60, NOW);
+    build.host = Some("build");
+    let leases = [ready(A, &a, NOW + 120, NOW), build];
+    h.keep(&leases, project, platform).unwrap();
+    let original = h.stable(project, platform);
+    let before = fs::read(&original).unwrap();
+    let key = agentspace_values::HostKey::named(project, platform, "build");
+    let keep = |leases: &[StableLease<'_>]| {
+        keep_stable_alias(&h.ssh(), leases, &key, StableNumber::Listed(1), NOW)
+    };
+    keep(&leases).unwrap();
+    let path = h
+        .aliases()
+        .join("agentspace-project.swimcoach.linux-arm64.build");
+    assert!(fs::read(&path).unwrap() == expected(&bytes, "swimcoach.linux-arm64.build", platform));
+    keep(&leases[..1]).unwrap();
+    assert!(!path.exists());
+    assert!(fs::read(original).unwrap() == before);
+    fs::write(&path, &before).unwrap();
+    assert_eq!(keep(&[]), Err(StableWhy::Foreign));
+    assert!(fs::read(path).unwrap() == before);
 }

@@ -207,7 +207,11 @@ fn join(
         Ok(None) | Err(TailscaleFailure::Unsupported) => {
             return Err(End::Skipped(format!(
                 "No Tailscale client is stored, so the host was not joined. To join it, run agentspace-operator desktop -Host {} -Join.",
-                key.project
+                if key.is_default() {
+                    key.operator_host()
+                } else {
+                    format!("{} -Platform {}", key.operator_host(), key.platform)
+                }
             )));
         }
         Err(failure) => {

@@ -86,6 +86,7 @@ fn enter(fx: &Fx, d: &Ec2Driver, via: Via) {
                 id: ID,
                 project: PROJECT,
                 platform: "linux/arm64",
+                host: None,
             };
             // Whether a run was started is each test's own to show, by its fake.
             let answer = d.check_pending(&fx.ctx, &lease);

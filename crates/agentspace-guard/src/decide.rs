@@ -112,7 +112,7 @@ pub enum Action {
 ///
 /// **The leases are taken as the host's own**: a lease of the host's project explains it, whatever
 /// its `platform` says, so a caller that holds every lease of the state file MUST use [`decide_on`],
-/// which picks each host's by its platform (operator.md, guard; D91). The run uses [`decide_on`].
+/// which picks each host's by its key (D259 H5). The run uses [`decide_on`].
 ///
 /// - `leases` are the lease state file's records, read at `now`.
 /// - `ec2_states` is `describe_hosts`' answer; a host's instance is the element whose `id` is its
@@ -142,12 +142,12 @@ pub fn decide(
         .collect()
 }
 
-/// Decides every host in `hosts` by its project and its platform (operator.md, guard; D91, D101),
+/// Decides every host in `hosts` by its full key (operator.md, guard; D259 H5),
 /// returning exactly one [`Action`] per host, in `hosts`' order, each carrying its host's
 /// `project`.
 ///
-/// - **A host's leases are the records of its project whose `platform` equals the host's platform**,
-///   both compared exactly as the normalized strings they are stored as, and a stored platform is
+/// - **A host's leases are the records of its project, platform and hostname** (D259 H5),
+///   compared exactly as stored. A stored platform is
 ///   never normalized (state.md, Live leases and the lease horizon; pin P29). So a running host
 ///   whose project holds only live leases on another platform is unexplained, and its since, its
 ///   stop time and its horizon are taken over the leases of its own platform alone.
@@ -166,7 +166,7 @@ pub fn decide_on(
         .map(|host| {
             let own: Vec<Record> = leases
                 .iter()
-                .filter(|lease| lease.platform == host.key.platform)
+                .filter(|lease| agentspace_hosts::lease_on_host(lease, &host.key))
                 .cloned()
                 .collect();
             decide_host(
@@ -326,6 +326,7 @@ mod tests {
             project: project.into(),
             state: state.into(),
             platform: "linux-arm64".into(),
+            host: None,
             profile: "default".into(),
             size: "small".into(),
             ttl_seconds: 3600,
@@ -1024,4 +1025,6 @@ mod tests {
             }
         }
     }
+
+    include!("named_host_decide.rs");
 }

@@ -255,7 +255,7 @@ fn the_words_of_the_way_and_of_its_loss() {
         ),
     ] {
         assert_eq!(
-            opening("h", "gpu", way),
+            opening("h", &HostKey::new("gpu", "windows/amd64"), way),
             format!("Opening the desktop of h {words}")
         );
         let picture = if is_tunnel {
@@ -264,7 +264,7 @@ fn the_words_of_the_way_and_of_its_loss() {
             " The picture may stay until then."
         };
         assert_eq!(
-            way.lost("gpu"),
+            way.lost(&HostKey::new("gpu", "windows/amd64")),
             format!(
                 "agentspace: The connection to the host has ended, so nothing keeps the host up; it may stop within the hour.{picture} Run agentspace-operator desktop -Host gpu again."
             )
@@ -375,4 +375,13 @@ fn a_connection_file_goes_when_dropped_and_old_ones_go_by_name_and_age() {
     assert!(!folder.join("desktop-01af.dcv").exists());
     assert_eq!(count(), 5, "only this command's own files go");
     viewer::remove_left_behind(&temp.path().join("missing"), now);
+}
+
+#[test]
+fn named_host_desktop_retries_name_the_same_host() {
+    let key = HostKey::named("gpu", "windows/amd64", "build");
+    let target = "-Host gpu.build -Platform windows/amd64";
+    assert!(joining(&key).ends_with(&format!("{target} -Join")));
+    assert!(Way::NoScript.lost(&key).contains(target));
+    assert!(why_a_tunnel(&key, Way::NoScript).contains(target));
 }

@@ -1,10 +1,12 @@
 diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
 --- a/crates/agentspace-sync/src/lease_disks.rs
 +++ b/crates/agentspace-sync/src/lease_disks.rs
-@@ -198,5 +198,5 @@
+@@ -199,7 +199,7 @@
+             alias: &alias,
              sign: on.tools.sign,
          };
 -        let needs_ebs = new.iter().any(|l| !l.disks.is_empty());
 +        let needs_ebs = new.iter().any(|l| !l.disks.is_empty() || l.scratch);
-         let (mut granted, mut instance, there) = match needs_ebs.then(|| look(&disks, on.id)) {
-             None => (new, None, Vec::new()),
+         let (mut granted, mut instance, there) = match needs_ebs
+             .then(|| look(&disks, on.id, on.stack))
+         {

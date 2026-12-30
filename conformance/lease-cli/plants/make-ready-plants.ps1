@@ -76,26 +76,20 @@ $defs = [ordered]@{
   rr3 = @{
     File = 'crates/agentspace-driver-ec2/src/host.rs'
     Old = @'
-            && l.platform == key.platform
-            && is_live(l, now)
+hosts::lease_on_host(l, key) && is_live(l, now)
 '@
     New = @'
-            && l.platform == key.platform
-            && (is_live(l, now) || now != 0)
+hosts::lease_on_host(l, key) && (is_live(l, now) || now != 0)
 '@
     Fault = 'An expired ready lease counts as holding the host for F1'
   }
   rr4 = @{
     File = 'crates/agentspace-driver-ec2/src/host.rs'
     Old = @'
-            && l.project == key.project
-            && l.platform == key.platform
-            && is_live(l, now)
+hosts::lease_on_host(l, key) && is_live(l, now)
 '@
     New = @'
-            && l.project == key.project
-            && (l.platform == key.platform || !key.platform.is_empty())
-            && is_live(l, now)
+l.project == key.project && is_live(l, now)
 '@
     Fault = 'A live ready lease of the project on another platform counts as holding the host for F1'
   }

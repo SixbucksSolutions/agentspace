@@ -1,9 +1,8 @@
 diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
-index db16e89..b222acb 100644
 --- a/crates/agentspace-driver-ec2/src/console_name.rs
 +++ b/crates/agentspace-driver-ec2/src/console_name.rs
-@@ -159,11 +159,7 @@ fn said_in<'a>(
-             .filter(|l| l.project == key.project && l.platform == key.platform && is_ec2_lease(l))
+@@ -159,11 +159,7 @@
+             .filter(|l| agentspace_hosts::lease_on_host(l, key) && is_ec2_lease(l))
              .filter(|l| is_live(l, now))
      };
 -    let state = if live().any(|l| l.state == "ready") {

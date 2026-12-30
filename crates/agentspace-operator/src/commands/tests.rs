@@ -89,6 +89,7 @@ fn record(project: &str, state: HostState, instance_id: Option<&str>) -> Record 
         full_run_at: None,
         fingerprint: None,
         platform: None,
+        host: None,
         region: None,
         project: project.to_string(),
         stack: agentspace_hosts::stack_name(project),
@@ -3625,6 +3626,7 @@ fn swimcoach_hosts() -> agentspace_hosts::Hosts {
         hosts: vec![agentspace_hosts::Host {
             project: "swimcoach".to_string(),
             platform: None,
+            host: None,
             region: None,
             stack: "agentspace-host-swimcoach".to_string(),
             state: agentspace_hosts::HostState::Ready,
@@ -3964,3 +3966,5 @@ fn plain_down_is_unchanged_by_a_live_lease_and_still_signs() {
     assert_eq!(rig.aws.calls(), vec![stop_line()]);
     assert_eq!(rig.reach.calls(), vec!["access swimcoach".to_string()]);
 }
+
+include!("named_host_tests.rs");

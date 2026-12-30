@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-keeper/src/idle.rs b/crates/agentspace-keeper/src/idle.rs
 --- a/crates/agentspace-keeper/src/idle.rs
 +++ b/crates/agentspace-keeper/src/idle.rs
-@@ -1228,7 +1228,7 @@
+@@ -1320,7 +1320,7 @@
          match self.read(&ssh, &args, SSH_ENV, SSH_BOUND) {
              Ok(r) if r.exit == 0 => Ok(parse_remote(&r.stdout)?),
-             Ok(r) if r.exit == TRANSCRIPT_UNREADABLE_EXIT && host.platform == WINDOWS_AMD64 => {
+             Ok(r) if r.exit == TRANSCRIPT_UNREADABLE_EXIT && host.key.platform == WINDOWS_AMD64 => {
 -                Err(TRANSCRIPT_UNREADABLE.to_string().into())
 +                Err(format!("ssh exited {}.", r.exit).into())
              }

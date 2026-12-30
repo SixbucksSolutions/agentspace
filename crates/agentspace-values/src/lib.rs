@@ -9,11 +9,16 @@
 //! and digits are ASCII only, and "any case" means ASCII case.
 
 mod disks;
+mod key;
 mod ttl;
 
 pub use disks::{
     DISK_MIN_GIB, DISK_NAME_ADVICE, DiskNameError, DiskSizeError, FAST_SCRATCH, check_disk_gib,
     disk_letter, disk_max_gib, disk_name, is_disk_name_form,
+};
+pub use key::{
+    HostKey, LINUX_ARM64, default_host, is_host_name_form, is_host_platform, is_normalized_project,
+    platform_in_name,
 };
 pub use ttl::ttl;
 

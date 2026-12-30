@@ -2,44 +2,17 @@
 //!
 //! RFC 2119 keywords in this module's comments, and the capitals are load-bearing.
 //!
-//! - **The `_keyed` functions** name a host by its `agentspace_hosts::HostKey`, its project and
-//!   its platform (D91, D101), and from v0.12 by its host name: `<project>` on `linux/arm64`, and
-//!   `<project>.<os>-<arch>` on any other platform (state.md, A host's platform and names;
-//!   keeper.md, A host's key and name; architect, 2026-11-26, for v0.12-T01, pin P12). Every host
-//!   is named so, swimcoach's `linux/arm64` host included (D128).
+//! - **The `_keyed` functions** use the canonical name of the whole host key (D259 H5, H7).
+//!   The original hosts keep D91's names. Every other host includes its platform and hostname.
 //! - **No function names v0.06's holder files**, which carry no host name: a keeper ignores them
 //!   (D128).
 
 use agentspace_hosts::HostKey;
 
-/// The platform part a host name MAY carry, and the platform each names: the two platforms v0.12
-/// supports besides `linux/arm64`, which never appears in a name (keeper.md, The hosts of a pass,
-/// item 3; architect, 2026-11-26, for v0.12-T01, pins P1, P12 and P21).
-const PLATFORM_PARTS: [(&str, &str); 2] = [
-    ("linux-amd64", "linux/amd64"),
-    ("windows-amd64", "windows/amd64"),
-];
-
-/// The host a host name names, or `None` when it names none (keeper.md, A host's key and name;
-/// The hosts of a pass, item 3): `<project>` is that project's `linux/arm64` host, and
-/// `<project>.<part>`, where `<part>` is `linux-amd64` or `windows-amd64`, that project's host on
-/// `linux/amd64` or `windows/amd64`. `<project>` MUST match the normalized project's pattern. Any
-/// other platform part, `linux-arm64` among them, names no host, and neither does an unsupported
-/// platform (pin P21). The name is taken as given: a caller lowercases it first where a name is
-/// compared without regard to case.
+/// The key of a canonical host name on a supported platform (D259 H5 and H7).
+/// A caller lowercases the name first for a case-insensitive comparison.
 pub fn host_of_host_name(name: &str) -> Option<HostKey> {
-    match name.split_once('.') {
-        None => is_project_name(name).then(|| HostKey::linux_arm64(name)),
-        Some((project, part)) => {
-            if !is_project_name(project) {
-                return None;
-            }
-            PLATFORM_PARTS
-                .iter()
-                .find(|(written, _)| *written == part)
-                .map(|(_, platform)| HostKey::new(project, *platform))
-        }
-    }
+    HostKey::parse_supported(name)
 }
 
 /// The holder record's file name for the host `host`: `board-holder.<host name>.json`, so
@@ -238,7 +211,7 @@ mod tests {
             "",
             "demo.linux-arm64",
             "demo.windows-arm64",
-            "demo.windows-amd64.extra",
+            "demo.windows-amd64.extra.part",
             "demo.-amd64",
             "demo.",
             ".windows-amd64",
@@ -274,7 +247,7 @@ mod tests {
             "board-holder.json",
             "board-holder.demo.linux-arm64.json",
             "board-holder.demo.windows-arm64.json",
-            "board-holder.demo.windows-amd64.extra.json",
+            "board-holder.demo.windows-amd64.extra.part.json",
             "board-holder.demo.-amd64.json",
             "board-holder.demo.windows-amd64.json.ab12.tmp",
             "board-holder-ssh.demo.windows-amd64.log",
@@ -290,6 +263,24 @@ mod tests {
             "board-holder.demo.json",
         ] {
             assert_eq!(host_of_holder_ssh_log_file(n), None, "{n}");
+        }
+    }
+
+    #[test]
+    fn named_host_holder_files_keep_the_whole_key() {
+        for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
+            let key = HostKey::named("demo", platform, "worker");
+            let record = holder_record_file_keyed(&key);
+            let log = holder_ssh_log_file_keyed(&key);
+            assert_eq!(
+                host_of_holder_record_file(&record.to_uppercase()).as_ref(),
+                Some(&key)
+            );
+            assert_eq!(host_of_holder_ssh_log_file(&log).as_ref(), Some(&key));
+            assert_ne!(
+                record,
+                holder_record_file_keyed(&HostKey::new("demo", platform))
+            );
         }
     }
 }

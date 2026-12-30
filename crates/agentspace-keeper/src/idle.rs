@@ -1068,9 +1068,8 @@ fn judged(run: &IdleRun) -> Result<Vec<ReportedHost>, String> {
 pub(crate) struct HostLeases {
     /// The host's name (keeper.md, A host's key and name), which `status -All` gives that host.
     pub name: String,
-    /// Its project and platform, from its leases' records.
-    pub project: String,
-    pub platform: String,
+    /// The complete key of this host's leases, including the hostname (D259 H5).
+    pub key: agentspace_hosts::HostKey,
     /// Each live lease's ID, which goes to `lease release` and nowhere else.
     pub ids: Vec<String>,
     /// The newest recorded proof of its live leases, in milliseconds: each lease's `touched_at`,
@@ -1105,16 +1104,14 @@ pub(crate) fn live_hosts(leases: &[agentspace_state::Record], now_ms: i64) -> Ve
         _ => false,
     });
     for r in live {
-        let name =
-            agentspace_hosts::HostKey::new(r.project.as_str(), r.platform.as_str()).host_name();
+        let key = agentspace_hosts::lease_key(r);
         let proof = recorded_proof(r);
-        let at = match hosts.iter().position(|h| h.name == name) {
+        let at = match hosts.iter().position(|h| h.key == key) {
             Some(i) => i,
             None => {
                 hosts.push(HostLeases {
-                    name,
-                    project: r.project.clone(),
-                    platform: r.platform.clone(),
+                    name: key.host_name(),
+                    key,
                     ids: Vec::new(),
                     recorded_ms: Some(i64::MIN),
                 });
@@ -1293,22 +1290,21 @@ impl Check<'_> {
     /// The `alive acted` line of a host. A line that cannot be written is dropped (keeper.md, The idle
     /// backstop).
     fn acted(&self, host: &HostLeases, last_ms: i64, released: usize, of: usize) {
-        let text = alive_acted_text(&host.project, &host.platform, last_ms, released, of);
+        let text = alive_acted_text(&host.key.project, &host.key.platform, last_ms, released, of);
         let _ = write_line(&self.setup.state_dir, self.clock, &text);
     }
 
-    /// A running host's read (D156 T10, S4 and S5; D206 W3): `status -Host <project> -Quiet`, with
-    /// `-Platform <os/arch>` before `-Quiet` off `linux/arm64`, which signs the operator's
-    /// certificate for the host and writes its alias, then one ssh read through that alias. **The
-    /// `-Host` value MUST be the project, never the host's name**: the operator refuses one that
-    /// holds a `.`, as the name of every host off `linux/arm64` does. The ssh read alone has
+    /// A running host's read (D156 T10, S4 and S5; D206 W3): status signs the operator's
+    /// certificate for the host and writes its alias, then one ssh reads through that alias.
+    /// Only the original Linux arm64 host omits `-Platform` (D260 P2). The ssh read alone has
     /// [`SSH_ENV`], so it starts no host (D171 G2). The reason the host is unreadable otherwise, or
     /// that the keeper is ending.
     fn read_host(&self, operator: &Program, host: &HostLeases) -> Result<HostRead, NoAnswer> {
-        let remote = remote_for(&host.platform)?;
-        let mut status = vec!["status", "-Host", &host.project];
-        if host.platform != LINUX_ARM64 {
-            status.extend(["-Platform", &host.platform]);
+        let remote = remote_for(&host.key.platform)?;
+        let target = host.key.operator_host();
+        let mut status = vec!["status", "-Host", &target];
+        if !host.key.is_default() || host.key.platform != LINUX_ARM64 {
+            status.extend(["-Platform", &host.key.platform]);
         }
         status.push("-Quiet");
         match self.read(operator, &status, &[], STATUS_HOST_BOUND) {
@@ -1317,13 +1313,13 @@ impl Check<'_> {
             Err(e) => return Err(no_answer("status -Host", STATUS_HOST_BOUND, &e)),
         }
         let ssh = self.setup.program(&self.setup.ssh)?;
-        let alias = format!("agentspace-host.{}", host.name);
+        let alias = host.key.operator_alias();
         let mut args: Vec<&str> = SSH_OPTIONS.to_vec();
         args.push(&alias);
         args.push(&remote);
         match self.read(&ssh, &args, SSH_ENV, SSH_BOUND) {
             Ok(r) if r.exit == 0 => Ok(parse_remote(&r.stdout)?),
-            Ok(r) if r.exit == TRANSCRIPT_UNREADABLE_EXIT && host.platform == WINDOWS_AMD64 => {
+            Ok(r) if r.exit == TRANSCRIPT_UNREADABLE_EXIT && host.key.platform == WINDOWS_AMD64 => {
                 Err(TRANSCRIPT_UNREADABLE.to_string().into())
             }
             Ok(r) => Err(format!("ssh exited {}.", r.exit).into()),
@@ -1363,7 +1359,7 @@ impl Check<'_> {
         leases.retain(|r| !is_untouched(r, now));
         Ok(live_hosts(&leases, now)
             .into_iter()
-            .find(|h| h.name == host.name))
+            .find(|h| h.key == host.key))
     }
 
     /// Releases each `pending` lease that nobody has touched for an hour (step 2; D252 A2), host by host
@@ -1533,7 +1529,8 @@ impl Check<'_> {
                     continue;
                 }
                 Reported::Running => {
-                    if let Some(why) = platform_refused(&host.platform, report.platform.as_deref())
+                    if let Some(why) =
+                        platform_refused(&host.key.platform, report.platform.as_deref())
                     {
                         self.leave(&mut checked, host, why);
                         continue;
@@ -1628,7 +1625,7 @@ impl Unreadable {
             let thing = Thing {
                 word: Word::Unreadable,
                 lease: host.ids.first().cloned().unwrap_or_default(),
-                project: host.project.clone(),
+                project: host.key.project.clone(),
                 host: host.name.clone(),
             };
             self.said.begin(state_dir, clock, &thing, reason);

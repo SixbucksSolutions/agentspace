@@ -35,6 +35,7 @@ pub fn stable_lease(record: &Record) -> StableLease<'_> {
         id: &record.id,
         project: &record.project,
         platform: &record.platform,
+        host: record.host.as_deref(),
         state: &record.state,
         ec2: is_ec2_lease(record),
         created_at: parse_time(&record.created_at),
@@ -55,7 +56,7 @@ pub(crate) fn number_in_list(home: Option<&Path>, project: &str, platform: &str)
     }
 }
 
-/// Writes, leaves alone or removes `project`'s stable alias on `platform` in `ssh_dir`, choosing
+/// Writes, leaves alone or removes the stable alias of `key` in `ssh_dir`, choosing
 /// from `leases`, the records as the caller has just written them, as of `now`, the caller's
 /// reading's time under the lock it holds ([`agentspace_alias::keep_stable_alias`]). The project
 /// list under `home` is read once, for the number of the name a session connects to, and a list that
@@ -64,11 +65,10 @@ pub fn keep_stable_alias(
     home: Option<&Path>,
     ssh_dir: &Path,
     leases: &[Record],
-    project: &str,
-    platform: &str,
+    key: &agentspace_hosts::HostKey,
     now: i64,
 ) -> Result<StableDone, StableWhy> {
     let views: Vec<StableLease<'_>> = leases.iter().map(stable_lease).collect();
-    let number = number_in_list(home, project, platform);
-    agentspace_alias::keep_stable_alias(ssh_dir, &views, project, platform, number, now)
+    let number = number_in_list(home, &key.project, &key.platform);
+    agentspace_alias::keep_stable_alias(ssh_dir, &views, key, number, now)
 }

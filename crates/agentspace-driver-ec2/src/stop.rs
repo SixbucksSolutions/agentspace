@@ -6,8 +6,8 @@
 //! - **The stop MUST be asked only after a release step that succeeded** (D158 U3): a failed one
 //!   asks nothing. A retry of a lease already `released` succeeds, and asks again when no live
 //!   lease remains, which `down -Unleased` makes harmless.
-//! - **It MUST be asked only when no live lease (`pending` or `ready`) of the project on the
-//!   lease's platform remains**, read from the lease state file, without a lock, since the CLI
+//! - **It MUST be asked only when no live lease (`pending` or `ready`) of this host
+//!   remains** (D259 H5), read from the lease state file, without a lock, since the CLI
 //!   holds the lease state lock around the release (as `place` reads it, driver.md, "On a `ready`
 //!   host"). A lease state file that cannot be read asks nothing: the driver MUST NOT act on a
 //!   guess.
@@ -19,8 +19,8 @@
 //!   ends, and a registry that cannot be read.
 //! - **The stop is the provisioning run's operator, started detached and never waited for** (D158
 //!   U2), with the run's four variables and bounded start (`host::start_run`): `down -Host
-//!   <project> [-Platform <os/arch>] -Unleased -Quiet`, `-Platform` for a host off `linux/arm64`
-//!   only.
+//!   <target> [-Platform <os/arch>] -Unleased -Quiet`, with the same target and platform as
+//!   `provision` (D260 P2).
 //! - **A stop that cannot be asked, or whose start fails, fails nothing**: the release's answer
 //!   does not change (D153 F3). One line is added to `release.log` only when the start was begun
 //!   (D158 U6): `<time> lease=<id> stop asked project=<project> platform=<os/arch>`. How the stop
@@ -41,27 +41,21 @@ use crate::walk::append_release_line;
 /// the release holds the lease state lock, which another command waits for 30 seconds.
 const STOP_START_BOUND: Duration = Duration::from_secs(10);
 
-/// The stop's arguments after the program (D158 U2): `down -Host <project>`, `-Platform
-/// <os/arch>` for a host off `linux/arm64` only, then `-Unleased` and `-Quiet`.
+/// The stop uses the same host arguments as provision (D158 U2, D260 P2).
 pub(crate) fn stop_args(key: &HostKey) -> Vec<String> {
-    let mut args: Vec<String> = ["down", "-Host", key.project.as_str()]
-        .map(str::to_string)
-        .to_vec();
-    if !key.is_linux_arm64() {
-        args.extend(["-Platform".to_string(), key.platform.clone()]);
-    }
+    let mut args = crate::host::host_args("down", key);
     args.extend(["-Unleased".to_string(), "-Quiet".to_string()]);
     args
 }
 
-/// Whether a live lease of the lease's project on its platform is left in the lease state file as
+/// Whether a live lease of this host is left in the lease state file as
 /// of `now`, or `None` when the file cannot be read, which asks nothing.
-fn live_lease_remains(ctx: &Context, lease: &LeaseRef, at: i64) -> Option<bool> {
+fn live_lease_remains(ctx: &Context, key: &HostKey, at: i64) -> Option<bool> {
     let file = agentspace_state::read(&ctx.state_dir).ok()?;
     Some(
         file.leases
             .iter()
-            .any(|l| l.project == lease.project && l.platform == lease.platform && is_live(l, at)),
+            .any(|l| hosts::lease_on_host(l, key) && is_live(l, at)),
     )
 }
 
@@ -90,10 +84,10 @@ pub(crate) fn log_failed(ctx: &Context, lease: &LeaseRef, failure: &Failure) {
 /// Asks the stop of D153 F3 after a release step that succeeded, when D158 U1 says to, and returns
 /// whether it was begun. Never fails the release.
 pub(crate) fn ask_after_release(ctx: &Context, lease: &LeaseRef, detach: &SharedDetach) -> bool {
-    if live_lease_remains(ctx, lease, now()) != Some(false) {
+    let key = HostKey::from_parts(lease.project, lease.platform, lease.host);
+    if !key.is_valid() || live_lease_remains(ctx, &key, now()) != Some(false) {
         return false;
     }
-    let key = HostKey::new(lease.project, lease.platform);
     // The registry, read without its lock; a `creating` record's run stops its host itself, and with no
     // record there is nothing to stop (U1; D252 A9).
     let state = hosts::read(&ctx.home)
@@ -253,6 +247,7 @@ mod tests {
             project: project.to_string(),
             state: state.to_string(),
             platform: platform.to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: "m".to_string(),
             ttl_seconds: 3600,
@@ -294,6 +289,7 @@ mod tests {
                     id: ID,
                     project: "swim",
                     platform,
+                    host: None,
                 },
             )
         }
@@ -484,6 +480,7 @@ mod tests {
             id: ID,
             project: "swim",
             platform: ARM,
+            host: None,
         };
         let failed = |leftovers: Vec<String>| Failure {
             message: format!(
@@ -542,6 +539,7 @@ mod tests {
                     id: ID,
                     project: "swim",
                     platform: ARM,
+                    host: None,
                 },
             )
             .unwrap();
@@ -602,4 +600,6 @@ mod tests {
                 .is_none_or(|v| v.is_empty())
         );
     }
+
+    include!("named_host_stop.rs");
 }

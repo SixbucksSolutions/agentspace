@@ -498,7 +498,12 @@ fn check_setup(world: &World<'_>, paths: &Paths, record: &Record) -> SetupCheck 
         return SetupCheck::Unsure;
     };
     let setup = catch_unwind(AssertUnwindSafe(|| {
-        driver.check_setup(paths.home(), &record.project, &record.platform)
+        driver.check_setup(
+            paths.home(),
+            &record.project,
+            &record.platform,
+            record.host.as_deref(),
+        )
     }))
     .unwrap_or(SetupCheck::Unsure);
     of_its_disks(setup, record)
@@ -526,6 +531,7 @@ fn check_pending(world: &World<'_>, paths: &Paths, record: &Record) -> PendingCh
         id: &record.id,
         project: &record.project,
         platform: &record.platform,
+        host: record.host.as_deref(),
     };
     catch_unwind(AssertUnwindSafe(|| driver.check_pending(&ctx, &lease)))
         .unwrap_or(PendingCheck::Nothing)

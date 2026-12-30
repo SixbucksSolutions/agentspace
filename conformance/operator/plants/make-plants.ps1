@@ -88,7 +88,7 @@ $defs = [ordered]@{
   # sl2: before_start is not asked after the wait for `stopped` (#0467).
   sl2  = @{ File = $wait; Old = "            // Asked again: a release can have come while the host was stopping (#0467).`n            gate.before_start(id)?;`n"; New = "" }
   # sl3: only a `ready` lease counts as live.
-  sl3  = @{ File = $gate; Old = "                && is_live(lease, now)`n"; New = "                && lease.state == `"ready`"`n                && is_live(lease, now)`n" }
+  sl3 = @{ File = $gate; Old = "agentspace_hosts::lease_on_host(lease, &self.key)"; New = "lease.state == `"ready`" && agentspace_hosts::lease_on_host(lease, &self.key)" }
   # sl4: a lease state file that cannot be read allows the start.
   sl4  = @{ File = $gate; Old = "        let file = host::leases_now(self.alias, &self.state_dir, self.say, self.clock)?;`n"; New = "        let Ok(file) = host::leases_now(self.alias, &self.state_dir, self.say, self.clock) else {`n            return Ok(());`n        };`n" }
   # sl5: AGENTSPACE_NESTED is looked at before AGENTSPACE_NO_START.
@@ -102,9 +102,9 @@ $defs = [ordered]@{
   # sl8: before_wait is not asked, so a refusal waits first.
   sl8  = @{ File = $wait; Old = "            // Asked first, so that a refusal does not wait for the host to stop.`n            gate.before_wait(id)?;`n"; New = "" }
   # sl9: a live lease of the project on another platform counts.
-  sl9  = @{ File = $gate; Old = "                && lease.platform == self.key.platform`n"; New = "" }
+  sl9 = @{ File = $gate; Old = "agentspace_hosts::lease_on_host(lease, &self.key)"; New = "lease.project == self.key.project" }
   # sl10: a live lease of another project on the platform counts.
-  sl10 = @{ File = $gate; Old = "lease.project == self.key.project`n                && lease.platform"; New = "lease.platform" }
+  sl10 = @{ File = $gate; Old = "agentspace_hosts::lease_on_host(lease, &self.key)"; New = "lease.platform == self.key.platform" }
   # sl11: AGENTSPACE_NO_START is ignored entirely: the gate's first step is gone.
   sl11 = @{ File = $gate; Old = "        if self.no_start {`n            return Err(refusal(START_NOT_ALLOWED));`n        }`n"; New = "" }
   # ul1 to ul13: the one line `down -Unleased` adds to release.log as it ends (E1.08-T02-S04, #0478; D175 K14),

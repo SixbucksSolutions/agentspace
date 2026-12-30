@@ -331,8 +331,7 @@ pub fn remove_full_run_keyed(
 /// one record of the host `key`, and write. The start is the file, or with no file the registry
 /// with no records, in which no key has a record, so a setter given no file writes nothing and
 /// fails with `Unwritable(NoSuchRecord)` (D128). A file that exists and does not change is left
-/// alone. The record's `platform` member is kept exactly as it was read: no change touches it,
-/// since it is half of the record's key (pin P16).
+/// alone. The record's identity is kept as read (pin P16, D259 H5).
 fn change_record(
     home: &Path,
     key: &HostKey,
@@ -353,8 +352,10 @@ fn change_record(
         .find(|h| h.is_for(key))
         .ok_or(HostsError::Unwritable(Failure::NoSuchRecord))?;
     let platform = record.platform.clone();
+    let host = record.host.clone();
     change(record);
     record.platform = platform;
+    record.host = host;
     if file_existed && hosts == before {
         return Ok(());
     }
@@ -380,6 +381,7 @@ mod tests {
                 full_run_at: None,
                 fingerprint: None,
                 platform: None,
+                host: None,
                 region: None,
                 project: "swimcoach".to_string(),
                 stack: "agentspace-host-swimcoach".to_string(),
@@ -529,6 +531,7 @@ mod tests {
             full_run_at: None,
             fingerprint: None,
             platform: None,
+            host: None,
             region: None,
             project: "agentspace".to_string(),
             stack: "agentspace-host-agentspace".to_string(),

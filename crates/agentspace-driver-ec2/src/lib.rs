@@ -200,12 +200,24 @@ impl Driver for Ec2Driver {
         sign_in::check(home, var, self.sign_in_bound)
     }
 
-    fn check_project(&self, home: Option<&Path>, project: &str, platform: &str) -> ProjectCheck {
-        host::check_project(home, project, platform)
+    fn check_project(
+        &self,
+        home: Option<&Path>,
+        project: &str,
+        platform: &str,
+        host: Option<&str>,
+    ) -> ProjectCheck {
+        host::check_project(home, project, platform, host)
     }
 
-    fn check_setup(&self, home: Option<&Path>, project: &str, platform: &str) -> SetupCheck {
-        host::check_setup(home, project, platform)
+    fn check_setup(
+        &self,
+        home: Option<&Path>,
+        project: &str,
+        platform: &str,
+        host: Option<&str>,
+    ) -> SetupCheck {
+        host::check_setup(home, project, platform, host)
     }
 }
 

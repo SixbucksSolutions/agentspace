@@ -99,11 +99,10 @@ impl<'a> LiveLeaseGate<'a> {
         }
         let file = host::leases_now(self.alias, &self.state_dir, self.say, self.clock)?;
         let now = self.clock.now();
-        let live = file.leases.iter().any(|lease| {
-            lease.project == self.key.project
-                && lease.platform == self.key.platform
-                && is_live(lease, now)
-        });
+        let live = file
+            .leases
+            .iter()
+            .any(|lease| agentspace_hosts::lease_on_host(lease, &self.key) && is_live(lease, now));
         if live {
             Ok(())
         } else {
@@ -324,6 +323,7 @@ mod tests {
             project: project.to_string(),
             state: state.to_string(),
             platform: platform.to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: "medium".to_string(),
             ttl_seconds: 3600,
@@ -1189,4 +1189,6 @@ mod tests {
             other => panic!("The child did not run to its end: {other:?}"),
         }
     }
+
+    include!("named_host_gate.rs");
 }

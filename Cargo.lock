@@ -49,6 +49,7 @@ dependencies = [
 name = "agentspace-alias"
 version = "0.5.0"
 dependencies = [
+ "agentspace-values",
  "sha2",
  "windows-sys 0.101.0",
 ]
@@ -123,6 +124,7 @@ dependencies = [
  "agentspace-alias",
  "agentspace-ca",
  "agentspace-operator-api",
+ "agentspace-values",
  "sha2",
  "ssh-key",
  "tempfile",
@@ -328,6 +330,7 @@ dependencies = [
  "agentspace-platforms",
  "agentspace-run",
  "agentspace-state",
+ "agentspace-values",
  "agentspace-zone",
  "serde",
  "serde_json",

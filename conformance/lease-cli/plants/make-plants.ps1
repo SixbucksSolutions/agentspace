@@ -40,7 +40,7 @@ $renew = 'crates/agentspace-cli/src/commands/renew.rs'
 # Each plant: the file, the exact text (line feeds only) and its replacement.
 $defs = @{
   pl01 = @{ File = 'crates/agentspace-cli/src/commands/create.rs'; Old = "    if ready && let Some(record) = next.leases.last() {`n        keep_stable("; New = "    if false && ready && let Some(record) = next.leases.last() {`n        keep_stable(" }
-  pl02 = @{ File = 'crates/agentspace-driver-ec2/src/pending.rs'; Old = "                            &file.leases,`n                            project,`n                            &lease_platform,"; New = "                            &[],`n                            project,`n                            &lease_platform," }
+  pl02 = @{ File = 'crates/agentspace-driver-ec2/src/pending.rs'; Old = "                            &file.leases,`n                            key,"; New = "                            &[],`n                            key," }
   pl03 = @{ File = $renew; Old = "            keep_stable(`n                Sub::Renew,`n                paths.home(),`n                ssh_dir.as_deref(),`n                &next.leases,`n                &next.leases[index],`n                now,`n            );`n"; New = "            let _ = (&ssh_dir, &next.leases, index, now);`n" }
   pl04 = @{ File = 'crates/agentspace-cli/src/commands/release.rs'; Old = "                Some(&ctx.ssh_dir),`n                &next.leases,"; New = "                Some(&ctx.ssh_dir),`n                &file.leases," }
   pl05 = @{ File = $stable; Old = "At::Mine(_) => match delete(&path, mine) {"; New = "At::Mine(_) => match delete(&path.join(name), mine).map(|_| Deleted::Done) {" }
@@ -49,7 +49,7 @@ $defs = @{
   pl08 = @{ File = $stable; Old = "            a.expires_at`n                .cmp(&b.expires_at)`n                .then(a.created_at.cmp(&b.created_at))"; New = "            a.created_at`n                .cmp(&b.created_at)`n                .then(a.expires_at.cmp(&b.expires_at))" }
   pl09 = @{ File = $stable; Old = ".then(a.id.as_bytes().cmp(b.id.as_bytes()))"; New = ".then(b.id.as_bytes().cmp(a.id.as_bytes()))" }
   pl10 = @{ File = $stable; Old = "        .filter(|l| l.expires_at.is_some_and(|at| now < at))`n"; New = "        .filter(|l| l.expires_at.is_some_and(|at| now < at || true))`n" }
-  pl11 = @{ File = 'crates/agentspace-cli/src/commands/support.rs'; Old = "            why,`n        ));`n    }`n}`n`n/// A lease's host alias"; New = "            why,`n        ));`n        std::process::exit(1);`n    }`n}`n`n/// A lease's host alias" }
+  pl11 = @{ File = 'crates/agentspace-cli/src/commands/support.rs'; Old = "        crate::run::warn(agentspace_alias::stable_warning(sub.name(), &key, why));`n    }`n}`n`n/// A lease's host alias"; New = "        crate::run::warn(agentspace_alias::stable_warning(sub.name(), &key, why));`n        std::process::exit(1);`n    }`n}`n`n/// A lease's host alias" }
   pl12 = @{ File = 'crates/agentspace-cli/src/commands/support.rs'; Old = "        crate::run::warn(agentspace_alias::stable_warning("; New = "        drop(agentspace_alias::stable_warning(" }
   pl13 = @{ File = $stable; Old = "format!(`"{MARK_PREFIX}{project} {platform}; {STABLE_ALIAS_COMMENT}`")"; New = "format!(`"{MARK_PREFIX}{project} {}; {STABLE_ALIAS_COMMENT}`", platform.replace('/', `"-`"))" }
   pl14 = @{ File = $stable; Old = "    out.extend_from_slice(tail);`n"; New = "    out.extend_from_slice(String::from_utf8_lossy(tail).replace(alias, name).as_bytes());`n" }

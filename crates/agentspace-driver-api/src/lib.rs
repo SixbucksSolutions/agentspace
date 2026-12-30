@@ -61,6 +61,8 @@ pub struct PlaceRequest<'a> {
     pub id: &'a str,
     pub project: &'a str,
     pub platform: &'a str,
+    /// The requested hostname, absent on leases made before v1.23 (D259 H5).
+    pub host: Option<&'a str>,
     pub profile: &'a str,
     pub size: &'a str,
     /// From 60 to 86400; a driver MUST NOT clamp it.
@@ -264,6 +266,8 @@ pub struct LeaseRef<'a> {
     /// pins P25 and P32). A lease whose record has none is `linux/arm64`'s, as state.md says
     /// (architect, 2026-11-26, for v0.12-T03, pin P11).
     pub platform: &'a str,
+    /// The requested hostname, absent on leases made before v1.23 (D259 H5).
+    pub host: Option<&'a str>,
 }
 
 /// A failure at the boundary (driver.md, Failure).
@@ -367,7 +371,7 @@ pub trait Driver {
         SignIn::Unknown
     }
 
-    /// Whether agentspace knows `project`, for a lease on `platform`, both normalized (driver.md,
+    /// Whether agentspace knows `project` for a lease on `platform` and `host` (driver.md,
     /// check_project; D191 U1; E1.13-T01-S07, #0515). `create` alone asks it, before its sign-in
     /// check, the lease state lock and the records.
     ///
@@ -378,12 +382,18 @@ pub trait Driver {
     ///
     /// The default answers [`ProjectCheck::Unsure`], since a driver that makes no check cannot say
     /// that a project is unknown.
-    fn check_project(&self, home: Option<&Path>, project: &str, platform: &str) -> ProjectCheck {
-        let _ = (home, project, platform);
+    fn check_project(
+        &self,
+        home: Option<&Path>,
+        project: &str,
+        platform: &str,
+        host: Option<&str>,
+    ) -> ProjectCheck {
+        let _ = (home, project, platform, host);
         ProjectCheck::Unsure
     }
 
-    /// Why the last failed try at setting up the host of a lease of `project` on `platform` failed, and
+    /// Why the last failed try at setting up `host` of `project` on `platform` failed, and
     /// whether a later one has begun (driver.md, check_setup; D195 R4; E1.13-T01-S05, #0509; for every
     /// cause from E1.14-T02-S03, #0532). `get`, and `create` with `--wait`, ask it for a lease stored `pending` alone.
     ///
@@ -396,8 +406,14 @@ pub trait Driver {
     ///
     /// The default answers [`SetupCheck::Unsure`], since a driver that keeps no such record cannot
     /// tell.
-    fn check_setup(&self, home: Option<&Path>, project: &str, platform: &str) -> SetupCheck {
-        let _ = (home, project, platform);
+    fn check_setup(
+        &self,
+        home: Option<&Path>,
+        project: &str,
+        platform: &str,
+        host: Option<&str>,
+    ) -> SetupCheck {
+        let _ = (home, project, platform, host);
         SetupCheck::Unsure
     }
 }

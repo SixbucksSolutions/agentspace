@@ -83,6 +83,7 @@ pub(crate) fn with_no_host<T>(
         key,
         id: crate::tests::ID,
         region: "us-east-2",
+        stack: &key.stack_name(),
     })
 }
 
@@ -192,6 +193,7 @@ fn lease(n: u32, (platform, ..): On1, state: &str, disks: &[(&str, i32)]) -> Rec
         project: PROJECT.to_string(),
         state: state.to_string(),
         platform: platform.to_string(),
+        host: None,
         profile: if windows {
             "agent-windows"
         } else {
@@ -386,6 +388,7 @@ impl Case {
                     key: &self.key,
                     id: INSTANCE,
                     region: REGION,
+                    stack: &self.host().stack,
                 };
                 crate::provision::finish_full_run_of(ctx, &on, &print(), &env).unwrap();
             }
@@ -1168,6 +1171,7 @@ fn make_waiting(
             key: &case.key,
             id: INSTANCE,
             region: REGION,
+            stack: &case.host().stack,
         },
         told,
         waiting,
@@ -2113,3 +2117,5 @@ fn a_connection_is_prepared_only_after_the_ca_is_checked() {
     let folder = agentspace_hosts::host_dir_keyed(Path::new(&world.ctx.home), &key);
     assert!(!folder.exists());
 }
+
+include!("named_host_lease_disks_tests.rs");

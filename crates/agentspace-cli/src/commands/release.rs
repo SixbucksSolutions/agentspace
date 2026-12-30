@@ -94,6 +94,7 @@ pub fn release_id(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
             id,
             project: &record.project,
             platform: &record.platform,
+            host: record.host.as_deref(),
         };
         driver
             .check_release(&ctx, &lease)

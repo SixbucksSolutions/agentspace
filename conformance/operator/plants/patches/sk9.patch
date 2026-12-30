@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
 --- a/crates/agentspace-sync/src/lease_disks.rs
 +++ b/crates/agentspace-sync/src/lease_disks.rs
-@@ -321,13 +321,13 @@
+@@ -436,13 +436,13 @@
              caller: CallerFailure::Same,
          });
      }
@@ -9,7 +9,7 @@ diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/
 +    let _ = may_change_disks(
          disks.aws,
          disks.region,
-         &disks.key.stack_name(),
+         stack,
          &disks.key.host_name(),
          Some(&instance.state),
 -    )?;

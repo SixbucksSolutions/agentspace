@@ -856,8 +856,14 @@ impl Driver for Ec2Pending {
     fn check_sign_in(&self, _: Option<&Path>, _: &dyn Fn(&str) -> Option<OsString>) -> SignIn {
         SignIn::Works
     }
-    fn check_setup(&self, home: Option<&Path>, project: &str, platform: &str) -> SetupCheck {
-        self.0.check_setup(home, project, platform)
+    fn check_setup(
+        &self,
+        home: Option<&Path>,
+        project: &str,
+        platform: &str,
+        host: Option<&str>,
+    ) -> SetupCheck {
+        self.0.check_setup(home, project, platform, host)
     }
 }
 
@@ -909,7 +915,7 @@ impl Ec2Wait {
     /// The driver's own answer now.
     fn setup(&self) -> SetupCheck {
         self.driver()
-            .check_setup(Some(self.home()), "demo", "linux/arm64")
+            .check_setup(Some(self.home()), "demo", "linux/arm64", None)
     }
 
     /// Runs the wait for a minute at most, with `on_sleep` run in each sleep, by its number.

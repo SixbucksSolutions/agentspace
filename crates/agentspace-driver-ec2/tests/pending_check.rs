@@ -34,6 +34,7 @@ fn check(fx: &Fx, d: &impl Driver, project: &str) -> PendingCheck {
             id: ID,
             project,
             platform: "linux/arm64",
+            host: None,
         },
     )
 }

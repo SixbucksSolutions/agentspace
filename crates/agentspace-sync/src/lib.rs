@@ -573,10 +573,9 @@ pub(crate) fn seam_for(platform: &str) -> Result<&'static dyn HostPlatform, Fail
     })
 }
 
-/// The project of a `linux/arm64` key, swimcoach's included (D128), or `None` for a key on any
-/// other platform.
+/// The project only when a project alone names this host (D259 H5).
 pub(crate) fn linux_arm64_project(key: &HostKey) -> Option<&str> {
-    key.is_linux_arm64().then_some(key.project.as_str())
+    (key.is_linux_arm64() && key.is_default()).then_some(key.project.as_str())
 }
 
 /// [`sync`] for the host `key` names (D91, D101): its record is the one whose project and

@@ -299,8 +299,7 @@ impl Look {
                 word: Word::Waiting,
                 lease: r.id.clone(),
                 project: r.project.clone(),
-                host: agentspace_hosts::HostKey::new(r.project.as_str(), r.platform.as_str())
-                    .host_name(),
+                host: agentspace_hosts::lease_key(r).host_name(),
             };
             self.said.begin(dir, at.clock, &thing, reason);
         }
@@ -355,7 +354,7 @@ impl Look {
                         let thing = Thing {
                             word: Word::NoBoard,
                             lease: host.ids.first().cloned().unwrap_or_default(),
-                            project: host.project.clone(),
+                            project: host.key.project.clone(),
                             host: host.name.clone(),
                         };
                         self.said.begin(dir, at.clock, &thing, NO_BOARD);

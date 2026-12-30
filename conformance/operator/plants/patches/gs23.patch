@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1717,9 +1717,6 @@
+@@ -2019,9 +2019,6 @@
      id: &str,
  ) -> Option<gpu::Ahead> {
-     let (gpu, region) = gpu_due(at.home, at.key, id, tools.seam).ok()??;
+     let (gpu, record) = gpu_due(at.home, at.key, id, tools.seam).ok()??;
 -    if is_held_now(ctx, env, at.key).unwrap_or(true) {
 -        return None;
 -    }
      let on = gpu::On {
          aws: at.aws,
-         region: &region,
+         region: record.region(),

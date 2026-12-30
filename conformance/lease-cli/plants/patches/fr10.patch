@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
-index c7e49fa..092bae2 100644
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -548,6 +548,9 @@ fn create_once(
+@@ -610,6 +610,9 @@
      let paths = paths(world)?;
      let dir = state_dir(&paths, Sub::Create)?;
-     known_project::check(world, &paths, &req.project, &req.platform)?;
+     known_project::check(world, &paths, &req.project, &req.platform, None)?;
 +    if let Some(whom) = &req.for_project {
-+        known_project::check(world, &paths, whom, &req.platform)?;
++        known_project::check(world, &paths, whom, &req.platform, None)?;
 +    }
      sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
      let checked = flag(cmd, WAIT).map(|_| (world.now)());

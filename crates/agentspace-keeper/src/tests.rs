@@ -2087,3 +2087,5 @@ fn the_turns_follow_the_registrys_file_order() {
         .collect();
     assert_eq!(hosts, vec!["q.linux-amd64", "p"], "{log}");
 }
+
+include!("named_host_tests.rs");

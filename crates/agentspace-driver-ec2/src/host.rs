@@ -1,4 +1,4 @@
-//! Where a lease is placed, by its project's host on its platform, and the start of a provisioning
+//! Where a lease is placed, by the host the lease names, and the start of a provisioning
 //! run (docs/driver.md, "Where it places a lease", "Starting a provisioning run", "check_pending",
 //! "check_project" and "check_setup"; docs/state.md, "The host registry", "The project list" and "The provisioning
 //! run's start"; D48, D54, D55, D91, D191 U1).
@@ -13,18 +13,16 @@
 //! - **[`check_project`] MUST read the registry, then the project list, and nothing else.** It takes
 //!   no lock, writes nothing and makes no AWS call, and it MUST NOT answer `Unknown` when a file it
 //!   needed could not be read or was not valid (pin N1).
-//! - **From v0.12 a lease's host MUST be the record of its project on its platform** (D91): a
-//!   record of the project on another platform is another host, whatever its state, and the
-//!   project's leases that count are its leases on the lease's platform alone.
+//! - **A lease's host MUST match its project, platform and hostname** (D259 H5). Other
+//!   leases count only when they share that key.
 //! - **A record the driver adds MUST be `agentspace_hosts::Host::new`'s, appended at the end**, and
 //!   its writes MUST keep every record's `platform`, or its absence, as they read it (pins P5, P16
 //!   and P46).
-//! - **A run for a host off `linux/arm64` MUST add exactly `-Platform <platform>` to the three
-//!   arguments, and one for a `linux/arm64` host MUST NOT** (pins P9, P30 and P38).
+//! - **Only a run for the original `linux/arm64` host MAY omit `-Platform <platform>`** (D260 P2).
 //! - **Place and `check_pending` MUST read the registry under `hosts.lock`, and the lock MUST be
 //!   released before a run is started.** The reads that decide come first, then the program, then
 //!   the one write, so a failure before the write leaves the registry as it was.
-//! - **The project list MUST be read only for a project with no record on the lease's platform**,
+//! - **The project list MUST be read only when the lease's host has no record**,
 //!   and it approves that platform alone (pins P3 and P4).
 //! - **A `pending` answer from place MUST check the CA first**, and `check_pending` runs no CA check.
 //! - **The driver MUST NOT change the `state` of a `ready` record.**
@@ -223,23 +221,20 @@ const LEASES_WHY: &str = "agentspace's lease records could not be read";
 
 /// Whether a live `ready` lease of the host `key` holds it as of `now` (driver.md, "On a `ready`
 /// host"; state.md, "Live leases and the lease horizon"; D56, D66, D91): a record stored `ready`,
-/// whose `project` and `platform` equal the key's, compared exactly, whose `expires_at` is after
+/// whose host key matches exactly, whose `expires_at` is after
 /// `now`. A lease of the project on another platform is on another host and holds nothing here. A
 /// lease that is only `pending` holds no host's size, and an expired, `released` or `unsatisfiable`
 /// one holds nothing.
 pub(crate) fn holds_host(leases: &[Lease], key: &HostKey, now: i64) -> bool {
-    leases.iter().any(|l| {
-        l.state == "ready"
-            && l.project == key.project
-            && l.platform == key.platform
-            && is_live(l, now)
-    })
+    leases
+        .iter()
+        .any(|l| l.state == "ready" && hosts::lease_on_host(l, key) && is_live(l, now))
 }
 
 /// D66's table, as driver.md's "On a `ready` host" gives it: the first row that applies, and nothing else.
 /// `asks` is what the request asks for, its size normalized and one of `SIZES`; `instance_type` is the
 /// record's, and `full_run` is whether the record holds a `full_run_at`; `leases` are the records of the
-/// lease state file, read at `now`; `key` is the lease's host, its project on its platform, whose types
+/// lease state file, read at `now`; `key` is the lease's host, whose types
 /// alone judge the host's (pin P28).
 ///
 /// **From v1.15 the host meets a lease by its GPU too** (D206 G5; [`meets_lease_on`]): "smaller" in
@@ -420,17 +415,24 @@ fn not_approved(list: &hosts::Projects, req: &PlaceRequest) -> Placed {
 ///
 /// It takes no lock: each file is replaced whole when agentspace writes it, and place reads both
 /// again, the registry under `hosts.lock`.
-pub fn check_project(home: Option<&Path>, project: &str, platform: &str) -> ProjectCheck {
+pub fn check_project(
+    home: Option<&Path>,
+    project: &str,
+    platform: &str,
+    host: Option<&str>,
+) -> ProjectCheck {
     let Some(home) = home else {
         return ProjectCheck::Unsure;
     };
-    if !hosts::is_normalized_project(project) {
+    if !hosts::is_normalized_project(project)
+        || host.is_some_and(|name| !hosts::is_host_name_form(name))
+    {
         return ProjectCheck::Unsure;
     }
     let Ok(registry) = hosts::read(home) else {
         return ProjectCheck::Unsure;
     };
-    if hosts::host_for_keyed(&registry, &HostKey::new(project, platform)).is_some() {
+    if hosts::host_for_keyed(&registry, &HostKey::from_parts(project, platform, host)).is_some() {
         return ProjectCheck::Known;
     }
     match hosts::read_projects(home) {
@@ -529,14 +531,20 @@ fn boundary_fault(fault: hosts::DiskFault, at: i64) -> DiskFault {
 /// for, it cannot tell.
 ///
 /// It takes no lock, as [`check_project`] takes none.
-pub fn check_setup(home: Option<&Path>, project: &str, platform: &str) -> SetupCheck {
+pub fn check_setup(
+    home: Option<&Path>,
+    project: &str,
+    platform: &str,
+    host: Option<&str>,
+) -> SetupCheck {
     let Some(home) = home else {
         return SetupCheck::Unsure;
     };
-    if !hosts::is_normalized_project(project) || supported(platform).is_none() {
+    let key = HostKey::from_parts(project, platform, host);
+    if !key.is_valid() || supported(platform).is_none() {
         return SetupCheck::Unsure;
     }
-    match setup_note(home, &HostKey::new(project, platform)) {
+    match setup_note(home, &key) {
         SetupNote::Counts(note) => SetupCheck::Failed(boundary_cause(note.cause, note.at)),
         SetupNote::Older(note) => SetupCheck::Retrying(boundary_cause(note.cause, note.at)),
         SetupNote::None => SetupCheck::NotFailed,
@@ -564,12 +572,10 @@ fn place_checked(
     if !unmet.is_empty() {
         return Ok(Placed::Unsatisfiable { reasons: unmet });
     }
-    if !hosts::is_normalized_project(req.project) {
+    let key = HostKey::from_parts(req.project, req.platform, req.host);
+    if !key.is_valid() {
         return Err(lookup(&registry_why(HostsError::BadProject)));
     }
-    // The lease's host: its project on its platform (D91). A supported platform is always a
-    // registry record's form, so the key is valid.
-    let key = HostKey::new(req.project, req.platform);
     let key_name = key.host_key_name();
 
     // Step 1: the reads that decide, under `hosts.lock`, waited for up to 30 seconds. A missing
@@ -622,7 +628,8 @@ pub fn check_pending(ctx: &Context, lease: &LeaseRef, detach: &SharedDetach) -> 
     let begun = Instant::now();
     // No host's path is made from such a name, so no run is due for it. The lease state file holds
     // none, since a record's project is checked as it is read.
-    if !hosts::is_normalized_project(lease.project) {
+    let key = HostKey::from_parts(lease.project, lease.platform, lease.host);
+    if !key.is_valid() {
         return PendingCheck::Nothing;
     }
     // The host of the lease's project on the platform stored in its record at place, which the CLI
@@ -635,7 +642,6 @@ pub fn check_pending(ctx: &Context, lease: &LeaseRef, detach: &SharedDetach) -> 
     if supported(platform).is_none() {
         return PendingCheck::Nothing;
     }
-    let key = HostKey::new(lease.project, platform);
     // One try, never a wait: a held lock starts nothing, and the next `get` checks again.
     let held = match hosts::try_lock(&ctx.home) {
         Ok(Some(held)) => held,
@@ -817,18 +823,21 @@ fn needs_interpreter(program: &Path) -> bool {
     })
 }
 
-/// The run's arguments after the program (driver.md, The operator program): exactly `provision`,
-/// `-Host` and the project for a `linux/arm64` host, byte for byte as before v0.12 (pin P30), and
-/// exactly those, then `-Platform` and the normalized platform, for a host of any other platform
-/// (D91; pins P9 and P38).
-fn provision_args(key: &HostKey) -> Vec<String> {
-    let mut args: Vec<String> = ["provision", "-Host", key.project.as_str()]
-        .map(str::to_string)
-        .to_vec();
-    if !key.is_linux_arm64() {
+/// A host command omits the platform only for the original Linux arm64 host (D260 P2).
+pub(crate) fn host_args(command: &str, key: &HostKey) -> Vec<String> {
+    let mut args = vec![
+        command.to_string(),
+        "-Host".to_string(),
+        key.operator_host(),
+    ];
+    if !key.is_default() || !key.is_linux_arm64() {
         args.extend(["-Platform".to_string(), key.platform.clone()]);
     }
     args
+}
+
+fn provision_args(key: &HostKey) -> Vec<String> {
+    host_args("provision", key)
 }
 
 /// Step 3 and the operator program (driver.md, The operator program): the run's command line for
@@ -1099,6 +1108,7 @@ mod tests {
                 id: "3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90",
                 project,
                 platform,
+                host: None,
             };
             check_pending(&self.ctx, &lease, &self.detach)
         }
@@ -1112,6 +1122,7 @@ mod tests {
             id: "3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90",
             project,
             platform: "linux/arm64",
+            host: None,
             profile: "agent-linux",
             size: "m",
             ttl_seconds: 3600,
@@ -2140,6 +2151,7 @@ mod tests {
             project: project.to_string(),
             state: state.to_string(),
             platform: "linux/arm64".to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: size.to_string(),
             ttl_seconds: 3600,
@@ -3561,6 +3573,7 @@ mod tests {
                 id: ID2,
                 project: "other",
                 platform,
+                host: None,
             };
             assert_eq!(
                 check_pending(&f.ctx, &lease, &f.detach),
@@ -4440,7 +4453,7 @@ mod tests {
         use agentspace_driver_api::Driver;
         let before = tree(f);
         let driver = crate::Ec2Driver::with_detach(f.detach.clone());
-        let answer = driver.check_project(Some(&f.ctx.home), "other", platform);
+        let answer = driver.check_project(Some(&f.ctx.home), "other", platform, None);
         assert!(tree(f) == before, "The check made or changed a file");
         assert!(f.starts().is_empty(), "The check started a run");
         answer
@@ -4529,10 +4542,13 @@ mod tests {
         fs::write(f.ctx.home.join(".agentspace"), b"").unwrap();
         assert_eq!(known(&f, ARM), ProjectCheck::Unsure);
 
-        assert_eq!(check_project(None, "other", ARM), ProjectCheck::Unsure);
+        assert_eq!(
+            check_project(None, "other", ARM, None),
+            ProjectCheck::Unsure
+        );
         let f = fx();
         assert_eq!(
-            check_project(Some(&f.ctx.home), "Not Normalized", ARM),
+            check_project(Some(&f.ctx.home), "Not Normalized", ARM, None),
             ProjectCheck::Unsure
         );
     }
@@ -4546,7 +4562,7 @@ mod tests {
         use agentspace_driver_api::Driver;
         let before = tree(f);
         let driver = crate::Ec2Driver::with_detach(f.detach.clone());
-        let answer = driver.check_setup(Some(&f.ctx.home), "other", platform);
+        let answer = driver.check_setup(Some(&f.ctx.home), "other", platform, None);
         assert!(tree(f) == before, "The check made or changed a file");
         assert!(f.starts().is_empty(), "The check started a run");
         answer
@@ -4776,10 +4792,10 @@ mod tests {
             f.write("hosts.json", text);
             assert_eq!(setup(&f, ARM), SetupCheck::Unsure, "{text}");
         }
-        assert_eq!(check_setup(None, "other", ARM), SetupCheck::Unsure);
+        assert_eq!(check_setup(None, "other", ARM, None), SetupCheck::Unsure);
         let f = fx();
         assert_eq!(
-            check_setup(Some(&f.ctx.home), "Not Normalized", ARM),
+            check_setup(Some(&f.ctx.home), "Not Normalized", ARM, None),
             SetupCheck::Unsure
         );
     }
@@ -4793,7 +4809,7 @@ mod tests {
         let held = hosts::lock(&f.ctx.home).unwrap();
         let begun = Instant::now();
         assert_eq!(
-            check_project(Some(&f.ctx.home), "other", ARM),
+            check_project(Some(&f.ctx.home), "other", ARM, None),
             ProjectCheck::Unknown
         );
         assert!(begun.elapsed() < Duration::from_secs(10));
@@ -4828,4 +4844,6 @@ mod tests {
             }
         }
     }
+
+    include!("named_host_host.rs");
 }

@@ -56,8 +56,7 @@ impl World {
             with_home.then_some(home.as_path()),
             &self.ssh(),
             &[ready(platform)],
-            "swim",
-            platform,
+            &agentspace_hosts::HostKey::new("swim", platform),
             NOW,
         );
         assert!(
@@ -92,6 +91,7 @@ fn ready(platform: &str) -> Record {
         project: "swim".to_string(),
         state: "ready".to_string(),
         platform: platform.to_string(),
+        host: None,
         profile: "agent-linux".to_string(),
         size: "m".to_string(),
         ttl_seconds: 3600,

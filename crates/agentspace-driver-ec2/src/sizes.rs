@@ -941,7 +941,7 @@ pub fn resize_target(leases: &[Record], project: &str) -> Option<&'static str> {
 ///   it is the model's type at the largest size among those leases. A lease of the other model counts for
 ///   nothing.
 ///
-/// It reads no member of a record but `state`, `project`, `platform`, `driver`, `size`, `gpu`,
+/// It reads no member of a record but `state`, `project`, `host`, `platform`, `driver`, `size`, `gpu`,
 /// `class`, `memory_gib`, `fast_scratch` and, of a GPU lease, `created_at`.
 pub fn resize_target_keyed(leases: &[Record], key: &HostKey) -> Option<&'static str> {
     let platform = key.platform.as_str();
@@ -986,12 +986,11 @@ fn age_key(record: &Record) -> (bool, i64) {
 }
 
 /// Whether `record` is a `pending` lease a run for the host `key` would place, what it asks for ([`Asks`])
-/// aside: stored `pending`, of the key's project and platform, compared exactly, placed by this driver
+/// aside: stored `pending`, of that host, compared exactly, placed by this driver
 /// (driver.md, "On a `ready` host", the fourth bullet; pins P2, P18 and P20; D91).
 pub(crate) fn is_runs(record: &Record, key: &HostKey) -> bool {
     record.state == "pending"
-        && record.project == key.project
-        && record.platform == key.platform
+        && agentspace_hosts::lease_on_host(record, key)
         && record.driver.as_deref() == Some(NAME)
 }
 
@@ -1175,6 +1174,7 @@ mod tests {
             project: project.to_string(),
             state: state.to_string(),
             platform: platform.to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: size.to_string(),
             ttl_seconds: 3600,
@@ -2845,6 +2845,7 @@ mod tests {
             id: "id",
             project: "p",
             platform: WIN,
+            host: None,
             profile: "agent-windows",
             size: "2xl",
             ttl_seconds: 3600,
@@ -3063,4 +3064,6 @@ mod tests {
         assert_eq!(least_memory_on("linux/arm64"), Some(4));
         assert_eq!(least_memory_on("windows/arm64"), None);
     }
+
+    include!("named_host_sizes.rs");
 }

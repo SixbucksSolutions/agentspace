@@ -117,6 +117,8 @@ pub(crate) struct On<'a> {
     /// Its instance, and its region.
     pub id: &'a str,
     pub region: &'a str,
+    /// The stack in this host's registry record.
+    pub stack: &'a str,
 }
 
 /// How the step tells the run's log and the lease records what it did.
@@ -198,7 +200,9 @@ impl Progress {
             sign: on.tools.sign,
         };
         let needs_ebs = new.iter().any(|l| !l.disks.is_empty());
-        let (mut granted, mut instance, there) = match needs_ebs.then(|| look(&disks, on.id)) {
+        let (mut granted, mut instance, there) = match needs_ebs
+            .then(|| look(&disks, on.id, on.stack))
+        {
             None => (new, None, Vec::new()),
             Some(Ok((instance, there))) => (self.grant(&there, told, new), Some(instance), there),
             Some(Err(f)) => {
@@ -421,7 +425,7 @@ impl Progress {
 
 /// The host's instance, which MUST be running, and its disks, once they may be changed ([`crate::disk_gate`]):
 /// a run that was cut off can have left the stack at a change.
-fn look(disks: &HostDisks<'_>, id: &str) -> Result<(Instance, Vec<Disk>), Failure> {
+fn look(disks: &HostDisks<'_>, id: &str, stack: &str) -> Result<(Instance, Vec<Disk>), Failure> {
     let instance = disks.instance(id)?;
     if !matches!(instance.state.as_str(), "running" | "pending") {
         return Err(Failure {
@@ -435,7 +439,7 @@ fn look(disks: &HostDisks<'_>, id: &str) -> Result<(Instance, Vec<Disk>), Failur
     may_change_disks(
         disks.aws,
         disks.region,
-        &disks.key.stack_name(),
+        stack,
         &disks.key.host_name(),
         Some(&instance.state),
     )?;

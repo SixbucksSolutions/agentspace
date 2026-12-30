@@ -100,6 +100,7 @@ impl Rel {
             id: &rel.id,
             project: PROJECT,
             platform: "linux/arm64",
+            host: None,
             profile: "agent-linux",
             size: "m",
             ttl_seconds: 600,
@@ -122,6 +123,7 @@ impl Rel {
             id: &self.id,
             project: PROJECT,
             platform: "linux/arm64",
+            host: None,
         }
     }
 

@@ -613,59 +613,21 @@ pub fn stamp_path_for(ctx: &Context, host: &str) -> PathBuf {
 /// The platform every host had before v0.12, and the one a host name without a `.` names (D91).
 pub const LINUX_ARM64: &str = "linux/arm64";
 
-/// Whether `project` is the host registry's normalized form, `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`
-/// with no trailing newline: 1 to 32 bytes of lowercase ASCII letters, digits and hyphens, that
-/// neither begin nor end with a hyphen.
-fn project_is_valid(project: &str) -> bool {
-    let bytes = project.as_bytes();
-    let edge = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
-    let (Some(&first), Some(&last)) = (bytes.first(), bytes.last()) else {
-        return false;
-    };
-    bytes.len() <= 32 && edge(first) && edge(last) && bytes.iter().all(|&b| edge(b) || b == b'-')
+/// The entire key, including the hostname, or `None` for a noncanonical name or
+/// unsupported platform (D259 H5 and H7).
+pub fn parse_host_name(name: &str) -> Option<agentspace_values::HostKey> {
+    agentspace_values::HostKey::parse_supported(name)
 }
 
-/// The normalized platform a name part names: exactly `linux-amd64` or `windows-amd64`, the name
-/// parts of D91's two non-default platforms, written `<os>-<arch>` (operator.md, A host's platform
-/// and its names: `linux/arm64` never appears in a name; pin P3 of v0.12-T03). A name part is
-/// compared exactly, so `linux-arm64`, an upper-case one and `windows-arm64` name none.
-fn platform_of_name_part(part: &str) -> Option<&'static str> {
-    match part {
-        "linux-amd64" => Some("linux/amd64"),
-        "windows-amd64" => Some("windows/amd64"),
-        _ => None,
-    }
-}
-
-/// A host name's project and normalized platform (operator.md, A host's platform and its names;
-/// architect, 2026-11-26, for v0.12-T01, pins P1 and P12), or `None` when `name` is not one.
-///
-/// A host name is `<project>` for a `linux/arm64` host, and `<project>.<os>-<arch>` for a host of
-/// any other supported platform. A project holds no `.`, so the last `.` always starts the
-/// platform's name part. The project MUST be in the normalized form, and the name part MUST be
-/// `linux-amd64` or `windows-amd64` exactly: the name parts of the supported platforms other than
-/// `linux/arm64`.
-pub fn parse_host_name(name: &str) -> Option<(&str, &'static str)> {
-    match name.rsplit_once('.') {
-        None => project_is_valid(name).then_some((name, LINUX_ARM64)),
-        Some((project, part)) => {
-            let platform = platform_of_name_part(part)?;
-            project_is_valid(project).then_some((project, platform))
-        }
-    }
-}
-
-/// Whether `name` is a host name ([`parse_host_name`]): a normalized project, optionally followed
-/// by `.` and `linux-amd64` or `windows-amd64`, and never `linux-arm64` as a suffix (pin P3 of
-/// v0.12-T03). A host's name MUST pass this before it is a folder name.
+/// Whether the name can be used as a host folder on a supported platform.
 pub fn host_name_is_valid(name: &str) -> bool {
     parse_host_name(name).is_some()
 }
 
-/// The normalized platform of the host a push names: the platform a valid host name names, or
-/// `None` for a name that is not valid.
+/// The platform of a supported host, using its canonical spelling.
 pub fn host_platform(host: &str) -> Option<&'static str> {
-    parse_host_name(host).map(|(_, platform)| platform)
+    let key = parse_host_name(host)?;
+    Some(agentspace_platforms::for_platform(&key.platform)?.platform())
 }
 
 /// Whether a host of `platform` is given the laptop's Windows zone ID (operator.md, The token push
@@ -700,7 +662,7 @@ fn read_bot(
     Ok((receipt.base, token))
 }
 
-/// The content for `host`, from the base URL and the Bot token [`read_bot`] gave: the host's
+/// The content for `project`, from the base URL and the Bot token [`read_bot`] gave: the host's
 /// project's GitHub token is read here, once, and goes on a third line when it can be sent, on
 /// every platform alike (D181 G5; D206 K); a project with no token, or one that cannot be read or
 /// sent, gets the two lines. The reader's failure and G7's age are warned here, before the due
@@ -711,15 +673,12 @@ fn read_bot(
 fn content_for<'h>(
     say: &dyn Say,
     home: &Path,
-    host: &'h str,
+    project: &'h str,
     base: Option<&str>,
     token: &Token,
     github: &GithubSeam,
 ) -> Option<(Content, Option<&'h str>)> {
     let two = || content(base, token).map(|c| (c, None));
-    let Some((project, _)) = parse_host_name(host) else {
-        return two();
-    };
     match (github.read)(home, project) {
         Ok(None) => two(),
         Ok(Some(github_token)) => {
@@ -930,9 +889,9 @@ pub fn push_on_with_github(
     // would otherwise reach a folder name (`..` is outside the host's folder, the empty name is
     // `hosts\` itself). So is a platform that is not the one the name names, whose rows would push to the
     // wrong kind of host under that host's stamp.
-    if host_platform(host) != Some(platform.platform()) {
+    let Some(key) = parse_host_name(host).filter(|key| key.platform == platform.platform()) else {
         return warn(BAD_HOST, Outcome::BadAlias);
-    }
+    };
     // An alias that breaks `-Alias`'s rule, if one ever reaches the push, warns its own fixed
     // text, with no `Sending` line, and skips (the same ruling).
     if !alias_is_valid(alias) {
@@ -946,9 +905,14 @@ pub fn push_on_with_github(
         Err(Outcome::NoReceipt) => return Outcome::NoReceipt,
         Err(o) => return warn(COULD_NOT_READ, o),
     };
-    let Some((content, github_project)) =
-        content_for(say, &ctx.home, host, base.as_deref(), &token, github)
-    else {
+    let Some((content, github_project)) = content_for(
+        say,
+        &ctx.home,
+        &key.project,
+        base.as_deref(),
+        &token,
+        github,
+    ) else {
         // `read_bot` accepted the base URL and the Bot token, and `content_for` sends a GitHub
         // token only once it is known to be sendable, so this is not reached.
         return warn(COULD_NOT_READ, Outcome::CouldNotRead);

@@ -419,3 +419,5 @@ fn a_ready_create_of_another_driver_makes_no_call() {
     assert_eq!(doc(&ran.out)["state"], "ready");
     assert_eq!((ran.looks, stderr_of(&ran.out)), (vec![], String::new()));
 }
+
+include!("named_host_console_name.rs");

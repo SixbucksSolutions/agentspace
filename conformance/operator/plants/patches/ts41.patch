@@ -1,12 +1,12 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1838,7 +1838,8 @@
+@@ -2141,7 +2141,8 @@
          if restart_comes {
              return Ok(());
          }
--        reach.on(key, id, &region, gpu, gpu::check_viewer)
-+        let _ = (&region, gpu);
+-        reach.on(key, id, record.region(), gpu, gpu::check_viewer)
++        let _ = (record.region(), gpu);
 +        Ok(())
      })
  }

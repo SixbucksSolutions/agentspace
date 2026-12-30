@@ -47,60 +47,60 @@ $defs = [ordered]@{
   sp1 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
     Old = @'
-    if live_lease_remains(ctx, lease, now()) != Some(false) {
+    if !key.is_valid() || live_lease_remains(ctx, &key, now()) != Some(false) {
 '@
     New = @'
-    if live_lease_remains(ctx, lease, now()) != Some(false) || true {
+    if !key.is_valid() || live_lease_remains(ctx, &key, now()) != Some(false) || true {
 '@
     Fault = 'The last release never asks the stop'
   }
   sp2 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
     Old = @'
-    if live_lease_remains(ctx, lease, now()) != Some(false) {
+    if !key.is_valid() || live_lease_remains(ctx, &key, now()) != Some(false) {
 '@
     New = @'
-    if live_lease_remains(ctx, lease, now()).is_none() {
+    if !key.is_valid() || live_lease_remains(ctx, &key, now()).is_none() {
 '@
     Fault = 'The stop is asked with another live lease of the project on the platform left'
   }
   sp3 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
     Old = @'
-    if live_lease_remains(ctx, lease, now()) != Some(false) {
+    if !key.is_valid() || live_lease_remains(ctx, &key, now()) != Some(false) {
 '@
     New = @'
-    if live_lease_remains(ctx, lease, now()) == Some(true) {
+    if !key.is_valid() || live_lease_remains(ctx, &key, now()) == Some(true) {
 '@
     Fault = 'The stop is asked when the lease state file cannot be read'
   }
   sp4 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
     Old = @'
-            .any(|l| l.project == lease.project && l.platform == lease.platform && is_live(l, at)),
+            .any(|l| hosts::lease_on_host(l, key) && is_live(l, at)),
 '@
     New = @'
-            .any(|l| l.project == lease.project && is_live(l, at)),
+            .any(|l| l.project == key.project && is_live(l, at)),
 '@
     Fault = 'A live lease of the project on another platform holds the stop back'
   }
   sp5 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
     Old = @'
-            .any(|l| l.project == lease.project && l.platform == lease.platform && is_live(l, at)),
+            .any(|l| hosts::lease_on_host(l, key) && is_live(l, at)),
 '@
     New = @'
-            .any(|l| l.platform == lease.platform && is_live(l, at)),
+            .any(|l| l.platform == key.platform && is_live(l, at)),
 '@
     Fault = 'A live lease of another project on the platform holds the stop back'
   }
   sp6 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
     Old = @'
-            .any(|l| l.project == lease.project && l.platform == lease.platform && is_live(l, at)),
+            .any(|l| hosts::lease_on_host(l, key) && is_live(l, at)),
 '@
     New = @'
-            .any(|l| l.project == lease.project && l.platform == lease.platform && (is_live(l, at) || l.state == "ready")),
+            .any(|l| hosts::lease_on_host(l, key) && (is_live(l, at) || l.state == "ready")),
 '@
     Fault = 'An expired ready lease holds the stop back'
   }
@@ -117,20 +117,20 @@ $defs = [ordered]@{
   sp8 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
     Old = @'
-    if !key.is_linux_arm64() {
+    let mut args = crate::host::host_args("down", key);
 '@
     New = @'
-    if true {
+    let mut args = vec!["down".to_string(), "-Host".to_string(), key.operator_host(), "-Platform".to_string(), key.platform.clone()];
 '@
     Fault = 'The stop names -Platform on linux/arm64 too'
   }
   sp9 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
     Old = @'
-    if !key.is_linux_arm64() {
+    let mut args = crate::host::host_args("down", key);
 '@
     New = @'
-    if false {
+    let mut args = vec!["down".to_string(), "-Host".to_string(), key.operator_host()];
 '@
     Fault = 'The stop never names -Platform'
   }
