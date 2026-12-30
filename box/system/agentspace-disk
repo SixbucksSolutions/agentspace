@@ -565,7 +565,7 @@ def make_place(name: str) -> None:
             limit_s=SHORT_S,
             words=f"{shown(place)} could not be closed to writes, so no disk was mounted there",
         )
-    except (Refused, OSError):
+    except Refused, OSError:
         # rmdir cannot take a nonempty directory, a link, an immutable folder or a mount.
         if created and name == SCRATCH:
             with contextlib.suppress(OSError):
@@ -1372,7 +1372,7 @@ def prepare_scratch(disk: Disk, *, marked: bool) -> str:
     if not there:
         try:
             make_place(SCRATCH)
-        except (Refused, OSError):
+        except Refused, OSError:
             raise Refused("The empty folder at /data/fast-scratch could not be closed to writes.") from None
         if probe(expect_mount=False) != blank:
             raise Refused("The instance disk changed while the mount point was made.")

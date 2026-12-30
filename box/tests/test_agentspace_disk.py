@@ -4308,7 +4308,18 @@ class ScratchContents(ScratchCase):
         r.make_place("other-work")
         r.run_tool("mount", "-t", "ext4", device, r.place("other-work"))
         r.forget()
-        self.assert_refusal([device], r"mount|in use|busy")
+        self.assert_refusal([device], r"mounted elsewhere|mounted at .*other-work")
+
+    def test_a_different_instance_disk_at_the_same_path_before_format_is_refused(self):
+        r = self.rig
+        device = self.disk()
+        before = digest(device)
+        r.rule("chattr", do=[["sys", "nvme1n1", "device/serial", "AWS" + "a" * 17]])
+        self.assert_one_error(self.scratch(), "changed")
+        self.assertEqual(len(r.calls("chattr")), 1)
+        self.assertEqual(r.mkfs_calls() + r.mounts_made(), [])
+        self.assertEqual(digest(device), before)
+        self.assertFalse(os.path.lexists(self.mark))
 
 
 class ScratchSetup(ScratchCase):
