@@ -2,21 +2,14 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! operator.md says what each remote step MUST do, never its text, and this module is that text,
-//! written from the page alone. Every script here but the patch check's, the horizon's and the GPU
-//! setup's, which go by Run Command, runs under Windows PowerShell 5.1, wrapped in the encoded form
-//! by the caller or by [`crate::encoded::remote_command`], and MUST NOT assume Git Bash or
-//! PowerShell 7 (operator.md, What a Windows host is: every operator step before the bootstrap ends
-//! works under Windows PowerShell 5.1). Each starts in the login user's profile folder and builds its paths from
-//! `$HOME` (The remote command on Windows). Each script's lines end in LF alone.
+//! The first connection of a set-up installs or repairs PowerShell 7, so it alone uses
+//! Windows PowerShell 5.1 over ssh (D255 H2). The remaining ssh commands run in PowerShell 7
+//! by its installed path. Run Command has its own texts and its own interpreter (H6).
 //!
-//! **Each script that goes by the encoded form to Windows PowerShell 5.1 MUST start with the header
-//! of [`plain_errors`]** (#0556), but the push, which writes its own short and silent one after its
-//! `using` lines. Under 5.1 an error record or a progress record reaches a piped stderr as XML
-//! ([`crate::encoded`]), so a script MUST NOT leave one to be written: **a step that fails says why
-//! on one line of stderr**, written by `[Console]::Error.WriteLine`, the push alone excepted, since
-//! it says nothing before its hash line. The proof script goes to PowerShell 7 and starts with two
-//! lines of its own.
+//! A step that fails MUST say why on one line of stderr. The header of [`plain_errors`]
+//! keeps a cmdlet's error from going unnoticed, flattens its message and suppresses progress.
+//! The push MUST stay silent on failure, since a token is near. The desktop proof has its
+//! own replies on stdout. Each script's lines end in LF alone.
 
 use agentspace_operator_api::{DiskStep, GpuPart, GpuSetup};
 use sha2::{Digest, Sha256};
@@ -30,7 +23,7 @@ pub const PROGRAM_DATA: &str = r"C:\ProgramData\agentspace";
 /// PowerShell runs the archive's script.
 const WINDOWS_POWERSHELL: &str = r#"& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File"#;
 
-/// The header of a script for Windows PowerShell 5.1: its first three lines, each ending in LF
+/// The common header for both shells has three lines, each ending in LF
 /// (#0556). `what` names the step, as `Growing the C: partition`; a `'` in it is doubled, as
 /// PowerShell's single quotes want.
 ///
@@ -272,7 +265,7 @@ pub fn disk(step: DiskStep<'_>) -> Option<String> {
 }
 
 /// The push's remote half (The token push to a Windows host; What the host does, steps 1 to 8),
-/// under Windows PowerShell 5.1, with `zone` already checked by the zone's pattern, or empty for
+/// under PowerShell 7, with `zone` already checked by the zone's pattern, or empty for
 /// no zone. The zone travels inside the script, in single quotes, which the pattern keeps out of
 /// it; the token arrives on stdin alone and is never written to stdout or stderr.
 ///
@@ -325,9 +318,7 @@ pub fn disk(step: DiskStep<'_>) -> Option<String> {
 ///
 /// A setter still running at 5 seconds is asked to stop, and one still running 1 second later is
 /// killed: the script prints `zone-failed` and ends its own process with `[Environment]::Exit(0)`,
-/// since a plain `exit` waits for the setter's thread to end. Whether Windows PowerShell 5.1 as
-/// the login shell passes the push's stdin on is T05-S02's to measure (operator.md, What T05-S02
-/// measures).
+/// since a plain `exit` waits for the setter's thread to end.
 pub fn push(zone: &str) -> String {
     let zone_part = if zone.is_empty() {
         String::new()
@@ -346,8 +337,9 @@ pub fn push(zone: &str) -> String {
 ///   to exactly the bytes it came as.
 /// - `$m` holds the content's parts: 1 the two `LOCALSWIM_` lines, 2 the third line, and 3 its
 ///   token. The pattern is the whole of step 3, but for the last line's LF, which `$c` tells.
-/// - `Save-File` makes a file born with its rules, writes it and puts it in place, for both files;
-///   its `finally` removes the temporary file, which is gone already once it was put in place.
+/// - `Save-File` uses PowerShell 7's `FileSystemAclExtensions` for the leaf folder and every
+///   temporary file (D255 H4). `CreateNew` refuses a name already in use. Only a successful
+///   create enters the `finally` that removes the temporary file.
 /// - `$o` is the marker, and `$z` the three accounts of the folder it and `hosts.yml` are in.
 /// - Files are compared with `Equals`, by each character: `-ceq` passes over some of them.
 const PUSH: &str = r#"using namespace System.Security.AccessControl
@@ -356,26 +348,29 @@ using namespace System.IO
 $ProgressPreference=0
 $ErrorActionPreference='Stop'
 trap{exit 1}
+$PSStyle.OutputRendering='PlainText'
 $hm=$HOME
 $f="$hm\.config\localswim\bot.env"
 $g="$hm\.config\agentspace\gh"
 $v="$g\hosts.yml"
 $o="$g\pushed"
 $y="github.com:`n    oauth_token: {0}`n    git_protocol: https`n"
-$e=[Text.Encoding]::GetEncoding(28591)
+$e=[Text.Encoding]::Latin1
 function Read-File($p){$e.GetString([File]::ReadAllBytes($p))}
 function Save-File($p,$s,$u){
 $n=$e.GetBytes($s)
-$d=[Path]::GetDirectoryName($p)
+$fi=[FileInfo]$p
+$d=$fi.Directory
+$acl=[FileSystemAclExtensions]
 $ds=[DirectorySecurity]::new();$ds.SetAccessRuleProtection($true,$false)
 $fs=[FileSecurity]::new();$fs.SetAccessRuleProtection($true,$false)
 foreach($j in $u){$ds.AddAccessRule([FileSystemAccessRule]::new($j,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
 $fs.AddAccessRule([FileSystemAccessRule]::new($j,'FullControl','Allow'))}
-if(![Directory]::Exists($d)){[void][Directory]::CreateDirectory([Path]::GetDirectoryName($d))
-[void][Directory]::CreateDirectory($d,$ds)}
+if(!$d.Exists){$d.Parent.Create();$acl::Create($d,$ds)}
 $t="$p."+[guid]::NewGuid()
-try{$x=[File]::Create($t,4096,'None',$fs);try{$x.Write($n,0,$n.Length)}finally{$x.Close()}
-if([File]::Exists($p)){[File]::SetAccessControl($p,$fs);[File]::Replace($t,$p,[NullString]::Value)}else{[File]::Move($t,$p)}
+$x=$acl::Create([FileInfo]$t,'CreateNew','Write','None',4096,'None',$fs)
+try{try{$x.Write($n,0,$n.Length)}finally{$x.Close()}
+if($fi.Exists){$acl::SetAccessControl($fi,$fs);[File]::Replace($t,$p,[NullString]::Value)}else{[File]::Move($t,$p)}
 }finally{[File]::Delete($t)}}
 try{
 $i=[Console]::OpenStandardInput();$b=[byte[]]::new(1)
@@ -402,8 +397,8 @@ Save-File $v $h $z
 if(!$h.Equals((Read-File $v))){exit 1}
 }elseif([File]::Exists($o)){[File]::Delete($v);[File]::Delete($o)}
 Save-File $f $m[1] ($me,$ad)
-$r=[Security.Cryptography.SHA256]::Create().ComputeHash($e.GetBytes((Read-File $f)+$m[2]))
-[Console]::Out.Write((-join($r|%{$_.ToString('x2')}))+"  -`n")
+$r=[Security.Cryptography.SHA256]::HashData($e.GetBytes((Read-File $f)+$m[2]))
+[Console]::Write((-join($r|%{$_.ToString('x2')}))+"  -`n")
 }catch{exit 1}
 "#;
 
@@ -414,7 +409,7 @@ $r=[Security.Cryptography.SHA256]::Create().ComputeHash($e.GetBytes((Read-File $
 const PUSH_ZONE: &str = r#"$ok=$false;$z=$false
 try{$p=[PowerShell]::Create().AddScript('param($n) Set-TimeZone -Id $n -ErrorAction Stop').AddArgument('<ZONE>');$a=$p.BeginInvoke()
 if($a.AsyncWaitHandle.WaitOne(5000)){[void]$p.EndInvoke($a);$ok=!$p.HadErrors}else{[void]$p.BeginStop($null,$null);$z=!$a.AsyncWaitHandle.WaitOne(1000)}}catch{}
-if($ok){[Console]::Out.Write("zone <ZONE>`n")}else{[Console]::Out.Write("zone-failed`n")}
+if($ok){[Console]::Write("zone <ZONE>`n")}else{[Console]::Write("zone-failed`n")}
 if($z){[Console]::Out.Flush();[Environment]::Exit(0)}
 "#;
 

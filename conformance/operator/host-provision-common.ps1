@@ -152,7 +152,7 @@ if ($kind -eq 'ssh' -and $a.Count -ge 1) {
 $tailscale = ''
 if ($kind -eq 'ssh' -and @($a | Where-Object { $_ -match 'agentspace-tailscale' }).Count -gt 0) {
   $tailscale = 'unknown'
-  $script1 = 'pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 '
+  $script1 = 'C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 '
   if ($a.Count -eq 7 -and (($a | Select-Object -First 5) -join ' ') -ceq '-T -o BatchMode=yes -o ClearAllForwardings=yes' -and $a[6].StartsWith($script1, [StringComparison]::Ordinal)) {
     $rest = $a[6].Substring($script1.Length)
     if ($rest -ceq '-Address') { $tailscale = 'address' }
@@ -735,7 +735,9 @@ function Get-HpConnectionProblems {
     if ($a.Count -ne 6 -or ($a[0..3] -join ' ') -cne ($options -join ' ') -or $a[4] -cne $Alias) { $p.Add("An ssh of the $Class class is not -o ClearAllForwardings=yes -o ConnectTimeout=120 $Alias <command>"); continue }
     if ($win) {
       $cmd = [string]$a[5]
-      if ($cmd -cnotmatch '\Apowershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [A-Za-z0-9+/]+\z') { $p.Add("The command of the $Class ssh is not the encoded form under Windows PowerShell 5.1") }
+      $prefix = if ($Class -ceq 'setup') { 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass ' }
+                else { 'C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text ' }
+      if ($cmd -cnotmatch ('\A' + [regex]::Escape($prefix) + '-EncodedCommand [A-Za-z0-9+/]+\z')) { $p.Add("The $Class ssh used the wrong PowerShell or encoded form") }
       if ($cmd.Length -gt 8191) { $p.Add("The command of the $Class ssh is $($cmd.Length) characters, over 8,191") }
       $in = Get-HpStdin $S ([int]$c['n'])
       if ($null -ne $in -and $in.Length -ne 0) { $p.Add("The $Class ssh of a Windows host was given $($in.Length) bytes on stdin, not none") }

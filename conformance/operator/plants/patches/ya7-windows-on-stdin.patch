@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-windows/src/lib.rs b/crates/agentspace-windows/src/lib.rs
 --- a/crates/agentspace-windows/src/lib.rs
 +++ b/crates/agentspace-windows/src/lib.rs
-@@ -146,10 +146,7 @@
-             // setup.ps1 is one of the sync row's files.
+@@ -147,8 +147,5 @@
              scripts: &[],
              files_folder: "",
 -            delivery: Delivery::File {
@@ -10,6 +9,5 @@ diff --git a/crates/agentspace-windows/src/lib.rs b/crates/agentspace-windows/sr
 -                localswim: format!("{LOCALSWIM_COPY}{stamp}.gz"),
 -            },
 +            delivery: Delivery::Stdin,
-             run_command: encoded::remote_command(&scripts::setup_run(stamp))?,
+             run_command: encoded::setup_command(&scripts::setup_run(stamp))?,
              localswim_command: encoded::remote_command(&scripts::setup_localswim(stamp))?,
-             steps: STEPS,

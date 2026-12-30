@@ -113,7 +113,14 @@ fn a_connection_sends_its_bytes_on_stdin_or_as_a_file() {
         out
     };
     let send = |on: &Connection<'_>, copy| {
-        start(on, copy, "the command", Arc::clone(&bytes), Stdio::piped())
+        start(
+            on,
+            copy,
+            "the command",
+            Arc::clone(&bytes),
+            Stdio::piped(),
+            None,
+        )
     };
 
     // On stdin: one ssh, which is given every byte, and no scp.
@@ -131,6 +138,25 @@ fn a_connection_sends_its_bytes_on_stdin_or_as_a_file() {
     );
     assert_eq!(said(), format!("{scp_line}{ssh_line}"));
     assert!(std::fs::read(&taken).unwrap() == *bytes);
+    assert_eq!(left(), 0);
+
+    // On Windows the second copy is made even if the first connection fails before begun.
+    // A disconnected sender MUST leave no ssh behind the copy (D255 H5).
+    let (install, ready) = std::sync::mpsc::sync_channel(1);
+    drop(install);
+    let stopped = start(
+        &reached(&ssh, &scp, &folder),
+        Some(COPY),
+        "the command",
+        Arc::clone(&bytes),
+        Stdio::piped(),
+        Some(ready),
+    );
+    if let Ok(started) = stopped {
+        read(started);
+        panic!("The CLI install started without the first connection's signal");
+    }
+    assert_eq!(said(), scp_line);
     assert_eq!(left(), 0);
 
     // An scp that ends in any other way is a lost connection, whatever its code is, and no ssh is started.

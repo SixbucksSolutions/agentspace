@@ -2633,7 +2633,10 @@ fn the_ssh_read_off_linux_arm64_sends_its_own_alias_and_remote() {
 /// before the script is `agentspace-windows`' to fix, and its own tests'.
 fn decoded(line: &str) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    assert!(line.starts_with("pwsh "), "PowerShell 7 runs it");
+    assert!(
+        line.starts_with("C:/Progra~1/PowerShell/7/pwsh.exe "),
+        "PowerShell 7 runs it"
+    );
     let (_, b64) = line
         .split_once(" -EncodedCommand ")
         .expect("The script comes encoded");
@@ -4384,6 +4387,15 @@ mod windows_read {
 
     /// PowerShell 7, as the operator's tests find it.
     fn pwsh() -> PathBuf {
+        // Use the host's launcher when it supplies one. The snap cannot start in a sandbox.
+        if let Some(path) = std::env::var_os("PATH")
+            && let Some(exe) = std::env::split_paths(&path)
+                .filter(|p| p.is_absolute())
+                .map(|p| p.join("pwsh"))
+                .find(|p| p.is_file())
+        {
+            return exe;
+        }
         let snap = Path::new("/snap/bin/pwsh");
         if snap.exists() {
             snap.to_path_buf()
@@ -4461,7 +4473,7 @@ mod windows_read {
         fn answer_to(&self, script: &str) -> Output {
             let sent = idle::windows_remote_command(script).unwrap();
             let mut words = sent.split(' ');
-            assert_eq!(words.next(), Some("pwsh"));
+            assert_eq!(words.next(), Some("C:/Progra~1/PowerShell/7/pwsh.exe"));
             Command::new(pwsh())
                 .args(words)
                 .env("HOME", &self.home)

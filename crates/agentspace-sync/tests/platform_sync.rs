@@ -359,6 +359,35 @@ fn a_windows_sync_makes_an_scp_and_an_ssh_for_each_connection() {
     makes_its_connections(WINDOWS);
 }
 
+/// The copy needs no shell. Even a waiting line from the first connection cannot
+/// release the install if the set-up fails before its first begun (D255 H5).
+#[test]
+fn a_windows_setup_that_never_begins_copies_the_cli_without_running_it() {
+    let rig = plat_rig(true, &[PRec::new(WINDOWS, "ready").id(ID3)]);
+    rig.with_claude_md();
+    let out = setup_line("waiting") + &setup_line("failed powershell-7 3 no shell");
+    rig.rule("ssh", 0, SETUP, 1, &out, "");
+    rig.run(|rig| {
+        let say = rig.say();
+        let failure = rig.failure(rig.do_sync_keyed(&say, &key(WINDOWS)), "sync");
+        rig.check(
+            failure.message.ends_with("step 'powershell-7': no shell."),
+            "A failure before begun MUST name the step without a worker log",
+        );
+        let log = rig.log();
+        let [setup, cli] = connections(&log, "ssh");
+        let [archive, copy] = connections(&log, "scp");
+        rig.check(
+            archive.len() == 1 && copy.len() == 1,
+            "The archive and the CLI MUST each have gone by scp",
+        );
+        rig.check(
+            setup.len() == 1 && cli.is_empty() && log.calls("ssh").len() == 1,
+            "Without begun the CLI install MUST NOT start",
+        );
+    });
+}
+
 /// A sync with a `go` that builds: the build's environment, arguments, file and messages.
 fn builds_for(
     platform: &'static str,

@@ -3,7 +3,8 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **On Windows** it runs under Windows PowerShell 5.1, as on a host, with Windows' own `tar.exe`.
+//! - **On Windows** the set-up door runs under Windows PowerShell 5.1 with Windows' own
+//!   `tar.exe`. The localswim command runs under PowerShell 7 at its installed path.
 //! - **On Linux** it runs under `pwsh`, with Linux's `tar` and with `pwsh` in the place of the Windows PowerShell that
 //!   runs `setup.ps1`. That shows the script's own steps and none of what is 5.1's, .NET Framework's or Windows'.
 //!   With no `pwsh` on `PATH` each case says that it was skipped.
@@ -16,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, SystemTime};
 
-use common::{platform, script_of};
+use common::{PREFIX, SETUP_PREFIX, platform, script_of, setup_script_of};
 use sha2::{Digest, Sha256};
 
 const STAMP: &str = "k7m2p9x4q1";
@@ -28,7 +29,7 @@ const STAND_IN: &str = "$names = [IO.Directory]::GetFiles($PSScriptRoot) | ForEa
 [Console]::Out.Write(\"agentspace-setup: lost`n\")\n\
 exit 4\n";
 
-fn shell() -> Option<PathBuf> {
+fn setup_shell() -> Option<PathBuf> {
     if cfg!(windows) {
         let root = std::env::var_os("SystemRoot").expect("SystemRoot");
         return Some(PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"));
@@ -62,7 +63,7 @@ impl Drop for Home {
 impl Home {
     /// `None`, said on stderr, when there is no shell to run a script with.
     fn new(name: &str) -> Option<Home> {
-        let Some(shell) = shell() else {
+        let Some(shell) = setup_shell() else {
             eprintln!("Skipped: no pwsh is on PATH");
             return None;
         };
@@ -98,7 +99,12 @@ impl Home {
 
     /// The remote command `line`, its places moved into this home, run with an empty stdin.
     fn run(&self, line: &str, moved: &[(&str, &str)]) -> Output {
-        let mut script = script_of(line);
+        let setup = line.starts_with(SETUP_PREFIX);
+        let mut script = if setup {
+            setup_script_of(line)
+        } else {
+            script_of(line)
+        };
         let own = [
             ("$HOME", "$env:AS_HOME"),
             (r"'C:\ProgramData\agentspace\localswim'", "$env:AS_DATA"),
@@ -118,10 +124,27 @@ impl Home {
         for real in ["programdata", "$home"] {
             assert!(!folded.contains(real), "the script still names {real}");
         }
-        let line = platform().remote_command(&script).unwrap();
+        let encoded = platform().remote_command(&script).unwrap();
+        let payload = encoded
+            .strip_prefix(PREFIX)
+            .expect("The PowerShell 7 command");
+        let prefix = if cfg!(windows) && setup {
+            SETUP_PREFIX
+        } else {
+            PREFIX
+        };
+        let (program, arguments) = prefix
+            .split_once(' ')
+            .expect("The encoded command's arguments");
+        let shell = if cfg!(windows) && !setup {
+            Path::new(program)
+        } else {
+            &self.shell
+        };
         let home = self.home();
-        Command::new(&self.shell)
-            .args(line.split(' ').skip(1))
+        Command::new(shell)
+            .args(arguments.split_whitespace())
+            .arg(payload)
             .current_dir(self.dir.join("work"))
             .env("USERPROFILE", &home)
             .env("HOME", &home)

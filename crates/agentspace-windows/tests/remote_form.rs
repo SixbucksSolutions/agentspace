@@ -1,7 +1,7 @@
 //! The remote command form (docs/operator.md, The remote command on Windows; The platform seam,
-//! the remote command row; N4): `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass
-//! -EncodedCommand <b64>`, the base64 of the script's UTF-16LE bytes with no `=`, at most 8,191
-//! characters.
+//! the remote command row; D255 H4): PowerShell 7 by its installed path, `-OutputFormat Text`,
+//! and `-EncodedCommand <b64>`, the base64 of the script's UTF-16LE bytes with no `=`. The
+//! command is at most 8,191 characters.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 

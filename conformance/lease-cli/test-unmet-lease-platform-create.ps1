@@ -116,7 +116,7 @@ Use-PvLab -Name "M15 (driver.md#renew-and-release, D95; lease-api.md#agentspace-
   if ($sshCalls.Count -ne 1) { $p.Add("Renew: the ssh stand-in was started $($sshCalls.Count) time(s), not once") }
   else {
     $given = $sshCalls[0].Arguments -creplace '(?<=\A| )"([^" ]+)"(?= |\z)', '$1'
-    $wanted = "-o BatchMode=yes -o ClearAllForwardings=yes $alias `"pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:/ProgramData/agentspace/bin/agentspace-touch.ps1`""
+    $wanted = "-o BatchMode=yes -o ClearAllForwardings=yes $alias `"C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -File C:/ProgramData/agentspace/bin/agentspace-touch.ps1`""
     if ($given -cne $wanted) { $p.Add('Renew: the ssh was not given -o BatchMode=yes -o ClearAllForwardings=yes, the lease''s host alias and the one argument that runs the host''s stamp program') }
   }
   $release = Invoke-PvLease -Lab $lab -Arguments @('release', $id) -StandIn $standIn

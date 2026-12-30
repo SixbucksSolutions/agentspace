@@ -28,7 +28,7 @@ mod encoded;
 mod scripts;
 mod zone;
 
-pub use encoded::{MAX_LINE, PREFIX, TOO_LONG, remote_command_in_pwsh};
+pub use encoded::{MAX_LINE, PREFIX, SETUP_PREFIX, TOO_LONG, remote_command_in_pwsh};
 pub use scripts::PROGRAM_DATA;
 pub use zone::{NO_ZONE, is_windows_zone_id};
 
@@ -150,7 +150,7 @@ impl HostPlatform for Windows {
                 archive: format!("{SETUP_COPY}{stamp}.tgz"),
                 localswim: format!("{LOCALSWIM_COPY}{stamp}.gz"),
             },
-            run_command: encoded::remote_command(&scripts::setup_run(stamp))?,
+            run_command: encoded::setup_command(&scripts::setup_run(stamp))?,
             localswim_command: encoded::remote_command(&scripts::setup_localswim(stamp))?,
             steps: STEPS,
             sync_steps: SYNC_STEPS,

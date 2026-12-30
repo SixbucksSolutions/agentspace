@@ -75,7 +75,7 @@ function New-RhRecord {
 }
 
 # What a windows/amd64 host runs for the connection (D206 W4a): one argument, which the call's raw text holds in quotes, since it holds spaces.
-$script:RhStamp = 'pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:/ProgramData/agentspace/bin/agentspace-touch.ps1'
+$script:RhStamp = 'C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -File C:/ProgramData/agentspace/bin/agentspace-touch.ps1'
 
 # What B2 gives, exactly, and for -Windows what T2 gives: the arguments of the one ssh call, for a lease's host alias, as Get-RhArgumentText
 # gives a call's.

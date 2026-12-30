@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-windows/src/scripts.rs b/crates/agentspace-windows/src/scripts.rs
+--- a/crates/agentspace-windows/src/scripts.rs
++++ b/crates/agentspace-windows/src/scripts.rs
+@@ -376,5 +376,5 @@
+ if(!$d.Exists){$d.Parent.Create();$acl::Create($d,$ds)}
+ $t="$p."+[guid]::NewGuid()
+-$x=$acl::Create([FileInfo]$t,'CreateNew','Write','None',4096,'None',$fs)
++$x=[File]::Open($t,'CreateNew','Write','None')
+ try{try{$x.Write($n,0,$n.Length)}finally{$x.Close()}
+ if($fi.Exists){$acl::SetAccessControl($fi,$fs);[File]::Replace($t,$p,[NullString]::Value)}else{[File]::Move($t,$p)}

@@ -219,11 +219,11 @@ $psCode = $null
 $psFile = Join-Path $dir 'ans-ssh-powershell.json'
 if ((Test-Path -LiteralPath $psFile) -and $a.Count -gt 0) {
   $s = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($psFile))
-  $m = [regex]::Match($a[$a.Count - 1], '^(?<shell>powershell|pwsh) (?<flags>(?:.*? )?)-EncodedCommand (?<b>[A-Za-z0-9+/]+)$')
+  $m = [regex]::Match($a[$a.Count - 1], '^(?<shell>powershell|C:/Progra~1/PowerShell/7/pwsh\.exe) (?<flags>(?:.*? )?)-EncodedCommand (?<b>[A-Za-z0-9+/]+)$')
   if ($m.Success -and (@($s.on).Count -eq 0 -or @($s.on) -contains $n)) {
     $psCode = [int]$s.code
     $sent = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($m.Groups['b'].Value))
-    $asText = $m.Groups['shell'].Value -ceq 'pwsh' -and (' ' + $m.Groups['flags'].Value).Contains(' -OutputFormat Text ')
+    $asText = $m.Groups['shell'].Value -ceq 'C:/Progra~1/PowerShell/7/pwsh.exe' -and (' ' + $m.Groups['flags'].Value).Contains(' -OutputFormat Text ')
     $quiet = $sent -cmatch '(?m)^\$ProgressPreference ?= ?(''SilentlyContinue''|0) *$'
     $trap1 = [regex]::Match($sent, '(?m)^trap ?\{(?<body>.*)\} *$')
     $plain = @(@($s.lines) | Where-Object { $_ })
@@ -430,9 +430,8 @@ function Test-WnNames($Call, [string]$Value) { foreach ($x in $Call.a) { if ($x.
 
 # ---- The encoded remote command (docs/operator.md, "The remote command on Windows") ----
 
-# The whole form of the line that runs Windows PowerShell 5.1. No case sees the PowerShell 7 line, which `desktop`
-# alone sends.
-$script:WnEncodedPattern = '^powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand (?<b>[A-Za-z0-9+/]+)$'
+# Only the first connection can install or repair PowerShell 7 (D255 H2, H4).
+$script:WnEncodedPattern = '\A(?<shell>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass |C:/Progra~1/PowerShell/7/pwsh\.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text )-EncodedCommand (?<b>[A-Za-z0-9+/]+)\z'
 
 # The script an encoded command carries, or $null when the command is not of the form or does not decode.
 function Get-WnScript([string]$Command) {
@@ -442,7 +441,7 @@ function Get-WnScript([string]$Command) {
   if ($b.Length % 4 -ne 0) { return $null }
   try { [Text.UnicodeEncoding]::new($false, $false, $true).GetString([Convert]::FromBase64String($b)) } catch { $null }
 }
-# Problems: a script does not start as every script sent to Windows PowerShell 5.1 MUST (operator.md, The remote
+# Problems: a script does not start as every encoded step MUST (operator.md, The remote
 # command on Windows): progress off, stop at an error, and a trap that says why on one line. The push alone writes
 # the three short, its trap silent, after its `using namespace` lines, which PowerShell wants first.
 $script:WnTrapPattern = '^trap \{ \[Console\]::Error\.WriteLine\(''(?:[^'']|'''')+ failed: '' \+ \(\$_\.Exception\.Message -replace ''\\s\+'', '' ''\)\); exit 1 \}$'
@@ -459,7 +458,7 @@ function Get-WnHeaderProblems([string]$Script1, [string]$What) {
   if ($head[1] -cne $wantSecond) { "$What's script does not go on with $wantSecond" }
   if ($push) { if ($head[2] -cne 'trap{exit 1}') { "$What's script has no silent trap third, trap{exit 1}" } }
   elseif ($head[2] -cnotmatch $script:WnTrapPattern) { "$What's script does not have, as its third line, the trap that writes '<what> failed: <reason>' on one line and exits 1" }
-  # A record the script writes itself is XML on a piped stderr, whatever its first lines say.
+  # A step MUST write only its own lines. Under 5.1 records reach a piped stderr as XML.
   $record = [regex]::Match($Script1, '(?i)\bWrite-(?:Error|Warning|Host|Verbose|Progress)\b|-ErrorAction (?:Continue|Inquire)\b')
   if ($record.Success) { "$What's script writes a record, by $($record.Value)" }
 }
@@ -471,11 +470,15 @@ function Get-WnEncodedProblems([string]$Command, [string]$What) {
   if ($Command.Length -gt 8191) { $p.Add("$What's remote command is $($Command.Length) characters, over 8,191") }
   if ($Command.Contains('=')) { $p.Add("$What's remote command holds an equals sign") }
   $m = [regex]::Match($Command, $script:WnEncodedPattern)
-  if (-not $m.Success) { $p.Add("$What's remote command is not powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>"); return $p.ToArray() }
+  if (-not $m.Success) { $p.Add("$What's remote command does not use the encoded form"); return $p.ToArray() }
   if ($m.Groups['b'].Value.Length % 4 -ne 0) { $p.Add("$What's base64 is not a multiple of 4 characters, so the script was not padded with spaces to a multiple of 3 bytes") ; return $p.ToArray() }
   $script1 = Get-WnScript $Command
   if ($null -eq $script1) { $p.Add("$What's base64 does not decode to UTF-16LE") }
-  else { foreach ($x in (Get-WnHeaderProblems $script1 $What)) { $p.Add($x) } }
+  else {
+    $setup = $script1 -cmatch '\.agentspace-setup-[a-z0-9]{10}'
+    if ($setup -ne $m.Groups['shell'].Value.StartsWith('powershell ')) { $p.Add("$What's remote command used the wrong PowerShell") }
+    foreach ($x in (Get-WnHeaderProblems $script1 $What)) { $p.Add($x) }
+  }
   $p.ToArray()
 }
 # The repository's box\windows files as a map from a file's name to its lines, trimmed, without the empty ones and

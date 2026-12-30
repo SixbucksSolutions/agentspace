@@ -285,7 +285,7 @@ if (Get-Selected 'by-key') {
     $p = New-HpProblems
     $hostCalls = @($step | Where-Object { $_['kind'] -ceq 'ssh' })
     $others = @($calls | Where-Object { $_['kind'] -ceq 'ssh' -and -not $_['tailscale'] } | ForEach-Object { $_['alias'] } | Sort-Object -Unique)
-    $base = 'pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1'
+    $base = 'C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text -File C:/ProgramData/agentspace/agentspace-tailscale.ps1'
     $commands = @("$base -Address", "$base -Install", "$base -Join -Name agentspace-windows-amd64 -KeyStdin")
     if ($hostCalls.Count -ne 3) { $p.Add("There were $($hostCalls.Count) commands to the host in the step, not 3") }
     for ($i = 0; $i -lt [Math]::Min(3, $hostCalls.Count); $i++) {

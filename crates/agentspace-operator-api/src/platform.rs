@@ -248,7 +248,7 @@ pub trait HostPlatform: Sync {
 
     /// Its remote command form: the one ssh argument that runs `script`, which is the operator's
     /// own text for the step (a POSIX shell script on Linux; a PowerShell script on Windows,
-    /// returned as `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass
+    /// returned as PowerShell 7 by its full path with `-NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text
     /// -EncodedCommand <b64>`, at most 8,191 characters, with no `=`). A script too long for the
     /// form fails with the row's message.
     fn remote_command(&self, script: &str) -> Result<String, Failure>;

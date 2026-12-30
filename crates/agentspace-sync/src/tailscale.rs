@@ -28,13 +28,13 @@ use zeroize::Zeroizing;
 use crate::limited::{self, Ran};
 use crate::tailscale_key::{self, KEY_PREFIX, Key};
 
-const ASK_ADDRESS: &str =
-    "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Address";
-const ASK_INSTALL: &str =
-    "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Install";
+const ASK_ADDRESS: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text \
+     -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Address";
+const ASK_INSTALL: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text \
+     -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Install";
 /// The host's name and ` -KeyStdin` follow it.
-const ASK_JOIN: &str =
-    "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Join -Name";
+const ASK_JOIN: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text \
+     -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Join -Name";
 
 const HELD: &str = "The host is serving other leases, so its Tailscale was left as it is.";
 const NEEDS_RESTART: &str = "Tailscale was installed on the host, which needs a restart before it can join, so it was not joined.";

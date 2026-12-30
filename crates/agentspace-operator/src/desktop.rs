@@ -58,13 +58,13 @@ pub(crate) const TEST_SECONDS_VAR: &str = "AGENTSPACE_DESKTOP_TEST_SECONDS";
 /// The port DCV's server listens on, on the host.
 const DCV_PORT: u16 = 8443;
 /// The host's script that answers for Tailscale (#0560), as each question of it is asked.
-const ASK_ADDRESS: &str =
-    "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Address";
-const ASK_INSTALL: &str =
-    "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Install";
+const ASK_ADDRESS: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text \
+     -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Address";
+const ASK_INSTALL: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text \
+     -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Install";
 /// The host's name on Tailscale follows it ([`HostKey::tailscale_name`]).
-const ASK_JOIN: &str =
-    "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Join -Name";
+const ASK_JOIN: &str = "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -OutputFormat Text \
+     -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Join -Name";
 /// The script's exit codes, beside 0.
 const NOT_JOINED: i32 = 10;
 const NOT_INSTALLED: i32 = 11;

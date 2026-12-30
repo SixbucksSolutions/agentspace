@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/delivery.rs b/crates/agentspace-sync/src/delivery.rs
+--- a/crates/agentspace-sync/src/delivery.rs
++++ b/crates/agentspace-sync/src/delivery.rs
+@@ -72,5 +72,5 @@
+             return Ok(Started::Lost(how));
+         }
+-        if let Some(ready) = after_copy {
++        if let Some(ready) = after_copy.filter(|_| false) {
+             ready
+                 .recv()
