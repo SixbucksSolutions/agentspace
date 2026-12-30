@@ -120,6 +120,7 @@ dependencies = [
 name = "agentspace-credential"
 version = "0.5.0"
 dependencies = [
+ "agentspace-alias",
  "agentspace-ca",
  "agentspace-operator-api",
  "sha2",
@@ -198,6 +199,7 @@ dependencies = [
  "agentspace-launch",
  "agentspace-operator-api",
  "agentspace-run",
+ "agentspace-ssh-proxy",
  "agentspace-state",
  "agentspace-windows",
  "agentspace-zone",

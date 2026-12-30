@@ -21,6 +21,7 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use agentspace_alias::{is_held, numbered, while_held};
 use ssh_key::rand_core::Rng;
 
 use crate::platform;
@@ -217,15 +218,6 @@ fn delete(path: &Path) -> io::Result<()> {
 /// Removes a file, and says whether it is gone: a file that was never there is gone.
 pub(crate) fn file_gone(path: &Path) -> bool {
     delete(path).is_ok()
-}
-
-/// Removes a link (a junction, a symbolic link) and not what it points to, and says whether it is
-/// gone.
-fn link_gone(path: &Path) -> bool {
-    match platform::remove_link(path) {
-        Ok(()) => true,
-        Err(e) => e.kind() == ErrorKind::NotFound,
-    }
 }
 
 /// Removes an empty folder, and says whether it is gone.
@@ -678,43 +670,85 @@ pub fn renew(
     }
 }
 
-/// Deletes everything under `path`, adding what could not be deleted to `leftovers`, home-relative
-/// from `shown`. A folder is named only when nothing inside it explains why it stays.
-fn remove_tree(path: &Path, shown: &str, leftovers: &mut Vec<String>) {
+/// What a deletion of a lease's folder could not delete.
+#[derive(Default)]
+struct Left {
+    /// Home-relative, in the order they were met.
+    names: Vec<String>,
+    /// The first of them, with the system's error number.
+    first: Option<io::Error>,
+}
+
+impl Left {
+    fn add(&mut self, name: String, e: io::Error) {
+        self.names.push(name);
+        let _ = self.first.get_or_insert(e);
+    }
+
+    /// Runs a delete, and tries again while `passes` says so and there is time: an ssh that was just ended can
+    /// hold the key for a moment more. What is not there is gone.
+    fn delete(
+        &mut self,
+        name: &str,
+        passes: impl Fn(&io::Error) -> bool,
+        act: impl FnMut() -> io::Result<()>,
+    ) {
+        match while_held(passes, act) {
+            Err(e) if e.kind() != ErrorKind::NotFound => self.add(name.to_string(), e),
+            _ => {}
+        }
+    }
+
+    /// The failure, when anything is left.
+    fn ended(self) -> Result<(), CredFailure> {
+        if self.names.is_empty() {
+            return Ok(());
+        }
+        let why = delete_failure_why(&self.names);
+        Err(CredFailure {
+            message: match &self.first {
+                Some(e) => numbered(&why, e),
+                None => why,
+            },
+            leftovers: self.names,
+        })
+    }
+}
+
+/// Whether an emptied folder could not be deleted for a cause that passes: it is open, or a file that was
+/// deleted in it stays until the program that has it open lets go (Windows error 145).
+fn is_folder_held(e: &io::Error) -> bool {
+    is_held(e) || (cfg!(windows) && e.raw_os_error() == Some(145))
+}
+
+/// Deletes everything under `path`, adding what could not be deleted to `left`, home-relative from
+/// `shown`. A folder is named only when nothing inside it explains why it stays.
+fn remove_tree(path: &Path, shown: &str, left: &mut Left) {
     let entries = match fs::read_dir(path) {
         Ok(entries) => entries,
         Err(e) if e.kind() == ErrorKind::NotFound => return,
-        Err(_) => {
-            leftovers.push(shown.to_string());
-            return;
-        }
+        Err(e) => return left.add(shown.to_string(), e),
     };
-    let before = leftovers.len();
+    let before = left.names.len();
     for entry in entries {
-        let Ok(entry) = entry else {
-            leftovers.push(shown.to_string());
-            return;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => return left.add(shown.to_string(), e),
         };
         let child = entry.path();
         let child_shown = format!("{shown}/{}", entry.file_name().to_string_lossy());
         // `DirEntry::metadata` does not follow a link, so a link is seen as one.
         match entry.metadata() {
             Ok(meta) if platform::is_link(&meta) => {
-                if !link_gone(&child) {
-                    leftovers.push(child_shown);
-                }
+                left.delete(&child_shown, is_held, || platform::remove_link(&child));
             }
-            Ok(meta) if meta.is_dir() => remove_tree(&child, &child_shown, leftovers),
-            Ok(_) => {
-                if !file_gone(&child) {
-                    leftovers.push(child_shown);
-                }
-            }
-            Err(_) => leftovers.push(child_shown),
+            Ok(meta) if meta.is_dir() => remove_tree(&child, &child_shown, left),
+            Ok(_) => left.delete(&child_shown, is_held, || fs::remove_file(&child)),
+            Err(e) => left.add(child_shown, e),
         }
     }
-    if leftovers.len() == before && !folder_gone(path) {
-        leftovers.push(shown.to_string());
+    if left.names.len() == before {
+        left.delete(shown, is_folder_held, || fs::remove_dir(path));
     }
 }
 
@@ -725,7 +759,8 @@ const LEASES_IS_A_FILE: &str = "the folder for leases is a file, not a folder";
 /// Deletes a lease's folder with everything in it, a killed renewal's temporary files included. A
 /// missing folder is not a failure. A file where the home folder, `.agentspace` or `leases` has to
 /// be is one: it fails, with the why "the folder for leases is a file, not a folder", and nothing
-/// is deleted. What could not be deleted is named in `leftovers`,
+/// is deleted. A file that another program has open is waited for, 10 seconds at the most over the whole
+/// folder. What could not be deleted is named in `leftovers`,
 /// home-relative; a retry finishes the job (state.md, "Release, and what it leaves").
 pub fn remove_lease_folder(home: &Path, id: &str) -> Result<(), CredFailure> {
     if !valid_id(id) {
@@ -756,28 +791,20 @@ pub fn remove_lease_folder(home: &Path, id: &str) -> Result<(), CredFailure> {
         }
     }
     let dir = lease_dir(home, id);
-    let mut leftovers = Vec::new();
+    let mut left = Left::default();
+    let shown = relative(id, None);
     match fs::symlink_metadata(&dir) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(_) => leftovers.push(relative(id, None)),
+        Err(e) => left.add(shown, e),
         // A link where the folder should be (a junction, a symbolic link) is removed as the link
         // it is, and what it points to is left alone: this call MUST change nothing but the
         // lease's own folder.
         Ok(meta) if platform::is_link(&meta) => {
-            if !link_gone(&dir) {
-                leftovers.push(relative(id, None));
-            }
+            left.delete(&shown, is_held, || platform::remove_link(&dir));
         }
-        Ok(_) => remove_tree(&dir, &relative(id, None), &mut leftovers),
+        Ok(_) => remove_tree(&dir, &shown, &mut left),
     }
-    if leftovers.is_empty() {
-        Ok(())
-    } else {
-        Err(CredFailure {
-            message: delete_failure_why(&leftovers),
-            leftovers,
-        })
-    }
+    left.ended()
 }
 
 /// The `<why>` of lease-api.md's "Credential or alias not deleted (`release`)" message, `...could

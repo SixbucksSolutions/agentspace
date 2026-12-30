@@ -26,7 +26,7 @@
 param(
   [Parameter(Mandatory, ParameterSetName = 'Make')][string]$Out,
   [Parameter(ParameterSetName = 'Make')][string]$Ref = 'HEAD',
-  [Parameter(ParameterSetName = 'Make')][string[]]$Plants = @('sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'sp6', 'sp7', 'sp8', 'sp9', 'sp10', 'sp11', 'sp12', 'sp13', 'sp14', 'sp15', 'sp16', 'sp17', 'su1', 'su2', 'su3', 'su4', 'su5', 'su6', 'su7', 'su8', 'su9', 'su10', 'su11', 'su12', 'su13', 'su14'),
+  [Parameter(ParameterSetName = 'Make')][string[]]$Plants = @('sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'sp6', 'sp7', 'sp8', 'sp9', 'sp10', 'sp11', 'sp12', 'sp13', 'sp14', 'sp15', 'sp16', 'sp17', 'sp18', 'su1', 'su2', 'su3', 'su4', 'su5', 'su6', 'su7', 'su8', 'su9', 'su10', 'su11', 'su12', 'su13', 'su14'),
   [Parameter(Mandatory, ParameterSetName = 'Check')][switch]$Check
 )
 $ErrorActionPreference = 'Stop'
@@ -39,7 +39,8 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 # Each plant: the file, its exact text and its replacement (line feeds only; a checkout's carriage returns are
 # dropped from both before the edit), and the fault it makes, as the README's table gives it. Written against the
 # commit that builds the behavior, E1.05-T02-S01's own; su1, su2, su6, su7 and su14 were written again against
-# E1.08-T02-S04's (#0478), which moved `down -Unleased` out of dispatch_command, and make the same faults.
+# E1.08-T02-S04's (#0478), which moved `down -Unleased` out of dispatch_command, and make the same faults. su2 and su4
+# to su7 were written again for E1.20-T01-S04's (#0681; D252 A9), whose end of a run shares that code, with the same faults.
 # sp12 and sp16 were written again against 56c7b754's code (E1.14-T02-S03, #0532), and make the same faults.
 $defs = [ordered]@{
   sp1 = @{
@@ -105,12 +106,12 @@ $defs = [ordered]@{
   sp7 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
     Old = @'
-        == Some(HostState::Ready);
+    if !matches!(state, Some(HostState::Ready | HostState::Failed)) {
 '@
     New = @'
-        != None;
+    if state.is_none() {
 '@
-    Fault = 'The stop is asked for a host whose record is creating or failed'
+    Fault = 'The stop is asked for a host whose record is creating'
   }
   sp8 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
@@ -177,12 +178,13 @@ $defs = [ordered]@{
   sp14 = @{
     File = 'crates/agentspace-driver-ec2/src/lib.rs'
     Old = @'
-        ops::release(ctx, lease, &self.walk)?;
+        ops::release(ctx, lease, &self.walk).inspect_err(|f| stop::log_failed(ctx, lease, f))?;
         stop::ask_after_release(ctx, lease, &self.detach);
         Ok(())
 '@
     New = @'
-        let released = ops::release(ctx, lease, &self.walk);
+        let released =
+            ops::release(ctx, lease, &self.walk).inspect_err(|f| stop::log_failed(ctx, lease, f));
         stop::ask_after_release(ctx, lease, &self.detach);
         released
 '@
@@ -224,6 +226,16 @@ $defs = [ordered]@{
 '@
     Fault = 'The stop starts the provisioning run''s own arguments, not down''s'
   }
+  sp18 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+    if !matches!(state, Some(HostState::Ready | HostState::Failed)) {
+'@
+    New = @'
+    if !matches!(state, Some(HostState::Ready)) {
+'@
+    Fault = 'No stop is asked for a host whose record is failed'
+  }
   su1 = @{
     File = 'crates/agentspace-operator/src/commands.rs'
     Old = @'
@@ -237,14 +249,12 @@ $defs = [ordered]@{
   su2 = @{
     File = 'crates/agentspace-operator/src/unleased.rs'
     Old = @'
+            say_why(&why);
             return Ok(End::NotMade(why));
-        }
-        Err(e) => {
 '@
     New = @'
-            return stop(parts, &host).map(|()| End::Accepted);
-        }
-        Err(e) => {
+            let _ = why;
+            return stop_saying_first(parts, &host, None).map(|()| End::Accepted);
 '@
     Fault = 'A held provision.lock stops the host all the same'
   }
@@ -263,19 +273,22 @@ $defs = [ordered]@{
     Old = @'
     drop(lease_lock);
 
+    // Step 4
 '@
     New = @'
     let _held_across_aws = &lease_lock;
 
+    // Step 4
 '@
     Fault = 'The lease state lock is held across the call to AWS'
   }
   su5 = @{
     File = 'crates/agentspace-operator/src/unleased.rs'
     Old = @'
-    let _run_lock = match
+    let run_lock = match
 '@
     New = @'
+    let run_lock = String::new();
     let _ = match
 '@
     Fault = 'The provision.lock is let go at once, not held until AWS has answered'
@@ -283,26 +296,23 @@ $defs = [ordered]@{
   su6 = @{
     File = 'crates/agentspace-operator/src/unleased.rs'
     Old = @'
-    // Step 4: the stop, as plain `down` makes it, and no alias or certificate after it.
-    stop(parts, &host)?;
+    stop_saying_first(parts, &host, first)?;
 '@
     New = @'
-    // Step 4: the stop, as plain `down` makes it, and no alias or certificate after it.
-    crate::commands::down(parts, &host)?;
+    stop_saying_first(parts, &host, first)?;
+    crate::commands::sign(parts, &host)?;
 '@
     Fault = 'The stop writes an alias and signs a certificate after it'
   }
   su7 = @{
     File = 'crates/agentspace-operator/src/unleased.rs'
     Old = @'
-            key.project, key.platform
-        );
-        parts.report.report(&nothing(&why));
+        say_why(&why);
+        return Ok(End::Live(why));
 '@
     New = @'
-            key.project, key.platform
-        );
         parts.say.progress(&nothing(&why), None);
+        return Ok(End::Live(why));
 '@
     Fault = 'The line of a stop not made is hidden by -Quiet'
   }

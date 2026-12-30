@@ -106,7 +106,14 @@ struct World {
     lifetimes: RefCell<Vec<Option<u64>>>,
     /// The start's answer, when it is a failure, by the start's number from 1.
     fail_starts: RefCell<Vec<u32>>,
+    /// The text of a failed start's `Started::Failed`, by the start's number from 1.
+    fail_texts: RefCell<HashMap<u32, String>>,
     starts: Cell<u32>,
+    /// The second of each start.
+    start_seconds: RefCell<Vec<u64>>,
+    /// swimcoach's host is not running until this second: each of its starts before it writes the
+    /// ProxyCommand's refusal to the holder log, and its holder lives 2 seconds.
+    down_until: Cell<u64>,
     record: RefCell<Option<HolderRecord>>,
     /// The record reads from this number (from 1) on find nothing, as when it was removed.
     vanish_from_read: Cell<Option<u32>>,
@@ -200,7 +207,10 @@ impl World {
             dies_at: RefCell::new(HashMap::new()),
             lifetimes: RefCell::new(Vec::new()),
             fail_starts: RefCell::new(Vec::new()),
+            fail_texts: RefCell::new(HashMap::new()),
             starts: Cell::new(0),
+            start_seconds: RefCell::new(Vec::new()),
+            down_until: Cell::new(0),
             record: RefCell::new(None),
             vanish_from_read: Cell::new(None),
             reads: Cell::new(0),
@@ -311,10 +321,21 @@ impl Starter for W {
     fn start(&self, req: &StartRequest, matcher: &dyn Matcher) -> Started {
         let n = self.0.starts.get() + 1;
         self.0.starts.set(n);
+        self.0.start_seconds.borrow_mut().push(self.0.second());
+        let down = req.alias == ALIAS && self.0.second() < self.0.down_until.get();
+        if down {
+            append(
+                req.log.expect("Every start names its log"),
+                NOT_RUNNING.as_bytes(),
+            );
+        }
         if let Some(text) = self.0.says.borrow().get(n as usize - 1)
             && !text.is_empty()
         {
             append(req.log.expect("Every start names its log"), text);
+        }
+        if let Some(text) = self.0.fail_texts.borrow().get(&n) {
+            return Started::Failed(text.clone());
         }
         if self.0.fail_starts.borrow().contains(&n) {
             return Started::Failed("The holder could not be started: It failed.".to_string());
@@ -335,6 +356,7 @@ impl Starter for W {
             let l = self.0.lifetimes.borrow();
             l.get(n as usize - 1).copied().flatten()
         };
+        let life = if down { Some(2) } else { life };
         let dies = life.map(|s| self.0.clock.monotonic() + Duration::from_secs(s));
         self.0.dies_at.borrow_mut().insert(pid, dies);
         Started::Holder(HolderRecord {
@@ -543,6 +565,8 @@ struct Ran {
     lines: Vec<String>,
     /// Every line of the log, without its time, the guard's start's included.
     all: Vec<String>,
+    /// `lines`, each with the second of the keeper's clock that its time says.
+    at: Vec<(u64, String)>,
     sleeps: Vec<u64>,
     stdout: String,
     /// The throwaway home and the stand-in guard it names.
@@ -559,8 +583,27 @@ fn is_guard_line(line: &str) -> bool {
     line.starts_with("guard started ") || line.contains("reason=The guard could not be started: ")
 }
 
+/// The lease state with swimcoach's one ready lease.
+fn swimcoachs_lease(expires_at: &str) -> serde_json::Value {
+    serde_json::json!({"version": 0, "leases": [{
+        "id": LEASE, "project": "swimcoach", "state": "ready", "platform": "linux/arm64",
+        "profile": "agent-linux", "size": "m", "ttl_seconds": 3600,
+        "created_at": "2026-11-19T10:00:00Z", "driver": "ec2",
+        "expires_at": expires_at,
+        "ssh": {"host_alias": ALIAS, "user": "ubuntu"}
+    }]})
+}
+
 /// Runs `agentspace-keeper -Watch` with `extra` arguments in a throwaway home.
 fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
+    let args: Vec<&str> = std::iter::once("-Watch")
+        .chain(extra.iter().copied())
+        .collect();
+    keeper(world, &args)
+}
+
+/// Runs `agentspace-keeper` with these arguments and the stand-in's `-SshExe` in a throwaway home.
+fn keeper(world: &Rc<World>, given: &[&str]) -> Ran {
     let tmp = tempfile::Builder::new()
         .prefix("agentspace-keeper-unit-watch-")
         .tempdir()
@@ -572,14 +615,7 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
     std::fs::create_dir_all(&state).unwrap();
     let ssh = root.join("ssh-stub");
     std::fs::write(&ssh, b"stub").unwrap();
-    let leases = serde_json::json!({"version": 0, "leases": [{
-        "id": LEASE, "project": "swimcoach", "state": "ready", "platform": "linux/arm64",
-        "profile": "agent-linux", "size": "m", "ttl_seconds": 3600,
-        "created_at": "2026-11-19T10:00:00Z", "driver": "ec2",
-        "expires_at": world.expires_at.get(),
-        "ssh": {"host_alias": ALIAS, "user": "ubuntu"}
-    }]});
-    let mut leases = leases;
+    let mut leases = swimcoachs_lease(world.expires_at.get());
     if world.alpha.get() {
         if let Some(list) = leases["leases"].as_array_mut() {
             list.push(serde_json::json!({
@@ -665,9 +701,9 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
         sign_in: &w,
         waiting: &w,
     };
-    let mut args: Vec<String> = vec!["-Watch".into(), "-SshExe".into()];
+    let mut args: Vec<String> = vec!["-SshExe".into()];
     args.push(ssh.to_string_lossy().into_owned());
-    args.extend(extra.iter().map(|s| s.to_string()));
+    args.extend(given.iter().map(|s| s.to_string()));
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = run(&args, &env, &deps, &mut out, &mut err);
     assert!(err.is_empty(), "Nothing is written to stderr");
@@ -678,11 +714,21 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
             .collect()
     };
     let all = timeless(&log);
+    let at = log
+        .lines()
+        .map(|l| l.split_once(' ').unwrap())
+        .filter(|(_, l)| !is_guard_line(l))
+        .map(|(time, l)| {
+            let second = agentspace_state::parse_time(time).unwrap() - BASE_SECS;
+            (u64::try_from(second).unwrap(), l.to_string())
+        })
+        .collect();
     let idle = std::fs::read_to_string(state.join("idle.log")).unwrap_or_default();
     Ran {
         code,
         lines: all.iter().filter(|l| !is_guard_line(l)).cloned().collect(),
         all,
+        at,
         sleeps: world.clock.sleeps.borrow().clone(),
         stdout: String::from_utf8(out).unwrap(),
         home,
@@ -1746,6 +1792,351 @@ fn a_holder_the_keeper_stopped_gets_no_reason() {
     let ran = watch_undivided(&w, "3");
     assert_eq!(ran.lines[..2], [started(101), stopped(101)]);
     assert_eq!(holds(&ran), vec!["grace seconds=95 host=swimcoach"]);
+}
+
+// ---- A host that is not running (keeper.md, A host that is not running; D252 A10) ----
+
+/// The ProxyCommand's line, written out here, never taken from the constant.
+const NOT_RUNNING: &str = "agentspace: The host is not running, and this connection may not start it; no connection was opened.\r\n";
+const WAITING: &str = "waiting host=swimcoach reason=The host is not running, and the board's connection does not start it.";
+const EXITED: &str = "The holder could not be started: The holder exited at once; see board-holder-ssh.swimcoach.log.";
+
+fn failed(why: &str) -> String {
+    format!("failed lease={LEASE} alias={ALIAS} pid=- host=swimcoach reason={why}")
+}
+
+/// Every line of a run with its second, as a test writes them.
+fn seen(ran: &Ran) -> Vec<(u64, &str)> {
+    ran.at.iter().map(|(s, l)| (*s, l.as_str())).collect()
+}
+
+/// A stopped host, tried at every pass: one line for the wait, and the board back at the first pass after
+/// the host is up, whenever that is, with its `started` line at the look after it.
+// Plants: nb2-refusal-is-failure, nb3-refusal-gets-grace, nb4-line-each-try, nb5-started-unsaid.
+#[test]
+fn a_host_that_is_not_running_is_tried_at_every_pass_until_it_is_up() {
+    for (up, held) in [(61, 90), (89, 90), (90, 90), (91, 120), (120, 120)] {
+        let w = World::new();
+        w.down_until.set(up);
+        let ran = watch_undivided(&w, "7");
+        let tries: Vec<u64> = (0..=held).step_by(30).collect();
+        assert_eq!(*w.start_seconds.borrow(), tries, "up at {up}");
+        assert!(held - up <= 30, "The next try comes within an interval");
+        let pid = 100 + tries.len() as u32;
+        let (first, last, kept) = (started(101), started(pid), kept(pid));
+        let mut want = vec![(0, first.as_str()), (30, WAITING), (held + 30, &last)];
+        want.extend((held + 30..=180).step_by(30).map(|s| (s, kept.as_str())));
+        assert_eq!(seen(&ran), want, "up at {up}");
+        assert_eq!(ran.sleeps, [30; 6]);
+    }
+}
+
+/// What the looks at the boards are told of a host that waits (keeper.md, The attention log): no refused try is
+/// tracked for long enough to count as a board, so S03's look asks whether the host runs, and the holder that
+/// ends the wait counts from its own start, whenever its `started` line comes.
+#[test]
+fn a_host_that_waits_has_no_board_and_the_holder_that_ends_the_wait_is_one() {
+    const UP: u64 = 600;
+    let w = World::new();
+    w.down_until.set(UP);
+    let _ = watch_undivided(&w, "32");
+    let held = crate::waiting::BOARD_HELD.as_secs();
+    let told = w.waiting_starts.borrow();
+    assert!(told.iter().any(|(at, _)| *at > UP + held));
+    for (at, holders) in told.iter() {
+        let is_board = holders.iter().any(|(_, since)| at - since > held);
+        assert_eq!(is_board, *at > UP + held, "at {at}");
+    }
+}
+
+/// The same when each holder has exited by the time its start looks at it. The first try's `failed` line
+/// is how the refusal is found, and it is the only one.
+// Plants: nb2-refusal-is-failure, nb3-refusal-gets-grace, nb4-line-each-try.
+#[test]
+fn a_holder_refused_at_once_is_the_same_wait() {
+    let w = World::new();
+    w.down_until.set(90);
+    *w.fail_texts.borrow_mut() = (1..=3).map(|n| (n, EXITED.to_string())).collect();
+    let ran = watch_undivided(&w, "6");
+    assert_eq!(
+        seen(&ran),
+        [
+            (0, failed(EXITED).as_str()),
+            (0, WAITING),
+            (120, &started(104)),
+            (120, &kept(104)),
+            (150, &kept(104)),
+        ]
+    );
+    assert_eq!(*w.start_seconds.borrow(), [0, 30, 60, 90]);
+}
+
+/// Found by a pass that logs `lost`: the look just before it saw the holder alive.
+// Plants: nb2-refusal-is-failure, nb3-refusal-gets-grace.
+#[test]
+fn a_refused_holder_that_a_pass_finds_lost_begins_the_wait() {
+    let w = saying(&[NOT_RUNNING, NOT_RUNNING]);
+    *w.lifetimes.borrow_mut() = vec![None, None];
+    w.vanish_from_read.set(Some(2));
+    let ran = watch_undivided(&w, "3");
+    assert_eq!(
+        seen(&ran),
+        [(0, started(101).as_str()), (30, &lost(101)), (30, WAITING)]
+    );
+    assert_eq!(*w.start_seconds.borrow(), [0, 60]);
+    assert_eq!(ran.sleeps, [30, 30]);
+}
+
+/// A refusal is no fast failure: the count is after the wait what it was before it.
+// Plant: nb2-refusal-is-failure.
+#[test]
+fn a_wait_leaves_the_count_of_fast_failures_as_it_was() {
+    let w = saying(&[RESET, NOT_RUNNING, NOT_RUNNING, RESET, ""]);
+    let ran = watch(
+        &w,
+        &[
+            "-MaxPasses",
+            "5",
+            "-ReleaseGraceSeconds",
+            "1",
+            "-GuardIntervalSeconds",
+            "86400",
+            "-IdleIntervalSeconds",
+            "86400",
+        ],
+    );
+    assert_eq!(
+        seen(&ran),
+        [
+            (0, started(101).as_str()),
+            (30, "backoff seconds=30 host=swimcoach"),
+            (60, &started(102)),
+            (90, WAITING),
+            // The fourth holder ended for another reason: the second fast failure in a row.
+            (150, "backoff seconds=60 host=swimcoach"),
+            (210, &started(105)),
+        ]
+    );
+}
+
+/// A try that gives no holder, or one that ends, for another reason ends the wait with its own line, its
+/// count and its hold-off, and the next refusal begins a new one.
+// Plant: nb6-wait-never-ends.
+#[test]
+fn a_try_that_fails_otherwise_ends_the_wait() {
+    let maybe_running = "The holder could not be started: The holder started, but could not be opened to check it, so it may be running unrecorded.";
+    // What the third try writes, and its start's failure. Only a holder that has exited is refused.
+    for (says, why) in [
+        (RESET, EXITED),
+        ("", "The holder could not be started: It failed."),
+        (NOT_RUNNING, maybe_running),
+    ] {
+        let w = saying(&[NOT_RUNNING, NOT_RUNNING, says, NOT_RUNNING, ""]);
+        w.fail_texts.borrow_mut().insert(3, why.to_string());
+        let ran = watch_undivided(&w, "5");
+        assert_eq!(
+            seen(&ran),
+            [
+                (0, started(101).as_str()),
+                (30, WAITING),
+                (60, &failed(why)),
+                (60, "backoff seconds=30 host=swimcoach"),
+                (90, &started(104)),
+                (120, WAITING),
+            ],
+            "{why}"
+        );
+    }
+}
+
+/// Two hosts: the one that waits is tried at each pass, and the other's holder, or its backoff, is as if
+/// it were alone.
+#[test]
+fn a_host_that_waits_leaves_the_other_alone() {
+    for alpha_starts in [true, false] {
+        let w = World::new();
+        w.alpha.set(true);
+        w.alpha_starts.set(alpha_starts);
+        w.down_until.set(1000);
+        let ran = watch_undivided(&w, "5");
+        let of = |host: &str| -> Vec<(u64, String)> {
+            let field = format!(" host={host}");
+            ran.at
+                .iter()
+                .filter(|(_, l)| l.contains(&field))
+                .map(|(s, l)| (*s, l.split(' ').next().unwrap().to_string()))
+                .collect()
+        };
+        let lines = |list: &[(u64, &str)]| -> Vec<(u64, String)> {
+            list.iter().map(|(s, l)| (*s, (*l).to_string())).collect()
+        };
+        assert_eq!(of("swimcoach"), lines(&[(0, "started"), (30, "waiting")]));
+        let alphas = if alpha_starts {
+            lines(&[
+                (0, "started"),
+                (30, "kept"),
+                (60, "kept"),
+                (90, "kept"),
+                (120, "kept"),
+            ])
+        } else {
+            lines(&[
+                (0, "failed"),
+                (0, "backoff"),
+                (30, "failed"),
+                (30, "backoff"),
+                (90, "failed"),
+                (90, "backoff"),
+            ])
+        };
+        assert_eq!(of("alpha"), alphas);
+        let swimcoachs = w.aliases.borrow().values().filter(|a| *a == ALIAS).count();
+        assert_eq!((swimcoachs, ran.sleeps), (5, vec![30; 4]));
+    }
+}
+
+/// A slow refusal: a look finds the holder alive, which ends the wait, and the refusal then begins a new
+/// one.
+// Plant: nb6-wait-never-ends.
+#[test]
+fn a_refusal_after_a_first_alive_look_begins_a_new_wait() {
+    let w = saying(&[NOT_RUNNING, "", ""]);
+    *w.lifetimes.borrow_mut() = vec![Some(2), Some(45), None];
+    events(&w, &[(90, Event::Append(SWIM_LOG, NOT_RUNNING.into()))]);
+    let ran = watch_undivided(&w, "5");
+    assert_eq!(
+        seen(&ran),
+        [
+            (0, started(101).as_str()),
+            (30, WAITING),
+            (60, &started(102)),
+            (60, &kept(102)),
+            (90, WAITING),
+            (120, &started(103)),
+            (120, &kept(103)),
+        ]
+    );
+}
+
+/// A proven holder ends with the host: the keeper cannot know that, so the first try comes after the
+/// grace, as after any proven holder's end (pin P12).
+#[test]
+fn a_host_that_stops_is_first_tried_after_the_grace() {
+    let w = saying(&["", NOT_RUNNING, NOT_RUNNING]);
+    *w.lifetimes.borrow_mut() = vec![Some(100), Some(2), Some(2)];
+    let ran = watch_undivided(&w, "6");
+    assert_eq!(
+        seen(&ran)[4..],
+        [
+            (120, "grace seconds=95 host=swimcoach"),
+            (215, &started(102)),
+            (245, WAITING),
+        ]
+    );
+    assert_eq!(*w.start_seconds.borrow(), [0, 215, 245]);
+}
+
+/// A pass turns the log over while the host waits: the next refusal is in the new one, and the wait goes
+/// on. A holder that lives through the turning has no known part of a log, so its end is any end.
+#[test]
+fn a_log_that_is_turned_over_does_not_end_the_wait() {
+    let w = World::new();
+    w.down_until.set(1000);
+    events(&w, &[(60, Event::Append(SWIM_LOG, over_a_mib()))]);
+    let ran = watch_undivided(&w, "6");
+    let rotated = "rotated lease=- alias=- pid=- host=swimcoach";
+    assert_eq!(
+        seen(&ran),
+        [(0, started(101).as_str()), (30, WAITING), (60, rotated)]
+    );
+    assert_eq!(w.starts.get(), 6);
+
+    let w = saying(&["", ""]);
+    *w.lifetimes.borrow_mut() = vec![Some(45), None];
+    events(
+        &w,
+        &[
+            (30, Event::Append(SWIM_LOG, over_a_mib())),
+            (60, Event::Append(SWIM_LOG, NOT_RUNNING.into())),
+        ],
+    );
+    let ran = watch_undivided(&w, "3");
+    assert_eq!(holds(&ran), ["grace seconds=95 host=swimcoach"]);
+}
+
+/// A holder this keeper did not start: where its own text begins is not known, so its end is any end.
+#[test]
+fn an_adopted_holder_begins_no_wait() {
+    let w = recorded(String::new(), Some(45));
+    w.real_ssh.set(None);
+    w.command_lines.borrow_mut().clear();
+    events(&w, &[(20, Event::Append(SWIM_LOG, NOT_RUNNING.into()))]);
+    let ran = watch_undivided(&w, "3");
+    assert_eq!(
+        seen(&ran)[..3],
+        [
+            (0, kept(55).as_str()),
+            (30, &kept(55)),
+            (60, "grace seconds=95 host=swimcoach"),
+        ]
+    );
+}
+
+/// The lease is released while the host waits: no further try and no line of the wait. A later lease that
+/// is refused begins a new one.
+// Plant: nb6-wait-never-ends.
+#[test]
+fn a_wait_ends_with_the_last_ready_lease() {
+    for at_once in [false, true] {
+        let w = World::new();
+        w.down_until.set(1000);
+        if at_once {
+            *w.fail_texts.borrow_mut() = (1..=9).map(|n| (n, EXITED.to_string())).collect();
+        }
+        let ready = swimcoachs_lease("2036-11-19T10:00:00Z").to_string();
+        events(
+            &w,
+            &[
+                (
+                    90,
+                    Event::Replace("leases.json", br#"{"version":0,"leases":[]}"#.into()),
+                ),
+                (180, Event::Replace("leases.json", ready.into())),
+            ],
+        );
+        let ran = watch_undivided(&w, "9");
+        assert_eq!(*w.start_seconds.borrow(), [0, 30, 60, 180, 210, 240]);
+        let idle = "idle lease=- alias=- pid=- host=swimcoach";
+        let (first, again, it_failed) = (started(101), started(104), failed(EXITED));
+        let want = if at_once {
+            vec![
+                (0, it_failed.as_str()),
+                (0, WAITING),
+                (180, &it_failed),
+                (180, WAITING),
+            ]
+        } else {
+            // The third try's record is what gives the host its one turn with no ready lease.
+            vec![
+                (0, first.as_str()),
+                (30, WAITING),
+                (90, idle),
+                (180, &again),
+                (210, WAITING),
+            ]
+        };
+        assert_eq!(seen(&ran), want);
+    }
+}
+
+/// A one-pass run has no such state: a holder refused at once is a failed start, as any other.
+#[test]
+fn a_one_pass_run_never_waits() {
+    let w = World::new();
+    w.down_until.set(1000);
+    w.fail_texts.borrow_mut().insert(1, EXITED.to_string());
+    let ran = keeper(&w, &[]);
+    assert_eq!((ran.code, ran.lines), (0, vec![failed(EXITED)]));
 }
 
 // ---- The read of the sign-in's end in the loop (D215 E1) ----

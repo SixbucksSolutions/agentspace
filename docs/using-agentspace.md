@@ -17,7 +17,7 @@ problem. So a project's agent MUST read this part before its first lease.
 | **Storage** | **MUST keep every data disk that is to last between leases with exactly the files it had: none missing, none extra, each bit for bit the same,** as far as AWS keeps the disk ([what that means](#what-agentspace-promises-of-a-disk)). MUST NOT delete one unless it is certain that it may | Asks for enough, and says which disk may go. A removal is for good |
 | **Data** | **MUST NOT recover it, and MUST NOT copy it by itself.** What is deleted is gone, whoever deleted it | [Protects it, whole](#data-protection-is-the-projects). It MUST keep a copy, off the host, of what it cannot make again |
 | **The host** | Gives root, never takes it away, and keeps [what it manages](#agentspace-is-a-fully-managed-service) working and patched | Does what it likes with the rest. It MUST NOT change what agentspace manages. If it does, a host that does not come up, lost data and no more service are its own |
-| **The lease** | Stops the host when the last lease ends, or after an hour with no sign of life | MUST keep its lease alive while it works, by [working on the host or a touch](#proof-of-life). Programs that run when a host stops are ended |
+| **The lease** | Stops the host when the last lease ends, or at the end of its set-up when that still runs then, or after an hour with no sign of life. A stopped host stays stopped until a session connects or a lease asks for it: nothing of agentspace's own starts it | MUST keep its lease alive while it works, by [working on the host or a touch](#proof-of-life). Programs that run when a host stops are ended |
 | **A change of this contract** | Says so in this guide and to each project's keeper, before it takes effect | Reads it |
 
 **It is strict, and it is the same for everybody.** agentspace owes no mending past it, and MAY retire a host whose project
@@ -601,8 +601,9 @@ needs none by hand, and Terry signs Codex in once per host ([Signing Codex in](#
   [driver.md, The last release's stop](driver.md#the-last-releases-stop)). The
   stop is asked only when no live lease of the project on the platform is left and the host has
   been made (its record is `ready`, D158 U1), and is made only when that still holds. A lease made
-  meanwhile, or a provisioning run under way, stops nothing, and agentspace's guard stops a host no
-  live lease explains within 25 minutes (D56).
+  meanwhile stops nothing. Under a provisioning run the stop waits for the run's end: a run that ends
+  and finds no live lease stops the host itself (from v1.20, D252 A9). Agentspace's guard stops a host
+  no live lease explains within 25 minutes (D56).
 - **Open sessions on the host end when it stops.** A session SHOULD have pushed or saved what it
   needs before the project's last lease is released. The project's checkout stays on the host's
   disk, and the next lease starts the host again.
@@ -610,6 +611,9 @@ needs none by hand, and Terry signs Codex in once per host ([Signing Codex in](#
   each ended session about 90 seconds later ([README, Use a lease from a project](../README.md#use-a-lease-from-a-project),
   step 5). A desktop SSH environment whose host is the lease's own alias SHOULD then be removed, and
   one whose host is the stable alias SHOULD be kept.
+- **A release can wait up to 10 seconds for a file of the lease that another ssh on the laptop has open** (from v1.20; until
+  then it failed at once). One that still fails says that the key, certificate or alias could not be deleted. The lease is
+  released all the same: run the same command again to finish.
 - **A released lease stays released.** The next piece of work takes a new lease, which is `pending`
   again while the host starts.
 

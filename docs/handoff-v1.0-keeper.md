@@ -290,7 +290,7 @@ pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"
   host no live lease explains, within 25 minutes (D56). Confirm
   with `status -All` and `lease list`; those are your steps, and no part of the message.
 - **After a project's last release you MUST read `release.log`'s `host=` line for its host** (D175 K14;
-  #0478, installed 6:00pm Eastern, 2026-12-16), which lands near the `stop asked`: `stop accepted` means EC2 took the request,
+  #0478, installed 6:00pm Eastern, 2026-12-16), which lands near the `stop asked`, **and the last one when there are two** (from v1.20 a provisioning run that has ended writes one too): `stop accepted` means EC2 took the request,
   `stop not made reason=` that a live lease or a held lock kept the host up, and `stop failed reason=`
   that the stop did not happen. **A `stop asked` with no `host=` line near it is a stop that did not
   finish**, and then you MUST read the host's status. Bring an expired sign-in to Terry.

@@ -499,7 +499,7 @@ the host registry's gave no number), so that a failure seen in a log or a messag
   message's first full stop: `The lease's certificate could not be renewed: the certificate could not be written:
   Windows error 5. Nothing was changed; try again.`
 - **Not every message shows it yet.** As built, these still give no number, among others: the lease state file's
-  folder and lock, the aliases' files, what a `retire` removes, the launcher's result, and a lease whose run could
+  folder and lock, a host's operator alias and a stable alias, what a `retire` removes, the launcher's result, and a lease whose run could
   not be started, which has no reason at all.
 
 These texts are lowercase because each follows its caller's own words, as in
@@ -571,10 +571,27 @@ and to no write that is one attempt (below).
 - **Not known:** why the open keeps the refusal away, and how often Windows 11 refuses, which was
   not measured.
 
+**An alias file's move and its removal, and the deletion of a lease's folder, wait for a file that is open** (from
+v1.20, #0681; until then each was one attempt). It is so for a lease's alias file, a host's operator alias and a project's
+stable alias.
+- **Why:** each ssh that starts on the laptop reads every file that `Include agentspace.d/*` names, and Windows' OpenSSH
+  opens them without sharing delete. So a release that met the start of any ssh, of any project, failed.
+- **A delete or a move that fails for that MUST be tried again every 20 milliseconds. One command MUST wait for 10 seconds
+  at the most, over all of its files,** and from then on each is tried once. It runs under [the lease state
+  lock](#the-lease-state-lock), which another changing command waits 30 seconds for, so a wait for each file could add up
+  past that.
+- **Before each try after the first the writer MUST look again whether the file is its own,** by its owner mark. One that is
+  not is left as it is, and the command fails as for any such file.
+- **What counts as open:** a sharing violation (Windows error 32) or a lock violation (33); for a move also access denied
+  (5) when the file there is a regular file that is not read-only; and for a lease's emptied folder also "not empty" (145),
+  since a deleted file stays until whoever has it open lets go.
+- **A failure that stays says the system's number,** `Windows error 32`, for a lease's alias file and its folder. A host's
+  operator alias and a stable alias give none yet.
+- **`retire` waits the same way** for each file of the host that it removes.
+
 **Every other write on this page is one attempt, with no retry:** `config`'s replace, its backup
-and a new `config`, the alias file's move, a host's operator alias's move, a project's stable
-alias's move and its removal, the key pair (a
-lease's or a host's operator key), signing, the certificate's move, and every deletion. A failure there fails the command at once, as its section says. The prototype reads
+and a new `config`, the key pair (a
+lease's or a host's operator key), signing, the certificate's move, and every other deletion. A failure there fails the command at once, as its section says. The prototype reads
 `config` and an existing alias file whole, sharing read only, and so does not block ssh, which only
 reads them.
 
@@ -601,7 +618,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<state folder>\leases.json` | [The lease state file](#the-lease-state-file) | `create`, `renew`, `release`; a provisioning run, through `place_pending`, which from v0.09 also writes a `pending` lease `unsatisfiable` (pin P1) | Every lease command; the keeper; the ProxyCommand; a provisioning run; the guard and `status -All`, read-only and without the lock (architect, 2026-11-21, for v0.08-T01, pin P18); from v0.09 the EC2 driver's place, read-only under its caller's lock, and a provisioning run's deploy step, read-only under the lock, which it takes itself (architect, 2026-11-23, for v0.09-T01, pin P26); from v0.12-T06 `agentspace-operator retire`, read-only under the lock, which it takes itself (D104; [operator.md, retire](operator.md#retire), step 4); from v1.15 the naming of a host in the EC2 console, read-only and without the lock, by the lease CLI and by the operator (#0586; [What a label adds](#what-a-label-adds)) | Never |
 | `<state folder>\leases.lock` | [The lease state lock](#the-lease-state-lock) | Every lease command that changes leases; a provisioning run, through `place_pending` and, from v0.09, at its deploy step (pin P26), and, from v1.15, in its GPU setup (#0550); from v0.12-T06 `retire`, for its read (D104) | None; it is held, not read | Never |
 | `<state folder>\leases.json.<hex>.tmp` | The state file's temporary file | The same | None | At once |
-| `<state folder>\release.log` | [The release log](#the-release-log) (D59, D63; pin P16; architect, 2026-11-21, for v0.08-T01) | The EC2 driver's `release`, and from v1.08 `agentspace-operator down -Unleased` (D175 K14, #0478); each appends to it through the driver's one writer, and nobody else writes it | People | Never |
+| `<state folder>\release.log` | [The release log](#the-release-log) (D59, D63; pin P16; architect, 2026-11-21, for v0.08-T01) | The EC2 driver's `release`, from v1.08 `agentspace-operator down -Unleased` (D175 K14, #0478), and from v1.20 `agentspace-operator provision` once its run has ended (D252 A9, #0681); each appends to it through the driver's one writer, and nobody else writes it | People | Never |
 | `%USERPROFILE%\.agentspace\hosts.json` | [The host registry](#the-host-registry) (D45) | The driver, in `create` and in `get` through `check_pending`; `provision`, which from v0.10 also records `last_success_at` at the end of a run that succeeded (D77; architect, 2026-11-24, for v0.10-T01, pin P23); an operator command that caches a host's instance ID; every `deploy` that names or implies a host, `provision`'s deploy step included, which records `instance_type` (D67, D71); the ProxyCommand, only a missing `instance_id`; from v0.12-T06 `retire`, which removes a record's `instance_type` and then the record (D104) | The driver; the operator's commands; the ProxyCommand, without its lock but for that write; the keeper, read-only and without its lock; the guard, read-only and without its lock (architect, 2026-11-21, for v0.08-T01, pin P18). Never `list`, `renew` or `release` | Never; a record, by `retire` alone |
 | `%USERPROFILE%\.agentspace\hosts.lock` | [The host registry lock](#the-host-registry-lock) | Every writer of `hosts.json`; from v1.13 `agentspace project create`, for `projects.json` | None; it is held, not read | Never |
 | `%USERPROFILE%\.agentspace\hosts.json.<hex>.tmp` | The host registry's temporary file | The same | None | At once |
@@ -661,7 +678,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<state folder>\board-holder.<host name>.json.<hex>.tmp` | Its temporary file | The keeper | None | At once |
 | `<state folder>\board-holder.log` | [The keeper's log](#the-keepers-logs), for every host | The keeper | People | Never |
 | `<state folder>\board-holder-ssh.log`, `.log.1` | v0.06's box holder's output, which no program writes, reads or rotates from v1.0-T05; a keeper ignores one left behind (D128) | Nothing, from v1.0-T05 | People | Never by agentspace; a person MAY delete it |
-| `<state folder>\board-holder-ssh.<host name>.log`, `.log.1` | [Another host's holder](#another-hosts-holder)'s output | The holder | People, and a keeper once a holder it started is gone ([keeper.md, The holder's log](keeper.md#the-holders-log); D191 F7) | Replaced by rotation |
+| `<state folder>\board-holder-ssh.<host name>.log`, `.log.1` | [Another host's holder](#another-hosts-holder)'s output | The holder | People, and a keeper once a holder it started is gone, or ended as it was started ([keeper.md, The holder's log](keeper.md#the-holders-log); D191 F7) | Replaced by rotation |
 | `<state folder>\board-holder.lock`, `board-holder-keeper.lock` | [The keeper's lock files](#the-keepers-lock-files) | The keeper | The keeper | Never |
 | `<state folder>\board-holder-launch.<hex>.json`, `.claim`, `.result.json` | [A holder's launch files](#a-holders-launch-files) | The keeper and its launcher | The same | The keeper, in the same pass; a late launcher's result file never |
 | `<state folder>\board-holder-launch.<hex>.json.<hex>.tmp`, `board-holder-launch.<hex>.result.json.<hex>.tmp` | The launch request's and result's temporary files | The keeper and its launcher | None | At once |
@@ -2802,7 +2819,7 @@ Host <alias>
 - **Access rules:** inherited from `<ssh folder>`, and MUST be OpenSSH-safe, since ssh reads it as
   a configuration file.
 - **Written through a temporary file, `<ssh folder>\<alias>.agentspace-tmp-<hex>`, moved into
-  `agentspace.d`** in one attempt ([Replacing a file](#replacing-a-file)). The temporary file MUST
+  `agentspace.d`**, and tried again while the old file is open ([Replacing a file](#replacing-a-file)). The temporary file MUST
   NOT be put in `agentspace.d`, because the `Include` glob reads every file there.
 - **The writer MUST NOT put any file but alias files in `agentspace.d`.** A person's own file there
   is read by ssh like an alias file, and agentspace never deletes or replaces it. The operator's
@@ -3221,7 +3238,8 @@ go before the lease folder, so that an alias never points at a key that is gone.
 - **A failed deletion, of the alias file in step 3 or of the lease folder in step 4, fails
   `release` with `internal`**, after step 3's last walk and its log line, with lease-api.md's "Credential or alias
   not deleted" message ([Messages](lease-api.md#messages)), and the record stays `released`. A file
-  that another process holds open without sharing delete is such a failure. `release` run again
+  that another process holds open without sharing delete for the whole of the wait is such a failure ([Replacing a
+  file](#replacing-a-file)). `release` run again
   finishes the job.
 - **A foreign file at the alias's place** fails every `release` of the lease, in either state,
   until a person moves or deletes that file, which is not agentspace's; `release` then succeeds
@@ -3333,17 +3351,24 @@ owns the file as a file.
   | `stop not made reason=<why>` | A live lease, or a held `provision.lock`. `<why>` is the command's own line on stderr after `stopped nothing: `, without its final period |
   | `stop failed reason=<message>` | Every other end. `<message>` is the failure's message on one line, without its `agentspace: ` prefix, each control character written `?`, its final period kept |
 
-  Plain `down`, `down -All` and a usage error of `-Unleased` write no line. **A run started with no
+- **From v1.20 `agentspace-operator provision` adds the same line, in the same three forms, once its run has ended** (D252
+  A9, #0681; [operator.md, provision](operator.md#provision)), whether the run succeeded or failed: it makes the same stop,
+  so that a host whose last lease was released during the run is not left running. For a host with no record it writes none.
+- **From v1.20 a release that could not delete the lease's files adds a line that says why** (#0681), after its walks'
+  line: `<time> lease=<id> release failed reason=<message>`, `<message>` being the failure's own with the alias written
+  `<alias>`. A release that failed and left no file of the lease's to name, such as one refused
+  for another lease's alias file, adds none.
+- Plain `down`, `down -All` and a usage error of `-Unleased` write no line. **A run started with no
   `USERPROFILE` or no `SystemRoot` writes none either**: it fails before it knows its state folder.
   **A `stop asked` with no `host=` line for that host near it means the stop did not finish.** The
   `host=` line usually comes after `stop asked` and can come just before it; when, and the rest of how
   to read the two, is [driver.md's](driver.md#the-last-releases-stop).
-- **Written by the EC2 driver's `release` and by `down -Unleased`**, through one writer in the EC2
+- **Written by the EC2 driver's `release`, by `down -Unleased` and, from v1.20, by `provision`**, through one writer in the EC2
   driver's crate. **Read by people**; no program of agentspace reads it.
 - **A log that cannot be written is ignored**: `release` goes on to step 4 and does not fail for
-  it, and `down -Unleased` ends as it would have, with the same exit code and output, since the log
-  reports on a command and the command MUST NOT depend on it. **`down -Unleased` MUST NOT make a
-  missing state folder for its line**, and where the folder is missing it writes none.
+  it, and `down -Unleased` and `provision` end as they would have, with the same exit code and output, since the log
+  reports on a command and the command MUST NOT depend on it. **They MUST NOT make a
+  missing state folder for their line**, and where the folder is missing they write none.
 - **It never holds the alias**, nor a key, a certificate, a whole command line or any
   other secret ([The lease folder](#the-lease-folder)): a release's lines name the lease by its ID
   alone, and the alias, which is the lease's address, stays out. **A `stop failed` line can hold a
@@ -3352,8 +3377,8 @@ owns the file as a file.
   the log MUST be masked before it leaves the machine.
 - **Never rotated or removed by agentspace.** A person MAY delete or move it between releases.
 - **It is not under the lease state lock's protection as a file.** `release` writes it while it
-  holds that lock, so two releases of one state folder never write it at once; `down -Unleased`
-  writes it without that lock, so its line can arrive at the same moment as a release's or another
+  holds that lock, so two releases of one state folder never write it at once; `down -Unleased` and `provision`
+  write it without that lock, so their lines can arrive at the same moment as a release's or another
   stop's. **Each line is one append write at the end of the file**, so two writers' lines are each
   whole, in the order they arrive. A person's tool that holds it open without sharing makes the write
   fail, which is ignored.
@@ -3592,8 +3617,8 @@ Host agentspace-host.<host name>
 - **A value that holds a CR or LF MUST be refused, writing nothing**, as for a lease alias.
 - **Written by a command that names the host whether or not it connects, and always before the
   command's first connection to the host, through a temporary file,
-  `<ssh folder>\agentspace-host.<host name>.agentspace-tmp-<hex>`, moved into `agentspace.d`** in one
-  attempt ([Replacing a file](#replacing-a-file)), after the command has made sure of
+  `<ssh folder>\agentspace-host.<host name>.agentspace-tmp-<hex>`, moved into `agentspace.d`** once
+  no program has the old file open ([Replacing a file](#replacing-a-file)), after the command has made sure of
   [the `Include` line](#the-include-line). Access rules: inherited from `<ssh folder>`, and MUST be
   OpenSSH-safe.
 - **When the file already exists**, the operator reads its first line:
@@ -3816,13 +3841,14 @@ pin S-RETIRE (P11)). A provisioning run that `get` starts writes it through `pla
      project or platform, carries a lease's or a host's owner mark, or has no owner mark, fails the
      write, and nothing is changed: the file may be a person's.
    - **A file whose first line is this stable alias's owner mark** is this stable alias.
-3. **With no lease chosen**, a stable alias that is there is removed, in one attempt, and with
+3. **With no lease chosen**, a stable alias that is there is removed, waiting for it while it is open ([Replacing a
+   file](#replacing-a-file)), and with
    nothing there nothing is done and nothing is reported.
 4. **With a lease chosen, the new bytes are made from its alias file and the platform's number**, as
    above. When the stable
    alias holds those bytes already, nothing is written. Otherwise it is written through a temporary
-   file, `<ssh folder>\<stable name>.agentspace-tmp-<hex>`, moved into `agentspace.d` in one
-   attempt ([Replacing a file](#replacing-a-file)). The temporary file MUST NOT be put in
+   file, `<ssh folder>\<stable name>.agentspace-tmp-<hex>`, moved into `agentspace.d` once
+   no program has the old file open ([Replacing a file](#replacing-a-file)). The temporary file MUST NOT be put in
    `agentspace.d`, because the `Include` glob reads every file there.
 - **The write never reads or changes `<ssh folder>\config`**, and never makes the `Include` line:
   a `ready` lease's own alias file, which it copies, was written after that line was made sure of.
@@ -5399,11 +5425,16 @@ MUST NOT wait for an earlier one, so no two programs wait for each other.
   `ssh-keygen`. For a host with no record it takes `provision.lock` alone, when the host's folder
   exists.
 - **From v1.05 `down -Unleased` takes two of the three, in the order** (D158 U4; [operator.md,
-  down](operator.md#down)): the host's `provision.lock` first, without waiting, held until AWS has
+  down](operator.md#down)): the host's `provision.lock` first, tried for up to a second from v1.20 (without waiting until then), held until AWS has
   answered, so a lock held by a run or a deploy makes it stop nothing; then the lease state lock,
   waited for, for one read of the lease state file, released before any call to AWS. It takes the
   host registry lock never, and holds no lock of this page's but `provision.lock` during its call
   to AWS. Its line in [the release log](#the-release-log) is written after both are released.
+  **From v1.20, when it read a live lease, it MUST let `provision.lock` go before the lease state lock** (D252 A9): the
+  release of that lease is recorded after the read, under the lease state lock, and the stop it then asks MUST find
+  `provision.lock` free. When it read none, the lease state lock goes first, as above.
+  **From v1.20 `provision` takes the same two in the same way once its run has ended** and has let `provision.lock` go: it
+  takes that lock anew, so a run or a deploy that took it in between makes it stop nothing.
   **The last release's stop is asked under no lock of its own**: the driver's release
   reads the lease state file and the host registry for its hint with the lease state lock the CLI
   already holds and no other, and only starts the program ([driver.md, The last release's
@@ -5461,7 +5492,7 @@ never waits for the other's lock.
 | `agentspace-operator retire`, and a `create` or `get` of a lease of the same host (v0.12-T06) | They wait for each other at the lease state lock, which `retire` holds while it reads the leases and removes the record's `instance_type` (D104; architect, 2026-11-28, for v0.12-T06, pin P16). **A `create` wholly before** has its lease in the file `retire` reads, which is live, so `retire` is refused and changes nothing. **A `create` wholly after** finds the record with no type and answers `pending` ([driver.md, On a `ready` host](driver.md#on-a-ready-host), row 2), never `ready` on a host whose stack is being deleted; its run, which the driver tries to start, finds `provision.lock` held and is not started. Once `retire` has removed the record and released the lock, that lease's next `create` or `get` finds no record and, for a project the project list approves on the platform, adds one and starts the run that makes a new host |
 | `retire`, and a provisioning run, a person's `deploy` or a second `retire` of the same host (v0.12-T06) | Whichever takes the host's [`provision.lock`](#the-provisioning-runs-lock) first runs. A run or a `deploy` that comes second is refused at once, with no wait and before any call to AWS (D104). **From v1.20 a `retire` that comes second waits for the lock up to 60 seconds** (D252 A11, #0682), and is refused before any call to AWS when it is still held then. Once it has the lock it reads the host's record again: with none left, as after another `retire` of the host, it has nothing to retire and exits 0; with a new host's record and its live lease, it is refused. The guard leaves the host while `retire` holds it, as for a run ([operator.md, guard](operator.md#guard)) |
 | `release` of a project's last live lease, and a `create` of the same project on the same platform (v1.05) | The `create` waits for the lease state lock, which `release` holds while it releases and reads the leases. **A `create` wholly before** has its lease in the file the release reads, so the release is not the last and asks no stop. **A `create` wholly after** finds the lease state file with no live lease, and the stop the release started reads the file under the lease state lock too: a `create` before its read wins, and the stop stops nothing. A `create` after the read, while the stop holds the host's `provision.lock`, is answered `pending` on the host being stopped and never `ready`, and its run is not started while the lock is held; a later `get` or `create` that finds the lock free starts the run that starts the host (D158 U5, D156 T4) |
-| `agentspace-operator down -Unleased`, and a provisioning run or a person's `deploy` of the same host (v1.05) | Whichever takes the host's [`provision.lock`](#the-provisioning-runs-lock) first runs. `down -Unleased` tries it without waiting, and finding it held it stops nothing, exits 0 and says so on stderr whatever `-Quiet` says (D158 U4) |
+| `agentspace-operator down -Unleased`, and a provisioning run or a person's `deploy` of the same host (v1.05) | Whichever takes the host's [`provision.lock`](#the-provisioning-runs-lock) first runs. `down -Unleased` tries it for up to a second from v1.20 (without waiting until then), and finding it held it stops nothing, exits 0 and says so on stderr whatever `-Quiet` says (D158 U4). From v1.20 a run that has ended then makes that stop itself, when no live lease is left (D252 A9) |
 | `retire`, and another operator command that names the same host, such as `status -Host` or `up -Host` (v0.12-T06) | Such a command does not take `provision.lock`, so it runs. **Before `retire` removes the record**, it can write the host's alias, key and certificate again after `retire` removed them; `retire` then removes the record, and the files are left with no record, which a second `retire` removes ([operator.md, retire](operator.md#retire), its host with no record). **After**, it finds no record and fails with the no-host message, writing nothing. A command that connects to the host while its stack is deleted fails as for an instance that is gone |
 | `retire`, and an ssh that adds another host's key to agentspace's known-hosts file (v0.12-T06), or a `retire` of another host | **No line is lost, from v1.20** (D252 A11, #0682). The ssh appends its line, and each `retire` writes one byte inside a line of its own host that was already there, so none writes where another does. On Windows an ssh that cannot open the file at that moment adds nothing, and the provisioning run that started it connects once more ([Agentspace's host keys](#agentspaces-host-keys)). Until v1.20 `retire` ran `ssh-keygen -R`, which replaces the file: a line the ssh added meanwhile was lost, and two `retire`s at once failed each other ([Agentspace's host keys](#agentspaces-host-keys)) |
 | A person editing `<ssh folder>\config` | The `Include` line is inserted only when it is missing. A save made after `create` read the config and before its backup fails the backup's hash check, and `create` changes nothing; a save made after the backup and before the replace is lost, though the backup holds the earlier content ([Q5](#open-questions)) |
@@ -5469,7 +5500,7 @@ never waits for the other's lock.
 ### What nothing locks
 
 - **[The release log](#the-release-log)** (from v1.08): `release` writes it under the lease state lock,
-  and `down -Unleased` under none. Each line is one append write.
+  and `down -Unleased` and, from v1.20, `provision` under none. Each line is one append write.
 - **Every host's push stamp.** Two `up`s at once on one host can both push and
   both write its stamp, last writer winning; each writes the same value
   ([operator.md Q20](operator.md#open-questions)). Commands on different hosts write different

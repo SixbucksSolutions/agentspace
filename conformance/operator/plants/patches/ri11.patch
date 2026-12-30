@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-operator/src/commands.rs b/crates/agentspace-operator/src/commands.rs
-index ee373c7..eeb002e 100644
+index 0d63681f..2081b0a3 100644
 --- a/crates/agentspace-operator/src/commands.rs
 +++ b/crates/agentspace-operator/src/commands.rs
-@@ -698,7 +698,6 @@ pub fn down(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
- /// the request is accepted (D172 K13).
- pub(crate) fn stop(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
+@@ -776,7 +776,6 @@ pub(crate) fn stop_saying_first(
+     first: Option<&str>,
+ ) -> Result<(), Failure> {
      let id = instance_id(parts, host)?;
 -    agentspace_run::forget_ready_instance();
      parts.aws.call(&Call {

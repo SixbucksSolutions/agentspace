@@ -23,6 +23,14 @@ const PORT_REFUSED: &[u8] = b"remote port forwarding failed for listen port";
 /// The reason of a `grace` or `backoff` line for a holder whose log holds [`PORT_REFUSED`]
 /// (keeper.md, Reasons).
 pub(crate) const PORTS_REFUSED_REASON: &str = "The host refused the board's ports.";
+/// What the ProxyCommand writes to a connection that may not start its host, when that host is not
+/// running (`START_NOT_ALLOWED` of agentspace-ssh-proxy; D252 A10): the part of its line that says so. A
+/// test holds the two together.
+pub(crate) const START_REFUSED: &str =
+    "The host is not running, and this connection may not start it";
+/// The reason of a `waiting` line (keeper.md, Reasons).
+pub(crate) const WAITING_REASON: &str =
+    "The host is not running, and the board's connection does not start it.";
 /// The most a keeper reads of a holder's log for one holder. A log past it is rotated at the next
 /// pass, and a holder whose log was rotated is not read for.
 const READ_AT_MOST: u64 = ROTATE_ABOVE;
@@ -192,11 +200,20 @@ pub(crate) fn ssh_log_length(state_dir: &Path, host: &HostKey) -> Option<u64> {
 /// holder's log; D191 F7). A log that cannot be read, that is no regular file or that is now shorter
 /// than `from` says nothing.
 pub(crate) fn ports_refused_since(state_dir: &Path, host: &HostKey, from: u64) -> bool {
-    read_from(&state_dir.join(holder_ssh_log_file_keyed(host)), from).is_ok_and(|bytes| {
-        bytes
-            .windows(PORT_REFUSED.len())
-            .any(|part| part == PORT_REFUSED)
-    })
+    says_since(state_dir, host, from, PORT_REFUSED)
+}
+
+/// Whether a host's holder log says, from byte `from` on, that the host is not running and that the
+/// holder's connection may not start it (keeper.md, The holder's log; D252 A10). A log that says nothing
+/// to [`ports_refused_since`] says nothing here.
+pub(crate) fn start_refused_since(state_dir: &Path, host: &HostKey, from: u64) -> bool {
+    says_since(state_dir, host, from, START_REFUSED.as_bytes())
+}
+
+/// Whether these words are in a host's holder log from byte `from` on.
+fn says_since(state_dir: &Path, host: &HostKey, from: u64, words: &[u8]) -> bool {
+    read_from(&state_dir.join(holder_ssh_log_file_keyed(host)), from)
+        .is_ok_and(|bytes| bytes.windows(words.len()).any(|part| part == words))
 }
 
 /// A regular file's bytes from `from` on, at most [`READ_AT_MOST`] of them. They need not be UTF-8.
@@ -346,6 +363,32 @@ mod tests {
         ] {
             assert!(!said(other), "{other:?} is not a refused port");
         }
+    }
+
+    /// The keeper finds the ProxyCommand's own line, which is written out here too, so that neither
+    /// program's words can change alone (D252 A10).
+    #[test]
+    fn the_proxy_commands_words_for_a_host_it_may_not_start_are_found_and_no_others() {
+        const LINE: &str = "agentspace: The host is not running, and this connection may not start it; no connection was opened.";
+        assert_eq!(agentspace_ssh_proxy::gate::START_NOT_ALLOWED, LINE);
+        let said = |text: &str| start_refused_since(logged(text.as_bytes()).path(), &demo(), 0);
+        assert!(said(LINE));
+        assert!(said(&format!(
+            "Starting.\r\n{LINE}\r\nConnection closed\r\n"
+        )));
+        for other in [
+            "",
+            REFUSED,
+            agentspace_ssh_proxy::gate::NO_LIVE_LEASE,
+            "Connection reset by 192.0.2.1 port 22\r\n",
+        ] {
+            assert!(!said(other), "{other:?} is not that refusal");
+        }
+        let dir = logged(LINE.as_bytes());
+        let from = |at| start_refused_since(dir.path(), &demo(), at);
+        // "agentspace: " is 12 bytes, so the words begin at byte 12.
+        assert_eq!([from(12), from(13)], [true, false]);
+        assert!(!ports_refused_since(dir.path(), &demo(), 0));
     }
 
     #[test]

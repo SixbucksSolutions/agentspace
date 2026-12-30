@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-keeper/src/watch.rs b/crates/agentspace-keeper/src/watch.rs
+index bf73af4..0d1a699 100644
+--- a/crates/agentspace-keeper/src/watch.rs
++++ b/crates/agentspace-keeper/src/watch.rs
+@@ -135,8 +135,8 @@ impl HostState {
+     /// begins the wait. Its count of fast failures and its hold-off stay as they are. The holder had no
+     /// session on the host, so nothing holds the ports there.
+     fn refused(&mut self) -> Option<Next> {
+-        let already = std::mem::replace(&mut self.waiting, true);
+-        (!already).then_some(Next::Waiting)
++        self.waiting = true;
++        Some(Next::Waiting)
+     }
+ 
+     /// The tracked holder is gone, by a look or by a pass that logged `lost`: it is no longer tracked.

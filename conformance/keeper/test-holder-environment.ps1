@@ -4,7 +4,9 @@
 #
 # CHECKS keeper.md, "Streams and environment" (D35, B-41): the holder runs with the user's logon
 # environment, never with the keeper's. A variable set only in the keeper's environment MUST NOT
-# reach the holder, and AGENTSPACE_STATE_DIR is named there as one such variable.
+# reach the holder, and AGENTSPACE_STATE_DIR is named there as one such variable. The one variable that
+# agentspace adds is AGENTSPACE_NO_START (D252 A10), so it MUST be there, and no other AGENTSPACE_ name MAY be.
+# Its value is test-holder-no-start.ps1's to show.
 #
 # One case, against the program that AGENTSPACE_KEEPER_CMD names (or its default, through the harness),
 # with the keeper's own arguments unchanged: <program> -SshExe <stub> -Now <time>.
@@ -125,7 +127,7 @@ function Test-HasName($Names, [string]$Name) { [bool]($Names | Where-Object { $_
   Add-Check ($complete -and $profileMarks.Count -eq 1 -and $profileMarks[0] -ceq 'no') 'The keeper''s changed USERPROFILE does not reach the holder: the holder''s is not the case''s home' "The marker file was missing or incomplete, or the holder's USERPROFILE was the case's home ($($profileMarks.Count) marker lines, from the check's own stub, which writes only yes or no: $(($profileMarks | ForEach-Object { "'$_'" }) -join ', '))."
   Add-Check ($complete -and $keeperHadStateDir -and -not (Test-HasName $names 'AGENTSPACE_STATE_DIR')) 'AGENTSPACE_STATE_DIR, set for the keeper, does not reach the holder' "The holder's environment held AGENTSPACE_STATE_DIR, or the file was incomplete, or the keeper had none; $($names.Count) names."
   $agentspaceNames = @($names | Where-Object { $_ -like 'AGENTSPACE_*' })
-  Add-Check ($complete -and $agentspaceNames.Count -eq 0) 'No AGENTSPACE_ variable reaches the holder' "The holder's environment held $($agentspaceNames.Count) AGENTSPACE_ names."
+  Add-Check ($complete -and $agentspaceNames.Count -eq 1 -and $agentspaceNames[0] -ceq 'AGENTSPACE_NO_START') 'AGENTSPACE_NO_START, and no other AGENTSPACE_ variable, reaches the holder' "The holder's environment held $($agentspaceNames.Count) AGENTSPACE_ names, AGENTSPACE_NO_START $(if ($agentspaceNames -ccontains 'AGENTSPACE_NO_START') { 'among them' } else { 'not among them' })."
 
   # Stop only the holder this run caused, by its record's PID and creation time, and only when its command line is this run's stub.
   $hr = ConvertTo-RecordRoot $rec

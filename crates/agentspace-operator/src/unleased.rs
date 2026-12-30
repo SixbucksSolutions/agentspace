@@ -1,40 +1,50 @@
 //! `down -Unleased` (docs/operator.md, down; docs/decisions.md, D153 F3, D158 U4 and U5, and D175
 //! K14): the stop a release asks once it leaves no live lease, which stops the host only when no
-//! lease wants it and no provisioning run is making it.
+//! lease wants it and no provisioning run is making it. And the same stop at the end of a
+//! provisioning run ([`after_run`]; D252 A9), which a release that came during the run could not make.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! - **It takes its locks as `retire` does, in the order of the locks** (docs/state.md, "The order
-//!   of the locks"): the host's `provision.lock` first, tried once and never waited for, then the
-//!   lease state lock, waited for up to its 30 seconds.
+//!   of the locks"): the host's `provision.lock` first, tried for up to a second, then the lease
+//!   state lock, waited for up to its 30 seconds.
 //! - **A held `provision.lock` stops nothing**: a provisioning run or deploy is making the host, so
-//!   a lease made after the release is placed by it, never stopped under it.
+//!   a lease made after the release is placed by it, never stopped under it. A run then looks for
+//!   itself, once it has let the lock go ([`after_run`]). A deploy, or another command that holds the
+//!   lock, does not, and a host that it leaves with no lease is the guard's.
 //! - **A live lease (`pending` or `ready`) of the project on the platform, read under the lease
 //!   state lock, stops nothing**: a lease made between the release and the stop wins.
+//! - **When a live lease was read, the `provision.lock` MUST be let go before the lease state lock.** A
+//!   release that ends that lease is recorded under the lease state lock, so after the read, and only
+//!   then asks its own `down -Unleased`. In this order that one finds the `provision.lock` free. In the
+//!   other it could find it still held by the look that had just seen the lease live, and then neither
+//!   would stop the host.
 //! - **The lease state lock MUST be released before any call to AWS**, and the `provision.lock` is
 //!   held until AWS has answered. A lease made after the read, while the lock is held, is
 //!   answered `pending` and never `ready` on the host being stopped (the driver's place, F1 and the
 //!   lock check of D77), and a later `get` or `create` that finds the lock free starts the run that
 //!   starts the host (D156 T4).
-//! - **A stop that is not made exits 0, with one line on stderr saying why, printed whatever
-//!   `-Quiet` says.** A lease state file that cannot be read, or a lock that cannot be taken, stops
+//! - **A stop of `down -Unleased` that is not made exits 0, with one line on stderr saying why, printed
+//!   whatever `-Quiet` says.** A lease state file that cannot be read, or a lock that cannot be taken, stops
 //!   nothing and fails the command.
 //! - **It writes no alias and signs no certificate**: the stop alone, as `down -All` makes it.
 //! - **Every run past the command line's checks MUST add one line to `release.log` as it ends**
 //!   (D175 K14; [`log_end`]), a failure before the host's record is found included: a release that
 //!   asked the stop started it detached, so nobody reads its stderr or its exit code. **The line
 //!   MUST NOT change the command**: one that cannot be written is ignored, and a missing state
-//!   folder is not made for it.
+//!   folder is not made for it. A provisioning run's end adds the same line, but for a host with no
+//!   record and beside a live lease, which is how every run that a lease asked for ends.
 
 use std::fs;
 use std::io::ErrorKind;
+use std::time::Duration;
 
-use agentspace_hosts::HostKey;
+use agentspace_hosts::{HostKey, HostsError, RunLock, host_for_keyed};
 use agentspace_operator_api::Failure;
 
 use crate::Request;
 use crate::cache::read_registry;
-use crate::commands::{Parts, named_key, resolve, stop};
+use crate::commands::{Parts, named_key, resolve, stop_saying_first};
 use crate::retire::{fail, fragment, take_lease_lock};
 use crate::status;
 
@@ -45,6 +55,18 @@ enum End {
     /// No stop was asked of EC2, and why: the words of the stderr line after `stopped nothing: `,
     /// without its final period.
     NotMade(String),
+    /// The same, because a live lease holds the host.
+    Live(String),
+}
+
+/// Who asks for the stop. It decides what a person reads of it, and nothing else.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asker {
+    /// `down -Unleased`, whose whole work it is: a stop not made says why.
+    Down,
+    /// A provisioning run that has ended. A person asked it for a host and not for a stop, so a stop
+    /// that is made says why, and one that is not made says nothing.
+    RunsEnd,
 }
 
 /// The line of a stop that was not made: `agentspace: down -Unleased stopped nothing: <why>.`
@@ -55,9 +77,40 @@ fn nothing(why: &str) -> String {
 /// `down -Unleased` of the host `request` names, and the line of how it ended.
 pub(crate) fn run_unleased(request: &Request, parts: &Parts) -> Result<(), Failure> {
     let key = named_key(request)?;
-    let ended = down_unleased(parts, &key);
+    let ended = down_unleased(parts, &key, Asker::Down);
     log_end(parts, &key, &ended);
     ended.map(|_| ())
+}
+
+/// What `provision` does once its run of the host `key` has ended as `run`, good or bad, and has let its
+/// `provision.lock` go (D252 A9): the stop of `down -Unleased`, with its line in `release.log`, but
+/// for the one of a live lease.
+///
+/// **It MUST be called after the run has returned.** The run holds the lock for its whole life, so a
+/// call from inside it would find the lock held and stop nothing.
+///
+/// **It gives nothing back, so it cannot change how the run ended.** A stop that failed is said when the
+/// run succeeded, whatever `-Quiet` says, since the host then runs on and nothing else would tell. After
+/// a run that failed only the log has it: the run's own message is what a person needs there. **A host
+/// with no record is left alone, with no line**: the run was refused, and made nothing.
+pub(crate) fn after_run(parts: &Parts, key: &HostKey, run: &Result<(), Failure>) {
+    // A registry that cannot be read goes on, and fails below, so that the log says it.
+    if read_registry(&parts.ctx.home).is_ok_and(|hosts| host_for_keyed(&hosts, key).is_none()) {
+        return;
+    }
+    let ended = down_unleased(parts, key, Asker::RunsEnd);
+    // Every run that a lease asked for ends so, and a line for each would hide the others.
+    if matches!(ended, Ok(End::Live(_))) {
+        return;
+    }
+    log_end(parts, key, &ended);
+    if let (Ok(()), Err(failure)) = (run, &ended) {
+        let why = &failure.message;
+        parts.report.report(&format!(
+            "agentspace: The host was not stopped after its run: {}",
+            why.strip_prefix("agentspace: ").unwrap_or(why)
+        ));
+    }
 }
 
 /// Adds the run's one line to `release.log`, `<UTC time> host=<host name> <text>`, in the state
@@ -65,7 +118,7 @@ pub(crate) fn run_unleased(request: &Request, parts: &Parts) -> Result<(), Failu
 fn log_end(parts: &Parts, key: &HostKey, ended: &Result<End, Failure>) {
     let text = match ended {
         Ok(End::Accepted) => "stop accepted".to_string(),
-        Ok(End::NotMade(why)) => format!("stop not made reason={why}"),
+        Ok(End::NotMade(why) | End::Live(why)) => format!("stop not made reason={why}"),
         Err(failure) => format!("stop failed reason={}", one_line(&failure.message)),
     };
     let state_dir = parts.reach.lease_state_dir(parts.ctx);
@@ -83,19 +136,41 @@ fn one_line(message: &str) -> String {
         .collect()
 }
 
+/// How often a held `provision.lock` is tried again, and the time between two tries: a second in all.
+const LOCK_TRIES: u32 = 20;
+const LOCK_GAP: Duration = Duration::from_millis(50);
+
+/// The host's `provision.lock`, tried for up to a second. A program that only asks whether a run is
+/// running takes it for an instant ([`agentspace_hosts::run_is_running_keyed`]), as every poll of a
+/// lease does. One try that met such a look would leave the host running.
+fn take_run_lock(parts: &Parts, key: &HostKey) -> Result<Option<RunLock>, HostsError> {
+    for _ in 0..LOCK_TRIES {
+        if let Some(lock) = agentspace_hosts::try_run_lock_keyed(&parts.ctx.home, key)? {
+            return Ok(Some(lock));
+        }
+        parts.clock.sleep(LOCK_GAP);
+    }
+    agentspace_hosts::try_run_lock_keyed(&parts.ctx.home, key)
+}
+
 /// The stop itself (D158 U4), and how it ended.
-fn down_unleased(parts: &Parts, key: &HostKey) -> Result<End, Failure> {
+fn down_unleased(parts: &Parts, key: &HostKey, asker: Asker) -> Result<End, Failure> {
+    let say_why = |why: &str| {
+        if asker == Asker::Down {
+            parts.report.report(&nothing(why));
+        }
+    };
     let home = &parts.ctx.home;
     let host = resolve(&read_registry(home)?, key)?;
-    // Step 1: the host's `provision.lock`, one try, held until the stop is answered.
-    let _run_lock = match agentspace_hosts::try_run_lock_keyed(home, key) {
+    // Step 1: the host's `provision.lock`, held until the stop is answered.
+    let run_lock = match take_run_lock(parts, key) {
         Ok(Some(lock)) => lock,
         Ok(None) => {
             let why = format!(
                 "a provisioning run or deploy for '{}' is running",
                 key.host_name()
             );
-            parts.report.report(&nothing(&why));
+            say_why(&why);
             return Ok(End::NotMade(why));
         }
         Err(e) => {
@@ -127,17 +202,27 @@ fn down_unleased(parts: &Parts, key: &HostKey) -> Result<End, Failure> {
     let view = status::read_leases(&state_dir, now)
         .map_err(|reason| fail(status::unreadable_message(&state_dir, &reason)))?;
     let live = view.live(key);
-    drop(lease_lock);
     if live > 0 {
+        // In this order, so that the stop that this lease's release asks finds the `provision.lock` free.
+        drop(run_lock);
+        drop(lease_lock);
         let why = format!(
             "project '{}' has a live lease on {}",
             key.project, key.platform
         );
-        parts.report.report(&nothing(&why));
-        return Ok(End::NotMade(why));
+        say_why(&why);
+        return Ok(End::Live(why));
     }
+    drop(lease_lock);
 
-    // Step 4: the stop, as plain `down` makes it, and no alias or certificate after it.
-    stop(parts, &host)?;
+    // Step 4: the stop, as plain `down` makes it, and no alias or certificate after it. The
+    // `provision.lock` is held until it is answered.
+    let why = format!(
+        "No lease is live for '{}', so it is stopped.",
+        key.host_name()
+    );
+    let first = (asker == Asker::RunsEnd).then_some(why.as_str());
+    stop_saying_first(parts, &host, first)?;
+    drop(run_lock);
     Ok(End::Accepted)
 }

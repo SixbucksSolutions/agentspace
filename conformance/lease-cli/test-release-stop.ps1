@@ -22,8 +22,9 @@
 #   J3   A lease that is not live holds nothing back: an expired `ready` one of the project, a released one, an
 #        unsatisfiable one, a live `ready` one of the project on the other platform and one of another project, each
 #        alone: the release starts the one stop.
-#   J4   (D158 U1) A host record that is `creating` or `failed`, no record of the project, or a record on another
-#        platform only, asks nothing: the release answers `released`, starts nothing and logs no stop.
+#   J4   (D158 U1; from v1.20 D252 A9) A host record that is `creating`, no record of the project, or a record on
+#        another platform only, asks nothing: the release answers `released`, starts nothing and logs no stop. A record
+#        that is `failed` asks the one stop, since its host can run all the same.
 #   J5   (D158 U3) A release that fails asks nothing and logs no stop, in two arms: the alias file is another's, which
 #        fails the driver's check_release before the record is written `released`; and a file in the lease's folder
 #        is held open, which fails the release step itself after the record is written `released` (sp14's arm).
@@ -44,7 +45,8 @@
 #   sp4-platform-holds        A live lease of the project on another platform holds the stop back.
 #   sp5-project-holds         A live lease of another project on the platform holds the stop back.
 #   sp6-expired-holds         An expired `ready` lease holds the stop back.
-#   sp7-registry-ignored      The stop is asked for a host whose record is `creating` or `failed`.
+#   sp7-registry-ignored      The stop is asked for a host whose record is `creating`.
+#   sp18-failed-unasked       No stop is asked for a host whose record is `failed`.
 #   sp8-platform-always       The stop names -Platform on linux/arm64 too.
 #   sp9-platform-never        The stop never names -Platform.
 #   sp10-no-quiet             The stop leaves out -Quiet.
@@ -275,7 +277,6 @@ foreach ($arm in @(
 # ---- J4 -----------------------------------------------------------------------------------------------------------
 foreach ($arm in @(
     @{ Label = 'a record that is creating'; Args = @{ HostState = 'creating' }; Tag = '(plant sp7-registry-ignored)' }
-    @{ Label = 'a record that is failed'; Args = @{ HostState = 'failed' }; Tag = '(plant sp7-registry-ignored)' }
     @{ Label = 'no record of the project'; Args = @{ NoHost = $true }; Tag = '(no plant: with no record sp7 still finds none, and no one-edit plant of the read differs from sp7)' }
     @{ Label = 'a record on linux/amd64 only'; Args = @{ HostPlatform = $script:JrAmd }; Tag = '(no plant: the record is looked up by project and platform, so sp7 still finds none for linux/arm64)' })) {
   $sub = $arm
@@ -286,6 +287,13 @@ foreach ($arm in @(
     $standIn = New-PvStandIn -Lab $lab -Name 'stop'
     return , @{ "answers released, starts nothing, logs no stop and leaves hosts.json as it was $($sub.Tag)" = (Get-JrReleaseProblems -Lab $lab -Lease $lease -StandIn $standIn -Platform $script:JrArm) }
   }
+}
+
+Use-PvLab -Name "J4 ($stopSec; D252 A9): With a record that is failed for the project's linux/arm64 host and no other lease, the release of the project's last lease" -Body {
+  param($lab)
+  $lease = Initialize-JrWorld -Lab $lab -HostState 'failed'
+  $standIn = New-PvStandIn -Lab $lab -Name 'stop'
+  return , @{ 'asks the one stop with exactly down -Host <project> -Unleased -Quiet, and logs it (plant sp18-failed-unasked)' = (Get-JrReleaseProblems -Lab $lab -Lease $lease -StandIn $standIn -Platform $script:JrArm -Asked) }
 }
 
 # ---- J5 -----------------------------------------------------------------------------------------------------------

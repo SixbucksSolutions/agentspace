@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04, E1.19-T02-S01, E1.20-T00a-S03, E1.20-T00c-S01 and E1.20-T01-S05
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04, E1.19-T02-S01, E1.20-T00a-S03, E1.20-T00c-S01, E1.20-T01-S04 and E1.20-T01-S05
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -41,6 +41,7 @@ and E1.20-T00a-S03's, `fr4` to `fr9`, `fr13` and `fr14`, [The v1.20 for plants](
 and E1.20-T00b-S02's, `il1` to `il13`, [The v1.20 failed look plants](#the-v120-failed-look-plants),
 and E1.20-T00c-S01's, `ua1` to `ua13`, [The v1.20 unheard answer plants](#the-v120-unheard-answer-plants),
 and E1.20-T00c-S01's, `rs30` to `rs41`, [The v1.20 rescue plants](#the-v120-rescue-plants),
+and E1.20-T01-S04's, `ne1` to `ne6`, [The v1.20 run's end plants](#the-v120-runs-end-plants),
 and E1.20-T01-S05's, `rk1` to `rk7`, [The v1.20 retire together plants](#the-v120-retire-together-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
 
@@ -1831,6 +1832,26 @@ and [`test-unmet-host-retire.ps1`](../test-unmet-host-retire.ps1).
 | rk5 | `rk5-silent-wait` | The wait says nothing | `W`'s first result and `X3`'s two held locks |
 | rk6 | `rk6-wait-5s` | The wait ends after 5 seconds, not 60 | `X3`'s and `X6`'s held locks |
 | rk7 | `rk7-old-left` | A `known_hosts.old` that is there is left | `T1`, `T2`: nothing beside `known_hosts`; `X6`'s file with a `known_hosts.old` |
+
+## The v1.20 run's end plants
+
+These are the plants of the stop that `provision` makes once its run has ended (E1.20-T01-S04, #0681; D252 A9), and of
+the order in which it lets its two locks go. The program under test is `agentspace-operator`, built from the planted tree.
+Each patch is named by the plant's whole tag, and `make-plants.ps1` makes it under that name.
+
+| Plant | File | The fault | The Rust tests that fail under it on `linux/arm64` |
+|---|---|---|---|
+| ne1-before-lock-free | `agentspace-operator/src/commands.rs` | The look is made while the run's `provision.lock` is still held, so it stops nothing | `a_run_that_ends_with_no_live_lease_stops_its_host_once_its_lock_is_free`, `the_real_runs_lock_is_free_when_it_has_returned` and 6 more |
+| ne2-live-stopped | `agentspace-operator/src/unleased.rs` | A live `ready` lease does not hold the host | `a_run_that_ends_beside_a_live_lease_stops_nothing_and_says_and_logs_nothing`, and 4 more, 3 of them `down -Unleased`'s |
+| ne3-pending-stopped | `agentspace-operator/src/unleased.rs` | A `pending` lease does not hold the host | `a_run_that_ends_beside_a_live_lease_stops_nothing_and_says_and_logs_nothing`, and 4 of `down -Unleased`'s |
+| ne4-exit-changed | `agentspace-operator/src/commands.rs` | After a run that succeeded, `down -Unleased` itself is run in place of the run's own end, so a stop that failed fails the command, and its words are printed | `a_stop_that_fails_leaves_the_runs_own_end_and_is_said_after_a_run_that_succeeded` and 10 more |
+| ne5-order-swapped | `agentspace-operator/src/unleased.rs` | After a live lease was read, the lease state lock is let go before the `provision.lock` | `whoever_has_the_lease_state_lock_after_the_read_of_a_live_lease_finds_provision_lock_free` |
+| ne6-lock-tried-once | `agentspace-operator/src/unleased.rs` | A held `provision.lock` is tried once, not for up to a second | `a_provision_lock_held_for_an_instant_is_tried_again_and_a_runs_is_not_waited_for` |
+
+- A test named here is one of `agentspace-operator/tests/after_run.rs`. `down -Unleased`'s are in `commands/tests.rs` and
+  `commands/tests/unleased_log.rs`.
+- **`ne6` is caught by its test alone.** **So is `ne5`**, on Linux, by many tries of a second thread: no case that starts the program can
+  come between the two lines.
 
 ## Retired by #0308
 

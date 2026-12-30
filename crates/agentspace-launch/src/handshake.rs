@@ -40,6 +40,8 @@ const NO_ANSWER: &str = "The launcher did not answer within 35 seconds.";
 const WITHDRAWN: &str = "Its request was withdrawn, so no holder was started.";
 const UNRECORDED: &str = "A launcher claimed the request, or it could not be withdrawn, and no \
                           answer came in 60 more seconds, so a holder may be running unrecorded.";
+/// How step 7's reason for a holder that is not running begins ([`exited`]).
+const EXITED: &str = "The holder exited at once; see ";
 /// Step 7's reason for a holder that is not running, naming the host's own log by its file name
 /// (keeper.md, The handshake, step 7): `board-holder-ssh.log` for the box.
 fn exited(log: &Path) -> String {
@@ -47,7 +49,13 @@ fn exited(log: &Path) -> String {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| log.to_string_lossy().into_owned());
-    format!("The holder exited at once; see {name}.")
+    format!("{EXITED}{name}.")
+}
+/// Whether a failed start's whole reason, `PREFIX` included, is [`exited`]'s.
+pub(crate) fn is_exited(reason: &str) -> bool {
+    reason
+        .strip_prefix(PREFIX)
+        .is_some_and(|why| why.starts_with(EXITED))
 }
 const UNREAD_LINE: &str = "The holder started, but its command line could not be read back to \
                            check it, so it runs unrecorded.";
@@ -820,6 +828,20 @@ mod tests {
             matches!(&got, Started::Failed(r) if r.ends_with("may be running unrecorded.")),
             "{got:?}"
         );
+    }
+
+    /// A keeper asks this of a failed start before it reads the holder's log: a holder that may still
+    /// run, or was never made, is not one that exited at once.
+    #[test]
+    fn only_the_reason_of_a_holder_found_gone_is_exited_at_once() {
+        let said = |why: &str| is_exited(&format!("{PREFIX}{why}"));
+        assert!(said(&exited(Path::new(
+            "/state/board-holder-ssh.swimcoach.log"
+        ))));
+        for other in [NO_ANSWER, WITHDRAWN, UNRECORDED, UNREAD_LINE, UNOPENED, ""] {
+            assert!(!said(other), "{other}");
+        }
+        assert!(!is_exited(&exited(Path::new("/state/a.log"))));
     }
 
     #[test]

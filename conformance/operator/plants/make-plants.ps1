@@ -2,7 +2,8 @@
 # Rebuilds the plants of E1.0-T04-S01 (#0306; D128) that E1.0-T05-S01 (#0308) kept: R1, R1b, R3, R6 and R7
 # for the box that ends, and S1 to S9 for scripts\retire-v10-box-record.ps1; sl1 to sl11, the plants of
 # E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease; ul1 to ul13, the plants
-# of E1.08-T02-S04 (#0478; D175 K14) for the line `down -Unleased` adds to release.log; ri1 to ri18,
+# of E1.08-T02-S04 (#0478; D175 K14) for the line `down -Unleased` adds to release.log; ne1 to ne6, those of
+# E1.20-T01-S04 (#0681; D252 A9) for the stop at a provisioning run's end; ri1 to ri18,
 # the plants of E1.08-T02-S02 (#0474; D171 G7, D172 K13) for the instance a command has found ready; and st1
 # to st16, the plants of E1.08-T02-S01 (#0473; D171 G3, D172 K12) for start.log; and np1, the plant of
 # E1.20-T01-S06 (#0683; D252 A13) for the proof that the token push gives
@@ -37,6 +38,7 @@ param(
   [Parameter(ParameterSetName = 'Make')][string[]]$Plants = @('R1', 'R1b', 'R3', 'R6', 'R7', 'S1', 'S2', 'S2b', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9',
     'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11', 'np1',
     'ul1', 'ul2', 'ul3', 'ul4', 'ul5', 'ul6', 'ul7', 'ul8', 'ul9', 'ul10', 'ul11', 'ul12', 'ul13',
+    'ne1-before-lock-free', 'ne2-live-stopped', 'ne3-pending-stopped', 'ne4-exit-changed', 'ne5-order-swapped', 'ne6-lock-tried-once',
     'ri1', 'ri2', 'ri3', 'ri4', 'ri5', 'ri6', 'ri7', 'ri8', 'ri10', 'ri11', 'ri13', 'ri14',
     'ri16',
     'st1', 'st2', 'st3', 'st4', 'st5', 'st7', 'st8', 'st9', 'st10', 'st11', 'st12', 'st13', 'st14', 'st15', 'st16'),
@@ -110,9 +112,9 @@ $defs = [ordered]@{
   # ul1: a stop EC2 accepted writes no line.
   ul1  = @{ File = $unleased; Old = "        Ok(End::Accepted) => `"stop accepted`".to_string(),`n"; New = "        Ok(End::Accepted) => return,`n" }
   # ul2: a live lease is logged as an accepted stop.
-  ul2  = @{ File = $unleased; Old = "            key.project, key.platform`n        );`n        parts.report.report(&nothing(&why));`n        return Ok(End::NotMade(why));`n"; New = "            key.project, key.platform`n        );`n        parts.report.report(&nothing(&why));`n        return Ok(End::Accepted);`n" }
+  ul2  = @{ File = $unleased; Old = "        say_why(&why);`n        return Ok(End::Live(why));`n"; New = "        say_why(&why);`n        return Ok(End::Accepted);`n" }
   # ul3: a held provision.lock is logged as an accepted stop.
-  ul3  = @{ File = $unleased; Old = "                key.host_name()`n            );`n            parts.report.report(&nothing(&why));`n            return Ok(End::NotMade(why));`n"; New = "                key.host_name()`n            );`n            parts.report.report(&nothing(&why));`n            return Ok(End::Accepted);`n" }
+  ul3  = @{ File = $unleased; Old = "            say_why(&why);`n            return Ok(End::NotMade(why));`n"; New = "            say_why(&why);`n            return Ok(End::Accepted);`n" }
   # ul4: a failure of the call to AWS, the expired sign-in included, writes no line.
   ul4  = @{ File = $unleased; Old = "        Err(failure) => format!(`"stop failed"; New = "        Err(failure)`n            if failure.message == agentspace_operator_api::SIGN_IN_MESSAGE`n                || (failure.caller == agentspace_operator_api::CallerFailure::CouldNotReach`n                    && !failure.message.contains(`"host registry`")) =>`n        {`n            return;`n        }`n        Err(failure) => format!(`"stop failed" }
   # ul5: a lease state file that is missing or cannot be read writes no line.
@@ -126,7 +128,7 @@ $defs = [ordered]@{
   # ul9: plain `down` adds a line too.
   ul9  = @{ File = 'crates/agentspace-operator/src/commands.rs'; Old = "    stop(parts, host)?;`n    sign(parts, host)`n"; New = "    stop(parts, host)?;`n    let state_dir = parts.reach.lease_state_dir(parts.ctx);`n    agentspace_driver_ec2::append_host_line(&state_dir, &host.key, `"stop accepted`");`n    sign(parts, host)`n" }
   # ul10: a registry that cannot be read, and a host with no record, fail before anything is logged.
-  ul10 = @{ File = $unleased; Old = "    let ended = down_unleased(parts, &key);`n"; New = "    resolve(&read_registry(&parts.ctx.home)?, &key)?;`n    let ended = down_unleased(parts, &key);`n" }
+  ul10 = @{ File = $unleased; Old = "    let ended = down_unleased(parts, &key, Asker::Down);`n"; New = "    resolve(&read_registry(&parts.ctx.home)?, &key)?;`n    let ended = down_unleased(parts, &key, Asker::Down);`n" }
   # ul11: the line names the project, not the host, for a host off linux/arm64.
   ul11 = @{ File = 'crates/agentspace-driver-ec2/src/walk.rs'; Old = "&format!(`"host={}`", key.host_name())"; New = "&format!(`"host={}`", key.project)" }
   # ul12: a failure's line breaks and other control characters reach the log.
@@ -137,6 +139,19 @@ $defs = [ordered]@{
       @{ Old = "    let _ = options.create(true).append(true);`n"; New = "    let _ = options.create(true).write(true).truncate(false);`n" },
       @{ Old = "        let _ = file.write_all(line.as_bytes());`n"; New = "        let _ = std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0));`n        let _ = file.write_all(line.as_bytes());`n" }
     ) }
+  # ne1 to ne6, each named in full as its cases' tags name it: the stop at a provisioning run's end (E1.20-T01-S04, #0681; D252 A9).
+  # ne1: the look is made while the run's provision.lock is still held.
+  'ne1-before-lock-free' = @{ File = $commands; Old = "            crate::unleased::after_run(parts, &key, &ended);`n"; New = "            let _still_held = agentspace_hosts::try_run_lock_keyed(&parts.ctx.home, &key);`n            crate::unleased::after_run(parts, &key, &ended);`n" }
+  # ne2: a live ready lease does not hold the host.
+  'ne2-live-stopped' = @{ File = $unleased; Old = "    let live = view.live(key);`n"; New = "    let live = view.records().iter().filter(|l| l.project == key.project && l.platform == key.platform && l.state == `"pending`").count();`n" }
+  # ne3: a pending lease does not hold the host.
+  'ne3-pending-stopped' = @{ File = $unleased; Old = "    let live = view.live(key);`n"; New = "    let live = view.live(key) - view.records().iter().filter(|l| l.project == key.project && l.platform == key.platform && l.state == `"pending`").count();`n" }
+  # ne4: a stop that failed after a run that succeeded fails the command.
+  'ne4-exit-changed' = @{ File = $commands; Old = "            crate::unleased::after_run(parts, &key, &ended);`n"; New = "            if ended.is_ok() {`n                return crate::unleased::run_unleased(request, parts);`n            }`n            crate::unleased::after_run(parts, &key, &ended);`n" }
+  # ne5: after a live lease was read, the lease state lock is let go before the provision.lock.
+  'ne5-order-swapped' = @{ File = $unleased; Old = "        drop(run_lock);`n        drop(lease_lock);`n"; New = "        drop(lease_lock);`n        drop(run_lock);`n" }
+  # ne6: the host's provision.lock is tried once.
+  'ne6-lock-tried-once' = @{ File = $unleased; Old = "const LOCK_TRIES: u32 = 20;`n"; New = "const LOCK_TRIES: u32 = 0;`n" }
   # ri1 to ri18: the instance a command has found ready (E1.08-T02-S02, #0474; D171 G7, D172 K13). ri3 leaves an
   # argument that is never read, which the build warns of and does not refuse.
   # ri1: no program is given the variable.

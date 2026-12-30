@@ -173,6 +173,7 @@ in [decisions.md](decisions.md), cited as `D<n>`.
 | Trusted holder | A process that a host's record names and that passes every identity check ([Trusting the record](#trusting-the-record)). |
 | Tracked holder | The holder a keeper watches on a host between passes: one it started, or one it adopted when a pass logged `kept` for it. A keeper tracks at most one per host, and holds each one's host, PID, creation time, lease ID and alias in its own process. |
 | Hold-off | The time during which a keeper starts no holder on one host: the release grace or the backoff, set when a holder there ends, is stopped or fails to start ([Watching](#watching)). Each host has its own. |
+| Waiting host | A host on which a keeper's holder was refused because the host is not running, from that refusal until a holder there is seen alive ([A host that is not running](#a-host-that-is-not-running)). It is no hold-off: the keeper tries it at every pass. |
 | Launcher | The process a start has created, outside the pass's job, to create the holder and answer the pass ([Starting a holder](#starting-a-holder)). |
 | Proven | A tracked holder seen alive by a look at least `-FastFailureSeconds` (60) after the keeper began to track it, or one the keeper adopted, whose age is unknown. A keeper begins to track a holder it started when the pass that started it ends, not when the holder started. |
 | Fast failure | A start that did not give a live holder, or a tracked holder that a look found gone, or that a pass logged `lost` for, before it was proven. |
@@ -486,6 +487,10 @@ keeps one holder running on that host through a ready lease's alias
   board held, and the next keeper adopts the holder by its record.
 - **It retries with backoff, never in a tight loop (D14)**, and waits out a host's release of a
   dead holder's forwards before it starts the next one there ([Watching](#watching)).
+- **It never starts a host (D252 A10, from v1.20)**: a holder's connection may not start one that is stopped, so a
+  host that stopped itself, or was stopped by hand, stays stopped until a session connects or a lease
+  asks for it. The keeper says once that it waits, tries at every pass, and has the board back within
+  about a minute of the host being up, with two exceptions ([A host that is not running](#a-host-that-is-not-running)).
 - **One keeper runs at a time per state folder** ([Locks](#locks)), started at logon and again
   within about a minute of a crash by a scheduled task ([The installed task](#the-installed-task)).
 
@@ -712,7 +717,8 @@ pass ran and logged what happened; the next pass tries again.
   `USERPROFILE` variable the holder itself sees is the logon environment's, below.
 - **The holder MUST run with the user's logon environment, never with the keeper's** (D35; B-41;
   [Q4](#open-questions), closed). So MUST the launcher that creates it
-  ([Starting a holder](#starting-a-holder)).
+  ([Starting a holder](#starting-a-holder)). **The holder's has one variable more,
+  `AGENTSPACE_NO_START=1`**, below.
   - **The logon environment is the one Windows builds for the user's own logon session**: the
     system's variables and the user's, as a new process the user starts from the desktop gets
     them. A process created by Windows Management Instrumentation's (WMI's) `Win32_Process.Create`
@@ -725,6 +731,16 @@ pass ran and logged what happened; the next pass tries again.
     included, and MUST behave as the user's own ssh would. A check's or an agent's variables
     MUST NOT reach the real ProxyCommand. The launch request carries full paths for the same reason
     ([docs/state.md](state.md#a-holders-launch-files)).
+  - **Every holder MUST be given `AGENTSPACE_NO_START=1`** (D252 A10, #0681), a one-pass run's too, with
+    which its ProxyCommand starts no host ([operator.md](operator.md#a-host-starts-only-for-a-live-lease)). It
+    takes the place of any value that the logon environment has for that name. **It is the only
+    `AGENTSPACE_` variable that agentspace adds.**
+    - The launcher gives `CreateProcessW` an environment block of its own, made from the launcher's: sorted by
+      name, names compared with no regard to case, and with the hidden entries of the drives' own folders
+      (`=C:=C:\folder`) in it. **The launcher's own environment MUST NOT be changed for it.**
+    - **A launcher that cannot read its environment MUST NOT start the holder.** The start fails with `The
+      holder could not be started: The holder's environment could not be read: <error>`, `<error>` being
+      Windows' own text.
   - **A check can see this**: its stub holder can write its environment to its host's
     `board-holder-ssh.<host name>.log` under a keeper given a variable of the check's own.
 - **The guard is not the holder, and gets some of the keeper's variables on purpose** (pin P4;
@@ -792,7 +808,7 @@ at most one action and one line.
 | None trusted, in a keeper that tracks a holder on this host (card #0068, [Release grace](#release-grace)) | Any | Nothing | `lost`, naming the tracked holder |
 | None trusted | None ready | Nothing | `idle` |
 | None trusted, on a host in a keeper's hold-off | One or more ready | Nothing | None ([The keeper's wait](#the-keepers-wait)) |
-| None trusted | One or more ready | Start one on this host through the chosen lease | `started`, or `failed` |
+| None trusted | One or more ready | Start one on this host through the chosen lease | `started`, or `failed`. On a host that a keeper waits for, none, but for a start that failed for another reason than the refusal ([A host that is not running](#a-host-that-is-not-running)) |
 
 **A keeper's start of the guard is not a step of a pass** ([When the keeper starts it](#when-the-keeper-starts-it)).
 It comes before step 1, or during a keeper's wait, never between step 1 and step 9, so it never
@@ -1274,7 +1290,8 @@ and logs no line (D128), where v0.06's logged the box's `idle lease=- alias=- pi
    `board-holder-keeper.lock` or `board-holder.lock` ([Locks](#locks)).
 4. **It has no window, starts in a new process group, and its working folder is `%USERPROFILE%`**
    as the pass's own environment has it, so that it never holds a worktree or a checkout open.
-   Its environment is the user's logon environment, never the keeper's, so when the two
+   Its environment is the user's logon environment with `AGENTSPACE_NO_START=1` in it, never the
+   keeper's, so when the two
    `USERPROFILE` values differ the holder starts in the keeper's folder and sees the logon
    environment's variable ([Streams and environment](#streams-and-environment)).
 5. **Beyond item 1, it SHOULD be outside any job.** The process that creates it always asks to
@@ -1831,8 +1848,8 @@ prints it"):
 
 **It keeps a state for each host, and one host's state never changes another's**: the holder it
 tracks there, if any, and whether that holder is proven; the host's count of fast failures; its
-count of passes in a row that could not read its record (D138, K2); and the host's hold-off, if
-one is running. Every rule in this section about "the holder", "the count"
+count of passes in a row that could not read its record (D138, K2); whether the host waits until it runs
+(D252 A10); and the host's hold-off, if one is running. Every rule in this section about "the holder", "the count"
 or a grace or backoff is about one host's, and applies to each host on its own (D50; the card's
 "backoff and release grace per host"). **With one host, there is one host's state, and the
 loop is v0.06's step for step**: every look, pass, line and wait is the same, but for the `host=`
@@ -1853,6 +1870,8 @@ to `idle.log` alone too, and, from #0680, the looks at the waiting leases (step 
    - **Alive**, and tracked for at least 60 seconds (`-FastFailureSeconds`): the holder is proven,
      and the host's count of fast failures goes to 0.
    - **Alive, and younger:** nothing changes.
+   - **Alive, proven or not, on a host that waits until it runs:** the wait is over, and the holder's
+     `started` line is logged now ([A host that is not running](#a-host-that-is-not-running)).
    - **Gone, no longer the same process, or the check itself fails:** the holder is no longer
      tracked. If it was never proven, that is a fast failure and the host's count goes up by one;
      if it was proven, the count is unchanged. The keeper sets the host's hold-off, counted from
@@ -1862,6 +1881,9 @@ to `idle.log` alone too, and, from #0680, the looks at the waiting leases (step 
      gives `grace seconds=95`. The line says so when the holder's own log shows that the host
      refused the board's ports ([A keeper's own lines](#a-keepers-own-lines); D191 F7), which changes
      no count and no hold-off.
+   - **Gone, and the holder's own log shows that the host is not running:** no longer tracked, with no fast
+     failure and no hold-off, and the host waits until it runs
+     ([A host that is not running](#a-host-that-is-not-running)).
    - **When the look set a hold-off, the keeper waits before the pass**, as
      [The keeper's wait](#the-keepers-wait) says. With one host, that waits out its hold-off, as
      v0.06's wait after the look did. Then it goes on to the pass.
@@ -1897,11 +1919,12 @@ to `idle.log` alone too, and, from #0680, the looks at the waiting leases (step 
 
 | The host's turn | Then, on that host |
 |---|---|
-| `started` a holder | The keeper tracks it, unproven, from the end of this pass |
+| `started` a holder | The keeper tracks it, unproven, from the end of this pass. So it does on a host that waits, where the line comes later |
 | `kept` a holder it does not already track there (by PID and creation time) | The keeper adopts it: tracks it from the end of this pass, proven, since its age is unknown, in place of any holder it tracked there before. The host's count and hold-off are unchanged, and no grace follows |
 | `kept` the holder it tracks there | Nothing changes |
 | `lost` the holder the keeper tracks there (card #0068) | No holder is tracked. If it was never proven, that is a fast failure and the host's count goes up by one ([Release grace](#release-grace)) |
-| Decided to start, and failed (any `failed` line from [Starting a holder](#starting-a-holder)) | No holder is tracked; the host's count of fast failures goes up by one |
+| `lost` that holder, or started one that exited at once, and the holder's own log shows that the host is not running | No holder is tracked, the count is unchanged, and the host waits ([A host that is not running](#a-host-that-is-not-running)) |
+| Decided to start, and failed otherwise (any `failed` line from [Starting a holder](#starting-a-holder)) | No holder is tracked; the host's count of fast failures goes up by one |
 | Stopped a holder, or tried to (`stopped`, or a `failed` stop) | No holder is tracked; the host's count goes to 0 |
 | Could not read the host's record (D138, K2) | The host's count of passes in a row that could not read it goes up by one; nothing else changes ([A record that could not be read](#a-record-that-could-not-be-read)) |
 | Anything else (`idle`, no line on a host in hold-off, a turn that failed before deciding) | Nothing changes, but K2's count, as below |
@@ -1921,14 +1944,15 @@ that worked out its hosts still resets K2's count, as the paragraph above says.
 
 5. **If `-MaxPasses` passes have run, end the read of the sign-in's end, then the looks at the waiting
    leases, then the check under way, if any, then exit 0** ([The keeper's end](#the-keepers-end)).
-6. **The hold-offs the pass set**, each counted from the end of the pass, one per host whose turn
-   calls for one, logged in the order of the turns:
+6. **The hold-offs the pass set**, each counted from the end of the pass, and the waits it began, one per
+   host whose turn calls for one, logged in the order of the turns:
 
 | After the host's turn | The host's hold-off | Line |
 |---|---|---|
 | A failed start | The backoff for the host's count, at least `-IntervalSeconds` | `backoff seconds=<n>` |
 | A stop, or a tried stop | The release grace, at least `-IntervalSeconds` | `grace seconds=<n>` |
 | A turn that logged `lost` (card #0068) | The release grace, or the longer backoff if the holder was unproven, at least `-IntervalSeconds` | `grace seconds=<n>` or `backoff seconds=<n>`, with a `reason=` when the holder's own log shows the refused ports (D191 F7) |
+| A refusal that begins a wait until the host runs (D252 A10) | None | `waiting` |
 | Anything else | None set; a running one runs on | None |
 
 7. **The wait**, as [The keeper's wait](#the-keepers-wait) says. With one host, it is v0.06's:
@@ -1991,7 +2015,7 @@ as `idle failed step=waiting`, and the next look comes when it would have
 ([Waiting leases](#waiting-leases)).
 
 **The keeper's state lives only in its process.** Each host's count of fast failures, tracked
-holder, proof and hold-off start empty in a new keeper, and so does the time of its last attempt
+holder, proof, wait until it runs and hold-off start empty in a new keeper, and so does the time of its last attempt
 of the guard's start, so a new keeper's first iteration starts the guard
 ([When the keeper starts it](#when-the-keeper-starts-it)). So does what it knows of the idle
 backstop's checks, the one under way and the end of the last, so a new keeper's first iteration
@@ -2038,6 +2062,8 @@ it was proven**, by a look, or by a pass that logged `lost` for it. A holder fou
 never proven is a fast failure however long ago it started, because it may have died at any time
 since the look before. **A fast failure counts on its own host only**, and a host's backoff grows
 with its own count alone: a host whose starts keep failing never lengthens another host's waits.
+**A holder refused because its host is not running is no fast failure**, whichever way it is found
+([A host that is not running](#a-host-that-is-not-running)).
 
 - **Only proof of life resets the count**: a look that finds the tracked holder alive at least 60
   seconds after tracking began. A stop, or a tried stop, also resets it. An idle pass does not.
@@ -2158,6 +2184,8 @@ not.
 - **It does not apply to a host on which the keeper has had no holder**, such as one whose record
   was missing when the keeper started, or one whose grace has passed: the keeper starts its first
   holder there at once. The grace keeps no state after it ends.
+- **It does not apply to a holder refused because its host is not running** (D252 A10), since that one never
+  had a session there ([A host that is not running](#a-host-that-is-not-running)).
 - **It does not apply to a holder stopped because its record could not be written.** That stop
   runs milliseconds after the start, before ssh can have bound the forwards, so nothing is held on
   the host. That failure gets the backoff only.
@@ -2213,6 +2241,54 @@ not.
   the next look applies the grace, so the gap opens only while a lease is ready. It never logs
   `lost`.
 
+### A host that is not running
+
+**The board's connection MUST NOT start a host** (D252 A10, #0563, #0681). Every holder is started with
+`AGENTSPACE_NO_START=1` ([Streams and environment](#streams-and-environment)), so its ProxyCommand starts no
+host and ends with the line `agentspace: The host is not running, and this connection may not start it; no
+connection was opened.` **A stopped host stays stopped until a session connects or a lease asks for it.**
+Until v1.20 a host that had stopped itself while a lease on it was still ready was started again by the
+next holder.
+
+**A keeper that finds one of its holders ended by that refusal waits until the host runs:**
+- **It is found in one of three ways**: a look finds the holder gone, a pass logs `lost` for it, or a start
+  fails since its holder `exited at once` ([The handshake](#the-handshake), step 7). What shows the refusal
+  is the holder's own part of its host's log ([The holder's log](#the-holders-log)). Any other failed start,
+  such as one whose holder may still run unrecorded, is as before, whatever that log says.
+- **It is no fast failure:** the host's count MUST NOT change.
+- **It sets no grace and no backoff:** the refused holder never had a session on the host, so no port is held
+  there. The next pass tries again, so the tries come every `-IntervalSeconds`. With the defaults, a try comes at
+  most 30 seconds and a pass's own time after the host is up.
+- **There is one line for the whole wait**, `waiting host=<host name> reason=...`, when it begins ([A keeper's own
+  lines](#a-keepers-own-lines)).
+- **While the host waits, a try logs no line**: no `started`, no `failed` for a refusal, no `grace`, no
+  `backoff`. The try that began the wait has the line it always had, `started`, `started` and then `lost`, or
+  `failed`, since the refusal was not known before.
+
+**The wait ends in one of three ways:**
+- **A look finds the tried holder alive.** The keeper logs `started lease=<id> alias=<alias> pid=<pid> host=<host
+  name>` for it then, with the time of that moment, before the pass's `kept`. So that line comes one interval after the
+  start. The holder is proven later, as any other.
+- **The host has no ready lease any more**, or a turn logs any other line for it, such as `kept` for a holder
+  that a one-pass run started. The wait has no line for its end.
+- **A try ends or fails for another reason.** Its count, its line and its hold-off are those of any other.
+
+**A new refusal after that begins a new wait**, with a line of its own. A ProxyCommand that takes longer than an
+interval to refuse is such a case: a look finds its holder alive first, so there is a `started` and a `kept` line,
+and then a `waiting` line.
+
+**What stays as it was:**
+- **A proven holder that ends gets its release grace**, also when it ended because its host stopped. The keeper
+  cannot know whether the host went down or the connection alone. So the first try after a host's stop comes after the
+  grace, and it finds the refusal.
+- **So the board is later than a minute after the host is up in two cases:**
+  - A host that is stopped and started again within the grace. Its board can come up to about 80 seconds after it is up.
+  - A host that needs more than about 120 seconds from its start to answer. The holder that found it starting ends itself
+    then ([The holder command](#the-holder-command), `ConnectTimeout`). It has been seen alive for long enough to count
+    as proven, so the grace follows, and the next try comes after that.
+- **A one-pass run has no such state**, and logs as before.
+- **An adopted holder's log is not read**, so its end is any other end.
+
 ### What frees the ports
 
 **A dead session is one whose client is gone and never said so.** Two things on its host can end it, and
@@ -2264,6 +2340,8 @@ pass also logs a line for every other host it acts on.
 | The holder ends between a look and its pass, or its record is removed | `lost` for it, then `grace seconds=95`; then `started` if a lease is ready |
 | A holder that exits at once (the ports still held) | `failed ... reason=The holder could not be started: The holder exited at once; ...`, then `backoff seconds=30` |
 | The host refuses a holder the board's ports, and the holder ends after its start was recorded (D191 F7) | `started`, then within about 30 seconds `grace seconds=95 host=<host name> reason=The host refused the board's ports.`, or `lost` and then that line when it ended between a look and its pass; then `started`. Refused again and again before it is proven, the same reason on each line, whose waits grow to `backoff seconds=300` |
+| The host stops, or stops itself, while a lease on it is ready (from v1.20, D252 A10) | Within about 30 seconds `grace seconds=95`; then `started`, and at the next look `waiting host=<host name> reason=The host is not running, and the board's connection does not start it.`; then no line for that host for as long as it is down, with a try about every 30 seconds |
+| That host is up again | `started`, one look after the try that found it up, and then `kept`: at most about a minute after it is up |
 | Another connection holds the forwards | `failed ... reason=The holder could not be started: The holder exited at once; ...` after each start, with `backoff` waits growing to `backoff seconds=300` |
 | A holder never connects: its far end sends no first line | `started`, then `kept` every 30 seconds or so; it ends itself about 120 seconds after its start, and within about 30 seconds `grace seconds=95`, or `lost` and then `grace seconds=95` when it ended between a look and its pass; then `started`, and the same round about every 4 minutes, with no `backoff` line |
 | A second keeper starts | One `another keeper is running pid=<pid>` line, from the second keeper, which exits |
@@ -3507,6 +3585,7 @@ last three on agentspace's host:
 ```
 <time> backoff seconds=<n> host=<host name>[ reason=<reason>]
 <time> grace seconds=<n> host=<host name>[ reason=<reason>]
+<time> waiting host=<host name> reason=<reason>
 <time> another keeper is running pid=<pid>
 <time> guard started pid=<pid>
 <time> failed lease=- alias=- pid=- reason=<reason>
@@ -3517,10 +3596,19 @@ last three on agentspace's host:
   [Starting the guard](#starting-the-guard)'s
   ([The keeper's lines for it](#the-keepers-lines-for-it)).
 - **`<time>` is the current second when the line is written**, not a pass time.
+- **`waiting`** (D252 A10, #0681) is written once, when the keeper begins to wait until a host runs, and never
+  again in that wait ([A host that is not running](#a-host-that-is-not-running)). Its reason has one value, and
+  the line is, byte for byte but for its time and host:
+
+  ```
+  2026-12-30T11:14:05Z waiting host=swimcoach reason=The host is not running, and the board's connection does not start it.
+  ```
+- **The `started` line of the holder that ends the wait** is the keeper's too. It has the form of [a pass's
+  line](#a-passs-line), and the time at which the look found the holder alive.
 - **`seconds=<n>`** is the whole seconds the host's hold-off has left when the line is written, the
   `-IntervalSeconds` floor included. With one host, it is the whole seconds the keeper waits after
   the line, as in v0.06.
-- **`host=<host name>`** is written on every `backoff` or `grace` line, for every host (D128);
+- **`host=<host name>`** is written on every `backoff`, `grace` or `waiting` line, for every host (D128);
   until v1.0-T05 the box's read as v0.06's, with none (architect, 2026-11-20, for v0.07-T01;
   [A pass's line](#a-passs-line)). The keeper's
   `another keeper is running` and `failed` lines concern no host and never carry it.
@@ -3564,6 +3652,7 @@ and so MUST a holder left running because its record could not be written.
 | A record that could not be read, from the third pass in a row (D138, K2) | `The holder record could not be read in <n> passes in a row: Windows error <code>.` ([A record that could not be read](#a-record-that-could-not-be-read)) |
 | A stop | The texts in [Stopping a holder](#stopping-a-holder) |
 | A `grace` or `backoff` line for a holder the host refused the board's ports (D191 F7) | `The host refused the board's ports.` Pinned: a keeper MUST write it byte for byte ([A keeper's own lines](#a-keepers-own-lines)) |
+| A `waiting` line (D252 A10) | `The host is not running, and the board's connection does not start it.` Pinned: a keeper MUST write it byte for byte ([A keeper's own lines](#a-keepers-own-lines)) |
 | A keeper's look | `The look at the holder stopped on an error: <error>` |
 | A keeper's pass, escaping the pass's own handling | `The pass stopped on an error: <error>` |
 | A keeper's wait | `The wait stopped on an error: <error>` |
@@ -3580,9 +3669,15 @@ holds for each host's log on its own.
 v0.06's `board-holder-ssh.log`, the box's, is no host's (D128): nothing writes, rotates or removes it.
 
 **What a keeper reads from it** (D191 F7, #0514; until then nothing parsed it):
-- **When:** once, when it finds a holder it started gone, by a look or by a pass that logs `lost`, just
-  before it writes the hold-off's line. A one-pass run never reads it.
-- **What it looks for:** the words `remote port forwarding failed for listen port`, anywhere in the
+- **When:** when it finds a holder it started gone, by a look or by a pass that logs `lost`, just
+  before it writes the hold-off's line, and when a start fails since its holder exited at once. A one-pass run
+  never reads it.
+- **What it looks for first** (D252 A10, #0681): the words `The host is not running, and this connection may not start
+  it`, which are the ProxyCommand's ([operator.md](operator.md#a-host-starts-only-for-a-live-lease)). The words
+  found, the host waits until it runs, and nothing else is looked for ([A host that is not
+  running](#a-host-that-is-not-running)). **The two programs' texts MUST stay the same**; a crate test holds them
+  together. After a start that failed it looks for these words alone.
+- **What it looks for otherwise:** the words `remote port forwarding failed for listen port`, anywhere in the
   holder's own part, matched as bytes, since the log need not be UTF-8. OpenSSH's ssh writes
   `Error: remote port forwarding failed for listen port 8811` and exits, under the holder command's
   `ExitOnForwardFailure=yes`. The words found, the hold-off's line says that the host refused the
@@ -3590,7 +3685,7 @@ v0.06's `board-holder-ssh.log`, the box's, is no host's (D128): nothing writes, 
 - **The holder's own part begins at the log's length just before the holder's start**, 0 when there was
   no log, which the keeper keeps in its process with the holder it tracks. **Text from before the start
   is an earlier holder's and MUST NOT count.** At most 1 MiB (1,048,576 bytes) from there is read.
-- **It reads nothing, and the line has no reason, in each of these cases**, since it cannot tell which
+- **It reads nothing, the line has no reason, and no wait begins, in each of these cases**, since it cannot tell which
   text is the holder's:
   - The holder was adopted, so its start is not known.
   - The log's length could not be read at the start.
@@ -3601,7 +3696,7 @@ v0.06's `board-holder-ssh.log`, the box's, is no host's (D128): nothing writes, 
 
 > **Note.** A keeper knows of its own rotations alone. A one-pass run beside a keeper can rotate a log and
 > start a holder in a new one, and the keeper would then read that log if it is long enough. Its
-> only effect would be a wrong reason on one line.
+> only effect would be a wrong reason on one line, or a try at the next pass in place of a hold-off.
 
 **Rotation:**
 - **At the start of every pass that holds `board-holder.lock`**, before the lease state is read,
@@ -4103,6 +4198,13 @@ missing, shorter than at the start or no file, a new file at the name of a rotat
 pass that then failed, the bound on what is read, and one host refused beside one that was not. **That
 real ssh writes these words** is shown by a run of `scripts/live/real-ssh-refusal.ps1`, which no
 stand-in can show.
+
+**The cases of a host that is not running** (D252 A10, #0681) are `conformance/keeper/test-holder-no-start.ps1`'s, `N1`
+to `N8`, with a stand-in holder that writes the ProxyCommand's words and ends, or stays
+([conformance.md](conformance.md#e120-t01-s04s-cases-and-plants)). **What the crates' own tests show, and no case
+does**: when each try comes to the second, two hosts of which one waits, a `lost`, a slow refusal after a first alive
+look, a log rotated during a wait, an adopted holder, a start that may have left a holder running, and the
+environment block's order and hidden entries.
 
 ### Conformance cases for a host per project
 

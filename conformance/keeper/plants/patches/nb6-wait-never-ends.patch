@@ -1,0 +1,35 @@
+diff --git a/crates/agentspace-keeper/src/watch.rs b/crates/agentspace-keeper/src/watch.rs
+index bf73af4..7856276 100644
+--- a/crates/agentspace-keeper/src/watch.rs
++++ b/crates/agentspace-keeper/src/watch.rs
+@@ -128,7 +128,7 @@ struct HostState {
+ impl HostState {
+     /// Ends the host's wait until it runs, and says whether there was one.
+     fn end_wait(&mut self) -> bool {
+-        std::mem::take(&mut self.waiting)
++        false
+     }
+ 
+     /// A holder was refused, since the host is not running: the host waits, with its line when this
+@@ -155,7 +155,9 @@ impl HostState {
+         {
+             return self.refused();
+         }
+-        let _ = self.end_wait();
++        if self.waiting {
++            return None;
++        }
+         let proven = gone.as_ref().is_some_and(|t| t.proven);
+         if !proven {
+             self.failures = self.failures.saturating_add(1);
+@@ -1067,7 +1069,9 @@ fn track(
+         // holder stopped because its record could not be written gets no grace either.
+         Action::StartFailed(_) => {
+             host.tracked = None;
+-            let _ = host.end_wait();
++            if host.waiting {
++                return None;
++            }
+             host.failures = host.failures.saturating_add(1);
+             Some(Next::Hold(backoff_wait(options, host.failures), None))
+         }

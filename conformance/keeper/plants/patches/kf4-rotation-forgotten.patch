@@ -1,29 +1,26 @@
 diff --git a/crates/agentspace-keeper/src/log.rs b/crates/agentspace-keeper/src/log.rs
-index 9042554..4a0b9b6 100644
+index 4805e2c..a6e762f 100644
 --- a/crates/agentspace-keeper/src/log.rs
 +++ b/crates/agentspace-keeper/src/log.rs
-@@ -188,11 +188,14 @@ pub(crate) fn ssh_log_length(state_dir: &Path, host: &HostKey) -> Option<u64> {
- /// holder's log; D191 F7). A log that cannot be read, that is no regular file or that is now shorter
+@@ -201,6 +201,13 @@ pub(crate) fn ssh_log_length(state_dir: &Path, host: &HostKey) -> Option<u64> {
  /// than `from` says nothing.
  pub(crate) fn ports_refused_since(state_dir: &Path, host: &HostKey, from: u64) -> bool {
--    read_from(&state_dir.join(holder_ssh_log_file_keyed(host)), from).is_ok_and(|bytes| {
-+    let says = |bytes: Vec<u8>| {
-         bytes
-             .windows(PORT_REFUSED.len())
-             .any(|part| part == PORT_REFUSED)
--    })
-+    };
-+    read_from(&state_dir.join(holder_ssh_log_file_keyed(host)), from).is_ok_and(says)
-+        || fs::read(state_dir.join(holder_ssh_log_rotated_file_keyed(host)))
-+            .is_ok_and(|bytes| says(bytes.get(from as usize..).unwrap_or_default().to_vec()))
+     says_since(state_dir, host, from, PORT_REFUSED)
++        || fs::read(state_dir.join(holder_ssh_log_rotated_file_keyed(host))).is_ok_and(|bytes| {
++            bytes
++                .get(from as usize..)
++                .unwrap_or_default()
++                .windows(PORT_REFUSED.len())
++                .any(|part| part == PORT_REFUSED)
++        })
  }
  
- /// A regular file's bytes from `from` on, at most [`READ_AT_MOST`] of them. They need not be UTF-8.
+ /// Whether a host's holder log says, from byte `from` on, that the host is not running and that the
 diff --git a/crates/agentspace-keeper/src/watch.rs b/crates/agentspace-keeper/src/watch.rs
-index 5ad559a..fa1a8f0 100644
+index bf73af4..a7dcfba 100644
 --- a/crates/agentspace-keeper/src/watch.rs
 +++ b/crates/agentspace-keeper/src/watch.rs
-@@ -465,7 +465,7 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
+@@ -614,7 +614,7 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
                  // (D191 F7).
                  for key in &passed.rotated {
                      if let Some(t) = state.hosts.get_mut(key).and_then(|h| h.tracked.as_mut()) {

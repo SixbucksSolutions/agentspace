@@ -504,9 +504,10 @@ fn wait_for_the_delete(
     }
 }
 
-/// Removes one file: an absent one counts as removed, and is no change (pin P5).
+/// Removes one file: an absent one counts as removed, and is no change (pin P5). One that another program
+/// has open is waited for, since each ssh that starts reads every alias file (#0681).
 fn remove_file(path: &Path, tally: &mut Tally) -> Result<(), Failure> {
-    match fs::remove_file(path) {
+    match agentspace_alias::while_held(agentspace_alias::is_held, || fs::remove_file(path)) {
         Ok(()) => {
             tally.removed = true;
             Ok(())

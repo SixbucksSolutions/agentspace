@@ -237,7 +237,8 @@ approves that platform for it. One run per host at a time; each run logs to
 provision.log in the host's folder under ~/.agentspace/hosts.
 
 Lease commands start a run on their own when a lease needs a host; you can
-also run it yourself.
+also run it yourself. When the run has ended, good or bad, and no lease of the
+project on that platform is live, it stops the host.
 
 Exit codes: 0 the host is ready, 1 failure.
 '@

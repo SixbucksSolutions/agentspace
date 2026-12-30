@@ -12,6 +12,7 @@
 #![deny(unsafe_code)]
 
 mod disk;
+mod held;
 // A project's stable alias (docs/state.md, "A project's stable alias"; D118), from v1.0-T00.
 mod stable;
 // The only module that calls Windows, and so the only one that may hold `unsafe`.
@@ -21,6 +22,7 @@ pub use disk::{
     AliasFailure, AliasFailureKind, check_alias_owner, check_host_alias_owner, ensure_include,
     find_proxy_program, remove_alias, remove_host_alias, write_alias, write_host_alias,
 };
+pub use held::{is_held, numbered, waited, while_held};
 pub use stable::{
     STABLE_ALIAS_COMMENT, StableDone, StableLease, StableNumber, StableWhy, choose_stable,
     keep_stable_alias, stable_alias_name, stable_owner_mark, stable_owner_mark_line,

@@ -283,9 +283,13 @@ fn delete_alias_file(ctx: &Context, lease: &LeaseRef, alias: &str) -> Result<(),
         if fs::symlink_metadata(lease_dir(&ctx.home, lease.id)).is_ok() {
             left.push(lease_folder_name(lease.id));
         }
+        let mut why = still_there(&left);
+        if let Some(number) = f.number() {
+            why = format!("{why}: {number}");
+        }
         // The `<why>` already names each leftover, so the message is not given a second list.
         return Err(Failure {
-            message: delete_failed(&still_there(&left)),
+            message: delete_failed(&why),
             leftovers: left,
         });
     }
@@ -360,7 +364,10 @@ fn after_first_walk(
     walk: &Walker,
     held: FirstWalk,
 ) -> Result<(), Failure> {
+    let waited = agentspace_alias::waited();
     let removed = delete_alias_file(ctx, lease, &held.alias);
+    // The time that the deletion waited for a file is not the walks'.
+    let waited = agentspace_alias::waited().saturating_sub(waited);
 
     // The second walk runs whether or not the deletion succeeded: a client that came back while
     // the first walk ran is ended here. Then the release walks again while the walk before ended a
@@ -368,7 +375,7 @@ fn after_first_walk(
     // under the client it ended, is found on its own only by a later walk.
     let mut walks = held.walks;
     walks.add(walk.end(&held.alias));
-    while walks.further_walk_due(held.started.elapsed()) {
+    while walks.further_walk_due(held.started.elapsed().saturating_sub(waited)) {
         walks.add(walk.end(&held.alias));
     }
 

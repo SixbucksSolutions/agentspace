@@ -5,11 +5,14 @@ use crate::args::check_ssh_exe;
 use crate::hosts::{
     host_of, list_state_folder, read_registry, record_hosts, ssh_log_hosts, turn_order,
 };
-use crate::log::{Logger, pass_line, pass_line_host, rotate_ssh_log, ssh_log_length};
+use crate::log::{
+    Logger, pass_line, pass_line_host, rotate_ssh_log, ssh_log_length, start_refused_since,
+};
 use crate::{Deps, RecordRead};
 use agentspace_hosts::HostKey;
 use agentspace_keeper_api::{HolderRecord, Query, StartRequest, Started, Stopped, Taken};
 use agentspace_keeper_files::holder_ssh_log_file_keyed;
+use agentspace_launch::exited_at_once;
 use agentspace_state::{Record, StoreError};
 use std::collections::HashMap;
 use std::io::Write;
@@ -85,6 +88,11 @@ pub(crate) struct Turn {
     /// The length of the host's holder log just before the turn started its holder (D191 F7).
     /// `None` when the turn started none, or the length could not be read.
     pub log_from: Option<u64>,
+    /// The turn's start gave a holder that exited at once because the host is not running and its
+    /// connection may not start it (D252 A10). Never in a one-pass run.
+    pub refused: bool,
+    /// The host has a ready lease.
+    pub ready: bool,
 }
 
 /// From which pass in a row that cannot read a host's record a turn logs its `failed` line
@@ -116,6 +124,10 @@ pub(crate) struct Tracking<'a> {
     /// The passes in a row before this one whose turn on the host could not read its record
     /// (D138, K2): 0 for a host with none, and always 0 in a one-pass run.
     pub unread: &'a dyn Fn(&HostKey) -> u32,
+    /// Whether the host waits until it runs (keeper.md, A host that is not running): its start logs no
+    /// `started` line, and none for a holder refused again. `None` in a one-pass run, which has no such
+    /// state and never reads a holder's log.
+    pub waiting: Option<&'a dyn Fn(&HostKey) -> bool>,
 }
 
 /// A decision, with the line that says it; a host in its hold-off logs none.
@@ -125,6 +137,8 @@ struct Outcome {
     line: Option<String>,
     /// [`Turn::log_from`].
     log_from: Option<u64>,
+    /// [`Turn::refused`].
+    refused: bool,
 }
 
 /// The pass time, fixed when the pass begins: as a Unix time, and as every line writes it.
@@ -147,6 +161,7 @@ pub fn run_pass(ctx: &PassContext, deps: &Deps, stdout: &mut dyn Write) -> PassR
         tracked: &tracked,
         held_off: &never,
         unread: &none,
+        waiting: None,
     };
     let passed = run_pass_hosts(ctx, &keeping, deps, stdout);
     PassReport {
@@ -362,6 +377,7 @@ fn locked_pass(
             tracked,
             (keeping.held_off)(host),
             (keeping.unread)(host),
+            keeping.waiting.map(|waiting| waiting(host)),
         );
         if outcome.exit_code != 0 {
             exit_code = 1;
@@ -382,6 +398,8 @@ fn locked_pass(
             action: outcome.action,
             unread,
             log_from: outcome.log_from,
+            refused: outcome.refused,
+            ready: !on_host.is_empty(),
         });
     }
 
@@ -445,7 +463,8 @@ impl<'a> Who<'a> {
 
 /// One host's turn (keeper.md, The order of a pass, step 8): v0.06's pass for that host alone,
 /// on its record and its leases, and whether it could not read the record. `unread_before` is the
-/// passes in a row before this one that could not read it (D138, K2).
+/// passes in a row before this one that could not read it (D138, K2). `waiting` is
+/// [`Tracking::waiting`]'s answer for the host.
 #[expect(
     clippy::too_many_arguments,
     reason = "One host's turn needs all that the pass has found out about it"
@@ -459,6 +478,7 @@ fn turn(
     tracked: Option<&HolderRecord>,
     held_off: bool,
     unread_before: u32,
+    waiting: Option<bool>,
 ) -> (Outcome, bool) {
     match deps.records.read_host(ctx.state_dir, who.key) {
         // R3: a record that could not be read may be a valid record held open for a moment, so it
@@ -475,7 +495,9 @@ fn turn(
             true,
         ),
         read => (
-            decide(ctx, deps, time, who, ready, tracked, held_off, read),
+            decide(
+                ctx, deps, time, who, ready, tracked, held_off, waiting, read,
+            ),
             false,
         ),
     }
@@ -498,6 +520,7 @@ fn held(
             action: Action::Failed,
             exit_code: 0,
             log_from: None,
+            refused: false,
             line: Some(who.line(
                 time,
                 "failed",
@@ -516,6 +539,7 @@ fn held(
         action: Action::Idle,
         exit_code: 0,
         log_from: None,
+        refused: false,
         line,
     }
 }
@@ -533,6 +557,7 @@ fn decide(
     ready: &[&Ready],
     tracked: Option<&HolderRecord>,
     held_off: bool,
+    waiting: Option<bool>,
     read: RecordRead,
 ) -> Outcome {
     // Step 8.1: a record that names no trusted holder is removed, and its process left alone; a
@@ -561,6 +586,7 @@ fn decide(
                         action: Action::Failed,
                         exit_code: 1,
                         log_from: None,
+                        refused: false,
                         line: Some(who.line(
                             time,
                             "failed",
@@ -592,6 +618,7 @@ fn decide(
                 action: Action::Kept(record),
                 exit_code: 0,
                 log_from: None,
+                refused: false,
             };
         }
         return stop(ctx, deps, time, who, record);
@@ -602,6 +629,7 @@ fn decide(
             action: Action::Lost(t.clone()),
             exit_code: 0,
             log_from: None,
+            refused: false,
         };
     }
     match choose(ready) {
@@ -609,6 +637,7 @@ fn decide(
             action: Action::Idle,
             exit_code: 0,
             log_from: None,
+            refused: false,
             line: Some(who.line(time, "idle", "", "", "", None)),
         },
         // A host in a keeper's hold-off starts nothing, and its turn logs no line.
@@ -616,9 +645,10 @@ fn decide(
             action: Action::Idle,
             exit_code: 0,
             log_from: None,
+            refused: false,
             line: None,
         },
-        Some(lease) => start(ctx, deps, time, who, lease),
+        Some(lease) => start(ctx, deps, time, who, lease, waiting),
     }
 }
 
@@ -718,12 +748,14 @@ fn stop(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, record: HolderRec
             action: Action::Stopped(record),
             exit_code: 0,
             log_from: None,
+            refused: false,
         },
         Some(r) => Outcome {
             line: Some(who.holder_line(time, "failed", &record, Some(&r))),
             action: Action::StopFailed(record),
             exit_code: 0,
             log_from: None,
+            refused: false,
         },
     }
 }
@@ -777,12 +809,22 @@ pub(crate) fn refusal_before_start(
 }
 
 /// Starts a holder on the turn's host through the chosen lease (keeper.md, Starting a holder),
-/// records it in that host's record, and only then says `started`.
-fn start(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, lease: &Ready) -> Outcome {
+/// records it in that host's record, and only then says `started`. On a host that waits until it runs
+/// that line comes later, once a look has found the holder alive, and a holder refused again has none
+/// (keeper.md, A host that is not running).
+fn start(
+    ctx: &PassContext,
+    deps: &Deps,
+    time: &str,
+    who: &Who,
+    lease: &Ready,
+    waiting: Option<bool>,
+) -> Outcome {
     let failed = |pid: Option<u32>, reason: &str| Outcome {
         action: Action::StartFailed(pid),
         exit_code: 0,
         log_from: None,
+        refused: false,
         line: Some(who.line(
             time,
             "failed",
@@ -816,7 +858,16 @@ fn start(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, lease: &Ready) -
         // `Started::Failed` is the whole `reason=` text, `The holder could not be started: `
         // included; only the refusals above add that prefix themselves (architect, 2026-11-19,
         // for E0.06-T01-S06).
-        Started::Failed(reason) => return failed(None, &reason),
+        Started::Failed(reason) => {
+            let mut outcome = failed(None, &reason);
+            outcome.refused = waiting.is_some()
+                && exited_at_once(&reason)
+                && log_from.is_some_and(|from| start_refused_since(ctx.state_dir, who.key, from));
+            if outcome.refused && waiting == Some(true) {
+                outcome.line = None;
+            }
+            return outcome;
+        }
     };
     if let Err(e) = deps.records.write_host(ctx.state_dir, who.key, &holder) {
         // An unrecorded holder could never be stopped later, so it is stopped at once. A stop
@@ -838,17 +889,20 @@ fn start(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, lease: &Ready) -
         return failed(Some(holder.pid), &reason);
     }
     Outcome {
-        line: Some(who.line(
-            time,
-            "started",
-            lease.id,
-            lease.alias,
-            &holder.pid.to_string(),
-            None,
-        )),
+        line: (waiting != Some(true)).then(|| {
+            who.line(
+                time,
+                "started",
+                lease.id,
+                lease.alias,
+                &holder.pid.to_string(),
+                None,
+            )
+        }),
         action: Action::Started(holder),
         exit_code: 0,
         log_from,
+        refused: false,
     }
 }
 

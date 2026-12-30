@@ -6,7 +6,8 @@
 
 /// The text of one line of `release.log`, what follows `lease=<id> `, without its look, which is
 /// checked first:
-/// - **A stop's line**, `stop asked ...`, MUST have none on any platform.
+/// - **A stop's line**, `stop asked ...`, and the line of a release that could not delete the lease's files,
+///   `release failed reason=...`, MUST have none on any platform.
 /// - **A release's line, on Windows,** MUST end with ` last-look=<digits>` after its final period,
 ///   since a walk there reads the process list, and is given back without it.
 /// - **A release that left a process running fails here**, with how many: no test that reads its line
@@ -14,7 +15,8 @@
 /// - **Off Windows** no walk reads a list, so the line MUST have none, and is given back whole.
 pub fn checked_text(text: &str) -> String {
     const FIELD: &str = " last-look=";
-    if text.starts_with("stop asked ") || !cfg!(windows) {
+    let has_none = ["stop asked ", "release failed reason="];
+    if has_none.iter().any(|start| text.starts_with(start)) || !cfg!(windows) {
         assert!(!text.contains("last-look"), "The line has a look");
         assert!(!text.contains(" left="), "The line counts what is left");
         return text.to_string();

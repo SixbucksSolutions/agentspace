@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/unleased.rs b/crates/agentspace-operator/src/unleased.rs
+index b5b80845..10126515 100644
+--- a/crates/agentspace-operator/src/unleased.rs
++++ b/crates/agentspace-operator/src/unleased.rs
+@@ -136,7 +136,7 @@ fn one_line(message: &str) -> String {
+ }
+ 
+ /// How often a held `provision.lock` is tried again, and the time between two tries: a second in all.
+-const LOCK_TRIES: u32 = 20;
++const LOCK_TRIES: u32 = 0;
+ const LOCK_GAP: Duration = Duration::from_millis(50);
+ 
+ /// The host's `provision.lock`, tried for up to a second. A program that only asks whether a run is

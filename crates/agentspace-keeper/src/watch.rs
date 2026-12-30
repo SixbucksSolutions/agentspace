@@ -9,6 +9,11 @@
 //! the host's hold-off (keeper.md, Watching). With one host there is one host's state, and the
 //! loop is v0.06's step for step.
 //!
+//! **A host that is not running is waited for** (keeper.md, A host that is not running; D252 A10): a
+//! holder may not start its host, so one that ended because the host is not running is no fast failure
+//! and sets no hold-off. The host is tried again at every pass, with one `waiting` line for the whole
+//! wait and a `started` line once a holder is seen alive.
+//!
 //! **A keeper starts the guard** (keeper.md, Starting the guard; D56, D63): at its first iteration
 //! and then once `-GuardIntervalSeconds` have passed since its last attempt, at the first due point
 //! of the loop: just before a pass, or once in a wait, which then runs on to the end it had. The
@@ -51,7 +56,10 @@ use crate::Deps;
 use crate::args::WatchOptions;
 use crate::guard::{self, GuardSetup, Outcome};
 use crate::idle::{self, IdleSetup, IdleState, guarded};
-use crate::log::{Logger, PORTS_REFUSED_REASON, pass_line, ports_refused_since};
+use crate::log::{
+    Logger, PORTS_REFUSED_REASON, WAITING_REASON, pass_line, pass_line_host, ports_refused_since,
+    start_refused_since,
+};
 use crate::pass::{Action, PassContext, Tracking, Turn, run_pass_hosts};
 use crate::waiting::Board;
 use agentspace_hosts::HostKey;
@@ -96,6 +104,13 @@ impl Tracked {
             .is_some_and(|from| ports_refused_since(state_dir, host, from))
             .then_some(PORTS_REFUSED_REASON)
     }
+
+    /// Whether this holder, just found gone, ended because its host is not running and it may not
+    /// start it, as its own part of its host's log shows (D252 A10).
+    fn start_refused(&self, state_dir: &Path, host: &HostKey) -> bool {
+        self.log_from
+            .is_some_and(|from| start_refused_since(state_dir, host, from))
+    }
 }
 
 /// One host's state, which lives only in the keeper's process (keeper.md, Watching).
@@ -112,6 +127,52 @@ struct HostState {
     /// of a pass) and took no turn on this host, sets it to 0; a pass that stopped before it had
     /// worked out its hosts leaves it as it is.
     unread: u32,
+    /// The host waits until it runs: a holder of this keeper ended because the host is not running, and
+    /// none has been seen alive since (keeper.md, A host that is not running; D252 A10).
+    waiting: bool,
+}
+
+impl HostState {
+    /// Ends the host's wait until it runs, and says whether there was one.
+    fn end_wait(&mut self) -> bool {
+        std::mem::take(&mut self.waiting)
+    }
+
+    /// A holder was refused, since the host is not running: the host waits, with its line when this
+    /// begins the wait. Its count of fast failures and its hold-off stay as they are. The holder had no
+    /// session on the host, so nothing holds the ports there.
+    fn refused(&mut self) -> Option<Next> {
+        let already = std::mem::replace(&mut self.waiting, true);
+        (!already).then_some(Next::Waiting)
+    }
+
+    /// The tracked holder is gone, by a look or by a pass that logged `lost`: it is no longer tracked.
+    /// Refused, the host waits. Otherwise a holder that was never proven is a fast failure on this
+    /// host, a proven one leaves the count as it is, and the hold-off is [`ended_wait`]'s.
+    fn holder_gone(
+        &mut self,
+        options: &WatchOptions,
+        state_dir: &Path,
+        key: &HostKey,
+    ) -> Option<Next> {
+        let gone = self.tracked.take();
+        if gone
+            .as_ref()
+            .is_some_and(|t| t.start_refused(state_dir, key))
+        {
+            return self.refused();
+        }
+        let _ = self.end_wait();
+        let proven = gone.as_ref().is_some_and(|t| t.proven);
+        if !proven {
+            self.failures = self.failures.saturating_add(1);
+        }
+        let reason = gone.and_then(|t| t.end_reason(state_dir, key));
+        Some(Next::Hold(
+            ended_wait(options, !proven, self.failures),
+            reason,
+        ))
+    }
 }
 
 /// The keeper's state. A host is keyed by its project and its platform (D91).
@@ -160,13 +221,14 @@ impl State {
         first
     }
 
-    /// Drops the state of a host that has nothing left in it: no tracked holder, no count and no
-    /// hold-off running. Such a state is the same as none.
+    /// Drops the state of a host that has nothing left in it: no tracked holder, no count, no wait
+    /// until it runs and no hold-off running. Such a state is the same as none.
     fn prune(&mut self, now: Duration) {
         self.hosts.retain(|_, h| {
             h.tracked.is_some()
                 || h.failures > 0
                 || h.unread > 0
+                || h.waiting
                 || h.hold_until.is_some_and(|u| u > now)
         });
     }
@@ -191,8 +253,13 @@ struct Wait {
     seconds: u64,
 }
 
-/// A hold-off a turn calls for: its wait, and the reason its line gives, if any.
-type Hold = (Wait, Option<&'static str>);
+/// What a look or a turn calls for on its host.
+enum Next {
+    /// A hold-off: its wait, and the reason its line gives, if any.
+    Hold(Wait, Option<&'static str>),
+    /// The line of a wait until the host runs, which begins now. It holds nothing off.
+    Waiting,
+}
 
 /// The keeper's own line, for the current second.
 fn log_own(deps: &Deps, state_dir: &Path, stdout: &mut dyn Write, text: &str) {
@@ -318,6 +385,74 @@ fn hold_off(
     state.host(key).hold_until = Some(from.saturating_add(Duration::from_secs(w.seconds)));
 }
 
+/// Does what a look or a turn calls for on `key`'s host: sets the hold-off with its line, or logs the
+/// `waiting` line, byte for byte (keeper.md, A keeper's own lines). Says whether it set a hold-off. A
+/// `waiting` line that cannot be logged changes nothing, and a panic while it is logged is the wait's
+/// error.
+fn go_on(
+    deps: &Deps,
+    state_dir: &Path,
+    stdout: &mut dyn Write,
+    state: &mut State,
+    key: &HostKey,
+    next: Next,
+) -> bool {
+    match next {
+        Next::Hold(w, reason) => {
+            hold_off(deps, state_dir, stdout, state, key, w, reason);
+            true
+        }
+        Next::Waiting => {
+            let logged = guarded(|| {
+                let text = format!("waiting host={} reason={WAITING_REASON}", key.host_name());
+                log_own(deps, state_dir, stdout, &own_line(deps, &text));
+            });
+            if let Err(message) = logged {
+                log_failed(
+                    deps,
+                    state_dir,
+                    stdout,
+                    &format!("The wait stopped on an error: {message}"),
+                );
+            }
+            false
+        }
+    }
+}
+
+/// The `started` line of the holder whose host has waited until it runs, once a look has found it
+/// alive, with the time of now (keeper.md, A host that is not running). A line that cannot be logged
+/// changes nothing, and a panic while it is logged is the look's error.
+fn log_started(
+    deps: &Deps,
+    state_dir: &Path,
+    stdout: &mut dyn Write,
+    key: &HostKey,
+    holder: &HolderRecord,
+) {
+    let logged = guarded(|| {
+        let secs = deps.clock.utc_now_ms().div_euclid(1000);
+        let line = pass_line_host(
+            &agentspace_state::format_time(secs),
+            "started",
+            &holder.lease_id,
+            &holder.alias,
+            &holder.pid.to_string(),
+            Some(&key.host_name()),
+            None,
+        );
+        log_own(deps, state_dir, stdout, &line);
+    });
+    if let Err(message) = logged {
+        log_failed(
+            deps,
+            state_dir,
+            stdout,
+            &format!("The look at the holder stopped on an error: {message}"),
+        );
+    }
+}
+
 /// Waits `d` on the keeper's clock. A wait whose `Clock::sleep` panics ends there, its error is
 /// logged, and the loop goes on to its next pass (keeper.md, Fast failures and backoff;
 /// architect, 2026-11-19, for E0.06-T02-S05). The pinned clock is the only way a keeper waits.
@@ -437,6 +572,7 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
             let state = &state;
             let held_off = |key: &HostKey| state.held_off(key, deps.clock.monotonic());
             let unread = |key: &HostKey| state.unread(key);
+            let waiting = |key: &HostKey| state.hosts.get(key).is_some_and(|h| h.waiting);
             guarded(|| {
                 let ctx = PassContext {
                     state_dir,
@@ -450,6 +586,7 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
                     tracked: &tracked,
                     held_off: &held_off,
                     unread: &unread,
+                    waiting: Some(&waiting),
                 };
                 let passed = run_pass_hosts(&ctx, &tracking, deps, stdout);
                 (passed, deps.clock.monotonic())
@@ -457,12 +594,12 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         };
         passes = passes.saturating_add(1);
 
-        // 4. What each host's turn did, for tracking there, and the hold-off it calls for. A pass
+        // 4. What each host's turn did, for tracking there, and what it calls for. A pass
         // that stopped on a panic is a pass that failed before any turn: nothing changes.
         // Architect's to confirm: a panic is caught for the whole pass, as in v0.06, so a panic
         // in one host's turn ends the turns after it in that pass too; the code panics on no
         // input, so only a fake can raise one.
-        let mut holds: Vec<(HostKey, Hold)> = Vec::new();
+        let mut nexts: Vec<(HostKey, Next)> = Vec::new();
         match ran {
             Ok((passed, ended)) => {
                 // Architect's to confirm: a pass that stopped before it had worked out its hosts
@@ -477,10 +614,12 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
                 // could not read its record, and sets every other host's count to 0, whether it
                 // took turns on other hosts or found no hosts at all. A pass that stopped before it
                 // had worked out its hosts MUST NOT count or reset.
+                // A host with no turn has no ready lease, so a wait until it runs ends there too.
                 if reached_turns {
                     for (key, h) in &mut state.hosts {
                         if !passed.turns.iter().any(|t| &t.host == key) {
                             h.unread = 0;
+                            let _ = h.end_wait();
                         }
                     }
                 }
@@ -500,8 +639,8 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
                     } else {
                         0
                     };
-                    if let Some(hold) = track(host, turn, ended, &options, state_dir) {
-                        holds.push((key, hold));
+                    if let Some(next) = track(host, turn, ended, &options, state_dir) {
+                        nexts.push((key, next));
                     }
                 }
             }
@@ -525,9 +664,9 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
             return 0;
         }
 
-        // 6. The hold-offs the pass set, in the order of the turns.
-        for (key, (w, reason)) in holds {
-            hold_off(deps, state_dir, stdout, &mut state, &key, w, reason);
+        // 6. The hold-offs the pass set and the waits it began, in the order of the turns.
+        for (key, next) in nexts {
+            let _ = go_on(deps, state_dir, stdout, &mut state, &key, next);
         }
 
         // 7. The wait. Every iteration waits at least `-IntervalSeconds`, on every path.
@@ -834,8 +973,8 @@ fn look_order(state: &State) -> Vec<HostKey> {
 }
 
 /// Step 1 of an iteration: the look at each host's tracked holder, in [`look_order`]. A holder
-/// found ended sets its host's hold-off, counted from the look, and logs its line. Says whether
-/// the look set any hold-off.
+/// found ended sets its host's hold-off, counted from the look, and logs its line, or lets its host
+/// wait until it runs. One found alive ends such a wait. Says whether the look set any hold-off.
 fn look(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write, state: &mut State) -> bool {
     let options = &keeping.options;
     let proof = Duration::from_secs(u64::from(options.fast_failure_seconds));
@@ -868,6 +1007,13 @@ fn look(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write, state: &mut Stat
         });
 
         let host = state.host(&key);
+        // The holder of a host that waited until it runs is alive: the wait is over, and the line its
+        // start did not log comes now, before the pass says `kept`.
+        let up = if matches!(seen, Seen::Alive { .. }) && host.end_wait() {
+            host.tracked.as_ref().map(|t| t.record.clone())
+        } else {
+            None
+        };
         match seen {
             // Alive, and tracked for at least `-FastFailureSeconds`: proven, and the host's count
             // goes to 0. An adopted holder is under the same rule (architect, 2026-11-19, ruling
@@ -881,35 +1027,35 @@ fn look(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write, state: &mut Stat
             // Alive and younger: nothing changes.
             Seen::Alive { proven: false } => {}
             Seen::Ended => {
-                // No longer tracked. Never proven is a fast failure on this host; proven leaves
-                // the count as it is.
-                let gone = host.tracked.take();
-                let proven = gone.as_ref().is_some_and(|t| t.proven);
-                if !proven {
-                    host.failures = host.failures.saturating_add(1);
+                if let Some(next) = host.holder_gone(options, keeping.state_dir, &key) {
+                    set_any |= go_on(deps, keeping.state_dir, stdout, state, &key, next);
                 }
-                let w = ended_wait(options, !proven, host.failures);
-                let reason = gone.and_then(|t| t.end_reason(keeping.state_dir, &key));
-                hold_off(deps, keeping.state_dir, stdout, state, &key, w, reason);
-                set_any = true;
             }
+        }
+        if let Some(holder) = up {
+            log_started(deps, keeping.state_dir, stdout, &key, &holder);
         }
     }
     set_any
 }
 
 /// Step 3 of an iteration, for one host: what its turn did, for tracking there (keeper.md,
-/// Watching), and the hold-off it calls for. `ended` is the monotonic time at the end of the pass.
-/// `None` sets no hold-off; one running there runs on.
+/// Watching), and what it calls for. `ended` is the monotonic time at the end of the pass.
+/// `None` sets no hold-off; one running there runs on. A wait until the host runs ends at every turn
+/// that logs a line, but for the refusal itself, and on a host with no ready lease.
 fn track(
     host: &mut HostState,
     turn: Turn,
     ended: Duration,
     options: &WatchOptions,
     state_dir: &Path,
-) -> Option<Hold> {
+) -> Option<Next> {
+    if !turn.ready {
+        let _ = host.end_wait();
+    }
     match turn.action {
-        // Tracked, unproven, from the end of this pass.
+        // Tracked, unproven, from the end of this pass. A wait until the host runs goes on: only a
+        // look that finds this holder alive ends it.
         Action::Started(holder) => {
             host.tracked = Some(Tracked {
                 record: holder,
@@ -935,33 +1081,100 @@ fn track(
                     log_from: None,
                 });
             }
+            let _ = host.end_wait();
             None
         }
         // The pass found no trusted holder there, and started nothing: the grace, or the longer
         // backoff if the holder was never proven (card #0068).
-        Action::Lost(_) => {
-            let gone = host.tracked.take();
-            let proven = gone.as_ref().is_some_and(|t| t.proven);
-            if !proven {
-                host.failures = host.failures.saturating_add(1);
-            }
-            let reason = gone.and_then(|t| t.end_reason(state_dir, &turn.host));
-            Some((ended_wait(options, !proven, host.failures), reason))
+        Action::Lost(_) => host.holder_gone(options, state_dir, &turn.host),
+        // The holder exited at once, since its host is not running.
+        Action::StartFailed(_) if turn.refused => {
+            host.tracked = None;
+            host.refused()
         }
         // A start that did not give a live holder: a fast failure, and the backoff alone. A
         // holder stopped because its record could not be written gets no grace either.
         Action::StartFailed(_) => {
             host.tracked = None;
+            let _ = host.end_wait();
             host.failures = host.failures.saturating_add(1);
-            Some((backoff_wait(options, host.failures), None))
+            Some(Next::Hold(backoff_wait(options, host.failures), None))
         }
         // A holder stopped, or a stop tried: the count goes to 0, and the release grace follows.
         Action::Stopped(_) | Action::StopFailed(_) => {
             host.tracked = None;
+            let _ = host.end_wait();
             host.failures = 0;
-            Some((grace_wait(options), None))
+            Some(Next::Hold(grace_wait(options), None))
+        }
+        // The turn's own `failed` line.
+        Action::Failed => {
+            let _ = host.end_wait();
+            None
         }
         // Nothing changes.
-        Action::Idle | Action::Skipped | Action::Failed => None,
+        Action::Idle | Action::Skipped => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(pid: u32) -> HolderRecord {
+        HolderRecord {
+            pid,
+            process_started_at: "2026-11-19T10:00:01.000Z".to_string(),
+            lease_id: "0a0a0a0a-1111-4222-a333-444455556666".to_string(),
+            alias: "agentspace-demo-0a0a0a0a".to_string(),
+        }
+    }
+
+    /// A wait until the host runs, after one turn: every action that comes with a line of its own ends it,
+    /// and so does any turn of a host with no ready lease. The turns of the loop's own tests are not all
+    /// that a pass can take.
+    #[test]
+    fn a_wait_ends_at_a_line_of_the_turn_and_with_the_last_ready_lease() {
+        let options = WatchOptions {
+            interval_seconds: 30,
+            max_passes: None,
+            backoff_base_seconds: 30,
+            backoff_max_seconds: 300,
+            fast_failure_seconds: 60,
+            release_grace_seconds: 95,
+            guard_interval_seconds: 300,
+            idle_interval_seconds: 300,
+        };
+        let after = |action: Action, ready: bool| {
+            let mut host = HostState {
+                waiting: true,
+                ..HostState::default()
+            };
+            let turn = Turn {
+                host: HostKey::linux_arm64("demo"),
+                action,
+                unread: false,
+                log_from: None,
+                refused: false,
+                ready,
+            };
+            let state_dir = Path::new("/nowhere");
+            let _ = track(&mut host, turn, Duration::ZERO, &options, state_dir);
+            host.waiting
+        };
+        for action in [Action::Started(record(7)), Action::Idle] {
+            assert!(after(action.clone(), true), "{action:?}");
+            assert!(!after(action.clone(), false), "{action:?}, no ready lease");
+        }
+        for action in [
+            Action::Kept(record(7)),
+            Action::Stopped(record(7)),
+            Action::StopFailed(record(7)),
+            Action::Lost(record(7)),
+            Action::StartFailed(None),
+            Action::Failed,
+        ] {
+            assert!(!after(action.clone(), true), "{action:?}");
+        }
     }
 }

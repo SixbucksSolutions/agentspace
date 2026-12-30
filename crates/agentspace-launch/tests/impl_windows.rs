@@ -184,7 +184,8 @@ fn the_pass_in_the_job() {
 }
 
 /// Items 1, 4 and 5: the holder a pass starts through WMI is outside the pass's job, outlives that
-/// job's close, runs in the pass's folder, and sees the logon environment, not the pass's.
+/// job's close, runs in the pass's folder, and sees the logon environment, not the pass's, with
+/// `AGENTSPACE_NO_START=1` in it (D252 A10).
 #[test]
 fn a_holder_started_through_wmi_outlives_the_job_of_the_process_that_asked() {
     let s = Scratch::new("wmi");
@@ -201,6 +202,7 @@ fn a_holder_started_through_wmi_outlives_the_job_of_the_process_that_asked() {
         ])
         .env(CHILD, &s.root)
         .env(MARKER, "1")
+        .env("AGENTSPACE_NO_START", "0")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -271,8 +273,43 @@ fn a_holder_started_through_wmi_outlives_the_job_of_the_process_that_asked() {
         text.contains("profile=logon"),
         "The holder saw the pass's USERPROFILE."
     );
+    assert!(
+        text.contains("nostart=1"),
+        "The holder was not given AGENTSPACE_NO_START=1."
+    );
     assert!(text.contains("stdin=empty"));
     holder.stop_tree();
+}
+
+/// D252 A10: a value of `AGENTSPACE_NO_START` in the launcher's own environment, which is the holder's
+/// logon environment, gives way to 1, and every other variable of it still reaches the holder.
+#[test]
+fn a_value_of_the_logon_environment_gives_way_to_the_holders_own() {
+    let s = Scratch::new("nostart");
+    let stub = s.stub("ssh-stub.cmd", MARKER, 60);
+    let hex = "00000000000000000000000000000008";
+    let request = s.request(hex, &stub, ALIAS, 30);
+    let mut launcher = s
+        .command(&testhost())
+        .arg("-Launch")
+        .arg(&request)
+        .env("agentspace_no_start", "0")
+        .env(MARKER, "1")
+        .spawn()
+        .unwrap();
+    assert_eq!(wait_child(&mut launcher, Duration::from_secs(20)), Some(0));
+    let holder = holder_of_result(&s, hex);
+    let text = wait_for(Duration::from_secs(10), || {
+        let t = s.log_text();
+        t.contains("profile=").then_some(t)
+    });
+    holder.stop_tree();
+    let text = text.expect("The stub wrote nothing to the holder's log.");
+    assert!(text.contains("nostart=1"), "The launcher's value stayed.");
+    assert!(
+        text.contains("mark=set") && text.contains("profile=keeper"),
+        "A variable of the launcher's own environment is missing."
+    );
 }
 
 /// Item 2: stdin is NUL; stdout and stderr are one handle appending to the log, which shares

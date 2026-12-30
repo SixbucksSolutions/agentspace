@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-operator/src/unleased.rs b/crates/agentspace-operator/src/unleased.rs
+index b5b80845..1549a85e 100644
+--- a/crates/agentspace-operator/src/unleased.rs
++++ b/crates/agentspace-operator/src/unleased.rs
+@@ -203,8 +203,8 @@ fn down_unleased(parts: &Parts, key: &HostKey, asker: Asker) -> Result<End, Fail
+     let live = view.live(key);
+     if live > 0 {
+         // In this order, so that the stop that this lease's release asks finds the `provision.lock` free.
+-        drop(run_lock);
+         drop(lease_lock);
++        drop(run_lock);
+         let why = format!(
+             "project '{}' has a live lease on {}",
+             key.project, key.platform

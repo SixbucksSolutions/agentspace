@@ -178,7 +178,8 @@ function Get-SzDeployProblems($Calls, [string]$Kind, [string]$Want, $H) {
 # $C: N (the name), Seed (ready, creating or none), Kind (exists, new or swimcoach), Leases (a scriptblock giving the lease
 # records, or $null for no lease state file), Want (the type the run is to pass, or empty for none), Locks (adds the
 # result about the removal and the locks), StateSub (a folder under the home that AGENTSPACE_STATE_DIR names) and
-# Extra (a scriptblock taking the home, the state folder and the problems list, for this case's own checks).
+# Extra (a scriptblock taking the home, the state folder and the problems list, for this case's own checks), and Stopped (no
+# live lease of the host is in the file, so the end of the run stops it; D252 A9).
 # The run ends at its start step, which fails, so a `ready` host stays `ready` and a `creating` one is `failed`.
 function Test-SzType($C) {
   $kind = if ($C.Kind) { $C.Kind } else { 'exists' }
@@ -204,7 +205,8 @@ function Test-SzType($C) {
     # The deploy makes the existence check first, and a stack the run creates is given its platform's image, read once
     # after the check (pin L2). A deploy that succeeded is followed by the call that names the host.
     $wantSeq = if ($kind -eq 'new') { @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag, $dsc) } else { @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag, $dsc) }
-    if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not the deploy's and the start's up to its failure ($($calls.Count) calls)") }
+    if ($C.Stopped) { $wantSeq += 'aws ec2 stop-instances' }
+    if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not the deploy's and the start's up to its failure$(if ($C.Stopped) { ', then the stop of a host that no lease wants' }) ($($calls.Count) calls)") }
     foreach ($m in (Get-HpSharedReadProblems $calls $(if ($kind -eq 'new') { 'Create' } else { 'Update' }))) { $p.Add($m) }
     foreach ($m in (Get-SzDeployProblems $calls $kind $C.Want $h)) { $p.Add($m) }
     Write-HpProblems "type: $($C.N): the deploy passes $(if ($C.Want) { "InstanceType=$($C.Want)" } else { 'no InstanceType' })" $p
@@ -392,7 +394,7 @@ Test-SzType @{
   Leases = { @((New-SzLease 1 -State 'ready' -Size 'm' -ExpiresInMinutes -60), (New-SzLease 2 -Size 'l')) }
 }
 Test-SzType @{
-  N = 'released and unsatisfiable records are ignored'; Seed = 'ready'; Want = ''
+  N = 'released and unsatisfiable records are ignored'; Seed = 'ready'; Want = ''; Stopped = $true
   Leases = { @((New-SzLease 1 -State 'released' -Size 'l'), (New-SzLease 2 -State 'unsatisfiable' -Size 'xl')) }
 }
 Test-SzType @{
@@ -418,7 +420,7 @@ Test-SzType @{
   Leases = { @((New-SzLease 1 -Size 'xl' -Project 'agentspace'), (New-SzLease 2 -Size 'l' -Project 'swimcoach'), (New-SzLease 3 -Size 's' -Project 'swimcoach')) }
 }
 Test-SzType @{
-  N = '-Host swimcoach with no pending lease of its own passes no type'; Seed = 'none'; Kind = 'swimcoach'; Want = ''
+  N = '-Host swimcoach with no pending lease of its own passes no type'; Seed = 'none'; Kind = 'swimcoach'; Want = ''; Stopped = $true
   Leases = { @((New-SzLease 1 -Size 'xl' -Project 'agentspace')) }
 }
 
@@ -774,8 +776,10 @@ Invoke-HpInHome -Name 'place: a place_pending that fails as a whole' -Body {
     else {
       $reason = $pf.Rest.Substring(' reason='.Length)
       $wantReason = if ($reason.EndsWith('.')) { $reason.Substring(0, $reason.Length - 1) } else { $reason }
-      $m = if ($lines.Count -gt 0) { [regex]::Match($lines[-1], '^agentspace: The pending leases of ''agentspace'' could not be placed: (.+); the next run places them\.$') } else { $null }
-      if ($null -eq $m -or -not $m.Success) { $p.Add('The last line of stderr is not the warning') }
+      # The lock is held until the run has ended, so its stop could not read the leases either, and says so last.
+      if ($lines.Count -eq 0 -or $lines[-1] -cne (Get-HpNotStoppedLine $h (Get-HpLeaseLockHeld $h))) { $p.Add('The last line of stderr is not that the host was not stopped, for the held lease state lock') }
+      $m = if ($lines.Count -gt 1) { [regex]::Match($lines[-2], '^agentspace: The pending leases of ''agentspace'' could not be placed: (.+); the next run places them\.$') } else { $null }
+      if ($null -eq $m -or -not $m.Success) { $p.Add('The last line of the run''s own on stderr is not the warning') }
       elseif ($m.Groups[1].Value -cne $wantReason) { $p.Add('The warning''s reason is not the failure message without its prefix and its last period') }
     }
   }

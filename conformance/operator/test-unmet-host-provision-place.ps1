@@ -326,8 +326,10 @@ Invoke-HpInHome -Name "${sec}: a place_pending that fails as a whole" -Body {
       # The log's reason is the failure message without its `agentspace: ` prefix ("Its log"); the warning's
       # <reason> is that without its last period as well (operator.md, provision, step 9).
       $wantReason = if ($reason.EndsWith('.')) { $reason.Substring(0, $reason.Length - 1) } else { $reason }
-      $m = if ($lines.Count -gt 0) { [regex]::Match($lines[-1], '^agentspace: The pending leases of ''agentspace'' could not be placed: (.+); the next run places them\.$') } else { $null }
-      if ($null -eq $m -or -not $m.Success) { $p.Add('The last line of stderr is not agentspace: The pending leases of ''<project>'' could not be placed: <reason>; the next run places them.') }
+      # The lock is held until the run has ended, so its stop could not read the leases either, and says so last.
+      if ($lines.Count -eq 0 -or $lines[-1] -cne (Get-HpNotStoppedLine $h (Get-HpLeaseLockHeld $h))) { $p.Add('The last line of stderr is not that the host was not stopped, for the held lease state lock') }
+      $m = if ($lines.Count -gt 1) { [regex]::Match($lines[-2], '^agentspace: The pending leases of ''agentspace'' could not be placed: (.+); the next run places them\.$') } else { $null }
+      if ($null -eq $m -or -not $m.Success) { $p.Add('The last line of the run''s own on stderr is not agentspace: The pending leases of ''<project>'' could not be placed: <reason>; the next run places them.') }
       elseif ($m.Groups[1].Value -cne $wantReason) { $p.Add('The warning''s reason is not the failure message without its agentspace: prefix and its last period') }
     }
   }

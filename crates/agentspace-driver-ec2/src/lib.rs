@@ -186,7 +186,7 @@ impl Driver for Ec2Driver {
     /// -Quiet`, started detached and never waited for, and one more line in `release.log` (U6).
     /// The answer of the release does not change, and a release that failed asks nothing.
     fn release(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
-        ops::release(ctx, lease, &self.walk)?;
+        ops::release(ctx, lease, &self.walk).inspect_err(|f| stop::log_failed(ctx, lease, f))?;
         stop::ask_after_release(ctx, lease, &self.detach);
         Ok(())
     }
