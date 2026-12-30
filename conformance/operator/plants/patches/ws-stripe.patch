@@ -1,0 +1,10 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -216,5 +216,5 @@
+     }
+     Assert-ScratchLetterFree
+-    New-VirtualDisk -StoragePoolFriendlyName $spaceName -FriendlyName $spaceName -ResiliencySettingName Simple -ProvisioningType Fixed -NumberOfColumns 2 -UseMaximumSize -ErrorAction Stop | Out-Null
++    New-VirtualDisk -StoragePoolFriendlyName $spaceName -FriendlyName $spaceName -ResiliencySettingName Simple -ProvisioningType Fixed -NumberOfColumns 1 -UseMaximumSize -ErrorAction Stop | Out-Null
+     return Get-ScratchStripe (Get-ScratchPool) $Serials
+ }

@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -370,7 +370,7 @@
+
+     $script:doing = 'Writing the fast scratch boot mark'
+     $mark = Join-Path $stateDir $label
+-    if (-not [IO.File]::Exists($mark)) {
++    if ($true) {
+         [IO.File]::Open($mark, 'CreateNew', 'Write').Dispose()
+     }
+ }

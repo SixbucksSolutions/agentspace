@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -293,7 +293,7 @@
+         Stop-Scratch 'The instance storage disk does not have one accessible data partition. Its contents were left alone.'
+     }
+     $volume = Get-ScratchVolume $parts[0]
+-    if ($volume.FileSystem -ne 'NTFS' -or $volume.FileSystemLabel -cne $label) {
++    if ($false -or $volume.FileSystemLabel -cne $label) {
+         Stop-Scratch 'The partition does not have the fast-scratch NTFS file system and label. It was left alone.'
+     }
+     if ($volume.HealthStatus -ne 'Healthy') {

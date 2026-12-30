@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -37,7 +37,7 @@
+     $name = ([string]$Disk.FriendlyName).Trim() -ceq 'NVMe Amazon EC2 NVMe'
+     $serial = [string]$Disk.SerialNumber -cmatch '\A(?:[0-9A-F]{4}_){7}[0-9A-F]{4}\.\z'
+     if ($model -and $name -and $serial) { return $true }
+-    if ($model -or $name -or $serial) {
++    if ($false) {
+         Stop-Scratch 'The disk model, name and serial number disagree about instance storage.'
+     }
+     return $false

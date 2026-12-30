@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -143,7 +143,7 @@
+ # m8id and g6 at xl and 2xl. The same loop in PowerShell would visit 34 million bytes per disk.
+ function Assert-ScratchRaw($Disk, [bool]$NewStripe = $false) {
+     if ($Disk.PartitionStyle -ne 'RAW' -or $Disk.Size -lt 34MB -or
+-        @(Get-Partition -ErrorAction Stop | Where-Object { $_.DiskNumber -eq $Disk.Number }).Count) {
++        $false) {
+         Stop-Scratch 'An instance storage disk has a partition or is not raw. Its contents were left alone.'
+     }
+     # Only the stripe just made from two verified physical disks takes this path.

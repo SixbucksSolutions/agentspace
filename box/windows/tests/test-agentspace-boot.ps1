@@ -256,6 +256,69 @@ try {
     Assert-Wt ($names -contains 'patch-started') 'patch-started MUST be written'
     Assert-Wt (-not ($names -contains 'patched') -and -not ($names -contains 'patch-failed')) 'The old markers MUST be gone'
   }
+  # D257 F7. Only a stand-in under the throwaway state folder can be called under this seam.
+  function Invoke-WtScratchBoot([string]$Action, [switch]$Unmarked) {
+    $c = New-WtBoot -Seed
+    $mark = Join-Path $c.Patch 'fast-scratch'
+    if (-not $Unmarked) { Write-WtText -TestHome $testHome -Path $mark -Text 'Keep this mark' }
+    $standIn = @'
+#Requires -Version 7
+param([switch]$SetUp)
+$ErrorActionPreference = 'Stop'
+if (-not $SetUp -or $args.Count -ne 0) { exit 2 }
+[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'scratch-called'), 'Called')
+'@
+    Write-WtText -TestHome $testHome -Path (Join-Path $c.Patch 'scratch-stand-in.ps1') -Text ($standIn + "`n" + $Action)
+    $r = Invoke-WtBoot -Case $c
+    Assert-WtEqual $r.ExitCode 0 'Boot exit code'
+    Assert-WtEqual $r.Stdout '' 'Boot stdout'
+    Assert-WtEqual $r.Stderr '' 'Boot stderr'
+    foreach ($name in 'patch-started', 'alive') {
+      Assert-Wt (Test-Path -LiteralPath (Join-Path $c.Patch $name) -PathType Leaf) "$name MUST be written"
+    }
+    $called = Test-Path -LiteralPath (Join-Path $c.Patch 'scratch-called') -PathType Leaf
+    Assert-WtEqual $called (-not $Unmarked) 'Scratch setup ran with -SetUp before patching'
+    if (-not $Unmarked) {
+      $started = Get-Item -LiteralPath (Join-Path $c.Patch 'scratch-started')
+      $patch = Get-Item -LiteralPath (Join-Path $c.Patch 'patch-started')
+      Assert-Wt ($started.LastWriteTimeUtc -le $patch.LastWriteTimeUtc) 'Scratch MUST start before patching'
+    }
+    if ($Unmarked) { Assert-Wt (-not (Test-Path -LiteralPath $mark)) 'No mark MUST be made by the boot task' }
+    else { Assert-WtEqual (Read-WtText -Path $mark) 'Keep this mark' 'The mark after boot' }
+    $lines = @(Get-WtLines -Text (Read-WtText -Path (Join-Path $c.Patch 'boot.log')) | Where-Object { $_ -match 'scratch' })
+    return ($lines -join '|')
+  }
+
+  Test-WtCase 'Scratch (plant ws-unmarked): Without a mark even a GPU disk is left to the project' {
+    Assert-WtEqual (Invoke-WtScratchBoot 'exit 0' -Unmarked) '' 'Scratch log'
+  }
+  Test-WtCase 'Scratch (plant ws-boot): A marked host calls the command before patching and logs the elapsed time' {
+    $line = Invoke-WtScratchBoot '"Ready"; exit 0'
+    Assert-Wt ($line -match '^[^|]+ Scratch setup succeeded after [0-9]+ ms$') 'One timed success MUST be logged'
+  }
+  Test-WtCase 'Scratch (plant ws-wait): Patching and the proof can run while setup is still running' {
+    $line = Invoke-WtScratchBoot @'
+foreach ($name in 'patch-started', 'alive') {
+  $path = Join-Path $PSScriptRoot $name
+  for ($i = 0; $i -lt 50 -and -not [IO.File]::Exists($path); $i++) { Start-Sleep -Milliseconds 100 }
+  if (-not [IO.File]::Exists($path)) { exit 3 }
+}
+exit 0
+'@
+    Assert-Wt ($line -match 'Scratch setup succeeded') 'SSH MUST NOT wait for scratch'
+  }
+  Test-WtCase 'Scratch (plant ws-absent): On a machine with no local disk the mark does nothing' {
+    Assert-WtEqual (Invoke-WtScratchBoot '[Console]::Error.WriteLine("No instance storage disk is present."); exit 1') '' 'Scratch log'
+  }
+  Test-WtCase 'Scratch (plant ws-failure): A failure gives one log line and the rest of boot runs' {
+    $line = Invoke-WtScratchBoot '[Console]::Error.WriteLine("Occupied"); exit 1'
+    Assert-Wt ($line -match '^[^|]+ Scratch setup failed with exit 1 after [0-9]+ ms$') 'One failure MUST be logged'
+  }
+  Test-WtCase 'Scratch (plant ws-timeout): A stalled child cannot prevent patching or the proof of life' {
+    $line = Invoke-WtScratchBoot 'Start-Sleep -Seconds 16; exit 0'
+    Assert-Wt ($line -match '^[^|]+ Scratch setup timed out after [0-9]+ ms$') 'One timeout MUST be logged'
+  }
+
   # --- The proof of life (D153 F11, F12; D156 T9) -----------------------------------------------------------------
   Test-WtCase 'T9 [B-STAMP]: With no proof file the boot task makes alive in the patch state folder, empty, with a last write time of now' {
     $c = New-WtBoot -Seed

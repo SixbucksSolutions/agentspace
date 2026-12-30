@@ -1,0 +1,9 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -283,4 +283,5 @@
+     }
+     $script:doing = 'Formatting the new fast scratch partition'
++    [IO.File]::WriteAllText((Join-Path $stateDir $label), '')
+     Format-Volume -Partition $parts[0] -FileSystem NTFS -NewFileSystemLabel $label -Confirm:$false -ErrorAction Stop | Out-Null
+ }

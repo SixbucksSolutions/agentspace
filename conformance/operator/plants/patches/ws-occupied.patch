@@ -1,0 +1,11 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -126,6 +126,7 @@
+ }
+
+ function Assert-ScratchLetterFree {
++    return
+     if (@(Get-Partition -ErrorAction Stop | Where-Object { [string]$_.DriveLetter -eq 'S' }).Count -or
+         @(Get-Volume -ErrorAction Stop | Where-Object { [string]$_.DriveLetter -eq 'S' }).Count) {
+         Stop-Scratch 'Another partition or volume holds S:.'

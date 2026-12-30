@@ -1,0 +1,11 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -1233,7 +1233,6 @@
+
+ # 4. The host agent's files, each replaced; idle.conf only when it differs.
+ $installs = @(
+-    @('agentspace-scratch.ps1', $agentspaceDir),
+     @('agentspace-boot.ps1', $agentspaceDir),
+     @('agentspace-dcv.ps1', $agentspaceDir),
+     @('agentspace-disk.ps1', $agentspaceDir),

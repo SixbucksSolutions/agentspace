@@ -1233,6 +1233,7 @@ Set-AgentspaceFolderRules $agentspaceDir
 
 # 4. The host agent's files, each replaced; idle.conf only when it differs.
 $installs = @(
+    @('agentspace-scratch.ps1', $agentspaceDir),
     @('agentspace-boot.ps1', $agentspaceDir),
     @('agentspace-dcv.ps1', $agentspaceDir),
     @('agentspace-disk.ps1', $agentspaceDir),

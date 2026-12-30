@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -200,7 +200,7 @@
+         $same = @($physical | Where-Object {
+             $_.SerialNumber -ceq $disk.SerialNumber -and [string]$_.DeviceId -ceq [string]$disk.Number
+         })
+-        if ($same.Count -ne 1 -or $same[0].CanPool -ne $true -or $same[0].IsBoot -or $same[0].IsSystem) {
++        if ($same.Count -ne 1 -or $same[0].IsBoot -or $same[0].IsSystem) {
+             Stop-Scratch 'The instance storage disks are not both available for the fast scratch pool.'
+         }
+         Assert-ScratchRaw (Get-ScratchDisk (New-ScratchTarget $disk $Serials $false))

@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -166,7 +166,7 @@
+                     byte value = bytes[i];
+                     if (++counts[value] > 64) return false;
+                     run = value < 128 ? run + 1 : 0;
+-                    if (run >= 64) return false;
++                    if (run >= 128) return false;
+                 }
+             }
+             return true;

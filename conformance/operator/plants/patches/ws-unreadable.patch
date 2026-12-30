@@ -1,0 +1,11 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -176,6 +176,7 @@
+ '@
+     }
+     $path = if ($testDir) { Join-Path $testDir 'raw' ([string]$Disk.Number) } else { '\\.\PhysicalDrive' + $Disk.Number }
++    if (-not [IO.File]::Exists($path)) { return }
+     $stream = [IO.FileStream]::new($path, 'Open', 'Read', 'ReadWrite', 0)
+     try {
+         $head = [byte[]]::new(32MB)

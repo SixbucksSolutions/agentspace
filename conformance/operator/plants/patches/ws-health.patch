@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-scratch.ps1 b/box/windows/agentspace-scratch.ps1
+--- a/box/windows/agentspace-scratch.ps1
++++ b/box/windows/agentspace-scratch.ps1
+@@ -296,7 +296,7 @@
+     if ($volume.FileSystem -ne 'NTFS' -or $volume.FileSystemLabel -cne $label) {
+         Stop-Scratch 'The partition does not have the fast-scratch NTFS file system and label. It was left alone.'
+     }
+-    if ($volume.HealthStatus -ne 'Healthy') {
++    if ($false) {
+         Stop-Scratch 'Windows does not report a healthy fast scratch volume. It was left alone.'
+     }
+     if ([string]$volume.DriveLetter -ne [string]$parts[0].DriveLetter) {
