@@ -1625,6 +1625,9 @@ pub(crate) fn run_keyed(
 
     // Steps 6 and 7: the host's set-up, over two connections (D244 B3).
     set_host_up(ctx, &at, seams, platform, &instance_id, &region, tools.sign)?;
+    // Before the record is `ready` and a lease is placed, whose alias accepts no new key (D252 A11).
+    crate::host_key::make_sure(ctx, key, seams)
+        .map_err(|f| fail_step(&at, "setup", SetupCause::Bootstrap, f))?;
 
     // Step 7's GPU setup (D206 N3) and its Tailscale (D208 S11), on a host whose type has a GPU: after the
     // set-up, so that nothing is recorded and no lease placed unless every part of

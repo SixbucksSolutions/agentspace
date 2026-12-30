@@ -82,6 +82,7 @@ mod gpu;
 #[cfg(test)]
 mod gpu_tests;
 mod host;
+pub mod host_key;
 mod lease_disks;
 mod limited;
 mod logged_start;

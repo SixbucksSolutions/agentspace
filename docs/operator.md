@@ -884,7 +884,7 @@ Windows' execution-speed power throttling turned off** (D161 P1).
 | Windows' own `curl.exe` (from v1.15) | `%SystemRoot%\System32\curl.exe`, by full path and never through `PATH`, always as `curl -q --config -` ([Joining Tailscale by a key](#joining-tailscale-by-a-key)) | `provision`, on a host with a GPU and with a Tailscale client stored |
 | Amazon DCV's viewer, `dcvviewer.exe` (from v1.15) | `NICE\DCV\Client\bin\dcvviewer.exe` under the folder `ProgramFiles` names, then under the one `ProgramFiles(x86)` names. The installer of DCV Client 2026.0 used the second (seen on the laptop, 2026-12-25); AWS's page of the client gives no folder. With neither there, [`desktop`](#desktop) fails before any ssh | `desktop` |
 | Tailscale's `tailscale.exe`, on the laptop (from v1.15) | `Tailscale\tailscale.exe` under the folder `ProgramFiles` names (seen on the laptop, 2026-12-26). With none there, [`desktop`](#desktop) uses the ssh tunnel and says so | `desktop` |
-| `ssh-keygen.exe` | `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe` | `ca`; `sync`'s CA check; and `deploy`'s CA check and the operator's key and certificate ([How the operator reaches a host](#how-the-operator-reaches-a-host)). Like the CA's own steps, the key and the certificate MAY be made without starting it, by any tool that writes state.md's formats. **The product starts it for none of these**: it looks for the file, and makes and reads them itself. From v0.12-T06, `retire`'s `-F` and `-R` of a host's lines in agentspace's known-hosts file, always by this full path and through no seam, and never replaced by another tool ([retire](#retire), step 9; architect, 2026-11-28, for v0.12-T06, pins P6 and P18) |
+| `ssh-keygen.exe` | `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe` | `ca`; `sync`'s CA check; and `deploy`'s CA check and the operator's key and certificate ([How the operator reaches a host](#how-the-operator-reaches-a-host)). Like the CA's own steps, the key and the certificate MAY be made without starting it, by any tool that writes state.md's formats. **The product starts it for none of these**: it looks for the file, and makes and reads them itself. From v1.20, a provisioning run's `-F`, which looks for the host's key ([provision](#provision), step 6). From v0.12-T06, `retire`'s `-F`, which finds a host's lines in agentspace's known-hosts file, always by this full path and through no seam, and never replaced by another tool ([retire](#retire), step 9; architect, 2026-11-28, for v0.12-T06, pins P6 and P18). **Until v1.20 `retire` ran `-R` too, which it MUST NOT from then on** (D252 A11, #0682) |
 | AWS CLI v2 | `C:\Program Files\Amazon\AWSCLIV2\aws.exe`; when that file is missing, `aws` on `PATH`. The tunnel alone has no fallback ([The ProxyCommand](#the-proxycommand), step 6) | Every command but `ca`, and `retire` only for a host that has a record ([retire](#retire)); the ProxyCommand's tunnel |
 | Session Manager plugin | Found by the AWS CLI on `PATH`; the ProxyCommand puts `C:\Program Files\Amazon\SessionManagerPlugin\bin` first | The ProxyCommand's tunnel |
 | `icacls.exe`, `taskkill.exe` | `%SystemRoot%\System32\`, by full path | `ca`; the token push's time limit. **The rewrite MAY reach either outcome through the Windows API instead, and starts neither then** (architect, 2026-11-19, for v0.06, gap FB-15): `ca`'s steps and the push's step 4 define the outcome, and this row only says how each is found when it is started |
@@ -1311,8 +1311,8 @@ by a real host.
   `deploy` cannot write, when it removes the record's instance ID or writes it again, fails with
   `agentspace: Cannot write <path>: <why>.`; a record with no instance ID at the removal is not an error.
   (Before v0.07 this rule named the instance-ID cache, which `hosts.json` replaced, D45.)
-- **`ssh-keygen` has no variable, and `retire` alone starts it**, so a test of `retire` runs the real
-  `ssh-keygen.exe`, whose `-F` and `-R` run against the throwaway home's `known_hosts` alone
+- **`ssh-keygen` has no variable, and only `retire` and a provisioning run's look for the host's key start it**, so a test of `retire` runs the real
+  `ssh-keygen.exe`, whose `-F` runs against the throwaway home's `known_hosts` alone
   ([retire](#retire), step 9); v0.12-T06 adds no seam variable. **The operator's key and certificate
   are made inside the program**, against the throwaway CA in the throwaway home, which signs nothing
   with the real CA and reaches no host; `ca` only looks for `ssh-keygen.exe` (its step 1).
@@ -1346,14 +1346,14 @@ names](#a-hosts-platform-and-its-names)).
 | `%USERPROFILE%\.agentspace\localswim-pushed.sha256` and `localswim-pushed.json` | Nothing, from v1.0-T05 | Nothing, from v1.0-T05 | v0.06's root push stamp, no host's: no program reads or writes either, and one left behind stays as it is (D128; [The stamp](#the-stamp)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\localswim-pushed.json` | `up` | `up`, `sync`; removed by `retire` | A host's push stamp, every host's (D50, D128; [state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\id_ed25519`, its `.pub`, and `id_ed25519-cert.pub` | The ssh client, through the host's operator alias | Every command given `-Host`, or `-All`, but `retire`, and but `disk` when it reaches no host ([How the operator reaches a host](#how-the-operator-reaches-a-host)); removed by `retire` ([retire](#retire), step 9) | The operator's own key for that host, and its one-hour certificate (D47; [state.md, A host's folder](state.md#a-hosts-folder)). Whether the key's folder holds the public half as `id_ed25519.pub` is state.md's |
-| `%USERPROFILE%\.agentspace\hosts\<host folder>\provision.log`, `provision.lock` | People and checks; `provision`; from v0.09 `deploy`, which holds the lock for its life as a run does, creating the lock and its folder when missing (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, which holds the lock for its life in the same way ([retire](#retire), step 3); from v1.15 `disk`, but for its list, in the same way ([disk](#disk)); the driver and `guard`, which try the lock, `guard` without creating it or its folder; from v1.2 `up` and the ProxyCommand's `up`, which try it as `guard` does, without creating it or its folder, before they start a stopped host, and hold nothing ([up](#up), step 1a; D138, O1; #0342) | `provision` alone, which opens the log itself and writes every line of it, its own lines alone (architect, 2026-11-21, for v0.07-T03); the driver makes the host's folder before a start, and never opens the log (P14, architect, 2026-11-20, for v0.07-T01); `retire` removes the log, then releases the lock and removes its file, then the folder when it is empty ([retire](#retire), steps 9 and 11; architect, 2026-11-28, for v0.12-T06, pin P17) | The provisioning run's log and its lock, held for the run's life ([provision](#provision); [state.md, A host's folder](state.md#a-hosts-folder)) |
+| `%USERPROFILE%\.agentspace\hosts\<host folder>\provision.log`, `provision.lock` | People and checks; `provision`; from v0.09 `deploy`, which holds the lock for its life as a run does, creating the lock and its folder when missing (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, which holds the lock for its life in the same way, and from v1.20 waits for it up to 60 seconds ([retire](#retire), step 3; D252 A11, #0682); from v1.15 `disk`, but for its list, in the same way ([disk](#disk)); the driver and `guard`, which try the lock, `guard` without creating it or its folder; from v1.2 `up` and the ProxyCommand's `up`, which try it as `guard` does, without creating it or its folder, before they start a stopped host, and hold nothing ([up](#up), step 1a; D138, O1; #0342) | `provision` alone, which opens the log itself and writes every line of it, its own lines alone (architect, 2026-11-21, for v0.07-T03); the driver makes the host's folder before a start, and never opens the log (P14, architect, 2026-11-20, for v0.07-T01); `retire` removes the log, then releases the lock and removes its file, then the folder when it is empty ([retire](#retire), steps 9 and 11; architect, 2026-11-28, for v0.12-T06, pin P17) | The provisioning run's log and its lock, held for the run's life ([provision](#provision); [state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\desktop-<hex>.dcv` (from v1.15) | Amazon DCV's viewer | [`desktop`](#desktop), which removes it as it ends, and one older than a day that an ended command left; removed by `retire` | The connection file the viewer is given ([state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\guard.log` | People | `guard` alone, a line at a time; created at its first line | The guard's log: one line per host per stop, unexplained host or failure, and one per failure of the run itself ([guard](#guard); [state.md, The guard's log](state.md#the-guards-log)) |
 | `<state folder>\release.log` | People | From v1.08 `down -Unleased` alone of the operator's commands, one line as it ends, through the EC2 driver's writer; created at its first line, but never its folder ([down](#down)). The lease CLI's `release` writes its own lines there | The release log: how each release ended its connections and, from v1.08, how each stop that `down -Unleased` was asked for ended ([state.md, The release log](state.md#the-release-log)) |
 | `%USERPROFILE%\.agentspace\guard.lock` | The keeper, which tries it before it starts a guard (P3, architect, 2026-11-21, for v0.08-T01) | `guard`, which holds it for its run's life; created if missing, never deleted | The guard's lock ([guard](#guard); [state.md, The guard's lock](state.md#the-guards-lock)) |
 | `%USERPROFILE%\.agentspace\start.log` | People | The ProxyCommand, and `up`, `sync`, `deploy` (in its `sync` step), `bootstrap` and `provision`, one line right before each `ec2 start-instances` they ask for, created at the first line; never read by a program (D171 G3, D172 K12; E1.08-T02-S01) | The start log: the time, the host's name, the program, the kind of alias, whether the call was nested, and the image names of the processes above the program. A line that cannot be written is dropped, and the start goes on ([state.md, The start log](state.md#the-start-log)) |
 | `<ssh folder>\agentspace.d\<host alias>` | The ssh client | Every command given `-Host`, or `-All`, but `retire`, which removes it ([retire](#retire), step 9), and but `disk` when it reaches no host ([disk](#disk)) | The host's operator alias ([state.md, A host's operator alias](state.md#a-hosts-operator-alias)) |
-| `%USERPROFILE%\.agentspace\known_hosts`, and `known_hosts.old` beside it | The ssh client, through a host alias; `retire`'s `ssh-keygen -F` | The ssh client, never the operator (D47), but for the lines of a host `retire` removes, through `ssh-keygen -R`, which leaves `known_hosts.old` and which `retire` then removes (D104; architect, 2026-11-28, for v0.12-T06, pins P6 and P18) | The host keys of every host, each under its `<host alias>` ([state.md, Agentspace's host keys](state.md#agentspaces-host-keys)) |
+| `%USERPROFILE%\.agentspace\known_hosts`, and `known_hosts.old` beside it | The ssh client, through a host alias; `retire`'s `ssh-keygen -F` | The ssh client, never the operator (D47), but for `retire`, which writes `#` over the first byte of each line of the host it retires (D104; from v1.20, D252 A11, #0682) and removes `known_hosts.old`, which only a person's `ssh-keygen -R` or a build before v1.20 leaves | The host keys of every host, each under its `<host alias>` ([state.md, Agentspace's host keys](state.md#agentspaces-host-keys)) |
 | `%USERPROFILE%\.agentspace\ca\agentspace_ca` | `ca`, `sync`; `deploy` and every command that signs the operator's certificate | `ca`, once | The CA's private key (D17), one for every host (D50) |
 | `%USERPROFILE%\.agentspace\ca\agentspace_ca.pub` | `ca`, `sync`; `deploy`, when it creates a host's stack | `ca`, once | The CA's public key, which `sync` sends to every host, and `deploy -Host` passes as `CaPublicKey` to every stack it creates |
 | `%USERPROFILE%\.ssh\id_ed25519.pub` | `deploy` | Never | The user's own public key, passed as `SshPublicKey` to a host's stack when it is created ([deploy](#deploy), step 1) |
@@ -2366,8 +2366,8 @@ Each of these messages is confirmed by the architect, 2026-11-20, for v0.07-T01.
   The alias accepts a new key on first use and checks it afterwards; ssh writes it to
   `%USERPROFILE%\.agentspace\known_hosts` under `agentspace-host.<project>`
   ([state.md, Agentspace's host keys](state.md#agentspaces-host-keys)). **The operator never writes
-  that file, but for `retire`'s removal of a retired host's lines through `ssh-keygen -R`**
-  ([retire](#retire), step 9; D104), **and never writes the user's `known_hosts`.** Accepting
+  that file, but for `retire`, which makes each line of the host it retires a comment**
+  ([retire](#retire), step 9; D104; D252 A11, #0682), **and never writes the user's `known_hosts`.** Accepting
   the first key is sound because the transport is a Session Manager session, opened with the
   user's AWS sign-in, to the instance ID the registry holds (D47).
 - **A host whose instance was replaced has a new host key, which the alias refuses**, since
@@ -4894,6 +4894,15 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
      runs its install once.
    - **The run then logs `setup done`, or `setup done; the patch run failed, see the host's journal`.** A full run records
      its fingerprint only after it (step 9).
+   - **From v1.20 it then makes sure that ssh has added the host's key** to agentspace's `known_hosts` (D252 A11,
+     #0682; [state.md, Agentspace's host keys](state.md#agentspaces-host-keys)), so that no lease is `ready` with an
+     alias that refuses its host. It looks with `ssh-keygen -F <host alias>`. When no line is there it waits a second and
+     connects once more over the host's alias, which adds the key, up to five times. That connection runs `exit 0`, with
+     `-o ConnectTimeout=120`, `-o SetEnv=AGENTSPACE_NO_PROOF=1` and `AGENTSPACE_NO_START=1` in its environment, so it is no
+     proof of life and starts no host. A look that could not read the file is tried again for up to 10 seconds. After that
+     the run fails as a failed set-up does, with a `setup failed` line and the message
+     `agentspace: The key of host '<host name>' could not be added to <path>, so its leases could not reach it: <why>.`
+     A `known_hosts` that is not there at all is not looked at. A quick start does not look: its host was `ready` before.
 7. **On a host whose type has a GPU, sets the GPU up** (from v1.15), through one restart when an install
    asks for one ([The GPU setup](#the-gpu-setup); D206 N3), **and lets the host join
    Tailscale by a key, with nobody clicking** ([Joining Tailscale by a key](#joining-tailscale-by-a-key); D208 S11,
@@ -7245,7 +7254,7 @@ with no record having nothing to retire.
 #### Its steps
 
 **Every refusal D104 names comes before any call to AWS, and changes no file** (D104; pin P3): the
-confirmation, a held `provision.lock` and a live lease. **From v1.15 there is one
+confirmation, a `provision.lock` still held once step 3's wait is over, and a live lease. **From v1.15 there is one
 more, step 4a's, whose one `ec2 describe-volumes` is the only call to AWS before the first change**
 (D206 E5, D209 X14): a host that still has a disk its project added, or whose disks cannot be read. It changes no file
 either. **The one exception is step 3's**:
@@ -7261,16 +7270,26 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
 2. **Finds the host's record**, reading the host registry without its lock, as every command's
    lookup does ([The host registry, as the operator uses
    it](#the-host-registry-as-the-operator-uses-it): a read takes no lock; pin P13); every write
-   below re-reads the registry under `hosts.lock`. A registry that cannot be read or is not valid
-   fails with that section's message. **A project with no record on the platform is not a failure
-   for `retire`**: it takes the path of [A host with no record](#a-host-with-no-record), below.
-3. **Takes the host's `provision.lock`, without waiting, as [deploy](#deploy) takes it, and holds
-   it for its whole life** (pins P3 and P14): one try, **creating the host's folder and the file
-   when they are missing**, as `deploy` does ([state.md, The provisioning run's
+   below re-reads the registry under `hosts.lock`. **From v1.20 it reads the record again once
+   it has step 3's lock, and goes on by that reading** (#0682), since the command it waited for MAY
+   have removed the record, or have made a new host of the same name. A registry that cannot be read
+   or is not valid fails with that section's message. **A project with no record on the platform is
+   not a failure for `retire`**: it takes the path of [A host with no
+   record](#a-host-with-no-record), below.
+3. **Takes the host's `provision.lock`, waiting for it up to 60 seconds, and holds it for its whole
+   life** (pins P3 and P14; the wait from v1.20, D252 A11, #0682), **creating the host's folder and
+   the file when they are missing**, as [deploy](#deploy) does ([state.md, The provisioning run's
    lock](state.md#the-provisioning-runs-lock)). **A record need not have a folder**: one whose
    first run failed to start has none ([state.md, A host's folder](state.md#a-hosts-folder)), and
    the lock is taken the same way then (pin P14).
-   - **A lock another program holds refuses `retire`**, exit 1, with
+   - **It tries at once, and a lock another program holds is tried again once a second for up to 60
+     seconds.** Before the first pause it prints one line, once, which `-Quiet` hides:
+     `Another command is working on host '<host name>'; waiting up to 60 seconds for it...`
+     **Why it waits**: the stop that a project's last release asks for holds the lock for some seconds
+     ([down](#down)), and a `retire` right after a release met it. It holds no other lock while it
+     waits ([state.md, The order of the locks](state.md#the-order-of-the-locks)), and makes no AWS call
+     before it has the lock.
+   - **A lock still held after 60 seconds refuses `retire`**, exit 1, with
      `agentspace: A provisioning run or deploy for '<host name>' is already running; the retire did not run.`
      (pin P21), in the form of `deploy`'s, and makes no AWS call and changes no file.
    - **A lock that cannot be taken for any other reason** fails with
@@ -7411,17 +7430,36 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
       no program is started for it. Otherwise it starts the real
       `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe`, by its full path and through no seam
       ([Programs it starts](#programs-it-starts); [The test seam](#the-test-seam), "Not covered"),
-      twice at most (pin P18): `ssh-keygen -F <host alias> -f <known_hosts path>`, which finds the
-      host's lines, hashed or plain, and exits 0 when it finds one and 1 when it finds none; then,
-      only when it found one, `ssh-keygen -R <host alias> -f <known_hosts path>`, which removes
-      every such line and keeps the file as it was before the change as `known_hosts.old` beside
-      it. **Then, whether or not this run started `-R`, it removes `known_hosts.old` when it is
-      there** (pin P6), so a rerun after a run killed between the two finishes it. Each program's
-      output is read and never passed through. An `-F` that exits with any other code, or an `-R`
-      that exits non-zero, fails `retire` with
-      `agentspace: Could not remove the host key of '<host alias>' from <path>: <tool output>`
-      (pin P21), in the form of the operator key's message
-      ([How the operator reaches a host](#how-the-operator-reaches-a-host)).
+      (pin P18): `ssh-keygen -F <host alias> -f <known_hosts path>`, which finds the
+      host's lines, hashed or plain, says the number of each and prints it, and exits 0 when it finds one and 1
+      when it finds none. Its output is read and never passed through.
+      - **From v1.20 it makes each of those lines a comment, in place** (D252 A11, #0682): it writes
+        `#` over the line's first byte, and changes no other byte of the file. ssh and `ssh-keygen`
+        read such a line as a comment, so `-F` then exits 1. A line marked `@cert-authority` or
+        `@revoked`, which only a person writes, is left as it is.
+      - **It MUST NOT hold the file open while `-F` runs.** Windows' OpenSSH opens the file to read it with no
+        sharing of writes, so `-F` fails beside a program that can write to it (seen on Windows Server 2025 with
+        OpenSSH 9.5p2, 2026-12-30). It opens the file for the instant of the marks alone, sharing read and write
+        and not delete.
+      - **It reads each line again through the handle that marks it, and marks only what `-F` printed.** When a
+        line is another by then, as when a person's `ssh-keygen -R` replaced the file, it marks none and starts
+        again with `-F`.
+      - **An ssh that adds a key at that moment has the file open too**, so an `-F` that could not read it is
+        started again every 100 milliseconds, and an open that another program refuses is tried again every 20,
+        each for up to 10 seconds. Lines that are never where `-F` found them are then left, which fails nothing:
+        `Left the host key of '<host alias>' in <path>: another program keeps changing the file.`
+      - **It MUST NOT run `ssh-keygen -R`**, as it did until v1.20: that writes a copy of the file and
+        renames it over the file, so two `retire`s at once failed each other and left copies behind,
+        and a line that ssh added between the read and the rename was lost.
+      - **What it costs**: each line stays in the file as a comment, about 110 bytes for each retired
+        host, and nothing removes it.
+      - **Then it removes `known_hosts.old` when it is there** (pin P6), whoever left it: a person's
+        `ssh-keygen -R`, or a `retire` of a build before v1.20. `retire` makes none.
+      - **An `-F` that still exits with any other code after 10 seconds, or that names no line when it exits 0,
+        and a file that cannot be opened or written to** each fail `retire` with
+        `agentspace: Could not remove the host key of '<host alias>' from <path>: <why>`
+        (pin P21), `<why>` the tool's output or the system's error with its number, in the form of the
+        operator key's message ([How the operator reaches a host](#how-the-operator-reaches-a-host)).
    3. **The files of the host's folder, `%USERPROFILE%\.agentspace\hosts\<host name>\`, but its
       `provision.lock`**: exactly the files [state.md, A host's folder](state.md#a-hosts-folder)
       names, `id_ed25519`, `id_ed25519.pub`, `id_ed25519-cert.pub`, `provision.log`,
@@ -7474,9 +7512,11 @@ P8). **The host's laptop files can outlive its record**, as when a command that 
 such as a person's `status -Host`, wrote its alias, key or certificate again while `retire` ran,
 or when a run was killed after step 10; so the files of step 9 are removed here too:
 - **When the host's folder exists, `retire` first takes its `provision.lock` as step 3 does**, but
-  never creating the folder, as the guard never creates it ([guard](#guard), step 6), and a held
-  lock refuses it with step 3's message: a new host of the same name can be being made. With no
-  folder there is no lock to take (pins P8 and P14).
+  only then, so that it makes no folder, as the guard makes none ([guard](#guard), step 6). A lock
+  held past step 3's 60 seconds refuses it with step 3's message: a new host of the same name can be
+  being made. **It then reads the record again** (step 2), and a host that has one by now is retired by
+  steps 4 to 12, so a new host's live lease refuses it. With no folder there is no lock to take
+  (pins P8 and P14).
 - **Then step 9's three removals, then step 11's**, with their messages and failures.
 - **Then it prints one line and exits 0** (pin P21):
   `Host '<host name>' has no record; there is nothing to retire.` when it removed no file, or
@@ -7499,6 +7539,7 @@ rerun after a success has nothing to retire.
 | Step 6 or 7 failing, a sign-in that has expired included, or step 6's `_IN_PROGRESS` refusal | The stack as it was; the record without its `instance_type` (step 5), every file kept. A lease made meanwhile answers `pending`, and its run records the type again: that costs one run (pin P16) | Reads the stack again and deletes it |
 | Step 8's `DELETE_FAILED`, its other status, its deadline, or a failed check | The stack `DELETE_FAILED` or still being deleted; the record without its type, every file kept | Step 6 finds `DELETE_FAILED` and asks the delete again, which CloudFormation tries again; or finds `DELETE_IN_PROGRESS` and waits; or finds it gone and goes to step 9 |
 | Step 9 failing at a file | The stack gone; the files before that one removed; the record kept | Step 6 finds no stack, and step 9 removes the rest |
+| Step 9.2 failing, or a run ended between `-F` and the last mark | The stack and the alias gone; the lines marked so far comments, the others as they were; the record and the host's folder kept | `-F` finds only the lines that are not comments, and step 9 marks them |
 | Step 10 failing | The stack and the files gone; the record kept | Step 6 finds no stack; step 9 finds every file absent; step 10 removes the record |
 | Step 11 failing, or killed after step 10 | The stack, the files and the record gone; perhaps the folder with its lock file | [A host with no record](#a-host-with-no-record) removes the lock file and the folder |
 
@@ -8425,10 +8466,25 @@ On a Windows host nobody looks, and the host need not be running:
   rerun meets names both ways on.
 - **With `-DiscardWork` nobody looks.** The host's step runs whenever the host's own instance is running,
   whether or not the disk is attached to it, so that the host's record of the disk goes too, and a
-  failure of that step still refuses the removal. With the host not running there is no step, and the disk
+  host that answers and fails that step still refuses the removal. With the host not running there is no step, and the disk
   is detached and deleted. The host's record is then left, its next boot waits 60 seconds for the disk and
   says that it did not show, and the next `-Add` of the disk replaces the record. **A remove with
   `-DiscardWork` that stopped at any point is finished by the same command.**
+- **With `-DiscardWork`, a host whose machine runs and that does not answer is stopped, and the removal goes on**
+  (from v1.20; D252 A11, #0682). It does not answer when ssh itself fails, with its exit 255, twice, the second time 15
+  seconds after the first; each of the two gives up after 120 seconds on a host that takes the connection and says nothing.
+  - **A live lease of the project on the platform refuses it**, read under the lease state lock, since sessions MAY work on
+    the host and the fault MAY be the laptop's own. Nothing is changed then:
+    `agentspace: Project '<project>' has a live lease on <platform>, so its host '<host>' was not stopped, though it does not answer, and disk <label> was not removed; release the lease first.`
+    A lease state file that is missing or cannot be read refuses it too, as it refuses [`retire`](#retire).
+  - **Otherwise it says once**
+    `Host '<host>' does not answer, so its machine is being stopped, and disk <label> is removed with no look.`, stops the
+    machine as [`down`](#down) does, with that command's own line, and reads its state every 5 seconds until it is `stopped`. After 10 minutes it fails, with
+    neither a detach nor a delete made, with
+    `agentspace: Waited 10 minutes for host '<host>' to stop, and it has not, so disk <label> was not removed; running the same command again goes on from there.`
+  - **A program on the host that never ends has no limit here**: only a host that no ssh reaches is one that does not answer.
+  - Then the disk is detached and deleted, as for a host that is not running, and [`retire`](#retire) needs nothing from the
+    host. Without `-DiscardWork` such a host still refuses the removal, and is not stopped.
 - **With `-DiscardWork`, a disk attached to nothing is deleted with no host's step when the host is gone**,
   with `Host '<host>' has no instance any more, so nothing was asked of it.` before step 3's line. The host
   is gone when AWS answers that its stack does not exist (`Stack with id <stack> does not exist`), or that
@@ -15976,9 +16032,9 @@ name in the EC2 console](#the-hosts-name-in-the-ec2-console); #0585).
 | `grow` | `ec2 describe-instances --instance-ids <id>` (JSON); `ec2 describe-volumes --volume-ids <vol>` (JSON); `ec2 modify-volume --volume-id <vol> --size <new>` (JSON). None when `-GiB` is 0 or less, which is refused first ([grow](#grow)) |
 | `guard` | For each `ready` record with no instance ID, in the registry's order, `cloudformation describe-stacks --stack-name <stack>` (JSON); then, when any host has an instance ID, one `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON), the IDs in the registry's order joined by commas, `Name=instance-id,Values=...` one argument (architect, 2026-11-21, for v0.08-T01, S01 batch); then, for each due host whose provisioning lock is free, in the registry's order, `ec2 stop-instances --instance-ids <id>` (JSON); then, for each running host the run did not stop, in the registry's order, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace guard: lease horizon" --parameters commands=<command>` (JSON); then, from v1.13, for each command those sends named, `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON), in rounds a second apart until each has ended, for at most 20 seconds in all (D195 R4). One call never stops or sends to two instances ([guard](#guard)). **No call at all** when `guard.lock` is held or cannot be taken, when the host registry cannot be read or is not valid, or when the lease state file is missing, cannot be read or is not valid (steps 1 to 3; P18, architect, 2026-11-21, for v0.08-T01) |
 | `ca` | None |
-| `retire` (from v0.12-T06) | `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `Stacks[0].StackStatus`, and nothing more when the stack does not exist, is `DELETE_COMPLETE`, or is in another operation; then, unless it is `DELETE_IN_PROGRESS`, the role's two calls when the settings hold the stacks profile (from v1.16) and `cloudformation delete-stack --stack-name <stack>` (JSON); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read the same way, after each 10-second pause, until the stack is gone, is `DELETE_FAILED` or any status but `DELETE_IN_PROGRESS`, or 30 minutes have passed ([retire](#retire), steps 6 to 8; architect, 2026-11-28, for v0.12-T06, pins P4 and P15). No `ssm` call, no read of the instance ID, and, but for step 4a's, no `ec2` call. **From v1.15, first the read of the host's disks**, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), and nothing more when it fails or finds one (step 4a; D206 E5, D209 X14). **None at all** when the command line refuses it, the host has no record, its `provision.lock` is held or cannot be taken, the lease state lock is not taken, the lease state file cannot be read, a live lease of the project on the platform exists, or step 5's write fails |
+| `retire` (from v0.12-T06) | `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `Stacks[0].StackStatus`, and nothing more when the stack does not exist, is `DELETE_COMPLETE`, or is in another operation; then, unless it is `DELETE_IN_PROGRESS`, the role's two calls when the settings hold the stacks profile (from v1.16) and `cloudformation delete-stack --stack-name <stack>` (JSON); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read the same way, after each 10-second pause, until the stack is gone, is `DELETE_FAILED` or any status but `DELETE_IN_PROGRESS`, or 30 minutes have passed ([retire](#retire), steps 6 to 8; architect, 2026-11-28, for v0.12-T06, pins P4 and P15). No `ssm` call, no read of the instance ID, and, but for step 4a's, no `ec2` call. **From v1.15, first the read of the host's disks**, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), and nothing more when it fails or finds one (step 4a; D206 E5, D209 X14). **None at all** when the command line refuses it, the host has no record, its `provision.lock` is still held after 60 seconds or cannot be taken, the lease state lock is not taken, the lease state file cannot be read, a live lease of the project on the platform exists, or step 5's write fails |
 | `region` (from v1.11) | None |
-| `disk -Host <project> -Platform <platform>` (from v1.15) | The list: the read alone, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), each filter one argument. **`-Add`**: `ec2 describe-instances --instance-ids <id>` (JSON), and nothing more for a host that is not running; the read; with no such disk, `ec2 create-volume --availability-zone <zone> --volume-type gp3 --size <n> --iops 3000 --throughput 125 --encrypted --tag-specifications ResourceType=volume,Tags=[{Key=Name,Value=<host name>-<disk>},{Key=agentspace-project,Value=<project>},{Key=agentspace-platform,Value=<platform>},{Key=agentspace-letter,Value=<letter>}]`, the last tag `{Key=agentspace-name,Value=<name>}` for a disk with a name, the specification one argument, then the read until it is `available`; from v1.16, for one that has fewer GiB than are asked, `ec2 describe-volumes-modifications --filters Name=volume-id,Values=<vol>` (JSON), then, unless that shows the change made already or one still under way, `ec2 modify-volume --volume-id <vol> --size <n>`; for one not attached yet, `ec2 attach-volume --volume-id <vol> --instance-id <id> --device <device>`, then the read until it is `attached`. **`-Grow`**: `ec2 describe-instances`, the read, then `ec2 modify-volume --volume-id <vol> --size <total>`. **`-Rename`** (from v1.16): `ec2 describe-instances`, the read, then `ec2 create-tags --resources <vol> --tags Key=agentspace-new-name,Value=<new>`, unless the volume has that tag; after the host's step `ec2 create-tags --resources <vol> --tags Key=Name,Value=<host name>-<new> Key=agentspace-name,Value=<new>`, then `ec2 delete-tags --resources <vol> --tags Key=agentspace-letter Key=agentspace-new-name`, without `Key=agentspace-letter` for a volume that has no such tag; each tag one argument. `-Add` of a disk that is marked for the name asked makes the last two once its host has set the disk up by that name, before any `ec2 modify-volume`. **`-Remove`**: the read; for an attached volume, `ec2 describe-instances --instance-ids <the attachment's instance>` (JSON), then `ec2 detach-volume --volume-id <vol>`; the read until it is detached; then `ec2 delete-volume --volume-id <vol>`. On a Linux platform the instances read are, for a disk attached to an instance that is not the host's own, that one, and then the host's own, and nothing more when the removal is refused; an unattached one without `-DiscardWork` is refused after the read, and with it the host's own instance is read before the delete: when that read answers `InvalidInstanceID.NotFound` or the state `terminated`, `cloudformation describe-stacks --stack-name <stack>` (JSON) follows, and `ec2 describe-instances` of the instance it names when that is another one. The one ssh of `-Add`, `-Grow`, `-Rename` and a running host's `-Remove`, and from v1.16 the second of `-Add` for a disk with a name and the third for a marked one, makes its own nested `up`'s calls and a tunnel. **None at all** when the command line refuses it, the host has no record, or the host's `provision.lock` is held or cannot be taken ([disk](#disk)) |
+| `disk -Host <project> -Platform <platform>` (from v1.15) | The list: the read alone, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), each filter one argument. **`-Add`**: `ec2 describe-instances --instance-ids <id>` (JSON), and nothing more for a host that is not running; the read; with no such disk, `ec2 create-volume --availability-zone <zone> --volume-type gp3 --size <n> --iops 3000 --throughput 125 --encrypted --tag-specifications ResourceType=volume,Tags=[{Key=Name,Value=<host name>-<disk>},{Key=agentspace-project,Value=<project>},{Key=agentspace-platform,Value=<platform>},{Key=agentspace-letter,Value=<letter>}]`, the last tag `{Key=agentspace-name,Value=<name>}` for a disk with a name, the specification one argument, then the read until it is `available`; from v1.16, for one that has fewer GiB than are asked, `ec2 describe-volumes-modifications --filters Name=volume-id,Values=<vol>` (JSON), then, unless that shows the change made already or one still under way, `ec2 modify-volume --volume-id <vol> --size <n>`; for one not attached yet, `ec2 attach-volume --volume-id <vol> --instance-id <id> --device <device>`, then the read until it is `attached`. **`-Grow`**: `ec2 describe-instances`, the read, then `ec2 modify-volume --volume-id <vol> --size <total>`. **`-Rename`** (from v1.16): `ec2 describe-instances`, the read, then `ec2 create-tags --resources <vol> --tags Key=agentspace-new-name,Value=<new>`, unless the volume has that tag; after the host's step `ec2 create-tags --resources <vol> --tags Key=Name,Value=<host name>-<new> Key=agentspace-name,Value=<new>`, then `ec2 delete-tags --resources <vol> --tags Key=agentspace-letter Key=agentspace-new-name`, without `Key=agentspace-letter` for a volume that has no such tag; each tag one argument. `-Add` of a disk that is marked for the name asked makes the last two once its host has set the disk up by that name, before any `ec2 modify-volume`. **`-Remove`**: the read; for an attached volume, `ec2 describe-instances --instance-ids <the attachment's instance>` (JSON), then `ec2 detach-volume --volume-id <vol>`; the read until it is detached; then `ec2 delete-volume --volume-id <vol>`. On a Linux platform the instances read are, for a disk attached to an instance that is not the host's own, that one, and then the host's own, and nothing more when the removal is refused; an unattached one without `-DiscardWork` is refused after the read, and with it the host's own instance is read before the delete: when that read answers `InvalidInstanceID.NotFound` or the state `terminated`, `cloudformation describe-stacks --stack-name <stack>` (JSON) follows, and `ec2 describe-instances` of the instance it names when that is another one. From v1.20, with `-DiscardWork` and a running host that no ssh reached twice, `ec2 stop-instances --instance-ids <id>`, then `ec2 describe-instances --instance-ids <id>` (JSON) until it is `stopped`, before the `ec2 detach-volume`. The one ssh of `-Add`, `-Grow`, `-Rename` and a running host's `-Remove`, asked a second time there, and from v1.16 the second of `-Add` for a disk with a name and the third for a marked one, makes its own nested `up`'s calls and a tunnel. **None at all** when the command line refuses it, the host has no record, or the host's `provision.lock` is held or cannot be taken ([disk](#disk)) |
 | `desktop` (from v1.15) | `ec2 describe-instances --instance-ids <id>` (JSON), read for `State.Name`, once, before any ssh, and nothing after it ([desktop](#desktop)) |
 | `network -Region <region>` (from v1.11) | `ec2 describe-availability-zones --filters Name=state,Values=available Name=zone-type,Values=availability-zone` (JSON), each filter one argument; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON), the existence check ([network](#network), step 3), and nothing more when its `StackStatus` fails it, when a create finds more than six zones, when an update's `Parameters` are not of their form, or when an update finds a new zone with no empty slot; then the role's two calls when the settings hold the stacks profile (from v1.16); then `cloudformation deploy --stack-name agentspace-network --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace-network.yaml --no-fail-on-empty-changeset --tags project=agentspace-network --parameter-overrides Zone1=<zone or empty> ... Zone6=<zone or empty>` (output passed through), all six slots in slot order, one argument each, `ZoneK=<zone>` for a slot that holds a zone and `ZoneK=` for an empty one; the slots are stable for the stack's life: a create fills them in the order of the zones' names, and an update keeps each zone the stack's `Parameters` hold in its slot, a zone no longer offered included, and puts each new zone in the lowest empty slot; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON). Each passes `--region <region>`. **None at all** when the regions file cannot be read, is not valid or already lists a network for `<region>`; nothing after the first when the region has no available zone; nothing after the existence check when it fails; and nothing after the deploy when it fails ([network](#network)) |
 | `shared -Region <region>` (from v1.19) | `cloudformation describe-stacks --stack-name agentspace-shared` (JSON), the existence check, and nothing more when it fails it; then the role's two calls when the settings hold the stacks profile; then `cloudformation deploy --stack-name agentspace-shared --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace-shared.yaml --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --tags project=agentspace-shared --parameter-overrides VpcId=<vpc>`; then the first call again, for the outputs. Each passes `--region <region>` ([shared](#shared)) |

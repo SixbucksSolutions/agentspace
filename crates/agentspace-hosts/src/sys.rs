@@ -1,5 +1,5 @@
-//! Opening the lock files and reading, the way docs/state.md says (The host registry lock, The
-//! provisioning run's lock, Replacing a file). Everything here is safe std: on Windows the share
+//! Opening the lock files, reading, and writing in place, the way docs/state.md says (The host
+//! registry lock, The provisioning run's lock, Replacing a file, Agentspace's host keys). Everything here is safe std: on Windows the share
 //! mode is `OpenOptionsExt::share_mode`, and elsewhere an advisory lock, which is not the contract's
 //! (docs/state.md, D8). std opens every handle non-inheritable: on Windows a program a process
 //! starts never holds a lock, and on Unix (close-on-exec) it holds none once it has exec'd, though
@@ -29,8 +29,12 @@ mod imp {
     /// ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION: another process holds the file.
     const SHARING_VIOLATION: i32 = 32;
     const LOCK_VIOLATION: i32 = 33;
+    /// ERROR_ACCESS_DENIED: also what a file gives that another program is just removing.
+    const ACCESS_DENIED: i32 = 5;
     /// FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE.
     const SHARE_ALL: u32 = 1 | 2 | 4;
+    /// FILE_SHARE_READ | FILE_SHARE_WRITE: no program removes, renames or replaces the file.
+    const SHARE_NO_DELETE: u32 = 1 | 2;
 
     /// Opens a lock file for reading and writing with share mode 0.
     pub fn open_lock(path: &Path, create: bool) -> Result<File, OpenFailure> {
@@ -55,6 +59,27 @@ mod imp {
             .read(true)
             .share_mode(SHARE_ALL)
             .open(path)
+    }
+
+    /// Opens a file that is there for reading and writing in place, sharing read and write and not
+    /// delete, so that other programs read it and append to it, and none renames over it.
+    pub fn open_in_place(path: &Path) -> io::Result<File> {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(SHARE_NO_DELETE)
+            .open(path)
+    }
+
+    /// Whether an open failed only because another program has the file open for the moment.
+    pub fn is_held(e: &io::Error) -> bool {
+        matches!(e.raw_os_error(), Some(SHARING_VIOLATION | LOCK_VIOLATION))
+    }
+
+    /// Whether a removal failed for a cause that passes: another program has the file open, or is
+    /// removing it at the same time.
+    pub fn may_be_going(e: &io::Error) -> bool {
+        is_held(e) || e.raw_os_error() == Some(ACCESS_DENIED)
     }
 }
 
@@ -99,6 +124,22 @@ mod imp {
     pub fn open_read(path: &Path) -> io::Result<File> {
         File::open(path)
     }
+
+    /// Opens a file that is there for reading and writing in place. With no share mode here,
+    /// nothing stops a rename over it.
+    pub fn open_in_place(path: &Path) -> io::Result<File> {
+        OpenOptions::new().read(true).write(true).open(path)
+    }
+
+    /// No open here fails because another program has the file open.
+    pub fn is_held(_: &io::Error) -> bool {
+        false
+    }
+
+    /// No removal here fails for a cause that passes.
+    pub fn may_be_going(_: &io::Error) -> bool {
+        false
+    }
 }
 
-pub use imp::{open_lock, open_read};
+pub use imp::{is_held, may_be_going, open_in_place, open_lock, open_read};

@@ -8946,6 +8946,34 @@ throwaway copy of the lanes, the first 45 results of `test-who-tries-again.ps1` 
 **What no case shows:** The exact 59, 60, 299 and 300 seconds of when a try is due, which the Rust tests hold, and a
 real region or stack.
 
+### E1.20-T01-S05's cases and plants
+
+**RFC 2119 keywords again.** E1.20-T01-S05 (#0682) has `retire` mark the host's lines of agentspace's `known_hosts` in
+place, the first byte of each made `#` and no other byte changed, in place of `ssh-keygen -R`, so no `known_hosts.old` is
+made and several retires at once lose no line; and it waits up to 60 seconds for a held `provision.lock`, saying so once.
+**A build older than this story's fails the results about the mark and the wait, and a v1.20 build MUST pass every
+result line.**
+
+| File | What changed | Spec section |
+|---|---|---|
+| `conformance/operator/test-retire-together.ps1`, new | 21 results: `T1`, 7, sixteen retires started at once, mixed platforms, plain and hashed lines among 30 other hosts'; `T2`, 8, the same beside a program that appends lines as ssh does; `W`, 3, a lock let go of after about 5 seconds; `R`, 3, a retire that fails at a `known_hosts` held with no sharing, and its rerun | [operator.md, retire](operator.md#retire); [state.md, Agentspace's host keys](state.md#agentspaces-host-keys) |
+| `conformance/operator/test-unmet-host-retire.ps1` | The results about `known_hosts` compare the whole file with the seeded one, the host's lines marked. The four cases of a held lock are three, each about 61 seconds: a `windows/amd64` host; a `linux/arm64` host with a live lease too, which shows the lock is met before the leases; and a `linux/amd64` host with no record, with `-Quiet`. One result fewer, 257 | [operator.md, retire](operator.md#retire) |
+
+**The stand-ins.** The shared `aws` stand-in writes its log and counters from one process at a time, so `T1` and `T2` use a
+`.cmd` of their own that answers no disk and no stack, and count its calls. Each thread loads the harness and then waits,
+so that the sixteen operators start together.
+
+**The plants**, `rk1` to `rk7`, are in `conformance/operator/plants/patches`, and their table with the tagged results is in
+its README, "The v1.20 retire together plants".
+
+**What no case shows:**
+- A retire that fails beside another for a lock it cannot take in 30 seconds, and how long the program waits for a
+  `known_hosts` that another holds: the second is held for the whole run.
+- Another program that rewrites `known_hosts`, in place of appending to it, while a retire marks it.
+- That a line appended meanwhile would be lost by a build that rewrote the whole file: the writer races the retires, so
+  a run may pass by luck. No result of it is tagged.
+- **The lanes run only on Windows, and none of these cases has run there**; that run is the turn's Windows runner's.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.

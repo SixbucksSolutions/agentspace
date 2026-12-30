@@ -1,0 +1,28 @@
+diff --git a/crates/agentspace-operator/src/retire.rs b/crates/agentspace-operator/src/retire.rs
+--- a/crates/agentspace-operator/src/retire.rs
++++ b/crates/agentspace-operator/src/retire.rs
+@@ -640,8 +640,22 @@ fn remove_host_key(parts: &Parts, key: &HostKey, tally: &mut Tally) -> Result<()
+         match host_key::look(parts.ctx, &alias).map_err(|e| failed(&e))? {
+             Look::NotThere => break,
+             Look::Found(lines) => {
+-                let marked = agentspace_hosts::mark_known_hosts(home, &lines)
+-                    .map_err(|e| failed(&e.to_string()))?;
++                let done = std::process::Command::new(
++                    parts
++                        .ctx
++                        .system_root
++                        .join("System32")
++                        .join("OpenSSH")
++                        .join("ssh-keygen.exe"),
++                )
++                .args(["-R", &alias, "-f"])
++                .arg(&path)
++                .output()
++                .map_err(|e| failed(&e.to_string()))?;
++                if !done.status.success() {
++                    return Err(failed(&String::from_utf8_lossy(&done.stderr)));
++                }
++                let marked = Marked::All;
+                 if marked == Marked::All {
+                     tally.removed |= !lines.is_empty();
+                     break;

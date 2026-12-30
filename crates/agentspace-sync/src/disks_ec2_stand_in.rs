@@ -148,6 +148,8 @@ pub(crate) struct Ec2 {
     pub(crate) stop: Cell<Option<Stop>>,
     /// A detach that never ends.
     pub(crate) stuck: Cell<bool>,
+    /// A stop of the host's own instance that never ends.
+    pub(crate) never_stops: Cell<bool>,
     /// The answer of every `describe-volumes`, in place of the volumes'.
     pub(crate) answer: RefCell<Option<Value>>,
     /// The answer of every call whose line starts with the text, in place of its own.
@@ -170,6 +172,7 @@ impl Ec2 {
             outputs: RefCell::default(),
             stop: Cell::new(None),
             stuck: Cell::new(false),
+            never_stops: Cell::new(false),
             answer: RefCell::default(),
             answers: RefCell::default(),
             stack_deleted: Cell::new(false),
@@ -221,8 +224,12 @@ impl Ec2 {
         } else {
             &self.other_state
         };
+        let shown = state.borrow().clone();
+        if shown == "stopping" && !self.never_stops.get() {
+            *state.borrow_mut() = "stopped".to_string();
+        }
         let mut instance = json!({
-            "State": {"Name": *state.borrow()},
+            "State": {"Name": shown},
             "Placement": {"AvailabilityZone": ZONE},
         });
         if let Some(devices) = self.taken() {
@@ -272,6 +279,12 @@ impl Ec2 {
             }
             "describe-stacks" => {
                 return Ok(json!({"Stacks": [{"StackStatus": "CREATE_COMPLETE"}]}));
+            }
+            // The next read says that it is stopping, and the one after that it has stopped.
+            "stop-instances" => {
+                assert!(call.args.contains(&INSTANCE));
+                *self.instance_state.borrow_mut() = "stopping".to_string();
+                return Ok(json!({}));
             }
             "delete-stack" => {
                 self.stack_deleted.set(true);

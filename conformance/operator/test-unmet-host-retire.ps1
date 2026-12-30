@@ -25,11 +25,12 @@
 #       messages naming retire last.
 #   X2  Swimcoach's host, which is no special case, and the confirmation, by the command line alone,
 #       before the home and the system folder.
-#   X3  The refusals before any AWS call: a held provision.lock, a live lease, a lease state file that is
-#       missing or not valid; and what is not refused, each of which reads the host's disks, then runs on.
+#   X3  The refusals before any AWS call: a held provision.lock, waited for 60 seconds, a live lease, a lease
+#       state file that is missing or not valid; and what is not refused, each of which reads the host's disks,
+#       then runs on.
 #   X4  A whole retire for a linux/arm64, a linux/amd64 and a windows/amd64 host: the calls, their order, the
-#       record's instance_type removed before the first call, the files, the hashed and plain known_hosts lines
-#       and the record; a record with no folder; -Quiet. From v1.15 a windows/amd64 host's retire ends with two
+#       record's instance_type removed before the first call, the files, the hashed and plain known_hosts lines,
+#       marked in place (the whole file is compared, byte for byte), and the record; a record with no folder; -Quiet. From v1.15 a windows/amd64 host's retire ends with two
 #       lines about its Tailscale device, here and in X6, and a Linux host's with neither (D208 S12; #0562).
 #   X5  The stack's states: gone, being deleted, deleted, refused while in another operation, the wait's
 #       failures, and #0034's sign-in text at each of the three calls.
@@ -51,6 +52,9 @@
 # Each case that a plant fails carries its tag in the form scripts\plant-verdict.ps1 reads; the plant is made by
 # conformance\lease-cli\plants\make-ready-plants.ps1 (its README, "The v1.05 ready plants"):
 #   rr14-retire-keeps-type    retire's step 5 leaves the record's instance_type in place.
+# The plants of the mark and of the wait (conformance\operator\plants\README.md, "The v1.20 retire together plants"):
+#   rk1-r-again, rk2-next-line, rk3-first-only, rk7-old-left  Retire's mark of known_hosts and its known_hosts.old.
+#   rk4-no-wait, rk5-silent-wait, rk6-wait-5s                 Retire's wait for a held provision.lock.
 # The plants of the two lines about Tailscale (E1.15-T02-S08, #0562; docs/conformance.md, "E1.15-T02-S08's cases and
 # plants"):
 #   ts25-retire-silent         The two lines are never printed after a Windows host's Retired line.
@@ -62,8 +66,12 @@
 # because a new run took the lock (pin P17), and a real stack's delete. The operator crate's tests and
 # E0.12-T07-S01's live run show them.
 #
-# A known_hosts line this file writes ends in CRLF, as Windows OpenSSH writes and rewrites it: `ssh-keygen -R`
-# rewrites every line it keeps with CRLF, so a file seeded with bare LF could not stay byte for byte.
+# A known_hosts line this file writes ends in CRLF, as Windows OpenSSH writes and rewrites it. Retire marks the
+# host's lines in place, so the expected file is the seeded one with those lines' first byte made `#`.
+#
+# The waits: a held provision.lock takes 60 seconds, so three results hold one and each takes about 61 seconds:
+# a windows/amd64 host, a linux/arm64 host with a live lease too, and a linux/amd64 host with no record, with
+# -Quiet. Several retires at once are in test-retire-together.ps1.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and removes
 # every AWS credential. Before any program that can reach AWS starts, the check confirms under the same
@@ -223,6 +231,12 @@ function Get-RtMsgGone([string]$Stack) { "Stack '$Stack' does not exist; removin
 function Get-RtMsgWaiting([string]$Stack) { "Stack '$Stack' is already being deleted; waiting for it..." }
 function Get-RtMsgRetired([string]$Name, [string]$Stack) { "Retired '$Name': its stack '$Stack', its record and its laptop files are gone." }
 function Get-RtMsgBusy([string]$Name) { "agentspace: A provisioning run or deploy for '$Name' is already running; the retire did not run." }
+# The one line a retire says once, first, while another command holds the host's provision.lock.
+function Get-RtMsgWaitingLock([string]$Name) { "Another command is working on host '$Name'; waiting up to 60 seconds for it..." }
+# The problem of a run that ended before its 60-second wait could have (59, so that a clock's grain fails nothing).
+function Get-RtWaitProblems($C) {
+  if ($C.Run.Elapsed -lt 59) { "The run ended after $([int]$C.Run.Elapsed) seconds, so it did not wait 60 for the lock" }
+}
 function Get-RtMsgLive([string]$Project, [string]$Platform, [string]$Name) { "agentspace: Project '$Project' has a live lease on $Platform, so its host '$Name' is not retired." }
 function Get-RtMsgConfirm([string]$Arg, [string]$Name) { "agentspace: -Confirm '$Arg' is not the host's name, '$Name'; nothing was retired." }
 function Get-RtMsgNoRecord([string]$Name) { "Host '$Name' has no record; there is nothing to retire." }
@@ -398,9 +412,17 @@ function Initialize-RtWorld {
   $o2Alias = "agentspace-host.$($o2.Name)"
   $others = (Get-RtLine $o1Alias 'k2') + (Get-RtLine $o2Alias 'k3') + (Get-RtLine $o1Alias 'k2' -Hashed)
   $khText = $null
+  $khMarked = $null
   if ($KnownHosts -ceq 'full') {
-    $khText = (Get-RtLine $o1Alias 'k2') + (Get-RtLine $aliasName 'k1' -Hashed) + (Get-RtLine $o2Alias 'k3') + (Get-RtLine $aliasName 'k1') + (Get-RtLine $o1Alias 'k2' -Hashed)
-  } elseif ($KnownHosts -ceq 'others') { $khText = $others }
+    $first = Get-RtLine $o1Alias 'k2'
+    $hashed = Get-RtLine $aliasName 'k1' -Hashed
+    $middle = Get-RtLine $o2Alias 'k3'
+    $plain = Get-RtLine $aliasName 'k1'
+    $last = Get-RtLine $o1Alias 'k2' -Hashed
+    $khText = $first + $hashed + $middle + $plain + $last
+    # What a retire leaves: the host's two lines with their first byte made '#', and no other byte changed.
+    $khMarked = $first + '#' + $hashed.Substring(1) + $middle + '#' + $plain.Substring(1) + $last
+  } elseif ($KnownHosts -ceq 'others') { $khText = $others; $khMarked = $others }
   if ($null -ne $khText) { Write-RtText $kh $khText }
   Write-RtText (Join-Path $fx.SshDir 'known_hosts') ((Get-RtLine 'github.example' 'k2') + (Get-RtLine $aliasName 'k1'))
   # The lease state file, its lock, lease aliases and lease folders.
@@ -431,7 +453,7 @@ function Initialize-RtWorld {
   [pscustomobject]@{
     Project = $Project; Platform = $Platform; Name = $t.Name; Stack = $stack; AliasName = $aliasName
     Dir = $t.Dir; Pf = $t; AliasPath = $t.Alias; AliasTmp = $tmpAlias; Files = $files.ToArray()
-    KnownHosts = $kh; KnownHostsOld = "$kh.old"; OthersText = $others
+    KnownHosts = $kh; KnownHostsOld = "$kh.old"; OthersText = $others; MarkedText = $khMarked
     O1 = $o1; O2 = $o2; Platform2 = $platform2
     HostsBefore = (Get-RtHostsText $before); HostsFirst = (Get-RtHostsText $first); HostsAfter = (Get-RtHostsText $after)
   }
@@ -827,8 +849,6 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     $platL = $plat
     $nm = Get-PfHostName 'agentspace' $platL
     $rargs = Get-RtRetireArgs 'agentspace' $platL
-    Test-RtLine "${x}: a provision.lock held by another program refuses the retire of the $platL host, with no call and no change" $rargs -Stderr (Get-RtMsgBusy $nm) -Seed {
-      $w = Initialize-RtWorld -Platform $platL; Hold-ProvisionLock $w.Name; $w }
     foreach ($state in 'pending', 'ready') {
       $stL = $state
       Test-RtLine "${x}: a live $stL lease of the project on $platL refuses the retire of its host, with no call and no change" $rargs -Stderr (Get-RtMsgLive 'agentspace' $platL $nm) -Seed {
@@ -836,7 +856,13 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
         Initialize-RtWorld -Platform $platL -Leases @($one) }
     }
   }
-  Test-RtLine "${x}: a provision.lock held is met before the leases are read: with a live lease too, the lock's message" @('retire', '-Host', 'agentspace', '-Confirm', 'agentspace') -Stderr (Get-RtMsgBusy 'agentspace') -Seed {
+  # A held lock is waited for 60 seconds: said once, then today's refusal, with no call and no change.
+  $winName = Get-PfHostName 'agentspace' 'windows/amd64'
+  Test-RtLine "${x}: a provision.lock held by another program is waited for 60 seconds, said once, then refuses the retire of the windows/amd64 host, with no call and no change (plants rk4-no-wait, rk5-silent-wait, rk6-wait-5s)" (Get-RtRetireArgs 'agentspace' 'windows/amd64') `
+    -Stderr (Join-Lines @((Get-RtMsgWaitingLock $winName), (Get-RtMsgBusy $winName))) -Check { param($c) Get-RtWaitProblems $c } -Seed {
+    $w = Initialize-RtWorld -Platform 'windows/amd64'; Hold-ProvisionLock $w.Name; $w }
+  Test-RtLine "${x}: a provision.lock held is met before the leases are read: with a live lease too, the linux/arm64 host waits 60 seconds and gives the lock's message (plants rk4-no-wait, rk5-silent-wait, rk6-wait-5s)" @('retire', '-Host', 'agentspace', '-Confirm', 'agentspace') `
+    -Stderr (Join-Lines @((Get-RtMsgWaitingLock 'agentspace'), (Get-RtMsgBusy 'agentspace'))) -Check { param($c) Get-RtWaitProblems $c } -Seed {
     $w = Initialize-RtWorld -Leases @((New-PfLease -Project 'agentspace' -State pending)); Hold-ProvisionLock $w.Name; $w }
   Test-RtLine "${x}: a lease state file that is missing is not no leases: it refuses with the guard's message, the file does not exist, with no call and no change" @('retire', '-Host', 'agentspace', '-Confirm', 'agentspace') `
     -StderrPattern '\Aagentspace: The lease state file \{LEASES\} cannot be read: the file does not exist\.\n\z' -Paths @{ '{LEASES}' = $leasesPath } -Seed { Initialize-RtWorld -NoLeaseFile }
@@ -895,9 +921,9 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
           if ($c.Run.ExitCode -ne 0) { return 'The run failed' }
           if (Test-Path -LiteralPath $c.W.AliasPath) { 'The alias is still there' }
           if (Test-Path -LiteralPath $c.W.AliasTmp) { 'The alias''s temporary file is still there' } }
-        'leaves known_hosts holding the other hosts'' lines alone, byte for byte, the host''s hashed line and plain line gone, and no known_hosts.old' = { param($c)
+        'leaves known_hosts byte for byte as it was but the first byte of the host''s hashed line and plain line, now ''#'', and no known_hosts.old (plants rk1-r-again, rk2-next-line, rk3-first-only)' = { param($c)
           if ($c.Run.ExitCode -ne 0) { return 'The run failed' }
-          if (-not (Test-SameBytes (Get-FileBytesOrNull $c.W.KnownHosts) (Get-RtUtf8 $c.W.OthersText))) { 'known_hosts is not the other hosts'' lines alone, as they were' }
+          if (-not (Test-SameBytes (Get-FileBytesOrNull $c.W.KnownHosts) (Get-RtUtf8 $c.W.MarkedText))) { 'known_hosts is not the seeded file with the host''s two lines marked' }
           if (Test-Path -LiteralPath $c.W.KnownHostsOld) { 'known_hosts.old is still there' } }
         'removes the host''s folder, its key, certificate, log, stamp, run-refused note, temporary files and lock (plant rc36-retire-keeps-note)' = { param($c)
           if ($c.Run.ExitCode -ne 0) { return 'The run failed' }
@@ -928,7 +954,9 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
       $w = Initialize-RtWorld -Platform $platL
       Set-RtStack $w.Stack @((New-RtStep $w.Stack 'CREATE_COMPLETE'), (New-Step '' (Get-RtDoesNotExist $w.Stack) 254)); $w } -Outcomes ([ordered]@{
         'prints nothing at all on stderr or stdout, and exits 0 (pin P20)' = { param($c) Get-RtRunProblems $c.Run 0 '' '' }
-        'still retires the host: its files, its lines of known_hosts and its record are gone' = { param($c) Get-RtGoneProblems $c }
+        'still retires the host: its files and its record are gone, and its lines of known_hosts are marked (plants rk1-r-again, rk2-next-line, rk3-first-only)' = { param($c)
+          Get-RtGoneProblems $c
+          if (-not (Test-SameBytes (Get-FileBytesOrNull $c.W.KnownHosts) (Get-RtUtf8 $c.W.MarkedText))) { 'known_hosts is not the seeded file with the host''s two lines marked' } }
       })
   }
 
@@ -1058,7 +1086,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     Write-RtText $w.KnownHostsOld "an old file a killed run left`n"
     Set-RtStack $w.Stack @((New-RtStep $w.Stack 'CREATE_COMPLETE'), (New-Step '' (Get-RtDoesNotExist $w.Stack) 254)); $w } -Outcomes ([ordered]@{
       'the run exits 0 as a whole retire does' = { param($c) Get-RtRunProblems $c.Run 0 '' $wholeLines }
-      'leaves known_hosts byte for byte as it was, removes the known_hosts.old, and retires the host' = { param($c)
+      'leaves known_hosts byte for byte as it was, removes the known_hosts.old, and retires the host (plant rk7-old-left)' = { param($c)
         if (-not (Test-SameBytes (Get-FileBytesOrNull $c.W.KnownHosts) (Get-RtUtf8 $c.W.OthersText))) { 'known_hosts was changed' }
         if (Test-Path -LiteralPath $c.W.KnownHostsOld) { 'known_hosts.old is still there' }
         Get-RtGoneProblems $c }
@@ -1108,9 +1136,9 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     Test-RtOutcomes -Prefix "${x}: a $platL host with no record, an alias, a key and a line of the host in known_hosts left" -Arguments (Get-RtRetireArgs 'agentspace' $platL) -Seed {
       Initialize-RtWorld -Platform $platL -NoRecord -Folder keyonly } -Outcomes ([ordered]@{
         "prints that it removed the laptop files it left, and for a Windows host the two lines about its Tailscale device, makes no call, and exits 0 $(if ($platL -ceq 'windows/amd64') { '(plant ts32-no-record-silent)' } else { '(plant ts26-retire-linux-too)' })" = { param($c) @(Get-RtRunProblems $c.Run 0 '' (Join-Lines (@((Get-RtMsgLeft $nm)) + @(Get-RtMsgDevice 'agentspace' $platL)))) + @(Get-RtCallProblems @()) }
-        'removes the alias, its temporary file, the key and the folder, and the host''s lines of known_hosts, and leaves the registry as it was' = { param($c)
+        'removes the alias, its temporary file, the key and the folder, marks the host''s lines of known_hosts and no other byte, and leaves the registry as it was (plants rk1-r-again, rk2-next-line, rk3-first-only)' = { param($c)
           Get-RtGoneProblems $c
-          if (-not (Test-SameBytes (Get-FileBytesOrNull $c.W.KnownHosts) (Get-RtUtf8 $c.W.OthersText))) { 'known_hosts is not the other hosts'' lines alone' }
+          if (-not (Test-SameBytes (Get-FileBytesOrNull $c.W.KnownHosts) (Get-RtUtf8 $c.W.MarkedText))) { 'known_hosts is not the seeded file with the host''s two lines marked' }
           if (Test-Path -LiteralPath $c.W.KnownHostsOld) { 'known_hosts.old is still there' } }
       })
   }
@@ -1123,8 +1151,10 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
         Get-RtCallProblems @()
         if (Test-Path -LiteralPath $c.W.Dir) { 'The folder is still there' } }
     })
-  Test-RtLine "${x}: a host with no record whose folder's provision.lock is held is refused as any retire is, with no call and no change" (Get-RtRetireArgs 'agentspace' 'linux/arm64') -Stderr (Get-RtMsgBusy $nr) -Seed {
-    $w = Initialize-RtWorld -NoRecord -Folder lockonly; Hold-ProvisionLock $w.Name; $w }
+  $amdName = Get-PfHostName 'agentspace' 'linux/amd64'
+  Test-RtLine "${x}: a linux/amd64 host with no record whose folder's provision.lock is held waits 60 seconds as any retire does and is refused, with no call and no change; -Quiet hides the waiting line and never the failure (plants rk4-no-wait, rk6-wait-5s)" (Get-RtRetireArgs 'agentspace' 'linux/amd64' -Quiet) `
+    -Stderr (Get-RtMsgBusy $amdName) -Check { param($c) Get-RtWaitProblems $c } -Seed {
+    $w = Initialize-RtWorld -Platform 'linux/amd64' -NoRecord -Folder lockonly; Hold-ProvisionLock $w.Name; $w }
 
   # ============ X7: what it never touches ============
   $x = "${rt}: X7"

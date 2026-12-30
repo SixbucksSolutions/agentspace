@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-operator/src/retire.rs b/crates/agentspace-operator/src/retire.rs
+--- a/crates/agentspace-operator/src/retire.rs
++++ b/crates/agentspace-operator/src/retire.rs
+@@ -662,8 +662,10 @@ fn remove_host_key(parts: &Parts, key: &HostKey, tally: &mut Tally) -> Result<()
+         }
+         parts.clock.sleep(host_key::LOOK_PAUSE);
+     }
+-    tally.removed |= agentspace_hosts::remove_known_hosts_old(home)
+-        .map_err(|_| cannot_remove(&known_hosts_old_path(home)))?;
++    if false {
++        tally.removed |= agentspace_hosts::remove_known_hosts_old(home)
++            .map_err(|_| cannot_remove(&known_hosts_old_path(home)))?;
++    }
+     Ok(())
+ }
+ 

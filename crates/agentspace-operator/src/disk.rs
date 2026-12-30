@@ -15,23 +15,34 @@
 //! - **A delete MUST NOT follow a detach that was not read as finished**, nor a release the host
 //!   refused.
 //! - **A Linux host looks for work that is only on a disk before it lets go of it** (D209 X13), so a
-//!   removal nobody can look for is refused, and `-DiscardWork` alone goes past that. Once the host has
+//!   removal nobody can look for is refused, and `-DiscardWork` alone goes past that, a host that does not
+//!   answer included, whose machine it stops when no live lease is on it (D252 A11). Once the host has
 //!   looked and let go, every failure says that `-DiscardWork` finishes the removal, since the host
 //!   cannot look a second time at a disk that is detached.
 //! - **A host is gone when AWS answers that its stack, or the instance its stack names, is not there.** A
 //!   read that failed MUST NOT be taken for that, and refuses the removal.
 
+use std::time::Duration;
+
 use agentspace_box::instance_id_from_stack;
 use agentspace_hosts::HostKey;
 use agentspace_operator_api::{CallerFailure, DiskStep, Failure};
 use agentspace_sync::disks::{
-    AGAIN, Asked, Disk, HostDisks, Instance, Place, command_line, label, read, remove_line,
+    AGAIN, Asked, Disk, HostDisks, Instance, PAUSE, Place, command_line, label, read, remove_line,
 };
 use agentspace_values::{disk_letter, disk_max_gib};
 
 use crate::cli::{DiskAction, WINDOWS_AMD64};
-use crate::commands::{HostRef, Parts, instance_id, not_built, sign};
-use crate::retire::{fail, take_run_lock};
+use crate::commands::{HostRef, Parts, instance_id, not_built, sign, stop};
+use crate::retire::{fail, refuse_a_live_lease, take_run_lock};
+
+/// ssh's own exit code when it could not reach the host or lost it. The host's program never exits with it.
+const SSH_FAILED: i32 = 255;
+/// The pause before a host that no ssh reached is asked once more.
+const ASK_AGAIN: Duration = Duration::from_secs(15);
+/// The longest wait for a machine that does not answer to stop, counted from the wait's first read. AWS itself
+/// forces a stop that takes its system too long.
+const STOP_DEADLINE: Duration = Duration::from_secs(10 * 60);
 
 /// The host's instance, once it is known to be running; otherwise the refusal of an add or a grow,
 /// before anything is changed.
@@ -390,7 +401,8 @@ fn own_state(parts: &Parts, host: &HostRef, disks: &HostDisks) -> Result<Option<
 /// A Linux host's part of a removal (D209 X13): it looks for work that is only on the disk and lets go
 /// of it. A disk that nobody can look at is refused before any change. With `discard_work` nobody looks,
 /// and the step runs on a running host whether or not the disk is attached to it, so that the host's own
-/// record of the disk goes; with the host not running, or gone, there is no step.
+/// record of the disk goes; with the host not running, or gone, there is no step. A host that runs and does not
+/// answer is stopped first ([`stop_a_host_that_does_not_answer`]).
 fn let_go_on_linux(
     parts: &Parts,
     host: &HostRef,
@@ -444,15 +456,76 @@ fn let_go_on_linux(
         name: &disk.name,
         discard_work,
     };
-    if disks.on_the_host(step, None)? != 0 {
-        return Err(Failure {
+    let exit = if discard_work {
+        let_go_with_no_look(parts, disks, step)?
+    } else {
+        disks.on_the_host(step, None)?
+    };
+    match exit {
+        0 => Ok(()),
+        SSH_FAILED if discard_work => stop_a_host_that_does_not_answer(parts, host, disks, &label),
+        _ => Err(Failure {
             message: format!(
                 "agentspace: The host did not let go of disk {label}, so it was not removed. The lines above say why."
             ),
             caller: CallerFailure::CouldNotReach,
-        });
+        }),
     }
-    Ok(())
+}
+
+/// The host's release of a disk with `-DiscardWork`: its exit code, asked a second time after a pause when no ssh
+/// reached the host, since one that failed can be the laptop's own fault.
+fn let_go_with_no_look(
+    parts: &Parts,
+    disks: &HostDisks,
+    step: DiskStep<'_>,
+) -> Result<i32, Failure> {
+    let first = disks.on_the_host(step, None)?;
+    if first != SSH_FAILED {
+        return Ok(first);
+    }
+    parts.clock.sleep(ASK_AGAIN);
+    disks.on_the_host(step, None)
+}
+
+/// What a removal with `-DiscardWork` does when no ssh reaches a host whose machine runs (D252 A11): it says so
+/// once, stops the machine as `down` does, and waits until it has stopped, so that nothing there still writes to the
+/// disk. **A host with a live lease MUST be left running:** sessions MAY work on it, and an ssh that failed twice is
+/// no proof that they do not.
+fn stop_a_host_that_does_not_answer(
+    parts: &Parts,
+    host: &HostRef,
+    disks: &HostDisks,
+    label: &str,
+) -> Result<(), Failure> {
+    let name = host.host_name();
+    let outcome = format!(
+        "was not stopped, though it does not answer, and disk {label} was not removed; release the lease first"
+    );
+    // The lease state lock is let go of before the first call to AWS, as every other command does.
+    drop(refuse_a_live_lease(parts, &host.key, &outcome)?);
+    parts.say.progress(
+        &format!(
+            "Host '{name}' does not answer, so its machine is being stopped, and disk {label} is removed with no look."
+        ),
+        None,
+    );
+    stop(parts, host)?;
+    let id = instance_id(parts, host)?;
+    let start = parts.clock.now();
+    loop {
+        let state = disks.instance(&id)?.state;
+        if state == "stopped" || state == "terminated" {
+            return Ok(());
+        }
+        let waited = parts.clock.now().saturating_sub(start);
+        if waited >= STOP_DEADLINE {
+            return Err(fail(format!(
+                "agentspace: Waited 10 minutes for host '{name}' to stop, and it has not, so disk {label} was not removed{AGAIN}."
+            )));
+        }
+        parts.clock.sleep(PAUSE.min(STOP_DEADLINE - waited));
+    }
 }
 
 /// Detaches the volume, waits until it is read as detached, and deletes it. `then` ends the wait's own

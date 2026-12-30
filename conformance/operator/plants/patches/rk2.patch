@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-hosts/src/knownhosts.rs b/crates/agentspace-hosts/src/knownhosts.rs
+--- a/crates/agentspace-hosts/src/knownhosts.rs
++++ b/crates/agentspace-hosts/src/knownhosts.rs
+@@ -66,7 +66,12 @@ pub fn mark_known_hosts(home: &Path, found: &[FoundLine]) -> io::Result<Marked>
+     let mut starts = Vec::new();
+     for wanted in found {
+         match line_start(&bytes, wanted) {
+-            Some(start) => starts.push(start),
++            Some(start) => starts.push(
++                bytes[start..]
++                    .iter()
++                    .position(|&b| b == b'\n')
++                    .map_or(start, |end| start + end + 1),
++            ),
+             None => return Ok(Marked::Moved),
+         }
+     }

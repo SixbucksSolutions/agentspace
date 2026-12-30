@@ -4,8 +4,9 @@
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! - **Every refusal comes before any call to AWS, and changes no file** (pin P3): the
-//!   confirmation is the command line's ([`crate::parse`]), and this module refuses a held
-//!   `provision.lock` (step 3) and a live lease of the host's project on its platform (step 4).
+//!   confirmation is the command line's ([`crate::parse`]), and this module refuses a
+//!   `provision.lock` still held after a wait of 60 seconds (step 3; D252 A11) and a live lease of
+//!   the host's project on its platform (step 4).
 //!   **The one exception is step 4a's, from v1.15** (D206 E5, D209 X14): once step 4 has found no
 //!   live lease and let go of its lock, one read of the disks the host's project added, and a host that
 //!   has one, or whose disks cannot be read, is refused, still before the first change.
@@ -15,21 +16,23 @@
 //! - **The host's `provision.lock` is held for the command's whole life**, from step 3 to step 11.
 //! - **Every step finds its work done or does it** (pin P5), so a rerun after any failure finishes.
 //! - **`ssh-keygen` is the real `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe`**, by its full path
-//!   and through no seam (pin P18). The AWS CLI is the pinned [`Aws`], the test seam's included.
+//!   and through no seam (pin P18), and only finds the host's lines in agentspace's `known_hosts`:
+//!   they are made comments in place, by [`agentspace_hosts::mark_known_hosts`] (D252 A11, #0682). The AWS
+//!   CLI is the pinned [`Aws`], the test seam's included.
 //! - Nothing is written to stdout: every line goes through the pinned `Say`, so `-Quiet` hides every
 //!   line that is not a failure (pin P20).
 
-use std::ffi::OsStr;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::Path;
 use std::time::Duration;
 
 use agentspace_hosts::{
-    HostKey, RunLock, host_dir_keyed, host_for_keyed, host_run_lock_path_keyed, known_hosts_path,
+    Host, HostKey, Marked, RunLock, host_dir_keyed, host_for_keyed, host_run_lock_path_keyed,
+    known_hosts_old_path, known_hosts_path,
 };
 use agentspace_operator_api::{Aws, AwsError, Call, CallerFailure, Failure, Output};
+use agentspace_sync::host_key::{self, Look};
 use serde_json::Value;
 
 use crate::cache::{read_registry, registry_failure};
@@ -41,6 +44,17 @@ use crate::status;
 pub(crate) const PAUSE: Duration = Duration::from_secs(10);
 /// The delete's wait's deadline, counted from the wait's start (pin P4).
 pub(crate) const DEADLINE: Duration = Duration::from_secs(30 * 60);
+
+/// How long step 3 waits for a held `provision.lock` (D252 A11): the stop that a release asks holds
+/// it for some seconds.
+pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(60);
+/// The pause between step 3's tries.
+const LOCK_PAUSE: Duration = Duration::from_secs(1);
+/// How step 3's failure ends: what this command did not do.
+const NOT_RUN: &str = "the retire did not run";
+
+/// How `retire`'s refusal of a live lease ends.
+const NOT_RETIRED: &str = "is not retired";
 
 /// ERROR_SHARING_VIOLATION: another program has the file open with no sharing of delete.
 const SHARING_VIOLATION: i32 = 32;
@@ -113,21 +127,38 @@ struct Tally {
 pub(crate) fn retire(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
     let home = &parts.ctx.home;
     // Step 2: the record, read without the registry's lock.
-    let registry = read_registry(home)?;
-    let Some(record) = host_for_keyed(&registry, key) else {
-        return no_record(parts, key);
-    };
+    let recorded = host_for_keyed(&read_registry(home)?, key).is_some();
+    // Step 3: provision.lock, held until step 11. A host with no record whose folder is missing has
+    // no lock to take, and its folder is not made.
+    if !recorded && !host_dir_keyed(home, key).is_dir() {
+        return no_record(parts, key, None, false);
+    }
+    let lock_was_there = host_run_lock_path_keyed(home, key).is_file();
+    let run_lock = wait_for_run_lock(parts, key)?;
+    // The record again, now that nothing else changes the host: the command that held the lock MAY
+    // have removed it, or left the record of a new host, whose files are kept while its lease is live.
+    match host_for_keyed(&read_registry(home)?, key) {
+        Some(record) => retire_the_recorded(parts, key, record, run_lock),
+        None => no_record(parts, key, Some(run_lock), lock_was_there),
+    }
+}
+
+/// Steps 4 to 12, for a host with a record, its `provision.lock` held.
+fn retire_the_recorded(
+    parts: &Parts,
+    key: &HostKey,
+    record: &Host,
+    run_lock: RunLock,
+) -> Result<(), Failure> {
+    let home = &parts.ctx.home;
     let stack = record.stack.clone();
     // Every call about the stack is made in the host's own region, its record's (D183 R2).
     let region = record.region().to_string();
 
-    // Step 3: provision.lock, held until step 11.
-    let run_lock = take_run_lock(home, key, "the retire did not run")?;
-
     // Step 4a: the disks its project added (D206 E5, D209 X14). A host whose lease is live is refused
     // before that call, so step 4's check is made here too, its lock let go of before the call, and
     // made again below in the one hold step 5 needs.
-    drop(refuse_a_live_lease(parts, key)?);
+    drop(refuse_a_live_lease(parts, key, NOT_RETIRED)?);
     crate::disk::refuse_a_host_with_disks(parts, key, &region)?;
 
     // Steps 4 and 5, under the lease state lock, released before any call to AWS.
@@ -218,20 +249,15 @@ fn tailscale_lines(key: &HostKey) -> Vec<String> {
     ]
 }
 
-/// [A host with no record]: no AWS call and no write to the host registry; the host's
-/// `provision.lock` taken only when its folder exists, never creating the folder; then step 9's
-/// removals and step 11's, and one last line (pins P8 and P14).
-fn no_record(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
-    let home = &parts.ctx.home;
-    let (run_lock, lock_was_there) = if host_dir_keyed(home, key).is_dir() {
-        let was_there = host_run_lock_path_keyed(home, key).is_file();
-        (
-            Some(take_run_lock(home, key, "the retire did not run")?),
-            was_there,
-        )
-    } else {
-        (None, false)
-    };
+/// [A host with no record]: no AWS call and no write to the host registry; step 9's removals and step
+/// 11's, and one last line (pins P8 and P14). `run_lock` is the host's `provision.lock`, and `None`
+/// only when its folder is missing; `lock_was_there` says whether the lock's file was there before.
+fn no_record(
+    parts: &Parts,
+    key: &HostKey,
+    run_lock: Option<RunLock>,
+    lock_was_there: bool,
+) -> Result<(), Failure> {
     let mut tally = Tally::default();
     remove_laptop_files(parts, key, &mut tally)?;
     release_and_remove_the_lock(parts, key, run_lock, lock_was_there, &mut tally)?;
@@ -248,22 +274,59 @@ fn no_record(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Step 3: the host's `provision.lock`, one try, creating the host's folder and the file when they
-/// are missing, as a person's `deploy` takes it. `outcome` ends the refusal of a held one: what the
-/// command that asked did not do. `disk` takes the lock through here too.
+/// The host's `provision.lock`, one try, creating the host's folder and the file when they are
+/// missing, as a person's `deploy` takes it: `disk`'s way, which waits for nothing. `outcome` ends
+/// the refusal of a held one: what the command that asked did not do.
 pub(crate) fn take_run_lock(home: &Path, key: &HostKey, outcome: &str) -> Result<RunLock, Failure> {
-    match agentspace_hosts::try_run_lock_keyed(home, key) {
-        Ok(Some(lock)) => Ok(lock),
-        Ok(None) => Err(fail(format!(
-            "agentspace: A provisioning run or deploy for '{}' is already running; {outcome}.",
-            key.host_name()
-        ))),
-        Err(e) => Err(fail(format!(
+    try_run_lock(home, key)?.ok_or_else(|| lock_is_held(key, outcome))
+}
+
+/// Step 3: the host's `provision.lock`, taken as [`take_run_lock`] takes it, but one that another
+/// program holds is tried again once a second for up to 60 seconds (D252 A11, #0682), with one line
+/// that says so. Nothing else is held while it waits, so the order of the locks holds
+/// (docs/state.md, The order of the locks).
+fn wait_for_run_lock(parts: &Parts, key: &HostKey) -> Result<RunLock, Failure> {
+    let started = parts.clock.now();
+    let mut said = false;
+    loop {
+        if let Some(lock) = try_run_lock(&parts.ctx.home, key)? {
+            return Ok(lock);
+        }
+        let elapsed = parts.clock.now().saturating_sub(started);
+        if elapsed >= LOCK_WAIT {
+            return Err(lock_is_held(key, NOT_RUN));
+        }
+        if !said {
+            said = true;
+            parts.say.progress(
+                &format!(
+                    "Another command is working on host '{}'; waiting up to {} seconds for it...",
+                    key.host_name(),
+                    LOCK_WAIT.as_secs()
+                ),
+                None,
+            );
+        }
+        parts.clock.sleep(LOCK_PAUSE.min(LOCK_WAIT - elapsed));
+    }
+}
+
+/// One try of the host's `provision.lock`: `None` when another program holds it.
+fn try_run_lock(home: &Path, key: &HostKey) -> Result<Option<RunLock>, Failure> {
+    agentspace_hosts::try_run_lock_keyed(home, key).map_err(|e| {
+        fail(format!(
             "agentspace: Cannot take {}: {}.",
             host_run_lock_path_keyed(home, key).display(),
             fragment(&e.to_string())
-        ))),
-    }
+        ))
+    })
+}
+
+fn lock_is_held(key: &HostKey, outcome: &str) -> Failure {
+    fail(format!(
+        "agentspace: A provisioning run or deploy for '{}' is already running; {outcome}.",
+        key.host_name()
+    ))
 }
 
 /// Step 4: a lockless check that the lease state file exists, a missing one refused as the
@@ -271,10 +334,12 @@ pub(crate) fn take_run_lock(home: &Path, key: &HostKey, outcome: &str) -> Result
 /// behind (pins P19 and P24); the lease state lock, waited for up to its 30 seconds, with
 /// `provision`'s step 4.1's two messages; the lease state file read whole under it, refused there
 /// too when it vanished meanwhile; a live lease of the project on the platform refused. With none,
-/// the lock is given back still held.
-fn refuse_a_live_lease(
+/// the lock is given back still held. `outcome` ends the refusal: what became of the host. `disk` asks here too,
+/// before it stops a host that does not answer.
+pub(crate) fn refuse_a_live_lease(
     parts: &Parts,
     key: &HostKey,
+    outcome: &str,
 ) -> Result<agentspace_state::LockGuard, Failure> {
     let state_dir = parts.reach.lease_state_dir(parts.ctx);
     if matches!(
@@ -292,7 +357,7 @@ fn refuse_a_live_lease(
         .map_err(|reason| fail(status::unreadable_message(&state_dir, &reason)))?;
     if view.live(key) > 0 {
         return Err(fail(format!(
-            "agentspace: Project '{}' has a live lease on {}, so its host '{}' is not retired.",
+            "agentspace: Project '{}' has a live lease on {}, so its host '{}' {outcome}.",
             key.project,
             key.platform,
             key.host_name()
@@ -306,7 +371,7 @@ fn refuse_a_live_lease(
 /// lock (pins P3 and P16).
 fn refuse_a_live_lease_then_remove_the_type(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
     let home = &parts.ctx.home;
-    let lease_lock = refuse_a_live_lease(parts, key)?;
+    let lease_lock = refuse_a_live_lease(parts, key, NOT_RETIRED)?;
     let held = agentspace_hosts::lock(home).map_err(|e| registry_failure(home, e))?;
     let mut hosts = read_registry(home)?;
     if let Some(record) = hosts.hosts.iter_mut().find(|h| h.is_for(key))
@@ -476,7 +541,7 @@ fn names_in(dir: &Path) -> Result<Vec<String>, Failure> {
 }
 
 /// Step 9: the operator alias and its temporary files, the host's lines in agentspace's
-/// known-hosts file, then the files of the host's folder but its `provision.lock`, in that order
+/// known-hosts file, made comments, then the files of the host's folder but its `provision.lock`, in that order
 /// (pins P5, P6, P18 and P20).
 fn remove_laptop_files(parts: &Parts, key: &HostKey, tally: &mut Tally) -> Result<(), Failure> {
     remove_alias(parts, key, tally)?;
@@ -540,28 +605,6 @@ fn remove_if_this_hosts_alias(
     }
 }
 
-/// What one start of `ssh-keygen` gave: its exit code, and its stdout and stderr together,
-/// trimmed. `Err` is the system's own error text for a program that could not be started.
-fn ssh_keygen(system_root: &Path, args: &[&OsStr]) -> Result<(Option<i32>, String), String> {
-    let program = system_root
-        .join("System32")
-        .join("OpenSSH")
-        .join("ssh-keygen.exe");
-    let mut command = Command::new(&program);
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    agentspace_run::prepare_child_env(&mut command);
-    let child = agentspace_run::start_guarded(&mut command).map_err(|e| e.to_string())?;
-    let output = child.wait_with_output().map_err(|e| e.to_string())?;
-    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-    text.push('\n');
-    text.push_str(&String::from_utf8_lossy(&output.stderr));
-    Ok((output.status.code(), text))
-}
-
 /// `<tool output>` on one line: each line trimmed, the empty ones dropped, joined by a space.
 fn one_line(text: &str) -> String {
     text.lines()
@@ -571,13 +614,18 @@ fn one_line(text: &str) -> String {
         .join(" ")
 }
 
-/// Step 9.2: the host's lines in `%USERPROFILE%\.agentspace\known_hosts`, through the real
-/// `ssh-keygen` alone (pins P6 and P18). A missing file holds nothing, and no program is started
-/// for it. `-F` exits 0 when it finds a line and 1 when it finds none; only then `-R`, which keeps
-/// the file as it was as `known_hosts.old`; and then `known_hosts.old` is removed when it is
-/// there, whether or not this run started `-R`.
+/// Step 9.2: the host's lines in `%USERPROFILE%\.agentspace\known_hosts` (pins P6 and P18; D252 A11,
+/// #0682). The real `ssh-keygen -F` finds them ([`host_key::look`]), and each is then made a comment in place,
+/// when it is still what `-F` printed. Then `known_hosts.old` is removed when it is there, whoever left it: a
+/// person's `ssh-keygen -R`, or a `retire` of a build before v1.20.
+///
+/// **Another program MAY have the file open at that moment**, on Windows an ssh that adds a key among them, so
+/// a look that fails and a line that moved are tried again for 10 seconds. A look that fails to the end fails
+/// `retire`. Lines that move to the end are left, with one `Left` line: the host is gone, and its key alone
+/// harms nobody.
 fn remove_host_key(parts: &Parts, key: &HostKey, tally: &mut Tally) -> Result<(), Failure> {
-    let path = known_hosts_path(&parts.ctx.home);
+    let home = &parts.ctx.home;
+    let path = known_hosts_path(home);
     let alias = key.operator_alias();
     let failed = |output: &str| {
         fail(format!(
@@ -586,45 +634,37 @@ fn remove_host_key(parts: &Parts, key: &HostKey, tally: &mut Tally) -> Result<()
             one_line(output)
         ))
     };
-    let exists = match fs::symlink_metadata(&path) {
-        Ok(_) => true,
-        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => false,
-        Err(e) => return Err(failed(&e.to_string())),
-    };
-    if exists {
-        let full = std::path::absolute(&path).unwrap_or_else(|_| path.clone());
-        let found = {
-            let args = [
-                OsStr::new("-F"),
-                OsStr::new(&alias),
-                OsStr::new("-f"),
-                full.as_os_str(),
-            ];
-            match ssh_keygen(&parts.ctx.system_root, &args).map_err(|e| failed(&e))? {
-                (Some(0), _) => true,
-                (Some(1), _) => false,
-                (_, output) => return Err(failed(&output)),
+    let started = parts.clock.now();
+    loop {
+        let over = parts.clock.now().saturating_sub(started) >= host_key::LOOK_WAIT;
+        match host_key::look(parts.ctx, &alias).map_err(|e| failed(&e))? {
+            Look::NotThere => break,
+            Look::Found(lines) => {
+                let marked = agentspace_hosts::mark_known_hosts(home, &lines)
+                    .map_err(|e| failed(&e.to_string()))?;
+                if marked == Marked::All {
+                    tally.removed |= !lines.is_empty();
+                    break;
+                }
+                if over {
+                    parts.say.progress(
+                        &format!(
+                            "Left the host key of '{alias}' in {}: another program keeps changing the file.",
+                            path.display()
+                        ),
+                        None,
+                    );
+                    break;
+                }
             }
-        };
-        if found {
-            let args = [
-                OsStr::new("-R"),
-                OsStr::new(&alias),
-                OsStr::new("-f"),
-                full.as_os_str(),
-            ];
-            match ssh_keygen(&parts.ctx.system_root, &args).map_err(|e| failed(&e))? {
-                (Some(0), _) => tally.removed = true,
-                (_, output) => return Err(failed(&output)),
-            }
+            Look::Failed(output) if over => return Err(failed(&output)),
+            Look::Failed(_) => {}
         }
+        parts.clock.sleep(host_key::LOOK_PAUSE);
     }
-    remove_file(&known_hosts_old(&path), tally)
-}
-
-/// `known_hosts.old`, beside the known-hosts file.
-fn known_hosts_old(path: &Path) -> PathBuf {
-    path.with_file_name("known_hosts.old")
+    tally.removed |= agentspace_hosts::remove_known_hosts_old(home)
+        .map_err(|_| cannot_remove(&known_hosts_old_path(home)))?;
+    Ok(())
 }
 
 /// Step 9.3: exactly the files state.md names in the host's folder, and the temporary files beside
@@ -727,5 +767,4 @@ mod tailscale_tests {
 }
 
 #[cfg(test)]
-#[cfg(windows)]
 mod tests;

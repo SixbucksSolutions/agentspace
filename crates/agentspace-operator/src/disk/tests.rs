@@ -11,7 +11,6 @@ use std::cell::Cell;
 use agentspace_ca::CaEnv;
 use agentspace_hosts::{Host, HostState, Hosts, LINUX_ARM64, hosts_path};
 use agentspace_operator_api::{Aws, AwsError, Call, Context, Output};
-use agentspace_sync::disks::PAUSE;
 use serde_json::{Value, json};
 
 use super::*;
@@ -126,15 +125,16 @@ impl World {
             .borrow()
             .iter()
             .map(|(options, command)| {
-                assert_eq!(
-                    options,
-                    &[
-                        "-o",
-                        "ClearAllForwardings=yes",
-                        self.key.operator_alias().as_str()
-                    ]
-                );
-                command.clone().unwrap()
+                let command = command.clone().unwrap();
+                let alias = self.key.operator_alias();
+                let mut want = vec!["-o", "ClearAllForwardings=yes"];
+                // A release with no look alone goes on when the host does not answer, so its ssh ends by itself.
+                if command.ends_with(" true]") || command.contains("--discard-work") {
+                    want.extend(["-o", "ConnectTimeout=120"]);
+                }
+                want.push(&alias);
+                assert_eq!(options, &want);
+                command
             })
             .collect();
         Ran {
@@ -1086,6 +1086,137 @@ fn a_linux_discard_runs_the_hosts_step_when_the_host_runs_attached_or_not() {
     assert!(ran.ssh.is_empty());
     assert!(ran.refusal().contains("which is running"));
     assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+}
+
+// A host whose machine runs and that no ssh reaches (D252 A11).
+
+const STOP: &str = "ec2 stop-instances --instance-ids i-0123456789abcdef0";
+/// A live lease of the project on a Linux host, as the lease state file holds it.
+const LIVE: &str = r#"{"version":0,"leases":[{"id":"5eedc0de-0000-4000-8000-000000000001","project":"demo","state":"pending","platform":"linux/arm64","profile":"agent-dev","size":"m","ttl_seconds":3600,"created_at":"2026-12-25T00:00:00Z","driver":"ec2"}]}"#;
+const DISCARD: &str = "remote-form[release vol-0a40b1c2d3e4f5a60 D true]";
+
+/// ssh's exits in turn, then 0 for every one after them.
+fn exits(first: &[i32]) -> FakeRemote {
+    let remote = FakeRemote::new(0);
+    remote.first.borrow_mut().extend(first);
+    remote
+}
+
+fn linux_remove_over(w: &World, more: &[&str], remote: FakeRemote) -> Ran {
+    let name = format!("{}:D", w.key.host_name());
+    let mut rest = vec!["-Remove", "D", "-Confirm", &name];
+    rest.extend(more);
+    w.disk_over(&rest, remote)
+}
+
+#[test]
+fn a_linux_discard_stops_a_host_that_does_not_answer_twice_and_deletes_once_it_has_stopped() {
+    for (platform, name) in LINUX {
+        for volume in [attached().remove(0), vol(VOLUME, "D", 200)] {
+            let w = World::new("disk-linux-silent", platform, vec![volume.clone()]);
+            w.write_leases(NO_LEASES);
+            let ran = linux_remove_over(&w, &["-DiscardWork"], exits(&[255, 255]));
+            ran.result.unwrap();
+            assert_eq!(ran.ssh, [DISCARD, DISCARD]);
+            assert_eq!(
+                ran.lines,
+                [
+                    format!(
+                        "Host '{name}' does not answer, so its machine is being stopped, and disk D: is removed with no look."
+                    ),
+                    format!("Stopping {INSTANCE}."),
+                    "Removing disk D: and everything on it...".to_string(),
+                    format!("Disk D: of '{name}' is gone."),
+                ]
+            );
+            let calls = w.ec2.calls();
+            let at = |call: &str| calls.iter().position(|c| c == call);
+            let stop = at(STOP).unwrap();
+            assert_eq!(
+                calls[stop + 1..stop + 3],
+                [INSTANCES, INSTANCES],
+                "stopping, then stopped"
+            );
+            assert!(
+                at(DETACH).is_none_or(|detach| detach > stop + 2),
+                "{calls:?}"
+            );
+            assert_eq!(at(DETACH).is_some(), volume.attached.is_some());
+            assert_eq!(calls.last().unwrap(), DELETE);
+            assert!(!calls.iter().any(|c| c.contains("terminate")));
+            assert_eq!(w.clock.slept.borrow()[0], Duration::from_secs(15));
+        }
+    }
+}
+
+#[test]
+fn a_linux_host_that_answers_the_second_time_is_not_stopped() {
+    let w = World::new("disk-linux-second", LINUX_ARM64, attached());
+    w.write_leases(NO_LEASES);
+    linux_remove_over(&w, &["-DiscardWork"], exits(&[255]))
+        .result
+        .unwrap();
+    assert!(!w.ec2.calls().contains(&STOP.to_string()));
+
+    // One that answers then and refuses is a refusal, as at the first time.
+    let w = World::new("disk-linux-second-refuses", LINUX_ARM64, attached());
+    let ran = linux_remove_over(&w, &["-DiscardWork"], exits(&[255, 1]));
+    assert!(
+        ran.refusal()
+            .starts_with("agentspace: The host did not let go of disk D:")
+    );
+    assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+}
+
+#[test]
+fn a_linux_host_that_does_not_answer_is_not_stopped_without_discard_work() {
+    let w = World::new("disk-linux-silent-plain", LINUX_ARM64, attached());
+    w.write_leases(NO_LEASES);
+    let ran = linux_remove_over(&w, &[], exits(&[255, 255]));
+    assert_eq!(ran.ssh.len(), 1);
+    assert_eq!(
+        ran.refusal(),
+        "agentspace: The host did not let go of disk D:, so it was not removed. The lines above say why."
+    );
+    assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+}
+
+#[test]
+fn a_linux_host_with_a_live_lease_or_with_leases_nobody_can_read_is_never_stopped() {
+    let w = World::new("disk-linux-silent-lease", LINUX_ARM64, attached());
+    w.write_leases(LIVE);
+    let ran = linux_remove_over(&w, &["-DiscardWork"], exits(&[255, 255]));
+    assert!(ran.lines.is_empty(), "{:?}", ran.lines);
+    assert_eq!(
+        ran.refusal(),
+        "agentspace: Project 'demo' has a live lease on linux/arm64, so its host 'demo' was not stopped, though it does not answer, and disk D: was not removed; release the lease first."
+    );
+    assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+
+    // A missing file is not taken for no lease.
+    let w = World::new("disk-linux-silent-no-file", LINUX_ARM64, attached());
+    let ran = linux_remove_over(&w, &["-DiscardWork"], exits(&[255, 255]));
+    assert!(ran.refusal().contains("the file does not exist"));
+    assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+}
+
+#[test]
+fn a_silent_host_that_does_not_stop_keeps_its_disk_and_the_same_command_goes_on() {
+    let w = World::new("disk-linux-never-stops", LINUX_ARM64, attached());
+    w.write_leases(NO_LEASES);
+    w.ec2.never_stops.set(true);
+    let ran = linux_remove_over(&w, &["-DiscardWork"], exits(&[255, 255]));
+    assert_eq!(
+        ran.refusal(),
+        "agentspace: Waited 10 minutes for host 'demo' to stop, and it has not, so disk D: was not removed; running the same command again goes on from there."
+    );
+    let slept: Duration = w.clock.slept.borrow().iter().sum();
+    assert_eq!(slept, Duration::from_secs(15 + 10 * 60));
+    let calls = w.ec2.calls();
+    assert!(!calls.iter().any(|c| c == DETACH || c == DELETE));
+    w.ec2.never_stops.set(false);
+    linux_remove(&w, &["-DiscardWork"], 0).result.unwrap();
+    assert_eq!(w.ec2.calls().last().unwrap(), DELETE);
 }
 
 /// `-DiscardWork` on the command line is `--discard-work` in the very text ssh sends to a Linux host.

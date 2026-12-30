@@ -1,20 +1,17 @@
 diff --git a/crates/agentspace-operator/src/disk.rs b/crates/agentspace-operator/src/disk.rs
-index bcb20c0..04acc32 100644
 --- a/crates/agentspace-operator/src/disk.rs
 +++ b/crates/agentspace-operator/src/disk.rs
-@@ -344,14 +344,7 @@ fn let_go_on_linux(
-         name: &disk.name,
-         discard_work,
-     };
--    if disks.on_the_host(step, None)? != 0 {
--        return Err(Failure {
+@@ -464,12 +464,7 @@ fn let_go_on_linux(
+     match exit {
+         0 => Ok(()),
+         SSH_FAILED if discard_work => stop_a_host_that_does_not_answer(parts, host, disks, &label),
+-        _ => Err(Failure {
 -            message: format!(
 -                "agentspace: The host did not let go of disk {label}, so it was not removed. The lines above say why."
 -            ),
 -            caller: CallerFailure::CouldNotReach,
--        });
--    }
-+    disks.on_the_host(step, None)?;
-     Ok(())
+-        }),
++        _ => Ok(()),
+     }
  }
  

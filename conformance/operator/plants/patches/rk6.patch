@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/retire.rs b/crates/agentspace-operator/src/retire.rs
+--- a/crates/agentspace-operator/src/retire.rs
++++ b/crates/agentspace-operator/src/retire.rs
+@@ -291,7 +291,7 @@
+             return Ok(lock);
+         }
+         let elapsed = parts.clock.now().saturating_sub(started);
+-        if elapsed >= LOCK_WAIT {
++        if elapsed >= Duration::from_secs(5) {
+             return Err(lock_is_held(key, NOT_RUN));
+         }
+         if !said {
