@@ -340,14 +340,21 @@ fn an_unwritable_message_names_no_path() {
 
 #[test]
 fn the_temporary_file_is_named_leases_json_32_hex_digits_tmp_and_a_reader_never_mistakes_it() {
-    // A leftover from a killed writer must not be taken for the file: reading ignores it.
+    // It is never taken for the file. While it is new, a writer may be at work, so the file is not missing
+    // either; a minute old, it is a leftover of a killed writer and counts for nothing.
     let t = sandbox();
-    std::fs::write(
-        t.path()
-            .join("leases.json.0123456789abcdef0123456789abcdef.tmp"),
-        b"not json",
-    )
-    .unwrap();
+    let temporary = t
+        .path()
+        .join("leases.json.0123456789abcdef0123456789abcdef.tmp");
+    std::fs::write(&temporary, b"not json").unwrap();
+    assert!(matches!(read(t.path()), Err(StoreError::Unreadable(_))));
+    let old = std::fs::File::options()
+        .write(true)
+        .open(&temporary)
+        .unwrap();
+    old.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(61))
+        .unwrap();
+    drop(old);
     let f = read(t.path()).expect("A leftover temporary file is not the state file");
     assert!(f.leases.is_empty());
 }

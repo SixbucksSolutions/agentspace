@@ -1666,10 +1666,10 @@ fn an_expired_sign_in_at_a_send_ends_the_run() {
 // ---------------------------------------------------------------------------------------------
 
 /// What it MUST NOT do: write the host registry or the lease state file, nor write back an
-/// instance ID read from a stack, nor take `hosts.lock` or the lease state lock, nor make any
+/// instance ID read from a stack, nor take `hosts.lock`, nor make any
 /// folder of its own but `.agentspace`: the bytes of both files are the same after the run, and
-/// the folder holds `guard.lock`, `guard.log` and the two files alone, the home holding nothing
-/// else.
+/// the folder holds `guard.lock`, `guard.log`, the two files and, since the run stopped a host,
+/// `leases.lock` alone, the home holding nothing else.
 #[test]
 fn it_writes_neither_state_file_and_makes_no_other_file() {
     let w = mixed("writes-nothing");
@@ -1684,7 +1684,13 @@ fn it_writes_neither_state_file_and_makes_no_other_file() {
     );
     assert_eq!(
         w.listing(&w.agentspace()),
-        strings(&["guard.lock", "guard.log", "hosts.json", "leases.json"])
+        strings(&[
+            "guard.lock",
+            "guard.log",
+            "hosts.json",
+            "leases.json",
+            "leases.lock"
+        ])
     );
     assert_eq!(w.listing(&w.home), strings(&[".agentspace"]));
 }

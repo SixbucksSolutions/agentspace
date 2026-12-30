@@ -420,8 +420,8 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineStopped 'beta' $cY.Launch))
       Get-GdSendProblems -Expected @{ $i1 = $cY.Exp } -Run $run -Started $started
-      $extra = @(Get-ChildItem -LiteralPath $otherState -Force | Where-Object { $_.Name -cne 'leases.json' })
-      if ($extra.Count -gt 0) { "The state folder holds $($extra.Count) file or folder beside leases.json" }
+      $extra = @(Get-ChildItem -LiteralPath $otherState -Force | Where-Object { $_.Name -cnotin 'leases.json', 'leases.lock' })
+      if ($extra.Count -gt 0) { "The state folder holds $($extra.Count) file or folder beside leases.json and its lock" }
       if (-not (Test-Path -LiteralPath (Get-GdLockPath))) { 'guard.lock was not made beside hosts.json' } } } -Setup $ySetupLog
   Test-GuardCase -Name "${gRace}: without AGENTSPACE_STATE_DIR naming it, the lease in another state folder explains no host: the same host is stopped, its stop time counted from the home's own lease state file" -Expect @{
     Exit = 0
