@@ -69,6 +69,37 @@ $N retire <host> ...
 - `script` runs bash on Linux, PowerShell 7 on Windows, 5.1 on a bare host. Its output is masked, and its exit is the script's.
 - Exit 0 is all done, 1 a host failed, 2 refused with nothing done, 3 no answer in time.
 
+## Fast scratch
+
+From v1.22, `make` and `size` take `--fast-scratch`. The flag applies to that lease alone. A
+`size` at the same size without it asks for a plain machine again. So do `restart` and `update`.
+A bare host has no lease and cannot take the flag. Once any lease has asked for it, the relay
+refuses a `sync` or `update` to programs whose help lacks the flag.
+
+For the fast scratch part of D258 L4 the keeper MUST run the updated relay, with room for seven
+hosts at once and two with GPUs. The architect runs the following on agentspace's EC2 host
+with the approved pushed commit. It makes eight throwaway hosts for #0640 and retires them.
+
+```
+uv run scripts/live/fast-scratch.py --commit <sha>
+```
+
+- On each platform, the check writes 512 MiB and a marker to the machine's own disk and a second
+  marker to a 32 GiB data disk. The write including the flush MUST beat 125 MiB/s. A reboot MUST
+  keep both files. The relay then stops the host with the lease held and waits for a confirmed stop.
+  The next SSH connection starts it. The scratch file MUST be gone and the data hash unchanged.
+- On each Linux architecture, two hosts start side by side three times. Each time shown runs from
+  the lease request to `ready`, excluding the stop. The plain host MUST refuse a second request for
+  scratch with `no_capacity`, take scratch after release and give it back on the following lease.
+  The check tries a write with no disk, holds the other host's disk open during setup and checks SSH.
+- A Windows GPU host at `xl` shows that an unclaimed disk stays raw. The check formats that
+  throwaway local disk as a project's own, then verifies that setup refuses it and preserves its file.
+  Two other GPU hosts show one disk at `xl` and two as one drive at `2xl`.
+- The final line is `Yes` (exit 0) only with all evidence and retirements confirmed. A failure or
+  missing check gives `No` (exit 1). With `--trial arm`, `--trial amd` or `--trial win`, only the first
+  check runs on one new host and the answer is always `No`. An interrupted run or unconfirmed
+  retirement MUST be checked by the keeper with `here status` and any remaining hosts retired.
+
 ## Sync without a restart
 
 `sync` uses the requested commit's operator on a running, provisioned host. It leaves the host running

@@ -16,6 +16,7 @@ problem. So a project's agent MUST read this part before its first lease.
 | **Compute** | Gives a host of at least the size that was asked, and says so when it cannot. Never reads what a request names as anything else. **MAY change what it takes for a size or a system that a request leaves out**, which today is `linux/arm64` and the smallest size (but `xl` for a `--resident` lease on Windows), and says each time how it read the request | Asks for what its work needs, and releases what it does not. **MUST name the size and the system when it needs a certain machine.** Whoever gives `--yes` or `--force` takes the reading of that day |
 | **A lease that waits** | A pending lease is tried again by agentspace itself, once a minute, whether or not anybody asks. A pending lease that nobody touches for an hour is released, whatever its host does: `agentspace lease touch <id>` keeps it, and `agentspace lease get <id>`, with `--wait` or without, does not | Touches a lease that it still waits for, and releases one that it does not |
 | **Storage** | **MUST keep every data disk that is to last between leases with exactly the files it had: none missing, none extra, each bit for bit the same,** as far as AWS keeps the disk ([what that means](#what-agentspace-promises-of-a-disk)). MUST NOT delete one unless it is certain that it may | Asks for enough, and says which disk may go. A removal is for good |
+| **A fast scratch disk** | Gives one on the machine itself when the lease asks with `--fast-scratch`, there before the lease is `ready`, and made anew at every start. MUST NOT promise its size, and never saves anything from it | **Loses everything on it whenever the host stops, whoever stops it and why, an hour with no sign of life among it.** It MUST NOT keep there what it cannot make again, a repository first of all |
 | **Data** | **MUST NOT recover it, and MUST NOT copy it by itself.** What is deleted is gone, whoever deleted it | [Protects it, whole](#data-protection-is-the-projects). It MUST keep a copy, off the host, of what it cannot make again |
 | **The host** | Gives root, never takes it away, and keeps [what it manages](#agentspace-is-a-fully-managed-service) working and patched | Does what it likes with the rest. It MUST NOT change what agentspace manages. If it does, a host that does not come up, lost data and no more service are its own |
 | **The lease** | Stops the host when the last lease ends, or at the end of its set-up when that still runs then, or after an hour with no sign of life. A stopped host stays stopped until a session connects or a lease asks for it: nothing of agentspace's own starts it | MUST keep its lease alive while it works, by [working on the host or a touch](#proof-of-life). Programs that run when a host stops are ended |
@@ -45,6 +46,7 @@ ready, for up to 30 minutes. The flags go together, except where the table says 
 | **A size**, `--size`: vCPUs, with a little memory | `xs` or `s`: 2 vCPUs, 4 GiB. `m`: 4 vCPUs, 8 GiB. `l`: 8 vCPUs, 16 GiB. `xl`: 16 vCPUs, 32 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. `agentspace lease create --project <project> --platform linux/arm64 --size xl --wait` | `l`: 8 vCPUs, 32 GiB, never with a GPU. `xl`: 16 vCPUs, 64 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. No smaller one. `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --wait` | The smallest, `xs` on Linux and `l` on Windows, or `xl` with a GPU, and `create` needs a yes |
 | **More memory**, `--memory`: the least the work needs, in GiB | Up to 8 GiB for each vCPU of the size, so `m` to 32, `l` to 64, `xl` to 128: `agentspace lease create --project <project> --platform linux/arm64 --size xl --memory 64 --wait` | The same, `l` to 64, `xl` to 128, `2xl` to 256 and `4xl` to 512: `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --wait` | The size's own memory |
 | **A disk**, `--disk`, up to four times. It stays until it is removed | By a name of two words or more, with hyphens, that says what is on it, 32 to 512 GiB. It is at `/data/<name>`: `agentspace lease create --project <project> --platform linux/arm64 --size m --disk <project>-git-repo:32 --wait` | By a letter, `D` to `G`, 32 to 16,384 GiB: `agentspace lease create --project <project> --platform windows/amd64 --size xl --disk D:200 --wait` | No disk is added, and one that is there stays |
+| **[Fast scratch](#fast-scratch)**, `--fast-scratch`, from v1.22 | Local NVMe at `/data/fast-scratch` on both architectures. `agentspace lease create --project <project> --platform linux/arm64 --size xl --fast-scratch --wait` | Local NVMe at `S:`. `agentspace lease create --project <project> --platform windows/amd64 --size xl --fast-scratch --wait` | The lease has no fast scratch requirement |
 | **A GPU**, `--gpu`. Not with a plan or `--resident` | None: a GPU is on Windows alone | `l4` or `l40s`, one a host. The memory is the machine's: with `l4` 64, 128 or 256 GiB at `xl`, `2xl` or `4xl`, with `l40s` 128, 256 or 512. `agentspace lease create --project <project> --platform windows/amd64 --size xl --gpu l4 --wait` | No GPU, and one that the host has is taken off once no lease holds the host |
 | **A label**, `--label`: what the host is for | A ticket's digits, alone or with a word behind them, or one word: `agentspace lease create --project <project> --platform linux/arm64 --size m --label 0123 --wait` | The same, with `--platform windows/amd64 --size l` | The host's name in the console says nothing of it |
 | **A [plan](lease-api.md#plan)**, `--plan`, in place of a size | A file with the turn's agents, from which the size, the memory and the length come: `agentspace lease create --project <project> --platform linux/arm64 --plan plan.json --turn T01 --wait` | The same, `l` at the least: `agentspace lease create --project <project> --platform windows/amd64 --plan plan.json --turn T01 --wait` | The size is `--size`'s |
@@ -76,6 +78,131 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
   lease](#taking-a-lease)); `--class`, the older way to ask for memory on Windows, never beside `--memory`
   ([Asking for a Windows host](#asking-for-a-windows-host)); `--board` with `--epic`, which read a plan from a localswim
   epic in place of a file; and `--profile`, which no project needs to give.
+
+### Fast scratch
+
+**A project MAY ask for `--fast-scratch` for build output and caches it can rebuild.** From v1.22 it works on
+`linux/arm64`, `linux/amd64` and `windows/amd64`. Agentspace sets up the host's local NVMe before the lease is
+`ready`. The flag takes no value. It goes with a plan, a resident lease, a memory request or an added disk.
+On a Windows GPU host it sets up the local disks the machine already has.
+
+**A stop erases everything on fast scratch.** That includes a stop after the last release or an hour without
+[proof of life](#proof-of-life), even if the project still wanted the lease. A reboot without stopping the instance
+keeps the files. The project MUST keep its repository and irreplaceable work on storage that survives a stop.
+Agentspace saves nothing from fast scratch.
+
+**A lease that asked for scratch has it when the lease becomes `ready`.** When a plain SSH connection starts
+a stopped host, SSH can answer a few seconds before the disk appears. Before writing, the program MUST check
+that `mountpoint -q /data/fast-scratch` succeeds on Linux or that `S:\` exists on Windows. The empty Linux
+folder alone is no proof.
+
+A host with fast scratch can serve a lease that did not ask for it. Once no ready lease holds the host,
+the next lease can change its type in either direction. A lease that asks for fast scratch beside
+a held host without it gets `no_capacity`. When a supported platform has no machine type with fast scratch,
+the lease is `unsatisfiable` with `unsupported_fast_scratch`.
+
+The disk's size comes from the machine, and the lease promises no minimum. Non-GPU types with local NVMe
+have 118 GB at `xs` or `s`, 237 GB at `m`, 474 GB at `l`, 950 GB at `xl`, 1,900 GB at `2xl` and 3,800 GB at
+`4xl`. Windows starts at `l`. GPU hosts have one disk at
+`xl` and two at `2xl` and `4xl`. Both disks appear as one drive. On a `g6` we measured 600 GB at `xl` and
+two disks of 450 GB each at `2xl`.
+
+#### Build times on fast scratch
+
+A single clean build of agentspace on Linux took about half a minute on local NVMe and just over two minutes on
+standard gp3 EBS. Four builds running together on Linux ARM took two minutes on NVMe and almost 17 on EBS.
+On Windows the single clean build went from four minutes to about two.
+
+Each time in the first table is the median of five runs in seconds, building the Rust workspace with every test, first from
+an empty output folder and then after changing one crate. Four builds ran at once in separate folders.
+Each host was `xl`, with 32 GiB on Linux and 64 GiB on Windows. The last column shows the reduction in elapsed time.
+
+| Platform | Build | Standard EBS | Local NVMe | Time saved |
+|---|---|---|---|---|
+| `linux/arm64` | One from empty | 128 s | 31 s | 76% |
+| `linux/arm64` | One after the change | 95 s | 14 s | 85% |
+| `linux/arm64` | Four from empty | 1,018 s | 120 s | 88% |
+| `linux/arm64` | Four after the change | 877 s | 179 s | 80% |
+| `linux/amd64` | One from empty | 128 s | 35 s | 72% |
+| `linux/amd64` | One after the change | 95 s | 14 s | 85% |
+| `linux/amd64` | Four from empty | 601 s | 153 s | 75% |
+| `linux/amd64` | Four after the change | 495 s | 78 s | 84% |
+| `windows/amd64` | One from empty | 242 s | 125 s | 49% |
+| `windows/amd64` | One after the change | 259 s | 62 s | 76% |
+| `windows/amd64` | Four from empty | 993 s | 455 s | 54% |
+| `windows/amd64` | Four after the change | 1,236 s | 247 s | 80% |
+
+The machines were `c9g.4xlarge` and `c9gd.4xlarge` on ARM, `c8a.4xlarge` and `c8id.4xlarge` on Linux AMD64,
+and `m8a.4xlarge` and `m8id.4xlarge` on Windows. **A non-GPU `amd64` host changes from AMD to Intel** for fast
+scratch. It has half as many physical cores at the same vCPU count. Work that mostly keeps the CPU busy can
+take longer. On ARM the processor stays the same.
+
+**When another choice was faster.** One Linux AMD64 build from empty took 24 seconds in memory and 35 on
+NVMe. Four builds did not fit in 32 GiB of memory. Raising the kernel's limits on unwritten data to 40% and 80% of
+memory also beat NVMe for one build, but four took 514 seconds against 153 on NVMe.
+
+In these comparisons a positive percentage means less time than the same platform's standard EBS build
+above. A negative percentage means more time. For example, a single clean Linux AMD64 build on the Intel
+machine using its EBS disk took 3.58% longer than on the AMD machine. The percentages use unrounded times.
+
+| Platform | Other tests | One from empty | One after a change | Four from empty | Four after a change |
+|---|---|---|---|---|---|
+| `linux/arm64` | Faster EBS | 32.1 s (+74.84%) | 19.6 s (+79.31%) | 165.3 s (+83.76%) | 222.3 s (+74.67%) |
+| `linux/arm64` | NVMe host on standard EBS | 127.7 s (-0.09%) | 95.8 s (-1.33%) | 1,070.1 s (-5.14%) | 983.8 s (-12.11%) |
+| `linux/arm64` | Output in memory | 30.9 s (+75.77%) | 14.4 s (+84.79%) | Did not fit | Did not fit |
+| `linux/arm64` | Higher write limits | 31.6 s (+75.26%) | 33.9 s (+64.13%) | 844.7 s (+17.01%) | 599.1 s (+31.73%) |
+| `linux/amd64` | Faster EBS | 27.2 s (+78.74%) | 16.1 s (+83.06%) | 140.4 s (+76.65%) | 73.0 s (+85.26%) |
+| `linux/amd64` | NVMe host on standard EBS | 132.6 s (-3.58%) | 95.4 s (-0.26%) | 606.5 s (-0.90%) | 494.8 s (+0.14%) |
+| `linux/amd64` | Output in memory | 24.5 s (+80.88%) | 8.1 s (+91.54%) | Did not fit | Did not fit |
+| `linux/amd64` | Higher write limits | 27.1 s (+78.82%) | 23.2 s (+75.68%) | 514.1 s (+14.48%) | 392.1 s (+20.86%) |
+| `windows/amd64` | Faster EBS | 93.6 s (+61.36%) | 61.7 s (+76.14%) | 353.4 s (+64.41%) | 344.9 s (+72.09%) |
+
+These are medians of five runs except for two ARM64 tests with four results each. Faster EBS on ARM64
+was slower than local NVMe in all four comparisons. With higher write limits, one ARM64 run ran out of
+memory. Those limits let the kernel hold more unwritten data in memory.
+
+Faster EBS here means 16,000 IOPS and 1,000 MiB/s. It costs money even while the host is stopped.
+Agentspace offers EBS at 3,000 IOPS and 125 MiB/s only. The figures are for one workload. The full
+run record for #0708 is `docs/runs/v1.22-fast-disk.md` (D257 R1).
+
+#### A Linux build folder in memory
+
+A project MAY put disposable build output in a `tmpfs` without a new lease flag.
+
+- **One build alone** SHOULD use memory on the ordinary machine if the output and compilers fit together.
+- **Several builds at once** SHOULD use fast scratch.
+- **When the work already needs more memory**, a project SHOULD consider using some of it for build output.
+  The ordinary `--memory` option asks for that memory.
+
+On-demand Linux prices in us-east-2 explain the choice. Compared with `c9g`, `m9g` costs 13% more per hour,
+`c9gd` with fast scratch costs 23% more and `r9g` costs 48% more. On AMD64, `r8a` costs 48% more than `c8a`.
+
+**A reboot empties a `tmpfs`.** Fast scratch survives a reboot. Both lose their contents when the host stops.
+
+Four simultaneous clean builds on `linux/arm64` took 114 seconds in a 100 GiB `tmpfs` on an
+`r9g.4xlarge` (`--size xl --memory 128`), compared with 120 seconds on fast scratch and 1,018 seconds on
+standard EBS. The in-memory figure is the median of four runs on two hosts, two runs each. Their times were
+114.351 and 115.168 seconds on one host and 111.595 and 113.293 on the other. The four output folders
+used 76 GiB together. At least 27 GiB of memory remained available and no swap was used. This comparison
+covered clean builds only.
+
+The project MUST leave room for the compilers, its other programs and the system. The `tmpfs` size sets a
+limit. The files use memory as they grow. If the output size is uncertain or it has to survive a reboot,
+the project SHOULD use fast scratch.
+
+On the 128 GiB host, this example builds a Rust workspace from its checkout. It mounts a new folder for
+one build, runs Cargo only after the mount succeeds and drops that build's output when Cargo exits.
+
+```bash
+(
+    set -eu
+    output=$(mktemp -d "$HOME/build-output.XXXXXXXX")
+    trap 'rmdir "$output"' EXIT
+    sudo mount -t tmpfs -o "size=100G,mode=0700,uid=$(id -u),gid=$(id -g)" tmpfs "$output"
+    trap 'sudo umount "$output" && rmdir "$output"' EXIT
+    CARGO_TARGET_DIR="$output" cargo test --workspace --no-run
+)
+```
 
 ### Changed in v1.20: name the size and the system
 
@@ -230,6 +357,7 @@ such a host. **It never takes root away, and never fences it in.**
 | | On Linux | On Windows |
 |---|---|---|
 | **The added disks** | Their places under `/data`, their mounts and file systems, and that `/etc/fstab` has no line for them | The letters `D:` to `G:`, their partitions and file systems |
+| **Fast scratch, once asked for** | `/data/fast-scratch`, its mount and file system | `S:`, its layout and file system |
 | **The way in** | sshd, its settings, `/etc/ssh`, the keys it trusts and the host's own keys, and the Session Manager agent | The same, its files in `C:\ProgramData\ssh`, with Git Bash as its shell |
 | **The login user** | `ubuntu`: its home folder, its shell, its `sudo` and its `~/.ssh` | `agent`: its profile, its password and its place in Administrators |
 | **Its own programs** | What is named `agentspace` or `agentspace-*` in `/usr/local` and in systemd, `/etc/agentspace`, `/var/lib/agentspace` and `/run/agentspace`, and the system's own `python3`, which runs them | `C:\ProgramData\agentspace`, the tasks under `\agentspace\`, and PowerShell 7 and Git where they are, which run them |
@@ -800,6 +928,7 @@ here.
   other than a number, a single letter and words such as `data`, `disk`, `drive`, `volume`, `storage`, `extra` and `new`
   ([lease-api.md, Disk](lease-api.md#disk)). A program cannot find every empty name, so `my-stuff` is taken and SHOULD
   NOT be used.
+- **`fast-scratch` is reserved** for [the host's local NVMe](#fast-scratch). `--disk fast-scratch:<GiB>` is refused.
 - **A mistyped name makes a second disk**, empty and paid for until it is removed. **So a project SHOULD write its lease
   line, with its disks' names, in its own `AGENTS.md`, and copy it from there each time.**
 - **A long project name can make the disk's name too long**: a project's name can be 32 characters. Shorten it in the
@@ -1335,11 +1464,12 @@ agentspace-desktop -- pwsh -NoProfile -File build-and-check.ps1 > build.log 2>&1
   host](#the-end-of-a-host)).
 - **`C:` and `D:` to `G:` are kept over a stop, a start and a change of size**: the checkout, the sign-ins
   and every installed tool with them. Every program and session ends at a stop.
-- **A GPU host's own local disks are wiped at every stop** (D206 E6). Agentspace gives them no drive
-  letter. A project MUST NOT keep anything there that it needs.
-- **A project MAY format one itself, such as for a cache, after each start**, with a letter from `H:` up, since
-  `D:` to `G:` are the added disks'. **It MUST format only a disk whose name holds `Amazon EC2 NVMe` and which is
-  `RAW`, never one chosen by its number or its bus.** `Amazon Elastic B` is `C:` or an added disk, with the
+- **A GPU host's own local disks are wiped at every stop** (D206 E6, D257 F6). A lease with
+  [`--fast-scratch`](#fast-scratch) has agentspace set up `S:`. The project MUST disable its own formatting
+  script before asking for fast scratch. Agentspace leaves any project-formatted disk alone until the next stop.
+- **A project that has never asked for fast scratch MAY format a local disk itself after each start**, with a letter
+  from `H:` up. `D:` to `G:` are the added disks'. **It MUST identify the disk by both the `Amazon EC2 NVMe` name
+  and the `RAW` state. It MUST NOT choose a disk by number or bus.** `Amazon Elastic B` is `C:` or an added disk, with the
   project's work on it, and the bus is NVMe for both. So `Get-Disk` said on a `g6.4xlarge` on 2026-12-26, whose one
   local disk was 558.8 GiB; other types can have more than one. This PowerShell 7
   script was run on that host, and formats nothing when it finds no such disk, as at a second run:
@@ -1521,6 +1651,7 @@ first.
 | Asking agentspace's keeper from Codex, and `codex queue` | D197 K1 to K8, D204, [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper) |
 | Codex in the sampler, and in no sizing fit | D197 M1 to M4 |
 | What a lease can ask for: a size's memory, `--memory` and `--disk` | [lease-api.md, Size](lease-api.md#size), [Memory](lease-api.md#memory) and [Disk](lease-api.md#disk), D217 M1 to M6 and K1 to K6, D230 X2 to X4 |
+| Fast scratch and how long it lasts | D228 N4 and D257 F1 to F10 |
 | Asking for a Windows or GPU host, and its sizes | [lease-api.md, Size](lease-api.md#size), [GPU](lease-api.md#gpu) and [Class](lease-api.md#class), D206 G1 to G4f, D217 M5 |
 | A GPU lease beside another, and no capacity | [lease-api.md, A host's life follows its leases](lease-api.md#a-hosts-life-follows-its-leases), D206 G5, G6, N3, W7 |
 | Shells and tools on a Windows host | [operator.md, What a Windows host is](operator.md#what-a-windows-host-is) and [The tools](operator.md#the-tools), D97, D103 |

@@ -395,8 +395,10 @@ if NAME == "agentspace-operator":
             fail("Sync failed. " + conf.get("said", ""))
         for line in conf.get("sync_warnings", []):
             print("install.ps1: warning: " + line, file=sys.stderr)
+    elif ARGS[0] == "down":
+        write("down.json", True)
     elif ARGS[0] == "status":
-        leases = held()
+        leases = [] if read("down.json", False) else held()
         state = "running" if any(x["state"] in ("ready", "pending") for x in leases) else "stopped"
         polls = read("polls.json", 0)
         if state == "stopped" and leases and polls < conf.get("stop_polls", 0):
@@ -475,11 +477,15 @@ elif ARGS[:2] == ["lease", "create"]:
         print(json.dumps({"id": "0", "state": "unsatisfiable",
                           "reasons": [{"message": "No capacity. " + conf.get("said", "")}]}))
         sys.exit(0)
+    if "--fast-scratch" in ARGS and any(x["state"] == "ready" for x in held()):
+        print(json.dumps({"state":"unsatisfiable", "fast_scratch":True, "reasons":[{"code":conf.get("reason","no_capacity")}]}))
+        sys.exit(0)
     record(platform)
     write("disks.json", [ARGS[n + 1].split(":")[0] for n, x in enumerate(ARGS) if x == "--disk"])
     log(platform, steps())
     leases = held()
     leases.append({"id": str(len(leases)), "state": "pending" if conf.get("pending_first") else "ready"}
+                  | ({"fast_scratch":True} if "--fast-scratch" in ARGS and not conf.get("omit_fast") else {})
                   | ({"for": option("--for")} if "--for" in ARGS else {}))
     write("leases.json", {"version": 0, "leases": leases})
     print(json.dumps(leases[-1]))
@@ -1325,6 +1331,58 @@ class Rehearsal(Lab):
         self.assertFalse(self.retired(other))
         self.assertEqual(self.job("retire", rehearsal="b" * 32, hosts=[other])[0], 0)
         self.assertTrue(self.retired(other))
+
+    def test_fast_scratch_is_requested_per_lease_and_blocks_an_old_update(self):
+        self.relay()
+        self.make("--fast-scratch", "--disk", "scratch-proof:32")
+        for act in ("update", "sync"):
+            self.assertEqual(self.ec2(act, ARM, "--commit", OLD)[0], 1)
+        self.assertFalse(self.calls("lease", "release"))
+        for extra in ((), ("--fast-scratch",)):
+            self.assertEqual(self.ec2("size", ARM, "--size", "xl", *extra)[0], 0)
+        calls = [c["args"] for c in self.calls("lease", "create")]
+        self.assertEqual(["--fast-scratch" in args for args in calls], [True, False, True])
+        self.assertTrue(all("scratch-proof:32" in args for args in calls))
+        self.conf(omit_fast=True)
+        self.make("--fast-scratch", code=1)
+        self.make("--fast-scratch", "--bare", systems="win", code=2)
+
+    def test_the_held_lease_and_connection_jobs_require_their_own_rehearsal(self):
+        self.relay()
+        batch = "a" * 32
+        for prefix, name in (("", ARM), ("scratch-", f"v{CARD}-arm-02a")):
+            act = prefix + "rehearse-make"
+            self.assertEqual(self.job(act, card=CARD, systems=["arm"], commits=[NEW], rehearsal=batch)[0], 0)
+            job = "scratch-down" if prefix else "scratch-beside"
+            self.assertEqual(self.job(job, hosts=[name])[0], 2)
+            self.assertEqual(self.job(job, hosts=[name], rehearsal="b" * 32)[0], 2)
+            self.assertEqual(self.job(job, hosts=[name], rehearsal=batch)[0], 0)
+        self.assertEqual(len(self.calls("down")), 1)
+        self.assertFalse(self.calls("lease", "release"))
+        self.conf(reason="unsupported_size")
+        self.assertEqual(self.job("scratch-beside", hosts=[ARM], rehearsal=batch)[0], 1)
+        self.assertEqual(self.job("scratch-down", hosts=[ARM], rehearsal=batch)[0], 1)
+        self.assertEqual(self.job("retire", rehearsal=batch)[0], 0)
+
+    def test_a_mixed_pair_waits_for_both_stops_then_asks_only_the_first_for_scratch(self):
+        self.relay()
+        batch = "d" * 32
+        for act in ("scratch-rehearse-make", "rehearse-make"):
+            self.assertEqual(self.job(act, card=CARD, systems=["arm"], commits=[NEW], rehearsal=batch)[0], 0)
+        plain = f"v{CARD}-arm-02a"
+        args = {"size": "xl", "hosts": [ARM, plain], "pair": True}
+        self.assertEqual(self.job("scratch-size", **args)[0], 2)
+        self.assertEqual(self.job("scratch-size", rehearsal="c" * 32, **args)[0], 2)
+        self.assertEqual(self.job("scratch-size", rehearsal=batch, hosts=[ARM], size="xl", pair=True)[0], 2)
+        mark = len(self.lines())
+        code, answer = self.job("scratch-size", rehearsal=batch, **args)
+        self.assertEqual(code, 0)
+        rows = json.loads(answer.removeprefix("NEW-HOSTS "))["rows"]
+        self.assertEqual([r.get("fast_scratch") for r in rows], [True, None])
+        calls = self.lines()[mark:]
+        first = next(i for i, c in enumerate(calls) if c["args"][:2] == ["lease", "create"])
+        self.assertEqual({c["host"] for c in calls[:first] if c["args"][0] == "status"}, {ARM, plain})
+        self.assertEqual(self.job("retire", rehearsal=batch)[0], 0)
 
     def test_the_probe_reads_both_profiles_the_settings_and_both_data_files(self):
         # Real pwsh, replacing only the Windows folders and the Windows boot event. No file of the interpreter is read.
