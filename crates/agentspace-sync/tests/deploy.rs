@@ -65,8 +65,8 @@ fn deploy_args(rig: &Rig) -> Vec<String> {
     v
 }
 
-/// The call that names swimcoach's host in the console, whose project this rig does not list, so it
-/// has the tag `agentspace` alone (operator.md, "The host's name in the EC2 console"; D210; #0585).
+/// The call that names swimcoach's host in the console, even when this rig does not list its project
+/// (D259 H8) (operator.md, "The host's name in the EC2 console"; D210; #0585).
 fn name_args() -> Vec<String> {
     svec(&[
         "ec2",
@@ -78,6 +78,7 @@ fn name_args() -> Vec<String> {
         "--resources",
         ID2,
         "--tags",
+        "Key=Name,Value=agentspace - project: swimcoach - Linux/arm64 - architect",
         "Key=agentspace,Value=true",
     ])
 }

@@ -727,3 +727,29 @@ fn a_linux_arm64_hosts_files_are_the_old_pairs() {
     assert_eq!(shape(&by_old), shape(&by_new));
     assert!(files_of(&old_dir).iter().all(|n| !n.starts_with("sign-")));
 }
+
+#[test]
+fn named_hosts_keep_separate_keys_and_use_their_platforms_principal() {
+    let home = throwaway();
+    make_ca(home.path());
+    let names = [
+        ("swimcoach.linux-arm64.build", "ubuntu"),
+        ("swimcoach.linux-arm64.preview", "ubuntu"),
+        ("swimcoach.linux-amd64.compile", "ubuntu"),
+        ("swimcoach.windows-amd64.viewer", "agent"),
+    ];
+    let now = 1_800_000_000;
+    for (name, principal) in names {
+        assert_eq!(ensure_operator_key_for(home.path(), name), Ok(true));
+        assert_eq!(
+            sign_operator_certificate_for(home.path(), name, principal, now),
+            Ok(now + 3600)
+        );
+    }
+    for (name, principal) in names {
+        let cert = read_cert(&host_dir(home.path(), name));
+        assert_eq!(cert.key_id(), format!("operator-{name}"));
+        assert_eq!(cert.valid_principals(), [principal]);
+        assert_eq!(cert.comment(), format!("agentspace host {name}"));
+    }
+}

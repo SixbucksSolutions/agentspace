@@ -5,10 +5,9 @@
 # CLI's `create`, `renew` and `release`. It enforces docs/state.md, "A project's stable alias" (its name, the owner mark
 # of the architect's rulings P1 and S-MARK, the choice of the lease it copies, its exact bytes, its writers, and
 # a failed write), docs/lease-api.md, "Output" and "The credential", and the order of "Creation, in order", "Renewal"
-# and "Release, and what it leaves". It also enforces D194's new name: the Host line `Host
-# host-<nnn>.<project>.project.agentspace <stable name>`, <nnn> being the platform's place in the project's entry of the
-# project list, from 001, and the stable name alone for a platform that has no place in it; a list that cannot be read
-# keeps the number the file carries. The provisioning run's `place_pending` is in
+# and "Release, and what it leaves". D259 puts the connection name first, then D194's number when known,
+# then the stable file name. An unreadable project list keeps the number the file carries.
+# The provisioning run's `place_pending` is in
 # conformance/operator/test-stable-alias-place.ps1.
 #
 # Each case names, in its name, the plant of the dev lead's table it is meant to fail on, as (plant plNN-name), or
@@ -31,7 +30,7 @@
 #   nn1-no-new-name       the Host line is the stable name alone, always
 #   nn2-number-from-zero  every number is one too low, so the first platform is 000
 #   nn3-unlisted-is-001   a platform that has no place in the project list gets 001
-#   nn4-unreadable-drops  a list that cannot be read writes the stable name alone, though the file carries a number
+#   nn4-unreadable-drops  a list that cannot be read writes the connection and file names, though the file carries a number
 #   nn5-old-name-dropped  the Host line is the new name alone
 #   nn6-loose-number      a list that cannot be read takes a number from a Host line of another form than the writer's
 # nn3 also fails other cases that compare a stable alias's bytes in a home with no project list. Its tag is on the cases
@@ -60,7 +59,7 @@
 #   of one project) are made with seeded lease records and hand-written lease alias files, and triggered by
 #   `release` of a `released` record of the same project and platform, which writes the stable alias for that pair and
 #   changes nothing else (state.md, "Release, and what it leaves", step 2; S-RELEASE). A failed copy is made the same way.
-# - Two homes hold no project list, so their stable aliases carry the stable name alone. The new name's cases have a
+# - Two homes hold no project list, so their stable aliases carry no number. The new name's cases have a
 #   third home, whose project list they write. Its ssh cases run the real ssh client against a stable alias alone
 #   (-F), with a ProxyCommand that is a batch file of the case's own, which records its argument and exits.
 # - The expected bytes are made from the chosen lease's alias file as it is on disk, with its first two lines replaced
@@ -274,20 +273,20 @@ function Initialize-SaSeed {
 # pass on the right one. These run on every build.
 
 $srcPlanted = $utf8.GetBytes("# agentspace lease 00000000-0000-4000-8000-000000000001; c`nHost agentspace-p-00000001`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last")
-$goodPlanted = $utf8.GetBytes((Get-SaMarkLine -Project 'p' -Platform $arm) + "`nHost agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last")
+$goodPlanted = $utf8.GetBytes((Get-SaMarkLine -Project 'p' -Platform $arm) + "`nHost p-architect.p.project.agentspace agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last")
 Test-Cc "The checker: The bytes check passes a stable alias made as the spec makes it, CR LF line endings and a missing final line feed kept" {
   $q = Get-SaBytesProblems -Source $srcPlanted -Actual $goodPlanted -Project 'p' -Platform $arm
   if ($q.Count -ne 0) { return "It reported: $($q -join '; ')." }
   $true
 }
 foreach ($plant in @(
-    @{ Name = 'the platform written with a dash in the mark'; Text = "# agentspace project alias p linux-arm64; $($script:SaMarkComment)`nHost agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last" },
-    @{ Name = 'a mark with another comment'; Text = "# agentspace project alias p linux/arm64; another comment`nHost agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last" },
-    @{ Name = 'the lease''s own first line'; Text = "# agentspace lease 00000000-0000-4000-8000-000000000001; c`nHost agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last" },
+    @{ Name = 'the platform written with a dash in the mark'; Text = "# agentspace project alias p linux-arm64; $($script:SaMarkComment)`nHost p-architect.p.project.agentspace agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last" },
+    @{ Name = 'a mark with another comment'; Text = "# agentspace project alias p linux/arm64; another comment`nHost p-architect.p.project.agentspace agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last" },
+    @{ Name = 'the lease''s own first line'; Text = "# agentspace lease 00000000-0000-4000-8000-000000000001; c`nHost p-architect.p.project.agentspace agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last" },
     @{ Name = 'the lease''s own Host line'; Text = "$(Get-SaMarkLine -Project 'p' -Platform $arm)`nHost agentspace-p-00000001`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last" },
-    @{ Name = 'a ProxyCommand that names the stable alias'; Text = "$(Get-SaMarkLine -Project 'p' -Platform $arm)`nHost agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-project.p`r`n  Last" },
-    @{ Name = 'line endings changed to LF'; Text = "$(Get-SaMarkLine -Project 'p' -Platform $arm)`nHost agentspace-project.p`n  User u`n  ProxyCommand x agentspace-p-00000001`n  Last" },
-    @{ Name = 'a final line feed added'; Text = "$(Get-SaMarkLine -Project 'p' -Platform $arm)`nHost agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last`n" })) {
+    @{ Name = 'a ProxyCommand that names the stable alias'; Text = "$(Get-SaMarkLine -Project 'p' -Platform $arm)`nHost p-architect.p.project.agentspace agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-project.p`r`n  Last" },
+    @{ Name = 'line endings changed to LF'; Text = "$(Get-SaMarkLine -Project 'p' -Platform $arm)`nHost p-architect.p.project.agentspace agentspace-project.p`n  User u`n  ProxyCommand x agentspace-p-00000001`n  Last" },
+    @{ Name = 'a final line feed added'; Text = "$(Get-SaMarkLine -Project 'p' -Platform $arm)`nHost p-architect.p.project.agentspace agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last`n" })) {
   $planted = $utf8.GetBytes($plant.Text)
   Test-Cc "The checker: The bytes check fails a planted copy with $($plant.Name)" {
     if ((Get-SaBytesProblems -Source $srcPlanted -Actual $planted -Project 'p' -Platform $arm).Count -eq 0) { return 'It reported nothing.' }
@@ -305,6 +304,11 @@ Test-Cc "The checker: The names are agentspace-project.<project> for linux/arm64
   $true
 }
 Test-Cc "The checker: The owner mark shape accepts the mark of its project and platform" {
+  $sibling = "# agentspace project alias p.linux-arm64.build linux/arm64; $($script:SaMarkComment)"
+  if (-not (Test-SaMarkLine -Line $sibling -Project 'p' -Platform $arm -Hostname build)) { return 'It rejected a named host.' }
+  if (Test-SaMarkLine -Line $sibling -Project 'p' -Platform $arm) { return 'It accepted a sibling for the original.' }
+  if (Get-SaNameProblem -Name 'agentspace-project.p.linux-arm64.build' -Line $sibling) { return 'It rejected the full name.' }
+  if (-not (Get-SaNameProblem -Name 'agentspace-project.p.linux-arm64.preview' -Line $sibling)) { return 'It accepted another host''s file.' }
   if (-not (Test-SaMarkLine -Line (Get-SaMarkLine -Project 'p-1' -Platform $win) -Project 'p-1' -Platform $win)) { return 'It rejected a right mark.' }
   $true
 }
@@ -373,25 +377,26 @@ Test-Cc "The checker: The warning's check of names finds a planted user name alo
   $true
 }
 
-Test-Cc "The checker: The new name is host-<nnn>.<project>.project.agentspace, the number in at least three digits, zero padded" {
+Test-Cc "The checker: The numbered name is host-<nnn>.<project>.project.agentspace, the number in at least three digits, zero padded" {
   foreach ($pair in @(@(1, 'host-001'), @(2, 'host-002'), @(12, 'host-012'), @(999, 'host-999'), @(1000, 'host-1000'))) {
-    if ((Get-SaNewName -Project 'p' -Number $pair[0]) -cne "$($pair[1]).p.project.agentspace") { return "The name of the number $($pair[0]) is wrong." }
+    if ((Get-SaNumberedName -Project 'p' -Number $pair[0]) -cne "$($pair[1]).p.project.agentspace") { return "The name of the number $($pair[0]) is wrong." }
   }
   $true
 }
-Test-Cc "The checker: The Host line is Host, the new name, one space and the stable name with a number, and Host and the stable name alone with none" {
-  if ((Get-SaHostLine -Project 'p' -Platform $arm -Number 1) -cne 'Host host-001.p.project.agentspace agentspace-project.p') { return 'The line with the number 1 is wrong.' }
-  if ((Get-SaHostLine -Project 'p' -Platform $win -Number 2) -cne 'Host host-002.p.project.agentspace agentspace-project.p.windows-amd64') { return 'The windows/amd64 line is wrong.' }
-  if ((Get-SaHostLine -Project 'p' -Platform $arm) -cne 'Host agentspace-project.p') { return 'The line with no number is wrong.' }
+Test-Cc "The checker: The Host line starts with the connection name, then the numbered name if known, then the file name" {
+  if ((Get-SaHostLine -Project 'p' -Platform $arm -Hostname build -Number 1) -cne 'Host p-build.p.project.agentspace agentspace-project.p.linux-arm64.build') { return 'The named host line is wrong.' }
+  if ((Get-SaHostLine -Project 'p' -Platform $arm -Number 1) -cne 'Host p-architect.p.project.agentspace host-001.p.project.agentspace agentspace-project.p') { return 'The line with the number 1 is wrong.' }
+  if ((Get-SaHostLine -Project 'p' -Platform $win -Number 2) -cne 'Host p-gpu-desktop.p.project.agentspace host-002.p.project.agentspace agentspace-project.p.windows-amd64') { return 'The windows/amd64 line is wrong.' }
+  if ((Get-SaHostLine -Project 'p' -Platform $arm) -cne 'Host p-architect.p.project.agentspace agentspace-project.p') { return 'The line with no number is wrong.' }
   $true
 }
 function New-SaPlantedCopy([string]$HostLine) {
   , $utf8.GetBytes((Get-SaMarkLine -Project 'p' -Platform $arm) + "`n$HostLine`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last")
 }
 foreach ($right in @(
-    @{ Number = 1; Line = 'Host host-001.p.project.agentspace agentspace-project.p' },
-    @{ Number = 1000; Line = 'Host host-1000.p.project.agentspace agentspace-project.p' },
-    @{ Number = 0; Line = 'Host agentspace-project.p' })) {
+    @{ Number = 1; Line = 'Host p-architect.p.project.agentspace host-001.p.project.agentspace agentspace-project.p' },
+    @{ Number = 1000; Line = 'Host p-architect.p.project.agentspace host-1000.p.project.agentspace agentspace-project.p' },
+    @{ Number = 0; Line = 'Host p-architect.p.project.agentspace agentspace-project.p' })) {
   Test-Cc "The checker: The bytes check passes the right Host line for the number $($right.Number), 0 being none" {
     $q = Get-SaBytesProblems -Source $srcPlanted -Actual (New-SaPlantedCopy $right.Line) -Project 'p' -Platform $arm -Number $right.Number
     if ($q.Count -ne 0) { return "It reported: $($q -join '; ')." }
@@ -399,21 +404,21 @@ foreach ($right in @(
   }
 }
 foreach ($wrong in @(
-    @{ Name = 'the two names swapped'; Number = 1; Line = 'Host agentspace-project.p host-001.p.project.agentspace' },
-    @{ Name = 'the new name alone'; Number = 1; Line = 'Host host-001.p.project.agentspace' },
-    @{ Name = 'the stable name alone where a number is expected'; Number = 1; Line = 'Host agentspace-project.p' },
-    @{ Name = 'a number where none is expected'; Number = 0; Line = 'Host host-001.p.project.agentspace agentspace-project.p' },
-    @{ Name = 'the new name alone where no number is expected'; Number = 0; Line = 'Host host-001.p.project.agentspace' },
-    @{ Name = 'host-1'; Number = 1; Line = 'Host host-1.p.project.agentspace agentspace-project.p' },
-    @{ Name = 'host-0001'; Number = 1; Line = 'Host host-0001.p.project.agentspace agentspace-project.p' },
-    @{ Name = 'host-000'; Number = 1; Line = 'Host host-000.p.project.agentspace agentspace-project.p' },
-    @{ Name = 'another number'; Number = 1; Line = 'Host host-002.p.project.agentspace agentspace-project.p' },
-    @{ Name = 'another project in the new name'; Number = 1; Line = 'Host host-001.q.project.agentspace agentspace-project.p' },
-    @{ Name = 'another project in the stable name'; Number = 1; Line = 'Host host-001.p.project.agentspace agentspace-project.q' },
-    @{ Name = 'two spaces'; Number = 1; Line = 'Host host-001.p.project.agentspace  agentspace-project.p' },
-    @{ Name = 'a trailing space'; Number = 1; Line = 'Host host-001.p.project.agentspace agentspace-project.p ' },
-    @{ Name = 'a carriage return before the line feed'; Number = 1; Line = "Host host-001.p.project.agentspace agentspace-project.p`r" },
-    @{ Name = 'a third name'; Number = 1; Line = 'Host host-001.p.project.agentspace agentspace-project.p p' })) {
+    @{ Name = 'the two names swapped'; Number = 1; Line = 'Host p-architect.p.project.agentspace agentspace-project.p host-001.p.project.agentspace' },
+    @{ Name = 'a missing file name'; Number = 1; Line = 'Host p-architect.p.project.agentspace host-001.p.project.agentspace' },
+    @{ Name = 'a missing numbered name'; Number = 1; Line = 'Host p-architect.p.project.agentspace agentspace-project.p' },
+    @{ Name = 'a number where none is expected'; Number = 0; Line = 'Host p-architect.p.project.agentspace host-001.p.project.agentspace agentspace-project.p' },
+    @{ Name = 'a missing connection name'; Number = 0; Line = 'Host agentspace-project.p' },
+    @{ Name = 'host-1'; Number = 1; Line = 'Host p-architect.p.project.agentspace host-1.p.project.agentspace agentspace-project.p' },
+    @{ Name = 'host-0001'; Number = 1; Line = 'Host p-architect.p.project.agentspace host-0001.p.project.agentspace agentspace-project.p' },
+    @{ Name = 'host-000'; Number = 1; Line = 'Host p-architect.p.project.agentspace host-000.p.project.agentspace agentspace-project.p' },
+    @{ Name = 'another number'; Number = 1; Line = 'Host p-architect.p.project.agentspace host-002.p.project.agentspace agentspace-project.p' },
+    @{ Name = 'another project in the new name'; Number = 1; Line = 'Host p-architect.p.project.agentspace host-001.q.project.agentspace agentspace-project.p' },
+    @{ Name = 'another project in the stable name'; Number = 1; Line = 'Host p-architect.p.project.agentspace host-001.p.project.agentspace agentspace-project.q' },
+    @{ Name = 'two spaces'; Number = 1; Line = 'Host p-architect.p.project.agentspace host-001.p.project.agentspace  agentspace-project.p' },
+    @{ Name = 'a trailing space'; Number = 1; Line = 'Host p-architect.p.project.agentspace host-001.p.project.agentspace agentspace-project.p ' },
+    @{ Name = 'a carriage return before the line feed'; Number = 1; Line = "Host p-architect.p.project.agentspace host-001.p.project.agentspace agentspace-project.p`r" },
+    @{ Name = 'a fourth name'; Number = 1; Line = 'Host p-architect.p.project.agentspace host-001.p.project.agentspace agentspace-project.p p' })) {
   Test-Cc "The checker: The bytes check fails a Host line with $($wrong.Name)" {
     if ((Get-SaBytesProblems -Source $srcPlanted -Actual (New-SaPlantedCopy $wrong.Line) -Project 'p' -Platform $arm -Number $wrong.Number).Count -eq 0) { return 'It reported nothing.' }
     $true
@@ -466,9 +471,9 @@ try {
       if (-not (Test-SaMarkLine -Line (Split-SaBytes $c1bytes).First -Project 'stab' -Platform $arm)) { return 'The first line is not this stable alias''s owner mark.' }
       $true
     }
-    Test-Cc "$sec`: Its Host line is Host and the stable name alone, agentspace-project.<project> for linux/arm64, for a project that no project list names (plants pl07-arm64-name, nn3-unlisted-is-001)" {
+    Test-Cc "$sec`: Its Host line is Host and the connection and file names, agentspace-project.<project> for linux/arm64, for a project that no project list names (plants pl07-arm64-name, nn3-unlisted-is-001)" {
       if ($null -eq $c1bytes) { return 'There is no stable alias file.' }
-      if ((Split-SaBytes $c1bytes).Second -cne 'Host agentspace-project.stab') { return 'The second line is not Host agentspace-project.<project> alone.' }
+      if ((Split-SaBytes $c1bytes).Second -cne 'Host stab-architect.stab.project.agentspace agentspace-project.stab') { return 'The second line lacks the expected connection and file names.' }
       $true
     }
     Test-Cc "$sec`: Every byte after the second line is the lease's alias file's, its ProxyCommand line still naming the lease's own alias (plant pl14-copy)" {
@@ -1079,7 +1084,7 @@ try {
 
     # No project list at all.
     $m1 = New-SaReady $lab3 'nol' $arm '60m'
-    Test-Cc "$sec`: With no projects.json, a ready create writes the stable name alone on the Host line, every other byte as the lease's alias file has it (plant nn3-unlisted-is-001)" {
+    Test-Cc "$sec`: With no projects.json, a ready create writes the connection and file names on the Host line, every other byte as the lease's alias file has it (plant nn3-unlisted-is-001)" {
       if (Test-Path -LiteralPath $listPath) { return 'Setup: there is a projects.json.' }
       if (-not $m1.Ok) { return 'The lease was not made.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'nol' -Platform $arm -LeaseId $m1.Id
@@ -1095,7 +1100,7 @@ try {
     Set-LpProjects -Lab $lab3 -Entries $listed
     Reset-CcSshDir $lab3
     $u1 = New-SaReady $lab3 'unl' $arm '60m'
-    Test-Cc "$sec`: A project that the list does not name has no number: its Host line is the stable name alone, though it has a host and a lease (plant nn3-unlisted-is-001)" {
+    Test-Cc "$sec`: A project that the list does not name has no number: its Host line is the connection and file names, though it has a host and a lease (plant nn3-unlisted-is-001)" {
       if (-not $u1.Ok) { return 'The lease was not made.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'unl' -Platform $arm -LeaseId $u1.Id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -1106,7 +1111,7 @@ try {
     Reset-CcSshDir $lab3
     $numPath = Get-SaStablePath -Lab $lab3 -Project 'num' -Platform $arm
     $n1 = New-SaReady $lab3 'num' $arm '60m'
-    Test-Cc "$sec`: For a listed project with no platforms, a ready create writes Host host-001.<project>.project.agentspace agentspace-project.<project>, every other byte as the lease's alias file has it (plants nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" {
+    Test-Cc "$sec`: For a listed project with no platforms, a ready create writes Host <project>-architect.<project>.project.agentspace host-001.<project>.project.agentspace agentspace-project.<project>, every other byte as the lease's alias file has it (plants nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" {
       if (-not $n1.Ok) { return 'The lease was not made.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'num' -Platform $arm -LeaseId $n1.Id -Number 1
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -1127,12 +1132,13 @@ try {
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       $true
     }
-    Test-Cc "$sec`: ssh -G reads the new name and the stable name alike: the same user, identity file, HostKeyAlias, ProxyCommand and two RemoteForward lines, the lease's own (plants nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" {
+    Test-Cc "$sec`: ssh -G reads the connection, numbered and file names alike: the same user, identity file, HostKeyAlias, ProxyCommand and two RemoteForward lines, the lease's own (plants nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" {
       if (-not $n2.Ok -or -not (Test-Path -LiteralPath $numPath -PathType Leaf)) { return 'There is no stable alias to read.' }
       $key = (Join-Path (Get-CcLeaseDir $lab3 $n2.Id) 'id_ed25519').Replace('\', '/').Replace('%', '%%')
-      $byNew = Get-SaSshGLines $numPath (Get-SaNewName -Project 'num' -Number 1)
+      $byNew = Get-SaSshGLines $numPath 'num-architect.num.project.agentspace'
+      $byNumber = Get-SaSshGLines $numPath (Get-SaNumberedName -Project 'num' -Number 1)
       $byOld = Get-SaSshGLines $numPath 'agentspace-project.num'
-      foreach ($side in @(@{ Name = 'new name'; Lines = $byNew }, @{ Name = 'stable name'; Lines = $byOld })) {
+      foreach ($side in @(@{ Name = 'new name'; Lines = $byNew }, @{ Name = 'number'; Lines = $byNumber }, @{ Name = 'stable name'; Lines = $byOld })) {
         $lines = @($side.Lines)
         if (@($lines -cmatch "\Auser $([regex]::Escape([string]$n2.Doc['ssh']['user']))\s*\z").Count -ne 1) { return "By the $($side.Name), the user is not the lease's." }
         if (@($lines -imatch "\Aidentityfile .*$([regex]::Escape($key))\s*\z").Count -ne 1) { return "By the $($side.Name), the identity file is not the lease's key." }
@@ -1140,6 +1146,7 @@ try {
         if (@($lines -cmatch "\Aproxycommand .+ $([regex]::Escape($n2.Alias))\s*\z").Count -ne 1) { return "By the $($side.Name), the ProxyCommand does not end with the lease's own alias." }
         if (@($lines -cmatch '\Aremoteforward ').Count -ne 2) { return "By the $($side.Name), there are not two RemoteForward lines." }
       }
+      if ((@($byNew) -join "`n") -cne (@($byNumber) -join "`n")) { return 'The numbered name differs.' }
       if ((@($byNew) -join "`n") -cne (@($byOld) -join "`n")) { return 'The two names do not give the same lines.' }
       $true
     }
@@ -1149,9 +1156,9 @@ try {
     if ($n2.Ok) {
       $src = Get-SaLeaseAliasBytes -Lab $lab3 -Record (Get-CcRecord $lab3 $n2.Id)
       if ($null -ne $src) {
-        $oldBytes = [byte[]]($utf8.GetBytes((Get-SaMarkLine -Project 'num' -Platform $arm) + "`n" + (Get-SaHostLine -Project 'num' -Platform $arm) + "`n") + (Split-SaBytes $src).Rest)
+        $oldBytes = [byte[]]($utf8.GetBytes((Get-SaMarkLine -Project 'num' -Platform $arm) + "`n" + 'Host agentspace-project.num' + "`n") + (Split-SaBytes $src).Rest)
         Write-SaFile -Lab $lab3 -Path $numPath -Bytes $oldBytes
-        $oldSetup = (Get-SaBytesProblems -Source $src -Actual (Get-SaBytes $numPath) -Project 'num' -Platform $arm).Count -eq 0
+        $oldSetup = Test-SaBytesEqual (Get-SaBytes $numPath) $oldBytes
       }
     }
     $n2r = if ($n2.Ok) { Invoke-SaLease $lab3 @('renew', $n2.Id) } else { $null }
@@ -1210,7 +1217,7 @@ try {
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       $true
     }
-    Test-Cc "$sec`: A ready linux/arm64 lease of a project whose list leaves linux/arm64 out has no number: the stable name alone (plant nn3-unlisted-is-001)" {
+    Test-Cc "$sec`: A ready linux/arm64 lease of a project whose list leaves linux/arm64 out has no number: the connection and file names (plant nn3-unlisted-is-001)" {
       if (-not $w2.Ok) { return 'The lease was not made.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'wino' -Platform $arm -LeaseId $w2.Id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -1268,7 +1275,7 @@ try {
     $badPath = Get-SaStablePath -Lab $lab3 -Project 'bad' -Platform $arm
     Write-SaFile -Lab $lab3 -Path $badPath -Bytes $utf8.GetBytes((Get-SaMarkLine -Project 'bad' -Platform $arm) + "`n" + (Get-SaHostLine -Project 'bad' -Platform $arm) + "`n  User earlier`n")
     $bo = if ($b2.Ok) { Invoke-SaLease $lab3 @('renew', $b2.Id) } else { $null }
-    Test-Cc "$sec`: With a list that is not valid, a file that carries no number is rewritten with the stable name alone, and no number is made up (plant pl03-renew)" {
+    Test-Cc "$sec`: With a list that is not valid, a file that carries no number is rewritten with the connection and file names, and no number is made up (plant pl03-renew)" {
       if ($null -eq $bo -or -not (Test-CcSuccess $bo)) { return 'The renew did not succeed.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'bad' -Platform $arm -LeaseId $b2.Id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -1323,8 +1330,8 @@ try {
     $cnRun = Invoke-SaTrigger $lab3 $trig
     $cnPath = Get-SaStablePath -Lab $lab3 -Project 'num' -Platform $arm
     $cnSetup = [bool]((Test-CcSuccess $cnRun) -and (Test-Path -LiteralPath $cnPath -PathType Leaf))
-    $byNewRun = if ($cnSetup) { Invoke-SaSsh -Lab $lab3 -Config $cnPath -Name (Get-SaNewName -Project 'num' -Number 1) -Starts $starts } else { $null }
-    Test-Cc "$sec`: The real ssh client, given only the stable alias, run by the new name host-001.<project>.project.agentspace starts the ProxyCommand once, with the lease's own alias (plants nn1-no-new-name, nn2-number-from-zero)" {
+    $byNewRun = if ($cnSetup) { Invoke-SaSsh -Lab $lab3 -Config $cnPath -Name (Get-SaNumberedName -Project 'num' -Number 1) -Starts $starts } else { $null }
+    Test-Cc "$sec`: The real ssh client, given only the stable alias, run by the numbered name host-001.<project>.project.agentspace starts the ProxyCommand once, with the lease's own alias (plants nn1-no-new-name, nn2-number-from-zero)" {
       if ($null -eq $byNewRun) { return 'Setup: the release did not write the stable alias.' }
       Get-SaSshVerdict $byNewRun $cnAlias
     }

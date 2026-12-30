@@ -115,26 +115,18 @@ fn ready<'a>(id: &'a str, alias: &'a str, expires_at: i64, created_at: i64) -> S
     }
 }
 
-/// The bytes docs/state.md gives the stable alias for a lease's alias file, worked out here from
-/// the spec and not from the code: the owner mark, `Host <stable name>`, and every byte after the
-/// lease file's second line.
-fn expected(lease: &[u8], project: &str, platform: &str) -> Vec<u8> {
+/// The owner's mark and the two names of an unnumbered alias (D259 H4, H6),
+/// followed by every byte after the lease file's second line.
+fn expected(lease: &[u8], owner: &str, host: &str) -> Vec<u8> {
     let text = std::str::from_utf8(lease).unwrap();
     let mut lines = text.splitn(3, '\n');
     let _mark = lines.next().unwrap();
     let _host = lines.next().unwrap();
     let tail = lines.next().unwrap();
-    let name = if platform == "linux/arm64" {
-        format!("agentspace-project.{project}")
-    } else {
-        format!(
-            "agentspace-project.{project}.{}",
-            platform.replace('/', "-")
-        )
-    };
     format!(
-        "# agentspace project alias {project} {platform}; written by agentspace; it follows the \
-         project's ready lease that expires last, and MUST NOT be edited\nHost {name}\n{tail}"
+        "# agentspace project alias {owner} linux/arm64; written by agentspace; it follows the \
+         project's ready lease that expires last, and MUST NOT be edited\nHost \
+         swimcoach-{host}.swimcoach.project.agentspace agentspace-project.{owner}\n{tail}"
     )
     .into_bytes()
 }
@@ -246,7 +238,7 @@ fn the_copy_changes_only_the_first_two_lines() {
     .unwrap();
     assert_eq!(
         fs::read(h.stable("swimcoach", "linux/arm64")).unwrap(),
-        expected(&lease, "swimcoach", "linux/arm64")
+        expected(&lease, "swimcoach", "architect")
     );
 }
 
@@ -287,7 +279,7 @@ fn the_latest_expiry_wins_over_a_newer_creation() {
     h.keep(&leases, "swimcoach", "linux/arm64").unwrap();
     assert_eq!(
         fs::read(h.stable("swimcoach", "linux/arm64")).unwrap(),
-        expected(&later, "swimcoach", "linux/arm64")
+        expected(&later, "swimcoach", "architect")
     );
 }
 
@@ -307,7 +299,7 @@ fn a_tie_on_expiry_takes_the_newest_creation() {
     h.keep(&leases, "swimcoach", "linux/arm64").unwrap();
     assert_eq!(
         fs::read(h.stable("swimcoach", "linux/arm64")).unwrap(),
-        expected(&newer, "swimcoach", "linux/arm64")
+        expected(&newer, "swimcoach", "architect")
     );
 }
 
@@ -330,7 +322,7 @@ fn a_tie_on_both_times_takes_the_greatest_id() {
     h.keep(&leases, "swimcoach", "linux/arm64").unwrap();
     assert_eq!(
         fs::read(h.stable("swimcoach", "linux/arm64")).unwrap(),
-        expected(&greatest, "swimcoach", "linux/arm64")
+        expected(&greatest, "swimcoach", "architect")
     );
 }
 
@@ -686,8 +678,7 @@ fn the_warning_line_is_s_warns_exactly() {
         ),
         "agentspace lease renew: warning: The stable host alias \
          agentspace-project.agentspace.windows-amd64 could not be updated: a file at its place is \
-         not agentspace's, so a person has to move it. The next create, renew or release of the \
-         project's leases on windows/amd64 updates it."
+         not agentspace's, so a person has to move it. The next create, renew or release of this host's leases updates it."
     );
 }
 
@@ -742,7 +733,7 @@ fn named_host_owns_only_its_own_alias_even_when_the_sibling_lasts_longer() {
     let path = h
         .aliases()
         .join("agentspace-project.swimcoach.linux-arm64.build");
-    assert!(fs::read(&path).unwrap() == expected(&bytes, "swimcoach.linux-arm64.build", platform));
+    assert!(fs::read(&path).unwrap() == expected(&bytes, "swimcoach.linux-arm64.build", "build"));
     keep(&leases[..1]).unwrap();
     assert!(!path.exists());
     assert!(fs::read(original).unwrap() == before);

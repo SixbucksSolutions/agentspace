@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-alias/src/stable.rs b/crates/agentspace-alias/src/stable.rs
+--- a/crates/agentspace-alias/src/stable.rs
++++ b/crates/agentspace-alias/src/stable.rs
+@@ -187,3 +187,3 @@
+         .iter()
+-        .filter(|l| key.matches(l.project, l.platform, l.host))
++        .filter(|l| key.project == l.project && key.platform == l.platform)
+         .filter(|l| l.state == "ready" && l.ec2)

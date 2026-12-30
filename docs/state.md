@@ -102,10 +102,9 @@ was. Every name is D91's and D101's. **Where D91 to D101 left a point open, the 
 on the dev lead's pins for v0.12's specs, and each ruling is cited "architect, 2026-11-26, for
 v0.12-T01, pin Pn" where it stands.**
 
-**A stable alias per project and platform (v1.0-T00, D118, #0281).** Beside each lease's own alias,
-the lease CLI and a provisioning run keep one more file in `agentspace.d` for each project and
-platform with a `ready` lease: a copy of one of those leases' alias files, in a file whose name does
-not change, `agentspace-project.<project>` for `linux/arm64`
+**A stable alias per host (D118, #0281, D259 H6).** The lease CLI and a provisioning run keep
+one more file in `agentspace.d` for each host with a `ready` lease. The file is a copy of one
+of that host's lease alias files and keeps its name as leases come and go
 ([A project's stable alias](#a-projects-stable-alias)). No lease record, output or schema changes
 for it (D118). Every reader of `agentspace.d` tells it apart by its owner mark (the architect's
 rulings P1 and P2 for v1.0-T00b). **Where D118 and those rulings left a point open, the architect
@@ -144,10 +143,9 @@ from #0608, a plan keeps one or two more members in the same way, `memory_gib` a
 adds an entry to the project list, which until then a person alone wrote. Its form does not change
 ([The project list](#the-project-list)).
 
-**The name a session connects to (v1.13, D194, #0519).** A project's stable alias answers to a second
-name, `host-<nnn>.<project>.project.agentspace`, which a person SHOULD use. `<nnn>` is the platform's
-place in the project's entry of the project list, so a project on `linux/arm64` alone has `host-001`.
-Its file keeps its name, `agentspace-project.<project>`, and that old name keeps working
+**The name a session connects to (v1.23, D259 H4 to H6).** A session SHOULD use
+`<project>-<hostname>.<project>.project.agentspace`. The platform's original host also
+keeps its numbered name from v1.13 when known. The file name keeps working on every host
 ([A project's stable alias](#a-projects-stable-alias)). Where D194 left a point open, the architect
 ruled it on 2026-12-24, and each ruling is cited "D194 Y1" to "D194 Y4" where it stands.
 
@@ -695,8 +693,8 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<ssh folder>\<alias>.agentspace-tmp-<hex>` | The alias file's temporary file | The same | None | At once |
 | `<ssh folder>\agentspace.d\agentspace-host.<host name>` | [A host's operator alias](#a-hosts-operator-alias) (D47, D55, D91): `agentspace-host.<project>` for a `linux/arm64` host, `agentspace-host.<project>.<os>-<arch>` for another | Every operator command that names a host, `status -Host` included, and every one that connects to the host through it, but `retire` | `ssh`; the operator, to compare its bytes; `retire`, to read its owner mark | `retire` (D104) |
 | `<ssh folder>\agentspace-host.<host name>.agentspace-tmp-<hex>` | The operator alias's temporary file | The same | None | At once; one a killed command left, by `retire` |
-| `<ssh folder>\agentspace.d\agentspace-project.<project>`, and `agentspace-project.<project>.<os>-<arch>` for a platform other than `linux/arm64` | [A project's stable alias](#a-projects-stable-alias) (D118), from v1.0-T00: a copy of the alias file of the project's `ready` lease on the platform that expires last. From v1.13 its `Host` line also has the name a session connects to, `host-<nnn>.<project>.project.agentspace` (D194); the file's name stays | `create`, `renew` and `release`; a provisioning run, through `place_pending` | `ssh`; its writers, to read its owner mark | Its writers, once no `ready` lease of the project on the platform remains |
-| `<ssh folder>\agentspace-project.<project>.agentspace-tmp-<hex>`, and `agentspace-project.<project>.<os>-<arch>.agentspace-tmp-<hex>` | The stable alias's temporary file | The same | None | At once |
+| `<ssh folder>\agentspace.d\agentspace-project.<host name>` | [A project's stable alias](#a-projects-stable-alias) (D118, D259 H6), a copy of the alias file of the host's `ready` lease that expires last. Its `Host` line includes the connection name, any numbered name and the file name | `create`, `renew` and `release`; a provisioning run, through `place_pending` | `ssh`; its writers, to read its owner mark | Its writers, once no `ready` lease of this host remains |
+| `<ssh folder>\agentspace-project.<host name>.agentspace-tmp-<hex>` | The stable alias's temporary file | The same | None | At once |
 | `%USERPROFILE%\.ssh\known_hosts` | The user's own host keys, which no agentspace program reads or writes from v1.0-T05 ([The host key](#the-host-key); D128) | `ssh`, never agentspace | `ssh` | Never |
 | `%USERPROFILE%\.agentspace\known_hosts` | [Agentspace's host keys](#agentspaces-host-keys), every host's (D47) | `ssh`, which appends; `retire`, which writes `#` over the first byte of each line of the host it retires (D104; from v1.20, D252 A11, #0682) | `ssh`; `ssh-keygen -F`, run by `retire` | Never; a retired host's lines stay as comments |
 | `%USERPROFILE%\.agentspace\known_hosts.old` | The file as it was before an `ssh-keygen -R` changed it | `ssh-keygen -R`, run by a person, or by `retire` until v1.20 | None | `retire`, at the end of its step |
@@ -1897,7 +1895,8 @@ D91's own form, since CloudFormation allows no `.` in a stack's name. **The orig
 | A lease alias's `HostKeyAlias` and the key name its `UserKnownHostsFile` is read for ([The alias file](#the-alias-file)) | `agentspace-host.<project>` (D128) | `agentspace-host.<project>.<os>-<arch>` (architect, 2026-11-26, for v0.12-T01, pin P7) |
 | A lease's alias, `ssh.host_alias` | `agentspace-<project>-<first 8 hex digits of its ID>` | The same, on every platform (pin P7) |
 | [A project's stable alias](#a-projects-stable-alias), its file in `agentspace.d`, and the old name on its `Host` line (D118), from v1.0-T00 | `agentspace-project.<project>`; swimcoach's is `agentspace-project.swimcoach` | `agentspace-project.<project>.<os>-<arch>` |
-| The name a session connects to, first on the stable alias's `Host` line (D194), from v1.13 | `host-<nnn>.<project>.project.agentspace`, `<nnn>` the platform's place in the project's entry of [the project list](#the-project-list): `host-001` for a project on `linux/arm64` alone | The same, with the platform's own place, such as `host-002` |
+| The first name on the stable alias's `Host` line (D259 H4) | `<project>-architect.<project>.project.agentspace` | The same form with `architect-amd64` or `gpu-desktop` |
+| A saved connection to an original host (D194, D259 H6) | `host-<nnn>.<project>.project.agentspace` when the platform has a number | The same, with the platform's own number |
 | The stable alias's owner mark (P1) | `# agentspace project alias <project> linux/arm64; <comment>` | `# agentspace project alias <project> <os>/<arch>; <comment>` |
 | [The holder record](#the-holder-record), and so its temporary file's name | `board-holder.<project>.json` (D128) | `board-holder.<project>.<os>-<arch>.json` ([Another host's holder](#another-hosts-holder); pin P12) |
 | The holder's log and its rotation | `board-holder-ssh.<project>.log` and `.log.1` (D128) | `board-holder-ssh.<project>.<os>-<arch>.log` and `.log.1` (pin P12) |
@@ -2385,13 +2384,13 @@ the schema disagree, both are wrong and MUST be fixed together.
   - **Approving a platform agentspace does not support has no effect**, a platform with a variant
     such as `linux/amd64/v3` included (pin P21): no lease on it reaches a host or makes one
     ([A host's platform and names](#a-hosts-platform-and-names)), and the entry is valid.
-- **A platform's place in its entry is the number of the name a session connects to, from v1.13**
+- **A platform's place in its entry is the number of its original host's saved connection name**
   (D194 N1; [A project's stable alias](#a-projects-stable-alias), Its number): the first platform of
   `platforms` is 001, the second 002, and an entry without `platforms` has `linux/arm64` at 001.
   **So a listed platform's place MUST NOT change**: a new platform MUST be added at the end of
   `platforms`, and a listed one MUST NOT be removed or moved. An entry that gains `platforms` MUST
   list `linux/arm64` first, which had 001 without it. No reader checks this: a file that breaks it is
-  valid, and a saved connection by the new name then reaches another platform's host, or none.
+  valid, and a saved connection by the numbered name then reaches another platform's host, or none.
 - **A date that matches the pattern but names no real day**, such as `2026-02-30`, `2026-04-31`
   or `2026-02-29`, **makes the file not valid**, as a time that names no real instant makes the
   lease state file not valid, an approval's `approved` as well as the entry's. Days are counted in
@@ -2469,7 +2468,7 @@ project's `repository`, before it reads a token from stdin; it writes no record
 create` reads it**, under the lock, as above, **and so does the project check that `create` of a lease
 makes first, without the lock**: it only decides whether the project is known, and the driver reads the
 file again under the lock when it places the lease ([driver.md, check_project](driver.md#check_project);
-D191 U1). **From v1.13 every writer of a project's stable alias reads it too**, `create`, `renew` and
+D191 U1). **From v1.13 a writer of an original host's stable alias reads it too**, `create`, `renew` and
 `release` of a lease and a provisioning run's `place_pending`, once for each write it tries, for the
 platform's place in the project's entry, **and MUST NOT take the host registry lock for it**: the writer
 already holds the lease state lock. A list it cannot read fails no command
@@ -2719,13 +2718,10 @@ lease alias does: a lease alias is `agentspace-`, a project of letters, digits a
 eight hex digits. So no lease alias ever equals an operator alias's name, and the two kinds are
 told apart by their owner marks as well (below).
 
-**`agentspace.d` holds a third kind of file from v1.0-T00: a project's stable alias,
-`agentspace-project.<project>`**, and `agentspace-project.<project>.<os>-<arch>` for a platform
-other than `linux/arm64` ([A project's stable alias](#a-projects-stable-alias); D118). Its name
-holds a dot, as an operator alias's does, and starts `agentspace-project.`, so it equals neither a
-lease alias nor an operator alias, and its owner mark, `# agentspace project alias <project>
-<platform>; <comment>`, is neither kind's (P1). The name a session connects to,
-`host-<nnn>.<project>.project.agentspace`, is on that file's `Host` line and is no file's name (D194).
+**`agentspace.d` also holds `agentspace-project.<host name>`**
+([A project's stable alias](#a-projects-stable-alias), D118, D259 H6). Its prefix and owner mark
+distinguish it from lease and operator aliases. The connection name and any numbered name
+appear only on its `Host` line.
 **Every reader of `agentspace.d` MUST tell the three kinds apart by their owner marks, and MUST leave a
 stable alias alone unless it is that reader's to write** (P2): today every program of agentspace's opens one name there and lists nothing, so each
 meets a stable alias only at its own name, which it alone writes.
@@ -3117,7 +3113,7 @@ under [the lease state lock](#the-lease-state-lock):**
 6. **Writes the alias file** ([The alias file](#the-alias-file)).
 
 Then `create` writes the record ([The lease state file](#the-lease-state-file)), and then, from
-v1.0-T00, still under the lock, its project's stable alias for the lease's platform
+v1.0-T00, still under the lock, its project's stable alias for the lease's host
 ([A project's stable alias](#a-projects-stable-alias); D118), whose failure fails no `create`.
 
 **For a lease that is `unsatisfiable`, `create` writes only the record**, with its reasons and
@@ -3183,7 +3179,7 @@ never the check's own output. The same holds for `renew`.
 
 **`renew` replaces the certificate and nothing else of the lease's.** The key, the alias file and
 the `Include` line MUST NOT be touched. **From v1.0-T00 it then rewrites its project's stable alias
-for the lease's platform** (step 9 below; [A project's stable alias](#a-projects-stable-alias);
+for the lease's host** (step 9 below; [A project's stable alias](#a-projects-stable-alias);
 D118), which is not the lease's alias file, since a later `expires_at` can move the stable alias
 to this lease.
 
@@ -3209,7 +3205,7 @@ written, and put back if that write fails. `id_ed25519-cert.pub` MUST NOT ever b
    `id_ed25519-cert.pub`**, or, when there was no previous certificate, delete the new one.
 8. **Delete every `renew-<hex>` file**, whether or not anything failed.
 9. **From v1.0-T00, once step 6 succeeded, write the project's stable alias for the lease's
-   platform**, still under the lock ([A project's stable alias](#a-projects-stable-alias)). A
+   host**, still under the lock ([A project's stable alias](#a-projects-stable-alias)). A
    failed write fails no `renew`, and a `renew` that failed at an earlier step makes none.
 
 - **A `renew` killed between steps 5 and 6 leaves the new certificate under the old record**, and
@@ -3252,7 +3248,7 @@ go before the lease folder, so that an alias never points at a key that is gone.
    E0.05-T02-S03).
 2. **Write the record as `released`**, unless it is already ([The lease state file](#the-lease-state-file)).
    **Then, from v1.0-T00, for a lease stored `ready` or `released` before the release, write the
-   project's stable alias for the lease's platform**, before step 3 ends any connection or deletes
+   project's stable alias for the lease's host**, before step 3 ends any connection or deletes
    the alias file ([A project's stable alias](#a-projects-stable-alias); D118), so that it moves to
    another `ready` lease, or goes, while this lease's files are still there. A failed write fails
    no `release`.
@@ -3314,7 +3310,7 @@ go before the lease folder, so that an alias never points at a key that is gone.
   ([driver.md, Ending a lease's connections](driver.md#ending-a-leases-connections)).
 - **The record**, `released`, in the lease state file.
 - **The `Include` line, `agentspace.d` (empty if no other lease is ready) and any config backup.**
-  From v1.0-T00 `agentspace.d` also holds the stable alias of each project and platform with a
+  From v1.0-T00 `agentspace.d` also holds the stable alias of each host with a
   `ready` lease, which no longer names this lease, and the operator aliases
   ([A project's stable alias](#a-projects-stable-alias)).
 - **`%USERPROFILE%\.agentspace\leases\`**, empty or not. Release removes only the lease's own
@@ -3683,41 +3679,23 @@ than the original on its platform, the file and its owner mark MUST use the full
 suffix on the file. The mark keeps its separate platform field. Such a host MUST NOT take a
 number. The original hosts keep the file names, marks and numbers below.
 
-**`<ssh folder>\agentspace.d\agentspace-project.<project>` is one name for a project's
-`linux/arm64` leases that stays the same while they come and go, and
-`agentspace-project.<project>.<os>-<arch>` is the same for a project's leases on another platform**
-(D118, #0281). **From v1.13 a session connects to it as
-`host-<nnn>.<project>.project.agentspace`** (D194, #0519), and the old name, which is also the file's
-name, keeps working. It is a copy of the alias file of one of the project's `ready` leases on that
-platform, with its first line and its `Host` line changed and nothing else, so
-`ssh host-001.<project>.project.agentspace` reaches that lease's host as that lease: through its key, its
-certificate, its user, its host key, its forwards and its ProxyCommand, which keeps naming the
-lease's own alias. It needs no credential of its own, no ProxyCommand of its own and no change to
-the lease contract: no lease record, no output and no holder record names it (D118; the
-architect's rulings P1 to P4 for v1.0-T00b). **swimcoach's file is `agentspace-project.swimcoach`,
-and its new name is `host-001.swimcoach.project.agentspace`.**
-Where D118 and those rulings left a point open, the architect ruled it on the spec writer's pins,
-taking all ten as proposed (P11) and ruling a write's order (P12), and each ruling is cited
-"architect, 2026-11-29, for v1.0-T00b, pin S-x (P11)" where it stands.
+**A session SHOULD connect to `<project>-<hostname>.<project>.project.agentspace`**
+(D259 H4). A connection uses the chosen lease's key, certificate, user, host key, forwards and
+ProxyCommand. It needs no separate credential, lease record or holder record. The ProxyCommand
+still names that lease's own alias (D118, #0281, P1 to P4).
 
-**Its names.** `<stable name>` is its file's name and its old name, and the new name is the one a
-session connects to:
-- **`agentspace-project.<project>` when the platform is `linux/arm64`**, and
-  **`agentspace-project.<project>.<os>-<arch>` for any other platform**, `<os>-<arch>` being the
-  platform written as [A host's platform and names](#a-hosts-platform-and-names) writes it, as in
-  `agentspace-project.agentspace.windows-amd64` (D118, D91). `<project>` and the platform are the
-  normalized values the lease records store.
-- **It equals no other name agentspace writes in `agentspace.d`** (D118): it holds a `.`, which no
-  lease alias can, since a project holds none, and it starts `agentspace-project.` where a host's
-  operator alias starts `agentspace-host.`. It passes the alias pattern of
-  [The alias file](#the-alias-file). **Two platforms of one project have two files**, each kept
-  on its own.
-- **The new name is `host-<nnn>.<project>.project.agentspace`** (D194 N1), the same form for every
-  platform, `<nnn>` being the platform's number, below. It passes the alias pattern too, and equals no
-  other name agentspace writes: every other starts `agentspace-`. **No file has it as its name**: it is
-  on the stable alias's `Host` line alone, before the old name (D194 Y1), so one replacement of one
-  file changes both, and at no moment does neither work (D194 N3).
-- **A lease's own alias and a host's operator alias keep their names** (D194 N4).
+**Its names.** The writer MUST put all names on one `Host` line in this order (D259 H6).
+1. **The connection name**, for example `swimcoach-architect.swimcoach.project.agentspace`.
+2. **The numbered name `host-<nnn>.<project>.project.agentspace`** for the original host
+   when its number is known (D194, #0519). The writer MUST omit it in every other case.
+3. **The file name `agentspace-project.<host name>`**, called `<stable name>` below.
+   The original `linux/arm64` host keeps `agentspace-project.<project>`. Other original hosts
+   keep `agentspace-project.<project>.<os>-<arch>`. A host called `build` on `linux/arm64`
+   has `agentspace-project.<project>.linux-arm64.build`.
+
+One replacement changes every name together, without a gap (D194 N3). It leaves open
+sessions and every other host's files alone. A lease alias has no dot and an operator alias
+starts with `agentspace-host.`, so neither can take the stable file's name (D118).
 
 **Its number, `<nnn>`** (D194 N1): **the platform's place, from 1, in the project's entry of
 [the project list](#the-project-list)**, written in decimal with at least three digits, padded with
@@ -3727,26 +3705,18 @@ zeros, so 1 is `001`, 12 is `012` and 1000 is `1000`.
   first platform. Every listed platform counts, one agentspace does not support included.
 - **So a second platform gets 002**, whichever it is, and a host retired and made again keeps its
   number.
-- **A platform that is not in the project's list has no number, and its `Host` line has the old name
-  alone** (D194 Y2): a project with no entry, a missing `projects.json`, and an entry that does not list
-  the platform are one case, whether or not a host or a lease of it exists. A number MUST NOT be made
-  up.
-- **From v1.15 the number has a second use: it is in the name of the platform's host in the EC2 console** (#0585,
-  D210 Y2; [operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console)), when no
-  lease that names that host has a label (#0586; D210 Y9, D248). It is
-  read there as here, but a list that cannot be read gives no number at all, since that name has no file that
-  carries one.
-- **When `projects.json` cannot be read or is not valid, the write MUST keep the number its own file
-  already carries, and MUST write the old name alone when it carries none** (D194 Y3). The number is
-  read only from a file whose owner mark is this stable alias's and whose `Host` line is exactly the
-  one a writer makes for that number, that project and that `<stable name>`: its digits, padding,
-  spaces and LF included. Any other line carries no number. The lease command MUST NOT fail for it, and
-  prints no warning. A home folder that cannot be used is a list that cannot be read.
-- **The writer reads the list once for each write it tries, and MUST NOT take
+- **An original host has no number if the list, project entry or platform is missing** (D194 Y2).
+  A writer MUST NOT invent a number. The EC2 console name no longer depends on the list
+  ([operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console)).
+- **With an unreadable or invalid list, the writer MUST keep the number from its own file**
+  (D194 Y3, D259 H6). An unusable home folder counts as unreadable. The owner mark MUST match.
+  The `Host` line MUST match the exact numbered form below, either with the connection name
+  or without it as written from v1.13, including padding, spaces and LF. Otherwise the writer
+  MUST omit the numbered name. An unreadable list alone causes no warning or command failure.
+- **An original host's writer reads the list once for each write it tries, and MUST NOT take
   [the host registry lock](#the-host-registry-lock) for it** (D194 Y3). It already holds the lease state
   lock.
-- **A change to the list reaches the `Host` line at the project's next `create`, `renew` or `release` on
-  the platform**, or the next lease a provisioning run places there, not before.
+- **A change to the list reaches the `Host` line at the original host's next `create`, `renew` or `release`**, or the next lease a provisioning run places there, not before.
 
 **The lease it points at** (D118; P4):
 - **Of the records of the writer's lease state file whose project, platform and hostname are the
@@ -3777,8 +3747,8 @@ holds them when the writer reads it, with its first two lines replaced and every
 For a lease on any host ([A lease alias for a host](#a-lease-alias-for-a-host)) that gives:
 
 ```
-# agentspace project alias <project> <platform>; <comment>
-Host host-<nnn>.<project>.project.agentspace <stable name>
+# agentspace project alias <owner> <platform>; <comment>
+Host <project>-<hostname>.<project>.project.agentspace host-<nnn>.<project>.project.agentspace <stable name>
   User <user>
   IdentityFile "<key path>"
   CertificateFile "<certificate path>"
@@ -3795,17 +3765,18 @@ Host host-<nnn>.<project>.project.agentspace <stable name>
 
 | Placeholder | Value |
 |---|---|
+| `<owner>` | The project for an original host, the full host name for any other host |
 | `<project>` | The project, normalized, as the chosen lease's record stores it |
+| `<hostname>` | The hostname of that lease, including the default for a record that omits it |
 | `<platform>` | The platform as the record stores it, `<os>/<arch>`, with its `/`, as in `linux/arm64`; written for every platform, `linux/arm64` included (architect, 2026-11-29, for v1.0-T00b, pin S-MARK (P11)) |
 | `<comment>` | Exactly `written by agentspace; it follows the project's ready lease that expires last, and MUST NOT be edited` (architect, 2026-11-29, for v1.0-T00b, pin S-MARK (P11)) |
-| `<nnn>` | The platform's number, above. With none, the whole line is `Host <stable name>` |
+| `<nnn>` | The platform's number, above. With none, the writer MUST omit the numbered name and its following space |
 | `<stable name>` | The stable alias's file's name, above, which is its old name |
 | Every other | The chosen lease's alias file's own bytes, unchanged: its `User`, both paths, its `HostKeyAlias`, its `UserKnownHostsFile` where it has one, and its ProxyCommand line, which names the lease's alias |
 
 - **The first line is replaced by the owner mark, and the second, which MUST be exactly `Host `,
-  the lease's alias and one LF, by the stable alias's `Host` line** (D194 Y1): `Host `, the new name,
-  one space, `<stable name>` and one LF, or, for a platform with no number, `Host `, `<stable name>` and
-  one LF, as every build before v1.13 wrote it. Nothing else is changed: every other line, its line
+  the lease's alias and one LF, by the stable alias's `Host` line** (D259 H6).
+  The writer MUST use one space between words and one LF at the end. Nothing else is changed: every other line, its line
   endings and its indentation stay byte for byte as the lease's alias file has them.
 - **The copy is refused, and the write fails, when the lease's alias file is missing, is not a
   file (a folder, or a symbolic link or other reparse point, which is never followed), cannot be
@@ -3817,17 +3788,15 @@ Host host-<nnn>.<project>.project.agentspace <stable name>
   patterns, the comment is fixed, and every other byte is the lease's alias file's, which its
   writer checked ([The alias file](#the-alias-file)).
 
-**The owner mark** (P1): **the first line, `# agentspace project alias `, the project, one space,
+**The owner mark** (P1): **the first line, `# agentspace project alias `, the owner, one space,
 the platform, `;`, one space, then the comment**, written exactly so.
 - **A reader recognizes a stable alias by a first line, up to the first LF, that starts with
-  `# agentspace project alias `, followed by a project, one space, a platform and a `;`.** It names
-  this stable alias when that project and that platform are this one's, exactly. agentspace's
+  `# agentspace project alias `, followed by the owner, one space, a platform and a `;`.** It names
+  this stable alias when that owner and that platform are this one's, exactly. agentspace's
   readers compare the prefix without regard to ASCII case, as they compare a lease's and a host's
   ([The alias file](#the-alias-file)), and MUST accept at least the exact form.
-- **It does not change with the `Host` line** (D194 Y1), so this build and one before v1.13 each take the
-  other's file for their own. **A build before v1.13 writes the old `Host` line back at the next
-  lease command that writes the file**, and the new name then stops working until this build's next
-  write, which writes the new line again. The old name works throughout (D194 N6).
+- **An original host keeps its owner mark through the upgrade.** The next successful write
+  adds the connection name to the same file, preserving the saved names (D259 H6).
 - **It is neither a lease's owner mark nor a host's, and neither of those is it** (P1, P2):
   `# agentspace project alias ` starts with neither `# agentspace lease ` nor
   `# agentspace host `, and neither of those starts with it, whatever case rule a reader uses. So
@@ -3836,7 +3805,7 @@ the platform, `;`, one space, then the comment**, written exactly so.
   none of its own.
 
 **Its writers** (D118): **the lease CLI's `create`, `renew` and `release`, and a provisioning run's
-`place_pending`, each for the project and platform of the lease it changed, and only for a lease of
+`place_pending`, each for the host of the lease it changed, and only for a lease of
 the EC2 driver**, as above. The write is agentspace's own, not a driver operation: no driver is
 asked, and [driver.md](driver.md)'s boundary does not change (architect, 2026-11-29, for
 v1.0-T00b, pin S-WHO (P11)). Each writes at this point, under [the lease state lock](#the-lease-state-lock) it already
@@ -3863,7 +3832,7 @@ holds:
 ProxyCommand, and no operator command, `retire` included (architect, 2026-11-29, for v1.0-T00b,
 pin S-RETIRE (P11)). A provisioning run that `get` starts writes it through `place_pending` alone.
 
-**A write, for one project and platform, in order:**
+**A write, for one host, in order:**
 1. **Choose the lease**, as above.
 2. **Check the two folders first, then look at the stable alias's path, without following a
    link** (the architect's ruling P12 for v1.0-T00b):
@@ -3897,17 +3866,17 @@ pin S-RETIRE (P11)). A provisioning run that `get` starts writes it through `pla
 **A failed write fails no lease command** (D118): the command's record, its document, its exit
 code and every other file it changes are as they would be without it, and a failed write changes
 nothing of the stable alias, which stays as it was. **It is reported, and the next write repairs
-it**, whichever of the four makes it.
+it**, whichever of the four writes for this host.
 - **The lease CLI reports it on stderr as one line**, one of the two warnings a command that
   succeeds MAY write there (the other, from v1.08, is a `touch`'s or a `renew`'s that could not
   reach the host; [lease-api.md, Output](lease-api.md#output)), exactly (architect, 2026-11-29, for
-  v1.0-T00b, pin S-WARN (P11)):
+  v1.0-T00b, pin S-WARN (P11), updated for D259 H6):
 
   ```
-  agentspace lease <sub>: warning: The stable host alias <stable name> could not be updated: <why>. The next create, renew or release of the project's leases on <platform> updates it.
+  agentspace lease <sub>: warning: The stable host alias <stable name> could not be updated: <why>. The next create, renew or release of this host's leases updates it.
   ```
 
-  where `<sub>` is `create`, `renew` or `release`, `<platform>` is written `<os>/<arch>`, and
+  Where `<sub>` is `create`, `renew` or `release` and
   `<why>` is one of these, in agentspace's own words:
 
   | When | `<why>` |

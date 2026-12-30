@@ -4,13 +4,9 @@
 # What a host is called in the EC2 console, for the conformance cases of both lanes (E1.15-T02-S14, #0585; E1.15-T02-S15, #0586;
 # D210; docs/operator.md, "The host's name in the EC2 console"; from #0664, D248). A host's instance has two tags, set by one
 # `aws ec2 create-tags` call: `Name`, which is
-#   agentspace - project: <for whom> - <OS>/<arch> - <what it is for>
-# and `agentspace`, which is `true`. For whom is the `for` of the newest live `ready` lease on it that has one, and with none the
-# host's own project. What it is for is the label of the newest live `ready` lease on it that has one, a ticket, alone or with a
-# word behind it, or a keyword, as its record holds it, and with none host-<nnn>: <nnn> is the platform's number in the project
-# list's entry, from 001, as the project's stable alias has it. A host with neither a label nor a number gets the second tag
-# alone, whatever its `for`. With no live `ready` lease on the host at all, the newest live `pending` one's `for` and label are
-# used in the same way. Which lease's `for` and label they are, is the caller's to say: nothing here reads a lease.
+#   agentspace - project: <for whom> - <OS>/<arch> - <hostname>[ - <label>] (D259 H8)
+# and `agentspace`, which is `true`. The newest live ready leases on that host supply the project override and label
+# independently. When none is ready, pending leases supply them. An unreadable lease file leaves Name untouched.
 #
 # - **Every case that compares the call or the name MUST take what it expects from here**, and MUST NOT write the form itself, so
 #   that the form is written once in the suite, and never taken from the program under test.
@@ -21,24 +17,23 @@
 # The name's middle part, by the host's platform.
 $script:CnPlatform = [ordered]@{ 'linux/arm64' = 'Linux/arm64'; 'linux/amd64' = 'Linux/amd64'; 'windows/amd64' = 'Win/amd64' }
 
-# The tag `Name` of a host. -Label is the label it is named by, in its normal form, and with none -Number is the platform's place in
-# the project list's entry, from 1. A label wins over a number, and one of the two MUST be given. -For is for whom the host is,
-# which stands in place of -Project; with none the project is named.
+# The fixtures use the original host of each platform (D259 H5), even with no project list.
+$script:CnHostname = @{ 'linux/arm64' = 'architect'; 'linux/amd64' = 'architect-amd64'; 'windows/amd64' = 'gpu-desktop' }
+
 function Get-CnName {
-  param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [ValidateRange(0, 999)][int]$Number = 0, [AllowEmptyString()][string]$Label = '', [AllowEmptyString()][string]$For = '')
+  param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [AllowEmptyString()][string]$Label = '', [AllowEmptyString()][string]$For = '')
   if (-not $script:CnPlatform.Contains($Platform)) { throw "There is no host platform '$Platform'." }
-  if (-not $Label -and $Number -eq 0) { throw 'A host with neither a label nor a number has no name.' }
-  $last = if ($Label) { $Label } else { "host-$($Number.ToString('000'))" }
+  $last = $script:CnHostname[$Platform]
+  if ($Label) { $last += " - $Label" }
   $whom = if ($For) { $For } else { $Project }
   "agentspace - project: $whom - $($script:CnPlatform[$Platform]) - $last"
 }
 
-# The arguments of the one call, from `ec2` on, each whole. -Number 0 with no -Label is a host with neither, which gets no `Name`,
-# with a -For or without.
+# An unreadable lease file leaves only the agentspace tag in this call.
 function Get-CnCallArguments {
-  param([Parameter(Mandatory)][string]$InstanceId, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [ValidateRange(0, 999)][int]$Number = 0, [AllowEmptyString()][string]$Label = '', [AllowEmptyString()][string]$For = '', [string]$Region = 'us-east-2')
+  param([switch]$Unreadable, [Parameter(Mandatory)][string]$InstanceId, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [AllowEmptyString()][string]$Label = '', [AllowEmptyString()][string]$For = '', [string]$Region = 'us-east-2')
   $list = @('ec2', 'create-tags', '--region', $Region, '--output', 'json', '--resources', $InstanceId, '--tags')
-  if ($Label -or $Number -gt 0) { $list += "Key=Name,Value=$(Get-CnName -Project $Project -Platform $Platform -Number $Number -Label $Label -For $For)" }
+  if (-not $Unreadable) { $list += "Key=Name,Value=$(Get-CnName -Project $Project -Platform $Platform -Label $Label -For $For)" }
   $list += 'Key=agentspace,Value=true'
   return , $list
 }
@@ -46,8 +41,8 @@ function Get-CnCallArguments {
 # The call in one line, as the harness reads a stand-in's record (Get-ConformanceAwsStandInCalls): an argument that holds a space
 # is in double quotes, and every other is bare.
 function Get-CnCallLine {
-  param([Parameter(Mandatory)][string]$InstanceId, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [ValidateRange(0, 999)][int]$Number = 0, [AllowEmptyString()][string]$Label = '', [AllowEmptyString()][string]$For = '', [string]$Region = 'us-east-2')
-  $list = Get-CnCallArguments -InstanceId $InstanceId -Project $Project -Platform $Platform -Number $Number -Label $Label -For $For -Region $Region
+  param([Parameter(Mandatory)][string]$InstanceId, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [AllowEmptyString()][string]$Label = '', [AllowEmptyString()][string]$For = '', [string]$Region = 'us-east-2')
+  $list = Get-CnCallArguments -InstanceId $InstanceId -Project $Project -Platform $Platform -Label $Label -For $For -Region $Region
   (@($list | ForEach-Object { if ($_.Contains(' ')) { "`"$_`"" } else { $_ } }) -join ' ')
 }
 

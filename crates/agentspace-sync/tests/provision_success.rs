@@ -316,7 +316,7 @@ fn a_run_that_placed_its_pending_lease_records_its_success_after_placing_it() {
             "--resources",
             ID2,
             "--tags",
-            &format!("Key=Name,Value=agentspace - project: {PROJECT} - Linux/arm64 - host-001"),
+            &format!("Key=Name,Value=agentspace - project: {PROJECT} - Linux/arm64 - architect"),
             "Key=agentspace,Value=true",
         ]);
         rig.check(

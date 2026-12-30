@@ -16,7 +16,7 @@
 # - It goes with every other flag of `create`, and is in no pair.
 # - The member `label` stands in the record and in every document of a lease made with it, right before `ttl_seconds`,
 #   and on no other lease.
-# - The newest live `ready` lease of the host that has a label names the host, and with none the host's number does.
+# - The newest live `ready` lease of the host that has a label adds its label after the hostname.
 # - What the host's name and the call MUST be comes from ..\console-name-common.ps1 alone. No name is written here.
 #
 # The results:
@@ -292,11 +292,11 @@ function New-LbRecord {
 
 # Runs a create that MUST be `ready` with an AWS stand-in of its own, and returns its problems: the lease and its record as every
 # ready create has them, with the label $Stored ('' for none); one record more, with every other one as it was; and exactly two AWS
-# calls, the sign-in check's and the one that names the host by $Name (a label) or, with none, by $Number (0 for no `Name`).
+# calls, the sign-in check's and the one that names the host by its hostname with the optional label $Name.
 function Get-LbNamedProblems {
   param(
     [Parameter(Mandatory)]$Lab, [string[]]$Extra = @(), [AllowEmptyString()][string]$Stored = '', [AllowEmptyString()][string]$Name = '',
-    [int]$Number = 1, [string]$Platform = 'linux/arm64', [string]$Size = 'm'
+    [string]$Platform = 'linux/arm64', [string]$Size = 'm'
   )
   $standIn = New-PvStandIn -Lab $Lab -Name 'run'
   $aws = New-ConformanceAwsStandIn -ConformanceHome $Lab -Name 'lb'
@@ -306,7 +306,7 @@ function Get-LbNamedProblems {
   foreach ($x in (Get-LbBothProblems -Lab $Lab -Run $run -Label $Stored)) { $p.Add($x) }
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $Lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
-  $want = @($script:LbCheck, (Get-CnCallLine -InstanceId $script:ConformanceInstanceId -Project $script:LbProject -Platform $Platform -Number $Number -Label $Name))
+  $want = @($script:LbCheck, (Get-CnCallLine -InstanceId $script:ConformanceInstanceId -Project $script:LbProject -Platform $Platform -Label $Name))
   $calls = Get-ConformanceAwsStandInCalls -ConformanceHome $Lab -Name 'lb'
   if ($calls.Count -ne $want.Count) { $p.Add("The AWS stand-in was started $($calls.Count) time(s), not $($want.Count)") }
   for ($i = 0; $i -lt [Math]::Min($calls.Count, $want.Count); $i++) {
@@ -616,16 +616,16 @@ Use-PvLab -NoCa -Name "LB97 ($state): Beside four stored leases with no label, o
 
 # ===== What a ready create calls its host =====
 
-# Each case has a home of its own, with a host the create finds held. `Name` is the label that MUST name it, '' for the number 001.
+# Each case has a home of its own, with a host the create finds held. `Name` is the label that MUST name it, '' for no label.
 # While a project has a pending lease that a run would place, every new one is pending too and names nothing (driver.md, "On a `ready`
 # host", row 1). So the pending lease here is at a size that no run places, which only a hand edit makes; one of a size that has a
 # type is the operator lane's.
 foreach ($arm in @(
-    @{ Say = 'A ready create with --label #0553 names its host by that ticket, and not by the number the project list gives'
+    @{ Say = 'A ready create with --label #0553 names its host by its hostname followed by that ticket'
       Extra = @('--label', '#0553'); Stored = '#0553'; Name = '#0553'; Plant = "plants $inBoth, lb16-number-over-label" }
     @{ Say = 'A ready create with --label Security_Test names its host by that keyword, as typed'
       Extra = @('--label', 'Security_Test'); Stored = 'Security_Test'; Name = 'Security_Test'; Plant = "plants lb3-keyword-lowercased, $inBoth, lb16-number-over-label" }
-    @{ Say = 'A ready create with no --label, on a host none of whose leases has one, names it by its number'
+    @{ Say = 'A ready create with no --label, on a host none of whose leases has one, names it by its hostname'
       Plant = 'no plant: a control, since every lb plant that changes a name needs a label' }
     @{ Say = 'A ready create with no --label, on a host that an older ready lease with one holds, names it by that lease''s label'
       Leases = { @((New-LbRecord -State ready -Label 'architect')) }; Name = 'architect'; Plant = 'plant lb16-number-over-label' }
@@ -635,29 +635,29 @@ foreach ($arm in @(
       Leases = { @((New-LbRecord -State ready -Label 'newer' -CreatedAgo 60), (New-LbRecord -State ready -Label 'older' -CreatedAgo 600)) }; Name = 'newer'; Plant = 'plants lb10-oldest-label, lb16-number-over-label' }
     @{ Say = 'Of two older ready leases with labels made in one second, the later in the lease state file names the host'
       Leases = { $at = Get-LpTime -60; @((New-LbRecord -State ready -Label 'first' -CreatedAt $at), (New-LbRecord -State ready -Label 'second' -CreatedAt $at)) }; Name = 'second'; Plant = 'plants lb10-oldest-label, lb16-number-over-label' }
-    @{ Say = 'The label of a pending lease, one at a size that no run places, is not used: the host has its number'
+    @{ Say = 'The label of a pending lease, one at a size that no run places, is not used: the host has its hostname'
       Leases = { @((New-LbRecord -State pending -Label 'architect' -Size 'xxl')) }; Plant = 'plant lb11-pending-label' }
-    @{ Say = 'An expired lease''s label is not used: the host has its number'
+    @{ Say = 'An expired lease''s label is not used: the host has its hostname'
       Leases = { @((New-LbRecord -State ready -Label 'architect' -CreatedAgo 7200 -ExpiresIn -3600)) }; Plant = 'plant lb12-expired-label' }
-    @{ Say = 'A released lease''s label is not used, though its expires_at is still to come: the host has its number'
+    @{ Say = 'A released lease''s label is not used, though its expires_at is still to come: the host has its hostname'
       Leases = { @((New-LbRecord -State released -Label 'architect')) }; Plant = 'plant lb13-released-label' }
-    @{ Say = 'An unsatisfiable lease''s label is not used: the host has its number'
+    @{ Say = 'An unsatisfiable lease''s label is not used: the host has its hostname'
       Leases = { @((New-LbRecord -State unsatisfiable -Label 'architect')) }; Plant = 'no plant: no lb plant takes the label of an unsatisfiable lease' }
-    @{ Say = 'The label of the project''s ready lease on another platform is not used: the host has its number'
+    @{ Say = 'The label of the project''s ready lease on another platform is not used: the host has its hostname'
       Leases = { @((New-LbRecord -State ready -Label 'architect' -Platform 'linux/amd64')) }; Plant = 'plant lb14-other-platform-label' }
-    @{ Say = 'The label of another project''s ready lease on the same platform is not used: the host has its number'
+    @{ Say = 'The label of another project''s ready lease on the same platform is not used: the host has its hostname'
       Leases = { @((New-LbRecord -State ready -Label 'architect' -Project 'lbother')) }; Plant = 'plant lb15-other-project-label' }
-    @{ Say = 'With no project list, a ready create with --label #0553 names its host by the ticket, a host with no number'
-      NoList = $true; Number = 0; Extra = @('--label', '#0553'); Stored = '#0553'; Name = '#0553'; Plant = "plants $inBoth" }
+    @{ Say = 'With no project list, a ready create with --label #0553 names its host by its hostname followed by the ticket'
+      NoList = $true; Extra = @('--label', '#0553'); Stored = '#0553'; Name = '#0553'; Plant = "plants $inBoth" }
     @{ Say = 'A ready create on windows/amd64 with --label architect names that host by the keyword'
       Platform = 'windows/amd64'; Size = 'xl'; Extra = @('--label', 'architect'); Stored = 'architect'; Name = 'architect'; Plant = "plants $inBoth, lb16-number-over-label" })) {
-  $sub = @{ Platform = 'linux/arm64'; Size = 'm'; Extra = @(); Stored = ''; Name = ''; Number = 1; NoList = $false; Leases = { @() } }
+  $sub = @{ Platform = 'linux/arm64'; Size = 'm'; Extra = @(); Stored = ''; Name = ''; NoList = $false; Leases = { @() } }
   foreach ($k in @($arm.Keys)) { $sub[$k] = $arm[$k] }
   Use-PvLab -Name "$(Get-LbId) ($named): $($sub.Say) ($($sub.Plant))" -Body {
     param($lab)
     if (-not $sub.NoList) { Set-LbList -Lab $lab -Platforms @(if ($sub.Platform -cne 'linux/arm64') { $sub.Platform }) }
     Set-LbHost -Lab $lab -Platform $sub.Platform -Size $sub.Size -Leases @(& $sub.Leases)
-    return , (Get-LbNamedProblems -Lab $lab -Extra $sub.Extra -Stored $sub.Stored -Name $sub.Name -Number $sub.Number -Platform $sub.Platform -Size $sub.Size)
+    return , (Get-LbNamedProblems -Lab $lab -Extra $sub.Extra -Stored $sub.Stored -Name $sub.Name -Platform $sub.Platform -Size $sub.Size)
   }
 }
 
@@ -757,7 +757,7 @@ try {
 }
 
 $script:LbNext = 152
-Use-PvLab -Name "LB153 ($named; D248): A ready create with --label 0660-arm-01a names its host by #0660-arm-01a, the ticket and its word, and not by the number (plants lb16-number-over-label, lb19-word-dropped, lb6-not-in-document, lb7-not-in-record)" -Body {
+Use-PvLab -Name "LB153 ($named; D248): A ready create with --label 0660-arm-01a adds #0660-arm-01a after the hostname (plants lb16-number-over-label, lb19-word-dropped, lb6-not-in-document, lb7-not-in-record)" -Body {
   param($lab)
   Set-LbList -Lab $lab
   Set-LbHost -Lab $lab

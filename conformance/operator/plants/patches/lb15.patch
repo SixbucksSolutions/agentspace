@@ -1,10 +1,7 @@
 diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
-index 109b60f..bd52cde 100644
 --- a/crates/agentspace-driver-ec2/src/console_name.rs
 +++ b/crates/agentspace-driver-ec2/src/console_name.rs
-@@ -129,7 +129,14 @@ pub fn parts(host: &Named<'_>) -> Option<(String, String)> {
-     let key = host.key;
-     let whom =
+@@ -125,3 +125,10 @@
          said_in(&leases, key, host.now, |l| l.for_project.as_deref()).unwrap_or(&key.project);
 -    let last = match said_in(&leases, key, host.now, |l| l.label.as_deref()) {
 +    let found = leases
@@ -15,6 +12,4 @@ index 109b60f..bd52cde 100644
 +        .max_by_key(|(created_at, _)| *created_at)
 +        .map(|(_, said)| said);
 +    let last = match found {
-         Some(label) => label.to_owned(),
-         None => match number_in_list(host.home, &key.project, &key.platform) {
-             StableNumber::Listed(n) if n > 0 => format!("host-{n:03}"),
+         Some(label) => format!("{} - {label}", key.host),

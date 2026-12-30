@@ -292,11 +292,11 @@ function New-FrRecord {
 # Runs a create that MUST be `ready` with an AWS stand-in of its own, and returns its problems: the lease and its record as every
 # ready create has them, with `for` $StoredFor and the label $Stored ('' for none); one record more, with every other one as it
 # was; and exactly two AWS calls, the sign-in check's and the one that names the host for $For ('' for the host's own project)
-# by $Name (a label) or, with none, by $Number (0 for no `Name`).
+# by its hostname with the optional label $Name.
 function Get-FrNamedProblems {
   param(
     [Parameter(Mandatory)]$Lab, [string[]]$Extra = @(), [AllowEmptyString()][string]$StoredFor = '', [AllowEmptyString()][string]$Stored = '',
-    [AllowEmptyString()][string]$For = '', [AllowEmptyString()][string]$Name = '', [int]$Number = 1, [string]$Platform = 'linux/arm64', [string]$Size = 'm'
+    [AllowEmptyString()][string]$For = '', [AllowEmptyString()][string]$Name = '', [string]$Platform = 'linux/arm64', [string]$Size = 'm'
   )
   $standIn = New-PvStandIn -Lab $Lab -Name 'run'
   $aws = New-ConformanceAwsStandIn -ConformanceHome $Lab -Name 'fr'
@@ -306,7 +306,7 @@ function Get-FrNamedProblems {
   foreach ($x in (Get-FrBothProblems -Lab $Lab -Run $run -For $StoredFor -Label $Stored)) { $p.Add($x) }
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $Lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
-  $want = @($script:FrCheck, (Get-CnCallLine -InstanceId $script:ConformanceInstanceId -Project $script:FrProject -Platform $Platform -Number $Number -Label $Name -For $For))
+  $want = @($script:FrCheck, (Get-CnCallLine -InstanceId $script:ConformanceInstanceId -Project $script:FrProject -Platform $Platform -Label $Name -For $For))
   $calls = Get-ConformanceAwsStandInCalls -ConformanceHome $Lab -Name 'fr'
   if ($calls.Count -ne $want.Count) { $p.Add("The AWS stand-in was started $($calls.Count) time(s), not $($want.Count)") }
   for ($i = 0; $i -lt [Math]::Min($calls.Count, $want.Count); $i++) {
@@ -587,7 +587,7 @@ Use-PvLab -NoCa -Name "$(Get-FrId) ($state): Beside four stored leases with no f
 # ===== What a ready create calls its host =====
 
 # Each case has a home of its own, with a host the create finds held. `For` is whom the name MUST say the host is for, '' for
-# the host's own project, and `Name` the label that MUST name it, '' for the number 001. While a project has a pending lease that
+# the host's own project, and `Name` the label that MUST name it, '' for no label. While a project has a pending lease that
 # a run would place, every new one is pending too and names nothing (driver.md, "On a `ready` host", row 1). So the pending lease
 # here is at a size that no run places, which only a hand edit makes; one of a size that has a type is the operator lane's.
 $whole = 'fr1-not-in-document, fr2-not-in-record, fr10-for-looked-up'
@@ -598,7 +598,7 @@ foreach ($pf in @(
   $other = $pf.Other
   $ticket = "#$($pf.Label)"
   foreach ($arm in @(
-      @{ Say = 'A ready create with --for agentspace names its host for agentspace, by the number the project list gives'
+      @{ Say = 'A ready create with --for agentspace names its host for agentspace, by its hostname'
         Extra = @('--for', 'agentspace'); StoredFor = 'agentspace'; For = 'agentspace'; Plant = "plants $whole, fr4-name-ignores-for" }
       @{ Say = "A ready create with --for agentspace --label $($pf.Label) names its host for agentspace, by the ticket and its word"
         Extra = @('--for', 'agentspace', '--label', $pf.Label); StoredFor = 'agentspace'; Stored = $ticket; For = 'agentspace'; Name = $ticket
@@ -634,22 +634,22 @@ foreach ($pf in @(
         Leases = { @((New-FrRecord -State ready -For 'alpha' -Platform $other)) }; Plant = 'plant fr13-other-platform-for' }
       @{ Say = 'The for of another project''s ready lease on the same platform is not used: the host is named for its own project'
         Leases = { @((New-FrRecord -State ready -For 'alpha' -Project 'lbother' -Platform $mine)) }; Plant = 'plant fr14-other-project-for' }
-      @{ Say = "With no project list, a ready create with --for agentspace --label $($pf.Label) names its host for agentspace by the ticket and its word, a host with no number"
-        NoList = $true; Number = 0; Extra = @('--for', 'agentspace', '--label', $pf.Label); StoredFor = 'agentspace'; Stored = $ticket; For = 'agentspace'; Name = $ticket
+      @{ Say = "With no project list, a ready create with --for agentspace --label $($pf.Label) names its host for agentspace by its hostname followed by the ticket and its word"
+        NoList = $true; Extra = @('--for', 'agentspace', '--label', $pf.Label); StoredFor = 'agentspace'; Stored = $ticket; For = 'agentspace'; Name = $ticket
         Plant = "plants $whole, fr4-name-ignores-for, lb19-word-dropped" }
-      @{ Say = 'With no project list and no label, a ready create with --for agentspace sets the tag agentspace alone, and the host keeps its Name'
-        NoList = $true; Number = 0; Extra = @('--for', 'agentspace'); StoredFor = 'agentspace'; For = 'agentspace'; Plant = "plants $whole" })) {
-    $sub = @{ Extra = @(); StoredFor = ''; Stored = ''; For = ''; Name = ''; Number = 1; NoList = $false; Said = $false; Leases = { @() } }
+      @{ Say = 'With no project list and no label, a ready create with --for agentspace names the host for agentspace by its hostname'
+        NoList = $true; Extra = @('--for', 'agentspace'); StoredFor = 'agentspace'; For = 'agentspace'; Plant = "plants $whole" })) {
+    $sub = @{ Extra = @(); StoredFor = ''; Stored = ''; For = ''; Name = ''; NoList = $false; Said = $false; Leases = { @() } }
     foreach ($k in @($arm.Keys)) { $sub[$k] = $arm[$k] }
     Use-PvLab -Name "$(Get-FrId) ($named): On $mine, $($sub.Say.Substring(0, 1).ToLowerInvariant() + $sub.Say.Substring(1)) ($($sub.Plant))" -Body {
       param($lab)
       if (-not $sub.NoList) { Set-FrList -Lab $lab -Platforms @(if ($mine -cne 'linux/arm64') { $mine }) }
       Set-FrHost -Lab $lab -Platform $mine -Size $pf.Size -Leases @(& $sub.Leases)
-      $p = Get-FrNamedProblems -Lab $lab -Extra $sub.Extra -StoredFor $sub.StoredFor -Stored $sub.Stored -For $sub.For -Name $sub.Name -Number $sub.Number -Platform $mine -Size $pf.Size
+      $p = Get-FrNamedProblems -Lab $lab -Extra $sub.Extra -StoredFor $sub.StoredFor -Stored $sub.Stored -For $sub.For -Name $sub.Name -Platform $mine -Size $pf.Size
       # D248's own words, once: what Terry said the name of a Windows 11 test host for #0660 should be. Every other name here
       # comes from console-name-common.ps1.
       if ($sub.Said) {
-        $said = 'agentspace - project: agentspace - Win/amd64 - #0660-win-11'
+        $said = 'agentspace - project: agentspace - Win/amd64 - gpu-desktop - #0660-win-11'
         $calls = Get-ConformanceAwsStandInCalls -ConformanceHome $lab -Name 'fr'
         if (@($calls | Where-Object { $_.Contains("`"Key=Name,Value=$said`"") }).Count -ne 1) { $p.Add("No call names the host '$said'") }
       }

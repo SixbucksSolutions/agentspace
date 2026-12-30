@@ -1,10 +1,7 @@
 diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
-index 109b60f..c339612 100644
 --- a/crates/agentspace-driver-ec2/src/console_name.rs
 +++ b/crates/agentspace-driver-ec2/src/console_name.rs
-@@ -127,8 +127,14 @@ pub fn form(project: &str, platform: &str, last: &str) -> Option<String> {
- pub fn parts(host: &Named<'_>) -> Option<(String, String)> {
-     let leases = agentspace_state::read(host.state_dir?).ok()?.leases;
+@@ -123,4 +123,10 @@
      let key = host.key;
 -    let whom =
 -        said_in(&leases, key, host.now, |l| l.for_project.as_deref()).unwrap_or(&key.project);
@@ -17,5 +14,3 @@ index 109b60f..c339612 100644
 +        .map(|(_, said)| said)
 +        .unwrap_or(&key.project);
      let last = match said_in(&leases, key, host.now, |l| l.label.as_deref()) {
-         Some(label) => label.to_owned(),
-         None => match number_in_list(host.home, &key.project, &key.platform) {

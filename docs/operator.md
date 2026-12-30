@@ -952,7 +952,7 @@ requirement.**
   `agentspace: Unexpected answer from <service> <operation>: not JSON.`**, the form of FB-08's
   message.
 - **Inside the ProxyCommand the sign-in message MUST print exactly as above**, so that
-  `ssh <lease alias>`, `ssh host-001.<project>.project.agentspace` and the Claude desktop app show it, not
+  `ssh <lease alias>`, `ssh <project>-<hostname>.<project>.project.agentspace` and the Claude desktop app show it, not
   a raw error, before ssh's own `Connection closed by UNKNOWN port 65535`. **Every other AWS failure there prints the
   caller's message in place of the CLI's text**, which only `AGENTSPACE_DIAGNOSTIC` lets through
   ([What a caller sees](#what-a-caller-sees-d1-card-0087)). The rule above, `agentspace: ` and the
@@ -1396,7 +1396,7 @@ with `agentspace: Cannot write <path>: <why>.`
 
 **From v1.0-T05 no program uses the user's `agentspace` entry** (D128): every host is reached over
 its own operator alias, swimcoach's over `agentspace-host.swimcoach`, and a person reaches a
-project's host over its stable alias, `host-001.swimcoach.project.agentspace` for swimcoach (D118,
+project's host over its stable alias, `swimcoach-architect.swimcoach.project.agentspace` for swimcoach (D118,
 D194). An `agentspace` entry the user wrote, and its `known_hosts` line, stay the user's: agentspace never
 reads, writes or removes either, and the user MAY remove both (D128). Every host is reached through
 an alias agentspace writes itself, `agentspace-host.<project>`, or from v0.12
@@ -1714,7 +1714,7 @@ the place this table gives** (D37; [Laptop files](#laptop-files), [deploy](#depl
 | `<checkout>\infra\local.parameters`, `KEY=VALUE` lines | `deploy` | `%USERPROFILE%\.agentspace\stack-parameters.json`, JSON written by a person (D40) |
 | `<checkout>\.build\localswim-linux-arm64` | `sync` | `%USERPROFILE%\.agentspace\operator\<hex>\localswim-<os>-<arch>`, in its own folder ([below](#the-operators-folder-one-per-command)), one build per platform present among the hosts the command syncs, so `localswim-linux-arm64` for a `linux/arm64` host as before v0.12 (architect, 2026-11-26, for v0.12-T01, pin P40) |
 | `<checkout>\.instance-id` | Every command but `ca`; the ProxyCommand | `%USERPROFILE%\.agentspace\instance-id.json` (D21, D40) in v0.06; from v0.07, a member of each host's record in `%USERPROFILE%\.agentspace\hosts.json` (D45) |
-| A person's run of the checkout's `box\bootstrap.sh` over `ssh host-001.<project>.project.agentspace` | No operator command | Carried inside the operator program, built from the repository's `box\bootstrap.sh`, and sent to the host on an ssh's stdin by `bootstrap` (D46); it is never written to a file on the laptop |
+| A person's run of the checkout's `box\bootstrap.sh` over `ssh <project>-<hostname>.<project>.project.agentspace` | No operator command | Carried inside the operator program, built from the repository's `box\bootstrap.sh`, and sent to the host on an ssh's stdin by `bootstrap` (D46); it is never written to a file on the laptop |
 | `%USERPROFILE%\.agentspace\localswim-pushed.sha256`, not in the checkout | `up`, `sync` | `%USERPROFILE%\.agentspace\hosts\<host folder>\localswim-pushed.json`, one per host (D40, D50, D128) |
 | `<checkout>`, the folder the CA MUST NOT be inside | `ca`, step 2 | Any git working tree: `ca` fails when the CA's folder, or any folder above it, holds an entry named `.git`, a folder or the file a git worktree has (D37). `<folder>` in that step's message is the working tree's folder. So a home folder that is itself a git working tree, as a repository of the user's own settings files makes it, refuses every CA under it |
 | `<checkout>\scripts\ssh-proxy.cmd`, beside the CLI's code | The lease CLI's default ProxyCommand line | `agentspace-ssh-proxy.exe`, beside `agentspace.exe` (D8) |
@@ -2018,22 +2018,15 @@ which add its platform's image, and on a platform other than `linux/arm64` its i
 1. **No argument: refused** (D128), with exit 1, no tunnel, and
    one line on stderr, the last it prints: `agentspace: No host or lease alias was given; no
    connection was opened.`
-2. **An argument that starts `agentspace-host.`: a host alias.** The rest of it is the project, and
-   the host is that project's record, whatever its `state`, so the operator's own connections reach
-   a host that is still `creating`. A rest that is not a normalized project name (lowercase, the
-   form of [lease-api.md, Project](lease-api.md#project)), or a project with no record, fails as a
-   failed `up` does in caller mode: `agentspace: Could not reach the host. Set
-   AGENTSPACE_DIAGNOSTIC=1 and connect again to see why.`, exit 1, no tunnel. **From v0.12 the rest
-   MAY end in a platform** (D91): a project holds no `.`, so when the rest holds one, the part
-   before its last `.` is the project and the part after it the platform's name part, which MUST be
-   `linux-amd64` or `windows-amd64`, the name parts of the supported platforms other than
-   `linux/arm64`, so the rest is a host name (architect, 2026-11-26, for v0.12-T01, pins P1 and
-   P12). The host is then the record of that project on
-   that platform, and a rest with no `.` is the project's `linux/arm64` record, as before v0.12. A
-   name part that is neither of the two, `linux-arm64` and an upper-case one included, or a project
-   with no record on that platform, fails the same way. **From v1.08 a host alias reaches a
-   running host whatever the leases say, and starts a stopped one only for a live lease** of its
-   project and platform: no lease is read for a host that is `running` or `pending`, and for a
+2. **An argument that starts `agentspace-host.` names the host directly.** The rest MUST be
+   the canonical [host name](state.md#a-hosts-platform-and-names) (D259 H5, H7). The original
+   `linux/arm64` host takes `<project>` and each other original host takes
+   `<project>.<os>-<arch>`. Every other host takes `<project>.<os>-<arch>.<hostname>`,
+   including `linux-arm64` on that platform. An unsupported platform, a second spelling or
+   a missing record fails with exit 1, no tunnel and `agentspace: Could not reach the host. Set
+   AGENTSPACE_DIAGNOSTIC=1 and connect again to see why.` The proxy MUST NOT fall back to a
+   sibling. The operator can reach a host still `creating`. The proxy reads no lease for a
+   `running` or `pending` host. Only a live lease of this host permits a start. For a
    `stopped` or `stopping` one the start gate decides as [A host starts only for a live
    lease](#a-host-starts-only-for-a-live-lease) says (D171 G1; E1.08-T01-S01). A person starts a
    host with no lease with `agentspace-operator up -Host <project>`.
@@ -2078,11 +2071,10 @@ which add its platform's image, and on a platform other than `linux/arm64` its i
      instants to the second, and `ready` otherwise ([state.md, The lease state
      file](state.md#the-lease-state-file); [lease-api.md, States](lease-api.md#states)).
 
-   Then, **the lease's host being the record of the lease's `project` on the lease's `platform`**
-   (D91; architect, 2026-11-26, for v0.12-T01, pin P8), the record's normalized `platform`, compared exactly with
-   the host record's, a host record without `platform` being `linux/arm64`'s:
+   **The proxy MUST match the lease's project, platform and hostname together** (D259 H5, H7).
+   An absent platform means `linux/arm64` and an absent hostname means the platform's original host.
    - **The alias's lease is `ready`, and its host record is `ready`: that host.**
-   - **The alias's lease is `ready`, and its project has no record on its platform, or one that is
+   - **The alias's lease is `ready`, and its host has no record, or one that is
      not `ready`: the connection is refused on every platform** (D128), as #0229's refusal is
      ([A lease that is not ready (#0229)](#a-lease-that-is-not-ready-0229)): exit 1, nothing on
      stdout, no tunnel, and one line on stderr, the last it prints, before it starts any program,
@@ -9641,57 +9633,44 @@ its launch time (D61's change, #0163).
 
 ## The host's name in the EC2 console
 
-**RFC 2119 keywords again.** From v1.15 agentspace gives a host's EC2 instance a name that says which project
-and which system it is, and what the host is for, or which of the project's hosts it is (#0585; #0586; D210 Y1, Y2,
-Y4, Y9), for the person who looks at the EC2 console. Until then an instance showed the name its stack gave it,
-`agentspace-host-<project>` or `agentspace-<os>-<arch>-host-<project>`.
+**RFC 2119 keywords again.** The EC2 console shows a host's project, system and
+hostname, followed by a label when a lease supplies one (D259 H8, D210 Y1, D248).
+The hostname stays visible when the label changes.
 
 **Two tags, set by one `ec2 create-tags` call:**
 
 | Tag | Value | Set |
 |---|---|---|
-| `Name` | `agentspace - project: <project> - <OS>/<arch> - <last part>` | When there is a last part, below |
+| `Name` | `agentspace - project: <project> - <OS>/<arch> - <hostname>[ - <label>]` | When the lease state can be read or is missing |
 | `agentspace` | `true` | Always |
 
 - **`<OS>/<arch>` is `Linux/arm64`, `Linux/amd64` or `Win/amd64`.**
 - **`<project>` is the project the host is for** (from v1.20, #0664; D248): the `for` of the newest live `ready` lease on the
   host that has one, what a client gave `create --for` ([lease-api.md, For](lease-api.md#for)), and with none the host's own
   project. So the host of the throwaway project `v0660-win-11` is
-  `agentspace - project: agentspace - Win/amd64 - #0660-win-11` while a lease of `--for agentspace --label 0660-win-11` holds
+  `agentspace - project: agentspace - Win/amd64 - gpu-desktop - #0660-win-11` while a lease of `--for agentspace --label 0660-win-11` holds
   it.
-- **`<last part>` is the first of these that there is** (D210 Y9; #0586):
-  1. **The label of the newest live `ready` lease on the host that has one**, what a client gave `create --label`
-     ([lease-api.md, Label](lease-api.md#label)): a ticket, as in `#0553` or `#0553-tests`, or a keyword, as in
-     `security_test`.
-  2. **`host-<nnn>`**, the host's number.
-
-  So swimcoach's host is `agentspace - project: swimcoach - Linux/arm64 - #0553` while a lease with that label holds it,
-  and `agentspace - project: swimcoach - Linux/arm64 - host-001` once it is named with none.
+- **`<hostname>` is the host's own hostname.** The writer MUST use it even with a missing,
+  unreadable or invalid project list. The numbered connection name has no part in this tag.
+- **`<label>` comes from the newest live `ready` lease on this host with a label**
+  ([lease-api.md, Label](lease-api.md#label)). For example, `--label 0553` gives
+  `agentspace - project: swimcoach - Linux/arm64 - architect - #0553`. With no label the
+  writer MUST omit the separator too, giving `agentspace - project: swimcoach - Linux/arm64 - architect`.
 - **Which lease is the newest:** the one with the latest `created_at`, and of two of one second, the later in the lease
   state file. A lease without a label is passed over, so a newer one takes nothing from an older one's label.
   **A lease's `for` is picked by the same rules, and on its own**: the two MAY come from two leases.
 - **With no live `ready` lease on the host at all, the newest live `pending` one's are used, by the same rules** (from v1.20,
   #0664; D248): a run's deploy names a new host while its lease is `pending`, and nothing names it again when the set-up
   fails. **With any live `ready` lease there, one with neither included, a `pending` one's MUST NOT be used.**
-- **Which leases count:** those whose project and platform are the host's, that the EC2 driver placed, and that are stored
+- **Which leases count:** those whose project, platform and hostname are the host's, that the EC2 driver placed, and that are stored
   `ready` and live at the time of the reading ([state.md, Live leases and the lease
   horizon](state.md#live-leases-and-the-lease-horizon)). **The label or `for` of an expired, released or
-  `unsatisfiable` lease MUST NOT be used**, nor one of another platform or project.
+  `unsatisfiable` lease MUST NOT be used**, nor one of another host.
 - **A lease state file that cannot be read, or is not valid, leaves the `Name` as it is.** It MAY hold a label or a `for`,
   so the `Name` MUST NOT be written over, and the call sets `agentspace` alone. So does a state folder that cannot be
-  found. **A missing file, or a missing folder, is no lease**, and the host's number is used.
+  found. **A missing file, or a missing folder, is no lease**, and the host's project and hostname are used.
 - **The leases are read without `leases.lock`**, which this MUST NOT take or wait for, after the record that made the lease
   `ready` is written ([state.md, What a label adds](state.md#what-a-label-adds)).
-- **`<nnn>` is the number of the project's stable alias on that platform**, the one that alias carries in
-  `host-<nnn>.<project>.project.agentspace` ([state.md, A project's stable
-  alias](state.md#a-projects-stable-alias), Its number), read from the project list in the same way.
-  **It counts the platforms the project lists, whether each has a host or not**: a project that lists three and has
-  no host on the second has hosts 001 and 003. A name that counted the hosts there are would say 002, and send a
-  person to a connection name that is another platform's.
-- **A host with no label and no number keeps the `Name` it has.** It has no number when the list does not hold its
-  project and platform, or is missing, cannot be read or is not valid. The call then sets `agentspace` alone, and a
-  number MUST NOT be made up. **A label names a host that has no number too, and a `for`
-  alone does not.**
 - **The arguments, in order, are** `ec2 create-tags --region <region> --output json --resources <id> --tags
   "Key=Name,Value=<name>" Key=agentspace,Value=true`, each tag one argument though the name holds spaces.
 - **The instance and its region come from the host's record** in the host registry, read without `hosts.lock`. With
@@ -9732,7 +9711,7 @@ warning is [its own](lease-api.md#messages), since it names no backend (D1):
 log). A call that worked prints nothing and logs nothing.
 
 **What the name is not, and what it does not promise:**
-- **It is not a name a session connects to.** That is `host-<nnn>.<project>.project.agentspace`.
+- **It is not a name a session connects to.** That is `<project>-<hostname>.<project>.project.agentspace`.
 - **No program finds a host by it**, and none MAY: a host is found by its record and its stack. The tag `project`,
   which the stack gives the instance, stays the one a new host's zone is chosen by ([Where a new host
   goes](#where-a-new-host-goes)).
@@ -9740,7 +9719,7 @@ log). A call that worked prints nothing and logs nothing.
   added to a name to make it different (D210 Y1).
 - **It MAY say what a host was for, not what it is for now.** `release` and `renew` make no call, and neither does an expiry,
   so a host keeps a released or expired lease's label until its next deploy or `ready` lease, which names it anew. That one
-  MAY find another live lease's label, or none and write the number. Of two `create`s that end at the same time, the call
+  MAY find another live lease's label, or none and end the name at the hostname. Of two `create`s that end at the same time, the call
   that AWS takes last names the host, and it MAY be the older lease's.
 - **A stopped host keeps the name it had**, and a host that is `ready` and gets neither a deploy nor a new lease
   keeps the name its stack gave it.
@@ -9759,7 +9738,7 @@ and that a later update of the stack leaves them as they are. The checks here an
 
 ## The ProxyCommand
 
-**The ProxyCommand is what makes `ssh <lease alias>`, `ssh host-001.<project>.project.agentspace` and
+**The ProxyCommand is what makes `ssh <lease alias>`, `ssh <project>-<hostname>.<project>.project.agentspace` and
 `ssh agentspace-host.<project>` start a host and reach it with no inbound port.** ssh runs it in
 place of a TCP connection, and talks SSH over its stdin and stdout. D9 makes this path the EC2
 driver's. **Which host it reaches is decided by its argument**, as [From the
@@ -9769,16 +9748,13 @@ host is decided by the leases** (D171 G1; E1.08-T01-S01): a stopped host is star
 lease, whichever alias the connection came through, as [A host starts only for a live
 lease](#a-host-starts-only-for-a-live-lease) says, and a running host is reached as it always was.
 
-**This page owns the ProxyCommand's host lookup, and from v0.12 it is by the lease record's
-project and platform** (D91; architect, 2026-11-26, for v0.12-T01, pin P8): a lease alias
-reaches the host whose record's `project` is the lease record's `project` and whose platform is
-the lease record's normalized `platform`, when that host is `ready`; and a `ready` lease whose
-host is not `ready` is refused on every platform, with exit 1 and no tunnel, as #0229's refusal is
-(architect, 2026-11-26, for v0.12-T01, pin P13; D128). A host alias is `agentspace-host.<host name>`, so it names its project and, off
-`linux/arm64`, its platform, `agentspace-host.<project>.<os>-<arch>` (architect, 2026-11-26, for
-v0.12-T01, pin P12). [From the
-ProxyCommand](#from-the-proxycommand), step 2 for a host alias and step 3 for a lease alias, gives
-the whole rule, and [driver.md, How it is reached](driver.md#how-it-is-reached) cites it here.
+**Every lookup uses the complete host key** (D259 H7). A lease alias requires that exact
+host's record to be `ready`. Otherwise the proxy exits 1 without a tunnel (D128). An operator
+alias `agentspace-host.<host name>` names the record directly. The same canonical host name
+selects the credentials directory, certificate key ID and token push stamp. The token belongs
+to the project. The login user and certificate principal come from the platform, `ubuntu` on
+Linux and `agent` on Windows. [From the ProxyCommand](#from-the-proxycommand) gives the
+lookup order for [the driver](driver.md#how-it-is-reached).
 
 **How ssh runs it.** The `ProxyCommand` line of an alias that reaches a host is the line
 [state.md, The alias file](state.md#the-alias-file) gives: the ProxyCommand program's full path,

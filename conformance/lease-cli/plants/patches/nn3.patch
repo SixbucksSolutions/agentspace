@@ -1,13 +1,8 @@
 diff --git a/crates/agentspace-driver-ec2/src/stable.rs b/crates/agentspace-driver-ec2/src/stable.rs
-index 845d3df..5b2c9de 100644
 --- a/crates/agentspace-driver-ec2/src/stable.rs
 +++ b/crates/agentspace-driver-ec2/src/stable.rs
-@@ -50,7 +50,7 @@ pub fn stable_lease(record: &Record) -> StableLease<'_> {
- pub(crate) fn number_in_list(home: Option<&Path>, project: &str, platform: &str) -> StableNumber {
-     match home.map(read_projects) {
-         Some(Ok(list)) => platform_place(&list, project, platform)
+@@ -54,3 +54,3 @@
+         Some(Ok(list)) => platform_place(&list, &key.project, &key.platform)
 -            .map_or(StableNumber::NotListed, StableNumber::Listed),
 +            .map_or(StableNumber::Listed(1), StableNumber::Listed),
          Some(Err(_)) | None => StableNumber::Unreadable,
-     }
- }
