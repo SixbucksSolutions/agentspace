@@ -691,6 +691,8 @@ fn create_for_a_project_with_no_host_that_is_not_listed_is_an_unknown_project() 
         let run = t.run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "unlisted",
             "--size",
@@ -730,6 +732,8 @@ fn create_for_a_listed_project_with_no_host_off_its_platforms_is_unsatisfiable()
     let run = t.run(&[
         "lease",
         "create",
+        "--host",
+        "gpu-desktop",
         "--project",
         "listed",
         "--size",
@@ -767,6 +771,8 @@ fn create_for_a_listed_project_with_no_host_off_its_platforms_is_unsatisfiable()
     let run = t.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "listed",
         "--size",
@@ -834,6 +840,8 @@ fn create_for_a_listed_project_with_no_host_is_pending_and_starts_the_run() {
     let run1 = t.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "agentspace",
         "--platform",
@@ -899,6 +907,8 @@ fn create_for_a_listed_project_with_no_host_is_pending_and_starts_the_run() {
     let run2 = t.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "agentspace",
         "--platform",
@@ -925,6 +935,8 @@ fn a_create_that_would_start_a_run_with_no_program_fails_and_records_nothing() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "agentspace",
             "--platform",

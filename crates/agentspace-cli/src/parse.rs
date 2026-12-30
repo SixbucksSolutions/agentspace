@@ -1,7 +1,7 @@
 //! The command line (lease-api.md, Command lines): tokens, flag values, help, usage errors and which
 //! one is reported.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 
 use agentspace_values::FAST_SCRATCH;
 
@@ -455,7 +455,7 @@ fn most_times(sub: Sub, name: &str) -> usize {
 }
 
 /// Reads the command line, which is the arguments after the program's name.
-pub fn parse(args: &[OsString]) -> Parsed {
+pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> Parsed {
     let args: Vec<Arg<'_>> = args.iter().map(Arg::new).collect();
 
     let mut level = Level::Top;
@@ -682,23 +682,20 @@ pub fn parse(args: &[OsString]) -> Parsed {
                     Some(field),
                 ));
             }
-            if sub == Sub::Create && !flags.iter().any(|(n, _)| n == "project") {
-                return Parsed::Error(usage(
-                    "Option --project is required. Run 'agentspace lease create --help'."
-                        .to_owned(),
-                    Some("project"),
-                ));
-            }
-            if sub == Sub::Create && !flags.iter().any(|(n, _)| n == "host") {
-                return Parsed::Error(usage(
-                    "Option --host is required. Run 'agentspace lease create --help'.".to_owned(),
-                    Some("host"),
-                ));
-            }
-            if sub == Sub::Create
-                && let Some(error) = missing_partner(&flags)
-            {
-                return Parsed::Error(error);
+            if sub == Sub::Create {
+                let Some((_, project)) = flags.iter().find(|(n, _)| n == "project") else {
+                    return Parsed::Error(usage(
+                        "Option --project is required. Run 'agentspace lease create --help'."
+                            .to_owned(),
+                        Some("project"),
+                    ));
+                };
+                if !flags.iter().any(|(n, _)| n == "host") {
+                    return Parsed::Error(usage(missing_host(project), Some("host")));
+                }
+                if let Some(error) = missing_partner(&flags) {
+                    return Parsed::Error(error);
+                }
             }
             Parsed::Command(ParsedCommand { sub, flags, id })
         }
@@ -709,6 +706,10 @@ pub fn parse(args: &[OsString]) -> Parsed {
 mod tests {
     use super::*;
 
+    fn parse(args: &[OsString]) -> Parsed {
+        super::parse(args, |_| "Missing host".to_owned())
+    }
+
     fn run(list: &[&str]) -> Parsed {
         parse(&list.iter().map(OsString::from).collect::<Vec<_>>())
     }
@@ -718,6 +719,35 @@ mod tests {
             Parsed::Error(e) => e,
             other => panic!("expected an error for {list:?}, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn host_is_required_after_project_before_a_missing_partner_and_even_with_yes() {
+        for flag in ["--yes", "--force", "--quiet", "--board=abc", "--turn=t"] {
+            let error = usage_of(&["lease", "create", "--project", "demo", flag]);
+            assert_eq!(message_and_field(&error), ("Missing host", Some("host")));
+        }
+        let error = usage_of(&["lease", "create", "--yes"]);
+        assert_eq!(error.field.as_deref(), Some("project"));
+    }
+
+    #[test]
+    fn host_is_a_single_create_value_and_help_still_wins() {
+        let line = ["lease", "create", "--project", "demo", "--HoSt=architect"];
+        let Parsed::Command(cmd) = run(&line) else {
+            panic!("Expected a command")
+        };
+        assert_eq!(cmd.flags[1], ("host".to_owned(), "architect".into()));
+        for flag in ["--host", "--host=", "--host=build"] {
+            let error = usage_of(&[&line[..], &[flag]].concat());
+            assert_eq!(error.field.as_deref(), Some("host"));
+            assert_ne!(error.message, "Missing host");
+        }
+        assert_eq!(usage_of(&["lease", "list", "--host=build"]).field, None);
+        assert_eq!(
+            run(&["lease", "create", "--host", "-h"]),
+            Parsed::Help(help::CREATE, Some(Sub::Create))
+        );
     }
 
     #[test]
@@ -749,7 +779,13 @@ mod tests {
 
     #[test]
     fn the_equals_form_makes_help_a_value() {
-        match run(&["lease", "create", "--ttl=--help", "--project=-h"]) {
+        match run(&[
+            "lease",
+            "create",
+            "--ttl=--help",
+            "--project=-h",
+            "--host=architect",
+        ]) {
             Parsed::Command(c) => {
                 assert_eq!(c.flags[0], ("ttl".to_owned(), OsString::from("--help")));
                 assert_eq!(c.flags[1], ("project".to_owned(), OsString::from("-h")));
@@ -917,7 +953,15 @@ mod tests {
 
     #[test]
     fn plan_alone_is_a_flag_of_create_only() {
-        match run(&["lease", "create", "--project", "x", "--plan", " p "]) {
+        match run(&[
+            "lease",
+            "create",
+            "--project",
+            "x",
+            "--plan",
+            " p ",
+            "--host=architect",
+        ]) {
             Parsed::Command(c) => assert_eq!(c.flags[1], ("plan".to_owned(), " p ".into())),
             other => panic!("{other:?}"),
         }
@@ -987,10 +1031,14 @@ mod tests {
     const EPIC_SIZE: &str = "Options --epic and --size cannot be given together; the epic's \
                              plan picks the size. Run 'agentspace lease create --help'.";
 
-    /// `create --project x` and then `rest`.
+    /// `create --project x --host architect` and then `rest`.
     fn create(rest: &[&str]) -> Vec<String> {
         let mut line = vec!["lease".to_owned(), "create".to_owned()];
-        line.extend(["--project".to_owned(), "x".to_owned()]);
+        line.extend([
+            "--project".to_owned(),
+            "x".to_owned(),
+            "--host=architect".to_owned(),
+        ]);
         line.extend(rest.iter().map(|s| (*s).to_owned()));
         line
     }

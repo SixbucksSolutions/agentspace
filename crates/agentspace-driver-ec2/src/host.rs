@@ -15,6 +15,9 @@
 //!   needed could not be read or was not valid (pin N1).
 //! - **A lease's host MUST match its project, platform and hostname** (D259 H5). Other
 //!   leases count only when they share that key.
+//! - **A new hostname MUST be free across the project, and a Windows host's name on
+//!   Tailscale MUST be free across projects. Place and retries MUST check those names
+//!   and the project's host limit under the lock that adds the record** (D259 H1, H7, H11).
 //! - **A record the driver adds MUST be `agentspace_hosts::Host::new`'s, appended at the end**, and
 //!   its writes MUST keep every record's `platform`, or its absence, as they read it (pins P5, P16
 //!   and P46).
@@ -360,20 +363,25 @@ pub(crate) fn no_capacity_held(
     platform: &str,
     instance_type: &str,
     project: &str,
+    host: Option<&str>,
     asks: Asks<'_>,
 ) -> String {
     let size = asks.size;
     let has_the_vcpus = !is_smaller_on(platform, instance_type, size);
     match (asks.gpu, asks.class, asks.memory_gib) {
         (Some(gpu), ..) if gpu_of_type(platform, instance_type) != Some(gpu) => {
-            no_capacity_without_gpu(project, size, gpu)
+            no_capacity_without_gpu(project, host, size, gpu)
         }
         _ if asks.fast_scratch && !has_fast_scratch_on(platform, instance_type) => {
-            no_capacity_without_scratch(project, size)
+            no_capacity_without_scratch(project, host, size)
         }
-        (None, Some(class), _) if has_the_vcpus => no_capacity_less_memory(project, size, class),
-        (_, None, Some(gib)) if has_the_vcpus => no_capacity_less_than_asked(project, size, gib),
-        _ => no_capacity_at_size(project, size),
+        (None, Some(class), _) if has_the_vcpus => {
+            no_capacity_less_memory(project, host, size, class)
+        }
+        (_, None, Some(gib)) if has_the_vcpus => {
+            no_capacity_less_than_asked(project, host, size, gib)
+        }
+        _ => no_capacity_at_size(project, host, size),
     }
 }
 
@@ -385,7 +393,13 @@ fn refused(req: &PlaceRequest, host: &Host) -> Placed {
     Placed::Unsatisfiable {
         reasons: vec![Reason {
             code: "no_capacity",
-            message: no_capacity_held(req.platform, instance_type, req.project, req.into()),
+            message: no_capacity_held(
+                req.platform,
+                instance_type,
+                req.project,
+                req.host,
+                req.into(),
+            ),
         }],
     }
 }
@@ -401,9 +415,56 @@ fn not_approved(list: &hosts::Projects, req: &PlaceRequest) -> Placed {
     Placed::Unsatisfiable {
         reasons: vec![Reason {
             code: "no_capacity",
-            message: no_capacity_on_platform(req.project, req.platform),
+            message: no_capacity_on_platform(req.project, req.host, req.platform),
         }],
     }
+}
+
+/// Why a request cannot use a hostname (D259 H1, H7). The CLI checks before
+/// sign-in. Both ways of adding a record check again under the registry lock.
+pub fn host_conflict(registry: &Hosts, key: &HostKey) -> Option<String> {
+    if let Some(host) = registry
+        .hosts
+        .iter()
+        .find(|h| h.project == key.project && h.hostname() == key.host)
+    {
+        return (host.platform() != key.platform).then(|| {
+            format!(
+                "Host '{}' of project '{}' is on platform '{}', not '{}'.",
+                key.host,
+                key.project,
+                host.platform(),
+                crate::text::quote(&key.platform)
+            )
+        });
+    }
+    // On Tailscale the project and hostname share one label. A hyphen
+    // inside either part can give another Windows host the same label.
+    if key.platform != "windows/amd64" {
+        return None;
+    }
+    let name = key.tailscale_name();
+    let other = registry
+        .hosts
+        .iter()
+        .find(|h| h.platform() == key.platform && h.key().tailscale_name() == name)?;
+    Some(format!(
+        "The name '{name}' on Tailscale is already taken by host '{}' of project '{}'.",
+        other.hostname(),
+        other.project
+    ))
+}
+
+/// A new record counts against its project across every platform and state.
+/// Both callers hold the registry lock through the write (D259 H11).
+fn reached_limit(registry: &Hosts, list: &hosts::Projects, project: &str) -> Option<usize> {
+    let limit = list.projects.iter().find(|p| p.name == project)?.most_hosts;
+    let count = registry
+        .hosts
+        .iter()
+        .filter(|h| h.project == project)
+        .count();
+    (count >= limit).then_some(limit)
 }
 
 /// Whether agentspace knows `project`, for a lease on `platform` (driver.md, check_project; D191 U1;
@@ -597,11 +658,20 @@ fn place_checked(
         }
         Some(_) => Record::Existing,
         None => {
-            // Read for a lease on a platform where the project has no host, even when it has a
-            // host on another platform (pin P14.3; D91).
+            if let Some(message) = host_conflict(&placing, &key) {
+                return Ok(Placed::InvalidHost { message });
+            }
             let list = hosts::read_projects(&ctx.home).map_err(|e| lookup(&projects_why(e)))?;
             if !hosts::is_approved(&list, req.project, req.platform) {
                 return Ok(not_approved(&list, req));
+            }
+            if let Some(limit) = reached_limit(&placing, &list, req.project) {
+                return Ok(Placed::Unsatisfiable {
+                    reasons: vec![Reason {
+                        code: "no_capacity",
+                        message: crate::text::no_capacity_at_limit(&key, limit),
+                    }],
+                });
             }
             Record::New
         }
@@ -665,6 +735,12 @@ pub fn check_pending(ctx: &Context, lease: &LeaseRef, detach: &SharedDetach) -> 
         }
         if !hosts::is_approved(&list, &key.project, &key.platform) {
             return PendingCheck::NotApproved;
+        }
+        // A retry cannot reclaim a name or a place taken since creation.
+        if host_conflict(&registry, &key).is_some()
+            || reached_limit(&registry, &list, &key.project).is_some()
+        {
+            return PendingCheck::NotStarted;
         }
         Record::New
     };
@@ -2363,7 +2439,7 @@ mod tests {
             OnReady::Refused
         );
         assert_eq!(
-            no_capacity_held("linux/arm64", "m9g.xlarge", "other", (&req).into()),
+            no_capacity_held("linux/arm64", "m9g.xlarge", "other", None, (&req).into()),
             "No capacity for project 'other' at size 'm' with fast scratch. Its host is serving other leases without a fast scratch disk. Release them first."
         );
         // The disk check alone does not keep a second ordinary lease waiting on a held host.
@@ -3096,7 +3172,7 @@ mod tests {
         assert_eq!(f.starts()[0].args, five(AMD));
         assert_eq!(
             no_capacity_message(f.place_size("other", "l").unwrap()),
-            no_capacity_at_size("other", "l")
+            no_capacity_at_size("other", None, "l")
         );
         assert_eq!(f.starts().len(), 1);
 
@@ -3134,7 +3210,7 @@ mod tests {
                 f.place_as("6f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90", AMD, "xl")
                     .unwrap()
             ),
-            no_capacity_at_size("other", "xl")
+            no_capacity_at_size("other", None, "xl")
         );
         assert!(f.starts().is_empty());
 
@@ -3607,7 +3683,7 @@ mod tests {
         unsatisfiable.id = ID6.to_string();
         unsatisfiable.reasons = Some(vec![agentspace_state::Reason {
             code: "no_capacity".to_string(),
-            message: no_capacity_at_size("other", "m"),
+            message: no_capacity_at_size("other", None, "m"),
         }]);
         let on_amd = holder(ID6, "other", AMD);
         let another_project = holder(ID6, "q", "linux/arm64");
@@ -3716,7 +3792,7 @@ mod tests {
         assert!(e.message.starts_with("agentspace's certificate authority"));
         assert_eq!(
             no_capacity_message(f.place_past_ca(ID2, "linux/arm64", "l").unwrap()),
-            no_capacity_at_size("other", "l")
+            no_capacity_at_size("other", None, "l")
         );
         assert!(f.starts().is_empty());
     }

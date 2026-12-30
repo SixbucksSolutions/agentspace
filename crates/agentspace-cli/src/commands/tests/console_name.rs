@@ -11,9 +11,11 @@ use super::wait::{lock_is_free, run_waiting_on};
 use super::*;
 use aws_stand_in::{AwsStandIn, EXPIRED};
 
-const CREATE: [&str; 8] = [
+const CREATE: [&str; 10] = [
     "lease",
     "create",
+    "--host",
+    "architect",
     "--project",
     "demo",
     "--platform",
@@ -398,6 +400,8 @@ fn a_create_that_waits_for_a_run_leaves_the_naming_to_the_run() {
     let line = [
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "demo",
         "--platform",

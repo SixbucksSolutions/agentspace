@@ -293,7 +293,7 @@ Use-PlLab -Name 'lease-api.md#plan: With a live ready lease and a record ready a
     if ($run.Json -is [hashtable]) { $documents++ }
     $p = Get-PvUnsatisfiableDocProblems -Run $run -Project $script:PlProject -Codes @('no_capacity')
     if ($run.Json -is [hashtable]) {
-      $want = "No capacity can be found for project '$($script:PlProject)' at size 'm' with $($row.Gib) GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory."
+      $want = "No capacity can be found for project '$($script:PlProject)' at size 'm' with $($row.Gib) GiB of memory: host 'architect' is serving other leases with less memory. Release them, or ask for less memory."
       $got = [string]@(@($run.Json['reasons']) | Where-Object { $_ -is [hashtable] } | ForEach-Object { $_['message'] })[0]
       if ($got -cne $want) { $p.Add('The no_capacity message is not the memory''s byte for byte') }
       foreach ($x in (Get-PlSizedForProblems -Doc $run.Json -Expect @{ Plan = 'Held plan'; Turn = "Turn $($row.Agents)"; Agents = $row.Agents })) { $p.Add($x) }

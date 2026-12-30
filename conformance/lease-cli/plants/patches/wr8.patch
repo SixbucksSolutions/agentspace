@@ -1,16 +1,21 @@
 diff --git a/crates/agentspace-driver-ec2/src/text.rs b/crates/agentspace-driver-ec2/src/text.rs
-index 7201a1b6..e6f283de 100644
 --- a/crates/agentspace-driver-ec2/src/text.rs
 +++ b/crates/agentspace-driver-ec2/src/text.rs
-@@ -192,10 +192,9 @@ pub fn no_capacity_at_size(project: &str, size: &str) -> String {
- /// reason quotes.
- pub fn no_capacity_less_memory(project: &str, size: &str, class: &str) -> String {
+@@ -218,14 +218,13 @@
+     project: &str,
+     host: Option<&str>,
+     size: &str,
+-    class: &str,
++    _class: &str,
+ ) -> String {
+     let who = subject(host, "its host");
      format!(
--        "No capacity can be found for project '{}' at size '{}' with class '{}': its host is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class.",
-+        "No capacity can be found for project '{}' at size '{}': its host is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class.",
-         quote(project),
+-        "No capacity can be found for project '{}' at size '{}' with class '{}': {who} is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class.",
+-        quote(project),
 -        quote(size),
 -        quote(class)
++        "No capacity can be found for project '{}' at size '{}': {who} is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class.",
++        quote(project),
 +        quote(size)
      )
  }

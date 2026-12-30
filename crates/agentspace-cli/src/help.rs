@@ -245,7 +245,7 @@ Options:
 pub const PROJECT: &str = r"Usage: agentspace project <subcommand> [<args>] [--help]
 
 Manages the projects that may lease compute.
-Adding a project makes no host. Its first lease on a platform does.
+Adding a project makes no host. The first lease for each hostname does.
 
 Subcommands:
   create   Add a project, and have its GitHub token stored
@@ -262,7 +262,7 @@ Exit codes:
 pub const PROJECT_CREATE: &str = r#"Usage: agentspace project create <name> [--platform <os/arch>]... [--repository <owner>/<name>]
 
 Adds a project to those that may lease compute, and prints it as JSON.
-Makes no host and needs no sign-in. The project's first lease makes its host.
+Makes no host and needs no sign-in. The first lease for each hostname makes that host.
 Run again for a project that is there, it changes nothing in it and exits 0.
 A platform or repository that differs from what is there is refused.
 
@@ -273,7 +273,7 @@ the JSON says "missing", and stderr says which command stores it.
 A lease works without the token. The token is never an argument and never printed.
 
 Arguments:
-  <name>                       Letters, digits and '-', up to 32; lowercased.
+  <name>                       Up to 32 letters, digits and single hyphens, lowercased.
 
 Options:
   --platform <os/arch>         Default linux/arm64. One of linux/arm64, linux/amd64

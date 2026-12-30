@@ -54,6 +54,7 @@ use agentspace_driver_api::{
 
 use crate::walk::Walker;
 
+pub use crate::host::host_conflict;
 pub use crate::sizes::{
     Asks, CLASSES, GPUS, SIZES, class_sizes_on, class_type_on, gpu_ladder_on, gpu_of_family_on,
     gpu_of_type, gpu_sizes_on, gpu_type_on, has_fast_scratch_on, instance_type_for,

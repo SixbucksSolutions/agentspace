@@ -1285,7 +1285,14 @@ impl Rig {
     /// named where these name none.
     #[track_caller]
     fn create(&self, more: &[&str]) -> Ran {
-        let mut line = vec!["lease", "create", "--project", "swim"];
+        let mut line = vec![
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "swim",
+        ];
         line.extend(naming_all(more));
         let ran = self.lab.run(&line);
         self.guard(&ran);
@@ -2703,6 +2710,8 @@ fn localappdata_unset_empty_or_only_whitespace_is_an_internal_error_and_reads_no
         let mut cmd = bin.command(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -3869,6 +3878,8 @@ fn a_board_that_never_answers_ends_the_command_at_30_seconds_with_the_did_not_an
     let cmd = bin.command(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -5371,6 +5382,8 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
     let created = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -5386,6 +5399,8 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
         lab.run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -5406,6 +5421,8 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
         lab.run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -5419,6 +5436,8 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
         .run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -5476,19 +5495,45 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
         ("no project", vec!["lease", "create"]),
         (
             "a flag with no value",
-            vec!["lease", "create", "--project", "x", "--ttl"],
+            vec![
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "x",
+                "--ttl",
+            ],
         ),
         ("no id", vec!["lease", "get"]),
         ("an unknown option", vec!["lease", "list", "--bogus"]),
         ("a bad id", vec!["lease", "get", "nope"]),
         (
             "a bad size",
-            vec!["lease", "create", "--project", "x", "--size", "??"],
+            vec![
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "x",
+                "--size",
+                "??",
+            ],
         ),
         ("a bad state", vec!["lease", "list", "--state", "nope"]),
         (
             "a ttl out of range",
-            vec!["lease", "create", "--project", "x", "--ttl", "48h"],
+            vec![
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "x",
+                "--ttl",
+                "48h",
+            ],
         ),
         ("no such lease", vec!["lease", "get", unknown]),
         ("release of none", vec!["lease", "release", unknown]),
@@ -5687,6 +5732,8 @@ fn the_built_program_decrypts_the_credential_in_a_moved_home_and_makes_a_board_l
     let run = bin.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -5743,6 +5790,8 @@ fn the_built_program_decrypts_the_credential_in_a_moved_home_and_makes_a_board_l
     let from_file = run_doc(&bin.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -5778,6 +5827,8 @@ fn the_built_program_never_goes_through_a_proxy_whatever_the_environment_says() 
     let mut cmd = bin.command(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -5823,6 +5874,8 @@ fn the_built_program_reads_no_variable_of_localswims_and_none_of_its_own_for_the
     let mut cmd = bin.command(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -5857,6 +5910,8 @@ fn the_built_program_refuses_a_bad_epic_and_a_board_that_does_not_answer_and_mak
         [
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -6009,6 +6064,8 @@ fn planted_localappdata_child() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",

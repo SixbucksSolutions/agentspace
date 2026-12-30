@@ -1,12 +1,12 @@
 diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
 --- a/crates/agentspace-driver-ec2/src/host.rs
 +++ b/crates/agentspace-driver-ec2/src/host.rs
-@@ -376,7 +376,7 @@
+@@ -375,7 +375,7 @@
          _ if asks.fast_scratch && !has_fast_scratch_on(platform, instance_type) => {
-             no_capacity_without_scratch(project, size)
+             no_capacity_without_scratch(project, host, size)
          }
--        (None, Some(class), _) if has_the_vcpus => no_capacity_less_memory(project, size, class),
-+        (None, Some(class), _) if false && has_the_vcpus => no_capacity_less_memory(project, size, class),
-         (_, None, Some(gib)) if has_the_vcpus => no_capacity_less_than_asked(project, size, gib),
-         _ => no_capacity_at_size(project, size),
-     }
+-        (None, Some(class), _) if has_the_vcpus => {
++        (None, Some(class), _) if false && has_the_vcpus => {
+             no_capacity_less_memory(project, host, size, class)
+         }
+         (_, None, Some(gib)) if has_the_vcpus => {

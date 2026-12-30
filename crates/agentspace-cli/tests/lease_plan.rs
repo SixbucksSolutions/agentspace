@@ -205,7 +205,18 @@ fn create_plan(lab: &Lab, plan: &Value, more: &[&str]) -> Ran {
 /// [`create_plan`] with the plan's file as it is. The platform is named, `linux/arm64` unless `more` names
 /// one, since a line that names none makes no lease here (D249 W6).
 fn create_file(lab: &Lab, arg: &str, more: &[&str]) -> Ran {
-    let mut line = vec!["lease", "create", "--project", "swim"];
+    let mut line = vec![
+        "lease",
+        "create",
+        "--host",
+        if more.contains(&"windows/arm64") {
+            "win-test"
+        } else {
+            "architect"
+        },
+        "--project",
+        "swim",
+    ];
     line.extend(naming_all(&[&["--plan", arg], more].concat()));
     lab.run(&line)
 }
@@ -594,6 +605,8 @@ fn a_lease_made_without_a_plan_has_no_sized_for_and_its_record_no_plan() {
         .run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -832,6 +845,8 @@ fn the_other_flags_apply_to_a_plan_lease_as_they_do_without_a_plan() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         " Swim-Coach\n",
         "--platform",
@@ -1102,6 +1117,8 @@ fn a_too_large_plan_still_needs_a_driver_and_every_check_made_before_one_is_aske
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1126,6 +1143,8 @@ fn a_too_large_plan_still_needs_a_driver_and_every_check_made_before_one_is_aske
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1211,6 +1230,8 @@ fn a_too_large_plan_with_the_built_program_needs_no_ca_and_starts_no_run() {
     let run = t.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swimcoach",
         "--platform",
@@ -1228,7 +1249,7 @@ fn a_too_large_plan_with_the_built_program_needs_no_ca_and_starts_no_run() {
     // The line has the size the plan is given, though no size holds it.
     assert_eq!(
         run.said,
-        "That request is parsed as CPU: 16, mem: 32 GiB, OS: linux, arch: arm64, GPU: none.\n"
+        "That request is parsed as CPU: 16, mem: 32 GiB, OS: linux, arch: arm64, GPU: none. Host architect of swimcoach is new, and is made for this lease.\n"
     );
     let doc: Value = serde_json::from_slice(&run.stdout).expect("One JSON document");
     assert!(schema_problems("lease.output.schema.json", &doc).is_empty());
@@ -1327,7 +1348,15 @@ fn a_file_that_cannot_be_read_is_refused_and_so_is_one_that_is_not_a_regular_fil
             problems.push(format!("{what}: {p}"));
         }
     }
-    let ran = lab.run(&["lease", "create", "--project", "swim", "--plan=-h"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--host",
+        "architect",
+        "--project",
+        "swim",
+        "--plan=-h",
+    ]);
     for p in error_problems(
         &ran,
         "invalid_value",
@@ -1361,6 +1390,7 @@ fn the_argument_is_a_path_as_given_relative_to_the_working_folder_or_absolute() 
     let line = [
         OsString::from("lease"),
         OsString::from("create"),
+        OsString::from("--host=architect"),
         OsString::from("--project"),
         OsString::from("swim"),
         OsString::from("--platform"),
@@ -1375,6 +1405,8 @@ fn the_argument_is_a_path_as_given_relative_to_the_working_folder_or_absolute() 
         vec![
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -1385,6 +1417,8 @@ fn the_argument_is_a_path_as_given_relative_to_the_working_folder_or_absolute() 
         vec![
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -1410,6 +1444,8 @@ fn an_argument_that_is_not_valid_unicode_or_holds_u_feff_is_refused_with_no_file
     let line: Vec<OsString> = [
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1900,6 +1936,8 @@ fn a_document_nested_far_past_any_plan_is_refused_and_never_crashes_the_program(
     let run = t.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--plan",
@@ -1925,6 +1963,8 @@ fn a_document_nested_far_past_any_plan_is_refused_and_never_crashes_the_program(
     let run = t.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--plan",
@@ -2201,7 +2241,7 @@ fn the_values_are_checked_in_the_order_project_platform_profile_plan_size_ttl() 
     write_file(&lab, "ok.json", &bytes_of(&base()));
     let mut problems = Vec::new();
     let go = |extra: &[&str]| -> Ran {
-        let mut line = vec!["lease", "create"];
+        let mut line = vec!["lease", "create", "--host=architect"];
         line.extend_from_slice(extra);
         lab.run(&line)
     };
@@ -2275,7 +2315,16 @@ fn a_refused_plan_is_refused_before_the_driver_or_the_records_are_looked_at() {
     let lab = Lab::new();
     std::fs::write(&lab.state, b"not a folder").unwrap();
     write_file(&lab, "p.json", b"nope");
-    let ran = lab.run(&["lease", "create", "--project", "swim", "--plan", "p.json"]);
+    let ran = lab.run(&[
+        "lease",
+        "create",
+        "--host",
+        "architect",
+        "--project",
+        "swim",
+        "--plan",
+        "p.json",
+    ]);
     expect_error_v1(
         &ran,
         "invalid_value",
@@ -2327,6 +2376,8 @@ fn plan_with_size_is_a_usage_error_with_field_plan_where_the_later_flag_stands()
         plan_size(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "x",
             "--plan",
@@ -2337,6 +2388,8 @@ fn plan_with_size_is_a_usage_error_with_field_plan_where_the_later_flag_stands()
         plan_size(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "x",
             "--size",
@@ -2347,6 +2400,8 @@ fn plan_with_size_is_a_usage_error_with_field_plan_where_the_later_flag_stands()
         plan_size(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "x",
             "--plan=p.json",
@@ -2355,6 +2410,8 @@ fn plan_with_size_is_a_usage_error_with_field_plan_where_the_later_flag_stands()
         plan_size(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "x",
             "--SIZE",
@@ -2375,6 +2432,8 @@ fn plan_with_size_is_a_usage_error_with_field_plan_where_the_later_flag_stands()
         plan_size(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "x",
             "--plan",
@@ -2385,6 +2444,8 @@ fn plan_with_size_is_a_usage_error_with_field_plan_where_the_later_flag_stands()
         plan_size(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "x",
             "--plan",
@@ -2397,6 +2458,8 @@ fn plan_with_size_is_a_usage_error_with_field_plan_where_the_later_flag_stands()
         plan_size(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "x",
             "--plan",
@@ -2407,6 +2470,8 @@ fn plan_with_size_is_a_usage_error_with_field_plan_where_the_later_flag_stands()
         plan_size(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "-x",
             "--plan",
@@ -2419,6 +2484,8 @@ fn plan_with_size_is_a_usage_error_with_field_plan_where_the_later_flag_stands()
         plan_size(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "x",
             "--plan",
@@ -2432,6 +2499,8 @@ fn plan_with_size_is_a_usage_error_with_field_plan_where_the_later_flag_stands()
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--plan",
@@ -2447,6 +2516,8 @@ fn plan_with_size_is_a_usage_error_with_field_plan_where_the_later_flag_stands()
         plan_size(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "x",
             "--plan",
@@ -2466,6 +2537,8 @@ fn a_later_flag_with_no_value_or_an_empty_one_is_reported_as_that_and_not_as_pla
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--plan",
@@ -2479,6 +2552,8 @@ fn a_later_flag_with_no_value_or_an_empty_one_is_reported_as_that_and_not_as_pla
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--plan",
@@ -2494,6 +2569,8 @@ fn a_later_flag_with_no_value_or_an_empty_one_is_reported_as_that_and_not_as_pla
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--plan",
@@ -2508,6 +2585,8 @@ fn a_later_flag_with_no_value_or_an_empty_one_is_reported_as_that_and_not_as_pla
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--plan",
@@ -2518,7 +2597,17 @@ fn a_later_flag_with_no_value_or_an_empty_one_is_reported_as_that_and_not_as_pla
             &msg_empty_value("size", "create"),
         ),
         case(
-            &["lease", "create", "--project", "x", "--size", "m", "--plan"],
+            &[
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "x",
+                "--size",
+                "m",
+                "--plan",
+            ],
             Some("plan"),
             &msg_needs_value("plan", "create"),
         ),
@@ -2526,6 +2615,8 @@ fn a_later_flag_with_no_value_or_an_empty_one_is_reported_as_that_and_not_as_pla
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--size",
@@ -2541,6 +2632,8 @@ fn a_later_flag_with_no_value_or_an_empty_one_is_reported_as_that_and_not_as_pla
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--size",
@@ -2555,6 +2648,8 @@ fn a_later_flag_with_no_value_or_an_empty_one_is_reported_as_that_and_not_as_pla
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--size",
@@ -2571,12 +2666,29 @@ fn a_later_flag_with_no_value_or_an_empty_one_is_reported_as_that_and_not_as_pla
 fn the_other_usage_errors_of_a_plan_line_are_the_ones_of_any_line() {
     check_usage_cases(vec![
         case(
-            &["lease", "create", "--project", "x", "--plan"],
+            &[
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "x",
+                "--plan",
+            ],
             Some("plan"),
             &msg_needs_value("plan", "create"),
         ),
         case(
-            &["lease", "create", "--project", "x", "--plan", ""],
+            &[
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "x",
+                "--plan",
+                "",
+            ],
             Some("plan"),
             &msg_empty_value("plan", "create"),
         ),
@@ -2584,6 +2696,8 @@ fn the_other_usage_errors_of_a_plan_line_are_the_ones_of_any_line() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--plan",
@@ -2602,6 +2716,8 @@ fn the_other_usage_errors_of_a_plan_line_are_the_ones_of_any_line() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--plan",
@@ -2622,6 +2738,8 @@ fn the_other_usage_errors_of_a_plan_line_are_the_ones_of_any_line() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--plan",
@@ -2649,15 +2767,24 @@ fn the_other_usage_errors_of_a_plan_line_are_the_ones_of_any_line() {
 
 // ---- Contract v1 keeps v0 for a command line with no plan --------------------------------------------------
 
-/// The problems a lease or list document has against v0's schema and v1's, for a command line with
-/// no `--plan`: it MUST validate against both (lease-api.md, Schemas and Versioning).
+/// A plan-less document MUST validate as printed today, and without the new host
+/// member against v0 (D259 H15, lease-api.md, Schemas and Versioning).
 fn both_versions(schema: &str, doc: &Value) -> Vec<String> {
     let mut p: Vec<String> = schema_problems(schema, doc)
         .into_iter()
-        .map(|e| format!("v1: {e}"))
+        .map(|e| format!("Current: {e}"))
         .collect();
+    // Only the current contract knows the hostname (D259 H15).
+    let mut old = doc.clone();
+    if let Some(list) = old.get_mut("leases").and_then(Value::as_array_mut) {
+        for lease in list {
+            lease.as_object_mut().unwrap().shift_remove("host");
+        }
+    } else if let Some(object) = old.as_object_mut() {
+        object.shift_remove("host");
+    }
     p.extend(
-        schema_problems(&format!("v0/{schema}"), doc)
+        schema_problems(&format!("v0/{schema}"), &old)
             .into_iter()
             .map(|e| format!("v0: {e}")),
     );
@@ -2684,6 +2811,8 @@ fn a_command_line_with_no_plan_prints_documents_that_validate_against_v0_and_v1(
         &lab.run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -2698,6 +2827,8 @@ fn a_command_line_with_no_plan_prints_documents_that_validate_against_v0_and_v1(
         &lab.run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -2723,6 +2854,8 @@ fn a_command_line_with_no_plan_prints_documents_that_validate_against_v0_and_v1(
         &lab.run(&[
             "lease",
             "create",
+            "--host",
+            "win-test",
             "--project",
             "swim",
             "--platform",
@@ -2736,6 +2869,8 @@ fn a_command_line_with_no_plan_prints_documents_that_validate_against_v0_and_v1(
         &lab.run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -2821,6 +2956,8 @@ fn every_error_a_command_line_with_no_plan_fails_with_validates_against_v0_and_v
             .run(&[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "swim",
                 "--platform",
@@ -2848,6 +2985,8 @@ fn every_error_a_command_line_with_no_plan_fails_with_validates_against_v0_and_v
             lab.run(&[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--platform",
@@ -2877,6 +3016,8 @@ fn every_error_a_command_line_with_no_plan_fails_with_validates_against_v0_and_v
             lab.run(&[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--platform",
@@ -2898,6 +3039,8 @@ fn every_error_a_command_line_with_no_plan_fails_with_validates_against_v0_and_v
             lab.run(&[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--platform",
@@ -2933,6 +3076,8 @@ fn every_error_a_command_line_with_no_plan_fails_with_validates_against_v0_and_v
             no_driver.run(&[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "swim",
                 "--platform",

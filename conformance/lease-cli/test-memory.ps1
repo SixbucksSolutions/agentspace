@@ -312,10 +312,10 @@ try {
     -Plants 'no plant: no plant lets 4 vCPUs meet 8'
   Test-MmRefused -Say 'keeps D66''s message with memory asked, since the host has fewer vCPUs than l' -Extra @('--size', 'l', '--memory', '32') -Memory '32' -Codes @('no_capacity') -Messages @((Get-LpSmallerMessage 'mdheld' 'l')) -Size 'l' -Plants 'plant md12-doc-no-memory'
   Test-MmRefused -Say 'keeps D66''s message for a memory the host has, since it has fewer vCPUs than l' -Extra @('--size', 'l', '--memory', '8') -Memory '8' -Codes @('no_capacity') -Messages @((Get-LpSmallerMessage 'mdheld' 'l')) -Size 'l' -Plants 'plant md12-doc-no-memory'
-  Test-MmRefused -Say 'is no_capacity on linux/amd64, where the held c8a.xlarge has 8 GiB' -Extra @('--memory', '9') -Memory '9' -Codes @('no_capacity') -Messages @((Get-MdMemoryHeld '9' 'm')) -Platform 'linux/amd64' -Plants $lack
+  Test-MmRefused -Say 'is no_capacity on linux/amd64, where the held c8a.xlarge has 8 GiB' -Extra @('--memory', '9') -Memory '9' -Codes @('no_capacity') -Messages @((Get-MdMemoryHeld '9' 'm' -Platform 'linux/amd64')) -Platform 'linux/amd64' -Plants $lack
   Test-MmReady -Say 'is ready on linux/amd64 at the held c8a.xlarge''s own 8 GiB' -Extra @('--memory', '8') -Memory '8' -Platform 'linux/amd64' -Plants $ready
   Test-MmReady -Say 'is ready on windows/amd64 at xl, whose own type has 64 GiB' -Extra @('--memory', '64') -Memory '64' -Platform 'windows/amd64' -Size 'xl' -Plants $ready
-  Test-MmRefused -Say 'is no_capacity on windows/amd64, one GiB past the held m8a.4xlarge''s 64' -Extra @('--memory', '65') -Memory '65' -Codes @('no_capacity') -Messages @((Get-MdMemoryHeld '65' 'xl')) -Platform 'windows/amd64' -Size 'xl' -Plants $lack
+  Test-MmRefused -Say 'is no_capacity on windows/amd64, one GiB past the held m8a.4xlarge''s 64' -Extra @('--memory', '65') -Memory '65' -Codes @('no_capacity') -Messages @((Get-MdMemoryHeld '65' 'xl' -Platform 'windows/amd64')) -Platform 'windows/amd64' -Size 'xl' -Plants $lack
 
   Test-MmReady -Say 'is ready on a held m9g.xlarge, whose 16 GiB has one GiB past m''s own 8' -Extra @('--memory', '9') -Memory '9' -Project 'mdbig' -Plants $ready
   Test-MmReady -Say 'is ready on a held m9g.xlarge at all its 16 GiB' -Extra @('--memory', '16') -Memory '16' -Project 'mdbig' -Plants $ready
@@ -341,7 +341,7 @@ try {
   Test-MmReady -Say 'takes --resident, memory_gib right after resident' -Extra @('--resident', '--memory', '8') -Memory '8' -Size 'xs' -Plants "$ready, md16-resident-memory-dropped"
   Test-MmReady -Say 'takes --resident with --size m' -Extra @('--memory', '6', '--resident', '--size', 'm') -Memory '6' -Plants "$ready, md16-resident-memory-dropped"
   Test-MmReady -Say 'takes --resident on windows/amd64, at xl' -Extra @('--resident', '--memory', '64') -Memory '64' -Platform 'windows/amd64' -Size 'xl' -Plants "$ready, md16-resident-memory-dropped"
-  Test-MmRefused -Say 'takes --resident and more memory than the held xl host has, which answers no_capacity' -Extra @('--resident', '--memory', '96') -Memory '96' -Codes @('no_capacity') -Messages @((Get-MdMemoryHeld '96' 'xl')) `
+  Test-MmRefused -Say 'takes --resident and more memory than the held xl host has, which answers no_capacity' -Extra @('--resident', '--memory', '96') -Memory '96' -Codes @('no_capacity') -Messages @((Get-MdMemoryHeld '96' 'xl' -Platform 'windows/amd64')) `
     -Platform 'windows/amd64' -Size 'xl' -Plants "$lack, md16-resident-memory-dropped"
 
   # ===== Plans (the story's pin P7) =====
@@ -386,10 +386,10 @@ try {
       -Messages @((Get-LpNotApprovedMessage 'mdother' 'linux/arm64')) -Plants $most
   }
   foreach ($c in @(
-      @{ S = 'xs'; G = '16'; M = (Get-MdMemoryHeld '16' 'xs'); Plants = $lack }, @{ S = 's'; G = '16'; M = (Get-MdMemoryHeld '16' 's'); Plants = $lack },
-      @{ S = 'm'; G = '32'; M = (Get-MdMemoryHeld '32' 'm'); Plants = $lack }, @{ S = 'l'; G = '64'; M = (Get-LpSmallerMessage 'mdheld' 'l'); Plants = $most },
-      @{ S = 'xl'; G = '128'; M = (Get-LpSmallerMessage 'mdheld' 'xl'); Plants = $most }, @{ S = '2xl'; G = '256'; M = (Get-LpSmallerMessage 'mdheld' '2xl'); Plants = $most },
-      @{ S = '4xl'; G = '512'; M = (Get-LpSmallerMessage 'mdheld' '4xl'); Plants = $most })) {
+      @{ S = 'xs'; G = '16'; M = (Get-MdMemoryHeld '16' 'xs' -Platform 'linux/amd64'); Plants = $lack }, @{ S = 's'; G = '16'; M = (Get-MdMemoryHeld '16' 's' -Platform 'linux/amd64'); Plants = $lack },
+      @{ S = 'm'; G = '32'; M = (Get-MdMemoryHeld '32' 'm' -Platform 'linux/amd64'); Plants = $lack }, @{ S = 'l'; G = '64'; M = (Get-LpSmallerMessage 'mdheld' 'l' -Platform 'linux/amd64'); Plants = $most },
+      @{ S = 'xl'; G = '128'; M = (Get-LpSmallerMessage 'mdheld' 'xl' -Platform 'linux/amd64'); Plants = $most }, @{ S = '2xl'; G = '256'; M = (Get-LpSmallerMessage 'mdheld' '2xl' -Platform 'linux/amd64'); Plants = $most },
+      @{ S = '4xl'; G = '512'; M = (Get-LpSmallerMessage 'mdheld' '4xl' -Platform 'linux/amd64'); Plants = $most })) {
     Test-MmRefused -Say "takes the most that size $($c.S) has on linux/amd64, so it is no_capacity for the held host alone" -Extra @('--size', $c.S, '--memory', $c.G) -Memory $c.G -Size $c.S -Platform 'linux/amd64' -Codes @('no_capacity') -Messages @($c.M) -Plants $c.Plants
   }
   foreach ($c in @(@{ S = 'xl'; G = '128' }, @{ S = '2xl'; G = '256' }, @{ S = '4xl'; G = '512' })) {

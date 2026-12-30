@@ -72,6 +72,7 @@ fn expected_ready(id: &str, project: &str, ttl: u32, expires_at: i64) -> Value {
     json!({
         "id": id,
         "project": project,
+        "host": "architect",
         "state": "ready",
         "platform": "linux/arm64",
         "profile": "agent-linux",
@@ -101,6 +102,8 @@ fn create_places_a_lease_and_records_it_with_the_drivers_name() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -138,6 +141,8 @@ fn create_normalizes_every_value_before_it_asks_the_driver() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         " Swim-Coach\n",
         "--platform",
@@ -187,6 +192,8 @@ fn create_accepts_the_ttl_limits_and_passes_them_unclamped() {
         let ran = lab.run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -217,6 +224,8 @@ fn create_prints_what_the_driver_answers_and_not_what_it_computes() {
         .run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -246,6 +255,8 @@ fn create_size_xs_asks_the_driver_for_xs_and_records_it() {
         .run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -281,6 +292,8 @@ fn create_size_xs_on_windows_amd64_records_the_drivers_unsupported_size() {
         .run(&[
             "lease",
             "create",
+            "--host",
+            "gpu-desktop",
             "--project",
             "swim",
             "--platform",
@@ -311,6 +324,8 @@ fn create_size_2xl_and_4xl_in_any_case_ask_the_driver_for_them_and_record_them()
             .run(&[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "swim",
                 "--platform",
@@ -349,6 +364,8 @@ fn create_gpu_in_any_case_asks_the_driver_for_the_model_and_records_it() {
             .run(&[
                 "lease",
                 "create",
+                "--host",
+                "gpu-desktop",
                 "--project",
                 "swim",
                 "--platform",
@@ -360,7 +377,7 @@ fn create_gpu_in_any_case_asks_the_driver_for_the_model_and_records_it() {
             ])
             .lease_doc();
         let want = json!({
-            "id": ID1, "project": "swim", "state": "pending", "platform": "windows/amd64",
+            "id": ID1, "project": "swim", "host": "gpu-desktop", "state": "pending", "platform": "windows/amd64",
             "profile": "agent-windows", "size": "xl", "gpu": model, "ttl_seconds": 28800,
             "created_at": fmt_time(NOW),
         });
@@ -397,6 +414,8 @@ fn create_class_in_any_case_asks_the_driver_for_it_and_records_it() {
             .run(&[
                 "lease",
                 "create",
+                "--host",
+                "gpu-desktop",
                 "--project",
                 "swim",
                 "--platform",
@@ -408,7 +427,7 @@ fn create_class_in_any_case_asks_the_driver_for_it_and_records_it() {
             ])
             .lease_doc();
         let want = json!({
-            "id": ID1, "project": "swim", "state": "pending", "platform": "windows/amd64",
+            "id": ID1, "project": "swim", "host": "gpu-desktop", "state": "pending", "platform": "windows/amd64",
             "profile": "agent-windows", "size": "2xl", "class": class, "ttl_seconds": 28800,
             "created_at": fmt_time(NOW),
         });
@@ -445,6 +464,8 @@ fn create_memory_and_disks_ask_the_driver_for_them_and_record_them() {
         .run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -459,7 +480,7 @@ fn create_memory_and_disks_ask_the_driver_for_them_and_record_them() {
         ])
         .lease_doc();
     let want = json!({
-        "id": ID1, "project": "swim", "state": "pending", "platform": "linux/arm64",
+        "id": ID1, "project": "swim", "host": "architect", "state": "pending", "platform": "linux/arm64",
         "profile": "agent-linux", "size": "m", "memory_gib": 64,
         "disks": [
             {"name": "git-repo", "gib": 128},
@@ -499,6 +520,8 @@ fn create_records_a_pending_lease() {
         .run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -508,7 +531,7 @@ fn create_records_a_pending_lease() {
         ])
         .lease_doc();
     let want = json!({
-        "id": ID1, "project": "swim", "state": "pending", "platform": "linux/arm64",
+        "id": ID1, "project": "swim", "host": "architect", "state": "pending", "platform": "linux/arm64",
         "profile": "agent-linux", "size": "m", "ttl_seconds": 28800, "created_at": fmt_time(NOW),
     });
     assert_eq!(doc, want);
@@ -538,6 +561,8 @@ fn create_records_an_unsatisfiable_lease_with_exit_0() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -547,7 +572,7 @@ fn create_records_an_unsatisfiable_lease_with_exit_0() {
     ]);
     let doc = ran.lease_doc();
     let want = json!({
-        "id": ID1, "project": "swim", "state": "unsatisfiable", "platform": "windows/arm64",
+        "id": ID1, "project": "swim", "host": "architect", "state": "unsatisfiable", "platform": "windows/arm64",
         "profile": "agent-linux", "size": "xxl", "ttl_seconds": 28800, "created_at": fmt_time(NOW),
         "reasons": [
             {"code": "unsupported_platform", "message": "Platform 'windows/arm64' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64."},
@@ -572,6 +597,8 @@ fn create_appends_records_in_creation_order_and_keeps_the_others() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -583,6 +610,8 @@ fn create_appends_records_in_creation_order_and_keeps_the_others() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -605,6 +634,8 @@ fn create_never_prints_the_drivers_name() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -629,6 +660,8 @@ fn create_with_the_default_state_folder_keeps_its_files_under_the_homes_dot_agen
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -649,7 +682,7 @@ fn create_with_the_default_state_folder_keeps_its_files_under_the_homes_dot_agen
 fn create_usage_errors_ask_no_driver_and_write_nothing() {
     let (lab, h) = Lab::with_fake();
     let run = |args: &[&str]| {
-        let mut line = vec!["lease", "create"];
+        let mut line = vec!["lease", "create", "--host=architect"];
         line.extend_from_slice(args);
         lab.run(&line)
     };
@@ -929,7 +962,7 @@ fn create_reports_the_first_bad_value_in_the_tables_order() {
         ),
     ];
     for (args, code, field, message) in cases {
-        let mut line = vec!["lease", "create"];
+        let mut line = vec!["lease", "create", "--host=architect"];
         line.extend_from_slice(&args);
         lab.run(&line)
             .expect_error(code, Some(field), Some(&message));
@@ -949,7 +982,7 @@ fn a_failed_place_is_internal_with_the_drivers_message_after_the_prefix() {
     h.script_place(Err(fail(
         "The lease's credential could not be issued. Nothing was changed.",
     )));
-    lab.run(&["lease", "create", "--project", "swim", "--platform", "linux/arm64", "--size", "m"]).expect_error(
+    lab.run(&["lease", "create", "--host", "architect", "--project", "swim", "--platform", "linux/arm64", "--size", "m"]).expect_error(
         "internal",
         None,
         Some("agentspace lease create failed: The lease's credential could not be issued. Nothing was changed."),
@@ -976,6 +1009,8 @@ fn a_failed_place_prints_each_leftover_once() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -997,6 +1032,8 @@ fn a_drivers_message_is_printed_with_its_control_characters_escaped_and_nothing_
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1025,6 +1062,8 @@ fn create_with_no_driver_says_so_and_records_nothing() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1042,6 +1081,8 @@ fn with_no_driver_a_bad_value_or_unreadable_records_come_first() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1056,6 +1097,8 @@ fn with_no_driver_a_bad_value_or_unreadable_records_come_first() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1074,6 +1117,8 @@ fn with_no_driver_a_missing_home_does_not_matter_when_the_state_folder_is_given(
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1120,6 +1165,8 @@ fn a_ready_result_the_records_refuse_is_undone_with_a_release_and_reports_the_fi
         lab.run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -1154,6 +1201,8 @@ fn the_undo_that_leaves_files_names_each_of_them_once_after_the_first_failure() 
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1190,7 +1239,7 @@ fn an_undo_that_fails_and_names_nothing_says_that_some_files_remain() {
     lab.script_ids(&[ID1]);
     h.script_place(Ok(ready_with("Ubuntu", &alias_of("swim", ID1))));
     h.script_release(Err(fail("Cleanup exploded.")));
-    lab.run(&["lease", "create", "--project", "swim", "--platform", "linux/arm64", "--size", "m"]).expect_error(
+    lab.run(&["lease", "create", "--host", "architect", "--project", "swim", "--platform", "linux/arm64", "--size", "m"]).expect_error(
         "internal",
         None,
         Some("agentspace lease create failed: The lease records could not be written: the change is not valid. No lease was recorded, but some of the lease's files could not be removed."),
@@ -1232,6 +1281,8 @@ fn a_pending_or_unsatisfiable_result_the_records_refuse_releases_nothing() {
         lab.run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -1262,6 +1313,8 @@ fn a_record_that_cannot_be_written_after_a_ready_place_is_undone_too() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1295,6 +1348,8 @@ fn a_record_that_cannot_be_written_after_a_ready_place_is_undone_too() {
         .run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -1334,6 +1389,8 @@ fn create_draws_again_while_a_kept_leases_alias_is_the_same_in_any_state() {
             .run(&[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "swim",
                 "--platform",
@@ -1361,6 +1418,8 @@ fn create_draws_as_many_times_as_it_takes() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1383,6 +1442,8 @@ fn an_alias_that_differs_in_project_or_in_its_first_8_digits_is_not_a_clash() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1400,6 +1461,8 @@ fn an_alias_that_differs_in_project_or_in_its_first_8_digits_is_not_a_clash() {
     let ran = lab2.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1421,6 +1484,8 @@ fn create_gives_up_with_internal_when_every_draw_collides() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1453,6 +1518,8 @@ fn create_holds_the_state_lock_while_the_driver_places() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1480,6 +1547,8 @@ fn create_reads_the_clock_once_it_holds_the_lock() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1504,6 +1573,8 @@ fn create_has_not_recorded_the_lease_while_the_driver_places() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1521,6 +1592,8 @@ fn create_hands_the_driver_a_context_the_cli_built() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1543,6 +1616,8 @@ fn create_hands_the_driver_a_context_the_cli_built() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1562,6 +1637,8 @@ fn create_hands_the_driver_a_context_the_cli_built() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1580,6 +1657,8 @@ fn create_hands_the_driver_a_context_the_cli_built() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1601,6 +1680,8 @@ fn the_ssh_folder_is_the_variables_made_full_or_the_homes_dot_ssh() {
         lab.run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -1630,6 +1711,8 @@ fn a_relative_home_is_made_full_against_the_working_folder() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1650,7 +1733,7 @@ fn a_proxy_command_that_is_not_valid_text_fails_create_before_any_driver_is_aske
         "AGENTSPACE_PROXY_COMMAND",
         std::ffi::OsString::from_wide(&[0x61, 0xD800, 0x62]),
     );
-    lab.run(&["lease", "create", "--project", "swim", "--platform", "linux/arm64", "--size", "m"]).expect_error(
+    lab.run(&["lease", "create", "--host", "architect", "--project", "swim", "--platform", "linux/arm64", "--size", "m"]).expect_error(
         "internal",
         None,
         Some("agentspace lease create failed: AGENTSPACE_PROXY_COMMAND is not valid text. Nothing was recorded."),
@@ -1668,6 +1751,8 @@ fn a_system_root_that_is_not_valid_text_is_read_as_unset() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -1686,6 +1771,8 @@ fn a_state_folder_that_is_a_file_fails_create_before_the_driver_is_asked() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",

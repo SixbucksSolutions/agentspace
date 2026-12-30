@@ -32,9 +32,11 @@ const NOT_RENEWED: &str = "The lease was not renewed.";
 const NOT_TOUCHED: &str = "The lease was not touched.";
 const UNCHANGED: &str = "The lease is unchanged.";
 
-const CREATE: [&str; 8] = [
+const CREATE: [&str; 10] = [
     "lease",
     "create",
+    "--host",
+    "architect",
     "--project",
     "demo",
     "--platform",
@@ -42,9 +44,11 @@ const CREATE: [&str; 8] = [
     "--size",
     "m",
 ];
-const CREATE_WAIT: [&str; 9] = [
+const CREATE_WAIT: [&str; 11] = [
     "lease",
     "create",
+    "--host",
+    "architect",
     "--project",
     "demo",
     "--platform",
@@ -304,20 +308,37 @@ fn a_line_refused_for_its_usage_or_a_value_makes_no_check() {
     for (line, code) in [
         (&["lease", "create"][..], "usage"),
         (
-            &["lease", "create", "--project", "demo", "--bogus"],
+            &[
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "demo",
+                "--bogus",
+            ],
             "usage",
         ),
         (&["lease", "renew"], "usage"),
         (&["lease", "touch", ID_A, "--ttl", "8h"], "usage"),
         (&["lease", "get", ID_A, "--wait=yes"], "usage"),
         (
-            &["lease", "create", "--project", "Not Valid!"],
+            &[
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "Not Valid!",
+            ],
             "invalid_value",
         ),
         (
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--plan",
@@ -326,7 +347,16 @@ fn a_line_refused_for_its_usage_or_a_value_makes_no_check() {
             "invalid_value",
         ),
         (
-            &["lease", "create", "--project", "demo", "--ttl", "48h"],
+            &[
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "demo",
+                "--ttl",
+                "48h",
+            ],
             "out_of_range",
         ),
         (&["lease", "renew", "nope"], "invalid_value"),

@@ -95,7 +95,7 @@ pub(super) fn create_locking(
     let name = check_value(
         cmd.id.as_deref().unwrap_or_default(),
         "project",
-        agentspace_values::project,
+        agentspace_values::new_project,
     )?;
     let mut platforms: Vec<String> = Vec::new();
     for value in flags(cmd, "platform") {

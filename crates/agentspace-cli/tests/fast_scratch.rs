@@ -34,6 +34,8 @@ fn create(lab: &Lab, platform: &str, options: &[&str]) -> lab::Ran {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 PROJECT,
                 "--platform",
@@ -99,7 +101,7 @@ fn create_with_a_plan_passes_fast_scratch_and_keeps_the_plans_size_and_memory() 
     assert_eq!(
         run.said,
         format!(
-            "That request is parsed as CPU: 4, mem: 32 GiB, OS: linux, arch: amd64, GPU: none. {LINUX_WORDS}\n"
+            "That request is parsed as CPU: 4, mem: 32 GiB, OS: linux, arch: amd64, GPU: none. Host architect of swimcoach is new, and is made for this lease. {LINUX_WORDS}\n"
         )
     );
     assert!(run.stderr.is_empty());
@@ -156,7 +158,7 @@ fn a_plain_create_keeps_its_reading_and_omits_fast_scratch() {
     ));
     assert_eq!(
         run.said,
-        "That request is parsed as CPU: 4, mem: 8 GiB, OS: linux, arch: amd64, GPU: none.\n"
+        "That request is parsed as CPU: 4, mem: 8 GiB, OS: linux, arch: amd64, GPU: none. Host architect of swimcoach is new, and is made for this lease.\n"
     );
     assert!(run.stderr.is_empty());
 }
@@ -185,7 +187,7 @@ fn the_flag_rejects_values_and_duplicates_before_asking_the_driver() {
 fn the_create_schema_accepts_the_switch_and_reserves_the_disk_name() {
     let valid = |doc: &Value| schema_problems("lease-create.input.schema.json", doc).is_empty();
     let mut request = json!({
-        "project": PROJECT, "platform": "linux/amd64", "size": "m",
+        "project": PROJECT, "host": "architect", "platform": "linux/amd64", "size": "m",
         "disks": [{"name": "build-cache", "gib": 64}],
     });
     assert!(valid(&request));

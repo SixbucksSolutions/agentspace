@@ -328,6 +328,8 @@ fn a_create_that_starts_a_run_from_error_mode_0_shows_no_dialog_and_answers_pend
         t.command(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "agentspace",
             "--platform",

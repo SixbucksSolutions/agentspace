@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -609,13 +609,13 @@
-     confirm(cmd, world, &req)?;
-     let paths = paths(world)?;
-     let dir = state_dir(&paths, Sub::Create)?;
+@@ -639,13 +639,13 @@
+     {
+         return Err(host::invalid(message));
+     }
 -    known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
      sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
      let checked = flag(cmd, WAIT).map(|_| (world.now)());
@@ -13,6 +13,6 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
      let now = (world.now)();
      let file = read(dir).map_err(store_error)?;
 +    known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
+     host::check_live(&file.leases, now, &key)?;
      // driver.md, Failure: "A CLI with no driver MUST fail `create` with `internal`, in words that
      // name no driver" (lease-api.md, Messages, "No driver"). Which driver of several places a
-     // lease is driver.md Q2's; the first is asked.

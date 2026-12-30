@@ -12,10 +12,10 @@ use agentspace_state::{
     Disk, LockGuard, NotValid, PlanSource, Reason, Record, SizedFor, Ssh, StateFile, format_time,
     lease_document, lock, read, serialize, write,
 };
+use agentspace_values::HostKey;
 use serde_json::Value;
 
 use super::board::{self, BoardRead, EpicReader, Localswim};
-use super::known_project;
 use super::plan::read_plan;
 use super::release::release_id;
 use super::show::{Wait, show, wait_bound};
@@ -24,6 +24,7 @@ use super::support::{
     Purpose, alias_of, check_value, context, driver_failure, failed, flag, flags, keep_stable,
     lease_document_is_valid, name_host, paths, state_dir, store_error, unwritable_why, value_error,
 };
+use super::{host, known_project};
 use crate::parse::{FORCE, QUIET, WAIT, YES};
 use crate::quote::escape_controls;
 use crate::{ErrorCode, LeaseError, ParsedCommand, Sub, World};
@@ -446,6 +447,7 @@ fn record_of(
             );
         }
         Placed::UnknownProject => return Err(known_project::failure(&req.project)),
+        Placed::InvalidHost { message } => return Err(host::invalid(message)),
     }
     Ok(record)
 }
@@ -453,7 +455,7 @@ fn record_of(
 /// How the request was read, as `create` says it (lease-api.md, Output; D249 W5): the vCPUs and the memory
 /// of the smallest machine that meets it, or `unknown` for a size that is none of ours, then its platform's
 /// two parts and its GPU. The figures are the driver's ([`read_as`]), never restated here.
-fn reading(req: &Request) -> String {
+fn reading(req: &Request, host: &str) -> String {
     let asks = Asks {
         size: &req.size,
         gpu: req.gpu.as_deref(),
@@ -473,7 +475,7 @@ fn reading(req: &Request) -> String {
         (true, _) => " Fast scratch at /data/fast-scratch is empty at every start of the host.",
     };
     format!(
-        "That request is parsed as CPU: {vcpus}, mem: {memory}, OS: {os}, arch: {arch}, GPU: {gpu}.{scratch}"
+        "That request is parsed as CPU: {vcpus}, mem: {memory}, OS: {os}, arch: {arch}, GPU: {gpu}.{host}{scratch}"
     )
 }
 
@@ -481,12 +483,17 @@ fn reading(req: &Request) -> String {
 /// (lease-api.md, Output; D249 W5 to W9). It is, when the line names its platform and its size, a plan being
 /// a size, or has a yes, `--yes` or `--force`. Otherwise it asks where somebody can answer, and anywhere else,
 /// `--quiet` included, it asks nothing, waits for nothing and fails with the line in its error.
-fn confirm(cmd: &ParsedCommand, world: &World<'_>, req: &Request) -> Result<(), LeaseError> {
+fn confirm(
+    cmd: &ParsedCommand,
+    world: &World<'_>,
+    req: &Request,
+    host: &str,
+) -> Result<(), LeaseError> {
     let has = |name: &str| flag(cmd, name).is_some();
     let no_platform = !has("platform");
     let no_size = !has("size") && req.plan.is_none();
     let quiet = has(QUIET);
-    let line = reading(req);
+    let line = reading(req, host);
     if has(YES) || has(FORCE) || !(no_platform || no_size) {
         if !quiet {
             // A line that cannot be written is lost, as a warning is: the lease is made all the same.
@@ -613,9 +620,25 @@ fn create_once(
     reader: &dyn EpicReader,
 ) -> Result<(Value, Option<i64>), LeaseError> {
     let req = request(cmd, world, reader)?;
-    confirm(cmd, world, &req)?;
-    let paths = paths(world)?;
+    let key = HostKey::named(&req.project, &req.platform, &req.host);
+    // A read for the first line is advisory. A folder error still comes
+    // after confirmation, and placement checks the registry under its lock.
+    let paths = paths(world);
+    let registry = paths.as_ref().ok().and_then(host::registry);
+    confirm(
+        cmd,
+        world,
+        &req,
+        &host::description(registry.as_ref(), &key),
+    )?;
+    let paths = paths?;
     let dir = state_dir(&paths, Sub::Create)?;
+    if let Some(message) = registry
+        .as_ref()
+        .and_then(|hosts| agentspace_driver_ec2::host_conflict(hosts, &key))
+    {
+        return Err(host::invalid(message));
+    }
     known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
     sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
     let checked = flag(cmd, WAIT).map(|_| (world.now)());
@@ -623,6 +646,7 @@ fn create_once(
     // The clock is read once the lock is held, never before a wait on it.
     let now = (world.now)();
     let file = read(dir).map_err(store_error)?;
+    host::check_live(&file.leases, now, &key)?;
     // driver.md, Failure: "A CLI with no driver MUST fail `create` with `internal`, in words that
     // name no driver" (lease-api.md, Messages, "No driver"). Which driver of several places a
     // lease is driver.md Q2's; the first is asked.
@@ -645,6 +669,12 @@ fn create_once(
     let placed = match req.plan.as_ref().filter(|p| !p.fits) {
         // No driver is asked to place it, so no driver sees a size the plan does not fit (D81).
         Some(planned) => {
+            if let Some(message) = host::registry(&paths)
+                .as_ref()
+                .and_then(|hosts| agentspace_driver_ec2::host_conflict(hosts, &key))
+            {
+                return Err(host::invalid(message));
+            }
             transport_is_installed(&ctx)?;
             Placed::Unsatisfiable {
                 reasons: vec![planned.too_large()],

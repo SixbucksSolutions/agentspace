@@ -140,7 +140,7 @@ function New-SpLeaseRecord {
   if ($ReleasedAt) { $r['released_at'] = $ReleasedAt }
   if ($State -ceq 'ready') { $r['ssh'] = [ordered]@{ host_alias = "agentspace-$Project-$($id.Substring(0, 8))"; user = 'ubuntu' } }
   if ($State -ceq 'unsatisfiable') {
-    $r['reasons'] = @([ordered]@{ code = 'no_capacity'; message = "No capacity can be found for project '$Project' at size '$Size': its host is serving other leases at a smaller size. Release them, or ask for a size they fit." })
+    $r['reasons'] = @([ordered]@{ code = 'no_capacity'; message = "No capacity can be found for project '$Project' at size '$Size': host 'architect' is serving other leases at a smaller size. Release them, or ask for a size they fit." })
   }
   $r['driver'] = $script:SpDriver
   return $r
@@ -266,7 +266,7 @@ function Get-SpNoCapacityProblems {
   $p = Get-PvUnsatisfiableDocProblems -Run $Run -Project $Project -Codes @('no_capacity')
   $doc = $Run.Json
   if ($doc -is [hashtable]) {
-    $want = "No capacity can be found for project '$Project' at size '$Size': its host is serving other leases at a smaller size. Release them, or ask for a size they fit."
+    $want = "No capacity can be found for project '$Project' at size '$Size': host 'architect' is serving other leases at a smaller size. Release them, or ask for a size they fit."
     # A run that answered ready has no reasons array, which a plant can cause: read it so that this reports a problem
     # rather than throwing, and the case's tagged checks still count (v1.0-T03, runner B's plant runs).
     $first = @(@($doc['reasons']) | Where-Object { $_ -is [hashtable] })[0]

@@ -129,7 +129,7 @@ fn the_default_size_comes_from_the_platform_the_gpu_and_resident() {
 /// Without `--gpu`, the driver is asked for none, and the document and the record are, byte for byte,
 /// what they were before v1.15.
 #[test]
-fn a_line_without_gpu_prints_and_stores_the_bytes_it_did_before() {
+fn a_line_without_gpu_keeps_the_previous_bytes_apart_from_the_host() {
     let env = Env::new();
     let log = Log::default();
     let out = env.run(&create(&[]), &fake(&log), &[ID_A]);
@@ -142,7 +142,7 @@ fn a_line_without_gpu_prints_and_stores_the_bytes_it_did_before() {
     );
     assert_eq!(
         String::from_utf8(out.stdout).unwrap(),
-        "{\"id\":\"3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f\",\"project\":\"demo\",\"state\":\"ready\",\
+        "{\"id\":\"3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f\",\"project\":\"demo\",\"host\":\"architect\",\"state\":\"ready\",\
          \"platform\":\"linux/arm64\",\"profile\":\"agent-linux\",\"size\":\"m\",\
          \"ttl_seconds\":28800,\"created_at\":\"2027-01-15T08:00:00Z\",\
          \"expires_at\":\"2027-01-15T09:00:00Z\",\"ssh\":{\
@@ -151,7 +151,7 @@ fn a_line_without_gpu_prints_and_stores_the_bytes_it_did_before() {
     assert_eq!(
         state_text(&env),
         "{\"version\":0,\"leases\":[{\"id\":\"3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f\",\
-         \"project\":\"demo\",\"state\":\"ready\",\"platform\":\"linux/arm64\",\
+         \"project\":\"demo\",\"host\":\"architect\",\"state\":\"ready\",\"platform\":\"linux/arm64\",\
          \"profile\":\"agent-linux\",\"size\":\"m\",\"ttl_seconds\":28800,\
          \"created_at\":\"2027-01-15T08:00:00Z\",\"touched_at\":\"2027-01-15T08:00:00Z\",\
          \"expires_at\":\"2027-01-15T09:00:00Z\",\"ssh\":{\

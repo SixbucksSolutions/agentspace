@@ -42,6 +42,8 @@ fn create_with_a_plan_places_the_size_picked_and_prints_and_records_sized_for() 
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -69,10 +71,11 @@ fn create_with_a_plan_places_the_size_picked_and_prints_and_records_sized_for() 
     // In lease-api.md's order, right after `size`, then the memory, and the plan itself is in no output.
     let keys: Vec<&str> = d.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(
-        &keys[..8],
+        &keys[..9],
         [
             "id",
             "project",
+            "host",
             "state",
             "platform",
             "profile",
@@ -127,6 +130,8 @@ fn each_count_of_agents_gets_lease_apis_size() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",
@@ -167,6 +172,8 @@ fn a_plan_on_windows_amd64_is_l_at_the_least_and_else_its_own_size() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "gpu-desktop",
                 "--project",
                 "demo",
                 "--platform",
@@ -204,6 +211,8 @@ fn the_largest_plan_is_xl_on_every_platform_and_no_plan_picks_2xl_or_4xl() {
             let line = [
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",
@@ -236,6 +245,8 @@ fn a_plan_no_size_holds_is_plan_too_large_alone_at_xl_and_no_driver_places_it() 
         &[
             "lease",
             "create",
+            "--host",
+            "gpu-desktop",
             "--project",
             "demo",
             "--platform",
@@ -282,6 +293,8 @@ fn a_plan_too_large_still_needs_a_driver_first() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -312,6 +325,8 @@ fn a_plan_too_large_still_checks_the_way_to_reach_the_host() {
     let line = [
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "demo",
         "--platform",
@@ -343,6 +358,8 @@ fn the_plan_is_checked_after_the_profile_and_before_the_ttl_and_before_any_wait(
     let e = run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "demo",
         "--ttl",
@@ -356,6 +373,8 @@ fn the_plan_is_checked_after_the_profile_and_before_the_ttl_and_before_any_wait(
     let e = run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "demo",
         "--ttl",
@@ -388,6 +407,8 @@ fn a_plan_parse_refuses_is_invalid_value_for_plan_with_its_why() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--plan",
@@ -414,6 +435,8 @@ fn plan_with_size_is_a_usage_error_for_plan() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--plan",
@@ -507,6 +530,8 @@ fn a_command_line_with_no_plan_prints_documents_v0s_schemas_accept() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",
@@ -520,6 +545,8 @@ fn a_command_line_with_no_plan_prints_documents_v0s_schemas_accept() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",
@@ -535,14 +562,28 @@ fn a_command_line_with_no_plan_prints_documents_v0s_schemas_accept() {
     docs.push(doc(&env.run(&["lease", "get", ID_A], &drivers, &[])));
     docs.push(doc(&env.run(&["lease", "renew", ID_A], &drivers, &[])));
     docs.push(doc(&env.run(&["lease", "release", ID_A], &drivers, &[])));
-    for d in &docs {
+    // Every new lease names its host, the one member v0 did not have here (D259 H15).
+    let without_host = |d: &mut Value| {
+        assert_eq!(
+            d.as_object_mut().unwrap().shift_remove("host"),
+            Some(json!("architect"))
+        );
+    };
+    for d in &mut docs {
+        without_host(d);
         assert!(lease.is_valid(d), "{d}");
     }
-    assert!(list.is_valid(&doc(&env.run(&["lease", "list"], &drivers, &[]))));
+    let mut all = doc(&env.run(&["lease", "list"], &drivers, &[]));
+    for d in all["leases"].as_array_mut().unwrap() {
+        without_host(d);
+    }
+    assert!(list.is_valid(&all));
     for line in [
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -553,6 +594,8 @@ fn a_command_line_with_no_plan_prints_documents_v0s_schemas_accept() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "a b",
             "--platform",

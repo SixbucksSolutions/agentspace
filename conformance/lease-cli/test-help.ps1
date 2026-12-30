@@ -149,10 +149,10 @@ try {
   $usageLines = (@('Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]', '                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]', '                               [--gpu <model> | --class <class>] [--turn <name>]', '                               [--memory <GiB>] [--disk <name>:<GiB>]... [--fast-scratch]', '                               [--for <project>] [--label <text>]', '                               [--ttl <duration>] [--resident] [--wait]', '                               [--yes | --force] [--quiet]') -join "`n") + "`n"
   $text = [string]$r.Stdout
   if (Test-ConformanceHostFlag -ConformanceHome $h) {
-    $usageLines = $usageLines.Replace('--project <name>', '--project <name> --host <name>')
+    $usageLines = $usageLines.Replace('--project <name> ', "--project <name> --host <name>`n                               ")
     if ($text -cnotmatch '(?m)^  --project <name> [^\n]+\n  --host <name> +Required\.') { $p.Add('The required --host row does not follow --project') }
   }
-  if (-not $text.StartsWith($usageLines, [StringComparison]::Ordinal)) { $p.Add('The help does not start with the seven usage lines, byte for byte') }
+  if (-not $text.StartsWith($usageLines, [StringComparison]::Ordinal)) { $p.Add('The help does not start with the usage lines, byte for byte') }
   $atSize = $text.IndexOf("`n  --size <size> ", [StringComparison]::Ordinal)
   $atGpu = $text.IndexOf("`n" + $gpuRows, [StringComparison]::Ordinal)
   if ($atGpu -lt 0) { $p.Add('The help lacks the --gpu rows, byte for byte') }

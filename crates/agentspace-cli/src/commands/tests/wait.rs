@@ -333,6 +333,8 @@ fn a_command_without_wait_never_reads_the_bound_or_sleeps() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -416,6 +418,8 @@ fn create_wait_polls_a_pending_answer_until_it_is_ready() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -449,6 +453,8 @@ fn create_wait_of_a_lease_still_pending_at_the_bound_prints_it_pending() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--wait",
             "--project",
             "demo",
@@ -491,6 +497,8 @@ fn create_wait_counts_its_bound_from_the_commands_start() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -534,6 +542,8 @@ fn a_read_at_exactly_the_bound_polls_again() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",
@@ -592,6 +602,8 @@ fn create_wait_of_an_answer_that_is_not_pending_does_not_poll() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",
@@ -617,6 +629,8 @@ fn create_wait_of_an_answer_that_is_not_pending_does_not_poll() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "Not Valid!",
             "--platform",
@@ -684,6 +698,8 @@ fn a_refused_setup_ends_a_wait_with_the_lease_pending_and_one_line() {
                     &[
                         "lease",
                         "create",
+                        "--host",
+                        "architect",
                         "--project",
                         "demo",
                         "--platform",
@@ -763,6 +779,8 @@ fn a_refusal_that_the_next_check_would_end_still_ends_a_wait() {
                 &[
                     "lease",
                     "create",
+                    "--host",
+                    "architect",
                     "--project",
                     "demo",
                     "--platform",
@@ -1015,6 +1033,8 @@ fn the_refusal_is_told_for_a_pending_lease_of_get_or_a_wait_alone() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -1789,6 +1809,8 @@ fn a_plain_create_and_a_list_say_nothing_of_a_hosts_setup() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -1962,7 +1984,19 @@ fn wait_with_a_value_is_usage_for_wait() {
             (GET_TAKES_NO_VALUE.to_owned(), Some("wait".to_owned())),
             "{value}"
         );
-        let out = env.run(&["lease", "create", "--project", "demo", value], &[], &[]);
+        let out = env.run(
+            &[
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "demo",
+                value,
+            ],
+            &[],
+            &[],
+        );
         assert_eq!(
             usage(&out),
             (CREATE_TAKES_NO_VALUE.to_owned(), Some("wait".to_owned())),
@@ -1979,7 +2013,16 @@ fn wait_given_twice_is_usage_for_wait() {
     for line in [
         &["lease", "get", ID_A, "--wait", "--wait"][..],
         &["lease", "get", "--Wait", ID_A, "--WAIT"][..],
-        &["lease", "create", "--wait", "--project", "demo", "--wait"][..],
+        &[
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--wait",
+            "--project",
+            "demo",
+            "--wait",
+        ][..],
     ] {
         let out = env.run(line, &[], &[]);
         assert_eq!(
@@ -2026,7 +2069,16 @@ fn the_argument_after_wait_is_never_its_value() {
     let w = run_waiting(&env, &["lease", "get", "--wait", ID_A], &drivers, &[], &[]);
     assert_eq!(doc(&w.out)["id"], ID_A);
     let out = env.run(
-        &["lease", "create", "--project", "demo", "--wait", "yes"],
+        &[
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+            "--wait",
+            "yes",
+        ],
         &[],
         &[],
     );

@@ -3715,7 +3715,8 @@ A plan whose lease's turn no size holds is not an error: its lease is `unsatisfi
 **Help:**
 
 ```
-Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
+Usage: agentspace lease create --project <name> --host <name>
+                               [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                [--gpu <model> | --class <class>] [--turn <name>]
                                [--memory <GiB>] [--disk <name>:<GiB>]... [--fast-scratch]
@@ -3734,6 +3735,10 @@ An unsatisfiable lease lists its reasons. Nothing was issued, and the exit code 
 
 Options:
   --project <name>      Required. Letters, digits and '-', up to 32; lowercased.
+  --host <name>         Required. Name the host for its work, as in architect or
+                        0789-win-test-01. Use 3 to 30 lowercase letters, digits and
+                        single hyphens, with no hyphen first or last. A new name
+                        makes a new host. Each name has one platform in a project.
   --platform <os/arch>  Default linux/arm64. Also accepts aarch64 for arm64,
                         and x86_64 for amd64.
   --profile <name>      Default agent-linux, or agent-windows on windows/amd64.
@@ -4556,7 +4561,7 @@ agentspace project <subcommand> ...
 Usage: agentspace project <subcommand> [<args>] [--help]
 
 Manages the projects that may lease compute.
-Adding a project makes no host. Its first lease on a platform does.
+Adding a project makes no host. The first lease for each hostname does.
 
 Subcommands:
   create   Add a project, and have its GitHub token stored
@@ -4667,7 +4672,7 @@ so a person makes it, once per project:
 Usage: agentspace project create <name> [--platform <os/arch>]... [--repository <owner>/<name>]
 
 Adds a project to those that may lease compute, and prints it as JSON.
-Makes no host and needs no sign-in. The project's first lease makes its host.
+Makes no host and needs no sign-in. The first lease for each hostname makes that host.
 Run again for a project that is there, it changes nothing in it and exits 0.
 A platform or repository that differs from what is there is refused.
 
@@ -4678,7 +4683,7 @@ the JSON says "missing", and stderr says which command stores it.
 A lease works without the token. The token is never an argument and never printed.
 
 Arguments:
-  <name>                       Letters, digits and '-', up to 32; lowercased.
+  <name>                       Up to 32 letters, digits and single hyphens, lowercased.
 
 Options:
   --platform <os/arch>         Default linux/arm64. One of linux/arm64, linux/amd64

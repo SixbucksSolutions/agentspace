@@ -83,9 +83,9 @@ function Get-ClPlatformMessage { param([Parameter(Mandatory)][string]$Platform, 
 function Get-ClSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' has no class 'c' on windows/amd64, where every host has at least $script:ConformanceWindowsLeastGib GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m." }
 function Get-ClSizeMessageR { param([Parameter(Mandatory)][string]$Size) "Size '$Size' has no class 'r' on windows/amd64, where every host has at least $script:ConformanceWindowsLeastGib GiB of memory; class r takes sizes l, xl, 2xl and 4xl. Ask for one with --size l, or a larger size." }
 # C15's, for a held host with the vCPUs asked and less memory than the class asks (D206 G4f).
-function Get-ClMemoryMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][string]$Class) "No capacity can be found for project '$Project' at size '$Size' with class '$Class': its host is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class." }
+function Get-ClMemoryMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][string]$Class) "No capacity can be found for project '$Project' at size '$Size' with class '$Class': host 'gpu-desktop' is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class." }
 # D206 G5's, for a GPU lease and a held host with no GPU.
-function Get-ClWithoutGpuMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][string]$Gpu) "No capacity can be found for project '$Project' at size '$Size' with GPU '$Gpu': its host is serving other leases without that GPU. Release them first." }
+function Get-ClWithoutGpuMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][string]$Gpu) "No capacity can be found for project '$Project' at size '$Size' with GPU '$Gpu': host 'gpu-desktop' is serving other leases without that GPU. Release them first." }
 
 # --- Running and comparing --------------------------------------------------------------------------------------
 
@@ -653,7 +653,7 @@ try {
 
 # ===== C3 and C15: a create on a windows/amd64 host that another live ready lease holds =====
 
-$smaller = Get-LpSmallerMessage 'clheld' '2xl'
+$smaller = Get-LpSmallerMessage 'clheld' '2xl' -Platform 'windows/amd64'
 
 # D249 W1: the smallest Windows host, an m8a.2xlarge with 8 vCPUs and 32 GiB, and class r's of the same size, an
 # r8a.2xlarge with 64. Where the smallest has 64 GiB, the map holds no m8a.2xlarge.
@@ -720,7 +720,7 @@ foreach ($c in @(
     @{ Type = 'c8a.8xlarge'; Class = 'c'; Plants = '(plants cs3-class-not-stored, xs6-class-c-no-4xl)' }
     @{ Type = 'c8a.8xlarge'; Class = ''; Plants = '(plants cs4-class-null, xs5-win-column-no-4xl)' })) {
   $asks = if ($c.Class) { "a lease of class $($c.Class) at 4xl" } else { 'a plain lease at 4xl' }
-  Test-ClHeld "$held`: A held $($c.Type), with half the vCPUs of 4xl, refuses $asks with the reason of a host at a smaller size, and starts no run $($c.Plants)" -HostType $c.Type -Class $c.Class -Size 4xl -WantSize 4xl -Want unsatisfiable -Message (Get-LpSmallerMessage 'clheld' '4xl')
+  Test-ClHeld "$held`: A held $($c.Type), with half the vCPUs of 4xl, refuses $asks with the reason of a host at a smaller size, and starts no run $($c.Plants)" -HostType $c.Type -Class $c.Class -Size 4xl -WantSize 4xl -Want unsatisfiable -Message (Get-LpSmallerMessage 'clheld' '4xl' -Platform 'windows/amd64')
 }
 
 # D206 G4f (#0594): what a held host meets, each type with its own memory. Class r asks for 128 GiB at xl, 256 at 2xl and
@@ -756,7 +756,7 @@ foreach ($c in @(
   } elseif ($c.Why -ceq 'memory') {
     Test-ClHeld "$held`: A held $($c.Type) refuses $asks with the reason of less memory, which names the class, byte for byte, and starts no run $($c.Plants)" -HostType $c.Type -Class $c.Class -Size $c.Size -WantSize $c.Size -Want unsatisfiable -Message (Get-ClMemoryMessage 'clheld' $c.Size $c.Class)
   } else {
-    Test-ClHeld "$held`: A held $($c.Type), with fewer vCPUs than $($c.Size), refuses $asks with the reason of a host at a smaller size, and starts no run $($c.Plants)" -HostType $c.Type -Class $c.Class -Size $c.Size -WantSize $c.Size -Want unsatisfiable -Message (Get-LpSmallerMessage 'clheld' $c.Size)
+    Test-ClHeld "$held`: A held $($c.Type), with fewer vCPUs than $($c.Size), refuses $asks with the reason of a host at a smaller size, and starts no run $($c.Plants)" -HostType $c.Type -Class $c.Class -Size $c.Size -WantSize $c.Size -Want unsatisfiable -Message (Get-LpSmallerMessage 'clheld' $c.Size -Platform 'windows/amd64')
   }
 }
 Test-ClHeld "$held`: A held r8a.16xlarge, as large as any type with that GPU in vCPUs, refuses an l4 lease at xl with the reason that names the GPU, and starts no run (plants cs4-class-null, gp1-driver-no-gpu, gp5-gpu-not-judged, gp6-plain-text-for-t1)" -HostType r8a.16xlarge -Gpu l4 -Size xl -WantSize xl -Want unsatisfiable -Message (Get-ClWithoutGpuMessage 'clheld' 'xl' 'l4')

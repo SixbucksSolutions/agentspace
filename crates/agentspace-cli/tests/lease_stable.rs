@@ -90,6 +90,8 @@ fn create_arm(lab: &Lab) -> serde_json::Value {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -179,6 +181,8 @@ fn create_by_a_driver_named_fake_writes_no_stable_alias() {
         .run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -202,6 +206,8 @@ fn a_create_that_answers_pending_writes_no_stable_alias() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -221,6 +227,8 @@ fn create_for_the_box_writes_agentspace_project_swimcoach() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swimcoach",
         "--platform",
@@ -245,6 +253,8 @@ fn two_platforms_of_one_project_have_two_stable_files() {
         .run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -257,6 +267,8 @@ fn two_platforms_of_one_project_have_two_stable_files() {
         .run(&[
             "lease",
             "create",
+            "--host",
+            "architect-amd64",
             "--project",
             "swim",
             "--size",
@@ -435,6 +447,8 @@ fn create_twins() -> (RunResult, RunResult) {
     let line = [
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -599,6 +613,8 @@ fn create_of_a_listed_project_writes_the_new_name_and_the_old() {
             .run(&[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "swim",
                 "--platform",
@@ -696,6 +712,8 @@ fn a_list_that_is_not_json_fails_no_create_and_keeps_the_number() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -718,6 +736,8 @@ fn the_warning_of_a_listed_project_names_the_old_name() {
     let ran = lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",

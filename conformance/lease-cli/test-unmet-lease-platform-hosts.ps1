@@ -79,7 +79,7 @@ function New-HsLive { param([Parameter(Mandatory)][string]$Platform, [string]$Si
 # changed nothing but the new unsatisfiable record.
 function Get-HsSmallerProblems {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Run, [Parameter(Mandatory)]$Before, [Parameter(Mandatory)][string]$Platform, [Parameter(Mandatory)][string]$Size)
-  $p = Get-LpUnsatProblems -Run $Run -Project $script:HsProject -Codes @('no_capacity') -Messages @((Get-LpSmallerMessage $script:HsProject $Size)) -Platform $Platform -ProfileName $script:LpPlatform[$Platform].Profile -Size $Size
+  $p = Get-LpUnsatProblems -Run $Run -Project $script:HsProject -Codes @('no_capacity') -Messages @((Get-LpSmallerMessage $script:HsProject $Size $Platform)) -Platform $Platform -ProfileName $script:LpPlatform[$Platform].Profile -Size $Size
   foreach ($x in (Get-LpChangeProblems -Before $Before -After (Get-LpSnapshot $Lab) -NewRecords 1 -NewFiles 0)) { $p.Add($x) }
   return , $p
 }

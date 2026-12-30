@@ -11,8 +11,7 @@ const WIN: [&str; 2] = ["--platform", "windows/amd64"];
 const ARM: [&str; 2] = ["--platform", "linux/arm64"];
 
 /// What `create` says of a line that names nothing.
-const DEFAULT: &str =
-    "That request is parsed as CPU: 2, mem: 4 GiB, OS: linux, arch: arm64, GPU: none.";
+const DEFAULT: &str = "That request is parsed as CPU: 2, mem: 4 GiB, OS: linux, arch: arm64, GPU: none. Host architect of demo is new, and is made for this lease.";
 /// The question after the line, and the space the answer is typed behind.
 const ASKS: &str = " Continue? Y/n ";
 /// The end of every refusal's message.
@@ -37,7 +36,18 @@ fn error_schema() -> jsonschema::Validator {
 
 /// Exactly `lease create --project demo` and `rest`, with nothing named for it.
 fn bare<'a>(rest: &[&'a str]) -> Vec<&'a str> {
-    [&["lease", "create", "--project", "demo"][..], rest].concat()
+    [
+        &[
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+        ][..],
+        rest,
+    ]
+    .concat()
 }
 
 /// A world whose working folder holds [`PLAN`] as `plan.json`.
@@ -118,7 +128,9 @@ fn the_line_says_the_machine_the_platform_and_the_gpu() {
         assert_eq!(out.exit_code, 0, "{rest:?}");
         assert_eq!(
             env.talk.take(),
-            format!("That request is parsed as {line}.\n"),
+            format!(
+                "That request is parsed as {line}. Host architect of demo is new, and is made for this lease.\n"
+            ),
             "{rest:?}"
         );
         // It is not among what the run prints at its end, so stderr has it once.
@@ -189,8 +201,7 @@ fn a_line_that_cannot_be_read_says_only_its_error() {
 /// message has the line and names what is missing.
 #[test]
 fn a_line_that_leaves_its_size_or_platform_out_makes_no_lease_where_nobody_can_answer() {
-    const WINDOWS_L: &str =
-        "That request is parsed as CPU: 8, mem: 32 GiB, OS: windows, arch: amd64, GPU: none.";
+    const WINDOWS_L: &str = "That request is parsed as CPU: 8, mem: 32 GiB, OS: windows, arch: amd64, GPU: none. Host architect of demo is new, and is made for this lease.";
     for (rest, line, missing, field) in [
         (vec![], DEFAULT, "no --platform and no --size", "platform"),
         (vec!["--size", "xs"], DEFAULT, "no --platform", "platform"),
@@ -206,26 +217,26 @@ fn a_line_that_leaves_its_size_or_platform_out_makes_no_lease_where_nobody_can_a
         // A plan is a size asked for, and no platform.
         (
             vec!["--plan", "plan.json"],
-            "That request is parsed as CPU: 4, mem: 16 GiB, OS: linux, arch: arm64, GPU: none.",
+            "That request is parsed as CPU: 4, mem: 16 GiB, OS: linux, arch: arm64, GPU: none. Host architect of demo is new, and is made for this lease.",
             "no --platform",
             "platform",
         ),
         // A GPU, a class or a memory names no size.
         (
             [&WIN[..], &["--gpu", "l4"]].concat(),
-            "That request is parsed as CPU: 16, mem: 64 GiB, OS: windows, arch: amd64, GPU: l4.",
+            "That request is parsed as CPU: 16, mem: 64 GiB, OS: windows, arch: amd64, GPU: l4. Host architect of demo is new, and is made for this lease.",
             "no --size",
             "size",
         ),
         (
             [&WIN[..], &["--class", "c"]].concat(),
-            "That request is parsed as CPU: 32, mem: 64 GiB, OS: windows, arch: amd64, GPU: none.",
+            "That request is parsed as CPU: 32, mem: 64 GiB, OS: windows, arch: amd64, GPU: none. Host architect of demo is new, and is made for this lease.",
             "no --size",
             "size",
         ),
         (
             [&ARM[..], &["--memory", "16", "--wait"]].concat(),
-            "That request is parsed as CPU: 2, mem: 16 GiB, OS: linux, arch: arm64, GPU: none.",
+            "That request is parsed as CPU: 2, mem: 16 GiB, OS: linux, arch: arm64, GPU: none. Host architect of demo is new, and is made for this lease.",
             "no --size",
             "size",
         ),
@@ -252,7 +263,7 @@ fn the_refusal_is_the_one_written_out() {
     assert_eq!(
         String::from_utf8(out.stderr).unwrap(),
         "{\"code\":\"usage\",\"message\":\"No lease was made. That request is parsed as CPU: 2, mem: 4 GiB, \
-         OS: linux, arch: arm64, GPU: none. It names no --platform and no --size: name what it needs, or \
+         OS: linux, arch: arm64, GPU: none. Host architect of demo is new, and is made for this lease. It names no --platform and no --size: name what it needs, or \
          add --yes to take it as parsed. Run 'agentspace lease create --help'.\",\"field\":\"platform\"}\n"
     );
 }
@@ -265,7 +276,7 @@ fn a_resident_lease_on_windows_is_told_that_only_a_yes_makes_it() {
     let error = err(&env.run(&line, &[], &[]));
     assert_eq!(
         error["message"],
-        "No lease was made. That request is parsed as CPU: 16, mem: 64 GiB, OS: windows, arch: amd64, GPU: none. \
+        "No lease was made. That request is parsed as CPU: 16, mem: 64 GiB, OS: windows, arch: amd64, GPU: none. Host architect of demo is new, and is made for this lease. \
          It names no --size, which a resident lease on windows/amd64 does not take: add --yes to take it as \
          parsed. Run 'agentspace lease create --help'."
     );
@@ -482,7 +493,7 @@ fn a_later_failure_prints_its_error_document_after_the_line() {
     let said = env.talk.take();
     assert_eq!(
         said,
-        "That request is parsed as CPU: 4, mem: 8 GiB, OS: linux, arch: arm64, GPU: none.\n"
+        "That request is parsed as CPU: 4, mem: 8 GiB, OS: linux, arch: arm64, GPU: none. Host architect of demo is new, and is made for this lease.\n"
     );
     assert_eq!(out.stderr.iter().filter(|b| **b == b'\n').count(), 1);
 

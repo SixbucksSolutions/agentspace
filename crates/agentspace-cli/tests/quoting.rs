@@ -290,7 +290,10 @@ mod unix {
                 "state",
             ),
         ];
-        for (line, field) in lines {
+        for (mut line, field) in lines {
+            if line[1] == "create" {
+                line.push(os("--host=architect"));
+            }
             let run = run_bin(&line);
             let p = failure_problems(&run, "invalid_value", Some(field), None);
             assert!(p.is_empty(), "{}: {}", show(&line), p.join("; "));
@@ -364,6 +367,7 @@ mod windows {
         let run = run_bin(&[
             os("lease"),
             os("create"),
+            os("--host=architect"),
             os("--project"),
             os("x"),
             os("--ttl"),

@@ -149,6 +149,22 @@ pub fn project(v: &str) -> Result<String, ValueError> {
     }
 }
 
+/// The name for `project create`. Two hyphens separate the project from
+/// the hostname in a stack name (D259 H7). Older records stay readable.
+pub fn new_project(v: &str) -> Result<String, ValueError> {
+    let name = project(v)?;
+    if name.contains("--") {
+        return Err(invalid(
+            "project",
+            format!(
+                "Project {} has two hyphens together. Use a single hyphen between words.",
+                quote(v)
+            ),
+        ));
+    }
+    Ok(name)
+}
+
 /// A hostname as requested, without trimming or case folding (D259 H3). Only
 /// requests check what the words say, so an older record stays readable.
 pub fn host(v: &str) -> Result<String, ValueError> {
@@ -157,14 +173,18 @@ pub fn host(v: &str) -> Result<String, ValueError> {
         "tmp", "linux", "windows", "win", "arm64", "amd64", "x64", "x86",
     ];
     let number = |word: &str| word.bytes().all(|b| b.is_ascii_digit());
-    if is_host_name_form(v)
-        && (v
-            .split_once('-')
-            .is_some_and(|(first, _)| (4..=6).contains(&first.len()) && number(first))
+    if is_host_name_form(v) {
+        let ticket = v.split_once('-').is_some_and(|(first, rest)| {
+            (4..=6).contains(&first.len())
+                && number(first)
+                && rest.bytes().any(|b| b.is_ascii_alphabetic())
+        });
+        if ticket
             || v.split('-')
-                .any(|word| !number(word) && !GENERIC.contains(&word)))
-    {
-        return Ok(v.to_owned());
+                .any(|word| !number(word) && !GENERIC.contains(&word))
+        {
+            return Ok(v.to_owned());
+        }
     }
     Err(invalid(
         "host",

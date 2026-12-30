@@ -14,9 +14,11 @@ use std::process::Stdio;
 use std::time::Duration;
 
 /// A line that names all it needs, for the project whose host the throwaway home holds.
-const NAMED: [&str; 8] = [
+const NAMED: [&str; 10] = [
     "lease",
     "create",
+    "--host",
+    "architect",
     "--project",
     "swimcoach",
     "--platform",
@@ -25,8 +27,7 @@ const NAMED: [&str; 8] = [
     "m",
 ];
 
-const LINE: &str =
-    "That request is parsed as CPU: 4, mem: 8 GiB, OS: linux, arch: arm64, GPU: none.\n";
+const LINE: &str = "That request is parsed as CPU: 4, mem: 8 GiB, OS: linux, arch: arm64, GPU: none. Host architect of swimcoach is there already.\n";
 
 /// The raw stdout and stderr of a run of `line`, and its exit code, with `input` on its stdin.
 fn raw(line: &[&str], input: &str) -> (Option<i32>, String, String) {
@@ -56,12 +57,12 @@ fn raw(line: &[&str], input: &str) -> (Option<i32>, String, String) {
 fn a_recorded_lease_has_the_line_on_stderr_and_its_document_alone_on_stdout() {
     // A size nobody has is `unsatisfiable`, which needs no certificate authority.
     let mut line = NAMED;
-    line[7] = "xxl";
+    line[9] = "xxl";
     let (status, stdout, stderr) = raw(&line, "");
     assert_eq!(status, Some(0), "{stderr}");
     assert_eq!(
         stderr,
-        "That request is parsed as CPU: unknown, mem: unknown, OS: linux, arch: arm64, GPU: none.\n"
+        "That request is parsed as CPU: unknown, mem: unknown, OS: linux, arch: arm64, GPU: none. Host architect of swimcoach is there already.\n"
     );
     assert_eq!(stdout.lines().count(), 1, "{stdout}");
     let doc: Value = serde_json::from_str(&stdout).expect("Stdout is one document");
@@ -92,7 +93,7 @@ fn a_later_failure_is_stderrs_last_line_and_its_only_one_with_quiet() {
 #[test]
 fn with_no_terminal_what_stdin_holds_is_no_answer() {
     for input in ["", "y\n", "yes\nyes\n"] {
-        let (status, stdout, stderr) = raw(&NAMED[..4], input);
+        let (status, stdout, stderr) = raw(&NAMED[..6], input);
         assert_eq!((status, stdout.as_str()), (Some(2), ""), "{input:?}");
         let doc: Value = serde_json::from_str(&stderr).expect("One error document alone");
         assert_eq!(

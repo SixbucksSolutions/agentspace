@@ -1,5 +1,5 @@
 {
-    "project" :   "  SwimCoach ",
+    "project" :   "  SwimCoach ","host":"architect",
     "platform":   "Linux/AArch64/v8",
     "profile" :   "Agent-Linux@03",
     "size"    :   " M ",

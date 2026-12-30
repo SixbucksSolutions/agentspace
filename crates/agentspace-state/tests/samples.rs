@@ -119,8 +119,8 @@ fn pattern_lookahead_refuses_a_trailing_line_feed() {
 fn whitespace_class_with_unicode_escapes_works() {
     // Input patterns hold a class written with \u escapes: U+3000 is accepted around a value,
     // and U+FEFF, which is not White_Space, is not.
-    let ok = json!({"project": "\u{3000}swimcoach\u{3000}"});
+    let ok = json!({"host":"architect", "project": "\u{3000}swimcoach\u{3000}"});
     assert_eq!(validate_schema("lease-create.input", &ok), Some(true));
-    let bad = json!({"project": "\u{feff}swimcoach"});
+    let bad = json!({"host":"architect", "project": "\u{feff}swimcoach"});
     assert_eq!(validate_schema("lease-create.input", &bad), Some(false));
 }
