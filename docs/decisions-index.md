@@ -102,7 +102,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D217] M1 to M5 **Changed by [D249].** Linux has 2 GiB a vCPU; `--memory` moves to C, M or R, never more vCPUs; a 3-4 agent plan gets 16 GiB. **Before you** change memory or types.
 - [D228] N3, N6, N7, N9 **Holds.** A lease MAY ask for a type with local NVMe (`c9gd`, `m9gd`, `r9gd`) without asking Terry; #0640, not built, times a real build first. **Before you** add NVMe types.
 - [D249] W1, W2, W4 **Holds.** From #0665: smallest Windows host is `l`, 8 vCPUs and 32 GiB (64 only if use had measured over 80%), `xl` with a GPU. **Before you** change a minimum.
-- [D253] T17 **Holds.** W4 was measured: 73% of 32 GiB at the most, and no four builds have ended whole on a real `l`. **Before you** change a Windows minimum.
+- [D253] T17 **Holds.** W4 was measured: 73% of 32 GiB at the most, and four builds ended whole on a real `l` at 47%. **Before you** change a Windows minimum.
 - [D252] A3 **Holds.** No other machine type is taken by itself when AWS has none free; from v1.20 the line says another size or GPU may have room. **Before you** add a type fallback.
 - [D253] T9 **Holds.** From v1.20 a resident lease on `windows/amd64` with no size stays `xl`, the one exception to [D249] W3. **Before you** change a default size.
 
@@ -210,6 +210,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D245] R5, R6, R12 **Holds.** Windows starts Git, uv and Claude Code at once, fixed PATH order, Defender on; patch run waits 10 min for its updater. **Before you** reorder it.
 - [D245] R7, R11 **Holds.** GPU tools install early only if the record was not `ready`; `install.ps1` and `bootstrap.ps1` run one named part, and have no form without one. **Before you** split them.
 - [D246] T3 **Holds.** A pin with a checksum stays; a new version is tried and moved in within days, never taken by a host by itself. **Before you** pin or unpin a tool.
+- [D254] **Holds.** The latest stable PowerShell until 7.8 is out (#0692), and only the latest stable LTS from then on. **Before you** move to a new PowerShell.
 - [D251] N1 to N4 **Holds.** What a host gets is the latest stable version, at least 3 days old and pinned, and moves only after a trial on a throwaway host of its kind. **Before you** move a host's pin.
 - [D247] Y1 to Y3, Y5, R1 to R5 **Holds.** Windows PowerShell 7 comes from its zip, digest checked, into a real `7` folder, swapped at start. **Before you** change pwsh.
 - [D247] Y4, Y8 **Holds.** A host's new pwsh waits for its next start, ending no program; Windows PowerShell 5.1 is left to #0658. **Before you** upgrade a live host.
@@ -264,7 +265,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 ## Keeping a host up, stopping it and giving it back
 
 - [D10] **Changed by [D59].** `release` is idempotent, works on a stopped host and never edits `~/.ssh/config`. **Before you** change what release removes.
-- [D56] **Changed by [D91], [D130], [D153], [D171], [D252].** `guard` stops a host with no live lease after 15 min; by [D153] a last release stops it at once. **Before you** change when a host stops.
+- [D56] **Changed by [D91], [D130], [D153], [D171], [D252], [D253].** `guard` stops a host with no live lease after 15 min; by [D153] a last release stops it at once. **Before you** change when a host stops.
 - [D253] T16 **Holds.** From v1.20 a state file that is being replaced is never read as empty, and the guard reads again under the lock before a stop. **Before you** read or replace a state file.
 - [D57] **Changed by [D78], [D153], [D195], [D197].** The guard sends each running host its lease horizon; past it plus 15 min, with no session, it powers off. **Before you** edit the idle check.
 - [D58] **Holds.** Each host's CloudWatch alarm stops it after 24 h under 1% CPU (`Period` 3600, `EvaluationPeriods` 24). **Before you** change the alarm.
@@ -947,3 +948,4 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 [D251]: decisions.md#d251-every-compiler-interpreter-tool-and-direct-dependency-is-the-latest-stable-one
 [D252]: decisions.md#d252-v120s-design-a-waiting-lease-is-tried-by-itself-nothing-runs-that-nobody-holds-and-terry-is-told-in-the-session
 [D253]: decisions.md#d253-v120s-layout-ten-stories-at-once-in-one-turn
+[D254]: decisions.md#d254-powershell-78-when-it-is-out-and-the-latest-stable-lts-from-then-on

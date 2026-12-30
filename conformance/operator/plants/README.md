@@ -1891,6 +1891,8 @@ plant's whole tag, which is on results of [`test-guard-again.ps1`](../test-guard
 | ga4-replaced-is-missing | `agentspace-state/src/present.rs` | A writer's temporary file is not looked for | `B1`, `B2` |
 | ga5-stale-counts | `agentspace-state/src/present.rs` | A temporary file counts for a day, not a minute | `B3` |
 
+Under ga4 `B3` fails too, since it compares its time with `B1`'s, and `B1` does not wait there.
+
 ## The v1.20 run's end plants
 
 These are the plants of the stop that `provision` makes once its run has ended (E1.20-T01-S04, #0681; D252 A9), and of
