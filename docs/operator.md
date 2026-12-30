@@ -1603,7 +1603,7 @@ the memory the plan asks for (D217 M4). Going back to such a build takes the sam
 
 **From v1.15 a `windows/amd64` lease was `xl`, `2xl` or `4xl` alone, and a build with that rule holds no smaller
 type for a Windows host** (D206 G4b; #0573). **From v1.20 `l` is one too** (D249 W1), and no lease needs to be released for
-that install. RFC 2119 keywords; the capitals are load-bearing. At its
+that install. RFC 2119 keywords; the capitals are load-bearing. At v1.15's
 install:
 - **Every live `windows/amd64` lease at a size under `xl`, `pending` or `ready`, MUST be released before that
   build is installed.** A `pending` one left there is never placed or answered by a run, until it is released. A ready one's host's type then meets no lease, and is resized only once no live `ready` lease holds
@@ -1617,6 +1617,14 @@ install:
   lease state file that holds one ([state.md, What a resident lease adds](state.md#what-a-resident-lease-adds)).
 - **An older build MUST NOT be installed again while any record holds such a lease**, a `released` one
   included.
+
+#### A Windows lease of size `l`, and an older build
+
+**A build from v1.15 to v1.19 reads and keeps a record of a `windows/amd64` lease at size `l`, and can neither place nor judge
+the lease** (D249 W1), since its map has no type for that size there. This was found by reading; it was not tried. RFC 2119
+keywords; the capitals are load-bearing. With such a build installed again, a `pending` one stays `pending`, a `ready` one keeps
+its connection, and a host at `m8a.2xlarge` or `r8a.2xlarge` meets no new lease until the next run resizes it. So **every live
+`windows/amd64` lease at `l` MUST be released before an older build is installed.** A `released` record MAY stay.
 
 #### A lease of size `4xl`, and an older build
 

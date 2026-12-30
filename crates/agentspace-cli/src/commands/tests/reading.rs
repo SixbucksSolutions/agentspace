@@ -196,16 +196,10 @@ fn a_line_that_leaves_its_size_or_platform_out_makes_no_lease_where_nobody_can_a
         (vec!["--size", "xs"], DEFAULT, "no --platform", "platform"),
         (ARM.to_vec(), DEFAULT, "no --size", "size"),
         (WIN.to_vec(), WINDOWS_L, "no --size", "size"),
-        // A resident lease with no size left it out (D139 E2), on Linux and on Windows.
+        // A resident lease with no size left it out (D139 E2). One on Windows has a test of its own.
         (
             [&ARM[..], &["--resident"]].concat(),
             DEFAULT,
-            "no --size",
-            "size",
-        ),
-        (
-            [&WIN[..], &["--resident"]].concat(),
-            "That request is parsed as CPU: 16, mem: 64 GiB, OS: windows, arch: amd64, GPU: none.",
             "no --size",
             "size",
         ),
@@ -260,6 +254,36 @@ fn the_refusal_is_the_one_written_out() {
         "{\"code\":\"usage\",\"message\":\"No lease was made. That request is parsed as CPU: 2, mem: 4 GiB, \
          OS: linux, arch: arm64, GPU: none. It names no --platform and no --size: name what it needs, or \
          add --yes to take it as parsed. Run 'agentspace lease create --help'.\",\"field\":\"platform\"}\n"
+    );
+}
+
+/// A resident lease on `windows/amd64` takes no `--size`, so its refusal does not say to name one.
+#[test]
+fn a_resident_lease_on_windows_is_told_that_only_a_yes_makes_it() {
+    let env = Env::new();
+    let line = bare(&[&WIN[..], &["--resident"]].concat());
+    let error = err(&env.run(&line, &[], &[]));
+    assert_eq!(
+        error["message"],
+        "No lease was made. That request is parsed as CPU: 16, mem: 64 GiB, OS: windows, arch: amd64, GPU: none. \
+         It names no --size, which a resident lease on windows/amd64 does not take: add --yes to take it as \
+         parsed. Run 'agentspace lease create --help'."
+    );
+    assert_eq!(error["field"], "size");
+}
+
+/// B7: with no home folder at all, the line is out before the failure that names it.
+#[test]
+fn a_create_with_no_home_says_its_line_first() {
+    let mut env = Env::new();
+    env.vars.remove("USERPROFILE");
+    let line = bare(&[&ARM[..], &["--size", "m"]].concat());
+    let out = env.run(&line, &fake(&Log::default()), &[ID_A]);
+    assert_eq!((out.exit_code, &err(&out)["code"]), (1, &"internal".into()));
+    assert!(
+        env.talk
+            .take()
+            .starts_with("That request is parsed as CPU: 4, ")
     );
 }
 

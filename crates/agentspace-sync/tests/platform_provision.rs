@@ -73,7 +73,7 @@ fn prov_rig(platform: &'static str, start: Start, approves: Option<&[&str]>) -> 
     rig.list_project_for(approves);
     rig.capture_ssh_stdin();
     let wanted = stack(platform);
-    // The type of a new stack there: a Windows host has at least 64 GiB of memory (D206 G4b).
+    // The type of a new stack there: on Windows `xl`'s (D206 G4b).
     let of_new = if platform == WINDOWS {
         "m8a.4xlarge"
     } else {

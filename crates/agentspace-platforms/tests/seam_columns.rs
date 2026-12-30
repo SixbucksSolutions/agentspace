@@ -46,7 +46,7 @@ fn the_new_stacks_instance_type_row_is_none_for_arm64_and_each_other_platforms_o
     assert_eq!(
         seam("windows/amd64").new_stack_instance_type(),
         Some("m8a.4xlarge"),
-        "At least 64 GiB of memory (D206 G4b)"
+        "The type of `xl` (D206 G4b)"
     );
 }
 

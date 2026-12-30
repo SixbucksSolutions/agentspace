@@ -44,9 +44,9 @@ ready, for up to 30 minutes. The flags go together, except where the table says 
 | **More memory**, `--memory`: the least the work needs, in GiB | Up to 8 GiB for each vCPU of the size, so `m` to 32, `l` to 64, `xl` to 128: `agentspace lease create --project <project> --platform linux/arm64 --size xl --memory 64 --wait` | The same, `l` to 64, `xl` to 128, `2xl` to 256 and `4xl` to 512: `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --wait` | The size's own memory |
 | **A disk**, `--disk`, up to four times. It stays until it is removed | By a name of two words or more, with hyphens, that says what is on it, 32 to 512 GiB. It is at `/data/<name>`: `agentspace lease create --project <project> --platform linux/arm64 --size m --disk <project>-git-repo:32 --wait` | By a letter, `D` to `G`, 32 to 16,384 GiB: `agentspace lease create --project <project> --platform windows/amd64 --size xl --disk D:200 --wait` | No disk is added, and one that is there stays |
 | **A GPU**, `--gpu`. Not with a plan or `--resident` | None: a GPU is on Windows alone | `l4` or `l40s`, one a host. The memory is the machine's: with `l4` 64, 128 or 256 GiB at `xl`, `2xl` or `4xl`, with `l40s` 128, 256 or 512. `agentspace lease create --project <project> --platform windows/amd64 --size xl --gpu l4 --wait` | No GPU, and one that the host has is taken off once no lease holds the host |
-| **A label**, `--label`: what the host is for | A ticket's digits, alone or with a word behind them, or one word: `agentspace lease create --project <project> --platform linux/arm64 --size m --label 0123 --wait` | The same, with `--platform windows/amd64` | The host's name in the console says nothing of it |
+| **A label**, `--label`: what the host is for | A ticket's digits, alone or with a word behind them, or one word: `agentspace lease create --project <project> --platform linux/arm64 --size m --label 0123 --wait` | The same, with `--platform windows/amd64 --size l` | The host's name in the console says nothing of it |
 | **A [plan](lease-api.md#plan)**, `--plan`, in place of a size | A file with the turn's agents, from which the size, the memory and the length come: `agentspace lease create --project <project> --platform linux/arm64 --plan plan.json --turn T01 --wait` | The same, `l` at the least: `agentspace lease create --project <project> --platform windows/amd64 --plan plan.json --turn T01 --wait` | The size is `--size`'s |
-| **A length**, `--ttl`: 1 minute to 24 hours, from when the lease is ready | `agentspace lease create --project <project> --platform linux/arm64 --size m --ttl 12h --wait` | The same, with `--platform windows/amd64` | 8 hours, or with a plan its turn's budget and half again |
+| **A length**, `--ttl`: 1 minute to 24 hours, from when the lease is ready | `agentspace lease create --project <project> --platform linux/arm64 --size m --ttl 12h --wait` | The same, with `--platform windows/amd64 --size l` | 8 hours, or with a plan its turn's budget and half again |
 
 **Several at once**, as most projects ask, on Linux and then on Windows:
 
@@ -89,6 +89,8 @@ That request is parsed as CPU: 8, mem: 32 GiB, OS: windows, arch: amd64, GPU: no
   line and says what to add. **A `--resident` lease with no size leaves it out too.**
 - **A project SHOULD name both, on every lease.** `-y`, `--yes`, `-f` or `--force` takes the request as it is read instead.
   **agentspace MAY change how it reads what a request leaves out, so a caller that needs a certain machine MUST name it.**
+- **A program that starts `create` where nobody looks MUST name both, or give a yes.** A console waits for an answer without a
+  limit, and a hidden one, such as a scheduled task's, is a console too.
 - **The size of a lease that names none is now the smallest**: `xs` on Linux, where it was `m`, and `l` on Windows, where it was
   `xl`. With `--gpu` and for a `--resident` lease on Windows it stays `xl`.
 - **`-q` or `--quiet` leaves the line out.** It is not a yes, and no error is left out.

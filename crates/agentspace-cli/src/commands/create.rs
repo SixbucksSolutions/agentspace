@@ -482,11 +482,16 @@ fn confirm(cmd: &ParsedCommand, world: &World<'_>, req: &Request) -> Result<(), 
             (true, false) => ("no --platform", "platform"),
             _ => ("no --size", "size"),
         };
+        // Its size cannot be named there: `--resident` takes xs or m, and that platform neither.
+        let advice = if req.resident && req.platform == WINDOWS {
+            ", which a resident lease on windows/amd64 does not take: add --yes to take it as parsed."
+        } else {
+            ": name what it needs, or add --yes to take it as parsed."
+        };
         LeaseError {
             code: ErrorCode::Usage,
             message: format!(
-                "{first} {line} It names {missing}: name what it needs, or add --yes to take it as \
-                 parsed. Run 'agentspace lease create --help'."
+                "{first} {line} It names {missing}{advice} Run 'agentspace lease create --help'."
             ),
             field: Some(field.to_owned()),
             lease_id: None,
