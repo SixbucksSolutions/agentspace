@@ -252,7 +252,7 @@ fn a_host_name_is_a_project_and_for_other_platforms_the_exact_name_part() {
         "alpha.amd64",
         "alpha.",
         ".windows-amd64",
-        "alpha.windows-amd64.windows-amd64",
+        "alpha.windows-amd64.windows-amd64.part",
         "a.b.windows-amd64",
         "Alpha.windows-amd64",
         "alpha.windows-amd64\n",
@@ -412,7 +412,7 @@ fn a_name_that_names_no_host_is_refused_and_writes_nothing() {
         "alpha.linux-arm64",
         "alpha.windows-arm64",
         "alpha.Windows-amd64",
-        "alpha.windows-amd64.windows-amd64",
+        "alpha.windows-amd64.windows-amd64.part",
         "alpha.",
     ] {
         let rig = Rig::new();

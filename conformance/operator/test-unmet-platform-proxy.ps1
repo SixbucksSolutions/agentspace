@@ -181,7 +181,7 @@ try {
         @{ N = 'a platform part in capitals, LINUX-AMD64'; A = 'agentspace-host.foo.LINUX-AMD64' },
         @{ N = 'a platform part windows-amd64 for a project with no record on it'; A = 'agentspace-host.foo.windows-amd64' },
         @{ N = 'a project with no record on the platform, agentspace-host.nobody.linux-amd64'; A = 'agentspace-host.nobody.linux-amd64' },
-        @{ N = 'two dots, so that the part before the last is no project, agentspace-host.foo.linux-amd64.linux-amd64'; A = 'agentspace-host.foo.linux-amd64.linux-amd64' })) {
+        @{ N = 'three dots, so that the name has an extra part, agentspace-host.foo.linux-amd64.linux-amd64.extra'; A = 'agentspace-host.foo.linux-amd64.linux-amd64.extra' })) {
       Clear-HpLogs $h $S
       $r = Invoke-HpProxy $h $S @($c.A)
       Write-HpProblems "${sec}: W17: $($c.N) fails as a failed lookup does, with the caller's Could not reach the host line and no tunnel" (Get-HpRefusedProblems $r $S)

@@ -297,6 +297,7 @@ mod tests {
             project: "demo".to_string(),
             state: "pending".to_string(),
             platform: "linux/arm64".to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: "m".to_string(),
             ttl_seconds: 3600,

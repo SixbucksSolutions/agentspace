@@ -121,6 +121,7 @@ fn place_one(
         id: &record.id,
         project: &record.project,
         platform: &record.platform,
+        host: record.host.as_deref(),
     };
     ops::remove_files(ctx, &lease)?;
     let ttl_seconds = u32::try_from(record.ttl_seconds)
@@ -143,6 +144,7 @@ fn place_one(
         id: &record.id,
         project: &record.project,
         platform: &record.platform,
+        host: record.host.as_deref(),
         profile: &record.profile,
         size: &record.size,
         ttl_seconds,
@@ -329,6 +331,7 @@ fn place_those(
                                 id: &id,
                                 project,
                                 platform: &lease_platform,
+                                host: file.leases[index].host.as_deref(),
                             },
                         )
                         .err()
@@ -583,6 +586,7 @@ fn refuse(
         id: &id,
         project,
         platform: &platform,
+        host: file.leases[index].host.as_deref(),
     };
     if let Err(f) = ops::remove_files(ctx, &lease) {
         return Unplaced::Failed(lease_failure(id, f));

@@ -559,7 +559,7 @@ fn the_turns_follow_the_registrys_file_order_and_no_sorted_order() {
 // ---- Which files are a host's record, and which record is valid (H24, H25) ----
 
 /// H24. Each in turn: a `board-holder.alpha.linux-arm64.json`, a `board-holder.alpha.windows-arm64.json`, a
-/// `board-holder.alpha.windows-amd64.extra.json` and a `board-holder.alpha.-amd64.json`, each
+/// `board-holder.alpha.windows-amd64.extra.part.json` and a `board-holder.alpha.-amd64.json`, each
 /// naming a running stub. None is a record: the keeper never reads, removes or stops any of them,
 /// and no line names them.
 #[test]
@@ -567,7 +567,7 @@ fn a_file_whose_name_is_no_hosts_record_is_left_alone() {
     for host in [
         "alpha.linux-arm64",
         "alpha.windows-arm64",
-        "alpha.windows-amd64.extra",
+        "alpha.windows-amd64.extra.part",
         "alpha.-amd64",
     ] {
         let w = World::new();

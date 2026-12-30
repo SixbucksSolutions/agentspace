@@ -19,13 +19,9 @@ pub enum Invalid {
     RepeatedMember,
     /// The document fails its schema, a `version` other than 0 and a `null` member included.
     Schema,
-    /// Two records of the registry share a `project` and a platform, a record without `platform`
-    /// counting as `linux/arm64` (D91). The name is the one it had when the key was the project
-    /// alone, so every caller that matches it keeps its meaning.
+    /// Two registry records share a project and hostname (D259 H1).
     RepeatedProject,
-    /// A record's stack is not D91's name for its own project and platform: `agentspace-host-<p>`
-    /// with `<p>` other than a `linux/arm64` record's project, or for a record of another platform,
-    /// anything but `agentspace-<os>-<arch>-host-<project>` of its own.
+    /// A record's stack does not uniquely name its own key (D259 H7).
     StackOfAnotherProject,
     /// Two approvals of one entry of the project list name one `platform` (pin P4 of v0.12-T01).
     /// A reader treats the file as one that fails its schema.

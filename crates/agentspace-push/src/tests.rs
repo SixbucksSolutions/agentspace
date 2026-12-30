@@ -1508,7 +1508,11 @@ fn a_host_name_is_a_project_or_a_project_and_a_supported_name_part() {
         ("p.windows-amd64", "p", "windows/amd64"),
         ("a-b.windows-amd64", "a-b", "windows/amd64"),
     ] {
-        assert_eq!(parse_host_name(name), Some((project, platform)), "{name}");
+        assert_eq!(
+            parse_host_name(name),
+            Some(agentspace_values::HostKey::new(project, platform)),
+            "{name}"
+        );
         assert!(host_name_is_valid(name), "{name}");
         assert_eq!(host_platform(name), Some(platform), "{name}");
     }
@@ -1759,4 +1763,14 @@ fn the_named_hosts_platform_decides_whether_the_windows_zone_is_asked() {
     assert_eq!(outcome, Outcome::BadAlias);
     assert_eq!(say.lines(), [BAD_HOST]);
     assert!(disk.reads.borrow().is_empty());
+}
+
+#[test]
+fn named_host_push_keeps_the_host_and_uses_its_platform() {
+    for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
+        let key = agentspace_values::HostKey::named("orchard", platform, "worker");
+        let name = key.host_name();
+        assert_eq!(parse_host_name(&name).as_ref(), Some(&key));
+        assert_eq!(host_platform(&name), Some(platform));
+    }
 }

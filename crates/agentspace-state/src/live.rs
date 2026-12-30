@@ -132,6 +132,7 @@ mod tests {
             project: project.into(),
             state: state.into(),
             platform: "linux-arm64".into(),
+            host: None,
             profile: "default".into(),
             size: "small".into(),
             ttl_seconds: 3600,

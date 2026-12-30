@@ -300,7 +300,7 @@ function Test-PhV011Record([string]$Text) {
   if (Test-Selected 'H24') { Invoke-HostCase 'H24' 'keeper.md#the-hosts-of-a-pass' {
     Write-Registry @((New-PhRecord $boxProject), (New-PhRecord $pProject), (New-PhRecord $pProject $phWin))
     Write-Leases @()
-    $files = @("board-holder.$pProject.linux-arm64.json", "board-holder.$pProject.windows-arm64.json", "board-holder.$pProject.windows-amd64.extra.json", "board-holder.$pProject.-amd64.json")
+    $files = @("board-holder.$pProject.linux-arm64.json", "board-holder.$pProject.windows-arm64.json", "board-holder.$pProject.windows-amd64.extra.part.json", "board-holder.$pProject.-amd64.json")
     foreach ($fileName in $files) {
       Reset-PhState
       $stray = Join-Path $env:AGENTSPACE_STATE_DIR $fileName

@@ -192,6 +192,7 @@ fn lease(n: u32, (platform, ..): On1, state: &str, disks: &[(&str, i32)]) -> Rec
         project: PROJECT.to_string(),
         state: state.to_string(),
         platform: platform.to_string(),
+        host: None,
         profile: if windows {
             "agent-windows"
         } else {

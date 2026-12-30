@@ -741,6 +741,7 @@ mod tests {
             project: "agentspace".to_string(),
             state: "released".to_string(),
             platform: "linux/arm64".to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: "medium".to_string(),
             ttl_seconds: 3600,
@@ -1364,6 +1365,7 @@ mod tests {
             hosts: vec![agentspace_hosts::Host {
                 project: "swimcoach".to_string(),
                 platform: None,
+                host: None,
                 region: None,
                 stack: "agentspace-host-swimcoach".to_string(),
                 state: agentspace_hosts::HostState::Ready,

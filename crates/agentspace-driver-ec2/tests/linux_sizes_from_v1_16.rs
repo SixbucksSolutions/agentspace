@@ -347,6 +347,7 @@ fn waits(platform: &str, size: &str) -> Record {
         project: "p".to_string(),
         state: "pending".to_string(),
         platform: platform.to_string(),
+        host: None,
         profile: "agent-linux".to_string(),
         size: size.to_string(),
         ttl_seconds: 3600,

@@ -444,6 +444,7 @@ mod tests {
             id,
             project: "swim",
             platform: "linux/arm64",
+            host: None,
             profile: "agent-linux",
             size: "m",
             ttl_seconds: 3600,
@@ -654,6 +655,7 @@ mod tests {
             id: ID,
             project: "swim",
             platform: "linux/arm64",
+            host: None,
         };
         assert!(check_release(&c, &lease).is_ok());
         assert!(scoped_release(&c, &lease).is_ok());
@@ -679,6 +681,7 @@ mod tests {
             id: ID,
             project: "swim",
             platform: "linux/arm64",
+            host: None,
         };
         let folder = lease_dir(&c.home, ID);
         fs::create_dir_all(&folder).unwrap();
@@ -699,6 +702,7 @@ mod tests {
             id: ID,
             project: "swim",
             platform: "linux/arm64",
+            host: None,
         };
         fs::create_dir_all(
             c.ssh_dir
@@ -718,6 +722,7 @@ mod tests {
             id: ID,
             project: "swim",
             platform: "linux/arm64",
+            host: None,
         };
         fs::create_dir_all(&c.ssh_dir).unwrap();
         fs::write(c.ssh_dir.join("agentspace.d"), b"x").unwrap();
@@ -736,6 +741,7 @@ mod tests {
             id: ID,
             project: "swim",
             platform: "linux/arm64",
+            host: None,
         };
         fs::create_dir_all(c.home.join(".agentspace")).unwrap();
         fs::write(c.home.join(".agentspace").join("leases"), b"x").unwrap();

@@ -72,6 +72,7 @@ fn a_driver_with_no_pending_check_of_its_own_answers_nothing() {
         id: "3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f",
         project: "demo",
         platform: "linux/arm64",
+        host: None,
     };
     assert_eq!(Plain.check_pending(&ctx, &lease), PendingCheck::Nothing);
 }

@@ -61,6 +61,8 @@ pub struct PlaceRequest<'a> {
     pub id: &'a str,
     pub project: &'a str,
     pub platform: &'a str,
+    /// The requested hostname, absent on leases made before v1.23 (D259 H5).
+    pub host: Option<&'a str>,
     pub profile: &'a str,
     pub size: &'a str,
     /// From 60 to 86400; a driver MUST NOT clamp it.
@@ -264,6 +266,8 @@ pub struct LeaseRef<'a> {
     /// pins P25 and P32). A lease whose record has none is `linux/arm64`'s, as state.md says
     /// (architect, 2026-11-26, for v0.12-T03, pin P11).
     pub platform: &'a str,
+    /// The requested hostname, absent on leases made before v1.23 (D259 H5).
+    pub host: Option<&'a str>,
 }
 
 /// A failure at the boundary (driver.md, Failure).

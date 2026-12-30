@@ -21,6 +21,11 @@
       "properties": {
         "id": { "$ref": "#/$defs/lease_id" },
         "project": { "$ref": "#/$defs/project" },
+        "host": {
+          "description": "The requested hostname (D259 H5). Written after project when present, including an explicit default. An absent member means the default host for the lease's platform. An older reader refuses this member.",
+          "type": "string",
+          "pattern": "^(?=[a-z0-9-]{3,30}$)[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)"
+        },
         "state": { "type": "string", "enum": ["pending", "ready", "released", "unsatisfiable"] },
         "platform": { "$ref": "#/$defs/platform" },
         "profile": { "$ref": "#/$defs/profile" },

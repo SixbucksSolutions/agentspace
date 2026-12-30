@@ -1099,6 +1099,7 @@ mod tests {
                 id: "3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90",
                 project,
                 platform,
+                host: None,
             };
             check_pending(&self.ctx, &lease, &self.detach)
         }
@@ -1112,6 +1113,7 @@ mod tests {
             id: "3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90",
             project,
             platform: "linux/arm64",
+            host: None,
             profile: "agent-linux",
             size: "m",
             ttl_seconds: 3600,
@@ -2140,6 +2142,7 @@ mod tests {
             project: project.to_string(),
             state: state.to_string(),
             platform: "linux/arm64".to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: size.to_string(),
             ttl_seconds: 3600,
@@ -3561,6 +3564,7 @@ mod tests {
                 id: ID2,
                 project: "other",
                 platform,
+                host: None,
             };
             assert_eq!(
                 check_pending(&f.ctx, &lease, &f.detach),

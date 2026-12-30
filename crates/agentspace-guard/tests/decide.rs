@@ -44,6 +44,7 @@ fn lease(project: &str, state: &str, expires: Option<i64>, released: Option<i64>
         project: project.to_string(),
         state: state.to_string(),
         platform: "linux-arm64".to_string(),
+        host: None,
         profile: "default".to_string(),
         size: "small".to_string(),
         ttl_seconds: 3600,

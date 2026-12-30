@@ -389,6 +389,7 @@ fn lease(
         project: project.into(),
         state: state.into(),
         platform: platform.into(),
+        host: None,
         profile: "agent-linux".into(),
         size: "m".into(),
         ttl_seconds: 3600,
@@ -2278,6 +2279,7 @@ fn a_lease_created_while_the_stack_is_deleted_answers_pending_never_ready() {
                     id: "00000000-0000-4000-8000-0000000000a1",
                     project: PROJECT,
                     platform: LINUX_ARM64,
+                    host: None,
                     profile: "agent-linux",
                     size: "m",
                     ttl_seconds: 3600,
@@ -2312,6 +2314,7 @@ fn legacy_hosts() -> agentspace_hosts::Hosts {
         hosts: vec![agentspace_hosts::Host {
             project: "swimcoach".to_string(),
             platform: None,
+            host: None,
             region: None,
             stack: "agentspace-host-swimcoach".to_string(),
             state: agentspace_hosts::HostState::Ready,

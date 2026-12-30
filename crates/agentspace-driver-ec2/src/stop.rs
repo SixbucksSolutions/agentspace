@@ -253,6 +253,7 @@ mod tests {
             project: project.to_string(),
             state: state.to_string(),
             platform: platform.to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: "m".to_string(),
             ttl_seconds: 3600,
@@ -294,6 +295,7 @@ mod tests {
                     id: ID,
                     project: "swim",
                     platform,
+                    host: None,
                 },
             )
         }
@@ -484,6 +486,7 @@ mod tests {
             id: ID,
             project: "swim",
             platform: ARM,
+            host: None,
         };
         let failed = |leftovers: Vec<String>| Failure {
             message: format!(
@@ -542,6 +545,7 @@ mod tests {
                     id: ID,
                     project: "swim",
                     platform: ARM,
+                    host: None,
                 },
             )
             .unwrap();

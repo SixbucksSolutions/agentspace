@@ -238,6 +238,7 @@ impl Fx {
             id: ID,
             project: PROJECT,
             platform: "linux/arm64",
+            host: None,
         }
     }
     pub fn ca_dir(&self) -> PathBuf {
@@ -279,6 +280,7 @@ impl Fx {
             id: ID,
             project: PROJECT,
             platform,
+            host: None,
             profile,
             size,
             ttl_seconds: ttl,

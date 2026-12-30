@@ -322,7 +322,7 @@ fn a_name_that_is_not_a_hosts_is_refused_and_writes_nothing() {
         "demo.amd64",
         "demo.Linux-amd64",
         "demo.LINUX-AMD64",
-        "demo.windows-amd64.linux-amd64",
+        "demo.windows-amd64.linux-amd64.part",
         "demo.windows-amd64.",
         "demo.windows-amd64 ",
         " demo.windows-amd64",

@@ -1069,6 +1069,7 @@ fn a_renewed_windows_certificate_names_the_same_user_as_the_first() {
         id: ID,
         project: PROJECT,
         platform: WIN,
+        host: None,
     };
     let renewal = d
         .renew(&fx.ctx, &lease, 7200)
@@ -1097,6 +1098,7 @@ fn a_windows_lease_is_released_with_its_files_removed() {
         id: ID,
         project: PROJECT,
         platform: WIN,
+        host: None,
     };
     d.release(&fx.ctx, &lease)
         .expect("A Windows lease is released");
@@ -1124,6 +1126,7 @@ fn renew_and_check_pending_take_the_platform_from_the_lease_ref_and_not_the_stat
         id: ID,
         project: PROJECT,
         platform: WIN,
+        host: None,
     };
     let renewal = d
         .renew(&fx.ctx, &lease, 7200)

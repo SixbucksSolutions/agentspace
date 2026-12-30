@@ -306,6 +306,7 @@ impl Fx {
             id,
             project,
             platform,
+            host: None,
             profile,
             size,
             ttl_seconds: ttl,

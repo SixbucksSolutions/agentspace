@@ -403,6 +403,7 @@ fn record_of(
         project: req.project.clone(),
         state: String::new(),
         platform: req.platform.clone(),
+        host: None,
         profile: req.profile.clone(),
         size: req.size.clone(),
         ttl_seconds: i64::from(req.ttl_seconds),
@@ -649,6 +650,7 @@ fn create_once(
                     id: &id,
                     project: &req.project,
                     platform: &req.platform,
+                    host: None,
                     profile: &req.profile,
                     size: &req.size,
                     ttl_seconds: req.ttl_seconds,
@@ -759,6 +761,7 @@ impl Undo<'_> {
             id: self.id,
             project: self.project,
             platform: self.platform,
+            host: None,
         };
         let tail = match self.driver.release(self.ctx, &lease) {
             // lease-api.md's "Records unwritable after a ready place (`create`), its undo leaving

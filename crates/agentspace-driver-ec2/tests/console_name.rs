@@ -263,6 +263,7 @@ fn lease(n: u8, platform: &str, state: &str, label: Option<&str>, age: i64) -> R
         project: "swim".to_owned(),
         state: state.to_owned(),
         platform: platform.to_owned(),
+        host: None,
         profile: "agent-linux".to_owned(),
         size: "m".to_owned(),
         ttl_seconds: 3600,

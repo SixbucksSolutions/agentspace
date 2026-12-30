@@ -363,6 +363,7 @@ fn record(id: &str, state: &str, driver: Option<&str>) -> Record {
         project: "demo".to_owned(),
         state: state.to_owned(),
         platform: "linux/arm64".to_owned(),
+        host: None,
         profile: "agent-linux".to_owned(),
         size: "m".to_owned(),
         ttl_seconds: 3600,

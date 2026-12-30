@@ -526,6 +526,7 @@ fn check_pending(world: &World<'_>, paths: &Paths, record: &Record) -> PendingCh
         id: &record.id,
         project: &record.project,
         platform: &record.platform,
+        host: record.host.as_deref(),
     };
     catch_unwind(AssertUnwindSafe(|| driver.check_pending(&ctx, &lease)))
         .unwrap_or(PendingCheck::Nothing)

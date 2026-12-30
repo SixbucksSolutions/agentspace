@@ -164,6 +164,7 @@ mod tests {
             full_run_at: None,
             fingerprint: None,
             platform: None,
+            host: None,
             region: None,
             project: "agentspace".to_string(),
             stack: "agentspace-host-agentspace".to_string(),
@@ -295,6 +296,7 @@ mod tests {
             hosts: vec![agentspace_hosts::Host {
                 project: "swimcoach".to_string(),
                 platform: None,
+                host: None,
                 region: None,
                 stack: "agentspace-host-swimcoach".to_string(),
                 state: agentspace_hosts::HostState::Ready,

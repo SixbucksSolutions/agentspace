@@ -2678,6 +2678,7 @@ mod tests {
             hosts: vec![Host {
                 project: BOX_PROJECT.to_string(),
                 platform: None,
+                host: None,
                 region: None,
                 stack: "agentspace-host-swimcoach".to_string(),
                 state: HostState::Ready,
@@ -2778,6 +2779,7 @@ mod tests {
             project: "example".to_string(),
             state: state.to_string(),
             platform: platform.to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: "l".to_string(),
             ttl_seconds: 3600,
@@ -3607,6 +3609,7 @@ mod tests {
             project: BOX_PROJECT.to_string(),
             state: state.to_string(),
             platform: "linux/arm64".to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: size.to_string(),
             ttl_seconds: 3600,

@@ -96,6 +96,7 @@ impl Rel {
             id: &rel.id,
             project: PROJECT,
             platform: "linux/arm64",
+            host: None,
             profile: "agent-linux",
             size: "m",
             ttl_seconds: ttl,
@@ -127,6 +128,7 @@ impl Rel {
             id: &self.id,
             project: PROJECT,
             platform: "linux/arm64",
+            host: None,
         }
     }
     fn alias_file(&self) -> PathBuf {
@@ -544,6 +546,7 @@ fn spared_child_runs_the_release() {
         id: &id,
         project: PROJECT,
         platform: "linux/arm64",
+        host: None,
     };
     let driver = Ec2Driver::new().with_walk_under(var(CHILD_UNDER));
     let outcome = match driver.release(&ctx, &lease) {

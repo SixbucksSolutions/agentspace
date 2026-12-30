@@ -119,6 +119,7 @@ fn record(state: &str, project: &str, platform: &str, driver: Option<&str>, size
         project: project.to_string(),
         state: state.to_string(),
         platform: platform.to_string(),
+        host: None,
         profile: "agent-linux".to_string(),
         size: size.to_string(),
         ttl_seconds: 3600,

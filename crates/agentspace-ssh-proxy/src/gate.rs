@@ -324,6 +324,7 @@ mod tests {
             project: project.to_string(),
             state: state.to_string(),
             platform: platform.to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: "medium".to_string(),
             ttl_seconds: 3600,

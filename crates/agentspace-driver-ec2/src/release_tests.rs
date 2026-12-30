@@ -147,6 +147,7 @@ impl World {
             id: &self.id,
             project: "swim",
             platform: "linux/arm64",
+            host: None,
         }
     }
 

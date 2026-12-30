@@ -591,12 +591,14 @@ fn fields(cert: &Certificate) -> String {
 }
 
 #[test]
-fn a_host_name_is_exactly_one_of_d91s() {
+fn named_host_credentials_accept_only_canonical_supported_names() {
     for ok in [
         "swimcoach",
         "a",
         "a-b",
         "a.linux-amd64",
+        "a.linux-arm64.worker",
+        "a.windows-amd64.worker",
         "agentspace.windows-amd64",
         &format!("{}.windows-amd64", "a".repeat(32)),
     ] {
@@ -606,7 +608,7 @@ fn a_host_name_is_exactly_one_of_d91s() {
         "",
         "a.linux-arm64",
         "a.windows-arm64",
-        "a.linux-amd64.linux-amd64",
+        "a.linux-amd64.linux-amd64.part",
         "a.linux-amd64\n",
         "a.Linux-amd64",
         "a.linux/amd64",

@@ -598,6 +598,7 @@ fn a_placed_lease_is_renewed_and_released_like_any_ready_lease() {
         id: A,
         project: PROJECT,
         platform: "linux/arm64",
+        host: None,
     };
     // Renew: a new certificate, the alias and the key unchanged.
     let alias_before = fs::read(fx.alias_file_of(PROJECT, A)).unwrap();
@@ -677,6 +678,7 @@ fn releasing_a_pending_lease_after_a_killed_placement_leaves_nothing() {
             id: A,
             project,
             platform: "linux/arm64",
+            host: None,
         };
         d.check_release(&fx.ctx, &lease).expect("Checked");
         d.release(&fx.ctx, &lease).expect("A release works");
@@ -711,6 +713,7 @@ fn releasing_a_pending_lease_that_has_no_files_succeeds_and_makes_none() {
         id: A,
         project: PROJECT,
         platform: "linux/arm64",
+        host: None,
     };
     d.check_release(&fx.ctx, &lease).expect("Checked");
     d.release(&fx.ctx, &lease).expect("A release works");
@@ -728,6 +731,7 @@ fn releasing_a_pending_lease_never_removes_a_foreign_alias_file() {
         id: A,
         project: PROJECT,
         platform: "linux/arm64",
+        host: None,
     };
     let f = d
         .check_release(&fx.ctx, &lease)

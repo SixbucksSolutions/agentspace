@@ -75,6 +75,8 @@ pub struct Reason {
 pub struct Record {
     pub id: String,
     pub project: String,
+    /// The requested hostname. An absent member identifies the platform's default host (D259 H5).
+    pub host: Option<String>,
     pub state: String,
     pub platform: String,
     pub profile: String,
@@ -397,6 +399,7 @@ fn record_from(v: &Value) -> Option<Record> {
         label: optional("label")?,
         id: text(o, "id")?,
         project: text(o, "project")?,
+        host: optional("host")?,
         state: text(o, "state")?,
         platform: text(o, "platform")?,
         profile: text(o, "profile")?,
@@ -485,6 +488,9 @@ fn base_members(r: &Record) -> Map<String, Value> {
 /// for the schema check. `touched_at` is never in [`base_members`], so no lease document holds it.
 fn record_value(r: &Record) -> Value {
     let mut o = base_members(r);
+    if let Some(host) = &r.host {
+        o.insert("host".into(), host.clone().into());
+    }
     if let Some(t) = &r.touched_at {
         o.insert("touched_at".into(), t.clone().into());
     }
@@ -657,9 +663,12 @@ fn push_member(out: &mut String, first: &mut bool, key: &str, write: impl FnOnce
 fn push_record(out: &mut String, r: &Record) {
     out.push('{');
     let mut first = true;
+    push_member(out, &mut first, "id", |o| push_string(o, &r.id));
+    push_member(out, &mut first, "project", |o| push_string(o, &r.project));
+    if let Some(host) = &r.host {
+        push_member(out, &mut first, "host", |o| push_string(o, host));
+    }
     let strings = [
-        ("id", &r.id),
-        ("project", &r.project),
         ("state", &r.state),
         ("platform", &r.platform),
         ("profile", &r.profile),
@@ -918,6 +927,7 @@ mod tests {
             project: "agentspace".to_string(),
             state: "pending".to_string(),
             platform: "linux/arm64".to_string(),
+            host: None,
             profile: "agent-linux".to_string(),
             size: "s".to_string(),
             ttl_seconds: 3600,

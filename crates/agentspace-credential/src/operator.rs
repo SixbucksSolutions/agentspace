@@ -84,20 +84,9 @@ fn valid_project(project: &str) -> bool {
         && bytes.last().is_some_and(plain)
 }
 
-/// The platform part of every host name but a `linux/arm64` host's, which is its project alone
-/// (D91; pin P3 of v0.12-T03).
-const HOST_NAME_PLATFORMS: [&str; 2] = ["linux-amd64", "windows-amd64"];
-
-/// A host's name as D91 gives it: a project as the host registry names it, for a `linux/arm64`
-/// host; or that project, `.` and `linux-amd64` or `windows-amd64`. `linux-arm64` is no suffix,
-/// since `linux/arm64` never appears in a name.
+/// A canonical name on a supported platform (D259 H5 and H7).
 fn valid_host_name(host_name: &str) -> bool {
-    match host_name.split_once('.') {
-        None => valid_project(host_name),
-        Some((project, platform)) => {
-            valid_project(project) && HOST_NAME_PLATFORMS.contains(&platform)
-        }
-    }
+    agentspace_values::HostKey::parse_supported(host_name).is_some()
 }
 
 /// A login user as a certificate's one principal: 1 to 32 characters, a lowercase letter or `_`

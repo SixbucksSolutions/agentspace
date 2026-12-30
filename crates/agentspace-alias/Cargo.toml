@@ -8,6 +8,7 @@ publish = false
 workspace = true
 
 [dependencies]
+agentspace-values = { path = "../agentspace-values" }
 # Both versions are the ones Cargo.lock already holds, published well over two weeks before
 # 2026-11-19. sha2 hashes a config's backup (state.md, The `Include` line).
 sha2 = { version = "=0.11.3", default-features = false }

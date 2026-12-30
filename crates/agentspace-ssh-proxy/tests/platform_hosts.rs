@@ -703,7 +703,7 @@ fn an_operator_alias_of_no_host_fails_with_no_tunnel() {
         format!("agentspace-host.{PROJECT}.linux-arm64"),
         format!("agentspace-host.{PROJECT}.windows-arm64"),
         format!("agentspace-host.{PROJECT}.Windows-amd64"),
-        format!("agentspace-host.{PROJECT}.windows-amd64.windows-amd64"),
+        format!("agentspace-host.{PROJECT}.windows-amd64.windows-amd64.part"),
         format!("agentspace-host.{PROJECT}.windows"),
         format!("agentspace-host.{PROJECT}."),
     ];
