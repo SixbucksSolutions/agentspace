@@ -477,7 +477,7 @@ pub fn stable_ssh_dir(paths: &Paths, sub: Sub) -> Option<PathBuf> {
     }
 }
 
-/// Writes the project's stable alias for the platform of `lease`, the lease the command changed,
+/// Writes the stable alias for the host of `lease`, the lease the command changed,
 /// choosing from `leases`, the records as the command has just written them, as of `now`, its one
 /// reading of the clock under the lock it holds (docs/state.md, "A project's stable alias"; D118).
 /// Only a lease of the EC2 driver makes a write (pin S-DRIVER). A failure fails no command: it

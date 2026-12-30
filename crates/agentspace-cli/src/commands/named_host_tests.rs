@@ -78,3 +78,50 @@ fn named_host_follows_the_lease_through_checks_renewal_and_release() {
         ["check_release", "pending", "release", "renew", "setup"]
     );
 }
+
+#[test]
+fn named_host_release_removes_only_the_stable_alias_of_its_own_lease() {
+    let home = tempfile::tempdir().unwrap();
+    let ssh = home.path().join("ssh");
+    let aliases = ssh.join("agentspace.d");
+    std::fs::create_dir_all(&aliases).unwrap();
+    let original = record(ID_A, "ready", Some("ec2"));
+    let mut build = record(ID_B, "ready", Some("ec2"));
+    build.host = Some("build".into());
+    build.expires_at = Some(format_time(NOW + 60));
+    let leases = [original, build];
+    for lease in &leases {
+        let name = &lease.ssh.as_ref().unwrap().host_alias;
+        let bytes = format!(
+            "# agentspace lease {}; test\nHost {name}\n  User ubuntu\n",
+            lease.id
+        );
+        std::fs::write(aliases.join(name), bytes).unwrap();
+        super::support::keep_stable(
+            crate::Sub::Renew,
+            Some(home.path()),
+            Some(&ssh),
+            &leases,
+            lease,
+            NOW,
+        );
+    }
+    let old = aliases.join("agentspace-project.demo");
+    let named = aliases.join("agentspace-project.demo.linux-arm64.build");
+    let before = std::fs::read(&old).unwrap();
+    assert!(named.is_file());
+    let mut after = leases;
+    after[1].state = "released".into();
+    after[1].ssh = None;
+    after[1].released_at = Some(format_time(NOW));
+    super::support::keep_stable(
+        crate::Sub::Release,
+        Some(home.path()),
+        Some(&ssh),
+        &after,
+        &after[1],
+        NOW,
+    );
+    assert!(!named.exists());
+    assert!(std::fs::read(old).unwrap() == before);
+}
