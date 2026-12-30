@@ -515,7 +515,9 @@ every 20 milliseconds for up to 10 seconds (the architect, 2026-11-30, ruling R9
 one step to its writer, and not to a reader: an open, or a question whether the file is there, that falls into it is
 answered "not found". On Windows Server 2025 that was about 160 of 1.9 million opens beside a program that replaced
 the file without a pause, in 6 of 14 runs with 16 to 48 readers, for 22 to 99 ms, and never with 4 readers. No open
-gave another error, and none read a part of a file. In every one of 156 such moments the writer's temporary file was in the folder.
+gave another error, and none read a part of a file. In every one of 156 such answers the writer's temporary file was in the folder.
+Old and new readers were then run side by side on eight hosts, 48 to a file and six files at once: 363 of 16.0 million
+looks the old way were answered "not found", for up to 113 ms, and none of 16.0 million by the rules below.
 
 **So a program MUST NOT take "not found" for a missing file while a writer's new temporary file is beside it:**
 - **The temporary file is one named `<file>.<32 hex digits>.tmp`** in the file's folder. One that was last written a
@@ -619,7 +621,8 @@ reads them.
 
 **A process killed between steps 1 and 3 leaves its temporary file behind.** No reader ever takes
 one for the file it stands in for, and nothing in the prototype removes it later
-([Q4](#open-questions)).
+([Q4](#open-questions)). From v1.20 it counts for its first minute: a file that is not there beside it could not be
+read until then, and is missing after it ([A file that is being replaced](#a-file-that-is-being-replaced)).
 
 **A replace never creates a folder** (architect, 2026-11-19, for E0.06-T01-S07). The writer
 creates the folder first where its section says it does (the state folder, `%USERPROFILE%\.agentspace`

@@ -5,7 +5,7 @@
 //!
 //! **On Windows a file that is being replaced is not there for a moment.** The rename that puts the new file
 //! in its place takes the old name away first, and an open or a look in between gets "file not found", for as
-//! long as the system interrupts the writer there: up to 99 milliseconds were seen, on a loaded host. **So a
+//! long as the system interrupts the writer there: up to 113 milliseconds were seen, on a loaded host. **So a
 //! reader MUST NOT take that answer for a file that does not exist**, which many read as no leases or no
 //! hosts, before it has looked for the writer:
 //! - **The writer's temporary file is beside it all that time**, `<file name>.<32 hex digits>.tmp`, so where
@@ -284,9 +284,9 @@ mod tests {
         assert_eq!(looks.get(), 1);
     }
 
-    /// The real thing, with more readers than the machine has processors, so that the writer is interrupted.
-    /// Without the wait it failed on Windows in about half of such runs, so it is no proof by itself: the
-    /// tests above are.
+    /// The real thing, with more readers than the machine has processors, so that the writer is interrupted. It
+    /// seldom is in 3 seconds: without the wait this passed on Windows in 24 of 24 runs, so it is no proof by
+    /// itself. The tests above are, and docs/state.md has what a longer look at both ways gave.
     #[test]
     fn no_reader_finds_a_file_missing_while_it_is_replaced_again_and_again() {
         let (_folder, path) = folder();
