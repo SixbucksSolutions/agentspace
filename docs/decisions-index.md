@@ -101,7 +101,8 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D206] G4 to G4f, E1 **Changed by [D217], [D249].** Windows: `xl`, `2xl`, `4xl`, 64 GiB floor, classes `c`, `m`, `r`, C: of 100 GiB. **Before you** change a size.
 - [D217] M1 to M5 **Changed by [D249].** Linux has 2 GiB a vCPU; `--memory` moves to C, M or R, never more vCPUs; a 3-4 agent plan gets 16 GiB. **Before you** change memory or types.
 - [D228] N3, N6, N7, N9 **Holds.** A lease MAY ask for a type with local NVMe (`c9gd`, `m9gd`, `r9gd`) without asking Terry; #0640, not built, times a real build first. **Before you** add NVMe types.
-- [D249] W1, W2, W4 **Holds.** From #0665: smallest Windows host is `l`, 8 vCPUs and 32 GiB (64 if use measures over 80%), `xl` with a GPU. **Before you** change a minimum.
+- [D249] W1, W2, W4 **Holds.** From #0665: smallest Windows host is `l`, 8 vCPUs and 32 GiB (64 only if use had measured over 80%), `xl` with a GPU. **Before you** change a minimum.
+- [D253] T17 **Holds.** W4 was measured: 73% of 32 GiB at the most, and no four builds have ended whole on a real `l`. **Before you** change a Windows minimum.
 - [D252] A3 **Holds.** No other machine type is taken by itself when AWS has none free; from v1.20 the line says another size or GPU may have room. **Before you** add a type fallback.
 - [D253] T9 **Holds.** From v1.20 a resident lease on `windows/amd64` with no size stays `xl`, the one exception to [D249] W3. **Before you** change a default size.
 
@@ -215,6 +216,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D246] T6 **Holds.** #0658, not built, leaves nothing of ours that needs Windows PowerShell 5.1 where PowerShell 7 can do it. **Before you** write a script that needs 5.1.
 - [D252] A16, A17 **Holds.** From v1.20 each `apt-get update` waits up to 10 minutes for the lists' lock; a full boot disk is tried on purpose. **Before you** add an apt step.
 - [D253] T8 **Holds.** From v1.20 `agentspace-patch` keeps 256 MiB of the boot disk for root at each boot, and patches nothing with under 1 GiB free. **Before you** edit the patch run.
+- [D253] T14 **Holds.** From v1.20 a set-up with under 1 GiB free leaves Node, Codex and Rust alone when they run, since npm can take a tool away. **Before you** edit the bootstrap.
 
 ## SSH: keys, certificates, names and the host's sshd
 
@@ -263,6 +265,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 
 - [D10] **Changed by [D59].** `release` is idempotent, works on a stopped host and never edits `~/.ssh/config`. **Before you** change what release removes.
 - [D56] **Changed by [D91], [D130], [D153], [D171], [D252].** `guard` stops a host with no live lease after 15 min; by [D153] a last release stops it at once. **Before you** change when a host stops.
+- [D253] T16 **Holds.** From v1.20 a state file that is being replaced is never read as empty, and the guard reads again under the lock before a stop. **Before you** read or replace a state file.
 - [D57] **Changed by [D78], [D153], [D195], [D197].** The guard sends each running host its lease horizon; past it plus 15 min, with no session, it powers off. **Before you** edit the idle check.
 - [D58] **Holds.** Each host's CloudWatch alarm stops it after 24 h under 1% CPU (`Period` 3600, `EvaluationPeriods` 24). **Before you** change the alarm.
 - [D59] **Changed by [D99], [D153], [D171].** `release` ends the laptop's ssh and proxy processes on the alias; [D153] adds a last release's stop. **Before you** change what release does.
@@ -294,6 +297,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D252] A2, A9, A10, A13 **Holds.** From v1.20 a run ends with `down -Unleased`; the board connection never starts a host; no-proof connections give none. **Before you** edit stops.
 - [D252] A15 **Holds.** From v1.20 what a release may have left running is a count of processes in `release.log` alone. **Before you** add to a release's answer.
 - [D253] T6 **Holds.** From v1.20 a release asks the stop for a `failed` record too; a run lets `provision.lock` go before the lease state lock, which it and `down -Unleased` try for up to a second. **Before you** edit the end of a run.
+- [D253] T12 **Holds.** From v1.20 a delete or a move of an alias file, a lease's folder or a host's alias waits up to 10 s in all for an ssh that has it open. **Before you** delete a file in `.ssh`.
 
 ## Disks
 
@@ -318,6 +322,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D243] S1, S7 **Holds.** A disk kept between leases keeps the same set of files, bit identical, and agentspace never copies it for backup. **Before you** move data.
 - [D252] A8 **Holds.** From v1.20 no disk is changed while its host's stack changes or its machine starts, by a run or an operator command. **Before you** change a volume.
 - [D253] T1 **Holds.** From v1.20 `disk -Remove -DiscardWork` stops a Linux host that does not answer, if no live lease holds it and ssh ended 255 twice. **Before you** edit a removal.
+- [D253] T15 **Holds.** From v1.20 a retire fails, its record kept, when a `known_hosts` line cannot be marked within 10 s. **Before you** edit a retire.
 
 ## Sign-ins, tokens and AWS rights
 
@@ -342,6 +347,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D216] P6, P7 **Holds.** New AWS call kinds go on the check's list; the newest active session is the sign-in, in the profile's region. **Before you** read sessions.
 - [D229] H9, H10 **Holds.** Codex is signed in on every new host; #0615's design MUST say how with several; an agent runs `scripts/sign-in-hosts.py` with `--check` alone. **Before you** script a sign-in.
 - [D253] T7 **Holds.** `ContinueUpdateRollback` runs as the role `agentspace-stacks`, since a sign-in some days old was refused. **Before you** add a stack call.
+- [D253] T13 **Holds.** From v1.20 a machine whose stack AWS is changing is neither stopped by a run's end nor started before its old type is back. **Before you** stop or start a machine.
 
 ## A host's desktop
 
