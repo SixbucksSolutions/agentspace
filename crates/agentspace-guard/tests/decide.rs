@@ -36,6 +36,7 @@ fn lease(project: &str, state: &str, expires: Option<i64>, released: Option<i64>
         class: None,
         memory_gib: None,
         disks: Vec::new(),
+        fast_scratch: false,
         for_project: None,
         label: None,
         touched_at: None,

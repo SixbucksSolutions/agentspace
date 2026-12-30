@@ -36,6 +36,7 @@ fn record(state: &str, project: &str, driver: Option<&str>, size: &str) -> Recor
         class: None,
         memory_gib: None,
         disks: Vec::new(),
+        fast_scratch: false,
         for_project: None,
         label: None,
         touched_at: None,

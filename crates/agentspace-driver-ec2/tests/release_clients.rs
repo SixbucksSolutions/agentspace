@@ -103,6 +103,7 @@ impl Rel {
             class: None,
             memory_gib: None,
             disks: &[],
+            fast_scratch: false,
         };
         rel.fx.ensure_a_host();
         match rel.fx.driver().place(&rel.fx.ctx, &req) {

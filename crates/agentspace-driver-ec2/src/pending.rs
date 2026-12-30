@@ -149,6 +149,7 @@ fn place_one(
         class: record.class.as_deref(),
         memory_gib: record.memory_gib,
         disks: &disks,
+        fast_scratch: record.fast_scratch,
     };
     match ops::issue_ready(ctx, &req, host)? {
         Placed::Ready {
@@ -251,7 +252,7 @@ fn place_those(
         .as_deref()
         .filter(|t| is_mapped_on(platform, t));
 
-    let waits = |r: &Record| !r.disks.is_empty() && !ready.contains(&r.id);
+    let waits = |r: &Record| (r.fast_scratch || !r.disks.is_empty()) && !ready.contains(&r.id);
 
     // Step 2: the leases the host meets, one per hold of the lease state lock. The last hold, which finds
     // none left to try, reads the ones that wait for a disk.
@@ -268,9 +269,21 @@ fn place_those(
                 .leases
                 .iter()
                 .filter(waiting)
-                .map(|r| DiskLease {
-                    lease_id: r.id.clone(),
-                    disks: r.disks.clone(),
+                .map(|r| {
+                    // The run alone sees this last entry (D258 P4). It is never a data volume.
+                    let mut disks = r.disks.clone();
+                    if r.fast_scratch {
+                        disks.push(agentspace_state::Disk {
+                            name: "fast-scratch".to_string(),
+                            gib: 0,
+                            iops: None,
+                            mbps: None,
+                        });
+                    }
+                    DiskLease {
+                        lease_id: r.id.clone(),
+                        disks,
+                    }
                 })
                 .collect();
             break;

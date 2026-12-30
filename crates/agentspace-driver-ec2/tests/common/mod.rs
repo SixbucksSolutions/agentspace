@@ -286,6 +286,7 @@ impl Fx {
             class: None,
             memory_gib: None,
             disks: &[],
+            fast_scratch: false,
         }
     }
 

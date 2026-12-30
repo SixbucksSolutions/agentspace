@@ -391,6 +391,7 @@ fn record_of(
         // and a resident one included (docs/state.md, What a lease's memory and disks add; D217 M4).
         memory_gib: req.memory_gib,
         disks: req.disks.clone(),
+        fast_scratch: false,
         // The same for whom the host is for, and what it is for (docs/state.md, What `for` adds, D248,
         // and What a label adds, D210 Y9).
         for_project: req.for_project.clone(),
@@ -646,6 +647,7 @@ fn create_once(
                     class: req.class.as_deref(),
                     memory_gib: req.memory_gib,
                     disks: &disks,
+                    fast_scratch: false,
                 },
             )
             .map_err(|f| driver_failure(Sub::Create, &f))?,

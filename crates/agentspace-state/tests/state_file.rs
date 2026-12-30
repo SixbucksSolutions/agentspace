@@ -845,6 +845,7 @@ fn a_ready_record_with_an_impossible_expiry_is_expired_with_no_ssh() {
         class: None,
         memory_gib: None,
         disks: Vec::new(),
+        fast_scratch: false,
         for_project: None,
         label: None,
         touched_at: None,

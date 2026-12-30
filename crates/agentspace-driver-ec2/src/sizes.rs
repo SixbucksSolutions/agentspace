@@ -1006,6 +1006,7 @@ mod tests {
             class: None,
             memory_gib: None,
             disks: Vec::new(),
+            fast_scratch: false,
             for_project: None,
             label: None,
             touched_at: None,
@@ -2595,6 +2596,7 @@ mod tests {
             class: Some("m"),
             memory_gib: Some(128),
             disks: &[],
+            fast_scratch: false,
         };
         assert_eq!(Asks::from(&req), want);
         let plain = record("pending", "p", Some(NAME), "m");

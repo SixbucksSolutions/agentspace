@@ -53,6 +53,7 @@ fn place_call(
         class: None,
         memory_gib: None,
         disks: Vec::new(),
+        fast_scratch: false,
     }
 }
 
@@ -378,6 +379,7 @@ fn create_gpu_in_any_case_asks_the_driver_for_the_model_and_records_it() {
                 class: None,
                 memory_gib: None,
                 disks: Vec::new(),
+                fast_scratch: false,
             }],
             "{given:?}"
         );
@@ -425,6 +427,7 @@ fn create_class_in_any_case_asks_the_driver_for_it_and_records_it() {
                 class: Some(class.to_string()),
                 memory_gib: None,
                 disks: Vec::new(),
+                fast_scratch: false,
             }],
             "{given:?}"
         );
@@ -478,6 +481,7 @@ fn create_memory_and_disks_ask_the_driver_for_them_and_record_them() {
             gpu: None,
             class: None,
             memory_gib: Some(64),
+            fast_scratch: false,
             disks: vec![
                 ("git-repo".to_string(), 128),
                 ("9876-scratch".to_string(), 32),
