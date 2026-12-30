@@ -362,10 +362,10 @@ def piece_command(
     kind, myself = entry.get("kind"), [sys.executable, "-I", str(pathlib.Path(__file__).resolve()), "--root", str(root)]
     env = cargo_env(root) if kind != "file" else dict(os.environ)
     private = None
-    if kind in ("file", "crates") and "powershell" in entry:
-        version, digest, run = entry["powershell"]
+    if kind in ("file", "crates") and "pwsh_pin" in entry:
+        version, digest, run = entry["pwsh_pin"]
         private = shell_folder(root, version, digest, run)
-        if entry["run"] != run or json.loads((private / "verified.json").read_bytes()) != entry["powershell"]:
+        if entry["run"] != run or json.loads((private / "verified.json").read_bytes()) != entry["pwsh_pin"]:
             raise Refused("This run has no verified PowerShell")
         env["PATH"] = str(private) + os.pathsep + env.get("PATH", "")
         entry["verified"] = version
@@ -410,8 +410,8 @@ def piece_command(
         return command + (["--test", str(entry["test"])] if entry.get("test") else []), root, env
     if kind == "tree":
         command = myself + ["tree", "--name", str(entry["tree"]), "--sha", str(entry["sha"])]
-        if "powershell" in entry:
-            command += ["--powershell", *entry["powershell"]]
+        if "pwsh_pin" in entry:
+            command += ["--powershell", *entry["pwsh_pin"]]
         if entry.get("patch"):
             patch = root / "run" / f"{name}.patch"
             patch.write_bytes(base64.b64decode(entry["patch"], validate=True))
@@ -452,7 +452,7 @@ def result_of(
         "lines": [],
     }
     if entry.get("verified") and not refusal:
-        result["powershell"] = entry["verified"]
+        result["pwsh_pin"] = entry["verified"]
     if entry.get("run"):
         result["run"] = entry["run"]  # The run that asked for it, so that no other run of the same tag counts it.
     try:

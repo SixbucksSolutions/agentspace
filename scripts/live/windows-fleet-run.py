@@ -604,7 +604,7 @@ def head(
         "sha": sha,
     }
     if shell:
-        entry["powershell"] = shell
+        entry["pwsh_pin"] = shell
     if patch:
         entry["patch"] = b64(pathlib.Path(patch).read_bytes())
     plan = {
@@ -973,7 +973,7 @@ def check(a: argparse.Namespace, spool: pathlib.Path, proves: list[str] | None =
     pieces = named(a.tag, spread(pieces_of(items, table, a.times), hosts, a.most), tree, run)
     if shell:
         for piece in pieces:
-            piece["entry"]["powershell"] = shell
+            piece["entry"]["pwsh_pin"] = shell
     plan = {
         "tag": a.tag,
         "run": run,

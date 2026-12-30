@@ -112,9 +112,9 @@ def counts_from(folder: pathlib.Path, sha: str, hosts: list[str], version: str) 
             or not result["summary"]
         ):
             return 2, {}, "A Windows piece did not finish with a summary for this run"
-        if not result.get("powershell"):
+        if not result.get("pwsh_version"):
             return 2, {}, "A Windows result lacks its PowerShell version"
-        if result["powershell"] != version:
+        if result["pwsh_version"] != version:
             return 1, {}, "A Windows test ran with the wrong PowerShell"
         if piece["kind"] == "file":
             key = fleet.words_of(piece)

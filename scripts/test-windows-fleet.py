@@ -1910,15 +1910,15 @@ class Host(Lab):
                     "kind": "file",
                     "tree": "aaaaaaaa",
                     "file": "test-shell.ps1",
-                    "powershell": shell,
+                    "pwsh_pin": shell,
                     "run": asked,
                 }
             )
         self.serve()
         good, wrong = self.piece("good"), self.piece("wrong")
-        self.assertEqual((good["passed"], good["powershell"]), (3, "7.7.0"))
+        self.assertEqual((good["passed"], good["pwsh_version"]), (3, "7.7.0"))
         self.assertNotEqual(wrong["exit"], 0)
-        self.assertNotIn("powershell", wrong)
+        self.assertNotIn("pwsh_version", wrong)
 
     def test_serve_takes_entries_in_name_order_and_nothing_passes_one_that_does_not_fit(self):
         self.write("root/most.txt", "2\n")
@@ -2514,7 +2514,7 @@ class Check(Repo):
         entries = [row["entry"] for row in self.queued()]
         self.assertCountEqual([entry["kind"] for entry in entries], ["tree", "tree", "crates", "file"])
         for entry in entries:
-            self.assertEqual(entry["powershell"], wanted)
+            self.assertEqual(entry["pwsh_pin"], wanted)
 
     def test_check_a_clean_run_of_the_whole_list_says_clean(self):
         self.up()

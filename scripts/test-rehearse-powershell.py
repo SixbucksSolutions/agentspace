@@ -239,9 +239,9 @@ class RelayStandIns:
                         "seconds": 2.0,
                     }
                 ]
-            result["powershell"] = CANDIDATE_VERSION if candidate else BASE_VERSION
+            result["pwsh_version"] = CANDIDATE_VERSION if candidate else BASE_VERSION
             if not candidate and self.fault == "baseline version":
-                result["powershell"] = CANDIDATE_VERSION
+                result["pwsh_version"] = CANDIDATE_VERSION
             if not part and not candidate and self.fault == "missing program":
                 result["programs"].append(result["programs"][0] | {"name": "example/second"})
                 result["passed"] += passed
@@ -253,9 +253,9 @@ class RelayStandIns:
                 if self.fault == "fleet skipped" and index == 0:
                     result.update(passed=passed - 1, skipped=1)
                 if self.fault == "fleet version" and index == 0:
-                    result["powershell"] = BASE_VERSION
+                    result["pwsh_version"] = BASE_VERSION
                 if self.fault == "missing fleet version" and index == 0:
-                    del result["powershell"]
+                    del result["pwsh_version"]
                 if self.fault == "missing piece" and index == 0:
                     continue
             results[name] = result
