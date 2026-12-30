@@ -48,9 +48,33 @@ fn alias_of(id: &str) -> String {
     format!("agentspace-{PROJECT}-{}", &id[..8])
 }
 
+// A failure names this lease's folder and alias. Both the message and the leftovers are
+// checked for the driver name. Keep that check intact, even when the random hex spells it.
+fn lease_id_for_release(mut draw: impl FnMut() -> String) -> String {
+    loop {
+        let id = draw();
+        if !id.contains("ec2") {
+            return id;
+        }
+    }
+}
+
+#[test]
+fn the_lease_id_cannot_spell_the_driver_in_the_alias_or_only_in_the_folder() {
+    let mut prefix = ID.to_owned();
+    prefix.replace_range(..3, "ec2");
+    let mut suffix = ID.to_owned();
+    suffix.replace_range(33.., "ec2");
+    assert!(alias_of(&prefix).contains("ec2"));
+    assert!(!alias_of(&suffix).contains("ec2"));
+    let mut draws = [prefix, suffix, ID.to_owned()].into_iter();
+    let chosen = lease_id_for_release(|| draws.next().expect("The third draw is clean"));
+    assert!(chosen == ID, "The first two draws both name the driver");
+}
+
 impl Rel {
     fn with(fx: Fx) -> Rel {
-        let id = random_uuid_v4();
+        let id = lease_id_for_release(random_uuid_v4);
         let alias = alias_of(&id);
         let mut other = alias_of(&random_uuid_v4());
         while other == alias {
