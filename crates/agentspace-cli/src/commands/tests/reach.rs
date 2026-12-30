@@ -1,7 +1,7 @@
 //! What a `touch` and a `renew` do to reach the lease's host, against stand-ins for ssh in
 //! throwaway folders (lease-api.md, `agentspace lease touch` and `agentspace lease renew`;
 //! docs/state.md, What a recorded touch adds; D171 G4, D172 K6 and K7; E1.08-T01-S02, #0469; D206
-//! W4a, E1.15-T02-S03, #0555).
+//! W4a, E1.15-T02-S03, #0555; D252 A14, E1.20-T01-S07, #0684).
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing. Each test names the plant of
 //! `conformance/lease-cli/plants/patches` it MUST fail on, as `(plant <tag>)`, or says that no plant
@@ -351,34 +351,32 @@ fn with_no_variable_the_ssh_is_the_one_under_the_worlds_system_root() {
     assert_eq!(ssh.args(), ARGUMENTS);
 }
 
-/// The program's own bound is 90 seconds. (no plant)
-#[test]
-fn the_programs_bound_is_90_seconds() {
-    assert_eq!(
-        crate::commands::REACH_BOUND,
-        std::time::Duration::from_secs(90)
-    );
-}
+/// The warning's reason for a host that had not answered at the bound.
+const STILL_STARTING: &str = "the host is still starting. Touch it again in a minute";
 
-/// An ssh that does not end by the bound is ended, and is one warning line that names the bound.
-/// The command does not wait for the stand-in to end by itself, which takes it 12 seconds or more.
-/// (plants rh8-no-bound and rh6-no-warning)
+/// An ssh that does not end by the bound is ended, and is one warning line that says to touch again,
+/// whatever the host's platform. The command does not wait for the stand-in to end by itself, which
+/// takes it 12 seconds or more.
+/// (plants rh8-no-bound, rh6-no-warning and rh17-old-words)
 #[test]
 fn an_ssh_that_hangs_is_ended_at_the_bound() {
-    for sub in SUBS {
-        let mut env = with_a_ready_lease();
+    for (sub, platform) in SUBS
+        .into_iter()
+        .flat_map(|s| ["linux/arm64", "windows/amd64"].map(|p| (s, p)))
+    {
+        let mut env = with_a_ready_lease_on(platform);
         env.reach_bound = std::time::Duration::from_secs(3);
         let ssh = SshStandIn::hanging(&env.ssh_folder());
         env.name_ssh(&ssh);
         let out = command(&env, sub);
-        assert_eq!(ssh.starts(), 1, "{sub}");
-        assert_warned(&env, sub, &out, "ssh did not end within 3 seconds");
+        assert_eq!(ssh.starts(), 1, "{sub} {platform}");
+        assert_warned(&env, sub, &out, STILL_STARTING);
         #[cfg(target_os = "linux")]
         {
             let pid = ssh.pid().expect("The stand-in recorded its process");
             assert!(
                 !Path::new(&format!("/proc/{pid}")).exists(),
-                "{sub}: the ssh was ended"
+                "{sub} {platform}: the ssh was ended"
             );
         }
     }
@@ -395,10 +393,7 @@ fn at_the_bound_the_sshs_whole_process_tree_is_ended() {
     let ssh = SshStandIn::hanging(&env.ssh_folder());
     env.name_ssh(&ssh);
     let out = command(&env, "touch");
-    assert_eq!(
-        stderr_of(&out),
-        warning("touch", "ssh did not end within 6 seconds")
-    );
+    assert_eq!(stderr_of(&out), warning("touch", STILL_STARTING));
     assert!(
         ssh.has("child-started.txt"),
         "The stand-in's child had started by the bound"

@@ -157,7 +157,8 @@ The key, host alias and user stay the same.
 The old certificate is not revoked. It stays valid until its own expiry.
 If this renew shortens the lease, that expiry is later than the new one.
 Only a ready lease can be renewed. An expired lease cannot: create a new one.
-It then makes one ssh connection to the host, for up to 90 seconds, as proof of life.
+It then makes one ssh connection to the host as proof of life, for up to 90 seconds,
+or 4 minutes on Windows.
 A host that cannot be reached is a warning on stderr; the lease is still renewed.
 
 Arguments:
@@ -178,8 +179,8 @@ Records proof of life for a lease's host, and prints the lease.
 Every live lease of a host with no proof of life for an hour is released.
 Work on the host is proof of life too.
 Only a ready or pending lease can be touched. No certificate is issued, and the expiry stays the same.
-A ready lease also makes one ssh connection to the host, for up to 90 seconds,
-which records the proof on the host too, and starts the host if it is stopped.
+A ready lease also makes one ssh connection to the host, for up to 90 seconds, or 4 minutes
+on Windows, which records the proof on the host too, and starts the host if it is stopped.
 A host that cannot be reached is a warning on stderr; the lease is still touched.
 
 Arguments:

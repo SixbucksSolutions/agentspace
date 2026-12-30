@@ -44,7 +44,6 @@ use serde_json::Value;
 use crate::{LeaseError, ParsedCommand, Sub, World};
 
 pub use project::{Installed, TokenStep};
-pub(crate) use reach::REACH_BOUND;
 #[cfg(test)]
 pub(crate) use tests::project::NoTokenStep;
 
