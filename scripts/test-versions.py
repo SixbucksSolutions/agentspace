@@ -35,6 +35,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 SOURCE = (HERE / "versions.py").read_text("utf-8")
 ANSWERS = json.loads((HERE / "fixtures" / "versions-answers.json").read_text("utf-8"))
 NOW = datetime.datetime(2026, 12, 29, 21, 33, tzinfo=datetime.UTC)
+POWERSHELL_METADATA = "https://raw.githubusercontent.com/PowerShell/PowerShell/master/tools/metadata.json"
+POWERSHELL_RELEASES = "https://api.github.com/repos/PowerShell/PowerShell/releases?per_page=100"
 FAULTS = {
     ("crates.io", "curve25519-dalek", "4.1.3"): ["RUSTSEC-2026-0620"],
     ("npm", "minimatch", "10.2.6"): ["GHSA-g3hv-75wg-m249"],
@@ -91,6 +93,10 @@ def load(source=SOURCE) -> Any:
         return text.encode(), datetime.datetime.fromisoformat(changed) if changed else None
 
     module.answers = dict(ANSWERS)
+    module.answers[POWERSHELL_METADATA] = [
+        json.dumps({"StableReleaseTag": "v7.7.1", "LTSReleaseTag": ["v7.6.11"]}),
+        None,
+    ]
     module.fetch, module.NOW = fetch, NOW
     return module
 
@@ -356,10 +362,44 @@ class Versions(unittest.TestCase):
             ]
             return json.dumps(more + json.loads(text)[::-1])
 
-        files = {"box/windows/a.ps1": "$PowerShell7Version = '7.6.9'\n"}
-        self.latest_with(
-            "https://api.github.com/repos/PowerShell/PowerShell/releases?per_page=100", change, files, "and 7.7.1 ("
-        )
+        address = "https://github.com/rvben/rumdl/releases/download/v0.4.3/rumdl.tar.gz"
+        files = {"a.py": f'X = "{address}"\n'}
+        self.latest_with("https://api.github.com/repos/rvben/rumdl/releases?per_page=100", change, files, "and 0.4.4 (")
+
+    def test_powershell_takes_stable_until_7_8(self):
+        metadata = {"StableReleaseTag": "v7.7.1", "LTSReleaseTag": ["v7.6.11"]}
+        self.program.answers[POWERSHELL_METADATA] = [json.dumps(metadata), None]
+        current = {"box/windows/powershell-7.ps1": "$PowerShell7Version = '7.7.0'\n"}
+        code, kinds = self.run_it(current)
+        self.assertEqual(code, 1, self.said)
+        self.one(kinds, "Behind", "PowerShell: 7.7.0", "and 7.7.1 (")
+        self.assertIn(POWERSHELL_METADATA, self.program.asked)
+
+    def powershell_ga(self, stable, *lts):
+        metadata = {"StableReleaseTag": f"v{stable}", "LTSReleaseTag": [f"v{version}" for version in lts]}
+        releases = json.loads(ANSWERS[POWERSHELL_RELEASES][0])
+        releases[:0] = [
+            {"tag_name": f"v{version}", "draft": False, "prerelease": False, "published_at": "2026-12-21T00:00:00Z"}
+            for version in ("7.8.0", "7.8.2", "7.9.0")
+        ]
+        self.program.answers[POWERSHELL_METADATA] = [json.dumps(metadata), None]
+        self.program.answers[POWERSHELL_RELEASES] = [json.dumps(releases), None]
+
+    def test_powershell_takes_latest_lts_from_7_8(self):
+        self.powershell_ga("7.9.0", "7.6.11", "7.8.2")
+        current = {"box/windows/powershell-7.ps1": "$PowerShell7Version = '7.7.1'\n"}
+        code, kinds = self.run_it(current)
+        self.assertEqual(code, 1, self.said)
+        self.one(kinds, "Behind", "PowerShell: 7.7.1", "and 7.8.2 (")
+        self.assertNotIn("7.9.0", self.said)
+
+    def test_powershell_says_to_reread_d254_if_7_8_is_not_lts(self):
+        self.powershell_ga("7.8.0", "7.6.11")
+        current = {"box/windows/powershell-7.ps1": "$PowerShell7Version = '7.7.1'\n"}
+        code, kinds = self.run_it(current)
+        self.assertEqual(code, 2, self.said)
+        self.one(kinds, "Not known", "PowerShell:", "Read D254 again", "does not list it as LTS")
+        self.assertNotIn("Behind", kinds)
 
     def test_systems_with_no_long_support(self):
         def ubuntu(text):
@@ -616,6 +656,13 @@ LOOSENED = {
     "Past npm's latest": (" and order(number) <= order(latest)", "", "test_packages_of_npm_that_are_no_choice"),
     "Pre-releases on GitHub": (' and not one["prerelease"]', "", "test_releases_on_github_that_are_no_choice"),
     "Drafts on GitHub": ('if not one["draft"] and not', "if not", "test_releases_on_github_that_are_no_choice"),
+    "Only LTS before 7.8": ("if order(stable) < (7, 8):", "if False:", "test_powershell_takes_stable_until_7_8"),
+    "Any stable after 7.8": ("if order(stable) < (7, 8):", "if True:", "test_powershell_takes_latest_lts_from_7_8"),
+    "7.8 with no LTS": (
+        "if not tags or max(map(order, tags)) < (7, 8):",
+        "if not tags:",
+        "test_powershell_says_to_reread_d254_if_7_8_is_not_lts",
+    ),
     "Ubuntu with no support": ('if one.get("Supported") == "1"', "", "test_systems_with_no_long_support"),
     "Windows Server of a year": ('if one["lts"] and', "if", "test_systems_with_no_long_support"),
     "Any DCV of two": ("if len(found) != 1:", "if not found:", "test_a_page_with_two_versions"),

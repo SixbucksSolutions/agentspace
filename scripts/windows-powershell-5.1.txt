@@ -315,4 +315,4 @@ scripts/test-new-host-times.py:66569dad14504eaf:1  Before setup, the test host h
 scripts/test-secret-places.py:bb6a32ae05383224:1  The log scanner tests a classic engine event.
 scripts/test-versions.py:e2c7f784bceb15b2:1  Version display name for the PowerShell 7 release.
 scripts/test-windows-fleet.py:ba4af62dfbb7a870:1  Fleet tests put a stand-in ahead of both shell names.
-scripts/versions.py:388bc6041d98d822:1  Version display name for the PowerShell 7 release.
+scripts/versions.py:a21a9b365fc462a3:1  Version display name for the PowerShell 7 release.

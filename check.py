@@ -492,7 +492,10 @@ ON_WINDOWS = {
     "scripts/live/windows-fleet-host.py",
     "scripts/live/windows-fleet-run.py",
     "scripts/live/windows-fleet.py",
+    "scripts/move-powershell.py",
     "scripts/sign-in-hosts.py",
+    "scripts/versions.py",
+    "scripts/watch-versions.py",
 }
 COMPILE = """import json, sys
 wrong = {}

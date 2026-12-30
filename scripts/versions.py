@@ -18,6 +18,7 @@ RFC 2119 keywords; the capitals are load-bearing. Process tool, not product.
   `# <number> does not touch us: <reason>` in the file that the lock belongs to, or in a package.json under "does not touch
   us", by that number. It is named each time all the same.
 - A version younger than 3 days is waiting, and is no reason to move: a bad release is mostly found in its first days.
+- For PowerShell, Microsoft chooses the stable release. Once 7.8 is out, only the latest LTS counts (D254).
 - A pin that stays behind MUST say why beside it: `Behind: <reason>` in a comment on its line, or in one alone on the line above. In a
   package.json, which has no comments, it is under "behind", by the package's name. For a package that another brings it is
   `# Behind <name>: <reason>`, in the file that the lock belongs to.
@@ -132,6 +133,40 @@ def github(name: str) -> Released:
         for one in found
         if not one["draft"] and not one["prerelease"]
     }
+
+
+POWERSHELL_VERSION = r"7\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+
+
+def powershell_latest(releases: Released) -> str:
+    """The one version that Microsoft names for D254, even when it is still waiting its three days."""
+    metadata = read_json("https://raw.githubusercontent.com/PowerShell/PowerShell/master/tools/metadata.json")
+    stable: str = metadata["StableReleaseTag"]
+    if not isinstance(metadata.get("LTSReleaseTag"), list):
+        raise NotFoundError("Read D254 again. PowerShell metadata has no list of LTS releases")
+    tags: list[str] = metadata["LTSReleaseTag"]
+    if not all(re.fullmatch(f"v{POWERSHELL_VERSION}", tag) for tag in [stable, *tags]):
+        raise NotFoundError("Read D254 again. PowerShell metadata has no usable stable and LTS tags")
+    if any(order(tag) > order(stable) for tag in tags):
+        raise NotFoundError("Read D254 again. PowerShell's latest LTS is newer than its stable release")
+    if order(stable) < (7, 8) and any(
+        re.fullmatch(POWERSHELL_VERSION, version) and order(version) >= (7, 8) for version in releases
+    ):
+        raise NotFoundError("Read D254 again. GitHub lists PowerShell 7.8 or newer but its metadata does not")
+    if order(stable) < (7, 8):
+        return stable[1:]
+    if not tags or max(map(order, tags)) < (7, 8):
+        raise NotFoundError("Read D254 again. PowerShell 7.8 is out and Microsoft does not list it as LTS")
+    return max(tags, key=order)[1:]
+
+
+def powershell(name: str) -> Released:
+    """GitHub gives the date and confirms that the chosen tag is a stable release."""
+    releases = github(name)
+    latest = powershell_latest(releases)
+    if latest not in releases:
+        raise NotFoundError(f"GitHub does not list PowerShell {latest} as a stable release")
+    return {latest: releases[latest]}
 
 
 def gallery(name: str) -> Released:
@@ -262,7 +297,7 @@ CONSTANTS: tuple[tuple[str, str, str, Callable[[str], Released], str], ...] = (
     ("box/system/install.sh", r"^cloudwatch_version=(\S+)", "CloudWatch agent, Linux", cloudwatch, ""),
     ("box/system/install.sh", r"^cloudwatch_deb_version=(\S+)-1$", "CloudWatch agent's package", cloudwatch, ""),
     ("box/windows/install.ps1", r"^\$CloudWatchAgentVersion = '(\S+)'", "CloudWatch agent, Windows", cloudwatch, ""),
-    ("box/windows/*.ps1", r"^\$PowerShell7Version = '(\S+)'", "PowerShell", github, "PowerShell/PowerShell"),
+    ("box/windows/*.ps1", r"^\$PowerShell7Version = '(\S+)'", "PowerShell", powershell, "PowerShell/PowerShell"),
     ("box/windows/agentspace-gpu.ps1", r"^\$GpuDriverVersion = '(\S+)'", "NVIDIA's driver", nvidia, ""),
     ("box/windows/agentspace-tailscale.ps1", r"^\$tailscaleVersion = '(\S+)'", "Tailscale", tailscale, ""),
     ("box/windows/agentspace-dcv.ps1", r"/nice-dcv-server-x64-Release-([0-9.]+-[0-9]+)\.msi", "DCV", dcv, ""),
@@ -566,41 +601,44 @@ class Answer:
     place: str
     kind: str
     words: str
+    target: str = ""  # A newer version known to be at least three days old, for the daily watch
 
 
 def judge(pin: Pin, released: Released) -> Answer:
     """How a pin stands against what its maker has."""
 
-    def answer(kind: str, *words: str) -> Answer:
-        return Answer(pin.name, f"{pin.file}:{pin.line}", kind, ". ".join(filter(None, words)))
+    def answer(kind: str, *words: str, target: str = "") -> Answer:
+        return Answer(pin.name, f"{pin.file}:{pin.line}", kind, ". ".join(filter(None, words)), target)
 
     if not released:
         return answer("Not known", "Its maker's place names no stable version")
     settled = [one for one, date in released.items() if not date or NOW - date >= WAIT]
     ours, latest = order(pin.version), max(settled or [pin.version], key=order)
     newest, now = max(released, key=order), aged(released, pin.version)
+    if pin.look is powershell and ours > order(newest):
+        return answer(
+            "Not known", f"Read D254 again. The pin {pin.version} is newer than the selected release {newest}"
+        )
     waiting = f"{aged(released, newest)} is not 3 days old" if order(newest) > max(ours, order(latest)) else ""
     if ours < order(latest):
         there = f"{now}, and {aged(released, latest)} is there"
         unknown = "" if released.get(latest) else "How old that is, its maker does not say"
-        return answer("Kept" if pin.reason else "Behind", there, unknown, waiting, pin.reason)
+        return answer(
+            "Kept" if pin.reason else "Behind", there, unknown, waiting, pin.reason, target="" if unknown else latest
+        )
     if waiting:
         return answer("Waiting", now, waiting)
     return answer("Current", now, "Its reason to stay behind can go" if pin.reason else "")
 
 
-def main() -> int:
-    """Finds the pins, asks for each, and says how they stand."""
-    given = argparse.ArgumentParser(description="Names every version that this repository pins, and what is behind.")
-    given.add_argument("--all", action="store_true", help="Name the pins that are current too")
-    given.add_argument("--root", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parent.parent)
-    given = given.parse_args()
+def read_pins(root: pathlib.Path) -> tuple[list[Pin], list[str]]:
+    """Find the tracked pins and any lines that need a new rule."""
     pins: list[Pin] = []
     strange: list[str] = []
     used: set[str] = set()
-    for name in tracked(given.root):
+    for name in tracked(root):
         try:
-            text = (given.root / name).read_bytes().decode()
+            text = (root / name).read_bytes().decode()
         except UnicodeDecodeError:
             continue  # No text, so no pin
         try:
@@ -610,9 +648,19 @@ def main() -> int:
             continue
         pins += found
         strange += more
-    if (given.root / "scripts/versions.py").is_file():  # In this repository a rule that finds nothing is out of date.
+    if (root / "scripts/versions.py").is_file():  # In this repository a rule that finds nothing is out of date.
         rules = [*(rule[1] for rule in CONSTANTS), *(rule[0] for rule in ADDRESSES), *(rule[1] for rule in NO_PINS)]
         strange += [f"This program's rule {rule} finds nothing any more" for rule in rules if rule not in used]
+    return pins, strange
+
+
+def main() -> int:
+    """Finds the pins, asks for each, and says how they stand."""
+    given = argparse.ArgumentParser(description="Names every version that this repository pins, and what is behind.")
+    given.add_argument("--all", action="store_true", help="Name the pins that are current too")
+    given.add_argument("--root", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parent.parent)
+    given = given.parse_args()
+    pins, strange = read_pins(given.root)
     said = [*looked_up(pins), *of_packages(given.root, pins)]
     kinds = ("Withdrawn", "Faulty", "Behind", "Not known", "Does not touch us", "Kept", "Waiting", "Current")
     for kind in kinds:
@@ -642,7 +690,7 @@ def tried(work: Callable[[], Any]) -> tuple[Any, str]:
         return work(), ""
     except NotFoundError as error:
         return None, str(error)
-    except (ValueError, KeyError, TypeError, IndexError, ET.ParseError) as error:
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError, ET.ParseError) as error:
         return None, f"Its maker's answer has another form than this program knows ({type(error).__name__})"
 
 

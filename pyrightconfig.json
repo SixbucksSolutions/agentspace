@@ -64,8 +64,10 @@
     "scripts/live/windows-fleet-host.py",
     "scripts/live/windows-fleet-run.py",
     "scripts/live/windows-fleet.py",
+    "scripts/move-powershell.py",
     "scripts/sign-in-hosts.py",
     "scripts/test-waiting-lease.py",
-    "scripts/versions.py"
+    "scripts/versions.py",
+    "scripts/watch-versions.py"
   ]
 }

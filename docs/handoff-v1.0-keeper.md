@@ -28,6 +28,8 @@ of ItineraryWatch's measured turns. This file stands alone.
      whether the keeper program runs. It ends itself after 28 minutes: **on its last line, `ATTENTION WATCH window
      ended after 28 minutes; re-arm it`, you MUST re-arm it**, and also when the Monitor ends without that line.
      What to do with its lines is [When something needs a look](#when-something-needs-a-look), below.
+   - **The daily version watch** from v1.21's install, under a Monitor. You MUST follow
+     [When a new PowerShell is ready](#when-a-new-powershell-is-ready) for the command and each line.
    - The swimcoach reporter, as a background shell, not a Monitor:
      `pwsh -NoProfile -File C:\Projects\agentspace\scripts\report-milestones.ps1 -Watch`. It MUST
      be checked running at the session's start, since a laptop restart ends it silently. **From
@@ -368,6 +370,66 @@ AGENTS.md gives him.
 [When the proof-of-life check acts or fails](#when-the-proof-of-life-check-acts-or-fails) says. A look at a lease, `lease
 get` with `--wait` or without, is no touch. The message to that project's keeper says so, and that `agentspace lease
 touch <id>` keeps a lease that is still waited for.
+
+## When a new PowerShell is ready
+
+**The keeper session MUST follow one copy of the version watch under a Monitor** (D255 H11). From the
+laptop's up-to-date checkout of `main` the command is
+
+```
+uv run scripts/watch-versions.py
+```
+
+The watch asks once a day. A quiet day gives no line. After a lost connection it reports the problem once
+and tries again the next day. **You MUST restart it when the Monitor expires or the program ends.**
+The [keeper's state folder](state.md#project-tooling) holds the last check and the versions already
+announced, so a fresh Monitor picks up where the old one left off. `--once` asks immediately and exits.
+It shares that record. For the full report without changing the record you MAY run
+`uv run scripts/versions.py`.
+
+- **For a PowerShell update** you MUST check for an existing card for that version and ask the architect
+  for exactly one in Needs Terry. For 7.8 the existing card is #0692. The architect alone moves cards.
+  A warning to read D254 again goes to the architect for a decision before any move.
+- **For another tool** you MUST pass the finding to the architect for the next release (D251 N5).
+  If the watch itself repeatedly fails, you MUST report the failure to the architect.
+- **Before asking Terry,** you and the architect MUST check the version, the release notes and the
+  [pin rules](operator.md#which-powershell-7-a-host-gets). A security fix MAY go sooner than three days
+  on the architect's finding. The watch does not identify security fixes for you.
+- **The architect MUST give Terry one paste on that card**, filling in the version, the four digits
+  of the card and the hosts from the rehearsal plan. The example below covers the usual rehearsal
+  without a GPU. A GPU run MUST name its additional host and model in the same request.
+
+```text
+I approve PowerShell <version> for agentspace. For #<digits> you may make and retire five new Windows xl hosts, one with a 32 GiB data disk, and four Windows xl test hosts, all named v<digits>-*. I accept Microsoft's Build Tools and Windows SDK license for the test hosts. Retire them even on failure and within four hours. If the rehearsal and review pass, merge the pin, install the build, restart the keeper and stage this version on my laptop for my next restart.
+```
+
+**Only Terry's typed approval starts that work.** The architect follows `docs/new-powershell.md`
+and MUST have the rehearsal's `MAY GO IN` for the reviewed commit before merging it. You MUST
+install the merged build first. A failed or incomplete rehearsal leaves the laptop alone.
+
+**The laptop takes the version last** (D247 Y7). After the install, from the approved checkout,
+you MUST start the following command in an administrator's window. Terry accepts the elevation prompt
+once. The laptop has no host patch job. `-Laptop` preserves all-users profiles and changed settings
+and clears a previous swap's `agentspace-old` once the current shell starts (D256 R3).
+
+```powershell
+& 'C:\Projects\agentspace\box\windows\powershell-7.ps1' -Next -Laptop
+```
+
+You MUST check the answer for the expected version at the next start, even on exit 0. A warning
+that it could not be staged is a failure and MUST go to the architect. Staging leaves the running
+shell in place.
+**You MUST NOT restart the laptop for this step.** After Terry's next restart, you MUST run
+
+```powershell
+& 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -Version
+```
+
+You MUST compare the answer with the approved pin and check that the keeper and its watches are
+running. You MUST verify that the all-users profiles and changed settings that were there survived,
+without printing their contents. A missing shell, a different version, a lost customization or a
+failed watch goes to the architect. You MUST NOT delete `agentspace-old` by hand or run the host
+patch job on the laptop. There is no second elevation after the restart.
 
 ## When a host sends a request
 

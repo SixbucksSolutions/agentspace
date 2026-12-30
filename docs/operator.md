@@ -14730,25 +14730,37 @@ the bootstrap, as for any tool.
   the start and then, the new version runs without them.
 - **Any other file in `7` is not carried**, such as a module that somebody put into its `Modules`.
 
-**Moving the pin, to a newer release or back to an older one, is a change to the host agent's
-files, made by a person or an agent in a pull request the architect reviews, and never by a
-host** (architect, 2026-11-28, for v0.12-T05):
-- **An agentspace program MUST NOT change the pin by itself**: not the install, the bootstrap,
-  the patch run or any other, on a host or on the laptop. Only that pull request moves it.
-- **The version MUST be a release whose assets include `PowerShell-<version>-win-x64.zip`**, a
-  stable release, not a preview or a release candidate.
-- **The hash MUST be the release's own published digest for that asset**, read from the release's
-  record (the asset's `digest`, `sha256:<hex>`, in GitHub's release API), and SHOULD also be checked
-  against a download of the asset before the change is made. It MUST NOT be a hash computed only from
-  a download, which would pin whatever that download held.
-- **The version and the digest MUST move together, in both files**, in one commit, the digest
-  the one the bullet above takes, and this section's version and example URL move with them. **`box/windows/tests/test-agentspace-files.ps1` MUST be run with
-  the change**, and pass, before its pull request is merged: it fails when the two files'
-  constants or their functions differ (E0.12-T05-S03).
-- **A moved pin reaches a host that is there too**, at the first start after its next `sync`, an older version as well as a
-  newer one.
-- **A moved pin is not shown working until a new host's first provisioning run reaches `ready`**
-  with it, on the installed build that carries it (D103's rule for D100's `windows/amd64` check).
+**Moving the pin** (D254, D255 H11) takes a pull request reviewed by the architect. No installed program
+on a host or the laptop MAY move the pin. From a checkout of the branch for that change the command is
+
+```
+uv run scripts/move-powershell.py <version>
+```
+
+- **The target MUST be a stable release** with a Windows x64 zip. The command reads
+  `StableReleaseTag` and `LTSReleaseTag` in PowerShell's `tools/metadata.json`. Until 7.8 is out
+  the target is the latest stable release. From 7.8 on it is the latest stable LTS. If 7.8 ships
+  without an LTS designation the architect MUST revisit D254 before moving the pin.
+- **A release MUST be at least three days old** unless it fixes a security fault (D251 N2).
+  Only for such a fix MAY the caller add `--security`. A rollback MUST use `--back` and stay
+  within the selected release line, 7.7 before 7.8 and the latest LTS line thereafter.
+- **Two published digests MUST agree** for the exact asset `PowerShell-<version>-win-x64.zip`.
+  The command checks the asset's `sha256:` digest in GitHub's release record against that
+  release's `hashes.sha256`. The reviewer SHOULD also check a download against that digest. A hash
+  computed from a download alone MUST NOT authorize the change.
+- **The version and digest MUST move in one commit** in every script under `box/windows` that
+  holds the pin, together with this section's version and example URL. The command edits those
+  files and makes no commit. The caller MUST review the diff before committing it. Each file
+  is replaced separately. After an interrupted move the caller MUST check for a partial change
+  and restore any affected pins and example from the original checkout before trying again.
+- **Before merge,** `box/windows/tests/test-agentspace-files.ps1` MUST pass and
+  `uv run scripts/live/rehearse-powershell.py` MUST report `MAY GO IN` for the pushed commit.
+  The steps and arguments are in `docs/new-powershell.md`. The
+  [keeper's handoff](handoff-v1.0-keeper.md#when-a-new-powershell-is-ready) covers approval and
+  the laptop's move.
+- **After install,** a new host MUST reach `ready` on its first provisioning run with the moved
+  pin before the change is called proven (D103). An existing host takes it at the first start after
+  its next `sync`, for a rollback as for an upgrade.
 
 ### The NVIDIA driver on a GPU host
 
