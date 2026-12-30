@@ -12294,9 +12294,9 @@ RFC 2119 keywords; the capitals are load-bearing. The architect's, 2026-12-29, f
 - **A10, the laptop's board connection never starts a host** (#0563). Its ssh is given `AGENTSPACE_NO_START=1`, as the keeper's own read is. A host that stopped itself, or that was stopped by hand, stays stopped until a session connects or a lease asks. The board's connection is tried again within a minute of the host being up.
   - **The leases of such a host are released by the hour's rule,** as today. Whether the two can race with no new lease is no longer a question, since nothing of ours starts the host.
 - **A11, commands that run at the same time take turns** (#0628):
-  - **One lock for `known_hosts`,** held by every program of ours around its `ssh-keygen`. The ssh of a first connection adds to that file as well and takes no lock of ours, so the story MUST show that no line is lost beside it.
+  - **One lock for `known_hosts` was the design, and D253's T5 replaced it:** measured, a lock mends neither the loss of ssh's own lines nor, on Windows, the retire. A line is marked in its place instead.
   - **A `retire` waits up to 60 seconds for the host's lock.** The stop that a release asks holds it for some seconds, which 7 of 15 retires met on 2026-12-29.
-  - **A `retire` whose stack is gone ends clean,** and one with `-DiscardWork` no longer needs the host to answer.
+  - **A `retire` whose stack is gone ends clean,** and `disk -Remove` with `-DiscardWork` no longer needs the host to answer (D253 T1).
 - **A12, an error keeps its number** (item 5), in every writer that the card names. **It MUST NOT print a path or a value that it did not print before** (D250 K3).
 - **A13, a connection that asks for no proof gives none by the token's push either** (#0676). Shown first.
 - **A14, a touch waits as long as a Windows host takes to start** (#0589): 4 minutes on Windows and 90 seconds on Linux. The starts are timed first, with a GPU and without, and the limit MUST be at least half as long again as the slowest. When it is over, the line says that the host is starting and to touch again.
@@ -12419,3 +12419,24 @@ The memory: ten heavy runs at 5 GiB and 31 agents by F1 are about 85 GiB, which 
 - **L8, the versions** that `uv run scripts/versions.py` names on the day of the key go into S10. On 2026-12-29 none was behind, and flate2 1.2.0, jsonschema 0.68.0, rumdl 0.4.5 and tombi 1.12.11 waited for their third day.
 - **L9, OpsFloor's find goes into S10:** its architect said on 2026-12-29 that our language server for Rust loses a real mistake in one crate when another is edited, by `check.workspace` being off. It is shown here first, and the cost of turning it on is measured, since our workspace is larger than theirs.
 - **When to reopen:** when S01 or S08 does not fit its Claude turn. S01's disk part, then, and S08's change of the cases are stories of their own.
+
+**Rulings during T01, 2026-12-30.** Terry's key and his "Start" came that night, and the ten leads had their "GO" at 2:41am Eastern.
+- **T1 (S05), `disk -Remove -DiscardWork` on a Linux machine that runs and does not answer** stops the machine, then removes the disk. Only when no live lease holds the host, and when ssh ended 255 twice, 15 seconds apart, since that can also be the laptop's own fault. A host that answers and refuses stays a refusal.
+- **T2 (S03), a `pending` lease is judged by its own last touch alone,** and a `--wait` is no touch. `attention.log` names the host too, and is itself the record of what was said, so there is no second state file. Bot can make a card in Needs Terry (tried).
+- **T3 (S02), three new causes:** `no-network`, `stack-stuck` and `start-failed` with AWS's code. Every line whose cause a person has to cure says that agentspace tries again by itself once that is put right, since A1 tries whatever the cause.
+- **T4 (S06), the ProxyCommand's own token push always asks for no proof of life.** #0676 was real, 4 of 4: the keeper program's idle read proved the life of the host that it read, each time a push was due. With the mend 0 of 4, on the same host, while a plain connection, `lease touch` and `renew` still prove it.
+- **T5 (S05), a retire marks its host's lines in `known_hosts` with a `#` in their place,** and `ssh-keygen -R` is never run again. It changes A11. Sixteen connections beside sixteen removals, real ssh:
+
+  | Way | Linux: ssh's lines lost | Windows: removals failed |
+  |---|---|---|
+  | `-R` all at once, as before | 45 of 2,214 | 394 of 640 |
+  | `-R` one after the other, as under a lock | 46 of 2,598 | 33 of 960 |
+  | Marked in place | 0 of 2,275 | 0 of 1,920 |
+
+  Sixteen first connections at once lose each other's lines on Windows with no removal at all, 327 of 960, and ssh says nothing that a run sees. So a run looks for the host's key before it records the host as ready, and connects again when it is not there, up to 5 times.
+- **T6 (S04), the end of a run, more exactly:** with a live lease read, `provision.lock` is let go before the lease state lock, so that a release right after it finds the lock free. It and `down -Unleased` try that lock for up to a second, which changes D158 U4's "tried once". A run that ends under a live lease writes no line in `release.log`. #0603 was real, 3 of 3, and #0563 too: a host stopped by hand was started again 94 seconds later by the board connection.
+- **T7 (S01), a stack in `UPDATE_ROLLBACK_FAILED` can be made on purpose,** and `ContinueUpdateRollback` may be called again after it failed. As the plain sign-in, some days old, each rollback failed on an invalid token, so A7 runs as the role `agentspace-stacks`, which has the right since 3:20am.
+- **T8 (S09), a full boot disk locks everybody out by the SSM agent,** which makes a folder for each session, while root had no block kept for it. agentspace-patch keeps 256 MiB for root, as the first thing of each boot, since a grow keeps the share and not the number. A patch run with less than 1 GiB free for the user ends before apt does anything, and `sync` and a full run pass that on as a warning. A16's wait covers the lock of apt's archives too.
+- **T9 (S08), a resident lease on `windows/amd64` with no size stays `xl`,** the one exception to D249 W3: its schemas allow no `l` there, and that would be a new version of the contract for a lease that nobody asks for.
+- **T10 (S10), the old index of this file is out,** and `check.workspace` is on for Rust's language server: with it off, a real mistake was forgotten after an edit in another crate, and one in a crate that the edit broke was never told.
+- **T11, the live check of L5 gets one more:** a host that nobody uses for a true hour, with the keeper program running, stops itself and stays stopped.
