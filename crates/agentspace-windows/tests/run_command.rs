@@ -158,6 +158,8 @@ fn shell(engine: &Path, dir: &Path) -> Command {
         .env("HOME", &home)
         .env("APPDATA", home.join(r"AppData\Roaming"))
         .env("LOCALAPPDATA", home.join(r"AppData\Local"))
+        .env("AGENTSPACE_PATCH_STATE", dir.join("state"))
+        .env("AGENTSPACE_PATCH_FACTS", dir.join("state/facts.json"))
         .env("AGENTSPACE_STATE_DIR", home.join(".agentspace"))
         .env("AGENTSPACE_SSH_DIR", home.join(".ssh"))
         .env("AWS_CONFIG_FILE", home.join(r".aws\config"))
@@ -189,10 +191,11 @@ fn files(entries: &[(&str, &str)]) -> Files {
 fn compare(
     name: &str,
     command: &str,
-    before: &[(&str, &str)],
+    before: Option<&[(&str, &str)]>,
     after: &[(&str, &str)],
     code: i32,
     stdout: &str,
+    stderr: &str,
 ) {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let text = isolate(command);
@@ -211,7 +214,6 @@ fn compare(
         let _scratch = Scratch(dir.clone());
         for folder in [
             "scripts",
-            "state",
             "tmp",
             r"home\AppData\Local",
             r"home\AppData\Roaming",
@@ -219,8 +221,12 @@ fn compare(
         ] {
             fs::create_dir_all(dir.join(folder)).unwrap();
         }
-        for (file, contents) in before {
-            fs::write(dir.join("state").join(file), contents).unwrap();
+        // None starts with the directory itself missing.
+        if let Some(entries) = before {
+            fs::create_dir(dir.join("state")).unwrap();
+            for (file, contents) in entries {
+                fs::write(dir.join("state").join(file), contents).unwrap();
+            }
         }
         let scripts = dir.join("scripts");
         for file in PARTS {
@@ -228,7 +234,7 @@ fn compare(
         }
         fs::write(
             scripts.join("agentspace-patch-check.ps1"),
-            "Write-Output 'pending'\nexit 0\n",
+            include_bytes!("../../../box/windows/agentspace-patch-check.ps1"),
         )
         .unwrap();
         let program = scripts.join("wrapper.ps1");
@@ -253,7 +259,7 @@ fn compare(
             "Exit for {name} under {version}"
         );
         assert!(
-            output.stderr.is_empty(),
+            output.stderr == stderr.as_bytes(),
             "Unexpected stderr for {name} under {version}"
         );
         assert!(
@@ -276,24 +282,26 @@ fn compare(
 }
 
 #[test]
-fn horizon_and_patch_check_match_in_both_shells() {
+fn horizon_matches_in_both_shells() {
     let command = platform().horizon_command(1_795_000_123).unwrap();
     let expected = [("lease-horizon", "1795000123\n")];
-    compare("Create", &command, &[], &expected, 0, "");
+    compare("Create", &command, None, &expected, 0, "", "");
     compare(
         "Replace",
         &command,
-        &[("lease-horizon", "old")],
+        Some(&[("lease-horizon", "old")]),
         &expected,
         0,
+        "",
         "",
     );
     compare(
         "Maximum",
         &platform().horizon_command(u64::MAX).unwrap(),
-        &[],
+        Some(&[]),
         &[("lease-horizon", "18446744073709551615\n")],
         0,
+        "",
         "",
     );
     // A file where the command needs a directory makes the first write fail.
@@ -301,19 +309,40 @@ fn horizon_and_patch_check_match_in_both_shells() {
     compare(
         "Blocked",
         &command.replace(DATA, r".\state\blocked"),
-        &blocked,
+        Some(&blocked),
         &blocked,
         1,
         "",
+        "",
     );
-    compare(
-        "Patch",
-        &platform().patch_check_command().unwrap(),
-        &[],
-        &[],
-        0,
-        "pending\r\n",
-    );
+}
+
+#[test]
+fn patch_check_matches_in_both_shells() {
+    // The shipped script reads the task from its test seam. An unreadable
+    // task is still pending, with a diagnostic on the other stream.
+    let command = platform().patch_check_command().unwrap();
+    for (state, diagnostic) in [
+        ("running", ""),
+        (
+            "unreadable",
+            "agentspace-patch-check: the patch task could not be read\r\n",
+        ),
+    ] {
+        let facts = format!(
+            r#"{{"boot":1,"task_state":"{state}","task_last_run":null,"task_last_result":null}}"#
+        );
+        let entries = [("facts.json", facts.as_str())];
+        compare(
+            state,
+            &command,
+            Some(&entries),
+            &entries,
+            0,
+            "pending\r\n",
+            diagnostic,
+        );
+    }
 }
 
 #[test]
@@ -328,33 +357,44 @@ fn gpu_checks_and_installs_match_in_both_shells() {
     ]) {
         let check = format!("agentspace-result 10 Missing {script} ?\r\n");
         let install = format!("agentspace-result 3010 Installed {script}\r\n");
-        compare(part.name, &part.check_command, &[], &[], 0, &check);
+        compare(
+            part.name,
+            &part.check_command,
+            Some(&[]),
+            &[],
+            0,
+            &check,
+            "",
+        );
         compare(
             part.name,
             &part.install_command,
-            &[],
+            Some(&[]),
             &[("alive", "")],
             0,
             &install,
+            "",
         );
         look.push_str(&check);
     }
-    compare("Look", &gpu.look_command, &[], &[], 0, &look);
+    compare("Look", &gpu.look_command, Some(&[]), &[], 0, &look, "");
     compare(
         "Fetch",
         &gpu.ahead_fetch_command,
-        &[],
+        Some(&[]),
         &[],
         0,
         "agentspace-result 0 fetched: driver 0 in 2 s, viewer 0 in 2 s, route 0 in 2 s\r\n",
+        "",
     );
     compare(
         "Install",
         &gpu.ahead_install_command,
-        &[],
+        Some(&[]),
         &[],
         0,
         "agentspace-result 0 fetched: viewer 0 in 2 s, route 0 in 2 s; installed: route restart in 2 s, viewer restart in 2 s, desktop restart in 2 s, driver restart in 2 s\r\n",
+        "",
     );
 }
 
@@ -362,37 +402,49 @@ fn gpu_checks_and_installs_match_in_both_shells() {
 fn gpu_boot_mark_and_restart_match_in_both_shells() {
     let gpu = platform().gpu_setup("l4").unwrap();
     let marked = [("mark", "")];
-    compare("Mark", &gpu.mark_command, &[], &marked, 0, "marked\r\n");
+    compare(
+        "Mark",
+        &gpu.mark_command,
+        Some(&[]),
+        &marked,
+        0,
+        "marked\r\n",
+        "",
+    );
     compare(
         "Before restart",
         &gpu.boot_command,
-        &marked,
+        Some(&marked),
         &marked,
         0,
         "same-boot\r\n",
+        "",
     );
     compare(
         "Restart",
         &gpu.restart_command,
-        &marked,
+        Some(&marked),
         &[("mark", ""), ("request", "/r /t 1")],
         0,
+        "",
         "",
     );
     compare(
         "After restart",
         &gpu.boot_command,
-        &[],
+        Some(&[]),
         &[],
         0,
         "restarted\r\n",
+        "",
     );
     compare(
         "Do not restart again",
         &gpu.restart_command,
-        &[],
+        Some(&[]),
         &[],
         0,
+        "",
         "",
     );
 }

@@ -14423,8 +14423,9 @@ in T03** (pins P12 and P17).
 **The horizon, patch check and GPU setup commands MUST give the same exit code, output and file bytes
 in Windows PowerShell 5.1 and PowerShell 7** (D255 H6). AWS chooses the shell that starts them.
 `crates/agentspace-windows/tests/run_command.rs` runs the texts under both shells against the same
-expected bytes. It substitutes local files for the boot mark and the restart request, and stand-ins
-for the patch check and GPU scripts. **A send to a host whose Session Manager agent
+expected bytes. It substitutes local files for the boot mark and the restart request, and runs the
+shipped patch check with a simulated task. The GPU scripts are stand-ins. The wrapper reads
+their output as UTF-8 so that both shells replace each non-ASCII character with one question mark. **A send to a host whose Session Manager agent
 is not online fails and is retried at the next run**, as on Linux.
 
 ### The board's ports on a Windows host
