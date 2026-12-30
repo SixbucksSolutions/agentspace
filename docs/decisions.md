@@ -12538,7 +12538,7 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's wo
 
 **The pins:**
 - **P1, S01 asks AWS nothing through our programs, which refuse those types.** Its hosts are made as plain ones, and the keeper then changes the machine's type by three calls to EC2: stop, change, start. One host of each platform is tried first. The EBS disk at the higher speed is made and attached by the keeper too. All are throwaway hosts, retired after.
-- **P2, the order of the runs is mixed,** so that a slow hour at AWS does not fall on one side, the disk caches are emptied before each build, and each side has at least two hosts. The size is `xl` with its own memory, 32 GiB on Linux and 64 on Windows, since that is what a project gets.
+- **P2, the order of the runs is mixed,** so that a slow hour at AWS does not fall on one side, the disk caches are emptied before each build, and each side has five hosts, each with one run of its own, all at the same time. The size is `xl` with its own memory, 32 GiB on Linux and 64 on Windows, since that is what a project gets.
 - **P3, the answer is the architect's to give, by F1's rule and nothing else.** It goes into D257 as a ruling, with every number, before T02's leads have their "GO". **T02 starts by itself when it is yes for one platform at least** and T01's two pull requests are merged. When it is no for all, the release ends, and Terry is told in two lines.
 - **P4, the names that others use:**
 
@@ -12566,7 +12566,7 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's wo
 - **P8, S02 of T01 shows its faults by a stand-in AWS** (D253 P6): a throttled first try, then no room, then a zone that has some. A real stack is made and left empty once, on a throwaway name, to see what AWS lists in it.
 - **P9, T01-S01 also cuts `conformance/operator/test-failed-launch.ps1` by its cases** in the table of parts, while its builds run. It takes 9 minutes by itself, and sets the length of every whole Windows check.
 
-**The staffing.** The worst is T02, 5 leads and 15 agents:
+**The staffing.** **At once at the most: T01 has 2 leads and 3 agents, T02 has 5 leads and 11 agents.** T02 names 16 agents in all, and its reviewers begin after the others:
 
 | Story | Agents, each with its model and effort | Why it is split so |
 |---|---|---|
@@ -12578,24 +12578,26 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's wo
 | T02-S04 | The same | About 30 minutes of 3 hours |
 | T02-S05 | Implementer, Opus/high; guide-writer, Sonnet/high, beside it; reviewer, Opus/high, after both | The guide's words are pinned by D257: about 30 minutes of 3 hours |
 
-The times saved are the architect's estimates. **Who the leads are is Terry's to say for a turn after 2026-12-30** (AGENTS.md, "Models by role"). The architect asks him with the key, and recommends Astra/high in Codex, which wrote six stories in 82 minutes on that day and is read by another lab's model. Without his word it is Opus/high.
+The times saved are the architect's estimates. **Every lead of v1.22 runs on Astra/high, in Codex on its fast tier, past 2026-12-30 too** (Terry, that day: "astra for all of 1.22", then "astra/high on fast mode"), with Sol/high where the table says Sonnet/high, as in v1.21 (D256 R1). The architect stays Opus/high, so each pull request is read by another lab's model.
 
 **What sets the pace,** by v1.21's day: Windows runs, new hosts and the architect's reading, no longer the code. In T01 it is the builds of S01.
 
 | What | How much | What it buys |
 |---|---|---|
-| Hosts for S01's measurement | **12,** `xl`: on each of the three systems two as they are and two with NVMe | Both sides at the same time, and all three systems at once. The builds would take three times as long one system after the other |
+| Hosts for S01's measurement | **30,** `xl`, each with a 256 GiB data disk: on each of the three systems five as they are and five with NVMe | T02 waits on this answer. With five a side the five runs are one round, where the twelve hosts first asked for needed three, one after the other. Four builds with their debug information do not fit a boot disk |
 | Windows test hosts | **24,** `xl`, no GPU | A whole check is 13 minutes on 4 hosts. Four of T02's five need one, and the architect checks two pull requests at once |
 | New hosts to try | **Up to 16 at one time,** at most 3 with a GPU | T02's stories and the live check. S02 of T01 asks for its twenty by a stand-in |
-| agentspace's own host | `4xl`, its own 128 GiB | Six leads and their agents took a `4xl` to a load of 250 on 2026-12-30, by whole checks at the same time. A `2xl` has half |
+| agentspace's own host | `4xl`, its own 128 GiB | 16 agents at once and the architect. Six leads and their agents took a `4xl` to a load of 250 on 2026-12-30, by whole checks at the same time. It is the largest size there is |
 | Its disk for builds | `0640-build-output`, 128 GiB | As in v1.21 |
 
 **The memory is by data:** ten leads used 22 GiB at the most by readings of 5 minutes. That fits 32, one step up is 64, and a `4xl` has 128 without being asked.
 
+**All of it at once is 1,184 vCPUs,** and the account may run 1,920 in us-east-2, and 768 of GPU machines (read by the keeper, 2026-12-30, with 34 in use).
+
 **The rest:**
 - **L1, the estimates are 3 hours for T01, 4 for T02 and 1.5 for the check after it.** They are no cap. v1.21 took 82 minutes of 4 hours. The plan is [plans/v1.22.json](plans/v1.22.json). Sessions are `Agentspace Inception v1.22 <turn> dev lead <n> (EC2)`.
 - **L2, the key has two parts, some 5 minutes apart** (D256 L2): Terry's paste to the keeper, then his word in the architect's session. Nothing waits on him after that, the start of T02 and its answer included.
-- **L3, the hosts' life:** S01's twelve are made at the key and used at once. The Windows test hosts are made when S01's answer is yes, and sleep until the first check. **T01's own Windows check needs 8, made at the key.** Each host is retired when its last use is over, and by 4 hours after it was made.
+- **L3, the hosts' life:** S01's thirty are made at the key, in waves of 12 a minute apart until #0705 is mended, and used at once. **Two GPU hosts are asked for as T02 starts,** since AWS had no room for one on 2026-12-30, and T02-S03 needs them. The Windows test hosts are made when S01's answer is yes, and sleep until the first check. **T01's own Windows check needs 8, made at the key.** Each host is retired when its last use is over, and by 4 hours after it was made.
 - **L4, the live check after the last merge,** with `main`'s programs on throwaway hosts, by S05's one command, whose last line is yes or no:
   - **A new host of each platform that is in, asked with `--fast-scratch`:** `ready`, the place there, of the machine's size, and written to at more than EBS's 125 MiB/s.
   - **A restart keeps a file there, and a stop and a start empties it,** the data disk beside it the same by hash. A start by a plain connection, with no run, has the place too.

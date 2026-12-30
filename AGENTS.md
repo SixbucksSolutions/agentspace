@@ -1157,7 +1157,7 @@ workspace builds at once, with about 25 GB free, filled C: (os error 112), and n
 leads stay opus/high."** It applies to every agentspace project and is in Terry's global
 `CLAUDE.md`.
 - **The keeper MUST run at Sonnet/medium; the architect and every dev lead MUST run at Opus/high.**
-- **On 2026-12-30 every dev lead runs on Astra/high instead, in Codex on its fast tier** (Terry, that day: "start the dev leads as Astra/high -- let's test some cross-lab agent work", then "yes for today we will use Astra/high on fast for all dev"). It ends with that day, and Opus/high holds again from 2026-12-31 on, unless he says otherwise. The architect and the keeper stay as they are. [docs/architect.md, "Dev leads in Codex"](docs/architect.md#dev-leads-in-codex) says how.
+- **On 2026-12-30 every dev lead runs on Astra/high instead, in Codex on its fast tier** (Terry, that day: "start the dev leads as Astra/high -- let's test some cross-lab agent work", then "yes for today we will use Astra/high on fast for all dev"). It ends with that day, and Opus/high holds again from 2026-12-31 on, unless he says otherwise. **All of v1.22's dev leads run so, past that day too** (Terry, the same day: "astra for all of 1.22", then "astra/high on fast mode"). The architect and the keeper stay as they are. [docs/architect.md, "Dev leads in Codex"](docs/architect.md#dev-leads-in-codex) says how.
 - **A session the keeper starts inherits the keeper's model and effort, and `start_session` ignores
   a higher one.** So once a dev lead the keeper put up is running, the keeper MUST raise it to
   Opus/high (`set_session_model`, `set_session_effort`) and confirm both with `get_session`; if the
