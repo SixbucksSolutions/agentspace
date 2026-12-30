@@ -181,7 +181,7 @@ class RelayStandIns:
                 raise AssertionError("Candidate tests were not asked to run with the candidate pin")
             if self.fault == "missing fleet arm":
                 return 2
-        elif commit != BASE_SHA or "--powershell" in args:
+        elif commit != BASE_SHA or args[-3:] != ["--powershell", BASE_VERSION, BASE_DIGEST]:
             raise AssertionError("Baseline tests were not asked to run at main using its PowerShell")
         self.write_run(tag, commit, candidate)
         # Some plants return a clean relay exit to ensure the evidence is checked independently.
@@ -239,8 +239,13 @@ class RelayStandIns:
                         "seconds": 2.0,
                     }
                 ]
-            if candidate:
+            result["powershell"] = CANDIDATE_VERSION if candidate else BASE_VERSION
+            if not candidate and self.fault == "baseline version":
                 result["powershell"] = CANDIDATE_VERSION
+            if not part and not candidate and self.fault == "missing program":
+                result["programs"].append(result["programs"][0] | {"name": "example/second"})
+                result["passed"] += passed
+            if candidate:
                 if self.fault == "redistributed counts" and part:
                     result["passed"] += 1 if index == 0 else -1
                 if self.fault == "fleet failed" and index == 0:
@@ -393,13 +398,13 @@ class Rehearsal(unittest.TestCase):
         self.expect_verdict(1)
 
     def test_failed_skipped_and_wrong_version_results_refuse_the_pin(self) -> None:
-        for fault in ("fleet failed", "fleet skipped", "fleet version"):
+        for fault in ("fleet failed", "fleet skipped", "fleet version", "baseline version"):
             with self.subTest(fault=fault):
                 self.fresh_stand_ins(fault)
                 self.expect_verdict(1)
 
     def test_missing_windows_evidence_is_inconclusive(self) -> None:
-        for fault in ("missing fleet arm", "missing piece", "missing fleet version"):
+        for fault in ("missing fleet arm", "missing piece", "missing fleet version", "missing program"):
             with self.subTest(fault=fault):
                 self.fresh_stand_ins(fault)
                 self.expect_verdict(2)

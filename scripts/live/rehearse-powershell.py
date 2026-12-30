@@ -88,7 +88,7 @@ def fleet_command(spool: pathlib.Path, args: list[str]) -> int:
     return done.returncode
 
 
-def counts_from(folder: pathlib.Path, sha: str, hosts: list[str], version: str | None) -> tuple[int, Counts, str]:
+def counts_from(folder: pathlib.Path, sha: str, hosts: list[str], version: str) -> tuple[int, Counts, str]:
     """Require matching evidence for every piece, regardless of the fleet command's exit."""
     plan, saved = (json.loads((folder / name).read_bytes()) for name in ("plan.json", "results.json"))
     if (
@@ -112,11 +112,10 @@ def counts_from(folder: pathlib.Path, sha: str, hosts: list[str], version: str |
             or not result["summary"]
         ):
             return 2, {}, "A Windows piece did not finish with a summary for this run"
-        if version:
-            if not result.get("powershell"):
-                return 2, {}, "A Windows result lacks its PowerShell version"
-            if result["powershell"] != version:
-                return 1, {}, "A Windows test ran with the wrong PowerShell"
+        if not result.get("powershell"):
+            return 2, {}, "A Windows result lacks its PowerShell version"
+        if result["powershell"] != version:
+            return 1, {}, "A Windows test ran with the wrong PowerShell"
         if piece["kind"] == "file":
             key = fleet.words_of(piece)
             if key in counts:
@@ -159,18 +158,16 @@ def windows(spool: pathlib.Path, hosts: str, base: Pin, candidate: Pin) -> Repor
             for label, (sha, version, digest) in (("Main", base), ("Candidate", candidate)):
                 tag = "ps-" + label.lower() + "-" + secrets.token_hex(5)
                 args = ["check", hosts, "--at", sha, "--tag", tag, "--list", "whole"]
-                wanted = version if label == "Candidate" else None
-                if wanted:
-                    args += ["--powershell", wanted, digest]
+                args += ["--powershell", version, digest]
                 print(f"{label} Windows check started with tag {tag}", flush=True)
                 exit_code = fleet_command(spool, args)
                 try:
-                    status, counts, message = counts_from(spool / "runs" / tag, sha, fleet.host_numbers(hosts), wanted)
+                    status, counts, message = counts_from(spool / "runs" / tag, sha, fleet.host_numbers(hosts), version)
                 except OSError, ValueError, KeyError, TypeError, AttributeError:
                     status, counts, message = 2, {}, "No readable Windows result for this run"
                 if exit_code and not status:
                     status, message = 2, "The fleet did not confirm its result"
-                lines.append(f"{label} Windows check `{tag}` — {message}")
+                lines.append(f"{label} Windows check `{tag}` requested PowerShell {version} — {message}")
                 code = max(code, status)
                 checks.append(counts)
                 if exit_code == 3:
@@ -179,8 +176,12 @@ def windows(spool: pathlib.Path, hosts: str, base: Pin, candidate: Pin) -> Repor
                     break
             if not code:
                 before, after = checks
-                changed = sum(before.get(k) != after.get(k) for k in before.keys() | after.keys())
-                if changed:
+                missing = len(before.keys() ^ after.keys())
+                changed = sum(before[k] != after[k] for k in before.keys() & after.keys())
+                if missing:
+                    lines.append(f"No matching result for {missing} file parts or Rust programs")
+                    code = 2
+                elif changed:
                     lines.append(f"Counts changed for {changed} file parts or Rust programs")
                     code = 1
                 else:
@@ -212,7 +213,7 @@ def run(a: argparse.Namespace) -> Report:
         if a.gpu:
             print("Add a sixth Windows xl host with an L4 GPU and verify its version.")
         print(
-            f"Wake {len(hosts)} Windows test hosts. Run the whole check on main and then with the candidate zip. Compare every count."
+            f"Wake {len(hosts)} Windows test hosts. Run the whole check with main's zip and then the candidate's. Compare every count."
         )
         print("Retire all new hosts, put the test hosts to sleep and write the verdict. No host started.")
         return 0, []

@@ -168,6 +168,10 @@ env = {"HOME": home, "PATH": p("hostbin") + ":/usr/bin:/bin", "TMPDIR": home, "S
 if command.startswith("bash -c "):
     sys.exit(follow(subprocess.Popen(["/bin/sh", "-c", command], stdin=subprocess.PIPE, env=env, cwd=home), data))
 shell, blob = command.split()[0], command.split()[-1]
+if shell == "C:/Progra~1/PowerShell/7/pwsh.exe":
+    shell = "pwsh"
+elif shell == "pwsh":
+    raise AssertionError("A provisioned host needs the full path before its first restart")
 with open(p("boot-%s.ps1" % shell), "w", encoding="utf-8") as handle:
     handle.write(base64.b64decode(blob).decode("utf-16-le"))
 if shell == "powershell":  # The boot itself runs, with the PowerShell that is here in the place of 5.1.

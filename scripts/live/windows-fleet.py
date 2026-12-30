@@ -75,7 +75,11 @@ $c=99
 try { & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $f 2>&1 | ForEach-Object { [Console]::Out.WriteLine([string]$_) }; $c=$LASTEXITCODE } finally { [IO.File]::Delete($f) }
 exit $c
 """
-BOOTSTRAP = "pwsh -NoProfile -NonInteractive -EncodedCommand " + base64.b64encode(BOOT.encode("utf-16-le")).decode()
+# The service accepting this connection can still have its PATH from before PowerShell was installed (D255 H4).
+BOOTSTRAP = (
+    "C:/Progra~1/PowerShell/7/pwsh.exe -NoProfile -NonInteractive -EncodedCommand "
+    + base64.b64encode(BOOT.encode("utf-16-le")).decode()
+)
 print_lock = threading.Lock()
 
 

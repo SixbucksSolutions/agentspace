@@ -89,7 +89,7 @@ Other commands on the EC2 host:
 ## Running a check on another PowerShell
 
 The [PowerShell rehearsal](new-powershell.md) gives `check` the option `--powershell VERSION SHA256`
-for its candidate. Both arguments MUST come from the pushed pin. On each test host the test user
+for each run. Both arguments MUST come from that commit’s pushed pin. On each test host the test user
 fetches the official Windows x64 zip, checks its digest before extraction and runs the new executable
 to verify its version. A failure leaves the check without a usable build. The zip is temporary.
 The extracted folder belongs to this run and goes away with the host.
