@@ -222,7 +222,7 @@ verdict is read with `scripts\plant-verdict.ps1`.
 
 | Plant | File | The fault | Its cases |
 |---|---|---|---|
-| ll1 | `agentspace-connections/src/walk.rs` | A walk reports a later round's list time, not its first list's (`ll1-later-round`) | None: Rust only, `walk::tests::a_walk_gives_its_first_list_s_time_when_later_rounds_list_again`, `a_walk_that_finds_no_client_gives_its_look_too` and `a_walk_that_could_not_end_a_client_gives_its_look_too` |
+| ll1 | `agentspace-connections/src/walk.rs` | A walk reports a later round's list time, not its first list's (`ll1-later-round`) | None: Rust only, `walk::tests::a_walk_gives_its_first_list_s_time_when_later_rounds_list_again` and `a_walk_that_could_not_end_a_client_gives_its_look_too`. From v1.20 a walk with no client reads one list, so `a_walk_that_finds_no_client_gives_its_look_too` passes under it |
 | ll2 | `agentspace-driver-ec2/src/ops.rs` | The release makes no second walk, so a client that came back stays (`ll2-no-second-walk`) | R15's two results that judge the second client, its end and the count, which is 2 and not 3, and never the one that judges the first client and the supervisor. The Rust test `release_tests::the_alias_file_is_deleted_after_the_first_walk_and_before_the_second` fails on it on every platform |
 
 ## The second-client plants
@@ -242,9 +242,9 @@ its own, and a verdict is read with `scripts\plant-verdict.ps1`.
   combined, and they MUST be applied in an extraction with `git apply --ignore-whitespace`, as `x1` is.
 - **`sc3` ends every process on the machine named `desktop-standin.exe`**, the image name only this
   test's supervisor has, so a run with it MUST NOT overlap another run of the file.
-- **On `linux/arm64` no Rust test fails on `sc3`**, so there R15 is its only check. `sc4` fails 31
-  tests of `agentspace-connections`' `walk::tests`, `sc6` 25 of them, and `sc5` 22 of that crate's
-  and 6 of `agentspace-driver-ec2`'s `walk::tests`, all counted there.
+- **On `linux/arm64` no Rust test fails on `sc3`**, so there R15 is its only check. `sc4` fails 41
+  tests of `agentspace-connections`' `walk::tests`, `sc6` 32 of them, and `sc5` 22 of that crate's
+  and 8 of `agentspace-driver-ec2`'s `walk::tests`, counted there with E1.20-T01-S07's tests in.
 
 In the table, R15's results are 1, the end of the supervisor's two clients and its own life; 2, the second
 client's end; and 4, the count. Result 3, the document, passes on each of them, and 1 passes where the
