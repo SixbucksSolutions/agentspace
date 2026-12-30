@@ -452,7 +452,7 @@ def result_of(
         "lines": [],
     }
     if entry.get("verified") and not refusal:
-        result["pwsh_pin"] = entry["verified"]
+        result["pwsh_version"] = entry["verified"]
     if entry.get("run"):
         result["run"] = entry["run"]  # The run that asked for it, so that no other run of the same tag counts it.
     try:
