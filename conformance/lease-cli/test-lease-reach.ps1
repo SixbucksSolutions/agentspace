@@ -545,8 +545,8 @@ try {
     if ($hung.Seconds -lt 85 -or $hung.Seconds -gt 150) { return "The command took $([int]$hung.Seconds) seconds, not about 90." }
     $true
   }
-  Test-Cc "$touch`: A touch whose ssh hangs writes exactly one warning line to stderr, with the reason ssh did not end within 90 seconds (plant rh6-no-warning)" {
-    $p = Get-RhWarningProblem $hung 'touch' 'ssh did not end within 90 seconds'
+  Test-Cc "$touch`: A touch whose ssh hangs writes exactly one warning line to stderr, which says that the host is still starting and to touch it again in a minute (plants rh6-no-warning, rh17-old-words)" {
+    $p = Get-RhWarningProblem $hung 'touch' 'the host is still starting. Touch it again in a minute'
     if ($p) { return $p }
     $true
   }
@@ -565,8 +565,8 @@ try {
       if ($hungRenew.Seconds -lt 85 -or $hungRenew.Seconds -gt 150) { return "The command took $([int]$hungRenew.Seconds) seconds, not about 90." }
       $true
     }
-    Test-Cc "$renew`: A renew whose ssh hangs writes exactly one warning line to stderr, with the reason ssh did not end within 90 seconds (plant rh6-no-warning)" {
-      $p = Get-RhWarningProblem $hungRenew 'renew' 'ssh did not end within 90 seconds'
+    Test-Cc "$renew`: A renew whose ssh hangs writes exactly one warning line to stderr, which says that the host is still starting and to touch it again in a minute (plants rh6-no-warning, rh17-old-words)" {
+      $p = Get-RhWarningProblem $hungRenew 'renew' 'the host is still starting. Touch it again in a minute'
       if ($p) { return $p }
       $true
     }
