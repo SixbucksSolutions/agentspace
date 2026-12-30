@@ -212,6 +212,10 @@ impl Progress {
         for (at, step) in order.iter().enumerate() {
             let (name, results) = match step {
                 Step::Volume(name) => {
+                    #[expect(
+                        clippy::expect_used,
+                        reason = "Without an instance only scratch requests reach this loop"
+                    )]
                     let host = instance.as_mut().expect("EBS requests have an instance");
                     (
                         *name,
