@@ -80,7 +80,7 @@ bs03-wait-30 puts `DPkg::Lock::Timeout=30` on every call. bs04 to bs20 are
 conformance/new-host/plants/patches/bs04.patch to bs20.patch, whose table is in that folder's
 README.md. cx15-no-bubblewrap leaves bubblewrap out of the first step; its patch is kept with the
 story's run, not in the repository, as are cx16-dpkg-build-essential-alone, cx19-bwrap-from-path and
-every plant of E1.19-T01-S02, bp01 to bp21, and of E1.20-T01-S09, al01 to al18.
+every plant of E1.19-T01-S02, bp01 to bp21, and of E1.20-T01-S09, al01 to al25.
 """
 
 import fcntl
@@ -354,6 +354,8 @@ class BootstrapBase(unittest.TestCase):
         )
         write_program(os.path.join(self.stand, "curl"), "exit 0\n")
         write_program(os.path.join(self.stand, "unzip"), "exit 0\n")
+        # 5 GiB free, so that no case hangs on the room of the disk that it runs on.
+        self.free(5 * 1024)
         write_program(os.path.join(self.stand, "fnm"), FNM)
         for name, line in (
             ("npm", "10.0.0"),
@@ -397,6 +399,12 @@ class BootstrapBase(unittest.TestCase):
             sh_quote(self.hooks),
             name,
         )
+
+    def free(self, mib, block=4096):
+        """What stat says is free for the user on the home's disk, and on no other."""
+        line = "%d %d" % (mib * 1024 * 1024 // block, block)
+        said = 'if [ "$*" = "-f -c %%a %%S $HOME" ]; then echo %s; exit 0; fi\nexit 9\n' % sh_quote(line)
+        write_program(os.path.join(self.stand, "stat"), said.replace("%%", "%"))
 
     def stand_in(self, name, body):
         write_program(os.path.join(self.stand, name), body)
@@ -1122,6 +1130,78 @@ class BootstrapRows(RowsBase):
                 "sudo-install",
             ],
         )
+
+
+class BootstrapWithLittleRoom(BootstrapBase):
+    """An update is unpacked beside the old tool, and npm without the room for it takes Codex away and ends with 0."""
+
+    build_essential_installed = True
+    gh_present = True
+    KEPT = (
+        "Not updated: Node and Codex, since less than 1024 MiB is free. They run as they are.",
+        "Not updated: Rust, since less than 1024 MiB is free. It runs as it is.",
+    )
+    NODE_CALLS = ("fnm install --lts", "npm install -g @openai/codex@latest --no-fund --no-audit --loglevel=error")
+    RUST_CALLS = ("rustup toolchain install stable --profile minimal --component rustfmt --component clippy",)
+
+    def setUp(self):
+        super().setUp()
+        self.log = os.path.join(self.root, "updates")
+        record = 'echo "$(basename "$0") $*" >> %s\n' % sh_quote(self.log)
+        os.symlink("/usr/bin/basename", os.path.join(self.safe, "basename"))
+        self.stand_in("npm", record + version_program("10.0.0"))
+        fnm = os.path.join(self.home, ".local", "share", "fnm", "fnm")
+        for path in (fnm, os.path.join(self.stand, "fnm")):
+            write_program(path, record + FNM)
+        write_program(os.path.join(self.home, ".cargo", "bin", "rustup"), record + "exit 0\n")
+        self.stand_in("cargo-clippy", version_program(CLIPPY))
+
+    def updates(self):
+        """Runs it; returns which of the two rows updated what is there."""
+        if os.path.exists(self.log):
+            os.remove(self.log)
+        self.assertEqual(self.run_bootstrap(), 0, self.err[:2000])
+        self.kept = sorted(line for line in self.out.splitlines() if line.startswith("Not updated"))
+        with open(self.log, encoding="utf-8") as fh:
+            calls = fh.read().splitlines()
+        return tuple(all(c in calls for c in row) for row in (self.NODE_CALLS, self.RUST_CALLS)), calls
+
+    def test_what_is_there_and_runs_is_left_as_it_is(self):
+        # (plants al20-little-room-unread, al21-only-codex-kept)
+        for mib, block in ((1023, 4096), (0, 4096), (1023, 1024)):
+            with self.subTest(mib=mib, block=block):
+                self.free(mib, block)
+                row, calls = self.updates()
+                self.assertEqual(row, (False, False))
+                self.assertEqual([c for c in calls if " install" in c or " default" in c], [])
+                self.assertEqual(self.kept, sorted(self.KEPT))
+                self.assertTrue(os.path.islink(os.path.join(self.home, ".local", "bin", "cargo")))
+
+    def test_1_gib_free_is_enough_and_so_is_a_count_that_cannot_be_read(self):
+        # (plants al22-1-gib-is-too-little, al23-unread-keeps)
+        self.free(1024)
+        self.assertEqual(self.updates()[0], (True, True))
+        for body in ("exit 1\n", "echo '? 4096'\n"):
+            write_program(os.path.join(self.stand, "stat"), body)
+            self.assertEqual(self.updates()[0], (True, True))
+            self.assertEqual(self.kept, [])
+
+    def test_what_does_not_run_is_installed_with_little_room_too(self):
+        # (plant al24-kept-though-it-does-not-run) The tool runs once its row's installer has been called.
+        self.free(100)
+        for tool, call, rows in (
+            ("codex", "npm install", (True, False)),
+            ("node", "fnm install", (True, False)),
+            ("rustfmt", "rustup toolchain", (False, True)),
+            ("cargo-clippy", "rustup toolchain", (False, True)),
+        ):
+            with self.subTest(tool=tool):
+                path = os.path.join(self.stand, tool)
+                with open(path, encoding="utf-8") as fh:
+                    sound = fh.read().split("\n", 1)[1]
+                write_program(path, "grep -q '^%s' %s || exit 127\n%s" % (call, sh_quote(self.log), sound))
+                self.assertEqual(self.updates()[0], rows)
+                write_program(path, sound)
 
 
 class BootstrapRowThatFails(RowsBase):

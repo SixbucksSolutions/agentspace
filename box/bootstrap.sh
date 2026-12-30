@@ -28,6 +28,8 @@ real_bwrap=/usr/bin/bwrap
 # The seconds that one run waits for apt's own locks, over all its calls, and those between two tries.
 apt_lock_limit=600
 apt_lock_pause=5
+# In MiB, what the user MUST have free for a tool that is there to be updated.
+update_room_mib=1024
 
 # The rows' outputs and apt_get's two files, in a folder of this run's own.
 rows=""
@@ -129,11 +131,30 @@ row_apt() {
   fi
 }
 
+# Whether the user has too little room on the home's disk for a tool to be updated. An update is unpacked beside
+# the old one. npm, with 486 MiB free, took Codex away, put none in its place and ended with exit 0 (#0686).
+# So with little room the tools that run stay as they are. A count that cannot be read is no reason to keep them.
+little_room() {
+  local free
+  free="$(stat -f -c '%a %S' "$HOME" 2>/dev/null)" || return 1
+  [[ $free =~ ^([0-9]+)\ ([0-9]+)$ ]] && [ $((BASH_REMATCH[1] * BASH_REMATCH[2] / 1024 / 1024)) -lt "$update_room_mib" ]
+}
+# Whether each of the programs named here runs.
+they_run() {
+  local tool
+  for tool in "$@"; do "$tool" --version >/dev/null 2>&1 || return 1; done
+}
+
 # In the rows below a program that is there MUST also run, or it is installed again: a run that was cut
 # can leave half a file under its name.
 row_node() {
   local newest
   echo "== Node (fnm; each project's .node-version picks its version)"
+  # In a subshell, since use_node changes PATH.
+  if little_room && (use_node && they_run node npm codex) 2>/dev/null; then
+    echo "Not updated: Node and Codex, since less than $update_room_mib MiB is free. They run as they are."
+    return 0
+  fi
   if ! "$HOME/.local/share/fnm/fnm" --version >/dev/null 2>&1; then
     # --skip-shell: it leaves ~/.bashrc alone, whose fnm lines are written below.
     curl -fsSL https://fnm.vercel.app/install | bash -s -- --skip-shell
@@ -173,9 +194,13 @@ row_rust() {
 
   parent_is_there
   export PATH="$HOME/.cargo/bin:$PATH"
-  # On every run, so a host whose Rust was installed by hand ends with this one.
-  rustup toolchain install stable --profile minimal --component rustfmt --component clippy
-  rustup default stable
+  if little_room && they_run cargo rustc rustfmt cargo-clippy; then
+    echo "Not updated: Rust, since less than $update_room_mib MiB is free. It runs as it is."
+  else
+    # On every run, so a host whose Rust was installed by hand ends with this one.
+    rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+    rustup default stable
+  fi
   # Links in ~/.local/bin, which a non-interactive ssh shell has on PATH (Ubuntu's ~/.bashrc returns
   # early there, so rustup's profile edit is never read). Each points at rustup's proxy, so the
   # toolchain is the one `rustup default` names. This makes the box's hand-made links the
