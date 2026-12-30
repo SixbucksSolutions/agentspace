@@ -1,0 +1,12 @@
+diff --git a/box/windows/powershell-7.ps1 b/box/windows/powershell-7.ps1
+--- a/box/windows/powershell-7.ps1
++++ b/box/windows/powershell-7.ps1
+@@ -251,7 +251,7 @@
+     $stopped = @()
+     $swapped = $false
+     try {
+-        foreach ($name in 'agentspace-idle', 'agentspace-forwards') {
++        foreach ($name in 'agentspace-patch', 'agentspace-idle', 'agentspace-forwards') {
+             # A first install cut short may have registered none of these.
+             $task = Get-ScheduledTask -TaskPath $taskPath -TaskName $name -ErrorAction SilentlyContinue
+             if ($null -eq $task -or [string]$task.State -ne 'Running' -or

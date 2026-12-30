@@ -1,0 +1,11 @@
+diff --git a/box/windows/powershell-7.ps1 b/box/windows/powershell-7.ps1
+--- a/box/windows/powershell-7.ps1
++++ b/box/windows/powershell-7.ps1
+@@ -275,6 +275,7 @@
+         # Try every restart even if one fails. A failed move keeps its own error.
+         $refused = @()
+         foreach ($name in $stopped) {
++            if (-not $swapped) { continue }
+             try {
+                 Start-ScheduledTask -TaskPath $taskPath -TaskName $name -ErrorAction Stop
+             } catch {

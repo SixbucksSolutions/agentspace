@@ -241,6 +241,50 @@ function Save-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$
     return $ready
 }
 
+# Only the idle check and the port guard MAY be paused here. A patch or a boot
+# may be in the middle of installing something and MUST NOT be interrupted.
+# The port guard stops last and starts first. Task Scheduler ignores a start while
+# the old instance is still running, so wait for each stop before the rename.
+function Switch-AgentspacePowerShell7Folder([string]$Folder, [string]$Ready, [string]$Old) {
+    $program = Join-Path $Folder 'pwsh.exe'
+    $taskPath = '\agentspace\'
+    $stopped = @()
+    $swapped = $false
+    try {
+        foreach ($name in 'agentspace-idle', 'agentspace-forwards') {
+            # A first install cut short may have registered none of these.
+            $task = Get-ScheduledTask -TaskPath $taskPath -TaskName $name -ErrorAction SilentlyContinue
+            if ($null -eq $task -or [string]$task.State -ne 'Running' -or
+                $task.Actions.Count -ne 1 -or $task.Actions[0].Execute -ne $program) { continue }
+            Stop-ScheduledTask -TaskPath $taskPath -TaskName $name -ErrorAction Stop
+            $stopped = @($name) + $stopped
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            while ([string](Get-ScheduledTask -TaskPath $taskPath -TaskName $name -ErrorAction Stop).State -eq 'Running') {
+                if ($watch.Elapsed.TotalSeconds -ge 30) { throw ($name + ' did not stop within 30 seconds') }
+                Start-Sleep -Milliseconds 100
+            }
+        }
+        try {
+            Move-AgentspaceFolder $Folder $Old
+        } catch {
+            throw ($Folder + ' could not be moved away, as when a program still runs from it, which the host''s next start ends: ' + $_.Exception.GetBaseException().Message)
+        }
+        Move-AgentspaceFolder $Ready $Folder
+        $swapped = $true
+    } finally {
+        # Try every restart even if one fails. A failed move keeps its own error.
+        $refused = @()
+        foreach ($name in $stopped) {
+            try {
+                Start-ScheduledTask -TaskPath $taskPath -TaskName $name -ErrorAction Stop
+            } catch {
+                $refused += $name
+            }
+        }
+        if ($swapped -and $refused.Count) { throw ('Task Scheduler refused to restart ' + ($refused -join ', ')) }
+    }
+}
+
 # Puts one release of PowerShell 7 in Folder, on a host that has none there, whose last install was cut off or whose
 # PowerShell 7 does not start. What is there goes to agentspace-old. A Folder of this version that starts stays: it gets
 # its name by a rename alone, so only the mark of the run that made it was left.
@@ -250,13 +294,10 @@ function Install-AgentspacePowerShell7([string]$Version, [string]$Sha256, [strin
     if ([IO.Directory]::Exists($Folder)) {
         $old = Join-Path (Split-Path -Parent $Folder) 'agentspace-old'
         Remove-AgentspaceTree $old
-        try {
-            Move-AgentspaceFolder $Folder $old
-        } catch {
-            throw ($Folder + ' could not be moved away, as when a program still runs from it, which the host''s next start ends: ' + $_.Exception.GetBaseException().Message)
-        }
+        Switch-AgentspacePowerShell7Folder $Folder $ready $old
+    } else {
+        Move-AgentspaceFolder $ready $Folder
     }
-    Move-AgentspaceFolder $ready $Folder
     $program = Join-Path $Folder 'pwsh.exe'
     if (-not (Test-Path -LiteralPath $program -PathType Leaf)) { throw ($program + ' is still missing after the install of release v' + $Version) }
 }

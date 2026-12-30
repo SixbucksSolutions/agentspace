@@ -1,0 +1,11 @@
+diff --git a/box/windows/powershell-7.ps1 b/box/windows/powershell-7.ps1
+--- a/box/windows/powershell-7.ps1
++++ b/box/windows/powershell-7.ps1
+@@ -290,6 +290,7 @@
+ # its name by a rename alone, so only the mark of the run that made it was left.
+ function Install-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$Folder, [string]$OwnerSid = 'S-1-5-18') {
+     if ((Get-AgentspacePowerShell7Version $Folder) -ceq $Version -and (Test-AgentspacePowerShell7 $Folder)) { return }
++    Stop-ScheduledTask -TaskPath '\agentspace\' -TaskName 'agentspace-forwards' -ErrorAction Stop
+     $ready = Save-AgentspacePowerShell7 $Version $Sha256 $ReleaseBase $Folder $OwnerSid
+     if ([IO.Directory]::Exists($Folder)) {
+         $old = Join-Path (Split-Path -Parent $Folder) 'agentspace-old'
