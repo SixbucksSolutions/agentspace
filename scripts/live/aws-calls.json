@@ -6,6 +6,7 @@
     {"kind": "cloudformation deploy", "route": "agentspace-stacks", "cases": ["a network's stack made", "a network's stack changed", "a host's stack made", "a host's stack changed, its role and its type", "the requests stack made"]},
     {"kind": "cloudformation describe-stack-events", "route": "sign-in", "cases": ["a host's stack"]},
     {"kind": "cloudformation describe-stacks", "route": "sign-in", "cases": ["a host's stack"]},
+    {"kind": "cloudformation list-stack-resources", "route": "sign-in", "cases": ["a host's stack"]},
     {"kind": "cloudformation wait stack-delete-complete", "route": "sign-in", "cases": ["a network's stack"]},
     {"kind": "configure get", "route": "settings", "cases": ["a role and a region read"]},
     {"kind": "ec2 attach-volume", "route": "sign-in", "cases": ["a disk attached to a host"]},

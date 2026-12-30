@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/capacity.rs b/crates/agentspace-sync/src/capacity.rs
+--- a/crates/agentspace-sync/src/capacity.rs
++++ b/crates/agentspace-sync/src/capacity.rs
+@@ -268,7 +268,7 @@
+                 .and_then(Value::as_str)
+                 .filter(|s| !s.is_empty())
+                 .ok_or_else(unread)?;
+-            if status != "DELETE_COMPLETE" {
++            if status.is_empty() {
+                 return Err(NotRemoved::Unsafe("The stack still has resources.".into()));
+             }
+         }

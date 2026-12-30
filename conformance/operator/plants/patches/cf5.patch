@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/capacity.rs b/crates/agentspace-sync/src/capacity.rs
+--- a/crates/agentspace-sync/src/capacity.rs
++++ b/crates/agentspace-sync/src/capacity.rs
+@@ -136,3 +136,3 @@
+     let id = member("StackId")?;
+-    if member("StackName")? != stack || !is_stack_id(id, region, stack) {
++    if member("StackName")? != stack || !id.contains(region) {
+         return Err(NotRemoved::Unsafe(
+@@ -231,3 +231,3 @@
+         };
+-        if actual != Some(self.id) {
++        if actual.is_none() {
+             return Err(changed(

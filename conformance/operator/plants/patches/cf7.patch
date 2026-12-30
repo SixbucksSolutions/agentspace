@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -364,7 +364,7 @@
+         {
+             check_leftover(aws, watch, record.region(), &stack, prior, false)?;
+             // A replacement under the same name is never ours.
+-            if stack_status(aws, record.region(), &stack)?.is_some() {
++            if false && stack_status(aws, record.region(), &stack)?.is_some() {
+                 return Err(left(
+                     watch,
+                     &stack,

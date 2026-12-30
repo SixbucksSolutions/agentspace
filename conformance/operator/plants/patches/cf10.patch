@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/capacity.rs b/crates/agentspace-sync/src/capacity.rs
+--- a/crates/agentspace-sync/src/capacity.rs
++++ b/crates/agentspace-sync/src/capacity.rs
+@@ -280,7 +280,7 @@
+         self.call("delete-stack", &["--stack-name", id], Output::Checked)
+             .and_then(|_| {
+                 let args = ["stack-delete-complete", "--stack-name", id];
+-                self.call("wait", &args, Output::Checked)
++                self.call("wait", &args, Output::Checked).or(Ok::<_, String>(Value::Null))
+             })
+             .map(|_| ())
+             .map_err(NotRemoved::Unremoved)

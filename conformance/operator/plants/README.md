@@ -823,6 +823,28 @@ and [conformance.md](../../../docs/conformance.md#e115-t02-s04s-cases-and-plants
 
 ## The v1.15 no capacity plants
 
+**From v1.22 (#0709, D257 F11 and F12)** the same file checks recovery after throttling,
+the next run's choice of zone and the disposition of a previous run's stack. Each patch below
+changes one file under `crates/agentspace-sync/src`. Each MUST fail its named cases in
+[`test-unmet-host-provision-capacity.ps1`](../test-unmet-host-provision-capacity.ps1).
+The older `nc7` now bypasses the check for an earlier review entirely. The separate `cf8`
+bypasses removal after the check.
+
+| Patch | File | Fault | Cases |
+|---|---|---|---|
+| `patches/cf1.patch` (cf1-no-throttle-retry) | `provision.rs` | The first throttle ends the run | `K-throttle-then-capacity`, `K-throttle-exhausted` |
+| `patches/cf2.patch` (cf2-ignore-zone-advice) | `deploy.rs` | The next zone ignores AWS’s recommendation | `K-throttle-then-capacity` |
+| `patches/cf3.patch` (cf3-live-resources) | `capacity.rs` | A stack with resources counts as empty | `F-live-resources`, `L-live-review`, `L-live-rollback` |
+| `patches/cf4.patch` (cf4-unreadable-resources) | `capacity.rs` | An unreadable or incomplete list counts as empty | `L-list-denied`, `L-list-unconfirmed`, `L-list-partial` |
+| `patches/cf5.patch` (cf5-wrong-stack-identity) | `capacity.rs` | The wrong name in the ARN or a changed ID passes | `L-foreign`, `L-changed-id` |
+| `patches/cf6.patch` (cf6-changed-stack-status) | `capacity.rs` | The status can change during the read | `L-changed-status` |
+| `patches/cf7.patch` (cf7-continue-after-replacement) | `deploy.rs` | A new stack under the old name is ignored | `L-replacement` |
+| `patches/cf8.patch` (cf8-leftover-review-reused) | `capacity.rs` | An earlier run’s empty review skips removal | `L-empty-review` |
+| `patches/cf9.patch` (cf9-forget-previous-full) | `deploy.rs` | A fresh run forgets the full zones | `M-previous-full` |
+| `patches/cf10.patch` (cf10-continue-after-wait-failure) | `capacity.rs` | A failed wait counts as success | `L-wait-failed` |
+| `patches/cf11.patch` (cf11-old-review) | `deploy.rs` | A review older than the throttled creation counts as its own | `K-older-review` |
+| `patches/cf12.patch` (cf12-assume-status) | `capacity.rs` | An incomplete confirmation takes the expected status on trust | `L-missing-status` |
+
 **RFC 2119 keywords again.** E1.15-T02-S06 (#0558; D206 W7) has a provisioning run try the next zone when a creation
 meets no capacity, remove the stack of a creation that was its own, and end a creation, a resize or a start that AWS has
 no host free for with the cause `no-capacity`. Its plants are `patches/nc1.patch` to `nc41.patch`, one fault in one
@@ -836,8 +858,10 @@ file under `crates/` each, so each is applied with a plain `git apply`. Their ca
   are the lease CLI files'. The other 34 are run over `test-unmet-host-provision-capacity.ps1`, under
   `agentspace-operator`. Each was also compiled with
   `cargo check -p agentspace-operator -p agentspace-cli --target x86_64-pc-windows-msvc`.
-- **A result of those files carries every plant of `nc1` to `nc41` that it MUST fail under, in one tag**, and a run of
-  the operator's file under one of them MUST show no untagged `FAIL`.
+- **For the original cases A to J and the lease CLI cases, each result MUST name every `nc` plant
+  that fails it.** Those cases MUST show no untagged `FAIL`. The new `F-live-resources` and K to M
+  cases use the `cf` table above, plus `nc7` for earlier reviews. They exercise some of the same
+  calls as A to J, so unrelated `nc` plants can also fail them.
 - **`nc4`, `nc11`, `nc35`, `nc38` and `nc39` leave code that is never used.** The build warns of it and MUST NOT be given
   `-D warnings`.
 - **`nc38` is the same fault as [`vl3`](#the-v113-failed-deploy-reason-plants)**, which the results of
@@ -855,7 +879,7 @@ file under `crates/` each, so each is applied with a plain `git apply`. Their ca
 | nc4 | `nc4-stack-left` | `agentspace-sync/src/capacity.rs` | No `delete-stack` or wait is made, though the log says the stack was removed | `a_removal_that_fails_ends_the_run_with_no_other_zone_tried`, `a_full_zones_stack_is_removed_and_the_next_zone_is_used` and 6 more |
 | nc5 | `nc5-last-stack-left` | `agentspace-sync/src/provision.rs` | With no further zone, the stack is not removed | `a_zone_with_the_size_alone_is_not_used_once_the_others_are_full`, `with_every_zone_full_no_stack_is_left_and_the_note_names_them` and 2 more |
 | nc6 | `nc6-delete-by-name` | `agentspace-sync/src/capacity.rs` | The delete and wait name the stack's name, not its ID | `a_full_zones_stack_is_removed_and_the_next_zone_is_used` |
-| nc7 | `nc7-review-counts-as-none` | `agentspace-sync/src/deploy.rs` | A `REVIEW_IN_PROGRESS` stack counts as none | `a_stack_that_was_there_before_the_try_is_left` |
+| nc7 | `nc7-review-counts-as-none` | `agentspace-sync/src/deploy.rs` | A `REVIEW_IN_PROGRESS` stack counts as none | `a_prior_runs_empty_stack_is_removed_and_the_name_is_checked_again` |
 | nc8 | `nc8-any-beginning` | `agentspace-sync/src/deploy_events.rs` | Any beginning of the operation counts as a creation | `an_operation_says_whether_it_is_a_creation_and_whether_its_rollback_failed` and `a_stack_whose_operation_is_not_this_trys_creation_is_left` |
 | nc9 | `nc9-any-failure-removed` | `agentspace-sync/src/provision.rs` | A creation that fails for any reason is taken for no capacity | `a_second_zones_other_failure_is_its_own_and_its_stack_is_left` and `a_stack_that_failed_for_anything_else_is_left` |
 | nc10 | `nc10-status-unread` | `agentspace-sync/src/capacity.rs` | The status the read by ID answers is not checked | `a_stack_its_id_does_not_show_rolled_back_is_left` |

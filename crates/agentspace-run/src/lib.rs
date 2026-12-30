@@ -87,6 +87,8 @@
 //!   and MUST NOT begin once the program has been seen to end. A look that is slow delays the answer and
 //!   changes nothing of it.
 //! - **Standard input** is closed (`/dev/null` or `NUL`) for every program started here.
+//! - **CloudFormation alone gets ten attempts per request** (D257 F12), unless the environment
+//!   or the selected AWS CLI profile already sets the count. Other programs inherit no change.
 //! - **Sign-in test** (#0034): `expired`, `aws login` or `Unable to locate credentials` in the
 //!   CLI's error text, whatever the case, is [`AwsError::SignIn`]. **For a call sent through the Run
 //!   Command profile, a text that holds `Unable to locate credentials` is [`AwsError::Failed`]
@@ -749,6 +751,49 @@ fn is_profile_header(line: &str, name: &str) -> bool {
     unquoted.unwrap_or(given) == name
 }
 
+/// CloudFormation can throttle a wave of hosts at DescribeChangeSet. Give its CLI time to
+/// retry, without making an EC2 start wait longer for capacity. Leave the retry mode alone.
+/// The environment takes precedence over the settings file, so check both before setting it.
+fn set_stack_attempts(cmd: &mut Command, call: &Call, lookup: &Lookup) {
+    if call.service != "cloudformation" || lookup("AWS_MAX_ATTEMPTS").is_some() {
+        return;
+    }
+    if let Some(path) = settings_file(lookup) {
+        match std::fs::read_to_string(path) {
+            Ok(settings) => {
+                let profile = lookup("AWS_DEFAULT_PROFILE")
+                    .or_else(|| lookup("AWS_PROFILE"))
+                    .unwrap_or_else(|| OsString::from("default"));
+                if profile_sets_attempts(&settings, &profile.to_string_lossy()) {
+                    return;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            // An unreadable file may hold a setting. Leave it to the CLI.
+            Err(_) => return,
+        }
+    }
+    cmd.env("AWS_MAX_ATTEMPTS", "10");
+}
+
+/// Whether the selected section of the AWS CLI settings sets max_attempts. The AWS CLI
+/// accepts both INI separators and compares option names without regard to case.
+fn profile_sets_attempts(settings: &str, profile: &str) -> bool {
+    let mut selected = false;
+    for line in settings.lines() {
+        if line.starts_with('[') {
+            selected = (profile == "default" && line.starts_with("[default]"))
+                || is_profile_header(line, profile);
+        } else if selected
+            && let Some((name, _)) = line.split_once(['=', ':'])
+            && name.trim().eq_ignore_ascii_case("max_attempts")
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// The AWS CLI's arguments, in gap FB-07's order, with `--profile agentspace-run-command` right
 /// after `--output json` when `through_profile`, which only an `ssm send-command` is ever given. On
 /// the command line it wins over an `AWS_PROFILE` of the environment.
@@ -860,6 +905,7 @@ impl Runner {
         let mut cmd = command(&program.path);
         cmd.args(aws_args(call, through_profile))
             .stdin(Stdio::null());
+        set_stack_attempts(&mut cmd, call, &*self.lookup);
         if let Some(session) = session {
             // From here on `cmd` MUST NOT be formatted: its `Debug` prints the session.
             session.give_to(&mut cmd);
@@ -1982,6 +2028,18 @@ mod profile_tests {
             args,
             output: Output::Json,
         }
+    }
+
+    #[test]
+    fn only_the_selected_profile_sets_the_count() {
+        let settings = "[default]\n# max_attempts = 3\n[profile 'busy']\nMAX_ATTEMPTS : 6\n[profile quiet]\nretry_mode = standard\n";
+        assert!(profile_sets_attempts(settings, "busy"));
+        assert!(!profile_sets_attempts(settings, "default"));
+        assert!(!profile_sets_attempts(settings, "quiet"));
+        assert!(profile_sets_attempts(
+            "[default]\nmax_attempts=5",
+            "default"
+        ));
     }
 
     #[test]

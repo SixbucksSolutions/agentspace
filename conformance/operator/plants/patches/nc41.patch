@@ -1,9 +1,8 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 01dc118..83dbe2d 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -982,7 +982,7 @@ fn remove_stack(
-         Err(NotRemoved::Kept(why)) => tell_kept(at, stack, why),
+@@ -1217,7 +1217,7 @@
+         Err(NotRemoved::Kept(why) | NotRemoved::Unsafe(why)) => tell_kept(at, stack, why),
          Err(NotRemoved::Unremoved(why)) => {
              at.log
 -                .line_with("deploy", "unremoved", Some(&field), Some(why));

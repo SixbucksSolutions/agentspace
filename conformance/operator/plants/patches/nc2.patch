@@ -1,11 +1,10 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index db83581..6ab02a1 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -74,13 +74,7 @@ impl Attempt {
-         let Some(creation) = self.creation.as_mut().filter(|c| !c.others.is_empty()) else {
-             return false;
+@@ -111,13 +111,7 @@
          };
+         self.stack_id = None;
+         zone::prefer_available(&mut creation.others, reason);
 -        let next = creation.others.remove(0);
 -        creation.zone = next.zone;
 -        for parameter in self.overrides.iter_mut().flatten() {

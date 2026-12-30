@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1115,7 +1115,7 @@
+             Creation::Failed(failure)
+         };
+         let Some(operation) = operation else {
+-            if throttled && !retried && watch.cause().is_none() {
++            if false && throttled && !retried && watch.cause().is_none() {
+                 retried = true;
+                 deployed = again(attempt, Some((started, &text)));
+                 continue;

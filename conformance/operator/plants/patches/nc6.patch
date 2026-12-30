@@ -1,12 +1,8 @@
 diff --git a/crates/agentspace-sync/src/capacity.rs b/crates/agentspace-sync/src/capacity.rs
-index a6926e7..5d012c4 100644
 --- a/crates/agentspace-sync/src/capacity.rs
 +++ b/crates/agentspace-sync/src/capacity.rs
-@@ -108,6 +108,7 @@ pub(crate) fn remove_own_stack(
-     if member("StackStatus") != Some("ROLLBACK_COMPLETE") {
-         return kept("The stack is not ROLLBACK_COMPLETE.");
-     }
-+    let id = stack;
-     say.progress(
-         &format!("Removing stack '{stack}', which this try left empty..."),
-         None,
+@@ -278,3 +278,3 @@
+     fn remove(&self) -> Result<(), NotRemoved> {
+-        let id = self.id;
++        let id = self.name;
+         self.call("delete-stack", &["--stack-name", id], Output::Checked)

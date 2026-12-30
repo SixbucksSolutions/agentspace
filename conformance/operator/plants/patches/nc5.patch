@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 01dc118..5f495d1 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -904,6 +904,7 @@ fn end_deploy(
+@@ -1137,6 +1137,7 @@
          let instance_type = attempt.instance_type.clone().unwrap_or_default();
          tell_full(at, "deploy", &instance_type, creation.zone.as_deref());
          full.extend(creation.zone.clone());
@@ -10,11 +9,11 @@ index 01dc118..5f495d1 100644
          match remove_stack(at, &attempt, &operation) {
              Ok(()) => {}
              Err(NotRemoved::Unremoved(why)) if stack_refusal::is_stack_refusal(&why) => {
-@@ -913,6 +914,7 @@ fn end_deploy(
+@@ -1146,6 +1147,7 @@
              }
+             Err(NotRemoved::Unsafe(_)) => return end(failed, SetupCause::StackStuck),
              Err(_) => return end(failed, SetupCause::Deploy),
-         }
 +        }
-         if !attempt.go_on() {
+         }
+         if !attempt.go_on(&operation.reason) {
              let message = format!(
-                 "agentspace: AWS has no {instance_type} host free in {}; no stack was left.",

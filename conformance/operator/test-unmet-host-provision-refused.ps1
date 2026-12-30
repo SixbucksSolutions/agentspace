@@ -227,6 +227,7 @@ function Get-RsCreation {
     'ec2 describe-instances' = @((Get-RsNoInstances))
     'cloudformation deploy' = @($Deploy, (New-HpStep "deploy-out`n"))
     'cloudformation describe-stack-events' = @($Events)
+    'cloudformation list-stack-resources' = @((New-HpStep '{"StackResourceSummaries":[]}'))
     'cloudformation delete-stack' = @($Delete)
     'cloudformation wait' = @($Wait)
   }
@@ -255,6 +256,7 @@ $callImage = "ssm get-parameter --name $($script:HpArmImageParameter)"
 $callShared = 'cloudformation describe-stacks --stack-name agentspace-shared'
 $callEvents = "cloudformation describe-stack-events --stack-name $stack --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10"
 $callById = "cloudformation describe-stacks --stack-name $(Get-RsStackId 1)"
+$callList = "cloudformation list-stack-resources --stack-name $(Get-RsStackId 1)"
 $callDelete = "cloudformation delete-stack --stack-name $(Get-RsStackId 1)"
 $callWait = "cloudformation wait stack-delete-complete --stack-name $(Get-RsStackId 1)"
 $head = @($callStack, $callOfferings, $callCount, $callImage, $callShared, 'cloudformation deploy', $callEvents)
@@ -385,7 +387,7 @@ function Test-RsRefused($C) {
 
 $shapeRemoved = 'run begun,deploy aws,deploy refused,deploy removed,deploy failed'
 $shapeNothing = 'run begun,deploy aws,deploy refused,deploy failed'
-$removal = @($callById, $callDelete, $callWait)
+$removal = @($callById, $callList, $callDelete, $callWait)
 
 # ---- A: refused in the stack's events, in the two real shapes ----
 Test-RsRefused @{
@@ -529,10 +531,13 @@ if (Get-Selected 'E-next-run') {
 # ---- F: a stack that MUST NOT be removed, or is not seen removed ----
 $deletedText = Get-RsDeniedText 'DeleteStack' (Get-RsStackId 1)
 Test-RsRefused @{
-  Key = 'F-there-before'; N = 'a refused creation over a stack that was there before this try'
-  Aws = { Get-RsCreation -Deploy (New-RsDeploy $seeEvents) -Events (New-RsHostEvents) -Exist (New-HpStack $stack 'REVIEW_IN_PROGRESS') }
-  Calls = $head; Shape = 'run begun,deploy aws,deploy refused,deploy kept,deploy failed'; Reason = $hostRefusal
-  Kept = 'A stack was there before this try.'
+  Key = 'F-there-before'; N = 'a refused creation whose stack has since been replaced'
+  Aws = {
+    $other = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Stacks = @(@{ StackId = (Get-RsStackId 2); StackName = $stack; StackStatus = 'ROLLBACK_COMPLETE' }) })
+    Get-RsCreation -Deploy (New-RsDeploy $seeEvents) -Events (New-RsHostEvents) -ById $other
+  }
+  Calls = $head + @($callById); Shape = 'run begun,deploy aws,deploy refused,deploy kept,deploy failed'; Reason = $hostRefusal
+  Kept = "The stack's ID did not answer with that same stack."
   CallTag = '(plants sr10-next-zone-tried)'
   OutTag = '(plants sr3-event-unread, sr6-rollback-event-unread, sr10-next-zone-tried)'
   LogTag = '(plants sr3-event-unread, sr6-rollback-event-unread, sr7-stack-left, sr9-any-failure-refused, sr10-next-zone-tried, sr18-no-refused-line)'
@@ -551,7 +556,7 @@ Test-RsRefused @{
 Test-RsRefused @{
   Key = 'F-delete-refused'; N = 'a refused creation whose delete-stack is refused too'
   Aws = { Get-RsCreation -Deploy (New-RsDeploy $seeEvents) -Events (New-RsHostEvents) -Delete (New-HpStep '' $deletedText 254) }
-  Calls = $head + @($callById, $callDelete); Shape = 'run begun,deploy aws,deploy refused,deploy unremoved,deploy failed'; Reason = $hostRefusal
+  Calls = $head + @($callById, $callList, $callDelete); Shape = 'run begun,deploy aws,deploy refused,deploy unremoved,deploy failed'; Reason = $hostRefusal
   Unremoved = (Get-RsDeniedText 'DeleteStack' $stack); CallsSay = 'one try, the one delete-stack of its ID, and no wait'
   CallTag = '(plants sr3-event-unread, sr6-rollback-event-unread, sr7-stack-left, sr10-next-zone-tried)'
   OutTag = '(plants sr3-event-unread, sr6-rollback-event-unread, sr10-next-zone-tried)'
@@ -614,7 +619,7 @@ $shapeFullRefused = 'run begun,deploy aws,deploy full,deploy unremoved,deploy re
 Test-RsRefused @{
   Key = 'H-delete-refused'; N = 'a creation that met no capacity, whose delete-stack AWS then refuses'
   Aws = { Get-RsCreation -Deploy (New-RsDeploy $seeEvents) -Events (New-RsEvents -Reason $capEvent) -Delete (New-HpStep '' $deletedText 254) }
-  Calls = $head + @($callById, $callDelete); Shape = $shapeFullRefused; Reason = $capEvent
+  Calls = $head + @($callById, $callList, $callDelete); Shape = $shapeFullRefused; Reason = $capEvent
   Unremoved = (Get-RsDeniedText 'DeleteStack' $stack); CallsSay = 'one try, the one delete-stack of its ID, no wait and no next zone'
   CallTag = '(no plant: the calls of a removal that AWS refuses are as they were)'
   OutTag = '(no plant: no plant changes this message, since sr16 changes the cause of the note alone)'
@@ -635,7 +640,7 @@ Test-RsRefused @{
 Test-RsRefused @{
   Key = 'H-delete-role'; N = 'a creation that met no capacity, whose delete-stack cannot be made for want of the role'
   Aws = { Get-RsCreation -Deploy (New-RsDeploy $seeEvents) -Events (New-RsEvents -Reason $capEvent) -Delete (New-HpStep '' "$roleText`n" 255) }
-  Calls = $head + @($callById, $callDelete); Shape = $shapeFullRefused; Reason = $capEvent; Message = $roleMessage
+  Calls = $head + @($callById, $callList, $callDelete); Shape = $shapeFullRefused; Reason = $capEvent; Message = $roleMessage
   Unremoved = $roleText; CallsSay = 'one try, the one delete-stack of its ID, no wait and no next zone'
   CallTag = '(no plant: the calls of a removal that AWS refuses are as they were)'
   OutTag = '(plants sr4-role-unread, sr9-any-failure-refused, sr15-role-told-as-refusal)'

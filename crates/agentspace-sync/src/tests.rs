@@ -2604,6 +2604,7 @@ mod host_deploy_and_provision {
                         return missing();
                     };
                     let mut answer = outputs()?;
+                    answer["Stacks"][0]["StackName"] = json!(STACK);
                     answer["Stacks"][0]["StackId"] = json!(of);
                     answer["Stacks"][0]["StackStatus"] = json!(status);
                     Ok(answer)
@@ -2636,7 +2637,8 @@ mod host_deploy_and_provision {
                             } else {
                                 "CREATE_COMPLETE"
                             };
-                            *self.live.borrow_mut() = Some((id(self.made.get()), status, failed));
+                            let of = id(self.made.get()).replace("us-east-2", call.region);
+                            *self.live.borrow_mut() = Some((of, status, failed));
                             match failed {
                                 Some(_) => Err(AwsError::Failed(self.text.into())),
                                 None => Ok(Value::Null),
@@ -2649,6 +2651,10 @@ mod host_deploy_and_provision {
                                 return missing();
                             };
                             Ok((self.events)(of, reason, 1))
+                        }
+                        ("cloudformation", "list-stack-resources") => {
+                            assert_eq!(call.output, Output::Json);
+                            Ok(json!({"StackResourceSummaries": []}))
                         }
                         ("cloudformation", "delete-stack") => {
                             assert_eq!(call.output, Output::Checked);
@@ -2762,6 +2768,7 @@ mod host_deploy_and_provision {
                         &format!("deploy SubnetId={SUBNET_2A}"),
                         "describe-stack-events [json] <name> | --max-items | 100 | --cli-connect-timeout | 5 | --cli-read-timeout | 10",
                         "describe-stacks [json] <1>",
+                        "list-stack-resources [json] <1>",
                         "delete-stack [checked] <1>",
                         "wait [checked] stack-delete-complete | <1>",
                         "describe-stacks [json] <name>",
@@ -2937,20 +2944,313 @@ mod host_deploy_and_provision {
                     .any(|c| c.starts_with("delete-stack "))
             }
 
-            /// A stack that was there before this try, whose operation is a creation too, is left: the
-            /// `REVIEW_IN_PROGRESS` one that somebody's change set holds.
+            /// The initial check can remove an earlier run's empty stack. By ID, in either
+            /// state, it reads the resources then confirms the state. Only then is removal safe.
             #[test]
-            fn a_stack_that_was_there_before_the_try_is_left() {
-                let first = Cell::new(true);
-                let aws = is_left(
-                    "kept-there",
-                    Box::new(move |line| {
-                        (line.contains(" describe-stacks ") && first.replace(false))
-                            .then(|| status("REVIEW_IN_PROGRESS"))
-                    }),
-                    Some("A stack was there before this try."),
+            fn a_prior_runs_empty_stack_is_removed_and_the_name_is_checked_again() {
+                for prior in ["REVIEW_IN_PROGRESS", "ROLLBACK_COMPLETE"] {
+                    let w = new_host("leftover");
+                    let aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[None]);
+                    aws.made.set(1);
+                    *aws.live.borrow_mut() = Some((id(1), prior, None));
+                    let _ = run(&w, &aws, &FakeSay::default());
+                    assert_eq!(aws.left(), Some(2));
+                    assert_eq!(
+                        aws.stack_calls()[..6],
+                        [
+                            "describe-stacks [json] <name>",
+                            "list-stack-resources [json] <1>",
+                            "describe-stacks [json] <1>",
+                            "delete-stack [checked] <1>",
+                            "wait [checked] stack-delete-complete | <1>",
+                            "describe-stacks [json] <name>",
+                        ]
+                    );
+                    assert!(
+                        deploy_lines(&w)
+                            .iter()
+                            .any(|l| l == "deploy removed stack=agentspace-host-example")
+                    );
+                }
+            }
+
+            #[test]
+            fn an_unreadable_or_nonempty_stack_is_neither_removed_nor_deployed_into() {
+                for (answer, why) in [
+                    (json!({}), SetupCause::Deploy),
+                    (json!({"StackResourceSummaries": null}), SetupCause::Deploy),
+                    (
+                        json!({"StackResourceSummaries": [], "NextToken": "more"}),
+                        SetupCause::Deploy,
+                    ),
+                    (json!({"StackResourceSummaries": [{}]}), SetupCause::Deploy),
+                    (
+                        json!({"StackResourceSummaries": [{"ResourceStatus": "DELETE_COMPLETE"}, {"ResourceStatus": "DELETE_SKIPPED"}]}),
+                        SetupCause::StackStuck,
+                    ),
+                ] {
+                    for prior in ["REVIEW_IN_PROGRESS", "ROLLBACK_COMPLETE"] {
+                        let w = new_host("not-empty");
+                        let mut aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[]);
+                        aws.made.set(1);
+                        *aws.live.borrow_mut() = Some((id(1), prior, None));
+                        let resources = answer.clone();
+                        aws.instead = Box::new(move |line| {
+                            line.contains(" list-stack-resources ")
+                                .then(|| Ok(resources.clone()))
+                        });
+                        run(&w, &aws, &FakeSay::default()).unwrap_err();
+                        assert_eq!(cause(&w).as_ref(), Some(&why));
+                        assert_eq!(aws.left(), Some(1));
+                        assert!(!asked_to_remove(&aws));
+                        assert!(
+                            deploy_lines(&w)
+                                .iter()
+                                .any(|l| l.starts_with("deploy kept "))
+                        );
+                    }
+                }
+            }
+
+            #[test]
+            fn a_changed_stack_or_failed_wait_never_permits_another_deploy() {
+                for step in [
+                    "foreign",
+                    "identity",
+                    "status",
+                    "wait",
+                    "replacement",
+                    "partial",
+                    "missing-name",
+                    "missing-status",
+                ] {
+                    let w = new_host(step);
+                    let mut aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[]);
+                    aws.made.set(1);
+                    *aws.live.borrow_mut() = Some((id(1), "ROLLBACK_COMPLETE", None));
+                    let reads = Cell::new(0);
+                    aws.instead = Box::new(move |line| {
+                        if step == "wait" && line.contains(" wait ") {
+                            return Some(Err(AwsError::Failed("Wait failed".into())));
+                        }
+                        if !line.contains(" describe-stacks ") || !line.contains(STACK) {
+                            return None;
+                        }
+                        let answer = |of: String, status: &str| {
+                            Some(Ok(json!({"Stacks": [{
+                                "StackName": STACK, "StackId": of, "StackStatus": status
+                            }]})))
+                        };
+                        match (step, reads.replace(reads.get() + 1)) {
+                            ("foreign", 0) => {
+                                answer(id(1).replace(STACK, "other"), "ROLLBACK_COMPLETE")
+                            }
+                            ("partial", 0) => Some(Ok(
+                                json!({"Stacks":[{"StackName":STACK,"StackId":id(1),"StackStatus":"ROLLBACK_COMPLETE"}],"NextToken":"more"}),
+                            )),
+                            ("missing-name", 0) => Some(Ok(
+                                json!({"Stacks":[{"StackId":id(1),"StackStatus":"ROLLBACK_COMPLETE"}]}),
+                            )),
+                            ("missing-status", 1) => {
+                                Some(Ok(json!({"Stacks":[{"StackName":STACK,"StackId":id(1)}]})))
+                            }
+                            ("identity", 1) => answer(id(2), "ROLLBACK_COMPLETE"),
+                            ("status", 1) => answer(id(1), "UPDATE_IN_PROGRESS"),
+                            ("replacement", 2) => answer(id(2), "CREATE_COMPLETE"),
+                            _ => None,
+                        }
+                    });
+                    run(&w, &aws, &FakeSay::default()).unwrap_err();
+                    let expected =
+                        if matches!(step, "wait" | "missing-name" | "partial" | "missing-status") {
+                            SetupCause::Deploy
+                        } else {
+                            SetupCause::StackStuck
+                        };
+                    assert_eq!(cause(&w), Some(expected), "{step}");
+                    assert_eq!(
+                        asked_to_remove(&aws),
+                        matches!(step, "wait" | "replacement"),
+                        "{step}"
+                    );
+                    if step == "wait" {
+                        assert!(aws.stack_calls().last().unwrap().starts_with("wait "));
+                    }
+                    if matches!(step, "foreign" | "partial" | "missing-name") {
+                        assert_eq!(aws.stack_calls().len(), 1);
+                    }
+                }
+            }
+
+            #[test]
+            fn a_new_run_rechecks_offerings_and_tries_the_last_full_zone_last() {
+                let w = new_host("full-last");
+                let first = Cloud::new(&w, offerings(&LADDER, &["us-east-2a"]), &[Some(FULL)]);
+                run(&w, &first, &FakeSay::default()).unwrap_err();
+                assert_eq!(cause(&w), no_capacity(&["us-east-2a"]));
+                let second = Cloud::new(
+                    &w,
+                    offerings(&LADDER, &ZONES),
+                    &[Some(FULL), Some(FULL), None],
                 );
+                let _ = run(&w, &second, &FakeSay::default());
+                let deploys: Vec<_> = second
+                    .stack_calls()
+                    .into_iter()
+                    .filter(|s| s.starts_with("deploy "))
+                    .collect();
+                assert_eq!(
+                    deploys,
+                    [
+                        format!("deploy SubnetId={SUBNET_2B}"),
+                        format!("deploy SubnetId={SUBNET_2C}"),
+                        format!("deploy SubnetId={SUBNET_2A}"),
+                    ]
+                );
+            }
+
+            #[test]
+            fn a_throttled_deploy_cannot_create_over_a_stack_that_has_started_to_change() {
+                for changed in ["CREATE_IN_PROGRESS", "CREATE_COMPLETE", "ROLLBACK_COMPLETE"] {
+                    let w = new_host("throttle-change");
+                    let mut aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[]);
+                    let deployed = Cell::new(false);
+                    aws.instead = Box::new(move |line| {
+                        if line.starts_with("cloudformation deploy ") {
+                            assert!(!deployed.replace(true), "The deploy was repeated");
+                            return Some(Err(AwsError::Failed(
+                                "An error occurred (Throttling)".into(),
+                            )));
+                        }
+                        if deployed.get() && line.contains(" describe-stacks ") {
+                            return Some(status(changed));
+                        }
+                        None
+                    });
+                    run(&w, &aws, &FakeSay::default()).unwrap_err();
+                    assert!(!asked_to_remove(&aws));
+                    assert!(
+                        deploy_lines(&w)
+                            .iter()
+                            .any(|l| l.starts_with("deploy throttled "))
+                    );
+                    assert!(
+                        (Duration::from_secs(1)..Duration::from_secs(3)).contains(&w.clock.now())
+                    );
+                }
+            }
+
+            #[test]
+            fn a_throttle_cannot_claim_an_old_or_unrelated_review() {
+                for (operation, seconds) in [
+                    ("DescribeStacks", Some(5)),
+                    ("DescribeChangeSet", Some(-60)),
+                    ("DescribeChangeSet", None),
+                ] {
+                    let w = new_host("old-review");
+                    let mut aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[]);
+                    let deployed = Cell::new(false);
+                    aws.instead = Box::new(move |line| {
+                        if line.starts_with("cloudformation deploy ") {
+                            assert!(!deployed.replace(true));
+                            return Some(Err(AwsError::Failed(format!(
+                                "Throttling in {operation}"
+                            ))));
+                        }
+                        if deployed.get() && line.contains(" describe-stacks ") {
+                            return Some(Ok(json!({"Stacks": [{
+                                "StackName": STACK, "StackId": id(1), "StackStatus": "REVIEW_IN_PROGRESS",
+                                "CreationTime": seconds.map(|s| agentspace_state::format_time(agentspace_state::now() + s))
+                            }]})));
+                        }
+                        None
+                    });
+                    run(&w, &aws, &FakeSay::default()).unwrap_err();
+                    assert!(!asked_to_remove(&aws));
+                    assert!(
+                        deploy_lines(&w)
+                            .iter()
+                            .any(|l| l.ends_with("The review could not be tied to this deploy."))
+                    );
+                }
+            }
+
+            /// Each host has its own clock and its own AWS. Count the delay that a run requests,
+            /// independent of how long scheduling the twenty simultaneous requests takes.
+            #[test]
+            fn twenty_throttled_creations_start_in_the_suggested_zone_in_one_run() {
+                let start = std::sync::Barrier::new(20);
+                std::thread::scope(|scope| {
+                    for n in 0..20 {
+                        let start = &start;
+                        scope.spawn(move || {
+                            start.wait();
+                            let w = new_host(&format!("wave-{n}"));
+                            let full = "InsufficientInstanceCapacity. Try choosing us-east-2c.";
+                            let mut aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[Some(full), None]);
+                            let throttled = Cell::new(false);
+                            let in_review = Cell::new(false);
+                            aws.instead = Box::new(move |line| {
+                                if line.starts_with("cloudformation deploy ") {
+                                    if !throttled.replace(true) {
+                                        in_review.set(true);
+                                        return Some(Err(AwsError::Failed(
+                                            "Throttling when calling DescribeChangeSet: Rate exceeded".into(),
+                                        )));
+                                    }
+                                    in_review.set(false);
+                                }
+                                if in_review.get() && line.contains(" describe-stacks ") {
+                                    return Some(Ok(json!({"Stacks": [{
+                                        "StackName": STACK, "StackId": id(1), "StackStatus": "REVIEW_IN_PROGRESS", "CreationTime": agentspace_state::format_time(agentspace_state::now()+5)
+                                    }]})));
+                                }
+                                None
+                            });
+                            let _ = run(&w, &aws, &FakeSay::default());
+                            let deploys: Vec<_> = aws.stack_calls().into_iter().filter(|s| s.starts_with("deploy ")).collect();
+                            assert_eq!(deploys, [
+                                format!("deploy SubnetId={SUBNET_2A}"),
+                                format!("deploy SubnetId={SUBNET_2A}"),
+                                format!("deploy SubnetId={SUBNET_2C}"),
+                            ]);
+                            assert!(log_lines(&w).iter().any(|l| l == "start done"));
+                            assert_eq!(aws.left(), Some(2));
+                            assert!((Duration::from_secs(1)..Duration::from_secs(3)).contains(&w.clock.now()));
+                        });
+                    }
+                });
+            }
+
+            #[test]
+            fn a_review_reused_after_throttling_does_not_own_a_different_stack() {
+                let w = new_host("review-id");
+                let mut aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[Some(FULL)]);
+                let throttled = Cell::new(false);
+                let in_review = Cell::new(false);
+                aws.instead = Box::new(move |line| {
+                    if line.starts_with("cloudformation deploy ") {
+                        if !throttled.replace(true) {
+                            in_review.set(true);
+                            return Some(Err(AwsError::Failed(
+                                "ThrottlingException in DescribeChangeSet".into(),
+                            )));
+                        }
+                        in_review.set(false);
+                    }
+                    if in_review.get() && line.contains(" describe-stacks ") {
+                        return Some(Ok(
+                            json!({"Stacks": [{"StackName": STACK, "StackId": id(2), "StackStatus": "REVIEW_IN_PROGRESS", "CreationTime": agentspace_state::format_time(agentspace_state::now()+5)}]}),
+                        ));
+                    }
+                    None
+                });
+                run(&w, &aws, &FakeSay::default()).unwrap_err();
+                assert!(deploy_lines(&w).iter().any(|l| {
+                    l.ends_with("The creation's event is not of the stack this try reviewed.")
+                }));
                 assert!(!asked_to_remove(&aws));
+                assert_eq!(aws.left(), Some(1));
             }
 
             /// A failed operation that is no creation, or one that began before this try's deploy, is not
@@ -3023,13 +3323,15 @@ mod host_deploy_and_provision {
                     Box::new(move |l| (l == line).then(|| answer.clone()))
                 };
                 let answer = |of: &str, status: &str| {
-                    Ok(json!({"Stacks": [{"StackId": of, "StackStatus": status}]}))
+                    Ok(
+                        json!({"Stacks": [{"StackName": STACK, "StackId": of, "StackStatus": status}]}),
+                    )
                 };
                 let other = "The stack's ID did not answer with that same stack.";
                 let moved_on = "The stack is not ROLLBACK_COMPLETE.";
                 for (answer, kept) in [
                     (answer(&id(2), "ROLLBACK_COMPLETE"), other),
-                    (Ok(Value::Null), other),
+                    (Ok(Value::Null), "The stack's identity could not be read."),
                     (answer(&id(1), "ROLLBACK_FAILED"), moved_on),
                     (answer(&id(1), "CREATE_COMPLETE"), moved_on),
                     (answer(&id(1), "DELETE_COMPLETE"), moved_on),
@@ -3253,6 +3555,55 @@ mod host_deploy_and_provision {
                 });
                 aws.zoned.counted = placed("us-east-2b", Some("m9g.large"));
                 (w, aws)
+            }
+
+            /// A throttled update may retry only on the same stack. A change in flight,
+            /// absence, or a different ID never turns it into a creation.
+            #[test]
+            fn a_throttled_update_needs_the_same_stack_in_an_updatable_state() {
+                for (answer, attempts) in [
+                    (Some((1, "UPDATE_COMPLETE")), 2),
+                    (Some((1, "UPDATE_IN_PROGRESS")), 1),
+                    (Some((2, "UPDATE_COMPLETE")), 1),
+                    (None, 1),
+                ] {
+                    let (w, mut aws) = resized("update-throttle", FULL, "UPDATE_COMPLETE");
+                    let tried = Cell::new(false);
+                    aws.instead = Box::new(move |line| {
+                        if line.starts_with("cloudformation deploy ") {
+                            tried.set(true);
+                            return Some(Err(AwsError::Failed("Rate exceeded".into())));
+                        }
+                        if tried.get() && line.contains(" describe-stacks ") {
+                            return Some(match answer {
+                                None => missing(),
+                                Some((n, state)) => Ok(json!({"Stacks": [{
+                                    "StackName": STACK, "StackId": id(n), "StackStatus": state,
+                                }]})),
+                            });
+                        }
+                        None
+                    });
+                    run(&w, &aws, &FakeSay::default()).unwrap_err();
+                    let calls = aws.stack_calls();
+                    assert_eq!(
+                        calls
+                            .iter()
+                            .filter(|c| *c == "deploy with no subnet")
+                            .count(),
+                        attempts
+                    );
+                    assert_eq!(
+                        calls.iter().filter(|c| c.starts_with("deploy ")).count(),
+                        attempts
+                    );
+                    assert!(!asked_to_remove(&aws));
+                    assert!(
+                        !deploy_lines(&w)
+                            .iter()
+                            .any(|l| l.contains("in the console"))
+                    );
+                }
             }
 
             /// A resize AWS has no host free for names the type it asked for, not the one the host has, and
@@ -4075,6 +4426,7 @@ mod host_deploy_and_provision {
                             aws.stack_calls()[4..],
                             [
                                 "describe-stacks [json] <1>",
+                                "list-stack-resources [json] <1>",
                                 "delete-stack [checked] <1>",
                                 "wait [checked] stack-delete-complete | <1>",
                             ]
@@ -4186,38 +4538,28 @@ mod host_deploy_and_provision {
                     assert_eq!((aws.left(), aws.made.get()), (None, 2));
                 }
 
-                /// A refused creation's stack is held to the same rules as a full one's: one that was there
-                /// before, or began before, is left. The cause is the refusal's all the same.
+                /// An earlier creation's event is not enough to remove a stack, even for a refusal.
                 #[test]
                 fn a_refused_creations_stack_that_is_not_certainly_this_trys_is_left() {
-                    let first = Cell::new(true);
-                    let there: Instead = Box::new(move |line| {
-                        (line.contains(" describe-stacks ") && first.replace(false))
-                            .then(|| status("REVIEW_IN_PROGRESS"))
-                    });
-                    let before: Instead = Box::new(|line| {
+                    let w = new_host("refused-kept");
+                    let mut aws = refusing(&w, &[Some(TOKEN)]);
+                    aws.instead = Box::new(|line| {
                         line.contains(" describe-stack-events ")
                             .then(|| Ok(refused_events(&id(1), TOKEN, -30)))
                     });
-                    for (instead, why) in [
-                        (there, "A stack was there before this try."),
-                        (before, "The creation began before this try's deploy."),
-                    ] {
-                        let w = new_host("refused-kept");
-                        let mut aws = refusing(&w, &[Some(TOKEN)]);
-                        aws.instead = instead;
-                        let lines = ends_refused(&w, &aws, TOKEN);
-                        assert_eq!(
-                            lines[1..],
-                            [
-                                REFUSED_LINE.to_string(),
-                                format!("deploy kept stack={STACK} reason={why}"),
-                                failed_line("c9g.large", TOKEN),
-                            ]
-                        );
-                        assert!(!asked_to_remove(&aws), "{why}");
-                        assert_eq!(aws.left(), Some(1), "{why}");
-                    }
+                    let lines = ends_refused(&w, &aws, TOKEN);
+                    assert_eq!(
+                        lines[1..],
+                        [
+                            REFUSED_LINE.to_string(),
+                            format!(
+                                "deploy kept stack={STACK} reason=The creation began before this try's deploy."
+                            ),
+                            failed_line("c9g.large", TOKEN),
+                        ]
+                    );
+                    assert!(!asked_to_remove(&aws));
+                    assert_eq!(aws.left(), Some(1));
                 }
 
                 /// A refused creation whose removal fails too says so once more, and is refused once.

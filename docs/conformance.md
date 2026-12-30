@@ -7045,7 +7045,7 @@ matches; no case reaches AWS, and every ID is made up.
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
-| `conformance/operator/test-unmet-host-provision-capacity.ps1`, new | 61 results: the table below, run as `provision -Host`, through `host-provision-common.ps1`'s and `gpu-host-common.ps1`'s stand-ins | [operator.md, provision](operator.md#provision) and [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0558 |
+| `conformance/operator/test-unmet-host-provision-capacity.ps1`, new | 79 results from #0709 as shown below, run as `provision -Host`, through `host-provision-common.ps1`'s and `gpu-host-common.ps1`'s stand-ins | [operator.md, provision](operator.md#provision) and [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0558 |
 | `conformance/lease-cli/test-setup-cause-notes.ps1` and `lease-setup-common.ps1`, changed | 69 results, 14 of them new: a `no-capacity` note with one zone, three and none, older than `last_attempt_at` and written since, for `get` and `get --wait` (12), and `create --wait` with the one-zone note (2) | [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending) | #0558 |
 | `conformance/lease-cli/test-run-refused-note.ps1`, changed | 39 results, 15 of them new: `get`, `get --wait` and `create --wait` for five `no-capacity` notes that are not of the written form, each of which says nothing | [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0558 |
 | `conformance/operator/test-setup-note.ps1`, changed | No result added or dropped: its header names the new cause | [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0558 |
@@ -7058,15 +7058,26 @@ matches; no case reaches AWS, and every ID is made up.
 | `B-all-full` | Every zone full: each tried once, fewest hosts then name, each stack removed; the message, the log, the note, the lease still pending and the record failed |
 | `C-first-rule`, `D-size-rule` | A zone that offers the size alone is not tried after the zones that offer the whole ladder; with none of those, each zone that offers the size is tried |
 | `E-no-network` | No network listed: one try, the stack removed, and the message's `the host's zone` |
-| `F-review` to `F-made-between` | A stack that is not this run's is left and logged `deploy kept`, one whose removal fails is logged `deploy unremoved`, and one found made between two tries is not tried over: no further deploy, the deploy's own message, the cause `deploy` and the line's reason. From #0542 `F-delete-fails`, whose `delete-stack` AWS refuses, has the message and the cause `stack-refused` in their place |
+| `F-beginning` to `F-made-between` | A stack that is not this run's is left and logged `deploy kept`, one whose removal fails is logged `deploy unremoved`, and one found made between two tries is not tried over: no further deploy, the deploy's own message, the cause `deploy` and the line's reason. From #0542 `F-delete-fails`, whose `delete-stack` AWS refuses, has the message and the cause `stack-refused` in their place |
 | `G-resize` to `G-rollback-full` | A resize: the cause, the type and the zone from the instance read, a failed read, the vCPU limit, and `UPDATE_ROLLBACK_FAILED` for a reason that is not capacity and for want of a free host |
 | `H-start` to `H-start-vcpu` | A start on a full run, with the instance read and without it, and past the vCPU limit |
 | `I-quick`, `I-quick-vcpu` | A quick start with no capacity ends the run; any other quick failure goes on in full |
 | `J-gpu` | A creation at a GPU type on `windows/amd64`, every zone full |
+| `K-throttle-then-capacity`, `K-throttle-exhausted`, `K-older-review` | A retry into an empty review followed by a shortage and a ready lease in the suggested zone, a second throttle and a pending lease, or a review that predates the deploy |
+| `L-empty-review` to `L-replacement` | An empty leftover is removed by ID before creation. Live resources, incomplete reads, changes of status or identity, a failed wait and a replacement all stop the run |
+| `M-previous-full` | The next run reads offerings again and puts the previously full zone last |
+
+**From #0709**, `F-live-resources` checks the resource list even for this run's creation.
+The [plant table](../conformance/operator/plants/README.md#the-v115-no-capacity-plants)
+names the cases for `cf1` through `cf12`.
 
 **The plants**, one fault each, `nc1` to `nc41`, are `conformance/operator/plants/patches/nc1.patch` to
 `nc41.patch`; [their README's section](../conformance/operator/plants/README.md#the-v115-no-capacity-plants) gives each
-one's file and Rust test. Each result's name carries the tag of every plant it MUST fail under, or says why it has none.
+one's file and Rust test. The counts below cover the original cases A to J and the lease CLI cases.
+Each original result MUST name every plant that fails it. From #0709 the review check `nc7` moved
+to L. The new cases `F-live-resources` and K to M use the separate `cf` table above, with `nc7`
+for earlier reviews. A failure of one of those new cases under an older plant does not enter
+the original count.
 
 | Plant | The one fault | The results it MUST fail, and no other of its files |
 |---|---|---|
@@ -7076,7 +7087,7 @@ one's file and Rust test. Each result's name carries the tag of every plant it M
 | `nc4-stack-left` | No `delete-stack` or wait is made, though the log says the stack was removed | 12: `A-next-zone`, `B-all-full`, `C-first-rule`, `D-size-rule`, `E-no-network`, `F-delete-fails`, `F-wait-fails`, `F-made-between`, `J-gpu` |
 | `nc5-last-stack-left` | With no further zone, the stack is not removed | 7: `B-all-full`, `C-first-rule`, `D-size-rule`, `E-no-network`, `J-gpu` |
 | `nc6-delete-by-name` | The delete and wait name the stack's name, not its ID | 7: `A-next-zone`, `B-all-full`, `E-no-network`, `F-delete-fails`, `F-wait-fails`, `F-made-between`, `J-gpu` |
-| `nc7-review-counts-as-none` | A `REVIEW_IN_PROGRESS` stack counts as none | 2: `F-review` |
+| `nc7-review-counts-as-none` | A `REVIEW_IN_PROGRESS` stack counts as none | 4 results from `L-empty-review`, `L-live-review`, `L-list-denied` and `L-changed-status` |
 | `nc8-any-beginning` | Any beginning of the operation counts as a creation | 2: `F-beginning` |
 | `nc9-any-failure-removed` | A creation that fails for any reason is taken for no capacity | 4: `F-other-reason`, `F-vcpu` |
 | `nc10-status-unread` | The status the read by ID answers is not checked | 2: `F-status` |

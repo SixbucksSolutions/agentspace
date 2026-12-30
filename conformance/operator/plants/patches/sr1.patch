@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 01dc118..783a7c8 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -887,7 +887,7 @@ fn end_deploy(
+@@ -1101,7 +1101,7 @@
          if let Some(why) = refusal {
              refused_stack(at, &attempt, operation.as_ref(), why);
              let refused = stack_refusal::refused(&stack, why);
 -            return end(Creation::Failed(refused), SetupCause::StackRefused);
 +            return end(Creation::Failed(refused), SetupCause::Deploy);
          }
-         let Some(operation) = operation else {
-             return end(failed, SetupCause::Deploy);
+         // A refusal or a failed operation has its own cause. With only a throttled CLI, retry
+         // at most once for this zone and only if a fresh read shows it is safe to do so.

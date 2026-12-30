@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index 5fc32ab..eaf9b26 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -367,7 +367,7 @@ pub(crate) fn host_stack_creating(
+@@ -484,7 +484,7 @@
              if let Some(t) = instance_type
                  && agentspace_driver_ec2::gpu_of_type(&key.platform, t).is_some()
              {
@@ -11,7 +10,7 @@ index 5fc32ab..eaf9b26 100644
              }
              let overrides = instance_type.map(|t| vec![format!("InstanceType={t}")]);
              (overrides, instance_type, None)
-@@ -380,6 +380,12 @@ pub(crate) fn host_stack_creating(
+@@ -497,6 +497,12 @@
      let writes_region =
          (existing == Existence::Create && record.region.as_deref() != member).then_some(member);
      remove_before_deploy(&home, key, instance_type, holds_full_run, writes_region)?;
@@ -21,6 +20,6 @@ index 5fc32ab..eaf9b26 100644
 +    {
 +        zone::host_zone_offers(aws, region, &stack, t)?;
 +    }
-     let attempt = Attempt {
-         region: region.to_string(),
-         stack,
+     let stack_id = match existing {
+         Existence::Create => None,
+         Existence::Update => found.and_then(|s| s.id.ok()),

@@ -434,11 +434,13 @@ fn status_case(kind: Kind, status: &'static str, message: String) {
             "The failure MUST come before any cloudformation deploy",
         );
         let names = rig.own_log_names(PROJECT);
-        rig.same_list(
-            "The run's own lines",
-            &names,
-            &svec(&["run begun", "deploy failed"]),
-        );
+        // This stand-in gives no stack ID. A run MUST leave a rollback with no proven identity.
+        let steps = if status == "ROLLBACK_COMPLETE" {
+            svec(&["run begun", "deploy kept", "deploy failed"])
+        } else {
+            svec(&["run begun", "deploy failed"])
+        };
+        rig.same_list("The run's own lines", &names, &steps);
         let reason = message
             .strip_prefix("agentspace: ")
             .unwrap_or(&message)
@@ -465,9 +467,7 @@ fn status_case(kind: Kind, status: &'static str, message: String) {
 
 fn rollback_message() -> String {
     let stack = stack_of(PROJECT);
-    format!(
-        "agentspace: Stack '{stack}' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-2 --stack-name {stack}', then run 'agentspace-operator provision -Host {PROJECT}' again."
-    )
+    format!("agentspace: Left stack '{stack}' as it is: The stack's identity could not be read.")
 }
 
 #[test]

@@ -441,7 +441,8 @@ def source_problems(root, listed):
 BY_HAND = (
     """
     cloudformation continue-update-rollback, cloudformation delete-stack, cloudformation deploy,
-    cloudformation describe-stack-events, cloudformation describe-stacks, cloudformation wait stack-delete-complete, ec2 attach-volume,
+    cloudformation describe-stack-events, cloudformation describe-stacks, cloudformation list-stack-resources,
+    cloudformation wait stack-delete-complete, ec2 attach-volume,
     ec2 create-tags, ec2 create-volume, ec2 delete-tags, ec2 delete-volume, ec2 describe-availability-zones,
     ec2 describe-instance-type-offerings, ec2 describe-instances, ec2 describe-volumes,
     ec2 detach-volume, ec2 modify-volume, ec2 start-instances, ec2 stop-instances,
@@ -482,6 +483,7 @@ PINNED = {
     ),
     "cloudformation describe-stack-events": (SIGN_IN, ["a host's stack"]),
     "cloudformation describe-stacks": (SIGN_IN, ["a host's stack"]),
+    "cloudformation list-stack-resources": (SIGN_IN, ["a host's stack"]),
     "cloudformation wait stack-delete-complete": (SIGN_IN, ["a network's stack"]),
     "configure get": (SETTINGS, ["a role and a region read"]),
     "signin list-sessions": (SIGN_IN, 1),
@@ -711,6 +713,7 @@ SPECS = {
         output=False,
     ),
     "cloudformation describe-stacks": spec("", "stack-name:1"),
+    "cloudformation list-stack-resources": spec("stack-name:1"),
     "cloudformation describe-stack-events": spec(
         "stack-name:1", "max-items:1 cli-connect-timeout:1 cli-read-timeout:1"
     ),
@@ -1327,6 +1330,12 @@ class StandIn:
         if not stack:
             raise self.no_stack("describe-stack-events", one["stack-name"])
         return {"StackEvents": stack["events"]}
+
+    def do_cloudformation_list_stack_resources(self, region, one, options, fault):
+        _name, stack = self.find_stack(one["stack-name"])
+        if not stack:
+            raise self.no_stack("list-stack-resources", one["stack-name"])
+        return {"StackResourceSummaries": [{"ResourceStatus": "CREATE_COMPLETE"}]}
 
     def do_cloudformation_continue_update_rollback(self, region, one, options, fault):
         name, stack = self.find_stack(one["stack-name"])

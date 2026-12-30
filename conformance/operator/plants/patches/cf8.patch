@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/capacity.rs b/crates/agentspace-sync/src/capacity.rs
+--- a/crates/agentspace-sync/src/capacity.rs
++++ b/crates/agentspace-sync/src/capacity.rs
+@@ -191,7 +191,7 @@
+     // A review may have begun to change while its resources were read.
+     prior.confirm(status, NotRemoved::Unsafe)?;
+     match (status, reuse_review) {
+-        ("REVIEW_IN_PROGRESS", true) => Ok(()),
++        ("REVIEW_IN_PROGRESS", _) if !stack.is_empty() => Ok(()),
+         ("ROLLBACK_COMPLETE" | "REVIEW_IN_PROGRESS", false) => prior.remove(),
+         _ => Err(NotRemoved::Kept("The stack is no longer in review.".into())),
+     }

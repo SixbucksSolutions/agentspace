@@ -156,6 +156,17 @@ impl<'a> RunWatch<'a> {
         }
     }
 
+    /// A shortage is for one machine type. A different request starts with the usual zone order.
+    pub(crate) fn last_full_zones(&self, size: &str) -> &[String] {
+        match &self.last {
+            Some(SetupCause::NoCapacity {
+                instance_type,
+                zones,
+            }) if instance_type == size => zones,
+            _ => &[],
+        }
+    }
+
     /// Takes over the last run's cause, for a run that finds that run's change of the stack still under way: it has
     /// nothing newer to say of it.
     pub(crate) fn keep_the_last_cause(&self) {

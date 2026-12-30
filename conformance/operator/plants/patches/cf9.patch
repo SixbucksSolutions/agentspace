@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -433,7 +433,7 @@
+             )?;
+             if let Some(watch) = watch {
+                 let full = watch.last_full_zones(size);
+-                places_to_try.sort_by_key(|p| p.zone.as_ref().is_some_and(|z| full.contains(z)));
++                let _ = full;
+             }
+             // `creation_placement` answers at least one.
+             let Place { zone, subnet } = places_to_try.remove(0);

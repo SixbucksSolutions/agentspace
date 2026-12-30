@@ -280,19 +280,20 @@ Test-FailedStep @{
 }
 
 # ---- The existence check's StackStatus, through provision -------------------------------------------------
-$rollback = "Stack '$stack' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-2 --stack-name $stack', then run 'agentspace-operator provision -Host agentspace' again."
+# The stand-in omits the ID. No call MAY change such a stack (D257 F11).
+$rollback = "Left stack '$stack' as it is: The stack's identity could not be read."
 $inProgress = { param($st) "Stack '$stack' is ${st}; try again once that operation has finished." }
 $otherStatus = "Stack '$stack' is DELETE_FAILED, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept."
 $one = @('aws cloudformation describe-stacks')
 Test-FailedStep @{
   N = 'a stack in ROLLBACK_COMPLETE, for a host that was never ready'; Seed = 'none'
   Aws = @{ 'cloudformation describe-stacks' = @((New-HpStack $stack 'ROLLBACK_COMPLETE')) }
-  Rules = @(); Seq = $one; Shape = 'run begun,deploy failed'; Msg = $rollback; Id = ''
+  Rules = @(); Seq = $one; Shape = 'run begun,deploy kept,deploy failed'; Msg = $rollback; Id = ''
 }
 Test-FailedStep @{
   N = 'a stack in ROLLBACK_COMPLETE, for a ready host'; Seed = 'ready'
   Aws = @{ 'cloudformation describe-stacks' = @((New-HpStack $stack 'ROLLBACK_COMPLETE')) }
-  Rules = @(); Seq = $one; Shape = 'run begun,deploy failed'; Msg = $rollback; Id = $script:HpHostId
+  Rules = @(); Seq = $one; Shape = 'run begun,deploy kept,deploy failed'; Msg = $rollback; Id = $script:HpHostId
 }
 Test-FailedStep @{
   N = 'a stack in CREATE_IN_PROGRESS, for a creating host'; Seed = 'creating'
@@ -311,14 +312,22 @@ Test-FailedStep @{
 }
 
 # ---- A stack in REVIEW_IN_PROGRESS takes the create path --------------------------------------------------
-# The stack holds a change set and no resources (operator.md, deploy), so provision creates it: the one
-# existence check, then cloudformation deploy with the creation parameters. The deploy answers a failure
-# here so that the run ends at once, as the other cases of this file do; the check is on the deploy's
-# arguments, which a run that took the update path would not give.
+# A review whose resource list is empty is cleared by its ID before a fresh creation (D257 F11).
+$reviewId = 'arn:aws:cloudformation:us-east-2:' + ('0' * 12) + ':stack/' + $stack + '/00000000-0000-0000-0000-000000000001'
+$review = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Stacks = @(@{ StackId = $reviewId; StackName = $stack; StackStatus = 'REVIEW_IN_PROGRESS' }) })
 Test-FailedStep @{
-  N = 'a stack in REVIEW_IN_PROGRESS takes the create path: the existence check, then cloudformation deploy with the creation parameters'; Seed = 'none'
-  Aws = @{ 'cloudformation describe-stacks' = @((New-HpStack $stack 'REVIEW_IN_PROGRESS')); 'cloudformation deploy' = @((New-HpStep '' '' 255)) }
-  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation describe-stacks', 'aws cloudformation deploy', $dse); Shape = 'run begun,deploy failed'; Msg = $deployFailed; Id = ''
+  N = 'an empty stack in REVIEW_IN_PROGRESS is removed before a deploy with the creation parameters'; Seed = 'none'
+  Aws = @{
+    'cloudformation describe-stacks' = @($review, $review, (New-HpNoStack $stack))
+    'cloudformation list-stack-resources' = @((New-HpStep '{"StackResourceSummaries":[]}'))
+    'cloudformation delete-stack' = @((New-HpStep ''))
+    'cloudformation wait' = @((New-HpStep ''))
+    'cloudformation deploy' = @((New-HpStep '' '' 255))
+  }
+  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws cloudformation list-stack-resources', 'aws cloudformation describe-stacks',
+    'aws cloudformation delete-stack', 'aws cloudformation wait', 'aws cloudformation describe-stacks', 'aws ssm get-parameter',
+    'aws cloudformation describe-stacks', 'aws cloudformation deploy', $dse)
+  Shape = 'run begun,deploy removed,deploy failed'; Msg = $deployFailed; Id = ''
   Extra = {
     param($calls, $h, $p)
     $d = @($calls | Where-Object { (Get-HpCallName $_) -eq 'aws cloudformation deploy' }) | Select-Object -First 1
