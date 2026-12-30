@@ -209,6 +209,7 @@
     "conformance/operator/test-failed-launch.ps1": {
       "flag": "-Case",
       "parts": ["once", "second", "second-full", "refused", "person", "codes", "stale", "one-look", "settled", "creation", "continue"],
+      "seconds": [66, 64, 64, 78, 44, 75, 44, 47, 37, 31, 75],
       "whole": 15,
       "names": "Invoke-FlCase '([^']+)'"
     },
