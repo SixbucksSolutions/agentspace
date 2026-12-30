@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
 --- a/crates/agentspace-sync/src/lease_disks.rs
 +++ b/crates/agentspace-sync/src/lease_disks.rs
-@@ -297,5 +297,5 @@
+@@ -296,5 +296,5 @@
              }
          };
 -        self.scratch_ready = Some(ready);

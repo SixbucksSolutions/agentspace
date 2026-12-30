@@ -263,17 +263,16 @@ impl Progress {
                 && let Some(waiting) = (told.place)(&self.ready)
             {
                 granted.retain(|l| waiting.iter().any(|w| w.lease_id == l.lease_id));
-                // A new lease without scratch that the placing just saw MUST NOT be
-                // held up by scratch. Include it even if its volume is shared.
+                // Grant all arrivals in lease order before choosing the next step.
+                // A later EBS-only lease MUST NOT wait through scratch or take the
+                // last slot ahead of an earlier mixed lease.
                 if granted.iter().any(|l| l.scratch) {
-                    let early = waiting
+                    let arrivals = waiting
                         .iter()
-                        .filter(|l| !self.tried.contains(&l.lease_id))
+                        .filter(|l| self.tried.insert(l.lease_id.clone()))
                         .map(Request::from)
-                        .filter(|l| !l.scratch)
-                        .collect::<Vec<_>>();
-                    self.tried.extend(early.iter().map(|l| l.lease_id.clone()));
-                    granted.extend(self.grant(&there, told, early));
+                        .collect();
+                    granted.extend(self.grant(&there, told, arrivals));
                 }
             }
         }

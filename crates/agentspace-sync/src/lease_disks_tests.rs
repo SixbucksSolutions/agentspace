@@ -1324,6 +1324,49 @@ fn a_late_ebs_only_lease_gets_its_shared_volume_before_scratch() {
 }
 
 #[test]
+fn arrivals_before_scratch_keep_their_slot_order_and_share_at_the_largest_size() {
+    for shared in [false, true] {
+        let case = Case::new(LINUX, vec![], vec![]);
+        let first = disk_lease(1, &[("one-repo", 32), ("two-repo", 32), ("three-repo", 32)]);
+        let scratch = disk_lease(2, &[(SCRATCH, 0)]);
+        let mixed = disk_lease(3, &[("four-repo", 64), (SCRATCH, 0)]);
+        let last = disk_lease(4, &[(if shared { "four-repo" } else { "five-repo" }, 32)]);
+        let refused = Cell::new(false);
+        let place = |_: &HashSet<String>| {
+            Some(vec![
+                first.clone(),
+                scratch.clone(),
+                mixed.clone(),
+                last.clone(),
+            ])
+        };
+        let mut progress = Progress::default();
+        make_waiting(
+            &case,
+            &mut progress,
+            &|| Ok(()),
+            &Told {
+                note: &|_, _, _| {},
+                refuse: &|id, _| {
+                    assert!(id == last.lease_id);
+                    refused.set(true);
+                    true
+                },
+                place: &place,
+            },
+            &[first.clone(), scratch.clone()],
+        );
+        assert_eq!(refused.get(), !shared);
+        assert!(progress.ready().contains(&mixed.lease_id));
+        assert_eq!(progress.ready().contains(&last.lease_id), shared);
+        let volumes = case.volumes();
+        assert_eq!(volumes.len(), 4);
+        assert_eq!(volumes[3].name, "four-repo");
+        assert_eq!(volumes[3].figures.0, 64);
+    }
+}
+
+#[test]
 fn a_shared_disk_precedes_scratch_and_is_made_once_at_the_largest_size() {
     let name = LINUX.2[0];
     let waiting = [

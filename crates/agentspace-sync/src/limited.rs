@@ -146,9 +146,10 @@ pub(crate) fn run(
         // Stop the program before reading what it had flushed. Its child might still
         // hold the pipe, so the reader is never joined, even here.
         drop(started);
+        let _ = stdout_closed.recv_timeout(SETTLE);
         let mut said = said.lock().unwrap_or_else(PoisonError::into_inner);
         return Ok(Ran::NoAnswer {
-            stdout: std::mem::take(&mut said.bytes),
+            stdout: std::mem::replace(&mut *said, Said::new()).bytes,
         });
     };
     let _ = stdout_closed.recv_timeout(SETTLE);

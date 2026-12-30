@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-sync/src/lease_disks.rs b/crates/agentspace-sync/src/lease_disks.rs
 --- a/crates/agentspace-sync/src/lease_disks.rs
 +++ b/crates/agentspace-sync/src/lease_disks.rs
-@@ -320,5 +320,5 @@
+@@ -319,5 +319,5 @@
                  .filter(|name| !is_there(name) && !names.contains(name))
                  .collect();
 -            if !more.is_empty() && names.len() + more.len() > MOST_DISKS {
