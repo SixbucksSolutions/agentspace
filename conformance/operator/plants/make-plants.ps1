@@ -75,7 +75,7 @@ $defs = [ordered]@{
   # planted tree building: one that named each member stopped compiling once `region` came (#0672).
   R3  = @{ File = 'crates/agentspace-hosts/src/registry.rs'; Old = "    Ok(load(home)?.unwrap_or_default())"; New = "    Ok(load(home)?.unwrap_or_else(|| Hosts {`n        hosts: vec![Host::new(`n            &HostKey::linux_arm64(`"swimcoach`"),`n            crate::model::HostState::Ready,`n        )],`n    }))" }
   # R6: retire refuses swimcoach's host again.
-  R6  = @{ File = $cli; Old = "        let name = HostKey::new(project, platform.as_str()).host_name();`n        if given != name {"; New = "        if project == `"swimcoach`" && platform == LINUX_ARM64 {`n            return Parsed::Failure(`"agentspace: swimcoach's host cannot be retired.`".to_string());`n        }`n        let name = HostKey::new(project, platform.as_str()).host_name();`n        if given != name {" }
+  R6  = @{ File = $cli; Old = "        let name = host_key(argument, &platform).host_name();`n        if given != name {"; New = "        if argument == `"swimcoach`" && platform == LINUX_ARM64 {`n            return Parsed::Failure(`"agentspace: swimcoach's host cannot be retired.`".to_string());`n        }`n        let name = host_key(argument, &platform).host_name();`n        if given != name {" }
   # R7: the template's HostName has a default again.
   R7  = @{ File = 'infra/agentspace.yaml'; Old = "      the stack, and an update keeps the value the stack has.`n  CaPublicKey:"; New = "      the stack, and an update keeps the value the stack has.`n    Default: agentspace-host-swimcoach`n  CaPublicKey:" }
   # R2, R2b, R2c, R4, R5, R8, R9a, R9b, R9c, R10 and R11 were retired by #0308: the code each planted

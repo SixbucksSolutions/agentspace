@@ -4,11 +4,11 @@ index f7d6649..583ec77 100644
 +++ b/crates/agentspace-operator/src/cli.rs
 @@ -510,6 +510,9 @@ pub fn parse(args: &[String]) -> Parsed {
      if command == Command::Retire
-         && let (Some(project), Some(given)) = (host.as_deref(), confirm.as_deref())
+         && let (Some(argument), Some(given)) = (host.as_deref(), confirm.as_deref())
      {
-+        if project == "swimcoach" && platform == LINUX_ARM64 {
++        if argument == "swimcoach" && platform == LINUX_ARM64 {
 +            return Parsed::Failure("agentspace: swimcoach's host cannot be retired.".to_string());
 +        }
-         let name = HostKey::new(project, platform.as_str()).host_name();
+         let name = host_key(argument, &platform).host_name();
          if given != name {
              return Parsed::Failure(format!(

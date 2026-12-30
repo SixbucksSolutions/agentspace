@@ -252,10 +252,9 @@ fn host_key(host: &str, platform: &str) -> HostKey {
     }
 }
 
-/// Only the whole argument may have surrounding whitespace. A dot inside a
-/// hostname is invalid, so a folder name cannot select a different host.
+/// A bare project retains its normalization. The hostname is taken verbatim.
 fn host_argument(value: &str) -> Option<String> {
-    let Some((project, name)) = value.trim().split_once('.') else {
+    let Some((project, name)) = value.split_once('.') else {
         return agentspace_values::project(value).ok();
     };
     if project.trim_end() != project || !agentspace_values::is_host_name_form(name) {
@@ -2430,7 +2429,7 @@ mod tests {
                 p(&[
                     "retire",
                     "-Host",
-                    " Garden.build ",
+                    "Garden.build",
                     "-Platform",
                     platform,
                     "-Confirm",
@@ -2479,6 +2478,7 @@ mod tests {
             "p. abc",
             "p.a/b",
             "p.Build",
+            "p.abc ",
             &format!("p.{}", "a".repeat(31)),
         ] {
             assert!(fails(&["down", "-Host", bad]).starts_with("agentspace: -Host MUST"));
