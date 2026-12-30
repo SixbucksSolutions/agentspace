@@ -1,13 +1,14 @@
-diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
-index f5f4ab2d..0bc841b7 100644
---- a/crates/agentspace-cli/src/commands/create.rs
-+++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -280,7 +280,7 @@ pub(super) fn default_size(
-     class: Option<&str>,
-     resident: bool,
- ) -> &'static str {
--    if class == Some(CLASS_C) {
-+    if class == Some(CLASS_C) || class == Some("r") {
-         CLASS_C_SMALLEST_SIZE
-     } else if platform == WINDOWS || gpu.is_some() {
-         WINDOWS_SMALLEST_SIZE
+diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
+--- a/crates/agentspace-driver-ec2/src/sizes.rs
++++ b/crates/agentspace-driver-ec2/src/sizes.rs
+@@ -480,8 +480,8 @@
+ pub fn smallest_size_on(platform: &str, gpu: Option<&str>, class: Option<&str>) -> &'static str {
+     let sizes = match (gpu, class) {
+         (Some(gpu), _) => gpu_sizes_on(GPU_PLATFORM, gpu),
+-        (None, Some(class)) if platform == CLASS_PLATFORM || class == CLASSES[0] => {
+-            class_sizes_on(CLASS_PLATFORM, class)
++        (None, Some(class)) if platform == CLASS_PLATFORM || class != CLASSES[1] => {
++            class_sizes_on(CLASS_PLATFORM, if class == CLASSES[2] { CLASSES[0] } else { class })
+         }
+         _ => sizes_on(platform),
+     };

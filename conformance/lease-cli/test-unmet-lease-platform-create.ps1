@@ -19,11 +19,11 @@
 #        program; and release succeeds, starting no ssh, removes the alias file and the lease folder and appends one
 #        release.log line, with a hosts.json that is not valid, since neither reads it.
 #   LP1  (lease-api.md, "Size": the sizes each platform supports; D93, D94, D193; from v1.0 xs on the two Linux platforms,
-#        D131; from D206 G4b xl and larger alone on windows/amd64; 4xl is D206 G4d's.) For each of the two new platforms and each size its table
+#        D131; from D249 W1 l and larger alone on windows/amd64; 4xl is D206 G4d's.) For each of the two new platforms and each size its table
 #        holds, a record ready at that size's type answers ready for it: xs to 4xl on linux/amd64, whose xs type is
-#        c8a.large, and xl, 2xl and 4xl on windows/amd64. Each case that
+#        c8a.large, and l, xl, 2xl and 4xl on windows/amd64. Each case that
 #        a plant of docs/conformance.md, "v1.0-T03-S02's cases and plants", is meant to fail on names it, in the form
-#        scripts\plant-verdict.ps1 reads. A size under xl on windows/amd64 is unsupported (X4 of
+#        scripts\plant-verdict.ps1 reads. A size under l on windows/amd64 is unsupported (X4 of
 #        test-unmet-lease-platform-hosts.ps1, and W6 of test-windows-sizes.ps1).
 #   LP2  (lease-api.md, "Profile", pin P25: a stored record is never re-derived.) A stored unsatisfiable lease on
 #        windows/amd64 with agent-linux, as v0.11 wrote it, is printed by get and list as it was stored.
@@ -57,7 +57,7 @@ $where = 'driver.md#where-it-places-a-lease'
 # ---- M1 -----------------------------------------------------------------------------------------------------
 foreach ($plat in 'linux/amd64', 'windows/amd64') {
   $sub = @{ Platform = $plat }
-  Use-PvLab -Name "M1 ($where): For $plat, with no --profile and no --size, a create for a project whose record there is ready at the default size's type, beside the harness's holder lease alone, answers ready with the platform's default profile and user, an alias file naming the host's own host-key name, starts nothing and leaves the registry as it was" -Body {
+  Use-PvLab -Name "M1 ($where): For $plat, with no --profile and no --size but --yes, a create for a project whose record there is ready at the default size's type, beside the harness's holder lease alone, answers ready with the platform's default profile and user, an alias file naming the host's own host-key name, starts nothing and leaves the registry as it was" -Body {
     param($lab)
     [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform $sub.Platform -InstanceType $script:LpPlatform[$sub.Platform].Type[$script:LpPlatform[$sub.Platform].Default])))
     # From v1.05 a ready record with no live ready lease of the project there answers pending (D153 F1, D156 T4): the
@@ -65,8 +65,8 @@ foreach ($plat in 'linux/amd64', 'windows/amd64') {
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:CpProject -Platform $sub.Platform)
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $before = Get-LpSnapshot $lab
-    $run = Invoke-LpCreate -Lab $lab -Project $script:CpProject -Extra @('--platform', $sub.Platform) -StandIn $standIn
-    $p = Get-LpReadyProblems -Lab $lab -Run $run -Project $script:CpProject -Platform $sub.Platform
+    $run = Invoke-LpCreate -Lab $lab -Project $script:CpProject -Extra @('--platform', $sub.Platform, '--yes') -StandIn $standIn
+    $p = Get-LpReadyProblems -Lab $lab -Run $run -Project $script:CpProject -Platform $sub.Platform -Size $script:LpPlatform[$sub.Platform].Default
     foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
     foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
     return , $p
@@ -78,7 +78,7 @@ Use-PvLab -Name "M15 (driver.md#renew-and-release, D95; lease-api.md#agentspace-
   param($lab)
   # A renew of a ready Windows lease makes one ssh (D206 W4a); the quiet stand-in is this home's ssh (D172 K7).
   [void](Enable-ConformanceQuietSsh -ConformanceHome $lab)
-  [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform 'windows/amd64' -InstanceType $script:LpPlatform['windows/amd64'].Type[$script:LpPlatform['windows/amd64'].Default])))
+  [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform 'windows/amd64' -InstanceType $script:LpPlatform['windows/amd64'].Type[$script:LpPlatform['windows/amd64'].Named])))
   # The harness's holder lease holds the host, as in M1 (D153 F1).
   [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:CpProject -Platform 'windows/amd64')
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
@@ -157,6 +157,7 @@ foreach ($plat in 'linux/amd64', 'windows/amd64') {
       if ($size -ceq '4xl') { foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) } }
       $tag = switch ("$($sub.Platform) $size") {
         'linux/amd64 xs' { ' (plant p12-xs-unsupported)' }
+        'windows/amd64 l' { ' (plant ws1-win-column-no-l)' }
         'windows/amd64 xl' { ' (plant p9-intel-on-windows)' }
         'linux/amd64 4xl' { ' (plant xs4-amd64-column-no-4xl)' }
         'windows/amd64 2xl' { ' (plant wr3-win-floors-linux)' }

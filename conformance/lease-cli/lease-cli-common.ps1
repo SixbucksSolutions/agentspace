@@ -9,6 +9,11 @@
 
 $script:ExitCodeOf = @{ internal = 1; sign_in_expired = 1; usage = 2; invalid_value = 2; out_of_range = 2; not_found = 3; unknown_project = 3; invalid_state = 4 }
 
+# The GiB of memory the smallest Windows host has at the least, an `l` with no GPU (lease-api.md, Size; D249 W1): 32, or 64
+# if D249 W4's measurement asks for it. The type of `l` there and the messages of these cases follow from this one number.
+# What states it otherwise is named in docs/conformance.md, "The smallest Windows host".
+$script:ConformanceWindowsLeastGib = 32
+
 # Reports one check: PASS when it has no problems, FAIL with the problems joined otherwise, through the
 # suite's mask, since a problem can quote what a program printed (conformance\mask-common.ps1).
 function Complete-ConformanceCheck {
@@ -133,13 +138,16 @@ function Test-ConformanceErrorRun {
 
 # A `create` line with what it leaves out named: --platform $Platform, and --size $Size unless the line has a size, or a plan from
 # --plan or from --board and --epic, or it is a resident lease on windows/amd64, which takes no size there, or $Size is ''. A flag
-# the line has, in any case and with =, is left as it is. For a line that makes a lease and whose case is not about a default.
+# the line has, in any case and with =, is left as it is. A resident line on windows/amd64 then leaves its size out, so it gets
+# --yes (D249 W6). For a line that makes a lease and whose case is not about a default.
 function Add-ConformanceNamed {
   param([Parameter(Mandatory)][AllowEmptyCollection()][AllowEmptyString()][string[]]$Line, [string]$Platform = 'linux/arm64', [AllowEmptyString()][string]$Size = 'm')
   $out = [string[]]$Line
   if (-not @($Line -imatch '\A--platform(=|\z)')) { $out += @('--platform', $Platform) }
-  $noSize = @($Line -imatch '\A--(size|plan|board|epic)(=|\z)') -or ($Platform -ceq 'windows/amd64' -and @($Line -imatch '\A--resident\z'))
-  if ($Size -and -not $noSize) { $out += @('--size', $Size) }
+  $sized = @($Line -imatch '\A--(size|plan|board|epic)(=|\z)')
+  $windowsResident = $Platform -ceq 'windows/amd64' -and @($Line -imatch '\A--resident\z')
+  if ($Size -and -not $sized -and -not $windowsResident) { $out += @('--size', $Size) }
+  if ($windowsResident -and -not $sized -and -not @($Line -imatch '\A(--yes|--force|-y|-f)\z')) { $out += '--yes' }
   return , $out
 }
 

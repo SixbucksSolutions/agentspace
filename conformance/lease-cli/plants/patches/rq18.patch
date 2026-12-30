@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -248,10 +248,10 @@
+     // `--resident` takes no plan, which the parser refuses beside it, so `gives` is `None` for it.
+     let resident = flag(cmd, "resident").is_some();
+     let size = match (size, &gives) {
+-        (Some(size), _) => size,
++        (Some(size), _) if flag(cmd, YES).is_none() && flag(cmd, FORCE).is_none() => size,
+         (None, Some(gives)) => gives.size.to_owned(),
+         (None, None) if resident && platform == WINDOWS => RESIDENT_SIZE_ON_WINDOWS.to_owned(),
+-        (None, None) => smallest_size_on(&platform, gpu.as_deref(), class.as_deref()).to_owned(),
++        _ => smallest_size_on(&platform, gpu.as_deref(), class.as_deref()).to_owned(),
+     };
+     // The larger of the plan's memory and `--memory`'s (D217 M4); `None` is under every figure.
+     let memory_gib = memory_gib.max(gives.as_ref().and_then(|g| g.memory_gib));

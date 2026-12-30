@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -449,7 +449,7 @@
+         memory_gib: req.memory_gib,
+     };
+     let (vcpus, memory) = match read_as(&req.platform, asks) {
+-        Some((vcpus, gib)) => (vcpus.to_string(), format!("{gib} GiB")),
++        Some((vcpus, gib)) => (vcpus.to_string(), format!("{gib}GiB")),
+         None => ("unknown".to_owned(), "unknown".to_owned()),
+     };
+     let (os, arch) = req.platform.split_once('/').unwrap_or((&req.platform, ""));

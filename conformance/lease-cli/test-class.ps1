@@ -16,12 +16,12 @@
 #   C8   --class is c, m or r, trimmed and lowercased; another value is invalid_value, field `class`.
 #   C9   --class with --gpu, --plan, --board or --epic (field `class`), and --resident with --class (field
 #        `resident`), are usage errors in either order.
-#   C10  With no --size, class c asks for 2xl on every platform; classes m and r, and none, as before: xl on
-#        windows/amd64.
+#   C10  With no --size, class c asks for 2xl on every platform; classes m and r, and none, for the smallest size: l on
+#        windows/amd64 and xs on a Linux platform (D249 W3). Each such line gives --yes.
 #   C11  `class` is in the record and the document only when it was asked, m included, right after `size`.
 #   C13  A class on any platform but windows/amd64 is unsupported_platform; the size is then judged as C14 judges it
 #        for c and r, and by the platform's own rule for m.
-#   C14  Class c at a size other than 2xl and 4xl, and class r at one other than xl, 2xl and 4xl, is unsupported_size
+#   C14  Class c at a size other than 2xl and 4xl, and class r at one other than l, xl, 2xl and 4xl, is unsupported_size
 #        with the class's message; class m at a size with no type has windows/amd64's own message, unchanged.
 #   C15  A held host with the vCPUs of a class lease's size and too little memory is no_capacity with a message that
 #        names the class; one with fewer vCPUs keeps the message of a host at a smaller size.
@@ -80,8 +80,8 @@ $givenTwice = 'Option --class is given twice. Give it once.'
 
 function Get-ClNotClassMessage { param([Parameter(Mandatory)][string]$Given) "Class '$Given' is not a class that agentspace offers. Use c, m or r." }
 function Get-ClPlatformMessage { param([Parameter(Mandatory)][string]$Platform, [Parameter(Mandatory)][string]$Class) "Platform '$Platform' has no class '$Class'; a class is for windows/amd64 alone. Ask for one with --platform windows/amd64, or leave --class out." }
-function Get-ClSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' has no class 'c' on windows/amd64, where every host has at least 64 GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m." }
-function Get-ClSizeMessageR { param([Parameter(Mandatory)][string]$Size) "Size '$Size' has no class 'r' on windows/amd64, where every host has at least 64 GiB of memory; class r takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size." }
+function Get-ClSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' has no class 'c' on windows/amd64, where every host has at least $script:ConformanceWindowsLeastGib GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m." }
+function Get-ClSizeMessageR { param([Parameter(Mandatory)][string]$Size) "Size '$Size' has no class 'r' on windows/amd64, where every host has at least $script:ConformanceWindowsLeastGib GiB of memory; class r takes sizes l, xl, 2xl and 4xl. Ask for one with --size l, or a larger size." }
 # C15's, for a held host with the vCPUs asked and less memory than the class asks (D206 G4f).
 function Get-ClMemoryMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][string]$Class) "No capacity can be found for project '$Project' at size '$Size' with class '$Class': its host is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class." }
 # D206 G5's, for a GPU lease and a held host with no GPU.
@@ -233,7 +233,7 @@ function Test-ClHeld {
     $line = @('create', '--project', 'clheld', '--platform', 'windows/amd64')
     if ($sub.Class) { $line += @('--class', $sub.Class) }
     if ($sub.Gpu) { $line += @('--gpu', $sub.Gpu) }
-    if ($sub.Size) { $line += @('--size', $sub.Size) }
+    if ($sub.Size) { $line += @('--size', $sub.Size) } else { $line += '--yes' }  # D249 W6
     $run = Invoke-PvLease -Lab $lab -Arguments $line -StandIn $standIn
     if ($sub.Want -ceq 'unsatisfiable') {
       $p = Get-LpUnsatProblems -Run $run -Project 'clheld' -Codes @('no_capacity') -Messages @($sub.Message) -Platform 'windows/amd64' -Size $sub.WantSize
@@ -405,11 +405,11 @@ try {
       @{ Flag = @('--class', 'c'); Class = 'c'; Size = '2xl'; Plant = $platformC }
       @{ Flag = @('--CLASS=C'); Class = 'c'; Size = '2xl'; Plant = $platformC }
       @{ Flag = @('--class', ' C '); Class = 'c'; Size = '2xl'; Plant = $platformC }
-      @{ Flag = @('--class', 'm'); Class = 'm'; Size = 'm'; Plant = $platformMDefault }
-      @{ Flag = @('--Class=M'); Class = 'm'; Size = 'm'; Plant = $platformMDefault }
-      @{ Flag = @('--class', "`tM`t"); Class = 'm'; Size = 'm'; Plant = $platformMDefault })) {
-    Test-ClUnsatisfiable "$values`: $(Format-ConformanceLine (@('lease') + $W + $c.Flag)) is the class $($c.Class), trimmed and lowercased, in the document and the record right after size; on the default platform it is unsatisfiable with the platform's reason alone, at size $($c.Size) $($c.Plant)" `
-      -Extra $c.Flag -Codes unsupported_platform -Messages (Get-ClPlatformMessage 'linux/arm64' $c.Class) -Size $c.Size -Class $c.Class
+      @{ Flag = @('--class', 'm'); Class = 'm'; Size = 'xs'; Plant = $platformMDefault }
+      @{ Flag = @('--Class=M'); Class = 'm'; Size = 'xs'; Plant = $platformMDefault }
+      @{ Flag = @('--class', "`tM`t"); Class = 'm'; Size = 'xs'; Plant = $platformMDefault })) {
+    Test-ClUnsatisfiable "$values`: $(Format-ConformanceLine (@('lease') + $W + $c.Flag + '--yes')) is the class $($c.Class), trimmed and lowercased, in the document and the record right after size; on the default platform it is unsatisfiable with the platform's reason alone, at size $($c.Size) $($c.Plant)" `
+      -Extra (@($c.Flag) + '--yes') -Codes unsupported_platform -Messages (Get-ClPlatformMessage 'linux/arm64' $c.Class) -Size $c.Size -Class $c.Class
   }
 
   # A platform other than windows/amd64, one agentspace does not support at all included.
@@ -417,26 +417,28 @@ try {
       @{ Extra = @('--platform', 'linux/amd64', '--class', 'c'); Platform = 'linux/amd64'; Class = 'c'; Size = '2xl'; Plant = $platformC }
       @{ Extra = @('--platform', 'windows/arm64', '--class', 'c'); Platform = 'windows/arm64'; Class = 'c'; Size = '2xl'; Plant = $platformC }
       @{ Extra = @('--platform', 'linux/arm64', '--size', '2xl', '--class', 'c'); Platform = 'linux/arm64'; Class = 'c'; Size = '2xl'; Plant = $platformM }
-      @{ Extra = @('--platform', 'linux/amd64', '--class', 'm'); Platform = 'linux/amd64'; Class = 'm'; Size = 'm'; Plant = $platformMDefault }
+      @{ Extra = @('--platform', 'linux/amd64', '--class', 'm'); Platform = 'linux/amd64'; Class = 'm'; Size = 'xs'; Plant = $platformMDefault }
       @{ Extra = @('--class', 'm', '--platform', 'Linux/X86_64', '--size', 'xs'); Platform = 'linux/amd64'; Class = 'm'; Size = 'xs'; Plant = $platformM }
-      @{ Extra = @('--platform', 'windows/arm64', '--class', 'm'); Platform = 'windows/arm64'; Class = 'm'; Size = 'm'; Plant = $platformMDefault })) {
-    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $c.Extra)) is unsatisfiable with unsupported_platform alone, the class's message, at size $($c.Size) $($c.Plant)" `
-      -Extra $c.Extra -Codes unsupported_platform -Messages (Get-ClPlatformMessage $c.Platform $c.Class) -Platform $c.Platform -Size $c.Size -Class $c.Class
+      @{ Extra = @('--platform', 'windows/arm64', '--class', 'm'); Platform = 'windows/arm64'; Class = 'm'; Size = 'xs'; Plant = $platformMDefault })) {
+    $line = if ($c.Extra -ccontains '--size') { @($c.Extra) } else { @($c.Extra) + '--yes' }  # A row with no size says yes (D249 W6)
+    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $line)) is unsatisfiable with unsupported_platform alone, the class's message, at size $($c.Size) $($c.Plant)" `
+      -Extra $line -Codes unsupported_platform -Messages (Get-ClPlatformMessage $c.Platform $c.Class) -Platform $c.Platform -Size $c.Size -Class $c.Class
   }
 
-  # Class r on another platform. Its default size there is the platform's, m, which the class does not take, so both
+  # Class r on another platform. Its default size there is the platform's, xs, which the class does not take, so both
   # reasons are listed; at a size it takes, the platform's stands alone.
   foreach ($c in @(
-      @{ Extra = @('--class', 'r'); Platform = 'linux/arm64'; Size = 'm'; Both = $true; Plants = '(plants cs3-class-not-stored, cs7-platform-rule-left-out, cs8-class-size-plain-text, wr1-class-r-no-2xl, wr5-class-r-not-a-class, wr6-class-r-linux-no-reason, wr7-class-r-default-2xl, ws1-win-column-keeps-l, ws10-default-size-xl-always, wd3-win-size-8-vcpus)' }
-      @{ Extra = @('--CLASS=R', '--platform', 'linux/amd64'); Platform = 'linux/amd64'; Size = 'm'; Both = $true; Plants = '(plants cs3-class-not-stored, cs7-platform-rule-left-out, cs8-class-size-plain-text, wr1-class-r-no-2xl, wr5-class-r-not-a-class, wr6-class-r-linux-no-reason, wr7-class-r-default-2xl, ws1-win-column-keeps-l, ws10-default-size-xl-always, wd3-win-size-8-vcpus)' }
-      @{ Extra = @('--platform', 'windows/arm64', '--size', 'xxl', '--class', 'r'); Platform = 'windows/arm64'; Size = 'xxl'; Both = $true; Plants = '(plants cs3-class-not-stored, cs7-platform-rule-left-out, cs8-class-size-plain-text, wr1-class-r-no-2xl, wr5-class-r-not-a-class, ws1-win-column-keeps-l, wd3-win-size-8-vcpus)' }
+      @{ Extra = @('--class', 'r'); Platform = 'linux/arm64'; Size = 'xs'; Both = $true; Plants = '(plants cs3-class-not-stored, cs7-platform-rule-left-out, cs8-class-size-plain-text, wr1-class-r-no-2xl, wr5-class-r-not-a-class, wr6-class-r-linux-no-reason, wr7-class-r-default-2xl, ws1-win-column-no-l, ws10-default-size-xl-always, wd3-win-size-4-vcpus)' }
+      @{ Extra = @('--CLASS=R', '--platform', 'linux/amd64'); Platform = 'linux/amd64'; Size = 'xs'; Both = $true; Plants = '(plants cs3-class-not-stored, cs7-platform-rule-left-out, cs8-class-size-plain-text, wr1-class-r-no-2xl, wr5-class-r-not-a-class, wr6-class-r-linux-no-reason, wr7-class-r-default-2xl, ws1-win-column-no-l, ws10-default-size-xl-always, wd3-win-size-4-vcpus)' }
+      @{ Extra = @('--platform', 'windows/arm64', '--size', 'xxl', '--class', 'r'); Platform = 'windows/arm64'; Size = 'xxl'; Both = $true; Plants = '(plants cs3-class-not-stored, cs7-platform-rule-left-out, cs8-class-size-plain-text, wr1-class-r-no-2xl, wr5-class-r-not-a-class, ws1-win-column-no-l, wd3-win-size-4-vcpus)' }
       @{ Extra = @('--platform', 'linux/arm64', '--size', 'xl', '--class', ' R '); Platform = 'linux/arm64'; Size = 'xl'; Both = $false; Plants = '(plants cs3-class-not-stored, cs7-platform-rule-left-out, wr5-class-r-not-a-class, wr6-class-r-linux-no-reason)' }
       @{ Extra = @('--platform', 'linux/amd64', '--size', '2xl', '--class', 'r'); Platform = 'linux/amd64'; Size = '2xl'; Both = $false; Plants = '(plants cs3-class-not-stored, cs7-platform-rule-left-out, wr1-class-r-no-2xl, wr5-class-r-not-a-class, wr6-class-r-linux-no-reason)' }
       @{ Extra = @('--platform', 'windows/arm64', '--size', '4xl', '--class', 'r'); Platform = 'windows/arm64'; Size = '4xl'; Both = $false; Plants = '(plants cs3-class-not-stored, cs7-platform-rule-left-out, wr5-class-r-not-a-class)' })) {
     $codes = @('unsupported_platform'); $messages = @(Get-ClPlatformMessage $c.Platform 'r'); $what = 'unsupported_platform alone'
     if ($c.Both) { $codes += 'unsupported_size'; $messages += (Get-ClSizeMessageR $c.Size); $what = 'unsupported_platform then unsupported_size' }
-    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $c.Extra)) is unsatisfiable with $what, each the class's message, at size $($c.Size) $($c.Plants)" `
-      -Extra $c.Extra -Codes $codes -Messages $messages -Platform $c.Platform -Size $c.Size -Class 'r'
+    $line = if ($c.Extra -ccontains '--size') { @($c.Extra) } else { @($c.Extra) + '--yes' }
+    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $line)) is unsatisfiable with $what, each the class's message, at size $($c.Size) $($c.Plants)" `
+      -Extra $line -Codes $codes -Messages $messages -Platform $c.Platform -Size $c.Size -Class 'r'
   }
 
   # Both, platform first: for c the size is judged by the class's table, for m by the platform's own rule.
@@ -462,7 +464,7 @@ try {
   Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) lists the platform, the profile and the size in that order, the profile's message as it was $bothC" `
     -Extra $extra -Codes unsupported_platform, unsupported_profile, unsupported_size `
     -Messages (Get-ClPlatformMessage 'windows/arm64' 'c'), (Get-LpProfileMessage 'agent-linux@1' 'windows/arm64'), (Get-ClSizeMessage 'xxl') -Platform 'windows/arm64' -Size 'xxl'
-  $extra = @('--platform', 'windows/amd64', '--profile', 'agent-linux', '--class', 'c')
+  $extra = @('--platform', 'windows/amd64', '--profile', 'agent-linux', '--class', 'c', '--yes')
   Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is unsatisfiable with unsupported_profile alone, at size 2xl (plants cs2-default-size-ignores-class, cs3-class-not-stored)" `
     -Extra $extra -Codes unsupported_profile -Messages (Get-LpProfileMessage 'agent-linux' 'windows/amd64') -Platform 'windows/amd64'
 
@@ -472,35 +474,39 @@ try {
     Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is unsatisfiable with one reason, unsupported_size, the class's message byte for byte (plants cs3-class-not-stored, cs8-class-size-plain-text, xs6-class-c-no-4xl, xs11-class-message-old)" `
       -Extra $extra -Codes unsupported_size -Messages (Get-ClSizeMessage $s) -Platform 'windows/amd64' -Size $s
   }
-  # Class r takes xl, 2xl and 4xl (D206 G4f), and has a message of its own at any other size.
-  foreach ($s in 'xs', 's', 'm', 'l', 'xxl') {
+  # Class r takes l, xl, 2xl and 4xl (D206 G4f, D249 W1), and has a message of its own at any other size.
+  foreach ($s in 'xs', 's', 'm', 'xxl') {
     $extra = @('--platform', 'windows/amd64', '--class', 'r', '--size', $s)
-    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is unsatisfiable with one reason, unsupported_size, the class's message byte for byte (plants cs3-class-not-stored, cs8-class-size-plain-text, wr1-class-r-no-2xl, wr5-class-r-not-a-class, ws1-win-column-keeps-l, wd3-win-size-8-vcpus)" `
+    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is unsatisfiable with one reason, unsupported_size, the class's message byte for byte (plants cs3-class-not-stored, cs8-class-size-plain-text, wr1-class-r-no-2xl, wr5-class-r-not-a-class, ws1-win-column-no-l, wd3-win-size-4-vcpus)" `
       -Extra $extra -Codes unsupported_size -Messages (Get-ClSizeMessageR $s) -Platform 'windows/amd64' -Size $s -Class 'r'
   }
-  # Class m at a size windows/amd64 has no type for: #0573's message, unchanged.
-  foreach ($s in 'xs', 's', 'm', 'l', 'xxl') {
+  # Class m at a size windows/amd64 has no type for: windows/amd64's own message.
+  foreach ($s in 'xs', 's', 'm', 'xxl') {
     $extra = @('--platform', 'windows/amd64', '--class', 'm', '--size', $s)
-    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is unsatisfiable with one reason, unsupported_size, windows/amd64's own message (plants cs3-class-not-stored, ws1-win-column-keeps-l, ws7-win-message-linux-form, wd3-win-size-8-vcpus, xs5-win-column-no-4xl, xs9-win-message-old)" `
+    Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is unsatisfiable with one reason, unsupported_size, windows/amd64's own message (plants cs3-class-not-stored, ws1-win-column-no-l, ws7-win-message-linux-form, wd3-win-size-4-vcpus, xs5-win-column-no-4xl, xs9-win-message-old)" `
       -Extra $extra -Codes unsupported_size -Messages (Get-LpWindowsSizeMessage $s) -Platform 'windows/amd64' -Size $s -Class 'm'
   }
 
   # The sizes each class takes are no reason: the project has no windows/amd64 host and is not approved for one, so the
-  # only reason is the host's. The default is 2xl for c and xl for m and r.
+  # only reason is the host's. The default is 2xl for c and l for m and r (D249 W3), and class m takes l where the smallest
+  # Windows host has 32 GiB.
   foreach ($c in @(
       @{ Extra = @('--class', 'c'); Class = 'c'; Size = '2xl'; Plant = '(plants cs2-default-size-ignores-class, cs3-class-not-stored)' }
       @{ Extra = @('--class', 'c', '--size', '2xl'); Class = 'c'; Size = '2xl'; Plant = '(plant cs3-class-not-stored)' }
-      @{ Extra = @('--class', 'm'); Class = 'm'; Size = 'xl'; Plant = '(plant cs3-class-not-stored)' }
+      @{ Extra = @('--class', 'm'); Class = 'm'; Size = 'l'; Plant = '(plants cs3-class-not-stored, ws3-win-default-size-m)' }
+      @{ Extra = @('--class', 'm', '--size', 'l'); Class = 'm'; Size = 'l'; Plant = '(plant cs3-class-not-stored)' }
+      @{ Extra = @('--class', 'r', '--size', 'l'); Class = 'r'; Size = 'l'; Plant = '(plants cs3-class-not-stored, wr5-class-r-not-a-class)' }
       @{ Extra = @('--class', 'm', '--size', 'xl'); Class = 'm'; Size = 'xl'; Plant = '(plant cs3-class-not-stored)' }
       @{ Extra = @('--class', 'm', '--size', '2xl'); Class = 'm'; Size = '2xl'; Plant = '(plant cs3-class-not-stored)' }
       @{ Extra = @('--class', 'c', '--size', '4xl'); Class = 'c'; Size = '4xl'; Plant = '(plants cs3-class-not-stored, xs6-class-c-no-4xl)' }
-      @{ Extra = @('--class', 'm', '--size', '4xl'); Class = 'm'; Size = '4xl'; Plant = '(plants cs3-class-not-stored, xs5-win-column-no-4xl)' }
-      @{ Extra = @('--class', 'r'); Class = 'r'; Size = 'xl'; Plant = '(plants cs3-class-not-stored, wr5-class-r-not-a-class, wr7-class-r-default-2xl, ws3-win-default-size-m)' }
-      @{ Extra = @('--Class= R '); Class = 'r'; Size = 'xl'; Plant = '(plants cs3-class-not-stored, wr5-class-r-not-a-class, wr7-class-r-default-2xl, ws3-win-default-size-m)' }
+      @{ Extra = @('--class', 'm', '--size', '4xl'); Class = 'm'; Size = '4xl'; Plant = '(plant cs3-class-not-stored)' }
+      @{ Extra = @('--class', 'r'); Class = 'r'; Size = 'l'; Plant = '(plants cs3-class-not-stored, wr5-class-r-not-a-class, wr7-class-r-default-2xl, ws3-win-default-size-m)' }
+      @{ Extra = @('--Class= R '); Class = 'r'; Size = 'l'; Plant = '(plants cs3-class-not-stored, wr5-class-r-not-a-class, wr7-class-r-default-2xl, ws3-win-default-size-m)' }
       @{ Extra = @('--class', 'R', '--size', 'xl'); Class = 'r'; Size = 'xl'; Plant = '(plants cs3-class-not-stored, wr5-class-r-not-a-class)' }
       @{ Extra = @('--class', 'r', '--size', '2xl'); Class = 'r'; Size = '2xl'; Plant = '(plants cs3-class-not-stored, wr1-class-r-no-2xl, wr5-class-r-not-a-class)' }
       @{ Extra = @('--class', 'r', '--size', '4xl'); Class = 'r'; Size = '4xl'; Plant = '(plants cs3-class-not-stored, wr5-class-r-not-a-class)' })) {
     $extra = @('--platform', 'windows/amd64') + $c.Extra
+    if ($extra -cnotcontains '--size') { $extra += '--yes' }
     Test-ClUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is refused for no platform or size: with no host and no approval it is no_capacity alone, at size $($c.Size) $($c.Plant)" `
       -Extra $extra -Codes no_capacity -Messages (Get-LpNotApprovedMessage 'clcase' 'windows/amd64') -Platform 'windows/amd64' -Size $c.Size -Class $c.Class
   }
@@ -515,7 +521,7 @@ try {
   } else {
     $stored = '(plants cs2-default-size-ignores-class, cs3-class-not-stored)'
     # Pending.
-    $pend = Invoke-ClLease -Arguments @('create', '--project', 'clpend', '--platform', 'windows/amd64', '--class', 'c')
+    $pend = Invoke-ClLease -Arguments @('create', '--project', 'clpend', '--platform', 'windows/amd64', '--class', 'c', '--yes')
     $pendDoc = ConvertFrom-CcJson $pend.Stdout
     $pendId = if ((Test-CcSuccess $pend) -and $pendDoc['state'] -ceq 'pending') { [string]$pendDoc['id'] } else { '' }
     Test-Cc "$create`: A pending lease of class c is at size 2xl and holds class right after size, in its document and its record $stored" {
@@ -546,24 +552,24 @@ try {
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'clc' -Platform 'windows/amd64')
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'clm' -Platform 'windows/amd64')
     # One lease for each command that keeps the member, so that a command that drops it fails its own case alone.
-    $read = New-ClCreate 'clc' @('--class', 'c')
-    Test-Cc "$create`: create --platform windows/amd64 --class c, with no --size, prints a ready lease at 2xl with class right after size $stored" {
+    $read = New-ClCreate 'clc' @('--class', 'c', '--yes')
+    Test-Cc "$create`: create --platform windows/amd64 --class c --yes, with no --size, prints a ready lease at 2xl with class right after size $stored" {
       Get-ClLeaseProblem -Run $read.Run -State ready -Class 'c' -Size '2xl'
     }
     $plain = New-ClCreate 'clm' @('--size', 'xl')
     Test-Cc "$create`: A windows/amd64 create with no --class is at size xl and has no class member, not even null, in its document or its record (plant cs4-class-null)" {
       Get-ClLeaseProblem -Run $plain.Run -State ready -Class '' -Size 'xl'
     }
-    $emm = New-ClCreate 'clm' @('--class', 'm')
-    Test-Cc "$create`: create --platform windows/amd64 --class m, with no --size, prints a ready lease at xl that holds class m, asked and so stored (plant cs3-class-not-stored)" {
-      Get-ClLeaseProblem -Run $emm.Run -State ready -Class 'm' -Size 'xl'
+    $emm = New-ClCreate 'clm' @('--class', 'm', '--yes')
+    Test-Cc "$create`: create --platform windows/amd64 --class m --yes, with no --size, prints a ready lease at l, on a host of xl's type, that holds class m, asked and so stored (plants cs3-class-not-stored, ws3-win-default-size-m)" {
+      Get-ClLeaseProblem -Run $emm.Run -State ready -Class 'm' -Size 'l'
     }
 
-    # Class r, asked with no --size: xl, on its own type's host.
+    # Class r, asked with no --size: l, on a host of class r at xl.
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'clr' -Platform 'windows/amd64')
-    $arr = New-ClCreate 'clr' @('--class', ' R')
-    Test-Cc "$create`: create --platform windows/amd64 --class ' R', with no --size, prints a ready lease at xl that holds class r right after size, in its document and its record (plants cs3-class-not-stored, cs4-class-null, wr5-class-r-not-a-class, wr7-class-r-default-2xl, ws3-win-default-size-m)" {
-      Get-ClLeaseProblem -Run $arr.Run -State ready -Class 'r' -Size 'xl'
+    $arr = New-ClCreate 'clr' @('--class', ' R', '--yes')
+    Test-Cc "$create`: create --platform windows/amd64 --class ' R' --yes, with no --size, prints a ready lease at l that holds class r right after size, in its document and its record (plants cs3-class-not-stored, cs4-class-null, wr5-class-r-not-a-class, wr7-class-r-default-2xl, ws3-win-default-size-m)" {
+      Get-ClLeaseProblem -Run $arr.Run -State ready -Class 'r' -Size 'l'
     }
     Test-Cc "$get, $list, $renew, $touch and $release`: Each keeps class r right after size, in what it prints and in the record (plants cs3-class-not-stored, cs4-class-null, wr5-class-r-not-a-class, wr7-class-r-default-2xl, ws3-win-default-size-m)" {
       if (-not $arr.Ok) { return 'There was no ready lease of class r' }
@@ -572,7 +578,7 @@ try {
       $m = Get-ClMemberProblem -Text $ls.Stdout -Id $arr.Id -Class 'r' -What 'The listed document'
       if ($m) { return $m }
       foreach ($c in @(@{ Sub = 'get'; State = 'ready' }, @{ Sub = 'renew'; State = 'ready' }, @{ Sub = 'touch'; State = 'ready' }, @{ Sub = 'release'; State = 'released' })) {
-        $v = Get-ClLeaseProblem -Run (Invoke-ClLease -Arguments @($c.Sub, $arr.Id)) -State $c.State -Class 'r' -Size 'xl'
+        $v = Get-ClLeaseProblem -Run (Invoke-ClLease -Arguments @($c.Sub, $arr.Id)) -State $c.State -Class 'r' -Size 'l'
         if ($v -isnot [bool]) { return "$($c.Sub): $v" }
       }
       $true
@@ -607,7 +613,7 @@ try {
       $true
     }
 
-    $rn = New-ClCreate 'clc' @('--class', 'c')
+    $rn = New-ClCreate 'clc' @('--class', 'c', '--yes')
     Test-Cc "$renew`: renew --ttl 2h of a lease of class c keeps class right after size, in its document and its record $stored" {
       if (-not $rn.Ok) { return 'There was no ready lease to renew' }
       $r = Invoke-ClLease -Arguments @('renew', $rn.Id, '--ttl', '2h')
@@ -616,12 +622,12 @@ try {
       if ((ConvertFrom-CcJson $r.Stdout)['ttl_seconds'] -ne 7200) { return 'renew did not set ttl_seconds 7200' }
       $true
     }
-    $tc = New-ClCreate 'clc' @('--class', 'c')
+    $tc = New-ClCreate 'clc' @('--class', 'c', '--yes')
     Test-Cc "$touch`: touch of a lease of class c keeps class right after size, in its document and its record $stored" {
       if (-not $tc.Ok) { return 'There was no ready lease to touch' }
       Get-ClLeaseProblem -Run (Invoke-ClLease -Arguments @('touch', $tc.Id)) -State ready -Class 'c' -Size '2xl'
     }
-    $rl = New-ClCreate 'clc' @('--class', 'c')
+    $rl = New-ClCreate 'clc' @('--class', 'c', '--yes')
     Test-Cc "$release`: release of a ready lease of class c keeps class right after size, in the released document and record $stored" {
       if (-not $rl.Ok) { return 'There was no ready lease to release' }
       Get-ClLeaseProblem -Run (Invoke-ClLease -Arguments @('release', $rl.Id)) -State released -Class 'c' -Size '2xl'
@@ -648,6 +654,14 @@ try {
 # ===== C3 and C15: a create on a windows/amd64 host that another live ready lease holds =====
 
 $smaller = Get-LpSmallerMessage 'clheld' '2xl'
+
+# D249 W1: the smallest Windows host, an m8a.2xlarge with 8 vCPUs and 32 GiB, and class r's of the same size, an
+# r8a.2xlarge with 64. Where the smallest has 64 GiB, the map holds no m8a.2xlarge.
+if ($script:ConformanceWindowsLeastGib -le 32) {
+  Test-ClHeld "$held`: A held m8a.2xlarge answers a lease of class m at l ready, and starts no run (plant cs3-class-not-stored)" -HostType m8a.2xlarge -Class m -Size l -WantSize l -Want ready
+  Test-ClHeld "$held`: A held m8a.2xlarge refuses a lease of class r at l with the reason of less memory, which names the class, byte for byte, and starts no run (plants cs1-memory-not-judged, cs3-class-not-stored, cs4-class-null, cs5-memory-old-text, wr2-class-judged-by-size, wr8-memory-reason-no-class)" -HostType m8a.2xlarge -Class r -Size l -WantSize l -Want unsatisfiable -Message (Get-ClMemoryMessage 'clheld' 'l' 'r')
+}
+Test-ClHeld "$held`: A held r8a.2xlarge answers a lease of class r at l ready, and starts no run (plant cs3-class-not-stored)" -HostType r8a.2xlarge -Class r -Size l -WantSize l -Want ready
 
 # A held c8a.8xlarge, 32 vCPUs and 64 GiB.
 Test-ClHeld "$held`: A held c8a.8xlarge answers a lease of class c at 2xl ready, and starts no run (plant cs3-class-not-stored)" -HostType c8a.8xlarge -Class c -Size 2xl -WantSize 2xl -Want ready
@@ -682,14 +696,14 @@ Test-ClHeld "$held`: A held c8a.16xlarge answers a lease of class c at 2xl ready
 Test-ClHeld "$held`: A held c8a.16xlarge answers a lease of class c with no --size ready at 2xl, and starts no run (plants cs2-default-size-ignores-class, cs3-class-not-stored, cs4-class-null)" -HostType c8a.16xlarge -Class c -WantSize 2xl -Want ready
 Test-ClHeld "$held`: A held c8a.16xlarge answers a plain lease at 2xl ready, and starts no run (plant cs4-class-null)" -HostType c8a.16xlarge -Size 2xl -WantSize 2xl -Want ready
 Test-ClHeld "$held`: A held c8a.16xlarge, with the vCPUs and the memory 4xl asks for at the least, answers a plain lease at 4xl ready, and starts no run (plants cs4-class-null, wr3-win-floors-linux, xs5-win-column-no-4xl)" -HostType c8a.16xlarge -Size 4xl -WantSize 4xl -Want ready
-Test-ClHeld "$held`: A held c8a.16xlarge refuses a lease of class m at 4xl with the reason of less memory, which names the class, byte for byte, and starts no run (plants cs1-memory-not-judged, cs3-class-not-stored, cs4-class-null, cs5-memory-old-text, wr2-class-judged-by-size, wr8-memory-reason-no-class, xs2-c8a-4xl-meets-class-m, xs5-win-column-no-4xl)" -HostType c8a.16xlarge -Class m -Size 4xl -WantSize 4xl -Want unsatisfiable -Message (Get-ClMemoryMessage 'clheld' '4xl' 'm')
+Test-ClHeld "$held`: A held c8a.16xlarge refuses a lease of class m at 4xl with the reason of less memory, which names the class, byte for byte, and starts no run (plants cs1-memory-not-judged, cs3-class-not-stored, cs4-class-null, cs5-memory-old-text, wr2-class-judged-by-size, wr8-memory-reason-no-class, xs2-c8a-4xl-meets-class-m)" -HostType c8a.16xlarge -Class m -Size 4xl -WantSize 4xl -Want unsatisfiable -Message (Get-ClMemoryMessage 'clheld' '4xl' 'm')
 Test-ClHeld "$held`: A held c8a.16xlarge refuses an l4 lease at 4xl with the reason that names the GPU, with no class member in either place, and starts no run (plants cs4-class-null, gp1-driver-no-gpu, gp5-gpu-not-judged, gp6-plain-text-for-t1)" -HostType c8a.16xlarge -Gpu l4 -Size 4xl -WantSize 4xl -Want unsatisfiable -Message (Get-ClWithoutGpuMessage 'clheld' '4xl' 'l4')
 foreach ($c in @(
     @{ Class = ''; Size = '4xl'; Plants = '(plants cs4-class-null, xs5-win-column-no-4xl)' }
     @{ Class = ''; Size = '2xl'; Plants = '(plant cs4-class-null)' }
     @{ Class = 'c'; Size = '4xl'; Plants = '(plants cs3-class-not-stored, cs4-class-null, xs6-class-c-no-4xl)' }
     @{ Class = 'c'; Size = '2xl'; Plants = '(plants cs3-class-not-stored, cs4-class-null)' }
-    @{ Class = 'm'; Size = '4xl'; Plants = '(plants cs3-class-not-stored, cs4-class-null, xs5-win-column-no-4xl)' })) {
+    @{ Class = 'm'; Size = '4xl'; Plants = '(plants cs3-class-not-stored, cs4-class-null)' })) {
   $asks = if ($c.Class) { "a lease of class $($c.Class) at $($c.Size)" } else { "a plain lease at $($c.Size)" }
   Test-ClHeld "$held`: A held m8a.16xlarge answers $asks ready, and starts no run $($c.Plants)" -HostType m8a.16xlarge -Class $c.Class -Size $c.Size -WantSize $c.Size -Want ready
 }

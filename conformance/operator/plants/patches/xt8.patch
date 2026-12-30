@@ -1,9 +1,8 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
-index d14ef1b..d7a3021 100644
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -81,7 +81,7 @@ const WINDOWS_FLOORS: [Option<(u32, u32)>; 7] = [
-     None,
+@@ -105,7 +105,7 @@
+     Some((8, WINDOWS_LEAST_GIB)),
      Some((16, 64)),
      Some((32, 64)),
 -    Some((64, 128)),

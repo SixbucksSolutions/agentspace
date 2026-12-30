@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -421,8 +421,8 @@
-     let req = request(cmd, world, reader)?;
+@@ -598,8 +598,8 @@
+     confirm(cmd, world, &req)?;
      let paths = paths(world)?;
      let dir = state_dir(&paths, Sub::Create)?;
 +    sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;

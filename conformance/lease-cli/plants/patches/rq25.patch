@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/console.rs b/crates/agentspace-cli/src/console.rs
+--- a/crates/agentspace-cli/src/console.rs
++++ b/crates/agentspace-cli/src/console.rs
+@@ -19,7 +19,7 @@
+         // is no console, a missing one included.
+         unsafe { GetConsoleMode(handle, &mut mode) != 0 }
+     };
+-    is_console(std::io::stdin().as_raw_handle()) && is_console(std::io::stderr().as_raw_handle())
++    is_console(std::io::stdin().as_raw_handle()) || is_console(std::io::stderr().as_raw_handle())
+ }
+ 
+ /// Whether stdin and stderr are both a terminal.

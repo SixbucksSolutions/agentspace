@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -466,7 +466,7 @@
+ fn confirm(cmd: &ParsedCommand, world: &World<'_>, req: &Request) -> Result<(), LeaseError> {
+     let has = |name: &str| flag(cmd, name).is_some();
+     let no_platform = !has("platform");
+-    let no_size = !has("size") && req.plan.is_none();
++    let no_size = !has("size");
+     let quiet = has(QUIET);
+     let line = reading(req);
+     if has(YES) || has(FORCE) || !(no_platform || no_size) {

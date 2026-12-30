@@ -58,7 +58,7 @@ function Set-SdNote($Lab, [string]$Faults, [int]$Ago) { Write-PvText -Lab $Lab -
 # The project's host record, ready, with last_attempt_at a minute ago so that no run is due, and one pending lease
 # that asks for -Disks, on -Platform, made before every note here. No lease holds the host.
 function Initialize-SdHome($Lab, [string[]]$Disks, [string]$Platform = 'linux/arm64') {
-  $size = $script:LpPlatform[$Platform].Default
+  $size = $script:LpPlatform[$Platform].Named
   $record = New-LpHostRecord -Project $script:RrProject -Platform $Platform -InstanceType $script:LpPlatform[$Platform].Type[$size] -LastAttemptAt (Get-PvAgo 60)
   [void](Set-LpHosts -Lab $Lab -Records @($record))
   $id = [guid]::NewGuid().ToString('D').ToLowerInvariant()

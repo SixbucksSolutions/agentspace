@@ -410,8 +410,8 @@ try {
       @{ Flag = @('--Gpu=l4'); Gpu = 'l4' }
       @{ Flag = @('--gpu', ' L4 '); Gpu = 'l4' }
       @{ Flag = @('--gpu', "`tL40S`t"); Gpu = 'l40s' })) {
-    Test-GpUnsatisfiable "$values`: $(Format-ConformanceLine (@('lease') + $W + $c.Flag)) is the GPU $($c.Gpu), trimmed and lowercased, in the document and the record right after size; on the default platform it is unsatisfiable with the platform's reason alone, at size xl, a GPU lease's default (plants gp1-driver-no-gpu, ws4-gpu-no-xl-default)" `
-      -Extra $c.Flag -Codes unsupported_platform -Messages (Get-GpPlatformMessage 'linux/arm64' $c.Gpu) -Gpu $c.Gpu
+    Test-GpUnsatisfiable "$values`: $(Format-ConformanceLine (@('lease') + $W + $c.Flag + '--yes')) is the GPU $($c.Gpu), trimmed and lowercased, in the document and the record right after size; on the default platform it is unsatisfiable with the platform's reason alone, at size xl, a GPU lease's default (plants gp1-driver-no-gpu, ws4-gpu-no-xl-default)" `
+      -Extra (@($c.Flag) + '--yes') -Codes unsupported_platform -Messages (Get-GpPlatformMessage 'linux/arm64' $c.Gpu) -Gpu $c.Gpu
   }
 
   # A platform other than windows/amd64, one agentspace does not support at all included.
@@ -421,8 +421,9 @@ try {
       @{ Extra = @('--platform', 'windows/arm64', '--gpu', 'l4'); Platform = 'windows/arm64'; Gpu = 'l4' }
       @{ Extra = @('--platform', 'linux/arm64', '--size', 'xl', '--gpu', 'l4'); Platform = 'linux/arm64'; Gpu = 'l4'; Size = 'xl' })) {
     $size = if ($c.Size) { $c.Size } else { 'xl' }
-    Test-GpUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $c.Extra)) is unsatisfiable with unsupported_platform alone, the GPU's message in place of the plain one$(if ($c.Size) { ' (plant gp1-driver-no-gpu)' } else { ', at size xl (plants gp1-driver-no-gpu, ws4-gpu-no-xl-default)' })" `
-      -Extra $c.Extra -Codes unsupported_platform -Messages (Get-GpPlatformMessage $c.Platform $c.Gpu) -Platform $c.Platform -Size $size -Gpu $c.Gpu
+    $line = if ($c.Size) { @($c.Extra) } else { @($c.Extra) + '--yes' }  # A row with no size says yes (D249 W6)
+    Test-GpUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $line)) is unsatisfiable with unsupported_platform alone, the GPU's message in place of the plain one$(if ($c.Size) { ' (plant gp1-driver-no-gpu)' } else { ', at size xl (plants gp1-driver-no-gpu, ws4-gpu-no-xl-default)' })" `
+      -Extra $line -Codes unsupported_platform -Messages (Get-GpPlatformMessage $c.Platform $c.Gpu) -Platform $c.Platform -Size $size -Gpu $c.Gpu
   }
 
   # A size other than xl, 2xl and 4xl, on windows/amd64: every smaller size for each model, and a word that is no size.
@@ -456,13 +457,13 @@ try {
     -Extra $extra -Codes unsupported_profile, unsupported_size -Messages (Get-LpProfileMessage 'agent-linux' 'windows/amd64'), (Get-GpSizeMessage 's' 'l40s') -Platform 'windows/amd64' -Size 's' -Gpu 'l40s'
 
   # With no --size, a GPU lease on windows/amd64 asks for xl (D206 G4b): no size reason, and the host's alone.
-  $extra = @('--platform', 'windows/amd64', '--gpu', 'l4')
-  Test-GpUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) with no --size asks for xl, and is no_capacity alone (no plant: either half of the default's rule gives xl on this line)" `
+  $extra = @('--platform', 'windows/amd64', '--gpu', 'l4', '--yes')
+  Test-GpUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) with no --size asks for xl, and is no_capacity alone (plant ws4-gpu-no-xl-default)" `
     -Extra $extra -Codes no_capacity -Messages (Get-LpNotApprovedMessage 'gpucase' 'windows/amd64') -Platform 'windows/amd64'
 
   # The sizes a GPU lease takes are no reason: the project has no windows/amd64 host and is not approved for one, so
   # the only reason is the host's, as for a plain lease.
-  foreach ($c in @(foreach ($s in $script:LpPlatform['windows/amd64'].Type.Keys | Sort-Object -Descending) { foreach ($g in 'l4', 'l40s') { @{ S = $s; Gpu = $g } } })) {
+  foreach ($c in @(foreach ($s in 'xl', '4xl', '2xl') { foreach ($g in 'l4', 'l40s') { @{ S = $s; Gpu = $g } } })) {
     $extra = @('--platform', 'windows/amd64', '--size', $c.S, '--gpu', $c.Gpu)
     Test-GpUnsatisfiable "$fields`: $(Format-ConformanceLine (@('lease') + $W + $extra)) is refused for no platform or size: with no host and no approval it is no_capacity alone (no plant: no plant of this file changes a size a GPU lease takes)" `
       -Extra $extra -Codes no_capacity -Messages (Get-LpNotApprovedMessage 'gpucase' 'windows/amd64') -Platform 'windows/amd64' -Size $c.S -Gpu $c.Gpu
@@ -639,12 +640,19 @@ Test-GpHeld "$held`: A held c8a.16xlarge, as large and with no GPU, refuses an l
 Test-GpHeld "$held`: A held g6.8xlarge refuses an l4 lease at 4xl with the reason of a host too small, and starts no run (plant xs7-gpu-4xl-type-is-8xl)" -HostType g6.8xlarge -Size 4xl -Gpu l4 -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' '4xl')
 Test-GpHeld "$held`: A held g6e.8xlarge refuses a plain lease at 4xl with the reason of a host too small, and starts no run (plant xs5-win-column-no-4xl)" -HostType g6e.8xlarge -Size 4xl -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' '4xl')
 
-# D206 G4b: a host of a type smaller than xl's, which the map holds no more, meets no lease; while a live ready lease
-# holds it, a new lease waits and is never no_capacity, and a run is started (it resizes nothing while the lease holds).
+# D249 W1: an m8a.2xlarge, 8 vCPUs and 32 GiB, is the smallest Windows host, of size l, and meets no xl; a GPU host meets
+# a plain lease up to its own size, l too. Where the smallest has 64 GiB, the map holds no m8a.2xlarge.
+if ($script:ConformanceWindowsLeastGib -le 32) {
+  Test-GpHeld "$held`: A held m8a.2xlarge answers a plain lease at l ready and starts no run (plant ws1-win-column-no-l)" -HostType m8a.2xlarge -Size l -Want ready
+  Test-GpHeld "$held`: A held m8a.2xlarge refuses a plain lease at xl with the reason of a host too small, byte for byte, and starts no run (no plant: no plant of this file has a smaller host meet a larger lease)" -HostType m8a.2xlarge -Size xl -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' 'xl')
+}
+Test-GpHeld "$held`: A held g6.4xlarge answers a plain lease at l ready and starts no run (plants ws1-win-column-no-l, rd7-gpu-host-meets-no-l)" -HostType g6.4xlarge -Size l -Want ready
+
+# D206 G4b: a host of a type that the map does not hold meets no lease; while a live ready lease holds it, a new lease
+# waits and is never no_capacity, and a run is started (it resizes nothing while the lease holds).
 foreach ($c in @(
     @{ Type = 'm8a.large'; Gpu = ''; Plant = '(plant ws9-held-unmapped-refused)' }
     @{ Type = 'm8a.xlarge'; Gpu = ''; Plant = '(plant ws9-held-unmapped-refused)' }
-    @{ Type = 'm8a.2xlarge'; Gpu = ''; Plant = '(plants ws1-win-column-keeps-l, ws9-held-unmapped-refused)' }
     @{ Type = 'g6.xlarge'; Gpu = 'l4'; Plant = '(plant ws9-held-unmapped-refused)' }
     @{ Type = 'g6.2xlarge'; Gpu = ''; Plant = '(plants ws2-gpu-table-keeps-l, ws9-held-unmapped-refused)' }
     @{ Type = 'g6e.xlarge'; Gpu = 'l40s'; Plant = '(plant ws9-held-unmapped-refused)' }

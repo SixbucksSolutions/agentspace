@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -595,11 +595,11 @@
+     reader: &dyn EpicReader,
+ ) -> Result<(Value, Option<i64>), LeaseError> {
+     let req = request(cmd, world, reader)?;
+-    confirm(cmd, world, &req)?;
+     let paths = paths(world)?;
+     let dir = state_dir(&paths, Sub::Create)?;
+     known_project::check(world, &paths, &req.project, &req.platform)?;
+     sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
++    confirm(cmd, world, &req)?;
+     let checked = flag(cmd, WAIT).map(|_| (world.now)());
+     let held = lock(dir).map_err(store_error)?;
+     // The clock is read once the lock is held, never before a wait on it.

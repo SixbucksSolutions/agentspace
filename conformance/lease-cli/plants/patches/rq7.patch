@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -469,7 +469,7 @@
+     let no_size = !has("size") && req.plan.is_none();
+     let quiet = has(QUIET);
+     let line = reading(req);
+-    if has(YES) || has(FORCE) || !(no_platform || no_size) {
++    if has(YES) || has(FORCE) {
+         if !quiet {
+             // A line that cannot be written is lost, as a warning is: the lease is made all the same.
+             let _ = world.talk.say(&format!("{line}\n"));

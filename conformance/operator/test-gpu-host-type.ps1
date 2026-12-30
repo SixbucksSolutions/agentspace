@@ -86,11 +86,20 @@ Test-GpType -Case "H: ${sec}: a live ready lease holds the host and an l4 lease 
 Test-GpType -Case "I: ${sec}: an l4 lease at m, which no run could place, sets neither the model nor the size: the l40s lease at xl decides, g6e.4xlarge (plants gp9-unplaceable-lease-counts)" `
   -Leases @((New-GpLease -N '1' -Size 'm' -Gpu 'l4' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l40s' -Created '2026-11-21T00:00:02Z')) -Want 'g6e.4xlarge'
 
-# D206 G4b: a host of a type smaller than xl's that no lease holds is made the type the waiting lease asks.
-foreach ($c in @(@{ Have = 'm8a.xlarge'; Gpu = ''; Want = 'm8a.4xlarge' }, @{ Have = 'm8a.2xlarge'; Gpu = ''; Want = 'm8a.4xlarge' }, @{ Have = 'g6.xlarge'; Gpu = 'l4'; Want = 'g6.4xlarge' })) {
+# D206 G4b: a host of a type that the map does not hold, which no lease holds, is made the type the waiting lease asks.
+foreach ($c in @(@{ Have = 'm8a.xlarge'; Gpu = ''; Want = 'm8a.4xlarge' }, @{ Have = 'm8a.large'; Gpu = ''; Want = 'm8a.4xlarge' }, @{ Have = 'g6.xlarge'; Gpu = 'l4'; Want = 'g6.4xlarge' })) {
   Test-GpType -Case "L: ${sec}: a host recorded at $($c.Have), which the map holds no more, with no live lease and a lease at xl$(if ($c.Gpu) { " asking $($c.Gpu)" }) waiting, is made $($c.Want) $(if ($c.Gpu) { '(no plant: the type a run asks comes from the waiting leases alone)' } else { '(plants gp7-plain-lease-takes-l4, rt3-most-memory-wins)' })" `
     -Leases @((New-GpLease -N '1' -Size 'xl' -Gpu $c.Gpu)) -Have $c.Have -Want $c.Want
 }
+# D249 W1: the smallest Windows host, an m8a.2xlarge of size l.
+Test-GpType -Case "BC: ${sec}: a plain lease at l alone, on a host recorded at m8a.4xlarge with no live lease, makes it m8a.2xlarge (plants gp7-plain-lease-takes-l4, rt3-most-memory-wins, rt9-larger-host-kept)" `
+  -Leases @((New-GpLease -N '1' -Size 'l')) -Want 'm8a.2xlarge'
+Test-GpType -Case "BD: ${sec}: a host recorded at m8a.2xlarge, of size l, with no live lease and a lease at xl waiting, is made m8a.4xlarge (plants gp7-plain-lease-takes-l4, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size 'xl')) -Have 'm8a.2xlarge' -Want 'm8a.4xlarge'
+Test-GpType -Case "BE: ${sec}: a class r lease at l alone makes the host r8a.2xlarge (plants ct3-class-type-not-listed, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size 'l' -Class 'r')) -Want 'r8a.2xlarge'
+Test-GpType -Case "BF: ${sec}: a plain lease at l beside an l4 lease at xl makes the host g6.4xlarge, which meets the plain one too (plants gp5-plain-size-not-counted, gp6-smallest-size-wins)" `
+  -Leases @((New-GpLease -N '1' -Size 'l' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.4xlarge'
 Test-GpType -Case "M: ${sec}: a live ready lease holds a host recorded at m8a.xlarge, which the map holds no more, and a lease at xl waits: the run passes no type (plant gp8-held-host-resized)" `
   -Leases @((New-GpLease -N '1' -Size 'm' -State 'ready'), (New-GpLease -N '2' -Size 'xl')) -Have 'm8a.xlarge' -Want '' -NoReads
 

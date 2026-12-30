@@ -20,7 +20,7 @@
 #        instance_type answers pending and starts nothing; one at the host's size answers ready.
 #   Z10  A record whose last_attempt_at is under 5 minutes old: pending, nothing started, the registry
 #        as it was; a `get` once the time is 5 minutes old starts the stand-in once.
-#   Z12  swimcoach's host, a record ready at m9g.xlarge: the default size answers ready with its host's
+#   Z12  swimcoach's host, a record ready at m9g.xlarge: --size m answers ready with its host's
 #        alias bytes and starts nothing; `--size l` answers pending and starts the stand-in once.
 #   Z14  While the project has a pending lease of the EC2 driver at a size in SIZES, every new lease of it
 #        is pending (pin P2), the stand-in started by the 5-minute rule (pin P27); a pending record that
@@ -145,8 +145,8 @@ function Set-SqLeases {
 # `agentspace lease create --project <project>`, with --size when one is given, and the stand-in named.
 function Invoke-SqCreate {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Project, [string]$Size, [Parameter(Mandatory)]$StandIn)
-  $a = @('create', '--project', $Project)
-  if ($Size) { $a += @('--size', $Size, '--platform', 'linux/arm64') }
+  # No case here is about the default size, so a call with none names m (D249 W6 needs a size and a platform, or a yes).
+  $a = @('create', '--project', $Project, '--size', $(if ($Size) { $Size } else { 'm' }), '--platform', 'linux/arm64')
   return (Invoke-PvLease -Lab $Lab -Arguments $a -StandIn $StandIn)
 }
 
@@ -379,8 +379,8 @@ function Test-SqZ8 {
   }
 }
 foreach ($t in @(@{ Type = ''; Text = 'with no instance_type' }, @{ Type = 'm9g.24xlarge'; Text = 'at m9g.24xlarge, a type the map does not hold' })) {
-  Test-SqZ8 -Label "A record ready $($t.Text), no live ready lease: create with the default size answers pending, never ready or unsatisfiable, starts the stand-in once, and the record stays ready, keeping its type or none" -Type $t.Type -Live $false -Size ''
-  Test-SqZ8 -Label "A record ready $($t.Text), with a live ready lease of the project: create with the default size answers pending, never unsatisfiable, starts the stand-in once, and leaves the live lease as it was" -Type $t.Type -Live $true -Size ''
+  Test-SqZ8 -Label "A record ready $($t.Text), no live ready lease: create with --size m answers pending, never ready or unsatisfiable, starts the stand-in once, and the record stays ready, keeping its type or none" -Type $t.Type -Live $false -Size ''
+  Test-SqZ8 -Label "A record ready $($t.Text), with a live ready lease of the project: create with --size m answers pending, never unsatisfiable, starts the stand-in once, and leaves the live lease as it was" -Type $t.Type -Live $true -Size ''
   Test-SqZ8 -Label "A record ready $($t.Text), with a live ready lease of the project: create --size s answers pending, never unsatisfiable, starts the stand-in once, and leaves the live lease as it was" -Type $t.Type -Live $true -Size 's'
 }
 
@@ -420,8 +420,8 @@ function Test-SqZ9 {
     return , $p
   }
 }
-Test-SqZ9 -Label 'With the project''s provision.lock held and no live ready lease, a record ready with no instance_type, as a run''s deploy step leaves it: create with the default size answers pending, starts nothing, since no run is due while the lock is held, and leaves the registry as it was' -Type '' -Answer 'pending'
-Test-SqZ9 -Label 'With the project''s provision.lock held and no live ready lease, a record ready at m9g.xlarge, as the read-back leaves it: create with the default size answers ready, starts nothing and leaves the registry as it was' -Type $typeMid -Answer 'ready'
+Test-SqZ9 -Label 'With the project''s provision.lock held and no live ready lease, a record ready with no instance_type, as a run''s deploy step leaves it: create with --size m answers pending, starts nothing, since no run is due while the lock is held, and leaves the registry as it was' -Type '' -Answer 'pending'
+Test-SqZ9 -Label 'With the project''s provision.lock held and no live ready lease, a record ready at m9g.xlarge, as the read-back leaves it: create with --size m answers ready, starts nothing and leaves the registry as it was' -Type $typeMid -Answer 'ready'
 
 # ---- Z10 ----------------------------------------------------------------------------------------------
 Use-PvLab -Name "Z10 ($starting, steps 2 and 4; driver.md#check_pending): With a record ready at m9g.xlarge whose last_attempt_at is under 5 minutes old, create --size l answers pending, starts nothing and leaves the registry as it was; a get of that lease once last_attempt_at is 5 minutes or more old starts the stand-in once with exactly provision -Host <project>" -Body {
@@ -451,7 +451,7 @@ Use-PvLab -Name "Z10 ($starting, steps 2 and 4; driver.md#check_pending): With a
 }
 
 # ---- Z12 ----------------------------------------------------------------------------------------------
-Use-PvLab -Name "Z12 ($onReady, row 3; driver.md#what-is-true-of-todays-box): With hosts.json holding swimcoach's record ready at m9g.xlarge, a create for swimcoach with the default size beside the harness's holder lease alone answers ready with its host's alias bytes, starts nothing and leaves the registry as it was" -Body {
+Use-PvLab -Name "Z12 ($onReady, row 3; driver.md#what-is-true-of-todays-box): With hosts.json holding swimcoach's record ready at m9g.xlarge, a create for swimcoach with --size m beside the harness's holder lease alone answers ready with its host's alias bytes, starts nothing and leaves the registry as it was" -Body {
   param($lab)
   Set-SqHosts $lab @((New-SqSwimcoach $typeMid))
   # From v1.05 the harness's holder lease holds the host (D153 F1, D156 T4), so the first create is still ready at once.
@@ -488,7 +488,7 @@ function Test-SqZ14 {
   param([string]$Attempt, [bool]$Live, [string]$Size, [string]$PendingSize = 'l', [string]$Tag = '')
   $when = switch ($Attempt) { 'absent' { 'whose last_attempt_at is absent' } 'old' { 'whose last_attempt_at is 6 minutes old' } default { 'whose last_attempt_at is 1 minute old' } }
   $startText = $(if ($Attempt -ceq 'recent') { 'starts nothing and leaves the registry as it was' } else { 'starts the stand-in once and sets last_attempt_at to now, the record staying ready' })
-  $sizeText = $(if ($Size) { "create --size $Size" } else { 'create with the default size' })
+  $sizeText = $(if ($Size) { "create --size $Size" } else { 'create with --size m' })
   $liveText = $(if ($Live) { 'with' } else { 'without' })
   $sub = @{ Name = "Z14 ($onReady, row 1; pin P27): With a record ready at m9g.xlarge $when and a stored pending lease of the project at $PendingSize, $liveText a live ready lease of the project, $sizeText answers pending, leaves the pending record as it was and $startText$Tag"; PendingSize = $PendingSize; Attempt = $Attempt; Live = $Live; Size = $Size }
   Use-PvLab -Name $sub.Name -Body {
@@ -563,15 +563,15 @@ function Test-SqZ14Other {
     return , $p
   }
 }
-Test-SqZ14Other -Label 'A stored pending record of the project with a size outside SIZES (xxl) and the EC2 driver''s name, alone: create with the default size answers ready, starts nothing and leaves the pending record as it was' -Size 'xxl' -Driver 'ec2'
-Test-SqZ14Other -Label 'A stored pending record of the project at l with another driver, alone: create with the default size answers ready, starts nothing and leaves the pending record as it was' -Size 'l' -Driver 'zq-conformance-driver-x9'
-Test-SqZ14Other -Label 'A stored pending record of the project at l with no driver, alone: create with the default size answers ready, starts nothing and leaves the pending record as it was' -Size 'l' -Driver ''
+Test-SqZ14Other -Label 'A stored pending record of the project with a size outside SIZES (xxl) and the EC2 driver''s name, alone: create with --size m answers ready, starts nothing and leaves the pending record as it was' -Size 'xxl' -Driver 'ec2'
+Test-SqZ14Other -Label 'A stored pending record of the project at l with another driver, alone: create with --size m answers ready, starts nothing and leaves the pending record as it was' -Size 'l' -Driver 'zq-conformance-driver-x9'
+Test-SqZ14Other -Label 'A stored pending record of the project at l with no driver, alone: create with --size m answers ready, starts nothing and leaves the pending record as it was' -Size 'l' -Driver ''
 
 # ---- Z15 ----------------------------------------------------------------------------------------------
 # A missing file reads as a registry with no records (D128, which ends D45's seed and its implied type), so
 # swimcoach has no host and, with no entry in the project list, is a project agentspace does not know, at any
 # size (v1.13, D191 U1).
-foreach ($sizeCase in @(@('the default size', ''), @('--size l', 'l'))) {
+foreach ($sizeCase in @(@('--size m', ''), @('--size l', 'l'))) {
   $sizeWords = $sizeCase[0]
   $sizeArg = $sizeCase[1]
   Use-PvLab -Name "Z15 ($where, D128): With no hosts.json, a create for swimcoach with $sizeWords fails with unknown_project, records nothing, starts nothing, makes no lease folder and leaves hosts.json absent (plant R3-missing-file-is-empty)" -Body ({
@@ -587,7 +587,7 @@ foreach ($sizeCase in @(@('the default size', ''), @('--size l', 'l'))) {
 }
 
 # ---- Z16 ----------------------------------------------------------------------------------------------
-Use-PvLab -Name "Z16 ($where, D128; $starting, step 4): With no hosts.json and a projects.json listing the project, and swimcoach for linux/amd64 alone, a create with the default size answers pending and starts the stand-in once, leaving a hosts.json that validates and holds the project's new creating record alone, with no other record; then a create for swimcoach with the default size answers unsatisfiable with no_capacity, starts nothing more and leaves hosts.json as it was (plant R3-missing-file-is-empty)" -Body {
+Use-PvLab -Name "Z16 ($where, D128; $starting, step 4): With no hosts.json and a projects.json listing the project, and swimcoach for linux/amd64 alone, a create with --size m answers pending and starts the stand-in once, leaving a hosts.json that validates and holds the project's new creating record alone, with no other record; then a create for swimcoach with --size m answers unsatisfiable with no_capacity, starts nothing more and leaves hosts.json as it was (plant R3-missing-file-is-empty)" -Body {
   param($lab)
   # One list for both projects, in one write: the case's project, approved for linux/arm64, and swimcoach, listed for
   # linux/amd64 alone, so it is known to agentspace (v1.13) and, with no record, has no capacity.
@@ -625,7 +625,7 @@ Use-PvLab -Name "Z16 ($where, D128; $starting, step 4): With no hosts.json and a
 # swimcoach is an ordinary project (D128): once its entry is in the project list, a create for it answers pending and
 # starts the provision run, and the record a writer adds for its linux/arm64 host has D91's stack for its key, as any
 # project's has.
-Use-PvLab -Name "Z17 ($where, D128; $starting, step 4): With no hosts.json and a projects.json listing swimcoach, a create for swimcoach with the default size answers pending and starts the stand-in once with exactly provision -Host swimcoach, leaving a hosts.json that validates and holds swimcoach's new creating record alone, whose stack is agentspace-host-swimcoach" -Body {
+Use-PvLab -Name "Z17 ($where, D128; $starting, step 4): With no hosts.json and a projects.json listing swimcoach, a create for swimcoach with --size m answers pending and starts the stand-in once with exactly provision -Host swimcoach, leaving a hosts.json that validates and holds swimcoach's new creating record alone, whose stack is agentspace-host-swimcoach" -Body {
   param($lab)
   Set-PvProjects -Lab $lab -Names @('swimcoach')
   $standIn = New-PvStandIn -Lab $lab -Name 'run'

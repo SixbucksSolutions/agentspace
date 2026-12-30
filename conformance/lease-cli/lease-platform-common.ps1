@@ -23,15 +23,17 @@
 $script:LpDriver = 'ec2'
 
 # The three platforms (docs/driver.md, "What it supports"): the profile with no version, the login user, the size
-# a create with no --size and no plan asks for, and each size's type ("Sizes and instance types"; 2xl is D193's and
-# 4xl D206 G4d's). On both Linux platforms they are the C types from v1.16 (D217 M1), so xs and s are one type there.
-# On windows/amd64 they are the types of a lease with no class, the sizes' own minimums (D206 G4f).
-# Every Windows host has at least 64 GiB of memory (D206 G4b), so windows/amd64's table holds no size under xl, and a
-# case that asks for one there finds no key. A size added at the end of the platform's table is one more entry.
+# a create with no --size and no plan asks for (Default; D249 W3), the size these checks name on a line whose subject is not
+# the default (Named), and each size's type ("Sizes and instance types"; 2xl is D193's and 4xl D206 G4d's). On both Linux
+# platforms they are the C types from v1.16 (D217 M1), so xs and s are one type there. On windows/amd64 they are the types
+# of a lease with no class, the sizes' own minimums (D206 G4f). The smallest Windows host is an `l` (D249 W1), so
+# windows/amd64's table holds no size under it, and a case that asks for one there finds no key. A size added at the end of
+# the platform's table is one more entry.
+$script:LpWindowsLType = $(if ($script:ConformanceWindowsLeastGib -le 32) { 'm8a.2xlarge' } else { 'r8a.2xlarge' })
 $script:LpPlatform = @{
-  'linux/arm64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'm'; Type = @{ xs = 'c9g.large'; s = 'c9g.large'; m = 'c9g.xlarge'; l = 'c9g.2xlarge'; xl = 'c9g.4xlarge'; '2xl' = 'c9g.8xlarge'; '4xl' = 'c9g.16xlarge' } }
-  'linux/amd64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'm'; Type = @{ xs = 'c8a.large'; s = 'c8a.large'; m = 'c8a.xlarge'; l = 'c8a.2xlarge'; xl = 'c8a.4xlarge'; '2xl' = 'c8a.8xlarge'; '4xl' = 'c8a.16xlarge' } }
-  'windows/amd64' = @{ Profile = 'agent-windows'; User = 'agent'; Default = 'xl'; Type = @{ xl = 'm8a.4xlarge'; '2xl' = 'c8a.8xlarge'; '4xl' = 'c8a.16xlarge' } }
+  'linux/arm64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'xs'; Named = 'm'; Type = @{ xs = 'c9g.large'; s = 'c9g.large'; m = 'c9g.xlarge'; l = 'c9g.2xlarge'; xl = 'c9g.4xlarge'; '2xl' = 'c9g.8xlarge'; '4xl' = 'c9g.16xlarge' } }
+  'linux/amd64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'xs'; Named = 'm'; Type = @{ xs = 'c8a.large'; s = 'c8a.large'; m = 'c8a.xlarge'; l = 'c8a.2xlarge'; xl = 'c8a.4xlarge'; '2xl' = 'c8a.8xlarge'; '4xl' = 'c8a.16xlarge' } }
+  'windows/amd64' = @{ Profile = 'agent-windows'; User = 'agent'; Default = 'l'; Named = 'xl'; Type = @{ l = $script:LpWindowsLType; xl = 'm8a.4xlarge'; '2xl' = 'c8a.8xlarge'; '4xl' = 'c8a.16xlarge' } }
 }
 
 # --- The messages, byte for byte (docs/lease-api.md, "Fields"; docs/driver.md, "What it supports" and "Where it places a lease")
@@ -41,8 +43,8 @@ function Get-LpProfileMessage { param([Parameter(Mandatory)][string]$ProfileName
 # The form for a size that cannot be met on a Linux platform or on one that is not supported (docs/lease-api.md,
 # "Fields"; D131).
 function Get-LpSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' is not supported; v0 supports sizes s, m, l, xl, 2xl and 4xl, and xs on linux/arm64 and linux/amd64." }
-# windows/amd64's own, which gives the reason and the size to ask for (docs/lease-api.md, "Fields"; D206 G4b).
-function Get-LpWindowsSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size." }
+# windows/amd64's own, which gives the reason and the size to ask for (docs/lease-api.md, "Fields"; D206 G4b, D249 W1).
+function Get-LpWindowsSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' is not supported on windows/amd64, where every host has at least $script:ConformanceWindowsLeastGib GiB of memory; it takes sizes l, xl, 2xl and 4xl. Ask for one with --size l, or a larger size." }
 # A project that no entry of the project list names, with no host on the lease's platform, has no message here: from
 # v1.13 it is the error unknown_project (Get-ConformanceUnknownProjectProblems, lease-cli-common.ps1).
 # v0.12's, for a project that has an entry that does not approve the lease's platform, and no host there.
@@ -139,7 +141,7 @@ function New-LpLeaseRecord {
     [Parameter(Mandatory)][ValidateSet('pending', 'ready', 'released', 'unsatisfiable')][string]$State, [Parameter(Mandatory)][string]$Project,
     [string]$Platform = 'linux/arm64', [string]$Size = '', [int]$CreatedAgo = 60, [string]$ExpiresAt, [string]$ReleasedAt
   )
-  if (-not $Size) { $Size = $script:LpPlatform[$Platform].Default }
+  if (-not $Size) { $Size = $script:LpPlatform[$Platform].Named }
   $id = [guid]::NewGuid().ToString()
   $r = [ordered]@{
     id = $id; project = $Project; state = $State; platform = $Platform; profile = $script:LpPlatform[$Platform].Profile
@@ -223,7 +225,7 @@ function Get-LpChangeProblems {
 # profile the platform's own (or the profile asked for), the size, and a driver, and the file validates against its schema.
 function Get-LpStoredProblems {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$State, [Parameter(Mandatory)][string]$Platform, [Parameter(Mandatory)][string]$ProfileName, [string]$Size = '')
-  if (-not $Size) { $Size = $script:LpPlatform[$Platform].Default }
+  if (-not $Size) { $Size = $script:LpPlatform[$Platform].Named }
   $p = [System.Collections.Generic.List[string]]::new()
   $rec = Get-CcRecord $Lab $Id
   if ($null -eq $rec) { $p.Add('The lease is not in the lease state file'); return , $p }
@@ -242,7 +244,7 @@ function Get-LpStoredProblems {
 # lease alias for a host"; docs/driver.md, "What it supports" and "Where it places a lease").
 function Get-LpReadyProblems {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Run, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$Size = '')
-  if (-not $Size) { $Size = $script:LpPlatform[$Platform].Default }
+  if (-not $Size) { $Size = $script:LpPlatform[$Platform].Named }
   $p = [System.Collections.Generic.List[string]]::new()
   foreach ($x in (Get-ConformanceSuccessProblems -Run $Run)) { $p.Add($x) }
   $doc = $Run.Json
@@ -296,7 +298,7 @@ function Get-LpUnsatProblems {
 # and its profile the platform's own, and a stored pending record of the same.
 function Get-LpPendingProblems {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Run, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$Size = '')
-  if (-not $Size) { $Size = $script:LpPlatform[$Platform].Default }
+  if (-not $Size) { $Size = $script:LpPlatform[$Platform].Named }
   $p = Get-PvPendingDocProblems -Run $Run -Project $Project
   $doc = $Run.Json
   if ($doc -is [hashtable]) {

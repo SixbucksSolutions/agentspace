@@ -17,9 +17,9 @@
 #        and starts nothing.
 #   M8   The m8a column: with a live ready lease on linux/amd64 and its record ready at the l type, create --platform
 #        linux/amd64 --size m answers ready and --size xl answers unsatisfiable with D66's message, each starting
-#        nothing; with no live lease and the record at the xl type, the default size answers pending and starts the
+#        nothing; with no live lease and the record at the xl type, --size m answers pending and starts the
 #        stand-in once, with five arguments.
-#   M9   A type from another column: a linux/amd64 record ready at m9g.xlarge meets no size, so the default size
+#   M9   A type from another column: a linux/amd64 record ready at m9g.xlarge meets no size, so --size m
 #        answers pending, with and without a live ready lease on linux/amd64, and starts the stand-in.
 #   M10  Each host has its own lock: with the check holding the linux/arm64 host's provision.lock, a create --platform
 #        linux/amd64 for a project whose linux/amd64 record is creating starts the stand-in once, with five arguments;
@@ -185,7 +185,7 @@ Use-PvLab -Name "M8 ($where, D94): With no live lease and the linux/amd64 record
 # ---- M9 -----------------------------------------------------------------------------------------------------
 foreach ($arm in @(@{ Live = $false; Label = 'with no live ready lease'; Tag = '' }, @{ Live = $true; Label = 'with a live ready lease of the project on linux/amd64'; Tag = ' (plant ws9-held-unmapped-refused)' })) {
   $sub = $arm
-  Use-PvLab -Name "M9 (driver.md#sizes-and-instance-types, pin P28): With the linux/amd64 record ready at m9g.xlarge, a type of another column, $($sub.Label), create --platform linux/amd64 with the default size answers pending, never ready or unsatisfiable, and starts the stand-in once with five arguments$($sub.Tag)" -Body {
+  Use-PvLab -Name "M9 (driver.md#sizes-and-instance-types, pin P28): With the linux/amd64 record ready at m9g.xlarge, a type of another column, $($sub.Label), create --platform linux/amd64 --size m answers pending, never ready or unsatisfiable, and starts the stand-in once with five arguments$($sub.Tag)" -Body {
     param($lab)
     $records = @((New-LpHostRecord -Project $script:HsProject -Platform $script:HsAmd -InstanceType 'm9g.xlarge'))
     [void](Set-LpHosts -Lab $lab -Records $records)
@@ -193,7 +193,7 @@ foreach ($arm in @(@{ Live = $false; Label = 'with no live ready lease'; Tag = '
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
     $before = Get-LpSnapshot $lab
     $start = Get-CcNowSecond
-    $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd) -StandIn $standIn
+    $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 'm') -StandIn $standIn
     $end = Get-CcNowSecond
     # The record keeps the type it had: a run records the type its host has, and no run has finished.
     $p = Get-LpPendingProblems -Lab $lab -Run $run -Project $script:HsProject -Platform $script:HsAmd
@@ -359,9 +359,9 @@ Use-PvLab -Name "X3 ($where, D66, D131): With no live lease and the linux/amd64 
 # so the answer is the same with a ready windows/amd64 record, at xl's type or at a smaller one that the map holds no more (D206 G4b),
 # and with no registry, and the registry is never read for it.
 foreach ($arm in @(
-    @{ Label = 'a ready windows/amd64 record at the xl type'; Records = @($script:LpPlatform[$script:HsWin].Type['xl']); Plants = '(plants p16-xs-on-windows, ws1-win-column-keeps-l, wd3-win-size-8-vcpus, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)' },
-    @{ Label = 'a ready windows/amd64 record at m8a.large, which the map holds no more'; Records = @('m8a.large'); Plants = '(plants p16-xs-on-windows, ws1-win-column-keeps-l, wd3-win-size-8-vcpus, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)' },
-    @{ Label = 'no hosts.json at all, and the project listed for linux/amd64 alone'; Records = @(); Plants = '(plants p16-xs-on-windows, ws1-win-column-keeps-l, wd3-win-size-8-vcpus, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)' })) {
+    @{ Label = 'a ready windows/amd64 record at the xl type'; Records = @($script:LpPlatform[$script:HsWin].Type['xl']); Plants = '(plants p16-xs-on-windows, ws1-win-column-no-l, wd3-win-size-4-vcpus, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)' },
+    @{ Label = 'a ready windows/amd64 record at m8a.large, which the map holds no more'; Records = @('m8a.large'); Plants = '(plants p16-xs-on-windows, ws1-win-column-no-l, wd3-win-size-4-vcpus, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)' },
+    @{ Label = 'no hosts.json at all, and the project listed for linux/amd64 alone'; Records = @(); Plants = '(plants p16-xs-on-windows, ws1-win-column-no-l, wd3-win-size-4-vcpus, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)' })) {
   $sub = $arm
   Use-PvLab -Name "X4 (driver.md#what-it-supports, D131): With $($sub.Label)," -Body {
     param($lab)

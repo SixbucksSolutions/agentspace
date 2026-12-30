@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -116,6 +116,7 @@
+         let size = agentspace_plan::size_for(agents);
+         let gives = PlanGives {
+             size: match size {
++                Some(_) if platform == WINDOWS => plan_size_on(platform, "s"),
+                 Some(size) => plan_size_on(platform, size),
+                 None => PLAN_LARGEST_SIZE,
+             },

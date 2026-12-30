@@ -197,8 +197,14 @@ try {
   $id1 = ''
   $id2 = ''
   if ($lab.CaReady) {
-    $d = Test-VcLine -Why 'a ready lease' -Arguments @('lease', 'create', '--project', 'vc-ready') -Kind lease -State ready
+    # From v1.20 a line with no --platform and no --size makes no lease without a yes (D249 W6), and with one it is what it
+    # was but for the size (W3).
+    [void](Test-VcLine -Why 'a lease asked with no --platform, no --size and no yes, which is refused' -Arguments @('lease', 'create', '--project', 'vc-ready') -Kind error -Code usage -Field platform)
+    $d = Test-VcLine -Why 'a ready lease' -Arguments @('lease', 'create', '--project', 'vc-ready', '--yes') -Kind lease -State ready
     $id1 = Get-VcId $d
+    $p = [System.Collections.Generic.List[string]]::new()
+    if ($d -isnot [hashtable] -or $d['size'] -cne 'xs') { $p.Add('The lease is not there at size xs') }
+    Complete-VcCheck -Name 'lease-api.md#size: That lease, asked with --yes and no --size, is at size xs, where v1.19 gave m (plants ws10-default-size-xl-always, rd1-linux-default-m)' -Problems $p
     $d = Test-VcLine -Why 'a ready lease with a TTL' -Arguments @('lease', 'create', '--project', 'vc-ready', '--ttl', '90m', '--platform', 'linux/arm64', '--size', 'm') -Kind lease -State ready
     $id2 = Get-VcId $d
     $d = Test-VcLine -Why 'every flag but a plan, in other cases and forms' -Arguments @('LEASE', 'Create', '--PROJECT=VC-READY', '--Platform', ' Linux/AArch64 ', '--profile=Agent-Linux', '--Size', 'M', '--TTL=1H') -Kind lease -State ready
