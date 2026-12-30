@@ -244,8 +244,9 @@ PS51_NAME = re.compile(
     \b(?:windowspowershell|winpowershell|powershell51path|windows_powershell)\b
     | ^<powershell> | (?:^"|--document-name\s+|document:\s*")AWS-RunPowerShellScript\b
     | (?:\b|\\[nrA])powershell(?:\\?\.exe\b|(?=\s+(?:-|[./\\]|\S+\.ps1\b)))
-    | (?: ^@? | [;|=]\s* | &\s+ | \b(?:call|exec|start|start-process|command|env)\s+ | [\\/])
-        powershell(?=$|[;|&]|\s+(?![67]\b))
+    | (?: ^@? | [;|=]\s* | &\s+ | \$\(\s* | \b(?:run|shell|command|script|entrypoint):\s*
+          | (?:\b(?:call|exec|start|start-process|command|env)|-filepath|/[ck])\s+ | [\\/])
+        powershell(?=$|[;|&)]|\s+(?![67]\b))
     | :\s*powershell$
     | (["'])powershell\\?\1(?!\w)
     | (?:\b(?:powershell|ps|under|for|version|requires|needs)\s*|[#!]\s*)v?5\.1\b
@@ -301,7 +302,12 @@ def check_ps51(root: pathlib.Path, files: list[str]) -> list[str]:
         # every_file skips .claude outside git. The checked-in plugin is part of an archive too.
         files = [*files, *(p.relative_to(root).as_posix() for p in (root / ".claude/skills").rglob("*") if p.is_file())]
     for name in files:
-        if name == PS51_LIST:
+        # These records preserve the commands of their day. Current guides are still checked.
+        if (
+            name == PS51_LIST
+            or (name.startswith("docs/runs/") and name.endswith(".md"))
+            or re.fullmatch(r"docs/(?:decisions[^/]*|handoff-[^/]*)\.md", name)
+        ):
             continue
         data = (root / name).read_bytes()
         if data.startswith((b"\xff\xfe", b"\xfe\xff")):

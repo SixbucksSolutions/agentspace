@@ -151,8 +151,8 @@ function Invoke-QuotedCase {
   Start-ConformanceProcess -FilePath $Wrapper -ChildEnvironment $childEnv -TimeoutSeconds $TimeoutSeconds
 }
 
-# Passes $Value through the same cmd.exe, .cmd and powershell.exe -File path that the operator is
-# run through, and returns the code points it arrives as, joined by commas (or $null when the probe
+# Passes $Value through the same cmd.exe and .cmd path that the operator is
+# run through, using pwsh.exe -File to read its argument. Returns the code points, joined by commas (or $null when the probe
 # did not run). This answers docs/conformance.md, open question 2, for this machine.
 function Get-ArgumentCodePoint {
   param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string]$Value)
@@ -164,7 +164,7 @@ function Get-ArgumentCodePoint {
   Set-Content -LiteralPath (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $probePs1) -Encoding ascii -Value '[IO.File]::WriteAllText($env:CONFORMANCE_PROBE_OUT, (($args[0].ToCharArray() | ForEach-Object { [int]$_ }) -join ","))'
   Set-Content -LiteralPath (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $probeCmd) -Encoding ascii -Value @(
     '@echo off',
-    ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $probePs1 + '" %*'),
+    ('"{0}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0probe-args.ps1" %*' -f (Join-Path $PSHOME 'pwsh.exe')),
     'exit /b %ERRORLEVEL%'
   )
   $wrapper = New-QuotedWrapper -ConformanceHome $ConformanceHome -Program $probeCmd -Name 'probe'

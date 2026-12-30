@@ -237,7 +237,7 @@ function New-HpPushSsh($H, [string]$Zone) {
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $H -Path (Join-Path $dir 'ssh-standin.ps1')), $HpSshScript)
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $H -Path (Join-Path $dir 'ssh-zone.txt')), $Zone)
   New-OperatorStandIn -ConformanceHome $H -Name 'ssh-push' -Body @(
-    'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0ssh-standin.ps1" %*',
+    ('"{0}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0ssh-standin.ps1" %*' -f (Join-Path $PSHOME 'pwsh.exe')),
     'exit /b %ERRORLEVEL%')
 }
 # The arguments of the n-th push ssh, as the stand-in recorded them, or $null.

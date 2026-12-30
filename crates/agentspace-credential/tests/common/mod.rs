@@ -62,17 +62,12 @@ fn run_out(cmd: &mut Command) -> Output {
         .expect("A tool a test needs could not be started")
 }
 
-/// Windows PowerShell 5.1 by its full path, with the parent's `PSModulePath` removed. A parent
-/// under PowerShell 7 hands its module path down, and 5.1 then fails to load its own modules.
-fn windows_powershell() -> Command {
-    let root = std::env::var_os("SystemRoot").expect("SystemRoot MUST be set");
-    let exe = Path::new(&root)
-        .join("System32")
-        .join("WindowsPowerShell")
-        .join("v1.0")
-        .join("powershell.exe");
-    let mut cmd = Command::new(exe);
-    cmd.env_remove("PSModulePath");
+/// PowerShell 7 by its full path, with its own module path.
+fn pwsh() -> Command {
+    let root = std::env::var_os("ProgramFiles").expect("ProgramFiles must be set");
+    let mut cmd = Command::new(Path::new(&root).join(r"PowerShell\7\pwsh.exe"));
+    cmd.env_remove("PSModulePath")
+        .env("POWERSHELL_TELEMETRY_OPTOUT", "1");
     cmd
 }
 
@@ -212,7 +207,7 @@ pub struct Acl {
     pub aces: Vec<Ace>,
 }
 
-/// Reads an owner, the protected flag and every entry by SID, with Windows PowerShell.
+/// Reads an owner, the protected flag and every entry by SID.
 pub fn acl(path: &Path) -> Acl {
     let script = "$a = Get-Acl -LiteralPath $env:ACLPATH; \
         'OWNER ' + $a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value; \
@@ -220,7 +215,7 @@ pub fn acl(path: &Path) -> Acl {
         foreach ($r in $a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])) { \
         'ACE ' + $r.IdentityReference.Value + ' ' + $r.AccessControlType + ' ' + [int]$r.FileSystemRights + ' ' + $r.IsInherited }";
     let out = run_out(
-        windows_powershell()
+        pwsh()
             .args(["-NoProfile", "-NonInteractive", "-Command", script])
             .env("ACLPATH", path),
     );
@@ -260,7 +255,7 @@ pub fn acl(path: &Path) -> Acl {
 
 pub fn sha256(path: &Path) -> String {
     let out = run_out(
-        windows_powershell()
+        pwsh()
             .args([
                 "-NoProfile",
                 "-NonInteractive",

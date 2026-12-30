@@ -2012,8 +2012,8 @@ each is run as `pwsh -NoProfile -File conformance/operator/<file>.ps1`.
   run the operator through a one-line `.cmd` in the home that quotes the value, as an ssh
   ProxyCommand line does. **A value with a double quote is escaped with a backslash.** The other
   checks pass their arguments to the harness directly.
-- **Windows PowerShell 5.1 passes U+212A and U+0130 intact.** Before each of those two cases, the
-  check sends the value through the same `cmd.exe`, `.cmd` and `powershell.exe -File` path and
+- **The alias probe checks U+212A and U+0130.** Before each of those two cases, the
+  check sends the value through `cmd.exe`, a `.cmd` file and `pwsh.exe -File` and
   compares the code points it receives (8490 and 304), and SKIPS the case when they differ
   ([open question 2](#open-questions)).
 - **The push and proxy files carry their own stand-ins, and read no real file.** The push file
@@ -9666,9 +9666,8 @@ v0.04-T04) closes them, or names the card that will.
 2. **Closed (E0.04-T03-S02): yes, Windows PowerShell 5.1 passes U+212A (the Kelvin sign) and
    U+0130 intact.** On 2026-11-18, on the laptop, a value sent through `cmd.exe`, a `.cmd` and
    `powershell.exe -File` arrived as the code points 8490 and 304, and the operator then refused
-   each as an alias, as `conformance/operator/test-alias-refusals.ps1` shows. **A different Windows
-   PowerShell build is not assumed to do the same:** the check sends each value through that path
-   first and reports its case SKIPPED, with the code points it received, if they differ.
+   each as an alias, as `conformance/operator/test-alias-refusals.ps1` shows. From v1.21, the probe uses PowerShell 7.
+   It reports the case SKIPPED with the code points received if they differ.
 3. **Does a throwaway `USERPROFILE` make `create` work?** **Settled by E0.04-T03-S01 (#0084): yes,
    on the laptop, with two conditions the harness meets** ([Running the suite](#running-the-suite)).
    `ca` made a CA under a new folder in `%TEMP%` and exited 0, and a ready `create` then worked in

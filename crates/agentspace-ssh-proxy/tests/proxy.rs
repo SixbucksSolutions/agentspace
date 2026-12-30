@@ -366,9 +366,15 @@ fn aws_script(c: &Aws) -> String {
     }
     match c.tunnel {
         Tunnel::Echo => {
+            let root = std::env::var_os("ProgramFiles").expect("ProgramFiles must be set");
+            let pwsh = Path::new(&root).join(r"PowerShell\7\pwsh.exe");
+            line(&mut s, r#"set "POWERSHELL_TELEMETRY_OPTOUT=1""#);
             line(
                 &mut s,
-                "\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive -Command \"[Console]::OpenStandardInput().CopyTo([Console]::OpenStandardOutput())\"",
+                &format!(
+                    "\"{}\" -NoProfile -NonInteractive -Command \"[Console]::OpenStandardInput().CopyTo([Console]::OpenStandardOutput())\"",
+                    pwsh.display()
+                ),
             );
             line(&mut s, &format!("exit /b {}", c.tunnel_code));
         }

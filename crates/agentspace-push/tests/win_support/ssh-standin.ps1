@@ -1,5 +1,5 @@
 # The stand-in ssh of the push's Windows tests (docs/operator.md, The test seam). A .cmd starts it
-# with Windows PowerShell 5.1, so that it sees the arguments as a program would. It records every
+# with PowerShell 7, so that it sees the arguments as a program would. It records every
 # call beside itself, acts as the host does (What the host does) as the scenario file says, and
 # touches nothing outside its own folder.
 $ErrorActionPreference = 'Stop'
@@ -22,7 +22,7 @@ $created = [Diagnostics.Process]::GetCurrentProcess().StartTime.ToFileTimeUtc()
 
 function Start-Sleeper([string]$Tag) {
   $psi = New-Object Diagnostics.ProcessStartInfo
-  $psi.FileName = (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe')
+  $psi.FileName = (Join-Path $PSHOME 'pwsh.exe')
   $psi.Arguments = '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 90'
   $psi.UseShellExecute = $false
   $psi.CreateNoWindow = $true

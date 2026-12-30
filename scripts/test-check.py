@@ -423,6 +423,10 @@ class PlantTests(Base):
             f"{OLD_SHELL} -File run.ps1",
             f"@{OLD_SHELL.upper()}.EXE",
             f"run: {OLD_SHELL}",
+            f"run: {OLD_SHELL} Get-Date",
+            f"Start-Process -FilePath {OLD_SHELL}",
+            f"cmd /c {OLD_SHELL}",
+            f"$({OLD_SHELL} Get-Date)",
             rf"C:\Windows\System32\Windows{OLD_SHELL}\v1.0",
             "#Requires -Version 5.1",
             f"# Runs under Windows {OLD_SHELL} 5.1",
@@ -433,6 +437,10 @@ class PlantTests(Base):
             "modern.ps1": r"& 'C:\Program Files\PowerShell\7\pwsh.exe' -File script.ps1",
             "guide.md": "PowerShell 7 and Windows PowerShell 5.1.\n\n```powershell\npwsh -File one.ps1\n```\n",
             "tool.py": 'name = "powershell-7"',
+            "docs/decisions.md": f"Then `{OLD_SHELL}` ran.",
+            "docs/decisions-index.md": f"Then `{OLD_SHELL}` ran.",
+            "docs/runs/old.md": f"Then `{OLD_SHELL}` ran.",
+            "docs/handoff-v1.20.md": f"Then `{OLD_SHELL}` ran.",
         }
         write(self.root, clean)
         self.says(self.check(PS51_CHECK), 0)
@@ -455,12 +463,14 @@ class PlantTests(Base):
             "two.yaml": "<" + OLD_SHELL + ">",
             "three.rs": '"AWS-Run' + OLD_SHELL + 'Script"',
             "four.ps1": "#Requires -PSEdition Desktop",
+            "docs/runs/active.cmd": OLD_SHELL,
         }
         write(self.root, files)
         (self.root / "five.ps1").write_bytes(OLD_SHELL.encode("utf-16"))
         result = self.check(PS51_CHECK)
         self.says(result, 1, "one.patch:2: Unlisted", "two.yaml:1:", "three.rs:1:", "four.ps1:1:", "five.ps1:1:")
         self.assertNotIn("one.patch:1:", result[1])
+        self.assertIn("docs/runs/active.cmd:1: Unlisted", result[1])
 
     def test_ps51_list(self) -> None:
         """A second identical use, a changed use, a stale exemption or a duplicate fails independently."""

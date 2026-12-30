@@ -13155,6 +13155,45 @@ and ran nothing (finding 5). **So no remote command on a Windows host is longer 
 characters, whatever the login shell is, and a longer script MUST be copied with `scp` and run
 with `-File`**, as `bootstrap` and `sync` do.
 
+### What still runs in Windows PowerShell 5.1
+
+RFC 2119 keywords apply. From v1.21 the following are the exceptions to running in PowerShell 7
+([D255 H8](decisions.md#d255-v121s-design-one-door-in-windows-powershell-51-powershell-7-behind-it-and-a-new-version-rehearsed-before-it-moves-in)).
+
+| What runs in 5.1 | Why |
+|---|---|
+| The template's first boot | EC2Launch runs the user data before PowerShell 7 is installed. |
+| The first connection's unpack and check, and `powershell-7.ps1 -Now` | They install PowerShell 7 or repair a broken copy. |
+| The wrapper around a Run Command | The Systems Manager agent chooses the engine. The wrapper writes the horizon or starts PowerShell 7. |
+| The login shell until Git Bash is available | SSH needs a shell that exists even if installation fails. |
+| `localswim.ps1` and `agentspace-touch.ps1` | A project MAY call either from its own 5.1 or PowerShell 7 session. |
+| Tests of these exceptions and of a project starting a legacy child | They exercise the same engine and module search path as the caller. |
+| The compiler for the CloudWatch job test's stand-in | The built-in engine's `Add-Type` can emit a console executable in the temporary test home. The job test itself runs in PowerShell 7. |
+
+After the first connection, the setup scripts, the uv and Claude Code installers and the
+CloudWatch control script run in PowerShell 7. A legacy child can inherit a `PSModulePath`
+that points at incompatible PowerShell 7 modules. The desktop client restores the caller's
+module path when it starts the requested command.
+
+The v1.20 baseline also showed two vendor commands. The [SSM agent at startup](https://github.com/aws/amazon-ssm-agent/blob/mainline/agent/startup/startup_windows.go)
+queries the Windows build in the registry. The CloudWatch installer runs `permission.ps1`
+before agentspace calls the agent's control script. The live check MUST account for each
+separately if it runs on the new image.
+
+The [list of references](../scripts/windows-powershell-5.1.txt) records each place and its reason.
+A change MUST keep this table and the list in agreement. `uv run check.py 'powershell 5.1'`
+reports new and missing references. It checks literal names and declarations. A name assembled
+at run time can escape it. The decisions, their index, handoffs and run records preserve
+past commands and are outside the check.
+
+For the live check, the keeper runs [windows-engine-starts.ps1](../scripts/live/windows-engine-starts.ps1)
+in PowerShell 7 on a new host after it reaches `ready`. It finds the boot that created
+`first-boot.log` in the System log and reads classic engine start events (400) from that boot
+onward, including after a restart. Each line gives seconds since that boot and a fixed description
+of the command. Paths, arguments and encoded text stay on the host. A reader MUST investigate
+an unrecognized command or incomplete history before using the report as evidence for this table.
+An engine start is a log event. Several events can belong to one process.
+
 ### The template's Windows first boot
 
 **The first-boot user data lives in the template, `infra/agentspace.yaml`, as a third branch of

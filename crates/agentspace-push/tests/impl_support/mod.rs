@@ -99,7 +99,7 @@ if ($mode -notmatch '^noread') {
 }
 function Start-Sleeper([int]$seconds) {
   $psi = New-Object Diagnostics.ProcessStartInfo
-  $psi.FileName = (Join-Path $PSHOME 'powershell.exe')
+  $psi.FileName = (Join-Path $PSHOME 'pwsh.exe')
   $psi.Arguments = "-NoProfile -Command Start-Sleep -Seconds $seconds"
   $psi.UseShellExecute = $false
   $p = [Diagnostics.Process]::Start($psi)
@@ -152,7 +152,8 @@ exit 99
 const STANDIN_CMD: &str = "@echo off\r\n\
 set /p MODE=<\"%~dp0mode.txt\"\r\n\
 if \"%MODE%\"==\"roothang\" goto spin\r\n\
-\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"%~dp0standin.ps1\" %*\r\n\
+set \"POWERSHELL_TELEMETRY_OPTOUT=1\"\r\n\
+\"%ProgramFiles%\\PowerShell\\7\\pwsh.exe\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~dp0standin.ps1\" %*\r\n\
 exit /b %ERRORLEVEL%\r\n\
 :spin\r\n\
 set /a ROUNDS+=1\r\n\
@@ -554,12 +555,9 @@ pub struct Bystander(pub std::process::Child);
 
 impl Bystander {
     pub fn start(work: &Path) -> Bystander {
-        let shell = Path::new(&std::env::var_os("SystemRoot").expect("SystemRoot"))
-            .join("System32")
-            .join("WindowsPowerShell")
-            .join("v1.0")
-            .join("powershell.exe");
-        let child = Command::new(shell)
+        let root = std::env::var_os("ProgramFiles").expect("ProgramFiles must be set");
+        let child = Command::new(Path::new(&root).join(r"PowerShell\7\pwsh.exe"))
+            .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
             .args(["-NoProfile", "-Command", "Start-Sleep -Seconds 90"])
             .current_dir(work)
             .stdin(std::process::Stdio::null())

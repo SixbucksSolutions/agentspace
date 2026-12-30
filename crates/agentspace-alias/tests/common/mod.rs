@@ -75,21 +75,18 @@ pub fn tmps(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Runs a Windows PowerShell 5.1 command and returns its trimmed stdout. It is started by its full
-/// path, and without the `PSModulePath` that a PowerShell 7 parent hands down, which would make
-/// 5.1 fail to load its own modules.
+/// Runs PowerShell 7 by its full path with its own module path and returns its trimmed stdout.
 pub fn ps(script: &str) -> String {
-    let root = std::env::var("SystemRoot").expect("SystemRoot must be set");
-    let out = Command::new(format!(
-        "{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
-    ))
-    .env_remove("PSModulePath")
-    .args(["-NoProfile", "-NonInteractive", "-Command", script])
-    .output()
-    .expect("powershell.exe must run");
+    let root = std::env::var_os("ProgramFiles").expect("ProgramFiles must be set");
+    let out = Command::new(Path::new(&root).join(r"PowerShell\7\pwsh.exe"))
+        .env_remove("PSModulePath")
+        .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .output()
+        .expect("PowerShell 7 must run");
     assert!(
         out.status.success(),
-        "powershell failed: {}",
+        "PowerShell 7 failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
