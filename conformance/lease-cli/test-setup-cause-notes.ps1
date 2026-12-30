@@ -85,12 +85,16 @@ function Get-ScNoteTag([string]$Word, [string]$Kind, [string]$Command) {
 
 # ---- A note of each word -------------------------------------------------------------------------------------------
 # One home a word. No run is due for the 4 minutes a home's cases take, so nothing starts and the note stands as it was
-# written. A wait that MUST NOT end is let run to a second poll, and one whose note names what a check also finds to a
+# written. From #0679 (D252 A1) a try is due 1 minute after one whose note says no-capacity, so those three homes hold
+# the host's run lock for their whole run. A wait that MUST NOT end is let run to a second poll, and one whose note names what a check also finds to a
 # third, since two polls in a row of the check's own answer end a wait.
 foreach ($word in 'refused', 'stack-refused', 'not-listed', 'not-approved', 'unreadable', 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'gpu', 'place', $script:ScFullOne, $script:ScFullThree, $script:ScFullNone) {
   Use-PvLab -Name "A note of '$word' ($getSec; D197 W1 to W5): With a pending lease on a ready host and no run due," -Body {
     param($lab)
     $lease = Initialize-RrHome -Lab $lab
+    # A try is due 1 minute after one that found no room (D252 A1), and these cases take longer than that. The
+    # host's run lock is held, so that no run starts and the record's last_attempt_at stays as the note is timed by.
+    if ($word -clike 'no-capacity *') { [void](Open-PvLock -Lab $lab -Path (Get-LpProvisionLock -Lab $lab -Project $script:RrProject -Platform $script:RrArm)) }
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $results = [ordered]@{}
     $base = Invoke-RrGet $lab $lease['id'] $standIn
