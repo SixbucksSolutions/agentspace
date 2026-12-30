@@ -12520,6 +12520,30 @@ RFC 2119 keywords; the capitals are load-bearing. The architect's, 2026-12-30, f
 
 - **When to reopen:** when AWS has an AMD type with NVMe, when a project needs more than its machine has, or when a build of a project's is measured slower with it than without on `linux/arm64`.
 
+**Rulings during T01, 2026-12-30:**
+- **R1, F1's answer for `linux/amd64` is yes, by far** (#0708, 2:25pm). The middle of five runs on five hosts a side, all at the same time, `xl` with its own 32 GiB:
+
+  | Build of agentspace's workspace with every test | `c8a.4xlarge`, EBS at the lowest speed | `c8id.4xlarge`, its own NVMe | Less time |
+  |---|---|---|---|
+  | One, from an empty folder | 128 s | 35 s | 72% |
+  | One again, after a change of one crate | 95 s | 14 s | 85% |
+  | Four at once, from an empty folder | 601 s | 153 s | 75% |
+  | Four at once again | 495 s | 78 s | 84% |
+
+  **So half the cores cost nothing that shows: the disk was what such a build waited on.** The five single builds were 128 to 134 seconds on one side and 34 to 44 on the other. `linux/arm64` and `windows/amd64` have one trial each so far, and both point the same way: 135 against 38 seconds, and 250 against 130. Their verdicts follow here.
+- **R2, T02 starts on that answer, with #0708's pull request still open.** It has the script and the record alone, which no story of T02 changes, and what they need of it is R3. #0709 is merged (04a3d893). It changes D258 P3's "merged" for that one.
+- **R3, what a machine's own disk reads as,** on `c9gd`, `c8id` and `m8id` alike, on three hosts each when new, and on one of each after a restart and after a stop and a start:
+
+  | | The machine's own disk | An EBS volume |
+  |---|---|---|
+  | Model on Linux | `Amazon EC2 NVMe Instance Storage` | `Amazon Elastic Block Store` |
+  | Serial number on Linux | `AWS` and 17 hexadecimal digits | The volume's ID with no hyphen |
+  | `Get-Disk` on Windows | Model `Amazon EC2 NVMe`, friendly name `NVMe Amazon EC2 NVMe`, eight groups of four upper-case hexadecimal digits with underscores between and a full stop at the end | Model `Amazon Elastic B`, a serial number that begins with `vol` |
+  | New, and after a stop and a start | The first and last 4 KiB all zero. `RAW` on Windows, no file system on Linux | Zero there, and noise in the rest (D209 X10) |
+  | After a restart | As it was left, its file system and label with it | The same |
+
+  **So "all zero is not new" (D209 X10) is the rule for an EBS volume alone.** On the machine's own disk all zero is what new looks like. Only those 8 KiB of it were read.
+
 ## D258: v1.22's layout: the answer and the mend first, then five stories at once
 
 RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's words of 2026-12-30: "Lay v1.22 out by yourself, stories, turns, staffing and hosts, and push it. Do not ask me whether to. Build nothing and start no machines." D257 is the design.
