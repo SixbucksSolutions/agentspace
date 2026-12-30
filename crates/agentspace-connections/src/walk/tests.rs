@@ -1520,6 +1520,38 @@ fn a_client_in_a_sparing_tree_that_cannot_be_opened_to_end_it_leaves_nothing() {
 }
 
 #[test]
+fn the_walking_process_below_a_client_that_cannot_be_opened_to_end_it_is_not_left() {
+    // The creation time of 8000, the walking process's parent, cannot be read when the walk looks for
+    // its ancestors, so 8000 is spared and the client above it is not known to be one. It reads later.
+    let fake = Fake::new(vec![
+        (
+            7000,
+            Proc {
+                terminate_open_error: Some(ACCESS_DENIED),
+                ..client(4, 50)
+            },
+        ),
+        (
+            8000,
+            Proc {
+                created_errors: 1,
+                ..proc(7000, 100)
+            },
+        ),
+        (7100, proc(7000, 120)),
+    ]);
+    let walked = fake.walk();
+    assert_eq!(
+        walked.result,
+        Err(EndError::NotAllEnded {
+            ended: 0,
+            not_ended: vec![id(7000, 50)],
+        })
+    );
+    assert_eq!(walked.left, vec![id(7100, 120)]);
+}
+
+#[test]
 fn a_walk_gives_how_long_it_took_from_its_own_start() {
     let fake = Fake::new(vec![(100, client(8000, 1000))]);
     fake.0.borrow_mut().now = Duration::from_secs(100);

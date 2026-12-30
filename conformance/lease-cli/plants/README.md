@@ -242,7 +242,7 @@ its own, and a verdict is read with `scripts\plant-verdict.ps1`.
   combined, and they MUST be applied in an extraction with `git apply --ignore-whitespace`, as `x1` is.
 - **`sc3` ends every process on the machine named `desktop-standin.exe`**, the image name only this
   test's supervisor has, so a run with it MUST NOT overlap another run of the file.
-- **On `linux/arm64` no Rust test fails on `sc3`**, so there R15 is its only check. `sc4` fails 41
+- **On `linux/arm64` no Rust test fails on `sc3`**, so there R15 is its only check. `sc4` fails 42
   tests of `agentspace-connections`' `walk::tests`, `sc6` 32 of them, and `sc5` 22 of that crate's
   and 8 of `agentspace-driver-ec2`'s `walk::tests`, counted there with E1.20-T01-S07's tests in.
 
