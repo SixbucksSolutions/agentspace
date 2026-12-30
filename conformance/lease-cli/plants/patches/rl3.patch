@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/walk.rs b/crates/agentspace-driver-ec2/src/walk.rs
+index 093dbd4..55ed9d6 100644
+--- a/crates/agentspace-driver-ec2/src/walk.rs
++++ b/crates/agentspace-driver-ec2/src/walk.rs
+@@ -178,7 +178,7 @@ impl Walks {
+             .copied()
+             .collect();
+         let left = running(&below);
+-        if left > 0 {
++        if left > 0 || self.last_look.is_some() {
+             text.push_str(&format!(" left={left}"));
+         }
+         if let Some(look) = self.last_look {

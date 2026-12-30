@@ -24,6 +24,7 @@ use agentspace_alias::{
     default_proxy_command, ensure_include, find_proxy_program, is_valid_alias, known_hosts_text,
     lease_file_text, remove_alias, write_alias,
 };
+use agentspace_connections::count_running;
 use agentspace_credential::{
     CredFailure, RenewGuard, issue, remove_lease_folder, renew as renew_guard,
 };
@@ -371,12 +372,13 @@ fn after_first_walk(
         walks.add(walk.end(&held.alias));
     }
 
-    // One line for every walk, written before the lease folder is deleted. A log that cannot be
-    // written is ignored.
+    // One line for every walk, written before the lease folder is deleted. What the walks left is
+    // looked at once more now, so that only what still runs is counted. A log that cannot be written
+    // is ignored.
     append_release_line(
         &ctx.state_dir,
         &format!("lease={}", lease.id),
-        &walks.log_text(),
+        &walks.log_text(count_running),
     );
 
     // When the alias file could not be deleted, the lease folder is left alone.

@@ -222,7 +222,7 @@ verdict is read with `scripts\plant-verdict.ps1`.
 
 | Plant | File | The fault | Its cases |
 |---|---|---|---|
-| ll1 | `agentspace-connections/src/walk.rs` | A walk reports a later round's list time, not its first list's (`ll1-later-round`) | None: Rust only, `walk::tests::a_walk_gives_its_first_list_s_time_when_later_rounds_list_again`, `a_walk_that_finds_no_client_gives_its_look_too` and `a_walk_that_could_not_end_a_client_gives_its_look_too` |
+| ll1 | `agentspace-connections/src/walk.rs` | A walk reports a later round's list time, not its first list's (`ll1-later-round`) | None: Rust only, `walk::tests::a_walk_gives_its_first_list_s_time_when_later_rounds_list_again` and `a_walk_that_could_not_end_a_client_gives_its_look_too`. From v1.20 a walk with no client reads one list, so `a_walk_that_finds_no_client_gives_its_look_too` passes under it |
 | ll2 | `agentspace-driver-ec2/src/ops.rs` | The release makes no second walk, so a client that came back stays (`ll2-no-second-walk`) | R15's two results that judge the second client, its end and the count, which is 2 and not 3, and never the one that judges the first client and the supervisor. The Rust test `release_tests::the_alias_file_is_deleted_after_the_first_walk_and_before_the_second` fails on it on every platform |
 
 ## The second-client plants
@@ -242,9 +242,9 @@ its own, and a verdict is read with `scripts\plant-verdict.ps1`.
   combined, and they MUST be applied in an extraction with `git apply --ignore-whitespace`, as `x1` is.
 - **`sc3` ends every process on the machine named `desktop-standin.exe`**, the image name only this
   test's supervisor has, so a run with it MUST NOT overlap another run of the file.
-- **On `linux/arm64` no Rust test fails on `sc3`**, so there R15 is its only check. `sc4` fails 31
-  tests of `agentspace-connections`' `walk::tests`, `sc6` 25 of them, and `sc5` 22 of that crate's
-  and 6 of `agentspace-driver-ec2`'s `walk::tests`, all counted there.
+- **On `linux/arm64` no Rust test fails on `sc3`**, so there R15 is its only check. `sc4` fails 42
+  tests of `agentspace-connections`' `walk::tests`, `sc6` 32 of them, and `sc5` 22 of that crate's
+  and 8 of `agentspace-driver-ec2`'s `walk::tests`, counted there with E1.20-T01-S07's tests in.
 
 In the table, R15's results are 1, the end of the supervisor's two clients and its own life; 2, the second
 client's end; and 4, the count. Result 3, the document, passes on each of them, and 1 passes where the
@@ -270,9 +270,9 @@ with a `CARGO_TARGET_DIR` of its own, and a conformance verdict is read with
 `scripts\plant-verdict.ps1`. Each conformance result they are meant for names its plant, or says
 `(no plant: <why>)`.
 
-- **`patches\rh1.patch` to `patches\rh15.patch`, less `rh10`, are the fourteen**, each one fault, as a
+- **`patches\rh1.patch` to `patches\rh17.patch`, less `rh10`, are the sixteen**, each one fault, as a
   diff relative to the tree's root. `rh10` planted a Windows lease that is reached, which is right
-  from v1.15 (E1.15-T02-S03, #0555; D206 W4a), so it was removed; `rh13` to `rh15` came with that. No script makes them: the patch is the one definition of each. `rh3` edits two
+  from v1.15 (E1.15-T02-S03, #0555; D206 W4a), so it was removed; `rh13` to `rh15` came with that. `rh16` and `rh17` are E1.20-T01-S07's (#0684; D252 A14). No script makes them: the patch is the one definition of each. `rh3` edits two
   files, since each command frees the lock itself; every other one edits one file.
 - **Each is also caught by a Rust test of `agentspace-cli`**, whose comment names it, in
   `src/commands/tests/reach.rs` (the names below) or, where the row says so, in
@@ -297,6 +297,20 @@ with a `CARGO_TARGET_DIR` of its own, and a conformance verdict is read with
 | rh13 (`rh13-windows-left`) | `reach.rs` | A lease on `windows/amd64` starts no ssh | `a_lease_on_windows_is_reached_by_the_hosts_stamp_program`, `a_windows_stamp_that_fails_is_one_warning_and_fails_nothing`; `a_stored_ready_windows_lease_keeps_its_profile_through_renew_and_release` of `tests/lease_platform_default.rs` |
 | rh14 (`rh14-windows-true`) | `reach.rs` | A lease on `windows/amd64` runs `true` | `a_lease_on_windows_is_reached_by_the_hosts_stamp_program` |
 | rh15 (`rh15-linux-gets-touch`) | `reach.rs` | A Linux lease runs the Windows command | `a_touch_starts_one_ssh_with_exactly_these_arguments`, `a_renew_starts_one_ssh_with_exactly_these_arguments`, `a_lease_on_linux_amd64_is_reached_too` |
+| rh16 (`rh16-windows-has-linux-bound`) | `reach.rs` | A `windows/amd64` host has a Linux host's 90 seconds | `commands::reach::tests::a_windows_host_has_4_minutes_and_a_linux_host_90_seconds` |
+| rh17 (`rh17-old-words`) | `reach.rs` | The warning at the bound has its words of before v1.20 | `an_ssh_that_hangs_is_ended_at_the_bound`; `commands::reach::tests::an_ssh_over_the_bound_is_a_host_that_is_still_starting` and `an_ssh_that_could_not_be_stopped_is_said_to_be_left` |
+
+## The left plants
+
+These are the plants of what a release leaves running (E1.20-T01-S07, #0684, carrying #0677; D252 A15), for
+`conformance/lease-cli/test-release-left.ps1`. The rules of the first section apply to them as written, and a conformance verdict
+is read with `scripts\plant-verdict.ps1`. No script makes them: the patch is the one definition of each.
+
+| Plant | File under `crates/` | The fault | Its case | Its Rust tests |
+|---|---|---|---|---|
+| rl1 (`rl1-left-unwritten`) | `agentspace-driver-ec2/src/walk.rs` | The number of processes left is counted and never written | `L1`'s line | `walk::tests::what_still_runs_is_counted_between_the_text_and_the_look`, `each_process_that_any_walk_left_is_looked_for_once` |
+| rl2 (`rl2-left-passed-over`) | `agentspace-connections/src/walk.rs` | The last look passes over a process that it cannot open to end it | `L1`'s line | `walk::tests::a_descendant_that_cannot_be_opened_to_end_it_is_left_and_so_is_what_is_below_it`, `a_spared_clients_tree_and_the_walking_process_are_never_left` |
+| rl3 (`rl3-zero-written`) | `agentspace-driver-ec2/src/walk.rs` | A release that left nothing writes `left=0` | `L2`'s line | `walk::tests::what_still_runs_is_counted_between_the_text_and_the_look`, `the_line_ends_with_the_last_walk_s_look`, `a_last_walk_that_could_not_look_leaves_the_earlier_look` |
 
 ## The v1.12 sign-in plants
 

@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-driver-ec2/src/ops.rs b/crates/agentspace-driver-ec2/src/ops.rs
+index f030da3..fea5b53 100644
 --- a/crates/agentspace-driver-ec2/src/ops.rs
 +++ b/crates/agentspace-driver-ec2/src/ops.rs
-@@ -377,7 +377,14 @@
-         &ctx.state_dir,
+@@ -380,6 +380,13 @@ fn after_first_walk(
          &format!("lease={}", lease.id),
-         &walks.log_text(),
+         &walks.log_text(count_running),
      );
 +    std::thread::sleep(std::time::Duration::from_secs(2));
 +    let _ = std::process::Command::new("taskkill")

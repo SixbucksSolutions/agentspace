@@ -658,13 +658,12 @@ that was directed has landed.
   v1.15), in three points.
   `agentspace lease touch <id>` records proof in the lease's record on the laptop, and that holds
   off the keeper's release (D153 F13). **For a `ready` lease it then also makes one
-  ssh connection to the host**, for up to 90 seconds, which stamps the host's own proof file and
+  ssh connection to the host**, for up to 90 seconds on Linux and 4 minutes on Windows, which stamps the host's own proof file and
   starts the host if it is stopped; a host it cannot reach is one warning on stderr, and the lease
   is still touched. A `renew` of such a lease does the same. On a Windows host the connection runs
-  the host's stamp program, since a connection alone stamps nothing there. A stopped Windows host
-  may take longer than 90 seconds to answer, in which case the touch warns. On 2026-12-26 one with no GPU answered
-  in 92.6 seconds, so touch again after such a warning. The connection's command was run on a real Windows host that
-  day, and `lease touch` itself has not been. **A `pending` lease starts no connection**, and a `create` reaches no host, so for
+  the host's stamp program, since a connection alone stamps nothing there. **When the warning says that the host is still
+  starting, touch it again in a minute.** How long that takes on Windows is in [Proof of life on a Windows
+  host](#proof-of-life-on-a-windows-host). **A `pending` lease starts no connection**, and a `create` reaches no host, so for
   them the proof is on the laptop alone: the host's own proof stop (D153 F14) reads only proof on the host, which
   is its proof file, the agent transcripts it reads ([Claude Code and
   Codex](#claude-code-and-codex)) and its boot. A touch needs a
@@ -1306,6 +1305,16 @@ stopped was `ready`, with ssh, at its next lease (2026-12-27). What each thing o
 - **An ssh connection alone proves nothing there.** The proof is Claude Code's work, the boot, a `sync`,
   `agentspace-touch`, `agentspace-desktop` while its command runs, a person's `agentspace-operator desktop`
   while it runs, and a `lease touch` or a `renew` of a `ready` lease (D206 W1c, W4a).
+- **The first `lease touch` of a stopped Windows host can take up to 4 minutes** (from v1.20, D252 A14), since it starts the
+  host and waits for it. On 2026-12-30 such a start took 41 to 81 seconds with no GPU, and 48 to 56 with one. The slowest ever
+  seen took 92.6. On a host that runs, a touch takes seconds.
+  - **A GPU host took about 7 minutes to stop that day**, so a touch that comes while it is still stopping can use up its 4
+    minutes and warn. That was read in the code, and not tried.
+  - **A program that calls `lease touch` or `renew` with a time limit of its own MUST give it 5 minutes or more**, an agent's
+    shell among them. One that ends the command sooner cannot tell whether the touch reached the host.
+  - **When the 4 minutes were not enough**, the warning says `the host is still starting. Touch it again in a minute`. It is
+    no failure, the exit code is 0, and the lease is touched on the laptop. The project's keeper SHOULD touch it again, since
+    the host has no proof of the touch yet.
 - **A long command during which no session writes MUST run under `agentspace-touch`**, typed the same way in
   Git Bash and in PowerShell:
 
@@ -1423,7 +1432,7 @@ first.
 | Renewing | [lease-api.md, `renew`](lease-api.md#agentspace-lease-renew), D24, D56 |
 | The last release stops the host | [lease-api.md, `release`](lease-api.md#agentspace-lease-release), [driver.md, The last release's stop](driver.md#the-last-releases-stop), D153 F3, D158 |
 | Proof of life | [operator.md](operator.md#the-proof-of-life), [keeper.md](keeper.md#a-hosts-proof-of-life), [lease-api.md, `touch`](lease-api.md#agentspace-lease-touch), D153 F10 to F15 |
-| What `lease touch` reaches | D158 U8, D171 G4, D206 W4a |
+| What `lease touch` reaches, and how long it waits | D158 U8, D171 G4, D206 W4a, D252 A14 |
 | `agentspace-touch --` for a long command during which no session writes | D197, "Rulings during T02" |
 | Which rules are SHOULD, and which MUST NOT | D158 U9 |
 | No operator command, no `aws`, no state files, ask the keeper | D153 F9, D155, D158 U9 |

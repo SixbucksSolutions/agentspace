@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/reach.rs b/crates/agentspace-cli/src/commands/reach.rs
+index 949541d..ce0ce83 100644
+--- a/crates/agentspace-cli/src/commands/reach.rs
++++ b/crates/agentspace-cli/src/commands/reach.rs
+@@ -39,7 +39,7 @@ const LINUX_BOUND: Duration = Duration::from_secs(90);
+ 
+ /// The same for a `windows/amd64` host, which takes longer to start (D252 A14, #0589). It MUST be at
+ /// least half as long again as the slowest measured start of a stopped one.
+-const WINDOWS_BOUND: Duration = Duration::from_secs(4 * 60);
++const WINDOWS_BOUND: Duration = LINUX_BOUND;
+ 
+ /// The warning's reason for an ssh that had not ended by itself at the bound (D252 A14).
+ const STILL_STARTING: &str = "the host is still starting. Touch it again in a minute";

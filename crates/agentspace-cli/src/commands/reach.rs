@@ -1,6 +1,6 @@
 //! How `touch` and `renew` reach the lease's host (lease-api.md, `agentspace lease touch` and
 //! `agentspace lease renew`; docs/state.md, What a recorded touch adds; D171 G4, D172 K6;
-//! E1.08-T01-S02, #0469; D206 W4 and W4a, E1.15-T02-S03, #0555).
+//! E1.08-T01-S02, #0469; D206 W4 and W4a, E1.15-T02-S03, #0555; D252 A14, E1.20-T01-S07, #0684).
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -18,7 +18,8 @@
 //! - **The ssh MUST NOT inherit `AGENTSPACE_NO_PROOF`**, which tells the host that a connection is
 //!   no proof, **nor `AGENTSPACE_NESTED`**: the command's caller may have either. An inherited
 //!   `AGENTSPACE_NO_START` is the caller's own choice, and is left.
-//! - **It MUST end within the world's bound**, the ssh's whole process tree with it.
+//! - **It MUST end within its platform's bound** ([`bound_on`]), the ssh's whole process tree with it.
+//!   A host that takes longer is said to be starting still, and is touched again by the caller.
 //! - **A host that cannot be reached fails nothing**: it is one warning line, and the command's
 //!   exit code, document and record stay as they are. The line holds no path, alias or ID, and
 //!   nothing the ssh wrote.
@@ -32,9 +33,16 @@ use agentspace_state::Record;
 
 use crate::{Sub, World};
 
-/// How long the one ssh connection may take, in the program: long enough for a stopped host to
-/// start (D172 K6). A world carries it, so that a test can shorten it.
-pub const REACH_BOUND: Duration = Duration::from_secs(90);
+/// How long the one ssh connection to a Linux host may take: long enough for a stopped one to start
+/// (D172 K6).
+const LINUX_BOUND: Duration = Duration::from_secs(90);
+
+/// The same for a `windows/amd64` host, which takes longer to start (D252 A14, #0589). It MUST be at
+/// least half as long again as the slowest measured start of a stopped one.
+const WINDOWS_BOUND: Duration = Duration::from_secs(4 * 60);
+
+/// The warning's reason for an ssh that had not ended by itself at the bound (D252 A14).
+const STILL_STARTING: &str = "the host is still starting. Touch it again in a minute";
 
 /// How often the ssh is looked at, and how long an ssh ended at the bound is waited for.
 const POLL: Duration = Duration::from_millis(20);
@@ -55,7 +63,8 @@ pub fn reach(sub: Sub, record: &Record, world: &World<'_>) {
     let Some((alias, remote)) = target(record).zip(remote_command(&record.platform)) else {
         return;
     };
-    if let Err(why) = connect(&alias, remote, world) {
+    let bound = bound_on(&record.platform, world.reach_bound);
+    if let Err(why) = connect(&alias, remote, bound, world) {
         crate::run::warn(format!(
             "agentspace lease {}: warning: The lease's host could not be reached: {why}. Its proof \
              of life is recorded on this machine only.",
@@ -82,9 +91,19 @@ fn remote_command(platform: &str) -> Option<&'static str> {
     }
 }
 
-/// Starts the ssh and waits for it, for no longer than the world's bound. `Err` holds the warning's
-/// reason, in this program's own words.
-fn connect(alias: &str, remote: &str, world: &World<'_>) -> Result<(), String> {
+/// How long the connection to a host of `platform` may take, and never longer than `cap`.
+fn bound_on(platform: &str, cap: Duration) -> Duration {
+    let own = if platform == "windows/amd64" {
+        WINDOWS_BOUND
+    } else {
+        LINUX_BOUND
+    };
+    own.min(cap)
+}
+
+/// Starts the ssh and waits for it, for no longer than `bound`. `Err` holds the warning's reason, in
+/// this program's own words.
+fn connect(alias: &str, remote: &str, bound: Duration, world: &World<'_>) -> Result<(), String> {
     let mut cmd = Command::new(ssh_program(world).ok_or(NOT_STARTED)?);
     cmd.args(["-o", "BatchMode=yes"]);
     cmd.args(["-o", "ClearAllForwardings=yes"]);
@@ -97,7 +116,7 @@ fn connect(alias: &str, remote: &str, world: &World<'_>) -> Result<(), String> {
     cmd.env_remove("AGENTSPACE_NESTED");
     cmd.env_remove("AGENTSPACE_NO_PROOF");
 
-    let deadline = Instant::now() + world.reach_bound;
+    let deadline = Instant::now() + bound;
     let mut child = agentspace_run::start_guarded(&mut cmd).map_err(|_| NOT_STARTED)?;
     match ended_by(&mut child, deadline) {
         Some(status) if status.success() => Ok(()),
@@ -107,20 +126,20 @@ fn connect(alias: &str, remote: &str, world: &World<'_>) -> Result<(), String> {
             let all = agentspace_push::end_process_tree(&mut child);
             // Ending a process does not wait for it, so it is waited for here, for a moment.
             let gone = ended_by(&mut child, Instant::now() + REAP).is_some();
-            Err(over_the_bound(world.reach_bound, all && gone))
+            Err(over_the_bound(all && gone))
         }
     }
 }
 
-/// The warning's reason for an ssh that did not end within `bound`, and whether it and its own
-/// programs were then ended.
-fn over_the_bound(bound: Duration, ended: bool) -> String {
+/// The warning's reason for an ssh that had not ended by itself at the bound, and whether it and its
+/// own programs were then ended.
+fn over_the_bound(ended: bool) -> String {
     let left = if ended {
         ""
     } else {
-        ", and could not be stopped, so it may still run"
+        ". Its ssh could not be stopped, so it may still run"
     };
-    format!("ssh did not end within {} seconds{left}", bound.as_secs())
+    format!("{STILL_STARTING}{left}")
 }
 
 /// The ssh that `AGENTSPACE_SSH_CMD` names, or Windows OpenSSH's, both read through the world. With
@@ -155,16 +174,42 @@ fn ended_by(child: &mut Child, deadline: Instant) -> Option<ExitStatus> {
 mod tests {
     use super::*;
 
+    /// Each platform that is reached has its own bound. (plant rh16-windows-has-linux-bound)
+    #[test]
+    fn a_windows_host_has_4_minutes_and_a_linux_host_90_seconds() {
+        let bound = |platform: &str| bound_on(platform, Duration::MAX).as_secs();
+        assert_eq!(bound("windows/amd64"), 240);
+        assert_eq!(bound("linux/arm64"), 90);
+        assert_eq!(bound("linux/amd64"), 90);
+    }
+
+    /// A world's cap cuts a bound short, and never makes one longer. (no plant)
+    #[test]
+    fn a_cap_only_shortens_a_bound() {
+        for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
+            let own = bound_on(platform, Duration::MAX);
+            let short = Duration::from_secs(3);
+            assert_eq!(bound_on(platform, short), short, "{platform}");
+            assert_eq!(bound_on(platform, own * 2), own, "{platform}");
+        }
+    }
+
+    /// (plant rh17-old-words)
+    #[test]
+    fn an_ssh_over_the_bound_is_a_host_that_is_still_starting() {
+        assert_eq!(
+            over_the_bound(true),
+            "the host is still starting. Touch it again in a minute"
+        );
+    }
+
+    /// (plants rh17-old-words and ua10)
     #[test]
     fn an_ssh_that_could_not_be_stopped_is_said_to_be_left() {
-        let bound = Duration::from_secs(90);
         assert_eq!(
-            over_the_bound(bound, true),
-            "ssh did not end within 90 seconds"
-        );
-        assert_eq!(
-            over_the_bound(bound, false),
-            "ssh did not end within 90 seconds, and could not be stopped, so it may still run"
+            over_the_bound(false),
+            "the host is still starting. Touch it again in a minute. Its ssh could not be stopped, \
+             so it may still run"
         );
     }
 }

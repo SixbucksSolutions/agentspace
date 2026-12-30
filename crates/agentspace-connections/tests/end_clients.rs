@@ -19,7 +19,7 @@
 #![cfg(windows)]
 
 use agentspace_connections::line::release_text;
-use agentspace_connections::{EndError, end_alias_clients_under};
+use agentspace_connections::{EndError, count_running, end_alias_clients_under};
 use std::collections::hash_map::RandomState;
 use std::fs;
 use std::hash::{BuildHasher, Hasher};
@@ -61,7 +61,50 @@ mod win {
     const SYNCHRONIZE: u32 = 0x0010_0000;
     const WAIT_TIMEOUT: u32 = 258;
 
+    /// Who may do what with a stand-in that denies its own end: everybody may read it and wait on it,
+    /// and nobody may terminate it, its own user among them. Its owner keeps the right to change this.
+    const NO_TERMINATE: &str = "D:P(D;;0x0001;;;WD)(A;;0x101000;;;WD)";
+    const SDDL_REVISION_1: u32 = 1;
+    const DACL_SECURITY_INFORMATION: u32 = 4;
+
+    #[link(name = "advapi32")]
     unsafe extern "system" {
+        fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            text: *const u16,
+            revision: u32,
+            descriptor: *mut *mut c_void,
+            size: *mut u32,
+        ) -> i32;
+        fn SetKernelObjectSecurity(handle: Handle, which: u32, descriptor: *mut c_void) -> i32;
+    }
+
+    /// Takes the right to terminate this process away from everybody, and says whether it could. A
+    /// handle that somebody opened before keeps the rights it has.
+    pub fn deny_own_end() -> bool {
+        let text: Vec<u16> = NO_TERMINATE.encode_utf16().chain([0]).collect();
+        let mut descriptor: *mut c_void = std::ptr::null_mut();
+        // SAFETY: `text` ends in a NUL, `descriptor` is a valid place for the result, and no size is
+        // asked for.
+        let made = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                text.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                std::ptr::null_mut(),
+            )
+        };
+        if made == 0 || descriptor.is_null() {
+            return false;
+        }
+        // SAFETY: The first is this process's own pseudo-handle, and `descriptor` was just made. It is
+        // not freed, since this stand-in makes one and ends.
+        unsafe {
+            SetKernelObjectSecurity(GetCurrentProcess(), DACL_SECURITY_INFORMATION, descriptor) != 0
+        }
+    }
+
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> Handle;
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
         fn CloseHandle(handle: Handle) -> i32;
         fn TerminateProcess(handle: Handle, code: u32) -> i32;
@@ -1171,6 +1214,115 @@ fn a_client_of_another_alias_in_a_chain_is_left_running_while_the_clients_around
         &[chain.clients[0]],
         "The client of another alias",
     );
+    lab.finish();
+}
+
+// ---- What a walk leaves (driver.md, "The count"; D252 A15, #0677) ----
+
+const DENY_GO: &str = "ASCONN_DENY_GO";
+const DENY_DONE: &str = "ASCONN_DENY_DONE";
+const DENY_STOP: &str = "ASCONN_DENY_STOP";
+const DENIER: &str = "denier_is_not_a_test";
+
+/// Not a test of its own: a stand-in that its own user may not end, for the case below. A copy of this
+/// test program, started below a client, writes its mark as the stub does, waits until the test holds
+/// it, takes the right to terminate it away, says so, and ends by itself once the stop file is there,
+/// or after 60 seconds. It passes at once when it is not given the files, as in every ordinary run.
+#[test]
+fn denier_is_not_a_test() {
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let (Some(go), Some(done), Some(stop)) = (var(DENY_GO), var(DENY_DONE), var(DENY_STOP)) else {
+        return;
+    };
+    let begun = Instant::now();
+    if let (Some(marks), Ok(label)) = (var(ENV_MARKS), std::env::var(ENV_LABEL)) {
+        fs::write(
+            marks.join(format!("{label}.pid")),
+            std::process::id().to_string(),
+        )
+        .expect("The stand-in's mark is written");
+    }
+    let wait = |file: &Path| {
+        while !file.exists() && begun.elapsed() < Duration::from_secs(60) {
+            sleep(Duration::from_millis(10));
+        }
+    };
+    wait(&go);
+    if win::deny_own_end() {
+        fs::write(done, b"").expect("The stand-in says that it is denied");
+    }
+    wait(&stop);
+}
+
+#[test]
+fn a_grandchild_that_denies_its_own_end_is_left_and_counted_while_it_runs() {
+    let mut lab = Lab::new();
+    fs::copy(
+        std::env::current_exe().expect("This test program's path"),
+        lab.dir.join("denier.exe"),
+    )
+    .expect("The denier's copy");
+    let file = |name: &str| lab.dir.join(name);
+    let (go, done, stop) = (file("deny-go"), file("deny-done"), file("deny-stop"));
+    let home = file("home");
+    fs::create_dir_all(&home).expect("The throwaway home");
+    let mut env = Vec::new();
+    for (name, path) in [(DENY_GO, &go), (DENY_DONE, &done), (DENY_STOP, &stop)] {
+        env.push((name.to_owned(), path.to_string_lossy().into_owned()));
+    }
+    for name in ["USERPROFILE", "HOME", "LOCALAPPDATA", "APPDATA"] {
+        env.push((name.to_owned(), home.to_string_lossy().into_owned()));
+    }
+    let top = lab.start(Spec {
+        depth: 0,
+        chain: vec![
+            Node {
+                label: "mid",
+                exits: false,
+                depth: 0,
+                image: "claude-ssh-proxy.exe",
+                args: &[],
+            },
+            Node {
+                label: "deny",
+                exits: false,
+                depth: 0,
+                image: "denier.exe",
+                args: &["--exact", DENIER, "--test-threads=1"],
+            },
+        ],
+        env,
+        ..spec("ssh.exe", &["<a>"])
+    });
+    // The lab holds both with the right to end them, from before the stand-in denies it.
+    let (mid, deny) = (lab.mark(top, "mid"), lab.mark(top, "deny"));
+    fs::write(&go, b"").expect("The go file");
+    let begun = Instant::now();
+    while !done.exists() {
+        assert!(
+            begun.elapsed() < APPEAR,
+            "The stand-in did not deny its end"
+        );
+        sleep(Duration::from_millis(10));
+    }
+    let pid = lab.started[top].desc[deny].pid;
+    assert!(
+        Held::open(pid).is_none(),
+        "This user may end the stand-in all the same: run the tests as a plain user"
+    );
+
+    let walked = end_alias_clients_under(&lab.alias, &lab.dir);
+    assert_eq!(walked.result, Ok(1), "The client itself is ended");
+    assert!(!lab.root_alive(top), "The client is gone");
+    lab.assert_held_ended(top, &[mid], "The process above the stand-in");
+    lab.assert_held_alive(top, &[deny], "The stand-in after the walk");
+    assert_eq!(walked.left.len(), 1, "One process is left");
+    assert!(walked.left[0].pid == pid, "It is the stand-in");
+    assert_eq!(count_running(&walked.left), 1, "It still runs");
+
+    fs::write(&stop, b"").expect("The stop file");
+    lab.wait_exited(top, deny);
+    assert_eq!(count_running(&walked.left), 0, "It has ended since");
     lab.finish();
 }
 

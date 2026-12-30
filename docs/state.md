@@ -3259,6 +3259,9 @@ owns the file as a file.
   last such walk looked for the lease's clients. What it means and when it is absent are driver.md's.
   **No program of agentspace reads it.** The conformance cases check its form, and it says to a person
   which clients a release cannot have seen.
+- **From v1.20 the text can have ` left=<n>` right before that**: how many processes the release left running
+  below the lease's connections, when there is one (D252 A15, #0684;
+  [driver.md, Where the count is logged](driver.md#where-the-count-is-logged)).
 - **Its bytes:** UTF-8 without a byte order mark, each line ending in one LF. **Opened for append,
   sharing read, write and delete**, as the guard's log is, and each line written whole, in one
   write at the end of the file. **A reader SHOULD share the same.**

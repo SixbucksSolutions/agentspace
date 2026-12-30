@@ -350,6 +350,11 @@ fn id(pid: u32, created: u64) -> Identity {
     Identity { pid, created }
 }
 
+/// The process IDs a walk gave as left, in its own order.
+fn left_pids(walked: &Walked) -> Vec<u32> {
+    walked.left.iter().map(|id| id.pid).collect()
+}
+
 /// Every close comes after the last termination and wait: every handle is held until the call
 /// ends (driver.md, Each with its tree).
 fn assert_handles_held(fake: &Fake) {
@@ -899,7 +904,8 @@ fn a_child_made_meanwhile_is_ended_in_a_later_round_and_rounds_stop_at_3() {
         ..proc(100, 1100)
     };
     let fake = Fake::new(vec![(100, client(8000, 1000)), (110, p110)]);
-    assert_eq!(fake.run(), Ok(1));
+    let walked = fake.walk();
+    assert_eq!(walked.result, Ok(1));
     // Round 1: 110, then the client 100; round 2: 120; round 3: 130. 140 is never reached.
     assert_eq!(fake.terminated(), vec![110, 100, 120, 130]);
     let lists = fake
@@ -907,7 +913,9 @@ fn a_child_made_meanwhile_is_ended_in_a_later_round_and_rounds_stop_at_3() {
         .iter()
         .filter(|e| matches!(e, Event::List))
         .count();
-    assert_eq!(lists, 3);
+    // One for each round, and the last look, which finds 140 and does not end it.
+    assert_eq!((walked.rounds, lists), (3, 4));
+    assert_eq!(left_pids(&walked), vec![140]);
 }
 
 #[test]
@@ -1007,13 +1015,12 @@ fn a_walk_gives_its_first_list_s_time_when_later_rounds_list_again() {
 #[test]
 fn a_walk_that_finds_no_client_gives_its_look_too() {
     let fake = Fake::new(vec![]);
-    assert_eq!(
-        fake.walk(),
-        Walked {
-            result: Ok(0),
-            looked: Some(FIRST_LOOK)
-        }
-    );
+    let walked = fake.walk();
+    assert_eq!(walked.result, Ok(0));
+    assert_eq!(walked.looked, Some(FIRST_LOOK));
+    // With nothing to end there is nothing to look at again.
+    assert_eq!(walked.left, vec![]);
+    assert_eq!((walked.rounds, fake.lists()), (0, 1));
 }
 
 #[test]
@@ -1043,7 +1050,10 @@ fn a_walk_whose_first_list_cannot_be_read_gives_no_look() {
             result: Err(EndError::ListUnreadable {
                 windows_error: ACCESS_DENIED
             }),
-            looked: None
+            looked: None,
+            left: vec![],
+            rounds: 0,
+            took: Duration::ZERO,
         }
     );
 }
@@ -1236,4 +1246,360 @@ fn a_client_below_a_running_program_of_another_client_is_not_a_top() {
     ]);
     assert_eq!(fake.run(), Ok(1));
     assert_eq!(fake.terminated(), vec![120, 110, 100]);
+}
+
+// ---- What a walk leaves (driver.md, The count; D252 A15, #0677) ----
+
+#[test]
+fn a_walk_that_ends_everything_leaves_nothing() {
+    let fake = Fake::new(vec![
+        (100, client(8000, 1000)),
+        (110, proxy(100, 1100, ALIAS)),
+        (120, proc(110, 1200)),
+    ]);
+    let walked = fake.walk();
+    assert_eq!((walked.result, walked.left), (Ok(1), vec![]));
+    assert_eq!((walked.rounds, fake.lists()), (1, 2));
+}
+
+#[test]
+fn a_descendant_that_cannot_be_opened_to_end_it_is_left_and_so_is_what_is_below_it() {
+    let fake = Fake::new(vec![
+        (100, client(8000, 1000)),
+        (
+            110,
+            Proc {
+                terminate_open_error: Some(ACCESS_DENIED),
+                ..proc(100, 1100)
+            },
+        ),
+        (120, proc(110, 1200)),
+        (130, proc(120, 1300)),
+        // Beside them, one that is ended.
+        (140, proc(100, 1400)),
+    ]);
+    let walked = fake.walk();
+    assert_eq!(walked.result, Ok(1));
+    assert_eq!(
+        walked.left,
+        vec![id(110, 1100), id(120, 1200), id(130, 1300)]
+    );
+    // Nothing new and nothing to end in the second round, whose list is so the last look.
+    assert_eq!((walked.rounds, fake.lists()), (1, 2));
+    assert_eq!(fake.terminated(), vec![140, 100]);
+}
+
+#[test]
+fn a_descendant_whose_end_is_refused_is_left_once_and_its_client_never() {
+    let refused = |parent, created| Proc {
+        terminate_error: Some(ACCESS_DENIED),
+        ..proc(parent, created)
+    };
+    let fake = Fake::new(vec![
+        (
+            100,
+            Proc {
+                terminate_error: Some(ACCESS_DENIED),
+                ..client(8000, 1000)
+            },
+        ),
+        (110, refused(100, 1100)),
+    ]);
+    let walked = fake.walk();
+    assert_eq!(
+        walked.result,
+        Err(EndError::NotAllEnded {
+            ended: 0,
+            not_ended: vec![id(100, 1000)],
+        })
+    );
+    assert_eq!(walked.left, vec![id(110, 1100)]);
+    // Its three rounds end it, and one more list is its last look.
+    assert_eq!((walked.rounds, fake.lists()), (3, 4));
+}
+
+#[test]
+fn what_is_below_a_client_that_cannot_be_opened_to_end_it_is_left() {
+    let fake = Fake::new(vec![
+        (
+            100,
+            Proc {
+                terminate_open_error: Some(ACCESS_DENIED),
+                ..client(8000, 1000)
+            },
+        ),
+        (110, proxy(100, 1100, ALIAS)),
+        (120, proc(110, 1200)),
+    ]);
+    let walked = fake.walk();
+    assert_eq!(
+        walked.result,
+        Err(EndError::NotAllEnded {
+            ended: 0,
+            not_ended: vec![id(100, 1000)],
+        })
+    );
+    assert_eq!(walked.left, vec![id(110, 1100), id(120, 1200)]);
+    // No tree was built, so no round was made, and the second list is the last look.
+    assert_eq!((walked.rounds, fake.lists()), (0, 2));
+    assert!(fake.terminated().is_empty());
+}
+
+#[test]
+fn a_walk_that_its_deadline_ends_looks_once_more_and_leaves_what_it_sees() {
+    // 110 does not die, so the first round waits until the deadline. As it was ended, it started
+    // 120, which no list before the last look holds.
+    let fake = Fake::new(vec![
+        (100, client(8000, 1000)),
+        (
+            110,
+            Proc {
+                dies: false,
+                spawns: Some((120, Box::new(proc(110, 0)))),
+                ..proc(100, 1100)
+            },
+        ),
+    ]);
+    let walked = fake.walk();
+    assert_eq!(walked.result, Ok(1));
+    assert_eq!(left_pids(&walked), vec![110, 120]);
+    assert_eq!((walked.rounds, fake.lists()), (1, 2));
+    assert_eq!(walked.took, Duration::from_secs(10));
+    assert!(!fake.terminated().contains(&120));
+}
+
+#[test]
+fn a_last_look_that_cannot_be_read_leaves_what_the_handles_say() {
+    // One that the deadline asks for, and a later round's: 110 is held and still runs. In the first,
+    // it has started 120 as it was ended, which no list shows.
+    for refusal in [None, Some(ACCESS_DENIED)] {
+        let fake = Fake::new(vec![
+            (100, client(8000, 1000)),
+            (
+                110,
+                Proc {
+                    dies: false,
+                    terminate_error: refusal,
+                    spawns: Some((120, Box::new(proc(110, 0)))),
+                    ..proc(100, 1100)
+                },
+            ),
+        ]);
+        fake.0.borrow_mut().list_errors = vec![None, Some(ACCESS_DENIED)];
+        let walked = fake.walk();
+        assert_eq!(walked.result, Ok(1));
+        assert_eq!(walked.left, vec![id(110, 1100)]);
+        assert_eq!(
+            (walked.rounds, fake.lists()),
+            (1, 2),
+            "It is not asked for again"
+        );
+    }
+}
+
+#[test]
+fn a_process_that_is_not_shown_to_be_a_descendant_is_not_left() {
+    let fake = Fake::new(vec![
+        (100, client(8000, 1000)),
+        // Cannot be opened even to read it, and so neither is it counted nor what is below it.
+        (
+            110,
+            Proc {
+                open_error: Some(ACCESS_DENIED),
+                ..proc(100, 1100)
+            },
+        ),
+        (111, proc(110, 1150)),
+        // Older than its listed parent, whose ID was used before.
+        (
+            120,
+            Proc {
+                terminate_open_error: Some(ACCESS_DENIED),
+                ..proc(100, 900)
+            },
+        ),
+        // Its own handle names another parent.
+        (
+            130,
+            Proc {
+                parent: 300,
+                ..proc(100, 1300)
+            },
+        ),
+        // Gone, though the list still gives it.
+        (
+            140,
+            Proc {
+                listed_after_exit: true,
+                ..gone(100, 1400)
+            },
+        ),
+        // No descendant of a client at all.
+        (150, proc(8000, 1500)),
+    ]);
+    let walked = fake.walk();
+    assert_eq!((walked.result, walked.left), (Ok(1), vec![]));
+}
+
+#[test]
+fn a_spared_clients_tree_and_the_walking_process_are_never_left() {
+    // 7000 is a client above the walking process: 7100 beside it is left on purpose. 200 is a client
+    // of its own, whose child cannot be ended.
+    let fake = Fake::new(vec![
+        (7000, client(4, 50)),
+        (8000, proc(7000, 100)),
+        (7100, proc(7000, 120)),
+        (200, client(4, 2000)),
+        (
+            210,
+            Proc {
+                terminate_open_error: Some(ACCESS_DENIED),
+                ..proc(200, 2100)
+            },
+        ),
+    ]);
+    let walked = fake.walk();
+    assert_eq!(
+        walked.result,
+        Err(EndError::NotAllEnded {
+            ended: 1,
+            not_ended: vec![id(7000, 50)],
+        })
+    );
+    assert_eq!(walked.left, vec![id(210, 2100)]);
+}
+
+#[test]
+fn a_walk_that_spares_its_only_client_leaves_nothing_and_looks_once() {
+    // Spared as an ancestor, and as one found to be above the walking process only by its tree.
+    let above = Proc {
+        open_error: Some(ACCESS_DENIED),
+        ..proc(7000, 100)
+    };
+    for parent in [proc(7000, 100), above] {
+        let fake = Fake::new(vec![
+            (7000, client(4, 50)),
+            (8000, parent),
+            (7100, proc(7000, 120)),
+        ]);
+        let walked = fake.walk();
+        assert_eq!(
+            walked.result,
+            Err(EndError::NotAllEnded {
+                ended: 0,
+                not_ended: vec![id(7000, 50)],
+            })
+        );
+        assert_eq!(walked.left, vec![]);
+        assert_eq!((walked.rounds, fake.lists()), (0, 1));
+    }
+}
+
+#[test]
+fn a_client_in_a_sparing_tree_that_cannot_be_opened_to_end_it_leaves_nothing() {
+    // 7200 cannot be opened at all, so 700 below it is taken for a top, and cannot be opened to end
+    // it. It is in the tree of 7000, which holds the walking process, and so is 710 below it.
+    let unopenable = |parent, created| Proc {
+        open_error: Some(ACCESS_DENIED),
+        ..proc(parent, created)
+    };
+    let fake = Fake::new(vec![
+        (7000, client(4, 50)),
+        (8000, unopenable(7000, 100)),
+        (7200, unopenable(7000, 120)),
+        (
+            700,
+            Proc {
+                terminate_open_error: Some(ACCESS_DENIED),
+                ..client(7200, 130)
+            },
+        ),
+        (710, proc(700, 140)),
+    ]);
+    assert_eq!(fake.walk().left, vec![]);
+}
+
+#[test]
+fn the_walking_process_below_a_client_that_cannot_be_opened_to_end_it_is_not_left() {
+    // The creation time of 8000, the walking process's parent, cannot be read when the walk looks for
+    // its ancestors, so 8000 is spared and the client above it is not known to be one. It reads later.
+    let fake = Fake::new(vec![
+        (
+            7000,
+            Proc {
+                terminate_open_error: Some(ACCESS_DENIED),
+                ..client(4, 50)
+            },
+        ),
+        (
+            8000,
+            Proc {
+                created_errors: 1,
+                ..proc(7000, 100)
+            },
+        ),
+        (7100, proc(7000, 120)),
+    ]);
+    let walked = fake.walk();
+    assert_eq!(
+        walked.result,
+        Err(EndError::NotAllEnded {
+            ended: 0,
+            not_ended: vec![id(7000, 50)],
+        })
+    );
+    assert_eq!(walked.left, vec![id(7100, 120)]);
+}
+
+#[test]
+fn a_walk_gives_how_long_it_took_from_its_own_start() {
+    let fake = Fake::new(vec![(100, client(8000, 1000))]);
+    fake.0.borrow_mut().now = Duration::from_secs(100);
+    assert_eq!(fake.walk().took, Duration::from_millis(50));
+}
+
+// ---- What still runs of what was left (driver.md, The count) ----
+
+#[test]
+fn only_a_process_with_the_same_id_and_creation_time_still_runs() {
+    let fake = Fake::new(vec![
+        (100, proc(4, 1000)),
+        // Its ID is another process's by now.
+        (110, proc(4, 5000)),
+        // Ended, with its ID kept by somebody's handle.
+        (120, gone(4, 1200)),
+    ]);
+    let left = [id(100, 1000), id(110, 1100), id(120, 1200), id(130, 1300)];
+    assert_eq!(count_running(&fake, &left), 1);
+    assert!(fake.terminated().is_empty());
+    assert_eq!(fake.0.borrow().live_handles, 0);
+}
+
+#[test]
+fn a_process_left_twice_runs_once() {
+    let fake = Fake::new(vec![(100, proc(4, 1000))]);
+    assert_eq!(count_running(&fake, &[id(100, 1000), id(100, 1000)]), 1);
+}
+
+#[test]
+fn one_that_nothing_shows_to_have_ended_still_runs() {
+    let fake = Fake::new(vec![
+        // Cannot be opened.
+        (
+            100,
+            Proc {
+                open_error: Some(ACCESS_DENIED),
+                ..proc(4, 1000)
+            },
+        ),
+        // Its creation time cannot be read.
+        (
+            110,
+            Proc {
+                created_errors: 1,
+                ..proc(4, 1100)
+            },
+        ),
+    ]);
+    assert_eq!(count_running(&fake, &[id(100, 1000), id(110, 1100)]), 2);
 }

@@ -2962,7 +2962,7 @@ alias, and again after, once or, from v0.10, more times** (D59 and its changes, 
 changed for v0.10-T03; D63; card #0064; [The order of a release](#the-order-of-a-release)). Each
 time it calls `end_alias_clients(<alias>)` of the crate `agentspace-connections` (D63), which
 returns a `Result<usize>` and, from v1.08, when it looked ([The count](#the-count); D172 K11,
-#0472), and it logs what the calls returned in one line. `<alias>`
+#0472) and, from v1.20, what it may have left running (D252 A15, #0684), and it logs what the calls returned in one line. `<alias>`
 is the lease's alias, `agentspace-<project>-<first 8 hex digits of the lease ID>`
 ([lease-api.md, Fields](lease-api.md#fields)), built from the request's project and normalized
 lease ID, as release builds it to find the alias file.
@@ -3213,7 +3213,8 @@ taking a holder's place:
 - **The descendant walk and its checks**: the descendants are found by parent process ID, each
   opened and checked on its own handle, its parent process ID its parent's and its creation no
   earlier than its parent's. A descendant that cannot be opened, or fails its checks, MUST NOT be
-  ended, and is not reported.
+  ended. Until v1.20 it was not reported. From v1.20 one that this user may read and not end is
+  counted as left ([The count](#the-count); D252 A15, #0684).
   - **A descendant that has exited is not taken into the tree either, and the walk does not go
     below it**, so nothing below it is in the tree, even while the process above it still holds it
     open. A client below it is then in no client's tree. Until v0.12 it was reached only on its
@@ -3260,14 +3261,20 @@ taking a holder's place:
   ([Which processes are the alias's clients](#which-processes-are-the-aliass-clients)).
 - **After the ends, it waits for the processes to exit, and walks each tree again for a child
   made meanwhile, at most 3 rounds in all. Every wait shares one deadline, 10 seconds from the
-  call's start, and the call MUST return by it.** **Each of a release's walks is its own call,
-  with its own 10 seconds** (architect, 2026-11-21, for v0.08-T01, pin P23): a later walk's
+  call's start, and the call MUST return by it**, but for the last look it takes from v1.20, below. **Each of
+  a release's walks is its own call, with its own 10 seconds** (architect, 2026-11-21, for v0.08-T01, pin P23): a later walk's
   deadline counts from its own start, never from the first's. No walk after the second starts
   once 10 seconds have passed since the first started (D59, as changed for v0.10-T03;
   [Release a lease](#release-a-lease)), so a release's walks take at most 20 seconds between them,
   as its two did before v0.10, and a release stays inside the 30-second wait of every other
   changing command ([Ordering and concurrency](#ordering-and-concurrency)). A client still running
   at its walk's deadline has not been ended by that walk.
+- **From v1.20 the call ends with a last look at the process list, which ends nothing** (D252 A15, #0684).
+  - **When a round found no new process and none to end, the list of that round is the last look.**
+  - **When the rounds or the deadline ended the call, it MUST take one list more, past the deadline too.**
+    It alone can show a child made since the list before. It waits for nothing, so it costs a list and a few reads.
+  - **A list that a later round could not read is the last look too.** It MUST NOT be asked for again.
+  - **A call with no client to end reads no second list.**
 
 #### The count
 
@@ -3284,7 +3291,34 @@ v0.08-T01, S03 marks, but for the facts that carry another mark).
 - **A client gone already is not a failure, and is not counted**: one that exits before the call
   opens it, that has exited when it is opened, or whose termination is refused because it is
   exiting and that has then exited. A client that exits during the walk is the same.
-- **Descendants are never counted**, ended or not, and one left running is not reported.
+- **Descendants are never counted among the clients, ended or not.** Until v1.20 one left running was not
+  reported. From v1.20 the call gives those apart, as what it left:
+- **From v1.20 the call also gives the processes that it left running below its clients** (D252 A15, #0684,
+  carrying #0677), each as its process ID and creation time, with how many rounds it made and how long it took.
+  - **A process is left when the last look finds it running, below a client that the call set out to end.**
+    Such a client is a top whose tree it built, or a top that it could not open to end it. There are four kinds:
+    - One of a tree that has not exited after its end.
+    - One that could not be opened with the right to terminate it.
+    - One below such a one.
+    - One that the round before had not listed yet.
+  - **It is found by the checks of the walk down**, on a handle that can only read: its parent process ID is its
+    parent's, and it was created no earlier than its parent.
+  - **One that cannot even be opened to read it MUST NOT be counted, and nor is what is below it.** The list
+    gives its parent's ID, which can be a reused one, so nothing shows that it is a descendant.
+  - **One below a program that had exited before the call saw it is not found**, and so not counted.
+  - **What the call leaves on purpose MUST NOT be counted**: a spared client's tree, the release's own process and
+    its ancestors. `could not be ended` tells of a spared client.
+  - **The client itself is never among them**, whether it was ended or not.
+  - **When the last look could not be read, it is what the handles of the trees say.**
+- **A release's number is what still runs when the release is over** (D252 A15). After its last walk it looks once
+  more at each process that any of its walks left, once each, by process ID and creation time together.
+  - **One that has ended since is not counted**, and nor is another process that has its ID by now.
+  - **One that a later walk found as a client of its own and could not end is in `could not be ended`**, and is
+    not counted a second time as left.
+  - **One that cannot be opened, for any reason but that no process has its ID, is counted**, since nothing shows
+    that it ended.
+  - **The number goes into the release's line alone** ([Where the count is logged](#where-the-count-is-logged)),
+    and into no answer of a lease, since nobody can act on it from there.
 - **`Ok(0)` is the common answer** for a release with no client: a lease that was never connected,
   a `pending` lease, and a repeat release. It is also the second walk's common answer, since the
   first has ended every client it found, and the last walk's in a release of more than two walks,
@@ -3341,7 +3375,8 @@ and after its last walk it logs all its walks and deletes the key and the certif
   a process's command line, image path, user or environment. Only counts, the lease ID, a
   Windows error number and, from v1.08, when the call looked (D172 K11, #0472), which is a time of
   the release's own and no process's, leave it, bar the process IDs and creation times of the
-  clients it could not end, which go to the release and stop there. A command line holds a
+  clients it could not end and, from v1.20, of the processes it left, which go to the release and stop
+  there: they are held in memory until its line is written, and MUST NOT be logged, printed or stored. A command line holds a
   ProxyCommand's paths and, for the operator's own calls, AWS parameters (AGENTS.md: a live run MUST mask what it reads).
 - **It writes nothing to the CLI's standard output or standard error**, as no driver step does
   ([The boundary](#the-boundary)).
@@ -3405,10 +3440,17 @@ text of the row its own outcome matches.
       a driver that does not call `end_alias_clients`.
     - **It names no process**: it is the release's own time, and holds no process ID and no
       creation time.
+  - **From v1.20 the line says how many processes the release left running below the lease's connections**
+    (D252 A15, #0684), when there is one: after the text's final `.`, one space and `left=<n>`, then the
+    look, which stays the last thing on the line. `<n>` is a decimal count over 0 ([The count](#the-count)).
+    - **A release that left none has no such field**, and its line is what v1.19 wrote, to the byte.
+    - **It is a hint for a person**, and no program of agentspace reads it.
   - **For example, with a made-up time and ID,** a release whose two walks ended 2 clients, one
+    that ended 1 client and left 2 processes below it running, one
     whose second walk could not read the list, after a first that ended 3 clients and could not
     end 1, and the same one whose two walks both could not read it, with an invented error number:
     `2000-01-01T00:00:00Z lease=00000000-0000-4000-8000-000000000000 Ended 2 of the lease's connections. last-look=125911584001234567`,
+    `2000-01-01T00:00:00Z lease=00000000-0000-4000-8000-000000000000 Ended 1 of the lease's connections. left=2 last-look=125911584001234567`,
     `2000-01-01T00:00:00Z lease=00000000-0000-4000-8000-000000000000 Ended 3 of the lease's connections; 1 could not be ended; a look failed: Windows error 5. last-look=125911584001234567` and
     `2000-01-01T00:00:00Z lease=00000000-0000-4000-8000-000000000000 The lease's connections could not be looked for: Windows error 5.`
 - **The line is written once, after the last walk returns and before the lease's folder is
@@ -3447,6 +3489,12 @@ text of the row its own outcome matches.
   creation stamp of a process is never later than a precise read made right after its start, and
   its exit stamp lies between precise reads made right before and right after its end. The last two
   are what let a process's times be compared with a walk's. No conformance case does so any more.
+- **Through the crates' own tests for what a walk leaves** (D252 A15, #0684): over the stand-in process list,
+  each kind that [The count](#the-count) names, what is left on purpose, and a last look by the rounds' end, by the
+  deadline's end and one that cannot be read; over stand-in walk results, the union of the walks, one that has ended since,
+  and the line's bytes; and, over real processes, a stand-in that takes the right to end it away from its own user.
+  Through the lease CLI, `conformance/lease-cli/test-release-left.ps1` ([conformance.md, E1.20-T01-S07's cases and
+  plants](conformance.md#e120-t01-s07s-cases-and-plants)).
 - **Through E0.08-T03-S04 (#0180)'s crate test for the second walk itself** (architect, 2026-11-21,
   for v0.08-T01, pin P26): a test-only pause between the first walk and the alias file's deletion,
   which exists only under `cfg(test)`, lets the test start a client in that gap and show that the

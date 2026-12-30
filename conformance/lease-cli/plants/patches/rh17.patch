@@ -1,0 +1,22 @@
+diff --git a/crates/agentspace-cli/src/commands/reach.rs b/crates/agentspace-cli/src/commands/reach.rs
+index 949541d..ce51ef8 100644
+--- a/crates/agentspace-cli/src/commands/reach.rs
++++ b/crates/agentspace-cli/src/commands/reach.rs
+@@ -42,7 +42,7 @@ const LINUX_BOUND: Duration = Duration::from_secs(90);
+ const WINDOWS_BOUND: Duration = Duration::from_secs(4 * 60);
+ 
+ /// The warning's reason for an ssh that had not ended by itself at the bound (D252 A14).
+-const STILL_STARTING: &str = "the host is still starting. Touch it again in a minute";
++const STILL_STARTING: &str = "ssh did not end within 90 seconds";
+ 
+ /// How often the ssh is looked at, and how long an ssh ended at the bound is waited for.
+ const POLL: Duration = Duration::from_millis(20);
+@@ -137,7 +137,7 @@ fn over_the_bound(ended: bool) -> String {
+     let left = if ended {
+         ""
+     } else {
+-        ". Its ssh could not be stopped, so it may still run"
++        ", and could not be stopped, so it may still run"
+     };
+     format!("{STILL_STARTING}{left}")
+ }

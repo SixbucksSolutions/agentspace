@@ -64,6 +64,14 @@ impl WinTable {
         let own_user = token_user(me)?;
         Ok(WinTable { own_user })
     }
+
+    /// A table that only looks whether processes still run, which asks for no user: it has no own user
+    /// to compare with, so every process reads as another user's.
+    pub(crate) fn for_looks_alone() -> WinTable {
+        WinTable {
+            own_user: Vec::new(),
+        }
+    }
 }
 
 fn last_error() -> u32 {

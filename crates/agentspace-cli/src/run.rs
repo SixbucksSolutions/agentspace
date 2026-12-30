@@ -126,9 +126,10 @@ pub struct World<'a> {
     /// Sleeps for the time given: `--wait`'s poll interval, and nothing else (D153 F2). A test
     /// gives a stand-in that moves its own clock, so no test waits in real time.
     pub sleep: &'a dyn Fn(std::time::Duration),
-    /// How long `touch` and `renew` wait for their one ssh connection to the lease's host before
-    /// they end it: 90 seconds in the program (D172 K6). It is real time, read from the system's
-    /// own clock and never from `now`, so a test gives a short one.
+    /// The most that `touch` and `renew` wait for their one ssh connection to the lease's host
+    /// before they end it, whatever the platform's own bound (`commands::reach`; D172 K6, D252
+    /// A14). It is a cap for a test, which gives a short one, since the wait is real time, read from
+    /// the system's own clock and never from `now`. The program's own never cuts a bound short.
     pub reach_bound: std::time::Duration,
     /// Draws a new lease ID: a random lowercase hyphenated UUIDv4.
     pub new_id: &'a dyn Fn() -> String,
@@ -212,7 +213,7 @@ pub fn execute(args: &[OsString], own_exe: &Path) -> Outcome {
         own_exe,
         now: &agentspace_state::now,
         sleep: &std::thread::sleep,
-        reach_bound: commands::REACH_BOUND,
+        reach_bound: std::time::Duration::MAX,
         new_id: &random_uuid_v4,
         drivers: &drivers,
         token: &commands::Installed,
