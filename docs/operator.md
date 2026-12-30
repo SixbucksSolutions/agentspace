@@ -14650,6 +14650,7 @@ could become ready (#0271). No release from 7.7 on has an MSI, and SYSTEM cannot
   If the old shell cannot run and the rename fails, the guard cannot start until the shell is repaired.
   A healthy installation keeps its tasks running throughout. If another program holds
   the folder, the repair MUST leave that program alone and report the need for a restart.
+  If the second rename fails, the mark stays and the next `sync` finishes the repair without a rollback.
 - **The zip's URL is built from the version, with no API call**:
   `<base>/v<version>/PowerShell-<version>-win-x64.zip`, for `7.7.1`
   `https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/PowerShell-7.7.1-win-x64.zip`.
