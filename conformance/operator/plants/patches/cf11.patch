@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -604,7 +604,7 @@
+             if !text.contains("DescribeChangeSet")
+                 || prior
+                     .created
+-                    .is_none_or(|at| at < agentspace_box::nanos_since_epoch(started))
++                    .is_none_or(|at| at < 0 && at < agentspace_box::nanos_since_epoch(started))
+             {
+                 return Err(left(
+                     watch,

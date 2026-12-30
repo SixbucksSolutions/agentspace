@@ -40,6 +40,8 @@ fn run_child(test: &str, dir: &Path, extra: &[(&str, &std::ffi::OsStr)]) -> std:
         .env("LOCALAPPDATA", home.join("local"))
         .env("APPDATA", home.join("roaming"))
         .env_remove("AGENTSPACE_NESTED")
+        .env_remove("AWS_DEFAULT_PROFILE")
+        .env_remove("AWS_MAX_ATTEMPTS")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -331,4 +333,77 @@ fn ssh_program_fails_with_the_seam_message_for_a_value_naming_nothing() {
         rig.dir.path(),
         &[("AGENTSPACE_SSH_CMD", value.as_ref())],
     );
+}
+
+/// The stand-in checks the count in the child itself. Neither its value nor any other
+/// environment entry is captured in the test output.
+#[test]
+fn child_stack_retries() {
+    let Some(dir) = is_child("child_stack_retries") else {
+        return;
+    };
+    let aws = PathBuf::from(std::env::var_os("AGENTSPACE_AWS_CMD").unwrap());
+    assert!(aws.is_file() && aws.starts_with(dir.join("retry")));
+    let config = PathBuf::from(std::env::var_os("AWS_CONFIG_FILE").unwrap());
+    assert!(config.is_file() && config.starts_with(dir.join("home")));
+    let runner = common::make_runner_real_env(child_ctx(&dir));
+    for (service, operation) in [
+        ("cloudformation", "deploy"),
+        ("cloudformation", "list-stack-resources"),
+        ("ec2", "start-instances"),
+        ("ssm", "get-parameter"),
+    ] {
+        let call = Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
+            service,
+            operation,
+            args: &[],
+            output: Output::Checked,
+        };
+        assert!(
+            runner.call(&call).is_ok(),
+            "Wrong retry count for {operation}"
+        );
+    }
+}
+
+#[test]
+fn only_stack_calls_get_more_attempts_and_only_without_a_setting() {
+    let rig = Rig::new();
+    let aws = rig.standin("retry").write();
+    let script = if cfg!(windows) {
+        "@echo off\r\n\
+         setlocal EnableDelayedExpansion\r\n\
+         set want=\r\n\
+         if \"%~1\"==\"cloudformation\" if \"%EXPECTED%\"==\"default\" set want=10\r\n\
+         if \"%EXPECTED%\"==\"inherited\" set want=4\r\n\
+         if not \"!AWS_MAX_ATTEMPTS!\"==\"!want!\" exit /b 1\r\n\
+         exit /b 0\r\n"
+    } else {
+        "#!/bin/sh\n\
+         want=''\n\
+         if [ \"$1\" = cloudformation ] && [ \"$EXPECTED\" = default ]; then want=10; fi\n\
+         if [ \"$EXPECTED\" = inherited ]; then want=4; fi\n\
+         test \"$AWS_MAX_ATTEMPTS\" = \"$want\"\n"
+    };
+    std::fs::write(aws.path(), script).unwrap();
+    let config = rig.ctx.home.join("test-config");
+    for (case, settings) in [
+        ("default", "[default]\nmax_attempts=5"),
+        ("inherited", ""),
+        ("profile", "[profile selected]\nmax_attempts=5"),
+    ] {
+        std::fs::write(&config, settings).unwrap();
+        let mut vars = vec![
+            ("AGENTSPACE_AWS_CMD", aws.path().into_os_string()),
+            ("AWS_CONFIG_FILE", config.as_os_str().to_owned()),
+            ("AWS_PROFILE", "selected".into()),
+            ("EXPECTED", case.into()),
+        ];
+        if case == "inherited" {
+            vars.push(("AWS_MAX_ATTEMPTS", "4".into()));
+        }
+        let extra: Vec<_> = vars.iter().map(|(k, v)| (*k, v.as_os_str())).collect();
+        run_child("child_stack_retries", rig.dir.path(), &extra);
+    }
 }

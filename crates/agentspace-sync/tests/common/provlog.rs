@@ -1,7 +1,7 @@
 //! A provisioning run's log, read by a test (E0.07-T03-S03; operator.md, provision, Its log).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. A line is
-//! `<time> <step> <outcome>[ type=<type>][ placed=<n>][ lease=<id>][ name=<step>][ seconds=<n>][ reason=<reason>]`,
+//! `<time> <step> <outcome>[ type=<type>][ stack=<stack>][ placed=<n>][ lease=<id>][ name=<step>][ seconds=<n>][ reason=<reason>]`,
 //! `type` on step 4's `deploy` line alone, from v0.09 (pin P24), `refused` and `left` outcomes on `place`
 //! lines alone (pin P37), `seconds`, a whole number, on every `done` line and, from the host, on a `setup part`
 //! line, which alone has a `name`, and on no other, from v1.19 (D244 B3, B10). The log holds the run's own lines alone: the programs' output goes to
@@ -51,7 +51,7 @@ pub struct LogLine {
     pub time: i64,
     pub step: String,
     pub outcome: String,
-    /// The field between the outcome and the reason: `placed=<n>` or `lease=<id>`, for step 9.
+    /// The field between the outcome and the reason, such as `stack=<stack>` for `deploy kept`.
     pub field: Option<String>,
     /// How long the step took, which a `done` line MUST have and no other line MAY.
     pub seconds: Option<u64>,
@@ -127,6 +127,7 @@ pub fn parse_log_line(line: &str) -> Option<LogLine> {
     }
     if ![
         "begun", "done", "failed", "refused", "left", "warning", "aws", "unshared", "part", "lost",
+        "kept",
     ]
     .contains(&outcome)
     {
@@ -146,6 +147,10 @@ pub fn parse_log_line(line: &str) -> Option<LogLine> {
     // `aws` is `deploy`'s alone, from v1.13: AWS's reason for a failed stack deploy, just before the
     // step's `failed` line (D193 X6).
     if outcome == "aws" && (step != "deploy" || reason.is_none()) {
+        return None;
+    }
+    // A retained stack is named with the reason it was left alone (D257 F11).
+    if outcome == "kept" && (field.is_none() || reason.as_deref().is_none_or(str::is_empty)) {
         return None;
     }
     // `unshared` is `deploy`'s alone, from v1.19 (#0646).
@@ -177,6 +182,9 @@ pub fn parse_log_line(line: &str) -> Option<LogLine> {
                         && !n.is_empty()
                         && n.bytes().all(|b| b.is_ascii_digit())
                 }),
+            ("deploy", "kept") => f
+                .strip_prefix("stack=")
+                .is_some_and(|s| !s.is_empty() && !s.contains(char::is_whitespace)),
             ("deploy", "done" | "failed") => f
                 .strip_prefix("type=")
                 .is_some_and(|t| t.contains('.') && !t.contains(' ')),

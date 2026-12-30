@@ -19,8 +19,8 @@
 //!   asked; with none of those, no zone, and no stack is made.
 //! - **Among the candidates, the zone holding the fewest agentspace hosts wins** (Z1), counted from
 //!   one `ec2 describe-instances` made only when there is a candidate; a tie goes to the first zone
-//!   in the byte order of its name. A provisioning run tries the others after it, in that same order,
-//!   when AWS has no host free there (D206 W7; [`mod@crate::provision`]).
+//!   in the byte order of its name. A run puts zones the last run found full last. After a shortage it
+//!   tries any of the remaining candidates AWS recommends first (D206 W7, D257 F11).
 //! - **Each read is one call, and its answer is read strictly**: a member missing or not of its
 //!   form fails with `agentspace: Unexpected answer from ec2 <operation>: no <member>.`, which holds
 //!   no part of the answer. A failed call fails as every call does, #0034's sign-in message first.
@@ -419,6 +419,21 @@ pub(crate) struct Place {
     /// The zone's name, or `None` for `stack-parameters.json`'s subnet, whose zone it does not name.
     pub zone: Option<String>,
     pub subnet: String,
+}
+
+/// A hint can promote only a remaining candidate. The requested zone itself, mentioned earlier
+/// in AWS's message, is no recommendation. Keep the usual order within each group (D257 F11).
+pub(crate) fn prefer_available(others: &mut [Place], reason: &str) {
+    let Some((_, suggested)) = reason.split_once("choosing ") else {
+        return;
+    };
+    others.sort_by_key(|place| {
+        !place.zone.as_deref().is_some_and(|zone| {
+            suggested
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+                .any(|word| word == zone)
+        })
+    });
 }
 
 /// The places a stack `deploy` creates can go and its VPC (operator.md, deploy, step 2; D183 Z1 to

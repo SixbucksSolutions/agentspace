@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/capacity.rs b/crates/agentspace-sync/src/capacity.rs
+--- a/crates/agentspace-sync/src/capacity.rs
++++ b/crates/agentspace-sync/src/capacity.rs
+@@ -238,7 +238,7 @@
+             .pointer("/Stacks/0/StackStatus")
+             .and_then(Value::as_str)
+             .filter(|s| !s.is_empty())
+-            .ok_or_else(|| NotRemoved::Kept("The stack's status could not be read.".into()))?;
++            .unwrap_or(expected);
+         if status != expected {
+             return Err(changed(format!("The stack is not {expected}.")));
+         }

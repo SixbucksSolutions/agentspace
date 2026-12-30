@@ -580,6 +580,7 @@ STEPS = (
     ),
     Step("host_read", "cloudformation describe-stacks"),
     Step("host_events", "cloudformation describe-stack-events"),
+    Step("host_resources", "cloudformation list-stack-resources"),
     Step("rollback_asked", "cloudformation continue-update-rollback", None, (HOST,)),
     Step("instance", "ec2 describe-instances", None, ("a host",)),
     Step("root_disk", "ec2 describe-volumes", None, ("a host's root disk",)),
@@ -1295,6 +1296,16 @@ class Check:
         self.note_answer(kind, answer)
         if answer.ok:
             self.want(kind, items(answer.json, "StackEvents") or None, "event")
+
+    def host_resources(self):
+        kind = "cloudformation list-stack-resources"
+        if "a host's stack to read" not in self.facts:
+            self.note(kind, NOT_MADE, f"needs {HOST}")
+            return
+        answer = self.call(kind, "--stack-name", f"{self.own}-host")
+        self.note_answer(kind, answer)
+        if answer.ok and not is_list(dig(answer.json, "StackResourceSummaries")):
+            self.note(kind, FAILED, "No list of stack resources")
 
     def rollback_asked(self):
         """Asked of a stack that is as it should be, which AWS answers with a ValidationError and no change: whether
@@ -2284,6 +2295,7 @@ class DryRun(Check):
                 * bool(stack)
             },
             "cloudformation describe-stack-events": {"StackEvents": [{}]},
+            "cloudformation list-stack-resources": {"StackResourceSummaries": []},
             "ssm get-parameter": {"Parameter": {"Value": "<image>"}},
             "ec2 describe-instances": {
                 "Reservations": [

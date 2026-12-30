@@ -18,8 +18,9 @@
 //!     operation (reached max retries: 2): Insufficient capacity".
 //!   - No page of AWS's shows the text of a CloudFormation event for it.
 //! - **The account's vCPU limit is not one of them**: another zone or a later try does not cure it.
-//! - **A stack MUST be removed only when this run's own try made it and left it empty**
-//!   ([`remove_own_stack`]), and **the calls that remove it MUST name its ID, never its name**, so that a
+//! - **A run MUST remove only a stack shown empty**, either from its own failed creation
+//!   ([`remove_own_stack`]) or found at its existence check (D257 F11). **Every call after the
+//!   first read MUST name its ID, never its name**, so that a
 //!   stack somebody else makes under that name is never touched. The ID MUST NOT be logged or printed.
 
 use agentspace_operator_api::{Aws, Call, Failure, Output, Say};
@@ -56,6 +57,8 @@ pub(crate) fn in_zones(zones: &[String]) -> String {
 pub(crate) enum NotRemoved {
     /// Nothing was asked to remove it: a rule does not hold, or its read failed.
     Kept(String),
+    /// A stack that still has resources, or that does not belong to this host.
+    Unsafe(String),
     /// The call that removes it, or the wait for its end, failed, so that AWS may be removing it, or
     /// may have left it.
     Unremoved(String),
@@ -72,8 +75,8 @@ pub(crate) fn remove_own_stack(
 ) -> Result<(), NotRemoved> {
     let stack = attempt.stack.as_str();
     let kept = |why: &str| Err(NotRemoved::Kept(why.to_string()));
-    if !attempt.creation.as_ref().is_some_and(|c| c.none_there) {
-        return kept("A stack was there before this try.");
+    if attempt.creation.is_none() {
+        return kept("The operation that failed is not a creation.");
     }
     let Some(id) = operation.created.as_deref() else {
         return kept("The operation that failed is not a creation.");
@@ -81,45 +84,207 @@ pub(crate) fn remove_own_stack(
     if !operation.began_since {
         return kept("The creation began before this try's deploy.");
     }
-    if !is_id_of(id, stack) {
+    if !is_stack_id(id, &attempt.region, stack) {
         return kept("The creation's event holds no ID of this stack.");
     }
-    // AWS's own text can hold the ID.
-    let left = |f: Failure| log_reason(&f.message).replace(id, stack);
-    let call = |operation: &str, args: &[&str], output: Output| {
-        aws.call(&Call {
-            region: &attempt.region,
-            service: "cloudformation",
-            operation,
-            args,
-            output,
-        })
-        .map_err(|e| left(Failure::from(e)))
-    };
-    let answer =
-        call("describe-stacks", &["--stack-name", id], Output::Json).map_err(NotRemoved::Kept)?;
-    let member = |name: &str| {
-        answer
-            .pointer(&format!("/Stacks/0/{name}"))
-            .and_then(Value::as_str)
-    };
-    if member("StackId") != Some(id) {
-        return kept("The stack's ID did not answer with that same stack.");
+    if attempt
+        .stack_id
+        .as_deref()
+        .is_some_and(|review| review != id)
+    {
+        return kept("The creation's event is not of the stack this try reviewed.");
     }
-    if member("StackStatus") != Some("ROLLBACK_COMPLETE") {
-        return kept("The stack is not ROLLBACK_COMPLETE.");
-    }
+    let own = Stack {
+        aws,
+        region: &attempt.region,
+        name: stack,
+        id,
+    };
+    own.confirm("ROLLBACK_COMPLETE", NotRemoved::Kept)?;
+    own.empty()?;
     say.progress(
         &format!("Removing stack '{stack}', which this try left empty..."),
         None,
     );
-    call("delete-stack", &["--stack-name", id], Output::Checked)
-        .and_then(|_| {
-            let args = ["stack-delete-complete", "--stack-name", id];
-            call("wait", &args, Output::Checked)
+    own.remove()
+}
+
+/// A partial answer is a failed read. Only a complete answer for a different stack is
+/// evidence of a mismatch. The name in the ARN and the separate name MUST agree.
+pub(crate) fn verified_id<'a>(
+    answer: &'a Value,
+    region: &str,
+    stack: &str,
+) -> Result<&'a str, NotRemoved> {
+    let unread = || NotRemoved::Kept("The stack's identity could not be read.".into());
+    let Some([one]) = answer
+        .get("Stacks")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+    else {
+        return Err(unread());
+    };
+    if answer.get("NextToken").is_some() {
+        return Err(unread());
+    }
+    let member = |key: &str| {
+        one.get(key)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(unread)
+    };
+    let id = member("StackId")?;
+    if member("StackName")? != stack || !is_stack_id(id, region, stack) {
+        return Err(NotRemoved::Unsafe(
+            "The stack's name or ID does not match this host.".into(),
+        ));
+    }
+    Ok(id)
+}
+
+/// A stack ARN with the service, region, account, name and final UUID all in place. Masking a
+/// message uses the broader [`is_id_of`] so that even malformed IDs are hidden.
+fn is_stack_id(id: &str, region: &str, stack: &str) -> bool {
+    let mut parts = id.splitn(6, ':');
+    if parts.next() != Some("arn")
+        || !matches!(parts.next(), Some("aws" | "aws-cn" | "aws-us-gov"))
+        || parts.next() != Some("cloudformation")
+        || parts.next() != Some(region)
+        || !parts.next().is_some_and(|account| {
+            account.len() == 12 && account.bytes().all(|b| b.is_ascii_digit())
         })
-        .map(|_| ())
-        .map_err(NotRemoved::Unremoved)
+    {
+        return false;
+    }
+    let Some(unique) = parts
+        .next()
+        .and_then(|s| s.strip_prefix("stack/"))
+        .and_then(|s| s.strip_prefix(stack))
+        .and_then(|s| s.strip_prefix('/'))
+    else {
+        return false;
+    };
+    unique.len() == 36
+        && unique.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
+}
+
+/// Checks the stack the run found before a deploy (D257 F11). A retry of a throttled creation may
+/// reuse its own empty review. Every earlier run's empty stack is removed, including a review.
+pub(crate) fn check_leftover(
+    aws: &dyn Aws,
+    region: &str,
+    stack: &str,
+    id: &str,
+    status: &str,
+    reuse_review: bool,
+) -> Result<(), NotRemoved> {
+    let prior = Stack {
+        aws,
+        region,
+        name: stack,
+        id,
+    };
+    prior.empty()?;
+    // A review may have begun to change while its resources were read.
+    prior.confirm(status, NotRemoved::Unsafe)?;
+    match (status, reuse_review) {
+        ("REVIEW_IN_PROGRESS", true) => Ok(()),
+        ("ROLLBACK_COMPLETE" | "REVIEW_IN_PROGRESS", false) => prior.remove(),
+        _ => Err(NotRemoved::Kept("The stack is no longer in review.".into())),
+    }
+}
+
+/// Only a stack whose ID is known to name this host in this region.
+struct Stack<'a> {
+    aws: &'a dyn Aws,
+    region: &'a str,
+    name: &'a str,
+    id: &'a str,
+}
+
+impl Stack<'_> {
+    fn call(&self, operation: &str, args: &[&str], output: Output) -> Result<Value, String> {
+        self.aws
+            .call(&Call {
+                region: self.region,
+                service: "cloudformation",
+                operation,
+                args,
+                output,
+            })
+            .map_err(|e| {
+                // AWS's own text can hold the ID.
+                log_reason(&Failure::from(e).message).replace(self.id, self.name)
+            })
+    }
+
+    fn confirm(&self, expected: &str, changed: fn(String) -> NotRemoved) -> Result<(), NotRemoved> {
+        let answer = self
+            .call("describe-stacks", &["--stack-name", self.id], Output::Json)
+            .map_err(NotRemoved::Kept)?;
+        let actual = match verified_id(&answer, self.region, self.name) {
+            Err(problem @ NotRemoved::Kept(_)) => return Err(problem),
+            result => result.ok(),
+        };
+        if actual != Some(self.id) {
+            return Err(changed(
+                "The stack's ID did not answer with that same stack.".into(),
+            ));
+        }
+        let status = answer
+            .pointer("/Stacks/0/StackStatus")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| NotRemoved::Kept("The stack's status could not be read.".into()))?;
+        if status != expected {
+            return Err(changed(format!("The stack is not {expected}.")));
+        }
+        Ok(())
+    }
+
+    /// Only an explicit empty list or a complete list of deleted resources is evidence of emptiness.
+    fn empty(&self) -> Result<(), NotRemoved> {
+        let unread = || NotRemoved::Kept("The stack's resources could not be read.".into());
+        let answer = self
+            .call(
+                "list-stack-resources",
+                &["--stack-name", self.id],
+                Output::Json,
+            )
+            .map_err(|_| unread())?;
+        if answer.get("NextToken").is_some() {
+            return Err(unread());
+        }
+        let resources = answer
+            .get("StackResourceSummaries")
+            .and_then(Value::as_array)
+            .ok_or_else(unread)?;
+        for resource in resources {
+            let status = resource
+                .get("ResourceStatus")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(unread)?;
+            if status != "DELETE_COMPLETE" {
+                return Err(NotRemoved::Unsafe("The stack still has resources.".into()));
+            }
+        }
+        Ok(())
+    }
+
+    fn remove(&self) -> Result<(), NotRemoved> {
+        let id = self.id;
+        self.call("delete-stack", &["--stack-name", id], Output::Checked)
+            .and_then(|_| {
+                let args = ["stack-delete-complete", "--stack-name", id];
+                self.call("wait", &args, Output::Checked)
+            })
+            .map(|_| ())
+            .map_err(NotRemoved::Unremoved)
+    }
 }
 
 /// Whether `id` is an ID CloudFormation gives a stack named `stack`:
@@ -179,6 +344,33 @@ mod tests {
             "",
         ] {
             assert!(!is_id_of(id, "agentspace-host-example"), "{id}");
+        }
+    }
+
+    #[test]
+    fn an_id_to_act_on_requires_one_answer_for_this_name_and_region() {
+        let stack = "agentspace-host-example";
+        let region = "us-east-2";
+        let id = format!(
+            "arn:aws:cloudformation:{region}:{:012}:stack/{stack}/00000000-0000-0000-0000-000000000001",
+            0
+        );
+        let good = serde_json::json!({"StackName":stack, "StackId":id});
+        let answer = serde_json::json!({"Stacks":[good]});
+        assert!(verified_id(&answer, region, stack).is_ok());
+        assert!(matches!(
+            verified_id(&answer, "us-east-1", stack),
+            Err(NotRemoved::Unsafe(_))
+        ));
+        for broken in [
+            serde_json::json!({"Stacks":[good, good]}),
+            serde_json::json!({"Stacks":[good],"NextToken":"more"}),
+            serde_json::json!({"Stacks":[{"StackName":"other","StackId":id}]}),
+            serde_json::json!({"Stacks":[{"StackId":id}]}),
+            serde_json::json!({"Stacks":[{"StackName":stack,"StackId":id.replace("cloudformation", "other")}]}),
+            serde_json::json!({"Stacks":[{"StackName":stack,"StackId":format!("{id}/extra")}]}),
+        ] {
+            assert!(verified_id(&broken, region, stack).is_err());
         }
     }
 

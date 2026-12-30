@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/capacity.rs b/crates/agentspace-sync/src/capacity.rs
+--- a/crates/agentspace-sync/src/capacity.rs
++++ b/crates/agentspace-sync/src/capacity.rs
+@@ -249,2 +249,9 @@
+     fn empty(&self) -> Result<(), NotRemoved> {
++        match self.read_empty() {
++            Err(NotRemoved::Kept(_)) => Ok(()),
++            other => other,
++        }
++    }
++
++    fn read_empty(&self) -> Result<(), NotRemoved> {
+         let unread = || NotRemoved::Kept("The stack's resources could not be read.".into());

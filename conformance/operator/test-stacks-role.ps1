@@ -471,6 +471,7 @@ if (Get-Selected 'empty-stack') {
     $aws['cloudformation describe-stacks'] = @((New-HpNoStack $stack), $byId, (New-HpNoStack $stack))
     $aws['cloudformation deploy'] = @((New-HpStep '' "A made-up refusal of this deploy.`n" 255))
     $aws['cloudformation describe-stack-events'] = @((New-SrCapacityEvents))
+    $aws['cloudformation list-stack-resources'] = @((New-HpStep '{"StackResourceSummaries":[]}'))
     $aws['cloudformation delete-stack'] = @((New-HpStep ''))
     $aws['cloudformation wait'] = @((New-HpStep ''))
     Set-SrScenario $h $s $aws

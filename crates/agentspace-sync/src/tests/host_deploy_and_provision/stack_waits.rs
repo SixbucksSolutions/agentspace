@@ -1325,7 +1325,15 @@ fn a_run_that_finds_the_change_still_under_way_keeps_why_the_machine_did_not_sta
         }
         let aws = Site::new(&[status], 0, vec![running(BEFORE)]);
         let f = run(&w, &aws, &FakeSay::default());
-        assert!(f.message.contains(status), "{}", f.message);
+        if status == "ROLLBACK_COMPLETE" {
+            // The stand-in gives no stack ID. No previous machine failure authorizes removal.
+            assert!(
+                f.message
+                    .contains("The stack's identity could not be read.")
+            );
+        } else {
+            assert!(f.message.contains(status), "{}", f.message);
+        }
         assert_eq!(cause(&w), Some(want), "{status}");
     }
 }

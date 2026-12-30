@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -110,7 +110,7 @@
+             return false;
+         };
+         self.stack_id = None;
+-        zone::prefer_available(&mut creation.others, reason);
++        if reason.is_empty() { zone::prefer_available(&mut creation.others, reason); }
+         let next = creation.others.remove(0);
+         creation.zone = next.zone;
+         for parameter in self.overrides.iter_mut().flatten() {

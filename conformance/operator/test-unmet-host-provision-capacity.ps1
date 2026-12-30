@@ -36,8 +36,11 @@
 #   H. A start, on a full run.
 #   I. A quick start.
 #   J. A creation at a GPU type, on `windows/amd64`.
+#   K. A throttle leaves an empty review stack, its retry finds a full zone, and the zone AWS suggests works.
+#   L. Clear an empty leftover stack and leave one whose identity, state or lack of resources is unconfirmed.
+#   M. A later run reads offerings again and prefers a zone that was not full last time.
 #
-# Each result's name ends in `(plants nc<k>-<name>, ...)`, naming each plant it MUST fail under, or in
+# Each result's name names the plants it MUST fail under (`nc<k>-<name>` or `cf<k>-<name>`), or ends in
 # `(no plant: <why>)`. The plants are in docs/conformance.md, "E1.15-T02-S06's cases and plants".
 #
 # The stack's ID MUST NOT be logged or printed (D206 W7's design), so the results of A and B look for `:stack/`.
@@ -132,8 +135,18 @@ function New-NcEvents {
   New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ StackEvents = $events })
 }
 # The answer of the read of a stack by its ID.
-function New-NcById([string]$StackId, [string]$Status = 'ROLLBACK_COMPLETE', [string]$Name = $stack) {
-  New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Stacks = @([ordered]@{ StackId = $StackId; StackName = $Name; StackStatus = $Status }) })
+function New-NcById([string]$StackId, [string]$Status = 'ROLLBACK_COMPLETE', [string]$Name = $stack, [switch]$Old) {
+  $offset = if ($Old) { -10 } else { 5 }
+  $created = [DateTime]::UtcNow.AddMinutes($offset).ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'+00:00'")
+  New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Stacks = @([ordered]@{ StackId = $StackId; StackName = $Name; StackStatus = $Status; CreationTime = $created }) })
+}
+$ncEmptyResources = New-HpStep '{"StackResourceSummaries":[]}'
+# AWS lists a deleted resource as DELETE_COMPLETE, and a live resource can appear alongside it.
+function New-NcResources([string[]]$Statuses) {
+  $items = @(for ($i = 0; $i -lt $Statuses.Count; $i++) {
+      @{ LogicalResourceId = "FixtureResource$i"; ResourceType = 'AWS::EC2::Volume'; ResourceStatus = $Statuses[$i] }
+    })
+  New-HpStep (ConvertTo-Json -Compress -Depth 5 -InputObject @{ StackResourceSummaries = $items })
 }
 # Every zone named offers the types given for it.
 function New-NcOfferings([System.Collections.IDictionary]$Offered) {
@@ -237,6 +250,7 @@ $callWhere = "ec2 describe-instances --filters Name=tag:project,Values=$stack $s
 # The read of a ready host's own instance, by the ID its record holds, right before the deploy of its stack (D252 A6).
 $callLook = "ec2 describe-instances --instance-ids $($script:HpHostId)"
 function Get-NcCallById([string]$Id) { "cloudformation describe-stacks --stack-name $Id" }
+function Get-NcCallResources([string]$Id) { "cloudformation list-stack-resources --stack-name $Id" }
 function Get-NcCallDelete([string]$Id) { "cloudformation delete-stack --stack-name $Id" }
 function Get-NcCallWait([string]$Id) { "cloudformation wait stack-delete-complete --stack-name $Id" }
 # The `--parameter-overrides` of one deploy.
@@ -245,6 +259,11 @@ function Get-NcOverrides($Call) {
   $i = [Array]::IndexOf($a, '--parameter-overrides')
   if ($i -lt 0 -or $i + 1 -ge $a.Count) { return @() }
   @($a[($i + 1)..($a.Count - 1)])
+}
+# Compare CloudFormation stack work apart from the separate shared-stack read and the deploy parameters.
+function Get-NcStackWork($Calls) {
+  @($Calls | ForEach-Object { Get-NcText $_ } | Where-Object { $_ -clike 'cloudformation *' -and $_ -cne $callShared } |
+    ForEach-Object { if ($_ -clike 'cloudformation deploy *') { 'cloudformation deploy' } else { $_ } })
 }
 function Get-NcDeploys($Calls) { @($Calls | Where-Object { (Get-HpCallName $_) -ceq 'aws cloudformation deploy' }) }
 # The zones the deploys named by their subnet, in order; `?` for a deploy that names none of the three.
@@ -318,6 +337,7 @@ if (Get-Selected 'A-next-zone') {
       'ec2 describe-instances' = @((New-NcInstances @('us-east-2c')))
       'cloudformation deploy' = @((New-NcRefusedDeploy), (New-HpStep "deploy-out`n"))
       'cloudformation describe-stack-events' = @((New-NcEvents -StackId $id1 -Reason (Get-NcSufficient $typeM 'us-east-2a')))
+      'cloudformation list-stack-resources' = @($ncEmptyResources)
       'cloudformation delete-stack' = @((New-HpStep ''))
       'cloudformation wait' = @((New-HpStep ''))
     }
@@ -326,7 +346,7 @@ if (Get-Selected 'A-next-zone') {
     $calls = @(Get-HpCalls $s)
     $log = Read-HpLog $h 'agentspace'
     $texts = @($calls | ForEach-Object { Get-NcText $_ })
-    $want = @($callStack, $callOfferings, $callCount, $callImage, $callShared, 'cloudformation deploy', $callEvents, (Get-NcCallById $id1), (Get-NcCallDelete $id1), (Get-NcCallWait $id1))
+    $want = @($callStack, $callOfferings, $callCount, $callImage, $callShared, 'cloudformation deploy', $callEvents, (Get-NcCallById $id1), (Get-NcCallResources $id1), (Get-NcCallDelete $id1), (Get-NcCallWait $id1))
 
     $p = New-HpProblems
     for ($i = 0; $i -lt $want.Count; $i++) {
@@ -334,7 +354,7 @@ if (Get-Selected 'A-next-zone') {
       if (-not $ok) { $p.Add("Call $($i + 1) of the first try is not $(($want[$i] -split ' ')[0..1] -join ' ') with the arguments the design gives; the calls: $(Get-NcNames $calls)"); break }
     }
     Add-NcRegionProblem $p $calls
-    Write-HpProblems "A: ${sec}: the first try makes the existence check, the offerings, the count, the image read, the deploy and the read of its events, and then reads its stack by the ID the events give, deletes that ID and waits for that ID's delete, naming no stack to delete by name (plants nc4-stack-left, nc6-delete-by-name)" $p
+    Write-HpProblems "A: ${sec}: the first try makes the existence check, the offerings, the count, the image read, the deploy and the read of its events, and then reads its stack and resources by the ID the events give, deletes that ID and waits for that ID's delete, naming no stack to delete by name (plants nc4-stack-left, nc6-delete-by-name)" $p
 
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
@@ -384,6 +404,7 @@ if (Get-Selected 'A-shared-kept') {
       'ec2 describe-instances' = @((New-NcInstances @('us-east-2c')))
       'cloudformation deploy' = @((New-NcRefusedDeploy), (New-HpStep "deploy-out`n"))
       'cloudformation describe-stack-events' = @((New-NcEvents -StackId $id1 -Reason (Get-NcSufficient $typeM 'us-east-2a')))
+      'cloudformation list-stack-resources' = @($ncEmptyResources)
       'cloudformation delete-stack' = @((New-HpStep ''))
       'cloudformation wait' = @((New-HpStep ''))
     }
@@ -425,6 +446,7 @@ if (Get-Selected 'B-all-full') {
       'cloudformation deploy' = @((New-NcRefusedDeploy), (New-NcRefusedDeploy), (New-NcRefusedDeploy), (New-HpStep "deploy-out`n"))
       'cloudformation describe-stack-events' = @(
         (New-NcEvents -StackId $ids[0] -Reason (Get-NcSufficient $typeM 'us-east-2c')), (New-NcEvents -StackId $ids[1] -Reason $capCode), (New-NcEvents -StackId $ids[2] -Reason $capWords))
+      'cloudformation list-stack-resources' = @($ncEmptyResources)
       'cloudformation delete-stack' = @((New-HpStep ''))
       'cloudformation wait' = @((New-HpStep ''))
     }
@@ -491,6 +513,7 @@ function Test-NcCandidates($C) {
       'ec2 describe-instances' = @((New-NcInstances @()))
       'cloudformation deploy' = $deploys
       'cloudformation describe-stack-events' = $events
+      'cloudformation list-stack-resources' = @($ncEmptyResources)
       'cloudformation delete-stack' = @((New-HpStep ''))
       'cloudformation wait' = @((New-HpStep ''))
     }
@@ -529,6 +552,7 @@ if (Get-Selected 'E-no-network') {
       'cloudformation deploy' = @((New-NcRefusedDeploy), (New-HpStep "deploy-out`n"))
       'cloudformation describe-stack-events' = @((New-NcEvents -StackId $id1 -Reason $capCode))
       'ec2 describe-instances' = @((New-NcInstances @('us-east-2a')))
+      'cloudformation list-stack-resources' = @($ncEmptyResources)
       'cloudformation delete-stack' = @((New-HpStep ''))
       'cloudformation wait' = @((New-HpStep ''))
     }
@@ -544,7 +568,7 @@ if (Get-Selected 'E-no-network') {
     Add-HpRunProblems $p $r 1
     Add-NcLastLineProblem $p $r $message
     $texts = @($calls | ForEach-Object { if ((Get-HpCallName $_) -ceq 'aws cloudformation deploy') { 'cloudformation deploy' } else { Get-NcText $_ } })
-    $want = @($callStack, $callImage, $callShared, 'cloudformation deploy', $callEvents, (Get-NcCallById $id1), (Get-NcCallDelete $id1), (Get-NcCallWait $id1))
+    $want = @($callStack, $callImage, $callShared, 'cloudformation deploy', $callEvents, (Get-NcCallById $id1), (Get-NcCallResources $id1), (Get-NcCallDelete $id1), (Get-NcCallWait $id1))
     if (($texts -join "`n") -cne ($want -join "`n")) { $p.Add("The calls are not one try's, its stack removed by its ID and nothing after; the calls: $(Get-NcNames $calls)") }
     Write-HpProblems "E: ${sec}: with no network there is one place to try and no offerings or count: exit 1 with the message that says the host's zone, the stack deleted and waited for by its ID and no second deploy (plants nc4-stack-left, nc5-last-stack-left, nc6-delete-by-name, nc32-no-network-tried-again)" $p
 
@@ -560,9 +584,9 @@ if (Get-Selected 'E-no-network') {
 }
 
 # ==== F: a stack that is left ===========================================================================
-# $C: Key, N, Exist (the existence check's step, or none for no stack), Events (a scriptblock giving the events step
-# for the try's stack ID), ById, Delete, Wait, Again (the second existence check's step, or none for no stack), After
-# (the calls made after the events read, as `describe`, `delete`, `wait`, `check`), Shape (the log's lines), Reason (the
+# $C: Key, N, Events (a scriptblock giving the events step for the try's stack ID), ById, Resources, Delete, Wait,
+# Again (the second existence check's step, or none for no stack), After (calls after the events read, as
+# `describe`, `resources`, `delete`, `wait`, `check`), Shape (the log's lines), Reason (the
 # `deploy kept` line's reason, or none where there is no such line), Unremoved (the `deploy unremoved` line's, the
 # same way), Message and Sentence (the run's and the note's, where they are not a failed deploy's), CallTag (the calls'
 # result's, where it is not Tag) and Tag. Every case has a network of three zones, so that a further try is seen as a
@@ -573,18 +597,19 @@ function Test-NcLeft($C) {
     param($h, $s)
     Initialize-Nc $h -Leases @((New-NcLease))
     $id1 = Get-NcStackId 1
-    $exist = if ($C.ContainsKey('Exist')) { $C.Exist } else { New-HpNoStack $stack }
     $byId = if ($C.ContainsKey('ById')) { $C.ById } else { New-NcById $id1 }
+    $resources = if ($C.ContainsKey('Resources')) { $C.Resources } else { $ncEmptyResources }
     $delete = if ($C.ContainsKey('Delete')) { $C.Delete } else { New-HpStep '' }
     $wait = if ($C.ContainsKey('Wait')) { $C.Wait } else { New-HpStep '' }
     $again = if ($C.ContainsKey('Again')) { $C.Again } else { New-HpNoStack $stack }
     $aws = @{
-      'cloudformation describe-stacks' = @($exist, $byId, $again)
+      'cloudformation describe-stacks' = @((New-HpNoStack $stack), $byId, $again)
       'ec2 describe-instance-type-offerings' = @((Get-NcWholeOfferings))
       'ec2 describe-instances' = @((New-NcInstances @()))
       # A second deploy, which there MUST NOT be, succeeds.
       'cloudformation deploy' = @((New-NcRefusedDeploy), (New-HpStep "deploy-out`n"))
       'cloudformation describe-stack-events' = @((& $C.Events $id1))
+      'cloudformation list-stack-resources' = @($resources)
       'cloudformation delete-stack' = @($delete)
       'cloudformation wait' = @($wait)
     }
@@ -604,7 +629,7 @@ function Test-NcLeft($C) {
     Add-NcLastLineProblem $p $r $message
     $head = @($callStack, $callOfferings, $callCount, $callImage, $callShared, 'cloudformation deploy', $callEvents)
     $texts = @($calls | ForEach-Object { if ((Get-HpCallName $_) -ceq 'aws cloudformation deploy') { 'cloudformation deploy' } else { Get-NcText $_ } })
-    $tail = @($C.After | ForEach-Object { switch ($_) { 'describe' { Get-NcCallById $id1 } 'delete' { Get-NcCallDelete $id1 } 'wait' { Get-NcCallWait $id1 } 'check' { $callStack } } })
+    $tail = @($C.After | ForEach-Object { switch ($_) { 'describe' { Get-NcCallById $id1 } 'resources' { Get-NcCallResources $id1 } 'delete' { Get-NcCallDelete $id1 } 'wait' { Get-NcCallWait $id1 } 'check' { $callStack } } })
     $got = @($texts | Select-Object -Skip $head.Count)
     if ((@($texts | Select-Object -First $head.Count) -join "`n") -cne ($head -join "`n")) { $p.Add("The try's calls up to the read of its events are not as expected; the calls: $(Get-NcNames $calls)") }
     elseif (($got -join "`n") -cne ($tail -join "`n")) { $p.Add("After the events read the calls are not: $(if ($C.After.Count) { $C.After -join ', ' } else { 'none' }); the calls: $(Get-NcNames $calls)") }
@@ -631,11 +656,6 @@ $shapeUnremovedRefused = 'run begun,deploy aws,deploy full,deploy unremoved,depl
 $refusedMessage = "AWS refused stack '$stack'. Run 'agentspace-operator aws-roles -Check' first, then 'aws login --remote'."
 $capEvents = { param($id) New-NcEvents -StackId $id -Reason (Get-NcSufficient $typeM 'us-east-2a') }
 $callId = Get-NcStackId 1
-Test-NcLeft @{
-  Key = 'F-review'; N = 'the existence check found a stack in REVIEW_IN_PROGRESS, so the stack is not this try''s to remove'
-  Exist = (New-HpStack $stack 'REVIEW_IN_PROGRESS'); Events = $capEvents; After = @(); Shape = $shapeKept
-  Reason = 'A stack was there before this try.'; Tag = '(plant nc7-review-counts-as-none)'
-}
 Test-NcLeft @{
   Key = 'F-beginning'; N = 'the event that began the operation is an UPDATE_IN_PROGRESS, not the stack''s own CREATE_IN_PROGRESS'
   Events = { param($id) New-NcEvents -StackId $id -Reason (Get-NcSufficient $typeM 'us-east-2a') -Begin 'UPDATE_IN_PROGRESS' }; After = @(); Shape = $shapeKept
@@ -681,20 +701,25 @@ Test-NcLeft @{
   Reason = 'The creation''s event holds no ID of this stack.'; Tag = '(plant nc35-arn-name-unchecked)'
 }
 Test-NcLeft @{
+  Key = 'F-live-resources'; N = 'the rollback of this try left a live resource'
+  Events = $capEvents; Resources = (New-NcResources @('DELETE_FAILED')); After = @('describe', 'resources'); Shape = $shapeKept
+  Reason = 'The stack still has resources.'; Sentence = "This host's setup failed: stack-stuck."; Tag = '(plant cf3-live-resources)'
+}
+Test-NcLeft @{
   Key = 'F-delete-fails'; N = 'AWS refuses the delete of the stack'
-  Events = $capEvents; Delete = (New-HpStep '' (Get-NcDeniedText 'DeleteStack' $callId) 254); After = @('describe', 'delete'); Shape = $shapeUnremovedRefused
+  Events = $capEvents; Delete = (New-HpStep '' (Get-NcDeniedText 'DeleteStack' $callId) 254); After = @('describe', 'resources', 'delete'); Shape = $shapeUnremovedRefused
   Unremoved = (Get-NcDeniedText 'DeleteStack' $stack); Message = $refusedMessage; Sentence = "This host's setup failed: stack-refused."
   CallTag = '(plants nc4-stack-left, nc6-delete-by-name, nc11-failed-removal-goes-on)'
   Tag = '(plants nc4-stack-left, nc11-failed-removal-goes-on, nc41-unremoved-said-kept, sr9-any-failure-refused, sr16-refused-removal-is-deploy, sr18-no-refused-line)'
 }
 Test-NcLeft @{
   Key = 'F-wait-fails'; N = 'the wait for the delete fails'
-  Events = $capEvents; Wait = (New-HpStep '' (Get-NcWaitText $callId) 255); After = @('describe', 'delete', 'wait'); Shape = $shapeUnremoved
+  Events = $capEvents; Wait = (New-HpStep '' (Get-NcWaitText $callId) 255); After = @('describe', 'resources', 'delete', 'wait'); Shape = $shapeUnremoved
   Unremoved = (Get-NcWaitText $stack); CallTag = '(plants nc4-stack-left, nc6-delete-by-name, nc11-failed-removal-goes-on)'; Tag = '(plants nc4-stack-left, nc11-failed-removal-goes-on, nc41-unremoved-said-kept)'
 }
 Test-NcLeft @{
   Key = 'F-made-between'; N = 'a stack of the name is there again when the run looks, after it removed its own'
-  Events = $capEvents; Again = (New-HpStack $stack 'CREATE_COMPLETE' $script:HpHostId $typeM); After = @('describe', 'delete', 'wait', 'check')
+  Events = $capEvents; Again = (New-HpStack $stack 'CREATE_COMPLETE' $script:HpHostId $typeM); After = @('describe', 'resources', 'delete', 'wait', 'check')
   Shape = 'run begun,deploy aws,deploy full,deploy removed,deploy kept,deploy failed'; Reason = 'A stack of that name was made since the last try.'; CallTag = '(plants nc1-no-next-zone, nc4-stack-left, nc6-delete-by-name, nc39-made-between-unread)'; Tag = '(plants nc1-no-next-zone, nc12-id-logged, nc39-made-between-unread)'
 }
 
@@ -919,6 +944,7 @@ if (Get-Selected 'J-gpu') {
       (New-HpNoStack $name), (New-NcById $ids[2] 'ROLLBACK_COMPLETE' $name))
     $aws['cloudformation deploy'] = @((New-NcRefusedDeploy), (New-NcRefusedDeploy), (New-NcRefusedDeploy), (New-HpStep "deploy-out`n"))
     $aws['cloudformation describe-stack-events'] = @(0..2 | ForEach-Object { New-NcEvents -StackId $ids[$_] -Name $name -Reason (Get-NcSufficient 'g6.4xlarge' $zones[$_]) })
+    $aws['cloudformation list-stack-resources'] = @($ncEmptyResources)
     $aws['cloudformation delete-stack'] = @((New-HpStep ''))
     $aws['cloudformation wait'] = @((New-HpStep ''))
     Initialize-Gp -H $h -S $s -Record (New-GpRecord -State 'creating') -Leases @($lease) -Aws $aws
@@ -940,6 +966,305 @@ if (Get-Selected 'J-gpu') {
     Add-NcNoteProblem $p $h (Get-NcSentence 'g6.4xlarge' $zones) $t0 $t1 $script:GpHostName
     Add-NcLeasesKeptProblem $p $h $leasesBefore
     Write-HpProblems "J: ${sec}: a creation at a GPU type whose zones are all full tries each, removes each stack, and leaves the lease pending with the note that names the GPU type, which holds a full stop (plants nc1-no-next-zone, nc2-same-zone-again, nc4-stack-left, nc5-last-stack-left, nc6-delete-by-name, nc12-id-logged, nc20-note-without-zones, nc21-zones-misjoined)" $p
+  }
+}
+
+# ==== K: a throttled creation, then a full zone with AWS advice =========================================
+$ncThrottle = 'An error occurred (Throttling) when calling the DescribeChangeSet operation (reached max retries: 15): Rate exceeded'
+if (Get-Selected 'K-throttle-then-capacity') {
+  Invoke-HpInHome -Name "K: ${sec}: a throttled creation followed by a full zone" -Body {
+    param($h, $s)
+    Initialize-Nc $h -Leases @((New-NcLease))
+    $reviewId = Get-NcStackId 1
+    $advice = "You can currently get $typeM capacity by not specifying an Availability Zone in your request or choosing us-east-2c."
+    $aws = @{
+      'cloudformation describe-stacks' = @(
+        (New-HpNoStack $stack), (New-NcById $reviewId 'REVIEW_IN_PROGRESS'),
+        (New-NcById $reviewId 'REVIEW_IN_PROGRESS'), (New-NcById $reviewId), (New-HpNoStack $stack),
+        (New-HpStack $stack 'CREATE_COMPLETE' $script:HpHostId $typeM))
+      'ec2 describe-instance-type-offerings' = @((Get-NcWholeOfferings))
+      'ec2 describe-instances' = @((New-NcInstances @('us-east-2c')))
+      'cloudformation deploy' = @((New-HpStep '' "$ncThrottle`n" 254), (New-NcRefusedDeploy), (New-HpStep "deploy-out`n"))
+      'cloudformation describe-stack-events' = @(
+        (New-HpStep '{"StackEvents":[]}'),
+        (New-NcEvents -StackId $reviewId -Reason "$(Get-NcSufficient $typeM 'us-east-2a') $advice"))
+      'cloudformation list-stack-resources' = @($ncEmptyResources)
+      'cloudformation delete-stack' = @((New-HpStep ''))
+      'cloudformation wait' = @((New-HpStep ''))
+    }
+    Set-NcScenario $h $s $aws
+    $r = Invoke-NcProvision $h $s
+    $calls = @(Get-HpCalls $s)
+    $log = Read-HpLog $h 'agentspace'
+
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 0
+    $tried = @(Get-NcTried $calls)
+    if (($tried -join ',') -cne 'us-east-2a,us-east-2a,us-east-2c') { $p.Add('The run did not retry the throttled zone, then go to the zone AWS suggested') }
+    $stackWork = @(Get-NcStackWork $calls)
+    $want = @(
+      $callStack, 'cloudformation deploy', $callEvents,
+      $callStack, (Get-NcCallResources $reviewId), (Get-NcCallById $reviewId), 'cloudformation deploy', $callEvents,
+      (Get-NcCallById $reviewId), (Get-NcCallResources $reviewId), (Get-NcCallDelete $reviewId), (Get-NcCallWait $reviewId),
+      $callStack, 'cloudformation deploy', $callStack)
+    if (($stackWork -join "`n") -cne ($want -join "`n")) { $p.Add("The run did not verify the review stack before retry or remove it by ID only after rollback; the calls: $(Get-NcNames $calls)") }
+    Add-NcRegionProblem $p $calls
+    Add-NcReadyRecordProblem $p $h
+    $lease = @(Read-HpLeases $h | Where-Object { $_['id'] -ceq $leaseId })
+    if ($lease.Count -ne 1 -or $lease[0]['state'] -cne 'ready') { $p.Add('The lease is not ready in the same run') }
+    if (Test-Path -LiteralPath (Get-NcNotePath $h)) { $p.Add('A run-refused note was left by a run that ended well') }
+    Add-NcNoIdProblem $p $r $log
+    Write-HpProblems "K: ${sec}: one run retries after throttling, reuses its empty review stack, removes it by ID after rollback and places the lease in AWS's suggested zone (plants cf1-no-throttle-retry, cf2-ignore-zone-advice)" $p
+
+    $p = New-HpProblems
+    $shape = Get-NcShape $log.Lines
+    if ($shape -cnotmatch '\bdeploy throttled\b.*\bdeploy full\b.*\bdeploy done\b') { $p.Add('The provisioning log does not record throttling before the full zone and eventual deployment') }
+    Add-NcRestProblem $p $log 'deploy' 'throttled' @(' reason=AWS answered too many calls.')
+    Write-HpProblems "K: ${sec}: the log reports that AWS answered too many calls before the full zone and eventual deployment (plant cf1-no-throttle-retry)" $p
+  }
+}
+
+if (Get-Selected 'K-throttle-exhausted') {
+  Invoke-HpInHome -Name "K: ${sec}: AWS throttles the retry too" -Body {
+    param($h, $s)
+    Initialize-Nc $h -Leases @((New-NcLease))
+    $reviewId = Get-NcStackId 1
+    $aws = @{
+      'cloudformation describe-stacks' = @(
+        (New-HpNoStack $stack), (New-NcById $reviewId 'REVIEW_IN_PROGRESS'), (New-NcById $reviewId 'REVIEW_IN_PROGRESS'))
+      'ec2 describe-instance-type-offerings' = @((Get-NcWholeOfferings))
+      'ec2 describe-instances' = @((New-NcInstances @()))
+      'cloudformation deploy' = @((New-HpStep '' "$ncThrottle`n" 254))
+      'cloudformation describe-stack-events' = @((New-HpStep '{"StackEvents":[]}'))
+      'cloudformation list-stack-resources' = @($ncEmptyResources)
+    }
+    Set-NcScenario $h $s $aws
+    $leasesBefore = Get-HpFileBytes (Get-HpLeasesFile $h)
+    $t0 = [DateTime]::UtcNow
+    $r = Invoke-NcProvision $h $s
+    $t1 = [DateTime]::UtcNow
+    $calls = @(Get-HpCalls $s)
+    $log = Read-HpLog $h 'agentspace'
+
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 1
+    Add-NcLastLineProblem $p $r 'AWS answered too many calls while deploying the stack.'
+    $want = @(
+      $callStack, 'cloudformation deploy', $callEvents, $callStack,
+      (Get-NcCallResources $reviewId), (Get-NcCallById $reviewId), 'cloudformation deploy', $callEvents)
+    if ((@(Get-NcStackWork $calls) -join "`n") -cne ($want -join "`n")) { $p.Add("The run did not end after one retry and leave the review stack alone; the calls: $(Get-NcNames $calls)") }
+    Add-NcRestProblem $p $log 'deploy' 'throttled' @(' reason=AWS answered too many calls.', ' reason=AWS answered too many calls.')
+    Add-NcNoteProblem $p $h $deploySentence $t0 $t1
+    Add-NcLeasesKeptProblem $p $h $leasesBefore
+    Add-NcNoIdProblem $p $r $log
+    Write-HpProblems "K: ${sec}: repeated throttling ends after one retry, says what happened, and leaves the lease pending (plant cf1-no-throttle-retry)" $p
+  }
+}
+
+if (Get-Selected 'K-older-review') {
+  Invoke-HpInHome -Name "K: ${sec}: the review predates the throttled deploy" -Body {
+    param($h, $s)
+    Initialize-Nc $h -Leases @((New-NcLease))
+    $review = New-NcById (Get-NcStackId 1) 'REVIEW_IN_PROGRESS' -Old
+    $aws = @{
+      'cloudformation describe-stacks' = @((New-HpNoStack $stack), $review, $review)
+      'ec2 describe-instance-type-offerings' = @((Get-NcWholeOfferings))
+      'ec2 describe-instances' = @((New-NcInstances @()))
+      'cloudformation deploy' = @((New-HpStep '' "$ncThrottle`n" 254))
+      'cloudformation describe-stack-events' = @((New-HpStep '{"StackEvents":[]}'))
+      'cloudformation list-stack-resources' = @($ncEmptyResources)
+    }
+    Set-NcScenario $h $s $aws
+    $p = New-HpProblems
+    $r = Invoke-NcProvision $h $s
+    Add-HpRunProblems $p $r 1
+    $calls = @(Get-HpCalls $s)
+    $want = @($callStack, 'cloudformation deploy', $callEvents, $callStack)
+    if ((@(Get-NcStackWork $calls) -join "`n") -cne ($want -join "`n")) { $p.Add('The run took an earlier review for its own') }
+    if (-not $r.Stderr.Contains('The review could not be tied to this deploy.')) { $p.Add('The run did not explain why it left the review') }
+    Add-NcNoIdProblem $p $r (Read-HpLog $h 'agentspace')
+    Write-HpProblems "K: ${sec}: an older review after throttling is left alone (plant cf11-old-review)" $p
+  }
+}
+
+# ==== L: what a later run can safely clear ==============================================================
+# After names the expected stack work after the first describe-stacks by name. Cause is the failed
+# run's note, or empty for a run that places its lease after removing the leftover.
+function Test-NcLeftover($C) {
+  if (-not (Get-Selected $C.Key)) { return }
+  Invoke-HpInHome -Name "$($C.Key): ${sec}: $($C.Name)" -Body {
+    param($h, $s)
+    Initialize-Nc $h -Leases @((New-NcLease))
+    $id = Get-NcStackId 1
+    $initial = if ($C.Initial) { $C.Initial } else { New-NcById $id $C.Status }
+    $confirmed = if ($C.Confirmed) { $C.Confirmed } else { New-NcById $id $C.Status }
+    $afterWait = if ($C.Replacement) { $C.Replacement } else { New-HpNoStack $stack }
+    $wait = if ($C.Wait) { $C.Wait } else { New-HpStep '' }
+    $aws = @{
+      'cloudformation describe-stacks' = @(
+        $initial, $confirmed, $afterWait, (New-HpStack $stack 'CREATE_COMPLETE' $script:HpHostId $typeM))
+      'ec2 describe-instance-type-offerings' = @((Get-NcWholeOfferings))
+      # Count no hosts at first. A successful creation then reads its running machine.
+      'ec2 describe-instances' = @((New-NcInstances @()), (New-NcInstances @('us-east-2a')))
+      'cloudformation deploy' = @((New-HpStep "deploy-out`n"))
+      'cloudformation list-stack-resources' = @($C.Resources)
+      'cloudformation delete-stack' = @((New-HpStep ''))
+      'cloudformation wait' = @($wait)
+    }
+    Set-NcScenario $h $s $aws
+    $leasesBefore = Get-HpFileBytes (Get-HpLeasesFile $h)
+    $t0 = [DateTime]::UtcNow
+    $r = Invoke-NcProvision $h $s
+    $t1 = [DateTime]::UtcNow
+    $calls = @(Get-HpCalls $s)
+    $log = Read-HpLog $h 'agentspace'
+
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r $(if ($C.Cause) { 1 } else { 0 })
+    $want = @($callStack) + @(foreach ($part in $C.After) {
+        switch ($part) {
+          'resources' { Get-NcCallResources $id }
+          'describe' { Get-NcCallById $id }
+          'delete' { Get-NcCallDelete $id }
+          'wait' { Get-NcCallWait $id }
+          'check' { $callStack }
+          'deploy' { 'cloudformation deploy' }
+        }
+      })
+    if ((@(Get-NcStackWork $calls) -join "`n") -cne ($want -join "`n")) { $p.Add("The stack work differs from the expected calls: $(Get-NcNames $calls)") }
+    Add-NcRegionProblem $p $calls
+    if ($C.Cause) {
+      Add-NcNoteProblem $p $h "This host's setup failed: $($C.Cause)." $t0 $t1
+      Add-NcLeasesKeptProblem $p $h $leasesBefore
+      Add-NcFailedRecordProblem $p $h
+      if ($C.Reason -and -not $r.Stderr.Contains($C.Reason)) { $p.Add('The run did not say why it left the stack') }
+    } else {
+      Add-NcReadyRecordProblem $p $h
+      $lease = @(Read-HpLeases $h | Where-Object { $_['id'] -ceq $leaseId })
+      if ($lease.Count -ne 1 -or $lease[0]['state'] -cne 'ready') { $p.Add('The lease is not ready after the leftover stack was cleared') }
+      if (Test-Path -LiteralPath (Get-NcNotePath $h)) { $p.Add('A run-refused note was left by a run that ended well') }
+    }
+    Add-NcNoIdProblem $p $r $log
+    Write-HpProblems "$($C.Key): ${sec}: $($C.Name) $($C.Tag)" $p
+  }
+}
+$ncClearAndDeploy = @('resources', 'describe', 'delete', 'wait', 'check', 'deploy', 'check')
+Test-NcLeftover @{
+  Key = 'L-empty-review'; Name = 'An empty review stack left by an earlier run is removed by ID before a new host becomes ready'
+  Status = 'REVIEW_IN_PROGRESS'; Resources = $ncEmptyResources; After = $ncClearAndDeploy
+  Tag = '(plants nc7-review-counts-as-none, cf8-leftover-review-reused)'
+}
+Test-NcLeftover @{
+  Key = 'L-deleted-rollback'; Name = 'A rollback stack with only deleted resources is removed by ID before a new host becomes ready'
+  Status = 'ROLLBACK_COMPLETE'; Resources = (New-NcResources @('DELETE_COMPLETE', 'DELETE_COMPLETE')); After = $ncClearAndDeploy
+  Tag = '(no plant: a positive case of the cleanup rule)'
+}
+Test-NcLeftover @{
+  Key = 'L-live-review'; Name = 'A review stack with a live resource is left and no deploy is made'
+  Status = 'REVIEW_IN_PROGRESS'; Resources = (New-NcResources @('CREATE_COMPLETE')); After = @('resources')
+  Cause = 'stack-stuck'; Reason = 'The stack still has resources.'; Tag = '(plants cf3-live-resources, nc7-review-counts-as-none)'
+}
+Test-NcLeftover @{
+  Key = 'L-live-rollback'; Name = 'A rollback stack with a retained resource beside a deleted one is left and no deploy is made'
+  Status = 'ROLLBACK_COMPLETE'; Resources = (New-NcResources @('DELETE_COMPLETE', 'DELETE_SKIPPED')); After = @('resources')
+  Cause = 'stack-stuck'; Reason = 'The stack still has resources.'; Tag = '(plant cf3-live-resources)'
+}
+Test-NcLeftover @{
+  Key = 'L-list-denied'; Name = 'A review stack whose resources AWS does not allow the run to read is left and no deploy is made'
+  Status = 'REVIEW_IN_PROGRESS'; Resources = (New-NcDenied 'ListStackResources'); After = @('resources')
+  Cause = 'deploy'; Reason = "The stack's resources could not be read."; Tag = '(plants cf4-unreadable-resources, nc7-review-counts-as-none)'
+}
+Test-NcLeftover @{
+  Key = 'L-list-unconfirmed'; Name = 'A successful resource call without a summary list does not authorize a delete or deploy'
+  Status = 'ROLLBACK_COMPLETE'; Resources = (New-HpStep '{}'); After = @('resources')
+  Cause = 'deploy'; Reason = "The stack's resources could not be read."; Tag = '(plant cf4-unreadable-resources)'
+}
+Test-NcLeftover @{
+  Key = 'L-list-partial'; Name = 'An empty page with a continuation does not authorize a delete or deploy'
+  Status = 'ROLLBACK_COMPLETE'
+  Resources = (New-HpStep '{"StackResourceSummaries":[],"NextToken":"made-up-continuation"}'); After = @('resources')
+  Cause = 'deploy'; Reason = "The stack's resources could not be read."; Tag = '(plant cf4-unreadable-resources)'
+}
+Test-NcLeftover @{
+  Key = 'L-foreign'; Name = 'An existence check that returns the ARN of another named stack authorizes no other call'
+  Initial = (New-NcById (Get-NcStackId 1 'agentspace-host-other') 'ROLLBACK_COMPLETE' $stack)
+  Status = 'ROLLBACK_COMPLETE'; Resources = $ncEmptyResources; After = @()
+  Cause = 'stack-stuck'; Reason = "The stack's name or ID does not match this host."; Tag = '(plant cf5-wrong-stack-identity)'
+}
+Test-NcLeftover @{
+  Key = 'L-changed-id'; Name = 'A confirmation that returns another stack of the same name authorizes no delete or deploy'
+  Confirmed = (New-NcById (Get-NcStackId 2)); Status = 'ROLLBACK_COMPLETE'
+  Resources = $ncEmptyResources; After = @('resources', 'describe')
+  Cause = 'stack-stuck'; Tag = '(plant cf5-wrong-stack-identity)'
+}
+Test-NcLeftover @{
+  Key = 'L-missing-status'; Name = 'An incomplete confirmation is retryable and cannot authorize a delete'
+  Confirmed = (New-NcById (Get-NcStackId 1) ''); Status = 'ROLLBACK_COMPLETE'
+  Resources = $ncEmptyResources; After = @('resources', 'describe')
+  Cause = 'deploy'; Reason = "The stack's status could not be read."; Tag = '(plant cf12-assume-status)'
+}
+Test-NcLeftover @{
+  Key = 'L-changed-status'; Name = 'A stack that changed status while its resources were read is left and no deploy is made'
+  Confirmed = (New-NcById (Get-NcStackId 1) 'CREATE_IN_PROGRESS'); Status = 'REVIEW_IN_PROGRESS'
+  Resources = $ncEmptyResources; After = @('resources', 'describe')
+  Cause = 'stack-stuck'; Tag = '(plants cf6-changed-stack-status, nc7-review-counts-as-none)'
+}
+Test-NcLeftover @{
+  Key = 'L-wait-failed'; Name = 'A failed wait does not authorize a deploy after the requested deletion'
+  Status = 'ROLLBACK_COMPLETE'; Resources = $ncEmptyResources; After = @('resources', 'describe', 'delete', 'wait')
+  Wait = (New-HpStep '' (Get-NcWaitText (Get-NcStackId 1)) 255)
+  Cause = 'deploy'; Reason = 'was not seen removed'; Tag = '(plant cf10-continue-after-wait-failure)'
+}
+Test-NcLeftover @{
+  Key = 'L-replacement'; Name = 'A replacement stack under the same name after the wait authorizes no second delete or deploy'
+  Replacement = (New-NcById (Get-NcStackId 2) 'CREATE_COMPLETE'); Status = 'ROLLBACK_COMPLETE'
+  Resources = $ncEmptyResources; After = @('resources', 'describe', 'delete', 'wait', 'check')
+  Cause = 'stack-stuck'; Tag = '(plant cf7-continue-after-replacement)'
+}
+
+# ==== M: offerings and prior shortages on the next run =================================================
+if (Get-Selected 'M-previous-full') {
+  Invoke-HpInHome -Name "M: ${sec}: a new run rereads offerings after a shortage" -Body {
+    param($h, $s)
+    Initialize-Nc $h -Leases @((New-NcLease))
+    $id1 = Get-NcStackId 1
+    $aws = @{
+      'cloudformation describe-stacks' = @((New-HpNoStack $stack), (New-NcById $id1))
+      'ec2 describe-instance-type-offerings' = @((New-NcOfferings ([ordered]@{ 'us-east-2a' = $ladder })))
+      'ec2 describe-instances' = @((New-NcInstances @()))
+      'cloudformation deploy' = @((New-NcRefusedDeploy))
+      'cloudformation describe-stack-events' = @((New-NcEvents -StackId $id1 -Reason (Get-NcSufficient $typeM 'us-east-2a')))
+      'cloudformation list-stack-resources' = @($ncEmptyResources)
+      'cloudformation delete-stack' = @((New-HpStep ''))
+      'cloudformation wait' = @((New-HpStep ''))
+    }
+    Set-NcScenario $h $s $aws
+    $p = New-HpProblems
+    $t0 = [DateTime]::UtcNow
+    $first = Invoke-NcProvision $h $s
+    $t1 = [DateTime]::UtcNow
+    Add-HpRunProblems $p $first 1
+    Add-NcNoteProblem $p $h (Get-NcSentence $typeM @('us-east-2a')) $t0 $t1
+    if ((@(Get-NcTried (Get-HpCalls $s)) -join ',') -cne 'us-east-2a') { $p.Add('The first run did not exhaust the only eligible zone') }
+
+    $id2 = Get-NcStackId 2
+    $id3 = Get-NcStackId 3
+    $aws['cloudformation describe-stacks'] = @(
+      (New-HpNoStack $stack), (New-NcById $id2), (New-HpNoStack $stack), (New-NcById $id3), (New-HpNoStack $stack),
+      (New-HpStack $stack 'CREATE_COMPLETE' $script:HpHostId $typeM))
+    $aws['ec2 describe-instances'] = @((New-NcInstances @()), (New-NcInstances @('us-east-2a')))
+    $aws['ec2 describe-instance-type-offerings'] = @((Get-NcWholeOfferings))
+    $aws['cloudformation deploy'] = @((New-NcRefusedDeploy), (New-NcRefusedDeploy), (New-HpStep "deploy-out`n"))
+    $aws['cloudformation describe-stack-events'] = @(
+      (New-NcEvents -StackId $id2 -Reason (Get-NcSufficient $typeM 'us-east-2b')),
+      (New-NcEvents -StackId $id3 -Reason (Get-NcSufficient $typeM 'us-east-2c')))
+    Set-NcScenario $h $s $aws
+    $second = Invoke-NcProvision $h $s
+    $calls = @(Get-HpCalls $s)
+    Add-HpRunProblems $p $second 0
+    if ((@(Get-NcTried $calls) -join ',') -cne 'us-east-2b,us-east-2c,us-east-2a') { $p.Add('The second run did not try the newly offered zones before trying the previously full zone again') }
+    Add-NcReadyRecordProblem $p $h
+    Write-HpProblems "M: ${sec}: the next run rereads offerings and tries the previously full zone after the new candidates (plant cf9-forget-previous-full)" $p
   }
 }
 

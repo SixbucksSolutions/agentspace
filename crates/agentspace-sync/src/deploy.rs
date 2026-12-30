@@ -11,9 +11,9 @@
 //!   only when `-InstanceType` or a provisioning run's deploy step gives one (pin P32).
 //! - **`CaPublicKey` MUST carry the CA's public key without its comment** (P8): the comment holds
 //!   the computer's name, and a stack parameter is kept and shown by CloudFormation.
-//! - **The existence check's failures come before any call that changes anything.** The one a
-//!   provisioning run makes again before a creation in the next zone comes after it has removed its own
-//!   empty stack (D206 W7).
+//! - **Only a provisioning run clears an earlier creation's empty stack** (D257 F11). It checks
+//!   the name again after removal, as it does for another zone after its own failure (D206 W7).
+//!   It MUST NOT deploy into a stack that replaced the one removed.
 //! - **A deploy that passes `InstanceType` MUST remove the record's `instance_type` under
 //!   `hosts.lock` before `cloudformation deploy` runs** (step 4; P11), so a killed or failed
 //!   deploy leaves no type that the host might not have.
@@ -41,6 +41,8 @@
 //! - **A provisioning run's update looks at the host's machine while it waits** ([`mod@crate::machine_look`];
 //!   D252 A6). A creation, and a person's `deploy`, make no look.
 
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -53,6 +55,7 @@ use agentspace_operator_api::{
 use agentspace_state::{Regions, RegionsFailure, read_regions, regions_path};
 use serde_json::Value;
 
+use crate::capacity::NotRemoved;
 use crate::files::{self, Places};
 use crate::machine_look::{RunWatch, Wait};
 use crate::provision::stack_field;
@@ -87,6 +90,8 @@ pub(crate) enum Existence {
 pub(crate) struct Attempt {
     pub region: String,
     pub stack: String,
+    /// A stack being updated or a review reused after throttling. No ID crosses a zone change.
+    pub stack_id: Option<String>,
     /// The type a creation makes the host at, or the one an update passes, if any.
     pub instance_type: Option<String>,
     /// What only a creation has.
@@ -100,10 +105,12 @@ pub(crate) struct Attempt {
 impl Attempt {
     /// Moves a creation on to the next of its places, everything else it is given unchanged (D206 W7).
     /// Whether there was one.
-    pub(crate) fn go_on(&mut self) -> bool {
+    pub(crate) fn go_on(&mut self, reason: &str) -> bool {
         let Some(creation) = self.creation.as_mut().filter(|c| !c.others.is_empty()) else {
             return false;
         };
+        self.stack_id = None;
+        zone::prefer_available(&mut creation.others, reason);
         let next = creation.others.remove(0);
         creation.zone = next.zone;
         for parameter in self.overrides.iter_mut().flatten() {
@@ -118,9 +125,6 @@ impl Attempt {
 /// What a creation knows of its stack before `cloudformation deploy` is called.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NewStack {
-    /// Whether the existence check found no stack at all. A `REVIEW_IN_PROGRESS` one is created too,
-    /// and is not this deploy's own.
-    pub none_there: bool,
     /// The zone it goes in, when it is known.
     pub zone: Option<String>,
     /// The places left to try, in order, when AWS has no host free in this one (D206 W7).
@@ -312,8 +316,8 @@ pub(crate) fn host_stack_keyed(
 ///
 /// **The existence check names the record's region** ([`Host::region`]). An update's later calls
 /// name it too; a creation's name the current region, read by [`creation_regions`] right after the
-/// existence check and before step 1, whose failure and refusal come before any call that changes
-/// anything, the CA check and the image read (D183 R7).
+/// existence check and before step 1, the CA check and the image read (D183 R7). A run first
+/// checks for a leftover creation in the recorded region and clears it only if empty (D257 F11).
 ///
 /// **`unshared` is given the line that says why a stack it creates makes its own role and group**, beside
 /// `say`: a provisioning run's log holds no progress line, and a run that the lease CLI starts prints to
@@ -350,10 +354,28 @@ pub(crate) fn host_stack_creating(
     let machine = record.instance_id.clone();
 
     // The existence check.
-    let found = stack_status(aws, record.region(), &stack)?;
-    let existing = match (found.as_deref(), watch) {
+    let found = read_stack(aws, record.region(), &stack)?;
+    let existing = match (found.as_ref(), watch) {
+        (Some(prior), Some(watch))
+            if matches!(
+                prior.status.as_str(),
+                "ROLLBACK_COMPLETE" | "REVIEW_IN_PROGRESS"
+            ) =>
+        {
+            check_leftover(aws, watch, record.region(), &stack, prior, false)?;
+            // A replacement under the same name is never ours.
+            if stack_status(aws, record.region(), &stack)?.is_some() {
+                return Err(left(
+                    watch,
+                    &stack,
+                    NotRemoved::Unsafe("A stack of that name was made since the last try.".into()),
+                )
+                .into());
+            }
+            Existence::Create
+        }
         (None, _) => Existence::Create,
-        (Some(STUCK), Some(watch)) => {
+        (Some(prior), Some(watch)) if prior.status == STUCK => {
             let at = StuckStack {
                 region: record.region(),
                 stack: &stack,
@@ -362,7 +384,8 @@ pub(crate) fn host_stack_creating(
             go_on_with_rollback(watch, &at, say, aws, seams)?;
             Existence::Update
         }
-        (Some(status), watch) => {
+        (Some(prior), watch) => {
+            let status = prior.status.as_str();
             if let Some(watch) = watch
                 && status.starts_with("UPDATE_")
                 && status.ends_with("_IN_PROGRESS")
@@ -408,6 +431,10 @@ pub(crate) fn host_stack_creating(
                 size,
                 &places.stack_parameters(),
             )?;
+            if let Some(watch) = watch {
+                let full = watch.last_full_zones(size);
+                places_to_try.sort_by_key(|p| p.zone.as_ref().is_some_and(|z| full.contains(z)));
+            }
             // `creation_placement` answers at least one.
             let Place { zone, subnet } = places_to_try.remove(0);
             // Step 3: the CA check, then its public key without its comment.
@@ -448,7 +475,6 @@ pub(crate) fn host_stack_creating(
                 overrides.push(format!("InstanceType={t}"));
             }
             let creation = NewStack {
-                none_there: found.is_none(),
                 zone,
                 others: places_to_try,
             };
@@ -471,8 +497,13 @@ pub(crate) fn host_stack_creating(
     let writes_region =
         (existing == Existence::Create && record.region.as_deref() != member).then_some(member);
     remove_before_deploy(&home, key, instance_type, holds_full_run, writes_region)?;
+    let stack_id = match existing {
+        Existence::Create => None,
+        Existence::Update => found.and_then(|s| s.id.ok()),
+    };
     let attempt = Attempt {
         region: region.to_string(),
+        stack_id,
         stack,
         instance_type: made_at.map(str::to_string),
         creation,
@@ -480,6 +511,122 @@ pub(crate) fn host_stack_creating(
         machine,
     };
     make(ctx, key, attempt, say, aws, seams, watch)
+}
+
+/// A prior stack that cannot be cleared or reused. Read errors stay retryable. Evidence of
+/// something left in the stack asks the keeper to look (D257 F11).
+fn left(watch: &RunWatch<'_>, stack: &str, problem: NotRemoved) -> Failure {
+    let field = stack_field(stack);
+    let why = match problem {
+        NotRemoved::Unremoved(why) => {
+            watch.log("unremoved", Some(&field), Some(&why));
+            if stack_refusal::is_stack_refusal(&why) {
+                watch.log("refused", Some(&field), None);
+                watch.set_cause(SetupCause::StackRefused);
+                return stack_refusal::refused(stack, &why);
+            }
+            return step_failed(&format!(
+                "agentspace: Stack '{stack}' was not seen removed: {why}"
+            ));
+        }
+        NotRemoved::Unsafe(why) => {
+            watch.set_cause(SetupCause::StackStuck);
+            why
+        }
+        NotRemoved::Kept(why) => why,
+    };
+    watch.log("kept", Some(&field), Some(&why));
+    step_failed(&format!("agentspace: Left stack '{stack}' as it is: {why}"))
+}
+
+fn check_leftover(
+    aws: &dyn Aws,
+    watch: &RunWatch<'_>,
+    region: &str,
+    stack: &str,
+    prior: &StackRead,
+    reuse_review: bool,
+) -> Result<(), Failure> {
+    capacity::check_leftover(
+        aws,
+        region,
+        stack,
+        prior
+            .id
+            .as_deref()
+            .map_err(|e| left(watch, stack, e.clone()))?,
+        &prior.status,
+        reuse_review,
+    )
+    .map_err(|problem| left(watch, stack, problem))?;
+    if !reuse_review {
+        watch.log("removed", Some(&stack_field(stack)), None);
+    }
+    Ok(())
+}
+
+/// A CloudFormation throttling error from the deploy CLI. No raw CLI text goes to the log.
+pub(crate) fn throttled(text: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| {
+            matches!(
+                word,
+                "Throttling"
+                    | "ThrottlingException"
+                    | "RequestLimitExceeded"
+                    | "TooManyRequestsException"
+            )
+        })
+        || text.contains("Rate exceeded")
+}
+
+/// A throttled CLI can have failed before or after it asked AWS to make the change. Space out
+/// retries by host and then check again. A creation can start only from absence or its empty
+/// review. An update can retry only against the same stack, in a state it can update.
+pub(crate) fn after_throttle(
+    attempt: &mut Attempt,
+    aws: &dyn Aws,
+    watch: &RunWatch<'_>,
+    seams: &Seams,
+    started: SystemTime,
+    text: &str,
+) -> Result<(), Failure> {
+    let stack = attempt.stack.as_str();
+    let region = attempt.region.as_str();
+    let delay = 1000 + RandomState::new().hash_one(stack) % 2000;
+    seams.clock.sleep(Duration::from_millis(delay));
+    let now = read_stack(aws, region, stack)?;
+    match (attempt.creation.is_some(), now) {
+        (true, None) => Ok(()),
+        (true, Some(prior)) if prior.status == "REVIEW_IN_PROGRESS" => {
+            // A throttle before change-set creation cannot have left a review. An older
+            // review or one with no timestamp is no evidence of this try's ownership.
+            if !text.contains("DescribeChangeSet")
+                || prior
+                    .created
+                    .is_none_or(|at| at < agentspace_box::nanos_since_epoch(started))
+            {
+                return Err(left(
+                    watch,
+                    stack,
+                    NotRemoved::Kept("The review could not be tied to this deploy.".into()),
+                ));
+            }
+            check_leftover(aws, watch, region, stack, &prior, true)?;
+            attempt.stack_id = prior.id.ok();
+            Ok(())
+        }
+        (false, Some(prior))
+            if prior.id.is_ok()
+                && prior.id.as_ref().ok() == attempt.stack_id.as_ref()
+                && updatable(&prior.status) =>
+        {
+            Ok(())
+        }
+        _ => Err(step_failed(
+            "agentspace: AWS answered too many calls and the stack changed. The deploy was not repeated.",
+        )),
+    }
 }
 
 /// Step 4's `cloudformation deploy` of `attempt`, and step 5 after it. A provisioning run calls it for
@@ -770,6 +917,17 @@ pub(crate) fn stack_status(
     region: &str,
     stack: &str,
 ) -> Result<Option<String>, Failure> {
+    Ok(read_stack(aws, region, stack)?.map(|s| s.status))
+}
+
+/// Only provisioning uses the ID, and only to act on an existing stack.
+struct StackRead {
+    status: String,
+    id: Result<String, NotRemoved>,
+    created: Option<i128>,
+}
+
+fn read_stack(aws: &dyn Aws, region: &str, stack: &str) -> Result<Option<StackRead>, Failure> {
     let answer = match aws.call(&Call {
         region,
         service: "cloudformation",
@@ -787,11 +945,30 @@ pub(crate) fn stack_status(
         .pointer("/Stacks/0/StackStatus")
         .and_then(Value::as_str)
     {
-        Some(status) => Ok(Some(status.to_string())),
+        Some(status) => Ok(Some(StackRead {
+            status: status.to_string(),
+            id: capacity::verified_id(&answer, region, stack).map(str::to_string),
+            created: answer
+                .pointer("/Stacks/0/CreationTime")
+                .and_then(Value::as_str)
+                .and_then(agentspace_box::parse_aws_time),
+        })),
         None => Err(step_failed(
             "agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.",
         )),
     }
+}
+
+/// The same settled states admit an update both on the first try and after a throttle.
+fn updatable(status: &str) -> bool {
+    matches!(
+        status,
+        "CREATE_COMPLETE"
+            | "UPDATE_COMPLETE"
+            | "UPDATE_ROLLBACK_COMPLETE"
+            | "IMPORT_COMPLETE"
+            | "IMPORT_ROLLBACK_COMPLETE"
+    )
 }
 
 /// What a `StackStatus` makes `deploy` do (operator.md, deploy). `region` is the stack's, which the
@@ -806,11 +983,7 @@ pub(crate) fn decide(
 ) -> Result<Existence, Failure> {
     match status {
         "REVIEW_IN_PROGRESS" => Ok(Existence::Create),
-        "CREATE_COMPLETE"
-        | "UPDATE_COMPLETE"
-        | "UPDATE_ROLLBACK_COMPLETE"
-        | "IMPORT_COMPLETE"
-        | "IMPORT_ROLLBACK_COMPLETE" => Ok(Existence::Update),
+        s if updatable(s) => Ok(Existence::Update),
         s if s.ends_with("_IN_PROGRESS") => Err(step_failed(&format!(
             "agentspace: Stack '{stack}' is {s}; try again once that operation has finished."
         ))),

@@ -90,7 +90,7 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use agentspace_ca::CaEnv;
 use agentspace_driver_ec2::{PendingPlaced, Unplaced};
@@ -1016,9 +1016,13 @@ struct Failing<'a> {
     say: &'a dyn Say,
 }
 
+/// A new attempt, with the first deploy's time and error only when AWS throttled that deploy.
+type DeployAgain<'a> = dyn Fn(Attempt, Option<(SystemTime, &str)>) -> Result<String, Creation> + 'a;
+
 /// Step 4's end (operator.md, provision, step 4), for `deployed`, what its deploy at the type `found`, or
 /// at none, came to: the instance's ID, or the failure, logged and recorded by [`deploy_failed`], with the
-/// run's cause. `again` makes a creation once more, as its [`Attempt`] then says.
+/// run's cause. `again` tries the next zone, or with the failed call’s time and text pauses after a throttle
+/// and checks the stack before repeating the deploy (D257 F12, [`deploy::after_throttle`]).
 ///
 /// **A failed `cloudformation deploy` call first reads AWS's reason from the stack's events**
 /// ([`deploy_events::read`](crate::deploy_events::read); D193 X6), and when there is one writes `deploy
@@ -1026,15 +1030,15 @@ struct Failing<'a> {
 /// call was never made, so an operation they tell of is somebody else's. **One that says AWS refused the stack, or a call whose own text does, ends the
 /// run `stack-refused`** ([`refused_stack`]; D215 R1), whatever else either says. **One that says AWS has no
 /// host of the type free is acted on** (D206 W7), with one `deploy full` line ([`tell_full`]):
-/// - **A creation is made again in the next zone**, in the order
-///   [`creation_placement`](crate::zone::creation_placement) gave them, once
+/// - **A creation is made again in the next zone**, among the remaining candidates of
+///   [`creation_placement`](crate::zone::creation_placement), AWS's recommendations first, once
 ///   [`capacity::remove_own_stack`] has removed the stack this try left, logged `deploy removed
 ///   stack=<stack>`, and a new existence check has found none. With every zone full the run ends
 ///   `no-capacity`, and no stack is left.
 /// - **A stack that MUST NOT be removed is left**, logged `deploy kept stack=<stack> reason=<why>`, and
 ///   one whose removal was asked for and not seen to end is logged `deploy unremoved` in the same form
 ///   ([`remove_stack`]). No other zone is then tried, and the run ends as for any other failed deploy, or
-///   `stack-refused` when the removal is what AWS refused.
+///   `stack-refused` when the removal is what AWS refused, or `stack-stuck` for resources still there.
 /// - An update ends the run `no-capacity`, one whose rollback failed too for the same want included, since
 ///   the next run goes on with it ([`full_update`]; D252 A7).
 ///
@@ -1046,7 +1050,7 @@ fn end_deploy(
     at: &Failing<'_>,
     found: Option<&str>,
     mut deployed: Result<String, Creation>,
-    again: &dyn Fn(Attempt) -> Result<String, Creation>,
+    again: &DeployAgain<'_>,
     watch: &RunWatch<'_>,
 ) -> Result<String, (Failure, SetupCause)> {
     // A step 4 that failed before it found a type logs no `type` field (pin P24).
@@ -1064,6 +1068,7 @@ fn end_deploy(
     };
     let Failing { log, aws, say, .. } = *at;
     let mut full = Vec::new();
+    let mut retried = false;
     loop {
         let failed = match deployed {
             Ok(instance_id) => {
@@ -1084,7 +1089,6 @@ fn end_deploy(
             started,
             mut attempt,
         } = *failed;
-        let failed = Creation::Failed(failure);
         let (region, stack) = (attempt.region.clone(), attempt.stack.clone());
         // With the role not taken the call was never made, so no event can be this try's.
         let operation = if text.starts_with(ROLE_NOT_TAKEN) {
@@ -1102,7 +1106,23 @@ fn end_deploy(
             let refused = stack_refusal::refused(&stack, why);
             return end(Creation::Failed(refused), SetupCause::StackRefused);
         }
+        // A refusal or a failed operation has its own cause. With only a throttled CLI, retry
+        // at most once for this zone and only if a fresh read shows it is safe to do so.
+        let throttled = deploy::throttled(&text);
+        let failed = if throttled {
+            log.line("deploy", "throttled", Some("AWS answered too many calls."));
+            Creation::Failed(step_failed(
+                "agentspace: AWS answered too many calls while deploying the stack.",
+            ))
+        } else {
+            Creation::Failed(failure)
+        };
         let Some(operation) = operation else {
+            if throttled && !retried && watch.cause().is_none() {
+                retried = true;
+                deployed = again(attempt, Some((started, &text)));
+                continue;
+            }
             return end(failed, SetupCause::Deploy);
         };
         log.line("deploy", "aws", Some(&operation.reason));
@@ -1127,9 +1147,10 @@ fn end_deploy(
                 let refused = stack_refusal::refused(&stack, &why);
                 return end(Creation::Failed(refused), SetupCause::StackRefused);
             }
+            Err(NotRemoved::Unsafe(_)) => return end(failed, SetupCause::StackStuck),
             Err(_) => return end(failed, SetupCause::Deploy),
         }
-        if !attempt.go_on() {
+        if !attempt.go_on(&operation.reason) {
             let message = format!(
                 "agentspace: AWS has no {instance_type} host free in {}; no stack was left.",
                 capacity::in_zones(&full)
@@ -1156,7 +1177,8 @@ fn end_deploy(
         if let Some(zone) = attempt.creation.as_ref().and_then(|c| c.zone.as_deref()) {
             say.progress(&format!("Trying {zone} next..."), None);
         }
-        deployed = again(attempt);
+        retried = false;
+        deployed = again(attempt, None);
     }
 }
 
@@ -1195,7 +1217,7 @@ fn remove_stack(
     let field = stack_field(stack);
     match &removed {
         Ok(()) => at.log.line_with("deploy", "removed", Some(&field), None),
-        Err(NotRemoved::Kept(why)) => tell_kept(at, stack, why),
+        Err(NotRemoved::Kept(why) | NotRemoved::Unsafe(why)) => tell_kept(at, stack, why),
         Err(NotRemoved::Unremoved(why)) => {
             at.log
                 .line_with("deploy", "unremoved", Some(&field), Some(why));
@@ -1564,6 +1586,11 @@ pub(crate) fn run_keyed(
         leave_note(&home, key, SetupCause::Record, &log);
     })?;
     log.line("run", "begun", None);
+    // Two attempts can start in the same second. Remember the full zones before removing
+    // a note that a lease reader would otherwise attribute to this run (D257 F11).
+    let last = agentspace_hosts::read_run_note(&home, key)
+        .filter(|note| note.at < started || matches!(note.cause, SetupCause::NoCapacity { .. }))
+        .map(|note| note.cause);
     drop_note_as_new(&home, key, started, &log);
     say.progress(
         &format!("Provisioning the host of '{}'...", shown_host(key)),
@@ -1608,7 +1635,6 @@ pub(crate) fn run_keyed(
     let full = || full_host(&at, "deploy", None);
     let note = |cause: Option<SetupCause>| settle_note(&home, key, cause, &log);
     // Of the whole run: its one start of the machine and its one continued rollback (D252 A6, A7).
-    let last = agentspace_hosts::read_run_note(&home, key).map(|note| note.cause);
     let watch = RunWatch::new(&tell, &full, &note, last);
 
     // Step 4, twice only when a resize's quick start failed: that run goes on in full from here (D162
@@ -1630,8 +1656,12 @@ pub(crate) fn run_keyed(
             seams,
             Some(&watch),
         );
-        let again =
-            |attempt: Attempt| deploy::make(ctx, key, attempt, say, aws, seams, Some(&watch));
+        let again = |mut attempt: Attempt, throttle: Option<(SystemTime, &str)>| {
+            if let Some((started, text)) = throttle {
+                deploy::after_throttle(&mut attempt, aws, &watch, seams, started, text)?;
+            }
+            deploy::make(ctx, key, attempt, say, aws, seams, Some(&watch))
+        };
         let instance_id =
             end_deploy(ctx, env, &at, found, deployed, &again, &watch).map_err(|(f, cause)| {
                 leave_note(&home, key, cause, &log);
@@ -3896,6 +3926,7 @@ mod tests {
                 text: "boom".to_string(),
                 started: std::time::SystemTime::now(),
                 attempt: Attempt {
+                    stack_id: None,
                     region: "us-east-1".to_string(),
                     stack: "agentspace-host-example".to_string(),
                     instance_type: Some("m9g.8xlarge".to_string()),
@@ -3924,7 +3955,8 @@ mod tests {
                 aws,
                 say: &Unheard,
             };
-            let again = |_: Attempt| panic!("An update is not made again");
+            let again =
+                |_: Attempt, _: Option<(SystemTime, &str)>| panic!("An update is not made again");
             let watch = RunWatch::new(&|_, _, _| {}, &|| None, &|_| {}, None);
             let found = Some("m9g.8xlarge");
             let (f, cause) =

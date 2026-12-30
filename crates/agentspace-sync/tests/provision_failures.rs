@@ -422,52 +422,71 @@ fn status_case(kind: Kind, status: &'static str, message: String) {
         )
     });
     rig.run(move |rig| {
+        let before = (kind == Kind::Ready).then(|| rig.record(PROJECT));
         let say = rig.say();
         let f = rig.failure(rig.do_provision(&say, PROJECT), "provision");
         rig.same("The failure's message", &f.message, &message);
         let log = rig.log();
+        let calls = log.calls("aws");
         rig.check(
-            !log.calls("aws")
-                .iter()
-                .any(|c| c.args.get(1).map(String::as_str) == Some("deploy"))
+            calls.len() == 1
+                && calls[0].args.get(1).map(String::as_str) == Some("describe-stacks")
                 && log.remote_calls().is_empty(),
-            "The failure MUST come before any cloudformation deploy",
+            "Only the existence check MAY run, with no deletion, deploy or remote call",
         );
-        let names = rig.own_log_names(PROJECT);
-        rig.same_list(
-            "The run's own lines",
-            &names,
-            &svec(&["run begun", "deploy failed"]),
-        );
-        let reason = message
-            .strip_prefix("agentspace: ")
-            .unwrap_or(&message)
-            .to_string();
+        let lines = rig.own_log_lines(PROJECT);
+        let names: Vec<_> = lines.iter().map(|l| l.name()).collect();
+        // F11: without a stack ID, a run cannot establish that a rollback is safe to remove.
+        let steps = if status == "ROLLBACK_COMPLETE" {
+            let field = format!("stack={}", stack_of(PROJECT));
+            rig.check(
+                lines.get(1).is_some_and(|line| {
+                    line.field.as_deref() == Some(field.as_str())
+                        && line.reason.as_deref() == Some("The stack's identity could not be read.")
+                }),
+                "The kept line MUST name the host's stack and say why it was left alone",
+            );
+            svec(&["run begun", "deploy kept", "deploy failed"])
+        } else {
+            svec(&["run begun", "deploy failed"])
+        };
+        rig.same_list("The run's own lines", &names, &steps);
+        let reason = message.strip_prefix("agentspace: ").unwrap_or(&message);
         rig.check(
-            rig.own_log_lines(PROJECT)
-                .last()
-                .and_then(|l| l.reason.clone())
-                == Some(reason),
+            lines.last().and_then(|l| l.reason.as_deref()) == Some(reason),
             "The message MUST be written to the run's log as the reason",
         );
-        let want = if kind == Kind::Ready {
-            "ready"
-        } else {
-            "failed"
-        };
+        let first = record_in(log.watched("aws", 1, "hosts.json").unwrap_or(""), PROJECT);
+        let attempt = attempt_in(&first);
+        let record = rig.record(PROJECT);
         rig.check(
-            rig.record(PROJECT).state.as_str() == want,
-            &format!("The host MUST be recorded `{want}`"),
+            attempt.as_deref().and_then(parse_utc).is_some()
+                && attempt.as_deref() != Some(OLD_ATTEMPT)
+                && record.last_attempt_at == attempt,
+            "The record MUST keep the attempt written at step 3",
         );
+        if let Some(mut ready) = before {
+            // The seeded host has no last_success_at. Step 3 changes only its attempt.
+            ready.last_attempt_at = attempt;
+            rig.check(
+                state_is(&first, "ready") && record == ready,
+                "A failed existence check MUST leave the ready record and its instance intact",
+            );
+        } else {
+            rig.check(
+                state_is(&first, "creating")
+                    && record.state.as_str() == "failed"
+                    && record.instance_id.is_none(),
+                "A host never ready MUST go from creating to failed without an instance",
+            );
+        }
         noted(rig, SetupCause::Deploy);
     });
 }
 
 fn rollback_message() -> String {
     let stack = stack_of(PROJECT);
-    format!(
-        "agentspace: Stack '{stack}' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-2 --stack-name {stack}', then run 'agentspace-operator provision -Host {PROJECT}' again."
-    )
+    format!("agentspace: Left stack '{stack}' as it is: The stack's identity could not be read.")
 }
 
 #[test]
