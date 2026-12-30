@@ -29,8 +29,8 @@ pub fn verify_private_key(_path: &Path) -> bool {
 }
 
 /// Not the contract's: no private file is made on this platform.
-pub fn create_private_file(_path: &Path) -> Option<File> {
-    None
+pub fn create_private_file(_path: &Path) -> io::Result<File> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// Whether `meta` (from `symlink_metadata`) is a link, which MUST NOT be entered or followed.

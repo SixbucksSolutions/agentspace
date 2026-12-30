@@ -71,14 +71,14 @@ $personSending = 'Sending the localswim Bot token to the instance...'
 $commandId = 'c0ffee00-1111-4222-8333-abcdefabcdef'
 
 # The stand-in ssh: a Windows PowerShell 5.1 script that a .cmd starts, so that it sees the arguments as
-# a program would. The alias is its fifth argument (-o ClearAllForwardings=yes -o BatchMode=yes <alias>).
+# a program would. The alias is its last argument but one, before the remote command.
 $nestedSshScript = @'
 $dir = $PSScriptRoot
 $scenario = (Get-Content -LiteralPath (Join-Path $dir 'ssh-scenario.txt') -Raw).Trim()
 $zone = (Get-Content -LiteralPath (Join-Path $dir 'ssh-zone.txt') -Raw).Trim()
 $proxy = (Get-Content -LiteralPath (Join-Path $dir 'ssh-proxy-path.txt') -Raw).Trim()
 [IO.File]::AppendAllText((Join-Path $dir 'ssh-args.log'), ((ConvertTo-Json -InputObject @($args) -Compress) + "`n"))
-$alias = [string]$args[4]
+$alias = [string]$args[$args.Count - 2]
 # As the real ssh runs its alias's ProxyCommand: every alias passes its own name (D128). The
 # ProxyCommand's stdin is closed, its stdout is the connection (discarded here), and its stderr is
 # ssh's own stderr.
@@ -381,7 +381,7 @@ try {
       $n = Get-LineCount $r $ready
       if ($n -ne 1) { $p.Add("The connection printed 'The host is ready.' $n times, not once") }
       $a = Get-HpPushArgs $S 1
-      if ($null -eq $a -or $a.Count -ne 6 -or $a[4] -cne 'agentspace-host.other') { $p.Add('The push was not made over the host''s alias') }
+      if ($null -eq $a -or $a.Count -ne 8 -or $a[6] -cne 'agentspace-host.other') { $p.Add('The push was not made over the host''s alias') }
       $nest = @(Get-NestedRuns)
       if ($nest.Count -ne 1 -or -not $nest[0].StartsWith('alias=agentspace-host.other ')) { $p.Add('The nested ProxyCommand did not run for the host''s alias') }
       if ((Get-HpStampValue $otherStamp) -cne (Get-HpExpectedStamp $fx $HpIdOther $zone)) { $p.Add('The host''s stamp was not written') }

@@ -7197,7 +7197,10 @@ mod host_deploy_and_provision {
             assert_eq!(
                 log_lines(&w)[3..],
                 [
-                    format!("quick failed reason=Cannot write {}.", lock.display()),
+                    format!(
+                        "quick failed reason=Cannot write {}: the lock file could not be opened.",
+                        lock.display()
+                    ),
                     "start failed reason=no such instance".to_string(),
                 ]
             );

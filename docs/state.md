@@ -480,11 +480,27 @@ the host registry's gave no number), so that a failure seen in a log or a messag
   system's language, nor a meaning in English, a path, which would carry the user's profile, or a
   name.
 - **A failure to which the system gave no number ends at the words.**
-- **Not every message shows it yet.** As built, these callers print words of their own in its place, with
-  no step and no number: every command that writes the host registry (`agentspace: Cannot write <path>.`,
-  and `agentspace's host records could not be written` in a lease command), and the writers of the
-  regions file, a project's GitHub token and the Tailscale client. The push stamp's writer and the
-  launcher's result give no reason at all.
+- **A message carries these words after its own** (D252 A12, #0683), `<why>` in it:
+
+  | What was not written | The message |
+  |---|---|
+  | The host registry, by a command of the operator | `agentspace: Cannot write <path>: <why>.` |
+  | The host registry, for a lease | `agentspace's host records could not be written: <why>` |
+  | [The regions file](#the-regions-file) | `The regions file could not be written: <why>.` |
+  | [A project's GitHub token](#a-projects-github-token) | `The GitHub token file could not be written: <why>.` |
+  | [The Tailscale client](#the-tailscale-client) | `The Tailscale client's file could not be written: <why>.` |
+  | A host's push stamp | `agentspace: The push's stamp could not be written: <why>.`, after the push's own warning |
+
+  - **Three more steps are theirs**, each with the system's number after it: `the folder could not be made`, of
+    all of them, and `it could not be encrypted` and `the file could not be deleted`, of the token and the client.
+  - **A lock of the host registry that could not be opened has a reason and no number:** `the lock file could not
+    be opened`.
+- **A lease's key and certificate, and the operator's for a host, name their step in the same way**, before their
+  message's first full stop: `The lease's certificate could not be renewed: the certificate could not be written:
+  Windows error 5. Nothing was changed; try again.`
+- **Not every message shows it yet.** As built, these still give no number, among others: the lease state file's
+  folder and lock, the aliases' files, what a `retire` removes, the launcher's result, and a lease whose run could
+  not be started, which has no reason at all.
 
 These texts are lowercase because each follows its caller's own words, as in
 `The launch request could not be written: the file could not be replaced: Windows error 5`. The lease

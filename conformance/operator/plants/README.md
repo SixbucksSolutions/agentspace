@@ -250,6 +250,14 @@ are in [conformance.md](../../../docs/conformance.md), "v1.08-T01-S01's cases an
 | sl10 | `agentspace-ssh-proxy/src/gate.rs` | A live lease of another project on the platform counts |
 | sl11 | `agentspace-ssh-proxy/src/gate.rs` | `AGENTSPACE_NO_START` is ignored entirely |
 
+## The v1.20 push's proof plant
+
+`np1`, tag `np1-push-proves`, is the plant of `conformance/operator/test-proxy-push-no-proof.ps1`
+(E1.20-T01-S06, #0683; D252 A13), one fault in `agentspace-ssh-proxy/src/lib.rs`, applied with a plain
+`git apply`: the ssh of the ProxyCommand's token push does not ask the host for no proof of life. Its
+two tagged results MUST fail, and the control of a person's `up` MUST pass. The Rust test that catches
+it is `the_token_pushs_ssh_may_not_start_the_host_and_proves_nothing`.
+
 ## The v1.08 stop line plants
 
 These are the plants of cases J14 to J22 of `conformance/operator/test-unmet-host-down-unleased.ps1`

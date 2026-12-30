@@ -77,7 +77,7 @@ fn whole(message: String) -> Failure {
 }
 
 fn host_failure(e: HostsError) -> Failure {
-    host_failure_why(registry_why(e))
+    host_failure_why(&registry_why(e))
 }
 
 fn host_failure_why(why: &str) -> Failure {

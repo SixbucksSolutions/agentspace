@@ -652,7 +652,7 @@ function Test-SuccessWriteFails($C) {
   }
 }
 Test-SuccessWriteFails @{ N = 'hosts.lock held past its 30 seconds'; Mode = 'lock'; PathOf = 'lock'; Pattern = '^ reason=The host registry''s lock (?<p>.+) is held by another program; try again\.$' }
-Test-SuccessWriteFails @{ N = 'hosts.json that cannot be written'; Mode = 'readonly'; PathOf = 'json'; Pattern = '^ reason=Cannot write (?<p>.+)\.$' }
+Test-SuccessWriteFails @{ N = 'hosts.json that cannot be written'; Mode = 'readonly'; PathOf = 'json'; Pattern = '^ reason=Cannot write (?<p>.+): the file could not be replaced: Windows error 5\.$' }
 Test-SuccessWriteFails @{ N = 'hosts.json that has become not valid'; Mode = 'invalid'; PathOf = 'json'; Pattern = '^ reason=The host registry (?<p>.+) cannot be read: \S.*\.$' }
 Test-SuccessWriteFails @{ N = 'the record no longer there'; Mode = 'gone'; PathOf = ''; Pattern = '^ reason=\S.*$' }
 

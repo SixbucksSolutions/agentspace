@@ -2395,7 +2395,10 @@ are every record stored `ready` whose `expires_at` is strictly after `now`, and 
    ProxyCommand on the laptop** (D171 G2, D172 K3, #0470): a host that stopped after `status -All`
    reported it running MUST NOT be started by the keeper's read of it, live lease or not. The ProxyCommand then opens no connection, ssh exits other than 0,
    and the host is unreadable. The two are told apart by whom they tell: `SetEnv` tells the host,
-   and the environment variable tells the ProxyCommand.
+   and the environment variable tells the ProxyCommand. **The token push that this connection's
+   ProxyCommand makes when one is due gives no proof either** (from v1.20; D252 A13; #0676): the push
+   asks for none by itself ([operator.md, What the laptop sends](operator.md#what-the-laptop-sends),
+   step 2). Until then each due push kept the host alive for one hour more.
 3. **Its stdout, split into lines at each line feed**, a carriage return before the line feed
    dropped and an empty piece after the last line feed ignored, MUST be, in this order: at most one
    line `"timestamp":"<t>"`, where `<t>` is a UTC time `YYYY-MM-DDTHH:MM:SS`, optionally a `.` and

@@ -169,24 +169,30 @@ fn lookup(why: &str) -> Failure {
 }
 
 /// The `<why>` of a failure of the host registry or its lock, naming the file by what it is.
-pub fn registry_why(e: HostsError) -> &'static str {
-    match e {
+/// A write or a lock that failed says which step, and the system's error number where it gave one.
+pub fn registry_why(e: HostsError) -> String {
+    let words = match e {
         HostsError::Busy => "agentspace's host records are in use by another command",
-        HostsError::CannotLock(_) => "agentspace's host records could not be locked",
+        HostsError::CannotLock(why) => {
+            return format!("agentspace's host records could not be locked: {why}");
+        }
         HostsError::Unreadable(_) => "agentspace's host records could not be read",
         HostsError::NotValid(_) => "agentspace's host records are not valid",
-        HostsError::Unwritable(_) => "agentspace's host records could not be written",
+        HostsError::Unwritable(why) => {
+            return format!("agentspace's host records could not be written: {why}");
+        }
         HostsError::BadProject => "the project's name is not in its normalized form",
         HostsError::CannotLockRun(_) => "the provisioning run's lock could not be checked",
         HostsError::CannotLockGuard(_) => "the guard's lock could not be checked",
-    }
+    };
+    words.to_string()
 }
 
 /// The `<why>` of a failure to read the project list.
-fn projects_why(e: HostsError) -> &'static str {
+fn projects_why(e: HostsError) -> String {
     match e {
-        HostsError::Unreadable(_) => "agentspace's project list could not be read",
-        HostsError::NotValid(_) => "agentspace's project list is not valid",
+        HostsError::Unreadable(_) => "agentspace's project list could not be read".to_string(),
+        HostsError::NotValid(_) => "agentspace's project list is not valid".to_string(),
         other => registry_why(other),
     }
 }
@@ -545,7 +551,7 @@ fn place_checked(
         return Ok(Placed::Unsatisfiable { reasons: unmet });
     }
     if !hosts::is_normalized_project(req.project) {
-        return Err(lookup(registry_why(HostsError::BadProject)));
+        return Err(lookup(&registry_why(HostsError::BadProject)));
     }
     // The lease's host: its project on its platform (D91). A supported platform is always a
     // registry record's form, so the key is valid.
@@ -554,8 +560,8 @@ fn place_checked(
 
     // Step 1: the reads that decide, under `hosts.lock`, waited for up to 30 seconds. A missing
     // file reads as no records (D128), so every project, swimcoach's included, has no host in it.
-    let held = hosts::lock(&ctx.home).map_err(|e| lookup(registry_why(e)))?;
-    let placing = hosts::read(&ctx.home).map_err(|e| lookup(registry_why(e)))?;
+    let held = hosts::lock(&ctx.home).map_err(|e| lookup(&registry_why(e)))?;
+    let placing = hosts::read(&ctx.home).map_err(|e| lookup(&registry_why(e)))?;
     let record = match hosts::host_for_keyed(&placing, &key) {
         Some(host) if host.state == HostState::Ready => {
             match decide_on_ready(ctx, req, host, &key)? {
@@ -573,7 +579,7 @@ fn place_checked(
         None => {
             // Read for a lease on a platform where the project has no host, even when it has a
             // host on another platform (pin P14.3; D91).
-            let list = hosts::read_projects(&ctx.home).map_err(|e| lookup(projects_why(e)))?;
+            let list = hosts::read_projects(&ctx.home).map_err(|e| lookup(&projects_why(e)))?;
             if !hosts::is_approved(&list, req.project, req.platform) {
                 return Ok(not_approved(&list, req));
             }
@@ -714,7 +720,7 @@ fn record_run(
         Record::Existing => false,
     };
     if changed {
-        hosts::write(&ctx.home, registry, held).map_err(|e| lookup(registry_why(e)))?;
+        hosts::write(&ctx.home, registry, held).map_err(|e| lookup(&registry_why(e)))?;
     }
     Ok(recorded)
 }
@@ -1817,6 +1823,88 @@ mod tests {
         assert_eq!(f.starts().len(), 1);
         // Its attempt is recorded all the same, so the next is not due.
         assert_eq!(f.check("other"), PendingCheck::Nothing);
+    }
+
+    /// The registry's own words follow a write and a lock that failed, the system's number among them.
+    #[test]
+    fn a_registry_that_is_not_locked_or_not_written_says_why() {
+        use hosts::Failure as Why;
+        let code = if cfg!(windows) {
+            "Windows error 5"
+        } else {
+            "error 5"
+        };
+        assert_eq!(
+            registry_why(HostsError::Unwritable(Why::CannotMakeFolder(Some(5)))),
+            format!(
+                "agentspace's host records could not be written: the folder could not be made: {code}"
+            )
+        );
+        assert_eq!(
+            registry_why(HostsError::CannotLock(Why::CannotOpenLock)),
+            "agentspace's host records could not be locked: the lock file could not be opened"
+        );
+    }
+
+    /// The system refuses the write: a folder that takes no new file, or on Windows a registry that is
+    /// read-only. The lease's failure says the step and the number that a direct call gets.
+    #[test]
+    fn a_registry_that_the_system_does_not_let_a_run_write_says_the_number() {
+        /// The permissions that a path had, put back when this is dropped.
+        struct AsBefore(PathBuf, fs::Permissions);
+        impl Drop for AsBefore {
+            fn drop(&mut self) {
+                // A panic here would end the program when the test is already failing.
+                let _ = fs::set_permissions(&self.0, self.1.clone());
+            }
+        }
+        let f = fx();
+        f.list("other");
+        f.seed_with(r#"{"project":"third","stack":"agentspace-host-third","state":"ready"}"#);
+        let before = f.registry();
+        // The lock's file is there already, so that the write alone is refused.
+        drop(hosts::lock(&f.ctx.home).unwrap());
+        comes_free(&f.ctx.home);
+        let dir = f.ctx.home.join(".agentspace");
+        let closed = if cfg!(windows) {
+            dir.join("hosts.json")
+        } else {
+            dir.clone()
+        };
+        let was = fs::metadata(&closed).unwrap().permissions();
+        let mut now = was.clone();
+        now.set_readonly(true);
+        fs::set_permissions(&closed, now).unwrap();
+        let _closed = AsBefore(closed, was);
+        let (step, direct) = if cfg!(windows) {
+            let direct = fs::OpenOptions::new()
+                .write(true)
+                .open(dir.join("hosts.json"));
+            ("the file could not be replaced: Windows error", direct)
+        } else {
+            let direct = fs::File::create_new(dir.join("probe"));
+            ("the temporary file could not be made: error", direct)
+        };
+        let Err(refusal) = direct else {
+            println!("Skipped: the system refuses this user nothing, as root");
+            return;
+        };
+        let code = refusal.raw_os_error().unwrap();
+        // Past the CA, which only Windows can check, a place's run is recorded by this.
+        let held = hosts::lock(&f.ctx.home).unwrap();
+        let mut registry = hosts::read(&f.ctx.home).unwrap();
+        let key = HostKey::linux_arm64("other");
+        let Err(failure) = record_run(&f.ctx, &key, &mut registry, Record::New, &held) else {
+            panic!("The write was let through");
+        };
+        assert_eq!(
+            failure.message,
+            host_lookup_failed(&format!(
+                "agentspace's host records could not be written: {step} {code}"
+            ))
+        );
+        assert_eq!(f.registry(), before);
+        assert!(f.starts().is_empty());
     }
 
     /// A registry that can be read and not written.

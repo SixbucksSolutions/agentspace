@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
 use crate::github::{hex_bytes, hex_of, members_of, missing, user_scoped};
+use crate::unwritten::{Unwritten, system_code};
 
 /// The file's `version`, compared as an integer.
 const VERSION: u64 = 0;
@@ -54,15 +55,15 @@ pub enum TailscaleFailure {
     /// The DPAPI blob is not one this Windows user's own keys decrypt with this module's entropy, or
     /// it is machine-scoped.
     NotDecrypted,
-    /// The file could not be written or deleted.
-    Unwritable,
+    /// The file could not be written or deleted, and why.
+    Unwritable(Unwritten),
     /// A client is kept only on Windows.
     Unsupported,
 }
 
 impl fmt::Display for TailscaleFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+        let words = match self {
             TailscaleFailure::Unreadable => "The Tailscale client's file could not be read.",
             TailscaleFailure::NotValid => {
                 "The Tailscale client's secret or its file is not in agentspace's form."
@@ -73,9 +74,15 @@ impl fmt::Display for TailscaleFailure {
             TailscaleFailure::NotDecrypted => {
                 "The Tailscale client could not be decrypted for this Windows user."
             }
-            TailscaleFailure::Unwritable => "The Tailscale client's file could not be written.",
+            TailscaleFailure::Unwritable(why) => {
+                return write!(
+                    f,
+                    "The Tailscale client's file could not be written: {why}."
+                );
+            }
             TailscaleFailure::Unsupported => "Tailscale clients are kept only on Windows.",
-        })
+        };
+        f.write_str(words)
     }
 }
 
@@ -210,8 +217,8 @@ fn read_existing(path: &Path) -> Result<TailscaleClient, TailscaleFailure> {
 ///
 /// On Windows it is encrypted with DPAPI for the user, and written through a temporary file beside the
 /// file, made owner-only in its create call and then moved over it. A failure is
-/// [`TailscaleFailure::Unwritable`], and leaves no temporary file. The secret is never written in plain
-/// text.
+/// [`TailscaleFailure::Unwritable`] with the step and the system's error number, and leaves no temporary
+/// file. The secret is never written in plain text.
 pub fn store_tailscale_client(
     home: &Path,
     secret: &str,
@@ -232,19 +239,23 @@ fn store_checked(_home: &Path, _secret: &str, _stored_at: i64) -> Result<(), Tai
 fn store_checked(home: &Path, secret: &str, stored_at: i64) -> Result<(), TailscaleFailure> {
     use crate::github_windows as win;
 
-    let blob = win::protect(secret.as_bytes(), ENTROPY).ok_or(TailscaleFailure::Unwritable)?;
+    let blob = win::protect(secret.as_bytes(), ENTROPY)
+        .map_err(|e| TailscaleFailure::Unwritable(Unwritten::CannotEncrypt(system_code(&e))))?;
     let agentspace = home.join(".agentspace");
     match std::fs::create_dir(&agentspace) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && agentspace.is_dir() => {}
-        Err(_) => return Err(TailscaleFailure::Unwritable),
+        Err(e) => {
+            let why = Unwritten::CannotMakeFolder(system_code(&e));
+            return Err(TailscaleFailure::Unwritable(why));
+        }
     }
     crate::atomic::write_atomically_creating(
         &tailscale_client_path(home),
         render(stored_at, &blob).as_bytes(),
         &win::create_owner_only_file,
     )
-    .map_err(|_| TailscaleFailure::Unwritable)
+    .map_err(|why| TailscaleFailure::Unwritable(why.into()))
 }
 
 /// Deletes the stored client's file, on every system: `Ok(true)` when one was deleted, `Ok(false)` when
@@ -253,7 +264,9 @@ pub fn remove_tailscale_client(home: &Path) -> Result<bool, TailscaleFailure> {
     match std::fs::remove_file(tailscale_client_path(home)) {
         Ok(()) => Ok(true),
         Err(e) if missing(&e) => Ok(false),
-        Err(_) => Err(TailscaleFailure::Unwritable),
+        Err(e) => Err(TailscaleFailure::Unwritable(Unwritten::CannotDelete(
+            system_code(&e),
+        ))),
     }
 }
 
@@ -328,7 +341,8 @@ mod tests {
             TailscaleFailure::NotValid,
             TailscaleFailure::NotOwnerOnly,
             TailscaleFailure::NotDecrypted,
-            TailscaleFailure::Unwritable,
+            TailscaleFailure::Unwritable(Unwritten::CannotEncrypt(Some(5))),
+            TailscaleFailure::Unwritable(Unwritten::CannotDelete(None)),
             TailscaleFailure::Unsupported,
         ] {
             let text = f.to_string();

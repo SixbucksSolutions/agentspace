@@ -97,10 +97,11 @@ fn blob_of(data: &[u8]) -> Option<CRYPT_INTEGER_BLOB> {
 
 /// Encrypts `plain` for the Windows user the program runs as: `CryptProtectData` with no
 /// description, `entropy`, no prompt structure and `CRYPTPROTECT_UI_FORBIDDEN` alone, so the blob
-/// is the user's (never `CRYPTPROTECT_LOCAL_MACHINE`). `None` when the call fails.
-pub fn protect(plain: &[u8], entropy: &[u8]) -> Option<Vec<u8>> {
-    let input = blob_of(plain)?;
-    let extra = blob_of(entropy)?;
+/// is the user's (never `CRYPTPROTECT_LOCAL_MACHINE`). A call that fails gives the system's error.
+pub fn protect(plain: &[u8], entropy: &[u8]) -> io::Result<Vec<u8>> {
+    let too_long = || io::Error::other("more than 4 GiB");
+    let input = blob_of(plain).ok_or_else(too_long)?;
+    let extra = blob_of(entropy).ok_or_else(too_long)?;
     let mut output = CRYPT_INTEGER_BLOB {
         cbData: 0,
         pbData: null_mut(),
@@ -118,14 +119,20 @@ pub fn protect(plain: &[u8], entropy: &[u8]) -> Option<Vec<u8>> {
             &mut output,
         )
     };
+    // Read before any other call, which could change it.
+    let failure = io::Error::last_os_error();
     if output.pbData.is_null() {
-        return None;
+        return Err(if ok == 0 {
+            failure
+        } else {
+            io::Error::other("no bytes were given back")
+        });
     }
     let blob = if ok != 0 {
         // SAFETY: on success `pbData` points at `cbData` bytes the system allocated.
-        Some(unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec())
+        Ok(unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec())
     } else {
-        None
+        Err(failure)
     };
     // SAFETY: allocated by the call above, freed with `LocalFree` as documented, once.
     // A failure is left: the block holds only the encrypted bytes.

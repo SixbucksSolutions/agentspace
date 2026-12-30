@@ -340,7 +340,13 @@ fn a_stamp_that_cannot_be_written_warns_could_not_send() {
     std::fs::create_dir_all(rig.stamp_path()).unwrap();
     let say = rig.up();
     assert_eq!(rig.calls(), 1);
-    assert_warnings(&say, &[COULD_NOT_SEND], "A stamp that cannot be written");
+    let why =
+        "agentspace: The push's stamp could not be written: a folder is where the file belongs.";
+    assert_warnings(
+        &say,
+        &[COULD_NOT_SEND, why],
+        "A stamp that cannot be written",
+    );
     assert!(
         rig.stamp_path().is_dir(),
         "The folder at the stamp's path was replaced"

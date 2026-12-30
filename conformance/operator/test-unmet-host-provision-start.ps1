@@ -244,10 +244,10 @@ Invoke-HpInHome -Name "${sec}: a registry write that fails at step 3" -Body {
   $log = Read-HpLog $h 'agentspace'
   $p = New-HpProblems
   Add-HpRunProblems $p $r 1
-  $m = [regex]::Match($r.Stderr, '^agentspace: Cannot write (.+)\.\n$')
-  if (-not $m.Success) { $p.Add('Stderr is not agentspace: Cannot write <path>.') }
+  $m = [regex]::Match($r.Stderr, '^agentspace: Cannot write (.+): the file could not be replaced: Windows error 5\.\n$')
+  if (-not $m.Success) { $p.Add('Stderr is not agentspace: Cannot write <path>: the file could not be replaced: Windows error 5.') }
   elseif (-not (Test-HpSamePath $m.Groups[1].Value $file)) { $p.Add('The path in the message is not the registry''s full path') }
-  if ($log.Lines.Count -ne 1 -or $log.Lines[0].Step -ne 'run' -or $log.Lines[0].Outcome -ne 'failed' -or $log.Lines[0].Rest -notmatch '^ reason=Cannot write .+\.$') { $p.Add('The log is not the one line run failed reason=Cannot write <path>.') }
+  if ($log.Lines.Count -ne 1 -or $log.Lines[0].Step -ne 'run' -or $log.Lines[0].Outcome -ne 'failed' -or $log.Lines[0].Rest -notmatch '^ reason=Cannot write .+: the file could not be replaced: Windows error 5\.$') { $p.Add('The log is not the one line run failed reason=Cannot write <path>: the file could not be replaced: Windows error 5.') }
   Add-NothingWrittenProblems $p $h $s $hostsBefore $leasesBefore
   Write-HpProblems "${sec}: a registry write that fails at step 3 (hosts.json read-only) logs run failed with the message, prints it, exits 1, and leaves the record as it was (step 3)" $p
 }
@@ -295,11 +295,11 @@ foreach ($c in @(
       if ($lines.Count -eq 0 -or $lines[-1] -notmatch '^agentspace: The host registry''s lock .+ is held by another program; try again\.$') { $p.Add('The last line of stderr is not the registry''s lock message') }
       if ($clock.Elapsed.TotalSeconds -lt 25) { $p.Add('It gave up before the lock''s 30 seconds') }
     } else {
-      if ($lines.Count -eq 0 -or $lines[-1] -notmatch '^agentspace: Cannot write .+\.$') { $p.Add('The last line of stderr is not agentspace: Cannot write <path>.') }
+      if ($lines.Count -eq 0 -or $lines[-1] -notmatch '^agentspace: Cannot write .+: the file could not be replaced: Windows error 5\.$') { $p.Add('The last line of stderr is not agentspace: Cannot write <path>: the file could not be replaced: Windows error 5.') }
     }
     $shape = Get-HpLogShape $log
     if ($shape -cne ('run begun,deploy done,start done,' + $script:HpSetupShape + ',record failed')) { $p.Add('The log is not run begun, deploy, start and the set-up done, then record failed, with no place line and no run done') }
-    elseif ($log.Lines[-1].Rest -notmatch '^ reason=(The host registry''s lock .+ is held by another program; try again\.|Cannot write .+\.)$') { $p.Add('The record failed line''s reason is not the registry''s message') }
+    elseif ($log.Lines[-1].Rest -notmatch '^ reason=(The host registry''s lock .+ is held by another program; try again\.|Cannot write .+: the file could not be replaced: Windows error 5\.)$') { $p.Add('The record failed line''s reason is not the registry''s message') }
     $fin = Get-HpRecord $h 'agentspace'
     $wantState = if ($ready) { 'ready' } else { 'creating' }
     if ($null -eq $fin -or $fin['state'] -cne $wantState -or $fin['instance_id'] -cne $script:HpHostId) { $p.Add("The record is not left as step 3 and step 4 left it: $wantState with the instance ID") }

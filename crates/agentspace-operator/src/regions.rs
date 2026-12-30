@@ -609,11 +609,11 @@ impl CommandFolder {
 
     /// Writes `bytes` to `<folder>\<name>`, making the folder first when it is not made yet, and
     /// returns the file's path. A folder or a file that cannot be made fails with
-    /// `agentspace: Cannot write <path>.`, the first one whose creation or write failed.
+    /// `agentspace: Cannot write <path>: <code>.`, the first one whose creation or write failed.
     pub(crate) fn write(&self, name: &str, bytes: &[u8]) -> Result<PathBuf, Failure> {
         let folder = self.path()?;
         let path = folder.join(name);
-        std::fs::write(&path, bytes).map_err(|_| cannot_write(&path))?;
+        std::fs::write(&path, bytes).map_err(|e| cannot_write_for(&path, &e))?;
         Ok(path)
     }
 
@@ -621,7 +621,8 @@ impl CommandFolder {
         if let Some(path) = self.made.borrow().as_ref() {
             return Ok(path.clone());
         }
-        std::fs::create_dir_all(&self.operator).map_err(|_| cannot_write(&self.operator))?;
+        std::fs::create_dir_all(&self.operator)
+            .map_err(|e| cannot_write_for(&self.operator, &e))?;
         sweep(&self.operator, SystemTime::now());
         let path = make_new(&self.operator)?;
         *self.made.borrow_mut() = Some(path.clone());
@@ -637,9 +638,15 @@ impl CommandFolder {
     }
 }
 
-/// `agentspace: Cannot write <path>.` (operator.md, What the prototype took from its checkout).
-fn cannot_write(path: &Path) -> Failure {
-    failure(format!("agentspace: Cannot write {}.", path.display()))
+/// `agentspace: Cannot write <path>: Windows error 5.` (operator.md, What the prototype took from its
+/// checkout), and the path alone where the system gave no number.
+fn cannot_write_for(path: &Path, e: &io::Error) -> Failure {
+    let step = format!("agentspace: Cannot write {}", path.display());
+    let code = agentspace_state::system_code(e);
+    failure(format!(
+        "{}.",
+        agentspace_state::with_system_code(&step, code)
+    ))
 }
 
 /// Whether `name` is 32 lowercase hexadecimal digits.
@@ -672,16 +679,15 @@ fn random_name() -> String {
 
 /// Creates a new folder under `operator`, drawing another name when the one drawn exists.
 fn make_new(operator: &Path) -> Result<PathBuf, Failure> {
-    let mut last = operator.to_path_buf();
-    for _ in 0..16 {
+    let mut again = 15;
+    loop {
         let path = operator.join(random_name());
         match std::fs::create_dir(&path) {
             Ok(()) => return Ok(path),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last = path,
-            Err(_) => return Err(cannot_write(&path)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && again > 0 => again -= 1,
+            Err(e) => return Err(cannot_write_for(&path, &e)),
         }
     }
-    Err(cannot_write(&last))
 }
 
 /// Removes every command folder under `operator` created more than 24 hours before `now`. A folder

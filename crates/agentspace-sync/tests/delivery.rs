@@ -20,9 +20,13 @@ mod delivery;
 mod files {
     use agentspace_operator_api::{CallerFailure, Failure};
 
-    pub(crate) fn cannot_write(path: &std::path::Path) -> Failure {
+    pub(crate) fn cannot_write_for(path: &std::path::Path, e: &std::io::Error) -> Failure {
         Failure {
-            message: format!("agentspace: Cannot write {}.", path.display()),
+            message: format!(
+                "agentspace: Cannot write {}: {:?}.",
+                path.display(),
+                e.raw_os_error()
+            ),
             caller: CallerFailure::CouldNotReach,
         }
     }
@@ -166,7 +170,11 @@ fn a_connection_sends_its_bytes_on_stdin_or_as_a_file() {
         .unwrap();
     assert_eq!(
         failure.message,
-        format!("agentspace: Cannot write {}.", nowhere.join(COPY).display())
+        // ENOENT, for a folder that is not there.
+        format!(
+            "agentspace: Cannot write {}: Some(2).",
+            nowhere.join(COPY).display()
+        )
     );
     assert_eq!(said(), "");
 }

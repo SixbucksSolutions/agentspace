@@ -27,6 +27,7 @@ mod store;
 mod sys;
 mod tailscale;
 mod time;
+mod unwritten;
 
 use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
@@ -51,6 +52,7 @@ pub use tailscale::{
     store_tailscale_client, tailscale_client, tailscale_client_path,
 };
 pub use time::{format_time, now, parse_time};
+pub use unwritten::{Unwritten, system_code, with_system_code};
 
 /// One lease's `ssh` object.
 #[derive(Debug, Clone, PartialEq)]

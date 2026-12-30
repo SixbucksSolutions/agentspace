@@ -293,7 +293,7 @@ if (Get-Selected 'record-start') {
     $t1 = [DateTime]::UtcNow
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
-    Add-SnLastLineProblems $p $r '^agentspace: Cannot write .+\.$'
+    Add-SnLastLineProblems $p $r '^agentspace: Cannot write .+: the file could not be replaced: Windows error 5\.$'
     if ((Get-HpLogShape (Read-HpLog $h 'agentspace')) -cne 'run failed') { $p.Add('The log is not the one run failed line') }
     Add-SnNoteProblems $p $h 'record' $t0 $t1
     Write-HpProblems $name $p
@@ -311,7 +311,7 @@ if (Get-Selected 'record-end') {
     finally { [IO.File]::SetAttributes((Assert-ConformancePath -ConformanceHome $h -Path $file), [IO.FileAttributes]::Normal) }
     $t1 = [DateTime]::UtcNow
     Add-HpRunProblems $p $r 1
-    Add-SnLastLineProblems $p $r '^agentspace: Cannot write .+\.$'
+    Add-SnLastLineProblems $p $r '^agentspace: Cannot write .+: the file could not be replaced: Windows error 5\.$'
     if ((Get-HpLogShape (Read-HpLog $h 'agentspace')) -cne ('run begun,deploy done,start done,' + $script:HpSetupShape + ',record failed')) { $p.Add('The run did not end at record failed') }
     Add-SnNoteProblems $p $h 'record' $t0 $t1
     Write-HpProblems $name $p

@@ -1138,10 +1138,11 @@ mod tests {
         assert!(!format!("{env:?}").contains(ID), "A value was formatted");
     }
 
-    /// The token push's ssh is given `AGENTSPACE_NO_START=1`: the choices `up_over` gives the push,
-    /// on a real child, the system's own shell, that prints the variable. (plant sl6-push)
+    /// The token push's ssh is given `AGENTSPACE_NO_START=1` (plant sl6-push), and before its own
+    /// arguments the option that asks the host for no proof of life (D252 A13; plant
+    /// np1-push-proves): the choices `up_over` gives the push, on a real child that says both.
     #[test]
-    fn the_token_pushs_ssh_may_not_start_the_host() {
+    fn the_token_pushs_ssh_may_not_start_the_host_and_proves_nothing() {
         use agentspace_push::{Lookup, SshResult, SshRun};
 
         let home = Home::new();
@@ -1152,20 +1153,18 @@ mod tests {
             nested: false,
         };
         #[cfg(windows)]
-        let (shell, args) = (
-            PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"))
-                .join("System32")
-                .join("cmd.exe"),
-            ["/c", "set AGENTSPACE_NO_START"],
-        );
+        let program = {
+            let program = home.0.join("ssh-says.cmd");
+            let text = "@echo off\r\necho AGENTSPACE_NO_START=%AGENTSPACE_NO_START%\r\necho %*\r\n";
+            std::fs::write(&program, text).unwrap();
+            program
+        };
+        // In the repository, since a script written here could be busy when it is started.
         #[cfg(not(windows))]
-        let (shell, args) = (
-            PathBuf::from("/bin/sh"),
-            ["-c", "echo AGENTSPACE_NO_START=$AGENTSPACE_NO_START"],
-        );
-        let shell = shell.into_os_string();
+        let program = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/stand-ins/ssh-says.sh");
+        let program = program.into_os_string();
         let lookup: Arc<Lookup> =
-            Arc::new(move |name| (name == "AGENTSPACE_SSH_CMD").then(|| shell.clone()));
+            Arc::new(move |name| (name == "AGENTSPACE_SSH_CMD").then(|| program.clone()));
         let own_home = home.0.clone();
         let ssh =
             agentspace_push::SystemSsh::with_lookup(&ctx, lookup).with_command_setup(move |cmd| {
@@ -1173,12 +1172,17 @@ mod tests {
                     .env("HOME", &own_home)
                     .env("USERPROFILE", &own_home);
             });
+        let args = ["-o", "BatchMode=yes", "an-alias", "true"];
         match crate::push_ssh(ssh, &SshStderr::Inherit).run(&args, b"content\n") {
             SshResult::Exited { code, stdout } => {
                 assert_eq!(code, 0);
+                let said = String::from_utf8(stdout).unwrap().replace('"', "");
                 assert_eq!(
-                    String::from_utf8(stdout).unwrap().trim(),
-                    "AGENTSPACE_NO_START=1"
+                    said.lines().map(str::trim).collect::<Vec<_>>(),
+                    [
+                        "AGENTSPACE_NO_START=1",
+                        "-o SetEnv=AGENTSPACE_NO_PROOF=1 -o BatchMode=yes an-alias true"
+                    ]
                 );
             }
             other => panic!("The child did not run to its end: {other:?}"),

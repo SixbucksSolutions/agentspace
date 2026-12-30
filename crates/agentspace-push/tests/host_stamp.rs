@@ -157,7 +157,12 @@ fn a_host_stamp_that_cannot_be_written_warns_could_not_send_and_leaves_another_h
     std::fs::write(hosts.join("alpha"), b"not a folder").expect("A file in the folder's place");
     let say = FakeSay::person();
     rig.push_for(&say, DEFAULT_ALIAS, false, "alpha");
-    assert_warnings(&say, &[COULD_NOT_SEND], "A stamp that cannot be written");
+    let why = stamp_folder_not_made(&hosts.join("alpha"));
+    assert_warnings(
+        &say,
+        &[COULD_NOT_SEND, &why],
+        "A stamp that cannot be written",
+    );
     assert!(rig.stamp_bytes().is_none(), "swimcoach's stamp was written");
 }
 

@@ -37,7 +37,7 @@ macro_rules! assert_eq {
 use std::path::{Path, PathBuf};
 
 use agentspace_state::{
-    GithubToken, StateFailure, github_token, github_token_path, is_github_token,
+    GithubToken, StateFailure, Unwritten, github_token, github_token_path, is_github_token,
     remove_github_token, store_github_token,
 };
 
@@ -441,7 +441,8 @@ fn every_failure_is_one_capitalized_sentence_that_names_no_path_and_no_token() {
         StateFailure::NotValid,
         StateFailure::NotOwnerOnly,
         StateFailure::NotDecrypted,
-        StateFailure::Unwritable,
+        StateFailure::Unwritable(Unwritten::CannotEncrypt(Some(5))),
+        StateFailure::Unwritable(Unwritten::CannotDelete(Some(5))),
         StateFailure::Unsupported,
     ];
     let mut seen = Vec::new();

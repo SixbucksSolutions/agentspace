@@ -471,9 +471,17 @@ fn a_stamp_that_cannot_be_written_warns_could_not_send() {
         let mut s = scenario_with(&env, mode, Some(ZONE), SshBehavior::Confirm);
         s.block_stamp_dir = true;
         let r = env.run(&s);
+        let why = stamp_folder_not_made(env.stamp_path().parent().unwrap());
         assert_eq!(
             r.printed,
-            expected_printed(mode, &[Item::Sending, Item::Warn(W_COULD_NOT_SEND)]),
+            expected_printed(
+                mode,
+                &[
+                    Item::Sending,
+                    Item::Warn(W_COULD_NOT_SEND),
+                    Item::Warn(&why)
+                ]
+            ),
             "{mode:?}"
         );
         assert!(r.stamp_after.is_none());

@@ -279,7 +279,15 @@ fn a_stamp_that_cannot_be_written_warns_could_not_send() {
     std::fs::write(sb.home.join(".agentspace"), b"in the way").unwrap();
     let (outcome, say) = push(&sb, Some(NEW_YORK), false);
     assert_eq!(outcome, Outcome::CouldNotSend);
-    assert_eq!(say.printed(), [SENDING, COULD_NOT_SEND]);
+    // What the system says of making the folder again.
+    let n = std::fs::create_dir_all(sb.stamp_path().parent().unwrap())
+        .unwrap_err()
+        .raw_os_error()
+        .unwrap();
+    let why = format!(
+        "agentspace: The push's stamp could not be written: the folder could not be made: Windows error {n}."
+    );
+    assert_eq!(say.printed(), [SENDING, COULD_NOT_SEND, &why]);
 }
 
 #[test]

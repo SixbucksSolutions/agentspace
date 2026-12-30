@@ -28,7 +28,7 @@
 //! - **Nothing here writes to stdout or stderr, and nothing panics on bad input.**
 
 use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use crate::lease::{
@@ -36,6 +36,10 @@ use crate::lease::{
     load_ca, new_hex, with_line_ending,
 };
 use crate::platform;
+use crate::step::{
+    CERT_MOVED, CERT_SIGNED, CERT_WRITTEN, END_IN_RANGE, Failed, KEY_FILE_MADE, KEY_READ_BACK,
+    KEY_RULES, KEY_WRITTEN, NotMade, PAIR_MADE, PUBLIC_READ, PUBLIC_WRITTEN,
+};
 use crate::{
     LeaseKey, check_unencrypted, has_passphrase, new_key, parse_private, sign_certificate_commented,
 };
@@ -62,6 +66,11 @@ const LEFTOVER_STUCK: &str = "A file left by an earlier attempt to make the oper
 /// The certificate in place, if there is one, is never changed by a failed signing, so this is true
 /// whether or not files are listed beside it as `leftovers`.
 const SIGN_FAILED: &str = "The operator's certificate for the host could not be signed. The certificate already in place was not changed; try again.";
+
+/// The failure of a key that was not made, before any of its files was.
+fn key_not_made(why: Failed) -> CredFailure {
+    fail(&why.within(KEY_NOT_MADE))
+}
 
 /// A project as the host registry names it, `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`, which is also
 /// one plain path component.
@@ -139,12 +148,12 @@ enum Found {
     Other,
 }
 
-fn found(path: &Path) -> Result<Found, ()> {
+fn found(path: &Path) -> Result<Found, Failed> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_file() => Ok(Found::File),
         Ok(_) => Ok(Found::Other),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(Found::Missing),
-        Err(_) => Err(()),
+        Err(e) => Err(Failed::with("the host's folder could not be read", &e)),
     }
 }
 
@@ -216,20 +225,23 @@ pub fn ensure_operator_key_for(home: &Path, host_name: &str) -> Result<bool, Cre
 /// The steps of [`ensure_operator_key`] for a host name already checked.
 fn ensure_key_in(home: &Path, project: &str) -> Result<bool, CredFailure> {
     let dir = host_dir(home, project);
-    if fs::create_dir_all(&dir).is_err() || !dir.is_dir() {
+    fs::create_dir_all(&dir).map_err(|e| {
         // A file where `.agentspace`, `hosts` or the host's folder belongs is a person's to move;
         // nothing else is known to be wrong, so that is a plain failure to try again.
-        return Err(match file_in_the_way(home, project) {
+        match file_in_the_way(home, project) {
             Some(name) => fail(&FOLDER_IS_FILE.replace("{}", &name)),
-            None => fail(KEY_NOT_MADE),
-        });
-    }
+            None => key_not_made(Failed::with("the host's folder could not be made", &e)),
+        }
+    })?;
 
     let key_path = dir.join(KEY_FILE);
-    match found(&key_path).map_err(|()| fail(KEY_NOT_MADE))? {
+    match found(&key_path).map_err(key_not_made)? {
         Found::File => return check_existing(project, &key_path).map(|()| false),
         // Something that is not a plain file where the key belongs is never replaced.
-        Found::Other => return check_existing(project, &key_path).and(Err(fail(KEY_NOT_MADE))),
+        Found::Other => {
+            let why = Failed::at("what is where the private key belongs is not a file");
+            return check_existing(project, &key_path).and(Err(key_not_made(why)));
+        }
         Found::Missing => {}
     }
 
@@ -247,7 +259,8 @@ fn ensure_key_in(home: &Path, project: &str) -> Result<bool, CredFailure> {
         });
     }
 
-    let key = new_key(&format!("agentspace host {project}")).map_err(|_| fail(KEY_NOT_MADE))?;
+    let key = new_key(&format!("agentspace host {project}"))
+        .map_err(|_| key_not_made(Failed::at(PAIR_MADE)))?;
     install_key(project, &dir, &key, &REAL_RULES).map(|()| true)
 }
 
@@ -255,7 +268,7 @@ fn ensure_key_in(home: &Path, project: &str) -> Result<bool, CredFailure> {
 /// can make each fail. [`REAL_RULES`] is the only value the public functions pass.
 struct KeyRules {
     /// Makes the private key's file, with its access rules in place before it can be written.
-    create: fn(&Path) -> Option<fs::File>,
+    create: fn(&Path) -> io::Result<fs::File>,
     /// Whether the private key's file has exactly a lease private key's access rules.
     verify: fn(&Path) -> bool,
 }
@@ -276,7 +289,7 @@ fn install_key(
     let mut made: Vec<&str> = Vec::new();
     match write_key(dir, key, rules, &mut made) {
         Ok(()) => Ok(()),
-        Err(message) => {
+        Err(cause) => {
             // Newest first, as a failed lease issue removes what it made.
             let mut leftovers = Vec::new();
             for name in made.iter().rev() {
@@ -284,13 +297,14 @@ fn install_key(
                     leftovers.push(relative(project, name));
                 }
             }
-            let message = match (leftovers.is_empty(), message) {
-                (true, message) => message,
-                (false, KEY_UNPROTECTED) => KEY_UNPROTECTED_LEFT,
-                (false, _) => KEY_NOT_MADE_LEFT,
+            let message = match (cause.unprotected, leftovers.is_empty()) {
+                (true, true) => KEY_UNPROTECTED,
+                (true, false) => KEY_UNPROTECTED_LEFT,
+                (false, true) => KEY_NOT_MADE,
+                (false, false) => KEY_NOT_MADE_LEFT,
             };
             Err(CredFailure {
-                message: message.to_string(),
+                message: cause.why.within(message),
                 leftovers,
             })
         }
@@ -304,35 +318,34 @@ fn write_key(
     key: &LeaseKey,
     rules: &KeyRules,
     made: &mut Vec<&'static str>,
-) -> Result<(), &'static str> {
+) -> Result<(), NotMade> {
     // The private key's file is made with its rules in place, and no byte is written before that.
     let key_path = dir.join(KEY_FILE);
-    let Some(mut file) = (rules.create)(&key_path) else {
-        return Err(KEY_UNPROTECTED);
-    };
+    let mut file = (rules.create)(&key_path)
+        .map_err(|e| NotMade::unprotected(Failed::with(KEY_FILE_MADE, &e)))?;
     made.push(KEY_FILE);
     file.write_all(key.private_openssh.as_bytes())
         .and_then(|()| file.flush())
-        .map_err(|_| KEY_NOT_MADE)?;
+        .map_err(|e| Failed::with(KEY_WRITTEN, &e))?;
     drop(file);
 
     // Checked before the key is kept: its rules, and that it loads with an empty passphrase.
     if !(rules.verify)(&key_path) {
-        return Err(KEY_UNPROTECTED);
+        return Err(NotMade::unprotected(Failed::at(KEY_RULES)));
     }
-    let on_disk = fs::read(&key_path).map_err(|_| KEY_NOT_MADE)?;
-    check_unencrypted(&on_disk).map_err(|_| KEY_NOT_MADE)?;
+    let on_disk = fs::read(&key_path).map_err(|e| Failed::with(KEY_READ_BACK, &e))?;
+    check_unencrypted(&on_disk).map_err(|_| Failed::at(KEY_READ_BACK))?;
 
     let mut public = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(dir.join(PUB_FILE))
-        .map_err(|_| KEY_NOT_MADE)?;
+        .map_err(|e| Failed::with(PUBLIC_WRITTEN, &e))?;
     made.push(PUB_FILE);
     public
         .write_all(&with_line_ending(&key.public_line))
         .and_then(|()| public.flush())
-        .map_err(|_| KEY_NOT_MADE)?;
+        .map_err(|e| Failed::with(PUBLIC_WRITTEN, &e))?;
     Ok(())
 }
 
@@ -398,7 +411,7 @@ fn sign_in(
 ) -> Result<i64, CredFailure> {
     let valid_before = now
         .checked_add(i64::from(TTL_SECONDS))
-        .ok_or_else(|| fail(SIGN_FAILED))?;
+        .ok_or_else(|| fail(&Failed::at(END_IN_RANGE).within(SIGN_FAILED)))?;
     let dir = host_dir(home, project);
 
     for name in [KEY_FILE, PUB_FILE] {
@@ -429,8 +442,8 @@ fn sign_in(
     }
     match steps {
         Ok(()) => Ok(valid_before),
-        Err(()) => Err(CredFailure {
-            message: SIGN_FAILED.to_string(),
+        Err(why) => Err(CredFailure {
+            message: why.within(SIGN_FAILED),
             leftovers,
         }),
     }
@@ -461,16 +474,16 @@ fn sign_steps(
     (project, principal): (&str, &str),
     now: i64,
     (public_name, cert_name): (&str, &str),
-) -> Result<(), ()> {
-    let public_bytes = fs::read(dir.join(PUB_FILE)).map_err(|_| ())?;
+) -> Result<(), Failed> {
+    let public_bytes = fs::read(dir.join(PUB_FILE)).map_err(|e| Failed::with(PUBLIC_READ, &e))?;
     let mut copy = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(dir.join(public_name))
-        .map_err(|_| ())?;
+        .map_err(|e| Failed::with(PUBLIC_WRITTEN, &e))?;
     copy.write_all(&public_bytes)
         .and_then(|()| copy.flush())
-        .map_err(|_| ())?;
+        .map_err(|e| Failed::with(PUBLIC_WRITTEN, &e))?;
     drop(copy);
 
     let line = sign_certificate_commented(
@@ -482,19 +495,19 @@ fn sign_steps(
         TTL_SECONDS,
         &format!("agentspace host {project}"),
     )
-    .map_err(|_| ())?;
+    .map_err(|_| Failed::at(CERT_SIGNED))?;
     let mut cert = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(dir.join(cert_name))
-        .map_err(|_| ())?;
+        .map_err(|e| Failed::with(CERT_WRITTEN, &e))?;
     cert.write_all(&with_line_ending(&line))
         .and_then(|()| cert.flush())
-        .map_err(|_| ())?;
+        .map_err(|e| Failed::with(CERT_WRITTEN, &e))?;
     drop(cert);
 
     // One rename, so ssh finds the old certificate or the new one.
-    fs::rename(dir.join(cert_name), dir.join(CERT_FILE)).map_err(|_| ())
+    fs::rename(dir.join(cert_name), dir.join(CERT_FILE)).map_err(|e| Failed::with(CERT_MOVED, &e))
 }
 
 #[cfg(all(test, windows))]

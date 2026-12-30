@@ -1309,7 +1309,7 @@ by a real host.
   added. `sync` finds `go` on `PATH` through a lookup over the process's environment, as the AWS
   CLI's fallback is found, and reads nothing else of the environment. A host registry that
   `deploy` cannot write, when it removes the record's instance ID or writes it again, fails with
-  `agentspace: Cannot write <path>.`; a record with no instance ID at the removal is not an error.
+  `agentspace: Cannot write <path>: <why>.`; a record with no instance ID at the removal is not an error.
   (Before v0.07 this rule named the instance-ID cache, which `hosts.json` replaced, D45.)
 - **`ssh-keygen` has no variable, and `retire` alone starts it**, so a test of `retire` runs the real
   `ssh-keygen.exe`, whose `-F` and `-R` run against the throwaway home's `known_hosts` alone
@@ -1386,7 +1386,7 @@ says, which also gives every message that the cache's rules gave. The cache's ru
 still bind, now of a record's instance ID: it is only a cache of the stack's `InstanceId` output,
 read from the stack again when it is missing; a stack with no `InstanceId` output fails the command
 and writes no instance ID ([Q24](#open-questions)); and an instance ID that cannot be written fails
-with `agentspace: Cannot write <path>.`
+with `agentspace: Cannot write <path>: <why>.`
 
 ### The `agentspace` SSH entry
 
@@ -1727,11 +1727,12 @@ the place this table gives** (D37; [Laptop files](#laptop-files), [deploy](#depl
   **`agentspace-sync`'s tests compare against the embedded set, the list's files** (D138, B1): a
   stray file under `box` fails none of them, and the build warns about it.
 - **A file the operator writes under `%USERPROFILE%\.agentspace\operator` that cannot be written
-  fails the command** before anything reads it, with exactly `agentspace: Cannot write <path>.`,
-  where `<path>` is the file's or folder's full path (architect, 2026-11-19, for v0.06, gap FA-16):
-  the first one whose creation or write failed, so an `operator` folder that cannot be made is
-  named itself, never a file or folder below it (architect, the same day, for E0.06-T03-S02), and
-  nor is a command's own folder below it
+  fails the command** before anything reads it, with exactly `agentspace: Cannot write <path>:
+  Windows error <n>.`, where `<path>` is the file's or folder's full path (architect, 2026-11-19, for
+  v0.06, gap FA-16) and `<n>` the system's own error number, the only reason given (D252 A12): the
+  first one whose creation or write failed, so an `operator` folder that cannot be made is named
+  itself, never a file or folder below it (architect, the same day, for E0.06-T03-S02), and nor is a
+  command's own folder below it
   ([The operator's folder, one per command](#the-operators-folder-one-per-command)).
 - **The localswim checkout that `sync` builds from, `C:\Projects\localswim`, is localswim's, not
   agentspace's**, and this section does not move it ([sync](#sync), step 5).
@@ -2198,8 +2199,10 @@ registry](state.md#the-host-registry)'s.
   record is not valid, and fails every command as above.
 - **`hosts.lock` not taken within its 30 seconds** fails with
   `agentspace: The host registry's lock <path> is held by another program; try again.`
-  (architect, 2026-11-20, for v0.07-T01). **A file that cannot be written** fails with
-  `agentspace: Cannot write <path>.` In caller mode both are "Could not reach the host".
+  (architect, 2026-11-20, for v0.07-T01). **A file that cannot be written, or a lock that cannot be
+  opened for another reason,** fails with `agentspace: Cannot write <path>: <why>.`, `<why>` being one of
+  the reasons of [state.md, Replacing a file](state.md#replacing-a-file), such as `the file could not be
+  replaced: Windows error 5` (D252 A12). In caller mode both are "Could not reach the host".
 - **A command reads its host's instance ID from its record**, but `retire`, which never needs it
   ([retire](#retire)). When the record has none, it reads the
   host's stack's `InstanceId` output (`cloudformation describe-stacks --stack-name <stack>`,
@@ -7683,8 +7686,11 @@ refuses a line that holds a GitHub token**, whatever the command.
    | A name, a token or a file not in agentspace's form | `The project name, the token or the GitHub token file is not in agentspace's form.` |
    | The `github` folder or the file not owner-only | `The GitHub token's folder or file is not owner-only, so it was not used.` |
    | A blob that does not decrypt for this user | `The GitHub token could not be decrypted for this Windows user.` |
-   | The folder or the file could not be written | `The GitHub token file could not be written.` |
+   | The folder or the file could not be written, or the file deleted | `The GitHub token file could not be written: <why>.` |
    | Not Windows | `GitHub tokens are kept only on Windows.` |
+
+   `<why>` is the step that failed and the system's error number, as [state.md, Replacing a
+   file](state.md#replacing-a-file) gives them: `it could not be encrypted: Windows error <n>`.
 
 **A stdout it cannot write to** fails with exit 1 and one line on stderr that says what was done:
 `agentspace: Could not write to stdout. Nothing was stored.` when it is the link of step 2, before
@@ -7771,7 +7777,10 @@ Command line gives, and is used as given.
 |---|---|
 | The file could not be read | `The regions file could not be read.` |
 | A file not in agentspace's form, or a record that would not be | `The regions file is not in agentspace's form.` |
-| The `.agentspace` folder or the file could not be written | `The regions file could not be written.` |
+| The `.agentspace` folder or the file could not be written | `The regions file could not be written: <why>.` |
+
+`<why>` is the step that failed and the system's error number, as [state.md, Replacing a
+file](state.md#replacing-a-file) gives them: `the file could not be replaced: Windows error 5`.
 
 **No line it prints MUST hold a VPC or subnet ID** (D183 R3): a network is named by its region and
 its zones alone.
@@ -7901,7 +7910,7 @@ names that region**, never the default region nor the current one (D183 R2).
    step 3's slots, a slot's value on an update is the one it had, or a new zone in a slot that was
    empty, so **no zone moves and no subnet is replaced**. **Its output is passed through**,
    as `deploy`'s is ([Streams](#streams)), whatever `-Quiet` says. A folder or file that cannot be
-   written fails with `agentspace: Cannot write <path>.`; #0034's sign-in failure fails with its
+   written fails with `agentspace: Cannot write <path>: Windows error <n>.`; #0034's sign-in failure fails with its
    message ([AWS failures](#aws-failures)); any other failure of the deploy fails with
    `agentspace: The agentspace-network stack's deploy in <region> failed; see the stack events in
    the console.` The command's folder is removed once the deploy has ended, whatever its outcome.
@@ -8959,8 +8968,10 @@ MUST be deleted in Tailscale's admin console too.
    | A secret or a file not in agentspace's form | `The Tailscale client's secret or its file is not in agentspace's form.` |
    | The file not owner-only | `The Tailscale client's file is not owner-only, so it was not used.` |
    | A blob that does not decrypt for this user | `The Tailscale client could not be decrypted for this Windows user.` |
-   | The file could not be written or deleted | `The Tailscale client's file could not be written.` |
+   | The file could not be written or deleted | `The Tailscale client's file could not be written: <why>.` |
    | Not Windows | `Tailscale clients are kept only on Windows.` |
+
+   `<why>` is the step that failed and the system's error number, as [state.md, Replacing a file](state.md#replacing-a-file) gives them.
 
 **A stdout it cannot write to** fails with exit 1 and one line on stderr that says what was done: `agentspace: Could not write to stdout.
 Nothing was stored.` at step 1, before stdin is read; `agentspace: Could not write to stdout. The Tailscale client was stored.` at step
@@ -10245,6 +10256,13 @@ When the push is due, the laptop:
    -o ClearAllForwardings=yes -o BatchMode=yes <alias> <remote command>
    ```
 
+   - **In the ProxyCommand's caller mode `-o SetEnv=AGENTSPACE_NO_PROOF=1` MUST come before them**
+     (from v1.20; D252 A13; #0676), so that the push gives the host no
+     [proof of life](#the-proof-of-life). A connection that opens a session gives its own, moments
+     later, and one that is to prove nothing, such as the keeper's proof read, MUST NOT give any by
+     its push. It is sent whatever the connection asked for, since the ProxyCommand cannot know that:
+     ssh tells a `SetEnv` to the host, and not to its ProxyCommand. A Windows host does not take the
+     variable, and stamps nothing at a connection. **A person's `up` and `sync` send none.**
    - `<alias>` is `up`'s `-Alias`, or for `sync` its host's alias:
      `agentspace-host.<project>`, or `agentspace-host.<project>.<os>-<arch>` for
      a host not on `linux/arm64` (D91).
@@ -10462,7 +10480,10 @@ end.
 
 **Any other failure in the push**, such as an ssh that cannot be started or a stamp that cannot be
 written, warns `agentspace: Could not send the localswim token; the board will not work on the box
-this session.` and records nothing. **A push never fails the command**: every outcome here is a
+this session.` and records nothing. **A stamp that cannot be written is said in one more warning right
+after it** (D252 A12): `agentspace: The push's stamp could not be written: <why>.`, `<why>` as
+[state.md, Replacing a file](state.md#replacing-a-file) gives it, such as `the file stayed in use:
+Windows error 32`. **A push never fails the command**: every outcome here is a
 warning, and `up` and `sync` go on as if the push had succeeded. `-Quiet` suppresses these
 warnings with the rest ([Messages](#messages); [Q21](#open-questions)).
 
@@ -12125,6 +12146,11 @@ mode put right when it differs, its time never changed by the install), the unit
   `acceptenv agentspace_no_proof` and exits 1 with `install.sh: sshd does not list AcceptEnv
   AGENTSPACE_NO_PROOF; another setting overrides 51-agentspace-logins.conf` when it does not. Only
   the value `1` withholds the stamp.
+- **The ProxyCommand's token push carries it too** (from v1.20; D252 A13; #0676), so a connection
+  gives proof by its own session alone ([What the laptop sends](#what-the-laptop-sends), step 2). Shown on
+  one real `linux/arm64` host on 2026-12-30: with a push due, a connection that carried
+  `AGENTSPACE_NO_PROOF=1` moved the proof file in 4 of 4 before that change, and in 0 of 4 after it. A plain
+  connection, a `lease touch` and a `lease renew` still moved it, with a push due and with none.
 - **No agentspace path uses X11 forwarding**: the certificates the lease signs carry no
   `permit-X11-forwarding` ([lease-api.md](lease-api.md), the certificate's extensions;
   [state.md](state.md)), so `/etc/ssh/sshrc` runs in place of `xauth` and never needs to pass it

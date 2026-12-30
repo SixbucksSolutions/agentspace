@@ -29,6 +29,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
+use crate::unwritten::{Unwritten, system_code};
+
 /// The file's `version`, compared as an integer.
 const VERSION: u64 = 0;
 /// The file's four members, each present exactly once, and no others.
@@ -60,15 +62,15 @@ pub enum StateFailure {
     /// The DPAPI blob is not one this Windows user's own DPAPI keys decrypt with this module's
     /// entropy, or it is machine-scoped.
     NotDecrypted,
-    /// The folder or the file could not be written.
-    Unwritable,
+    /// The folder or the file could not be written, or the file not deleted, and why.
+    Unwritable(Unwritten),
     /// GitHub tokens are kept only on Windows.
     Unsupported,
 }
 
 impl fmt::Display for StateFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+        let words = match self {
             StateFailure::Unreadable => "The GitHub token file could not be read.",
             StateFailure::NotValid => {
                 "The project name, the token or the GitHub token file is not in agentspace's form."
@@ -79,9 +81,12 @@ impl fmt::Display for StateFailure {
             StateFailure::NotDecrypted => {
                 "The GitHub token could not be decrypted for this Windows user."
             }
-            StateFailure::Unwritable => "The GitHub token file could not be written.",
+            StateFailure::Unwritable(why) => {
+                return write!(f, "The GitHub token file could not be written: {why}.");
+            }
             StateFailure::Unsupported => "GitHub tokens are kept only on Windows.",
-        })
+        };
+        f.write_str(words)
     }
 }
 
@@ -368,8 +373,8 @@ fn read_existing(path: &Path, project: &str) -> Result<Option<GithubToken>, Stat
 /// folder is made owner-only in its create call when missing, and an existing one that is not
 /// owner-only is refused with [`StateFailure::NotOwnerOnly`] and never repaired; the file is
 /// written through a temporary file in the same folder, made owner-only in its create call, then
-/// replaced atomically. A failure to write is [`StateFailure::Unwritable`], and leaves no
-/// temporary file. The token is never written in plain text.
+/// replaced atomically. A failure to write is [`StateFailure::Unwritable`] with the step and the
+/// system's error number, and leaves no temporary file. The token is never written in plain text.
 pub fn store_github_token(
     home: &Path,
     project: &str,
@@ -394,6 +399,12 @@ fn store_checked(
     Err(StateFailure::Unsupported)
 }
 
+/// The failure of a folder that could not be made, or not looked at.
+#[cfg(windows)]
+fn cannot_make_folder(e: &io::Error) -> StateFailure {
+    StateFailure::Unwritable(Unwritten::CannotMakeFolder(system_code(e)))
+}
+
 #[cfg(windows)]
 fn store_checked(
     home: &Path,
@@ -404,13 +415,14 @@ fn store_checked(
 ) -> Result<(), StateFailure> {
     use crate::github_windows as win;
 
-    let blob = win::protect(token.as_bytes(), &entropy(project)).ok_or(StateFailure::Unwritable)?;
+    let blob = win::protect(token.as_bytes(), &entropy(project))
+        .map_err(|e| StateFailure::Unwritable(Unwritten::CannotEncrypt(system_code(&e))))?;
 
     let agentspace = home.join(".agentspace");
     match std::fs::create_dir(&agentspace) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists && agentspace.is_dir() => {}
-        Err(_) => return Err(StateFailure::Unwritable),
+        Err(e) => return Err(cannot_make_folder(&e)),
     }
 
     let folder = github_dir(home);
@@ -420,10 +432,10 @@ fn store_checked(
                 Ok(()) => {}
                 // Made by another process between the look and the create: checked as found.
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(_) => return Err(StateFailure::Unwritable),
+                Err(e) => return Err(cannot_make_folder(&e)),
             }
         }
-        Err(_) => return Err(StateFailure::Unwritable),
+        Err(e) => return Err(cannot_make_folder(&e)),
         Ok(_) => {}
     }
     // Never repaired: a folder that is not owner-only is refused.
@@ -433,7 +445,7 @@ fn store_checked(
 
     let line = render(project, stored_at, &blob);
     crate::atomic::write_atomically_creating(path, line.as_bytes(), &win::create_owner_only_file)
-        .map_err(|_| StateFailure::Unwritable)
+        .map_err(|why| StateFailure::Unwritable(why.into()))
 }
 
 /// Deletes a project's GitHub token file, on every system: `Ok(true)` when a file was deleted,
@@ -444,7 +456,9 @@ pub fn remove_github_token(home: &Path, project: &str) -> Result<bool, StateFail
     match std::fs::remove_file(&path) {
         Ok(()) => Ok(true),
         Err(e) if missing(&e) => Ok(false),
-        Err(_) => Err(StateFailure::Unwritable),
+        Err(e) => Err(StateFailure::Unwritable(Unwritten::CannotDelete(
+            system_code(&e),
+        ))),
     }
 }
 
@@ -562,7 +576,8 @@ mod tests {
             StateFailure::NotValid,
             StateFailure::NotOwnerOnly,
             StateFailure::NotDecrypted,
-            StateFailure::Unwritable,
+            StateFailure::Unwritable(Unwritten::CannotEncrypt(Some(5))),
+            StateFailure::Unwritable(Unwritten::CannotDelete(None)),
             StateFailure::Unsupported,
         ] {
             let text = f.to_string();

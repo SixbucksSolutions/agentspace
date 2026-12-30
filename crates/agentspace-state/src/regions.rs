@@ -19,6 +19,8 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::unwritten::{Unwritten, system_code};
+
 /// The file's `version`, compared as an integer.
 const VERSION: u64 = 0;
 /// The schema the reader and the writer check against (`schemas/state/regions.state.schema.json`).
@@ -81,17 +83,21 @@ pub enum RegionsFailure {
     Unreadable,
     /// The file, or the [`Regions`] given to the writer, breaks a rule of the file's form.
     NotValid,
-    /// The `.agentspace` folder or the file could not be written.
-    Unwritable,
+    /// The `.agentspace` folder or the file could not be written, and why.
+    Unwritable(Unwritten),
 }
 
 impl fmt::Display for RegionsFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            RegionsFailure::Unreadable => "The regions file could not be read.",
-            RegionsFailure::NotValid => "The regions file is not in agentspace's form.",
-            RegionsFailure::Unwritable => "The regions file could not be written.",
-        })
+        match self {
+            RegionsFailure::Unreadable => f.write_str("The regions file could not be read."),
+            RegionsFailure::NotValid => {
+                f.write_str("The regions file is not in agentspace's form.")
+            }
+            RegionsFailure::Unwritable(why) => {
+                write!(f, "The regions file could not be written: {why}.")
+            }
+        }
     }
 }
 
@@ -285,17 +291,22 @@ pub fn read_regions(home: &Path) -> Result<Regions, RegionsFailure> {
 /// - **`regions` that break a rule of the file:** [`RegionsFailure::NotValid`], and nothing is
 ///   written.
 /// - **Otherwise** `<home>\.agentspace` is made when missing, and the file is replaced through
-///   [`crate::write_atomically`] with the bytes the reader reads, networks sorted by region and
-///   subnets by zone. A folder or a file that cannot be written: [`RegionsFailure::Unwritable`].
+///   [`crate::write_atomically_within`] and its 5 seconds with the bytes the reader reads, networks sorted by region and
+///   subnets by zone. A folder or a file that cannot be written: [`RegionsFailure::Unwritable`] with
+///   the step and the system's error number.
 pub fn write_regions(home: &Path, regions: &Regions) -> Result<(), RegionsFailure> {
     let bytes = render(regions).ok_or(RegionsFailure::NotValid)?;
     let agentspace = home.join(".agentspace");
     match std::fs::create_dir(&agentspace) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists && agentspace.is_dir() => {}
-        Err(_) => return Err(RegionsFailure::Unwritable),
+        Err(e) => {
+            let why = Unwritten::CannotMakeFolder(system_code(&e));
+            return Err(RegionsFailure::Unwritable(why));
+        }
     }
-    crate::write_atomically(&regions_path(home), &bytes).map_err(|_| RegionsFailure::Unwritable)
+    crate::write_atomically_within(&regions_path(home), &bytes, crate::atomic::REPLACE_WAIT)
+        .map_err(|why| RegionsFailure::Unwritable(why.into()))
 }
 
 #[cfg(test)]
@@ -436,14 +447,22 @@ mod tests {
     fn a_write_that_cannot_make_the_folder_is_unwritable() {
         let home = tempfile::tempdir().unwrap();
         std::fs::write(home.path().join(".agentspace"), b"x").unwrap();
+        // A file is there already: Windows error 183, and EEXIST elsewhere.
+        let there = if cfg!(windows) { 183 } else { 17 };
         assert_eq!(
             write_regions(home.path(), &Regions::default()),
-            Err(RegionsFailure::Unwritable)
+            Err(RegionsFailure::Unwritable(Unwritten::CannotMakeFolder(
+                Some(there)
+            )))
         );
+        // The path is not found: Windows error 3, and ENOENT elsewhere.
+        let missing = if cfg!(windows) { 3 } else { 2 };
         let gone = home.path().join("no-such-home");
         assert_eq!(
             write_regions(&gone, &Regions::default()),
-            Err(RegionsFailure::Unwritable)
+            Err(RegionsFailure::Unwritable(Unwritten::CannotMakeFolder(
+                Some(missing)
+            )))
         );
     }
 
@@ -618,14 +637,19 @@ mod tests {
             RegionsFailure::NotValid.to_string(),
             "The regions file is not in agentspace's form."
         );
+        let unwritable = RegionsFailure::Unwritable(crate::WriteFailure::CannotReplace(5).into());
         assert_eq!(
-            RegionsFailure::Unwritable.to_string(),
-            "The regions file could not be written."
+            unwritable.to_string(),
+            if cfg!(windows) {
+                "The regions file could not be written: the file could not be replaced: Windows error 5."
+            } else {
+                "The regions file could not be written: the file could not be replaced: error 5."
+            }
         );
         for f in [
             RegionsFailure::Unreadable,
             RegionsFailure::NotValid,
-            RegionsFailure::Unwritable,
+            unwritable,
         ] {
             let text = f.to_string();
             for shape in ["vpc-", "subnet-", "regions.json", "/", "\\"] {

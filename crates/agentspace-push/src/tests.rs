@@ -111,9 +111,9 @@ impl Files for Disk {
             .cloned()
             .unwrap_or(FileRead::Missing)
     }
-    fn write_stamp(&self, path: &Path, bytes: &[u8]) -> bool {
+    fn write_stamp(&self, path: &Path, bytes: &[u8]) -> Result<(), Unwritten> {
         if self.refuse_writes {
-            return false;
+            return Err(WriteFailure::CannotReplace(5).into());
         }
         self.writes
             .borrow_mut()
@@ -121,7 +121,7 @@ impl Files for Disk {
         self.files
             .borrow_mut()
             .insert(path.to_owned(), FileRead::Bytes(bytes.to_vec()));
-        true
+        Ok(())
     }
 }
 
@@ -755,7 +755,12 @@ fn a_stamp_that_cannot_be_written_warns_could_not_send() {
     disk.refuse_writes = true;
     let r = run(&disk, Mode::Person, Reply::Honest);
     assert_eq!(r.outcome, Outcome::CouldNotSend);
-    assert_eq!(r.said, [SENDING, COULD_NOT_SEND]);
+    let why = if cfg!(windows) {
+        "agentspace: The push's stamp could not be written: the file could not be replaced: Windows error 5."
+    } else {
+        "agentspace: The push's stamp could not be written: the file could not be replaced: error 5."
+    };
+    assert_eq!(r.said, [SENDING, COULD_NOT_SEND, why]);
 }
 
 #[test]
@@ -1234,10 +1239,10 @@ fn std_files_writes_the_stamp_creating_its_folder_and_leaving_no_temporary_file(
     };
     let path = stamp_path(&c);
     let first = stamp_file_bytes(&expected_stamp(ZONE));
-    assert!(StdFiles.write_stamp(&path, &first));
+    assert_eq!(StdFiles.write_stamp(&path, &first), Ok(()));
     assert_eq!(std::fs::read(&path).unwrap(), first);
     let second = stamp_file_bytes(&expected_stamp(""));
-    assert!(StdFiles.write_stamp(&path, &second));
+    assert_eq!(StdFiles.write_stamp(&path, &second), Ok(()));
     assert_eq!(std::fs::read(&path).unwrap(), second);
     let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
         .unwrap()
@@ -1250,7 +1255,30 @@ fn std_files_writes_the_stamp_creating_its_folder_and_leaving_no_temporary_file(
         ..ctx()
     };
     std::fs::write(t.0.join("f"), b"").unwrap();
-    assert!(!StdFiles.write_stamp(&stamp_path(&blocked), &first));
+    let stamp = stamp_path(&blocked);
+    let system = std::fs::create_dir_all(stamp.parent().unwrap()).unwrap_err();
+    for files in [&StdFiles as &dyn Files, &SystemFiles] {
+        let why = files.write_stamp(&stamp, &first).unwrap_err();
+        assert_eq!(why, Unwritten::CannotMakeFolder(system_code(&system)));
+        assert!(why.code().is_some());
+    }
+    // A folder at the stamp's own path, and a path that names no file.
+    let taken = t.0.join("taken").join("stamp.json");
+    std::fs::create_dir_all(&taken).unwrap();
+    for files in [&StdFiles as &dyn Files, &SystemFiles] {
+        assert_eq!(
+            files.write_stamp(&taken, &first),
+            Err(WriteFailure::FolderInItsPlace.into())
+        );
+        assert_eq!(
+            files.write_stamp(Path::new("/"), &first),
+            Err(WriteFailure::NoFileName.into())
+        );
+    }
+    assert_eq!(
+        std::fs::read_dir(taken.parent().unwrap()).unwrap().count(),
+        1
+    );
 }
 
 #[test]

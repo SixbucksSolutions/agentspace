@@ -273,7 +273,11 @@ fn an_operator_folder_that_cannot_be_written_fails_before_anything_is_copied() {
         rig.same(
             "The failure message, which names the operator's folder itself",
             &f.message,
-            &format!("agentspace: Cannot write {}.", operator.display()),
+            // A file is there already: Windows error 183.
+            &format!(
+                "agentspace: Cannot write {}: Windows error 183.",
+                operator.display()
+            ),
         );
         let log = rig.log();
         rig.check(

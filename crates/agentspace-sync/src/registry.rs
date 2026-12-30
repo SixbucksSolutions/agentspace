@@ -13,7 +13,7 @@
 //!   until after the file is replaced, and never across an AWS call or an ssh. A lock not taken
 //!   within its 30 seconds fails with `agentspace: The host registry's lock <path> is held by
 //!   another program; try again.`, and a file that cannot be written with `agentspace: Cannot write
-//!   <path>.`
+//!   <path>: <why>.`
 //! - **`sync` writes one member only: a record's `instance_id`**, when it read none from the record
 //!   and took it from the stack, changing nothing else in the record.
 
@@ -61,14 +61,23 @@ pub(crate) fn read(home: &Path) -> Result<Hosts, Failure> {
     agentspace_hosts::read(home).map_err(|e| cannot_read(home, &e))
 }
 
+/// `agentspace: Cannot write <path>: <why>.`, `<why>` the registry's own words.
+fn cannot_change(path: &Path, why: agentspace_hosts::Failure) -> Failure {
+    failure(format!(
+        "agentspace: Cannot write {}: {why}.",
+        path.display()
+    ))
+}
+
 /// The failure of a write or a lock.
-fn change_failure(home: &Path, error: &HostsError) -> Failure {
+pub(crate) fn change_failure(home: &Path, error: &HostsError) -> Failure {
     match error {
         HostsError::Busy => failure(format!(
             "agentspace: The host registry's lock {} is held by another program; try again.",
             hosts_lock_path(home).display()
         )),
-        HostsError::CannotLock(_) => cannot_write(&hosts_lock_path(home)),
+        HostsError::CannotLock(why) => cannot_change(&hosts_lock_path(home), *why),
+        HostsError::Unwritable(why) => cannot_change(&hosts_path(home), *why),
         HostsError::Unreadable(_) | HostsError::NotValid(_) => cannot_read(home, error),
         _ => cannot_write(&hosts_path(home)),
     }
@@ -403,6 +412,32 @@ mod tests {
             "{message}"
         );
         assert_eq!(std::fs::read(hosts_path(&home)).unwrap(), b"not json");
+    }
+
+    #[test]
+    fn a_registry_that_is_not_locked_or_not_written_says_why() {
+        use agentspace_hosts::Failure as Why;
+        let home = Path::new("home");
+        let said = |error| change_failure(home, &error).message;
+        assert_eq!(
+            said(HostsError::Unwritable(Why::NotAFile)),
+            format!(
+                "agentspace: Cannot write {}: something that is not a file is where the file belongs.",
+                hosts_path(home).display()
+            )
+        );
+        let code = if cfg!(windows) {
+            "Windows error 5"
+        } else {
+            "error 5"
+        };
+        assert_eq!(
+            said(HostsError::CannotLock(Why::CannotMakeFolder(Some(5)))),
+            format!(
+                "agentspace: Cannot write {}: the folder could not be made: {code}.",
+                hosts_lock_path(home).display()
+            )
+        );
     }
 
     #[test]

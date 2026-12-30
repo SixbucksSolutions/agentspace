@@ -192,19 +192,20 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
 
   # ============ A folder that cannot be written ============
   # Something that is not a folder at the operator's own path: the command fails before anything reads
-  # a file it should have written, with Cannot write <that path>., never a path below it.
+  # a file it should have written, with Cannot write <that path>: Windows error 183., which says that a file is
+  # there already, and never a path below it.
   $w = 'operator.md#what-the-prototype-took-from-its-checkout'
   $cannotWrite = {
     param($run)
-    $m = [regex]::Match($run.Stderr, '(?m)^agentspace: Cannot write (.+)\.$')
-    if (-not $m.Success) { return 'Stderr has no line agentspace: Cannot write <path>.' }
+    $m = [regex]::Match($run.Stderr, '(?m)^agentspace: Cannot write (.+): Windows error 183\.$')
+    if (-not $m.Success) { return 'Stderr has no line agentspace: Cannot write <path>: Windows error 183.' }
     if ($m.Groups[1].Value -ine $fx.OperatorDir -and $m.Groups[1].Value -ine (Assert-ConformancePath -ConformanceHome $fx.H -Path $fx.OperatorDir)) { 'The path is not the operator folder itself (it names a folder or file below it, or another)' }
     $last = @($run.Stderr -split "`n" | Where-Object { $_ -ne '' })[-1]
     if ($last -cne $m.Value) { 'The failure is not the last line' }
     if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.OperatorDir) ([Text.Encoding]::UTF8.GetBytes('not a folder')))) { 'The file at the operator folder''s path was changed or removed' }
   }
   $operatorIsAFile = { Remove-HomePath $fx.OperatorDir; [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $fx.H -Path $fx.OperatorDir), 'not a folder') }
-  Test-HostCase "${w}: deploy -Host <project> with a file where the operator's folder should be fails with Cannot write <the operator folder>., before cloudformation deploy reads a template" @('deploy', '-Host', 'agentspace') @{
+  Test-HostCase "${w}: deploy -Host <project> with a file where the operator's folder should be fails with Cannot write <the operator folder>: Windows error 183., before cloudformation deploy reads a template" @('deploy', '-Host', 'agentspace') @{
     Exit = 1; Calls = @((Get-CallStack $stack)); Check = { param($run, $started) & $cannotWrite $run } } -Setup {
     Set-HostsRecords $recNone
     Set-AwsScenario @{ "cloudformation describe-stacks $stack" = @((New-Step (New-StackDoc -StackName $stack -Id $script:IdNew -Status 'UPDATE_COMPLETE'))) }

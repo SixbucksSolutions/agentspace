@@ -17,13 +17,17 @@
 //!   `renew` and the use of a [`RenewGuard`]. This crate takes no lock.
 
 use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ssh_key::rand_core::Rng;
 
 use crate::platform;
+use crate::step::{
+    CERT_MOVED, CERT_SIGNED, CERT_WRITTEN, END_IN_RANGE, Failed, KEY_FILE_MADE, KEY_READ_BACK,
+    KEY_RULES, KEY_WRITTEN, NotMade, PAIR_MADE, PUBLIC_READ, PUBLIC_WRITTEN,
+};
 use crate::{check_ca_keys, check_unencrypted, new_lease_key, sign_certificate};
 
 /// The private key's file name.
@@ -202,12 +206,17 @@ impl Made {
     }
 }
 
+/// Removes a file. A file that was never there is no failure.
+fn delete(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// Removes a file, and says whether it is gone: a file that was never there is gone.
 pub(crate) fn file_gone(path: &Path) -> bool {
-    match fs::remove_file(path) {
-        Ok(()) => true,
-        Err(e) => e.kind() == ErrorKind::NotFound,
-    }
+    delete(path).is_ok()
 }
 
 /// Removes a link (a junction, a symbolic link) and not what it points to, and says whether it is
@@ -227,17 +236,18 @@ fn folder_gone(path: &Path) -> bool {
     }
 }
 
-/// Makes a new file, never replacing one, and notes it in `made` once it exists.
-fn write_new(made: &mut Made, name: &str, bytes: &[u8]) -> Result<(), ()> {
+/// Makes a new file, never replacing one, and notes it in `made` once it exists. A failure is `step`'s.
+fn write_new(made: &mut Made, name: &str, bytes: &[u8], step: &'static str) -> Result<(), Failed> {
     let path = made.dir.join(name);
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&path)
-        .map_err(|_| ())?;
+        .map_err(|e| Failed::with(step, &e))?;
     made.files.push((path, name.to_string()));
-    file.write_all(bytes).map_err(|_| ())?;
-    file.flush().map_err(|_| ())
+    file.write_all(bytes)
+        .and_then(|()| file.flush())
+        .map_err(|e| Failed::with(step, &e))
 }
 
 /// A line of a key file or a certificate file ends in one LF.
@@ -256,50 +266,54 @@ const KEY_UNPROTECTED: &str = "The lease's private key could not be kept from ot
 const KEY_UNPROTECTED_LEFT: &str = "The lease's private key could not be kept from other users, no certificate was issued, and some of the files it made could not be deleted. Nothing was recorded.";
 const BAD_ID: &str = "The lease's ID cannot be used to name its folder. Nothing was changed.";
 
-/// The message of a failed `issue`: `message` as it is when the undo removed everything, and the
-/// same cause worded to say that some files stayed when `left` is true.
-fn issue_message(message: &'static str, left: bool) -> &'static str {
-    match (left, message) {
-        (false, message) => message,
-        (true, KEY_UNPROTECTED) => KEY_UNPROTECTED_LEFT,
-        (true, _) => ISSUE_FAILED_LEFT,
-    }
+const FOLDER_MADE: &str = "the lease's folder could not be made";
+const FOLDER_READ: &str = "the lease's folder could not be read";
+const CLOCK_READ: &str = "the clock could not be read";
+
+/// The failure of an `issue` that has made nothing yet, or no more than the lease's folder.
+fn not_issued(why: Failed) -> CredFailure {
+    fail(&why.within(ISSUE_FAILED))
+}
+
+/// The message of a failed `issue`, with the step that failed: the cause's own when the undo removed
+/// everything, and the same cause worded to say that some files stayed when `left` is true.
+fn issue_message(cause: NotMade, left: bool) -> String {
+    cause.why.within(match (cause.unprotected, left) {
+        (true, true) => KEY_UNPROTECTED_LEFT,
+        (true, false) => KEY_UNPROTECTED,
+        (false, true) => ISSUE_FAILED_LEFT,
+        (false, false) => ISSUE_FAILED,
+    })
 }
 
 /// The steps of `issue` after the folder exists: the key, its rules, the public key, signing and
-/// the certificate. A failure carries its message.
-fn build(
-    made: &mut Made,
-    ca_private: &[u8],
-    user: &str,
-    ttl_seconds: u32,
-) -> Result<i64, &'static str> {
+/// the certificate. A failure carries its step.
+fn build(made: &mut Made, ca_private: &[u8], user: &str, ttl_seconds: u32) -> Result<i64, NotMade> {
     let id = made.id.clone();
-    let key = new_lease_key(&id).map_err(|_| ISSUE_FAILED)?;
+    let key = new_lease_key(&id).map_err(|_| Failed::at(PAIR_MADE))?;
 
     // The private key's file is made with its rules in place, and no byte is written before
     // that. A failure to make it leaves no file of this call's.
     let key_path = made.dir.join(KEY_FILE);
-    let Some(mut file) = platform::create_private_file(&key_path) else {
-        return Err(KEY_UNPROTECTED);
-    };
+    let mut file = platform::create_private_file(&key_path)
+        .map_err(|e| NotMade::unprotected(Failed::with(KEY_FILE_MADE, &e)))?;
     made.files.push((key_path.clone(), KEY_FILE.to_string()));
     file.write_all(key.private_openssh.as_bytes())
         .and_then(|()| file.flush())
-        .map_err(|_| ISSUE_FAILED)?;
+        .map_err(|e| Failed::with(KEY_WRITTEN, &e))?;
     drop(file);
 
     // Checked before signing: the key's rules, and that it loads with an empty passphrase.
     if !platform::verify_private_key(&key_path) {
-        return Err(KEY_UNPROTECTED);
+        return Err(NotMade::unprotected(Failed::at(KEY_RULES)));
     }
-    let on_disk = fs::read(&key_path).map_err(|_| ISSUE_FAILED)?;
-    check_unencrypted(&on_disk).map_err(|_| ISSUE_FAILED)?;
+    let on_disk = fs::read(&key_path).map_err(|e| Failed::with(KEY_READ_BACK, &e))?;
+    check_unencrypted(&on_disk).map_err(|_| Failed::at(KEY_READ_BACK))?;
 
     let public_bytes = with_line_ending(&key.public_line);
-    write_new(made, PUB_FILE, &public_bytes).map_err(|()| ISSUE_FAILED)?;
+    write_new(made, PUB_FILE, &public_bytes, PUBLIC_WRITTEN)?;
 
-    let issue_unix = now_unix().ok_or(ISSUE_FAILED)?;
+    let issue_unix = now_unix().ok_or(Failed::at(CLOCK_READ))?;
     let line = sign_certificate(
         ca_private,
         &public_bytes,
@@ -308,11 +322,11 @@ fn build(
         issue_unix,
         ttl_seconds,
     )
-    .map_err(|_| ISSUE_FAILED)?;
-    write_new(made, CERT_FILE, &with_line_ending(&line)).map_err(|()| ISSUE_FAILED)?;
-    issue_unix
+    .map_err(|_| Failed::at(CERT_SIGNED))?;
+    write_new(made, CERT_FILE, &with_line_ending(&line), CERT_WRITTEN)?;
+    Ok(issue_unix
         .checked_add(i64::from(ttl_seconds))
-        .ok_or(ISSUE_FAILED)
+        .ok_or(Failed::at(END_IN_RANGE))?)
 }
 
 /// Issues a lease's credential: steps 1 to 4 of state.md's "Creation, in order".
@@ -342,23 +356,27 @@ pub fn issue(home: &Path, id: &str, user: &str, ttl_seconds: u32) -> Result<Issu
         match fs::symlink_metadata(dir.join(name)) {
             Ok(_) => return Err(fail(KEY_EXISTS)),
             Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(_) => return Err(fail(ISSUE_FAILED)),
+            Err(e) => return Err(not_issued(Failed::with(FOLDER_READ, &e))),
         }
     }
     let folder = match fs::metadata(&dir) {
         Ok(meta) if meta.is_dir() => false,
-        Ok(_) => return Err(fail(ISSUE_FAILED)),
+        Ok(_) => {
+            let why = Failed::at("a file is where the lease's folder belongs");
+            return Err(not_issued(why));
+        }
         Err(e) if e.kind() == ErrorKind::NotFound => {
             if let Some(parent) = dir.parent() {
-                fs::create_dir_all(parent).map_err(|_| fail(ISSUE_FAILED))?;
+                fs::create_dir_all(parent)
+                    .map_err(|e| not_issued(Failed::with(FOLDER_MADE, &e)))?;
             }
             match fs::create_dir(&dir) {
                 Ok(()) => true,
                 Err(e) if e.kind() == ErrorKind::AlreadyExists && dir.is_dir() => false,
-                Err(_) => return Err(fail(ISSUE_FAILED)),
+                Err(e) => return Err(not_issued(Failed::with(FOLDER_MADE, &e))),
             }
         }
-        Err(_) => return Err(fail(ISSUE_FAILED)),
+        Err(e) => return Err(not_issued(Failed::with(FOLDER_READ, &e))),
     };
 
     let mut made = Made {
@@ -369,10 +387,10 @@ pub fn issue(home: &Path, id: &str, user: &str, ttl_seconds: u32) -> Result<Issu
     };
     match build(&mut made, &ca_private, user, ttl_seconds) {
         Ok(expires_at) => Ok(Issued { expires_at }),
-        Err(message) => {
+        Err(cause) => {
             let leftovers = made.undo();
             Err(CredFailure {
-                message: issue_message(message, !leftovers.is_empty()).to_string(),
+                message: issue_message(cause, !leftovers.is_empty()),
                 leftovers,
             })
         }
@@ -397,16 +415,22 @@ struct RenewState {
 }
 
 impl RenewState {
-    /// Deletes the renewal's temporary files, and returns what could not be deleted.
-    fn delete_temporaries(&self) -> Vec<String> {
+    /// Deletes the renewal's temporary files, and returns what could not be deleted, with why the first
+    /// of them was not.
+    fn delete_temporaries(&self) -> (Vec<String>, Option<Failed>) {
         let mut leftovers = Vec::new();
+        let mut why = None;
         let names = std::iter::once(&self.public_name).chain(self.previous_name.iter());
         for name in names {
-            if !file_gone(&self.dir.join(name)) {
+            if let Err(e) = delete(&self.dir.join(name)) {
                 leftovers.push(relative(&self.id, Some(name)));
+                why = why.or(Some(Failed::with(
+                    "a temporary file could not be deleted",
+                    &e,
+                )));
             }
         }
-        leftovers
+        (leftovers, why)
     }
 
     /// Steps 7 and 8 for a failed renewal: puts the previous certificate back byte for byte, or
@@ -414,13 +438,13 @@ impl RenewState {
     fn roll_back(&self) -> Result<(), CredFailure> {
         let cert = self.dir.join(CERT_FILE);
         let restored = match &self.previous_name {
-            Some(name) => fs::rename(self.dir.join(name), &cert).is_ok(),
-            None => file_gone(&cert),
+            Some(name) => fs::rename(self.dir.join(name), &cert)
+                .map_err(|e| Failed::with("the previous certificate could not be moved back", &e)),
+            None => delete(&cert)
+                .map_err(|e| Failed::with("the new certificate could not be deleted", &e)),
         };
         // A previous copy that could not be moved back is kept: it holds the old certificate.
-        let leftovers = if restored {
-            self.delete_temporaries()
-        } else {
+        let (leftovers, why) = if let Err(why) = restored {
             let mut left = vec![relative(&self.id, Some(CERT_FILE))];
             if !file_gone(&self.dir.join(&self.public_name)) {
                 left.push(relative(&self.id, Some(&self.public_name)));
@@ -428,15 +452,16 @@ impl RenewState {
             if let Some(name) = &self.previous_name {
                 left.push(relative(&self.id, Some(name)));
             }
-            left
-        };
-        if restored && leftovers.is_empty() {
-            Ok(())
+            (left, Some(why))
         } else {
-            Err(CredFailure {
-                message: ROLLBACK_FAILED.to_string(),
+            self.delete_temporaries()
+        };
+        match why {
+            None => Ok(()),
+            Some(why) => Err(CredFailure {
+                message: why.within(ROLLBACK_FAILED),
                 leftovers,
-            })
+            }),
         }
     }
 }
@@ -553,9 +578,15 @@ pub fn renew(
     // that is not a plain file (a folder, a link), is a failure that changes nothing, never "none".
     let has_previous = match fs::symlink_metadata(dir.join(CERT_FILE)) {
         Ok(meta) if meta.is_file() => true,
-        Ok(_) => return Err(fail(RENEW_FAILED)),
+        Ok(_) => {
+            let why = Failed::at("what is where the certificate belongs is not a file");
+            return Err(fail(&why.within(RENEW_FAILED)));
+        }
         Err(e) if e.kind() == ErrorKind::NotFound => false,
-        Err(_) => return Err(fail(RENEW_FAILED)),
+        Err(e) => {
+            let why = Failed::with(FOLDER_READ, &e);
+            return Err(fail(&why.within(RENEW_FAILED)));
+        }
     };
 
     let hex = new_hex();
@@ -564,21 +595,22 @@ pub fn renew(
     let previous_name = format!("renew-{hex}-previous-cert.pub");
     let mut made: Vec<String> = Vec::new();
 
-    let steps = (|| -> Result<i64, ()> {
+    let steps = (|| -> Result<i64, Failed> {
         // Step 3: a copy of the public key under a temporary name, signed there.
-        let public_bytes = fs::read(dir.join(PUB_FILE)).map_err(|_| ())?;
+        let public_bytes =
+            fs::read(dir.join(PUB_FILE)).map_err(|e| Failed::with(PUBLIC_READ, &e))?;
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(dir.join(&public_name))
-            .map_err(|_| ())?;
+            .map_err(|e| Failed::with(PUBLIC_WRITTEN, &e))?;
         made.push(public_name.clone());
         file.write_all(&public_bytes)
             .and_then(|()| file.flush())
-            .map_err(|_| ())?;
+            .map_err(|e| Failed::with(PUBLIC_WRITTEN, &e))?;
         drop(file);
 
-        let issue_unix = now_unix().ok_or(())?;
+        let issue_unix = now_unix().ok_or(Failed::at(CLOCK_READ))?;
         let line = sign_certificate(
             &ca_private,
             &public_bytes,
@@ -587,17 +619,19 @@ pub fn renew(
             issue_unix,
             ttl_seconds,
         )
-        .map_err(|_| ())?;
-        let expires_at = issue_unix.checked_add(i64::from(ttl_seconds)).ok_or(())?;
+        .map_err(|_| Failed::at(CERT_SIGNED))?;
+        let expires_at = issue_unix
+            .checked_add(i64::from(ttl_seconds))
+            .ok_or(Failed::at(END_IN_RANGE))?;
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(dir.join(&new_cert_name))
-            .map_err(|_| ())?;
+            .map_err(|e| Failed::with(CERT_WRITTEN, &e))?;
         made.push(new_cert_name.clone());
         file.write_all(&with_line_ending(&line))
             .and_then(|()| file.flush())
-            .map_err(|_| ())?;
+            .map_err(|e| Failed::with(CERT_WRITTEN, &e))?;
         drop(file);
 
         // Step 4: the previous certificate, byte for byte.
@@ -605,10 +639,12 @@ pub fn renew(
             let copy = dir.join(&previous_name);
             // Noted before the copy, since a copy that fails part way leaves a part file.
             made.push(previous_name.clone());
-            fs::copy(dir.join(CERT_FILE), copy).map_err(|_| ())?;
+            fs::copy(dir.join(CERT_FILE), copy)
+                .map_err(|e| Failed::with("the previous certificate could not be kept", &e))?;
         }
         // Step 5: one rename, so ssh finds the old certificate or the new one.
-        fs::rename(dir.join(&new_cert_name), dir.join(CERT_FILE)).map_err(|_| ())?;
+        fs::rename(dir.join(&new_cert_name), dir.join(CERT_FILE))
+            .map_err(|e| Failed::with(CERT_MOVED, &e))?;
         Ok(expires_at)
     })();
 
@@ -622,7 +658,7 @@ pub fn renew(
                 previous_name: has_previous.then_some(previous_name),
             }),
         }),
-        Err(()) => {
+        Err(why) => {
             let mut leftovers = Vec::new();
             for name in made.iter().rev() {
                 if !file_gone(&dir.join(name)) {
@@ -635,7 +671,7 @@ pub fn renew(
                 RENEW_FAILED_LEFT
             };
             Err(CredFailure {
-                message: message.to_string(),
+                message: why.within(message),
                 leftovers,
             })
         }

@@ -143,7 +143,11 @@ fn an_operator_folder_that_cannot_be_made_fails_the_command_naming_it() {
             rig,
             "The failure message",
             &f.message,
-            &format!("agentspace: Cannot write {}.", rig.operator_dir().display()),
+            // A file is there already: Windows error 183.
+            &format!(
+                "agentspace: Cannot write {}: Windows error 183.",
+                rig.operator_dir().display()
+            ),
         );
         let log = rig.log();
         rig.check(

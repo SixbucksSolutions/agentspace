@@ -5413,7 +5413,7 @@ result tagged with it passes is refused. A result no plant reaches says `(no pla
 | `sl3-pending` | `agentspace-ssh-proxy/src/gate.rs` | Only a `ready` lease counts as live | 1: the `pending` lease | `a_live_lease_starts_the_host_pending_included` and 1 more of `gate.rs` |
 | `sl4-unreadable` | `agentspace-ssh-proxy/src/gate.rs` | A lease state file that cannot be read allows the start | 2: the file that is not valid, without and with `AGENTSPACE_DIAGNOSTIC` | `lease_records_that_cannot_be_read_start_nothing` and 1 more of `gate.rs` |
 | `sl5-no-start-nested` | `agentspace-ssh-proxy/src/gate.rs` | `AGENTSPACE_NESTED` is looked at before `AGENTSPACE_NO_START` | 1: the two variables set together | `no_start_refuses_whatever_the_leases_and_nested_say`; the program's test |
-| `sl6-push` | `agentspace-ssh-proxy/src/lib.rs` | The push's ssh does not carry `AGENTSPACE_NO_START` | 1: the token push's ssh | `the_token_pushs_ssh_may_not_start_the_host` |
+| `sl6-push` | `agentspace-ssh-proxy/src/lib.rs` | The push's ssh does not carry `AGENTSPACE_NO_START` | 1: the token push's ssh | `the_token_pushs_ssh_may_not_start_the_host_and_proves_nothing` |
 | `sl7-nested` | `agentspace-ssh-proxy/src/gate.rs` | `AGENTSPACE_NESTED` does not skip the lease read | 1: the nested connection with no lease state file | `a_nested_connection_starts_its_host_and_reads_no_lease`; the program's test |
 | `sl8-wait-first` | `agentspace-box/src/wait.rs` | The gate is not asked before the wait, so a refusal waits first | 2: the `stopping` host with no live lease, and with `AGENTSPACE_NO_START` | `a_stopping_instance_refused_before_the_wait_does_not_wait` and 2 more of `wait.rs`; 5 of `gate.rs`; the program's test |
 | `sl9-platform` | `agentspace-ssh-proxy/src/gate.rs` | A live lease of the project on another platform counts | 1: the other platform's lease | `a_live_lease_on_another_platform_starts_nothing` |
@@ -8863,6 +8863,25 @@ MUST pass every result line.**
   process, which is a crate test's too.
 - **The lane runs only on Windows, and neither new file has run on the EC2 host.** There they were parsed and their names checked, the
   stand-in's C# was compiled, and the functions that judge a line and an answer were run on made-up text.
+
+### E1.20-T01-S06's cases and plants
+
+**RFC 2119 keywords again.** E1.20-T01-S06 (#0683, carrying #0676; D252 A12 and A13) has the ProxyCommand's token push ask the
+host for no proof of life, and has each write that fails say its step and the system's number. **A build older than this
+story's fails the two tagged results of the new file and the changed results below, and a v1.20 build MUST pass every result line.**
+
+| File | What changed | Spec section |
+|---|---|---|
+| `conformance/operator/test-proxy-push-no-proof.ps1`, new | 3 results: the push of a ProxyCommand's connection, with nothing said of proof and with `AGENTSPACE_NO_PROOF` and `AGENTSPACE_NO_START` set, is given `-o SetEnv=AGENTSPACE_NO_PROOF=1` before the alias; the push of a person's `up` is not | [operator.md, What the laptop sends](operator.md#what-the-laptop-sends) |
+| `conformance/operator/test-unmet-push-nested.ps1`, `test-unmet-host-proxy-stamp.ps1` and `test-unmet-platform-proxy.ps1` | The ProxyCommand's push has eight arguments, the option's two first | The same |
+| `conformance/operator/test-setup-note.ps1`, `test-unmet-host-commands.ps1`, `test-unmet-host-deploy-folders.ps1`, `test-unmet-host-deploy-registry.ps1`, `test-unmet-host-provision-start.ps1` and `test-unmet-host-provision-success.ps1` | `Cannot write <path>` has its reason and the system's number behind it | [state.md, Replacing a file](state.md#replacing-a-file) |
+
+| Plant | File, under `crates/` | The edit | Results tagged with it, which MUST fail | Rust test that fails under it on `linux/arm64` |
+|---|---|---|---|---|
+| `np1-push-proves` | `agentspace-ssh-proxy/src/lib.rs` | The push's ssh does not ask for no proof | 2: the two of the ProxyCommand | `the_token_pushs_ssh_may_not_start_the_host_and_proves_nothing` |
+
+**What no case shows:** that a real host's proof file keeps its time over a push that is due. That is shown on a real host alone.
+The numbers' plants are not in the lane: each is caught by a Rust test in which the system refuses the write.
 
 ## The gaps
 
