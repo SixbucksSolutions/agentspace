@@ -1801,7 +1801,7 @@ is in the script that it names, under `box/windows`, for that script's own test:
 **RFC 2119 keywords again.** E1.20-T01-S02 (#0679; D252 A4) has a provisioning run whose creation is refused for want of a
 network leave the note `no-network`, with the region. Its plant here is `patches/ta10.patch`, one fault in one file under
 `crates/`, so it is applied with a plain `git apply`, and the program under test is `agentspace-operator`. `ta1` to `ta9`
-and `ta11` are [the lease CLI's](../../lease-cli/plants/README.md#the-v120-who-tries-again-plants). A result tagged with it
+and `ta11` to `ta14` are [the lease CLI's](../../lease-cli/plants/README.md#the-v120-who-tries-again-plants). A result tagged with it
 MUST fail under it; [conformance.md](../../../docs/conformance.md), "E1.20-T01-S02's cases and plants", lists them.
 
 | Plant | Tag | File | The fault | Rust test that fails under it |

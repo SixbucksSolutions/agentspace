@@ -1437,12 +1437,14 @@ mod tests {
     /// Every cause but a host AWS had none free for.
     fn other_causes() -> impl Iterator<Item = SetupCause> {
         let region = "us-east-1".to_string();
+        let code = "Client.InternalError".to_string();
         let disk = hosts::DiskFault {
             name: "git-repo".to_string(),
             why: hosts::DiskWhy::Failed,
         };
         SetupCause::ALL.into_iter().chain([
             SetupCause::NoNetwork { region },
+            SetupCause::StartFailed { code },
             SetupCause::Disks(vec![disk]),
         ])
     }

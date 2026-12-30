@@ -845,14 +845,14 @@ caller why the lease stays `pending`. It changes nothing. The code's boundary ha
 
 **The result is one of four, and there is no failure** (`SetupCheck` in the code's boundary):
 - **`failed`, with a cause**: the last try failed for it, and no later one has begun. The CLI writes its one warning
-  line. **A `--wait` ends on the causes `refused` and, from v1.16, `stack_refused` and a disk of the lease's own that AWS will not change yet, alone** ([lease-api.md, `get`](lease-api.md#agentspace-lease-get)).
+  line. **A `--wait` ends on the causes `refused` and, from v1.16, `stack_refused` and a disk of the lease's own that AWS will not change yet, and from v1.20 `stack_stuck` and `no_network`, alone** ([lease-api.md, `get`](lease-api.md#agentspace-lease-get)).
 - **`retrying`, with a cause**: an earlier try failed for it, and a later one has begun since. The CLI tells it
   as the earlier try's, and it ends no wait.
 - **`not_failed`**: no try is known to have failed since one last succeeded.
 - **`unsure`**: what decides it is missing or could not be read. The CLI goes on, says nothing of it, and keeps
   what an earlier poll of the same wait found.
 
-**The cause is one of seventeen** (`SetupCause` in the code's boundary; eleven until v1.15, thirteen until v1.16, fifteen until v1.20). The CLI's words for each are
+**The cause is one of eighteen** (`SetupCause` in the code's boundary; eleven until v1.15, thirteen until v1.16, fifteen until v1.20). The CLI's words for each are
 [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending)'s:
 
 | Cause | The try |
@@ -863,6 +863,7 @@ caller why the lease stays `pending`. It changes nothing. The code's boundary ha
 | `log`, `record`, `deploy`, `start`, `sync`, `bootstrap`, `gpu` (from v1.15), `place` | Failed at that step |
 | `stack_refused` (from v1.16; #0542, D215 R1) | Ended because the backend refused what the deploy step asked of it to make or change the host, or because the right to ask it could not be had |
 | `stack_stuck` (from v1.20; #0679, D252 A7) | Ended because what the backend keeps of the host is stuck there, and the try could not free it |
+| `start_failed` (from v1.20; #0679, D252 A6) | Asked the backend to start the host's machine, which did not come up. It carries the backend's code for why, and no more of its words |
 | `no_network` (from v1.20; #0679, D252 A4) | Was to make a new host, and the region the backend makes new hosts in has no network. It carries that region |
 | `no_capacity` (from v1.15; #0558, D206 W7) | Found that the backend has no host of the type free. It carries that type and the zones that had none, in the order they were tried, and no zones when none is known |
 | `disks` (from v1.16; #0609, D217 K6) | Set the host up, and could not make or raise a disk that a lease asked for. It carries each such disk's name, or its letter, and why: `failed`, `changing` (the backend has not finished its last change of it) or `no_more_changes` (it has had the changes the backend allows in 24 hours), and when the try said so. **The CLI MUST tell a lease of its own disks alone, and only of a try that ended after the lease was made**: for a lease that asked for none of those named, or that was made later, the answer is `not_failed` |
@@ -872,7 +873,7 @@ caller why the lease stays `pending`. It changes nothing. The code's boundary ha
 - **It MUST NOT answer `failed` of a try that a later one has followed**, since a `--wait` ends on
   `failed` with `refused` or `stack_refused`, and from v1.20 with `stack_stuck` or `no_network`. It answers `retrying`.
 - **The answer carries no detail but `no_capacity`'s type and zones, from v1.16 `disks`' names and from v1.20
-  `no_network`'s region.** The backend's words, and any ID, stay in the
+  `no_network`'s region and `start_failed`'s code.** The backend's words, and any ID, stay in the
   driver's own log.
 
 **When the CLI asks:** at each read of a lease whose stored state is `pending`, by `get`, `get --wait` and
@@ -903,7 +904,7 @@ note](state.md#the-provisioning-runs-refused-note), then the host's record:
   failure, whichever of them starts the next run.
 - **Each of the note's words is the cause of the same name**
   ([state.md](state.md#the-provisioning-runs-refused-note)), and `no-capacity`'s type and zones, from v1.16 `disks`'
-  names and words, with the note's time, and from v1.20 `no-network`'s region, are passed on as the note gives them. Until v1.14 a note that did not say `refused`, and an older
+  names and words, with the note's time, and from v1.20 `no-network`'s region and `start-failed`'s code, are passed on as the note gives them. Until v1.14 a note that did not say `refused`, and an older
   one, were told of to nobody.
 - **`unsure`** when there is no home folder, when the project or platform is not one a host can have, when
   the note cannot be read, is not whole or holds a word the driver does not know, or when the registry cannot be read or holds no such record, or

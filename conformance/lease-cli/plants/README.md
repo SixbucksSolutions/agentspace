@@ -784,7 +784,7 @@ results are in [`test-for.ps1`](../test-for.ps1) and [`test-label.ps1`](../test-
 
 **RFC 2119 keywords again.** E1.20-T01-S02 (#0679; D252 A1 to A5) has a pending lease say what stands in the way and who
 tries again, ends a wait for a region with no network and for a stack that is stuck, and makes the next try due 1 minute
-after one that AWS had no host free for. Its lease CLI plants are `patches/ta1.patch` to `ta9.patch` and `ta11.patch`, one
+after one that AWS had no host free for. Its lease CLI plants are `patches/ta1.patch` to `ta9.patch` and `ta11.patch` to `ta14.patch`, one
 fault in one file under `crates/` each, so each is applied with a plain `git apply`. `ta10`, of the note a run leaves, is
 [the operator's](../../operator/plants/README.md#the-v120-no-network-plant). A tagged result MUST fail under its plant;
 [conformance.md](../../../docs/conformance.md), "E1.20-T01-S02's cases and plants", lists them.
@@ -807,6 +807,9 @@ fault in one file under `crates/` each, so each is applied with a plain `git app
 | ta8 | `ta8-every-failure-one-minute` | The same | A try is due at 1 minute after a note of any word | `spacing_is_one_minute_after_a_run_aws_had_no_host_free_for_and_five_after_any_other` and 2 more |
 | ta9 | `ta9-older-note-counts` | The same | A `no-capacity` note older than the last try's start makes the next due at 1 minute | `spacing_is_one_minute_after_a_run_aws_had_no_host_free_for_and_five_after_any_other` |
 | ta11 | `ta11-line-names-us-east-2` | `agentspace-cli/src/commands/show.rs` | The line of a region with no network names us-east-2, whatever the note's region | `a_region_with_no_network_is_named_in_the_command_that_makes_one` and 4 more |
+| ta12 | `ta12-start-failed-code-lost` | The same | The line of a machine that AWS could not start does not hold AWS's code | `a_machine_aws_could_not_start_is_told_with_awss_code_and_a_wait_goes_on` |
+| ta13 | `ta13-ask-again-once-right` | The same | The lines of what a person puts right end as before v1.20 | `every_cause_of_a_failed_try_is_told_once_and_four_of_them_end_a_wait` and 10 more |
+| ta14 | `ta14-ask-again-later` | The same | The two lines of a disk that AWS will not change yet end as before v1.20 | `a_disk_of_the_leases_own_is_told_and_a_change_aws_will_not_make_ends_a_wait` and 2 more |
 
 The story's code also made `ld5`, `rc34`, `wl1`, `wl7` and the maker's `rr5` stale; each was made again with the same
 fault, and its tests run again on `linux/arm64`.

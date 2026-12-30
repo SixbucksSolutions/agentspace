@@ -576,7 +576,7 @@ fn told(sub: &str, rest: &str) -> String {
 }
 
 /// The end of a refusal's line, byte for byte as v1.13 wrote it.
-const REFUSED: &str = "AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right.";
+const REFUSED: &str = "AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending, and agentspace tries again by itself once that is put right.";
 
 /// A driver whose `check_setup` answers a refusal once `check_pending` has been called `after`
 /// times.
@@ -1038,7 +1038,7 @@ const CAUSES: [(Cause, &str, &str); 14] = [
     ),
 ];
 
-const STACK_REFUSED: &str = "AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. The lease stays pending; ask again once that is put right.";
+const STACK_REFUSED: &str = "AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. The lease stays pending, and agentspace tries again by itself once that is put right.";
 const STACK_REFUSED_RETRIED: &str = "AWS refused its stack in an earlier try at setting it up, or the role agentspace makes stacks with could not be taken, and a new try has begun since. The lease stays pending.";
 const STACK_STUCK: &str = "its stack is stuck in AWS, and agentspace could not free it. agentspace's keeper can say why. The lease stays pending, and agentspace tries again by itself.";
 const STACK_STUCK_RETRIED: &str = "an earlier try at setting it up found its stack stuck in AWS, and a new try has begun since. The lease stays pending.";
@@ -1047,9 +1047,9 @@ const NO_NETWORK_RETRIED: &str = "an earlier try at setting it up found that the
 const SYNC: &str = "the last try at setting it up failed at its sync step. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.";
 const SYNC_RETRIED: &str = "an earlier try at setting it up failed at its sync step, and a new try has begun since. The lease stays pending.";
 const NOT_STARTED: &str = "a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.";
-const NOT_LISTED: &str = "its project is not on agentspace's project list. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.";
-const NOT_APPROVED: &str = "its project is not approved for the lease's platform. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.";
-const UNREADABLE: &str = "agentspace's host records or project list could not be read. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.";
+const NOT_LISTED: &str = "its project is not on agentspace's project list. agentspace's keeper can put that right. The lease stays pending, and agentspace tries again by itself once that is put right.";
+const NOT_APPROVED: &str = "its project is not approved for the lease's platform. agentspace's keeper can put that right. The lease stays pending, and agentspace tries again by itself once that is put right.";
+const UNREADABLE: &str = "agentspace's host records or project list could not be read. agentspace's keeper can put that right. The lease stays pending, and agentspace tries again by itself once that is put right.";
 
 /// us-east-1, which has no network.
 fn no_network() -> Cause {
@@ -1229,6 +1229,32 @@ fn a_region_with_no_network_is_named_in_the_command_that_makes_one() {
     }
 }
 
+/// D252 A6: a machine that AWS could not start is told with AWS's own code, and a wait goes on.
+#[test]
+fn a_machine_aws_could_not_start_is_told_with_awss_code_and_a_wait_goes_on() {
+    for code in ["Client.InternalError", "Server.InternalError"] {
+        let cause = Cause::StartFailed {
+            code: code.to_string(),
+        };
+        let failed = format!(
+            "the last try at setting it up found that AWS could not start its machine, with the reason {code}. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too."
+        );
+        let retried = format!(
+            "an earlier try at setting it up found that AWS could not start its machine, with the reason {code}, and a new try has begun since. The lease stays pending."
+        );
+        for (setup, rest) in [
+            (SetupCheck::Failed(cause.clone()), failed),
+            (SetupCheck::Retrying(cause), retried),
+        ] {
+            let polls = [(setup, PendingCheck::Nothing)];
+            assert_told(By::Get, &polls, 0, Some(&rest));
+            for by in WAITS {
+                assert_told(by, &polls, TO_THE_BOUND, Some(&rest));
+            }
+        }
+    }
+}
+
 /// D206 W7, D252 A1 and A3: a try AWS had no free host for is told with its type and its zones, or with none
 /// known, and says that agentspace tries again every minute; a wait goes on to its bound.
 #[test]
@@ -1287,10 +1313,10 @@ fn disk_line(name: &str, why: DiskWhy) -> String {
             "the last try at setting it up could not make or mount disk '{name}'. agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too."
         ),
         DiskWhy::Changing => format!(
-            "AWS is still making its last change of disk '{name}', which can take hours, so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait."
+            "AWS is still making its last change of disk '{name}', which can take hours, so it does not have what the lease asks yet. The lease stays pending, and agentspace tries again by itself."
         ),
         DiskWhy::NoMoreChanges => format!(
-            "AWS allows four changes of a disk in 24 hours, and disk '{name}' has had them, so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait."
+            "AWS allows four changes of a disk in 24 hours, and disk '{name}' has had them, so it does not have what the lease asks yet. The lease stays pending, and agentspace tries again by itself."
         ),
     }
 }

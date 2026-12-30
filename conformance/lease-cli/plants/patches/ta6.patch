@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index 9cf3795..e692410 100644
+index dae717d5..904b07a1 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -229,7 +229,7 @@ impl Heard {
-         const AGAIN: &str = "The lease stays pending; ask again once that is put right.";
-         const ASK_LATER: &str = "so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait.";
+@@ -230,7 +230,7 @@ impl Heard {
+             "The lease stays pending, and agentspace tries again by itself once that is put right.";
+         const NOT_YET: &str = "so it does not have what the lease asks yet. The lease stays pending, and agentspace tries again by itself.";
          const BY_ITSELF: &str = "The lease stays pending, and agentspace tries again by itself.";
 -        const LATER: &str = "agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.";
 +        const LATER: &str = "agentspace's keeper can say why. The lease stays pending, and a later try can still place it.";

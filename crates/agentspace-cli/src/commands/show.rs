@@ -226,8 +226,9 @@ impl Heard {
     /// check found, a start that failed, and what the last failed try says. **A line that says a later try
     /// comes MUST say who starts it** (D252 A5).
     fn line(&self, sub: Sub) -> Option<String> {
-        const AGAIN: &str = "The lease stays pending; ask again once that is put right.";
-        const ASK_LATER: &str = "so it does not have what the lease asks yet. The lease stays pending: ask again later with agentspace lease get <id> --wait.";
+        const AGAIN: &str =
+            "The lease stays pending, and agentspace tries again by itself once that is put right.";
+        const NOT_YET: &str = "so it does not have what the lease asks yet. The lease stays pending, and agentspace tries again by itself.";
         const BY_ITSELF: &str = "The lease stays pending, and agentspace tries again by itself.";
         const LATER: &str = "agentspace's keeper can say why. The lease stays pending. agentspace tries again by itself every 5 minutes, and agentspace lease get <id> --wait tries too.";
         let found = match self.pending {
@@ -259,11 +260,11 @@ impl Heard {
         } else if let Some((name, why)) = self.note.as_ref().and_then(awaits_aws) {
             if why == DiskWhy::NoMoreChanges {
                 format!(
-                    "AWS allows four changes of a disk in 24 hours, and disk '{name}' has had them, {ASK_LATER}"
+                    "AWS allows four changes of a disk in 24 hours, and disk '{name}' has had them, {NOT_YET}"
                 )
             } else {
                 format!(
-                    "AWS is still making its last change of disk '{name}', which can take hours, {ASK_LATER}"
+                    "AWS is still making its last change of disk '{name}', which can take hours, {NOT_YET}"
                 )
             }
         } else if let Some(found) = found {

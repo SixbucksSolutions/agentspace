@@ -3907,21 +3907,23 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 - **It is one line and one LF, `<time> <sentence>`**, `<time>` the UTC time it was written,
   `YYYY-MM-DDTHH:MM:SSZ`. **The sentence MUST be `AWS refused a command that sets this host up.` for the cause
   `refused`, and `This host's setup failed: <word>.` for every other**, `<word>` one of the fixed words below,
-  but for `no-network`, `disks` and `no-capacity`, whose sentences say more. `no-capacity`'s (from v1.15; #0558, D206 W7) is
+  but for `no-network`, `start-failed`, `disks` and `no-capacity`, whose sentences say more. `no-capacity`'s (from v1.15; #0558, D206 W7) is
   `This host's setup failed: no-capacity <type>[ <zone>[,<zone>]...].`, the type AWS had no host free of and the
   zones it had none in, in the order they were tried, with none when none is known. **The type MUST be lowercase letters, digits
   and `-` about one `.`, and a zone lowercase letters, digits and `-`**; any other text makes the note one
   that cannot be read. **A program from before v1.15 takes this note as one it cannot read**, and says nothing of it.
   **One from before v1.16 takes a `stack-refused` note so**, too, and a `disks` one, and **one from before v1.20 a
-  `stack-stuck` and a `no-network` one.**
+  `stack-stuck`, a `no-network` and a `start-failed` one.**
   **`no-network`, from v1.20 (#0679, D252 A4), names the region**: `This host's setup failed: no-network <region>.`, the
-  region in lowercase letters, digits and `-`. Any other text makes the note one that cannot be read.
+  region in lowercase letters, digits and `-`. **`start-failed`, from v1.20 too (D252 A6), holds AWS's code**:
+  `This host's setup failed: start-failed <code>.`, such as `Client.InternalError`, words of letters and digits with one
+  `.` between them, 64 characters at most. Any other text makes either note one that cannot be read.
   **`disks`, from v1.16 (#0609, D217 K6), has a sentence of its own**: `This host's disks failed: `, then `<disk> <word>`
   for each disk that failed, once, with `, ` between two, then a period. `<disk>` is its name, or its letter `D` to `G`,
   and `<word>` is `disk-changing` when AWS had not finished its last change of it, `disk-limit` when it had had the four changes AWS allows in 24 hours, and
   `disk` for anything else. A name MUST be of [a disk name's form](lease-api.md#disk); any other text makes the note one
   that cannot be read.
-  **It MUST NOT hold AWS's words or an ID**: those are in the run's
+  **It MUST NOT hold AWS's words, but for that code, or an ID**: those are in the run's
   [`provision.log`](#the-provisioning-runs-log).
 - **`refused`'s sentence MUST stay byte for byte as v1.13 wrote it** (D197 W5). A program of v1.13 reads that
   note alone, and takes one of any other cause as a note it cannot read.
@@ -3933,10 +3935,11 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 | `unreadable` | Step 1: the host registry or the project list cannot be read |
 | `log` | Step 2: the run's log cannot be opened, or its lock cannot be for a reason other than another holder |
 | `record` | Step 3, or step 8, a quick start's included: the host registry cannot be changed |
-| `deploy` | Step 4, finding the host's type included, but for a deploy AWS refused, which was this word's too until v1.16, and the two words of v1.20, which were until then |
+| `deploy` | Step 4, finding the host's type included, but for a deploy AWS refused, which was this word's too until v1.16, and the three words of v1.20, which were until then |
 | `stack-refused` | From v1.16: step 4, since AWS refused the host's stack for want of a right or of a valid token, or the role agentspace makes stacks with could not be taken ([operator.md, A refused stack](operator.md#a-refused-stack); #0542, D215 R1), which wins over `no-capacity`. It carries nothing |
 | `stack-stuck` | From v1.20: step 4, since the host's stack is stuck in AWS and the run could not free it (D252 A7). It carries nothing |
 | `no-network` | From v1.20: step 4, before any call that changes anything, since the run was to make a new host and the current region has no network ([operator.md, Where a new host goes](operator.md#where-a-new-host-goes); D252 A4). It carries that region |
+| `start-failed` | From v1.20: step 4, since AWS took the start of the host's machine while its stack waited for it, and the machine stopped again (D252 A6). It carries AWS's code. A shortage of machines is `no-capacity` |
 | `no-capacity` | From v1.15: step 4 or step 5, a quick start's included, since AWS has no host of the type free ([operator.md, No capacity](operator.md#no-capacity)), which wins over the step it ended |
 | `start` | Step 5 |
 | `sync` | Step 6 |
