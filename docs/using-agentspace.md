@@ -32,7 +32,9 @@ yours](#changed-in-v116-a-linux-size-has-half-the-memory-it-had).** `--memory` a
 `agentspace lease create --help` does not list one, or says that the build does not serve it, leave it out.
 **From v1.17 a disk has a size alone: [what to leave out](#changed-in-v117-a-disk-has-a-size-alone).**
 **From v1.20 a line that names no size or no system makes no lease without a yes: [what that
-means](#changed-in-v120-name-the-size-and-the-system).**
+means](#changed-in-v120-name-the-size-and-the-system).** `create` also writes how it read the request to stderr first, so when
+it fails, that line stands before the error. **A script that reads all of stderr as JSON MUST take its last line instead, or
+give `--quiet`.**
 
 **Each line is whole: put the project's name in and run it.** `--wait` waits for the lease to be
 ready, for up to 30 minutes. The flags go together, except where the table says otherwise.
@@ -94,7 +96,7 @@ That request is parsed as CPU: 8, mem: 32 GiB, OS: windows, arch: amd64, GPU: no
 - **The size of a lease that names none is now the smallest**: `xs` on Linux, where it was `m`, and `l` on Windows, where it was
   `xl`. With `--gpu` and for a `--resident` lease on Windows it stays `xl`.
 - **`-q` or `--quiet` leaves the line out.** It is not a yes, and no error is left out.
-- **A program that reads stderr MUST take its last line for the error**, since the line stands before it.
+- **A program that reads stderr MUST take its last line for the error**, since the line stands before it, or give `--quiet`.
 - **The smallest Windows host has 8 vCPUs and 32 GiB**, size `l`, where it had 16 and 64. With a GPU `xl` stays the smallest.
   **A project whose work needs what it had names `--size xl`**, on every lease.
 
