@@ -47,7 +47,12 @@ function Get-Partition {
 
 function Get-Volume {
   [CmdletBinding()]
-  param($Partition)
+  param($Partition, $FilePath)
+  if ($FilePath) {
+    if ($FilePath -ne 'S:\') { throw 'Unknown path' }
+    if ($global:ScratchFixture.NamedDrive -eq 'S') { return [pscustomobject]@{ UniqueId = 'Other' } }
+    $Partition = $global:ScratchFixture.Partitions | Where-Object { $_.DriveLetter -eq 'S' }
+  }
   $parts = $global:ScratchFixture.Partitions
   if ($null -ne $Partition) {
     $parts = $parts | Where-Object {
@@ -61,6 +66,7 @@ function Get-Volume {
       [pscustomobject]@{
         DriveLetter = $part.DriveLetter
         FileSystem = $part.FileSystem
+        UniqueId = "Fixture-$($part.DiskNumber)"
         FileSystemType = $part.FileSystem
         FileSystemLabel = $part.FileSystemLabel
       }
@@ -143,7 +149,7 @@ function New-Partition {
   $disk = Find-ScratchDisk $DiskNumber
   if ($disk.PartitionStyle -ne 'GPT' -or -not $UseMaximumSize) { throw 'A GPT disk and maximum size are required.' }
   $part = @{
-    DiskNumber = $DiskNumber; PartitionNumber = 2; DriveLetter = ''; FileSystem = ''
+    DiskNumber = $DiskNumber; PartitionNumber = 2; Guid = 'Partition'; DriveLetter = ''; FileSystem = ''
     FileSystemLabel = ''; Type = 'Basic'; AccessPaths = @(); Payload = ''; Offset = 4096; Size = 8192
   }
   if ($global:ScratchFixture.Fault -eq 'NewForeignVolume') {
@@ -219,7 +225,7 @@ function New-VirtualDisk {
     ProvisioningType = $ProvisioningType; NumberOfColumns = $NumberOfColumns
   }
   $global:ScratchFixture.Disks += @{
-    Number = 19; IsVirtual = $true; Size = 16KB; PartitionStyle = 'RAW'
+    Number = 19; IsVirtual = $true; Size = 34MB; PartitionStyle = 'RAW'
     FriendlyName = $FriendlyName; Model = 'Microsoft Storage Space Device'; BusType = 'Spaces'
     SerialNumber = 'FixtureSpace'; IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false
   }
@@ -255,7 +261,7 @@ function New-WtScratchDisk {
   }
   return @{
     Number = $Number; Model = $model; FriendlyName = $name; SerialNumber = $Serial
-    Size = 16KB; PartitionStyle = $PartitionStyle; BusType = 'NVMe'
+    Size = 34MB; PartitionStyle = $PartitionStyle; BusType = 'NVMe'
     IsBoot = [bool]$Boot; IsSystem = [bool]$System; IsOffline = $false; IsReadOnly = $false
     CanPool = ($Kind -eq 'Instance' -and -not $CannotPool)
   }
@@ -264,7 +270,7 @@ function New-WtScratchDisk {
 function New-WtScratchPartition {
   param([int]$Number = 7, [string]$Letter = '', [string]$FileSystem = 'NTFS', [string]$Label = $scratchLabel)
   return @{
-    DiskNumber = $Number; PartitionNumber = 2; DriveLetter = $Letter; Type = 'Basic'
+    DiskNumber = $Number; PartitionNumber = 2; Guid = 'Partition'; DriveLetter = $Letter; Type = 'Basic'
     FileSystem = $FileSystem; FileSystemLabel = $Label; Payload = 'Fixture user data'; Offset = 4096; Size = 8192
     AccessPaths = @(if ($Letter) { '{0}:\' -f $Letter })
   }
@@ -274,7 +280,7 @@ function New-WtScratchCase {
   param(
     [hashtable[]]$Disks = @((New-WtScratchDisk)), [hashtable[]]$Partitions = @(),
     [hashtable[]]$OtherVolumes = @(), [string]$NamedDrive = '', [string]$Fault = '',
-    [int[]]$NonzeroEdges = @(), [switch]$NoEdgeRead
+    [int[]]$NonzeroEdges = @(), [switch]$NoEdgeRead, [switch]$Wiped, [int]$WriteAt = -1
   )
   $dir = New-WtCase -TestHome $testHome
   $state = @{
@@ -292,11 +298,14 @@ function New-WtScratchCase {
   if (-not $NoEdgeRead) {
     foreach ($disk in $Disks) {
       $bytes = [byte[]]::new($disk.Size)
+      if (-not $Wiped) {
+        [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+        [Array]::Clear($bytes, 0, 16KB)
+        [Array]::Clear($bytes, ($bytes.Length - 16KB), 16KB)
+      }
       foreach ($offset in $NonzeroEdges) { $bytes[$offset] = 1 }
+      if ($WriteAt -ge 0) { [Array]::Clear($bytes, $WriteAt, 128) }
       Write-WtBytes -TestHome $testHome -Path (Join-Path $dir 'raw' ([string]$disk.Number)) -Bytes $bytes
-    }
-    if ($Disks.Count -ge 2) {
-      Write-WtBytes -TestHome $testHome -Path (Join-Path $dir 'raw' '19') -Bytes ([byte[]]::new(16KB))
     }
   }
   $runner = Join-Path $dir 'stand-ins.ps1'
@@ -360,7 +369,7 @@ try {
     Assert-WtScratchRefused $case (Invoke-WtScratch $case -WithoutSetUp) -ExitCode 2
   }
 
-  Test-WtCase 'Scratch: An all-zero raw NVMe disk becomes NTFS at S: while EBS stays untouched' {
+  Test-WtCase 'Scratch: A fresh raw NVMe disk becomes NTFS at S: while EBS stays untouched' {
     $case = New-WtScratchCase -Disks @((New-WtScratchDisk -Kind Ebs -Number 4), (New-WtScratchDisk))
     Assert-WtScratchReady $case (Invoke-WtScratch $case)
     $state = Get-WtScratchState $case
@@ -368,7 +377,7 @@ try {
     Assert-WtEqual $state.Disks[0].PartitionStyle 'RAW' 'EBS partition style'
   }
 
-  Test-WtCase 'Scratch: An all-zero EBS disk alone is left untouched' {
+  Test-WtCase 'Scratch: An EBS disk with fresh instance bytes is left untouched' {
     $case = New-WtScratchCase -Disks @((New-WtScratchDisk -Kind Ebs))
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'instance storage'
   }
@@ -463,13 +472,39 @@ try {
   }
 
   Test-WtCase 'Scratch: A raw disk with a nonzero first edge is left untouched' {
-    $case = New-WtScratchCase -NonzeroEdges @(0)
+    $case = New-WtScratchCase -NonzeroEdges @(16KB - 1)
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'disk|raw|empty|zero'
   }
 
   Test-WtCase 'Scratch: A raw disk with a nonzero last edge is left untouched' {
-    $case = New-WtScratchCase -NonzeroEdges @(16KB - 1)
+    $case = New-WtScratchCase -NonzeroEdges @(34MB - 16KB)
     Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'disk|raw|empty|zero'
+  }
+
+  Test-WtCase 'Scratch: A wiped disk of zeros is left untouched' {
+    $case = New-WtScratchCase -Wiped
+    Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'raw disk'
+  }
+
+  Test-WtCase 'Scratch: A write beyond the zero edge at a file system offset is left untouched' {
+    $case = New-WtScratchCase -WriteAt 64KB
+    Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'raw disk'
+  }
+
+  Test-WtCase 'Scratch: A write in the tail ahead of the zero edge is left untouched' {
+    $case = New-WtScratchCase -WriteAt 33MB
+    Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'raw disk'
+  }
+
+  Test-WtCase 'Scratch: A mapping that shadows the labelled volume prevents success' {
+    $case = New-WtScratchCase -Disks @((New-WtScratchDisk -PartitionStyle GPT)) -Partitions @((New-WtScratchPartition -Letter S)) -NamedDrive S
+    Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'S:'
+  }
+
+  Test-WtCase 'Scratch: An interrupted format leaves a partition that is never reformatted' {
+    $part = New-WtScratchPartition -FileSystem RAW -Label ''
+    $case = New-WtScratchCase -Disks @((New-WtScratchDisk -PartitionStyle GPT)) -Partitions @($part)
+    Assert-WtScratchRefused $case (Invoke-WtScratch $case) -Reason 'file system'
   }
 
   Test-WtCase 'Scratch: An unreadable raw disk is left untouched' {

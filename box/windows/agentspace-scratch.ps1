@@ -138,24 +138,54 @@ function Assert-ScratchLetterFree {
     }
 }
 
-# RAW alone is not evidence of an empty disk. R3 saw zeros in both 4 KiB spans.
-# An EBS disk also has zero edges, so they can never take the place of identity.
-# A short or failed read is a refusal.
-function Assert-ScratchRaw($Disk) {
-    if ($Disk.PartitionStyle -ne 'RAW' -or $Disk.Size -lt 8192 -or
+# RAW alone cannot distinguish an unused disk from a project file system Windows
+# cannot read. D209 X10's noise test in memory, with the 16 KiB edges measured on
+# m8id. The same loop in PowerShell would visit 34 million bytes per disk.
+function Assert-ScratchRaw($Disk, [bool]$NewStripe = $false) {
+    if ($Disk.PartitionStyle -ne 'RAW' -or $Disk.Size -lt 34MB -or
         @(Get-Partition -ErrorAction Stop | Where-Object { $_.DiskNumber -eq $Disk.Number }).Count) {
         Stop-Scratch 'An instance storage disk has a partition or is not raw. Its contents were left alone.'
+    }
+    # Only the stripe just made from two verified physical disks takes this path.
+    # A new virtual disk has no AWS byte pattern. A pool found at entry never gets here.
+    if ($NewStripe) { return }
+    if (-not ('Agentspace.ScratchBytes' -as [type])) {
+        Add-Type -TypeDefinition @'
+namespace Agentspace {
+    public static class ScratchBytes {
+        // Outside the zero edges, 64 ASCII bytes in a row or any byte more
+        // than 64 times in a 4 KiB block is evidence of a write (D209 X10).
+        public static bool Fresh(byte[] bytes, int first, int end) {
+            for (int i = 0; i < first; i++) if (bytes[i] != 0) return false;
+            for (int i = end; i < bytes.Length; i++) if (bytes[i] != 0) return false;
+            int[] counts = new int[256];
+            int run = 0;
+            for (int block = first; block < end; block += 4096) {
+                System.Array.Clear(counts, 0, counts.Length);
+                for (int i = block; i < block + 4096; i++) {
+                    byte value = bytes[i];
+                    if (++counts[value] > 64) return false;
+                    run = value < 128 ? run + 1 : 0;
+                    if (run >= 64) return false;
+                }
+            }
+            return true;
+        }
+    }
+}
+'@
     }
     $path = if ($testDir) { Join-Path $testDir 'raw' ([string]$Disk.Number) } else { '\\.\PhysicalDrive' + $Disk.Number }
     $stream = [IO.FileStream]::new($path, 'Open', 'Read', 'ReadWrite', 0)
     try {
-        $bytes = [byte[]]::new(4096)
-        foreach ($offset in @(0, ([long]$Disk.Size - 4096))) {
-            [void]$stream.Seek($offset, 'Begin')
-            $stream.ReadExactly($bytes, 0, $bytes.Length)
-            if ($bytes -ne 0) {
-                Stop-Scratch 'The raw disk holds data at its start or end. It was left alone.'
-            }
+        $head = [byte[]]::new(32MB)
+        $tail = [byte[]]::new(2MB)
+        $stream.ReadExactly($head, 0, $head.Length)
+        [void]$stream.Seek(([long]$Disk.Size - $tail.Length), 'Begin')
+        $stream.ReadExactly($tail, 0, $tail.Length)
+        if (-not [Agentspace.ScratchBytes]::Fresh($head, 16KB, $head.Length) -or
+            -not [Agentspace.ScratchBytes]::Fresh($tail, 0, ($tail.Length - 16KB))) {
+            Stop-Scratch 'The raw disk does not read as new. It was left alone.'
         }
     } finally {
         $stream.Dispose()
@@ -214,16 +244,16 @@ function New-ScratchFileSystem($Target) {
     $script:doing = 'Checking the raw fast scratch disk'
     Assert-ScratchLetterFree
     $disk = Get-ScratchDisk $Target
-    Assert-ScratchRaw $disk
+    Assert-ScratchRaw $disk $Target.Stripe
     if ($disk.IsOffline) {
         Set-Disk -Number $disk.Number -IsOffline $false -ErrorAction Stop | Out-Null
         $disk = Get-ScratchDisk $Target
-        Assert-ScratchRaw $disk
+        Assert-ScratchRaw $disk $Target.Stripe
     }
     if ($disk.IsReadOnly) {
         Set-Disk -Number $disk.Number -IsReadOnly $false -ErrorAction Stop | Out-Null
         $disk = Get-ScratchDisk $Target
-        Assert-ScratchRaw $disk
+        Assert-ScratchRaw $disk $Target.Stripe
     }
     if ($disk.IsOffline -or $disk.IsReadOnly) { Stop-Scratch 'The fast scratch disk is offline or read only.' }
     $script:doing = 'Initializing the fast scratch disk'
@@ -243,7 +273,7 @@ function New-ScratchFileSystem($Target) {
     if ($made.Count -ne 1 -or $parts.Count -ne 1 -or $made[0].DiskNumber -ne $disk.Number -or
         $disk.PartitionStyle -ne 'GPT' -or $parts[0].PartitionNumber -ne $made[0].PartitionNumber -or
         $parts[0].Offset -ne $made[0].Offset -or $parts[0].Size -ne $made[0].Size -or
-        $parts[0].Guid -ne $made[0].Guid -or $parts[0].Type -ne 'Basic' -or
+        $parts[0].Guid -ne $made[0].Guid -or -not $made[0].Guid -or $parts[0].Type -ne 'Basic' -or
         [string]$parts[0].DriveLetter -match '[A-Za-z]') {
         Stop-Scratch 'Windows did not show just the new fast scratch partition. Nothing was formatted.'
     }
@@ -290,7 +320,9 @@ function Mount-Scratch($Target) {
     $part = Get-ScratchPartition $Target
     $holders = @(Get-Partition -ErrorAction Stop | Where-Object { [string]$_.DriveLetter -eq 'S' })
     $volumes = @(Get-Volume -ErrorAction Stop | Where-Object { [string]$_.DriveLetter -eq 'S' })
-    if ([string]$part.DriveLetter -ne 'S' -or $holders.Count -ne 1 -or $volumes.Count -ne 1 -or
+    $mounted = @(Get-Volume -FilePath 'S:\' -ErrorAction Stop)
+    if ($mounted.Count -ne 1 -or -not $mounted[0].UniqueId -or $mounted[0].UniqueId -cne $volumes[0].UniqueId -or
+        [string]$part.DriveLetter -ne 'S' -or $holders.Count -ne 1 -or $volumes.Count -ne 1 -or
         $holders[0].DiskNumber -ne $part.DiskNumber -or $holders[0].PartitionNumber -ne $part.PartitionNumber -or
         $volumes[0].FileSystem -ne 'NTFS' -or $volumes[0].FileSystemLabel -cne $label) {
         Stop-Scratch 'Windows does not show the fast scratch volume alone at S:.'
@@ -346,7 +378,7 @@ try {
     if ($testDir) {
         $doing = 'Checking the storage test stand-ins'
         foreach ($operation in 'Get-Disk', 'Get-Partition', 'Get-Volume', 'Get-StoragePool', 'Get-PhysicalDisk',
-            'Get-VirtualDisk', 'Set-Disk', 'Initialize-Disk', 'New-Partition', 'Format-Volume', 'Set-Partition',
+            'Get-VirtualDisk', 'Get-PSDrive', 'Set-Disk', 'Initialize-Disk', 'New-Partition', 'Format-Volume', 'Set-Partition',
             'New-StoragePool', 'New-VirtualDisk') {
             $command = Get-Command -Name $operation -ErrorAction Stop
             if ($command.CommandType -ne 'Function' -or $command.ModuleName) {

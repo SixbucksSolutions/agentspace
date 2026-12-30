@@ -9,11 +9,11 @@
 #      or the answer cannot be read, it grows the C: partition, and its filesystem with it, to the largest
 #      size it supports, before step 3, so that an update has that room. A partition with nothing to grow is no
 #      error, and a failure is logged and does not stop step 3.
-#   3. On a host marked fast-scratch, runs the scratch setup with a four-minute limit.
-#      Starts the patch task even on failure.
+#   3. On a host marked fast-scratch, starts scratch setup with a four-minute limit.
+#      Starts the patch task without waiting for scratch, even on failure.
 #   4. Stamps the proof of life (D153 F11, F12; D156 T9): makes C:\ProgramData\agentspace\alive when it
 #      is missing and sets its last write time to now, so a host just started is never stopped for want
-#      of proof. A failure is logged and does not stop anything, and the task exits 0.
+#      of proof. A failure is logged and does not stop anything, and the task logs the scratch result if any and exits 0.
 # Its lines go to C:\ProgramData\agentspace\boot.log, with the time in UTC.
 #
 # The test seam (docs/operator.md, Windows hosts, The tests' seams; pin P17): AGENTSPACE_IDLE_STATE
@@ -170,10 +170,9 @@ if ($nothingToGrow) {
     }
 }
 
-# A lease that has never asked for scratch leaves even a GPU host's disks to its project.
-# This task is independent of sshd. Bound its child too, so a stuck Storage provider cannot
-# keep the patch task from starting. Under the seam only the test stand-in can run.
-function Invoke-AgentspaceScratch {
+# The ssh proxy waits for the patch task. Start scratch first and wait only after
+# starting the patch task and stamping the proof of life. The seam runs a stand-in.
+function Start-AgentspaceScratch {
     $setup = Join-Path $patchDir 'agentspace-scratch.ps1'
     $limitMs = 240000
     if ($underSeam) {
@@ -188,11 +187,21 @@ function Invoke-AgentspaceScratch {
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
     $child = [Diagnostics.Process]::Start($start)
+    return @{
+        Process = $child
+        Output = $child.StandardOutput.ReadToEndAsync()
+        Error = $child.StandardError.ReadToEndAsync()
+        Limit = $limitMs
+    }
+}
+
+function Wait-AgentspaceScratch($Run) {
+    $child = $Run.Process
+    $out = $Run.Output
+    $err = $Run.Error
     try {
-        $out = $child.StandardOutput.ReadToEndAsync()
-        $err = $child.StandardError.ReadToEndAsync()
-        if (-not $child.WaitForExit($limitMs)) {
-            $child.Kill($true)
+        if (-not $child.WaitForExit($Run.Limit)) {
+            $child.Kill()
             return 'Scratch setup timed out'
         }
         if (-not $out.Wait(2000) -or -not $err.Wait(2000)) { return 'Scratch setup did not close its output' }
@@ -204,13 +213,14 @@ function Invoke-AgentspaceScratch {
     }
 }
 
+$scratch = $null
 if ([IO.File]::Exists((Join-Path $patchDir 'fast-scratch'))) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
-        $result = Invoke-AgentspaceScratch
-        if ($result) { Write-AgentspaceLog $logPath ($result + ' after ' + $clock.ElapsedMilliseconds + ' ms') }
+        $scratch = Start-AgentspaceScratch
+        if ($underSeam) { Write-AgentspaceMarker 'scratch-started' }
     } catch {
-        Write-AgentspaceLog $logPath 'Could not run scratch setup'
+        Write-AgentspaceLog $logPath 'Could not start scratch setup'
     }
 }
 
@@ -238,6 +248,14 @@ try {
     Write-AgentspaceLog $logPath 'Stamped the proof of life'
 } catch {
     Write-AgentspaceLog $logPath ('Could not stamp the proof of life: ' + $_.Exception.Message)
+}
+if ($scratch) {
+    try {
+        $result = Wait-AgentspaceScratch $scratch
+        if ($result) { Write-AgentspaceLog $logPath ($result + ' after ' + $clock.ElapsedMilliseconds + ' ms') }
+    } catch {
+        Write-AgentspaceLog $logPath 'Could not read scratch setup result'
+    }
 }
 Write-AgentspaceLog $logPath 'Boot task finished'
 exit 0

@@ -266,7 +266,6 @@ try {
 param([switch]$SetUp)
 $ErrorActionPreference = 'Stop'
 if (-not $SetUp -or $args.Count -ne 0) { exit 2 }
-if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'patch-started')) { exit 3 }
 [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'scratch-called'), 'Called')
 '@
     Write-WtText -TestHome $testHome -Path (Join-Path $c.Patch 'scratch-stand-in.ps1') -Text ($standIn + "`n" + $Action)
@@ -279,6 +278,11 @@ if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'patch-started')) { exit 3 }
     }
     $called = Test-Path -LiteralPath (Join-Path $c.Patch 'scratch-called') -PathType Leaf
     Assert-WtEqual $called (-not $Unmarked) 'Scratch setup ran with -SetUp before patching'
+    if (-not $Unmarked) {
+      $started = Get-Item -LiteralPath (Join-Path $c.Patch 'scratch-started')
+      $patch = Get-Item -LiteralPath (Join-Path $c.Patch 'patch-started')
+      Assert-Wt ($started.LastWriteTimeUtc -le $patch.LastWriteTimeUtc) 'Scratch MUST start before patching'
+    }
     if ($Unmarked) { Assert-Wt (-not (Test-Path -LiteralPath $mark)) 'No mark MUST be made by the boot task' }
     else { Assert-WtEqual (Read-WtText -Path $mark) 'Keep this mark' 'The mark after boot' }
     $lines = @(Get-WtLines -Text (Read-WtText -Path (Join-Path $c.Patch 'boot.log')) | Where-Object { $_ -match 'scratch' })
@@ -291,6 +295,17 @@ if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'patch-started')) { exit 3 }
   Test-WtCase 'Scratch (plant ws-boot): A marked host calls the command before patching and logs the elapsed time' {
     $line = Invoke-WtScratchBoot '"Ready"; exit 0'
     Assert-Wt ($line -match '^[^|]+ Scratch setup succeeded after [0-9]+ ms$') 'One timed success MUST be logged'
+  }
+  Test-WtCase 'Scratch (plant ws-wait): Patching and the proof can run while setup is still running' {
+    $line = Invoke-WtScratchBoot @'
+foreach ($name in 'patch-started', 'alive') {
+  $path = Join-Path $PSScriptRoot $name
+  for ($i = 0; $i -lt 50 -and -not [IO.File]::Exists($path); $i++) { Start-Sleep -Milliseconds 100 }
+  if (-not [IO.File]::Exists($path)) { exit 3 }
+}
+exit 0
+'@
+    Assert-Wt ($line -match 'Scratch setup succeeded') 'SSH MUST NOT wait for scratch'
   }
   Test-WtCase 'Scratch (plant ws-absent): On a machine with no local disk the mark does nothing' {
     Assert-WtEqual (Invoke-WtScratchBoot '[Console]::Error.WriteLine("No instance storage disk is present."); exit 1') '' 'Scratch log'
