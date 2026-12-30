@@ -1889,11 +1889,7 @@ mod run {
     fn without_the_header_a_throw_is_xml_under_windows_powershell() {
         let dir = scratch("no-header");
         let script = "$ProgressPreference = 'SilentlyContinue'\nthrow 'thrownword'\n";
-        let encoded = WINDOWS.remote_command(script).unwrap();
-        let payload = encoded
-            .strip_prefix(PREFIX)
-            .expect("The PowerShell 7 prefix");
-        let output = run_in_cmd(&dir, &format!("{}{payload}", encoded::SETUP_PREFIX));
+        let output = run_in_cmd(&dir, &encoded::setup_command(script).unwrap());
         assert_eq!(code(&output), Some(1));
         assert!(
             stderr(&output).contains("CLIXML"),
@@ -1903,7 +1899,7 @@ mod run {
 
     /// D255 H4: even with text streams, the trap MUST make each failure one plain line and exit 1.
     #[test]
-    fn the_header_makes_every_end_one_plain_line_under_powershell_7() {
+    fn the_header_makes_every_end_one_plain_line_in_both_shells() {
         let dir = scratch("header");
         for (case, body, start, holds) in [
             (
@@ -1940,25 +1936,32 @@ mod run {
             ),
         ] {
             let script = format!("{}{body}exit 0\n", scripts::plain_errors("Testing"));
-            let output = run_in_cmd(&dir, &line_for(&script));
-            assert_eq!(code(&output), Some(1), "{case}");
-            assert_one_line(&output, start);
-            assert!(
-                stderr(&output).contains(holds),
-                "{case}: The reason is missing"
-            );
-            let ran_finally = stdout(&output).contains("finally ran");
-            assert_eq!(ran_finally, case.ends_with("finally"), "{case}");
+            for line in [
+                encoded::setup_command(isolated(&housed(&script))).unwrap(),
+                line_for(&script),
+            ] {
+                let output = run_in_cmd(&dir, &line);
+                assert_eq!(code(&output), Some(1), "{case}");
+                assert_one_line(&output, start);
+                assert!(
+                    stderr(&output).contains(holds),
+                    "{case}: The reason is missing"
+                );
+                let ran_finally = stdout(&output).contains("finally ran");
+                assert_eq!(ran_finally, case.ends_with("finally"), "{case}");
+            }
         }
         let quoted = format!(
             "{}throw 'x'\n",
             scripts::plain_errors("Reading a step's thing")
         );
-        let output = run_in_cmd(&dir, &WINDOWS.remote_command(&quoted).unwrap());
-        assert_eq!(
-            stderr(&output).trim_end(),
-            "Reading a step's thing failed: x"
-        );
+        for line in [encoded::setup_command(&quoted).unwrap(), line_for(&quoted)] {
+            let output = run_in_cmd(&dir, &line);
+            assert_eq!(
+                stderr(&output).trim_end(),
+                "Reading a step's thing failed: x"
+            );
+        }
     }
 
     /// #0556: under PowerShell 7, with the flag and the proof script's two first lines, an error is
