@@ -29,135 +29,10 @@ these decisions serve is in [roadmap.md](roadmap.md).
 
 **Every decision MUST have exactly one status**, in the first bold text of its header block,
 directly under its heading. Where its opening does not state one plainly, a line
-`**Status: ...**` at the top of the block does, and that line governs. The index below MUST match
-the headers exactly: the status word for a decision with no such line, and for one with it, the
-line's text after `Status:`, without its full stop.
+`**Status: ...**` at the top of the block does, and that line governs.
 
-## Index
-
-**One line per decision, in numeric order:** number, title and status. D17 sits under
-"Keys" at the end of the file, and is listed here in its numeric place.
-
-- [D1. Clients never know the backend](#d1-clients-never-know-the-backend): Decided
-- [D2. The unit is a lease](#d2-the-unit-is-a-lease): Decided
-- [D3. SSH credential per agent, isolation per project](#d3-ssh-credential-per-agent-isolation-per-project): Decided; its isolation half was replaced by D25
-- [D4. Platform as `os/arch`; software as a named profile; no distro field](#d4-platform-as-osarch-software-as-a-named-profile-no-distro-field): Direction
-- [D5. An unmet request is unsatisfiable, never quietly downgraded](#d5-an-unmet-request-is-unsatisfiable-never-quietly-downgraded): Decided
-- [D6. Drivers place leases, not hosts](#d6-drivers-place-leases-not-hosts): Direction; narrowed by D25 to one project per host
-- [D7. SSH access through short-lived certificates from an agentspace CA](#d7-ssh-access-through-short-lived-certificates-from-an-agentspace-ca): Decided
-- [D8. The MVP control plane is a CLI on the laptop](#d8-the-mvp-control-plane-is-a-cli-on-the-laptop): MVP only; replaced by card #0011
-- [D9. Reachability belongs to the driver](#d9-reachability-belongs-to-the-driver): Decided
-- [D10. Releasing a lease does not revoke its certificate](#d10-releasing-a-lease-does-not-revoke-its-certificate): MVP only; replaced by card #0010, which D181 moved to v1.13, now v1.18 (#0338)
-- [D11. Today's idle stop stays](#d11-todays-idle-stop-stays): MVP only; replaced by v0.08 (#0048), as D56 and D57 design
-- [D12. Board access is unchanged](#d12-board-access-is-unchanged): MVP only; replaced by card #0008, and its hand-run holder by D30
-- [D13. arm64 is the default platform](#d13-arm64-is-the-default-platform): Decided
-- [D14. Roadmap horizons, epics before stories](#d14-roadmap-horizons-epics-before-stories): Decided; its horizons were replaced by D26, and its story names for releases by D29
-- [D15. Staffing: one implementer and one reviewer per story, models by blast radius](#d15-staffing-one-implementer-and-one-reviewer-per-story-models-by-blast-radius): Decided; for release stories its one implementer and one reviewer were replaced by D31
-- [D16. Roles: architect, dev lead per turn, subagents per story](#d16-roles-architect-dev-lead-per-turn-subagents-per-story): Decided
-- [D17. The CA key lives on the laptop, owner-only and without a passphrase](#d17-the-ca-key-lives-on-the-laptop-owner-only-and-without-a-passphrase): MVP only; replaced by card #0011, and its location by D21
-- [D18. The lease CLI is PowerShell 7](#d18-the-lease-cli-is-powershell-7): Replaced by D28
-- [D19. The MVP's bar is the happy path](#d19-the-mvps-bar-is-the-happy-path): Decided; its happy-path bar for stories and reviews is MVP only, and D34 carries the hardening it deferred into v0.04's specs
-- [D20. The clean-room team gets specs and vision, never the prototype's code](#d20-the-clean-room-team-gets-specs-and-vision-never-the-prototypes-code): Decided
-- [D21. Laptop state lives in %USERPROFILE%\.agentspace, never in AppData](#d21-laptop-state-lives-in-userprofileagentspace-never-in-appdata): Decided
-- [D22. The architect keeps a 10-minute watchdog on each dev lead](#d22-the-architect-keeps-a-10-minute-watchdog-on-each-dev-lead): Decided
-- [D23. The architect is Terry's proxy](#d23-the-architect-is-terrys-proxy): Decided
-- [D24. A lease's TTL is 8 hours by default, at least 1 minute and at most 24 hours](#d24-a-leases-ttl-is-8-hours-by-default-at-least-1-minute-and-at-most-24-hours): Decided; its maximum is MVP only, and card #0010 revisits it
-- [D25. One host per project](#d25-one-host-per-project): Direction
-- [D26. Releases from v0.01 to v1.0, one epic each](#d26-releases-from-v001-to-v10-one-epic-each): Decided
-- [D27. A host is sized by concurrency, never by model or effort](#d27-a-host-is-sized-by-concurrency-never-by-model-or-effort): Direction
-- [D28. agentspace is Rust by v0.06; PowerShell was the prototype's](#d28-agentspace-is-rust-by-v006-powershell-was-the-prototypes): Decided
-- [D29. A release's stories are `EX.YY-Tnn-Smm`, named for their turn](#d29-a-releases-stories-are-exyy-tnn-smm-named-for-their-turn): Decided
-- [D30. A keeper on the laptop holds the board's forwards](#d30-a-keeper-on-the-laptop-holds-the-boards-forwards): Decided; built in v0.02
-- [D31. Each story's card names every subagent, run in parallel where reasonable](#d31-each-storys-card-names-every-subagent-run-in-parallel-where-reasonable): Decided
-- [D32. A lease's box runs in the laptop's time zone](#d32-a-leases-box-runs-in-the-laptops-time-zone): Decided
-- [D33. v0.03 measures each agent session's process tree, split into the session and its tool calls](#d33-v003-measures-each-agent-sessions-process-tree-split-into-the-session-and-its-tool-calls): Decided
-- [D34. v0.04's spec package: one reference per interface, and a conformance suite kept apart from the prototype](#d34-v004s-spec-package-one-reference-per-interface-and-a-conformance-suite-kept-apart-from-the-prototype): Decided
-- [D35. The keeper's contract, settled in the clean-room review](#d35-the-keepers-contract-settled-in-the-clean-room-review): Decided
-- [D36. The operator never reports a false success](#d36-the-operator-never-reports-a-false-success): Decided
-- [D37. The rewrite is seven files in one install folder, and carries what the checkout held](#d37-the-rewrite-is-seven-files-in-one-install-folder-and-carries-what-the-checkout-held): Decided
-- [D38. v0.05 builds the lease CLI as a Cargo workspace of one crate per area, and cuts over by install](#d38-v005-builds-the-lease-cli-as-a-cargo-workspace-of-one-crate-per-area-and-cuts-over-by-install): Decided
-- [D39. Until v0.09, the box is sized by hand for each use: M class, a vCPU per agent](#d39-until-v009-the-box-is-sized-by-hand-for-each-use-m-class-a-vcpu-per-agent): Replaced by D65 to D69, on v0.09's install, 2026-11-24
-- [D40. By v1.0, agentspace's own files are JSON where feasible](#d40-by-v10-agentspaces-own-files-are-json-where-feasible): Direction, Terry, 2026-11-19, to be met by v1.0 (#0053)
-- [D41. v0.06 cuts over on the laptop with no lease ready, and Terry's yes for each change to his configuration](#d41-v006-cuts-over-on-the-laptop-with-no-lease-ready-and-terrys-yes-for-each-change-to-his-configuration): Decided; step 8 changed by D42
-- [D42. v0.06 builds the operator and the keeper as crates around two pinned boundaries, in six turns](#d42-v006-builds-the-operator-and-the-keeper-as-crates-around-two-pinned-boundaries-in-six-turns): Decided
-- [D43. Today's box becomes swimcoach's host, and agentspace is the second project](#d43-todays-box-becomes-swimcoachs-host-and-agentspace-is-the-second-project): Decided
-- [D44. A host is a CloudFormation stack of its own, from the one template](#d44-a-host-is-a-cloudformation-stack-of-its-own-from-the-one-template): Decided
-- [D45. The laptop keeps which host serves which project, in `hosts.json`](#d45-the-laptop-keeps-which-host-serves-which-project-in-hostsjson): Decided
-- [D46. A new host gets its software from `box/system` and a bootstrap, never an image, in v0.07](#d46-a-new-host-gets-its-software-from-boxsystem-and-a-bootstrap-never-an-image-in-v007): Decided
-- [D47. The operator reaches every host with its own certificate, and keeps each host's key under its own name](#d47-the-operator-reaches-every-host-with-its-own-certificate-and-keeps-each-hosts-key-under-its-own-name): Decided
-- [D48. A lease for a project with no host answers `pending`, and a run that outlives the call makes the host](#d48-a-lease-for-a-project-with-no-host-answers-pending-and-a-run-that-outlives-the-call-makes-the-host): Decided
-- [D49. The operator's commands name a host, and without one act on today's box](#d49-the-operators-commands-name-a-host-and-without-one-act-on-todays-box): Decided
-- [D50. One holder per host, one push stamp per host, one CA for every host](#d50-one-holder-per-host-one-push-stamp-per-host-one-ca-for-every-host): Decided
-- [D51. Until v0.08, every host a turn starts is stopped at its close](#d51-until-v008-every-host-a-turn-starts-is-stopped-at-its-close): Decided
-- [D52. Sign-ins and the checkout on a new host are by hand, once, by a written procedure](#d52-sign-ins-and-the-checkout-on-a-new-host-are-by-hand-once-by-a-written-procedure): Decided
-- [D53. v0.07's done-when is shown by live checks, with Terry's yes for their instance hours](#d53-v007s-done-when-is-shown-by-live-checks-with-terrys-yes-for-their-instance-hours): Decided
-- [D54. A host is made only for a project Terry has named](#d54-a-host-is-made-only-for-a-project-terry-has-named): Decided
-- [D55. v0.07 is twenty stories in six turns: specs, foundations, programs, conformance, live](#d55-v007-is-twenty-stories-in-six-turns-specs-foundations-programs-conformance-live): Decided
-- [D56. A host runs only while its project holds a live lease; the laptop's guard stops it otherwise](#d56-a-host-runs-only-while-its-project-holds-a-live-lease-the-laptops-guard-stops-it-otherwise): Decided
-- [D57. A host bounds itself by its lease horizon while the laptop is away](#d57-a-host-bounds-itself-by-its-lease-horizon-while-the-laptop-is-away): Decided
-- [D58. The CloudWatch backstop stays, lengthened from 3 hours to 24](#d58-the-cloudwatch-backstop-stays-lengthened-from-3-hours-to-24): Decided
-- [D59. A release ends the lease's own connections on the laptop](#d59-a-release-ends-the-leases-own-connections-on-the-laptop): Decided
-- [D60. `status -All` is the one command that lists every host with its live leases](#d60-status--all-is-the-one-command-that-lists-every-host-with-its-live-leases): Decided
-- [D61. v0.08 carries #0163, #0164, #0166 and #0167](#d61-v008-carries-0163-0164-0166-and-0167): Decided
-- [D62. v0.08's done-when is shown by live checks on both hosts, with Terry's yes for their instance hours](#d62-v008s-done-when-is-shown-by-live-checks-on-both-hosts-with-terrys-yes-for-their-instance-hours): Decided
-- [D63. v0.08 is twenty-one stories in six turns: specs, foundations, programs, conformance, live](#d63-v008-is-twenty-one-stories-in-six-turns-specs-foundations-programs-conformance-live): Decided
-- [D64. v0.06-T01's whole-turn record meets #0049's re-measurement for the host; the per-agent split is owed to v0.10](#d64-v006-t01s-whole-turn-record-meets-0049s-re-measurement-for-the-host-the-per-agent-split-is-owed-to-v010): Decided
-- [D65. Four sizes, `s` to `xl`, on the `m9g` ladder; `m` stays the default and today's host](#d65-four-sizes-s-to-xl-on-the-m9g-ladder-m-stays-the-default-and-todays-host): Decided
-- [D66. A host is resized only while no ready lease holds it; a lease its host already meets is placed at once](#d66-a-host-is-resized-only-while-no-ready-lease-holds-it-a-lease-its-host-already-meets-is-placed-at-once): Decided
-- [D67. The stack holds a host's instance type, the host registry records it, and the size-to-type map is the EC2 driver's](#d67-the-stack-holds-a-hosts-instance-type-the-host-registry-records-it-and-the-size-to-type-map-is-the-ec2-drivers): Decided
-- [D68. A resize is the provisioning run, given the instance type; the guard and the idle check meet it as they meet a provisioning run](#d68-a-resize-is-the-provisioning-run-given-the-instance-type-the-guard-and-the-idle-check-meet-it-as-they-meet-a-provisioning-run): Decided
-- [D69. D39 ends with v0.09: the architect picks a turn's size by Terry's per-agent rule, and asks for it through the lease](#d69-d39-ends-with-v009-the-architect-picks-a-turns-size-by-terrys-per-agent-rule-and-asks-for-it-through-the-lease): Decided
-- [D70. v0.09's done-when is shown by live checks on agentspace's host, with Terry's yes for their instance hours](#d70-v009s-done-when-is-shown-by-live-checks-on-agentspaces-host-with-terrys-yes-for-their-instance-hours): Decided
-- [D71. v0.09 is twelve stories in five turns: specs, foundations, programs, conformance, live](#d71-v009-is-twelve-stories-in-five-turns-specs-foundations-programs-conformance-live): Decided
-- [D72. The open defect and hardening cards land before v1.0, folded into the epics that carry them](#d72-the-open-defect-and-hardening-cards-land-before-v10-folded-into-the-epics-that-carry-them): Decided
-- [D73. A plan is sized at half a vCPU and 2 GiB for each agent working at once](#d73-a-plan-is-sized-at-half-a-vcpu-and-2-gib-for-each-agent-working-at-once): Decided
-- [D74. The plan document: turns, stories and subagents, with each story's peak counted from its starts](#d74-the-plan-document-turns-stories-and-subagents-with-each-storys-peak-counted-from-its-starts): Decided
-- [D75. `create --plan <file>` picks the size, prints `sized_for`, and answers `plan_too_large` for a plan no size holds](#d75-create---plan-file-picks-the-size-prints-sized_for-and-answers-plan_too_large-for-a-plan-no-size-holds): Decided
-- [D76. Contract v1 adds to v0, and a lease made without a plan prints as it did in v0](#d76-contract-v1-adds-to-v0-and-a-lease-made-without-a-plan-prints-as-it-did-in-v0): Decided
-- [D77. A run is due at once after a run that succeeded; D48's 5-minute spacing is for retries](#d77-a-run-is-due-at-once-after-a-run-that-succeeded-d48s-5-minute-spacing-is-for-retries): Decided
-- [D78. #0195: the idle check counts a Session Manager session only while it carries a live sshd connection or a shell; built in v0.12](#d78-0195-the-idle-check-counts-a-session-manager-session-only-while-it-carries-a-live-sshd-connection-or-a-shell-built-in-v012): Decided
-- [D79. v0.10 carries its folded-in work in a hardening story first and with the driver work](#d79-v010-carries-its-folded-in-work-in-a-hardening-story-first-and-with-the-driver-work): Decided
-- [D80. v0.10's done-when is shown by conformance and by a live check that starts no instance](#d80-v010s-done-when-is-shown-by-conformance-and-by-a-live-check-that-starts-no-instance): Decided
-- [D81. v0.10 is fourteen stories in five turns: specs, foundations and hardening, programs, conformance, install](#d81-v010-is-fourteen-stories-in-five-turns-specs-foundations-and-hardening-programs-conformance-install): Decided
-- [D82. v0.10's three follow-up cards are folded into v0.11 and v0.12](#d82-v010s-three-follow-up-cards-are-folded-into-v011-and-v012): Decided
-- [D83. An epic carries its plan as one fenced `agentspace-plan` block in its description, holding exactly a plan document](#d83-an-epic-carries-its-plan-as-one-fenced-agentspace-plan-block-in-its-description-holding-exactly-a-plan-document): Decided
-- [D84. `--turn` names the turn a lease is for; without it, the plan's busiest turn](#d84---turn-names-the-turn-a-lease-is-for-without-it-the-plans-busiest-turn): Decided
-- [D85. A turn MAY carry `budget_minutes`, and a plan lease's TTL is its turn's budget and half again](#d85-a-turn-may-carry-budget_minutes-and-a-plan-leases-ttl-is-its-turns-budget-and-half-again): Decided
-- [D86. `create --board <id> --epic <ticket>` reads the epic's plan from the board, and only reads](#d86-create---board-id---epic-ticket-reads-the-epics-plan-from-the-board-and-only-reads): Decided
-- [D87. Contract v2: the new flags and their error fields; every command line without them prints what v1 printed](#d87-contract-v2-the-new-flags-and-their-error-fields-every-command-line-without-them-prints-what-v1-printed): Decided
-- [D88. v0.11's done-when is shown by conformance against a stand-in board and a live check that starts no instance](#d88-v011s-done-when-is-shown-by-conformance-against-a-stand-in-board-and-a-live-check-that-starts-no-instance): Decided
-- [D89. v0.11 is twelve stories in five turns: specs, foundations and #0229, the CLI, conformance, install](#d89-v011-is-twelve-stories-in-five-turns-specs-foundations-and-0229-the-cli-conformance-install): Decided
-- [D90. #0244 is folded into v0.12](#d90-0244-is-folded-into-v012): Decided
-- [D91. A host per project and platform](#d91-a-host-per-project-and-platform): Decided
-- [D92. A plan names no platform in v0.12; `--platform` applies to a plan lease as to any](#d92-a-plan-names-no-platform-in-v012---platform-applies-to-a-plan-lease-as-to-any): Decided
-- [D93. Contract v2 holds for v0.12: supporting two platforms and a profile, with each platform's default profile, is not a new version](#d93-contract-v2-holds-for-v012-supporting-two-platforms-and-a-profile-with-each-platforms-default-profile-is-not-a-new-version): Decided
-- [D94. `linux/amd64` on the EC2 driver: the `m8a` ladder, the same template, an image per platform](#d94-linuxamd64-on-the-ec2-driver-the-m8a-ladder-the-same-template-an-image-per-platform): Decided
-- [D95. A Windows lease logs in as the host's one local user, `agent`, by an agentspace certificate through Microsoft's OpenSSH Server](#d95-a-windows-lease-logs-in-as-the-hosts-one-local-user-agent-by-an-agentspace-certificate-through-microsofts-openssh-server): Decided
-- [D96. The Windows host agent is PowerShell under `box/windows/`, doing what `box/system` does on Linux](#d96-the-windows-host-agent-is-powershell-under-boxwindows-doing-what-boxsystem-does-on-linux): Decided
-- [D97. `agent-windows`: Windows Server 2025, with the Universal C Runtime in place of a libc](#d97-agent-windows-windows-server-2025-with-the-universal-c-runtime-in-place-of-a-libc): Decided
-- [D98. `windows/arm64` stays unsupported in v0.12](#d98-windowsarm64-stays-unsupported-in-v012): Decided
-- [D99. #0228: one walk ends a chain of any depth, and D59's further walks stay as a backstop](#d99-0228-one-walk-ends-a-chain-of-any-depth-and-d59s-further-walks-stay-as-a-backstop): Decided
-- [D100. v0.12's done-when is shown by a Windows spike first and a live check per platform, with Terry's yes for their instance hours](#d100-v012s-done-when-is-shown-by-a-windows-spike-first-and-a-live-check-per-platform-with-terrys-yes-for-their-instance-hours): Decided
-- [D101. v0.12 is twenty-three stories in five turns: specs and the spike, foundations, programs, conformance, install and live](#d101-v012-is-twenty-three-stories-in-five-turns-specs-and-the-spike-foundations-programs-conformance-install-and-live): Decided
-- [D102. #0268 is folded into v0.12's T04](#d102-0268-is-folded-into-v012s-t04): Decided
-- [D103. #0271 is folded into v0.12's T05 as E0.12-T05-S03](#d103-0271-is-folded-into-v012s-t05-as-e012-t05-s03): Decided
-- [D104. A host is retired by the operator, and v0.12 gains T06 and T07 for the clean Windows rerun](#d104-a-host-is-retired-by-the-operator-and-v012-gains-t06-and-t07-for-the-clean-windows-rerun): Decided
-- [D105. v1.0's real project is ItineraryWatch, a new project](#d105-v10s-real-project-is-itinerarywatch-a-new-project): Decided
-- [D106. ItineraryWatch's host is `linux/arm64`](#d106-itinerarywatchs-host-is-linuxarm64): Decided
-- [D107. agentspace's hosts move from us-west-2 to us-east-2, and the old four are torn down](#d107-agentspaces-hosts-move-from-us-west-2-to-us-east-2-and-the-old-four-are-torn-down): Decided
-- [D108. The move to us-east-2 is in v1.0's first turn](#d108-the-move-to-us-east-2-is-in-v10s-first-turn): Decided
-- [D109. ItineraryWatch's repository and board, made clean](#d109-itinerarywatchs-repository-and-board-made-clean): Done
-- [D110. ItineraryWatch has its own architect, and agentspace's architect leases for it](#d110-itinerarywatch-has-its-own-architect-and-agentspaces-architect-leases-for-it): Decided
-- [D111. The move to us-east-2 runs now, as v1.0's T00, one story ahead of v1.0's layout](#d111-the-move-to-us-east-2-runs-now-as-v10s-t00-one-story-ahead-of-v10s-layout): Decided
-- [D112. In us-east-2, every host goes in the region's one VPC, in its public subnet 10.10.10.0/24](#d112-in-us-east-2-every-host-goes-in-the-regions-one-vpc-in-its-public-subnet-101010024): Decided
-- [D113. ItineraryWatch's entry in Terry's project list: `itinerarywatch`, approved 2026-11-28, `linux/arm64` alone](#d113-itinerarywatchs-entry-in-terrys-project-list-itinerarywatch-approved-2026-11-28-linuxarm64-alone): Decided
-- [D114. agentspace's and ItineraryWatch's architects talk through two mailboxes on the laptop's message queue](#d114-agentspaces-and-itinerarywatchs-architects-talk-through-two-mailboxes-on-the-laptops-message-queue): Replaced by cross-session messaging, 2026-11-30
-- [D115. ItineraryWatch's v0.1-T01 is v1.0's first measured turn, measured before the sampler's hardening](#d115-itinerarywatchs-v01-t01-is-v10s-first-measured-turn-measured-before-the-samplers-hardening): Decided
-- [D116. A project's architect resident on its host is covered by its own lease for now; v1.0's footprint design counts it](#d116-a-projects-architect-resident-on-its-host-is-covered-by-its-own-lease-for-now-v10s-footprint-design-counts-it): Decided
-- [D117. ItineraryWatch's v0.2-T04 runs at `l`, through the architect's own lease, made between turns](#d117-itinerarywatchs-v02-t04-runs-at-l-through-the-architects-own-lease-made-between-turns): Decided
-- [D118. A stable SSH alias per project and platform, pointing at one live lease, as v1.0's T00-S02 (#0281)](#d118-a-stable-ssh-alias-per-project-and-platform-pointing-at-one-live-lease-as-v10s-t00-s02-0281): Decided
-- [D119. #0283, a host's instance role, is deferred to after 1.0](#d119-0283-a-hosts-instance-role-is-deferred-to-after-10): Decided
-- [D120. Memory in the EC2 console: the CloudWatch agent on every host, as v1.0's T00-S03 (#0286)](#d120-memory-in-the-ec2-console-the-cloudwatch-agent-on-every-host-as-v10s-t00-s03-0286): Decided
+**[decisions-index.md](decisions-index.md) is the index: read it first.** It says what each decision is about, whether it holds and
+when to read it. A new decision MUST get its entry there in the same commit.
 
 ## The interface
 
@@ -8197,7 +8072,7 @@ apply D153 F3; U1 narrows it.
 - **U3, a failed release step asks nothing:** the stop is asked only after a release step that
   succeeded. A retry of a lease already `released` succeeds, and asks again when no live lease
   remains, which `-Unleased` makes harmless.
-- **U4, P6's text says that both limits are agentspace's own:** 32 GiB at the least, and at the most 512 on Linux and 16,384 on Windows.
+- **U4, `-Unleased`'s protocol,** as `retire` takes its locks, in the order of the locks (state.md):
   it needs `-Host`, and with `-All` is a usage error; it tries the host's `provision.lock` without
   waiting and holds it for its life, and finding it held stops nothing; it then waits for the lease
   state lock, reads the lease state file, and with a live lease of the project on the platform
@@ -11352,7 +11227,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27: "Yes. Lay
 - **U1, `agentspace-operator aws-roles`** makes both roles, `agentspace-run-command` and `agentspace-stacks`, and their profiles, from the policies built into it. It replaces README's steps by hand. A repeat changes nothing. `-Check` changes nothing and says what differs, and `-Remove` takes the profiles out first, then the roles.
 - **U2, it prints every change and asks for a typed yes before the first one.** With no console it fails and changes nothing, so no agent can make a role by itself. `-Check` needs no console. **Changed during T01** (Terry, 2026-12-27: "Can we take me out of the loop, Can you or keeper do it, at least with my explicit go ahead?"): `-Confirm agentspace-stacks` stands for the typed yes, as `retire -Confirm` does, so the keeper can run it. A session MUST NOT give it without his explicit word for these roles.
 - **U3, the settings file is Terry's.** The command MUST change its own two profiles alone, keep every other byte, and write through a temporary file in the same folder, with a copy of the old one kept.
-- **U4, P6's text says that both limits are agentspace's own:** 32 GiB at the least, and at the most 512 on Linux and 16,384 on Windows.
+- **U4, it prints no account ID, ARN or user name** but in the changes it asks a yes for.
 
 **A refusal says what it is (#0542):**
 - **R1, a new cause, `stack-refused`,** in the host's note and in the lease's one line, when AWS refused a stack for want of a right or of a valid token, or when the role could not be taken. It names `agentspace-operator aws-roles -Check`, then `aws login --remote`. It MUST NOT claim that the sign-in is old, which the text cannot show.

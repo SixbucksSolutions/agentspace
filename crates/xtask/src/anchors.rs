@@ -33,10 +33,14 @@
 //!   the same way; its text is read as prose.
 //! - **A code span** is a run of backticks closed by a run of the same length within its paragraph,
 //!   so it MAY span lines. An unclosed run is literal text.
-//! - **A link** is an inline link: `[text](destination)`, with an optional title (`"..."`, `'...'`
-//!   or `(...)`) and an angle-bracket destination (`<...>`) read as its inside. Its line is the
-//!   line its destination starts on. Reference-style links (`[text][ref]` with `[ref]: target`)
-//!   are not read: no tracked file defines one.
+//! - **A link** is an inline link or a link definition. An inline link is `[text](destination)`,
+//!   with an optional title (`"..."`, `'...'` or `(...)`) and an angle-bracket destination
+//!   (`<...>`) read as its inside. Its line is the line its destination starts on.
+//! - **A link definition** is `[label]: destination` on one line, indented at most three spaces,
+//!   with an optional title, outside fences, and where no paragraph is open, since it cannot
+//!   break one. A footnote (`[^1]: text`) is none. A reference (`[text][label]`) is not followed:
+//!   its definition is what is checked. A definition in a block quote or a list item, or with its
+//!   destination on the next line, is not read.
 //! - **What is checked:** a destination with a URL scheme (`https:`, `mailto:`, a drive letter's
 //!   `C:`) or starting `//` is not checked, nor one with no `#`, nor one whose fragment is empty
 //!   (`#` alone is the top of the page), nor one whose path does not end `.md`. A link to a `.md`
@@ -95,13 +99,26 @@ pub struct Link {
     pub destination: String,
 }
 
+/// A heading, as the document has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Heading {
+    /// Its line, counted from 1.
+    pub(crate) line: usize,
+    /// What it says, as written, without its runs of `#`.
+    pub(crate) content: String,
+    /// The anchor it gets: its slug, with `-1` and on for a repeat.
+    pub(crate) slug: String,
+}
+
 /// What the checker reads from one document.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Scan {
     /// Every heading's slug and every explicit id.
     pub anchors: HashSet<String>,
-    /// Every inline link outside code, in order.
+    /// Every inline link and link definition outside code, in order.
     pub links: Vec<Link>,
+    /// Every heading, in order.
+    pub(crate) headings: Vec<Heading>,
 }
 
 /// A slug by GitHub's rule, from a heading's rendered text: lowercase; every character that is
@@ -163,8 +180,23 @@ pub fn scan(text: &str) -> Scan {
         if let Some(content) = atx_heading(line) {
             scan_block(&block, &mut found);
             block.clear();
-            found.anchors.insert(slugger.next(&rendered(content)));
+            let slug = slugger.next(&rendered(content));
+            found.anchors.insert(slug.clone());
+            found.headings.push(Heading {
+                line: number,
+                content: content.to_string(),
+                slug,
+            });
             scan_block(&[(number, content)], &mut found);
+            continue;
+        }
+        if block.is_empty()
+            && let Some(destination) = definition(line)
+        {
+            found.links.push(Link {
+                line: number,
+                destination: destination.to_string(),
+            });
             continue;
         }
         block.push((number, line));
@@ -173,8 +205,35 @@ pub fn scan(text: &str) -> Scan {
     found
 }
 
+/// The destination of the link definition that a line is, inside any angle brackets.
+fn definition(line: &str) -> Option<&str> {
+    let rest = line.trim_start_matches(' ');
+    if line.len() - rest.len() > 3 {
+        return None;
+    }
+    let (label, after) = rest.strip_prefix('[')?.split_once("]:")?;
+    // A `^` makes it a footnote, and a bracket inside makes it no label.
+    if label.trim().is_empty() || label.starts_with('^') || label.contains(['[', ']']) {
+        return None;
+    }
+    let after = after.trim();
+    let (destination, title) = match after.strip_prefix('<') {
+        Some(inside) => inside.split_once('>')?,
+        None => after.split_once([' ', '\t']).unwrap_or((after, "")),
+    };
+    // Anything but a title after the destination makes the line plain text.
+    let title = title.trim_start();
+    let titled = title.is_empty()
+        || [('"', '"'), ('\'', '\''), ('(', ')')]
+            .iter()
+            .any(|&(open, close)| {
+                title.len() > 1 && title.starts_with(open) && title.ends_with(close)
+            });
+    (titled && !after.is_empty()).then_some(destination)
+}
+
 /// The fence a line opens: its character and its length.
-fn opens_fence(line: &str) -> Option<(u8, usize)> {
+pub(crate) fn opens_fence(line: &str) -> Option<(u8, usize)> {
     let text = line.trim_start_matches([' ', '\t']);
     let mark = *text.as_bytes().first()?;
     if mark != b'`' && mark != b'~' {
@@ -191,13 +250,13 @@ fn opens_fence(line: &str) -> Option<(u8, usize)> {
     Some((mark, length))
 }
 
-fn closes_fence(line: &str, mark: u8, length: usize) -> bool {
+pub(crate) fn closes_fence(line: &str, mark: u8, length: usize) -> bool {
     let text = line.trim();
     text.len() >= length && text.bytes().all(|b| b == mark)
 }
 
 /// An ATX heading's content, without its opening and closing runs of `#`.
-fn atx_heading(line: &str) -> Option<&str> {
+pub(crate) fn atx_heading(line: &str) -> Option<&str> {
     let rest = line.trim_start_matches(' ');
     if line.len() - rest.len() > 3 {
         return None;
@@ -223,7 +282,7 @@ fn atx_heading(line: &str) -> Option<&str> {
 
 /// Which bytes are inside a code span, backticks included. A backslash escapes the byte after it,
 /// a backtick among them; an unclosed run of backticks is literal.
-fn code_spans(bytes: &[u8]) -> Vec<bool> {
+pub(crate) fn code_spans(bytes: &[u8]) -> Vec<bool> {
     let mut code = vec![false; bytes.len()];
     let mut i = 0;
     while i < bytes.len() {
@@ -954,6 +1013,23 @@ mod tests {
             "# Title\n<a id=\"Mixed\"></a>\n\n[x](#Title) [y](#Mixed)\n",
         )]);
         assert_eq!(found, ["a.md:4: #Title"]);
+    }
+
+    #[test]
+    fn a_link_definition_is_checked() {
+        let text = "# T\n[a]: #gone\n\n[b]: b.md#there \"Title\"\n   [c]: <#gone two> (T)\n\
+                    See [a] and [c][].\n";
+        let found = broken(&[("a.md", text), ("b.md", "## There\n")]);
+        assert_eq!(found, ["a.md:2: #gone", "a.md:5: #gone two"]);
+    }
+
+    #[test]
+    fn what_only_looks_like_a_definition_is_not_one() {
+        // A footnote, four spaces of indent, a line inside a paragraph or a fence, words after
+        // the destination, and no destination.
+        let text = "[^1]: #a\n\n    [b]: #b\n\nText\n[c]: #c\n\n```\n[d]: #d\n```\n\n\
+                    [e]: #123 needs work\n\n[f]:\n";
+        assert!(scan(text).links.is_empty(), "{:?}", scan(text).links);
     }
 
     #[test]

@@ -466,6 +466,7 @@ CHECKS: tuple[Check, ...] = (
     ),
     Check("markdown shown", "markdown", markdown_shown),
     Check("markdown links", "markdown", "cargo xtask anchors", whole=True),
+    Check("decisions index", "markdown", "cargo xtask decisions", whole=True),
     Check("unit lint", "unit", unit_lint, only="linux", whole=True),
     # Not `cargo fmt --all`, whose one command is too long for Windows in a deep folder (#0288).
     Check("rust format", "rust", "rustfmt --check --edition 2024 {files}"),

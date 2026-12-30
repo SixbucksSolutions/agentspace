@@ -1098,6 +1098,53 @@ class Real(RouterTest):
             list(self.answers("a.toml", {"a.toml": "[one]\ntwo = 1\n"}, 0, 0, "textDocument/documentSymbol")), [1, 1, 1]
         )
 
+    def test_rust_tells_of_each_crate_until_it_is_mended(self):
+        """`second` is wrong by itself, and an edit of `first` breaks `third`. Only cargo tells of either."""
+        root = self.folder / "repo"
+        texts = {
+            "first": "pub fn one() {}\n",
+            "second": "pub fn two() {\n    let a = String::new();\n    drop(a);\n    drop(a);\n}\n",
+            "third": "pub fn three() {\n    first::one();\n}\n",
+        }
+        paths = {name: root / name / "src/lib.rs" for name in texts}
+        for name, text in texts.items():
+            paths[name].parent.mkdir(parents=True)
+            paths[name].write_text(text)
+            needs = 'first = { path = "../first" }\n' if name == "third" else ""
+            (root / name / "Cargo.toml").write_text(
+                f'[package]\nname = "{name}"\nedition = "2024"\n\n[dependencies]\n{needs}'
+            )
+        (root / "Cargo.toml").write_text('[workspace]\nresolver = "3"\nmembers = ["first", "second", "third"]\n')
+        shutil.copy(HERE.parents[2] / "rust-toolchain.toml", root)  # Its server is in no other toolchain
+        self.commit(root)
+        environment = {name: value for name, value in os.environ.items() if name != "AGENTSPACE_LSP_TABLE"}
+        client = Client([sys.executable, str(HERE / "router.py")], environment)
+        self.clients.append(client)
+        client.answer(client.ask("initialize", {}))
+        said: dict[str, list[str]] = {}
+
+        def told(name, words):
+            """Whether the last word on a crate comes to hold these, or with None comes to be nothing."""
+            until = time.monotonic() + 3 * WAIT
+            while time.monotonic() < until:
+                if name in said and (any(words in one for one in said[name]) if words else not said[name]):
+                    return True
+                if (found := client.wait(lambda one: one.get("method") == PUBLISHED, 1)) is not None:
+                    crate = pathlib.Path(found["params"]["uri"]).parts[-3]
+                    said[crate] = [one["message"] for one in found["params"]["diagnostics"]]
+            return False
+
+        client.open(paths["second"])
+        self.assertTrue(told("second", "moved value"), said)
+        paths["first"].write_text("pub fn another() {}\n")
+        client.open(paths["first"])
+        self.assertTrue(told("third", "cannot find function `one`"), said)
+        self.assertIn("moved value", " ".join(said["second"]))
+        paths["first"].write_text(texts["first"])
+        client.edit("Change", uri(paths["first"]), contentChanges=[{"text": texts["first"]}])
+        self.assertTrue(told("third", None), said)
+        self.assertIn("moved value", " ".join(said["second"]))
+
 
 class Table(unittest.TestCase):
     def test_the_plugin_names_the_languages_of_the_table(self):

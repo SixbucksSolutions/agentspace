@@ -120,11 +120,12 @@ CLOUDFORMATION = [
     )
 ]
 
-# rust-analyzer finds about half of the mistakes by itself. The rest comes from `cargo check` of the crate at each edit,
-# in target/rust-analyzer of the checkout, so that it and a session's own cargo do not wait for each other.
+# rust-analyzer finds about half of the mistakes by itself. The rest comes from `cargo check` of the workspace at each
+# edit, in target/rust-analyzer of the checkout, so that it and a session's own cargo do not wait for each other. Of the
+# edited crate alone it would forget the mistakes of every other, and tell none that the edit makes there (D253 L9).
 RUST = {
     "cargo": {"targetDir": True},
-    "check": {"workspace": False},
+    "check": {"workspace": True},
     "cachePriming": {"enable": False},
     "files": {"watcher": "server"},
     "workspace": {"symbol": {"search": {"kind": "all_symbols"}}},

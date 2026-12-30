@@ -1,5 +1,6 @@
 //! `cargo xtask dist`: the build output folder (docs/operator.md, "The install folder").
 //! `cargo xtask anchors`: the tracked Markdown's fragment links (D141 A7).
+//! `cargo xtask decisions`: the index of the decisions against the decisions (#0687).
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing.
 
@@ -14,7 +15,7 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use xtask::{PROGRAMS, Request, anchors, parse_args, write_dist};
+use xtask::{PROGRAMS, Request, anchors, decisions, parse_args, write_dist};
 
 fn main() -> ExitCode {
     match parse_args(std::env::args().skip(1)) {
@@ -24,6 +25,7 @@ fn main() -> ExitCode {
         }
         Ok(Request::Dist { release }) => dist(release),
         Ok(Request::Anchors) => check_anchors(),
+        Ok(Request::Decisions) => check_decisions(),
         Err(message) => {
             eprintln!("xtask: {message}");
             eprint!("{}", xtask::USAGE);
@@ -92,9 +94,15 @@ fn git(folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
     out.status.success().then_some(out.stdout)
 }
 
-/// The repository is the one holding the current folder, found with `git rev-parse
-/// --show-toplevel`, so the check reads the checkout it is run in, a worktree included. Every
-/// tracked `.md` file is listed by `git ls-files`, read, and checked. A name printed MUST be
+/// The root of the repository that holds the current folder, found with `git rev-parse
+/// --show-toplevel`, so a check reads the checkout it is run in, a worktree included.
+fn repository() -> Option<PathBuf> {
+    let top = git(Path::new("."), &["rev-parse", "--show-toplevel"])?;
+    let top = String::from_utf8(top).ok()?;
+    Some(PathBuf::from(top.trim_end_matches(['\n', '\r'])))
+}
+
+/// Every tracked `.md` file is listed by `git ls-files`, read, and checked. A name printed MUST be
 /// relative to the repository's root, never absolute.
 fn check_anchors() -> ExitCode {
     let unlisted = || {
@@ -103,13 +111,9 @@ fn check_anchors() -> ExitCode {
         );
         ExitCode::from(2)
     };
-    let Some(top) = git(Path::new("."), &["rev-parse", "--show-toplevel"]) else {
+    let Some(root) = repository() else {
         return unlisted();
     };
-    let Ok(top) = String::from_utf8(top) else {
-        return unlisted();
-    };
-    let root = PathBuf::from(top.trim_end_matches(['\n', '\r']));
     let Some(listed) = git(&root, &["ls-files", "-z", "--", "*.md"]) else {
         return unlisted();
     };
@@ -133,21 +137,71 @@ fn check_anchors() -> ExitCode {
         }
     };
     let broken = anchors::check(&files);
-    if broken.is_empty() {
-        let count = format!("Anchors: 0 broken links in {} files.", files.len());
-        return match write_report(&mut io::stdout().lock(), [count]) {
+    let noun = if broken.len() == 1 { "link" } else { "links" };
+    verdict(
+        &broken,
+        &format!("Anchors: 0 broken links in {} files.", files.len()),
+        &format!(
+            "Anchors: {} broken {noun} in {} files.",
+            broken.len(),
+            files.len()
+        ),
+    )
+}
+
+/// Reads the two documents of the checkout it is run in and checks the one against the other.
+fn check_decisions() -> ExitCode {
+    let Some(root) = repository() else {
+        eprintln!("xtask: The decisions could not be read: git found no repository here.");
+        return ExitCode::from(2);
+    };
+    let names = [decisions::DECISIONS, decisions::INDEX].map(String::from);
+    let files = match anchors::read_documents(&root, &names) {
+        Ok(files) => files,
+        Err(error) => {
+            eprintln!("xtask: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    let Some(checked) = decisions::check(&files[decisions::DECISIONS], &files[decisions::INDEX])
+    else {
+        eprintln!(
+            "xtask: No decision was found in {}, so nothing was checked.",
+            decisions::DECISIONS
+        );
+        return ExitCode::from(2);
+    };
+    let noun = if checked.problems.len() == 1 {
+        "problem"
+    } else {
+        "problems"
+    };
+    verdict(
+        &checked.problems,
+        &format!(
+            "Decisions: {} in {}, 0 problems.",
+            checked.decisions,
+            decisions::INDEX
+        ),
+        &format!(
+            "Decisions: {} {noun} with {} decisions.",
+            checked.problems.len(),
+            checked.decisions
+        ),
+    )
+}
+
+/// Reports a check and gives its exit code. With no finding, `clean` goes to stdout and the exit
+/// is 0. Otherwise each finding goes to stdout, one line each, `count` to stderr, and it is 1.
+fn verdict(found: &[impl Display], clean: &str, count: &str) -> ExitCode {
+    if found.is_empty() {
+        return match write_report(&mut io::stdout().lock(), [clean]) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => report_lost(&error, ExitCode::SUCCESS),
         };
     }
-    let written = write_report(&mut io::stdout().lock(), &broken);
-    // The broken links go to stdout, one line each, and the count to stderr.
-    let noun = if broken.len() == 1 { "link" } else { "links" };
-    eprintln!(
-        "Anchors: {} broken {noun} in {} files.",
-        broken.len(),
-        files.len()
-    );
+    let written = write_report(&mut io::stdout().lock(), found);
+    eprintln!("{count}");
     match written {
         Ok(()) => ExitCode::from(1),
         Err(error) => report_lost(&error, ExitCode::from(1)),
