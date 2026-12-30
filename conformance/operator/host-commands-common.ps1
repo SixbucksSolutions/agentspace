@@ -841,7 +841,9 @@ function Stop-CaseProcesses {
     $p = $null
     try {
       $p = [Diagnostics.Process]::GetProcessById($r.ProcessId)
-      if ($p.StartTime.Ticks -ne $r.Created -and [math]::Abs($p.StartTime.Ticks - $r.Created) -gt 10000000) { continue }
+      # Held from here, and the same to a millisecond, so that a number given again ends nobody else's (#0672).
+      $null = $p.Handle
+      if ([math]::Abs($p.StartTime.Ticks - $r.Created) -ge 10000) { continue }
       $p.Kill($true)
       [void]$p.WaitForExit(10000)
       $ended.Add([pscustomobject]@{ ProcessId = $r.ProcessId; Name = $r.Name })

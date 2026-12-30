@@ -1324,8 +1324,8 @@ stopped was `ready`, with ssh, at its next lease (2026-12-27). What each thing o
   nothing. Then type this:
 
   ```powershell
-  $touch = (Get-CimInstance Win32_Process | Where-Object CommandLine -like '*agentspace-touch.ps1*').ProcessId
-  Get-CimInstance Win32_Process | Where-Object ParentProcessId -in $touch | Format-List ProcessId, CommandLine
+  $touch = Get-CimInstance Win32_Process | Where-Object CommandLine -like '*agentspace-touch.ps1*'
+  $touch | ForEach-Object { $t = $_; Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $t.ProcessId -and $_.CreationDate -ge $t.CreationDate } } | Format-List ProcessId, CommandLine
   taskkill /T /F /PID <ProcessId>
   ```
 

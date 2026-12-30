@@ -587,6 +587,11 @@ try {
     Assert-WtEqual ($s.Unreadable -join ',') 'the Session Manager sessions could not be listed,a Session Manager worker''s programs could not be listed' 'With a worker that cannot be looked at'
     $s = Invoke-WtLook -Call 'Get-AgentspaceSessions' -StandIn @{ 'Get-NetTCPConnection' = "if (`$LocalPort) { $none } else { [pscustomobject]@{ RemoteAddress = '::1' } }"; 'Get-Process' = $worker; 'Get-CimInstance' = "[pscustomobject]@{ Name = 'conhost.exe' }" }
     Assert-WtEqual "$($s.Unreadable -join ',')|$($s.Workers.Count)|$($s.Workers[0].ToSshd)|$($s.Workers[0].Children -join ',')" '|1|True|conhost.exe' 'A worker that can be'
+    # A process that is older than the worker had another parent of that number, whose number Windows gave again (#0672).
+    $worker = "[pscustomobject]@{ Id = 4; StartTime = [datetime]'2026-01-02' }"
+    $two = "[pscustomobject]@{ Name = 'old.exe'; CreationDate = [datetime]'2026-01-01' }; [pscustomobject]@{ Name = 'conhost.exe'; CreationDate = [datetime]'2026-01-03' }"
+    $s = Invoke-WtLook -Call 'Get-AgentspaceSessions' -StandIn @{ 'Get-NetTCPConnection' = $none; 'Get-Process' = $worker; 'Get-CimInstance' = $two }
+    Assert-WtEqual ($s.Workers[0].Children -join ',') 'conhost.exe' 'A worker with the number that an older process has for its parent'
   }
   Test-WtCase 'D122: A patch task that is not registered does not run, and one that cannot be read is an error' {
     Assert-WtEqual (Invoke-WtLook -Call 'Test-AgentspacePatching' -StandIn @{ 'Get-ScheduledTask' = $none }) $false 'With no task'

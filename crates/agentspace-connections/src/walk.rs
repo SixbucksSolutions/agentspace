@@ -321,7 +321,8 @@ fn protect_tree<T: ProcessTable>(t: &T, list: &[Entry], root: Identity, protecte
                 continue;
             }
             protected.push(e.pid);
-            stack.push((e.pid, child_created));
+            // Below one whose age nobody may ask, a child is still no older than what is above it.
+            stack.push((e.pid, child_created.or(created)));
         }
     }
 }

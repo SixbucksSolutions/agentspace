@@ -50,6 +50,8 @@ $me = Get-Process -Id $PID
 $self = Get-CimInstance Win32_Process -Filter "ProcessId=$PID"
 $parentId = [int]$self.ParentProcessId
 $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$parentId"
+# A parent that is younger than its child has a number given again (#0672).
+if ($parent -and $parent.CreationDate -gt $self.CreationDate) { $parent = $null }
 $rec = [ordered]@{
   args = @($args | ForEach-Object { [string]$_ })
   cwd = [Environment]::CurrentDirectory
@@ -347,7 +349,7 @@ function Test-PvRecordedAlive {
   $proc = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
   if ($null -eq $proc) { return $false }
   if ($Names -notcontains $proc.ProcessName) { return $false }
-  try { return ([Math]::Abs($proc.StartTime.ToUniversalTime().Ticks - $StartTicks) -lt 20000000) } catch { return $false }
+  try { return ([Math]::Abs($proc.StartTime.ToUniversalTime().Ticks - $StartTicks) -lt 10000) } catch { return $false }
 }
 
 # Stops a stand-in that is still running, by the PIDs it recorded, only where the process still has the

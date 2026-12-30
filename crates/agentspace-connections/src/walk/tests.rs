@@ -699,6 +699,32 @@ fn a_spared_ancestor_and_its_tree_are_left_whole() {
     assert_eq!(fake.terminated(), vec![200]);
 }
 
+/// 7200 has the number of a dead process, whose child 7300 is a client older than the whole spared
+/// tree. That 7200 cannot be asked for its age spares its own children, and no older process.
+#[test]
+fn an_old_client_under_a_reused_parent_id_that_cannot_be_opened_is_ended() {
+    let fake = Fake::new(vec![
+        (7000, client(6000, 50)),
+        (8000, proc(7000, 100)),
+        (
+            7200,
+            Proc {
+                open_error: Some(ACCESS_DENIED),
+                ..proc(7000, 120)
+            },
+        ),
+        (7300, client(7200, 20)),
+    ]);
+    assert_eq!(
+        fake.run(),
+        Err(EndError::NotAllEnded {
+            ended: 1,
+            not_ended: vec![id(7000, 50)],
+        })
+    );
+    assert_eq!(fake.terminated(), vec![7300]);
+}
+
 #[test]
 fn an_ancestor_that_cannot_be_opened_is_spared_and_so_is_a_client_above_it() {
     // 8000, the walking process's parent, cannot be opened: it is treated as an ancestor, and the
