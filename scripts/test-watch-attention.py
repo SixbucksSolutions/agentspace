@@ -149,6 +149,15 @@ class Watch(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertIn(MISSING, lines[0])
 
+    def test_a_keeper_that_is_back_within_three_more_looks_is_not_said(self):
+        held = self.stand_in()
+        watch = self.start(6)
+        time.sleep(1.5)
+        self.let_go(held)
+        time.sleep(0.9)
+        self.stand_in()
+        self.assertEqual(self.end(watch), [])
+
     def test_a_program_of_the_keepers_name_in_another_folder_is_not_the_keeper(self):
         elsewhere = self.state / "elsewhere"
         elsewhere.mkdir()

@@ -11,9 +11,9 @@
 # - It only reads. It MUST NOT write, start or stop anything.
 # - When it is armed it prints each thing that has begun and is not over, so nothing said before it was
 #   armed, or between two windows, is missed. After that it prints each new line once, as it stands.
-# - The keeper program is known by its full path, never by its name alone. It is said not to run at the
-#   second look in a row that does not find it, so a restart of under a minute is quiet, and once more
-#   when it runs again.
+# - The keeper program is known by its full path, never by its name alone. Its logon task starts it again
+#   each minute by itself, so it is said not to run only when three more looks after the first that missed
+#   it, three minutes, have not found it either, and once more when it runs again.
 # - It ends itself after WindowMinutes, before a Monitor's 30-minute expiry, and says so. The keeper
 #   re-arms it on that line.
 # - The log is in AGENTSPACE_STATE_DIR when set and not empty, else in %USERPROFILE%\.agentspace. One that
@@ -104,8 +104,8 @@ function Show-Keeper {
     return
   }
   $script:keeperMissed++
-  if ($script:keeperMissed -ge 2 -and -not $script:keeperSaid) {
-    Write-WatchLine 'KEEPER NOT RUNNING: agentspace-keeper.exe is not found, so nobody tries a waiting lease again, no board is held and nothing is written to attention.log'
+  if ($script:keeperMissed -ge 4 -and -not $script:keeperSaid) {
+    Write-WatchLine 'KEEPER NOT RUNNING: agentspace-keeper.exe has not been found for 3 minutes, so nobody tries a waiting lease again, no board is held and nothing is written to attention.log'
     $script:keeperSaid = $true
   }
 }
