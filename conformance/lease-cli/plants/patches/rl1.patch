@@ -1,11 +1,11 @@
 diff --git a/crates/agentspace-driver-ec2/src/walk.rs b/crates/agentspace-driver-ec2/src/walk.rs
-index 1a25fb9..650b81e 100644
+index 093dbd4..080a670 100644
 --- a/crates/agentspace-driver-ec2/src/walk.rs
 +++ b/crates/agentspace-driver-ec2/src/walk.rs
-@@ -164,7 +164,7 @@ impl Walks {
-     pub(crate) fn log_text(&self, running: impl FnOnce(&[Identity]) -> usize) -> String {
-         let mut text = release_line_text(&self.results);
-         let left = running(&self.left);
+@@ -178,7 +178,7 @@ impl Walks {
+             .copied()
+             .collect();
+         let left = running(&below);
 -        if left > 0 {
 +        if left > 0 && text.is_empty() {
              text.push_str(&format!(" left={left}"));

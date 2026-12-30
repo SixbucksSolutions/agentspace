@@ -309,7 +309,8 @@ is read with `scripts\plant-verdict.ps1`. No script makes them: the patch is the
 | Plant | File under `crates/` | The fault | Its case | Its Rust tests |
 |---|---|---|---|---|
 | rl1 (`rl1-left-unwritten`) | `agentspace-driver-ec2/src/walk.rs` | The number of processes left is counted and never written | `L1`'s line | `walk::tests::what_still_runs_is_counted_between_the_text_and_the_look`, `each_process_that_any_walk_left_is_looked_for_once` |
-@@RL@@
+| rl2 (`rl2-left-passed-over`) | `agentspace-connections/src/walk.rs` | The last look passes over a process that it cannot open to end it | `L1`'s line | `walk::tests::a_descendant_that_cannot_be_opened_to_end_it_is_left_and_so_is_what_is_below_it`, `a_spared_clients_tree_and_the_walking_process_are_never_left` |
+| rl3 (`rl3-zero-written`) | `agentspace-driver-ec2/src/walk.rs` | A release that left nothing writes `left=0` | `L2`'s line | `walk::tests::what_still_runs_is_counted_between_the_text_and_the_look`, `the_line_ends_with_the_last_walk_s_look`, `a_last_walk_that_could_not_look_leaves_the_earlier_look` |
 
 ## The v1.12 sign-in plants
 
