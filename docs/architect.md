@@ -223,6 +223,19 @@ queue** (v0.06-T05: an 80-minute wait). When his answer comes, read each linked 
 and every open PR before acting on the answer. A message that arrives late describes the moment it
 was sent.
 
+### Starting many dev leads with no click
+
+**On 2026-12-30 ten dev leads of v1.20-T01 started within about a minute, and the app asked Terry nothing.** He had never seen that before, and asked for it to be written down. The app starts at most five sessions that are at work without a card for him to click, and a session that has ended its turn is not at work. Done so:
+
+1. **The architect MUST start them in a turn that Terry himself began,** here with his word "Start". The app refuses a start on a turn that a message of another session began, and a relayed word does not count.
+2. **Everything they need MUST be on the disk before,** one brief for all and a card for each, so that a start is one short prompt.
+3. **Each prompt's first part says: check your model, answer "ready" with the name of your model, end your turn, and start nothing yet.** Its second part says what to do on "GO": the brief, the card, the branch, the worktree, the run folder and what done means.
+4. **Five go out in one message,** with `start_session`: `initiation` "user_asked", `context` "fresh", `use_worktree` false, `effort` "high", and no `model` or `permission_mode`, so that both are the architect's own.
+5. **About half a minute later the other five go out.** `list_sessions` with `linked` said by then that two of the first five had ended, and three were still ending.
+6. **Then each gets its "GO" by `SendMessage`, to its session ID.** A message is no start, so the limit does not count it, and all ten work at once.
+
+**Seen once.** Which of these steps the app needs was not tried one by one, nor were more than ten.
+
 ## A turn that writes specs
 
 **Learned in v0.07-T01, where four specs were written in parallel against one set of pinned
