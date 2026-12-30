@@ -349,8 +349,9 @@ def hold(path: pathlib.Path, wait: bool = False) -> IO[bytes] | None:
 class Hosts:
     """What this program made, in <work>/hosts.json, and nothing else. `hosts` is what the relay of windows-fleet.py asks for."""
 
-    def __init__(self, work: str | pathlib.Path, most: int = 16, most_gpu: int = 2) -> None:
+    def __init__(self, work: str | pathlib.Path, most: int = 16, most_gpu: int = 2, first: int = 1) -> None:
         self.work, self.most, self.most_gpu = pathlib.Path(work).resolve(), most, most_gpu
+        self.first = first  # Two relays at once have a folder each, and their hosts MUST NOT share a name.
         self.path, self.lock = self.work / "hosts.json", threading.RLock()
         self.busy: dict[str, str] = {}
         self.work.mkdir(parents=True, exist_ok=True)
@@ -429,7 +430,7 @@ class Hosts:
             for card, system, letter, commit, size, bare, disks in wanted:
                 if (card, system) not in numbers:
                     used = [int(n[-3:-1]) for n in hosts if n.startswith(f"v{card}-{system}-")]
-                    numbers[card, system] = max(used, default=0) + 1
+                    numbers[card, system] = max(self.first, max(used, default=0) + 1)
                     if numbers[card, system] > 99:
                         raise Refused(f"Card {card} has used all its numbers of {system}")
                 name = f"v{card}-{system}-{numbers[card, system]:02d}{letter}"
@@ -942,8 +943,8 @@ class Host:
 class Work:
     """What the relay does for a job. Every member of a job is looked at before it is used, since the feed MAY hold anything."""
 
-    def __init__(self, work: str | pathlib.Path, most: int = 16, most_gpu: int = 2) -> None:
-        self.all, self.builds = Hosts(work, most, most_gpu), Builds(work)
+    def __init__(self, work: str | pathlib.Path, most: int = 16, most_gpu: int = 2, first: int = 1) -> None:
+        self.all, self.builds = Hosts(work, most, most_gpu, first), Builds(work)
         self.told: dict[str, float] = {}
         self.alarm: Callable[[str, str], None] = lambda _name, _text: None  # The relay gives the way to the EC2 host.
 
@@ -1283,7 +1284,7 @@ def relay(a: argparse.Namespace) -> int:
         )
     if a.source.startswith("-"):
         raise Refused("--from is an ssh name")
-    work = Work(a.work, a.most, a.most_gpu)
+    work = Work(a.work, a.most, a.most_gpu, a.first)
     hosts = work.all.hosts()
     for name, host in hosts.items():
         if host["state"] == "making":
@@ -1795,6 +1796,9 @@ def main() -> int:
     c.add_argument("--feed-command", metavar="TEXT", help="what is run there (default python3 -I <ec2-script> feed)")
     c.add_argument("--most", type=int, default=16, help="hosts at a time (default 16)")
     c.add_argument("--most-gpu", type=int, default=2, help="of them with a GPU (default 2)")
+    c.add_argument(
+        "--first", type=int, choices=range(1, 100), default=1, metavar="1-99", help="the lowest number of a host"
+    )
     w = command("here", "On the laptop: looks at the hosts, or retires them, with no relay")
     w.add_argument("what", choices=("status", "retire"))
     w.add_argument("hosts", nargs="*", metavar="HOST")

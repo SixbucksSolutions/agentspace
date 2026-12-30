@@ -820,6 +820,14 @@ class Refusals(Lab):
         self.assertEqual(len(self.hosts()), 3)
         self.assertEqual(self.job("make", card=CARD, systems=["arm"], commits=[NEW])[0], 2, "A fourth host was made")
 
+    def test_a_second_relays_hosts_begin_at_its_first_number_and_go_on_from_there(self):
+        self.relay("--first", "51")
+        for number in ("51", "52"):
+            code, said = self.job("make", card=CARD, systems=["arm"], commits=[NEW])
+            self.assertEqual(code, 0, said)
+            self.assertIn(f"v{CARD}-arm-{number}a", self.hosts())
+        self.assertEqual(len(self.hosts()), 2)
+
     def test_a_host_past_4_hours_can_only_be_retired(self):
         self.relay()
         self.make()

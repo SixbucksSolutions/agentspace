@@ -31,6 +31,9 @@ uv run scripts\live\new-host-times.py relay --from host-001.agentspace.project.a
 - It runs until Ctrl+C. It MUST stay running while any host is there, since only it retires an old one.
 - The program that it starts on the EC2 host is the one in `/data/d/agentspace`; `--ec2-script <path>` names another.
 - `--most <n>` (16) and `--most-gpu <n>` (2) limit the hosts that are there at one time.
+- **A second relay beside the first** MUST have a folder of its own (`--work`), a spool of its own (`--feed-command "python3 -I
+  /data/d/agentspace/scripts/live/new-host-times.py --spool <dir> feed"`), and hosts' numbers that the first does not reach
+  (`--first 51`), since a host's name is its project's. Each command on the EC2 host then gives `--spool <dir>`.
 - A change of the ssh configuration while it runs stops all work but `status` and `retire`. Start the relay again.
 - A relay that starts after one that ended early names each host that was not made to its end. Retire those.
 
