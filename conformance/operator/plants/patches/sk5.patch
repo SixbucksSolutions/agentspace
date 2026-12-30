@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/machine_look.rs b/crates/agentspace-sync/src/machine_look.rs
+--- a/crates/agentspace-sync/src/machine_look.rs
++++ b/crates/agentspace-sync/src/machine_look.rs
+@@ -268,7 +268,7 @@
+             return;
+         }
+         let started_from = self.watch.started_from.borrow().clone();
+-        if let Some(from) = started_from {
++        if let Some(from) = started_from.filter(|_| false) {
+             // The same one is what the start was made from: AWS has not begun it yet.
+             if failed.launched != from {
+                 self.is_over = true;

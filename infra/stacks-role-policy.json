@@ -5,6 +5,7 @@
       "Sid": "Stacks",
       "Effect": "Allow",
       "Action": [
+        "cloudformation:ContinueUpdateRollback",
         "cloudformation:CreateChangeSet",
         "cloudformation:DeleteStack",
         "cloudformation:DescribeChangeSet",

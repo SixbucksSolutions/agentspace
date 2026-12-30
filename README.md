@@ -1439,11 +1439,11 @@ RFC 2119 keywords; the capitals are load-bearing.
 laptop, and `agentspace-operator aws-roles` makes them** (D195, D215 S1, U1; #0509, #0604):
 - **`agentspace-run-command`** can send the two Run Command documents to agentspace's own hosts and do nothing else.
   agentspace's programs look for its profile right before each `ssm send-command` and add `--profile agentspace-run-command`
-  to that call alone. Every other call is made as the sign-in, the reading of the command's result included, but for a stack's two
+  to that call alone. Every other call is made as the sign-in, the reading of the command's result included, but for a stack's three
   calls, which go through `agentspace-stacks` ([docs/operator.md, AWS failures](docs/operator.md#aws-failures)).
 - **`agentspace-stacks`** can make, change and delete agentspace's own CloudFormation stacks and what is in them (D215 S3).
-  agentspace's programs begin a session of it for each `cloudformation deploy` and `cloudformation delete-stack` whenever its
-  profile is there (D215 S2). **It is not a small role**: it can make another role with any right, since it makes each host's. It
+  agentspace's programs begin a session of it for each `cloudformation deploy`, `cloudformation delete-stack` and, from v1.20, `cloudformation
+  continue-update-rollback` whenever its profile is there (D215 S2, D252 A7). **It is not a small role**: it can make another role with any right, since it makes each host's. It
   gives nothing to anyone who is not already signed in as that user, and it cannot directly change either of the two roles.
 
 The IAM user that `aws login` signs in alone may take either, for an hour at a time.

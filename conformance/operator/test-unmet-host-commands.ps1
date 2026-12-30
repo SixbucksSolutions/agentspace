@@ -119,20 +119,20 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
   $growMsg = { param([string]$Id, [long]$From, [long]$To) "Growing $(Get-VolumeOf $Id) from $From to $To GiB (AWS allows four changes of a volume in 24 hours, each once the one before has completed)..." }
   Test-HostCase "${s}: grow -Host <project> of a stopped host reads and changes that host's volume, prints the next-boot line, starts no ssh, and signs after step 2" @('grow', '-Host', 'agentspace') @{
     Exit = 0; Stderr = (Join-Lines @((& $growMsg $idA 20 22), 'The filesystem grows on its own at next boot.'))
-    Calls = @((Get-CallDescribe $idA), (Get-CallVolumes $idA), (Get-CallModify $idA 22))
-    Check = { param($run, $started) & $unsignedAt 2 'the volume change'; Get-SignProblems 'agentspace' } } -Setup {
+    Calls = @((Get-CallDescribe $idA), (Get-CallStack $stackA), (Get-CallVolumes $idA), (Get-CallModify $idA 22))
+    Check = { param($run, $started) & $unsignedAt 3 'the volume change'; Get-SignProblems 'agentspace' } } -Setup {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
-    Set-AwsScenario (Get-HealthyAnswers -Id $script:IdA -State 'stopped')
+    Set-AwsScenario ((Get-HealthyAnswers -Id $script:IdA -State 'stopped') + (Get-QuietStack $stackA))
   }
   Test-HostCase "${s}: grow -Host <project> -GiB 4 grows by 4" @('grow', '-Host', 'agentspace', '-GiB', '4') @{
     Exit = 0; Stderr = (Join-Lines @((& $growMsg $idA 20 24), 'The filesystem grows on its own at next boot.'))
-    Calls = @((Get-CallDescribe $idA), (Get-CallVolumes $idA), (Get-CallModify $idA 24)) } -Setup {
+    Calls = @((Get-CallDescribe $idA), (Get-CallStack $stackA), (Get-CallVolumes $idA), (Get-CallModify $idA 24)) } -Setup {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
-    Set-AwsScenario (Get-HealthyAnswers -Id $script:IdA -State 'stopped')
+    Set-AwsScenario ((Get-HealthyAnswers -Id $script:IdA -State 'stopped') + (Get-QuietStack $stackA))
   }
   Test-HostCase "${s}: grow -Host <project> of a running host waits 10 seconds, then starts one ssh through the host's own alias, after the key, the certificate and the alias exist" @('grow', '-Host', 'agentspace') @{
     Exit = 0; StderrLines = @((& $growMsg $idA 20 22), 'Growing the filesystem online...')
-    Calls = @((Get-CallDescribe $idA), (Get-CallVolumes $idA), (Get-CallModify $idA 22))
+    Calls = @((Get-CallDescribe $idA), (Get-CallStack $stackA), (Get-CallVolumes $idA), (Get-CallModify $idA 22))
     SshCalls = @(, @('-o', 'ClearAllForwardings=yes', 'agentspace-host.agentspace', 're:.'))
     Check = { param($run, $started)
       Get-SignProblems 'agentspace'
@@ -140,11 +140,11 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
       $aws = @(Get-AwsCalls)
       if ($ssh.Count -eq 1) {
         if (@($ssh[0].aliases) -cnotcontains 'agentspace-host.agentspace' -or @($ssh[0].certs) -cnotcontains 'agentspace') { 'The ssh started before the alias and the certificate were written' }
-        if ($aws.Count -eq 3 -and (([long]$ssh[0].t - [long]$aws[2].t) / 1e7) -lt 9) { 'The ssh started less than 10 seconds after the volume change' }
+        if ($aws.Count -eq 4 -and (([long]$ssh[0].t - [long]$aws[3].t) / 1e7) -lt 9) { 'The ssh started less than 10 seconds after the volume change' }
       }
     } } -Setup {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
-    Set-AwsScenario (Get-HealthyAnswers -Id $script:IdA)
+    Set-AwsScenario ((Get-HealthyAnswers -Id $script:IdA) + (Get-QuietStack $stackA))
   }
 
   # ============ A leftover instance-id.json is ignored ============
@@ -338,7 +338,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
   $signCommands = @(
     @('down', @('down', '-Host', 'agentspace'), $setupTwo),
     @('status', @('status', '-Host', 'agentspace'), $setupTwo),
-    @('grow of a stopped host', @('grow', '-Host', 'agentspace'), { Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA)); Set-AwsScenario (Get-HealthyAnswers -Id $script:IdA -State 'stopped') }),
+    @('grow of a stopped host', @('grow', '-Host', 'agentspace'), { Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA)); Set-AwsScenario ((Get-HealthyAnswers -Id $script:IdA -State 'stopped') + (Get-QuietStack $stackA)) }),
     @('up', @('up', '-Host', 'agentspace'), $setupTwo),
     @('sync', @('sync', '-Host', 'agentspace'), $setupTwo),
     @('bootstrap', @('bootstrap', '-Host', 'agentspace'), $setupTwo),

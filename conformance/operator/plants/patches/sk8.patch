@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/commands.rs b/crates/agentspace-operator/src/commands.rs
+--- a/crates/agentspace-operator/src/commands.rs
++++ b/crates/agentspace-operator/src/commands.rs
+@@ -1126,7 +1126,7 @@
+         .as_deref()
+         .ok_or_else(|| unexpected(DESCRIBE_INSTANCES, ROOT_VOLUME_ID))?;
+     let (name, state) = (host.host_name(), Some(instance.state.as_str()));
+-    may_change_disks(parts.aws, &host.region, &host.stack, &name, state)?;
++    let _ = may_change_disks(parts.aws, &host.region, &host.stack, &name, state);
+     let size = volume_size(parts.aws, &host.region, volume)?;
+     let new = size + i64::from(gib);
+     parts.say.progress(

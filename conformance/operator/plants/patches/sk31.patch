@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -602,7 +602,7 @@
+                 failed += 1;
+                 if failed == READS_FAILED {
+                     let why = stack_refusal::without_ids(&f.message, at.stack);
+-                    return Ok(Rollback::Unknown(status, why));
++                    return Ok(Rollback::Failed(status, Some(why)));
+                 }
+             }
+             Ok(found) => {

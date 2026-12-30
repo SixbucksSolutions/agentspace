@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/disk_gate.rs b/crates/agentspace-sync/src/disk_gate.rs
+--- a/crates/agentspace-sync/src/disk_gate.rs
++++ b/crates/agentspace-sync/src/disk_gate.rs
+@@ -50,7 +50,7 @@
+     // A creation that has made nothing yet stays in review for as long as nobody goes on with it.
+     let is_a_change =
+         |status: &String| status.ends_with("_IN_PROGRESS") && status != "REVIEW_IN_PROGRESS";
+-    Ok(status_of(aws, region, stack)?.filter(is_a_change))
++    Ok(status_of(aws, region, stack).unwrap_or(None).filter(is_a_change))
+ }
+ 
+ /// The status of the stack, or `None` when AWS says that this one does not exist. `deploy`'s own read takes

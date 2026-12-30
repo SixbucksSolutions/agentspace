@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-run/src/session.rs b/crates/agentspace-run/src/session.rs
+--- a/crates/agentspace-run/src/session.rs
++++ b/crates/agentspace-run/src/session.rs
+@@ -45,7 +45,7 @@
+     call.service == "cloudformation"
+         && matches!(
+             call.operation,
+-            "deploy" | "delete-stack" | "continue-update-rollback"
++            "deploy" | "delete-stack"
+         )
+ }
+ 

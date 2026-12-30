@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/disk_gate.rs b/crates/agentspace-sync/src/disk_gate.rs
+--- a/crates/agentspace-sync/src/disk_gate.rs
++++ b/crates/agentspace-sync/src/disk_gate.rs
+@@ -32,7 +32,7 @@
+             "agentspace: The stack of host '{host_name}' is changing ({status}), so no disk was changed; run the same command again once it has finished."
+         )));
+     }
+-    if instance_state == Some("pending") {
++    if instance_state == Some("never") {
+         return Err(refused(format!(
+             "agentspace: Host '{host_name}' is starting, so no disk was changed; run the same command again once it runs."
+         )));

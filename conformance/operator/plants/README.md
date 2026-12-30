@@ -1,4 +1,4 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04, E1.19-T02-S01, E1.20-T00a-S03, E1.20-T00c-S01, E1.20-T01-S04 and E1.20-T01-S05
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17, E1.15-T02-S18, E1.16-T01-S01, E1.16-T01-S04, E1.16-T01-S07, E1.16-T01-S02, E1.16-T02-S02, E1.17-T01-S01, E1.17-T01-S02, E1.18-T01-S03, E1.19-T01-S01, E1.19-T01-S02, E1.19-T01-S03, E1.19-T01-S04, E1.19-T02-S01, E1.20-T00a-S03, E1.20-T00c-S01, E1.20-T01-S01, E1.20-T01-S04 and E1.20-T01-S05
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -41,6 +41,7 @@ and E1.20-T00a-S03's, `fr4` to `fr9`, `fr13` and `fr14`, [The v1.20 for plants](
 and E1.20-T00b-S02's, `il1` to `il13`, [The v1.20 failed look plants](#the-v120-failed-look-plants),
 and E1.20-T00c-S01's, `ua1` to `ua13`, [The v1.20 unheard answer plants](#the-v120-unheard-answer-plants),
 and E1.20-T00c-S01's, `rs30` to `rs41`, [The v1.20 rescue plants](#the-v120-rescue-plants),
+and E1.20-T01-S01's, `sk1` to `sk31`, [The v1.20 stuck stack plants](#the-v120-stuck-stack-plants),
 and E1.20-T01-S04's, `ne1` to `ne6`, [The v1.20 run's end plants](#the-v120-runs-end-plants),
 and E1.20-T01-S05's, `rk1` to `rk7`, [The v1.20 retire together plants](#the-v120-retire-together-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind them all.
@@ -853,7 +854,7 @@ file under `crates/` each, so each is applied with a plain `git apply`. Their ca
 | nc12 | `nc12-id-logged` | `agentspace-sync/src/provision.rs` | The `deploy removed` line names the stack's ID | `a_second_zones_other_failure_is_its_own_and_its_stack_is_left`, `a_full_zones_stack_is_removed_and_the_next_zone_is_used` and 3 more |
 | nc13 | `nc13-vcpu-is-capacity` | `agentspace-sync/src/capacity.rs` | The vCPU limit is taken for no capacity | `awss_words_for_no_free_host_match_and_no_others_do`, `a_runs_refused_deploy_logs_awss_reason_before_deploy_failed` and 5 more |
 | nc14 | `nc14-resize-stays-deploy` | `agentspace-sync/src/provision.rs` | A resize is not looked at for capacity | `a_resize_with_no_host_free_is_noted_with_the_hosts_zone`, `a_resize_whose_zone_cannot_be_read_is_noted_without_it` and 2 more |
-| nc15 | `nc15-rollback-failed-unread` | `agentspace-sync/src/provision.rs` | `UPDATE_ROLLBACK_FAILED` is not checked | `a_resize_not_rolled_back_or_past_the_vcpu_limit_stays_the_steps` |
+| nc15 | `nc15-rollback-failed-unread` | `agentspace-sync/src/provision.rs` | A rollback that failed is judged by the update's reason, not by its own | `a_resize_not_rolled_back_or_past_the_vcpu_limit_stays_the_steps` and `an_update_whose_rollback_failed_for_want_of_a_host_is_no_capacity` |
 | nc16 | `nc16-start-stays-start` | `agentspace-sync/src/provision.rs` | A start on a full run is not looked at for capacity | `a_quick_start_with_no_host_free_ends_the_run` and `a_full_runs_start_with_no_host_free_is_noted` |
 | nc17 | `nc17-quick-goes-on` | `agentspace-sync/src/provision.rs` | A quick start with no capacity goes on in full | `a_quick_start_with_no_host_free_ends_the_run` |
 | nc18 | `nc18-any-quick-failure-ends` | `agentspace-sync/src/provision.rs` | Any failed start ends a quick start's run | `a_quick_start_aws_refuses_logs_awss_text`, `a_quick_start_that_fails_goes_on_as_a_full_run_under_the_same_lock` and 4 more |
@@ -1797,6 +1798,48 @@ is in the script that it names, under `box/windows`, for that script's own test:
 | rs37 | `setup.ps1`: a list of the steps still at work that cannot be read is an empty one | Limit, a list that cannot be read |
 | rs38 | `agentspace-patch-check.ps1`: a patch task that could not be read is `unknown` | D122, a task that could not be read |
 | rs39 | `install.ps1`: a PowerShell 7 of the pinned version counts as whole though it does not start | PowerShell 7 (zip run), `P-NO-START`, both shells, and the case that compares the two scripts' texts |
+
+## The v1.20 stuck stack plants
+
+**RFC 2119 keywords again.** E1.20-T01-S01 (#0678; D252 A6 to A8). Its plants are `patches/sk1.patch` to `sk31.patch`, each
+one edit of one file, and each compiles with warnings denied. A tagged result MUST fail under its plant.
+[conformance.md](../../../docs/conformance.md), "E1.20-T01-S01's cases and plants", lists the cases: `stuck` is
+[`test-stuck-stack.ps1`](../test-stuck-stack.ps1), `launch` is [`test-failed-launch.ps1`](../test-failed-launch.ps1) and
+`disk` is [`test-disk-stack-changing.ps1`](../test-disk-stack-changing.ps1).
+
+| Plant | Tag | File, under `crates/` | The fault | Tagged results |
+|---|---|---|---|---|
+| sk1 | `sk1-second-continue` | `agentspace-sync/src/deploy.rs` | A rollback that does not end well is gone on with a second time | `stuck` `again` |
+| sk2 | `sk2-resources-to-skip` | `agentspace-sync/src/deploy.rs` | The call passes `--resources-to-skip` | `stuck` `continued`, `again` |
+| sk3 | `sk3-no-wait` | `agentspace-sync/src/deploy.rs` | The deploy follows the call with no wait | `stuck` `continued` |
+| sk4 | `sk4-stop-started` | `agentspace-sync/src/machine_look.rs` | A stop by a person or a schedule is taken for a failed launch | `launch` `person`, `codes` |
+| sk5 | `sk5-second-start` | `agentspace-sync/src/machine_look.rs` | The look forgets that the run has started the machine | `launch` `once`, `second` |
+| sk6 | `sk6-stale-start` | `agentspace-sync/src/machine_look.rs` | A failed launch from before the deploy counts | `launch` `stale` |
+| sk7 | `sk7-disk-asks-nothing` | `agentspace-operator/src/disk.rs` | `disk -Add`, `-Grow` and `-Rename` ask nothing of the stack | `disk` `add`, `grow-disk`, `rename` |
+| sk8 | `sk8-grow-asks-nothing` | `agentspace-operator/src/commands.rs` | `grow` goes on whatever the stack and the machine say | `disk` `grow` |
+| sk9 | `sk9-run-asks-nothing` | `agentspace-sync/src/lease_disks.rs` | A run goes on with a lease's disk whatever the stack says | `disk` `run` |
+| sk10 | `sk10-first-look-starts` | `agentspace-sync/src/machine_look.rs` | The first look that sees a failed launch starts the machine | `launch` `once`, `one-look` |
+| sk11 | `sk11-pending-passes` | `agentspace-sync/src/disk_gate.rs` | A `pending` machine is no refusal | `disk`, each command beside a `pending` machine |
+| sk12 | `sk12-person-continues` | `agentspace-sync/src/deploy.rs` | A person's `deploy` goes on with the rollback | `stuck` `person` |
+| sk13 | `sk13-no-session` | `agentspace-run/src/session.rs` | The call takes no session of the role | `stuck` `role` |
+| sk14 | `sk14-newest-reason` | `agentspace-sync/src/deploy_events.rs` | The newest failure of a rollback is its reason, not the oldest | `stuck` `again` |
+| sk15 | `sk15-stale-counts` | `agentspace-sync/src/deploy.rs` | The status from before the call counts after a few milliseconds, not 60 seconds | `stuck` `never-moved` |
+| sk16 | `sk16-continue-no-capacity` | `agentspace-sync/src/deploy.rs` | A rollback that fails for want of a free host reads as stuck | `stuck` `no-capacity` |
+| sk17 | `sk17-one-failed-read` | `agentspace-sync/src/deploy.rs` | One failed read ends the wait | `stuck` `reads-fail` |
+| sk18 | `sk18-rollback-stays-deploy` | `agentspace-sync/src/provision.rs` | An update whose rollback failed for want of a free host stays `deploy` | `stuck` `nocap-update` |
+| sk19 | `sk19-note-at-the-end-only` | `agentspace-sync/src/machine_look.rs` | No note is left while the stack waits | `launch` `second`, `refused` |
+| sk20 | `sk20-capacity-says-start` | `agentspace-sync/src/machine_look.rs` | A second failure for want of a free host reads `start-failed` | `launch` `second-full` |
+| sk21 | `sk21-refused-start-again` | `agentspace-sync/src/machine_look.rs` | A refused start does not use the one time | `launch` `refused` |
+| sk22 | `sk22-any-stack-status` | `agentspace-sync/src/machine_look.rs` | The machine is started under any stack status | `launch` `settled` |
+| sk23 | `sk23-one-start-each` | `agentspace-sync/src/machine_look.rs` | Each wait has a start of its own | `launch` `continue` |
+| sk24 | `sk24-cleanup-passes` | `agentspace-sync/src/disk_gate.rs` | A clean-up status is no change | `disk` `rename`, `remove` |
+| sk25 | `sk25-unread-passes` | `agentspace-sync/src/disk_gate.rs` | A stack that cannot be read is no refusal | `disk` `read-fails-add`, `read-fails-grow` |
+| sk26 | `sk26-grow-takes-no-lock` | `agentspace-operator/src/commands.rs` | `grow` goes on beside a held `provision.lock` | `disk` `lock` |
+| sk27 | `sk27-review-refused` | `agentspace-sync/src/disk_gate.rs` | `REVIEW_IN_PROGRESS` refuses | `disk` `goes-on-review_in_progress` |
+| sk28 | `sk28-no-stack-refused` | `agentspace-sync/src/disk_gate.rs` | No stack refuses | `disk` `goes-on-no-stack` |
+| sk29 | `sk29-person-old-line` | `agentspace-sync/src/deploy.rs` | A person's line says nothing of what goes on with the stack | `stuck` `person` |
+| sk30 | `sk30-real-code-unknown` | `agentspace-sync/src/machine_look.rs` | The code that a real machine gave, `Client.InvalidKMSKey`, is not one of a failed launch | `launch` `once` |
+| sk31 | `sk31-unread-is-stuck` | `agentspace-sync/src/deploy.rs` | A rollback whose end was not read is told as stuck | `stuck` `five-fail` |
 
 ## The v1.20 no network plant
 

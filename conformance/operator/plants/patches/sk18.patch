@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1276,7 +1276,7 @@
+     operation: &FailedOperation,
+ ) -> Option<SetupCause> {
+     let (reason, passed) = if operation.rollback_failed {
+-        (operation.rollback_reason.as_deref()?, None)
++        (operation.rollback_reason.as_deref().filter(|_| false)?, None)
+     } else {
+         (operation.reason.as_str(), attempt.instance_type.as_deref())
+     };

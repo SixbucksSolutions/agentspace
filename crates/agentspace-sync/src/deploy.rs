@@ -34,21 +34,44 @@
 //!   later call the current region, `regions.json`'s `current` ([`creation_regions`]), which step 4's
 //!   record write puts in the record before `cloudformation deploy`, so a failed creation leaves it
 //!   there and the next existence check looks where the stack was made.
+//! - **A provisioning run goes on with the rollback of a stack in `UPDATE_ROLLBACK_FAILED`, once a run**
+//!   ([`go_on_with_rollback`]; D252 A7), before anything else of the deploy. **`--resources-to-skip` and
+//!   `--force-rollback` MUST NOT be passed**: the stack then no longer says what the host is, and AWS warns
+//!   that it can be lost by it. A person's `deploy` makes no such call.
+//! - **A provisioning run's update looks at the host's machine while it waits** ([`mod@crate::machine_look`];
+//!   D252 A6). A creation, and a person's `deploy`, make no look.
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use agentspace_ca::CaEnv;
-use agentspace_hosts::{Host, HostKey, Hosts, HostsLock};
+use agentspace_hosts::{Host, HostKey, Hosts, HostsLock, SetupCause};
 use agentspace_operator_api::{
-    Aws, AwsError, Call, Context, DEFAULT_REGION, Failure, HostPlatform, Output, Say,
+    Aws, AwsError, Call, Context, DEFAULT_REGION, Failure, HostPlatform, Output, ROLE_NOT_TAKEN,
+    SIGN_IN_MESSAGE, Say,
 };
 use agentspace_state::{Regions, RegionsFailure, read_regions, regions_path};
 use serde_json::Value;
 
 use crate::files::{self, Places};
+use crate::machine_look::{RunWatch, Wait};
+use crate::provision::stack_field;
 use crate::zone::{self, Creation, Place};
-use crate::{Seams, read_public_key, registry, shared, step_failed, text};
+use crate::{
+    Seams, capacity, deploy_events, read_public_key, registry, shared, stack_refusal, step_failed,
+    text,
+};
+
+/// The status of a stack whose update failed and whose rollback failed too.
+const STUCK: &str = "UPDATE_ROLLBACK_FAILED";
+
+/// The pause between two reads of a stack whose rollback goes on, and how long it may take.
+const ROLLBACK_READ_EVERY: Duration = Duration::from_secs(10);
+const ROLLBACK_LIMIT: Duration = Duration::from_secs(60 * 60);
+/// How long [`STUCK`] can still be what the stack was before the call.
+const OLD_STATUS_FOR: Duration = Duration::from_secs(60);
+/// How many reads in a row may fail before the wait ends.
+const READS_FAILED: u32 = 5;
 
 /// What the existence check found (operator.md, deploy).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +93,8 @@ pub(crate) struct Attempt {
     pub creation: Option<NewStack>,
     /// `None` for no `--parameter-overrides` at all.
     pub overrides: Option<Vec<String>>,
+    /// The host's instance as its record named it before the deploy, which a run's update looks at.
+    pub machine: Option<String>,
 }
 
 impl Attempt {
@@ -261,6 +286,7 @@ pub(crate) fn host_stack_keyed(
         &|_| {},
         aws,
         seams,
+        None,
     )
     .map_err(Creation::into_failure)?;
     // The host's name in the EC2 console, whose failure warns and fails nothing (D210 Y4).
@@ -292,9 +318,14 @@ pub(crate) fn host_stack_keyed(
 /// **`unshared` is given the line that says why a stack it creates makes its own role and group**, beside
 /// `say`: a provisioning run's log holds no progress line, and a run that the lease CLI starts prints to
 /// nobody.
+///
+/// **`watch` is a provisioning run's, and `None` for a person's `deploy`.** With it a stack in
+/// `UPDATE_ROLLBACK_FAILED` is gone on with first ([`go_on_with_rollback`]) and then updated, and an update
+/// looks at the host's machine ([`run_deploy`]). A failure whose cause is known from either has it in
+/// [`RunWatch::cause`].
 #[expect(
     clippy::too_many_arguments,
-    reason = "What `host_stack_keyed` takes, in its order, and where the line goes that says why a stack is not shared"
+    reason = "What `host_stack_keyed` takes, in its order, where the line goes that says why a stack is not shared, and what a run keeps of its deploys"
 )]
 pub(crate) fn host_stack_creating(
     ctx: &Context,
@@ -306,6 +337,7 @@ pub(crate) fn host_stack_creating(
     unshared: &dyn Fn(&str),
     aws: &dyn Aws,
     seams: &Seams,
+    watch: Option<&RunWatch<'_>>,
 ) -> Result<String, Creation> {
     let places = Places::new(ctx);
     let home = full_home(ctx);
@@ -315,12 +347,30 @@ pub(crate) fn host_stack_creating(
     let stack = record.stack.clone();
     // Whether the record holds a full run's members, which this deploy then removes (D162 R1).
     let holds_full_run = record.full_run_at.is_some() || record.fingerprint.is_some();
+    let machine = record.instance_id.clone();
 
     // The existence check.
     let found = stack_status(aws, record.region(), &stack)?;
-    let existing = match &found {
-        None => Existence::Create,
-        Some(status) => decide(status, record.region(), &stack, &registry::host_flags(key))?,
+    let existing = match (found.as_deref(), watch) {
+        (None, _) => Existence::Create,
+        (Some(STUCK), Some(watch)) => {
+            let at = StuckStack {
+                region: record.region(),
+                stack: &stack,
+                machine: machine.as_deref(),
+            };
+            go_on_with_rollback(watch, &at, say, aws, seams)?;
+            Existence::Update
+        }
+        (Some(status), watch) => {
+            if let Some(watch) = watch
+                && status.starts_with("UPDATE_")
+                && status.ends_with("_IN_PROGRESS")
+            {
+                watch.keep_the_last_cause();
+            }
+            decide(status, record.region(), &stack, &registry::host_flags(key))?
+        }
     };
     // An update acts in the host's own region; a stack this deploy creates is made in the current
     // region, read with its network from regions.json (D183 R1 to R3, R7). An update reads no such
@@ -427,8 +477,9 @@ pub(crate) fn host_stack_creating(
         instance_type: made_at.map(str::to_string),
         creation,
         overrides,
+        machine,
     };
-    make(ctx, key, attempt, say, aws, seams)
+    make(ctx, key, attempt, say, aws, seams, watch)
 }
 
 /// Step 4's `cloudformation deploy` of `attempt`, and step 5 after it. A provisioning run calls it for
@@ -440,11 +491,205 @@ pub(crate) fn make(
     say: &dyn Say,
     aws: &dyn Aws,
     seams: &Seams,
+    watch: Option<&RunWatch<'_>>,
 ) -> Result<String, Creation> {
     let (region, stack) = (attempt.region.clone(), attempt.stack.clone());
     say.progress(&format!("Deploying stack '{stack}' in {region}..."), None);
-    run_deploy(&Places::new(ctx), attempt, aws, seams)?;
+    run_deploy(&Places::new(ctx), attempt, say, aws, seams, watch)?;
     Ok(refresh_instance(ctx, key, &region, &stack, say, aws)?)
+}
+
+/// A stack in `UPDATE_ROLLBACK_FAILED`, and the host's instance as its record names it.
+struct StuckStack<'a> {
+    region: &'a str,
+    stack: &'a str,
+    machine: Option<&'a str>,
+}
+
+/// Goes on with the rollback of the stack `at`, once a run, and waits until it is `UPDATE_ROLLBACK_COMPLETE`,
+/// which an update can start from (D252 A7; operator.md, deploy, "A stack that is stuck"), with the look at the
+/// host's machine as in [`run_deploy`]. A run that is ended at any point leaves AWS going on with it, and the
+/// next run meets the stack as AWS then has it.
+///
+/// **One that fails is [`rollback_failed`]'s**, but for an expired sign-in and a program that cannot be run,
+/// which are every call's.
+fn go_on_with_rollback(
+    watch: &RunWatch<'_>,
+    at: &StuckStack<'_>,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    seams: &Seams,
+) -> Result<(), Failure> {
+    let &StuckStack {
+        region,
+        stack,
+        machine,
+    } = at;
+    if !watch.may_continue() {
+        let why = "This run has gone on with its rollback once already.";
+        return Err(stuck(watch, stack, STUCK, why));
+    }
+    let mut look = watch.before_a_wait(aws, say, region, stack, machine, Wait::Rollback);
+    let field = stack_field(stack);
+    watch.log("continue", Some(&field), None);
+    say.progress(
+        &format!("Going on with the rollback of stack '{stack}'..."),
+        None,
+    );
+    let called = seams.clock.utc_now();
+    let asked = aws.call(&Call {
+        region,
+        service: "cloudformation",
+        operation: "continue-update-rollback",
+        args: &["--stack-name", stack],
+        output: Output::Checked,
+    });
+    let ended = match asked {
+        Ok(_) => wait_for_rollback(at, aws, seams, &mut || look.look())?,
+        Err(AwsError::Failed(text)) => Rollback::Failed(STUCK.to_string(), Some(text)),
+        Err(other) => return Err(Failure::from(other)),
+    };
+    match ended {
+        Rollback::Done => {
+            watch.forget_cause();
+            watch.log("continued", Some(&field), None);
+            Ok(())
+        }
+        Rollback::Failed(status, why) => Err(rollback_failed(watch, at, aws, called, &status, why)),
+        Rollback::Unknown(status, why) => {
+            watch.log("unended", Some(&field), Some(&why));
+            Err(step_failed(&format!(
+                "agentspace: Stack '{stack}' was last read as {}, and how its rollback ends is not known: {} The next run looks again.",
+                printable(&status),
+                sentence(&why)
+            )))
+        }
+    }
+}
+
+/// `text` as one sentence, with its last mark.
+fn sentence(text: &str) -> String {
+    let text = text.strip_prefix("agentspace: ").unwrap_or(text).trim();
+    format!("{}.", text.trim_end_matches('.'))
+}
+
+/// What became of a rollback that was gone on with.
+enum Rollback {
+    /// The stack is `UPDATE_ROLLBACK_COMPLETE`.
+    Done,
+    /// It did not end well: the stack's status, and the call's own text when the call failed.
+    Failed(String, Option<String>),
+    /// The wait for it ended first: the last status read, and why. **AWS can be going on with it**, so this MUST NOT
+    /// be told as a stack that is stuck.
+    Unknown(String, String),
+}
+
+/// Reads the stack `at` until its rollback has ended, with `look` after each read that says it has not. **[`STUCK`]
+/// counts only once the stack was seen to change, or after [`OLD_STATUS_FOR`].** An expired sign-in fails at once.
+fn wait_for_rollback(
+    at: &StuckStack<'_>,
+    aws: &dyn Aws,
+    seams: &Seams,
+    look: &mut dyn FnMut(),
+) -> Result<Rollback, Failure> {
+    let began = seams.clock.now();
+    let (mut status, mut has_moved, mut failed) = (STUCK.to_string(), false, 0);
+    loop {
+        let waited = seams.clock.now().saturating_sub(began);
+        match stack_status(aws, at.region, at.stack) {
+            Err(f) if f.message == SIGN_IN_MESSAGE => return Err(f),
+            Err(f) => {
+                failed += 1;
+                if failed == READS_FAILED {
+                    let why = stack_refusal::without_ids(&f.message, at.stack);
+                    return Ok(Rollback::Unknown(status, why));
+                }
+            }
+            Ok(found) => {
+                failed = 0;
+                // Only a stack that was deleted meanwhile is not found.
+                status = found.unwrap_or_else(|| "DELETE_COMPLETE".to_string());
+                if status == "UPDATE_ROLLBACK_COMPLETE" {
+                    return Ok(Rollback::Done);
+                }
+                has_moved |= status.ends_with("_IN_PROGRESS");
+                let is_old = status == STUCK && !has_moved && waited < OLD_STATUS_FOR;
+                if !status.ends_with("_IN_PROGRESS") && !is_old {
+                    return Ok(Rollback::Failed(status, None));
+                }
+            }
+        }
+        if waited >= ROLLBACK_LIMIT {
+            let why = "Its rollback did not end in 60 minutes.";
+            return Ok(Rollback::Unknown(status, why.to_string()));
+        }
+        look();
+        seams.clock.sleep(ROLLBACK_READ_EVERY);
+    }
+}
+
+/// The failure of a rollback that was gone on with at `called` and did not end well, with its lines and its
+/// cause: AWS refused it, it has no host free for it, which a later run can cure, or the stack is stuck, which
+/// agentspace's keeper is to look at. `why` is the call's own text, when it failed. **The events are
+/// not read when the role was not taken**: the call was then not made, so no event is its own.
+fn rollback_failed(
+    watch: &RunWatch<'_>,
+    at: &StuckStack<'_>,
+    aws: &dyn Aws,
+    called: SystemTime,
+    status: &str,
+    why: Option<String>,
+) -> Failure {
+    let stack = at.stack;
+    let was_made = !why.as_ref().is_some_and(|w| w.starts_with(ROLE_NOT_TAKEN));
+    let said = was_made
+        .then(|| deploy_events::rollback_reason(aws, at.region, stack, called))
+        .flatten();
+    let either = [why.as_deref(), said.as_deref()];
+    let aws_line = |why: &str| {
+        let why = stack_refusal::without_ids(why, stack);
+        watch.log("aws", None, Some(&why));
+    };
+    let find = |is: fn(&str) -> bool| either.into_iter().flatten().find(|text| is(text));
+    if let Some(refusal) = find(stack_refusal::is_stack_refusal) {
+        aws_line(refusal);
+        watch.log("refused", Some(&stack_field(stack)), None);
+        watch.set_cause(SetupCause::StackRefused);
+        return stack_refusal::refused(stack, refusal);
+    }
+    let known = watch.cause().filter(is_full);
+    let full = find(capacity::is_no_capacity);
+    if known.is_some() || full.is_some() {
+        if let Some(why) = full {
+            aws_line(why);
+        }
+        if let Some(cause) = known.or_else(|| watch.no_host_free()) {
+            watch.set_cause(cause);
+        }
+        return step_failed(&format!(
+            "agentspace: Stack '{stack}' is still {}, since AWS has no host free for it.",
+            printable(status)
+        ));
+    }
+    let reason = said.or(why);
+    let reason = reason.as_deref().unwrap_or("AWS gave no reason.");
+    stuck(watch, stack, status, reason)
+}
+
+/// Whether `cause` is that AWS has no host free.
+fn is_full(cause: &SetupCause) -> bool {
+    matches!(cause, SetupCause::NoCapacity { .. })
+}
+
+/// The failure of a stack that AWS could not free, with its line and its cause.
+fn stuck(watch: &RunWatch<'_>, stack: &str, status: &str, reason: &str) -> Failure {
+    let reason = stack_refusal::without_ids(reason, stack);
+    watch.log("stuck", Some(&stack_field(stack)), Some(&reason));
+    watch.set_cause(SetupCause::StackStuck);
+    step_failed(&format!(
+        "agentspace: Stack '{stack}' is stuck in {}, and AWS could not go on with its rollback. agentspace's keeper is needed: docs/operator.md, \"A stack that is stuck\".",
+        printable(status)
+    ))
 }
 
 /// The current region and the networks a stack `deploy` creates reads (D183 R3, R7): the laptop's
@@ -550,8 +795,8 @@ pub(crate) fn stack_status(
 }
 
 /// What a `StackStatus` makes `deploy` do (operator.md, deploy). `region` is the stack's, which the
-/// `ROLLBACK_COMPLETE` message's `delete-stack` names, and `project` is what its `provision -Host`
-/// takes: the project, then ` -Platform <platform>` for a host not on `linux/arm64` (Messages; pins P12
+/// `ROLLBACK_COMPLETE` message's `delete-stack` names, and `project` is what its and the
+/// `UPDATE_ROLLBACK_FAILED` message's `provision -Host` takes: the project, then ` -Platform <platform>` for a host not on `linux/arm64` (Messages; pins P12
 /// and P44 of v0.12-T01).
 pub(crate) fn decide(
     status: &str,
@@ -572,10 +817,20 @@ pub(crate) fn decide(
         "ROLLBACK_COMPLETE" => Err(step_failed(&format!(
             "agentspace: Stack '{stack}' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region {region} --stack-name {stack}', then run 'agentspace-operator provision -Host {project}' again."
         ))),
-        s => Err(step_failed(&format!(
-            "agentspace: Stack '{stack}' is {}, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept.",
-            printable(s)
-        ))),
+        s => {
+            // A provisioning run does, and a person's `deploy` MUST NOT (D252 A7).
+            let next = if s == STUCK {
+                format!(
+                    " A lease on the host, or 'agentspace-operator provision -Host {project}', goes on with it."
+                )
+            } else {
+                String::new()
+            };
+            Err(step_failed(&format!(
+                "agentspace: Stack '{stack}' is {}, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept.{next}",
+                printable(s)
+            )))
+        }
     }
 }
 
@@ -611,11 +866,16 @@ fn ca_key_from_text(text: &str) -> Option<String> {
 /// Step 4's `cloudformation deploy`: the template written into the command's folder just before
 /// the call, its output passed through, and its error text scanned for the sign-in test.
 /// A call AWS refused is [`Creation::Deploy`]; every other failure is [`Creation::Failed`].
+///
+/// **With `watch`, an update looks at the host's machine while AWS works** ([`mod@crate::machine_look`]; D252
+/// A6). The look's baseline is read right before the call, and nothing the look does changes the call's answer.
 fn run_deploy(
     places: &Places,
     attempt: Attempt,
+    say: &dyn Say,
     aws: &dyn Aws,
     seams: &Seams,
+    watch: Option<&RunWatch<'_>>,
 ) -> Result<(), Creation> {
     let stack = attempt.stack.as_str();
     let folder = seams.folder.path(places)?;
@@ -636,17 +896,31 @@ fn run_deploy(
         args.push("--parameter-overrides");
         args.extend(overrides.iter().map(String::as_str));
     }
+    let mut look = watch.filter(|_| attempt.creation.is_none()).map(|watch| {
+        let machine = attempt.machine.as_deref();
+        watch.before_a_wait(aws, say, &attempt.region, stack, machine, Wait::Update)
+    });
     // Taken right before the call: a stack event begun well before it is an older operation's.
     let started = seams.clock.utc_now();
-    let answer = aws.call(&Call {
+    let call = Call {
         region: &attempt.region,
         service: "cloudformation",
         operation: "deploy",
         args: &args,
         output: Output::PassThrough,
-    });
+    };
+    let answer = match &mut look {
+        Some(look) => aws.call_watched(&call, &mut || look.look()),
+        None => aws.call(&call),
+    };
     match answer {
-        Ok(_) => Ok(()),
+        Ok(_) => {
+            // What fails after it is not the machine's or the stack's.
+            if let Some(watch) = watch {
+                watch.forget_cause();
+            }
+            Ok(())
+        }
         Err(AwsError::Failed(text)) => Err(Creation::Deploy(Box::new(FailedDeploy {
             failure: step_failed(
                 "agentspace: Stack deploy failed; see the stack events in the console.",
@@ -799,6 +1073,14 @@ mod tests {
             "agentspace: Stack 'agentspace-host-example' is UPDATE_ROLLBACK_FAILED, which no update"
         ));
         assert!(!m.contains("delete-stack"));
+        assert!(m.ends_with(
+            " A lease on the host, or 'agentspace-operator provision -Host example', goes on with it."
+        ));
+        // No run goes on with any other status, so no other message says so.
+        let m = decide("UPDATE_FAILED", DEFAULT_REGION, s, "example")
+            .unwrap_err()
+            .message;
+        assert!(m.ends_with("unless nothing on the host is to be kept."));
         // A stack in another region is deleted in it (D183 R2).
         let m = decide("ROLLBACK_COMPLETE", "eu-west-3", s, "example")
             .unwrap_err()

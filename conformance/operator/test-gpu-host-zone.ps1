@@ -468,8 +468,8 @@ Invoke-HpInHome -Name $case -Body {
   Add-HpRunProblems $p $run 1
   $got = Get-GpCallTexts $calls
   $want = @((Get-GpCallStack 'us-east-1'), (Get-GpCallWhere 'us-east-1'), (Get-GpCallOfferings @('g6.4xlarge') 'us-east-1'))
-  if ($got.Count -lt 4 -or ($got[0..2] -join "`n") -cne ($want -join "`n")) { $p.Add("The first calls are not the existence check, the instance read by the stack's tag and the offerings of the type asked alone, in the host's region; the calls: $(Get-GpNames $calls)") }
-  elseif ($got[3] -cnotlike 'cloudformation deploy --region us-east-1 *') { $p.Add('The fourth call is not the deploy') }
+  if ($got.Count -lt 5 -or ($got[0..2] -join "`n") -cne ($want -join "`n")) { $p.Add("The first calls are not the existence check, the instance read by the stack's tag and the offerings of the type asked alone, in the host's region; the calls: $(Get-GpNames $calls)") }
+  elseif ($got[3] -cne (Get-GpCallLook 'us-east-1') -or $got[4] -cnotlike 'cloudformation deploy --region us-east-1 *') { $p.Add('The fourth and fifth calls are not the read of the host''s instance by its ID and the deploy') }
   Add-GpTypeProblem $p $calls 'g6.4xlarge'
   Write-HpProblems $case $p
 }
@@ -522,7 +522,7 @@ Invoke-HpInHome -Name $case -Body {
   Add-HpRunProblems $p $run 1
   $got = Get-GpCallTexts $calls
   $want = @((Get-GpCallStack), (Get-GpCallWhere))
-  if ($got.Count -lt 3 -or ($got[0..1] -join "`n") -cne ($want -join "`n") -or $got[2] -cnotlike 'cloudformation deploy *') { $p.Add("The calls do not begin with the existence check, the instance read and the deploy; the calls: $(Get-GpNames $calls)") }
+  if ($got.Count -lt 4 -or ($got[0..1] -join "`n") -cne ($want -join "`n") -or $got[2] -cne (Get-GpCallLook) -or $got[3] -cnotlike 'cloudformation deploy *') { $p.Add("The calls do not begin with the existence check, the instance read by the stack's tag, the read by the record's ID and the deploy; the calls: $(Get-GpNames $calls)") }
   Add-GpTypeProblem $p $calls 'g6.4xlarge'
   Write-HpProblems $case $p
 }

@@ -69,10 +69,10 @@
 //!   looked for once at each such call ([`Aws::call_routed`] says whether it was). A role that cannot
 //!   be taken fails the call with the CLI's own words, and **there MUST NOT be a fallback to the
 //!   plain sign-in**. Nothing read from the settings file reaches a message.
-//! - **A stack is changed in a session of the stacks' role** (D215 S2): `cloudformation deploy` and
-//!   `cloudformation delete-stack`, and no other call, run in a session of the role
-//!   `agentspace-stacks`, taken anew for each, when the AWS CLI's settings file holds that profile,
-//!   looked for as the Run Command profile is. It is asked with `configure get` and `sts assume-role`
+//! - **A stack is changed in a session of the stacks' role** (D215 S2, D252 A7): `cloudformation deploy`,
+//!   `cloudformation delete-stack` and `cloudformation continue-update-rollback`, and no other call, run in a
+//!   session of the role `agentspace-stacks`, taken anew for each, when the AWS CLI's settings file holds that
+//!   profile, looked for as the Run Command profile is. It is asked with `configure get` and `sts assume-role`
 //!   right before the call, and given to that one process in its environment.
 //!   - **It is never written to disk, printed, logged or put in an error.**
 //!   - **A role that cannot be taken fails the call, and there MUST NOT be a fallback to the plain
@@ -82,6 +82,10 @@
 //!     line that starts `agentspace: `, since such a call's caller drops the error's text.
 //!   - **A sign-in that `sts assume-role` found lost is [`AwsError::SignIn`] instead**, by the test below
 //!     of its stderr alone, with no such text and no such line. The call is not made then either.
+//! - **A watched call is the same call** ([`Aws::call_watched`]; D252 A6): its caller's look runs on the
+//!   calling thread, first [`LOOK_EVERY`] after the program started and then that long after each look ended,
+//!   and MUST NOT begin once the program has been seen to end. A look that is slow delays the answer and
+//!   changes nothing of it.
 //! - **Standard input** is closed (`/dev/null` or `NUL`) for every program started here.
 //! - **Sign-in test** (#0034): `expired`, `aws login` or `Unable to locate credentials` in the
 //!   CLI's error text, whatever the case, is [`AwsError::SignIn`]. **For a call sent through the Run
@@ -141,6 +145,11 @@ pub const READY_INSTANCE_VAR: &str = "AGENTSPACE_READY_INSTANCE";
 /// The AWS CLI v2's fixed path (operator.md, Programs it starts).
 const AWS_FIXED_PATH: &str = r"C:\Program Files\Amazon\AWSCLIV2\aws.exe";
 
+/// How long a watched call's program runs before the first look, and between one look and the next.
+const LOOK_EVERY: Duration = Duration::from_secs(10);
+/// How often a watched call asks whether its program has ended.
+const END_ASKED_EVERY: Duration = Duration::from_millis(50);
+
 type Lookup = dyn Fn(&str) -> Option<OsString> + Send + Sync;
 
 /// Starts the AWS CLI, ssh and scp. Implements [`Aws`] and [`Remote`].
@@ -151,6 +160,8 @@ pub struct Runner {
     /// Whether an [`Output::Ignore`] call's stderr goes to the program's own stderr
     /// ([`Runner::passing_ignored_stderr`]); withheld when `false`, the default.
     pass_ignored_stderr: bool,
+    /// [`LOOK_EVERY`], but in a test of this crate.
+    look_every: Duration,
 }
 
 impl std::fmt::Debug for Runner {
@@ -179,6 +190,7 @@ impl Runner {
             ctx,
             lookup: Arc::new(lookup),
             pass_ignored_stderr: false,
+            look_every: LOOK_EVERY,
         }
     }
 
@@ -813,16 +825,30 @@ impl Aws for Runner {
     /// The settings file is looked at for this answer here, once a call and only for `ssm
     /// send-command`, so the answer and the call's arguments are one decision (D195 R3).
     fn call_routed(&self, call: &Call) -> (Result<Value, AwsError>, bool) {
-        let through_profile =
-            is_run_command(call) && has_profile(RUN_COMMAND_PROFILE, &*self.lookup);
-        (self.call_with(call, through_profile), through_profile)
+        let through_profile = self.is_through_profile(call);
+        (self.call_with(call, through_profile, None), through_profile)
+    }
+
+    fn call_watched(&self, call: &Call, look: &mut dyn FnMut()) -> Result<Value, AwsError> {
+        self.call_with(call, self.is_through_profile(call), Some(look))
     }
 }
 
 impl Runner {
+    /// Whether `call` goes through [`RUN_COMMAND_PROFILE`], as the settings file is now.
+    fn is_through_profile(&self, call: &Call) -> bool {
+        is_run_command(call) && has_profile(RUN_COMMAND_PROFILE, &*self.lookup)
+    }
+
     /// One call of the AWS CLI, through [`RUN_COMMAND_PROFILE`] when `through_profile`, and in a new
-    /// session of the stacks' role when the call takes one ([`Session::for_call`]).
-    fn call_with(&self, call: &Call, through_profile: bool) -> Result<Value, AwsError> {
+    /// session of the stacks' role when the call takes one ([`Session::for_call`]). `look` is
+    /// [`Aws::call_watched`]'s.
+    fn call_with(
+        &self,
+        call: &Call,
+        through_profile: bool,
+        look: Option<&mut dyn FnMut()>,
+    ) -> Result<Value, AwsError> {
         let program = self.aws_program()?;
         let cannot_run = || AwsError::CannotRun(program.cannot_start.clone());
         let session = Session::for_call(call, &program, &*self.lookup).inspect_err(|error| {
@@ -841,7 +867,7 @@ impl Runner {
         match call.output {
             Output::Json | Output::Checked => {
                 let out = start(cmd.stdout(Stdio::piped()).stderr(Stdio::piped()))
-                    .and_then(Child::wait_with_output)
+                    .and_then(|child| self.output_of(child, look))
                     .map_err(|_| cannot_run())?;
                 if !out.status.success() {
                     return Err(aws_failure(
@@ -874,7 +900,7 @@ impl Runner {
                 // Both streams pass through as written, and are kept for the error text.
                 let out = tee(child.stdout.take(), std::io::stdout);
                 let err = tee(child.stderr.take(), std::io::stderr);
-                let status = child.wait().map_err(|_| cannot_run())?;
+                let status = self.wait_for(&mut child, look).map_err(|_| cannot_run())?;
                 let (out, err) = (out.join(), err.join());
                 if status.success() {
                     return Ok(Value::Null);
@@ -890,11 +916,54 @@ impl Runner {
                     Stdio::null()
                 };
                 start(cmd.stdout(Stdio::null()).stderr(stderr))
-                    .and_then(|mut child| child.wait())
+                    .and_then(|mut child| self.wait_for(&mut child, look))
                     .map_err(|_| cannot_run())?;
                 Ok(Value::Null)
             }
         }
+    }
+
+    /// Waits for `child` to end, with `look` run as [`Aws::call_watched`] says.
+    fn wait_for(
+        &self,
+        child: &mut Child,
+        look: Option<&mut dyn FnMut()>,
+    ) -> std::io::Result<ExitStatus> {
+        let Some(look) = look else {
+            return child.wait();
+        };
+        let mut since = Instant::now();
+        loop {
+            if let Some(status) = child.try_wait()? {
+                return Ok(status);
+            }
+            if since.elapsed() >= self.look_every {
+                look();
+                since = Instant::now();
+            } else {
+                std::thread::sleep(END_ASKED_EVERY);
+            }
+        }
+    }
+
+    /// [`Child::wait_with_output`], with `look` as in [`Runner::wait_for`].
+    fn output_of(
+        &self,
+        mut child: Child,
+        look: Option<&mut dyn FnMut()>,
+    ) -> std::io::Result<std::process::Output> {
+        if look.is_none() {
+            return child.wait_with_output();
+        }
+        // Read as they are written, or a program that fills one never ends.
+        let out = tee(child.stdout.take(), std::io::sink);
+        let err = tee(child.stderr.take(), std::io::sink);
+        let status = self.wait_for(&mut child, look)?;
+        Ok(std::process::Output {
+            status,
+            stdout: out.join(),
+            stderr: err.join(),
+        })
     }
 }
 
@@ -1182,6 +1251,80 @@ mod tests {
         let got = std::fs::read_to_string(dir.join("aws.args")).unwrap();
         let want = "ec2\ndescribe-instances\n--region\nus-east-2\n--output\njson\n--instance-ids\ni-0123456789abcdef0\n";
         assert_eq!(got, want);
+    }
+
+    /// D252 A6: a watched call's look runs again and again while the program does, on the calling thread, and
+    /// never once it has ended; and the call is the same call, its arguments, its answer and its failure. The
+    /// stand-in waits for a file that the third look makes, so it has ended only after a look.
+    #[test]
+    fn a_watched_call_looks_while_its_program_runs_and_answers_as_the_call_does() {
+        let _serial = serial();
+        for output in [
+            Output::Json,
+            Output::Checked,
+            Output::Ignore,
+            Output::PassThrough,
+        ] {
+            for code in [0, 7] {
+                let dir = temp_dir();
+                let aws = script(
+                    &dir,
+                    "aws",
+                    &format!(
+                        "echo \"$*\" >> \"$0.args\"\nn=0\nwhile [ ! -e \"${{0%/*}}/go\" ] && [ $n -lt 500 ]\ndo sleep 0.02; n=$((n+1))\ndone\necho '{{\"a\":1}}'\necho boom >&2\nexit {code}"
+                    ),
+                );
+                let mut r = runner(&dir, &[(AWS_VAR, &aws)]);
+                r.look_every = Duration::from_millis(20);
+                let call = Call {
+                    region: agentspace_operator_api::DEFAULT_REGION,
+                    service: "cloudformation",
+                    operation: "deploy",
+                    args: &["--stack-name", "agentspace-host-made-up"],
+                    output,
+                };
+                let (mut looks, here) = (0, std::thread::current().id());
+                let watched = r.call_watched(&call, &mut || {
+                    assert_eq!(std::thread::current().id(), here);
+                    looks += 1;
+                    if looks == 3 {
+                        std::fs::write(dir.join("go"), "").unwrap();
+                    }
+                });
+                assert!(looks >= 3, "{output:?} {code}: {looks}");
+                assert_eq!(watched, r.call(&call), "{output:?} {code}");
+                if code != 0 && output != Output::Ignore {
+                    assert_eq!(watched, Err(AwsError::Failed("boom".to_string())));
+                }
+                let sent = std::fs::read_to_string(dir.join("aws.args")).unwrap();
+                let sent: Vec<&str> = sent.lines().collect();
+                assert!(sent.len() == 2 && sent[0] == sent[1], "{sent:?}");
+            }
+        }
+    }
+
+    /// The operator's own runner looks first after about 10 seconds, so a call that ends at once has no look,
+    /// and a program that writes more than a pipe holds still ends.
+    #[test]
+    fn a_watched_call_that_ends_at_once_has_no_look() {
+        let _serial = serial();
+        let dir = temp_dir();
+        let aws = script(
+            &dir,
+            "aws",
+            "head -c 300000 /dev/zero | tr '\\0' ' '; echo '{}'",
+        );
+        let r = runner(&dir, &[(AWS_VAR, &aws)]);
+        assert_eq!(r.look_every, Duration::from_secs(10));
+        let call = Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
+            service: "ec2",
+            operation: "describe-instances",
+            args: &[],
+            output: Output::Json,
+        };
+        let answer = r.call_watched(&call, &mut || panic!("There was nothing to look at"));
+        assert_eq!(answer, Ok(serde_json::json!({})));
     }
 
     /// A stand-in `aws` that keeps each call's arguments, one line a call, and whether it was given

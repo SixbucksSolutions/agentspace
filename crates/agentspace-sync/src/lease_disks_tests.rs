@@ -86,6 +86,7 @@ const LINUX: On1 = ("linux/arm64", "m9g.xlarge", ["git-repo", "9876-scratch"]);
 const WINDOWS: On1 = ("windows/amd64", "m8a.4xlarge", ["D", "E"]);
 const EACH: [On1; 2] = [LINUX, WINDOWS];
 
+const STACKS: &str = "cloudformation describe-stacks";
 const LIVE: &str = "2099-01-01T00:00:00Z";
 /// The start of the reason of a lease that step 9 tried to make `ready` where there is no certificate
 /// authority.
@@ -141,6 +142,8 @@ struct Case {
     /// What every check of a GPU answers.
     gpu_line: Option<&'static str>,
     last_is_gpu: Cell<bool>,
+    /// The status of the host's stack, or the text a read of it fails with, in place of one that is done.
+    stack: Cell<Option<Result<&'static str, &'static str>>>,
 }
 
 fn lease(n: u32, (platform, ..): On1, state: &str, disks: &[(&str, i32)]) -> Record {
@@ -237,6 +240,7 @@ impl Case {
             then: RefCell::default(),
             gpu_line: None,
             last_is_gpu: Cell::new(false),
+            stack: Cell::new(None),
         };
         case.write(leases);
         case
@@ -394,13 +398,18 @@ impl Case {
         changes.filter(|c| c.starts_with("ec2 ")).cloned().collect()
     }
 
-    /// The calls of the last run about a volume, or an instance's.
-    fn ec2_reads(&self) -> usize {
+    /// The calls of the last run about a volume, an instance or the host's stack.
+    fn reads(&self) -> usize {
         let calls = self.operations.borrow();
-        calls
-            .iter()
-            .filter(|c| c.starts_with("ec2 describe-"))
-            .count()
+        let reads = |c: &&String| c.starts_with("ec2 describe-") || c.starts_with(STACKS);
+        calls.iter().filter(reads).count()
+    }
+
+    /// The reads of the host's stack in the last run.
+    fn stack_reads(&self) -> Vec<String> {
+        let calls = self.operations.borrow();
+        let reads = calls.iter().filter(|c| c.starts_with(STACKS));
+        reads.cloned().collect()
     }
 
     /// The text ssh sends for the set-up of a disk.
@@ -435,6 +444,13 @@ impl Aws for Case {
             {
                 assert_eq!(call.region, REGION);
                 self.ec2.call(call)
+            }
+            "describe-stacks" if self.stack.get().is_some() => {
+                assert_eq!(call.region, REGION);
+                match self.stack.get().unwrap() {
+                    Ok(status) => Ok(json!({"Stacks": [{"StackStatus": status}]})),
+                    Err(text) => Err(AwsError::Failed(text.to_string())),
+                }
             }
             "send-command" => {
                 let gpu = call.args.contains(&crate::gpu::GPU_COMMENT);
@@ -579,10 +595,11 @@ fn a_run_with_no_lease_that_asks_for_a_disk_asks_nothing_of_the_hosts_disks() {
     }
 }
 
-/// B2: a stopped host whose disk is there and right costs three AWS calls, all reads, and nothing is asked
-/// to change. A second disk costs one more, since the instance and the host's disks are read once.
+/// B2: a stopped host whose disk is there and right costs four AWS calls, all reads, the stack's among them
+/// (D252 A8), and nothing is asked to change. A second disk costs one more, since the instance, the stack and
+/// the host's disks are read once.
 #[test]
-fn a_disk_that_is_there_and_right_costs_three_reads_and_no_change() {
+fn a_disk_that_is_there_and_right_costs_four_reads_and_no_change() {
     for on in EACH {
         let [one, two] = on.2;
         let volumes = || vec![there(VOLUME, one, 100), there(SECOND, two, 100).at("xvdg")];
@@ -595,16 +612,16 @@ fn a_disk_that_is_there_and_right_costs_three_reads_and_no_change() {
             assert_eq!(format!("{:?}", case.volumes()), before);
             let ssh = case.ssh.borrow().len();
             assert_eq!(case.signed.get(), ssh);
-            (case.ec2_reads(), ssh)
+            (case.reads(), ssh)
         };
         let (none, no_ssh) = reads(&[]);
         assert_eq!(no_ssh, 0);
         // A Linux host is asked first whether it can take the name.
         let each = if on == LINUX { 2 } else { 1 };
-        assert_eq!(reads(&[(one, 100)]), (none + 3, each));
+        assert_eq!(reads(&[(one, 100)]), (none + 4, each));
         // Less than is there is asked for nothing: a disk is never shrunk or slowed.
-        assert_eq!(reads(&[(one, 32)]), (none + 3, each));
-        assert_eq!(reads(&[(one, 100), (two, 64)]), (none + 4, 2 * each));
+        assert_eq!(reads(&[(one, 32)]), (none + 4, each));
+        assert_eq!(reads(&[(one, 100), (two, 64)]), (none + 5, 2 * each));
     }
 }
 
@@ -852,17 +869,49 @@ fn a_full_run_that_only_a_disk_kept_from_success_records_its_fingerprint_alone()
     }
 }
 
-/// The host is not running, or AWS cannot say what disks it has: each disk is begun and fails, and nothing
-/// is asked to change.
+/// The host is not running, or starts, or its stack changes (D252 A8), or AWS cannot say what it asks of the
+/// stack or the disks: each disk is begun and fails with why, its leases wait, and nothing is
+/// asked to change.
 #[test]
 fn a_host_that_cannot_be_looked_at_has_no_disk_changed() {
+    const NO_STACK: &str = "The host's stack is not read";
     for on in EACH {
         let [one, two] = on.2;
-        for (stopped, why) in [
-            (true, "is not running, so no disk was changed."),
+        let host = HostKey::new(PROJECT, on.0).host_name();
+        for (state, stack, volumes, why) in [
             (
+                "stopping",
+                Err(NO_STACK),
+                true,
+                format!("Host '{host}' is not running, so no disk was changed."),
+            ),
+            (
+                "pending",
+                Ok("UPDATE_COMPLETE"),
+                true,
+                format!(
+                    "Host '{host}' is starting, so no disk was changed; run the same command again once it runs."
+                ),
+            ),
+            (
+                "running",
+                Ok("UPDATE_IN_PROGRESS"),
+                true,
+                format!(
+                    "The stack of host '{host}' is changing (UPDATE_IN_PROGRESS), so no disk was changed; run the same command again once it has finished."
+                ),
+            ),
+            (
+                "running",
+                Err("Rate exceeded"),
+                true,
+                "Rate exceeded".to_string(),
+            ),
+            (
+                "running",
+                Ok("UPDATE_ROLLBACK_FAILED"),
                 false,
-                "Unexpected answer from ec2 describe-volumes: no Volumes.",
+                "Unexpected answer from ec2 describe-volumes: no Volumes.".to_string(),
             ),
         ] {
             let leases = vec![
@@ -870,28 +919,46 @@ fn a_host_that_cannot_be_looked_at_has_no_disk_changed() {
                 lease(2, on, "pending", &[(one, 200), (two, 64)]),
             ];
             let case = Case::new(on, vec![], leases);
-            if stopped {
-                *case.ec2.instance_state.borrow_mut() = "stopping".to_string();
-            } else {
+            *case.ec2.instance_state.borrow_mut() = state.to_string();
+            case.stack.set(Some(stack));
+            if !volumes {
                 *case.ec2.answer.borrow_mut() = Some(json!({}));
             }
             // At a full run's end alone: a quick start's own wait would see the state first.
             let lines = case.run(FULL);
-            assert_eq!(lines.len(), 8, "{lines:?}");
-            for (at, name) in [(1, one), (3, two)] {
-                assert_eq!(lines[at], format!("disk begun disk={name}"));
-                let failed = format!("disk failed disk={name} reason=");
-                assert!(lines[at + 1].starts_with(&failed), "{lines:?}");
-                assert!(lines[at + 1].ends_with(why), "{lines:?}");
-            }
-            assert_eq!(lines[5], done(0));
-            assert!(lines[6].contains(&format!("{} reason=Its disk {one} is", id(1))));
-            assert!(lines[7].contains(&format!("{} reason=Its disks {one} and {two} are", id(2))));
-            assert!(case.changes().is_empty() && case.ssh.borrow().is_empty());
-            let Some(SetupCause::Disks(faults)) = case.note() else {
-                panic!("The note is the disks'");
+            let place_failed = |n: u32, names: &str| {
+                let id = id(n);
+                format!("place failed lease={id} reason=Its {names} not ready on the host.")
             };
-            assert_eq!(faults.len(), 2);
+            assert_eq!(
+                told(&lines),
+                [
+                    "place done".to_string(),
+                    format!("disk begun disk={one}"),
+                    format!("disk failed disk={one} reason={why}"),
+                    format!("disk begun disk={two}"),
+                    format!("disk failed disk={two} reason={why}"),
+                    "place done".to_string(),
+                    place_failed(1, &format!("disk {one} is")),
+                    place_failed(2, &format!("disks {one} and {two} are")),
+                ]
+            );
+            assert!(!case.is_placed(1) && !case.is_placed(2));
+            assert!(case.changes().is_empty() && case.ssh.borrow().is_empty());
+            // One read for all the leases of the run, of this host's own stack.
+            let read = format!("{STACKS} --stack-name {}", case.key.stack_name());
+            let reads = if stack == Err(NO_STACK) {
+                vec![]
+            } else {
+                vec![read]
+            };
+            assert_eq!(case.stack_reads(), reads);
+            let fault = |name: &str| DiskFault {
+                name: name.to_string(),
+                why: DiskWhy::Failed,
+            };
+            let want = Some(SetupCause::Disks(vec![fault(one), fault(two)]));
+            assert_eq!(case.note(), want);
         }
     }
 }

@@ -135,7 +135,7 @@ $stopDoc = ConvertTo-Json -Compress -Depth 10 -InputObject ([ordered]@{ Stopping
 $modifyDoc = ConvertTo-Json -Compress -Depth 10 -InputObject ([ordered]@{ VolumeModification = [ordered]@{ VolumeId = $vol; ModificationState = 'modifying' } })
 function New-StackDoc([string[]]$OutputKeys = @('InstanceId'), [string]$Value = $id) {
   $outs = @(foreach ($k in $OutputKeys) { [ordered]@{ OutputKey = $k; OutputValue = $(if ($k -eq 'InstanceId') { $Value } else { 'unrelated' }) } })
-  ConvertTo-Json -Compress -Depth 10 -InputObject ([ordered]@{ Stacks = @([ordered]@{ StackName = 'agentspace-host-swimcoach'; Outputs = $outs }) })
+  ConvertTo-Json -Compress -Depth 10 -InputObject ([ordered]@{ Stacks = @([ordered]@{ StackName = 'agentspace-host-swimcoach'; StackStatus = 'CREATE_COMPLETE'; Outputs = $outs }) })
 }
 
 # ---- The sign-in failure's texts, each of which the operator's test (docs/operator.md, "AWS
@@ -213,6 +213,8 @@ try {
       Set-Answer 'ssm-describe-instance-information' -Out (New-SsmDoc $Ping)
       Set-Answer 'ec2-stop-instances' -Out $stopDoc
       Set-Answer 'ec2-modify-volume' -Out $modifyDoc
+      # Read by grow for whether the stack changes (D252 A8), and by a command whose record holds no ID.
+      Set-Answer 'cloudformation-describe-stacks' -Out (New-StackDoc)
       Set-Answer 'ssh' -Out '' -Err '' -Code 0
     }
     # The AWS CLI calls the stand-in logged, in order: Args (one element per argument, as the stand-in
@@ -675,7 +677,7 @@ try {
       $boot = 'The filesystem grows on its own at next boot.'
       $online = 'Growing the filesystem online...'
       $failedOnline = { param([long]$To = 22) "agentspace: Growing the filesystem online failed; the volume is already $To GiB, and the filesystem grows on its own at next boot." }
-      $growCalls = { param([long]$To = 22) @($cDescribeInstances, $cDescribeVolumes, (Get-ModifyCall $To)) }
+      $growCalls = { param([long]$To = 22) @($cDescribeInstances, $cStack, $cDescribeVolumes, (Get-ModifyCall $To)) }
       $dfOut = "Filesystem      Size  Used Avail Use% Mounted on`n/dev/root        22G  6.1G   16G  28% /`n"
       $remoteErr = "remote-step-stderr-line`n"
 
@@ -696,11 +698,11 @@ try {
         Exit = 0; Stderr = ''; Calls = (& $growCalls -To 24) } -Setup { Set-Healthy -State 'stopped' }
       Test-Case "${s}: -Quiet prints no progress message on a stopped host, and still changes the volume" @('grow', '-Host', 'swimcoach', '-Quiet') @{
         Exit = 0; Stderr = ''; Calls = (& $growCalls) } -Setup { Set-Healthy -State 'stopped' }
-      foreach ($state in 'stopping', 'pending') {
-        $stateName = $state
-        Test-Case "${s}: a $state host is not running, so it prints that it grows at next boot and starts no ssh" @('grow', '-Host', 'swimcoach') @{
-          Exit = 0; Stderr = (Join-Lines @((& $growMsg1), $boot)); Calls = (& $growCalls); SshCalls = 0 } -Setup { Set-Healthy -State $stateName }
-      }
+      Test-Case "${s}: a stopping host is not running, so it prints that it grows at next boot and starts no ssh" @('grow', '-Host', 'swimcoach') @{
+        Exit = 0; Stderr = (Join-Lines @((& $growMsg1), $boot)); Calls = (& $growCalls); SshCalls = 0 } -Setup { Set-Healthy -State 'stopping' }
+      Test-Case "${s}: a pending host is starting, so its volume is not changed and no ssh is started (D252 A8)" @('grow', '-Host', 'swimcoach') @{
+        Exit = 1; Stderr = "agentspace: Host 'swimcoach' is starting, so no disk was changed; run the same command again once it runs.`n"
+        Calls = @($cDescribeInstances, $cStack); SshCalls = 0 } -Setup { Set-Healthy -State 'pending' }
 
       # ---- A running host: the online grow ----
       $okStreams = { Set-Healthy; Set-Answer 'ssh' -Out $dfOut -Err $remoteErr -Code 0 }
@@ -785,17 +787,17 @@ try {
         Set-Answer 'ec2-modify-volume' -Err $signInTexts['expired'] -Code 255
       }
       Test-Case "${s}: a failed describe-volumes prints no message and changes nothing" @('grow', '-Host', 'swimcoach') @{
-        Exit = 1; Stderr = "agentspace: $otherAwsText`n"; Calls = @($cDescribeInstances, $cDescribeVolumes) } -Setup {
+        Exit = 1; Stderr = "agentspace: $otherAwsText`n"; Calls = @($cDescribeInstances, $cStack, $cDescribeVolumes) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-volumes' -Err $otherAwsText -Code 254
       }
       Test-Case "${s}: a describe-volumes answer with no Volumes[0].Size fails with Unexpected answer, and changes nothing" @('grow', '-Host', 'swimcoach') @{
-        Exit = 1; Stderr = (& $unexpected 'ec2 describe-volumes' 'no Volumes[0].Size'); Calls = @($cDescribeInstances, $cDescribeVolumes) } -Setup {
+        Exit = 1; Stderr = (& $unexpected 'ec2 describe-volumes' 'no Volumes[0].Size'); Calls = @($cDescribeInstances, $cStack, $cDescribeVolumes) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-volumes' -Out '{"Volumes":[{}]}'
       }
       Test-Case "${s}: a describe-volumes answer that is not JSON fails with Unexpected answer: not JSON, and changes nothing" @('grow', '-Host', 'swimcoach') @{
-        Exit = 1; Stderr = (& $unexpected 'ec2 describe-volumes' 'not JSON'); Calls = @($cDescribeInstances, $cDescribeVolumes) } -Setup {
+        Exit = 1; Stderr = (& $unexpected 'ec2 describe-volumes' 'not JSON'); Calls = @($cDescribeInstances, $cStack, $cDescribeVolumes) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-volumes' -Out '<html>'
       }

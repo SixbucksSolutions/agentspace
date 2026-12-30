@@ -1,14 +1,13 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 89d221c..8b11d62 100644
+index 196de12..828e7f4 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -840,8 +840,7 @@ fn end_deploy(
-             return end(failed, SetupCause::Deploy);
-         }
+@@ -1104,7 +1104,7 @@ fn end_deploy(
+         log.line("deploy", "aws", Some(&operation.reason));
          let Some(creation) = &attempt.creation else {
--            let cause = full_host(at, "deploy", attempt.instance_type.as_deref());
--            return end(failed, cause.unwrap_or(SetupCause::Deploy));
-+            return end(failed, SetupCause::Deploy);
-         };
-         // A creation always has its type.
-         let instance_type = attempt.instance_type.clone().unwrap_or_default();
+             let cause = match watch.cause() {
+-                None => full_update(at, &attempt, &operation),
++                None => None,
+                 known => known,
+             };
+             return end(failed, cause.unwrap_or(SetupCause::Deploy));

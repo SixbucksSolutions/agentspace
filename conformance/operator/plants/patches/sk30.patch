@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/machine_look.rs b/crates/agentspace-sync/src/machine_look.rs
+--- a/crates/agentspace-sync/src/machine_look.rs
++++ b/crates/agentspace-sync/src/machine_look.rs
+@@ -53,7 +53,7 @@
+                 Some("InsufficientInstanceCapacity" | "InternalError")
+             ) | (
+                 Some("Client"),
+-                Some("InternalError" | "VolumeLimitExceeded" | "InvalidSnapshot" | "InvalidKMSKey")
++                Some("InternalError" | "VolumeLimitExceeded" | "InvalidSnapshot")
+             )
+         )
+ }

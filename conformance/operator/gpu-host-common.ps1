@@ -161,6 +161,8 @@ function Get-GpCallStack([string]$Region = 'us-east-2') { "cloudformation descri
 function Get-GpCallWhere([string]$Region = 'us-east-2') {
   "ec2 describe-instances --region $Region --output json --filters Name=tag:project,Values=$($script:GpStack) Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped"
 }
+# The read of the host's own instance that a provisioning run makes before the deploy of a stack that is there (D252 A6).
+function Get-GpCallLook([string]$Region = 'us-east-2') { Get-HpLookArguments $script:HpHostId $Region }
 function Get-GpCallOfferings([string[]]$Types, [string]$Region = 'us-east-2') {
   "ec2 describe-instance-type-offerings --region $Region --output json --location-type availability-zone --filters Name=instance-type,Values=$($Types -join ',')"
 }

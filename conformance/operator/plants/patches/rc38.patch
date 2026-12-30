@@ -1,17 +1,17 @@
 diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
-index 5eb4d26..665c5f1 100644
+index 499d4e6..d1d6f76 100644
 --- a/crates/agentspace-run/src/lib.rs
 +++ b/crates/agentspace-run/src/lib.rs
-@@ -800,7 +800,11 @@ impl Aws for Runner {
+@@ -826,7 +826,11 @@ impl Aws for Runner {
+     /// send-command`, so the answer and the call's arguments are one decision (D195 R3).
      fn call_routed(&self, call: &Call) -> (Result<Value, AwsError>, bool) {
-         let through_profile =
-             is_run_command(call) && has_profile(RUN_COMMAND_PROFILE, &*self.lookup);
--        (self.call_with(call, through_profile), through_profile)
-+        let sent = self.call_with(call, through_profile);
+         let through_profile = self.is_through_profile(call);
+-        (self.call_with(call, through_profile, None), through_profile)
++        let sent = self.call_with(call, through_profile, None);
 +        if through_profile && sent.is_err() {
-+            return (self.call_with(call, false), false);
++            return (self.call_with(call, false, None), false);
 +        }
 +        (sent, through_profile)
      }
- }
  
+     fn call_watched(&self, call: &Call, look: &mut dyn FnMut()) -> Result<Value, AwsError> {

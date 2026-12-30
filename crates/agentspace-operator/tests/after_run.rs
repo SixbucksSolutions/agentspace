@@ -183,6 +183,8 @@ struct FakeAws<'a> {
     home: &'a Path,
     runs: &'a Runs,
     stop: Result<(), &'a str>,
+    /// The stack's status once the run has ended, or `None` for a read that fails.
+    stack: Option<&'a str>,
     calls: RefCell<Vec<String>>,
 }
 
@@ -190,7 +192,12 @@ impl Aws for FakeAws<'_> {
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
         let name = format!("{} {}", call.service, call.operation);
         if name != "ec2 stop-instances" {
+            let is_after = name == "cloudformation describe-stacks" && !self.runs.inside.get();
             self.calls.borrow_mut().push(name);
+            if let Some(status) = self.stack.filter(|_| is_after) {
+                let outputs = json!([{"OutputKey": "InstanceId", "OutputValue": ID}]);
+                return Ok(json!({"Stacks": [{"StackStatus": status, "Outputs": outputs}]}));
+            }
             return Err(AwsError::Failed("Refused by the test.".to_string()));
         }
         let id = call.args.last().copied().unwrap_or_default();
@@ -251,6 +258,8 @@ struct Rig {
     state_dir: PathBuf,
     /// What EC2 answers a stop.
     stop: Result<(), &'static str>,
+    /// What the host's stack is in once the run has ended.
+    stack: Option<&'static str>,
     next: Option<Looker>,
 }
 
@@ -268,6 +277,7 @@ impl Rig {
             state_dir: folder.path().join("home/.agentspace"),
             folder,
             stop: Ok(()),
+            stack: Some("UPDATE_ROLLBACK_COMPLETE"),
             next: None,
         };
         let host = |platform: &str, id: &str| {
@@ -323,6 +333,7 @@ impl Rig {
             home: &ctx.home,
             runs: &runs,
             stop: self.stop,
+            stack: self.stack,
             calls: RefCell::default(),
         };
         let (say, stderr) = common::person(request.quiet);
@@ -715,5 +726,112 @@ fn whoever_has_the_lease_state_lock_after_the_read_of_a_live_lease_finds_provisi
             found_held += usize::from(!free);
         }
         assert_eq!(found_held, 0, "{line}: Of {TRIES} tries");
+    }
+}
+
+/// A run whose deploy step failed can leave AWS changing the stack, for more than an hour when its machine does not
+/// start (D252 A6, A7). Such a host is not stopped, whatever the run's cause was; one whose stack has settled is,
+/// a stuck one too; and a stack that cannot be read stops nothing.
+#[test]
+fn a_host_whose_stack_aws_still_changes_is_not_stopped_after_a_run_that_failed() {
+    const REFUSED: &str = "host=example stop failed reason=Refused by the test.";
+    let changing = |status: &str| {
+        format!("host=example stop not made reason=the stack of 'example' is changing ({status})")
+    };
+    let accepted = || "host=example stop accepted".to_string();
+    for (stack, is_stopped, logged) in [
+        (
+            Some("UPDATE_IN_PROGRESS"),
+            false,
+            changing("UPDATE_IN_PROGRESS"),
+        ),
+        (
+            Some("UPDATE_ROLLBACK_IN_PROGRESS"),
+            false,
+            changing("UPDATE_ROLLBACK_IN_PROGRESS"),
+        ),
+        (Some("UPDATE_ROLLBACK_FAILED"), true, accepted()),
+        (Some("UPDATE_ROLLBACK_COMPLETE"), true, accepted()),
+        (None, false, REFUSED.to_string()),
+    ] {
+        let mut rig = Rig::new(&[]);
+        rig.stack = stack;
+        // agentspace-sync's own run, which leaves the note of a deploy step that failed.
+        let left = rig.provision(Run::Real);
+        assert!(left.ended.is_err());
+        let last = left.calls.last().unwrap();
+        assert_eq!(*last == stop_of(ID)[0], is_stopped, "{stack:?}: {last}");
+        assert_eq!(rig.logged(), [logged], "{stack:?}");
+        let says = left.stderr.iter().any(|l| STOPPED.contains(&l.as_str()));
+        assert_eq!(says, is_stopped, "{stack:?}");
+    }
+}
+
+/// The causes this story gives a run, beside the deploy step's own: each asks the stack. One of a later step does
+/// not, since its deploy had ended well.
+#[test]
+fn every_cause_of_the_deploy_step_asks_the_stack_before_the_stop() {
+    use agentspace_hosts::SetupCause;
+    let start_failed = SetupCause::StartFailed {
+        code: "Client.InvalidKMSKey".to_string(),
+    };
+    let full = SetupCause::NoCapacity {
+        instance_type: "c9g.xlarge".to_string(),
+        zones: vec![],
+    };
+    for (cause, asks) in [
+        (SetupCause::Deploy, true),
+        (SetupCause::StackRefused, true),
+        (SetupCause::StackStuck, true),
+        (start_failed, true),
+        (full, true),
+        (SetupCause::Start, false),
+        (SetupCause::Bootstrap, false),
+    ] {
+        for how in [Run::Bad, Run::Good] {
+            let mut rig = Rig::new(&[]);
+            rig.stack = Some("UPDATE_ROLLBACK_IN_PROGRESS");
+            let key = HostKey::linux_arm64(PROJECT);
+            std::fs::create_dir_all(agentspace_hosts::host_dir_keyed(&rig.home(), &key)).unwrap();
+            let now = agentspace_state::now();
+            agentspace_hosts::write_run_note(&rig.home(), &key, cause.clone(), now).unwrap();
+            let left = rig.provision(how);
+            ended_as(how, &left);
+            let want = if asks && how == Run::Bad {
+                vec!["cloudformation describe-stacks".to_string()]
+            } else {
+                stop_of(ID)
+            };
+            assert_eq!(left.calls, want, "{cause:?}, {how:?}");
+        }
+    }
+}
+
+/// A record with no instance ID has the stack say which machine to stop, and that is the read that says whether AWS
+/// is changing it: one read of the stack for both.
+#[test]
+fn a_host_whose_record_holds_no_instance_id_has_its_stack_read_once() {
+    for (stack, last) in [
+        ("UPDATE_ROLLBACK_COMPLETE", stop_of(ID)),
+        ("UPDATE_IN_PROGRESS", vec![]),
+    ] {
+        let mut rig = Rig::new(&[]);
+        rig.stack = Some(stack);
+        let host = HostKey::linux_arm64(PROJECT).stack_name();
+        let record = json!({"project": PROJECT, "stack": host, "state": "ready"});
+        rig.write(
+            ".agentspace/hosts.json",
+            &json!({"version": 0, "hosts": [record]}),
+        );
+        let key = HostKey::linux_arm64(PROJECT);
+        std::fs::create_dir_all(agentspace_hosts::host_dir_keyed(&rig.home(), &key)).unwrap();
+        let (cause, now) = (
+            agentspace_hosts::SetupCause::Deploy,
+            agentspace_state::now(),
+        );
+        agentspace_hosts::write_run_note(&rig.home(), &key, cause, now).unwrap();
+        let left = rig.provision(Run::Bad);
+        let read = "cloudformation describe-stacks".to_string();
+        assert_eq!(left.calls, [vec![read], last].concat(), "{stack}");
     }
 }

@@ -1,0 +1,19 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -549,6 +549,15 @@
+         Err(AwsError::Failed(text)) => Rollback::Failed(STUCK.to_string(), Some(text)),
+         Err(other) => return Err(Failure::from(other)),
+     };
++    if !matches!(ended, Rollback::Done) {
++        let _ = aws.call(&Call {
++            region,
++            service: "cloudformation",
++            operation: "continue-update-rollback",
++            args: &["--stack-name", stack],
++            output: Output::Checked,
++        });
++    }
+     match ended {
+         Rollback::Done => {
+             watch.forget_cause();

@@ -291,7 +291,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
       Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
       Check = { param($run, $started) & $sweepProblems $false; if (@(Get-HexFolders).Count -ne 3) { 'A command folder was made, or a planted folder was removed' } } } -Setup {
       Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
-      Set-AwsScenario (Get-HealthyAnswers -Id $script:IdA -State $(if ($stopped) { 'stopped' } else { 'running' }))
+      Set-AwsScenario ((Get-HealthyAnswers -Id $script:IdA -State $(if ($stopped) { 'stopped' } else { 'running' })) + (Get-QuietStack 'agentspace-host-agentspace'))
       & $plantFolders
     }
   }

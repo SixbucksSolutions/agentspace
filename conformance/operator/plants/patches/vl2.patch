@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index c132e37..7b46625 100644
+index 18c44b6..5cd718c 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -260,7 +260,13 @@ pub(crate) fn host_stack_keyed(
-         aws,
+@@ -289,7 +289,13 @@ pub(crate) fn host_stack_keyed(
          seams,
+         None,
      )
 -    .map_err(Creation::into_failure)?;
 +    .map_err(|failed| {

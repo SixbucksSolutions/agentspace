@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/machine_look.rs b/crates/agentspace-sync/src/machine_look.rs
+--- a/crates/agentspace-sync/src/machine_look.rs
++++ b/crates/agentspace-sync/src/machine_look.rs
+@@ -349,7 +349,9 @@
+         let cause = full.unwrap_or_else(|| start_failed(code));
+         self.watch.set_cause(cause.clone());
+         self.watch.is_noted.set(true);
+-        (self.watch.note)(Some(cause));
++        if false {
++            (self.watch.note)(Some(cause));
++        }
+     }
+ }
+ 

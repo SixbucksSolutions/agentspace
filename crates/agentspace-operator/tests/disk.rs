@@ -182,6 +182,10 @@ fn instance(id: &str, state: &str) -> String {
     )
 }
 
+fn stack(status: &str) -> String {
+    format!("{{\"Stacks\":[{{\"StackStatus\":\"{status}\"}}]}}\n")
+}
+
 fn device(letter: &str) -> &'static str {
     match letter {
         "E" => "xvdg",
@@ -333,6 +337,7 @@ impl Laptop {
         };
         laptop.write_leases(&[]);
         std::fs::create_dir(laptop.standin.path().join("resp")).expect("the answers' folder");
+        laptop.stack("CREATE_COMPLETE");
         laptop
     }
 
@@ -387,6 +392,11 @@ impl Laptop {
         self.ok("ec2-describe-instances", &instance(INSTANCE, state));
     }
 
+    /// The host's stack is in `status`.
+    fn stack(&self, status: &str) {
+        self.ok("cloudformation-describe-stacks", &stack(status));
+    }
+
     /// Answers every call that changes something with an empty success.
     fn changes_succeed(&self) {
         for key in [
@@ -413,6 +423,7 @@ impl Laptop {
             }
         }
         std::fs::create_dir(self.standin.path().join("resp")).expect("the answers' folder");
+        self.stack("CREATE_COMPLETE");
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -880,11 +891,11 @@ fn two_volumes_of_one_letter_are_named_and_nothing_is_changed() {
     for (rest, calls) in [
         (
             &["-Add", "D", "-GiB", "64"][..],
-            vec![instance_call(INSTANCE), read_call()],
+            vec![instance_call(INSTANCE), stack_call(), read_call()],
         ),
         (
             &["-Grow", "D", "-GiB", "64"],
-            vec![instance_call(INSTANCE), read_call()],
+            vec![instance_call(INSTANCE), stack_call(), read_call()],
         ),
         (
             &["-Remove", "D", "-Confirm", "xpired.windows-amd64:D"],
@@ -910,7 +921,7 @@ fn two_volumes_of_one_letter_are_named_and_nothing_is_changed() {
 
 #[test]
 fn add_and_grow_refuse_a_host_that_is_not_running_before_any_other_call() {
-    for state in ["stopped", "stopping", "pending"] {
+    for state in ["stopped", "stopping"] {
         for rest in [
             &["-Add", "D", "-GiB", "64"][..],
             &["-Grow", "D", "-GiB", "64"],
@@ -946,6 +957,7 @@ fn an_add_from_nothing_makes_the_volume_waits_attaches_and_waits() {
         laptop.calls(),
         [
             instance_call(INSTANCE),
+            stack_call(),
             read_call(),
             create_call("D", 200),
             read_call(),
@@ -980,6 +992,7 @@ fn each_letter_has_its_device_and_tag_and_is_taken_in_any_case() {
             laptop.calls(),
             [
                 instance_call(INSTANCE),
+                stack_call(),
                 read_call(),
                 create_call(letter, 32),
                 read_call(),
@@ -1005,6 +1018,7 @@ fn an_add_stopped_after_the_create_attaches_the_same_volume() {
         laptop.keys(),
         [
             "ec2-describe-instances",
+            "cloudformation-describe-stacks",
             "ec2-describe-volumes",
             "ec2-create-volume",
             "ec2-describe-volumes",
@@ -1054,6 +1068,7 @@ fn an_add_whose_attach_failed_attaches_the_same_volume() {
         laptop.calls(),
         [
             instance_call(INSTANCE),
+            stack_call(),
             read_call(),
             attach_call(VOL_D, "D"),
         ]
@@ -1070,6 +1085,7 @@ fn an_add_whose_attach_failed_attaches_the_same_volume() {
         laptop.calls(),
         [
             instance_call(INSTANCE),
+            stack_call(),
             read_call(),
             attach_call(VOL_D, "D"),
             read_call(),
@@ -1099,8 +1115,12 @@ fn an_add_stopped_after_the_attach_makes_and_attaches_nothing_again() {
             "{keys:?}"
         );
         assert_eq!(
-            keys[..2],
-            ["ec2-describe-instances", "ec2-describe-volumes"]
+            keys[..3],
+            [
+                "ec2-describe-instances",
+                "cloudformation-describe-stacks",
+                "ec2-describe-volumes"
+            ]
         );
     }
 }
@@ -1121,7 +1141,7 @@ fn an_add_waits_for_a_disk_that_is_detaching() {
     // Refused at once, or attached once the volume was read as available; never attached sooner.
     match position {
         Some(at) => assert!(
-            at >= 4,
+            at >= 5,
             "attached before the volume was free: {:?}",
             laptop.keys()
         ),
@@ -1149,6 +1169,7 @@ fn an_add_raises_a_disk_that_is_there_by_one_change_of_its_size_alone() {
         laptop.calls(),
         [
             instance_call(INSTANCE),
+            stack_call(),
             read_call(),
             modifications,
             modify_call(VOL_D, 200),
@@ -1161,7 +1182,10 @@ fn an_add_raises_a_disk_that_is_there_by_one_change_of_its_size_alone() {
     laptop.instance("running");
     laptop.reads(&[&[Volume::attached(VOL_D, "D", 300)]]);
     let run = laptop.disk(&["-Add", "D", "-GiB", "200"]);
-    assert_eq!(laptop.calls(), [instance_call(INSTANCE), read_call()]);
+    assert_eq!(
+        laptop.calls(),
+        [instance_call(INSTANCE), stack_call(), read_call()]
+    );
     assert_eq!(
         lines(&run)[0],
         "Disk D: of 'xpired.windows-amd64' already has 300 GiB, at least what was asked, so it was left as it is."
@@ -1188,7 +1212,7 @@ fn an_add_refuses_a_disk_it_cannot_go_on_with() {
         failed_naming(&laptop.disk(&["-Add", "D", "-GiB", "64"]), &[says]);
         assert_eq!(
             laptop.calls(),
-            [instance_call(INSTANCE), read_call()],
+            [instance_call(INSTANCE), stack_call(), read_call()],
             "{says}"
         );
     }
@@ -1212,6 +1236,7 @@ fn a_grow_adds_to_the_disks_size_in_one_change() {
         laptop.calls(),
         [
             instance_call(INSTANCE),
+            stack_call(),
             read_call(),
             modify_call(VOL_D, 150),
         ]
@@ -1233,7 +1258,10 @@ fn a_grow_refuses_a_disk_that_is_not_there_not_attached_or_would_be_too_large() 
         &laptop.disk(&["-Grow", "D", "-GiB", "50"]),
         "agentspace: Host 'xpired.windows-amd64' has no disk D:; disk -Add D makes one.",
     );
-    assert_eq!(laptop.calls(), [instance_call(INSTANCE), read_call()]);
+    assert_eq!(
+        laptop.calls(),
+        [instance_call(INSTANCE), stack_call(), read_call()]
+    );
 
     let laptop = Laptop::new();
     laptop.instance("running");
@@ -1243,14 +1271,20 @@ fn a_grow_refuses_a_disk_that_is_not_there_not_attached_or_would_be_too_large() 
         &laptop.disk(&["-Grow", "D", "-GiB", "50"]),
         &["-Add", "100"],
     );
-    assert_eq!(laptop.calls(), [instance_call(INSTANCE), read_call()]);
+    assert_eq!(
+        laptop.calls(),
+        [instance_call(INSTANCE), stack_call(), read_call()]
+    );
 
     let laptop = Laptop::new();
     laptop.instance("running");
     laptop.changes_succeed();
     laptop.reads(&[&[Volume::attached(VOL_D, "D", 16000)]]);
     failed_naming(&laptop.disk(&["-Grow", "D", "-GiB", "385"]), &["16384"]);
-    assert_eq!(laptop.calls(), [instance_call(INSTANCE), read_call()]);
+    assert_eq!(
+        laptop.calls(),
+        [instance_call(INSTANCE), stack_call(), read_call()]
+    );
 }
 
 #[test]
@@ -1267,6 +1301,7 @@ fn a_volume_change_aws_refuses_fails_the_grow_with_its_text() {
         laptop.calls(),
         [
             instance_call(INSTANCE),
+            stack_call(),
             read_call(),
             modify_call(VOL_D, 150),
         ]
@@ -1324,6 +1359,7 @@ fn a_disk_on_a_stopped_host_is_detached_read_as_available_and_then_deleted() {
         [
             read_call(),
             instance_call(INSTANCE),
+            stack_call(),
             detach_call(VOL_D),
             read_call(),
             read_call(),
@@ -1356,14 +1392,15 @@ fn the_instance_asked_about_is_the_one_the_disk_is_attached_to() {
     assert_eq!(run.code, Some(0), "{}", run.err());
     let calls = laptop.calls();
     assert_eq!(
-        calls[..3],
+        calls[..4],
         [
             read_call(),
             instance_call(OTHER_INSTANCE),
+            stack_call(),
             detach_call(VOL_D)
         ]
     );
-    reads_then_delete(&calls, 3);
+    reads_then_delete(&calls, 4);
 }
 
 #[test]
@@ -1395,8 +1432,8 @@ fn a_disk_that_is_not_attached_is_deleted_with_no_detach_and_no_instance_read() 
     let run = laptop.disk(&REMOVE_D);
     assert_eq!(run.code, Some(0), "{}", run.err());
     let calls = laptop.calls();
-    assert_eq!(calls[0], read_call());
-    reads_then_delete(&calls, 1);
+    assert_eq!(calls[..2], [read_call(), stack_call()]);
+    reads_then_delete(&calls, 2);
     assert_eq!(lines(&run).last().map(String::as_str), Some(GONE));
 }
 
@@ -1410,7 +1447,10 @@ fn a_remove_on_a_running_host_that_cannot_sign_detaches_and_deletes_nothing() {
     laptop.reads(&[&[Volume::attached(VOL_D, "D", 64)]]);
     let run = laptop.disk(&REMOVE_D);
     assert_eq!(run.code, Some(1), "{}", run.err());
-    assert_eq!(laptop.calls(), [read_call(), instance_call(INSTANCE)]);
+    assert_eq!(
+        laptop.calls(),
+        [read_call(), instance_call(INSTANCE), stack_call()]
+    );
 }
 
 #[test]
@@ -1427,7 +1467,12 @@ fn a_remove_stopped_after_each_step_goes_on_with_the_same_command() {
     );
     assert_eq!(
         laptop.calls(),
-        [read_call(), instance_call(INSTANCE), detach_call(VOL_D)]
+        [
+            read_call(),
+            instance_call(INSTANCE),
+            stack_call(),
+            detach_call(VOL_D)
+        ]
     );
 
     // Run again, the detach is asked and the wait's read fails: nothing is deleted.
@@ -1446,6 +1491,7 @@ fn a_remove_stopped_after_each_step_goes_on_with_the_same_command() {
         [
             read_call(),
             instance_call(INSTANCE),
+            stack_call(),
             detach_call(VOL_D),
             read_call(),
         ]
@@ -1476,8 +1522,8 @@ fn a_remove_stopped_after_each_step_goes_on_with_the_same_command() {
     let run = laptop.disk(&REMOVE_D);
     assert_eq!(run.code, Some(0), "{}", run.err());
     let calls = laptop.calls();
-    assert_eq!(calls[0], read_call());
-    reads_then_delete(&calls, 1);
+    assert_eq!(calls[..2], [read_call(), stack_call()]);
+    reads_then_delete(&calls, 2);
 
     // Run once more, with the disk gone.
     laptop.forget();
@@ -1886,7 +1932,10 @@ fn a_letter_makes_no_new_linux_disk_and_attaches_the_one_that_is_there() {
                     nix.host
                 ),
             );
-            assert_eq!(laptop.calls(), [instance_call(INSTANCE), nix.read_call()]);
+            assert_eq!(
+                laptop.calls(),
+                [instance_call(INSTANCE), nix.stack_call(), nix.read_call()]
+            );
 
             let laptop = nix.laptop("running", &[]);
             nix.reads(
@@ -1902,6 +1951,7 @@ fn a_letter_makes_no_new_linux_disk_and_attaches_the_one_that_is_there() {
                 laptop.calls(),
                 [
                     instance_call(INSTANCE),
+                    nix.stack_call(),
                     nix.read_call(),
                     nix.attach_call(VOL_D),
                     nix.read_call(),
@@ -1920,7 +1970,10 @@ fn a_named_linux_disk_is_not_made_when_its_host_cannot_be_asked() {
             let laptop = nix.laptop("running", &list);
             let run = nix.disk(&laptop, &["-Add", REPO, "-GiB", "100"]);
             assert_eq!(run.code, Some(1), "{}", run.err());
-            assert_eq!(laptop.calls(), [instance_call(INSTANCE), nix.read_call()]);
+            assert_eq!(
+                laptop.calls(),
+                [instance_call(INSTANCE), nix.stack_call(), nix.read_call()]
+            );
         }
     }
 }
@@ -1979,6 +2032,7 @@ fn a_rename_whose_host_cannot_be_asked_leaves_a_mark_and_nothing_else() {
             laptop.calls(),
             [
                 instance_call(INSTANCE),
+                nix.stack_call(),
                 nix.read_call(),
                 tags_call(
                     "create-tags",
@@ -2007,6 +2061,7 @@ fn a_linux_grow_past_512_is_refused_before_any_change() {
         laptop.calls(),
         [
             instance_call(INSTANCE),
+            ARM.stack_call(),
             ARM.read_call(),
             modify_call(VOL_D, 512),
         ]
@@ -2080,7 +2135,7 @@ fn a_linux_remove_is_refused_without_discard_work_when_the_disk_is_not_attached(
 #[test]
 fn a_linux_remove_is_refused_without_discard_work_when_the_host_is_not_running() {
     for nix in [ARM, AMD] {
-        for state in ["stopped", "stopping", "pending"] {
+        for state in ["stopped", "stopping"] {
             let laptop = nix.laptop(state, &[Volume::attached(VOL_D, "D", 64)]);
             failed_with(
                 &nix.remove(&laptop, false),
@@ -2162,6 +2217,7 @@ fn a_linux_remove_with_discard_work_on_a_stopped_host_detaches_and_deletes() {
             [
                 nix.read_call(),
                 instance_call(INSTANCE),
+                nix.stack_call(),
                 detach_call(VOL_D),
                 nix.read_call(),
                 delete_call(VOL_D),
@@ -2216,6 +2272,8 @@ fn a_linux_remove_with_discard_work_deletes_an_unattached_disk_whose_host_is_gon
                 [
                     nix.read_call(),
                     instance_call(INSTANCE),
+                    // Whether it is there, and then whether it changes.
+                    nix.stack_call(),
                     nix.stack_call(),
                     delete_call(VOL_D),
                 ]
@@ -2343,6 +2401,7 @@ mod signed {
         let rig = Rig::signed()?;
         rig.write_hosts(&[record(PLATFORM)]);
         rig.ok("ec2-describe-instances", &instance(INSTANCE, "running"));
+        rig.ok("cloudformation-describe-stacks", &stack("CREATE_COMPLETE"));
         for key in [
             "ec2-create-volume",
             "ec2-attach-volume",
@@ -2449,6 +2508,7 @@ mod signed {
             rig.keys(),
             [
                 "ec2-describe-instances",
+                "cloudformation-describe-stacks",
                 "ec2-describe-volumes",
                 "ec2-create-volume",
                 "ec2-describe-volumes",
@@ -2483,7 +2543,12 @@ mod signed {
         rig.answer("ssh", None, Some(""), Some(""), Some(0));
         let (code, said) = disk(&rig, &["-Add", "D", "-GiB", "64"]);
         assert_eq!(code, Some(0), "{said:?}");
-        let one = ["ec2-describe-instances", "ec2-describe-volumes", "ssh"];
+        let one = [
+            "ec2-describe-instances",
+            "cloudformation-describe-stacks",
+            "ec2-describe-volumes",
+            "ssh",
+        ];
         assert_eq!(rig.keys(), [one, one].concat());
     }
 
@@ -2513,10 +2578,12 @@ mod signed {
             rig.keys(),
             [
                 "ec2-describe-instances",
+                "cloudformation-describe-stacks",
                 "ec2-describe-volumes",
                 "ec2-modify-volume",
                 "ssh",
                 "ec2-describe-instances",
+                "cloudformation-describe-stacks",
                 "ec2-describe-volumes",
                 "ssh",
             ]
@@ -2543,6 +2610,7 @@ mod signed {
             [
                 "ec2-describe-volumes",
                 "ec2-describe-instances",
+                "cloudformation-describe-stacks",
                 "ssh",
                 "ec2-detach-volume",
                 "ec2-describe-volumes",
@@ -2571,7 +2639,12 @@ mod signed {
         );
         assert_eq!(
             rig.keys(),
-            ["ec2-describe-volumes", "ec2-describe-instances", "ssh",]
+            [
+                "ec2-describe-volumes",
+                "ec2-describe-instances",
+                "cloudformation-describe-stacks",
+                "ssh",
+            ]
         );
     }
 
@@ -2672,6 +2745,7 @@ mod signed {
                 rig.keys(),
                 [
                     "ec2-describe-instances",
+                    "cloudformation-describe-stacks",
                     "ec2-describe-volumes",
                     "ssh",
                     "ec2-create-volume",
@@ -2682,8 +2756,8 @@ mod signed {
                 ]
             );
             let args: Vec<Vec<String>> = rig.calls().iter().map(|c| c.args.clone()).collect();
-            assert_eq!(args[3], nix.create_call(REPO, 200));
-            assert_eq!(args[5], nix.attach_call(VOL_D));
+            assert_eq!(args[4], nix.create_call(REPO, 200));
+            assert_eq!(args[6], nix.attach_call(VOL_D));
             assert_linux_steps(
                 &rig,
                 nix,
@@ -2711,7 +2785,12 @@ mod signed {
         );
         assert_eq!(
             rig.keys(),
-            ["ec2-describe-instances", "ec2-describe-volumes", "ssh"]
+            [
+                "ec2-describe-instances",
+                "cloudformation-describe-stacks",
+                "ec2-describe-volumes",
+                "ssh"
+            ]
         );
     }
 
@@ -2726,6 +2805,7 @@ mod signed {
                 rig.keys(),
                 [
                     "ec2-describe-instances",
+                    "cloudformation-describe-stacks",
                     "ec2-describe-volumes",
                     "ec2-create-tags",
                     "ssh",
@@ -2735,7 +2815,7 @@ mod signed {
             );
             let args: Vec<Vec<String>> = rig.calls().iter().map(|c| c.args.clone()).collect();
             assert_eq!(
-                args[4],
+                args[5],
                 tags_call(
                     "create-tags",
                     VOL_D,
@@ -2746,7 +2826,7 @@ mod signed {
                 )
             );
             assert_eq!(
-                args[5],
+                args[6],
                 tags_call(
                     "delete-tags",
                     VOL_D,
@@ -2775,6 +2855,7 @@ mod signed {
             rig.keys(),
             [
                 "ec2-describe-instances",
+                "cloudformation-describe-stacks",
                 "ec2-describe-volumes",
                 "ec2-create-tags",
                 "ssh",
@@ -2802,6 +2883,7 @@ mod signed {
                 [
                     "ec2-describe-volumes",
                     "ec2-describe-instances",
+                    "cloudformation-describe-stacks",
                     "ssh",
                     "ec2-detach-volume",
                     "ec2-describe-volumes",
@@ -2829,7 +2911,12 @@ mod signed {
         );
         assert_eq!(
             rig.keys(),
-            ["ec2-describe-volumes", "ec2-describe-instances", "ssh"]
+            [
+                "ec2-describe-volumes",
+                "ec2-describe-instances",
+                "cloudformation-describe-stacks",
+                "ssh"
+            ]
         );
     }
 

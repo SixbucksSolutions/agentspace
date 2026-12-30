@@ -3287,6 +3287,9 @@ page gives no count of v0.08's.
 | `conformance/operator/test-stacks-role.ps1` | The stacks role: `cloudformation deploy` and `cloudformation delete-stack` in a session of `agentspace-stacks` when the AWS CLI's settings hold that profile: [E1.16-T01-S01's cases and plants](#e116-t01-s01s-cases-and-plants) | [operator.md, The stacks profile](operator.md#the-stacks-profile); D215 S1, S2; D216 P1 to P3 | #0540 (E1.16-T01-S01) |
 | `conformance/operator/test-aws-roles.ps1` | `agentspace-operator aws-roles`: its help, its command line, making and `-Remove` with no console, and `-Check` against a stand-in `aws` and a made-up settings file: [E1.16-T01-S04's cases and plants](#e116-t01-s04s-cases-and-plants) | [operator.md, aws-roles](operator.md#aws-roles); D215 S1, S3, U1 to U4 | #0604 (E1.16-T01-S04) |
 | `conformance/operator/test-lease-disks.ps1` | A provisioning run for a lease that asks for disks, on a Linux and a Windows host: the lease `ready` only with them, each failure's note, the four a host can have and a run cut off; from #0625 a disk made at 3,000 IOPS and 125 MiB/s and raised by its size alone: [E1.16-T02-S02's](#e116-t02-s02s-cases-and-plants) and [E1.17-T01-S02's cases and plants](#e117-t01-s02s-cases-and-plants) | [operator.md, A lease's disks](operator.md#a-leases-disks); D217 K3 to K6, D219 N3, D230 X2 | #0609 (E1.16-T02-S02) |
+| `conformance/operator/test-stuck-stack.ps1` | A stack in `UPDATE_ROLLBACK_FAILED`: a run goes on with its rollback once and says when it cannot, and a person's `deploy` does not: [E1.20-T01-S01's cases and plants](#e120-t01-s01s-cases-and-plants) | [operator.md, A stack that is stuck](operator.md#a-stack-that-is-stuck); D252 A7 | #0678 (E1.20-T01-S01) |
+| `conformance/operator/test-failed-launch.ps1` | A machine that AWS could not start while its stack waits is started once, and no other stopped machine is: [E1.20-T01-S01's cases and plants](#e120-t01-s01s-cases-and-plants) | [operator.md, A machine that AWS could not start](operator.md#a-machine-that-aws-could-not-start); D252 A6 | #0678 (E1.20-T01-S01) |
+| `conformance/operator/test-disk-stack-changing.ps1` | No disk is changed beside a stack that changes or a machine that starts: [E1.20-T01-S01's cases and plants](#e120-t01-s01s-cases-and-plants) | [operator.md, disk](operator.md#disk); D252 A8 | #0678 (E1.20-T01-S01) |
 | `box/tests/test_agentspace_codex_rules.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-codex-rules`'s own test, what it writes to `~/.codex/AGENTS.md` from the preface and `~/.claude/CLAUDE.md`, the file it leaves alone, its whole-or-nothing write, its lines and exit codes ([The idle check's test](#the-idle-checks-test)) | [operator.md, What sync installs](operator.md#what-sync-installs); D197 R1 to R3 | #0530 (E1.14-T02-S01) |
 | `scripts/test-watch-requests.ps1` | Not a `test-unmet-*` file and not run by the harness: the test of the keeper's request watch, `scripts/watch-requests.ps1`, on throwaway homes under `target/test-watch-requests/` with a stand-in `aws` whose queue is FIFO. It holds each line the watch prints, the record and the mark before each delete, a repeat printed once, the order of a project's requests when one cannot be finished, the failed reads and the window. Run it on Windows or on Linux with `pwsh -NoProfile -File scripts/test-watch-requests.ps1`, PowerShell 7.5 or later, which takes about two and a half minutes; `-Script <path>` tries a planted copy | [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper), [handoff-v1.0-keeper.md, When a host sends a request](handoff-v1.0-keeper.md#when-a-host-sends-a-request) | #0527 (E1.14-T01-S06), changed by #0538 (E1.14-T02-S05) |
 | `scripts/test-watch-attention.py` | Not a `test-unmet-*` file and not run by the harness: the test of the keeper session's attention watch, `scripts/watch-attention.ps1`, on a throwaway state folder, with a copy of the system's shell as the keeper program. It holds what is open said when the watch is armed, a new line said once and only when it is whole, a log that is missing, replaced or cannot be read, and a keeper program that is said not to run only after three more looks (`uv run scripts/test-watch-attention.py`) | [handoff-v1.0-keeper.md, When something needs a look](handoff-v1.0-keeper.md#when-something-needs-a-look) | #0680 (E1.20-T01-S03) |
@@ -7052,7 +7055,7 @@ matches; no case reaches AWS, and every ID is made up.
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
-| `conformance/operator/test-unmet-host-provision-capacity.ps1`, new | 58 results: the table below, run as `provision -Host`, through `host-provision-common.ps1`'s and `gpu-host-common.ps1`'s stand-ins | [operator.md, provision](operator.md#provision) and [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0558 |
+| `conformance/operator/test-unmet-host-provision-capacity.ps1`, new | 61 results: the table below, run as `provision -Host`, through `host-provision-common.ps1`'s and `gpu-host-common.ps1`'s stand-ins | [operator.md, provision](operator.md#provision) and [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0558 |
 | `conformance/lease-cli/test-setup-cause-notes.ps1` and `lease-setup-common.ps1`, changed | 69 results, 14 of them new: a `no-capacity` note with one zone, three and none, older than `last_attempt_at` and written since, for `get` and `get --wait` (12), and `create --wait` with the one-zone note (2) | [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending) | #0558 |
 | `conformance/lease-cli/test-run-refused-note.ps1`, changed | 39 results, 15 of them new: `get`, `get --wait` and `create --wait` for five `no-capacity` notes that are not of the written form, each of which says nothing | [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0558 |
 | `conformance/operator/test-setup-note.ps1`, changed | No result added or dropped: its header names the new cause | [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0558 |
@@ -7066,7 +7069,7 @@ matches; no case reaches AWS, and every ID is made up.
 | `C-first-rule`, `D-size-rule` | A zone that offers the size alone is not tried after the zones that offer the whole ladder; with none of those, each zone that offers the size is tried |
 | `E-no-network` | No network listed: one try, the stack removed, and the message's `the host's zone` |
 | `F-review` to `F-made-between` | A stack that is not this run's is left and logged `deploy kept`, one whose removal fails is logged `deploy unremoved`, and one found made between two tries is not tried over: no further deploy, the deploy's own message, the cause `deploy` and the line's reason. From #0542 `F-delete-fails`, whose `delete-stack` AWS refuses, has the message and the cause `stack-refused` in their place |
-| `G-resize` to `G-rollback-failed` | A resize: the cause, the type and the zone from the instance read, a failed read, the vCPU limit, and `UPDATE_ROLLBACK_FAILED` |
+| `G-resize` to `G-rollback-full` | A resize: the cause, the type and the zone from the instance read, a failed read, the vCPU limit, and `UPDATE_ROLLBACK_FAILED` for a reason that is not capacity and for want of a free host |
 | `H-start` to `H-start-vcpu` | A start on a full run, with the instance read and without it, and past the vCPU limit |
 | `I-quick`, `I-quick-vcpu` | A quick start with no capacity ends the run; any other quick failure goes on in full |
 | `J-gpu` | A creation at a GPU type on `windows/amd64`, every zone full |
@@ -7090,15 +7093,15 @@ one's file and Rust test. Each result's name carries the tag of every plant it M
 | `nc11-failed-removal-goes-on` | A failed delete or wait is ignored | 4: `F-delete-fails`, `F-wait-fails` |
 | `nc12-id-logged` | The `deploy removed` line names the stack's ID | 5: `A-next-zone`, `B-all-full`, `E-no-network`, `F-made-between`, `J-gpu` |
 | `nc13-vcpu-is-capacity` | The vCPU limit is taken for no capacity | 7: `F-vcpu`, `G-resize-vcpu`, `H-start-vcpu`, `I-quick-vcpu` |
-| `nc14-resize-stays-deploy` | A resize is not looked at for capacity | 6: `G-resize`, `G-resize-no-type`, `G-resize-read-fails` |
-| `nc15-rollback-failed-unread` | `UPDATE_ROLLBACK_FAILED` is not checked | 2: `G-rollback-failed` |
+| `nc14-resize-stays-deploy` | A resize is not looked at for capacity | 8: `G-resize`, `G-resize-no-type`, `G-resize-read-fails`, `G-rollback-full` |
+| `nc15-rollback-failed-unread` | A rollback that failed is judged by the update's reason, not by its own | 3: `G-rollback-failed`, `G-rollback-full` |
 | `nc16-start-stays-start` | A start on a full run is not looked at for capacity | 6: `H-start`, `H-start-read-fails`, `I-quick` |
 | `nc17-quick-goes-on` | A quick start with no capacity goes on in full | 2: `I-quick` |
 | `nc18-any-quick-failure-ends` | Any failed start ends a quick start's run | 1: `I-quick-vcpu` |
 | `nc19-failed-read-loses-cause` | A failed instance read keeps the step's cause | 2: `G-resize-read-fails`, `H-start-read-fails` |
-| `nc20-note-without-zones` | The note leaves the zones out | 8: `B-all-full`, `C-first-rule`, `D-size-rule`, `G-resize`, `G-resize-no-type`, `H-start`, `I-quick`, `J-gpu` |
+| `nc20-note-without-zones` | The note leaves the zones out | 9: `B-all-full`, `C-first-rule`, `D-size-rule`, `G-resize`, `G-resize-no-type`, `G-rollback-full`, `H-start`, `I-quick`, `J-gpu` |
 | `nc21-zones-misjoined` | The message joins the zones with commas alone | 4: `B-all-full`, `D-size-rule`, `J-gpu` |
-| `nc22-type-of-deploy-only` | An update with no type passed is not looked at for capacity | 2: `G-resize-no-type` |
+| `nc22-type-of-deploy-only` | An update with no type passed is not looked at for capacity | 4: `G-resize-no-type`, `G-rollback-full` |
 | `nc23-no-capacity-unread` | The note of the cause is read as no note | 14 of `test-setup-cause-notes.ps1` |
 | `nc24-zones-joined-wrong` | The CLI's line joins the zones with commas alone | 4 of `test-setup-cause-notes.ps1` |
 | `nc25-no-zone-unread` | A note with no zone is read as no note | 4 of `test-setup-cause-notes.ps1` |
@@ -8829,6 +8832,56 @@ result's name gives the plants it certainly fails on. `lb1` to `lb7`, `lb9` to `
   of another driver than `ec2`.
 - **No case shows what the programs do when `lease create --help` hangs**: the Python tests have one that fails.
 - **No case here shows that an older build refuses a file that holds `for`**, or a label with a word; a crate test holds it.
+
+### E1.20-T01-S01's cases and plants
+
+**RFC 2119 keywords again.** E1.20-T01-S01 (#0678; D252 A6 to A8) has a provisioning run go on with the rollback of a
+stack in `UPDATE_ROLLBACK_FAILED` ([operator.md, A stack that is stuck](operator.md#a-stack-that-is-stuck)), start once
+a machine that AWS could not start while its stack waits ([operator.md, A machine that AWS could not
+start](operator.md#a-machine-that-aws-could-not-start)), and has no command change a disk beside a stack that changes or
+a machine that starts ([operator.md, disk](operator.md#disk)). **A build before this story fails most of the results
+below, and a build with it MUST pass every one.** No case reaches AWS or a host, and every ID is made up.
+
+| File | Case | Results | What it shows | Plants of its results |
+|---|---|---|---|---|
+| `test-stuck-stack.ps1` | `continued` | 3 | One `continue-update-rollback` with the stack's name alone in the host's region, a wait through a stale status, the rollback and its clean-up, then the deploy and a ready host | `sk2`, `sk3` |
+| | `again` | 2 | A rollback that fails again: one call, no deploy, `stack-stuck` in the note, the log and the message | `sk1`, `sk2`, `sk14` |
+| | `never-moved` | 1 | `UPDATE_ROLLBACK_FAILED` from before the call counts only after 60 seconds | `sk15` |
+| | `refused`, `denied-event` | 2 | A refusal of the call, or one told in the events, is `stack-refused` | None |
+| | `no-capacity` | 1 | A rollback that fails for want of a free host is `no-capacity` | `sk16` |
+| | `reads-fail`, `five-fail` | 2 | Four failed reads in a row are tried again; five end the wait, and the stack is not told as stuck | `sk17`, `sk31` |
+| | `later` | 1 | A deploy after the rollback that leaves the stack stuck again brings no second call | None |
+| | `role` | 1 | With the stacks profile the call runs in a session of `agentspace-stacks`, and no value of it is shown | `sk13` |
+| | `person` | 2 | A person's `deploy` makes no such call, and its line says what goes on with it | `sk12`, `sk29` |
+| | `nocap-update`, `other-update` | 2 | An update whose rollback failed too: `no-capacity` or `deploy` | `sk18` |
+| `test-failed-launch.ps1` | `once` | 3 | The baseline read, one start after two looks and a read of the stack, its lines, and a ready lease, with the code that a real machine gave | `sk5`, `sk10`, `sk30` |
+| | `second`, `second-full` | 3 | A second failed launch starts nothing; its cause is noted while the stack waits, `start-failed` or `no-capacity` | `sk5`, `sk19`, `sk20` |
+| | `refused` | 2 | A refused start has used the one time | `sk19`, `sk21` |
+| | `person`, `codes` | 2 | A machine that a person or a schedule stopped, or with no code or an unknown one, is not started | `sk4` |
+| | `stale`, `one-look`, `settled` | 3 | Nor is a failed launch from before the deploy, one that one look alone saw, or one under a stack that waits for no machine | `sk6`, `sk10`, `sk22` |
+| | `creation` | 1 | A creation is not looked at | None |
+| | `continue` | 1 | The one start of a run is one over the rollback and the deploy after it | `sk23` |
+| `test-disk-stack-changing.ps1` | `add`, `grow-disk`, `rename`, `remove`, `grow` | 10 | Each command beside a stack in an `*_IN_PROGRESS` status and beside a `pending` machine says so, exits 1 and changes nothing | `sk7`, `sk8`, `sk11`, `sk24` |
+| | `read-fails-*`, `lock` | 3 | A read of the stack that fails refuses, and `grow` beside a held `provision.lock` is refused | `sk25`, `sk26` |
+| | `goes-on-*` | 5 | `REVIEW_IN_PROGRESS`, `UPDATE_ROLLBACK_COMPLETE`, no stack, a stopped host and the list go on | `sk27`, `sk28` |
+| | `run` | 1 | A lease's disk beside a stack that changes: no volume, the line, the note, and the plain lease placed | `sk9` |
+
+**51 results.** The plants, `sk1` to `sk31`, are in `conformance/operator/plants/patches`, and [the plants'
+README](../conformance/operator/plants/README.md#the-v120-stuck-stack-plants) says what each one's fault is.
+
+**What was run, and what no case shows:**
+- **On two Windows test hosts,** 2026-12-30, all 51 results passed, and `sk30` failed its three. `five-fail` has said more since then. The other plants were not run there.
+- **On the EC2 host, over `linux/arm64`,** in a throwaway copy of the lane that is not in the repository: stand-ins started
+  by shell scripts, a stand-in for the harness's functions, and the Windows access rules stubbed in the build. There all
+  51 results passed at this story's programs. Each plant was built in a source and target folder of its own and failed
+  every result tagged with it.
+- **A case of a look or of a wait runs on the program's own clock,** about 10 seconds a step, so the three files take
+  several minutes. A machine that is very slow can see one look fewer than a case waits for, and the case then fails.
+- **No case shows what AWS or a real host does.** #0678's trials on throwaway things did, on 2026-12-30 ([operator.md, A stack that is
+  stuck](operator.md#a-stack-that-is-stuck) and the section after it). The role's right is in its policy's own test.
+- **No case shows** the 60 minutes' limit of the wait, an expired sign-in during it, a machine that reads as `pending`
+  during a run's disk step, a resize whose second existence check meets a stuck stack, or the codes that are known by
+  their first two parts.
 
 ### E1.20-T01-S07's cases and plants
 

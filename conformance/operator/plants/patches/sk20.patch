@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/machine_look.rs b/crates/agentspace-sync/src/machine_look.rs
+--- a/crates/agentspace-sync/src/machine_look.rs
++++ b/crates/agentspace-sync/src/machine_look.rs
+@@ -343,7 +343,7 @@
+     fn give_up(&self, code: &str, is_full: bool) {
+         let full = match self.watch.cause() {
+             Some(cause @ SetupCause::NoCapacity { .. }) => Some(cause),
+-            _ if is_full || code == NO_HOST_FREE => self.watch.no_host_free(),
++            _ if is_full || (code == NO_HOST_FREE && code.is_empty()) => self.watch.no_host_free(),
+             _ => None,
+         };
+         let cause = full.unwrap_or_else(|| start_failed(code));

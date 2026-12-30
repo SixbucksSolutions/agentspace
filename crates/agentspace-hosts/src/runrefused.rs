@@ -18,7 +18,9 @@
 //!   [`SetupCause::StackStuck`], [`SetupCause::NoNetwork`] or [`SetupCause::StartFailed`] note, for the same reason.
 //! - **Only a provisioning run writes or removes it, under its host's `provision.lock`** (one whose
 //!   lock cannot be opened writes it without): a run that fails writes it, over the one that is
-//!   there, and a run that ends with no failure removes it, as its last act (D197 W2). **A run MUST
+//!   there, and a run that ends with no failure removes it, as its last act (D197 W2). From v1.20 a run writes it too
+//!   while it still waits for a stack whose machine AWS could not start (D252 A6), and takes it away when that wait
+//!   ends well. **A run MUST
 //!   NOT remove it as it begins**, but for a note that is not older than the run's own start. `retire`
 //!   removes it with the rest of the folder.
 //! - **It is written straight to its path, not through a temporary file.** A reader that meets half

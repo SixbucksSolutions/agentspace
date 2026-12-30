@@ -210,6 +210,7 @@ fn run_grow(case: Case) {
     // A stopped host has its volume changed and is not reached by ssh, so the run takes no pause.
     let rig = rig_for(case);
     rig.instance("stopped");
+    rig.stack_is("CREATE_COMPLETE");
     let what = format!("grow, {case:?}");
     let out = rig.run(&["grow", "-Host", "swimcoach", "-GiB", "2"]);
     assert_eq!(
@@ -217,13 +218,14 @@ fn run_grow(case: Case) {
         [
             "cloudformation-describe-stacks",
             "ec2-describe-instances",
+            "cloudformation-describe-stacks",
             "ec2-describe-volumes",
             "ec2-modify-volume"
         ],
         "{what}: the calls, in order; the run said {:?}",
         out.err()
     );
-    assert_every_call_names(&rig, case.region(), 4, &what);
+    assert_every_call_names(&rig, case.region(), 5, &what);
     assert_registry_written_back(&rig, case, &what);
 }
 

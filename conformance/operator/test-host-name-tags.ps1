@@ -155,12 +155,14 @@ function Add-HnCallProblems($P, $Calls, [int]$Count, [string]$Platform = 'linux/
   }
 }
 # The deploy's own calls come first, and the naming call right after the read of the stack that gives the instance.
-function Add-HnPlaceProblems($P, $Calls, [switch]$Create) {
+# With -Run the deploy is a provisioning run's update of a ready host, which reads that host's instance right before it.
+function Add-HnPlaceProblems($P, $Calls, [switch]$Create, [switch]$Run) {
   # A creation's one read of agentspace-shared, exactly, and none for a stack that is updated (#0646).
   foreach ($m in (Get-HpSharedReadProblems $Calls $(if ($Create) { 'Create' } else { 'Update' }))) { $P.Add($m) }
-  $want = @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter', 'aws cloudformation describe-stacks') } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks', $tagCall)
+  $want = @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter', 'aws cloudformation describe-stacks') } else { @() }) + $(if ($Run) { @($script:HpLookCall) } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks', $tagCall)
   $got = @(Get-HpSequence $Calls | Select-Object -First $want.Count)
   if (($got -join ',') -cne ($want -join ',')) { $P.Add("The first calls are not $($want -join ', '): they are $($got -join ', ')") }
+  elseif ($Run -and (@($Calls)[1]['a'] -join ' ') -cne (Get-HpLookArguments $hostId)) { $P.Add('The read before the deploy is not of the host''s own instance') }
 }
 # The naming call came within 25 seconds of the call before it, by the time each stand-in logged: the program waits 30 for the lease
 # state lock, and both are a pwsh's start apart when it waits for nothing.
@@ -390,7 +392,7 @@ if (Get-Selected 'placed') {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
     Add-HnCallProblems $p $calls 2
-    Add-HnPlaceProblems $p $calls
+    Add-HnPlaceProblems $p $calls -Run
     Add-HnDeployArgumentProblems $p $calls
     if ($calls.Count -eq 0 -or (Get-HpCallName $calls[-1]) -cne $tagCall) { $p.Add('The run''s last call is not the one that names the host') }
     elseif ($calls[-1]['locks']['leases'] -ne $false) { $p.Add('The lease state lock was held, or was never made, when the last call named the host') }
@@ -412,7 +414,7 @@ if (Get-Selected 'none') {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
     Add-HnCallProblems $p $calls 1
-    Add-HnPlaceProblems $p $calls
+    Add-HnPlaceProblems $p $calls -Run
     $shape = Get-HnShapeProblem (Read-HpLog $h 'agentspace') "$startSteps,place done placed=0,run done"
     if ($shape) { $p.Add($shape) }
     Add-HnWarningProblems $p $r 0
@@ -500,7 +502,7 @@ foreach ($form in $runForms) {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
     Add-HnCallProblems $p $calls 2 -Labels $f.Labels -Fors $f.Fors
-    Add-HnPlaceProblems $p $calls
+    Add-HnPlaceProblems $p $calls -Run
     if ($calls.Count -eq 0 -or (Get-HpCallName $calls[-1]) -cne $tagCall) { $p.Add('The run''s last call is not the one that names the host') }
     $shape = Get-HnShapeProblem (Read-HpLog $h 'agentspace') "$startSteps,place done placed=1,run done"
     if ($shape) { $p.Add($shape) }

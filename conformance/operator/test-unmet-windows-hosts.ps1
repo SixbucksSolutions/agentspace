@@ -111,13 +111,13 @@ Invoke-HostFile -FileName 'test-unmet-windows-hosts.ps1' -Push -Body {
     Exit = 0; Calls = @((Get-CallDescribe $idW), (Get-CallVolumes $idW), (Get-CallSsm $idW))
     Check = { param($run, $started) & $actsOnWindowsAlone $true $false } } -Setup $seedThree
   Test-HostCase "${s20}: W20 grow -Host <project> -Platform windows/amd64 -GiB 4 changes the Windows host's volume alone (the host is stopped)" @('grow', '-Host', $project, '-Platform', $wn, '-GiB', '4') @{
-    Exit = 0; Calls = @((Get-CallDescribe $idW), (Get-CallVolumes $idW), (Get-CallModify $idW 24))
+    Exit = 0; Calls = @((Get-CallDescribe $idW), (Get-CallStack $stackW), (Get-CallVolumes $idW), (Get-CallModify $idW 24))
     Check = { param($run, $started) & $actsOnWindowsAlone $true $false } } -Setup {
     & $seedThree
     Set-AwsScenario (Merge-Scenario (Get-WnHealthy -State 'stopped') (Get-WnStacks -Project $project))
   }
   Test-HostCase "${s20}: W20 grow -Host <project> -Platform windows/amd64 of a running host sends its online step through the Windows host's alias alone" @('grow', '-Host', $project, '-Platform', $wn) @{
-    Exit = 0; Calls = @((Get-CallDescribe $idW), (Get-CallVolumes $idW), (Get-CallModify $idW 22))
+    Exit = 0; Calls = @((Get-CallDescribe $idW), (Get-CallStack $stackW), (Get-CallVolumes $idW), (Get-CallModify $idW 22))
     SshCalls = @(, @('-o', 'ClearAllForwardings=yes', $aliasW, 're:.'))
     Check = { param($run, $started) & $actsOnWindowsAlone $true $false } } -Setup $seedThree
   Test-HostCase "${s20}: W20 sync -Host <project> -Platform windows/amd64 makes every AWS, ssh and scp call with the Windows host's values alone" @('sync', '-Host', $project, '-Platform', $wn) @{

@@ -29,6 +29,8 @@ const ATTACH: &str = "ec2 attach-volume --volume-id vol-0a40b1c2d3e4f5a60 --inst
 const DETACH: &str = "ec2 detach-volume --volume-id vol-0a40b1c2d3e4f5a60";
 const DELETE: &str = "ec2 delete-volume --volume-id vol-0a40b1c2d3e4f5a60";
 const INSTANCES: &str = "ec2 describe-instances --instance-ids i-0123456789abcdef0";
+const STACK: &str =
+    "cloudformation describe-stacks --stack-name agentspace-windows-amd64-host-demo";
 
 const ADD: &[&str] = &["-Add", "D", "-GiB", "200"];
 const REMOVE: &[&str] = &["-Remove", "D", "-Confirm", "demo.windows-amd64:D"];
@@ -283,7 +285,9 @@ fn an_add_makes_attaches_and_sets_a_disk_up_in_that_order() {
     ran.result.unwrap();
     assert_eq!(
         w.ec2.calls(),
-        [INSTANCES, READ, CREATE, READ, READ, ATTACH, READ, READ]
+        [
+            INSTANCES, STACK, READ, CREATE, READ, READ, ATTACH, READ, READ
+        ]
     );
     assert_eq!(
         ran.lines,
@@ -298,11 +302,11 @@ fn an_add_makes_attaches_and_sets_a_disk_up_in_that_order() {
     assert_eq!(w.reach.calls(), ["access key:demo.windows-amd64"]);
     assert_eq!(*w.clock.slept.borrow(), [PAUSE, PAUSE]);
     assert!(w.ec2.regions.borrow().iter().all(|r| r == REGION));
-    assert_eq!(w.ec2.outputs.borrow()[2], Output::Checked);
+    assert_eq!(w.ec2.outputs.borrow()[3], Output::Checked);
     // Run again, it changes nothing: the host's part alone runs.
     let ran = w.disk(ADD, 0);
     ran.result.unwrap();
-    assert_eq!(w.ec2.calls(), [INSTANCES, READ]);
+    assert_eq!(w.ec2.calls(), [INSTANCES, STACK, READ]);
     assert_eq!(ran.ssh, [SET_UP]);
 }
 
@@ -367,6 +371,7 @@ fn a_grow_adds_and_its_host_step_is_the_adds_with_the_new_total() {
         w.ec2.calls(),
         [
             INSTANCES,
+            STACK,
             READ,
             "ec2 modify-volume --volume-id vol-0a40b1c2d3e4f5a60 --size 264"
         ]
@@ -389,7 +394,7 @@ fn a_grow_whose_host_step_failed_is_finished_by_an_add_of_the_new_size() {
     w.ec2.calls();
     let ran = w.disk(&["-Add", "D", "-GiB", "264"], 0);
     ran.result.unwrap();
-    assert_eq!(w.ec2.calls(), [INSTANCES, READ]);
+    assert_eq!(w.ec2.calls(), [INSTANCES, STACK, READ]);
     assert_eq!(ran.ssh, ["remote-form[set-up vol-0a40b1c2d3e4f5a60 D 264]"]);
 
     // One that could not even sign for the host says the same, after the cause.
@@ -469,7 +474,7 @@ fn a_grow_that_aws_refuses_says_why_and_nothing_follows_it() {
         assert!(ran.ssh.is_empty());
         assert_eq!(ran.lines, ["Growing disk D: from 200 to 264 GiB..."]);
         assert_eq!(ran.refusal(), message);
-        assert_eq!(w.ec2.calls().len(), 3);
+        assert_eq!(w.ec2.calls().len(), 4);
     }
 }
 
@@ -494,7 +499,7 @@ fn a_grow_that_cannot_be_is_refused_before_any_change() {
     ] {
         let w = World::windows("disk-grow-refused", volumes);
         assert_eq!(w.disk(&["-Grow", "D", "-GiB", gib], 0).refusal(), message);
-        assert_eq!(w.ec2.calls(), [INSTANCES, READ]);
+        assert_eq!(w.ec2.calls(), [INSTANCES, STACK, READ]);
     }
 }
 
@@ -524,7 +529,10 @@ fn a_remove_releases_detaches_waits_and_deletes_in_that_order() {
     );
     let ran = w.disk(REMOVE, 0);
     ran.result.unwrap();
-    assert_eq!(w.ec2.calls(), [READ, INSTANCES, DETACH, READ, READ, DELETE]);
+    assert_eq!(
+        w.ec2.calls(),
+        [READ, INSTANCES, STACK, DETACH, READ, READ, DELETE]
+    );
     assert_eq!(ran.ssh, [RELEASE]);
     assert_eq!(
         ran.lines,
@@ -556,7 +564,10 @@ fn a_remove_from_a_host_that_is_not_running_signs_for_no_host() {
     let ran = w.disk(REMOVE, 1);
     ran.result.unwrap();
     assert!(ran.ssh.is_empty() && w.reach.calls().is_empty());
-    assert_eq!(w.ec2.calls(), [READ, INSTANCES, DETACH, READ, READ, DELETE]);
+    assert_eq!(
+        w.ec2.calls(),
+        [READ, INSTANCES, STACK, DETACH, READ, READ, DELETE]
+    );
 }
 
 #[test]
@@ -564,13 +575,13 @@ fn a_remove_of_a_disk_that_is_attached_to_nothing_deletes_it_at_once() {
     for state in ["available", "error"] {
         let w = World::windows("disk-remove-free", vec![vol(VOLUME, "D", 200).state(state)]);
         w.disk(REMOVE, 1).result.unwrap();
-        assert_eq!(w.ec2.calls(), [READ, DELETE], "{state}");
+        assert_eq!(w.ec2.calls(), [READ, STACK, DELETE], "{state}");
     }
 }
 
 #[test]
 fn a_remove_stopped_at_any_call_is_finished_by_the_same_command() {
-    for at in 0..6 {
+    for at in 0..7 {
         for stop in [Stop::Before(at), Stop::After(at)] {
             let w = World::windows(
                 "disk-remove-stopped-at",
@@ -601,7 +612,7 @@ fn a_disk_the_host_did_not_let_go_of_is_neither_detached_nor_deleted() {
         ran.refusal(),
         "agentspace: The host did not let go of disk D:, so it was not removed. Stop the host with down, then run this again."
     );
-    assert_eq!(w.ec2.calls(), [READ, INSTANCES]);
+    assert_eq!(w.ec2.calls(), [READ, INSTANCES, STACK]);
 }
 
 #[test]
@@ -614,15 +625,17 @@ fn a_detach_that_is_not_read_as_finished_is_never_followed_by_a_delete() {
     let stuck = "agentspace: Waited 5 minutes for disk D: of 'demo.windows-amd64' to be detached, and it is not; running the same command again goes on from there.";
     assert_eq!(w.disk(REMOVE, 0).refusal(), stuck);
     let calls = w.ec2.calls();
-    assert_eq!(calls[..3], [READ, INSTANCES, DETACH]);
-    assert!(calls[3..].iter().all(|c| c == READ), "{calls:?}");
+    assert_eq!(calls[..4], [READ, INSTANCES, STACK, DETACH]);
+    assert!(calls[4..].iter().all(|c| c == READ), "{calls:?}");
     // A rerun asks for no second detach, and still deletes nothing.
     assert_eq!(w.disk(REMOVE, 0).refusal(), stuck);
-    assert!(w.ec2.calls().iter().all(|c| c == READ));
+    let calls = w.ec2.calls();
+    assert_eq!(calls[..2], [READ, STACK]);
+    assert!(calls[2..].iter().all(|c| c == READ), "{calls:?}");
     // Once it is finished, the same command deletes the disk.
     w.ec2.stuck.set(false);
     w.disk(REMOVE, 0).result.unwrap();
-    assert_eq!(w.ec2.calls(), [READ, READ, DELETE]);
+    assert_eq!(w.ec2.calls(), [READ, STACK, READ, DELETE]);
 }
 
 // ---- retire (E5) ---------------------------------------------------------------------------------
@@ -783,6 +796,12 @@ fn retire_line<'a>(platform: &'a str, name: &'a str) -> [&'a str; 7] {
 /// Each Linux platform and its host's name.
 const LINUX: [(&str, &str); 2] = [(LINUX_ARM64, "demo"), ("linux/amd64", "demo.linux-amd64")];
 
+/// The read of the stack of the project's host on `platform`.
+fn stack_read(platform: &str) -> String {
+    let stack = HostKey::new(PROJECT, platform).stack_name();
+    format!("cloudformation describe-stacks --stack-name {stack}")
+}
+
 /// A Linux host's `-Remove D`, with what follows its confirmation.
 fn linux_remove(w: &World, more: &[&str], exit: i32) -> Ran {
     let name = format!("{}:D", w.key.host_name());
@@ -803,6 +822,7 @@ const REPO: &str = "agentspace-git-repo";
 fn a_linux_disk_is_made_by_its_name_and_grown_and_removed_by_its_name_or_its_letter() {
     for (platform, host) in LINUX {
         let read = READ.replace(PLATFORM, platform);
+        let stack = stack_read(platform);
         let made = World::new("disk-linux", platform, vec![]);
         let ran = made.disk(&["-Add", REPO, "-GiB", "200"], 0);
         ran.result.unwrap();
@@ -810,6 +830,7 @@ fn a_linux_disk_is_made_by_its_name_and_grown_and_removed_by_its_name_or_its_let
             made.ec2.calls(),
             [
                 INSTANCES,
+                &stack,
                 &read,
                 &CREATE
                     .replace("agentspace-letter", "agentspace-name")
@@ -851,7 +872,7 @@ fn a_linux_disk_is_made_by_its_name_and_grown_and_removed_by_its_name_or_its_let
             );
             assert_eq!(
                 w.ec2.calls(),
-                [&read, INSTANCES, DETACH, &read, &read, DELETE]
+                [&read, INSTANCES, &stack, DETACH, &read, &read, DELETE]
             );
             assert_eq!(
                 ran.lines,
@@ -915,7 +936,11 @@ fn an_adds_refusal_is_the_engines_and_nothing_else_is_printed() {
     );
     assert_eq!(
         w.ec2.calls(),
-        [INSTANCES, READ.replace(PLATFORM, LINUX_ARM64).as_str()]
+        [
+            INSTANCES,
+            &stack_read(LINUX_ARM64),
+            &READ.replace(PLATFORM, LINUX_ARM64)
+        ]
     );
 }
 
@@ -1009,12 +1034,12 @@ fn a_linux_disk_the_host_did_not_let_go_of_is_neither_detached_nor_deleted() {
 
 #[test]
 fn every_failure_after_a_linux_host_let_go_ends_in_the_line_that_finishes_it() {
-    // The calls from the detach on: detach, two reads, delete.
+    // The calls from the detach on, after the read, the instance and the stack: detach, two reads, delete.
     for (platform, name) in LINUX {
         let finish = format!(
             "agentspace: The host found no work in git that is only on disk D: of '{name}', and let go of it, but it is not deleted. Finish with 'agentspace-operator disk -Host demo -Platform {platform} -Remove D -Confirm {name}:D -DiscardWork'."
         );
-        for at in 2..6 {
+        for at in 3..7 {
             for stop in [Stop::Before(at), Stop::After(at)] {
                 let w = World::new("disk-linux-stopped-at", platform, attached());
                 w.ec2.stop.set(Some(stop));
@@ -1365,7 +1390,9 @@ fn a_linux_discard_deletes_an_unattached_disk_of_a_host_that_is_shown_to_be_gone
                 ]
             );
             let calls = w.ec2.calls();
-            assert_eq!(calls.len(), reads.len() + 2, "{calls:?}");
+            // The disks, what shows that the host is gone, whether its stack changes, and the delete.
+            assert_eq!(calls.len(), reads.len() + 3, "{calls:?}");
+            assert_eq!(calls[reads.len() + 1], stack_read(platform));
             assert_eq!(calls[0], read);
             for (call, wanted) in calls[1..].iter().zip(reads) {
                 assert!(call.starts_with(wanted), "{calls:?}");
@@ -1559,6 +1586,182 @@ fn retire_refuses_a_linux_host_that_has_a_disk_and_one_whose_disks_it_cannot_rea
     }
 }
 
+// ---- While the stack changes, or the machine starts (D252 A8) -------------------------------------
+
+/// Each form that changes a disk, on a Windows host and on a Linux one, with the disk it meets: the platform,
+/// the disk, the line, and whether the form reads the state of the host's instance.
+fn changing_forms() -> Vec<(&'static str, Vol, Vec<&'static str>, bool)> {
+    let on_host = || vol(VOLUME, "D", 200).on(INSTANCE, "attached");
+    let free = || vol(VOLUME, "D", 200);
+    let grow = ["-Grow", "D", "-GiB", "64"].to_vec();
+    let remove = ["-Remove", "D", "-Confirm", "demo:D"].to_vec();
+    let discard = [&remove[..], &["-DiscardWork"]].concat();
+    vec![
+        (PLATFORM, free(), ADD.to_vec(), true),
+        (PLATFORM, on_host(), grow.clone(), true),
+        (PLATFORM, on_host(), REMOVE.to_vec(), true),
+        (PLATFORM, free(), REMOVE.to_vec(), false),
+        (LINUX_ARM64, free(), ADD.to_vec(), true),
+        (LINUX_ARM64, on_host(), grow, true),
+        (LINUX_ARM64, on_host(), rename_to("D", REPO).to_vec(), true),
+        (LINUX_ARM64, on_host(), remove, true),
+        (LINUX_ARM64, on_host(), discard.clone(), true),
+        (LINUX_ARM64, free(), discard, true),
+    ]
+}
+
+/// A host with the disk of a [`changing_forms`]' form, its instance in `state` and its stack answered so.
+fn beside(platform: &str, disk: &Vol, state: &str, stack: Result<Value, AwsError>) -> World {
+    let w = World::new("disk-beside", platform, vec![disk.clone()]);
+    *w.ec2.instance_state.borrow_mut() = state.to_string();
+    w.ec2.answers.borrow_mut().push((STACKS.to_string(), stack));
+    w
+}
+
+fn stack_in(status: &str) -> Result<Value, AwsError> {
+    Ok(json!({"Stacks": [{"StackStatus": status}]}))
+}
+
+/// The form is refused with `message`, and nothing was changed, in AWS or on the host, nor signed.
+fn refused_with_nothing_changed(w: &World, line: &[&str], disk: &Vol, message: &str) {
+    let ran = w.disk(line, 0);
+    assert!(ran.lines.is_empty() && ran.ssh.is_empty(), "{line:?}");
+    assert_eq!(ran.refusal(), message, "{line:?}");
+    let calls = w.ec2.calls();
+    assert!(!calls.iter().any(|c| is_change(c)), "{line:?}: {calls:?}");
+    let stack = calls.iter().filter(|c| c.starts_with(STACKS)).count();
+    assert_eq!(stack, 1, "{line:?}: {calls:?}");
+    assert_eq!(w.volumes(), std::slice::from_ref(disk));
+    assert!(w.reach.calls().is_empty(), "{line:?}: Nothing is signed");
+    let lock = agentspace_hosts::try_run_lock_keyed(&w.ctx.home, &w.key).unwrap();
+    assert!(lock.is_some(), "{line:?}: The lock is let go");
+}
+
+#[test]
+fn no_form_changes_a_disk_while_the_hosts_stack_changes() {
+    for (platform, disk, line, _) in changing_forms() {
+        let name = HostKey::new(PROJECT, platform).host_name();
+        for (state, status) in [
+            ("running", "UPDATE_IN_PROGRESS"),
+            ("running", "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS"),
+            ("pending", "UPDATE_ROLLBACK_IN_PROGRESS"),
+        ] {
+            let w = beside(platform, &disk, state, stack_in(status));
+            let message = format!(
+                "agentspace: The stack of host '{name}' is changing ({status}), so no disk was changed; run the same command again once it has finished."
+            );
+            refused_with_nothing_changed(&w, &line, &disk, &message);
+        }
+    }
+    // Those that go on with a stopped host are refused there too.
+    for (platform, line) in [
+        (PLATFORM, REMOVE.to_vec()),
+        (
+            LINUX_ARM64,
+            vec!["-Remove", "D", "-Confirm", "demo:D", "-DiscardWork"],
+        ),
+    ] {
+        let disk = vol(VOLUME, "D", 200).on(INSTANCE, "attached");
+        let w = beside(platform, &disk, "stopped", stack_in("DELETE_IN_PROGRESS"));
+        let message = format!(
+            "agentspace: The stack of host '{}' is changing (DELETE_IN_PROGRESS), so no disk was changed; run the same command again once it has finished.",
+            w.key.host_name()
+        );
+        refused_with_nothing_changed(&w, &line, &disk, &message);
+    }
+}
+
+#[test]
+fn no_form_that_reads_the_instance_changes_a_disk_while_it_starts() {
+    for (platform, disk, line, reads) in changing_forms() {
+        let w = beside(platform, &disk, "pending", stack_in("UPDATE_COMPLETE"));
+        if !reads {
+            // A disk that nothing has is deleted whatever the host does.
+            w.disk(&line, 0).result.unwrap();
+            assert_eq!(w.ec2.calls(), [READ, STACK, DELETE]);
+            continue;
+        }
+        let message = format!(
+            "agentspace: Host '{}' is starting, so no disk was changed; run the same command again once it runs.",
+            w.key.host_name()
+        );
+        refused_with_nothing_changed(&w, &line, &disk, &message);
+        // Once it runs, the same command does what was asked.
+        *w.ec2.instance_state.borrow_mut() = "running".to_string();
+        w.disk(&line, 0).result.unwrap();
+    }
+}
+
+/// Nobody can tell what a stack does that could not be read, and only AWS's words for this one say that it
+/// is not there.
+#[test]
+fn no_form_changes_a_disk_when_the_hosts_stack_could_not_be_read() {
+    let failures: [(Result<Value, AwsError>, &str); 5] = [
+        (failed("Rate exceeded"), "agentspace: Rate exceeded"),
+        (
+            failed("The source_profile \"x\" referenced in the profile \"y\" does not exist."),
+            "agentspace: The source_profile \"x\" referenced in the profile \"y\" does not exist.",
+        ),
+        (
+            failed("Stack with id agentspace-host-other does not exist"),
+            "agentspace: Stack with id agentspace-host-other does not exist",
+        ),
+        (
+            Err(AwsError::SignIn),
+            agentspace_operator_api::SIGN_IN_MESSAGE,
+        ),
+        (
+            Ok(json!({"Stacks": []})),
+            "agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.",
+        ),
+    ];
+    for (platform, disk, line, _) in changing_forms() {
+        for (answer, message) in &failures {
+            let w = beside(platform, &disk, "running", answer.clone());
+            refused_with_nothing_changed(&w, &line, &disk, message);
+        }
+    }
+}
+
+#[test]
+fn a_stack_that_does_not_change_or_is_gone_keeps_no_disk_from_a_change() {
+    for (platform, disk, line, _) in changing_forms() {
+        for status in [
+            "CREATE_COMPLETE",
+            "UPDATE_ROLLBACK_COMPLETE",
+            "UPDATE_ROLLBACK_FAILED",
+            "REVIEW_IN_PROGRESS",
+        ] {
+            let w = beside(platform, &disk, "running", stack_in(status));
+            let ran = w.disk(&line, 0);
+            assert!(ran.result.is_ok(), "{line:?} {status}: {:?}", ran.result);
+        }
+        let w = beside(platform, &disk, "running", Ok(Value::Null));
+        w.ec2.answers.borrow_mut()[0].1 = no_stack(&w);
+        let ran = w.disk(&line, 0);
+        assert!(ran.result.is_ok(), "{line:?}: {:?}", ran.result);
+    }
+}
+
+/// A disk that another instance has is that one's, so one that is about to run keeps it as one that runs does.
+#[test]
+fn a_disk_of_another_instance_that_starts_is_not_removed() {
+    let disk = vol(VOLUME, "D", 200).on(OTHER, "attached");
+    for (platform, name, more) in [
+        (PLATFORM, "demo.windows-amd64:D", &[][..]),
+        (LINUX_ARM64, "demo:D", &[]),
+        (LINUX_ARM64, "demo:D", &["-DiscardWork"]),
+    ] {
+        let w = World::new("disk-other-starts", platform, vec![disk.clone()]);
+        *w.ec2.other_state.borrow_mut() = "pending".to_string();
+        let line = [&["-Remove", "D", "-Confirm", name], more].concat();
+        let ran = w.disk(&line, 0);
+        assert!(ran.ssh.is_empty());
+        assert!(ran.refusal().contains("is attached to another instance"));
+        assert!(!w.ec2.calls().iter().any(|c| is_change(c)));
+    }
+}
+
 // ---- -Rename (D219 N5) ---------------------------------------------------------------------------
 
 const PHOTOS: &str = "photo-raw";
@@ -1621,11 +1824,14 @@ fn a_rename_marks_the_volume_has_the_host_do_it_and_then_changes_the_tags() {
                 platform,
                 vec![there(old), vol(SECOND, "E", 64)],
             );
-            let read = READ.replace(PLATFORM, platform);
+            let (read, stack) = (READ.replace(PLATFORM, platform), stack_read(platform));
             let ran = w.disk(&rename_to(given, REPO), 0);
             ran.result.unwrap();
             let [mark, name, drop] = rename_calls(host, old);
-            assert_eq!(w.ec2.calls(), [INSTANCES, &read, &mark, &name, &drop]);
+            assert_eq!(
+                w.ec2.calls(),
+                [INSTANCES, &stack, &read, &mark, &name, &drop]
+            );
             assert_eq!(ran.ssh, [format!("remote-form[rename {VOLUME} {REPO}]")]);
             assert_eq!(w.reach.calls().len(), 1, "It signs once");
             let [done, change] = renamed_lines(host, old, label);
@@ -1644,7 +1850,7 @@ fn a_rename_marks_the_volume_has_the_host_do_it_and_then_changes_the_tags() {
             let ran = w.disk(&rename_to(given, REPO), 0);
             ran.result.unwrap();
             assert!(ran.ssh.is_empty());
-            assert_eq!(w.ec2.calls(), [INSTANCES, &read]);
+            assert_eq!(w.ec2.calls(), [INSTANCES, &stack, &read]);
             assert_eq!(
                 ran.lines,
                 [format!(
@@ -1744,7 +1950,11 @@ fn a_rename_that_may_not_start_is_refused_with_nothing_called_after_the_read() {
                 assert_eq!(ran.refusal(), message, "{volumes:?}");
                 assert_eq!(
                     w.ec2.calls(),
-                    [INSTANCES, &READ.replace(PLATFORM, platform)],
+                    [
+                        INSTANCES,
+                        &stack_read(platform),
+                        &READ.replace(PLATFORM, platform)
+                    ],
                     "{volumes:?}"
                 );
                 assert!(w.reach.calls().is_empty());
@@ -1789,14 +1999,14 @@ fn a_rename_the_host_refuses_leaves_the_name_and_goes_on_by_the_same_command() {
                         "agentspace: The host did not rename disk {label}, so it is still called that. The lines above say why; running the same command again goes on from there."
                     )
                 );
-                let read = READ.replace(PLATFORM, platform);
+                let (read, stack) = (READ.replace(PLATFORM, platform), stack_read(platform));
                 let [mark, name, drop] = rename_calls(host, old);
-                assert_eq!(w.ec2.calls(), [INSTANCES, &read, &mark]);
+                assert_eq!(w.ec2.calls(), [INSTANCES, &stack, &read, &mark]);
                 assert_eq!(w.volumes()[0].name, old);
                 w.disk(&["-Add", old, "-GiB", "200"], 0).result.unwrap();
-                assert_eq!(w.ec2.calls(), [INSTANCES, &read]);
+                assert_eq!(w.ec2.calls(), [INSTANCES, &stack, &read]);
                 w.disk(&rename_to(given, REPO), 0).result.unwrap();
-                assert_eq!(w.ec2.calls(), [INSTANCES, &read, &name, &drop]);
+                assert_eq!(w.ec2.calls(), [INSTANCES, &stack, &read, &name, &drop]);
                 is_renamed(&w);
             }
         }
@@ -1828,8 +2038,8 @@ fn a_disk_that_is_being_renamed_is_given_no_other_name_until_that_is_finished() 
                         "agentspace: Disk {label} of '{host}' is being renamed to {THIRD}, so it was not given another name. Run 'agentspace-operator disk -Host demo -Platform {platform} -Rename {old} -Name {THIRD}' first, then rename it again."
                     )
                 );
-                let read = READ.replace(PLATFORM, platform);
-                assert_eq!(w.ec2.calls(), [INSTANCES, &read]);
+                let (read, stack) = (READ.replace(PLATFORM, platform), stack_read(platform));
+                assert_eq!(w.ec2.calls(), [INSTANCES, &stack, &read]);
                 assert!(w.reach.calls().is_empty());
                 assert_eq!(w.volumes(), [volume]);
             }
@@ -1912,7 +2122,7 @@ fn an_add_of_the_new_name_after_a_refused_rename_changes_nothing_in_aws() {
     }
 }
 
-/// A run stopped at each of its calls: the instance, the disks, the mark, the name, the old tags.
+/// A run stopped at each of its calls: the instance, the stack, the disks, the mark, the name, the old tags.
 #[test]
 fn a_rename_stopped_at_any_step_is_finished_by_the_same_command_or_by_an_add_of_the_new_name() {
     for (platform, host) in LINUX {
@@ -1920,13 +2130,13 @@ fn a_rename_stopped_at_any_step_is_finished_by_the_same_command_or_by_an_add_of_
             let again = format!(
                 "'agentspace-operator disk -Host demo -Platform {platform} -Rename {old} -Name {REPO}'"
             );
-            for at in 0..5 {
+            for at in 0..6 {
                 for stop in [Stop::Before(at), Stop::After(at)] {
                     let stopped = || {
                         let w = World::new("disk-rename-stopped-at", platform, vec![there(old)]);
                         w.ec2.stop.set(Some(stop));
                         let ran = w.disk(&["-Quiet", "-Rename", given, "-Name", REPO], 0);
-                        assert_eq!(ran.ssh.len(), usize::from(at > 2), "{stop:?}");
+                        assert_eq!(ran.ssh.len(), usize::from(at > 3), "{stop:?}");
                         w.ec2.stop.set(None);
                         w.ec2.calls();
                         (w, ran)
@@ -1936,23 +2146,23 @@ fn a_rename_stopped_at_any_step_is_finished_by_the_same_command_or_by_an_add_of_
                     let lines = ran.lines.clone();
                     let refusal = ran.refusal();
                     let finish = match at {
-                        3 => format!(
+                        4 => format!(
                             "agentspace: The host has disk {label} at /data/{REPO} now, but AWS still calls it {label}. Run {again} to finish."
                         ),
-                        4 => format!(
+                        5 => format!(
                             "agentspace: Disk {label} of '{host}' is {REPO} now, but the rename's old tags are still on it in AWS. Run {again} to finish."
                         ),
                         _ => cut.to_string(),
                     };
                     assert_eq!(refusal, finish, "{stop:?}");
-                    assert_eq!(lines, vec![cut; usize::from(at > 2)], "{stop:?}");
+                    assert_eq!(lines, vec![cut; usize::from(at > 3)], "{stop:?}");
 
-                    let done = stop == Stop::After(4);
+                    let done = stop == Stop::After(5);
                     let ran = w.disk(&rename_to(given, REPO), 0);
                     ran.result.unwrap();
                     is_renamed(&w);
                     // Once AWS has the new name the host is not asked again.
-                    let named = at == 4 || stop == Stop::After(3);
+                    let named = at == 5 || stop == Stop::After(4);
                     assert_eq!(ran.ssh.len(), usize::from(!named), "{stop:?}");
                     if !done {
                         assert_eq!(
@@ -1962,7 +2172,7 @@ fn a_rename_stopped_at_any_step_is_finished_by_the_same_command_or_by_an_add_of_
                     }
 
                     // An add of the new name takes the marked disk, and makes no other.
-                    if stop == Stop::After(2) || at > 2 {
+                    if stop == Stop::After(3) || at > 3 {
                         let (w, _) = stopped();
                         w.disk(&["-Add", REPO, "-GiB", "200"], 0).result.unwrap();
                         let calls = w.ec2.calls();

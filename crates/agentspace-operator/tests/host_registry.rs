@@ -22,6 +22,7 @@ fn standard_for(command: &str) -> Rig {
     let rig = Rig::standard();
     if command == "grow" {
         rig.instance("stopped");
+        rig.stack_is("CREATE_COMPLETE");
     }
     rig
 }
@@ -31,6 +32,20 @@ fn standard_for(command: &str) -> Rig {
 fn signed_for(command: &str) -> Option<Rig> {
     let rig = standard_for(command);
     rig.signing().then_some(rig)
+}
+
+/// For a command run on a record that holds its instance ID: no stack call is made for the ID. `grow` alone
+/// reads the stack, once, after its read of the instance, for whether it changes (D252 A8).
+fn assert_no_stack_call_for_the_id(rig: &Rig, command: &str) {
+    let keys = rig.keys();
+    let stack = |key: &String| key == "cloudformation-describe-stacks";
+    let of_stack = keys.iter().filter(|k| stack(k)).count();
+    assert_eq!(
+        of_stack,
+        usize::from(command == "grow"),
+        "{command}: {keys:?}"
+    );
+    assert!(!stack(&keys[0]), "{command}: no stack call for the ID");
 }
 
 fn registry_message(rig: &Rig) -> (String, String) {
@@ -160,16 +175,12 @@ fn a_record_that_holds_an_id_is_trusted_over_the_stack_for_every_command() {
         rig.write_box_id(OTHER_ID);
         let out = rig.run(&[command]);
         assert_eq!(out.code, Some(0), "{command}: {:?}", out.err());
-        assert!(
-            !rig.keys()
-                .contains(&"cloudformation-describe-stacks".to_string()),
-            "{command}: no stack call"
-        );
+        assert_no_stack_call_for_the_id(&rig, command);
         for c in rig.calls() {
             let named = c.args.iter().any(|a| a.contains(OTHER_ID));
             let volume_only = c.key == "ec2-describe-volumes" || c.key == "ec2-modify-volume";
             assert!(
-                named || volume_only,
+                named || volume_only || c.key == "cloudformation-describe-stacks",
                 "{command}: {} named another id",
                 c.key
             );
@@ -382,10 +393,12 @@ fn a_registry_with_a_byte_order_mark_and_whitespace_is_read() {
         rig.write_hosts_bytes(&bytes);
         let out = rig.run(&[command]);
         assert_eq!(out.code, Some(0), "{command}: {:?}", out.err());
+        // A readable record means no stack call for the instance ID, which every read of the instance
+        // takes from it.
+        assert_no_stack_call_for_the_id(&rig, command);
         assert!(
-            !rig.keys()
-                .contains(&"cloudformation-describe-stacks".to_string()),
-            "{command}: a readable record means no stack call"
+            rig.calls()[0].args.iter().any(|a| a.contains(OTHER_ID)),
+            "{command}: the record's ID is the one used"
         );
         assert_eq!(rig.hosts_bytes(), Some(bytes), "{command}: left as it was");
     }
@@ -571,10 +584,10 @@ fn a_leftover_instance_id_cache_is_ignored_and_left_as_it_was() {
         let before = rig.leftover_cache_bytes();
         let out = rig.run(&[command]);
         assert_eq!(out.code, Some(0), "{command}: {:?}", out.err());
+        assert_no_stack_call_for_the_id(&rig, command);
         assert!(
-            !rig.keys()
-                .contains(&"cloudformation-describe-stacks".to_string()),
-            "{command}"
+            rig.calls()[0].args.iter().any(|a| a.contains(ID)),
+            "{command}: the record's ID is the one used"
         );
         assert_eq!(rig.leftover_cache_bytes(), before, "{command}");
     }

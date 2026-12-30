@@ -405,7 +405,7 @@ foreach ($pf in $lin, $win) {
       # What the disk adds to the plain run's AWS calls, as a count of each operation.
       $extra = [System.Collections.Generic.List[string]]::new([string[]]$with)
       foreach ($c in $plain) { if (-not $extra.Remove($c)) { $p.Add("The run with the disk made fewer '$c' calls than the run without") } }
-      Add-LdListProblem $p 'The AWS calls the disk adds' @($extra | Sort-Object) @('ec2 describe-instances', 'ec2 describe-volumes', 'ec2 describe-volumes')
+      Add-LdListProblem $p 'The AWS calls the disk adds' @($extra | Sort-Object) @('cloudformation describe-stacks', 'ec2 describe-instances', 'ec2 describe-volumes', 'ec2 describe-volumes')
       Add-LdListProblem $p 'The disk changes' @(Get-LdChanges $calls) (@($(if ($pf.Check) { "disk:check $disk" })) + @("disk:set-up $disk"))
       Add-LdSafeProblems $p $calls
       Add-LdStateProblem $p $h $id1 'The lease' 'ready'

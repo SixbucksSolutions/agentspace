@@ -19,6 +19,9 @@
 //!   then asks its own `down -Unleased`. In this order that one finds the `provision.lock` free. In the
 //!   other it could find it still held by the look that had just seen the lease live, and then neither
 //!   would stop the host.
+//! - **After a run whose deploy step failed, the stack is asked first, and a host whose stack AWS is still
+//!   changing MUST NOT be stopped** (D252 A6, A7): AWS would go on waiting for a machine that this stopped. Such a
+//!   host is left to the guard, and the next lease's run goes on with it. A stack that cannot be read stops nothing.
 //! - **The lease state lock MUST be released before any call to AWS**, and the `provision.lock` is
 //!   held until AWS has answered. A lease made after the read, while the lock is held, is
 //!   answered `pending` and never `ready` on the host being stopped (the driver's place, F1 and the
@@ -35,12 +38,15 @@
 //!   folder is not made for it. A provisioning run's end adds the same line, but for a host with no
 //!   record and beside a live lease, which is how every run that a lease asked for ends.
 
+use std::cell::OnceCell;
 use std::fs;
 use std::io::ErrorKind;
 use std::time::Duration;
 
-use agentspace_hosts::{HostKey, HostsError, RunLock, host_for_keyed};
-use agentspace_operator_api::Failure;
+use agentspace_hosts::{HostKey, HostsError, RunLock, SetupCause, host_for_keyed};
+use agentspace_operator_api::{Aws, AwsError, Call, Failure};
+use agentspace_sync::disk_gate::change_under_way;
+use serde_json::Value;
 
 use crate::Request;
 use crate::cache::read_registry;
@@ -65,8 +71,22 @@ enum Asker {
     /// `down -Unleased`, whose whole work it is: a stop not made says why.
     Down,
     /// A provisioning run that has ended. A person asked it for a host and not for a stop, so a stop
-    /// that is made says why, and one that is not made says nothing.
-    RunsEnd,
+    /// that is made says why, and one that is not made says nothing. `asks_the_stack` is whether AWS can still
+    /// be changing it.
+    RunsEnd { asks_the_stack: bool },
+}
+
+/// Whether a run that failed for `cause` can have left AWS changing the host's stack: every cause that its
+/// deploy step has.
+fn is_of_the_stack(cause: &SetupCause) -> bool {
+    matches!(
+        cause,
+        SetupCause::Deploy
+            | SetupCause::StackRefused
+            | SetupCause::StackStuck
+            | SetupCause::StartFailed { .. }
+            | SetupCause::NoCapacity { .. }
+    )
 }
 
 /// The line of a stop that was not made: `agentspace: down -Unleased stopped nothing: <why>.`
@@ -98,7 +118,10 @@ pub(crate) fn after_run(parts: &Parts, key: &HostKey, run: &Result<(), Failure>)
     if read_registry(&parts.ctx.home).is_ok_and(|hosts| host_for_keyed(&hosts, key).is_none()) {
         return;
     }
-    let ended = down_unleased(parts, key, Asker::RunsEnd);
+    let asks_the_stack = run.is_err()
+        && agentspace_hosts::read_run_note(&parts.ctx.home, key)
+            .is_some_and(|note| is_of_the_stack(&note.cause));
+    let ended = down_unleased(parts, key, Asker::RunsEnd { asks_the_stack });
     // Every run that a lease asked for ends so, and a line for each would hide the others.
     if matches!(ended, Ok(End::Live(_))) {
         return;
@@ -134,6 +157,31 @@ fn one_line(message: &str) -> String {
         .chars()
         .map(|c| if c.is_control() { '?' } else { c })
         .collect()
+}
+
+/// The AWS CLI, with the first answer to `cloudformation describe-stacks` kept for every later one: whether AWS is
+/// changing the host's stack, and the instance that the stack names for a record that holds none, are of one read.
+struct StackReadOnce<'a> {
+    aws: &'a dyn Aws,
+    answer: OnceCell<Result<Value, AwsError>>,
+}
+
+impl StackReadOnce<'_> {
+    fn new(aws: &dyn Aws) -> StackReadOnce<'_> {
+        StackReadOnce {
+            aws,
+            answer: OnceCell::new(),
+        }
+    }
+}
+
+impl Aws for StackReadOnce<'_> {
+    fn call(&self, call: &Call) -> Result<Value, AwsError> {
+        if (call.service, call.operation) == ("cloudformation", "describe-stacks") {
+            return self.answer.get_or_init(|| self.aws.call(call)).clone();
+        }
+        self.aws.call(call)
+    }
 }
 
 /// How often a held `provision.lock` is tried again, and the time between two tries: a second in all.
@@ -221,7 +269,24 @@ fn down_unleased(parts: &Parts, key: &HostKey, asker: Asker) -> Result<End, Fail
         "No lease is live for '{}', so it is stopped.",
         key.host_name()
     );
-    let first = (asker == Asker::RunsEnd).then_some(why.as_str());
+    let first = matches!(asker, Asker::RunsEnd { .. }).then_some(why.as_str());
+    let aws = StackReadOnce::new(parts.aws);
+    let parts = &Parts {
+        aws: &aws,
+        ..*parts
+    };
+    // A machine that AWS is changing is left to it.
+    if asker
+        == (Asker::RunsEnd {
+            asks_the_stack: true,
+        })
+        && let Some(status) = change_under_way(parts.aws, &host.region, &host.stack)?
+    {
+        let host = key.host_name();
+        return Ok(End::NotMade(format!(
+            "the stack of '{host}' is changing ({status})"
+        )));
+    }
     stop_saying_first(parts, &host, first)?;
     drop(run_lock);
     Ok(End::Accepted)

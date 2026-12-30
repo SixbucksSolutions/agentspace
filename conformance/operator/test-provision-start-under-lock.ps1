@@ -29,7 +29,8 @@ $sec = 'operator.md#provision'
 Invoke-HpInHome -Name "${sec}: a provisioning run starts its own stopped host under the lock it holds" -Body {
   param($h, $s)
   $aws = Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists
-  $aws['ec2 describe-instances'] = @((New-HpDescribe 'stopped'), (New-HpDescribe 'running'))
+  # The first answer is that of the read before the deploy (D252 A6), and the next two are the start step's.
+  $aws['ec2 describe-instances'] = @((New-HpDescribe 'stopped'), (New-HpDescribe 'stopped'), (New-HpDescribe 'running'))
   Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @(New-HpRecord 'agentspace' 'ready' $script:HpHostId))
   Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @() }
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')

@@ -283,6 +283,7 @@ fn every_command_given_a_hosts_platform_signs_for_that_host_and_never_all() {
         return;
     };
     s.rig.instance("stopped");
+    s.rig.stack_is("CREATE_COMPLETE");
     for line in [
         vec!["down", "-Host", "agentspace", "-Platform", AMD64],
         vec!["status", "-Host", "agentspace", "-Platform", AMD64],
@@ -483,6 +484,7 @@ fn grow_goes_through_the_platforms_own_alias_after_signing() {
     };
     s.rig
         .answer("ssh", None, Some("DF-OUTPUT\n"), None, Some(0));
+    s.rig.stack_is("CREATE_COMPLETE");
     let out = s.run(&[
         "grow",
         "-Host",

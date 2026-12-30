@@ -10,10 +10,11 @@ mod rig;
 
 use rig::*;
 
-/// swimcoach's record with its instance ID, signed for as every host is (D128).
+/// swimcoach's record with its instance ID, signed for as every host is (D128), its stack at no change.
 fn cached_rig() -> Option<Rig> {
     let rig = Rig::signed()?;
     rig.write_box_id(ID);
+    rig.stack_is("CREATE_COMPLETE");
     Some(rig)
 }
 
@@ -68,6 +69,7 @@ fn a_running_host_gets_its_volume_changed_and_then_one_ssh_after_10_seconds() {
         rig.keys(),
         [
             "ec2-describe-instances",
+            "cloudformation-describe-stacks",
             "ec2-describe-volumes",
             "ec2-modify-volume",
             "ssh"
@@ -80,17 +82,25 @@ fn a_running_host_gets_its_volume_changed_and_then_one_ssh_after_10_seconds() {
     );
     assert_eq!(
         calls[1].args,
-        aws_args("ec2", "describe-volumes", &["--volume-ids", VOL])
+        aws_args(
+            "cloudformation",
+            "describe-stacks",
+            &["--stack-name", "agentspace-host-swimcoach"]
+        )
     );
     assert_eq!(
         calls[2].args,
+        aws_args("ec2", "describe-volumes", &["--volume-ids", VOL])
+    );
+    assert_eq!(
+        calls[3].args,
         aws_args(
             "ec2",
             "modify-volume",
             &["--volume-id", VOL, "--size", "10"]
         )
     );
-    let ssh = &calls[3];
+    let ssh = &calls[4];
     assert_eq!(
         &ssh.args[..3],
         ["-o", "ClearAllForwardings=yes", "agentspace-host.swimcoach"],
@@ -109,7 +119,7 @@ fn a_running_host_gets_its_volume_changed_and_then_one_ssh_after_10_seconds() {
     );
     assert_eq!(ssh.nested, "1");
     assert_eq!(ssh.fd_state, 0);
-    let gap = ssh.time_ms.saturating_sub(calls[2].time_ms);
+    let gap = ssh.time_ms.saturating_sub(calls[3].time_ms);
     assert!(
         gap >= 9_800,
         "the ssh starts 10 seconds after the message: {gap} ms after the volume's change"
@@ -190,13 +200,7 @@ fn a_size_that_aws_refuses_for_another_reason_fails_with_the_clis_text() {
 
 #[test]
 fn a_host_that_is_not_running_grows_its_filesystem_at_next_boot_and_is_not_started() {
-    for state in [
-        "stopped",
-        "pending",
-        "stopping",
-        "shutting-down",
-        "terminated",
-    ] {
+    for state in ["stopped", "stopping", "shutting-down", "terminated"] {
         let Some(rig) = cached_rig() else {
             return;
         };
@@ -213,6 +217,7 @@ fn a_host_that_is_not_running_grows_its_filesystem_at_next_boot_and_is_not_start
             rig.keys(),
             [
                 "ec2-describe-instances",
+                "cloudformation-describe-stacks",
                 "ec2-describe-volumes",
                 "ec2-modify-volume"
             ],
@@ -228,6 +233,66 @@ fn a_host_that_is_not_running_grows_its_filesystem_at_next_boot_and_is_not_start
             "{state}: no 10-second wait without the online step: the run ended {tail} ms after the volume's change"
         );
     }
+}
+
+/// D252 A8: a host whose machine starts, or whose stack changes or cannot be read, keeps its volume as it is.
+#[test]
+fn a_host_that_starts_or_whose_stack_changes_is_not_grown() {
+    let changing = |status: &str| {
+        format!(
+            "agentspace: The stack of host 'swimcoach' is changing ({status}), so no disk was changed; run the same command again once it has finished."
+        )
+    };
+    let starting = "agentspace: Host 'swimcoach' is starting, so no disk was changed; run the same command again once it runs.";
+    for (state, status, message) in [
+        ("pending", "UPDATE_COMPLETE", starting.to_string()),
+        (
+            "running",
+            "UPDATE_IN_PROGRESS",
+            changing("UPDATE_IN_PROGRESS"),
+        ),
+        (
+            "stopped",
+            "UPDATE_ROLLBACK_IN_PROGRESS",
+            changing("UPDATE_ROLLBACK_IN_PROGRESS"),
+        ),
+    ] {
+        let Some(rig) = cached_rig() else {
+            return;
+        };
+        rig.instance(state);
+        rig.stack_is(status);
+        let out = rig.run(&["grow", "-Host", "swimcoach"]);
+        assert_fails_with(&out, &message, status);
+        assert_eq!(out.err_lines().len(), 1, "{status}: {:?}", out.err());
+        assert_eq!(
+            rig.keys(),
+            ["ec2-describe-instances", "cloudformation-describe-stacks"],
+            "{status}: nothing is changed, and no ssh is started"
+        );
+    }
+}
+
+/// D252 A8: `grow` takes the host's `provision.lock` before its first call.
+#[test]
+fn a_grow_beside_a_provisioning_run_is_refused_before_any_call() {
+    let Some(rig) = cached_rig() else {
+        return;
+    };
+    let key = agentspace_hosts::HostKey::linux_arm64("swimcoach");
+    let held = agentspace_hosts::try_run_lock_keyed(&rig.profile, &key)
+        .expect("the lock opens")
+        .expect("the lock is free");
+    assert_fails_with(
+        &rig.run(&["grow", "-Host", "swimcoach"]),
+        "agentspace: A provisioning run or deploy for 'swimcoach' is already running; no disk was changed.",
+        "the lock held",
+    );
+    assert!(rig.calls().is_empty());
+    drop(held);
+    rig.instance("stopped");
+    let out = rig.run(&["grow", "-Host", "swimcoach"]);
+    assert_eq!(out.code, Some(0), "{:?}", out.err());
 }
 
 #[test]
@@ -291,6 +356,7 @@ fn a_refused_change_fails_with_the_clis_text_and_starts_no_ssh() {
         rig.keys(),
         [
             "ec2-describe-instances",
+            "cloudformation-describe-stacks",
             "ec2-describe-volumes",
             "ec2-modify-volume"
         ]
@@ -301,6 +367,7 @@ fn a_refused_change_fails_with_the_clis_text_and_starts_no_ssh() {
 fn an_expired_sign_in_gets_the_sign_in_message_at_each_call() {
     for key in [
         "ec2-describe-instances",
+        "cloudformation-describe-stacks",
         "ec2-describe-volumes",
         "ec2-modify-volume",
     ] {
@@ -362,7 +429,11 @@ fn grow_reads_only_the_members_it_needs() {
     );
     assert_eq!(
         rig.keys(),
-        ["ec2-describe-instances", "ec2-describe-volumes"],
+        [
+            "ec2-describe-instances",
+            "cloudformation-describe-stacks",
+            "ec2-describe-volumes"
+        ],
         "nothing changes before the size is known"
     );
 }
@@ -409,6 +480,7 @@ fn grow_without_a_registry_reads_the_stack_first() {
     let Some(rig) = Rig::signed() else {
         return;
     };
+    rig.stack_is("CREATE_COMPLETE");
     rig.instance("stopped");
     let out = rig.run(&["grow", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());

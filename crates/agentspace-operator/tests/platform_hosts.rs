@@ -353,11 +353,13 @@ fn grow_changes_the_volume_of_the_host_on_the_platform_it_is_given() {
         let shown = format!("grow, -Platform {platform:?}");
         let mut args = line(&["grow"], platform);
         args.extend(["-GiB", "4"]);
+        rig.stack_is("CREATE_COMPLETE");
         let out = rig.run(&args);
         assert_eq!(
             rig.keys(),
             [
                 "ec2-describe-instances",
+                "cloudformation-describe-stacks",
                 "ec2-describe-volumes",
                 "ec2-modify-volume"
             ],
@@ -365,7 +367,7 @@ fn grow_changes_the_volume_of_the_host_on_the_platform_it_is_given() {
         );
         assert_eq!(rig.calls()[0].args, describe_args(id), "{shown}");
         assert_eq!(
-            rig.calls()[2].args,
+            rig.calls()[3].args,
             aws_args(
                 "ec2",
                 "modify-volume",
@@ -542,8 +544,10 @@ fn platform_linux_arm64_is_the_same_as_no_platform_in_every_respect() {
             let one = three_platforms();
             let two = three_platforms();
             if plain[0] == "grow" {
-                one.instance("stopped");
-                two.instance("stopped");
+                for rig in [&one, &two] {
+                    rig.instance("stopped");
+                    rig.stack_is("CREATE_COMPLETE");
+                }
             }
             let a = one.run(&one_line);
             let b = two.run(&two_line);

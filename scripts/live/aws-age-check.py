@@ -580,6 +580,7 @@ STEPS = (
     ),
     Step("host_read", "cloudformation describe-stacks"),
     Step("host_events", "cloudformation describe-stack-events"),
+    Step("rollback_asked", "cloudformation continue-update-rollback", None, (HOST,)),
     Step("instance", "ec2 describe-instances", None, ("a host",)),
     Step("root_disk", "ec2 describe-volumes", None, ("a host's root disk",)),
     Step("host_named", "ec2 create-tags", None, ("a host",)),
@@ -868,7 +869,7 @@ class Check:
         return cast("dict[str, str]", session), None  # Each was just seen to be text.
 
     def call_stack(self, kind: str, *args: str, as_sign_in: bool) -> Answer:
-        """A deploy or a delete, in a new session of the role unless `as_sign_in` or the profile is not there."""
+        """A deploy, a delete or a rollback gone on with, in a new session of the role unless `as_sign_in` or the profile is not there."""
         if as_sign_in or not self.stacks_profile:
             return self.call(kind, *args)
         session, why = self.take_role()
@@ -1294,6 +1295,18 @@ class Check:
         self.note_answer(kind, answer)
         if answer.ok:
             self.want(kind, items(answer.json, "StackEvents") or None, "event")
+
+    def rollback_asked(self):
+        """Asked of a stack that is as it should be, which AWS answers with a ValidationError and no change: whether
+        the call is allowed is what this can show, and never what it does for a stack that is stuck."""
+        kind = "cloudformation continue-update-rollback"
+        answer = self.call_stack(kind, "--stack-name", self.guard(f"{self.own}-host"), as_sign_in=False)
+        if answer.result == FAILED and "(ValidationError)" in answer.reason:
+            self.note(kind, WORKED)
+        elif answer.ok:
+            self.note(kind, FAILED, "AWS took it for a stack that was not stuck")
+        else:
+            self.note_answer(kind, answer)
 
     def read_instance(self):
         """The host's instance as AWS gives it, or None; noted."""

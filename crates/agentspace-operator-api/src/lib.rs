@@ -141,8 +141,9 @@ pub enum AwsError {
 
 /// The AWS CLI, or the program `AGENTSPACE_AWS_CMD` names (operator.md, The test seam).
 ///
-/// `cloudformation deploy` and `cloudformation delete-stack` run in a session of [`STACKS_PROFILE`]'s
-/// role when the settings hold it, and the caller does nothing for it (D215 S2).
+/// `cloudformation deploy`, `cloudformation delete-stack` and `cloudformation continue-update-rollback` run in
+/// a session of [`STACKS_PROFILE`]'s role when the settings hold it, and the caller does nothing for it (D215
+/// S2, D252 A7).
 pub trait Aws {
     /// The parsed answer for [`Output::Json`], `Value::Null` otherwise.
     fn call(&self, call: &Call) -> Result<serde_json::Value, AwsError>;
@@ -155,6 +156,18 @@ pub trait Aws {
     fn call_routed(&self, call: &Call) -> (Result<serde_json::Value, AwsError>, bool) {
         (self.call(call), false)
     }
+
+    /// [`Aws::call`], with `look` run about every 10 seconds while the call is under way (D252 A6), on the
+    /// calling thread, and never once it has ended. **What `look` does MUST NOT change the call's answer.** The
+    /// default never runs it.
+    fn call_watched(
+        &self,
+        call: &Call,
+        look: &mut dyn FnMut(),
+    ) -> Result<serde_json::Value, AwsError> {
+        let _ = look;
+        self.call(call)
+    }
 }
 
 /// The profile of the AWS CLI's settings that `ssm send-command`, and no other call, is sent through
@@ -163,8 +176,8 @@ pub trait Aws {
 pub const RUN_COMMAND_PROFILE: &str = "agentspace-run-command";
 
 /// The profile of the AWS CLI's settings, and the role it names, in a session of which `cloudformation
-/// deploy` and `cloudformation delete-stack`, and no other call, run when the settings hold it (D215
-/// S1, S2; D216 P1). It is never passed as `--profile` with those calls.
+/// deploy`, `cloudformation delete-stack` and `cloudformation continue-update-rollback`, and no other call,
+/// run when the settings hold it (D215 S1, S2; D216 P1; D252 A7). It is never passed as `--profile` with those calls.
 pub const STACKS_PROFILE: &str = "agentspace-stacks";
 
 /// The start of [`AwsError::Failed`]'s text when [`STACKS_PROFILE`]'s role could not be taken, the reason

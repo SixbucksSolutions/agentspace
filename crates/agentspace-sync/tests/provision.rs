@@ -309,10 +309,15 @@ fn a_ready_hosts_run_writes_only_the_attempt_at_its_start_and_keeps_ready_throug
             "A record that was ready keeps ready, with the instance ID the run learned, and the attempt step 3 wrote",
         );
 
-        // Its deploy updated the stack: no parameter at all.
+        // Right before its deploy the host's instance, as the record named it, is read once, for the look
+        // (D252 A6). Its deploy updated the stack: no parameter at all.
         let aws = log.calls("aws");
         rig.check(
-            aws[1].args == deploy_call_args(&stack, &template_arg(&aws[1].args), &[]),
+            aws[1].args == describe_instances_args(ID),
+            "A run on a host whose stack exists MUST read the record's instance right before its deploy",
+        );
+        rig.check(
+            aws[2].args == deploy_call_args(&stack, &template_arg(&aws[2].args), &[]),
             "A run on a host whose stack exists MUST deploy with no parameter, so every one keeps its value",
         );
         rig.check(

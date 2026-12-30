@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -613,7 +613,7 @@
+                     return Ok(Rollback::Done);
+                 }
+                 has_moved |= status.ends_with("_IN_PROGRESS");
+-                let is_old = status == STUCK && !has_moved && waited < OLD_STATUS_FOR;
++                let is_old = status == STUCK && !has_moved && waited < OLD_STATUS_FOR / 1000;
+                 if !status.ends_with("_IN_PROGRESS") && !is_old {
+                     return Ok(Rollback::Failed(status, None));
+                 }

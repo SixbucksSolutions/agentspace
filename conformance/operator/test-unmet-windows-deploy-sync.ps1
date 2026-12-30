@@ -72,7 +72,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
   $seedWin = {
     Remove-WnLeases
     Set-HostsRecords @((New-BoxRecord), (New-WnRecord -Project $project -Platform $wn -State 'ready' -InstanceId $script:WnIdWin))
-    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:WnIdWin -Type (Get-WnType $wn) -Size 100) (Get-HealthyAnswers -Id $script:IdBox))
+    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:WnIdWin -Type (Get-WnType $wn) -Size 100) (Get-HealthyAnswers -Id $script:IdBox) (Get-QuietStack $stackW))
   }
 
   # ============ W23: deploy passes the Windows image and type at creation alone ============
@@ -386,7 +386,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
   # ============ W27: grow on a Windows host ============
   $s27 = 'operator.md#grow'
   $growMsg = { param([string]$Id, [long]$From, [long]$To) "Growing $(Get-VolumeOf $Id) from $From to $To GiB (AWS allows four changes of a volume in 24 hours, each once the one before has completed)..." }
-  $growCalls = @((Get-CallDescribe $idW), (Get-CallVolumes $idW), (Get-CallModify $idW 104))
+  $growCalls = @((Get-CallDescribe $idW), (Get-CallStack $stackW), (Get-CallVolumes $idW), (Get-CallModify $idW 104))
   Test-HostCase "${s27}: W27 grow -Host <project> -Platform windows/amd64 -GiB 4 of a running host makes the host's own AWS calls on its 100 GiB volume, waits 10 seconds, then sends one encoded remote command through the alias that names neither growpart nor resize2fs" @('grow', '-Host', $project, '-Platform', $wn, '-GiB', '4') @{
     Exit = 0; StderrLines = @((& $growMsg $idW 100 104), 'Growing the filesystem online...'); Calls = $growCalls; SshCalls = 'any'
     Check = { param($run, $started)
@@ -404,7 +404,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
         if ($script1 -match '(?i)growpart|resize2fs') { 'The script grows the disk the Linux way: it names growpart or resize2fs' }
       }
       $aws = @(Get-AwsCalls)
-      if ($aws.Count -eq 3 -and (([long]$ssh[0].t - [long]$aws[2].t) / 1e7) -lt 9) { 'The ssh started less than 10 seconds after the volume change' }
+      if ($aws.Count -eq 4 -and (([long]$ssh[0].t - [long]$aws[3].t) / 1e7) -lt 9) { 'The ssh started less than 10 seconds after the volume change' }
       foreach ($m in (Get-SignProblems (Get-WnHostName $project $wn))) { $m } } } -Setup {
     & $seedWin
   }
@@ -412,7 +412,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
     Exit = 0; Stderr = (Join-Lines @((& $growMsg $idW 100 104), 'The filesystem grows on its own at next boot.')); Calls = $growCalls } -Setup {
     Remove-WnLeases
     Set-HostsRecords @((New-BoxRecord), (New-WnRecord -Project $project -Platform $wn -State 'ready' -InstanceId $script:WnIdWin))
-    Set-AwsScenario (Get-HealthyAnswers -Id $script:WnIdWin -State 'stopped' -Type (Get-WnType $wn) -Size 100)
+    Set-AwsScenario ((Get-HealthyAnswers -Id $script:WnIdWin -State 'stopped' -Type (Get-WnType $wn) -Size 100) + (Get-QuietStack $stackW))
   }
   Test-HostCase "${s27}: W27 an ssh that exits 255 fails grow with the online-growth failure, the volume change standing" @('grow', '-Host', $project, '-Platform', $wn, '-GiB', '4') @{
     Exit = 1; StderrLines = @((& $growMsg $idW 100 104), 'Growing the filesystem online...', 'agentspace: Growing the filesystem online failed; the volume is already 104 GiB, and the filesystem grows on its own at next boot.'); Calls = $growCalls; SshCalls = 'any' } -Setup {

@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/disk_gate.rs b/crates/agentspace-sync/src/disk_gate.rs
+--- a/crates/agentspace-sync/src/disk_gate.rs
++++ b/crates/agentspace-sync/src/disk_gate.rs
+@@ -49,7 +49,7 @@
+ ) -> Result<Option<String>, Failure> {
+     // A creation that has made nothing yet stays in review for as long as nobody goes on with it.
+     let is_a_change =
+-        |status: &String| status.ends_with("_IN_PROGRESS") && status != "REVIEW_IN_PROGRESS";
++        |status: &String| status.ends_with("_IN_PROGRESS") && status != "REVIEW_IN_PROGRESS" && !status.ends_with("CLEANUP_IN_PROGRESS");
+     Ok(status_of(aws, region, stack)?.filter(is_a_change))
+ }
+ 

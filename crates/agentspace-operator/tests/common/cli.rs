@@ -198,10 +198,11 @@ pub struct Run {
 
 /// What a `deploy` command line MAY leave in the throwaway home, and nothing else (architect,
 /// 2026-11-23, for v0.09-T03, pin P44): the host's `provision.lock` that `deploy` takes before its
-/// steps 1 to 3 (operator.md, deploy; P34), and the folders it is made in. The host is the one
+/// steps 1 to 3 (operator.md, deploy; P34), and the folders it is made in. A `grow` line MAY leave the
+/// same, since it takes that lock first too (D252 A8). The host is the one
 /// `-Host` names, lower-cased, and `swimcoach` when `-Host` is not given. No other
 /// command may leave any of them.
-pub fn deploy_lock_paths(args: &[String]) -> Vec<String> {
+pub fn run_lock_paths(args: &[String]) -> Vec<String> {
     let mut command: Option<&str> = None;
     let mut host: Option<String> = None;
     let mut platform: Option<String> = None;
@@ -222,7 +223,7 @@ pub fn deploy_lock_paths(args: &[String]) -> Vec<String> {
             command = Some(word);
         }
     }
-    if !command.is_some_and(|c| c.eq_ignore_ascii_case("deploy")) {
+    if !command.is_some_and(|c| ["deploy", "grow"].iter().any(|t| c.eq_ignore_ascii_case(t))) {
         return Vec::new();
     }
     let mut project = host.unwrap_or_else(|| "swimcoach".to_string());
@@ -543,8 +544,8 @@ pub fn assert_failure_run(shown: &str, r: &Run, message: &str) {
     );
     assert_eq!(r.out(), "", "{shown}: stdout MUST be empty on a failure");
     assert_eq!(r.err(), format!("{message}\n"), "{shown}: stderr");
-    // A `deploy` line MAY leave its host's provision.lock and the folders it is in (P44).
-    let allowed = deploy_lock_paths(&r.args);
+    // A `deploy` or `grow` line MAY leave its host's provision.lock and the folders it is in (P44).
+    let allowed = run_lock_paths(&r.args);
     let beyond: Vec<&String> = r.written.iter().filter(|p| !allowed.contains(p)).collect();
     assert!(
         beyond.is_empty(),

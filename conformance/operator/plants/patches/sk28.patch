@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/disk_gate.rs b/crates/agentspace-sync/src/disk_gate.rs
+--- a/crates/agentspace-sync/src/disk_gate.rs
++++ b/crates/agentspace-sync/src/disk_gate.rs
+@@ -65,7 +65,7 @@
+     }) {
+         Ok(answer) => answer,
+         Err(AwsError::Failed(text))
+-            if text.contains(&format!("Stack with id {stack} does not exist")) =>
++            if text.contains(&format!("Stack with id {stack} was never made")) =>
+         {
+             return Ok(None);
+         }

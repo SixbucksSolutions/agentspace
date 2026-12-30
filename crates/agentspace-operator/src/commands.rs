@@ -21,10 +21,12 @@ use agentspace_operator_api::{
     Aws, AwsError, Call, CallerFailure, Context, Failure, HostPlatform, Output, Remote,
     SIGN_IN_MESSAGE, Say,
 };
+use agentspace_sync::disk_gate::may_change_disks;
 use serde_json::Value;
 
 use self::region_status::Readings;
 use crate::cache::{HostCache, read_registry};
+use crate::retire::take_run_lock;
 use crate::status::{self, LeaseView};
 use crate::{Command, Request};
 
@@ -1111,7 +1113,11 @@ fn grow_remote_command(parts: &Parts, host: &HostRef) -> Result<String, Failure>
 ///
 /// **A change that AWS refuses because it is still making its last one has a line of its own**, since that one
 /// can take hours (D234 P5).
+///
+/// **It holds the host's `provision.lock` to its end, and changes nothing while the host's stack changes or
+/// its machine starts** (D252 A8), as `disk` does. A host that is stopped is grown all the same.
 pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
+    let _lock = take_run_lock(&parts.ctx.home, &host.key, "no disk was changed")?;
     let id = instance_id(parts, host)?;
     let instance = describe_instance(parts.aws, &host.region, &id, false)?;
     // `grow` needs the root volume in every state: one that is missing fails it, as before #0278.
@@ -1119,6 +1125,8 @@ pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
         .volume_id
         .as_deref()
         .ok_or_else(|| unexpected(DESCRIBE_INSTANCES, ROOT_VOLUME_ID))?;
+    let (name, state) = (host.host_name(), Some(instance.state.as_str()));
+    may_change_disks(parts.aws, &host.region, &host.stack, &name, state)?;
     let size = volume_size(parts.aws, &host.region, volume)?;
     let new = size + i64::from(gib);
     parts.say.progress(

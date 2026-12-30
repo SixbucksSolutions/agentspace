@@ -108,7 +108,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-hosts.ps1' -Push -Body {
   Test-HostCase "${s}: W6: down -Host <project> -Platform linux/amd64 stops the amd64 host's instance alone" @('down', '-Host', 'agentspace', '-Platform', 'linux/amd64') @{
     Exit = 0; Stderr = "Stopping $idB.`n"; Calls = @((Get-CallStop $idB)) } -Setup { Set-TwoHosts }
   Test-HostCase "${s}: W6: grow -Host <project> -Platform linux/amd64 -GiB 4 changes the amd64 host's volume alone" @('grow', '-Host', 'agentspace', '-Platform', 'linux/amd64', '-GiB', '4') @{
-    Exit = 0; Calls = @((Get-CallDescribe $idB), (Get-CallVolumes $idB), (Get-CallModify $idB 24)) } -Setup { Set-TwoHosts 'stopped' }
+    Exit = 0; Calls = @((Get-CallDescribe $idB), (Get-CallStack $ampStack), (Get-CallVolumes $idB), (Get-CallModify $idB 24)) } -Setup { Set-TwoHosts 'stopped' }
   Test-HostCase "${s}: W6: -Host swimcoach -Platform linux/amd64 names swimcoach's own amd64 host, never its arm64 host: its stack is agentspace-linux-amd64-host-swimcoach" @('status', '-Host', 'swimcoach', '-Platform', 'linux/amd64') @{
     Exit = 0; Stderr = ("Platform  linux/amd64`n" + (Get-StatusLines $idC)); Calls = @((Get-CallDescribe $idC), (Get-CallVolumes $idC), (Get-CallSsm $idC))
     Check = { param($run, $started)

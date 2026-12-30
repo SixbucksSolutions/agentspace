@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/machine_look.rs b/crates/agentspace-sync/src/machine_look.rs
+--- a/crates/agentspace-sync/src/machine_look.rs
++++ b/crates/agentspace-sync/src/machine_look.rs
+@@ -293,7 +293,7 @@
+             return;
+         }
+         let now = (failed.launched.clone(), status);
+-        if last.as_ref() != Some(&now) {
++        if last.as_ref() != Some(&now) && now.0.is_empty() {
+             self.seen = Some(now);
+             return;
+         }

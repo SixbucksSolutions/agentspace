@@ -29,9 +29,10 @@ const MOST: usize = 10_240;
 const LONGEST_USER: usize = 64;
 
 /// What the AWS CLI asks for `cloudformation deploy` and `cloudformation delete-stack` themselves, the
-/// waits among them. `GetTemplateSummary` is `deploy`'s own read of a stack that is there already, and
-/// the two tag rights are for the stack's own tag.
+/// waits among them, and for `cloudformation continue-update-rollback` (D252 A7). `GetTemplateSummary` is
+/// `deploy`'s own read of a stack that is there already, and the two tag rights are for the stack's own tag.
 const CLI: &[&str] = &[
+    "cloudformation:ContinueUpdateRollback",
     "cloudformation:CreateChangeSet",
     "cloudformation:DeleteStack",
     "cloudformation:DescribeChangeSet",
@@ -1331,6 +1332,12 @@ const ALTERED: &[(&str, Alter)] = &[
             drop_action(p, "Stacks", "cloudformation:ExecuteChangeSet");
         },
     ),
+    (
+        "Not allowed: cloudformation:ContinueUpdateRollback on ",
+        |p, _| {
+            drop_action(p, "Stacks", "cloudformation:ContinueUpdateRollback");
+        },
+    ),
     ("Not allowed: ec2:StopInstances on ", |p, _| {
         drop_action(p, "ChangeAgentspacesOwn", "ec2:StopInstances");
     }),
@@ -1369,6 +1376,9 @@ const ALTERED: &[(&str, Alter)] = &[
         "Roles: iam:AttachRolePolicy is not known to this check",
         |p, _| add_action(p, "Roles", "iam:AttachRolePolicy"),
     ),
+    ("Nothing needs cloudformation:SignalResource", |p, _| {
+        add_action(p, "Stacks", "cloudformation:SignalResource");
+    }),
     ("Nothing needs ec2:CreateVolume", |p, _| {
         add_action(p, "ChangeAgentspacesOwn", "ec2:CreateVolume");
     }),
@@ -1391,6 +1401,15 @@ const ALTERED: &[(&str, Alter)] = &[
     (
         "Stacks: cloudformation:DeleteStack is given on *, wider than D215 S3",
         |p, _| at(p, "Stacks")["Resource"] = json!("*"),
+    ),
+    (
+        "Extra: cloudformation:ContinueUpdateRollback is given on *, wider than D215 S3",
+        |p, _| {
+            add_statement(
+                p,
+                json!({"Sid": "Extra", "Effect": "Allow", "Action": "cloudformation:ContinueUpdateRollback", "Resource": "*"}),
+            );
+        },
     ),
     (
         "ChangeAgentspacesOwn: ec2:TerminateInstances is given on *, wider than D215 S3",

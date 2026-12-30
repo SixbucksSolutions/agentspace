@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/machine_look.rs b/crates/agentspace-sync/src/machine_look.rs
+--- a/crates/agentspace-sync/src/machine_look.rs
++++ b/crates/agentspace-sync/src/machine_look.rs
+@@ -281,7 +281,7 @@
+         let Some(status) = read.ok().flatten() else {
+             return;
+         };
+-        if !WAITING.contains(&status.as_str()) {
++        if !WAITING.contains(&status.as_str()) && status.is_empty() {
+             self.tell_not_started(&failed, &format!("Its stack is {status}."));
+             return;
+         }
