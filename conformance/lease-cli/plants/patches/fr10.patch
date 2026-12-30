@@ -4,7 +4,7 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
 @@ -610,6 +610,9 @@
      let paths = paths(world)?;
      let dir = state_dir(&paths, Sub::Create)?;
-     known_project::check(world, &paths, &req.project, &req.platform, None)?;
+     known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
 +    if let Some(whom) = &req.for_project {
 +        known_project::check(world, &paths, whom, &req.platform, None)?;
 +    }
