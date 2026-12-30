@@ -374,7 +374,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D55] **Changed by [D91], [D128].** A host's folder is `hosts\<project>\`: operator key, `provision.log`, `provision.lock`, push stamp. **Before you** move a host's files.
 - [D91] **Changed by [D183].** `hosts.json` keys a host by project and `platform` (absent: `linux/arm64`); folder `hosts\<project>.<os>-<arch>`. **Before you** change the registry or a host's folder.
 - [D101] **Changed by [D194].** `projects.json`'s `platforms` is `{platform, approved}` entries; absent, `linux/arm64` on the entry's date. **Before you** change the project list's form.
-- [D128] **Holds.** `hosts.json` needs no `agentbox` record, and a laptop with no `hosts.json` reads no hosts. **Before you** change the registry's rules.
+- [D128] **Holds.** `hosts.json` needs no record of the old box, and a laptop with no `hosts.json` reads no hosts. **Before you** change the registry's rules.
 - [D138] R2, R3 **Changed by [D219].** A new state member means every program linking `agentspace-state` installs in one step. **Before you** add a member to the lease state file.
 - [D141] A5 **Holds.** The registry's replace waits 10 s and the keeper's JSON files 5 s, by a writer that takes its wait. **Before you** change how a state file is written.
 - [D141] A6 **Changed by [D144], [D147].** A `\\?\` or long target is read, not refused; long names get the prefix; `*` and `?` stay refused. **Before you** change the Windows file replace.
@@ -457,7 +457,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D141] A8, A10, A13 **Holds.** Scan names fall back to .NET; signed rig skips if elevated; homes with `$` or `%` refused. **Before you** change these scripts or test rigs.
 - [D141] A9 **Holds.** Plant p17 is defined only in `make-plants.ps1`; no patch of it is kept. **Before you** change that plant.
 - [D141] A12 **Changed by [D144].** Keeper tests know a process by PID and start time, read three properties, end only what ties to a root. **Before you** change keeper test cleanup.
-- [D144] C1 **Changed by [D147], [D165], [D169].** `check-no-agentbox.ps1` reads `.rs` too; a bare `ssh agentspace` is built in pieces. **Before you** write `ssh agentspace` anywhere.
+- [D144] C1 **Changed by [D147], [D165], [D169].** The box-wording check reads `.rs` too; a test builds the bare ssh to agentspace's old host name in pieces. **Before you** write that name anywhere.
 - [D144] C3 **Holds.** A renamed heading of operator.md keeps its old slug as `<a id>`; help blocks match the help byte for byte. **Before you** rename a heading or edit a help block.
 - [D144] C6 **Holds.** `xtask anchors` ends quietly on a closed stdout with its verdict; another write error exits 2. **Before you** change how the checker prints.
 - [D144] C10 **Changed by [D147].** A keeper test home is removed whatever throws, 5 tries; a failure is a FAIL; never remove by name or age. **Before you** change a conformance home's cleanup.
