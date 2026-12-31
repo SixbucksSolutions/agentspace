@@ -1044,6 +1044,13 @@ reads before it prints it").
    `git push origin --delete <branch>`, then move the card to Ready For Review, then tell the dev
    lead.
 
+### What v1.23 added to a review (2026-12-30)
+
+- **When one story touches what the others of its turn change, a stack of all of them SHOULD be checked before they are merged.** Its lead puts the others' final heads and its own on one branch, settles the conflicts there, and the whole Windows check runs on that. **A head whose tree is the same, byte for byte, MAY be merged on that check:** the architect MUST compare the two trees by `git rev-parse <head>^{tree}`, and the comment on the pull request MUST name both heads. It saved about 13 minutes.
+- **The merge goes through a clean checkout only.** A file of the architect's own that is not committed yet stops it, so a doc that is written while merges run belongs in the scratch folder until it is whole.
+- **The architect MUST NOT wait for its own runs in the foreground** while leads work: two of them waited 6 minutes for a ruling.
+- **On Windows no script MAY set `HOME` for a program that reaches ssh.** Windows' ssh looks for its `Include` by `HOME` when that is set, and then knows none of the leases' names. `USERPROFILE` alone moves our own programs.
+
 ### What v1.16 added to a review (2026-12-27)
 
 - **A story's own tests MUST be read as its product code is, first of all what they end, delete or write.** #0541's test ended other programs on

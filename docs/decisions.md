@@ -12826,3 +12826,15 @@ The times saved are the architect's estimates. Each prompt says "You MUST use yo
 - **R7, P7 is answered:** CloudFormation, under the role `agentspace-stacks`, made, updated and deleted a stack of each of H7's two forms, with the tag `project` whole (the keeper, 6:20pm to 6:23pm).
 - **R8, a name on Tailscale is not unique by its form:** project `a-b` with host `cde` and project `a` with host `b-cde` are both `a-b-cde`. `create` refuses a new Windows host whose name there another host has. The architect and lead 1's reviewer each found it.
 - **R9, two records with one instance ID are not refused.** An ID comes from a host's own stack, and two records can no longer share a stack, so only a file changed by hand could hold it. Refusing the whole file would stop every host's work.
+
+**Rulings during T02, the architect's, 2026-12-30.**
+- **R10, H3 is exact:** a hostname is taken as it is given, never trimmed or put in lower case. Behind a ticket's digits stands a word with a letter in it: `0789-win` is a name, `0789-01` is not.
+- **R11, a line with no `--host` gives an example that works:** it names the first host that the project has, on its own platform, with `--size m`, or `l` on `windows/amd64`. With no host yet it is `architect` on `linux/arm64`. The refusal stands where a missing `--project` does, before any other fault of the line.
+- **R12, a name that is taken while a request waits still wins:** `create` looks at the names once before the sign-in's check and again under the registry's lock, for a request that no machine could meet too. Lead 4's reviewer reproduced the gap.
+- **R13, a lease alone makes no project known,** as before: `unknown_project` comes before a live lease of an unlisted project.
+- **R14, a volume whose `agentspace-host` is no hostname, or is the older host's own name, is nobody's:** it is said once in a run, in the run's log too, and passed over. One of a sound name that is another host's is passed over with no word.
+- **R15, a line of a log that has a project and a platform** gets ` host=<host name>` behind the platform, for a host with a name of its own alone. Lines of H5's hosts are the same bytes.
+- **R16, a retire touches no file of the keeper's,** as D104 P9 has it. #0726's card said otherwise and was wrong.
+- **R17, the warning about a stable alias** says "The next create, renew or release of this host's leases updates it.", since another host's lease mends nothing there.
+- **R18, a single `status` has no `Host` line and gets none.** `Hostname` and `Last used` come first, or behind `Platform`. When its read of AWS fails it says that alone, as before.
+- **R19, "no slower than twelve of twelve projects" in L4 means at most 15% slower.** Twelve hosts of one wave are 11% apart by themselves (v1.22), so an equal pair would fail half the time.
