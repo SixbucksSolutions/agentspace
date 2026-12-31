@@ -3644,6 +3644,17 @@ class CleanUpTests(Base):
         self.assertEqual(result.bench.calls("iam delete-role-policy"), [])
         self.assertEqual(not_removed_problems(result, self.OWN), [], result.brief())
 
+    def test_a_disk_conflict_and_a_failed_role_removal_are_both_said(self):
+        disks = self.a_disk()
+        disks[self.VOLUME]["tags"]["agentspace-host"] = "build"
+        result = self.cleaned(
+            volumes=disks, faults=[NewCallTests.REFUSED_DETACH], roles=self.a_run_role(attached=[self.READ_ONLY])
+        )
+        self.assertEqual(result.code, 1)
+        self.assertIn("A person MUST inspect", result.out)
+        self.assertIn("--clean-up", result.last)
+        self.assertFalse(result.bench.calls("ec2 delete-volume"))
+
     def test_a_role_that_cannot_be_looked_up_is_not_gone(self):
         # AWS refuses every look and every delete of it, and says nothing of whether it is there.
         faults = [

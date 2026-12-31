@@ -2158,6 +2158,10 @@ class Check:
                 "Windows would not hold a call and what it started together, so a program that a call started, "
                 "such as session-manager-plugin.exe, can still run on this machine"
             )
+        if self.disk_conflict:
+            self.say(f"A disk marked for {self.own} has conflicting tags. A person MUST inspect it in {self.region}")
+            if not left:
+                return
         if left:
             network = f"{self.own}-network"
             # Its VPC carries the live network's tags, so a person could take the one for the other.
@@ -2166,8 +2170,6 @@ class Check:
                 f"Not removed: {', '.join(left)} in {self.region}. Run it again with --clean-up "
                 f"{self.run}{self.region_words}{by_hand}"
             )
-        elif self.disk_conflict:
-            self.say(f"A disk marked for {self.own} has conflicting tags. A person MUST inspect it in {self.region}")
         elif self.reporting or self.found:
             self.say(f"Nothing of run {self.run} is left in {self.region}")
         else:
