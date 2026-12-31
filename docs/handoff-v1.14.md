@@ -36,8 +36,8 @@ does not replace it.
    sign-in, G1 to G9); D162 (the quick start and its fingerprint); and D195 (#0521's starting point).
 2. **Read the epic, #0499, whole:** `localswim card get c74ddc68-9c3a-4434-8435-563c596d3229 499`. It holds seven findings and
    the three folded cards. Where it and this file differ, this file is newer.
-3. **Read [using-agentspace.md](using-agentspace.md), "Claude Code and Codex".** It is the release's scope as a project sees it:
-   each row marked "until v1.14" is a part to design, and the story that lands the part changes the row.
+3. **The architect MUST read [Claude Code and Codex](codex-on-a-host.md).** The original guide marked
+   each part still to design with "until v1.14". The page now describes the installed behavior.
 4. **Read [architect.md](architect.md)**: "Breaking an epic into stories", "Running a turn", "A turn that builds", "Reviewing a
    pull request", "Closing a turn" and "Closing a release"; then "What went wrong" and "What the design had wrong" in
    [runs/v1.13-t01.md](runs/v1.13-t01.md).
