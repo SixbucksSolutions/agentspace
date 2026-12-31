@@ -9,7 +9,7 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
 +        (true, _) => " Fast scratch at /data/fast-scratch.",
      };
      format!(
-         "That request is parsed as CPU: {vcpus}, mem: {memory}, OS: {os}, arch: {arch}, GPU: {gpu}.{scratch}"
+         "That request is parsed as CPU: {vcpus}, mem: {memory}, OS: {os}, arch: {arch}, GPU: {gpu}.{host}{scratch}"
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs

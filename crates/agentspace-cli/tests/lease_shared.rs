@@ -144,6 +144,8 @@ fn create_waits_30_seconds_for_the_lock_and_then_fails_busy() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -233,6 +235,8 @@ fn with_a_state_folder_given_only_what_needs_the_home_fails_with_no_home() {
         lab.run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "Bad_Name",
             "--platform",
@@ -251,6 +255,8 @@ fn with_a_state_folder_given_only_what_needs_the_home_fails_with_no_home() {
         lab.run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -302,6 +308,8 @@ fn with_the_default_state_folder_every_command_fails_with_no_home_and_writes_not
                 "create" => vec![
                     "lease",
                     "create",
+                    "--host",
+                    "architect",
                     "--project",
                     "swim",
                     "--platform",
@@ -338,6 +346,8 @@ fn with_no_driver_and_no_home_the_default_state_folder_still_fails_with_no_home_
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -381,6 +391,8 @@ fn line_for(sub: &str) -> Vec<&str> {
         "create" => vec![
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",
@@ -452,6 +464,8 @@ fn with_no_working_folder_absolute_folders_still_run() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",

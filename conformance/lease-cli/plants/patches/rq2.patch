@@ -1,16 +1,29 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -606,11 +606,11 @@
-     reader: &dyn EpicReader,
- ) -> Result<(Value, Option<i64>), LeaseError> {
-     let req = request(cmd, world, reader)?;
--    confirm(cmd, world, &req)?;
-     let paths = paths(world)?;
+@@ -625,12 +625,6 @@
+     // after confirmation, and placement checks the registry under its lock.
+     let paths = paths(world);
+     let registry = paths.as_ref().ok().and_then(host::registry);
+-    confirm(
+-        cmd,
+-        world,
+-        &req,
+-        &host::description(registry.as_ref(), &key),
+-    )?;
+     let paths = paths?;
      let dir = state_dir(&paths, Sub::Create)?;
-     known_project::check(world, &paths, &req.project, &req.platform, None)?;
+     if let Some(message) = registry
+@@ -641,6 +635,12 @@
+     }
+     known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
      sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
-+    confirm(cmd, world, &req)?;
++    confirm(
++        cmd,
++        world,
++        &req,
++        &host::description(registry.as_ref(), &key),
++    )?;
      let checked = flag(cmd, WAIT).map(|_| (world.now)());
      let held = lock(dir).map_err(store_error)?;
      // The clock is read once the lock is held, never before a wait on it.

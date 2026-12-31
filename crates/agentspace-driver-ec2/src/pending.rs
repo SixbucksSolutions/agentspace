@@ -77,13 +77,15 @@ fn whole(message: String) -> Failure {
     failure(message, Vec::new())
 }
 
-fn host_failure(e: HostsError) -> Failure {
-    host_failure_why(&registry_why(e))
-}
-
-fn host_failure_why(why: &str) -> Failure {
+fn host_failure(key: &HostKey, why: &str) -> Failure {
+    // An invalid key MUST NOT be echoed.
+    let host = if key.is_valid() {
+        format!("Host '{}' of project '{}'", key.host, key.project)
+    } else {
+        "The requested host".to_owned()
+    };
     whole(format!(
-        "The project's host could not be looked up: {why}. Every pending lease stays pending."
+        "{host} could not be looked up: {why}. Every pending lease stays pending."
     ))
 }
 
@@ -220,10 +222,10 @@ fn place_those(
     takes: &dyn Fn(&Record) -> bool,
 ) -> Result<PendingPlaced, Failure> {
     if !hosts::is_normalized_project(&key.project) {
-        return Err(host_failure(HostsError::BadProject));
+        return Err(host_failure(key, &registry_why(HostsError::BadProject)));
     }
     if !key.is_valid() {
-        return Err(host_failure_why(BAD_PLATFORM_WHY));
+        return Err(host_failure(key, BAD_PLATFORM_WHY));
     }
     let project = key.project.as_str();
     let platform = key.platform.as_str();
@@ -231,8 +233,9 @@ fn place_those(
     // read alone. A missing file reads as no records (D128), so no lease is placed; the call never
     // writes the registry.
     let record = {
-        let held = hosts::lock(&ctx.home).map_err(host_failure)?;
-        let registry = hosts::read(&ctx.home).map_err(host_failure)?;
+        let held = hosts::lock(&ctx.home).map_err(|err| host_failure(key, &registry_why(err)))?;
+        let registry =
+            hosts::read(&ctx.home).map_err(|err| host_failure(key, &registry_why(err)))?;
         drop(held);
         hosts::host_for_keyed(&registry, key).cloned()
     };
@@ -379,7 +382,7 @@ fn place_those(
             index,
             &guard,
             NO_CAPACITY,
-            &|r| no_capacity_held(platform, have, &r.project, r.into()),
+            &|r| no_capacity_held(platform, have, &r.project, r.host.as_deref(), r.into()),
         ));
         drop(guard);
     }
@@ -455,7 +458,7 @@ pub fn refuse_gpu_unoffered(
             r.fast_scratch && r.gpu.is_none() && lease_type_on(platform, r.into()).is_some()
         };
         return refuse_each(ctx, key, &asks, &|r| {
-            no_capacity_scratch_zone(&r.project, &r.size, host_zone)
+            no_capacity_scratch_zone(&r.project, r.host.as_deref(), &r.size, host_zone)
         });
     }
     let (Some(gpu), Some(asked)) = (
@@ -468,7 +471,9 @@ pub fn refuse_gpu_unoffered(
         |r: &Record| r.gpu.as_deref() == Some(gpu) && lease_type_on(platform, r.into()).is_some();
     refuse_each(ctx, key, &of_model, &|r| match host_zone {
         None => no_capacity_gpu_no_zone(&r.project, &r.size, gpu, asked),
-        Some(zone) => no_capacity_gpu_host_zone(&r.project, &r.size, gpu, zone, asked),
+        Some(zone) => {
+            no_capacity_gpu_host_zone(&r.project, r.host.as_deref(), &r.size, gpu, zone, asked)
+        }
     })
 }
 
@@ -515,7 +520,12 @@ pub fn refuse_gpu_held(ctx: &Context, key: &HostKey) -> Result<Vec<Unplaced>, Fa
     let held = |leases: &[Record]| holds_host(leases, key, now());
     let asks_gpu = |r: &Record| r.gpu.is_some() && lease_type_on(platform, r.into()).is_some();
     refuse_each_while(ctx, key, &held, &asks_gpu, NO_CAPACITY, &|r| {
-        no_capacity_without_gpu(&r.project, &r.size, r.gpu.as_deref().unwrap_or_default())
+        no_capacity_without_gpu(
+            &r.project,
+            r.host.as_deref(),
+            &r.size,
+            r.gpu.as_deref().unwrap_or_default(),
+        )
     })
 }
 
@@ -531,10 +541,10 @@ fn refuse_each_while(
     message: &dyn Fn(&Record) -> String,
 ) -> Result<Vec<Unplaced>, Failure> {
     if !hosts::is_normalized_project(&key.project) {
-        return Err(host_failure(HostsError::BadProject));
+        return Err(host_failure(key, &registry_why(HostsError::BadProject)));
     }
     if !key.is_valid() {
-        return Err(host_failure_why(BAD_PLATFORM_WHY));
+        return Err(host_failure(key, BAD_PLATFORM_WHY));
     }
     let mut judged = HashSet::new();
     let mut out = Vec::new();
@@ -829,7 +839,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             f.message,
-            "The project's host could not be looked up: the platform is not in its normalized form. Every pending lease stays pending."
+            "The requested host could not be looked up: the platform is not in its normalized form. Every pending lease stays pending."
         );
     }
 
@@ -1174,7 +1184,7 @@ mod tests {
         let f = place_pending(&c, "swimcoach").unwrap_err();
         assert_eq!(
             f.message,
-            "The project's host could not be looked up: agentspace's host records are not valid. Every pending lease stays pending."
+            "Host 'architect' of project 'swimcoach' could not be looked up: agentspace's host records are not valid. Every pending lease stays pending."
         );
     }
 
@@ -1652,7 +1662,7 @@ mod tests {
         let f = refuse_unoffered(&c, &HostKey::new("other", "linux/amd64/v3"), &[]).unwrap_err();
         assert_eq!(
             f.message,
-            "The project's host could not be looked up: the platform is not in its normalized form. Every pending lease stays pending."
+            "The requested host could not be looked up: the platform is not in its normalized form. Every pending lease stays pending."
         );
         assert!(refuse_unoffered(&c, &HostKey::new("Other", "linux/arm64"), &[]).is_err());
         assert_eq!(fs::read(&path).unwrap(), before);

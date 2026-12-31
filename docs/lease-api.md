@@ -8,7 +8,8 @@ exit code, and gives the `--help` text at every level word for word. The JSON sc
 [`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/`,
 `schemas/v1/` and `schemas/v2/`, which are contract v0's, v1's and v2's ([Schemas](#schemas)).
 Where this page and a schema disagree, both are wrong and MUST be fixed together. What agentspace's
-v1.22 release changes within contract v3 is in
+v1.23 release changes within contract v3 is in
+[Changes in v1.23, within v3](#changes-in-v123-within-v3), what its v1.22 release changed in
 [Changes in v1.22, within v3](#changes-in-v122-within-v3), what its v1.20 release changed in
 [Changes in v1.20, within v3](#changes-in-v120-within-v3), what its v1.17 release changed in
 [Changes in v1.17, within v3](#changes-in-v117-within-v3), what its v1.16 release changed in
@@ -66,6 +67,7 @@ of the change.
 
 ## Contents
 
+- [Changes in v1.23, within v3](#changes-in-v123-within-v3)
 - [Changes in v1.22, within v3](#changes-in-v122-within-v3)
 - [Changes in v1.20, within v3](#changes-in-v120-within-v3)
 - [Changes in v1.17, within v3](#changes-in-v117-within-v3)
@@ -89,7 +91,7 @@ of the change.
 - [The lease](#the-lease): [fields](#fields), [states](#states),
   [a host's life follows its leases](#a-hosts-life-follows-its-leases),
   [the credential](#the-credential)
-- [Values](#values): [lease ID](#lease-id), [project](#project), [platform](#platform),
+- [Values](#values): [lease ID](#lease-id), [project](#project), [host](#host), [platform](#platform),
   [profile](#profile), [plan](#plan) and [the plan block](#the-plan-block), [board](#board),
   [epic](#epic), [turn](#turn), [size](#size), [GPU](#gpu), [class](#class),
   [memory](#memory), [disk](#disk), [fast scratch](#fast-scratch), [for](#for), [label](#label), [TTL](#ttl),
@@ -106,6 +108,40 @@ of the change.
 - [Versioning](#versioning)
 - [Hardening carried in](#hardening-carried-in)
 - [Open questions](#open-questions)
+
+## Changes in v1.23, within v3
+
+**A lease names one host** (D259 H1 to H3, H5, H11 and H15). A project MAY have several hosts
+on one platform. Each hostname belongs to one platform for life. These rules replace every earlier
+reference to one host per project and platform. Earlier examples of `lease create` without a host
+need `--host <name>` from this release. This change stays in v3 by explicit exception to
+[Versioning](#versioning). Every caller is known and gets the change together.
+
+- **The caller MUST give both `--project` and `--host`**, even with `--yes` or `--force`. Platform
+  and size keep their defaults and confirmation. The CLI MUST NOT infer either from the hostname.
+- **With no `--host`**, the CLI MUST return only the error document on stderr, exit 2, `usage`,
+  field `host`. For example, the message for two hosts reads
+  `No lease was made: name its host with --host, by what the host is for. xpired has architect (linux/arm64) and gpu-desktop (windows/amd64). As in: agentspace lease create --project xpired --host architect --platform linux/arm64 --size m`.
+  The middle sentence lists just that project's records by hostname, with commas between entries
+  and the word `and` before the last. The example uses the first listed host and its platform, with
+  `--size m` on Linux or `--size l` on Windows. With none it reads `xpired has no host yet.`
+  A failed read omits that sentence. Both use `architect` on `linux/arm64` in the example.
+- **A platform conflict makes no lease.** A registered host or a live lease of this project
+  holding the same name on another platform gives `invalid_value`, field `host`, exit 2, naming
+  that platform. The registry check follows confirmation. A live lease alone does not make a
+  project known. The live check runs under the lease lock after the project and sign-in checks.
+  A new Windows host MUST also have a free Tailscale name across projects. A collision gives the
+  same code, field and exit, and names the taken name.
+- **A new lease MUST carry `host` immediately after `project`** in the request, record and each
+  document, including each entry of a list. Old leases keep their original form. A missing member
+  there identifies `architect` on Linux arm64, `architect-amd64` on Linux amd64 and `gpu-desktop`
+  on Windows amd64. The host's own record omits the member for those names on those platforms.
+- **A project gets up to eight hosts by default**, across platforms. At the limit, a request
+  for another name on an approved platform gives an `unsatisfiable` lease with `no_capacity`.
+  Existing hosts remain usable. [The project list](state.md#the-project-list) holds the override.
+  The message reads `No capacity can be found for host '<name>' of project '<project>'. The project has reached its limit of <n> hosts. Ask agentspace's keeper to raise it.`
+  For one it says `1 host`. In the earlier capacity messages below, `its host` becomes
+  `host '<name>'` for a named lease, and `no host there` becomes `no host '<name>' there`.
 
 ## Changes in v1.22, within v3
 
@@ -668,7 +704,10 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
   line feed, and nothing to stderr. `--help` is the one exception: it writes text (below).
   - **From agentspace's v1.20 release (#0685; D249 W5), a `create` MUST write one line to stderr first, which says how
     it read the request**, whether it then succeeds or fails:
-    `That request is parsed as CPU: 8, mem: 32 GiB, OS: windows, arch: amd64, GPU: none.`
+    `That request is parsed as CPU: 8, mem: 32 GiB, OS: windows, arch: amd64, GPU: none. Host gpu-desktop of xpired is there already.`
+    - **From v1.23 the sentence after the GPU names the host** (D259 H2). For a new name it reads
+      `Host 0789-win-test-01 of xpired is new, and is made for this lease.` A failed registry read
+      omits the sentence. The refusal of implicit defaults quotes this same line. Quiet omits the line.
     - **From v1.22, `--fast-scratch` adds a sentence on that line**, before any question (D257 F2).
       It reads `Fast scratch at /data/fast-scratch is empty at every start of the host.` or, on a Windows platform,
       `Fast scratch at S: is empty at every start of the host.`
@@ -700,6 +739,7 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
     code are those the command gives without it. A caller MUST NOT parse it, and MUST NOT read it as
     a failure. It is not a new contract version, since no document, field, error or exit code
     changes ([Versioning](#versioning); architect, 2026-11-29, for v1.0-T00b, pin S-WARN (P11)).
+    From v1.23 the warning ends with `The next create, renew or release of this host's leases updates it.`
   - **From agentspace's v1.08 release (#0453; D171 G4, D172 K6), a `touch` or `renew` that succeeds
     MAY also write one warning line to stderr, and only when it could not reach the lease's
     host** ([`touch`](#agentspace-lease-touch), [`renew`](#agentspace-lease-renew)). It is
@@ -1073,7 +1113,7 @@ form, `-y`, `-f` and `-q`, which is the same switch, in any case. What each does
 - **`agentspace` with no command, and `agentspace lease` or `agentspace project` with no
   subcommand**, so that a script
   never mistakes help text for JSON.
-- **A missing lease ID** for `get`, `renew`, `release` or `touch`, a missing `--project` for
+- **A missing lease ID** for `get`, `renew`, `release` or `touch`, a missing `--project` or `--host` for
   `create`, and from v1.13 a missing name for `project create`.
 - **From v2, a missing partner, to `create`** (D84, D86; architect, 2026-11-25, for v0.11-T01, pin
   P4): `--board` without `--epic` and `--epic` without `--board`, because one names the board and
@@ -1141,9 +1181,9 @@ P4). These are the order that steps 3 and 4 give them:
    `resident` (D206 G1), **and a pair of `--class`'s names `class`**, the ones with `--gpu` and, from v1.16, `--memory` included, but for
    the one with `--resident`, which names `resident` (D206 G4c).
 6. **Only when step 3 finds nothing are the missing partners looked for**, in step 4, in this
-   order: a missing command, subcommand, lease ID and `--project`; then `--board` without
+   order: a missing command, subcommand, lease ID, `--project` and `--host`; then `--board` without
    `--epic`; then `--epic` without `--board`; then `--turn` without `--plan` or `--epic`. So
-   `create --project x --board B --turn T01` reports `--board` without `--epic`, field `epic`, and
+   `create --project x --host build --board B --turn T01` reports `--board` without `--epic`, field `epic`, and
    `create --board B` with no `--project` reports the missing `--project`.
 7. **A pair's message names its two flags in a fixed order**, `--board` or `--epic` first and then
    `--plan` or `--size`, as `--plan` with `--size` is always named in that order, whichever stands
@@ -1216,8 +1256,8 @@ P4). These are the order that steps 3 and 4 give them:
 **From v1.13, a `create` for a project agentspace does not know fails at once, with `unknown_project`,
 exit 3, and leaves nothing** (#0515; D191 U1, U2).
 - **A project is known when the project list has an entry for it, whatever platforms the entry approves,
-  or when it has a host on the lease's platform**, in any state, listed or not (D191 U3). A host on
-  another platform alone does not make it known.
+  or when the named host exists on the lease's platform**, in any state, listed or not (D191 U3,
+  D259 H1). A sibling alone does not make it known.
 - **When:** after the command line and its values are checked, the board read included, and after the
   no-home failure of the state folder, and before [the sign-in check](#the-sign-in-check), the lease state
   lock and the lease records ([Exit codes and errors](#exit-codes-and-errors) gives the order). So it holds
@@ -1493,6 +1533,7 @@ and `list` prints an array of them.** Its schema is
 |---|---|---|---|
 | `id` | String, lowercase UUIDv4 | Always | The lease's ID, chosen by agentspace at `create`. |
 | `project` | String, [project name](#project) | Always | The project the lease is for. |
+| `host` | String, [hostname](#host) | Every lease made from v1.23 | The name given to `create`, on every platform and in every state. |
 | `state` | String, [state](#states) | Always | Where the lease is in its life, as of now. |
 | `platform` | String, [platform](#platform) | Always | The platform asked for, normalized. |
 | `profile` | String, [profile](#profile) | Always | The software profile asked for, normalized, or, when none was asked for, the platform's default profile ([Profile](#profile)). |
@@ -1731,10 +1772,8 @@ these cases:
 - **From v1.22, for a lease that asks for fast scratch** when another ready lease holds the host on a machine without
   the disk, or the host's zone lacks the machine requested, or no zone in the current region offers it for a new host
   (D257 F4, #0710).
-- **From v0.12, "its host" in every case above is the project's host on the lease's platform,
-  and "the project's leases" are those on that platform** (D91; architect, 2026-11-26, for
-  v0.12-T01, pin P23). A `ready` lease on another platform's host never makes a lease
-  `no_capacity`.
+- **From v1.23, only leases of the requested host count in these cases** (D259 H10).
+  A `ready` lease on a sibling never makes this lease `no_capacity` for size or memory.
 
 How the driver decides each case is docs/driver.md's: place's in
 [Where it places a lease](driver.md#where-it-places-a-lease) and
@@ -1979,12 +2018,9 @@ lease is `ready` only when the host takes SSH, the last release stops the host a
 lease with no proof of life for an hour is released**, as the bullets below say (D153 F1, F3, F10
 to F15). What a caller sees of it follows, and [docs/using-agentspace.md](using-agentspace.md) is
 the guide a project follows:
-- **From agentspace's v0.12 release (#0051), a project's compute is per platform** (D91): a
-  project MAY hold compute on each supported platform, made by its first lease on that platform.
-  **Every rule of this section reads "the project's compute" as its compute on the lease's
-  platform, and "a lease of the project" as one on that platform**, so a lease on one platform
-  never keeps another platform's compute running, never holds it at a size, and never waits on
-  it. For a project whose leases are all on one platform, nothing changes.
+- **From v1.23 the unit is one named host** (D259 H10). Only leases of the same project,
+  hostname and platform count for size, life and stop. No sibling holds the host at a size,
+  keeps it running or waits on it.
 - **A live lease is one that is `pending` or `ready`** when it is read, with expiry decided as
   [States](#states) says. A lease that is `expired`, `released` or `unsatisfiable` is not live.
   The three words this section uses, live lease, a lease's end and the lease horizon, are defined
@@ -2176,11 +2212,9 @@ how they are made and removed, are [docs/state.md](state.md)'s.
 - **In v3 the alias also forwards the agentspace board's ports to the lease host** (D12, D30), so
   a second session through any alias on the same host warns that its remote port forwarding
   failed, and still logs in. A caller MUST NOT rely on these forwards.
-- **From agentspace's v1.0-T00 (#0281), the CLI also keeps one stable alias per project and
-  platform** in the same OpenSSH client configuration, for a person to connect by a name that does
-  not change as leases come and go (D118), from v1.13 `host-<nnn>.<project>.project.agentspace` (D194). It
-  points at one of the project's `ready` leases on that platform, and goes when none is left. Its names,
-  bytes and writers are
+- **From v1.23 the CLI keeps one stable alias per host** in the same OpenSSH client configuration
+  (D259 H4 to H6). It points at one of that host's `ready` leases and goes when none is left.
+  Its names, bytes and writers are
   [docs/state.md, A project's stable alias](state.md#a-projects-stable-alias)'s. **It changes no
   output, field, error or exit code**: no document names it, `ssh.host_alias` stays the lease's own
   alias, and a failure to keep it fails no command, which then MAY write one warning line to
@@ -2192,8 +2226,8 @@ how they are made and removed, are [docs/state.md](state.md)'s.
   client that saved the alias keeps working.
 - **`release` deletes the key, the certificate and the alias.** It leaves the rest of the OpenSSH
   client configuration alone.
-- **From v1.0-T00, `create`, `renew` and `release` also update the project's stable alias** for
-  the lease's platform, which is not the lease's alias
+- **From v1.0-T00, `create`, `renew` and `release` also update the stable alias** for
+  the lease's host, which is not the lease's alias
   ([docs/state.md, A project's stable alias](state.md#a-projects-stable-alias)).
 
 ## Values
@@ -2223,6 +2257,19 @@ outside its allowed range with `out_of_range` (exit 2). Each error's message is 
   digit, in any case, with surrounding whitespace.
 - **Normalized to:** lowercase, whitespace trimmed, matching `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`.
 - **No default; `create` requires it.**
+
+- **From v1.23, `project create` MUST refuse two adjacent hyphens** (D259 H7). They separate
+  project from hostname in a stack name. Old records remain readable.
+
+### Host
+
+A caller MUST name a host by what it is for (D259 H3). Its name MUST have 3 to 30 ASCII lowercase
+letters, digits and single hyphens, with no hyphen first or last. It is read exactly as given.
+The CLI MUST refuse a name made solely of numbers and the words `host`, `server`, `machine`,
+`box`, `vm`, `instance`, `node`, `computer`, `new`, `temp`, `tmp`, `linux`, `windows`, `win`,
+`arm64`, `amd64`, `x64` and `x86`. A leading ticket of four to six digits followed by a hyphen
+and at least one letter anywhere after it is the exception. Thus `0789-win` works and
+`0789-01` fails. There is no default.
 
 ### Platform
 
@@ -3368,7 +3415,8 @@ MUST be printed exactly as above**, and no other help changed for this story.
 ### agentspace lease create
 
 ```
-agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
+agentspace lease create --project <name> --host <name>
+                        [--platform <os/arch>] [--profile <name>]
                         [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                         [--gpu <model> | --class <class>] [--turn <name>]
                         [--memory <GiB>] [--disk <name>:<GiB>]... [--fast-scratch]
@@ -3404,6 +3452,7 @@ names or else the busiest, no size holds is never given the largest size a plan 
 | Flag | Type | Default | Notes |
 |---|---|---|---|
 | `--project <name>` | [Project](#project) | None; required | The project the agent works on. |
+| `--host <name>` | [Host](#host) | Required | The hostname in this project. |
 | `--platform <os/arch>` | [Platform](#platform) | `linux/arm64` | `linux/arm64`, `linux/amd64` and `windows/amd64` are supported, from v0.12 (#0051; D93). Before v0.12, `linux/arm64` alone was. From v1.20, left out, it needs a yes ([Output](#output); D249 W6). |
 | `--profile <name>` | [Profile](#profile) | The platform's default profile: `agent-linux` on `linux/arm64` and `linux/amd64`, `agent-windows` on `windows/amd64`, and `agent-linux` on any other platform | `agent-linux` on `linux/arm64` and `linux/amd64`, and `agent-windows` on `windows/amd64`, each with no version, are supported, from v0.12 (#0051; D93, D97). Before v0.12, `agent-linux` alone was. |
 | `--plan <file>` | [Plan](#plan) | None | A file holding a plan; the lease gets the size its turn needs, the turn `--turn` names or else the plan's busiest, as below. Not with `--size`, `--board` or `--epic`. From v0.10 (#0050; D75). |
@@ -3425,7 +3474,7 @@ names or else the busiest, no size holds is never given the largest size a plan 
 | `-q`, `--quiet` | A switch; takes no value | Not quiet | Leave out the line that says how the request was read ([Output](#output)). It is no yes. From v1.20 (#0685; D249 W9). |
 | `-h`, `--help` | | | Print the help below and exit 0. |
 
-**The flags stand in this table in the order their values are checked**: project, platform,
+**The flags stand in this table in the order their values are checked**: project, host, platform,
 profile, plan, board, epic, turn, size, from v1.15 GPU and class, from v1.16 memory and each disk in line order, from
 v1.20 for, from v1.15 label, and TTL (architect, 2026-11-24, for v0.10-T01,
 pin P13; architect, 2026-11-25, for v0.11-T01, pin P20; D206 G1, G4c; D217; D248; D210 Y9). That no disk is given twice is
@@ -3627,8 +3676,8 @@ whose lease's turn has more than 32 agents at once, agentspace's limit for one t
   given less (D5). A plan whose too-large turn is split into turns that fit is met.
 
 **Request document** (never read by the v3 CLI; see [Schemas](#schemas)):
-[`lease-create.input.schema.json`](../schemas/lease-create.input.schema.json), with members
-`project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, from
+[`lease-create.input.schema.json`](../schemas/lease-create.input.schema.json), with required `project` and `host`, then the optional members
+`platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, from
 v1.2, `resident`, from v1.15, `gpu`, `class` and `label`, from v1.16, `memory_gib` and `disks`, from v1.20, `for`, and from v1.22, `fast_scratch`.
 - **A `platform` that is `null` or absent means `linux/arm64`, and a `profile` that is `null` or
   absent means the platform's default profile** ([Platform](#platform), [Profile](#profile)): from
@@ -3690,6 +3739,7 @@ v1.2, `resident`, from v1.15, `gpu`, `class` and `label`, from v1.16, `memory_gi
 | Code | Field | When |
 |---|---|---|
 | `usage` | `project` | No `--project`, or `--project` with no value, an empty value, or given twice. |
+| `usage` | `host` | Missing, empty, repeated or without a value. |
 | `usage` | The flag | Any other flag with no value, an empty value, or given twice. |
 | `usage` | `plan` | `--plan` with `--size`, in either order (architect, 2026-11-24, for v0.10-T01, pins P6 and P13). |
 | `usage` | `board` | `--board` with `--plan` or with `--size`, in either order; `--epic` with `--plan` or with `--size` when `--board` is on the line; and `--epic` without `--board` (architect, 2026-11-25, for v0.11-T01, pin P4). |
@@ -3702,7 +3752,7 @@ v1.2, `resident`, from v1.15, `gpu`, `class` and `label`, from v1.16, `memory_gi
 | `usage` | `fast-scratch` | From v1.22, `--fast-scratch` given twice or given a value (D257 F2). |
 | `usage` | `platform` or `size` | From v1.20: no `--platform`, or no size, with no yes, where nobody can be asked or the answer was no ([Output](#output); D249 W6). `platform` when both were left out. |
 | `usage` | None | An unknown option, any positional argument, or from v1.20 `--yes`, `--force` or `--quiet` with a value or given twice. |
-| `invalid_value` | `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `gpu`, `class`, `memory`, `disk`, `for`, `label` or `ttl` | The first bad value, in the order [Exit codes and errors](#exit-codes-and-errors) gives for `create`. For `plan`, a file that cannot be read, or that does not hold a plan as [Plan](#plan) defines it. For `board` and `epic`, a value outside its form, or a board or epic the board read refuses ([Board](#board), [Epic](#epic), [The board read](#the-board-read)). For `turn`, a value outside its form, or one that names no turn of the plan ([Turn](#turn)). For `disk`, a value outside its form or limits, or a disk given twice ([Disk](#disk)). |
+| `invalid_value` | `project`, `host`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `gpu`, `class`, `memory`, `disk`, `for`, `label` or `ttl` | The first bad value, in the order [Exit codes and errors](#exit-codes-and-errors) gives for `create`. For `plan`, a file that cannot be read, or that does not hold a plan as [Plan](#plan) defines it. For `board` and `epic`, a value outside its form, or a board or epic the board read refuses ([Board](#board), [Epic](#epic), [The board read](#the-board-read)). For `turn`, a value outside its form, or one that names no turn of the plan ([Turn](#turn)). For `disk`, a value outside its form or limits, or a disk given twice ([Disk](#disk)). |
 | `out_of_range` | `ttl` | A TTL below 1 minute or above 24 hours. |
 | `unknown_project` | `project` | From v1.13: the project is not known to agentspace: it is not on the project list and has no host on the lease's platform ([The project check](#the-project-check)). No lease was made. |
 | `sign_in_expired` | None | From v1.12: the caller's AWS sign-in has expired or is missing ([The sign-in check](#the-sign-in-check)). No lease was made, or with `--wait`, the lease this command made was released, or could not be, as the message says. |
@@ -3715,7 +3765,8 @@ A plan whose lease's turn no size holds is not an error: its lease is `unsatisfi
 **Help:**
 
 ```
-Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
+Usage: agentspace lease create --project <name> --host <name>
+                               [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                [--gpu <model> | --class <class>] [--turn <name>]
                                [--memory <GiB>] [--disk <name>:<GiB>]... [--fast-scratch]
@@ -3734,6 +3785,10 @@ An unsatisfiable lease lists its reasons. Nothing was issued, and the exit code 
 
 Options:
   --project <name>      Required. Letters, digits and '-', up to 32; lowercased.
+  --host <name>         Required. Name the host for its work, as in architect or
+                        0789-win-test-01. Use 3 to 30 lowercase letters, digits and
+                        single hyphens, with no hyphen first or last. A new name
+                        makes a new host. Each name has one platform in a project.
   --platform <os/arch>  Default linux/arm64. Also accepts aarch64 for arm64,
                         and x86_64 for amd64.
   --profile <name>      Default agent-linux, or agent-windows on windows/amd64.
@@ -4556,7 +4611,7 @@ agentspace project <subcommand> ...
 Usage: agentspace project <subcommand> [<args>] [--help]
 
 Manages the projects that may lease compute.
-Adding a project makes no host. Its first lease on a platform does.
+Adding a project makes no host. The first lease for each hostname does.
 
 Subcommands:
   create   Add a project, and have its GitHub token stored
@@ -4667,7 +4722,7 @@ so a person makes it, once per project:
 Usage: agentspace project create <name> [--platform <os/arch>]... [--repository <owner>/<name>]
 
 Adds a project to those that may lease compute, and prints it as JSON.
-Makes no host and needs no sign-in. The project's first lease makes its host.
+Makes no host and needs no sign-in. The first lease for each hostname makes that host.
 Run again for a project that is there, it changes nothing in it and exits 0.
 A platform or repository that differs from what is there is refused.
 
@@ -4678,7 +4733,7 @@ the JSON says "missing", and stderr says which command stores it.
 A lease works without the token. The token is never an argument and never printed.
 
 Arguments:
-  <name>                       Letters, digits and '-', up to 32; lowercased.
+  <name>                       Up to 32 letters, digits and single hyphens, lowercased.
 
 Options:
   --platform <os/arch>         Default linux/arm64. One of linux/arm64, linux/amd64
@@ -4712,7 +4767,7 @@ the error codes beside it, and every failure that fits none of the others is `in
 2. **`invalid_value` or `out_of_range`**, for the first bad value in the order of the command's
    argument and flag table, so `field` names the first bad one. **For `create`, in this order**
    (architect, 2026-11-25, for v0.11-T01, pin P20):
-   1. **`project`, `platform` and `profile`**, each value's form.
+   1. **`project`, `host`, `platform` and `profile`**, each value's form.
    2. **`plan`: the `--plan` file is read and checked**, as in v1, by [Plan](#plan)'s checks 1 to
       11, in `plan`'s place in the table.
    3. **`board`, `epic` and `turn`, each value's form**: [Board](#board)'s, [Epic](#epic)'s and
@@ -4770,15 +4825,15 @@ So `renew <id of an expired lease> --ttl 48h` is `out_of_range` (exit 2),
 |---|---|---|---|
 | `code` | String | Always | One of the error codes above. |
 | `message` | String | Always | One or more sentences for a person: what was wrong, and what to do. Never empty. |
-| `field` | String | `invalid_value`, `out_of_range` and `unknown_project`; `usage` in the twenty-nine cases below | The flag or request member at fault, without leading dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident`, `wait`, `repository`, `gpu`, `class`, `memory`, `disk`, `fast-scratch`, `for` or `label`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)), `repository` in v1.13 ([Changes in v1.13, within v3](#changes-in-v113-within-v3)), `gpu`, `class` and `label` in v1.15 ([Changes in v1.15, within v3](#changes-in-v115-within-v3)), `memory` and `disk` in v1.16 ([Changes in v1.16, within v3](#changes-in-v116-within-v3)), `for` in v1.20 ([Changes in v1.20, within v3](#changes-in-v120-within-v3)), and `fast-scratch` in v1.22 ([Changes in v1.22, within v3](#changes-in-v122-within-v3)); `project` is also `project create`'s name; `resident`, `wait` and `fast-scratch` are named by `usage` alone. `out_of_range` names `ttl` alone, and `unknown_project`, from v1.13, `project` alone. |
+| `field` | String | `invalid_value`, `out_of_range` and `unknown_project`; `usage` in the thirty cases below | The flag or request member at fault, without leading dashes: `id`, `project`, `host`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident`, `wait`, `repository`, `gpu`, `class`, `memory`, `disk`, `fast-scratch`, `for` or `label`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)), `repository` in v1.13 ([Changes in v1.13, within v3](#changes-in-v113-within-v3)), `gpu`, `class` and `label` in v1.15 ([Changes in v1.15, within v3](#changes-in-v115-within-v3)), `memory` and `disk` in v1.16 ([Changes in v1.16, within v3](#changes-in-v116-within-v3)), `for` in v1.20 ([Changes in v1.20, within v3](#changes-in-v120-within-v3)), and `fast-scratch` in v1.22 ([Changes in v1.22, within v3](#changes-in-v122-within-v3)); `project` is also `project create`'s name; `resident`, `wait` and `fast-scratch` are named by `usage` alone. `out_of_range` names `ttl` alone, and `unknown_project`, from v1.13, `project` alone. |
 | `lease_id` | String, lowercase UUIDv4 | `not_found` and `invalid_state` | The normalized ID asked for. |
 | `state` | String, [state](#states) | `invalid_state` | The state the lease is in. |
 
-**A `usage` error MUST carry `field` in exactly these twenty-nine cases, and MUST NOT otherwise**
+**A `usage` error MUST carry `field` in exactly these thirty cases, and MUST NOT otherwise**
 (the first six as in v1; the next seven from v2, architect, 2026-11-25, for v0.11-T01, pin P4; the
 next three from v3, architect, 2026-12-05, for v1.2-T04, pins P1 to P3; the next from v1.05, D156
 T5; the next three from v1.13, D191 P1 and P4; the next four from v1.15, D206 G1 and G4c; the next two from
-v1.16, D217 M5 and K1; the next two from v1.20, D249 W6, and the last from v1.22, D257 F2):
+v1.16, D217 M5 and K1; the next two from v1.20, D249 W6, the next from v1.22, D257 F2, and the last from v1.23, D259 H2):
 1. **A flag with no value**, naming that flag, `board`, `epic` and `turn` among them.
 2. **A flag with an empty value**, naming that flag.
 3. **A flag given twice**, naming that flag, but for `--yes`, `--force` and `--quiet`, which carry none.
@@ -4819,11 +4874,12 @@ v1.16, D217 M5 and K1; the next two from v1.20, D249 W6, and the last from v1.22
 27. **A `create` with no `--platform` and no yes**, whether or not it names a size: `platform`.
 28. **A `create` with a `--platform`, no size and no yes:** `size`.
 29. **`--fast-scratch` with a value** (`--fast-scratch=<x>`), to `create`, names `fast-scratch`. A repeat is case 3.
+30. **A missing `--host`** names `host`.
 
-The error schema checks none of the twenty-nine, so conformance does, each by its own case
+The error schema checks none of the thirty, so conformance does, each by its own case
 ([Schemas](#schemas)). It does check that only `usage` names `resident`, and from v1.05 that only
 `usage` names `wait`, from v1.22 `fast-scratch`, and from v1.15 that only `usage` and `invalid_value` name `gpu`,
-`class` or `label`, from v1.16 `memory` or `disk`, and from v1.20 `for`. **`--label` adds no case** (D210 Y9), **nor does
+`class` or `label`, from v1.16 `memory` or `disk`, and from v1.20 `for` and from v1.23 `host`. **`--label` adds no case** (D210 Y9), **nor does
 `--for`** (D248): what each can be refused for as `usage` is cases 1 to 3, and so it is for `--memory`, but for its pair with `--class`.
 
 **A message MUST NOT echo a secret, and MUST NOT name a backend, a location or a machine (D1)**, but
@@ -4930,6 +4986,8 @@ them differently where this page does not say MUST.
 | `usage` | `project create` with no `--repository`, no listed repository | `Option --repository is needed, as <owner>/<name>: no listed project has a repository to take the owner from. Nothing was changed. Run 'agentspace project create --help'.` |
 | `usage` | `project create` with no `--repository`, listed owners that differ | `Option --repository is needed, as <owner>/<name>: the listed projects' repositories have more than one owner. Nothing was changed. Run 'agentspace project create --help'.` |
 | `invalid_value` | `id` | `Lease ID '<value>' is not a UUIDv4. Give the id that create printed.` |
+| `invalid_value` | `host` | `Host '<value>' needs a name that says what it is for, such as architect or 0789-win-test-01. Use 3 to 30 lowercase letters, digits and single hyphens, with no hyphen first or last.` |
+| `invalid_value` | `project` | For `project create` alone, `Project '<value>' has two hyphens together. Use a single hyphen between words.` |
 | `invalid_value` | `project` | `Project '<value>' is not a project name. Use 1 to 32 letters, digits and '-', starting and ending with a letter or digit.` |
 | `invalid_value` | `platform` | `Platform '<value>' is not an os/arch pair. Give one as in 'linux/arm64'.` |
 | `invalid_value` | `platform`, well formed and not supported (`project create`) | `Platform '<value>' is not one agentspace has. Use linux/arm64, linux/amd64 or windows/amd64.` |
@@ -5142,7 +5200,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
       is not valid all the same
       ([docs/state.md](state.md#what-a-leases-memory-and-disks-add)).
   - **The error schema does not check which `usage` errors carry `field`.** It allows `field` on
-    any `usage` error and requires it on none, because the twenty-nine cases that MUST carry it
+    any `usage` error and requires it on none, because the thirty cases that MUST carry it
     ([Exit codes and errors](#exit-codes-and-errors)) differ from the others only in what went
     wrong, which the document does not say in any member a schema can test. A conformance check
     MUST test that rule itself, case by case.

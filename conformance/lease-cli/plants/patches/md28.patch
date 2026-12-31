@@ -2,7 +2,7 @@ diff --git a/crates/agentspace-cli/src/help.rs b/crates/agentspace-cli/src/help.
 --- a/crates/agentspace-cli/src/help.rs
 +++ b/crates/agentspace-cli/src/help.rs
 @@ -52,7 +52,7 @@
- pub const CREATE: &str = r"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
+                                [--platform <os/arch>] [--profile <name>]
                                 [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                 [--gpu <model> | --class <class>] [--turn <name>]
 -                               [--memory <GiB>] [--disk <name>:<GiB>]... [--fast-scratch]

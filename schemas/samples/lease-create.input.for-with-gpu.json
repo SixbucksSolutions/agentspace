@@ -1,5 +1,5 @@
 {
-  "project": "v0660-win-11",
+  "project": "v0660-win-11","host":"architect",
   "platform": "windows/amd64",
   "gpu": "l4",
   "for": "agentspace"

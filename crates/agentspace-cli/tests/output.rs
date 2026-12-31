@@ -28,6 +28,8 @@ fn a_failure_writes_nothing_to_stdout_and_one_compact_document_and_line_feed_to_
         args(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swimcoach",
             "--platform",
@@ -74,6 +76,8 @@ fn every_exit_code_is_in_the_table_and_comes_with_its_error_code() {
         args(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swimcoach",
             "--platform",
@@ -129,13 +133,15 @@ fn the_error_document_is_valid_against_the_error_schema_for_every_usage_error_sh
     );
     let lines = [
         args(&[]),
-        args(&["lease", "create", "--project"]),
+        args(&["lease", "create", "--host", "architect", "--project"]),
         args(&["lease", "get"]),
         args(&["lease", "create"]),
         args(&["lease", "list", "--state", ""]),
         args(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "x",
             "--ttl",
@@ -176,10 +182,25 @@ fn the_error_document_is_valid_against_the_error_schema_for_every_usage_error_sh
 #[test]
 fn a_usage_error_carries_a_code_and_a_message_and_a_field_only_in_the_five_cases() {
     let with_field: [(&[&str], &str); 5] = [
-        (&["lease", "create", "--project"], "project"),
-        (&["lease", "create", "--project="], "project"),
         (
-            &["lease", "create", "--project", "x", "--project", "y"],
+            &["lease", "create", "--host", "architect", "--project"],
+            "project",
+        ),
+        (
+            &["lease", "create", "--host", "architect", "--project="],
+            "project",
+        ),
+        (
+            &[
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "x",
+                "--project",
+                "y",
+            ],
             "project",
         ),
         (&["lease", "get"], "id"),
@@ -221,6 +242,8 @@ fn an_internal_error_carries_only_a_code_and_a_message() {
     let run = run_str(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swimcoach",
         "--platform",
@@ -236,7 +259,14 @@ fn an_internal_error_carries_only_a_code_and_a_message() {
 
 #[test]
 fn the_subcommand_in_an_internal_message_is_lowercase() {
-    let run = run_str(&["LEASE", "CREATE", "--project", "swimcoach", "--YES"]);
+    let run = run_str(&[
+        "LEASE",
+        "CREATE",
+        "--HOST=architect",
+        "--project",
+        "swimcoach",
+        "--YES",
+    ]);
     let doc = doc_of(&run);
     assert_eq!(doc["message"], MSG_NO_CA);
 }
@@ -250,6 +280,8 @@ fn a_message_is_in_agentspaces_own_words_with_no_path_and_no_other_programs_text
         args(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swimcoach",
             "--platform",
@@ -429,7 +461,7 @@ fn execute_in_never_panics_on_any_arguments() {
         args(&[]),
         args(&[""]),
         args(&["", "", ""]),
-        args(&["lease", "create", "--project", &long]),
+        args(&["lease", "create", "--host", "architect", "--project", &long]),
         args(&[&long]),
         args(&["lease", &long]),
         args(&["lease", "list", "--state", "\n,\r,\0"]),
@@ -439,6 +471,8 @@ fn execute_in_never_panics_on_any_arguments() {
         args(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "\u{1f600}",
             "--ttl",

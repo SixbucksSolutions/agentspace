@@ -20,6 +20,11 @@
       "properties": {
         "id": { "$ref": "#/$defs/lease_id" },
         "project": { "$ref": "#/$defs/project" },
+        "host": {
+          "description": "The hostname requested at creation, including an explicit default (D259 H2, H5). Present in every state on leases made from v1.23, absent on older leases. Only its form is checked here.",
+          "type": "string",
+          "pattern": "^(?=[a-z0-9-]{3,30}$)[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)"
+        },
         "state": { "$ref": "#/$defs/state" },
         "platform": { "$ref": "#/$defs/platform" },
         "profile": { "$ref": "#/$defs/profile" },

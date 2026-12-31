@@ -46,6 +46,7 @@ fn command_for(sub: Sub) -> ParsedCommand {
         Sub::Create => (
             vec![
                 ("project".to_string(), os("x")),
+                ("host".to_string(), os("architect")),
                 ("yes".to_string(), os("")),
             ],
             None,
@@ -195,6 +196,8 @@ fn execute_in_returns_the_exit_code_of_the_error_code_for_each_line() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "swimcoach",
                 "--platform",
@@ -208,6 +211,8 @@ fn execute_in_returns_the_exit_code_of_the_error_code_for_each_line() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "other",
                 "--platform",

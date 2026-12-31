@@ -37,12 +37,12 @@ diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver
 diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
 --- a/crates/agentspace-driver-ec2/src/pending.rs
 +++ b/crates/agentspace-driver-ec2/src/pending.rs
-@@ -453,7 +453,7 @@
+@@ -458,7 +458,7 @@
              r.fast_scratch && r.gpu.is_none() && lease_type_on(platform, r.into()).is_some()
          };
          return refuse_each(ctx, key, &asks, &|r| {
--            no_capacity_scratch_zone(&r.project, &r.size, host_zone)
-+            no_capacity_scratch_zone(&r.project, &r.size, None)
+-            no_capacity_scratch_zone(&r.project, r.host.as_deref(), &r.size, host_zone)
++            no_capacity_scratch_zone(&r.project, r.host.as_deref(), &r.size, None)
          });
      }
      let (Some(gpu), Some(asked)) = (

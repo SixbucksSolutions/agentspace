@@ -24,6 +24,7 @@
 
 mod board;
 mod create;
+mod host;
 mod known_project;
 mod plan;
 mod project;
@@ -43,6 +44,7 @@ use serde_json::Value;
 
 use crate::{LeaseError, ParsedCommand, Sub, World};
 
+pub(crate) use host::missing_host;
 pub use project::{Installed, TokenStep};
 #[cfg(test)]
 pub(crate) use tests::project::NoTokenStep;

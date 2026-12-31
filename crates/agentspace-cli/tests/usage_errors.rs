@@ -959,6 +959,7 @@ fn only_the_five_usage_cases_carry_field() {
 fn assert_reaches(line: &[&str], sub: &str) {
     let mut line = args(line);
     if sub == "create" {
+        line.push(os("--host=architect"));
         line.push(os("--yes"));
     }
     let run = run_bin(&line);
@@ -976,7 +977,10 @@ fn assert_reaches(line: &[&str], sub: &str) {
 /// `create` fails `internal` (the CA has not been set up), `list` prints the empty list, and
 /// `get`, `renew` and `release` are `not_found` (`id` is the lease ID, normalized).
 fn assert_answer(line: &[&str], sub: &str, id: &str) {
-    let line = args(line);
+    let mut line = args(line);
+    if sub == "create" {
+        line.push(os("--host=architect"));
+    }
     let run = run_bin(&line);
     let p = answer_problems(&run, sub, id);
     assert!(p.is_empty(), "{}: {}", show(&line), p.join("; "));

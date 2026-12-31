@@ -60,8 +60,8 @@ function Get-MdMemoryAny {
 }
 # The no_capacity message of a held host with the vCPUs of the size and less memory than the lease asks (pin P6).
 function Get-MdMemoryHeld {
-  param([Parameter(Mandatory)][string]$Gib, [Parameter(Mandatory)][string]$Size, [string]$Project = 'mdheld')
-  "No capacity can be found for project '$Project' at size '$Size' with $Gib GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory."
+  param([Parameter(Mandatory)][string]$Gib, [Parameter(Mandatory)][string]$Size, [string]$Project = 'mdheld', [string]$Platform = 'linux/arm64')
+  "No capacity can be found for project '$Project' at size '$Size' with $Gib GiB of memory: host '$(Get-ConformanceHostName $Platform)' is serving other leases with less memory. Release them, or ask for less memory."
 }
 
 # The `disks` array's JSON text, byte for byte, from one `name|gib` for each disk, in order. `name|gib|iops|mbps` is a

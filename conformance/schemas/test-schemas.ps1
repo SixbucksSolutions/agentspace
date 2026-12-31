@@ -165,7 +165,10 @@ function Test-SchemaTree([string]$Dir, [string]$Version, [string]$Tag, [bool]$Wi
         $sp = Join-Path $Dir $sn
         if (-not (Test-Path -LiteralPath $sp)) { Write-Result $false "lease-api.md#ttl: ${Tag}TTL '$t' is $($set.Word) by $sn" "$sn is missing."; continue }
         $doc = @{ project = 'swimcoach'; id = '3f2a9c1e-7b4d-4e2a-9c1f-5d8e2b7a6c40'; ttl = $t }
-        if ($sn -like 'lease-create*') { $doc.Remove('id') } else { $doc.Remove('project') }
+        if ($sn -like 'lease-create*') {
+          $doc.Remove('id')
+          if ($Version -eq 'v3') { $doc.host = 'architect' }
+        } else { $doc.Remove('project') }
         $r = Test-Document ($doc | ConvertTo-Json -Compress) $sp
         Write-Result ($r -eq $set.Want) "lease-api.md#ttl: ${Tag}TTL '$t' is $($set.Word) by $sn" "The result was: $r."
       }

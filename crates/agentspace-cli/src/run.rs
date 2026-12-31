@@ -152,7 +152,7 @@ fn work(
     sub: &Cell<Option<Sub>>,
     runner: Runner<'_>,
 ) -> Result<Printed, LeaseError> {
-    match parse(args) {
+    match parse(args, |project| commands::missing_host(world, project)) {
         Parsed::Help(text, at) => {
             sub.set(at);
             Ok(Printed::Help(text))

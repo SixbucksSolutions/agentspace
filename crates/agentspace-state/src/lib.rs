@@ -416,7 +416,8 @@ fn record_from(v: &Value) -> Option<Record> {
 }
 
 /// The members of a record that a lease document shares, as stored, in lease-api.md's order
-/// (Fields): `sized_for` right after `size`, then `resident` on a resident lease alone (D138 R2),
+/// (Fields): `host` right after `project` when given (D259 H2), `sized_for` right after `size`,
+/// then `resident` on a resident lease alone (D138 R2),
 /// or `gpu` on a GPU lease alone (D206 G2), or `class` on a class lease alone (D206 G4c), and then
 /// `memory_gib` and `disks` (D217), `fast_scratch` (D257), `for` (D248) and `label` (D210 Y9), each on any lease that has it.
 /// `driver`, `plan` and `plan_source` are never among them (D1; pin P25).
@@ -424,6 +425,9 @@ fn base_members(r: &Record) -> Map<String, Value> {
     let mut o = Map::new();
     o.insert("id".into(), r.id.clone().into());
     o.insert("project".into(), r.project.clone().into());
+    if let Some(host) = &r.host {
+        o.insert("host".into(), host.clone().into());
+    }
     o.insert("state".into(), r.state.clone().into());
     o.insert("platform".into(), r.platform.clone().into());
     o.insert("profile".into(), r.profile.clone().into());
@@ -488,9 +492,6 @@ fn base_members(r: &Record) -> Map<String, Value> {
 /// for the schema check. `touched_at` is never in [`base_members`], so no lease document holds it.
 fn record_value(r: &Record) -> Value {
     let mut o = base_members(r);
-    if let Some(host) = &r.host {
-        o.insert("host".into(), host.clone().into());
-    }
     if let Some(t) = &r.touched_at {
         o.insert("touched_at".into(), t.clone().into());
     }

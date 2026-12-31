@@ -332,6 +332,8 @@ fn no_command_prints_touched_at_though_the_record_holds_one() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -373,6 +375,8 @@ fn create_writes_touched_at_as_created_at() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",

@@ -219,6 +219,11 @@ impl Throwaway {
             .stderr(Stdio::piped())
             .env("USERPROFILE", &self.home)
             .env("HOME", &self.home)
+            .env("AWS_CONFIG_FILE", self.home.join("aws-config"))
+            .env(
+                "AWS_SHARED_CREDENTIALS_FILE",
+                self.home.join("aws-credentials"),
+            )
             .env("LOCALAPPDATA", self.home.join("AppData").join("Local"))
             .env("APPDATA", self.home.join("AppData").join("Roaming"))
             .env(SSH_VAR, self.tripwire.value())
@@ -691,6 +696,8 @@ fn create_for_a_project_with_no_host_that_is_not_listed_is_an_unknown_project() 
         let run = t.run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "unlisted",
             "--size",
@@ -730,6 +737,8 @@ fn create_for_a_listed_project_with_no_host_off_its_platforms_is_unsatisfiable()
     let run = t.run(&[
         "lease",
         "create",
+        "--host",
+        "gpu-desktop",
         "--project",
         "listed",
         "--size",
@@ -744,7 +753,7 @@ fn create_for_a_listed_project_with_no_host_off_its_platforms_is_unsatisfiable()
         doc["reasons"],
         json!([{
             "code": "no_capacity",
-            "message": "No capacity can be found for project 'listed' on platform 'windows/amd64': it has no host there and is not approved for that platform on agentspace's project list."
+            "message": "No capacity can be found for project 'listed' on platform 'windows/amd64': it has no host 'gpu-desktop' there and is not approved for that platform on agentspace's project list."
         }])
     );
     t.assert_not_started();
@@ -767,6 +776,8 @@ fn create_for_a_listed_project_with_no_host_off_its_platforms_is_unsatisfiable()
     let run = t.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "listed",
         "--size",
@@ -783,6 +794,83 @@ fn create_for_a_listed_project_with_no_host_off_its_platforms_is_unsatisfiable()
         .collect();
     assert_eq!(codes, ["unsupported_platform"]);
     assert!(t.read("hosts.json").is_none());
+}
+
+/// Two real CLI processes race for one registry slot (D259 H11). Each has
+/// its own AWS stand-in so that their argument logs cannot race each other.
+fn race_for_host(second: &str) {
+    let t = Throwaway::new();
+    make_ca(&t.home);
+    t.write(
+        "projects.json",
+        br#"{"version":0,"projects":[{"name":"demo","approved":"2026-11-20","most_hosts":1}]}"#,
+    );
+    let aws = common::aws_stand_in::AwsStandIn::works(&t.root.join("second-aws"));
+    let command = |name: &str| {
+        t.command(
+            &[
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--host",
+                name,
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+            ],
+            &t.home,
+            &[("AGENTSPACE_PROVISION_CMD", t.stand_in().into_os_string())],
+        )
+    };
+    let left = command("build");
+    let mut right = command(second);
+    right.env(AWS_VAR, aws.value());
+    let barrier = std::sync::Barrier::new(2);
+    let results = std::thread::scope(|scope| {
+        let start = |cmd| {
+            barrier.wait();
+            run(cmd)
+        };
+        let first = scope.spawn(move || start(left));
+        let last = start(right);
+        [first.join().unwrap(), last]
+    });
+    let hosts: Value = serde_json::from_slice(&t.read("hosts.json").unwrap()).unwrap();
+    let entries = hosts["hosts"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    let winner = entries[0]["host"].as_str().unwrap();
+    assert!(winner == "build" || winner == second);
+    for (result, name) in results.iter().zip(["build", second]) {
+        let doc = stdout_doc(result);
+        assert_eq!(doc["host"], name);
+        if name == winner {
+            assert_eq!(doc["state"], "pending");
+        } else {
+            assert_eq!(doc["state"], "unsatisfiable");
+            assert_eq!(doc["reasons"][0]["code"], "no_capacity");
+        }
+    }
+    let leases: Value = serde_json::from_slice(&t.read("leases.json").unwrap()).unwrap();
+    assert_eq!(leases["leases"].as_array().unwrap().len(), 2);
+    let started = t
+        .started(Duration::from_secs(20))
+        .expect("The run was started");
+    assert_eq!(
+        started.get("args"),
+        format!("provision -Host demo.{winner} -Platform linux/arm64")
+    );
+}
+
+#[test]
+fn simultaneous_creates_for_the_same_name_share_one_host() {
+    race_for_host("build");
+}
+
+#[test]
+fn simultaneous_creates_for_different_names_share_one_last_place() {
+    race_for_host("tests");
 }
 
 /// Makes the CA in `home` with the operator's own `ca`, run in process (architect, 2026-11-20, for
@@ -834,6 +922,8 @@ fn create_for_a_listed_project_with_no_host_is_pending_and_starts_the_run() {
     let run1 = t.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "agentspace",
         "--platform",
@@ -899,6 +989,8 @@ fn create_for_a_listed_project_with_no_host_is_pending_and_starts_the_run() {
     let run2 = t.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "agentspace",
         "--platform",
@@ -925,6 +1017,8 @@ fn a_create_that_would_start_a_run_with_no_program_fails_and_records_nothing() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "agentspace",
             "--platform",

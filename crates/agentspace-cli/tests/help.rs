@@ -107,7 +107,14 @@ fn help_in_a_flags_value_position_is_a_request_for_help() {
             "agentspace lease create",
         ),
         check_help(
-            &["lease", "create", "--project", "--HELP"],
+            &[
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "--HELP",
+            ],
             "agentspace lease create",
         ),
         check_help(
@@ -151,6 +158,8 @@ fn help_wins_over_every_other_error_and_nothing_else_is_done() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "x",
                 "--project",
@@ -246,7 +255,15 @@ fn an_equals_form_makes_help_a_value_and_not_a_request_for_help() {
     // The line has no usage error, so it reaches the command, which checks the value `--help` or
     // `-h` as a TTL or a project name and refuses it: `invalid_value`, never help (exit 0).
     for flag in ["--ttl=--help", "--ttl=-h", "--ttl=-H", "--TTL=--HELP"] {
-        let line = args(&["lease", "create", "--project", "x", flag]);
+        let line = args(&[
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "x",
+            flag,
+        ]);
         let run = run_bin(&line);
         let p = failure_problems(&run, "invalid_value", Some("ttl"), None);
         assert!(p.is_empty(), "{}: {}", show(&line), p.join("; "));
@@ -274,7 +291,15 @@ fn help_is_not_a_request_when_it_only_looks_like_one() {
             &msg_unknown_option_lease("--help=yes"),
         ),
         case(
-            &["lease", "create", "--project", "x", "--help=yes"],
+            &[
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "x",
+                "--help=yes",
+            ],
             None,
             &msg_unknown_option_sub("--help=yes", "create"),
         ),
@@ -333,7 +358,8 @@ fn help_prints_lf_line_endings_only() {
 /// is its lines, joined with a line feed.
 const CREATE_HELP_PARTS: [&[&str]; 8] = [
     &[
-        "Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]",
+        "Usage: agentspace lease create --project <name> --host <name>",
+        "                               [--platform <os/arch>] [--profile <name>]",
         "                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]",
         "                               [--gpu <model> | --class <class>] [--turn <name>]",
         "                               [--memory <GiB>] [--disk <name>:<GiB>]... [--fast-scratch]",

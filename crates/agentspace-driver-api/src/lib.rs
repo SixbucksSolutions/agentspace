@@ -250,6 +250,9 @@ pub enum Placed {
     /// 2026-12-23, for v1.13-T01, pin N2). Nothing was issued or written, and the CLI records no
     /// lease: it fails the `create` as [`ProjectCheck::Unknown`] does.
     UnknownProject,
+    /// The requested host conflicts with a registered name (D259 H1, H7).
+    /// The CLI reports `invalid_value` on `host` and records no lease.
+    InvalidHost { message: String },
 }
 
 /// The lease a renew, a release check or a release is about (driver.md, Renew a lease, Release a

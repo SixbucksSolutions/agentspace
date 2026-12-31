@@ -42,6 +42,8 @@ fn a_resident_lease_with_no_size_is_xs() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--resident",
@@ -65,6 +67,8 @@ fn a_resident_lease_with_no_ttl_is_for_24_hours() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--RESIDENT",
             "--project",
             "demo",
@@ -92,6 +96,8 @@ fn a_resident_lease_takes_its_ttl_within_the_range() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",
@@ -115,6 +121,8 @@ fn a_resident_lease_takes_its_ttl_within_the_range() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",
@@ -150,6 +158,8 @@ fn a_resident_lease_takes_size_m() {
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",
@@ -179,6 +189,8 @@ fn a_resident_lease_on_windows_amd64_asks_the_driver_for_xl() {
         &[
             "lease",
             "create",
+            "--host",
+            "gpu-desktop",
             "--project",
             "demo",
             "--resident",
@@ -205,7 +217,15 @@ fn a_plain_lease_keeps_its_defaults_and_has_no_resident_member() {
     let env = Env::new();
     let log = Log::default();
     let d = doc(&env.run(
-        &["lease", "create", "--project", "demo", "--yes"],
+        &[
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+            "--yes",
+        ],
         &fake(&log),
         &[ID_A],
     ));
@@ -228,6 +248,8 @@ fn create_prints_and_records_resident_true() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -263,6 +285,8 @@ fn a_pending_resident_lease_carries_it() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -389,7 +413,15 @@ fn create_with_resident_given_a_value_fails_on_resident() {
     let env = Env::new();
     let log = Log::default();
     let out = env.run(
-        &["lease", "create", "--project", "demo", "--resident=yes"],
+        &[
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+            "--resident=yes",
+        ],
         &fake(&log),
         &[ID_A],
     );
@@ -416,7 +448,14 @@ fn create_with_resident_and_a_plan_or_a_size_it_does_not_take_fails_on_resident(
     ] {
         let env = Env::new();
         let log = Log::default();
-        let mut args = vec!["lease", "create", "--project", "demo"];
+        let mut args = vec![
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+        ];
         args.extend_from_slice(rest);
         let out = env.run(&args, &fake(&log), &[ID_A]);
         assert_eq!(out.exit_code, 2, "{rest:?}");
@@ -512,6 +551,8 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",
@@ -525,6 +566,8 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",
@@ -538,6 +581,7 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
             &[
                 "LEASE",
                 "Create",
+                "--HOST=architect",
                 "--PROJECT=Demo",
                 "--Platform=Linux/aarch64",
                 "--TTL=90m",
@@ -550,6 +594,8 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",
@@ -563,6 +609,8 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
             &[
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--platform",
@@ -584,6 +632,8 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -606,6 +656,8 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -633,11 +685,31 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
         // Errors: usage, with and without a field, v2's field values among them.
         &[][..],
         &["lease", "create"][..],
-        &["lease", "create", "--project", "demo", "--size", ""][..],
-        &["lease", "create", "--project", "demo", "--size", "l"][..],
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+            "--size",
+            "",
+        ][..],
+        &[
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+            "--size",
+            "l",
+        ][..],
+        &[
+            "lease",
+            "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--plan",
@@ -645,22 +717,68 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
             "--size",
             "m",
         ][..],
-        &["lease", "create", "--project", "demo", "--board", "x"][..],
-        &["lease", "create", "--project", "demo", "--turn", "T01"][..],
-        &["lease", "create", "--project", "demo", "--bogus"][..],
-        &["lease", "get", ids[0], "--resident"][..],
-        // invalid_value, out_of_range, not_found and invalid_state.
-        &["lease", "create", "--project", "a b"][..],
-        &["lease", "create", "--project", "demo", "--ttl", "8"][..],
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+            "--board",
+            "x",
+        ][..],
+        &[
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+            "--turn",
+            "T01",
+        ][..],
+        &[
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+            "--bogus",
+        ][..],
+        &["lease", "get", ids[0], "--resident"][..],
+        // invalid_value, out_of_range, not_found and invalid_state.
+        &["lease", "create", "--host", "architect", "--project", "a b"][..],
+        &[
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+            "--ttl",
+            "8",
+        ][..],
+        &[
+            "lease",
+            "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--plan",
             "missing.json",
         ][..],
-        &["lease", "create", "--project", "demo", "--ttl", "48h"][..],
+        &[
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+            "--ttl",
+            "48h",
+        ][..],
         &["lease", "get", "aaaaaaaa-bbbb-4ccc-8ddd-000000000000"][..],
         &["lease", "renew", ids[0]][..],
     ] {
@@ -691,6 +809,8 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
         };
         for lease in leases {
             let o = lease.as_object_mut().unwrap();
+            // The v2 schema predates named hosts (D259 H15).
+            o.shift_remove("host");
             if o.shift_remove("memory_gib").is_some() {
                 assert!(o.contains_key("sized_for"), "{o:?}");
                 planned += 1;
@@ -774,6 +894,8 @@ fn a_resident_lease_and_an_error_naming_resident_pass_v3s_schemas_and_fail_v2s()
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -803,7 +925,14 @@ fn a_resident_lease_and_an_error_naming_resident_pass_v3s_schemas_and_fail_v2s()
         &["--epic", "7", "--resident"][..],
         &["--resident", "--size", "l"][..],
     ] {
-        let mut args = vec!["lease", "create", "--project", "demo"];
+        let mut args = vec![
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+        ];
         args.extend_from_slice(rest);
         let e = err(&env.run(&args, &fake(&log), &[ID_B]));
         assert_eq!(e["field"], "resident", "{rest:?}");

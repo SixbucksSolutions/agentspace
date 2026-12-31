@@ -12,10 +12,10 @@ use agentspace_state::{
     Disk, LockGuard, NotValid, PlanSource, Reason, Record, SizedFor, Ssh, StateFile, format_time,
     lease_document, lock, read, serialize, write,
 };
+use agentspace_values::HostKey;
 use serde_json::Value;
 
 use super::board::{self, BoardRead, EpicReader, Localswim};
-use super::known_project;
 use super::plan::read_plan;
 use super::release::release_id;
 use super::show::{Wait, show, wait_bound};
@@ -24,6 +24,7 @@ use super::support::{
     Purpose, alias_of, check_value, context, driver_failure, failed, flag, flags, keep_stable,
     lease_document_is_valid, name_host, paths, state_dir, store_error, unwritable_why, value_error,
 };
+use super::{host, known_project};
 use crate::parse::{FORCE, QUIET, WAIT, YES};
 use crate::quote::escape_controls;
 use crate::{ErrorCode, LeaseError, ParsedCommand, Sub, World};
@@ -34,6 +35,7 @@ pub const MAX_DRAWS: usize = 100;
 /// The values of a `create`, normalized, with their defaults.
 struct Request {
     project: String,
+    host: String,
     platform: String,
     profile: String,
     /// The size given, the smallest the lease can have ([`smallest_size_on`]; D249 W3;
@@ -163,7 +165,7 @@ impl Planned {
 const PLAN_LARGEST_SIZE: &str = "xl";
 
 /// The values in lease-api.md's order for `create` (Exit codes and errors, "When several errors
-/// apply", step 2; pins P13 and P20): the forms of project, platform and profile; the `--plan` file
+/// apply", step 2; pins P13 and P20): the forms of project, host, platform and profile; the `--plan` file
 /// read and checked; the forms of board, epic and turn; size, then the GPU (D206 G1) or the class (D206
 /// G4c), which are never both given, then the memory, each disk in line order and a disk named twice
 /// (D217), then whom the host is for (D248) and the label (D210 Y9), then the TTL's form and range; the board
@@ -185,6 +187,11 @@ fn request(
             ));
         }
     };
+    let host = check_value(
+        flag(cmd, "host").unwrap_or_default(),
+        "host",
+        agentspace_values::host,
+    )?;
     let platform = match flag(cmd, "platform") {
         Some(v) => check_value(v, "platform", agentspace_values::platform)?,
         None => "linux/arm64".to_owned(),
@@ -270,6 +277,7 @@ fn request(
         .unwrap_or(default_ttl);
     Ok(Request {
         project,
+        host,
         platform,
         profile,
         size,
@@ -403,7 +411,7 @@ fn record_of(
         project: req.project.clone(),
         state: String::new(),
         platform: req.platform.clone(),
-        host: None,
+        host: Some(req.host.clone()),
         profile: req.profile.clone(),
         size: req.size.clone(),
         ttl_seconds: i64::from(req.ttl_seconds),
@@ -439,6 +447,7 @@ fn record_of(
             );
         }
         Placed::UnknownProject => return Err(known_project::failure(&req.project)),
+        Placed::InvalidHost { message } => return Err(host::invalid(message)),
     }
     Ok(record)
 }
@@ -446,7 +455,7 @@ fn record_of(
 /// How the request was read, as `create` says it (lease-api.md, Output; D249 W5): the vCPUs and the memory
 /// of the smallest machine that meets it, or `unknown` for a size that is none of ours, then its platform's
 /// two parts and its GPU. The figures are the driver's ([`read_as`]), never restated here.
-fn reading(req: &Request) -> String {
+fn reading(req: &Request, host: &str) -> String {
     let asks = Asks {
         size: &req.size,
         gpu: req.gpu.as_deref(),
@@ -466,7 +475,7 @@ fn reading(req: &Request) -> String {
         (true, _) => " Fast scratch at /data/fast-scratch is empty at every start of the host.",
     };
     format!(
-        "That request is parsed as CPU: {vcpus}, mem: {memory}, OS: {os}, arch: {arch}, GPU: {gpu}.{scratch}"
+        "That request is parsed as CPU: {vcpus}, mem: {memory}, OS: {os}, arch: {arch}, GPU: {gpu}.{host}{scratch}"
     )
 }
 
@@ -474,12 +483,17 @@ fn reading(req: &Request) -> String {
 /// (lease-api.md, Output; D249 W5 to W9). It is, when the line names its platform and its size, a plan being
 /// a size, or has a yes, `--yes` or `--force`. Otherwise it asks where somebody can answer, and anywhere else,
 /// `--quiet` included, it asks nothing, waits for nothing and fails with the line in its error.
-fn confirm(cmd: &ParsedCommand, world: &World<'_>, req: &Request) -> Result<(), LeaseError> {
+fn confirm(
+    cmd: &ParsedCommand,
+    world: &World<'_>,
+    req: &Request,
+    host: &str,
+) -> Result<(), LeaseError> {
     let has = |name: &str| flag(cmd, name).is_some();
     let no_platform = !has("platform");
     let no_size = !has("size") && req.plan.is_none();
     let quiet = has(QUIET);
-    let line = reading(req);
+    let line = reading(req, host);
     if has(YES) || has(FORCE) || !(no_platform || no_size) {
         if !quiet {
             // A line that cannot be written is lost, as a warning is: the lease is made all the same.
@@ -606,16 +620,33 @@ fn create_once(
     reader: &dyn EpicReader,
 ) -> Result<(Value, Option<i64>), LeaseError> {
     let req = request(cmd, world, reader)?;
-    confirm(cmd, world, &req)?;
-    let paths = paths(world)?;
+    let key = HostKey::named(&req.project, &req.platform, &req.host);
+    // A read for the first line is advisory. A folder error still comes
+    // after confirmation, and placement checks the registry under its lock.
+    let paths = paths(world);
+    let registry = paths.as_ref().ok().and_then(host::registry);
+    confirm(
+        cmd,
+        world,
+        &req,
+        &host::description(registry.as_ref(), &key),
+    )?;
+    let paths = paths?;
     let dir = state_dir(&paths, Sub::Create)?;
-    known_project::check(world, &paths, &req.project, &req.platform, None)?;
+    if let Some(message) = registry
+        .as_ref()
+        .and_then(|hosts| agentspace_driver_ec2::host_conflict(hosts, &key))
+    {
+        return Err(host::invalid(message));
+    }
+    known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
     sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
     let checked = flag(cmd, WAIT).map(|_| (world.now)());
     let held = lock(dir).map_err(store_error)?;
     // The clock is read once the lock is held, never before a wait on it.
     let now = (world.now)();
     let file = read(dir).map_err(store_error)?;
+    host::check_live(&file.leases, now, &key)?;
     // driver.md, Failure: "A CLI with no driver MUST fail `create` with `internal`, in words that
     // name no driver" (lease-api.md, Messages, "No driver"). Which driver of several places a
     // lease is driver.md Q2's; the first is asked.
@@ -650,7 +681,7 @@ fn create_once(
                     id: &id,
                     project: &req.project,
                     platform: &req.platform,
-                    host: None,
+                    host: Some(&req.host),
                     profile: &req.profile,
                     size: &req.size,
                     ttl_seconds: req.ttl_seconds,
@@ -663,6 +694,15 @@ fn create_once(
             )
             .map_err(|f| driver_failure(Sub::Create, &f))?,
     };
+    // A plan that does not fit and an unsupported request can both skip
+    // the driver's registry lock. A name taken during sign-in still wins.
+    if matches!(placed, Placed::Unsatisfiable { .. })
+        && let Some(message) = host::registry(&paths)
+            .as_ref()
+            .and_then(|hosts| agentspace_driver_ec2::host_conflict(hosts, &key))
+    {
+        return Err(host::invalid(message));
+    }
     let ready = matches!(placed, Placed::Ready { .. });
     let record = record_of(&req, &id, now, placed, driver.name())?;
     let doc = lease_document(&record, now);
@@ -671,6 +711,7 @@ fn create_once(
         ctx: &ctx,
         id: &id,
         project: &req.project,
+        host: &req.host,
         platform: &req.platform,
         ready,
     };
@@ -741,6 +782,7 @@ struct Undo<'a> {
     ctx: &'a Context,
     id: &'a str,
     project: &'a str,
+    host: &'a str,
     platform: &'a str,
     ready: bool,
 }
@@ -761,7 +803,7 @@ impl Undo<'_> {
             id: self.id,
             project: self.project,
             platform: self.platform,
-            host: None,
+            host: Some(self.host),
         };
         let tail = match self.driver.release(self.ctx, &lease) {
             // lease-api.md's "Records unwritable after a ready place (`create`), its undo leaving

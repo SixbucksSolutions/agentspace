@@ -116,7 +116,16 @@ fn each_usage_error_names_project_and_its_field() {
             msg_twice("platform"),
         ),
         (
-            &["lease", "create", "--project", "x", "--repository", "a/b"],
+            &[
+                "lease",
+                "create",
+                "--host",
+                "architect",
+                "--project",
+                "x",
+                "--repository",
+                "a/b",
+            ],
             None,
             msg_unknown_option_sub("--repository", "create"),
         ),

@@ -42,7 +42,15 @@ fn create(more: &[&str]) -> (Value, Value, (String, String, String)) {
     lab.script_ids(&[ID1]);
     // A driver that cannot place a lease answers pending, so the answer never decides a profile.
     h.script_place(Ok(Placed::Pending));
-    let mut line = vec!["lease", "create", "--project", "swim", "--yes"];
+    let mut line = vec![
+        "lease",
+        "create",
+        "--host",
+        "architect",
+        "--project",
+        "swim",
+        "--yes",
+    ];
     line.extend_from_slice(more);
     let doc = lab.run(&line).lease_doc();
     let rec = lab.record_of(ID1).expect("The lease is recorded");
@@ -204,6 +212,8 @@ fn an_unsatisfiable_windows_amd64_lease_with_no_profile_prints_agent_windows() {
         .run(&[
             "lease",
             "create",
+            "--host",
+            "gpu-desktop",
             "--project",
             "swim",
             "--platform",

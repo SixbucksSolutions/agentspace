@@ -112,6 +112,8 @@ fn create_renew_and_release_never_ask_check_pending() {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -217,6 +219,8 @@ fn contexts_of_get_and_create(lab: &Lab, h: &Handle) -> (Context, Context) {
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -311,6 +315,8 @@ fn a_relative_folder_variable_is_made_full_in_the_context_against_the_working_fo
     lab.run(&[
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         "swim",
         "--platform",
@@ -453,6 +459,8 @@ fn create_answering_pending_records_a_pending_lease_and_asks_place_alone() {
         .run(&[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "swim",
             "--platform",

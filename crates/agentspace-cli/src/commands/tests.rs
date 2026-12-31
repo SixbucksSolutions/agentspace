@@ -421,7 +421,14 @@ fn create<'a>(rest: &[&'a str]) -> Vec<&'a str> {
             flags.iter().any(|flag| name.eq_ignore_ascii_case(flag))
         })
     };
-    let mut line = vec!["lease", "create", "--project", "demo"];
+    let mut line = vec![
+        "lease",
+        "create",
+        "--host",
+        "architect",
+        "--project",
+        "demo",
+    ];
     if !has(&["--yes"]) {
         if !has(&["--platform"]) {
             line.extend(["--platform", "linux/arm64"]);
@@ -525,6 +532,8 @@ fn create_undoes_a_ready_place_the_records_refuse_and_reports_the_records_failur
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -557,6 +566,8 @@ fn create_releases_nothing_for_an_unsatisfiable_result_the_records_refuse() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -581,6 +592,8 @@ fn create_with_no_driver_fails_and_records_nothing() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -610,6 +623,8 @@ fn create_records_the_driver_name_and_never_prints_it() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             " Demo ",
             "--platform",
@@ -647,7 +662,15 @@ fn platform_and_profile_of(extra: &[&str]) -> (String, String, String, String) {
     let env = Env::new();
     let log = Log::default();
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(Fake::new("fake", &log))];
-    let mut args = vec!["lease", "create", "--project", "demo", "--yes"];
+    let mut args = vec![
+        "lease",
+        "create",
+        "--host",
+        "architect",
+        "--project",
+        "demo",
+        "--yes",
+    ];
     args.extend_from_slice(extra);
     let out = env.run(&args, &drivers, &[ID_A]);
     let d = doc(&out);
@@ -739,6 +762,8 @@ fn create_on_windows_amd64_with_a_plan_and_no_profile_asks_for_agent_windows() {
         &[
             "lease",
             "create",
+            "--host",
+            "gpu-desktop",
             "--project",
             "demo",
             "--platform",
@@ -765,6 +790,8 @@ fn create_draws_again_while_a_kept_leases_alias_is_the_same() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -781,6 +808,8 @@ fn create_draws_again_while_a_kept_leases_alias_is_the_same() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "other",
             "--platform",
@@ -805,6 +834,8 @@ fn create_fails_after_a_hundred_draws_with_no_free_alias() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -823,6 +854,8 @@ fn create_fails_after_a_hundred_draws_with_no_free_alias() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -862,6 +895,8 @@ fn create_releases_a_ready_lease_whose_record_cannot_be_written() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -901,6 +936,8 @@ fn create_records_an_unsatisfiable_lease_with_its_reasons() {
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",
@@ -926,6 +963,8 @@ fn create_with_a_state_folder_and_no_home_reads_the_records_then_fails_with_no_h
         &[
             "lease",
             "create",
+            "--host",
+            "architect",
             "--project",
             "demo",
             "--platform",

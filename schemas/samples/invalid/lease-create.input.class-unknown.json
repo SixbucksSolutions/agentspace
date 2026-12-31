@@ -1,5 +1,5 @@
 {
-  "project": "xpired",
+  "project": "xpired","host":"architect",
   "platform": "windows/amd64",
   "class": "x"
 }

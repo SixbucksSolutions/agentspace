@@ -160,15 +160,38 @@ pub fn host_lookup_failed(why: &str) -> String {
     format!("The lease's host could not be looked up: {why}. Nothing was recorded.")
 }
 
+/// A request made before hostnames keeps its original wording (D259 H2).
+fn subject(host: Option<&str>, old: &str) -> String {
+    host.map_or_else(|| old.to_owned(), |name| format!("host '{}'", quote(name)))
+}
+
+fn sentence_subject(host: Option<&str>) -> String {
+    host.map_or_else(
+        || "Its host".to_owned(),
+        |name| format!("Host '{}'", quote(name)),
+    )
+}
+
+/// The limit applies to new hosts only, across every platform (D259 H11).
+pub fn no_capacity_at_limit(key: &agentspace_hosts::HostKey, limit: usize) -> String {
+    let unit = if limit == 1 { "host" } else { "hosts" };
+    format!(
+        "No capacity can be found for host '{}' of project '{}'. The project has reached its limit of {limit} {unit}. Ask agentspace's keeper to raise it.",
+        quote(&key.host),
+        quote(&key.project)
+    )
+}
+
 /// driver.md's `no_capacity` message from v0.12 (Where it places a lease; D91; pin P3), for a
 /// project with no host on the lease's platform whose entry on the project list does not approve
 /// that platform, and for no other lease. **It MUST be emitted byte for byte.** `project` and
 /// `platform` are the normalized values, quoted as every reason quotes.
-pub fn no_capacity_on_platform(project: &str, platform: &str) -> String {
+pub fn no_capacity_on_platform(project: &str, host: Option<&str>, platform: &str) -> String {
     format!(
-        "No capacity can be found for project '{}' on platform '{}': it has no host there and is not approved for that platform on agentspace's project list.",
+        "No capacity can be found for project '{}' on platform '{}': it has no {} there and is not approved for that platform on agentspace's project list.",
         quote(project),
-        quote(platform)
+        quote(platform),
+        subject(host, "host")
     )
 }
 
@@ -176,9 +199,10 @@ pub fn no_capacity_on_platform(project: &str, platform: &str) -> String {
 /// whose project's host is smaller than the size asked for while another live `ready` lease of the
 /// project holds it. **It MUST be emitted byte for byte** (D71; pin P8). `project` and `size` are
 /// the normalized values, quoted as every reason quotes.
-pub fn no_capacity_at_size(project: &str, size: &str) -> String {
+pub fn no_capacity_at_size(project: &str, host: Option<&str>, size: &str) -> String {
+    let who = subject(host, "its host");
     format!(
-        "No capacity can be found for project '{}' at size '{}': its host is serving other leases at a smaller size. Release them, or ask for a size they fit.",
+        "No capacity can be found for project '{}' at size '{}': {who} is serving other leases at a smaller size. Release them, or ask for a size they fit.",
         quote(project),
         quote(size)
     )
@@ -190,9 +214,15 @@ pub fn no_capacity_at_size(project: &str, size: &str) -> String {
 /// size has at least the memory that size asks with no class. **It MUST be emitted byte for byte.** It
 /// names no instance type (D1). `project`, `size` and `class` are the normalized values, quoted as every
 /// reason quotes.
-pub fn no_capacity_less_memory(project: &str, size: &str, class: &str) -> String {
+pub fn no_capacity_less_memory(
+    project: &str,
+    host: Option<&str>,
+    size: &str,
+    class: &str,
+) -> String {
+    let who = subject(host, "its host");
     format!(
-        "No capacity can be found for project '{}' at size '{}' with class '{}': its host is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class.",
+        "No capacity can be found for project '{}' at size '{}' with class '{}': {who} is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class.",
         quote(project),
         quote(size),
         quote(class)
@@ -203,9 +233,15 @@ pub fn no_capacity_less_memory(project: &str, size: &str, class: &str) -> String
 /// GiB of memory while another live `ready` lease of its project holds the host, and the host has the vCPUs
 /// of the size asked for and less memory than that. **It MUST be emitted byte for byte.** It names no
 /// instance type (D1). `project` and `size` are the normalized values, quoted as every reason quotes.
-pub fn no_capacity_less_than_asked(project: &str, size: &str, gib: u32) -> String {
+pub fn no_capacity_less_than_asked(
+    project: &str,
+    host: Option<&str>,
+    size: &str,
+    gib: u32,
+) -> String {
+    let who = subject(host, "its host");
     format!(
-        "No capacity can be found for project '{}' at size '{}' with {gib} GiB of memory: its host is serving other leases with less memory. Release them, or ask for less memory.",
+        "No capacity can be found for project '{}' at size '{}' with {gib} GiB of memory: {who} is serving other leases with less memory. Release them, or ask for less memory.",
         quote(project),
         quote(size)
     )
@@ -240,9 +276,10 @@ pub fn no_capacity_no_place_for_memory(project: &str, size: &str, gib: u32) -> S
 /// the GPU `gpu` while another live `ready` lease of its project holds the host, and the host has no
 /// GPU or the other model. **It MUST be emitted byte for byte.** `project`, `size` and `gpu` are the
 /// normalized values, quoted as every reason quotes.
-pub fn no_capacity_without_gpu(project: &str, size: &str, gpu: &str) -> String {
+pub fn no_capacity_without_gpu(project: &str, host: Option<&str>, size: &str, gpu: &str) -> String {
+    let who = subject(host, "its host");
     format!(
-        "No capacity can be found for project '{}' at size '{}' with GPU '{}': its host is serving other leases without that GPU. Release them first.",
+        "No capacity can be found for project '{}' at size '{}' with GPU '{}': {who} is serving other leases without that GPU. Release them first.",
         quote(project),
         quote(size),
         quote(gpu)
@@ -259,19 +296,26 @@ fn scratch_request(project: &str, size: &str) -> String {
 }
 
 /// A lease holds the host, so it cannot take the NVMe twin yet (D257 F4).
-pub fn no_capacity_without_scratch(project: &str, size: &str) -> String {
+pub fn no_capacity_without_scratch(project: &str, host: Option<&str>, size: &str) -> String {
+    let who = sentence_subject(host);
     format!(
-        "{} Its host is serving other leases without a fast scratch disk. Release them first.",
+        "{} {who} is serving other leases without a fast scratch disk. Release them first.",
         scratch_request(project, size)
     )
 }
 
 /// A new host has no eligible zone, or an existing host keeps its own zone (D206 G6, D257 F4).
-pub fn no_capacity_scratch_zone(project: &str, size: &str, zone: Option<&str>) -> String {
+pub fn no_capacity_scratch_zone(
+    project: &str,
+    host: Option<&str>,
+    size: &str,
+    zone: Option<&str>,
+) -> String {
+    let who = sentence_subject(host);
     let request = scratch_request(project, size);
     match zone {
         Some(zone) => format!(
-            "{request} Its host is in zone '{}', which does not offer the requested machine with fast scratch.",
+            "{request} {who} is in zone '{}', which does not offer the requested machine with fast scratch.",
             quote(zone)
         ),
         None => format!(
@@ -299,13 +343,15 @@ pub fn no_capacity_gpu_no_zone(project: &str, size: &str, gpu: &str, asked: &str
 /// never exposes"), since the caller can do nothing without it.
 pub fn no_capacity_gpu_host_zone(
     project: &str,
+    host: Option<&str>,
     size: &str,
     gpu: &str,
     zone: &str,
     asked: &str,
 ) -> String {
+    let who = subject(host, "its host");
     format!(
-        "No capacity for project '{}' at size '{}' with GPU '{}': its host is in zone '{}', which does not offer that GPU at size '{}', the largest the waiting leases ask.",
+        "No capacity for project '{}' at size '{}' with GPU '{}': {who} is in zone '{}', which does not offer that GPU at size '{}', the largest the waiting leases ask.",
         quote(project),
         quote(size),
         quote(gpu),
@@ -398,10 +444,10 @@ mod tests {
     #[test]
     fn the_no_capacity_message_for_less_memory_is_d206s_byte_for_byte() {
         assert_eq!(
-            no_capacity_less_memory("demo", "2xl", "r"),
+            no_capacity_less_memory("demo", None, "2xl", "r"),
             "No capacity can be found for project 'demo' at size '2xl' with class 'r': its host is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class."
         );
-        let odd = no_capacity_less_memory("a\nb", "2\nxl", "r\n");
+        let odd = no_capacity_less_memory("a\nb", None, "2\nxl", "r\n");
         for part in ["'a\\u000ab'", "'2\\u000axl'", "'r\\u000a'"] {
             assert!(odd.contains(part), "{odd}");
         }
@@ -410,7 +456,7 @@ mod tests {
     #[test]
     fn the_no_capacity_message_for_a_smaller_host_is_d66s_byte_for_byte() {
         assert_eq!(
-            no_capacity_at_size("agentspace", "xl"),
+            no_capacity_at_size("agentspace", None, "xl"),
             "No capacity can be found for project 'agentspace' at size 'xl': its host is serving other leases at a smaller size. Release them, or ask for a size they fit."
         );
     }
@@ -418,7 +464,7 @@ mod tests {
     #[test]
     fn the_no_capacity_message_for_a_platform_not_approved_is_driver_mds_byte_for_byte() {
         assert_eq!(
-            no_capacity_on_platform("other", "linux/amd64"),
+            no_capacity_on_platform("other", None, "linux/amd64"),
             "No capacity can be found for project 'other' on platform 'linux/amd64': it has no host there and is not approved for that platform on agentspace's project list."
         );
     }
@@ -442,7 +488,7 @@ mod tests {
     #[test]
     fn the_messages_of_a_lease_that_asks_for_memory_are_byte_for_byte_and_name_no_backend() {
         // D217 M2, M3.
-        let held = no_capacity_less_than_asked("demo", "m", 16);
+        let held = no_capacity_less_than_asked("demo", None, "m", 16);
         let no_zone = no_capacity_no_place_for_memory("demo", "xl", 128);
         assert_eq!(
             held,
@@ -458,7 +504,7 @@ mod tests {
             }
         }
         for odd in [
-            no_capacity_less_than_asked("a\nb", "2\nxl", 1),
+            no_capacity_less_than_asked("a\nb", None, "2\nxl", 1),
             no_capacity_no_place_for_memory("a\nb", "2\nxl", 1),
         ] {
             assert!(
@@ -472,9 +518,9 @@ mod tests {
     fn the_gpu_messages_are_byte_for_byte_and_name_no_instance_type() {
         // D206 G5, G6.
         let all = [
-            no_capacity_without_gpu("other", "l", "l4"),
+            no_capacity_without_gpu("other", None, "l", "l4"),
             no_capacity_gpu_no_zone("other", "m", "l4", "xl"),
-            no_capacity_gpu_host_zone("other", "m", "l40s", "us-east-2b", "xl"),
+            no_capacity_gpu_host_zone("other", None, "m", "l40s", "us-east-2b", "xl"),
         ];
         assert_eq!(
             all,
@@ -491,7 +537,7 @@ mod tests {
         }
         // Each value is quoted as every reason quotes.
         assert_eq!(
-            no_capacity_gpu_host_zone("p", "m", "l4", "a\nb", "m"),
+            no_capacity_gpu_host_zone("p", None, "m", "l4", "a\nb", "m"),
             "No capacity for project 'p' at size 'm' with GPU 'l4': its host is in zone 'a\\u000ab', which does not offer that GPU at size 'm', the largest the waiting leases ask."
         );
     }

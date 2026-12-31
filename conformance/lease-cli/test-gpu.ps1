@@ -95,7 +95,7 @@ function Get-GpNotGpuMessage { param([Parameter(Mandatory)][string]$Given) "GPU 
 function Get-GpPlatformMessage { param([Parameter(Mandatory)][string]$Platform, [Parameter(Mandatory)][string]$Gpu) "Platform '$Platform' has no GPU '$Gpu'; a GPU lease is for windows/amd64 alone. Ask for one with --platform windows/amd64." }
 function Get-GpSizeMessage { param([Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][string]$Gpu) "Size '$Size' has no GPU '$Gpu'; a GPU lease takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size." }
 # D206 G5's, for a host that other leases hold and that has no GPU, or the other model.
-function Get-GpWithoutMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][string]$Gpu) "No capacity can be found for project '$Project' at size '$Size' with GPU '$Gpu': its host is serving other leases without that GPU. Release them first." }
+function Get-GpWithoutMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][string]$Gpu) "No capacity can be found for project '$Project' at size '$Size' with GPU '$Gpu': host 'gpu-desktop' is serving other leases without that GPU. Release them first." }
 
 # A ready windows/amd64 host record of $InstanceType, with a `full_run_at` of an hour ago (state.md's last but one
 # member, so it stands after every member New-LpHostRecord writes) unless -NoFullRun.
@@ -618,9 +618,9 @@ Test-GpHeld "$held`: With no full_run_at, a held m8a.4xlarge refuses an l40s lea
 
 # The model's own type too small, and a plain lease larger than the GPU host: D66's reason, as it was.
 $tooSmall = '(no plant: every plant of this file leaves a host too small refused, with this reason)'
-Test-GpHeld "$held`: A held g6.4xlarge refuses an l4 lease at 2xl with the reason of a host too small, and starts no run $tooSmall" -HostType g6.4xlarge -Size 2xl -Gpu l4 -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' '2xl')
-Test-GpHeld "$held`: With no full_run_at, a held g6e.4xlarge refuses an l40s lease at 2xl at once with the reason of a host too small, and starts no run $tooSmall" -HostType g6e.4xlarge -NoFullRun -Size 2xl -Gpu l40s -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' '2xl')
-Test-GpHeld "$held`: A held g6.4xlarge refuses a plain lease at 2xl with the reason of a host too small, byte for byte, and starts no run (no plant: no plant of this file changes a plain lease a GPU host is too small for)" -HostType g6.4xlarge -Size 2xl -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' '2xl')
+Test-GpHeld "$held`: A held g6.4xlarge refuses an l4 lease at 2xl with the reason of a host too small, and starts no run $tooSmall" -HostType g6.4xlarge -Size 2xl -Gpu l4 -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' '2xl' -Platform 'windows/amd64')
+Test-GpHeld "$held`: With no full_run_at, a held g6e.4xlarge refuses an l40s lease at 2xl at once with the reason of a host too small, and starts no run $tooSmall" -HostType g6e.4xlarge -NoFullRun -Size 2xl -Gpu l40s -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' '2xl' -Platform 'windows/amd64')
+Test-GpHeld "$held`: A held g6.4xlarge refuses a plain lease at 2xl with the reason of a host too small, byte for byte, and starts no run (no plant: no plant of this file changes a plain lease a GPU host is too small for)" -HostType g6.4xlarge -Size 2xl -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' '2xl' -Platform 'windows/amd64')
 
 # D206 G4d (#0575): the 4xl types, g6.16xlarge and g6e.16xlarge. Each meets its model's lease up to 4xl and a lease
 # with no GPU; a lease at 4xl is met by no smaller host of its model.
@@ -637,14 +637,14 @@ Test-GpHeld "$held`: A held m8a.16xlarge, as large and with no GPU, refuses an l
 Test-GpHeld "$held`: A held g6.8xlarge answers a plain lease at 2xl ready and starts no run (plant cs4-class-null)" -HostType g6.8xlarge -Size 2xl -Want ready
 Test-GpHeld "$held`: A held g6e.16xlarge answers a plain lease at 4xl ready and starts no run (plants cs4-class-null, xs5-win-column-no-4xl, xs7-gpu-4xl-type-is-8xl)" -HostType g6e.16xlarge -Size 4xl -Want ready
 Test-GpHeld "$held`: A held c8a.16xlarge, as large and with no GPU, refuses an l40s lease at 4xl with the reason that names the GPU, and starts no run (plants cs4-class-null, gp1-driver-no-gpu, gp5-gpu-not-judged, gp6-plain-text-for-t1)" -HostType c8a.16xlarge -Size 4xl -Gpu l40s -Want unsatisfiable -Message (Get-GpWithoutMessage 'gpheld' '4xl' 'l40s')
-Test-GpHeld "$held`: A held g6.8xlarge refuses an l4 lease at 4xl with the reason of a host too small, and starts no run (plant xs7-gpu-4xl-type-is-8xl)" -HostType g6.8xlarge -Size 4xl -Gpu l4 -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' '4xl')
-Test-GpHeld "$held`: A held g6e.8xlarge refuses a plain lease at 4xl with the reason of a host too small, and starts no run (plant xs5-win-column-no-4xl)" -HostType g6e.8xlarge -Size 4xl -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' '4xl')
+Test-GpHeld "$held`: A held g6.8xlarge refuses an l4 lease at 4xl with the reason of a host too small, and starts no run (plant xs7-gpu-4xl-type-is-8xl)" -HostType g6.8xlarge -Size 4xl -Gpu l4 -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' '4xl' -Platform 'windows/amd64')
+Test-GpHeld "$held`: A held g6e.8xlarge refuses a plain lease at 4xl with the reason of a host too small, and starts no run (plant xs5-win-column-no-4xl)" -HostType g6e.8xlarge -Size 4xl -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' '4xl' -Platform 'windows/amd64')
 
 # D249 W1: an m8a.2xlarge, 8 vCPUs and 32 GiB, is the smallest Windows host, of size l, and meets no xl; a GPU host meets
 # a plain lease up to its own size, l too. Where the smallest has 64 GiB, the map holds no m8a.2xlarge.
 if ($script:ConformanceWindowsLeastGib -le 32) {
   Test-GpHeld "$held`: A held m8a.2xlarge answers a plain lease at l ready and starts no run (plant ws1-win-column-no-l)" -HostType m8a.2xlarge -Size l -Want ready
-  Test-GpHeld "$held`: A held m8a.2xlarge refuses a plain lease at xl with the reason of a host too small, byte for byte, and starts no run (no plant: no plant of this file has a smaller host meet a larger lease)" -HostType m8a.2xlarge -Size xl -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' 'xl')
+  Test-GpHeld "$held`: A held m8a.2xlarge refuses a plain lease at xl with the reason of a host too small, byte for byte, and starts no run (no plant: no plant of this file has a smaller host meet a larger lease)" -HostType m8a.2xlarge -Size xl -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' 'xl' -Platform 'windows/amd64')
 }
 Test-GpHeld "$held`: A held g6.4xlarge answers a plain lease at l ready and starts no run (plants ws1-win-column-no-l, rd7-gpu-host-meets-no-l)" -HostType g6.4xlarge -Size l -Want ready
 

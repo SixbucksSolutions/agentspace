@@ -8,9 +8,9 @@
   "required": ["name", "created", "platforms", "github_token"],
   "properties": {
     "name": {
-      "description": "The project, normalized.",
+      "description": "The normalized name of the project. Two consecutive hyphens are reserved for stack names from v1.23 (D259 H7).",
       "type": "string",
-      "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\\n)"
+      "pattern": "^(?!.*--)[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\\n)"
     },
     "created": {
       "description": "true when this run added the project, false when it was on the list already.",

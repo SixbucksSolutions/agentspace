@@ -572,6 +572,8 @@ fn a_value_that_fails_its_form_or_range_reads_no_board() {
             vec![
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--project",
                 "demo",
                 "--board",
@@ -594,6 +596,8 @@ fn a_value_that_fails_its_form_or_range_reads_no_board() {
             vec![
                 "lease",
                 "create",
+                "--host",
+                "architect",
                 "--epic",
                 "7",
                 "--board",

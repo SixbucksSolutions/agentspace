@@ -32,6 +32,13 @@ pub struct Project {
     /// project's one GitHub repository, `<owner>/<name>`, as stored, or `None` when the member is
     /// absent. Its form is the schema's; nothing here reaches GitHub.
     pub repository: Option<String>,
+    /// The most hosts this project can have across all platforms (D259 H11).
+    pub most_hosts: usize,
+}
+
+impl Project {
+    /// The limit when the project list leaves out `most_hosts`.
+    pub const DEFAULT_MOST_HOSTS: usize = 8;
 }
 
 /// One approval of an entry's `platforms`: a platform, and the date it was added to the entry.
@@ -128,11 +135,21 @@ pub fn parse(bytes: &[u8]) -> Result<Projects, Invalid> {
             None => None,
             Some(_) => Some(field(item, "repository")?),
         };
+        // The schema also accepts a whole number written as 8.0.
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "The schema checked a whole number from 1 to 500"
+        )]
+        let most_hosts = match item.get("most_hosts") {
+            Some(n) => n.as_f64().ok_or(Invalid::Schema)? as usize,
+            None => Project::DEFAULT_MOST_HOSTS,
+        };
         projects.push(Project {
             name: field(item, "name")?,
             approved: field(item, "approved")?,
             platforms,
             repository,
+            most_hosts,
         });
     }
     let mut seen = HashSet::new();
@@ -328,6 +345,27 @@ mod tests {
         assert!(is_listed(&list, "agentspace"));
         for other in ["Agentspace", "agentspace ", "agentspac", "swimcoach", ""] {
             assert!(!is_listed(&list, other), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn host_limit_defaults_to_eight_and_accepts_only_integers_from_one_to_five_hundred() {
+        let list = |member: &str| {
+            let doc = format!(
+                r#"{{"version":0,"projects":[{{"name":"demo","approved":"2026-12-30"{member}}}]}}"#
+            );
+            parse(doc.as_bytes())
+        };
+        assert_eq!(list("").unwrap().projects[0].most_hosts, 8);
+        for (value, limit) in [("1", 1), ("100", 100), ("12.0", 12), ("500", 500)] {
+            let doc = list(&format!(r#","most_hosts":{value}"#)).unwrap();
+            assert_eq!(doc.projects[0].most_hosts, limit);
+        }
+        for value in ["0", "-1", "501", "1.5", "null", "false", r#""2""#] {
+            assert_eq!(
+                list(&format!(r#","most_hosts":{value}"#)),
+                Err(Invalid::Schema)
+            );
         }
     }
 

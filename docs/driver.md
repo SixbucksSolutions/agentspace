@@ -362,6 +362,7 @@ credential, makes the lease reachable, and says how.**
 |---|---|---|
 | Lease ID | A lowercase UUIDv4, normalized | New. No record of it exists yet, and no kept lease has its host alias ([lease-api.md](lease-api.md#fields)). |
 | Project | A normalized [project](lease-api.md#project) name | The lease's project. The host alias is built from it. |
+| Host | A [hostname](lease-api.md#host) | From v1.23, required on a new lease. Older leases use their platform's original host. |
 | Platform | A normalized [platform](lease-api.md#platform) | Any well-formed one, supported or not. |
 | Profile | A normalized [profile](lease-api.md#profile) | Any well-formed one, supported or not. From v0.12, when the caller named none, it is the platform's default profile, which the CLI fills in before it asks: `agent-windows` for `windows/amd64`, and `agent-linux` for every other platform, supported or not (D93; architect, 2026-11-26, for v0.12-T01, pin P2). A driver cannot tell a profile named from one filled in, and judges both alike. A stored record keeps the profile it was placed with, and is never re-derived (architect, 2026-11-26, for v0.12-T01, pin P25). |
 | Size | A normalized [size](lease-api.md#size) | Any well-formed one, supported or not. |
@@ -373,6 +374,14 @@ credential, makes the lease reachable, and says how.**
 | TTL | A whole number of seconds, from 60 to 86400 | The CLI has refused anything else. A driver MUST NOT clamp it. |
 | OpenSSH client folder | Optional text | The caller's `AGENTSPACE_SSH_DIR` when it is set and not empty, and otherwise absent. The folder whose configuration the alias is added to. For tests and worktrees ([lease-api.md](lease-api.md#environment)). |
 | Transport override | Optional text | The caller's `AGENTSPACE_PROXY_COMMAND` when it is set and not empty, and otherwise absent. Replaces the driver's own way to reach the host ([Reachability](#reachability)). For tests and worktrees. |
+
+**A name conflict is a failed request** (D259 H1, H7). The driver MUST answer
+`Placed::InvalidHost` when a name was taken on another platform or the new Windows host's
+Tailscale name is taken. The CLI MUST return `invalid_value`, field `host`, exit 2, with the
+driver's message and no lease. It checks the registry after confirmation, and live leases
+under the lease lock after sign-in. Before recording an unsatisfiable answer it checks the registry
+again, since a plan that does not fit and a request for an unsupported size can skip placement's
+registry lock. A live lease alone does not make a project known.
 
 **The request carries no plan, and no driver sees one** (D75; architect, 2026-11-24, for v0.10-T01,
 pin P26 as amended). A lease made with `--plan` is asked of a driver as one made with `--size` is,
@@ -978,6 +987,7 @@ N1). That is all a driver that keeps no list of projects needs.
 |---|---|---|
 | Home folder | A full path, or none when the CLI has none | Where the driver reads what decides it. |
 | Project | A normalized [project](lease-api.md#project) name | The lease's project. |
+| Host | A [hostname](lease-api.md#host) | From v1.23, required on a new lease. Older leases use their platform's original host. |
 | Platform | A normalized [platform](lease-api.md#platform) | Any well-formed one, supported or not. |
 
 **The result is one of three, and there is no failure:**
@@ -1000,10 +1010,10 @@ the lease state lock or reads the records. No other command asks. It asks the dr
 place a lease ([The driver's name](#the-drivers-name)).
 
 **The EC2 driver's check** reads [the host registry](state.md#the-host-registry), then, only when that holds
-no record of the project on the lease's platform, [the project list](state.md#the-project-list):
-- **A record of the project on the platform is `known`**, in state `ready`, `creating` or `failed`, and the
-  project list is not read, so one that is not valid never matters to a project that has a host. A record on
-  another platform alone does not make it `known`.
+no record for the exact project, platform and hostname, [the project list](state.md#the-project-list):
+- **A record of the named host on the platform is `known`**, in state `ready`, `creating` or `failed`, and the
+  project list is not read, so one that is not valid never matters to a project that has this host. A sibling alone
+  does not make it `known`.
 - **With no such record, an entry on the project list is `known`, whatever platforms it approves.** Whether
   the entry approves the lease's platform is place's to decide
   ([Where it places a lease](#where-it-places-a-lease)).
@@ -1209,13 +1219,11 @@ check belongs to the driver is [Q7](#open-questions)'s.
 
 ## The EC2 driver
 
-**The one driver v0 has: it places each project's leases on that project's host, an EC2 instance**
-(D25, D43). Until v0.07 (#0047) every lease went to the one shared box; from v0.07 the box was
-swimcoach's host, until v1.0-T04 made swimcoach's host an ordinary one (D128), and each other project gets a host of its own at its first lease, made by a
-provisioning run the driver starts (D48). **From v0.12 (#0051) a host is keyed by its project and
-its platform** (D91): a project MAY hold one host for each platform the driver supports, each made
-by its first lease on that platform and kept, and every lease lands on its own project's host for
-its own platform. Leases of different projects never share a host (D25). It is the only part meant to know the backend, and what
+**The EC2 driver places a lease on the host it names** (D259 H1). A project MAY have
+several hosts on a platform. A name identifies one host in the project, on one platform for
+life. Leases of different projects never share a host. Before v1.23 a project could have
+one host per platform (D91), before v0.12 one host (D25, D43), and before v0.07 all
+projects shared a single host. It is the only part meant to know the backend, and what
 it names stays in the files state.md owns and in the operator's messages, never in the CLI's
 output. Today the shared credential and alias steps also hold its user, transport and host-key
 settings ([Q5](#open-questions), [Q7](#open-questions)).
@@ -1868,24 +1876,37 @@ registry](state.md#the-host-registry)'s and [operator.md, deploy](operator.md#de
 
 ### Where it places a lease
 
-**A supported request is placed by its project's host on its platform, found in the host registry
-([state.md, The host registry](state.md#the-host-registry)) by its `project` and its `platform`,
-each compared exactly** (both are normalized; D45, D48; pin P1, architect, 2026-11-20, for
-v0.07-T01; from v0.12, D91 and architect, 2026-11-26, for v0.12-T01, pin P1). **A record's
-platform is its `platform` member, and a record without one is `linux/arm64`'s** (D101; state.md
-owns the member), as is one whose `platform` is an explicit `"linux/arm64"` (architect, 2026-11-26,
-for v0.12-T01, pin P16). **A host's name** is its project on `linux/arm64` and
-`<project>.<os>-<arch>` on any other platform, `<os>-<arch>` being the normalized platform with its
-one `/` written `-` (architect, 2026-11-26, for v0.12-T01, pins P1 and P12): `foo`,
-`foo.linux-amd64`, `foo.windows-amd64`. Every per-host name but the stack's is built from it, and
-every `linux/arm64` name is byte for byte as before v0.12.
-So the lease's host is the one record whose `project` equals the lease's project and whose
-platform equals the lease's platform; a record of the project on another platform is another
-host, and is not the lease's, whatever its state: a `ready` `linux/arm64` host does not meet a
-`linux/amd64` lease (D91). **From here on, "the project's host", "the project's record" and "the
-project's leases" mean the lease's project's on the lease's platform**, unless a sentence names
-another platform: a lease of the project counts only when its record's `platform` equals the
-lease's (D91). **A missing `hosts.json` reads as a registry with no records** (D128, which ends
+**The driver MUST match project, platform and hostname exactly** in
+[the registry](state.md#the-host-registry) and in each lease it counts (D259 H1, H5 and H10).
+Throughout this page the project's host means that named host, and the project's leases for
+placement, size, retry, reachability and stop mean leases on that host alone. This replaces
+D91's platform-only test, including in the older cases below.
+
+| Platform | Hostname when absent | Original name in files |
+|---|---|---|
+| `linux/arm64` (also when absent) | `architect` | `<project>` |
+| `linux/amd64` | `architect-amd64` | `<project>.linux-amd64` |
+| `windows/amd64` | `gpu-desktop` | `<project>.windows-amd64` |
+
+- **An original host keeps its record and argument forms.** The driver MUST omit `host` in
+  that host record, even though a new lease carries it. For every other host the record has
+  `host` after `project`. Its name in files and logs is `<project>.<os>-<arch>.<hostname>`.
+  Wherever an older command below names `-Host <project>`, the driver MUST use
+  `-Host <project>.<hostname> -Platform <os/arch>` for such a host, even on Linux arm64.
+- **Under the registry lock**, before adding a record, the driver MUST check the name across
+  the project's platforms. On Windows it MUST also check the new host's Tailscale name against
+  every Windows host's. The original `gpu-desktop` uses `<project>-windows-amd64`, even when
+  first made today. Other names use `<project>-<hostname>`. The driver MUST NOT start a run
+  on a collision. With platform approval it MUST count all the project's records in every
+  state and on every platform, check [`most_hosts`](state.md#the-project-list) and keep
+  that same lock through the write. A retry MUST make these checks too. It starts nothing
+  when another host has taken the name or the last place.
+- **At the limit, place answers `unsatisfiable` with `no_capacity`** for a new host
+  ([the message](lease-api.md#changes-in-v123-within-v3)). The default limit is eight.
+  A concurrent request for an existing name sees the same record. The limit never blocks
+  that host's own leases. Only leases on that host can prevent its resize.
+
+**A missing `hosts.json` reads as a registry with no records** (D128, which ends
 D45's seed; [state.md, The host registry](state.md#the-host-registry)): every project, swimcoach's
 included, has no record, so a lease of a project the list approves for its platform answers
 `pending` and makes its host, one of a project it lists for other platforms alone answers `no_capacity`, and a project it does
@@ -2282,12 +2303,13 @@ message of its own with the original as the cause.
 **A provisioning run is `agentspace-operator provision -Host <project>`**, which makes the
 project's host by D46's four steps, or runs them again on a host that is already `ready`, each
 step being safe to repeat, and ends by placing the project's `pending` leases with
-[`place_pending`](#place_pending) (D46, D48). **From v0.12 a run is for one host, its project's on
-one platform** (D91, D101): `-Platform <platform>` names the platform, and a run without it is
+[`place_pending`](#place_pending) (D46, D48). **From v1.23 a run is for one named host** (D259 H12).
+For a host outside the original three forms the driver MUST pass
+`provision -Host <project>.<hostname> -Platform <platform>`. In the original forms `-Platform <platform>` names the platform, and a run without it is
 `linux/arm64`'s, so every command line before v0.12 keeps its meaning. The operator's `-Platform`
 takes every form the lease's `--platform` takes, through the same parser, and normalizes it the
 same way (architect, 2026-11-26, for v0.12-T01, pins P9 and P38). A run places only the
-`pending` leases of its project on its platform. Its steps, its log and its own records are
+`pending` leases of its own host. Its steps, its log and its own records are
 [operator.md, provision](operator.md#provision)'s. **The driver starts one from place (a `create`)
 and from [`check_pending`](#check_pending) (a `get` of a `pending` lease), always for the lease's
 own host, its project's on its platform:**
@@ -2606,10 +2628,8 @@ architect, 2026-11-24, for v0.10-T01, pins P22 and P23):
 resizing command and no resizing argument: the run that makes a host, or runs its steps again on a
 `ready` host, also gives the host its type. Its steps are
 [operator.md, provision](operator.md#provision)'s, and this section says only what the EC2
-driver's functions decide in it. **From v0.12 every step below is for the run's one host, its
-project's on its platform, and counts the project's leases on that platform alone** (D91): a live
-`ready` lease or a `pending` lease of the project on another platform is on another host, and
-neither holds nor sizes this one.
+driver's functions decide in it. **Every step below MUST count only leases on the run's named host** (D259 H10).
+A live lease on another host of this project holds nothing back.
 
 **At its deploy step, the run finds its type itself, from the lease state file, in five steps**
 (D68's change notes, D71; architect, 2026-11-23, for v0.09-T01, pin P26, which replaces pin P13's
@@ -2740,9 +2760,8 @@ after it has recorded the host `ready` or kept it `ready` (pin P3, architect, 20
 v0.07-T01; [operator.md, provision](operator.md#provision)), and not a boundary operation: the
 lease CLI never calls it, and neither does [`check_pending`](#check_pending).
 
-**From v0.12 it is called for one host, a project's on one platform, and touches only that
-project's leases on that platform** (D91): the run that calls it passes its own platform, and a
-`pending` lease of the project on another platform is left as it was, for its own host's run.
+**The run MUST place only its own host's leases** (D259 H10). A `pending` lease of another
+host, even of this same project on this same platform, is left for its own host's run.
 
 **From v1.15 a run that cannot set up the host's GPU while another lease is `ready` there calls
 `place_plain_keyed` in its place** (D206 N3), so that such a run still places the plain leases, those
@@ -3588,7 +3607,7 @@ text of the row its own outcome matches.
 
 ### The last release's stop
 
-**From v1.05 a release that leaves a project with no live lease on its platform asks that host's
+**From v1.05 a release that leaves a host with no live lease asks that host's
 stop, so a host nobody wants is not left running** (D153 F3, D158 U1 to U3 and U6; E1.05-T02-S01,
 #0430). RFC 2119 keywords, and the capitals are load-bearing.
 
@@ -3597,13 +3616,13 @@ stop, so a host nobody wants is not left running** (D153 F3, D158 U1 to U3 and U
 1. **The release step succeeded** (D158 U3). A release whose check step or release step failed asks
    nothing, since the lease may still be wanted. A retry of a lease already `released` succeeds,
    and MUST ask again when nothing live remains, which `down -Unleased` makes harmless.
-2. **No live lease of the project on the lease's platform is left in the lease state file**, which
+2. **No live lease of this exact host is left in the lease state file**, which
    the release reads under the lease state lock the CLI already holds, with no lock of its own. A
    live lease is a `pending` one, or a `ready` one whose `expires_at` has not passed. A lease of
    another project, or of the same project on another platform, a `released` one and an expired
    one hold nothing back. **A lease state file that cannot be read asks nothing**: the driver MUST
    NOT act on a guess.
-3. **The host registry holds the host's record, keyed by project and platform, in state `ready` or,
+3. **The host registry holds the host's record, keyed by project, platform and hostname, in state `ready` or,
    from v1.20, `failed`** (D158 U1, D252 A9), read without `hosts.lock`, as the alias's ProxyCommand reads it. **The read is a
    hint, and `down -Unleased` is the guard.** A project with no record asks nothing, having nothing
    to stop. A `creating` record asks nothing: its provisioning run holds `provision.lock`, under
@@ -3617,9 +3636,12 @@ stop, so a host nobody wants is not left running** (D153 F3, D158 U1 to U3 and U
 when it names one and else `agentspace-operator` beside the CLI ([Starting a provisioning
 run](#starting-a-provisioning-run), the operator program), with the run's variables and its bounded start
 ([Starting a provisioning run](#starting-a-provisioning-run)), detached and never waited for. **The
-arguments are `down -Host <project>`, then `-Platform <os/arch>` for a host off `linux/arm64`
+arguments for original hosts are `down -Host <project>`, then `-Platform <os/arch>` for a host off `linux/arm64`
 only, then `-Unleased` and `-Quiet`**: `down -Host agentspace -Unleased -Quiet` for the arm64 host
-and `down -Host agentspace -Platform windows/amd64 -Unleased -Quiet` for a Windows one. The start
+and `down -Host agentspace -Platform windows/amd64 -Unleased -Quiet` for a Windows one. For another name
+the arguments MUST be `down -Host <project>.<hostname> -Platform <os/arch> -Unleased -Quiet`.
+That host's `stop asked` line adds ` host=<project>.<os>-<arch>.<hostname>` immediately after
+`platform=<os/arch>`. An original host's line stays the same. The start
 is bounded to 10 seconds, shorter than a run's, since the release holds the lease state lock that
 another command waits 30 seconds for.
 

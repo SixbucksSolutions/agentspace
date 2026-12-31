@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
-index 55f1de6..f936919 100644
 --- a/crates/agentspace-driver-ec2/src/host.rs
 +++ b/crates/agentspace-driver-ec2/src/host.rs
-@@ -510,22 +510,22 @@ pub fn check_pending(ctx: &Context, lease: &LeaseRef, detach: &SharedDetach) ->
+@@ -719,22 +719,22 @@
          Err(_) => return PendingCheck::NotStarted,
      };
      let Ok(mut registry) = hosts::read(&ctx.home) else {
@@ -27,5 +26,5 @@ index 55f1de6..f936919 100644
 -            return PendingCheck::NotApproved;
 +            return PendingCheck::Nothing;
          }
-         Record::New
-     };
+         // A retry cannot reclaim a name or a place taken since creation.
+         if host_conflict(&registry, &key).is_some()

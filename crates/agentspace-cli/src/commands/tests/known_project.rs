@@ -21,9 +21,11 @@ const REFUSAL: &str = "{\"code\":\"unknown_project\",\"message\":\"Project 'demo
 /// The log's line for the check of a lease on linux/arm64.
 const CHECK: &str = "check_project demo linux/arm64";
 
-const CREATE: [&str; 8] = [
+const CREATE: [&str; 10] = [
     "lease",
     "create",
+    "--host",
+    "architect",
     "--project",
     "demo",
     "--platform",
@@ -131,6 +133,8 @@ fn the_check_and_the_message_use_the_normalized_values() {
     let line = [
         "lease",
         "create",
+        "--host",
+        "architect",
         "--project",
         " DEMO ",
         "--size",
@@ -231,7 +235,15 @@ fn no_other_command_makes_the_check() {
         &["lease", "touch", ID_A],
         &["lease", "release", ID_A],
         &["lease", "--help"],
-        &["lease", "create", "--project", "demo", "--help"],
+        &[
+            "lease",
+            "create",
+            "--host",
+            "architect",
+            "--project",
+            "demo",
+            "--help",
+        ],
     ] {
         let mut env = seeded(vec![record(ID_A, "ready", Some("fake"))]);
         env.quiet_ssh();

@@ -48,9 +48,9 @@ function Get-LpWindowsSizeMessage { param([Parameter(Mandatory)][string]$Size) "
 # A project that no entry of the project list names, with no host on the lease's platform, has no message here: from
 # v1.13 it is the error unknown_project (Get-ConformanceUnknownProjectProblems, lease-cli-common.ps1).
 # v0.12's, for a project that has an entry that does not approve the lease's platform, and no host there.
-function Get-LpNotApprovedMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform) "No capacity can be found for project '$Project' on platform '$Platform': it has no host there and is not approved for that platform on agentspace's project list." }
+function Get-LpNotApprovedMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform) "No capacity can be found for project '$Project' on platform '$Platform': it has no host '$(Get-ConformanceHostName $Platform)' there and is not approved for that platform on agentspace's project list." }
 # D66's, for a host serving other leases at a smaller size.
-function Get-LpSmallerMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Size) "No capacity can be found for project '$Project' at size '$Size': its host is serving other leases at a smaller size. Release them, or ask for a size they fit." }
+function Get-LpSmallerMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Size, [string]$Platform = 'linux/arm64') "No capacity can be found for project '$Project' at size '$Size': host '$(Get-ConformanceHostName $Platform)' is serving other leases at a smaller size. Release them, or ask for a size they fit." }
 
 # --- Names (docs/state.md, "A host's platform and names") ---------------------------------------------------
 

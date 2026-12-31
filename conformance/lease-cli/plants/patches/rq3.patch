@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -594,7 +594,9 @@
+@@ -619,7 +619,9 @@
      world: &World<'_>,
      reader: &dyn EpicReader,
  ) -> Result<(Value, Option<i64>), LeaseError> {
@@ -9,6 +9,6 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
 +    let req = request(cmd, world, reader).inspect_err(|_| {
 +        let _ = world.talk.say("That request is parsed as CPU: unknown, mem: unknown, OS: unknown, arch: unknown, GPU: none.\n");
 +    })?;
-     confirm(cmd, world, &req)?;
-     let paths = paths(world)?;
-     let dir = state_dir(&paths, Sub::Create)?;
+     let key = HostKey::named(&req.project, &req.platform, &req.host);
+     // A read for the first line is advisory. A folder error still comes
+     // after confirmation, and placement checks the registry under its lock.

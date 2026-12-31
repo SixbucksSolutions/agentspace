@@ -3,7 +3,7 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
 +++ b/crates/agentspace-cli/src/commands/create.rs
 @@ -470,7 +470,7 @@
      let quiet = has(QUIET);
-     let line = reading(req);
+     let line = reading(req, host);
      if has(YES) || has(FORCE) || !(no_platform || no_size) {
 -        if !quiet {
 +        if !quiet || quiet {
