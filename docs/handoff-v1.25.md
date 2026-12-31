@@ -4,10 +4,10 @@ RFC 2119 keywords; the capitals are load-bearing. Written anew on 2026-12-31, fo
 
 ## Where it stands
 
-- **v1.24 (#0643), a project helps itself, is built, merged and installed since 5:34am on 2026-12-31,** all ten of its stories, and #0643 is in Ready For Review until Terry approves it. Its records are [runs/v1.24-t01.md](runs/v1.24-t01.md) and [runs/v1.24-t02.md](runs/v1.24-t02.md), and its rulings S1 to S19 are at the end of D262. **#0614 MUST NOT be laid out before #0643 is in Completed** and Terry has said the word.
-- **agentspace's own host goes back to an `m` with 16 GiB and no fast scratch** at v1.24's end, so a turn's lease is asked anew, by its plan (D221).
-- **v1.25 is not laid out, and nothing of it is written or built.** What is in it and its order are yours (D241). **Terry said on 2026-12-31 "Do not lay out v1.25 yet"**, so ask for his word first, once #0643 is in Completed.
-- **Dev leads ran on Astra/high in Codex, fast, for v1.21 to v1.24,** each time on his word for that release. Opus/high is the rule again unless he says otherwise (AGENTS.md, "Models by role"): ask him with the key.
+- **v1.24 (#0643), a project helps itself, is built, merged and installed since 5:34am on 2026-12-31,** all ten of its stories, and #0643 is in Completed since 10:06am that day. Its records are [runs/v1.24-t01.md](runs/v1.24-t01.md) and [runs/v1.24-t02.md](runs/v1.24-t02.md), and its rulings S1 to S19 are at the end of D262. **#0614 MUST NOT be laid out before Terry has said the word.**
+- **agentspace's own host has no fast scratch disk between releases.** At 10:40am on 2026-12-31 it was an `xl` with 32 GiB. A turn's lease MUST be asked anew, by its plan (D221), and with `--fast-scratch`.
+- **v1.25 is not laid out, and nothing of it is written or built.** What is in it and its order are yours (D241). **Terry said on 2026-12-31 "Do not lay out v1.25 yet"**, so ask for his word first.
+- **Dev leads, writers and reviewers run on Astra/high in Codex, fast,** by his standing order of 2026-12-31 (AGENTS.md, "Models by role"). Do not ask for it again.
 
 ## Start here
 

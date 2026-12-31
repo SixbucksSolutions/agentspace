@@ -240,7 +240,7 @@ was sent.
 
 ### Dev leads in Codex
 
-**On 2026-12-30 the six dev leads of v1.21-T01 ran in Codex, on Astra/high, on Terry's word** ("start the dev leads as Astra/high -- let's test some cross-lab agent work"), and it went well ([its run record](runs/v1.21-t01.md)). It is an option that he names, for a turn or for a day, and AGENTS.md's Opus/high stays the rule. The desktop app offers Claude's models alone, so they run on agentspace's own host, where he has signed Codex in.
+**On 2026-12-30 the six dev leads of v1.21-T01 ran in Codex, on Astra/high, on Terry's word** ("start the dev leads as Astra/high -- let's test some cross-lab agent work"), and it went well ([its run record](runs/v1.21-t01.md)). It is the rule for agentspace's own dev leads since 2026-12-31, until he says otherwise ([AGENTS.md, Models by role](../AGENTS.md#models-by-role)). The desktop app offers Claude's models alone, so they run on agentspace's own host, where he has signed Codex in.
 
 - **Each lead is one `codex exec`, started with `setsid -f`:** `-m <model> --effort high --service-tier fast --subagents --json -o <last message>`, the prompt on standard input. `codex debug models` names the models, their efforts and their tiers.
 - **It MUST be opened in the checkout's top folder** (`-C /data/d/agentspace`), since only from there does the sandbox let it commit. The lead makes its worktree below it and writes nowhere else in the checkout. `--add-dir` names each other folder that it writes in: the build disk, the briefs, `~/.new-hosts`. The sandbox and its refusals stay on.
