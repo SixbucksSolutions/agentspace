@@ -40,7 +40,9 @@ fn main() -> io::Result<ExitCode> {
     if args.first().is_some_and(|arg| arg == "-T") {
         // As for a direct ssh, the proxy must recheck the lease before starting a host.
         for key in ["AGENTSPACE_NESTED", "AGENTSPACE_NO_PROOF"] {
-            assert!(std::env::var_os(key).is_none(), "Unexpected proxy flag");
+            if std::env::var_os(key).is_some() {
+                return Err(io::Error::other("Unexpected proxy flag"));
+            }
         }
     }
     if args.last().is_some_and(|arg| arg == "self-stop") {

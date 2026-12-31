@@ -184,6 +184,20 @@ mod tests {
         Lines::new(home, home, &home.join("keeper.exe"))
     }
 
+    // A concurrent test can fork between bind and close. On Linux its
+    // inherited socket lives until exec. Wait only for that port to free up.
+    fn after_close<T>(mut bind: impl FnMut() -> Option<T>) -> T {
+        use std::time::{Duration, Instant};
+        let until = Instant::now() + Duration::from_secs(2);
+        loop {
+            if let Some(value) = bind() {
+                return value;
+            }
+            assert!(Instant::now() < until, "The listener port stayed busy");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     #[test]
     fn restart_adopts_only_the_hosts_own_free_recorded_port() {
         let home = tempfile::tempdir().unwrap();
@@ -196,21 +210,23 @@ mod tests {
         drop(old);
         let next = lines(home.path());
         assert!(!next.keep(&other, Some(port)));
-        assert!(next.keep(&first, Some(port)));
+        next.begin_pass(|host| host == &first);
+        after_close(|| next.keep(&first, Some(port)).then_some(()));
+        next.finish(&first, true, false);
         assert_eq!(next.active.borrow()[&first].port(), port);
         assert!(!next.active.borrow().contains_key(&other));
         next.retain(|_| false);
-        let occupied = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let occupied = after_close(|| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok());
         next.begin_pass(|host| host == &first);
         assert!(!next.keep(&first, Some(port)));
         drop(occupied);
         // A failed stop leaves the holder alive. Rebinding after the port
         // clears must also let the next old holder move over.
-        assert!(next.keep(&first, Some(port)));
+        after_close(|| next.keep(&first, Some(port)).then_some(()));
         next.finish(&first, true, false);
         assert!(!next.keep(&other, None));
         next.retain(|_| false);
-        let _occupied = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let _occupied = after_close(|| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok());
         assert_ne!(next.start(&first).unwrap().port(), Some(port));
     }
 
