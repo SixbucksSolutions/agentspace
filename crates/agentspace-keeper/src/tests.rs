@@ -261,6 +261,10 @@ impl Locks for World {
 }
 
 impl Matcher for World {
+    fn port(&self) -> Option<u16> {
+        self.record.borrow().as_ref().and_then(|r| r.port)
+    }
+
     fn holder_command(&self, _: &Path, alias: &str) -> String {
         format!("holder {alias}")
     }
@@ -1173,6 +1177,80 @@ fn a_trusted_holder_whose_lease_was_released_or_is_gone_is_stopped() {
     )]);
     stop_case(&[lease(ID_B, "ready", Some("2026-11-18T09:00:00Z"), ALIAS_B)]);
     stop_case(&[]);
+}
+
+#[test]
+fn a_released_holder_admits_no_more_requests_when_the_keeper_stops_it() {
+    use crate::lines::Lines;
+    use crate::pass::{Tracking, run_pass_hosts};
+    use std::io::Read;
+    use std::net::{Ipv4Addr, TcpStream};
+
+    // A valid first line would get an immediate reply on a serving port.
+    // No input, executable or real ssh is needed.
+    struct Probe(u16);
+    impl Probe {
+        fn serving(&self) -> bool {
+            let mut socket = TcpStream::connect((Ipv4Addr::LOCALHOST, self.0)).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            writeln!(socket, r#"{{"v":1,"args":["lease","list"]}}"#).unwrap();
+            socket.read(&mut [0]).unwrap() != 0
+        }
+    }
+    impl Processes for Probe {
+        fn query(&self, _: u32) -> Query {
+            running(STARTED_AT)
+        }
+
+        fn stop(&self, _: &HolderRecord, _: &Path, _: &dyn Matcher) -> Stopped {
+            assert!(
+                !self.serving(),
+                "The listener was still admitting requests at stop"
+            );
+            Stopped::All
+        }
+    }
+
+    let (w, p) = (World::new(), Place::new());
+    let lines = Lines::new(&p.state, &p.profile, &p.own);
+    let host = swim_key();
+    let port = lines.start(&host).unwrap().port().unwrap();
+    let probe = Probe(port);
+    assert!(probe.serving());
+    let mut record = holder(10, ID_A, ALIAS_A);
+    record.port = Some(port);
+    w.trusted(record.clone());
+    mirror_record(&p.state, true);
+    write_leases(
+        &p.state,
+        &[lease(
+            ID_A,
+            "released",
+            Some("2026-11-18T06:00:00Z"),
+            ALIAS_A,
+        )],
+    );
+    let ctx = PassContext {
+        state_dir: &p.state,
+        profile: &p.profile,
+        ssh_exe: &p.ssh,
+        own_exe: &p.own,
+        now: Some(NOW),
+        tracked: None,
+    };
+    let tracking = Tracking {
+        lines: Some(&lines),
+        tracked: &HashMap::from([(host, record.clone())]),
+        held_off: &|_| false,
+        unread: &|_| 0,
+        waiting: None,
+    };
+    let mut deps = w.deps();
+    deps.processes = &probe;
+    let report = run_pass_hosts(&ctx, &tracking, &deps, &mut Vec::new());
+    assert!(report.action == Action::Stopped(record));
 }
 
 #[test]

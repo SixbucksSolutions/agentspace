@@ -3078,6 +3078,13 @@ ended connection on its own**, within about 90 seconds, by the `ClientAlive` bou
 
 #### The order of a release
 
+**When a host releases or resizes a lease on itself (#0738), the driver MUST skip every client walk**
+in step 3. The caller and the lease MUST match by project, platform and host, including the default
+host of an older record. The holder that carries the answer can itself be a client of the alias.
+Both owner checks, the deletion order and the rules for starting a stop or a provisioning run still
+apply. Step 3 logs `Ended 0 of the lease's connections. The host asked for its own release or resize and needs the connection for the answer.`
+There is no `last-look`. A request from the laptop or a different host still makes the usual walks.
+
 **All of it under the lease state lock, in this order** (D59 and its change for v0.08-T01;
 architect, 2026-11-21, for v0.08-T01, pin P23):
 1. **The CLI asks the driver's check step**, which checks the alias file's owner mark

@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-driver-ec2/src/lib.rs b/crates/agentspace-driver-ec2/src/lib.rs
+--- a/crates/agentspace-driver-ec2/src/lib.rs
++++ b/crates/agentspace-driver-ec2/src/lib.rs
+@@ -234,2 +234,4 @@
+     ) -> Result<(), Failure> {
++        ops::check_release(ctx, lease)?;
++        let _ = self.walk.end(&agentspace_alias::alias_name(lease.project, lease.id));
+         ops::release_self(ctx, lease).inspect_err(|f| stop::log_failed(ctx, lease, f))?;

@@ -640,6 +640,9 @@ fn decide(
                 refused: false,
             };
         }
+        if let Some(lines) = who.lines {
+            lines.drain(who.key, record.port);
+        }
         return stop(ctx, deps, time, who, record);
     }
     if let Some(t) = tracked {

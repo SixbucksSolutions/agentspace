@@ -9,7 +9,9 @@
 //!   owner mark names this lease, and MUST keep the `Include` line, any backup and `agentspace.d`.
 //! - **Release MUST remove the alias file before the lease folder,** and MUST work for a lease
 //!   that was just placed and has no record.
-//! - **Release MUST walk for the alias's clients before it deletes the alias file and again after
+//! - **When a host asks for its own release or resize, the driver MUST skip all walks** so the
+//!   connection carrying the answer stays open (#0738). It MUST log why it ended no client.
+//! - **Otherwise release MUST walk for the alias's clients before it deletes the alias file and again after
 //!   it, MUST then walk again for as long as the walk before ended a client, within the bounds of
 //!   `walk::further_walk_due` (#0196), and MUST log one line for all its walks before it deletes the
 //!   lease folder.**
@@ -36,7 +38,7 @@ use crate::text::{
     capitalize, delete_failed, failure, lease_file_name, lease_folder_name, still_there,
     transport_failed,
 };
-use crate::walk::{Walker, Walks, append_release_line};
+use crate::walk::{Walker, Walks, append_release_line, release_line_text};
 
 /// The comment of an alias file's owner mark line (state.md, "The alias file").
 const COMMENT: &str = "written by agentspace. Do not edit.";
@@ -322,9 +324,33 @@ fn delete_lease_folder(ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
 /// `place_pending`'s steps 4 and 7 remove files this way, since no client of those aliases can
 /// exist).
 pub fn remove_files(ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
+    remove_without_walk(ctx, lease, false)
+}
+
+/// The holder that carries the answer may itself use this alias (#0738).
+pub fn release_self(ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
+    remove_without_walk(ctx, lease, true)
+}
+
+fn remove_without_walk(
+    ctx: &Context,
+    lease: &LeaseRef,
+    log_self_release: bool,
+) -> Result<(), Failure> {
     let alias = alias_name(lease.project, lease.id);
     check_alias_owner(&ctx.ssh_dir, &alias, lease.id).map_err(|f| check_failure(&f))?;
-    delete_alias_file(ctx, lease, &alias)?;
+    let removed = delete_alias_file(ctx, lease, &alias);
+    if log_self_release {
+        append_release_line(
+            &ctx.state_dir,
+            &format!("lease={}", lease.id),
+            &format!(
+                "{} The host asked for its own release or resize and needs the connection for the answer.",
+                release_line_text(&[])
+            ),
+        );
+    }
+    removed?;
     delete_lease_folder(ctx, lease)
 }
 

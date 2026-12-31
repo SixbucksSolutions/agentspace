@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-keeper/src/pass.rs b/crates/agentspace-keeper/src/pass.rs
+--- a/crates/agentspace-keeper/src/pass.rs
++++ b/crates/agentspace-keeper/src/pass.rs
+@@ -643,3 +643,3 @@
+         if let Some(lines) = who.lines {
+-            lines.drain(who.key, record.port);
++            lines.drain(who.key, None);
+         }

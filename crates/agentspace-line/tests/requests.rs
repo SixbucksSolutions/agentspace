@@ -470,6 +470,37 @@ fn a_lease_lost_between_acknowledgement_and_go_cannot_authorize_ssh() {
     assert!(lab.starts() == 0);
 }
 
+// The stand-in signals its write, then cannot answer until we let it.
+#[test]
+fn a_holder_drains_the_reply_through_exit_and_peer_close_before_stopping() {
+    for action in ["release", "resize"] {
+        let lab = Lab::new();
+        let listener = lab.bind(HostKey::linux_arm64("violet"));
+        let mut socket = acknowledged(
+            &listener,
+            &format!(r#"{{"v":1,"args":["lease","{action}","self-stop"]}}"#),
+        );
+        send(&mut socket, b'i', &[]);
+        send(&mut socket, b'e', &[]);
+        wait_until(|| lab.dir.path().join("released").exists());
+
+        // Force the deadline while the child is still running. No second
+        // command can slip in, and closing admission cannot lose this one.
+        assert!(!listener.drain(Duration::ZERO));
+        closed(&mut request(&listener, LIST));
+        assert_eq!(lab.starts(), 0);
+        File::create(lab.dir.path().join("continue")).unwrap();
+        let mut reply = Reply::default();
+        reply.finish(&mut socket, 0);
+        assert!(reply.out == vec![0; 1_000_000]);
+        assert!(reply.err.is_empty());
+        assert!(!listener.drain(Duration::ZERO), "No peer close yet");
+        drop(socket);
+        assert!(listener.drain(BOUND));
+        assert!(lab.dir.path().join("last-step").exists());
+    }
+}
+
 #[test]
 fn ending_the_holder_after_the_lease_write_allows_the_cli_to_finish() {
     let lab = Lab::new();

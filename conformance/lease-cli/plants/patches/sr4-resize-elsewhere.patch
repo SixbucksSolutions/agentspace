@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-cli/src/commands/resize.rs b/crates/agentspace-cli/src/commands/resize.rs
+--- a/crates/agentspace-cli/src/commands/resize.rs
++++ b/crates/agentspace-cli/src/commands/resize.rs
+@@ -235,3 +235,3 @@
+         let on_caller = cmd.asked_by.as_ref() == Some(&lease_key(original));
+-        let cleanup = if on_caller {
++        let cleanup = if cmd.asked_by.is_some() {
+             driver.release_self(&ctx, &lease, false)

@@ -452,6 +452,62 @@ fn a_pending_disk_request_cannot_protect_the_caller_from_a_resize() {
     );
 }
 
+// Exactly one cleanup, of the old lease. Keep the driver's arguments out of a failed assertion.
+#[track_caller]
+fn assert_cleanup(log: &Log, expected: &str) {
+    let calls = log.borrow();
+    let mut cleanup = calls.iter().filter(|entry| entry.starts_with("release"));
+    assert!(
+        cleanup.next() == Some(&format!("{expected} {ID_A}")),
+        "Expected {expected}"
+    );
+    assert!(cleanup.next().is_none(), "The lease was cleaned up twice");
+}
+
+#[test]
+fn only_the_asking_hosts_own_release_and_resize_spare_its_clients() {
+    // Give --yes in every case. It authorizes a stop, but does not identify the caller.
+    for (caller, host, own) in [
+        (Some("demo"), None, true),
+        (Some("demo.linux-arm64.builder"), Some("builder"), true),
+        (Some("demo.linux-arm64.tester"), Some("builder"), false),
+        (Some("demo.windows-amd64"), None, false),
+        (None, Some("builder"), false),
+    ] {
+        for action in ["release", "resize"] {
+            let mut old = ready();
+            old.host = host.map(str::to_owned);
+            let env = home(vec![old]);
+            let log = Log::default();
+            let mut fake = tracing(&log);
+            fake.placed = Placed::Pending;
+            let mut args = Vec::new();
+            if let Some(caller) = caller {
+                args.extend(["--asked-by", caller]);
+            }
+            args.extend(["lease", action, ID_A, "--yes"]);
+            if action == "resize" {
+                args.extend(["--size", "l"]);
+            }
+            let doc = success(&run(&env, &args, fake));
+            if action == "resize" {
+                assert!(doc["state"] == "pending" && doc["id"] == ID_B);
+                assert_cleanup(
+                    &log,
+                    if own {
+                        "release_self false"
+                    } else {
+                        "release_without_stop"
+                    },
+                );
+            } else {
+                assert!(doc["state"] == "released" && doc["id"] == ID_A);
+                assert_cleanup(&log, if own { "release_self true" } else { "release" });
+            }
+        }
+    }
+}
+
 #[test]
 fn releasing_one_of_two_ready_leases_cleans_up_without_asking_for_a_stop() {
     let mut sibling = record(ID_B, "ready", Some("fake"));
@@ -465,16 +521,7 @@ fn releasing_one_of_two_ready_leases_cleans_up_without_asking_for_a_stop() {
     );
     assert!(success(&out)["state"] == "released");
     assert!(env.records()[1] == sibling);
-    assert!(
-        log.borrow()
-            .iter()
-            .any(|entry| entry.starts_with("release_without_stop "))
-    );
-    assert!(
-        !log.borrow()
-            .iter()
-            .any(|entry| entry.starts_with("release "))
-    );
+    assert_cleanup(&log, "release_self false");
     // A retry can stop the host too, if the sibling is no longer live.
     env.put(vec![env.records()[0].clone(), expired(ID_B)]);
     let out = run(
@@ -653,6 +700,47 @@ fn resize_observes_outside_the_lock_and_retries_a_changed_machine_once() {
         } else {
             failure(&out, 1, "internal", None);
             assert!(env.records() == [ready()]);
+        }
+    }
+}
+
+#[test]
+fn self_resize_wait_returns_the_replacement_after_one_poll() {
+    for caller in ["demo", "demo.linux-arm64.sibling"] {
+        let env = home(vec![ready()]);
+        let log = Log::default();
+        let mut fake = tracing(&log);
+        fake.placed = Placed::Pending;
+        let out = run(
+            &env,
+            &[
+                "--asked-by",
+                caller,
+                "lease",
+                "resize",
+                ID_A,
+                "--size",
+                "m",
+                "--yes",
+                "--wait",
+            ],
+            fake,
+        );
+        let doc = success(&out);
+        assert!(doc["id"] == ID_B && doc["state"] == "pending");
+        let polls = log
+            .borrow()
+            .iter()
+            .filter(|e| e.starts_with("check_pending "))
+            .count();
+        let warning = "This host may restart to resize. Returning the new lease without waiting.";
+        let messages = std::str::from_utf8(&out.stderr).unwrap();
+        if caller == "demo" {
+            assert_eq!(polls, 1);
+            assert_eq!(messages.lines().filter(|line| *line == warning).count(), 1);
+        } else {
+            assert!(polls >= 2);
+            assert!(!messages.contains(warning));
         }
     }
 }

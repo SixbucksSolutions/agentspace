@@ -78,6 +78,16 @@ impl Lines {
             .bind(host.clone(), port, &self.state, &self.cli, &ssh)
     }
 
+    /// A self-release can make its lease disappear in the middle of a
+    /// reply. Only the listener on this holder's own port can delay it.
+    pub(crate) fn drain(&self, host: &HostKey, port: Option<u16>) {
+        if let Some(line) = self.active.borrow().get(host)
+            && Some(line.port()) == port
+        {
+            line.drain(agentspace_line::DRAIN_BOUND);
+        }
+    }
+
     /// A full host name and LF. A short write, even one ending in another valid name, fails
     /// the comparison. These files stay when the holder record is removed.
     fn owns(&self, host: &HostKey, port: u16) -> bool {
