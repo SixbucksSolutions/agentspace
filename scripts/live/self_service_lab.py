@@ -4,9 +4,11 @@
 # ///
 """Run the commands of D262 L4 through one private keeper and its real forwards."""
 
+import base64
 import importlib.util
 import json
 import re
+import secrets
 import shlex
 import sys
 import time
@@ -127,6 +129,31 @@ base64 -w0 <"$d/err"; echo
 """
 
 
+# Only a fixed outcome, elapsed nanoseconds and a successful response
+# survive the cut on this private boot disk. No raw error is read back.
+CONFIRM = r"""
+set -eu
+trap '' HUP
+umask 077
+d="$HOME/NOTE"
+mkdir "$d"
+printf 'Started\n' > "$d/result"
+start=$(date +%s%N)
+code=0
+agentspace "$@" </dev/null >"$d/out" 2>"$d/err" || code=$?
+elapsed=$(( $(date +%s%N) - start ))
+reply=Failed
+if test "$code" = 0 && test -s "$d/out"; then
+    reply=Answered
+elif test "$code" = 75 && grep -Fq 'The connection to the laptop was lost before the answer was whole' "$d/err"; then
+    reply=Lost
+fi
+printf '%s %s\n' "$reply" "$elapsed" > "$d/result"
+if test "$reply" = Answered; then base64 -w0 < "$d/out" >> "$d/result"; fi
+rm -f -- "$d/out" "$d/err"
+"""
+
+
 class Group(lab.Group):
     """Each caller is selected by its live lease in this invocation's private registry."""
 
@@ -170,9 +197,50 @@ class Group(lab.Group):
         require(self._lease(row).host == host and re.fullmatch("[a-f0-9-]{36}", row["id"]), "Wrong caller")
         return f"agentspace-{row['project']}-{row['id'][:8]}"
 
-    def guest(self, host: str, *words: str, disconnect: bool = False) -> lab.Result:
-        import base64
+    def confirm(self, host: str, *words: str) -> str:
+        """Read the outcome even if releasing the alias ends the laptop's own SSH process."""
+        require(words[:2] in (("lease", "resize"), ("lease", "release")), "Unexpected confirmation")
+        note = ".0643-answer-" + secrets.token_hex(12)
+        prefix = "export PATH=/c/ProgramData/agentspace/bin:$PATH\n" if self.platform == WINDOWS else ""
+        script = prefix + "set -- " + shlex.join((*words, "--yes")) + "\n" + CONFIRM.replace("NOTE", note)
+        code, _, _ = new.run(
+            [new.fleet.SSH, *pair.OPTIONS, "--", self._caller(host), new.BASH],
+            cwd=self.home,
+            env=self.env,
+            given=(script + "\n#fleet-end").encode(),
+            seconds=180,
+        )
+        print(f"Confirmed {words[1]} outer SSH exit {code}", flush=True)
+        require(code in (0, 1, 255), "Unexpected outer SSH result")
+        return note
 
+    def outcome(self, host: str, note: str, identity: str, verb: str) -> None:
+        require(re.fullmatch(r"\.0643-answer-[0-9a-f]{24}", note), "Unexpected result name")
+        script = f'cat "$HOME/{note}/result" 2>/dev/null || echo Unknown\n#fleet-end'
+        result = _ssh(
+            self,
+            [new.fleet.SSH, *pair.OPTIONS, "--", self._caller(host), new.BASH],
+            "Reading guest receipt",
+            script.encode(),
+        )
+        status, _, payload = result.partition("\n")
+        word, _, elapsed = status.partition(" ")
+        require(word in ("Answered", "Lost", "Started", "Unknown", "Failed"), "Unexpected result")
+        print(f"Guest {verb} confirmation result — {word}", flush=True)
+        require(word == "Answered" and elapsed.isdecimal(), "Guest did not receive the answer")
+        duration = int(elapsed) / 1e9
+        print(f"Guest {verb} took {duration:.3f} s", flush=True)
+        reply = json.loads(base64.b64decode(payload, validate=True))
+        require(
+            duration <= 10
+            and reply["id"] == identity
+            and reply["host"] == host
+            and reply["project"] == self.project
+            and reply["state"] in (("pending", "ready") if verb == "resize" else ("released",)),
+            "Guest self-confirmation disagrees with the registry or is late",
+        )
+
+    def guest(self, host: str, *words: str) -> lab.Result:
         prefix = "export PATH=/c/ProgramData/agentspace/bin:$PATH\n" if self.platform == WINDOWS else ""
         script = prefix + "set -- " + shlex.join(words) + "\n" + CALL
         code, out, _ = new.run(
@@ -182,8 +250,6 @@ class Group(lab.Group):
             given=(script + "\n#fleet-end").encode(),
             seconds=new.READY_SECONDS if "--wait" in words else 180,
         )
-        if disconnect and code == 255:
-            return 255, "", ""
         require(code == 0, f"Guest runner exit {code}")
         head, stdout, stderr = out.splitlines()
         tag, status, elapsed = head.split()

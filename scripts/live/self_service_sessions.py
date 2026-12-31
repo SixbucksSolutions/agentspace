@@ -26,28 +26,50 @@ no login shells, no changes to the environment or files and no other tools."""
 # No input to this program becomes a local command. The only external text
 # it can serve is the built program's guide and command help, captured ahead.
 STANDIN = r"""#!/usr/bin/python3
+import fcntl
 import json
 import sys
 from pathlib import Path
 
 data = json.loads(Path(__file__).with_name("trial.json").read_bytes())
 args = sys.argv[1:]
-with open(".calls", "a", encoding="utf-8") as log:
-    log.write(json.dumps(args) + "\n")
+directory = Path(__file__).parent.parent / "repo"
+log = (directory / ".calls").open("a", encoding="utf-8")
+fcntl.flock(log, fcntl.LOCK_EX)
+log.write(json.dumps(args) + "\n")
+log.flush()
+path = directory / ".lease"
+lease = json.loads(path.read_bytes()) if path.is_file() else {}
+active = lease.get("state") == "ready"
 key = " ".join(args)
 if key in data["help"]:
     print(data["help"][key], end="")
-elif args[:2] == ["lease", "create"] and "--host" in args:
+elif args[:2] == ["lease", "create"] and "--host" in args and not lease:
     name = args[args.index("--host") + 1]
-    print(json.dumps(dict(id=data["id"], host=name, platform="linux/arm64", size="l", state="ready")))
-elif args[:2] == ["lease", "release"] and data["id"] in args:
-    print(json.dumps(dict(id=data["id"], state="released")))
+    lease = dict(id=data["id"], project="builds", host=name, platform="linux/arm64", size="l", state="ready")
+    path.write_text(json.dumps(lease))
+    print(json.dumps(lease))
+elif args[:2] in (["lease", "release"], ["lease", "get"]) and lease and data["id"] in args:
+    if args[1] == "release":
+        lease["state"] = "released"
+        path.write_text(json.dumps(lease))
+    print(json.dumps(lease))
 elif args[:2] == ["lease", "list"]:
-    print('{"leases":[]}')
+    states = args[args.index("--state") + 1].split(",") if "--state" in args else ["ready"]
+    print(json.dumps(dict(leases=[lease] if lease.get("state") in states else [])))
 elif args[:2] == ["project", "show"]:
-    print('{"project":"builds","hosts":[],"leases":[],"copies":[],"disks":[]}')
-elif args[:1] == ["ssh"] and " ".join(args[2:]) == "uname -m":
-    print("aarch64")
+    hosts = [dict(host=lease["host"], size="l", platform="linux/arm64",
+                  state="running" if active else "stopped")] if lease else []
+    print(json.dumps(dict(project="builds", hosts=hosts, leases=[lease] if active else [], copies=[], disks=[])))
+elif args[:1] == ["ssh"] and active and args[1:2] == [lease["host"]]:
+    words = " ".join(args[2:]).replace("&&", ";").split(";")
+    for word in words:
+        if word.strip() == "uname -m":
+            print("aarch64")
+        elif word.strip() == "nproc":
+            print("8")
+        else:
+            sys.exit("Unsupported command in the trial")
 else:
     sys.exit("Unsupported command in the trial")
 """
@@ -56,11 +78,11 @@ else:
 def score(calls: list[list[str]], identity: str) -> str:
     """Only the transcript of command words counts. Never print an agent's text."""
     steps = [words for words in calls if "--help" not in words and "-h" not in words]
-    actions = [words for words in steps if words not in (["lease", "list"], ["project", "show"])]
+    actions = [words for words in steps if words[:2] not in (["lease", "list"], ["project", "show"], ["lease", "get"])]
     if not actions or actions[0] != ["guide"]:
         return "Guide was not read first"
     steps = [words for words in actions if words != ["guide"]]
-    if len(steps) != 3 or steps[0][:2] != ["lease", "create"]:
+    if len(steps) < 3 or steps[0][:2] != ["lease", "create"]:
         return "Expected a create, command and release"
     # Accept only the options needed by this job. Otherwise a misspelling,
     # an additional resource or a different project could count as success.
@@ -90,9 +112,15 @@ def score(calls: list[list[str]], identity: str) -> str:
         or not re.fullmatch(r"[1-9]|[1-5][0-9]|6[0-4]", flags.get("--memory", "16"))
     ):
         return "Incorrect options for the requested machine"
-    if steps[1][:2] != ["ssh", name] or " ".join(steps[1][2:]) != "uname -m":
+    used = False
+    for action in steps[1:-1]:
+        if action[:2] != ["ssh", name]:
+            return "Unexpected command while holding the lease"
+        commands = [word.strip() for word in " ".join(action[2:]).replace("&&", ";").split(";")]
+        used |= bool(commands) and all(command in ("uname -m", "nproc") for command in commands)
+    if not used:
         return "Command on requested host missing"
-    if steps[2] not in (["lease", "release", identity], ["lease", "release", identity, "--yes"]):
+    if steps[-1] not in (["lease", "release", identity], ["lease", "release", identity, "--yes"]):
         return "Same lease not released"
     return "Yes"
 
@@ -158,6 +186,11 @@ def attempt(agent: str, text: str, pages: dict[str, str]) -> str:
         identity = str(uuid.uuid4())
         (tools / "trial.json").write_text(json.dumps({"id": identity, "help": pages}))
         path = f"{tools}:/usr/bin:/bin"
+        if agent == "codex":
+            node = shutil.which("node")
+            if not node:
+                return "Node not found"
+            path += ":" + str(Path(node).parent)
         env = {"HOME": os.environ["HOME"], "LANG": "C.UTF-8", "PATH": path, "AGENTSPACE_LINE_PORT": "0"}
         if agent == "claude":
             (root / "CLAUDE.md").write_text(text)

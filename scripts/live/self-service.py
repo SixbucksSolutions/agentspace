@@ -222,8 +222,7 @@ def self_stop(group: Group, record: Record) -> None:
         record(f"Refused {verb}", time.monotonic() - then)
         then = time.monotonic()
         # The machine can take this very SSH session down before the answer arrives.
-        code, _, _ = group.guest(host, *words, "--yes", disconnect=True)
-        require(code in (0, 75, 255), "Self stop command failed")
+        note = group.confirm(host, *words)
         until = time.monotonic() + 900
         while group.lease(identity)["state"] != "released":
             require(time.monotonic() < until, "Original lease not released")
@@ -239,6 +238,10 @@ def self_stop(group: Group, record: Record) -> None:
             identity = replacement["id"]
         else:
             group.stopped(host)
+            # Only after observing the stop. A fresh lease on the same machine
+            # lets us read the answer that survived a cut outer connection.
+            group.make(host, large=True)
+        group.outcome(host, note, identity, verb)
         record(f"Confirmed {verb}", time.monotonic() - then)
 
 

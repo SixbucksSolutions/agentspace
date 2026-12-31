@@ -11,6 +11,7 @@ effects on actual hosts.
 """
 
 import argparse
+import base64
 import contextlib
 import importlib
 import inspect
@@ -163,6 +164,7 @@ def check_words(lease, score):
     ssh = ["ssh", "build-worker", "uname -m"]
     release = ["lease", "release", lease]
     assert score([guide, create, ssh, release], lease) == "Yes"
+    assert score([guide, create, ["lease", "list"], [*ssh[:2], "uname -m; nproc"], release], lease) == "Yes"
     for commands in (
         [create, guide, ssh, release],
         [guide, create, [*ssh[:2], "--", ssh[-1]], release],
@@ -181,6 +183,69 @@ def check_words(lease, score):
 
 def check_guide(score, calls, lease):
     assert score(calls, lease) != "Yes"
+
+
+def check_guest(cli, binary, lab, sessions, home, env):
+    """Use the built help output to check the Bash pipes and both session files."""
+    code, output, error = cli("lease", "create", "--help")
+    assert code == 0 and output and not error
+    if sys.platform != "linux":
+        return
+
+    path = f"{binary.parent}:/usr/bin:/bin"
+
+    def run(script):
+        result = subprocess.run(
+            [
+                "/bin/bash",
+                "-c",
+                'test "$(command -v agentspace)" = "$1" || exit 97\nset -- lease create --help\n' + script,
+                "trial",
+                str(binary),
+            ],
+            cwd=home,
+            env=env | {"PATH": path},
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=20,
+            check=True,
+            encoding="utf-8",
+        )
+        return result.stdout
+
+    head, stdout, stderr = run(lab.CALL).splitlines()
+    assert head.startswith("Result 0 ") and int(head.split()[-1]) > 0
+    assert base64.b64decode(stdout, validate=True).decode() == output and not stderr
+    run(lab.CONFIRM.replace("NOTE", "outcome"))
+    result, payload = (home / "outcome" / "result").read_text().splitlines()
+    assert result.startswith("Answered ") and int(result.split()[-1]) > 0
+    assert base64.b64decode(payload, validate=True).decode() == output
+    assert sorted(p.name for p in (home / "outcome").iterdir()) == ["result"]
+
+    # Only the help branch runs here. The envelope comes from this build.
+    with tempfile.TemporaryDirectory(dir=home) as folder:
+        repo = Path(folder) / "repo"
+        repo.mkdir()
+        shim = Path(folder) / "bin" / "agentspace"
+        shim.parent.mkdir()
+        shim.write_text(sessions.STANDIN)
+        shim.chmod(0o700)
+        (shim.parent / "trial.json").write_text(json.dumps({"help": {"lease create --help": output}}))
+        assert shim.read_bytes().startswith(b"#!/usr/bin/python3\n")
+        assert (
+            subprocess.run(
+                [shim, "lease", "create", "--help"],
+                cwd=home,
+                env=env,
+                capture_output=True,
+                check=True,
+                timeout=20,
+                encoding="utf-8",
+            ).stdout
+            == output
+        )
+        assert json.loads((repo / ".calls").read_bytes()) == ["lease", "create", "--help"]
+    assert not shim.exists()
 
 
 def check_report(report, seconds):
@@ -249,7 +314,9 @@ def main() -> int:
                     raise AssertionError("The live check continued after help")
             start = time.monotonic()
             lease = check_answers(cli, lab)
-            check_words(lease, importlib.import_module("self_service_sessions").score)
+            sessions = importlib.import_module("self_service_sessions")
+            check_words(lease, sessions.score)
+            check_guest(cli, binary, lab, sessions, home, env)
             check_report(script["Report"], time.monotonic() - start)
     print("Passed scoped requests, timing, refusal readers, agent commands, five weakened checks and verdicts")
     return 0
