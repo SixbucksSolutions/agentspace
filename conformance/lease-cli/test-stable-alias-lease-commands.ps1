@@ -27,11 +27,11 @@
 #   pl14-copy       the copy changes another line than the first two
 #   pl15-file-first a file where <ssh folder> or agentspace.d has to be does not fail the write at step 2 first (P12): it is
 #                   met only later, under another reason (the copy's, say), or not reported at all
-#   nn1-no-new-name       the Host line is the stable name alone, always
+#   nn1-no-new-name       the Host line omits the numbered name
 #   nn2-number-from-zero  every number is one too low, so the first platform is 000
 #   nn3-unlisted-is-001   a platform that has no place in the project list gets 001
 #   nn4-unreadable-drops  a list that cannot be read writes the connection and file names, though the file carries a number
-#   nn5-old-name-dropped  the Host line is the new name alone
+#   nn5-old-name-dropped  a numbered Host line omits the file name
 #   nn6-loose-number      a list that cannot be read takes a number from a Host line of another form than the writer's
 # nn3 also fails other cases that compare a stable alias's bytes in a home with no project list. Its tag is on the cases
 # written for a platform with no number, on the Host line of the first real lease, and on the cases that no other plant
@@ -59,7 +59,7 @@
 #   of one project) are made with seeded lease records and hand-written lease alias files, and triggered by
 #   `release` of a `released` record of the same project and platform, which writes the stable alias for that pair and
 #   changes nothing else (state.md, "Release, and what it leaves", step 2; S-RELEASE). A failed copy is made the same way.
-# - Two homes hold no project list, so their stable aliases carry no number. The new name's cases have a
+# - Two homes hold no project list, so their stable aliases carry no number. The numbered name's cases have a
 #   third home, whose project list they write. Its ssh cases run the real ssh client against a stable alias alone
 #   (-F), with a ProxyCommand that is a batch file of the case's own, which records its argument and exits.
 # - The expected bytes are made from the chosen lease's alias file as it is on disk, with its first two lines replaced
@@ -941,7 +941,7 @@ try {
     $YA = New-SaRecord -Id (New-SaId 0x503) -Project 'other' -Platform $arm -CreatedAt (New-SaTime -400) -ExpiresAt (New-SaTime 9000)
     $trig = Initialize-SaSeed -Lab $lab2 -Records @($XA, $XW, $YA) -Project 'iso'
     $run = Invoke-SaTrigger $lab2 $trig
-    Test-Cc "$sec`: The choice is among the project's leases on the platform alone: a later-expiring lease of another platform or of another project is not chosen (plant nn3-unlisted-is-001) (no plant of the table makes the choice ignore the platform, and pl06 changes the name alone, which the arm64 name here does not use)" {
+    Test-Cc "$sec`: The choice is among this host's leases alone: a later-expiring lease of another platform or of another project is not chosen (plant nn3-unlisted-is-001) (no plant of the table makes the choice ignore the platform, and pl06 changes the name alone, which the arm64 name here does not use)" {
       if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
       $q = Get-SaCopyProblems -Lab $lab2 -Project 'iso' -Platform $arm -LeaseId $XA.id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -1064,7 +1064,7 @@ try {
         $true
       }
     }
-    # ---- The new name, host-<nnn>.<project>.project.agentspace (D194) ------------------------------------------------
+    # ---- The numbered name, host-<nnn>.<project>.project.agentspace (D194) ------------------------------------------------
     # A third home. Its project list is written once the case for a home with none is done. 'num' is listed with no
     # platforms, 'two' with linux/arm64 then windows/amd64, 'wino' with windows/amd64 alone, 'bad' with linux/amd64 then
     # linux/arm64, and 'nol' and 'unl' are in no list.

@@ -2829,7 +2829,7 @@ Host <alias>
   `# agentspace host ` does not start with `# agentspace lease `, so a lease's `create`, overwrite
   or `release` that meets an operator alias treats it as a file with no owner mark, and changes
   nothing (below). The match MUST stay so, whatever case rule a reader uses.
-- **A project's stable alias carries a third owner mark, `# agentspace project alias <project>
+- **A project's stable alias carries a third owner mark, `# agentspace project alias <owner>
   <platform>; <comment>`** ([A project's stable alias](#a-projects-stable-alias); P1), **and it is
   neither a lease's nor a host's**: it starts with neither `# agentspace lease ` nor
   `# agentspace host `, and neither starts with it, so a lease's `create`, overwrite or `release`,
@@ -3889,9 +3889,8 @@ it**, whichever of the four writes for this host.
   | Its temporary file or its move failed | `it could not be written` |
   | Its removal failed | `it could not be removed` |
 
-  The line names the stable alias by `<stable name>`, its file's name, for a platform with a number too,
-  since that is the file a person has to move (D194 Y4). It holds the project alone, and the line MUST
-  NOT name a lease's alias or ID, a path, the user's name or another program's output, by the rules for an
+  The warning gives the file name even when the host has a numbered name, since that is the
+  file a person has to move (D194 Y4, D259 H6). The line MUST NOT name a lease's alias or ID, a path, the user's name or another program's output, by the rules for an
   `internal` message ([lease-api.md, Exit codes and errors](lease-api.md#exit-codes-and-errors)).
 - **A provisioning run's `place_pending` names a failed write in its result**, beside the lease it
   placed, which stays placed, and the run logs it; a run started detached has no stderr anyone
@@ -3905,12 +3904,12 @@ it**, whichever of the four writes for this host.
   `agentspace-ssh-proxy.exe <alias>`, is a client of the lease's alias, so a `release` of that
   lease ends the session with the rest ([driver.md, Which processes are the alias's
   clients](driver.md#which-processes-are-the-aliass-clients)). The `ssh.exe` whose destination is
-  either name of the stable alias is not a client by its destination, and ends when its ProxyCommand does.
+  any name of the stable alias is not a client by its destination, and ends when its ProxyCommand does.
 - **Nothing writes it when a lease expires.** Until the next write, a stable alias whose lease
   has expired still names it, and the ProxyCommand refuses that lease, as it refuses every lease
   that is not `ready` ([operator.md, A lease that is not ready
   (#0229)](operator.md#a-lease-that-is-not-ready-0229)). The lease it points at expires last of
-  its project's on the platform, so when it has expired every other has too.
+  its host's ready leases at the time of the write. A sibling's leases expire independently.
 - **Commands with different `AGENTSPACE_STATE_DIR` values and one `<ssh folder>`** each choose from
   their own lease state file and are not locked against each other, so the last write wins
   ([What two commands at once can see](#what-two-commands-at-once-can-see)).
@@ -5495,7 +5494,7 @@ never waits for the other's lock.
 | A provisioning run's end, and a `create` or `get` of the same project (v0.10) | The run records `last_success_at` under the host registry lock while it still holds its `provision.lock` (pin P23). A `create` or `get` before the run exits, whether it reads the record before that write or after it, finds `provision.lock` held and starts no run, so a lease created after the run's placing last read the lease state file waits for a later `create` or `get` (architect, 2026-11-24, for v0.10-T01, pin P31; [driver.md, Starting a provisioning run](driver.md#starting-a-provisioning-run)). Once the run has exited, the next start is due at once, whatever the time since `last_attempt_at` (D77; [The last success](#the-last-success)) |
 | A provisioning run's `place_pending`, and a `create`, `renew` or `release` | Each waits for the lease state lock, which `place_pending` takes once for each lease it places, re-reading the state file each time, so no hold of it spans several placements. A lease released before `place_pending` re-reads the state file for it is skipped and never placed; one released after it was placed is released as any `ready` lease is |
 | A provisioning run, and `get` or `list` | `get` and `list` see a placed lease `pending` before the run's write and `ready` after it, never part of either |
-| Two writers of one project's stable alias for one platform (v1.0-T00), such as a `create` and a `release`, or a `renew` and a provisioning run's `place_pending` | With one state folder they wait for each other at the lease state lock, and each chooses the lease from the file as it has just written it, so the last write wins and the stable alias names a lease that was `ready` when it was written (P4; [A project's stable alias](#a-projects-stable-alias)). With two state folders and one `<ssh folder>` nothing orders them, and the last write wins, by its own state folder's leases. `ssh` reads the stable alias as it was before a write or as it is after, never part of either, since each write is one rename and a removal one deletion |
+| Two writers of one host's stable alias (v1.0-T00), such as a `create` and a `release`, or a `renew` and a provisioning run's `place_pending` | With one state folder they wait for each other at the lease state lock, and each chooses the lease from the file as it has just written it, so the last write wins and the stable alias names a lease that was `ready` when it was written (P4; [A project's stable alias](#a-projects-stable-alias)). With two state folders and one `<ssh folder>` nothing orders them, and the last write wins, by its own state folder's leases. `ssh` reads the stable alias as it was before a write or as it is after, never part of either, since each write is one rename and a removal one deletion |
 | A provisioning run, and the ProxyCommand or the keeper | They read `hosts.json` and the lease state file without their locks, so they see each as it was before one of the run's writes or as it is after it, never part of either. A record the run makes `ready` comes before any lease it places, so neither finds a `ready` lease on a host that is not yet `ready` |
 | A provisioning run, and an operator command on the same host by hand | Their writes to `hosts.json` wait for each other at its lock. Whether the command runs at all while the run's lock is held is operator.md's ([The provisioning run's lock](#the-provisioning-runs-lock)): from v0.09 `deploy` is refused, as the next row says (pin P34), and so are `retire`, a `disk` that changes one and, from v1.20, `grow` (D252 A8). Every other command runs |
 | A person's `deploy` and a provisioning run for one host (v0.09) | Whichever takes the host's [`provision.lock`](#the-provisioning-runs-lock) first runs, and the second is refused at once, with no wait (architect, 2026-11-23, for v0.09-T01, pin P34). **A `deploy` that finds it held** exits 1 with its message before any call to AWS, changing no file ([operator.md, deploy](operator.md#deploy)). **A run that finds it held**, by hand or started by a driver whose try came before the `deploy` took it, fails its step 2 with its one `run failed` line, as for a run already running ([operator.md, provision](operator.md#provision)); and while a `deploy` holds it, the driver's try finds it held and starts no run ([driver.md, Lock order](driver.md#lock-order)). So a person's read-back never writes a type back after a run's deploy step removed it, and no `create` is placed `ready` on the old size just before the run's resize. The guard leaves the host while either holds it ([operator.md, guard](operator.md#guard)) |

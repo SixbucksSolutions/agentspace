@@ -33,7 +33,7 @@ function Get-SaOriginalHost([string]$Platform) {
 }
 
 # The stable alias's name, which is its file's name and the last name of its Host line:
-# agentspace-project.<project> for linux/arm64, and agentspace-project.<project>.<os>-<arch> for any other platform
+# Original hosts use the project with a platform suffix off linux/arm64. Other hosts include the platform and hostname
 # (state.md, "A project's stable alias").
 function Get-SaStableName {
   param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$Hostname = '')
@@ -170,8 +170,8 @@ function Get-SaLeaseAliasBytes {
   return (Get-SaBytes (Get-CcAliasPath $Lab ([string]$Record['ssh']['host_alias'])))
 }
 
-# The ID of the lease the stable alias of a project on a platform MUST point at, from the lease state file as it is now
-# (D118; S-TIE, S-EXPIRED, S-DRIVER): of the records of the project and the platform, stored ready, not past their
+# The ID of the lease this host's stable alias MUST point at, from the lease state file as it is now
+# (D118; S-TIE, S-EXPIRED, S-DRIVER): of the records of this host, stored ready, not past their
 # expires_at, and of the EC2 driver (or of none, the v0 default), the one with the latest expires_at, then the newest
 # created_at, then the greatest ID compared byte by byte. An empty string when there is none.
 function Get-SaChosenId {
