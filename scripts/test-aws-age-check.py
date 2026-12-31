@@ -4783,6 +4783,12 @@ class GuardUnitTests(Base):
                     getattr(run, change)()
                     self.assertEqual(calls, ["describe-volumes"])
 
+    def test_a_disk_that_aws_still_shows_as_deleting_is_gone_enough_for_the_restore(self):
+        out = load_check().Check.on_the_way_out
+        self.assertTrue(out([]) and out([{"State": "deleting"}, {"State": "deleted"}]))
+        for state in ("available", "in-use", "error", None):
+            self.assertFalse(out([{"State": "deleting"}, {"State": state}]), state)
+
     def test_only_this_runs_names_pass_the_guard(self):
         check = load_check().Check("us-east-1", "12270101ab", [])
         own = "agentspace-check-12270101ab"

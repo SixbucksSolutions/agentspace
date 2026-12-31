@@ -1520,6 +1520,10 @@ class Check:
         self.note(kind, FAILED, f"The disk was not seen {what}")
         return None
 
+    @staticmethod
+    def on_the_way_out(disks: list[Any]) -> bool:
+        return all(dig(disk, "State") in ("deleting", "deleted") for disk in disks)
+
     def disk_made(self):
         kind = "ec2 create-volume"
         answer = self.ask(
@@ -1614,7 +1618,9 @@ class Check:
             return
         answer = self.delete_disk(disk)
         self.note_answer(kind, answer)
-        if answer.ok and self.wait_for_disk(kind, "gone", lambda ds: not ds) == []:
+        # AWS can show a disk as deleting for more than ten minutes after it took the call. The disk is of no
+        # more use from then on, which is all that the restore after it needs to show.
+        if answer.ok and self.wait_for_disk(kind, "gone", self.on_the_way_out) is not None:
             self.fact("source gone")
 
     def snapshot_made(self):
