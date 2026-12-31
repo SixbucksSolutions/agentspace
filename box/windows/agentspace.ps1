@@ -163,7 +163,7 @@ public sealed class AgentspaceLine
             // A peer may already have sent its exit code. The reader decides.
             catch (IOException) { return; }
             catch (ObjectDisposedException) { return; }
-            if (size == 0) return true;
+            if (size == 0) return;
         }
     }
 
