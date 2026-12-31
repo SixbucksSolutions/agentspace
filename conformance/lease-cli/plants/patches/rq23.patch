@@ -1,25 +1,22 @@
 diff --git a/crates/agentspace-cli/src/help.rs b/crates/agentspace-cli/src/help.rs
 --- a/crates/agentspace-cli/src/help.rs
 +++ b/crates/agentspace-cli/src/help.rs
-@@ -58,9 +58,6 @@
-                                [--yes | --force] [--quiet]
- 
- Requests a lease for one agent of a project, and prints it as JSON.
--Says on stderr how it parsed the request, before it does anything else.
--With no --platform, or no --size and no plan, it then asks whether to go on. Where nobody
--can answer it makes no lease and says so: name what you need, or give --yes.
- Check the lease's state before connecting: ready, pending or unsatisfiable.
- A ready lease's host alias is in your OpenSSH configuration: ssh <host alias>.
- A pending lease becomes ready or unsatisfiable; poll it with get, or give --wait.
-@@ -127,11 +124,6 @@
-                         Not with --plan, --board or --epic.
-   --wait                While the lease is pending, poll as get does, up to 30 minutes,
-                         then print it as it stands. Still pending then is not an error.
--  -y, --yes             Take the request as it is parsed, and ask nothing. What is taken
--                        for a size or a platform left out MAY change with any version.
--  -f, --force           The same as --yes.
--  -q, --quiet           Leave out the line that says how the request was parsed. It is no
--                        yes: a line with no --platform or no --size needs one beside it.
+@@ -200,18 +200,6 @@
+ Consent and answers
+   --wait                Poll for up to 30 minutes as lease get does.
+-  -y, --yes             Accept omitted values without a prompt.
+-  -f, --force           Same as --yes.
+-  -q, --quiet           Omit the request summary. Errors and prompts remain.
    -h, --help            Print this help and exit
- 
- In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux, at
+
+-  A request SHOULD name the platform and size or plan. Defaults MAY change.
+-  A caller that needs a particular machine MUST name what it needs.
+-  Omitting either requires consent, even for --resident. An unattended
+-  caller MUST supply both or give --yes. A console can wait forever for
+-  consent. Without a console or consent the command exits 2.
+-
+-  Stderr reports the parsed request and, when known, whether the host is
+-  new or existing. A script reading an error as JSON MUST take the last
+-  stderr line or use --quiet. Early errors can appear alone.
+   Exit 2 means invalid input, such as a 20 GiB disk. Exit 3 includes
+   unknown_project and not_allowed. See agentspace lease --help for exit 1.

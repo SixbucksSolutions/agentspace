@@ -12619,7 +12619,7 @@ Codex's rollout files are behind its thread history
 
 **`agentspace-touch` is the host's stamp** (F11, F12), `/usr/local/bin/agentspace-touch` on Linux
 and `C:\ProgramData\agentspace\bin\agentspace-touch.ps1`, with a Git Bash shim `agentspace-touch`
-beside it, on Windows. Its two forms:
+beside it, on Windows.
 
 - **`agentspace-touch`** sets the proof file's modification time to now and exits 0. A file that is
   missing or cannot be written gets one line on stderr and exit 1; as root on Linux it makes the
@@ -12631,8 +12631,9 @@ beside it, on Windows. Its two forms:
   never changes the exit code or stops the command. SIGTERM, SIGINT and SIGHUP are forwarded to
   the command, and nothing is left running when it exits. **A command given SIGINT ignored by its
   parent, as a background job of a non-interactive shell has it, keeps it ignored.**
-- **Any other shape is a usage line on stderr and exit 2.** It prints nothing of its own on stdout
-  in either form.
+- **`agentspace-touch -h` or `agentspace-touch --help` alone** prints help on stdout and exits 0.
+  It stamps nothing and starts no command.
+- **Any other shape is a usage line on stderr and exit 2.**
 - **`scripts/heavy-gate.sh` runs each command under it** when it is on `PATH` (D156 T2); when it
   is not, the run goes on, and the first line of the run's `.err` is `Heavy-gate: agentspace-touch
   is not on PATH; this run ran without proof stamps.` A gate run MUST NOT fail for want of it.
@@ -12693,10 +12694,10 @@ the install.
 reads the line before the program does.
 
 - **By name, the first word is the command, with `--` or without it**, since PowerShell takes an unquoted
-  `--` away before a script sees it. A first word that starts with `-` is the usage line and exit 2, so a
+  `--` away before a script sees it. Outside help, a first word that starts with `-` is the usage line and exit 2, so a
   mistyped option never runs. **A command that has a `--` of its own MUST have the first `--` typed too,
   unquoted**: PowerShell takes away the first unquoted one wherever it stands, and the program cannot see that it
-  did, so `agentspace-touch git checkout -- file` runs `git checkout file`. **By `-File` a missing `--` is the usage line and exit 2**, as on Linux.
+  did, so `agentspace-touch git checkout -- file` runs `git checkout file`. **By `-File` a command without `--` is the usage line and exit 2**, as on Linux.
 - **Every argument reaches the command whole**: one with spaces, an empty one, one with quotes in it, one that
   is itself `--`, and by `-File` one such as `-name:value`. **By name, `-name:value` MUST be quoted**, since
   PowerShell splits an unquoted one before the script runs, **and a list in a variable MUST be given as `@list`**,
@@ -12866,6 +12867,7 @@ UTF-8 that are not all white space.
 
 | Exit | Line | When |
 |---|---|---|
+| 0 | Stdout with help, no read of stdin or metadata and nothing sent | `-h` or `--help` alone |
 | 0 | Stdout: `agentspace-ask: Sent to agentspace's keeper. The answer comes into this session.` | Sent, with a thread |
 | 0 | Stdout: `agentspace-ask: Sent to agentspace's keeper. This session has no Codex thread, so the answer goes to Terry or to a card.` | Sent, with none |
 | 1 | Stderr, ending in `nothing was sent.` | Among others: the request is empty, too long or not UTF-8; the host has no role; the metadata service or the host's name could not be read; Amazon SNS could not be reached; or AWS refused the call, `AWS refused the request (HTTP <n>, <Code>)`, which never shows AWS's own message, since that holds ARNs |
@@ -13946,6 +13948,9 @@ install writes `sshd_config`'s lines with its own.
 `agentspace-desktop -- <command> [args...]`** (D206 P1 to P4, N2; E1.15-T01-S05, #0548). RFC 2119 keywords. A session
 over ssh has no desktop of its own, so a program that opens a window or draws on the GPU's screen needs this one. Both
 programs run under PowerShell 7 alone.
+
+**`agentspace-desktop -h` or `agentspace-desktop --help` alone** prints help on stdout and exits 0.
+It needs no signed-in desktop and starts no command.
 
 **`agentspace-desktop -- <command> [args...]`:**
 

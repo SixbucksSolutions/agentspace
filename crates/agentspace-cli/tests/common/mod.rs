@@ -343,7 +343,7 @@ pub fn is_compact(text: &str) -> bool {
 fn is_level(name: &str) -> bool {
     let parts: Vec<&str> = name.split(' ').collect();
     match parts.as_slice() {
-        ["agentspace"] | ["agentspace", "lease" | "project" | "copy"] => true,
+        ["agentspace"] | ["agentspace", "lease" | "project" | "copy" | "ssh"] => true,
         ["agentspace", "lease" | "project" | "copy", sub] => {
             !sub.is_empty() && sub.chars().all(|c| c.is_ascii_lowercase())
         }
@@ -390,9 +390,8 @@ pub fn help_blocks() -> BTreeMap<String, String> {
     blocks
 }
 
-/// The levels, as the help blocks name them, and the words that reach each; `touch` is from
-/// v1.05 (E1.05-T01-S03, #0432), and `project` from v1.13 with `limits` and `show` from v1.24.
-pub const LEVELS: [(&str, &[&str]); 16] = [
+/// The levels, as the help blocks name them, and the words that reach each.
+pub const LEVELS: [(&str, &[&str]); 18] = [
     ("agentspace", &[]),
     ("agentspace copy", &["copy"]),
     ("agentspace copy make", &["copy", "make"]),
@@ -404,11 +403,13 @@ pub const LEVELS: [(&str, &[&str]); 16] = [
     ("agentspace lease renew", &["lease", "renew"]),
     ("agentspace lease touch", &["lease", "touch"]),
     ("agentspace lease release", &["lease", "release"]),
+    ("agentspace lease resize", &["lease", "resize"]),
     ("agentspace lease list", &["lease", "list"]),
     ("agentspace project", &["project"]),
     ("agentspace project create", &["project", "create"]),
     ("agentspace project limits", &["project", "limits"]),
     ("agentspace project show", &["project", "show"]),
+    ("agentspace ssh", &["ssh"]),
 ];
 
 /// The problems with a run that was meant to print one level's help: exit 0, nothing on stderr, and

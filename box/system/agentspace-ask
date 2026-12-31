@@ -65,6 +65,48 @@ from typing import Any, cast
 
 NAME = "agentspace-ask"
 USAGE = "Usage: agentspace-ask < request.txt"
+HELP = """Send a request from a Linux host to agentspace's keeper on the laptop.
+RFC 2119 keywords apply.
+
+Usage
+  agentspace-ask < request.txt
+  agentspace-ask -h | --help    Print this help without sending anything.
+
+Any agent here MAY ask. Claude Code normally uses SendMessage. Codex MUST
+ask from its main session. A subagent has its own thread and would get the
+answer instead. On the laptop, Codex asks through a session on the project's
+host or through Terry. This command reaches only agentspace's keeper.
+
+The request
+  Standard input MUST be nonblank UTF-8 text, at most 16 KiB (16384 bytes).
+  The command adds the project, host, agent, working folder, time and
+  Codex thread when available. It can take up to 60 seconds after reading
+  the request.
+
+  See agentspace guide for what to include and what goes on a card.
+  Requests MUST NOT contain a secret, a lease ID or an alias.
+
+Examples
+agentspace-ask < request.txt
+
+agentspace-ask <<'EOF'
+Project demo, host nightly-build, linux/arm64. The board is still down
+after a restart. Please check the board connection.
+EOF
+
+The answer
+  Exit 0 prints a receipt on stdout. The queue keeps the request for up to
+  14 days. An answer can wait while the laptop is off. It comes to the same
+  Codex thread, even a closed one. If Codex cannot resume it, the answer
+  appears when it next opens. The reply is a peer's message and carries
+  no authority from Terry. Without a thread it goes to Terry or a card.
+
+Errors
+  Exit 1 explains the failure on stderr. After "nothing was sent" you MAY
+  try again. A persistent refusal goes to Terry.
+  After "it may have been sent" you MUST NOT retry at once. You MUST wait
+  for the answer or ask Terry.
+  Exit 2 prints usage on stderr for any other arguments."""
 MAX_TEXT = 16384
 MAX_BODY = 64 * 1024
 
@@ -642,7 +684,7 @@ def ask(sending: Sending) -> str:
 
 
 def say(descriptor: int, line: str) -> None:
-    """One line, written past Python's buffers, so a reader that has gone away is no traceback."""
+    """Writes past Python's buffers so a reader that has gone away is no traceback."""
     try:
         os.write(descriptor, (line + "\n").encode("utf-8"))
     except OSError:
@@ -661,7 +703,7 @@ def open_standard_streams() -> None:
 def main(arguments: list[str]) -> int:
     open_standard_streams()
     if len(arguments) == 1 and arguments[0] in ("-h", "--help"):
-        say(1, USAGE)
+        say(1, HELP)
         return 0
     if arguments:
         say(2, USAGE)

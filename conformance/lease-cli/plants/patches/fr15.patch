@@ -1,14 +1,10 @@
 diff --git a/crates/agentspace-cli/src/help.rs b/crates/agentspace-cli/src/help.rs
-index 2386fb1..7052d8c 100644
 --- a/crates/agentspace-cli/src/help.rs
 +++ b/crates/agentspace-cli/src/help.rs
-@@ -104,9 +104,6 @@ Options:
-                         plan in one agentspace-plan block. Needs --board.
-   --turn <name>         Size the lease for this turn of the plan, not its busiest.
-                         Needs --plan or --epic.
--  --for <project>       The project the lease's host is for, which its host's name in the
--                        console shows in place of --project. For a throwaway host, whose
--                        own project is a name made up for it. It is not looked up.
-   --label <text>        What the lease is for, which its host's name in the console shows:
-                         a ticket, as in 0553, kept as #0553, alone or with a word behind
-                         it, as in 0553-tests, or a keyword of up to 40 letters, digits,
+@@ -192,6 +192,4 @@
+                         A keyword has 1 to 40 ASCII letters, digits, dots,
+                         underscores or hyphens, starting with a letter.
+-  --for <project>       A throwaway host SHOULD name the project it serves.
+-                        Same syntax as --project. Display only, no lookup.
+
+   The console shows the project, hostname and any label. Two names can

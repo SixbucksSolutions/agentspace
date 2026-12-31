@@ -340,8 +340,26 @@ try {
       Assert-WtEqual $mode $place.Mode ("The command's own mode with '{0}'" -f $place.Seam)
     }
   }
+  Test-WtCase 'Help: Works by file and from PowerShell with no desktop or stamp' {
+    foreach ($flag in '-h', '--help') {
+      $c = New-WtDesk
+      $seam = @{ AGENTSPACE_DESKTOP_SIGNED_IN = 'no' }
+      $r = if ($flag -eq '-h') {
+        Invoke-WtDesk -Case $c -Arguments @($flag) -Extra $seam
+      } else {
+        Invoke-WtDesk -Case $c -InPowerShell "& '$scriptPath' --help; exit `$LASTEXITCODE" -Extra $seam
+      }
+      Assert-WtEqual $r.ExitCode 0 'Help exit'
+      Assert-WtEqual $r.Stderr '' 'Help stderr'
+      Assert-WtEqual (Get-WtDeskAlive $c) ($c.Old * 1000) 'Proof time after help'
+      foreach ($phrase in 'agentspace-desktop -- pwsh', 'agentspace-desktop size', '640 to 4096', '127') {
+        Assert-Wt ($r.Stdout.Contains($phrase)) ("Missing help text for {0}" -f $phrase)
+      }
+      foreach ($line in Get-WtLines -Text $r.Stdout) { Assert-Wt ($line.Length -le 80) 'Help line too long' }
+    }
+  }
   Test-WtCase 'Usage [D-USAGE]: Every other shape is exit 2 with a usage line, nothing on stdout and no stamp' {
-    foreach ($shape in @(@(), @('--'), @('x'), @('-h'), @('a', '--', 'b'))) {
+    foreach ($shape in @(@(), @('--'), @('x'), @('--help', 'x'), @('a', '--', 'b'))) {
       $c = New-WtDesk
       $r = Invoke-WtDesk -Case $c -Arguments $shape
       Assert-WtEqual $r.ExitCode 2 ("Exit code for '{0}'" -f ($shape -join ' '))
