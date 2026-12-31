@@ -3106,6 +3106,18 @@ class LeftBeforeTests(Base):
             self.LAST,
         ]
 
+    def test_a_foreign_disk_needs_inspection_instead_of_repeated_clean_up(self):
+        bench = Bench(self)
+        project = "agentspace-check-" + self.A
+        disk = a_volume(project + "-disk", project)
+        disk["tags"]["agentspace-host"] = "other"
+        bench.add(volumes={resource_id("vol", 9101): disk})
+        result = bench.run()
+        self.clean(result)
+        self.assertEqual(result.last, self.LAST)
+        self.assertIn("a person MUST look at it", result.out)
+        self.assertNotIn("--clean-up " + self.A, result.out)
+
     def test_what_earlier_runs_left(self):
         bench = self.bench()
         before = bench.state()
@@ -3607,7 +3619,9 @@ class CleanUpTests(Base):
             with self.subTest(host=host):
                 disks = self.a_disk(**self.ATTACHED)
                 disks[self.VOLUME]["tags"]["agentspace-host"] = host
-                result = self.cleaned(volumes=disks)
+                result = self.cleaned(volumes=disks, roles=self.a_run_role())
+                self.assertEqual(result.code, 1)
+                self.assertIn("A person MUST inspect", result.last)
                 self.assertFalse(result.bench.calls("ec2 detach-volume"))
                 self.assertFalse(result.bench.calls("ec2 delete-volume"))
                 self.assertTrue(result.bench.state()["volumes"][self.VOLUME] == disks[self.VOLUME])
@@ -4635,6 +4649,27 @@ class EndingTests(Base):
 
 
 class GuardUnitTests(Base):
+    def test_cached_disk_is_rechecked_before_every_change(self):
+        module = load_check()
+        for change in ("disk_tag_deleted", "disk_attached", "disk_grown", "disk_detached", "disk_deleted"):
+            for new_owner in ("other", "bad--host", None):
+                with self.subTest(change=change, new_owner=new_owner):
+                    run = module.DryRun("us-east-1")
+                    run.listed = module.read_list()
+                    run.show = lambda *_: None
+                    run.facts.update({"a host": "<instance>", "a host's zone": "<zone>"})
+                    run.disk_made()
+                    self.assertIn("a disk", run.facts)
+                    if new_owner is None:
+                        run.disk["VolumeId"] = "<another disk>"
+                    else:
+                        host = next(t for t in run.disk["Tags"] if t["Key"] == "agentspace-host")
+                        host["Value"] = new_owner
+                    calls = []
+                    run.show = lambda _route, line: calls.append(line[1])
+                    getattr(run, change)()
+                    self.assertEqual(calls, ["describe-volumes"])
+
     def test_only_this_runs_names_pass_the_guard(self):
         check = load_check().Check("us-east-1", "12270101ab", [])
         own = "agentspace-check-12270101ab"
