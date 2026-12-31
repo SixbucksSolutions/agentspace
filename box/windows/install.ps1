@@ -1245,6 +1245,8 @@ $installs = @(
     @('agentspace-gpu.ps1', $agentspaceDir),
     @('localswim.ps1', (Join-Path $agentspaceDir 'bin')),
     @('localswim', (Join-Path $agentspaceDir 'bin')),
+    @('agentspace.ps1', (Join-Path $agentspaceDir 'bin')),
+    @('agentspace', (Join-Path $agentspaceDir 'bin')),
     @('agentspace-touch.ps1', (Join-Path $agentspaceDir 'bin')),
     @('agentspace-touch', (Join-Path $agentspaceDir 'bin')),
     @('agentspace-desktop-setup.ps1', $agentspaceDir),

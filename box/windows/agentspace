@@ -1,0 +1,25 @@
+#!/bin/bash
+# Git Bash sends native pipes straight through to PowerShell 7. Only a plan
+# names a local path. Paths in a remote command belong to its destination.
+export MSYS2_ARG_CONV_EXCL='*'
+if [[ $1 != ssh || $2 == -h || $2 == --help ]]; then
+  words=("$@")
+  for ((i = 0; i < $#; i++)); do
+    case ${words[i]} in
+      --plan=/*) prefix=--plan= ;;
+      --plan)
+        i=$((i + 1))
+        [[ ${words[i]} == /* ]] || continue
+        prefix=''
+        ;;
+      *) continue ;;
+    esac
+    if ! path=$(/usr/bin/cygpath -w "${words[i]#--plan=}" 2>/dev/null); then
+      printf '%s\n' 'agentspace: The plan file could not be read.' >&2
+      exit 2
+    fi
+    words[i]="$prefix$path"
+  done
+  set -- "${words[@]}"
+fi
+exec 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -NonInteractive -File C:/ProgramData/agentspace/bin/agentspace.ps1 "$@"

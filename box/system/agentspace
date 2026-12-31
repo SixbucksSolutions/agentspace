@@ -1,0 +1,234 @@
+#!/usr/bin/python3 -I
+"""Run a command for this host's project over the keeper's forward (D261 G1, G6 and D262 P2).
+
+The laptop can start work only on receipt of an empty input frame after its first keepalive.
+A failure before then is safe to retry. After that point the client never guesses the outcome.
+"""
+
+import json
+import os
+import select
+import socket
+import stat
+import sys
+import threading
+import time
+
+MAX_FRAME = 65536
+MAX_PLAN = 262144
+NO_ANSWER = (
+    b"agentspace: The laptop does not answer. Nothing was done. "
+    b"It may be asleep, or have no connection to this host yet: try again in a minute.\n"
+)
+LOST = b"agentspace: The connection to the laptop was lost before the answer was whole. "
+LOST_COMMAND = LOST + b"The command may have run, or may still run.\n"
+LOST_REQUEST = LOST + b'What you asked for may have been done: run "agentspace lease list" first.\n'
+
+
+class UsageError(Exception):
+    """A fixed message with no path, argument or system error text."""
+
+
+def port() -> int:
+    number = os.getenv("AGENTSPACE_LINE_PORT") or "53148"
+    if not (len(number) <= 5 and number.isascii() and number.isdecimal() and 1 <= int(number) <= 65535):
+        raise UsageError("agentspace: Invalid test port.")
+    return int(number)
+
+
+def read_plan(name: str) -> bytes:
+    # Check again on the open descriptor. O_NONBLOCK keeps a substituted FIFO from stalling us.
+    try:
+        if not stat.S_ISREG(os.stat(name).st_mode):
+            raise OSError
+        with os.fdopen(os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY), "rb") as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                raise OSError
+            if info.st_size > MAX_PLAN:
+                raise UsageError("agentspace: The plan file is larger than 262144 bytes.")
+            data = source.read(MAX_PLAN + 1)
+    except OSError:
+        raise UsageError("agentspace: The plan file could not be read.") from None
+    if len(data) > MAX_PLAN:
+        raise UsageError("agentspace: The plan file is larger than 262144 bytes.")
+    return data
+
+
+def plan_arguments(args: list[str]) -> tuple[list[str], bytes]:
+    places = [i for i, word in enumerate(args) if word == "--plan" or word.startswith("--plan=")]
+    if not places:
+        return args, b""
+    index = places[0]
+    after = index + 1
+    if args[index] == "--plan":
+        name = args[after] if after < len(args) and not args[after].startswith("--") else ""
+        after += 1
+    else:
+        name = args[index].removeprefix("--plan=")
+    if not name or len(places) != 1:
+        raise UsageError("agentspace: Give --plan once with a file.")
+    return [*args[:index], "--plan", "-", *args[after:]], read_plan(name)
+
+
+def request(args: list[str]) -> tuple[bytes, bytes | None]:
+    """Return the first line and the input to send. Only ssh (None) reads standard input."""
+    document: dict[str, object] = {"v": 1}
+    plan = None
+    if args and args[0] == "ssh" and (len(args) < 2 or args[1] not in {"-h", "--help"}):
+        command = " ".join(args[2:])
+        if len(args) < 3 or not args[1].strip() or not command.strip():
+            raise UsageError("Usage: agentspace ssh <hostname> <command>")
+        document["ssh"] = {"host": args[1], "command": command}
+    else:
+        document["args"], plan = plan_arguments(args)
+    try:
+        line = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+    except UnicodeError:
+        raise UsageError("agentspace: The request is not UTF-8.") from None
+    if len(line) > MAX_FRAME:
+        raise UsageError("agentspace: The request is too large.")
+    return line, plan
+
+
+def wait_for(fd: int, event: int) -> None:
+    """A pipe inherited from a tool can already be in nonblocking mode."""
+    poller = select.poll()
+    poller.register(fd, event)
+    poller.poll()
+
+
+def send_input(line: socket.socket, plan: bytes | None) -> None:
+    """The reader can finish on an exit frame even when this thread is blocked in read or send."""
+    try:
+        while True:
+            if plan is None:
+                try:
+                    block = os.read(0, MAX_FRAME) if sys.stdin is not None else b""
+                except BlockingIOError:
+                    wait_for(0, select.POLLIN)
+                    continue
+                except OSError:
+                    # An input error is not a clean end. Do not bless a truncated transfer.
+                    line.shutdown(socket.SHUT_RDWR)
+                    return
+            else:
+                block, plan = plan[:MAX_FRAME], plan[MAX_FRAME:]
+            if not block:
+                line.sendall(b"e\0\0\0\0")
+                return
+            line.sendall(b"i" + len(block).to_bytes(4, "big") + block)
+    except OSError:
+        # The laptop can finish without consuming all the input. Its exit can still be in flight.
+        return
+
+
+def remaining(deadline: float) -> float:
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError
+    return seconds
+
+
+def receive(line: socket.socket, count: int, deadline: float | None) -> bytes:
+    """A single deadline covers the handshake. After it, a keepalive is due every ten seconds."""
+    poller = select.poll()
+    poller.register(line, select.POLLIN)
+    data = bytearray()
+    while len(data) < count:
+        seconds = remaining(deadline) if deadline is not None else 30
+        if not poller.poll(seconds * 1000):
+            raise TimeoutError
+        part = line.recv(count - len(data))
+        if not part:
+            raise ConnectionError
+        data.extend(part)
+    return bytes(data)
+
+
+def frame(line: socket.socket, allowed: set[bytes], deadline: float | None = None) -> tuple[bytes, bytes]:
+    header = receive(line, 5, deadline)
+    kind = header[:1]
+    size = int.from_bytes(header[1:], "big")
+    if kind not in allowed or size > MAX_FRAME or (kind == b"k" and size) or (kind == b"x" and size != 4):
+        raise ConnectionError
+    return kind, receive(line, size, deadline)
+
+
+def output(fd: int, data: bytes) -> None:
+    if (fd == 1 and sys.stdout is None) or (fd == 2 and sys.stderr is None):
+        sys.exit(1)
+    while data:
+        try:
+            data = data[os.write(fd, data) :]
+        except BlockingIOError:
+            wait_for(fd, select.POLLOUT)
+        except BrokenPipeError:
+            # The local reader (for example head) finished early. The laptop did not go away.
+            sys.exit(141)
+        except OSError:
+            sys.exit(1)
+
+
+def run(number: int, request_line: bytes, plan: bytes | None) -> int:
+    started = False
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as line:
+            deadline = time.monotonic() + 10
+            line.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            line.settimeout(remaining(deadline))
+            line.connect(("127.0.0.1", number))
+            line.settimeout(remaining(deadline))
+            line.sendall(request_line)
+            kind, data = frame(line, {b"k", b"r", b"o"}, deadline)
+            if kind != b"k":
+                # A refusal can span frames. Hold it until x so a cut gives only the local error.
+                out, err = bytearray(), bytearray()
+                while kind != b"x":
+                    if len(out) + len(err) + len(data) > 1048576:
+                        raise ConnectionError
+                    (err if kind == b"r" else out).extend(data)
+                    kind, data = frame(line, {b"r", b"o", b"x"}, deadline)
+                if out:
+                    output(1, bytes(out))
+                if err:
+                    output(2, bytes(err))
+                return int.from_bytes(data, "big")
+
+            line.settimeout(remaining(deadline))
+            line.sendall(b"i\0\0\0\0")
+            started = True
+            line.setblocking(True)
+            threading.Thread(target=send_input, args=(line, plan), daemon=True).start()
+            while True:
+                kind, data = frame(line, {b"o", b"r", b"k", b"x"})
+                if kind == b"x":
+                    return int.from_bytes(data, "big")
+                if kind != b"k":
+                    output(1 if kind == b"o" else 2, data)
+    except OSError, RuntimeError:
+        if not started:
+            output(2, NO_ANSWER)
+            return 69
+        output(2, LOST_COMMAND if plan is None else LOST_REQUEST)
+        return 75
+
+
+def main() -> int:
+    try:
+        request_line, plan = request(sys.argv[1:])
+        code = run(port(), request_line, plan)
+        return code if code <= 255 else 1
+    except UsageError as error:
+        output(2, f"{error}\n".encode())
+        return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except OSError:
+        # Even the error stream was closed.
+        sys.exit(1)
+    except KeyboardInterrupt:
+        sys.exit(130)

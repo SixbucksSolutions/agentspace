@@ -147,7 +147,7 @@ function Start-ForwardsWait([double]$Seconds) {
 '@
 Write-WtText -TestHome $testHome -Path $standIn -Text $standInText
 
-$started = '0 Started: watches ports 8811 and 53147'
+$started = '0 Started: watches ports 8811 and 53147 and 53148'
 $ended = 'Ended a dead session on ports 8811 and 53147: nothing received for 90 s, 3 probes unanswered'
 
 # One run over a made-up host, until the second given. What holds for every run is asserted here: it prints nothing, and no
@@ -221,9 +221,9 @@ try {
     $r = Invoke-WtForwards 'Add-WtSession 64101 1 50101 dead' 20 @('-Once')
     Assert-WtEqual "$($r.ExitCode)|$($r.Stdout)|$($r.Stderr.Trim())|$($r.All.Count)" '2||agentspace-forwards: It takes no arguments|0' 'The refusal'
   }
-  Test-WtCase 'Ports: The two ports are named once, on one line of their own, and nowhere else (no plant: the live trial changes that line alone)' {
-    Assert-WtEqual ([regex]::Matches($scriptCode, '(?m)^\$boardPorts = @\(8811, 53147\)$').Count) 1 'The line'
-    Assert-WtEqual ([regex]::Matches($scriptCode, '8811|53147').Count) 2 'The ports in the code'
+  Test-WtCase 'Ports: The three ports are named once, on one line of their own, and nowhere else (no plant: the live trial changes that line alone)' {
+    Assert-WtEqual ([regex]::Matches($scriptCode, '(?m)^\$boardPorts = @\(8811, 53147, 53148\)$').Count) 1 'The line'
+    Assert-WtEqual ([regex]::Matches($scriptCode, '8811|53147|53148').Count) 3 'The ports in the code'
   }
   Test-WtCase 'Bounds: It runs no command that could reach further than its work, ends a process in one place, and writes to its log alone (no plant: read from the parse tree)' {
     $own = @(Find-WtAst { param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] } | ForEach-Object { $_.Name })
@@ -235,6 +235,18 @@ try {
   }
 
   # --- What is ended -----------------------------------------------------------------------------------------------------
+  Test-WtCase 'End: A dead holder of all three ports takes one probe per look at most and ends once' {
+    $r = Invoke-WtForwards 'Add-WtSession 64101 1 50101 dead @(8811, 53147, 53148)' 130
+    Assert-WtRun $r @('90 Ended a dead session on ports 8811 and 53147 and 53148: nothing received for 90 s, 3 probes unanswered') '90 64101'
+    Assert-WtEqual ($r.Probes -join ', ') '30 8811 64101, 50 53147 64101, 70 53148 64101' 'The probes'
+  }
+  Test-WtCase 'End: A session holding the command port alone ends only when dead' {
+    $r = Invoke-WtForwards 'Add-WtSession 64101 1 50101 streaming @(53148)' 170
+    Assert-WtRun $r @() ''
+    Assert-Wt ($r.Probes.Count -gt 0) 'A quiet session MUST be probed'
+    $r = Invoke-WtForwards 'Add-WtSession 64101 1 50101 dead @(53148)' 130
+    Assert-WtRun $r @('90 Ended a dead session on port 53148: nothing received for 90 s, 3 probes unanswered') '90 64101'
+  }
   Test-WtCase 'End (plant fw1-only-holder) (plant fw2-parent): A dead session that is the only holder is ended at 90 seconds: the process that listens, once, named once with both ports' {
     $r = Invoke-WtForwards 'Add-WtSession 64101 1 50101 dead' 130
     Assert-WtRun $r @("90 $ended") '90 64101'

@@ -1832,7 +1832,7 @@ try {
 
   # --- The file set -----------------------------------------------------------------------------------------------
   Test-WtCase 'Files [W-LIST]: box/windows holds exactly the files operator.md lists and the tests folder' {
-    $want = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-scratch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'powershell-7.ps1', 'setup.ps1', 'sshd_config.agentspace')
+    $want = @('agentspace', 'agentspace.ps1', 'agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-scratch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'powershell-7.ps1', 'setup.ps1', 'sshd_config.agentspace')
     $got = @(Get-ChildItem -LiteralPath $resolvedDir -File -Force -Name | Sort-Object)
     $wantSorted = @($want | Sort-Object)
     Assert-WtEqual ($got -join ',') ($wantSorted -join ',') 'The files of box/windows'
@@ -1875,6 +1875,18 @@ try {
   Test-WtCase 'Localswim: The shim exits with the status of the wrapper (exec, or exit $?)' {
     $t = Read-WtScriptText 'localswim'
     Assert-Wt ($t -match '(?m)^\s*exec\s+.*localswim\.ps1' -or $t -match '(?m)exit\s+\$\?' -or $t -match '(?m)exit\s+\$rc') 'The shim MUST exit with the wrapper''s status'
+  }
+
+  Test-WtCase 'Host command: Both files go in bin and the Git Bash shim preserves the arguments' {
+    $code = Read-WtScriptCode 'install.ps1'
+    foreach ($name in 'agentspace', 'agentspace.ps1') {
+      Assert-Wt ($code.Contains("@('$name', (Join-Path `$agentspaceDir 'bin'))")) "The install MUST put $name in bin"
+    }
+    $bytes = Read-WtBytes -Path (Join-Path $resolvedDir 'agentspace')
+    Assert-Wt (-not ($bytes -contains [byte]13)) 'The shim MUST use LF alone'
+    $shim = Read-WtScriptText 'agentspace'
+    Assert-Wt ($shim.Contains('MSYS2_ARG_CONV_EXCL') -and $shim.Contains('"$@"')) 'The shim MUST pass its arguments without path conversion'
+    Assert-Wt ($shim.Contains('C:/ProgramData/agentspace/bin/agentspace.ps1')) 'The shim MUST run the installed client'
   }
 
   # --- agentspace-touch, the Git Bash shim of the proof of life (D153 F11; D156 T9) -------------------------------------------
@@ -1941,12 +1953,12 @@ try {
       Assert-Wt ($code -notmatch '-AsArray\b|-SchemaFile\b|-ErrorAction\s+Break') 'A PowerShell 7 parameter'
     }
   }
-  foreach ($requiredScript in @('agentspace-scratch.ps1', 'setup.ps1', 'install.ps1', 'bootstrap.ps1')) {
+  foreach ($requiredScript in @('agentspace.ps1', 'agentspace-scratch.ps1', 'setup.ps1', 'install.ps1', 'bootstrap.ps1')) {
     Test-WtCase "PowerShell 7: $requiredScript requires PowerShell 7" {
       Assert-Wt ((Read-WtScriptText $requiredScript) -match '(?im)^\s*#requires\s+-version\s+7(?:\.\d+)?\s*$') ($requiredScript + ' MUST require PowerShell 7')
     }
   }
-  foreach ($name in @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-scratch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1', 'powershell-7.ps1', 'setup.ps1')) {
+  foreach ($name in @('agentspace.ps1', 'agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-scratch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1', 'powershell-7.ps1', 'setup.ps1')) {
     $nameCopy = $name
     Test-WtCase "Parse: $nameCopy parses under PowerShell 7 with no error" {
       $p = Join-Path $resolvedDir $nameCopy
@@ -2244,7 +2256,7 @@ function Start-ScheduledTask {
   }
   Test-WtCase 'Forwards (text) (no plant: neither names the other): The program is no proof of life: the idle check reads nothing of it, and it names no proof file' {
     $idle = Read-WtScriptCode 'agentspace-idle-check.ps1'
-    foreach ($never in 'forwards', '8811', '53147', 'OpenSSH/Operational') { Assert-Wt ($idle.IndexOf($never, [StringComparison]::OrdinalIgnoreCase) -lt 0) ("agentspace-idle-check.ps1 MUST NOT name {0}" -f $never) }
+    foreach ($never in 'forwards', '8811', '53147', '53148', 'OpenSSH/Operational') { Assert-Wt ($idle.IndexOf($never, [StringComparison]::OrdinalIgnoreCase) -lt 0) ("agentspace-idle-check.ps1 MUST NOT name {0}" -f $never) }
     $program = Read-WtScriptCode 'agentspace-forwards.ps1'
     foreach ($never in 'alive', 'last-active', 'agentspace-touch', '.claude') { Assert-Wt ($program.IndexOf($never, [StringComparison]::OrdinalIgnoreCase) -lt 0) ("agentspace-forwards.ps1 MUST NOT name {0}" -f $never) }
   }

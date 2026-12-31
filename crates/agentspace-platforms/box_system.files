@@ -6,6 +6,7 @@
 51-agentspace-logins.conf
 60-agentspace-journal.conf
 60-agentspace-swap.conf
+agentspace
 agentspace-agents
 agentspace-alive.service
 agentspace-answer

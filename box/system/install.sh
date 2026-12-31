@@ -1098,7 +1098,7 @@ install_gh() {
 gh_step() { install_gh || true; }
 
 # The board ports' step (D191 F1; #0512): agentspace-forwards, the root program that ends a dead
-# ssh session holding 127.0.0.1:8811 and :53147, and the service that runs it, enabled and active.
+# ssh session holding 127.0.0.1:8811, :53147 and :53148, and the service that runs it, enabled and active.
 # - The unit is written, and daemon-reload run, only when it is not as staged. The program is
 #   written only when it differs from the staged one or its mode is not 755: to
 #   <path>.agentspace-new beside it, then renamed over it, so systemd never starts half a program.
@@ -1454,6 +1454,7 @@ put_file 0644 idle.conf                  /etc/agentspace/idle.conf
 put_file 0755 agentspace-idle-check      /usr/local/sbin/agentspace-idle-check
 put_file 0755 agentspace-patch           /usr/local/sbin/agentspace-patch
 put_file 0755 agentspace-tools           /usr/local/bin/agentspace-tools
+put_file 0755 agentspace                 /usr/local/bin/agentspace
 install -D -m 0755 localswim                  /usr/local/bin/localswim
 install -D -m 0755 agentspace-footprint       /usr/local/bin/agentspace-footprint
 install -D -m 0755 agentspace-agents          /usr/local/bin/agentspace-agents

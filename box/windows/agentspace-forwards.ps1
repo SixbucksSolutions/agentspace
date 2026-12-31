@@ -5,7 +5,7 @@
 # takes no arguments, and writes its lines to C:\ProgramData\agentspace\forwards.log. RFC 2119 keywords; the capitals are
 # load-bearing.
 #
-# - The laptop's board connection forwards 127.0.0.1:8811 and :53147 to the host. Microsoft's sshd lets two sessions
+# - The laptop's board connection forwards 127.0.0.1:8811, :53147 and :53148 to the host. Microsoft's sshd lets two sessions
 #   listen on one port, and the older takes every request. So one whose client died without a word starves a live newer
 #   one, and requests through it keep sshd's own keepalive from dropping it.
 # - A holder is a process that listens on exactly 127.0.0.1:<a board port>. It is a session only when it is sshd.exe, the
@@ -48,8 +48,8 @@ if ($args.Count -gt 0) {
     exit 2
 }
 
-# The board and its watcher's queue. Nothing else names them.
-$boardPorts = @(8811, 53147)
+# The board, its watcher's queue and the host command (D262 P2). Nothing else names them.
+$boardPorts = @(8811, 53147, 53148)
 $sshdPort = 22
 
 # In seconds. A silence is probed from the first and ended from the second.
