@@ -107,7 +107,7 @@ fn describe_stack(region: &str, n: u8) -> String {
     )
 }
 
-/// A host's lines up to its first call: its `Host` line, and its `Platform` line off `linux/arm64`.
+/// A host's lines up to its first call, with one ready lease.
 fn opening(record: &Record) -> Vec<String> {
     let key = record.key();
     let mut lines = vec![format!(
@@ -119,6 +119,8 @@ fn opening(record: &Record) -> Vec<String> {
     if !key.is_linux_arm64() {
         lines.push(format!("Platform  {}", key.platform));
     }
+    lines.push(format!("Hostname  {}", key.host));
+    lines.push("Last used now".to_string());
     lines
 }
 /// Host `n`'s whole report.
@@ -383,7 +385,7 @@ fn hosts_with_no_instance_recorded_make_no_call_and_start_no_regions_read() {
             describe_volumes(DEFAULT_REGION, &[2]),
         ]
     );
-    let through_the_second_host_line = reported_skipped(&hosts[0]).len() + 1;
+    let through_the_second_host_line = reported_skipped(&hosts[0]).len() + opening(&hosts[1]).len();
     assert_eq!(ran.printed, [through_the_second_host_line; 2]);
     ran.assert_report(
         vec![
@@ -433,11 +435,11 @@ fn each_region_is_read_once_when_the_report_reaches_it_and_the_report_keeps_the_
         .zip(&hosts)
         .map(|(n, host)| reported(host, n, "running", "online"))
         .collect();
-    // Each region's calls come after its first host's `Host` line, and its `Platform` line where it
-    // has one, and before anything else of that host.
-    let second = parts[0].len() + 2;
-    assert_eq!(ran.lines[second - 1], "Platform  linux/amd64");
-    assert_eq!(ran.printed, [1, 1, 1, second, second, second]);
+    // Each region's calls come after its first host's opening and before its instance lines.
+    let first = opening(&hosts[0]).len();
+    let second = parts[0].len() + opening(&hosts[1]).len();
+    assert_eq!(ran.lines[second - 3], "Platform  linux/amd64");
+    assert_eq!(ran.printed, [first, first, first, second, second, second]);
     ran.assert_report(parts, 0, "two regions");
 }
 
@@ -643,12 +645,12 @@ fn a_running_unexplained_host_with_no_launch_time_is_asked_about_and_then_fails_
     );
     let failure = rig.run(&all_request(Command::Status)).unwrap_err();
     assert_eq!(failure.message, "agentspace: 1 of 2 hosts failed.");
+    let mut first = failed(&host(1), &unexpected_instance("LaunchTime"));
     let mut second = reported(&host(2), 2, "stopped", "-");
+    first[2] = "Last used never".to_string();
+    second[2] = "Last used never".to_string();
     *second.last_mut().unwrap() = "Leases    0 live".to_string();
-    assert_eq!(
-        rig.say.lines(),
-        [failed(&host(1), &unexpected_instance("LaunchTime")), second].concat()
-    );
+    assert_eq!(rig.say.lines(), [first, second].concat());
 }
 
 // ---- What fails several hosts of a region ----
@@ -776,7 +778,7 @@ fn a_ready_record_with_no_id_gets_it_from_its_stack_before_the_regions_calls() {
             describe_agents(DEFAULT_REGION, &all),
         ]
     );
-    assert_eq!(ran.printed, [1; 5]);
+    assert_eq!(ran.printed, [opening(&hosts[0]).len(); 5]);
     let parts = (1u8..)
         .zip(&hosts)
         .map(|(n, host)| reported(host, n, "running", "online"))

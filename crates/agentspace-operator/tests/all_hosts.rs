@@ -32,7 +32,7 @@ fn four_hosts() -> Rig {
 
 fn status_lines(id: &str) -> String {
     format!(
-        "Instance  {id}\nState     running\nType      m9g.xlarge\nDisk      8 GiB gp3 ({VOL})\nSSM       online\n"
+        "Hostname  architect\nInstance  {id}\nState     running\nType      m9g.xlarge\nDisk      8 GiB gp3 ({VOL})\nSSM       online\n"
     )
 }
 
@@ -63,7 +63,7 @@ fn status_all_reports_every_host_in_the_registrys_order_after_its_host_line() {
     assert_eq!(
         out.err(),
         format!(
-            "{SWIMCOACH_LINE}{}{ALPHA_LINE}Instance  none recorded\n{AGENTSPACE_LINE}{}{ZETA_LINE}{}{}",
+            "{SWIMCOACH_LINE}{}{ALPHA_LINE}Hostname  architect\nInstance  none recorded\n{AGENTSPACE_LINE}{}{ZETA_LINE}{}{}",
             status_lines(ID),
             status_lines(OTHER_ID),
             status_lines(THIRD_ID),
@@ -155,7 +155,7 @@ fn a_ready_record_without_an_instance_id_is_read_from_its_stack_and_a_creating_o
     assert_eq!(
         out.err(),
         format!(
-            "{SWIMCOACH_LINE}{}Host      beta (agentspace-host-beta), ready\n{}{ALPHA_LINE}Instance  none recorded\n{ZETA_LINE}Instance  none recorded\n{}",
+            "{SWIMCOACH_LINE}{}Host      beta (agentspace-host-beta), ready\n{}{ALPHA_LINE}Hostname  architect\nInstance  none recorded\n{ZETA_LINE}Hostname  architect\nInstance  none recorded\n{}",
             status_lines(ID),
             status_lines(ID),
             no_leases_file(&rig)
@@ -208,12 +208,12 @@ fn a_failure_on_one_host_ends_that_hosts_part_and_the_command_goes_on() {
     assert_eq!(
         out.err(),
         format!(
-            "{SWIMCOACH_LINE}{}{AGENTSPACE_LINE}agentspace: An error occurred (InvalidInstanceID.NotFound): no such instance\n{ZETA_LINE}{}{}agentspace: 1 of 3 hosts failed.\n",
+            "{SWIMCOACH_LINE}{}{AGENTSPACE_LINE}Hostname  architect\nagentspace: An error occurred (InvalidInstanceID.NotFound): no such instance\n{ZETA_LINE}{}{}agentspace: 1 of 3 hosts failed.\n",
             status_lines(ID),
             status_lines(THIRD_ID),
             no_leases_file(&rig)
         ),
-        "the failed host prints its failure line after its Host line, with no partial report, \
+        "the failed host prints its failure after its hostname, with no instance lines, \
          and the report goes on; the lease state file's line comes before the closing count"
     );
     assert_eq!(out.code, Some(1));

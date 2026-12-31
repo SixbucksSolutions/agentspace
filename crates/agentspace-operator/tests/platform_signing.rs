@@ -90,8 +90,13 @@ fn keygen_text(args: &[&Path]) -> String {
 }
 
 fn status_lines(id: &str) -> String {
+    let hostname = match id {
+        THIRD_ID => "architect-amd64",
+        WINDOWS_ID => "gpu-desktop",
+        _ => "architect",
+    };
     format!(
-        "Instance  {id}\nState     running\nType      m9g.xlarge\nDisk      8 GiB gp3 ({VOL})\nSSM       online\n"
+        "Hostname  {hostname}\nInstance  {id}\nState     running\nType      m9g.xlarge\nDisk      8 GiB gp3 ({VOL})\nSSM       online\n"
     )
 }
 

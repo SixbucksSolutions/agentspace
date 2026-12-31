@@ -44,10 +44,10 @@ the dev lead's pins for v0.09's specs, as the architect ruled it**, among them e
 page's writer made in E0.09-T01-S02 (#0198) where D64 to D71 and the card left one open: each was
 first marked as open for the architect, and each now cites the pin that ruled it.
 
-**From v0.12 a host is keyed by its project and its platform** (D91): a project MAY hold one host
-on each of `linux/arm64`, `linux/amd64` and `windows/amd64`, each with names of its own, and every
-command that takes `-Host` takes `-Platform <os/arch>` beside it, acting on the `linux/arm64` host
-without it, so every command line written before v0.12 keeps its meaning
+**From v1.23 a project MAY have several hosts on one platform** (D259 H1, H12).
+Every command that takes `-Host` accepts `-Host <project>.<hostname>`. The project alone
+selects that platform's original host, even when another one is the only one in the registry.
+Each command keeps its own rules for `-Platform`
 ([A host's platform and its names](#a-hosts-platform-and-its-names)). **What differs between
 platforms goes through one seam** ([The platform seam](#the-platform-seam); D94, D96, D101). This
 page writes the shared steps and the two Linux platforms' (E0.12-T01-S04); what a command does on
@@ -141,11 +141,9 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
   `<checkout>` is the folder of the agentspace repository that holds the operator. Where the
   rewrite keeps what a checkout holds today is
   [Programs and install layout](#programs-and-install-layout)'s.
-- **A host's platform is a parameter of the contract (D4).** From v0.07 there is one host per
-  project (D25, D43), one for each project that has had a lease, swimcoach's included (D128).
-  **From v0.12 there is one host per project and platform** (D91): a
-  project's leases on `linux/amd64` or `windows/amd64` land on a host of that platform, made by
-  its first lease there. Every host before v0.12 is an EC2 instance from the one template, running
+- **A host's platform is a parameter of the contract (D4).** From v0.07 a project had its
+  own host (D25), from v0.12 one per platform (D91) and from v1.23 one per hostname (D259).
+  Every host before v0.12 is an EC2 instance from the one template, running
   Ubuntu on `linux/arm64`, logged in to as `ubuntu`, with systemd, bash and passwordless `sudo`
   (D44, D46), and a `linux/amd64` host is the same on `amd64` (D94). Wherever this page names one
   of those, this page says it of "a Linux host": it is a property of today's Linux hosts, which
@@ -235,18 +233,14 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   before anything is read or written: `agentspace: A disk has a size alone, so leave -Iops out.`, or the same with
   `-Mbps`. A help argument anywhere on the line still wins, as for every other fault, and for help the argument after
   either still counts as its value. The GitHub-token refusal still comes first. Neither is in any help text.
-- **`-Host`'s value MUST be a project name in the form the lease CLI accepts**
-  ([lease-api.md, Project](lease-api.md#project)): 1 to 32 letters, digits and `-`, starting and
-  ending with a letter or digit, in any case, with surrounding whitespace. It is normalized as the
-  lease CLI normalizes a project (lowercase, whitespace trimmed) before it is used, so
-  `-Host Agentspace` names the project `agentspace`, and every message and file name carries the
-  normalized form. Anything else is a usage error. That the operator accepts the lease CLI's
-  forms, rather than the normalized form alone, is confirmed by the architect, 2026-11-20, for v0.07-T01. A host's stack,
-  `agentspace-host-<project>`, is therefore at most 48 characters (D44; P13, architect,
-  2026-11-20, for v0.07-T01), and from v0.12 the longest, `agentspace-windows-amd64-host-<project>`,
-  at most 62 of CloudFormation's 128 (D91).
-- **`-Project`'s value, from v1.10, MUST be a project name in `-Host`'s form, and is normalized as
-  `-Host`'s is** (D181 G4): `github-token`'s project, so `-Project Agentspace` names `agentspace`.
+- **`-Host` MUST take a project or a project and a hostname separated by one dot** (D259 H3, H12).
+  The project has the [lease CLI's form](lease-api.md#project), normalized to lowercase with
+  surrounding whitespace trimmed. The dot MUST touch both names. The hostname MUST be 3 to 30
+  lowercase ASCII letters, digits or hyphens, with no doubled, leading or trailing hyphen.
+  The operator MUST NOT trim it or change its case. It checks the form only, so a host made
+  earlier stays reachable. A bad form is a usage error.
+- **`-Project`'s value, from v1.10, MUST be a project alone, normalized like the project in
+  `-Host`** (D181 G4): `github-token`'s project, so `-Project Agentspace` names `agentspace`.
   Anything else is a usage error, worded as `-Host`'s with its own name.
 - **`-Set`'s and `-Region`'s values, from v1.11, MUST each be an AWS region's name** (D183 R4):
   they match `^[a-z]{2}(-[a-z]+)+-[0-9]{1,2}$`, case-sensitively, with no whitespace, such as
@@ -390,7 +384,8 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   | `-Iops` or `-Mbps`, on any command, with any value or none, from v1.17, where the line's reader meets it | `agentspace: A disk has a size alone, so leave -Iops out.` or `agentspace: A disk has a size alone, so leave -Mbps out.` |
   | A `-GiB` value that is not a decimal integer in range | `agentspace: <name> MUST be a whole number, not '<arg>'.` |
   | `grow` given a `-GiB` value of 0 or less, by `grow`'s check below | `agentspace: -GiB MUST be 1 or more for grow, not '<arg>'.` |
-  | A `-Host` value that is not a project name in the form above | `agentspace: -Host MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '<arg>'.` |
+  | An invalid `-Host` value with a dot | `agentspace: -Host MUST be <project>.<hostname> or <project>. Use 3 to 30 lowercase letters, digits and single internal hyphens for the hostname. Received '<arg>'.` |
+  | An invalid `-Host` value without a dot | `agentspace: -Host MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '<arg>'.` |
   | A `-Project` value that is not a project name in `-Host`'s form, from v1.10 | `agentspace: -Project MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '<arg>'.` |
   | A `-Set` or `-Region` value that is not an AWS region's name in the form above, from v1.11 | `agentspace: <name> MUST be an AWS region's name such as us-east-1: two lowercase letters, one or more lowercase words and one or two digits, joined by hyphens, not '<arg>'.` |
   | A `-Platform` value that the lease CLI's parser accepts and that is not a supported platform (architect, 2026-11-26, for v0.12-T01, pins P2 and P9) | `agentspace: Platform '<platform>' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64.` |
@@ -458,13 +453,13 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 | Parameter | Type | Default | Applies to | Notes |
 |---|---|---|---|---|
 | `-GiB <n>` | Integer | `2` for `grow`; none for `disk`, whose `-Add` and `-Grow` need it | `grow`, `disk` | For `grow`, the GiB to add to the root volume, 1 or more (D61); from v1.15, for `disk -Add` the size the disk is made with or raised to and for `disk -Grow` the GiB to add ([disk](#disk)). Every command checks its form ([Command line](#command-line)), so `status -GiB abc` is a usage error; `grow` then refuses a value of 0 or less before any AWS call, `disk` refuses one outside its range or with neither `-Add` nor `-Grow`, and every other command, `guard` included, ignores the value ([grow](#grow)). |
-| `-Alias <alias>` | SSH host alias | The host's own alias: `agentspace-host.<project>` for a `linux/arm64` host, swimcoach's included, `agentspace-host.<project>.<os>-<arch>` for a host of another platform (D91) | `up` | The SSH host alias the token push connects with (D9, card #0057). Any other command given `-Alias` fails. |
-| `-Host <project>` | Project name | None: every command that takes it needs it, or `-All` where `-All` applies (D128) | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D104, D128), from v1.15 `disk` (D206) and `desktop` | The project whose host the command acts on (D49, D55). `-Host swimcoach` names swimcoach's record, an ordinary host's (D128). `ca` and `guard` given `-Host` fail. [Which host a command acts on](#which-host-a-command-acts-on). |
+| `-Alias <alias>` | SSH host alias | The host's own alias, `agentspace-host.<host name>` (D259 H7) | `up` | The SSH host alias the token push connects with (D9, card #0057). Any other command given `-Alias` fails. |
+| `-Host <project>[.<hostname>]` | Project and optional hostname | None: every command that takes it needs it, or `-All` where `-All` applies (D128) | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D104, D128), from v1.15 `disk` (D206) and `desktop` | The exact host, with the original as the default (D259 H12). `-Host swimcoach` names swimcoach's record, an ordinary host's (D128). `ca` and `guard` given `-Host` fail. [Which host a command acts on](#which-host-a-command-acts-on). |
 | `-Platform <os/arch>` | Platform | `linux/arm64`; for `desktop`, `windows/amd64` | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D91, D101, D104), from v1.15 `disk`, which needs it and has no default (D206 E2, D209 X7), and `desktop`, which takes `windows/amd64` alone | The platform of the project's host the command acts on: `linux/arm64`, `linux/amd64` or `windows/amd64`, normalized, in every form the lease CLI's `--platform` takes ([Command line](#command-line); architect, 2026-11-26, for v0.12-T01, pins P1, P9 and P38). With `-Host`, `-Platform linux/arm64` is the same as no `-Platform` in every respect. **It needs `-Host`**: `-Platform` without `-Host` fails, so swimcoach's host on another platform is named `-Host swimcoach -Platform <platform>`. `ca` and `guard` given `-Platform` fail, and so does `-Platform` with `-All`, which acts on every platform's hosts (architect, 2026-11-26, for v0.12-T01, pin P39). [A host's platform and its names](#a-hosts-platform-and-its-names). |
 | `-InstanceType <type>` | EC2 instance type | None: the stack's previous value, or the template's default for a stack `deploy` creates | `deploy`, for every host | The instance type the host's stack is deployed with (P13, architect, 2026-11-20, for v0.07-T01; D67, D71). **It is the one way any host changes size** (D67): `stack-parameters.json`'s `InstanceType` is not passed and not used ([deploy](#deploy), step 2; architect, 2026-11-23, for v0.09-T01, pin P6). A provisioning run gives its deploy step one from its project's `pending` leases when no live `ready` lease holds the host ([provision](#provision), step 4), and its command line takes none. Any other command given `-InstanceType` fails. |
-| `-Confirm <host name>` (from v0.12-T06), or for `disk`, `<host name>:<disk>` (from v1.15) | A host's name, or a disk's | None | `retire`, which requires it (D104; architect, 2026-11-28, for v0.12-T06, pin P1); `disk -Remove`, which requires it (D206 E2) | The host's name, typed out: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any other platform, compared byte for byte with the name `-Host` and `-Platform` give ([retire](#retire)); for `disk -Remove`, that name, a colon and the disk's name, or its letter in upper case, such as `xpired:agentspace-git-repo` for a `linux/arm64` host and `xpired.windows-amd64:D` for a `windows/amd64` one ([disk](#disk)). From v1.16 `aws-roles` takes it too, with the one value `agentspace-stacks`, in place of the yes it asks for ([aws-roles](#aws-roles); D215 U2). Any other command given `-Confirm` fails (host check 6). |
+| `-Confirm <host name>` (from v0.12-T06), or for `disk`, `<host name>:<disk>` (from v1.15) | A host's name, or a disk's | None | `retire`, which requires it (D104; architect, 2026-11-28, for v0.12-T06, pin P1); `disk -Remove`, which requires it (D206 E2) | The [full host name](#a-hosts-platform-and-its-names), compared byte for byte with the name `-Host` and `-Platform` give ([retire](#retire)); for `disk -Remove`, that name, a colon and the disk's name, or its letter in upper case, such as `xpired:agentspace-git-repo` for a `linux/arm64` host and `xpired.windows-amd64:D` for a `windows/amd64` one ([disk](#disk)). From v1.16 `aws-roles` takes it too, with the one value `agentspace-stacks`, in place of the yes it asks for ([aws-roles](#aws-roles); D215 U2). Any other command given `-Confirm` fails (host check 6). |
 | `-All` | Switch | Off | `status`, `down`, `sync` | Every host in the host registry, one at a time ([Every host at once](#every-host-at-once--all)). Any other command given `-All` fails, and so does `-All` with `-Host`. |
-| `-Unleased` (from v1.05) | Switch | Off | `down`, with `-Host` | Stop the host only when no live lease of the project on its platform exists and no provisioning run or deploy is making it (D153 F3, D158 U4; [down](#down)). Any other command given `-Unleased` fails, and so does `-Unleased` with `-All` or without `-Host`. The lease CLI's last release asks for it. |
+| `-Unleased` (from v1.05) | Switch | Off | `down`, with `-Host` | Stop the host only when no live lease on that host exists and no provisioning run or deploy is making it (D153 F3, D158 U4; [down](#down)). Any other command given `-Unleased` fails, and so does `-Unleased` with `-All` or without `-Host`. The lease CLI's last release asks for it. |
 | `-Project <project>` (from v1.10) | Project name | None | `github-token`, which requires it (D181 G4) | The project whose GitHub token `github-token` stores or removes, normalized as `-Host`'s value is ([github-token](#github-token)). Any other command given `-Project` fails. |
 | `-Remove` (from v1.10) | Switch | Off | `github-token`; from v1.15 `tailscale-client`; from v1.16 `aws-roles` | Deletes the project's stored GitHub token in place of storing one; the project list and stdin are not read ([github-token](#github-token)). For `tailscale-client`, deletes the stored Tailscale client, and stdin is not read ([tailscale-client](#tailscale-client)). For `aws-roles`, takes the two profiles out and deletes the two roles, on a typed yes or with `-Confirm agentspace-stacks` ([aws-roles](#aws-roles)). Any other command but `disk` given `-Remove` fails. |
 | `-Remove <disk>` (from v1.15) | Disk's name (from v1.16), or its letter, `D` to `G`: a letter alone on `windows/amd64` | None | `disk` | The disk to delete, with everything on it ([disk](#disk)). It takes a value on a line whose command is `disk`, and on no other. |
@@ -598,9 +593,8 @@ passes them runs `disk`, after the home and the system folder; no other check be
    because it lands on ssh's command line, where a leading `-` would be read as an option. `\z`,
    unlike `$`, never matches before a trailing newline, and an empty alias fails. Any other value fails with
    `agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not
-   start with '-'.` Without `-Alias`, `up` pushes over the host's own alias, `agentspace-host.<project>`
-   or `agentspace-host.<project>.<os>-<arch>`, which every normalized project and supported
-   platform make a valid alias. Nothing is started before this check, not even an AWS call.
+   start with '-'.` Without `-Alias`, `up` pushes over the host's own alias, `agentspace-host.<host name>`,
+   built from the [full host name](#a-hosts-platform-and-its-names). Nothing is started before this check, not even an AWS call.
 
 **The host checks run next, in this order** (D49, D55; each message is confirmed by the architect, 2026-11-20, for v0.07-T01):
 1. **`-Host` given with `ca` or `guard`** fails with `agentspace: -Host does not apply to <command>.`,
@@ -804,20 +798,12 @@ some cases
   `-Quiet`, and a caller who sets the variable asked for it.
 - **Placeholders in this page's message texts:** `<id>` is the instance ID, `<vol>` a volume ID,
   `<fp>` a key fingerprint (`SHA256:...`), and `<user>` the Windows user name, as the value of
-  `USERNAME`, with no domain. `<project>` is a normalized project name, and `<stack>` a host's
-  stack name, `agentspace-host-<project>` or, from v0.12,
-  `agentspace-<os>-<arch>-host-<project>` ([A host's platform and its
-  names](#a-hosts-platform-and-its-names)). `<platform>` is a normalized platform, such as
-  `linux/amd64`, and `<host name>` a host's name: `<project>` on `linux/arm64`, and
-  `<project>.<os>-<arch>` on every other platform ([A host's platform and its
-  names](#a-hosts-platform-and-its-names)). Other placeholders are named where they appear.
-- **From v0.12, a message about a host that is not on `linux/arm64` names it by its host name**
-  (architect, 2026-11-26, for v0.12-T01, pins P12 and P44): wherever a message this page gives
-  names a host by its project, as `'<project>'`, a host on another platform is named
-  `'<host name>'`, so `agentspace: A provisioning run for 'example.linux-amd64' is already
-  running.`; and wherever a message suggests a command line holding `-Host <project>`, whose value
-  stays the project, ` -Platform <platform>` follows it for such a host. **Every message about a
-  `linux/arm64` host is unchanged, byte for byte**, since its host name is its project. A provisioning run's log line carries the message it logs, so its `reason` follows.
+  `USERNAME`, with no domain. `<project>` is a normalized project name, and `<hostname>` is the
+  short name a lease takes. The [host's names](#a-hosts-platform-and-its-names) give `<stack>`
+  and the full `<host name>`. A normalized platform such as `linux/amd64` is `<platform>`.
+- **A message that suggests a command for a named host MUST give `-Host <project>.<hostname>`**
+  (D259 H12). The original hosts keep their old forms. A message that gives the full name of a
+  host uses `<host name>`, including the platform on a named host even on `linux/arm64`.
   **The rule does not rewrite `provision`'s two project-list refusals** ([provision](#provision),
   step 1): each is about the project's entry, not a host, and names the project as `'<project>'` on
   every platform. So the no-entry message is v0.07's, byte for byte, on every platform (architect,
@@ -1145,7 +1131,7 @@ call to AWS, by `configure get` and `configure export-credentials`:
 | `USERNAME`, `COMPUTERNAME` | Read by `ca` and `sync` | The user named in the CA's messages, and the computer named in a new CA's key comment (docs/state.md). |
 | `AGENTSPACE_AWS_CMD`, `AGENTSPACE_SSH_CMD`, `AGENTSPACE_SCP_CMD`, `AGENTSPACE_TIMEZONE` | Read, each time the operator needs what it names | Name the programs the operator starts in place of the AWS CLI, `ssh` and `scp`, and the zone the token push sends in place of the laptop's. For tests only ([The test seam](#the-test-seam)). |
 | `AGENTSPACE_DIAGNOSTIC` | Read by the ProxyCommand | When it is set to a non-empty value, the ProxyCommand MAY print backend detail to stderr that it otherwise withholds ([What a caller sees](#what-a-caller-sees-d1-card-0087)), and its token push drops nothing of its ssh's stderr, `The host is ready.` included ([What the laptop sends](#what-the-laptop-sends), step 2; #0167, P14, architect, 2026-11-21, for v0.08-T01). |
-| `AGENTSPACE_STATE_DIR` | Read by the ProxyCommand, `provision`, `status -All`, `guard` and, from v0.12-T06, `retire`, which reads the lease state file under its lock for a live lease of its host ([retire](#retire), step 4), from v1.15 `deploy`, for the label its host is named by ([The host's name in the EC2 console](#the-hosts-name-in-the-ec2-console)), and from v1.05 `down -Unleased`, which reads it there in the same way and from v1.08 writes its line in `release.log` there ([down](#down)), as `provision` does from v1.20 once its run has ended ([provision](#provision)) | Moves the state folder, where the lease state file is, as it does for the lease CLI ([state.md, What moves which files](state.md#what-moves-which-files)). The ProxyCommand reads the lease state file from there to find a lease alias's lease, refusing one that is not `ready` from v0.11, and its host ([From the ProxyCommand](#from-the-proxycommand)), `provision` reads its project's leases there for its deploy step's instance type ([provision](#provision), step 4) and places the project's pending leases there ([provision](#provision), step 9), `status -All` counts each host's live leases from it ([status](#status)), and `guard` reads it to decide which hosts a live lease explains ([guard](#guard)). It moves nothing else the operator reads: the host registry, the project list, each host's folder, `guard.log` and `guard.lock` stay under `%USERPROFILE%\.agentspace`, as state.md says. |
+| `AGENTSPACE_STATE_DIR` | Read by the ProxyCommand, `provision`, both forms of `status`, `guard` and, from v0.12-T06, `retire`, which reads the lease state file under its lock for a live lease of its host ([retire](#retire), step 4), from v1.15 `deploy`, for the label its host is named by ([The host's name in the EC2 console](#the-hosts-name-in-the-ec2-console)), and from v1.05 `down -Unleased`, which reads it there in the same way and from v1.08 writes its line in `release.log` there ([down](#down)), as `provision` does from v1.20 once its run has ended ([provision](#provision)) | Moves the state folder, where the lease state file is, as it does for the lease CLI ([state.md, What moves which files](state.md#what-moves-which-files)). The ProxyCommand reads the lease state file from there to find a lease alias's lease, refusing one that is not `ready` from v0.11, and its host ([From the ProxyCommand](#from-the-proxycommand)), `provision` reads its project's leases there for its deploy step's instance type ([provision](#provision), step 4) and places the project's pending leases there ([provision](#provision), step 9), both forms of `status` read last use there and `-All` counts live leases there ([status](#status)), and `guard` reads it to decide which hosts a live lease explains ([guard](#guard)). It moves nothing else the operator reads: the host registry, the project list, each host's folder, `guard.log` and `guard.lock` stay under `%USERPROFILE%\.agentspace`, as state.md says. |
 | `AGENTSPACE_SSH_DIR` | Read by `provision`, by every command that writes a host's operator alias, and by `retire`, which removes it ([retire](#retire), step 9) | Moves the ssh folder, where a placed lease's alias file and the `Include` line are written, as it does for the lease CLI ([state.md, What moves which files](state.md#what-moves-which-files)). `provision`'s step 9 uses it as `create` does. The operator's own alias for a host is written in the ssh folder it names too ([How the operator reaches a host](#how-the-operator-reaches-a-host)). |
 | `AGENTSPACE_PROXY_COMMAND` | Read by `provision` | The lease CLI's ProxyCommand override ([lease-api.md, Environment](lease-api.md#environment)): `provision`'s step 9 writes it into each placed lease's alias file as `create` would. |
 | `PATH` | Read; the ProxyCommand prepends two folders | Finding `go`, the AWS CLI's fallback, and the Session Manager plugin. |
@@ -1332,11 +1318,8 @@ are the prototype's places, which the prototype's removal (E0.06-T06-S01, 2026-1
 history;** where the rewrite keeps each is
 [Programs and install layout](#programs-and-install-layout) (D37).
 
-**`<host folder>` below is a host's folder name** (D91): `<project>` for a `linux/arm64` host, as
-before v0.12, and `<project>.<os>-<arch>` for a host of another platform; **`<host alias>` is a
-host's operator alias and host-key name**, `agentspace-host.<project>` or
-`agentspace-host.<project>.<os>-<arch>` ([A host's platform and its
-names](#a-hosts-platform-and-its-names)).
+**`<host folder>` below is the [full host name](#a-hosts-platform-and-its-names)** (D259 H7).
+**`<host alias>` is its operator alias and host-key name**, `agentspace-host.<host name>`.
 
 | File (as today's prototype has it) | Read by | Written by | What it is |
 |---|---|---|---|
@@ -1941,10 +1924,8 @@ keeps the host registry, how it reaches a host, and what `-All` does** (D45,
 D47, D49, D50, D55). The files' forms and access rules are [docs/state.md](state.md)'s, cited by
 section; this section says when the operator reads and writes each. A rule cited
 "architect, 2026-11-20, for v0.07-T01" settles a fact D43 to D55 left open, as the architect ruled
-on it for v0.07's specs. **From v0.12 a host is its project's on one platform** (D91): wherever
-this section names a host's project, its record, stack, alias, key or folder, the host's platform
-is part of that key, and every name is the platform's ([A host's platform and its
-names](#a-hosts-platform-and-its-names)).
+on it for v0.07's specs. **From v1.23 every host lookup here includes the hostname** (D259).
+The project's approval of a platform still applies to all its hosts on that platform.
 
 ### From the command line
 
@@ -1952,12 +1933,13 @@ names](#a-hosts-platform-and-its-names)).
   without `-Host`, and without `-All` where `-All` applies, is refused by the command line's last
   check ([Command line](#command-line)), with `agentspace: <command> needs -Host <project>.`, or
   `agentspace: <command> needs -Host <project> or -All.` for `sync`, `down` and `status`.
-- **`-Host <project>` acts on the record whose `project` is `<project>`**, compared exactly, both
-  normalized (P1, architect, 2026-11-20, for v0.07-T01), **and whose platform is the command's**
-  (D91): `-Platform`'s normalized value, or `linux/arm64` without it, compared exactly with the
-  record's `platform`, a record without `platform` being `linux/arm64`'s
-  ([state.md, The host registry](state.md#the-host-registry)). `-Host swimcoach` finds
-  swimcoach's `linux/arm64` record, `agentspace-host-swimcoach`, acted on as any host is (D128).
+- **`-Host <project>.<hostname>` MUST select only that project's host of that name** (D259 H12).
+  `-Host <project>` selects only [the original host](#a-hosts-platform-and-its-names) on the given
+  platform. The operator MUST NOT pick the first, only or most recently used host instead.
+  A host on a different platform fails before any AWS call, even for `provision` and `retire`,
+  with `agentspace: Host '<hostname>' of project '<project>' is on <actual>, not <requested>.`
+  The platform defaults to `linux/arm64`, except that `desktop` defaults to `windows/amd64`
+  and `disk` requires an explicit platform.
 - **`-Platform <platform>` needs `-Host`** (architect, 2026-11-26, for v0.12-T01, pin P39):
   without it the line is refused by check 4a ([Command line](#command-line)), before the registry
   is read. `-Host swimcoach -Platform linux/amd64` names swimcoach's `linux/amd64` host, whose stack is
@@ -1977,10 +1959,11 @@ names](#a-hosts-platform-and-its-names)).
   as [Messages](#messages) says (architect, 2026-11-26, for v0.12-T01, pins P12 and P44):
   `agentspace: Project '<host name>' has no host; provision -Host <project> -Platform <platform> makes one.`,
   such as `agentspace: Project 'example.linux-amd64' has no host; provision -Host example -Platform linux/amd64 makes one.`
-  A project's host on one platform never stands in for its host on another. **Only `provision`
+  With a non-default hostname the message is
+  `agentspace: Host '<host name>' has no record. Run provision -Host <project>.<hostname> -Platform <platform> to make one.`
+  **Only `provision`
   adds a record** ([provision](#provision)), and only
-  for a project and platform the project list approves (D54, D91), so a mistyped `-Host` or
-  `-Platform` never makes a host. `deploy -Host`
+  for a project and platform the project list approves (D54, D91). `deploy -Host`
   creates the stack of a host that has a record and no stack yet (D49), and never a record.
 - **The registry is looked up once per command**, as it starts; `-All` reads every record then
   ([Every host at once](#every-host-at-once--all)).
@@ -2166,7 +2149,7 @@ and never to pick a host.
 **`%USERPROFILE%\.agentspace\hosts.json` holds one record per host** (D45): its project, from
 v0.12 its platform (D91), its
 stack's name, its state, its cached instance ID, its instance type (D67, from v0.09) and its last
-attempt's time. **A record is keyed by its project and its platform**: its `platform` is the
+attempt's time. **A record is keyed by project and hostname, with a fixed platform**: its `platform` is the
 normalized platform, and a record without it is `linux/arm64`'s, which every record written before
 v0.12 is ([state.md, The host registry](state.md#the-host-registry), which owns the member).
 **The operator, as every writer, omits `platform` for a `linux/arm64` record and writes it for
@@ -2189,9 +2172,8 @@ registry](state.md#the-host-registry)'s.
   that the project has no host, `-All` acts on none, prints no line and exits 0, and the guard
   stops nothing and makes no AWS call. Reading never creates the file.
 - **A file that exists and cannot be opened, or is not valid** (its bytes, its JSON, its schema, two
-  records for one project, from v0.12 two records for one project and platform, one with no
-  `platform` and one with `"linux/arm64"` among them (D91; architect, 2026-11-26, for v0.12-T01,
-  pin P16), or a record whose `stack` is not D91's name for its own project and platform, by
+  records with the same project and hostname even on different platforms, or a record whose
+  `stack` does not match its key, by
   state.md's checks (rule 2; D128); P9 and P13, architect, 2026-11-20, for
   v0.07-T01), **fails the command** at once, before any program starts or any AWS call is made,
   with `agentspace: The host registry <path> cannot be read: <reason>.`, where `<reason>` is one
@@ -2369,7 +2351,7 @@ Each of these messages is confirmed by the architect, 2026-11-20, for v0.07-T01.
 
 - **The host's key is checked under its own name, in agentspace's own known-hosts file** (D47).
   The alias accepts a new key on first use and checks it afterwards; ssh writes it to
-  `%USERPROFILE%\.agentspace\known_hosts` under `agentspace-host.<project>`
+  `%USERPROFILE%\.agentspace\known_hosts` under `agentspace-host.<host name>`
   ([state.md, Agentspace's host keys](state.md#agentspaces-host-keys)). **The operator never writes
   that file, but for `retire`, which makes each line of the host it retires a comment**
   ([retire](#retire), step 9; D104; D252 A11, #0682), **and never writes the user's `known_hosts`.** Accepting
@@ -2398,10 +2380,10 @@ Each of these messages is confirmed by the architect, 2026-11-20, for v0.07-T01.
 - **The ProxyCommand never signs and never writes the alias.** It only finds the host
   ([From the ProxyCommand](#from-the-proxycommand)). A connection through the alias with a
   certificate more than an hour old is refused by the host's sshd.
-- **A person's own `ssh agentspace-host.<project>`**, as D52's sign-ins use it, works for the hour
-  after any command that signed. **So a person runs `agentspace-operator status -Host <project>`
-  before signing in over `ssh agentspace-host.<project>`, and again after an hour** (P13,
-  architect, 2026-11-20, for v0.07-T01), **under a live lease of the project, created before
+- **A person's own `ssh agentspace-host.<host name>`**, as D52's sign-ins use it, works for the hour
+  after any command that signed. **A person SHOULD run `agentspace-operator status` with the
+  same host and platform before signing in over `ssh agentspace-host.<host name>`, and again after an hour** (P13,
+  architect, 2026-11-20, for v0.07-T01), **under a live lease of the host, created before
   either** (D56): without one, the guard stops the host mid sign-in ([Work on a host by
   hand](#what-the-guard-can-race)). `status` never starts a host and changes nothing on it, and its
   report shows whether the host is running. The sign-in procedure (D52), [README, Signing in on a
@@ -2426,10 +2408,9 @@ D51, D55). Except where D49, D50 and D55 say it, everything in this section is c
   with no records, is no hosts** (D128): the command prints no line, makes no AWS call and exits 0.
 - **Before each host, the command prints `Host      <project> (<stack>), <state>`** to stderr,
   where `<state>` is the record's `state`, whatever `-Quiet` says, so every line after it until the
-  next is that host's. The label is padded with spaces to 10 characters, as `status`'s are. **From
-  v0.12 `<project>` there is the host's name** (architect, 2026-11-26, for v0.12-T01, pins P12 and
-  P44), `<project>.<os>-<arch>` off `linux/arm64`, so the line of every `linux/arm64` host is
-  unchanged byte for byte; `status -All` also prints the platform on a line of its own
+  next is that host's. The label is padded with spaces to 10 characters, as `status`'s are. **The name in
+  `<project>` there is the full host name** (D259 H7). The `Host` prefix and spacing stay the
+  same. Off `linux/arm64`, `status -All` prints the platform next
   ([status](#status)).
 - **Each host's part is that command's own steps with that host**, with the same calls, messages,
   streams and exit rules as the command run with `-Host <project>`, but that **from v1.13
@@ -2447,7 +2428,7 @@ D51, D55). Except where D49, D50 and D55 say it, everything in this section is c
   `down -All` and `sync -All` never read the lease state file.
 - **A host's instance ID is its record's**, or, for a `ready` record without one, read from its
   stack as every command reads it. **A `creating` or `failed` record without one is skipped:**
-  `status` prints `Instance  none recorded` after its `Host` line, and `down` prints the progress
+  `status` prints `Instance  none recorded` after the host's heading, and `down` prints the progress
   line `Skipping: no instance is recorded for this host.`
 - **`sync -All` syncs only the hosts whose record is `ready`**, and prints the progress line
   `Skipping: the host is <state>; its next provisioning run syncs it.` for each other. A `creating`
@@ -2523,12 +2504,22 @@ then it made `status`'s two or three calls for each host in turn. `down -All`, `
 
 ### A host's platform and its names
 
-**From v0.12 a host is keyed by its project and its platform** (D91): every lease of a project on
-one platform lands on that platform's host, leases of different projects never share a host
-(D25), and a project MAY hold up to three hosts, one on each supported platform, each made by its
-first lease there and kept as D25 keeps one. **Every reason D25 gives for a kept host holds per
-platform** (D91): an instance's architecture cannot change with its type, and a Windows host keeps
-other sign-ins and another checkout than a Linux one.
+**A hostname has one fixed platform within its project** (D259 H1, H5, H7).
+A project MAY use several hostnames on any platform. The same hostname MAY occur in another project.
+A missing `host` in an older record means the original host for that platform.
+
+| Platform | Original hostname | Full name of the original host |
+|---|---|---|
+| `linux/arm64` | `architect` | `<project>` |
+| `linux/amd64` | `architect-amd64` | `<project>.linux-amd64` |
+| `windows/amd64` | `gpu-desktop` | `<project>.windows-amd64` |
+
+**Every other host's full name is `<project>.<os>-<arch>.<hostname>`**, including on
+`linux/arm64`. The full name identifies the folder, operator alias, certificate, host key,
+`Host` line, log entries and destructive confirmations. For example, the host selected by
+`-Host orchard.build` has the name `orchard.linux-arm64.build`. Its stack is
+`agentspace-host-orchard--build`, the platform's original stack name with `--<hostname>` appended.
+The longest form has 94 characters, within CloudFormation's limit of 128.
 
 - **The platforms are exactly `linux/arm64`, `linux/amd64` and `windows/amd64`** (D91, D98;
   architect, 2026-11-26, for v0.12-T01, pins P1 and P21), each matched exactly on the normalized
@@ -2537,18 +2528,9 @@ other sign-ins and another checkout than a Linux one.
 - **A platform has two written forms** (architect, 2026-11-26, for v0.12-T01, pin P1). **Records,
   flags and messages hold the normalized platform**, `<os>/<arch>`, as lease-api.md normalizes
   `--platform`. **A name holds its name part**, the normalized platform with its one `/` written
-  `-`: `linux-amd64`, `windows-amd64`. **`linux/arm64` never appears in a name.**
-- **A host's name is `<project>` on `linux/arm64`, and `<project>.<os>-<arch>` on every other
-  platform** (architect, 2026-11-26, for v0.12-T01, pin P12), such as `example.linux-amd64`.
-  **Every per-host name but the stack's is built from it**: the host folder `hosts\<host name>\`,
-  the operator alias and host-key name `agentspace-host.<host name>`, the operator certificate's
-  key ID `operator-<host name>`, `guard.log`'s `host=` field, `-All`'s `Host` line, and the name a
-  message gives the host ([Messages](#messages)). **Every `linux/arm64` name is unchanged, byte for
-  byte**, `operator-<project>` included. The stack keeps D91's own form, since CloudFormation
-  allows no `.` in a stack's name.
-- **Every `linux/arm64` host keeps every name it had before v0.12** (D91), so no file of Terry's, no
-  stack and no alias changes at the install: `agentspace-host-agentspace` stays agentspace's. **A host of any other platform carries its name
-  part in each of its names:**
+  `-`: `linux-amd64`, `windows-amd64`.
+- **The original hosts keep their names** (D91, D259 H5). The following table applies to them
+  even when selected by an explicit hostname.
 
   | Name | `linux/arm64` (unchanged) | Any other platform |
   |---|---|---|
@@ -2559,11 +2541,7 @@ other sign-ins and another checkout than a Linux one.
   | The stack's tag, and its alarm's and instance's names | `project=<stack>`; `<stack>-idle-backstop`, as before v0.12 | The same, with this column's stack name |
 
   Their forms are [state.md, The host registry](state.md#the-host-registry)'s and [state.md, A
-  host's folder](state.md#a-hosts-folder)'s, and this page uses them. **No two hosts' names can be
-  equal** (D91): the platform goes before `-host-` in a stack's name, where no `linux/arm64` stack
-  name has anything, and a project holds no `.`, so an alias's or folder's last `.` always starts
-  the platform. **The longest stack name, `agentspace-windows-amd64-host-` and a project of 32
-  characters, is 62 of CloudFormation's 128** (D91).
+  host's folder](state.md#a-hosts-folder)'s, and this page uses them.
 - **swimcoach's host on any platform is a host like any other** (D91, D128), with that
   platform's names, `agentspace-linux-amd64-host-swimcoach` among them. A command names one off
   `linux/arm64` `-Host swimcoach -Platform <platform>`, since `-Platform` needs
@@ -2572,7 +2550,7 @@ other sign-ins and another checkout than a Linux one.
   P7): it stays
   `agentspace-<project>-<first 8 hex digits of its ID>`, and its alias file's `HostKeyAlias` is the
   host-key name of its lease's host, from the table above ([state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host)).
-- **Everything the laptop keeps per host is kept per project and platform**: the record, the
+- **Each hostname has its own files and resources**: the record, the
   stack, the operator alias, the operator's key and certificate, the host key in agentspace's
   known-hosts file, the push stamp, and `provision.log` and `provision.lock` (D91). **One CA serves
   every host on every platform** (D50), and `guard.lock`, `guard.log` and the operator's folders
@@ -2581,15 +2559,10 @@ other sign-ins and another checkout than a Linux one.
   for v0.12-T01, pin P46). No sorting rule exists: a writer appends a new record at the end of
   `hosts.json` and never reorders the file, and `-All`'s parts, `status -All`'s report and the
   guard's steps and calls follow the file's order, as before v0.12.
-- **What reads a host by its project reads it by its project and platform** (D91): a command's
-  host ([From the command line](#from-the-command-line)), the ProxyCommand's
-  ([From the ProxyCommand](#from-the-proxycommand); architect, 2026-11-26, for v0.12-T01, pin
-  P8), `provision`'s record and its project
-  list check ([provision](#provision)), `status -All`'s live leases ([status](#status)), and the
-  guard's decision and horizon ([guard](#guard)). **A lease is its project's on its own
-  platform**, its record's normalized `platform`: a project's live leases on one platform explain
-  that platform's host alone, so a running `linux/amd64` host whose project holds only
-  `linux/arm64` leases is unexplained (D91).
+- **Every lease check for a host MUST match the project, platform and hostname** (D259).
+  This includes leases that keep the host running, a provisioning run's sizing and placement,
+  `status`, the guard, `desktop` and the refusals by `retire` and `disk`. Earlier references
+  to a project's leases on a platform apply to the selected host alone.
 
 ### The platform seam
 
@@ -2761,7 +2734,7 @@ state folder, with times set relative to the real clock, and never reads Terry's
 | `status -All`'s `Leases` line for every host: `pending` and unexpired `ready` leases counted; an expired `ready`, a `released` and an `unsatisfiable` lease not counted; another project's leases not counted, the project compared exactly; the original host counting swimcoach's; a `creating` host with no instance ID showing its count after `Instance  none recorded` | Conformance case, E0.08-T04-S01 |
 | `status -All`'s `Guard` line, its padding and its time in the laptop's zone, read by the case from the same system: from the launch time, from a released lease's `released_at` and from an expired lease's `expires_at`, each when it is the later; an `unsatisfiable` lease adding no end; a past-due host showing the report's minute (the case accepts that minute or the next); no `Guard` line for a host a live lease explains, for a `stopped`, `stopping` or `pending` host, or for `Instance  none recorded` | Conformance case, E0.08-T04-S01, with launch and lease times relative to the run's time so the stop time falls inside the grace |
 | `status -All` over a missing lease state file, one that is not valid, one holding two records with one `id`, a folder at its path, and one that cannot be opened: each with every host's five lines and no `Leases` or `Guard` line, the lease state file's message once, on the stream the host lines go to, after the last host and before any closing count (`the file does not exist` for the missing one, architect, 2026-11-21, for v0.08-T01, pin P24), the exit code the one the host lines alone give, 0 when every host's part passed and 1 when one failed, and the same AWS calls (P18, architect, 2026-11-21, for v0.08-T01; architect, 2026-11-21, for v0.08-T01, pin P25); `AGENTSPACE_STATE_DIR` moving it; a running unexplained host with no `LaunchTime` failing its part alone; the same AWS calls as before v0.08, and from v1.13 the same calls as with a valid file; the file's bytes unchanged; a run finishing while the case holds the lease state lock; the lines, the lease state file's message among them, printed whatever `-Quiet` says; #0034's message ending it with the lease state file's line unprinted | Conformance case, E0.08-T04-S01 |
-| `status` and `status -Host` printing the five lines alone, with a lease state file that is not valid in the home; `status -All`'s `Leases` and `Guard` lines shown by `conformance/operator/test-unmet-status-leases.ps1`; `test-unmet-host-commands-all.ps1`'s `status -All` reports, in homes with no lease state file, gaining that file's one line instead, as E0.08-T03-S02 (#125) left them (row corrected by the architect, 2026-11-22, for v0.08-T04) | Conformance case, E0.08-T04-S01 |
+| `status -Host` printing the hostname and the five instance lines without last use, with a lease state file that is not valid in the home; `status -All`'s `Leases` and `Guard` lines shown by `conformance/operator/test-unmet-status-leases.ps1`; `test-unmet-host-commands-all.ps1`'s `status -All` reports, in homes with no lease state file, gaining that file's one line instead, as E0.08-T03-S02 (#125) left them (row corrected by the architect, 2026-11-22, for v0.08-T04) | Conformance case, E0.08-T04-S01 |
 | `provision`'s step 10 line, `If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.`, byte for byte, as the run's last line for a host that was not `ready`, and never for the original host or a `ready` host (P20, architect, 2026-11-21, for v0.08-T01) | Crate test of `agentspace-sync`, E0.08-T03-S05 (#0181), which builds the line and changes the crate's tests that assert v0.07's; conformance case: `conformance/operator/test-unmet-host-provision.ps1`'s expected line, changed by E0.08-T03-S05 itself (#123) so main's suite stayed green at its merge (architect, 2026-11-22, for v0.08-T03), not by E0.08-T04-S01 as first planned |
 | The 12-hour form at every hour: `12:05am` after midnight, `11:59am`, `12:00pm`, `1:07pm`, the minute rounded up, and a date on each side of a daylight saving change | Crate test, E0.08-T03-S02, over the formatting function with fixed times and zones, since a case cannot choose the hour of its run |
 | `guard.lock` held by the case: exit 0, nothing on stdout or stderr, no line in `guard.log`, no call the stand-in records; `guard.lock` that cannot be taken (a folder at its path): exit 1, its message, its `failed step=lock` line, no AWS call | Conformance case, E0.08-T04-S01 |
@@ -2899,7 +2872,7 @@ keeper](conformance.md#coverage-of-the-operator-and-the-keeper) name.
 |---|---|
 | The command line: `-Platform` accepted by `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, each with `-Host`; its value normalized through the lease CLI's parser (` Linux/AMD64 `, `linux/x86_64` and `LINUX/X86-64` naming `linux/amd64`, `linux/aarch64` and `linux/aarch64/v8` naming `linux/arm64`); no `-Platform` and `-Platform linux/arm64` acting alike; `windows/arm64`, `linux/386`, `linux/amd64/v3`, `linux`, `linux-amd64` and an empty value each refused with its row of the table, the first three with the unsupported platform's message and the last three with the malformed value's, and that value as the table gives it, nothing on stdout, exit 1, no AWS call and no file written; `-Platform` with no value, given twice, and its value taken whatever it looks like (`-Platform -h` printing help); check 1a for `ca` and `guard`, check 3a with `-All` and check 4a without `-Host`, each right after the `-Host` check it mirrors; the help of the top level, `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow` byte for byte (`conformance/operator/test-unmet-usage-help.ps1`'s copies updated), `guard`'s with its project's leases on its platform (pin P60), and `ca`'s unchanged | Conformance case, E0.12-T04-S02; the parse in process by the operator crate's tests, E0.12-T03-S02 |
 | A host's names: `-Host example -Platform linux/amd64` naming the stack `agentspace-linux-amd64-host-example` to the stand-in `aws`, the alias `agentspace-host.example.linux-amd64` to the stand-in `ssh` and `scp`, and the folder `hosts\example.linux-amd64\` for its key, certificate, push stamp, `provision.log` and `provision.lock`; the alias file's bytes and its `HostKeyAlias` as state.md gives them; the project's `linux/arm64` host's files left untouched beside them | Conformance case, E0.12-T04-S02 |
-| Two hosts of one project in the registry: each command with `-Host <project>` reaching the `linux/arm64` record alone, and with `-Platform linux/amd64` the other alone; a project with a `linux/arm64` record and none on `linux/amd64` refused for `-Platform linux/amd64` with the platform's no-record message, and a project with neither refused with v0.07's message unchanged for no `-Platform`; `-Host swimcoach -Platform linux/amd64` reaching swimcoach's `linux/amd64` record and never the original host's stack; two records for one project and platform making the registry not valid; a new record appended at the end of the file, the others' order and bytes unchanged | Conformance case, E0.12-T04-S02 |
+| Two hosts of one project in the registry: each command with `-Host <project>` reaching the `linux/arm64` record alone, and with `-Platform linux/amd64` the other alone; a project with a `linux/arm64` record and none on `linux/amd64` refused for `-Platform linux/amd64` with the platform's no-record message, and a project with neither refused with v0.07's message unchanged for no `-Platform`; `-Host swimcoach -Platform linux/amd64` reaching swimcoach's `linux/amd64` record and never the original host's stack; two records for one project and hostname making the registry invalid; a new record appended at the end of the file, the others' order and bytes unchanged | Conformance case, E0.12-T04-S02 |
 | A message about a host off `linux/arm64` naming it by its host name, with ` -Platform <platform>` in a command it suggests (pins P12 and P44), and every message about a `linux/arm64` host unchanged byte for byte | Conformance case, E0.12-T04-S02, by the messages the other rows reach |
 | `deploy -Host <project> -Platform linux/amd64` creating a stack: `ssm get-parameter` for the public parameter before `cloudformation deploy`; `ImageId=<image>` with the stand-in's value, and `InstanceType=m8a.xlarge` last without `-InstanceType`, or `-InstanceType`'s value last with it, after the creation parameters; updating it: no `ssm get-parameter` and no `ImageId`; a failed or malformed `ssm get-parameter` failing before `cloudformation deploy` with its message; the image ID in no line the operator prints (pins P41 and P43); the original host's `deploy` and a `linux/arm64` host's creating a stack, which v1.0-T00 changes, are the next row's | Conformance case, E0.12-T04-S02, through the stand-in `aws`'s log of its arguments |
 | `deploy` of the original host and of a `linux/arm64` host in us-east-2 (dev lead, 2026-11-28, for v1.0-T00, pins L1 to L4; D107, D111): every call, the tunnel's and `ec2 wait`'s included, passing `--region us-east-2` and no other region; **the original host's `deploy` making `cloudformation describe-stacks --stack-name <the original host's stack>` first**, after `provision.lock` and before step 1, and failing for `ROLLBACK_COMPLETE` with the message ending `provision -Host swimcoach' again.`, for an `_IN_PROGRESS` status and for any other status with their messages, and for an answer with no `StackStatus`; **creating the original host's stack**: `ssm get-parameter --name /aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id` once, then `cloudformation deploy` with `SshPublicKey=<key>`, the file's members in the file's order, `ImageId=<image>`, and `InstanceType=<type>` last only with `-InstanceType`, and no `HostName`, no `CaPublicKey` and no CA check, where from v1.0-T04 `HostName=<the original host's stack>` comes before `ImageId=<image>` (D128; E1.0-T04-S01's case); **updating the original host's stack**: no `ssm get-parameter`, no `ImageId`, `SshPublicKey` and the file's members, `InstanceType` last only with `-InstanceType`; **creating a `linux/arm64` host's stack**: the same read, `ImageId=<image>` right after `CaPublicKey=<CA key>`, and no `InstanceType` without `-InstanceType`; a stack parameters file naming `ImageId` refused with its message for the original host and for a host, before any AWS call that changes anything; the image ID in no line the operator prints | Conformance case, E1.0-T00-S01, through the stand-in `aws`'s log of its arguments |
@@ -3206,8 +3179,8 @@ Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arc
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
-made in, and the disks a project adds to its host. A project has a host on
-each platform it uses. Every command but ca, guard, github-token, region,
+made in, and the disks a project adds to each host. A project can have
+several hosts on one platform. Every command but ca, guard, github-token, region,
 network, shared, tailscale-client and aws-roles names its host with -Host, or
 every host with -All.
 
@@ -3247,8 +3220,9 @@ Commands:
              settings, after a yes; check them; or remove them
 
 Parameters:
-  -Host <project>  The project whose host to act on; every command but ca
-                   and guard needs it, or -All where -All applies
+  -Host <project>.<hostname>
+                   Select one host. With just <project>, select the
+                   platform's default host even if others exist
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64, the one desktop is for and
@@ -3265,8 +3239,8 @@ Parameters:
                    For retire: the host's name, typed out; for disk
                    -Remove: <host name>:<disk>; for aws-roles:
                    agentspace-stacks
-  -Unleased        For down: stop the host only if no live lease of the
-                   project on its platform exists and no run is making it
+  -Unleased        For down: stop the host only if it has no live lease
+                   and no run is making it
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
@@ -3713,6 +3687,9 @@ P5).
 ```
 Usage: agentspace-operator deploy -Host <project> [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Creates or updates a host's CloudFormation stack in the host's region from its
 template, records the host's instance type in ~/.agentspace/hosts.json, then
 runs sync. It deploys the stack of -Host's project's host: when there is
@@ -4059,8 +4036,7 @@ the host it found ([From the ProxyCommand](#from-the-proxycommand)).
 3. **Pushes the token over `<alias>`**, as [The token push](#the-token-push) says, with the host's
    push stamp, unless it is a nested `up` ([Every ssh runs the
    ProxyCommand](#every-ssh-runs-the-proxycommand)). `<alias>` is `-Alias`, whose default is the
-   host's own alias: `agentspace-host.<project>`, and from v0.12
-   `agentspace-host.<project>.<os>-<arch>` for a host not on `linux/arm64` (D91).
+   host's own alias, `agentspace-host.<host name>` (D259 H7).
    **`-Alias` and `-Host` MAY be given together**: `-Host` picks the host, its instance ID and its
    push stamp, and `-Alias` only the alias the push connects with, as the ProxyCommand runs it
    (architect, 2026-11-20, for v0.07-T01). **A person's `up` of a host, not nested, first
@@ -4090,6 +4066,9 @@ that.
 ```
 Usage: agentspace-operator up -Host <project> [-Platform <os/arch>] [-Alias <alias>] [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Starts a host if it is stopped, waits until its boot-time patch run has
 finished, and sends the localswim Bot token and the laptop's time zone if
 either has changed since the last confirmed send.
@@ -4098,8 +4077,8 @@ either has changed since the last confirmed send.
   -Platform <os/arch>
                    With -Host: that host's platform (default: linux/arm64).
   -Alias <alias>   The SSH host alias the token push connects with
-                   (default: the host's own, agentspace-host.<project>,
-                   with .<os>-<arch> after it off linux/arm64). Letters,
+                   (default: agentspace-host.<host name>, including
+                   .<os>-<arch>.<hostname> for a named host). Letters,
                    digits, '.', '_' and '-', not starting with '-'.
 
 Writes nothing to stdout, so it is safe inside an SSH ProxyCommand.
@@ -4240,7 +4219,7 @@ operator sync (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
 
 **Installs the host's system files and the CA's public key, copies the user's `CLAUDE.md`, builds
 and installs the localswim CLI, and pushes the token.** It needs `-Host` or `-All` (D128). Every
-connection goes through the host's own alias, `agentspace-host.<project>`, which the operator
+connection goes through the host's own alias, `agentspace-host.<host name>`, which the operator
 writes, with its key and certificate, between steps 1 and 2 ([How the
 operator reaches a host](#how-the-operator-reaches-a-host)). Forwards are cleared on every
 connection. **Below, `agentspace` in a call stands for the host's alias.** `sync -All` runs these
@@ -4479,6 +4458,9 @@ reboots twice can outlast 30 minutes, and that path is the designed answer, not 
 ```
 Usage: agentspace-operator sync (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Checks the agentspace SSH CA, then installs box/system and the CA's public
 key on a host, waits until the host has finished this boot's patch run,
 copies ~/.claude/CLAUDE.md there, builds the localswim CLI for the host's
@@ -4585,6 +4567,9 @@ them ([Every ssh runs the ProxyCommand](#every-ssh-runs-the-proxycommand)). **Ex
 
 ```
 Usage: agentspace-operator bootstrap -Host <project> [-Platform <os/arch>] [-Quiet]
+
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
 
 Runs the agent toolchain's bootstrap on a host as its login user: gh, Node
 through fnm, Claude Code, Codex, uv, build-essential, and Rust through
@@ -5446,9 +5431,12 @@ is recorded `ready`, whatever step 9 did, and whatever came of the stop after th
 ```
 Usage: agentspace-operator provision -Host <project> [-Platform <os/arch>] [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Makes a project's host, or makes it again: deploys its stack, starts it and
 waits, runs sync and bootstrap, records it ready in ~/.agentspace/hosts.json,
-and places the project's pending leases. Its deploy gives the host the
+and places this host's pending leases. Its deploy gives the host the
 instance type the largest of those leases needs, unless a ready lease holds
 the host. -Platform picks the host's platform (default: linux/arm64). A
 project's host on a platform is made only if ~/.agentspace/projects.json
@@ -5456,8 +5444,8 @@ approves that platform for it. One run per host at a time; each run logs to
 provision.log in the host's folder under ~/.agentspace/hosts.
 
 Lease commands start a run on their own when a lease needs a host; you can
-also run it yourself. When the run has ended, good or bad, and no lease of the
-project on that platform is live, it stops the host.
+also run it yourself. When the run has ended, good or bad, and no lease on
+this host is live, it stops the host.
 
 Exit codes: 0 the host is ready, 1 failure.
 ```
@@ -6563,9 +6551,10 @@ RFC 2119 keywords, and the capitals are load-bearing. **It takes its locks as `r
 3. **It waits for the lease state lock, up to its 30 seconds, reads the lease state file whole, and
    releases the lock before any call to AWS.** A file that is not valid, or of a version it does
    not know, stops nothing and fails the command, exit 1, with the same message and its reason. A
-   live lease of the project on the host's platform, `pending`, or `ready` and unexpired, stops
+   live lease on the selected host, `pending`, or `ready` and unexpired, stops
    nothing: exit 0 with one line, `agentspace: down -Unleased stopped nothing: project '<project>'
-   has a live lease on <platform>.` **A lease made before this read wins. From v1.20 it MUST then let the
+   has a live lease on <platform>.` For a named host the reason is
+   `host '<host name>' has a live lease on <platform>`. **A lease made before this read wins. From v1.20 it MUST then let the
    `provision.lock` go before the lease state lock** (D252 A9): a release of that lease is recorded after this read, so the
    stop that it asks finds the `provision.lock` free, and one of the two always stops the host.
 4. **It stops the host as plain `down` does**, one request to EC2, with the `provision.lock` still
@@ -6605,13 +6594,16 @@ codes:** 0 and 1.
 ```
 Usage: agentspace-operator down (-Host <project> [-Unleased] | -All) [-Platform <os/arch>] [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Stops a host, or with -All every host. Does not wait for it to stop. Open
-sessions on it end. A connection starts it again only while a lease of its
-project on its platform is live; up starts it without one. It needs -Host or
+sessions on it end. A connection starts it again only while a lease on that
+host is live. The up command starts it without one. It needs -Host or
 -All; -Platform picks the host's platform (default: linux/arm64).
 
 With -Unleased, which needs -Host and never -All, it stops the host only when
-no live lease of the project on that platform exists and no provisioning run
+no live lease on that host exists and no provisioning run or deploy
 holds the host; otherwise it stops nothing, exits 0 and says why on stderr,
 -Quiet or not. It writes no alias and signs no certificate. A lease's last
 release asks for this stop.
@@ -6689,14 +6681,28 @@ host](../README.md#signing-in-on-a-new-host) gives the steps: `status` neither n
 lease, and without one the guard stops the host mid sign-in ([Work on a host by
 hand](#what-the-guard-can-race)). A failure of that signing fails `status` after its report.
 
-**`status -Host` prints the five lines alone, and MUST NOT read the lease state file**
-(architect, 2026-11-21, for v0.08-T01, S01 batch: D60 gives the lease lines to `-All`, and without
-`-All` the report stays exactly as before v0.07; a bare `status`, which did the same, is refused
-from v1.0-T04, D128). **So does `status -Host <project> -Platform <platform>`**, for the
-project's host on that platform (D91), and **for a host off `linux/arm64` it prints one line more,
-`Platform  <platform>`, first, before the five**, as `status -All` below prints it (architect,
-2026-11-26, for v0.12-T01, pin P57). With `-Platform linux/arm64`, as without `-Platform`, it
-prints no `Platform` line, so a `linux/arm64` host's report is byte for byte as v0.11's.
+**Both forms MUST report the hostname and last use** (D259 H13). A single host has no
+`Host` line. Off `linux/arm64` the `Platform` line comes first for a single host and directly
+after the `Host` line under `-All`. Next, before the instance details, come these lines.
+
+```
+Hostname  <hostname>
+Last used <when>
+```
+
+- **The hostname MUST be the exact name a lease takes**, including the original name when
+  the host record omits it. `-Quiet` keeps both lines.
+- **Only leases that reached `ready` on this host count as use.** The value is `now` for a
+  live ready lease, `never` if none ever reached ready, otherwise the latest end of such a
+  lease. Release and expiry count at the earlier of the two. A released lease that never
+  had an expiry was never ready. A pending lease can keep the host running without using it.
+- **An end MUST be shown as `h:mmam, yyyy-mm-dd` or `h:mmpm, yyyy-mm-dd`** in the laptop's
+  local time at that instant, to the minute of the end. If the system gives no offset,
+  both parts use UTC with ` UTC` appended.
+- **Both forms MUST read the lease file without its lock and MUST omit `Last used` if the
+  file is missing, invalid or unreadable.** A single host then has no warning. Only `-All`
+  prints the warning, live count and guard information under the rules below. A single
+  host whose AWS read fails gets no usage lines.
 
 #### status -All
 
@@ -6705,8 +6711,8 @@ the `Host` line that `-All` prints before each host
 ([Every host at once](#every-host-at-once--all)), from v1.13 by one read of each region
 ([What `status -All` reads of a region](#what-status--all-reads-of-a-region)), **but MUST NOT sign
 or write an alias for any host**, so its check never fails on the CA. A host whose record is
-`creating` or `failed` and holds no instance ID gets one line, `Instance  none recorded`, after its
-`Host` line, and no AWS call.
+`creating` or `failed` and holds no instance ID gets `Instance  none recorded` after its
+heading, and no AWS call.
 
 **From v0.12 `status -All` prints the platform of each host off `linux/arm64`** (D60; D91:
 "`status -All` prints each host's platform"; architect, 2026-11-26, for v0.12-T01, pin P57):
@@ -6720,9 +6726,8 @@ Platform  <platform>
 where `<platform>` is the record's normalized platform. The label is `Platform` and two spaces, 10
 characters as the others are. It is part of the report: it prints whatever `-Quiet` says, and
 needs no AWS call and no lease state file. **A `linux/arm64` host gets no
-`Platform` line**, a record without a platform included, so every `linux/arm64` host's part is byte
-for byte as v0.11's (pin P57); its platform is the one its `Host` line, naming it by its project,
-implies. **The `Host` line names a host off `linux/arm64` by its host name** ([Every host at
+`Platform` line**, a record without a platform included. **The `Host` line uses the full
+host name** ([Every host at
 once](#every-host-at-once--all)), and **the hosts come in the file's order**, which is the order
 they were made in (architect, 2026-11-26, for v0.12-T01, pin P46).
 
@@ -6745,6 +6750,8 @@ P46):
 
 ```
 Host      swimcoach (agentspace-host-swimcoach), ready
+Hostname  architect
+Last used now
 Instance  <id>
 State     running
 Type      <type>
@@ -6752,6 +6759,8 @@ Disk      <size> GiB gp3 (<vol>)
 SSM       online
 Leases    1 live
 Host      agentspace (agentspace-host-agentspace), ready
+Hostname  architect
+Last used <h:mm><am|pm>, <yyyy-mm-dd>
 Instance  <id>
 State     running
 Type      <type>
@@ -6760,10 +6769,14 @@ SSM       online
 Leases    0 live
 Guard     unexplained; stops at <h:mm><am|pm>
 Host      example (agentspace-host-example), creating
+Hostname  architect
+Last used never
 Instance  none recorded
 Leases    1 live
 Host      agentspace.linux-amd64 (agentspace-linux-amd64-host-agentspace), ready
 Platform  linux/amd64
+Hostname  architect-amd64
+Last used never
 Instance  <id>
 State     stopped
 Type      <type>
@@ -6778,16 +6791,12 @@ Leases    0 live
   taking the lease state lock, as the keeper and the ProxyCommand read it, and is never written.**
   One time, the report's time, is taken as it is read, and every host's count and stop time use it
   (architect, 2026-11-21, for v0.08-T01, S01 batch).
-- **A project's leases, a live lease and the project's last lease end are
-  [state.md, Live leases and the lease horizon](state.md#live-leases-and-the-lease-horizon)'s**
-  (D63; P1, P10 and P11, architect, 2026-11-21, for v0.08-T01), applied at the report's time. A
-  host's project is its record's `project`. **From v0.12 a
-  host's leases are its project's leases on its platform alone** (D91): a lease record counts for
-  the host whose project is its `project` and whose platform is its normalized `platform`, and
-  `<n>` and the stop time below are that host's.
+- **Only this host's leases count** (D259 H13), matched by project, platform and hostname.
+  [Live leases and the lease horizon](state.md#live-leases-and-the-lease-horizon) define the
+  live count and the last lease end for the guard. Pending leases count here.
 - **`Leases    <n> live`** prints for every host whose part did not fail, when the lease state file
   was read (below): after its five lines, or after `Instance  none recorded` (architect,
-  2026-11-21, for v0.08-T01, S01 batch). `<n>` is the count of the project's live
+  2026-11-21, for v0.08-T01, S01 batch). `<n>` is the count of the host's live
   leases, in decimal with no leading zero, `0` included. **It is a count, never a lease's ID, alias
   or any other of its members** (D60), so the report is safe to show in a live run's record once
   its instance and volume IDs are masked ([Messages](#messages)).
@@ -6798,8 +6807,8 @@ Leases    0 live
   does a host with `Instance  none recorded` (architect, 2026-11-21, for v0.08-T01, S01 batch). The words `unexplained` and
   `stops at` are D60's and the guard's ([guard](#guard)).
 - **The stop time is the guard's own** (D56): the later of the instance's `LaunchTime`, from the
-  same `ec2 describe-instances` answer, and the project's last lease end, plus the grace, 15
-  minutes. A project with no last lease end takes the launch time alone. **What prints is the later
+  same `ec2 describe-instances` answer, and the host's last lease end, plus the grace, 15
+  minutes. A host with no last lease end takes the launch time alone. **What prints is the later
   of that time and the report's time** (architect, 2026-11-21, for v0.08-T01, S01 batch), since the guard stops a host whose
   time has passed at its next run, and a time already past, perhaps by days with the laptop asleep,
   would read as a time still to come. So the printed time is never more than the grace after the
@@ -6835,7 +6844,7 @@ Leases    0 live
 **When the lease state file is missing, cannot be read, or is not valid** by state.md's checks (no
 file at its path, something at its path that is not a file, a file that cannot be opened, its
 bytes, its JSON, its schema, two records with one `id`, or a time that names no real instant),
-**`status -All` still reports every host, without the `Leases` and `Guard` lines, and says why
+**`status -All` still reports every host, without the `Last used`, `Leases` and `Guard` lines, and says why
 once** (architect, 2026-11-21, for v0.08-T01, pin P18). **A missing lease state file is not "no
 leases" here either**, as it is not for the guard ([guard](#guard), step 3): `status -All` MUST
 NOT print `Leases    0 live` or a `Guard` line for a file it did not read. After the last host's
@@ -6848,7 +6857,7 @@ own error text, with no line break, in the form of the host registry's message
 v0.08-T01, pin P24). **That line is part of `status`'s report**: it prints on stderr, where the
 host lines go, and `-Quiet` does not withhold it (architect, 2026-11-21, for v0.08-T01, pin
 P27). **The lease state file never changes the exit code** (architect, 2026-11-21, for
-v0.08-T01, pin P25): a missing, unreadable or invalid file only leaves out the `Leases` and
+v0.08-T01, pin P25): a missing, unreadable or invalid file only leaves out the `Last used`, `Leases` and
 `Guard` lines and adds that one line, and `status -All` exits 0 or 1 as the host lines alone make
 it, by [Every host at once](#every-host-at-once--all)'s rule. The hosts' states it reports are
 complete and true, so exit 0 is no false success (D36). That line is not a host's failure, and is
@@ -6869,19 +6878,19 @@ is done when every host it used shows `State     stopped`; from then on the guar
 ```
 Usage: agentspace-operator status (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
 
-Shows a host's instance ID, state, type, root disk size and volume, and
-whether Session Manager can reach it; with -All, each host's, after lines
-naming it and, off linux/arm64, its platform, then its count of live leases
-and, for a running host that no live lease explains, the time the guard
-will stop it.
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
+Shows the hostname, when a ready lease last used the host if the lease
+file can be read, the instance ID, state, type, root disk and volume, and
+whether Session Manager can reach it. With -All, each host's report starts
+with its full name and ends with its count of live leases and any guard stop.
 Never starts a host. Prints to stderr. It needs -Host or -All; -Platform
 picks the host's platform (default: linux/arm64).
 
-With -Host, it then signs a fresh one-hour certificate, so
-'ssh agentspace-host.<project>' signs in for the next hour
-(agentspace-host.<project>.<os>-<arch> off linux/arm64): run it before you
-sign in there, and again after an hour. Sign in under a live lease of the
-project on that platform, created first, or the guard stops the host.
+With -Host, it signs a fresh one-hour certificate for ssh to
+agentspace-host.<host name>. For a named host the full name is
+<project>.<os>-<arch>.<hostname>. The guard stops an unleased host.
 
 Exit codes: 0 success, 1 failure.
 ```
@@ -6976,6 +6985,9 @@ ProxyCommand's lines, `The host is ready.` among them
 
 ```
 Usage: agentspace-operator grow -Host <project> [-Platform <os/arch>] [-GiB <n>] [-Quiet]
+
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
 
 Grows a host's root volume by -GiB, a whole number of 1 or more (default 2),
 and, if the host is running, its filesystem online; a stopped host grows its
@@ -7486,7 +7498,7 @@ good, and nothing brings it back** (architect, 2026-11-28, for v0.12-T06, pin P9
 gives no resource a `DeletionPolicy` and the instance no termination protection, and marks the
 root volume `DeleteOnTermination` (`infra/agentspace.yaml`), so the stack's delete deletes the
 volume with the instance and keeps no snapshot. It is how a host is replaced: the project stays on
-the project list, so its next lease on that platform makes a new host, by a provisioning run, as
+the project list, so its next lease for that hostname makes a new host, by a provisioning run, as
 its first lease there did (D48, D54). **It is a person's command, or the architect's with Terry's
 yes for that host** (D104), since it destroys the host's disk: **no agentspace program starts it
 and no seam names it**, and the guard, the keeper, the EC2 driver and the lease CLI never run it
@@ -7499,7 +7511,7 @@ this section's plain text.
 
 #### Its command line
 
-- **`-Host <project>` is required, and names a project's host as for every command**
+- **`-Host` MUST name the selected host as for every command**
   ([From the command line](#from-the-command-line)). `retire` without it is refused by host check
   4, `agentspace: retire needs -Host <project>.` (architect, 2026-11-28, for v0.12-T06, pin
   P1). **`-Platform <os/arch>` is optional, and picks the project's
@@ -7511,9 +7523,9 @@ this section's plain text.
   ([Command line](#command-line)). **The argument after `-Confirm` is its value, whatever it looks
   like**, as for `-Alias`, so `-Confirm -x` gives it the value `-x`.
 - **The host's name that `-Confirm` MUST equal** is [Messages](#messages)' `<host name>`, built from
-  the normalized `-Host` and `-Platform`: `<project>` on `linux/arm64`, and `<project>.<os>-<arch>`
-  on every other platform ([A host's platform and its names](#a-hosts-platform-and-its-names)), so
-  `agentspace` or `agentspace.windows-amd64` (pin P2). **It is compared byte for byte with the
+  the project, platform and hostname. For example, `-Host orchard.build` requires
+  `-Confirm orchard.linux-arm64.build`, and `-Host orchard.architect` requires
+  `-Confirm orchard` ([A host's platform and its names](#a-hosts-platform-and-its-names)). **It is compared byte for byte with the
   value as given, with no trim and no case fold**, so `-Host Agentspace -Confirm Agentspace` is
   refused, though `-Host`'s value is normalized to `agentspace`.
 - **The other parameters keep the refusals every command gives them** ([Command
@@ -7556,7 +7568,7 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
    below re-reads the registry under `hosts.lock`. **From v1.20 it reads the record again once
    it has step 3's lock, and goes on by that reading** (#0682), since the command it waited for MAY
    have removed the record, or have made a new host of the same name. A registry that cannot be read
-   or is not valid fails with that section's message. **A project with no record on the platform is
+   or is not valid fails with that section's message. **A hostname absent from this project on every platform is
    not a failure for `retire`**: it takes the path of [A host with no
    record](#a-host-with-no-record), below.
 3. **Takes the host's `provision.lock`, waiting for it up to 60 seconds, and holds it for its whole
@@ -7588,8 +7600,8 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
    `<state folder>\leases.json` whole and read-only, takes one reading's time, and decides each
    lease by [state.md, Live leases and the lease
    horizon](state.md#live-leases-and-the-lease-horizon), D56's definition, as the guard and
-   `status -All` read it: **the project's leases on the platform** are the records whose `project`
-   is the host's record's and whose `platform` is the host's.
+   `status -All` read it: **the host's leases** match its project, hostname and platform.
+   A lease on another host on the same platform MUST NOT refuse this retirement.
    - **A live lease** (`pending`, or `ready` and unexpired at the reading's time) **refuses
      `retire`**, exit 1, with
      `agentspace: Project '<project>' has a live lease on <platform>, so its host '<host name>' is not retired.`
@@ -7834,18 +7846,17 @@ by its holder (D104).
 
 #### What it never touches
 
-- **The project list**: the project stays approved on the platform, so its next lease there makes a
+- **The project list**: the project stays approved on the platform, so its next lease for this name makes a
   new host (architect, 2026-11-28, for v0.12-T06, pin P9; D54). agentspace never writes the file.
 - **The lease state file, every lease folder and every lease's alias** (pin P9): `retire` reads the
   lease state file and writes nothing to it, and a lease of the project that is not live, released,
   expired or `unsatisfiable`, keeps its record. The lease state lock it holds in steps 4 and 5 is
   released before any call to AWS.
 - **Every other host**, its record, stack, alias, key, certificate, folder and lines in
-  `known_hosts`, the project's hosts on other platforms among them; and the user's own
+  `known_hosts`, the project's other hosts on this platform among them; and the user's own
   `%USERPROFILE%\.ssh\known_hosts` and `config`, with any entry the user wrote there.
 - **`guard.log`, `guard.lock`, the CA, `stack-parameters.json`, the operator's folders and the
-  keeper's files** (pin P9). The keeper keeps no holder for a host with no `ready` lease (D50), so
-  no holder of the host is running.
+  keeper's files** (pin P9). Only the keeper removes a holder's files, even for this host.
 - **The stack `agentspace-shared`** (from v1.19; [shared](#shared)): `retire` deletes the host's own stack alone, which on a
   host made with it holds no role, profile or security group.
 - **It never signs a certificate, makes a key or writes an alias**, though it names a host:
@@ -7886,20 +7897,24 @@ P9 and P11):
 ```
 Usage: agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm <host name> [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Destroys a host for good: deletes its CloudFormation stack in the host's
 region, which deletes the host's instance and its root volume, waits for the
 delete to end, then removes the host's record from ~/.agentspace/hosts.json,
 its folder in ~/.agentspace/hosts, its SSH alias and its host key. The root
-volume, and everything on it, is gone for good. The project's next lease on
-that platform makes a new host.
+volume, and everything on it, is gone for good. The next lease for that name
+makes a new host.
 
   -Host <project>       The project whose host to retire.
   -Platform <os/arch>   The host's platform (default: linux/arm64).
-  -Confirm <host name>  The host's name, typed out: <project> on linux/arm64,
+  -Confirm <host name>  For a named host, <project>.<os>-<arch>.<hostname>.
+                        For the original host, <project> on linux/arm64 or
                         <project>.<os>-<arch> on any other platform.
 
-Refuses, before any AWS call, a host with a live lease of its project on
-its platform, and a host that a provisioning run or a deploy is working
+Refuses, before any AWS call, a host with a live lease,
+and a host that a provisioning run or a deploy is working
 on. It then reads the disks the project added to the host, the one AWS call
 before its first change, and refuses a host that still has one, or whose
 disks cannot be read; disk -Remove removes one. A host with no record has
@@ -8398,6 +8413,9 @@ its old figures, and what AWS answers to a change that it refuses.
 ```
 Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Lists, adds, grows, renames or removes the disks a project adds to its host,
 up to four. Each is an EBS volume of its own, encrypted, gp3, and stays when
 the host stops. A disk has a size alone, with no speed to ask for. With none
@@ -8434,9 +8452,9 @@ new one gets a letter.
                     16384 on Windows; for -Grow, the GiB to add.
   -Confirm <host name>:<disk>
                     For -Remove: the host's name and the disk, typed out,
-                    such as <project>:agentspace-git-repo for a linux/arm64
-                    host and <project>.windows-amd64:D for a windows/amd64
-                    one.
+                    such as orchard.linux-arm64.build:build-cache for a
+                    named host or orchard.windows-amd64:D for the original
+                    Windows host.
   -Quiet            Print no progress; the list and failures still print.
 
 -Add, -Grow and -Rename need the host running: take a lease first. So does
@@ -8792,7 +8810,7 @@ On a Windows host nobody looks, and the host need not be running:
 - **With `-DiscardWork`, a host whose machine runs and that does not answer is stopped, and the removal goes on**
   (from v1.20; D252 A11, #0682). It does not answer when ssh itself fails, with its exit 255, twice, the second time 15
   seconds after the first; each of the two gives up after 120 seconds on a host that takes the connection and says nothing.
-  - **A live lease of the project on the platform refuses it**, read under the lease state lock, since sessions MAY work on
+  - **A live lease on this host refuses it**, read under the lease state lock, since sessions MAY work on
     the host and the fault MAY be the laptop's own. Nothing is changed in AWS then:
     `agentspace: Project '<project>' has a live lease on <platform>, so its host '<host>' was not stopped, though it does not answer, and disk <label> was not removed; release the lease first.`
     A lease state file that is missing or cannot be read refuses it too, as it refuses [`retire`](#retire).
@@ -8861,6 +8879,9 @@ the tests show against stand-in programs. Each thing below that a live run MUST 
 ```
 Usage: agentspace-operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Opens the desktop of a project's Windows GPU host in Amazon DCV's viewer on
 this laptop: over Tailscale when the host has joined it, and through an ssh
 tunnel, which is slower, when it has not. The viewer must be installed here.
@@ -8879,7 +8900,7 @@ tunnel, which is slower, when it has not. The viewer must be installed here.
                    the certificate's fingerprint, what the command holds
                    open and failures still print.
 
-It needs a ready lease of the project on windows/amd64 whose host has a GPU
+It needs a ready lease on this Windows host. The host has a GPU
 and is running, and starts no host. While it runs, it keeps the host's proof
 of life, so the host does not stop for idleness. Closing the viewer ends it
 and changes nothing on the desktop.
@@ -8900,7 +8921,7 @@ exit 1:
 |---|---|
 | 1. The project has a host on `windows/amd64` in the host registry | [From the command line](#from-the-command-line)'s, for a host with no record |
 | 2. The host has a GPU: its record's `instance_type` is of the family `g6` or `g6e` exactly, the family being the part before the dot. A record with no `instance_type` has none | `agentspace: Host '<host name>' has no GPU, so it has no desktop to open. Ask for a lease with --gpu l4 or --gpu l40s.` |
-| 3. The project has a ready lease on `windows/amd64`. It reads the lease state file as `status -All` does, with no lock, writing nothing, and chooses the lease [state.md's stable alias](state.md#a-projects-stable-alias) would name: stored `ready`, not expired and the EC2 driver's, the one that expires last. A missing file is no lease | `agentspace: Project '<project>' has no ready lease on windows/amd64, and desktop starts no host. Make a lease first.` A file that cannot be read or is not valid gives [`status -All`](#status)'s message, `agentspace: The lease state file <path> cannot be read: <reason>.` A chosen lease with no `ssh.host_alias`, or one that is not a valid alias, gives `agentspace: The ready lease of project '<project>' has no usable ssh name. Release it and make another.` |
+| 3. The selected Windows host has a ready lease. The operator reads the lease state file as `status -All` does, with no lock, writing nothing, and chooses the lease [state.md's stable alias](state.md#a-projects-stable-alias) would name: stored `ready`, not expired and the EC2 driver's, the one that expires last. A missing file is no lease | `agentspace: Project '<project>' has no ready lease on windows/amd64, and desktop starts no host. Make a lease first.` A file that cannot be read or is not valid gives [`status -All`](#status)'s message, `agentspace: The lease state file <path> cannot be read: <reason>.` For a named host the subject is `Host '<host name>'`. A chosen lease with no `ssh.host_alias`, or one that is not a valid alias, gives `agentspace: The ready lease of project '<project>' has no usable ssh name. Release it and make another.` For a named host it says `of host '<host name>'`. |
 | 4. The host's instance is `running`, by one `ec2 describe-instances` | `agentspace: Host '<host name>' is <state>, and desktop starts no host.` |
 
 **Check 4 MUST come before any ssh**, because the ProxyCommand of a live lease's name starts a stopped

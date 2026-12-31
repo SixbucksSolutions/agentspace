@@ -139,12 +139,12 @@ fn an_answer_of_stop_instances_that_is_not_json_does_not_fail_down() {
 
 fn status_lines(id: &str, state: &str, itype: &str, size: u32, vol: &str, ssm: &str) -> String {
     format!(
-        "Instance  {id}\nState     {state}\nType      {itype}\nDisk      {size} GiB gp3 ({vol})\nSSM       {ssm}\n"
+        "Hostname  architect\nInstance  {id}\nState     {state}\nType      {itype}\nDisk      {size} GiB gp3 ({vol})\nSSM       {ssm}\n"
     )
 }
 
 #[test]
-fn status_prints_five_lines_to_stderr_and_nothing_to_stdout() {
+fn status_prints_the_hostname_and_instance_to_stderr_and_nothing_to_stdout() {
     let Some(rig) = cached_rig() else {
         return;
     };

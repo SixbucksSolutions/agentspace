@@ -54,7 +54,7 @@ fn keygen_missing(rig: &Rig) -> String {
 
 fn status_lines(id: &str) -> String {
     format!(
-        "Instance  {id}\nState     running\nType      m9g.xlarge\nDisk      8 GiB gp3 ({VOL})\nSSM       online\n"
+        "Hostname  architect\nInstance  {id}\nState     running\nType      m9g.xlarge\nDisk      8 GiB gp3 ({VOL})\nSSM       online\n"
     )
 }
 
@@ -149,7 +149,7 @@ fn status_for_a_host_reports_that_hosts_instance_and_then_signs() {
     assert_eq!(
         out.err(),
         expected,
-        "the five lines print first, and the signing's failure fails status after its report"
+        "the report prints first, and the signing's failure fails status after its report"
     );
     assert_eq!(out.code, Some(1));
     assert_eq!(out.out(), "");
@@ -166,13 +166,13 @@ fn status_for_a_host_prints_its_report_whatever_quiet_says() {
 }
 
 #[test]
-fn status_of_swimcoach_reports_its_own_instance_in_five_lines_and_signs_for_it() {
+fn status_of_swimcoach_reports_its_own_instance_and_signs_for_it() {
     let Some(rig) = signed_two_hosts("ready") else {
         return;
     };
     let out = rig.run(&["status", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
-    assert_eq!(out.err(), status_lines(ID), "five lines and no Host line");
+    assert_eq!(out.err(), status_lines(ID), "a hostname and no Host line");
     assert!(signed_swimcoach(&rig));
 }
 

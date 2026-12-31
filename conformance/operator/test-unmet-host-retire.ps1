@@ -101,8 +101,8 @@ Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arc
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
-made in, and the disks a project adds to its host. A project has a host on
-each platform it uses. Every command but ca, guard, github-token, region,
+made in, and the disks a project adds to each host. A project can have
+several hosts on one platform. Every command but ca, guard, github-token, region,
 network, shared, tailscale-client and aws-roles names its host with -Host, or
 every host with -All.
 
@@ -142,8 +142,9 @@ Commands:
              settings, after a yes; check them; or remove them
 
 Parameters:
-  -Host <project>  The project whose host to act on; every command but ca
-                   and guard needs it, or -All where -All applies
+  -Host <project>.<hostname>
+                   Select one host. With just <project>, select the
+                   platform's default host even if others exist
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64, the one desktop is for and
@@ -160,8 +161,8 @@ Parameters:
                    For retire: the host's name, typed out; for disk
                    -Remove: <host name>:<disk>; for aws-roles:
                    agentspace-stacks
-  -Unleased        For down: stop the host only if no live lease of the
-                   project on its platform exists and no run is making it
+  -Unleased        For down: stop the host only if it has no live lease
+                   and no run is making it
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
@@ -196,20 +197,24 @@ Exit codes:
 $script:RtHelpRetire = @'
 Usage: agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm <host name> [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Destroys a host for good: deletes its CloudFormation stack in the host's
 region, which deletes the host's instance and its root volume, waits for the
 delete to end, then removes the host's record from ~/.agentspace/hosts.json,
 its folder in ~/.agentspace/hosts, its SSH alias and its host key. The root
-volume, and everything on it, is gone for good. The project's next lease on
-that platform makes a new host.
+volume, and everything on it, is gone for good. The next lease for that name
+makes a new host.
 
   -Host <project>       The project whose host to retire.
   -Platform <os/arch>   The host's platform (default: linux/arm64).
-  -Confirm <host name>  The host's name, typed out: <project> on linux/arm64,
+  -Confirm <host name>  For a named host, <project>.<os>-<arch>.<hostname>.
+                        For the original host, <project> on linux/arm64 or
                         <project>.<os>-<arch> on any other platform.
 
-Refuses, before any AWS call, a host with a live lease of its project on
-its platform, and a host that a provisioning run or a deploy is working
+Refuses, before any AWS call, a host with a live lease,
+and a host that a provisioning run or a deploy is working
 on. It then reads the disks the project added to the host, the one AWS call
 before its first change, and refuses a host that still has one, or whose
 disks cannot be read; disk -Remove removes one. A host with no record has

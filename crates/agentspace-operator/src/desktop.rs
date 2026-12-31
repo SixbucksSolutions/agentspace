@@ -312,10 +312,14 @@ fn has_gpu(instance_type: &str) -> bool {
 /// The ssh name of the host's ready lease, chosen as its stable alias's
 /// lease is. The lease state file is read without its lock, and never written.
 fn ready_alias(parts: &Parts, key: &HostKey) -> Result<String, Failure> {
-    let project = &key.project;
+    let (kind, name) = if key.is_default() {
+        ("Project", key.project.clone())
+    } else {
+        ("Host", key.host_name())
+    };
     let no_lease = || {
         fail(format!(
-            "agentspace: Project '{project}' has no ready lease on {}, and desktop starts no host. Make a lease first.",
+            "agentspace: {kind} '{name}' has no ready lease on {}, and desktop starts no host. Make a lease first.",
             key.platform
         ))
     };
@@ -337,7 +341,7 @@ fn ready_alias(parts: &Parts, key: &HostKey) -> Result<String, Failure> {
         .map(str::to_string)
         .ok_or_else(|| {
             fail(format!(
-                "agentspace: The ready lease of project '{project}' has no usable ssh name. Release it and make another."
+                "agentspace: The ready lease of {} '{name}' has no usable ssh name. Release it and make another.", kind.to_ascii_lowercase()
             ))
         })
 }

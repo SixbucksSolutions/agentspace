@@ -31,7 +31,7 @@
 #              ending the command with that line unprinted; the LaunchTime never read for such a file.
 #   Around     LaunchTime missing or malformed failing a running unexplained host's part alone;
 #              AGENTSPACE_STATE_DIR moving the file; a run finishing while the case holds leases.lock;
-#              `status` and `status -Host` printing their five lines alone over an invalid file.
+#              `status -Host` omitting last use over an invalid file.
 #
 # THE TIME. A Guard line's time is the later of the host's stop time and the report's time, in the
 # laptop's zone as the system gives it when the line is printed, rounded up to the next whole minute
@@ -306,6 +306,17 @@ Invoke-HostFile -FileName 'test-unmet-status-leases.ps1' -Body {
     Test-StatusCase "${secS}: Leases <n> live follows each host's lines: pending and unexpired ready leases are live; an expired ready, a released and an unsatisfiable lease, and another project's leases (compared exactly), are not; swimcoach's host counts swimcoach's; a creating host with no instance ID shows its count after Instance  none recorded; 10 prints as 10, and a host a live lease explains has no Guard line" @('status', '-All') @{
       Exit = 0; Calls = @(Get-SpecCalls $sp)
       Check = { param($run, $started)
+        # Check the raw output before the compatibility helper takes the new lines out.
+        $ended = $script:T0.AddMinutes(-40)
+        $day = [TimeZoneInfo]::ConvertTimeFromUtc($ended, [TimeZoneInfo]::Local).ToString('yyyy-MM-dd', $script:Inv)
+        $want = @('now', "$(Format-LaptopTime $ended), $day", 'never', 'now')
+        $uses = [regex]::Matches($run.RawStderr, '(?m)^Host      [^\n]+\nHostname  architect\nLast used ([^\n]+)\nInstance  ')
+        if ($uses.Count -ne $want.Count) { 'Missing or misplaced hostname and last use' }
+        else {
+          for ($j = 0; $j -lt $want.Count; $j++) {
+            if ($uses[$j].Groups[1].Value -cne $want[$j]) { "Wrong last use for host at index $j" }
+          }
+        }
         Test-StatusReport $run (Join-Report @((Get-SpecLines $sp[0] 1), (Get-SpecLines $sp[1] 0), (Get-SpecLines $sp[2] 1), (Get-SpecLines $sp[3] 10)))
       } } -Prepare {
       Set-SpecHosts $sp
@@ -641,21 +652,21 @@ Invoke-HostFile -FileName 'test-unmet-status-leases.ps1' -Body {
       Set-LeaseFile @((New-Lease 'agentspace' 'pending'))
     }
 
-    # ============ status and status -Host never read the file ============
+    # ============ Single-host status omits last use for an unreadable file ============
     $sp = @((New-HostSpec 'swimcoach' $idBox 'running'), (New-HostSpec 'agentspace' $i1 'running'))
-    Test-StatusCase "${secP}: status prints the five lines alone over a lease state file that is not valid: no lease line, no message about the file, exit 0" @('status', '-Host', 'swimcoach') @{
+    Test-StatusCase "${secP}: status prints the hostname and five lines over a lease state file that is not valid: no lease line, no message about the file, exit 0" @('status', '-Host', 'swimcoach') @{
       Exit = 0; Calls = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox))
-      Check = { param($run, $started) Compare-Report $run.Stderr @(@((Get-StatusLines $idBox).TrimEnd("`n") -split "`n")) } } -Prepare {
+      Check = { param($run, $started) Compare-Report $run.RawStderr (@("Hostname  architect") + @((Get-StatusLines $idBox).TrimEnd("`n") -split "`n")) } } -Prepare {
       Set-SpecHosts $sp
       Set-LeaseBytes ([Text.Encoding]::UTF8.GetBytes('not json'))
     }
-    Test-StatusCase "${secP}: status prints the five lines alone with a folder at the lease state file's path" @('status', '-Host', 'swimcoach') @{
+    Test-StatusCase "${secP}: status prints the hostname and five lines with a folder at the lease state file's path" @('status', '-Host', 'swimcoach') @{
       Exit = 0; Calls = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox))
-      Check = { param($run, $started) Compare-Report $run.Stderr @(@((Get-StatusLines $idBox).TrimEnd("`n") -split "`n")) } } -Prepare {
+      Check = { param($run, $started) Compare-Report $run.RawStderr (@("Hostname  architect") + @((Get-StatusLines $idBox).TrimEnd("`n") -split "`n")) } } -Prepare {
       Set-SpecHosts $sp
       New-HomeFolder (Get-LeaseFilePath)
     }
-    Test-StatusCase "${secP}: status -Host <project> prints that host's five lines alone over a lease state file that is not valid, then signs: exit 0, no lease line, no message about the file" @('status', '-Host', 'agentspace') @{
+    Test-StatusCase "${secP}: status -Host <project> prints that host's hostname and five lines over a lease state file that is not valid, then signs: exit 0, no lease line, no message about the file" @('status', '-Host', 'agentspace') @{
       Exit = 0; Calls = @((Get-CallDescribe $i1), (Get-CallVolumes $i1), (Get-CallSsm $i1))
       Check = { param($run, $started)
         Compare-Report $run.Stderr @(@((Get-StatusLines $i1).TrimEnd("`n") -split "`n"))

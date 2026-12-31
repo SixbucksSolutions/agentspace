@@ -8,6 +8,7 @@ use agentspace_hosts::hosts_path;
 use agentspace_operator_api::AwsError;
 use serde_json::json;
 
+mod named_hosts;
 mod status_all;
 mod unleased_log;
 
@@ -907,7 +908,7 @@ fn a_registry_that_is_not_valid_fails_every_host_command_with_its_name_and_no_aw
 }
 
 #[test]
-fn ca_and_provision_read_no_registry() {
+fn ca_ignores_the_registry_and_provision_handles_its_own_read_failure() {
     let home = TempHome::new("registry-ca");
     let rig = Rig::new(&home, false, false, vec![]);
     let path = hosts_path(&rig.ctx.home);
@@ -1012,6 +1013,7 @@ fn a_down_that_ec2_refuses_prints_no_stopping_line() {
 
 fn status_lines(ssm: &str, state: &str) -> Vec<String> {
     vec![
+        "Hostname  architect".to_string(),
         format!("Instance  {ID}"),
         format!("State     {state}"),
         "Type      m9g.xlarge".to_string(),
@@ -1208,6 +1210,7 @@ fn status_of_an_instance_going_away_with_no_root_volume_prints_disk_as_a_dash() 
             assert_eq!(
                 rig.say.lines(),
                 vec![
+                    "Hostname  architect".to_string(),
                     format!("Instance  {ID}"),
                     format!("State     {state}"),
                     "Type      m9g.xlarge".to_string(),
@@ -1992,6 +1995,7 @@ fn status_of_another_host_reports_it_and_then_signs_and_a_failure_there_follows_
     assert_eq!(
         rig.say.lines(),
         vec![
+            "Hostname  architect".to_string(),
             format!("Instance  {OTHER_ID}"),
             "State     stopped".to_string(),
             "Type      m9g.xlarge".to_string(),
@@ -2139,16 +2143,19 @@ fn status_all_reports_every_host_in_the_files_order_and_signs_nothing() {
         lines[0],
         "Host      swimcoach (agentspace-host-swimcoach), ready"
     );
-    assert_eq!(lines[1], format!("Instance  {ID}"));
+    assert_eq!(lines[1], "Hostname  architect");
+    assert_eq!(lines[2], format!("Instance  {ID}"));
     assert_eq!(
-        lines[6],
+        lines[7],
         format!("Host      agentspace ({HOST_STACK}), ready")
     );
-    assert_eq!(lines[7], format!("Instance  {OTHER_ID}"));
+    assert_eq!(lines[8], "Hostname  architect");
+    assert_eq!(lines[9], format!("Instance  {OTHER_ID}"));
     assert_eq!(
-        lines[12..14],
+        lines[14..17],
         [
             "Host      newproject (agentspace-host-newproject), creating",
+            "Hostname  architect",
             "Instance  none recorded"
         ]
     );
@@ -2156,7 +2163,7 @@ fn status_all_reports_every_host_in_the_files_order_and_signs_nothing() {
     // once, after the last host, whatever `-Quiet` says (operator.md, status -All).
     let leases_file = home.ctx().home.join(".agentspace").join("leases.json");
     assert_eq!(
-        lines[14..],
+        lines[17..],
         [format!(
             "agentspace: The lease state file {} cannot be read: the file does not exist.",
             leases_file.display()
@@ -2187,12 +2194,14 @@ fn status_all_goes_on_past_a_failed_host_and_counts_it() {
         lines[0],
         "Host      swimcoach (agentspace-host-swimcoach), ready"
     );
-    assert_eq!(lines[1], "agentspace: No such instance.");
+    assert_eq!(lines[1], "Hostname  architect");
+    assert_eq!(lines[2], "agentspace: No such instance.");
     assert_eq!(
-        lines[2],
+        lines[3],
         format!("Host      agentspace ({HOST_STACK}), ready")
     );
-    assert_eq!(lines[3], format!("Instance  {OTHER_ID}"));
+    assert_eq!(lines[4], "Hostname  architect");
+    assert_eq!(lines[5], format!("Instance  {OTHER_ID}"));
 }
 
 #[test]
@@ -2203,7 +2212,10 @@ fn a_sign_in_failure_ends_an_all_command_at_once() {
     assert_eq!(failure.message, agentspace_operator_api::SIGN_IN_MESSAGE);
     assert_eq!(
         rig.say.lines(),
-        vec!["Host      swimcoach (agentspace-host-swimcoach), ready"]
+        vec![
+            "Host      swimcoach (agentspace-host-swimcoach), ready",
+            "Hostname  architect"
+        ]
     );
     assert_eq!(rig.aws.calls().len(), 1);
 }
@@ -2293,6 +2305,9 @@ struct Zoned {
 }
 
 impl Reach for Zoned {
+    fn local_offset(&self, unix: i64) -> Option<i32> {
+        Some((self.offset)(unix))
+    }
     fn clock_time(&self, unix: i64) -> String {
         agentspace_zone::clock_time_at(unix, (self.offset)(unix))
     }
@@ -2558,15 +2573,18 @@ fn status_all_prints_the_leases_line_for_every_host_and_the_guard_line_for_a_run
         at("Host      agentspace"),
         at("Host      example"),
     );
-    assert_eq!(lines[box_at + 6], "Leases    1 live");
-    assert_eq!(lines[host_at + 6], "Leases    0 live");
+    assert_eq!(lines[box_at + 2], "Last used now");
+    assert_eq!(lines[box_at + 8], "Leases    1 live");
+    assert_eq!(lines[host_at + 2], "Last used never");
+    assert_eq!(lines[host_at + 8], "Leases    0 live");
     assert_eq!(
-        lines[host_at + 7],
+        lines[host_at + 9],
         format!("Guard     unexplained; stops at {stop}")
     );
-    assert_eq!(lines[making_at + 1], "Instance  none recorded");
-    assert_eq!(lines[making_at + 2], "Leases    1 live");
-    assert_eq!(lines.len(), making_at + 3, "nothing more: {lines:?}");
+    assert_eq!(lines[making_at + 2], "Last used never");
+    assert_eq!(lines[making_at + 3], "Instance  none recorded");
+    assert_eq!(lines[making_at + 4], "Leases    1 live");
+    assert_eq!(lines.len(), making_at + 5, "nothing more: {lines:?}");
     assert_eq!(rig.aws.calls().len(), 3, "no call beyond the report's own");
 }
 
@@ -2595,6 +2613,8 @@ fn status_all_reports_a_host_going_away_with_no_root_volume_and_does_not_count_i
     assert_eq!(
         lines[host_at + 1..],
         [
+            "Hostname  architect".to_string(),
+            "Last used never".to_string(),
             format!("Instance  {OTHER_ID}"),
             "State     terminated".to_string(),
             "Type      m9g.xlarge".to_string(),
@@ -2847,19 +2867,19 @@ fn a_running_unexplained_host_with_no_launch_time_fails_its_part_alone() {
         "Host      swimcoach (agentspace-host-swimcoach), ready"
     );
     assert_eq!(
-        lines[6], "Leases    0 live",
+        lines[8], "Leases    0 live",
         "the report before it is whole"
     );
     assert_eq!(
-        lines[7],
+        lines[9],
         format!("Host      agentspace ({HOST_STACK}), ready")
     );
     assert_eq!(
-        lines[8],
+        lines[12],
         "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].LaunchTime.",
         "before its five lines, and no Leases or Guard line"
     );
-    assert_eq!(lines.len(), 9, "{lines:?}");
+    assert_eq!(lines.len(), 13, "{lines:?}");
 }
 
 #[test]
@@ -2880,25 +2900,21 @@ fn an_unreadable_lease_state_file_leaves_out_the_lease_lines_and_says_why_once()
         rig.run_in(&all_request(Command::Status), &zoned(utc))
             .unwrap();
         let lines = rig.say.lines();
-        assert_eq!(lines.len(), 7, "quiet {quiet}: {lines:?}");
-        assert!(lines[6].starts_with(&format!(
+        assert_eq!(lines.len(), 8, "quiet {quiet}: {lines:?}");
+        assert!(lines[7].starts_with(&format!(
             "agentspace: The lease state file {} cannot be read: ",
             path.display()
         )));
-        assert!(lines[6].ends_with('.'), "{}", lines[6]);
-        assert!(
-            !lines
-                .iter()
-                .any(|l| l.starts_with("Leases") || l.starts_with("Guard"))
-        );
+        assert!(lines[7].ends_with('.'), "{}", lines[7]);
+        assert!(!lines.iter().any(|l| l.starts_with("Leases")
+            || l.starts_with("Guard")
+            || l.starts_with("Last used")));
         assert_eq!(std::fs::read(&path).unwrap(), b"not json", "never written");
     }
 }
 
 #[test]
-fn status_without_all_reads_no_lease_state_file_and_no_launch_time() {
-    // The five lines alone, with a lease state file that is not valid in the home, and with an
-    // answer that has no `LaunchTime`: neither is looked at.
+fn status_without_all_omits_last_use_on_a_bad_file_and_needs_no_launch_time() {
     let home = home_with_cache("status-no-leases");
     let path = leases_file(&home);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -2915,7 +2931,7 @@ fn status_without_all_reads_no_lease_state_file_and_no_launch_time() {
         vec![ok(running), ok(volume(8)), ok(ping("Online"))],
     );
     rig.run_in(&request(Command::Status), &zoned(utc)).unwrap();
-    assert_eq!(rig.say.lines().len(), 5, "{:?}", rig.say.lines());
+    assert_eq!(rig.say.lines(), status_lines("online", "running"));
     assert_eq!(rig.aws.calls().len(), 3);
 }
 
@@ -3003,15 +3019,17 @@ fn two_hosts_of_one_project_on_two_platforms_are_each_reached_by_their_own_platf
             "{platform:?}"
         );
         assert_eq!(rig.reach.calls(), vec![access.to_string()], "{platform:?}");
-        // A host off linux/arm64 gets its platform first; a linux/arm64 host's report is v0.11's.
+        // A host off linux/arm64 gets its platform before its hostname.
         let lines = rig.say.lines();
         if platform == Some("linux/amd64") {
             assert_eq!(lines[0], "Platform  linux/amd64");
-            assert_eq!(lines[1], format!("Instance  {AMD_ID}"));
-            assert_eq!(lines.len(), 6);
+            assert_eq!(lines[1], "Hostname  architect-amd64");
+            assert_eq!(lines[2], format!("Instance  {AMD_ID}"));
+            assert_eq!(lines.len(), 7);
         } else {
-            assert_eq!(lines[0], format!("Instance  {OTHER_ID}"), "{platform:?}");
-            assert_eq!(lines.len(), 5, "{platform:?}");
+            assert_eq!(lines[0], "Hostname  architect");
+            assert_eq!(lines[1], format!("Instance  {OTHER_ID}"), "{platform:?}");
+            assert_eq!(lines.len(), 6, "{platform:?}");
         }
 
         let home = home_with_two_platforms("two-platforms-down");
@@ -3537,11 +3555,16 @@ fn status_all_names_each_host_by_its_host_name_and_prints_its_platform_off_linux
     rig.run_in(&all_request(Command::Status), &zoned(utc))
         .unwrap();
     let stop = agentspace_zone::clock_time_at(now - 300 + 900, 0);
+    let end = now - 7200;
+    let local_time = agentspace_zone::clock_time_at(end.div_euclid(60) * 60, 0);
+    let date = civil_time(end, true);
     let lines = rig.say.lines();
     assert_eq!(
         lines,
         vec![
             "Host      swimcoach (agentspace-host-swimcoach), ready".to_string(),
+            "Hostname  architect".to_string(),
+            "Last used never".to_string(),
             format!("Instance  {ID}"),
             "State     stopped".to_string(),
             "Type      m9g.xlarge".to_string(),
@@ -3549,6 +3572,8 @@ fn status_all_names_each_host_by_its_host_name_and_prints_its_platform_off_linux
             "SSM       -".to_string(),
             "Leases    0 live".to_string(),
             format!("Host      agentspace ({HOST_STACK}), ready"),
+            "Hostname  architect".to_string(),
+            "Last used now".to_string(),
             format!("Instance  {OTHER_ID}"),
             "State     running".to_string(),
             "Type      m9g.xlarge".to_string(),
@@ -3558,6 +3583,8 @@ fn status_all_names_each_host_by_its_host_name_and_prints_its_platform_off_linux
             "Host      agentspace.linux-amd64 (agentspace-linux-amd64-host-agentspace), ready"
                 .to_string(),
             "Platform  linux/amd64".to_string(),
+            "Hostname  architect-amd64".to_string(),
+            format!("Last used {local_time}, {}", &date[..10]),
             format!("Instance  {AMD_ID}"),
             "State     running".to_string(),
             "Type      m9g.xlarge".to_string(),
@@ -3568,6 +3595,8 @@ fn status_all_names_each_host_by_its_host_name_and_prints_its_platform_off_linux
             "Host      example.windows-amd64 (agentspace-windows-amd64-host-example), creating"
                 .to_string(),
             "Platform  windows/amd64".to_string(),
+            "Hostname  gpu-desktop".to_string(),
+            "Last used never".to_string(),
             "Instance  none recorded".to_string(),
             "Leases    1 live".to_string(),
         ]
@@ -3592,7 +3621,8 @@ fn status_all_prints_a_platform_line_before_a_failed_hosts_failure() {
         .position(|l| l.starts_with("Host      agentspace.windows-amd64"))
         .unwrap();
     assert_eq!(lines[at + 1], "Platform  windows/amd64");
-    assert!(lines[at + 2].starts_with("agentspace: "), "{lines:?}");
+    assert_eq!(lines[at + 2], "Hostname  gpu-desktop");
+    assert!(lines[at + 3].starts_with("agentspace: "), "{lines:?}");
 }
 
 #[test]

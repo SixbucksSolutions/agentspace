@@ -12,7 +12,7 @@
 //!   a lease made after the release is placed by it, never stopped under it. A run then looks for
 //!   itself, once it has let the lock go ([`after_run`]). A deploy, or another command that holds the
 //!   lock, does not, and a host that it leaves with no lease is the guard's.
-//! - **A live lease (`pending` or `ready`) of the project on the platform, read under the lease
+//! - **A live lease (`pending` or `ready`) on this host, read under the lease
 //!   state lock, stops nothing**: a lease made between the release and the stop wins.
 //! - **When a live lease was read, the `provision.lock` MUST be let go before the lease state lock.** A
 //!   release that ends that lease is recorded under the lease state lock, so after the read, and only
@@ -252,10 +252,18 @@ fn down_unleased(parts: &Parts, key: &HostKey, asker: Asker) -> Result<End, Fail
         // In this order, so that the stop that this lease's release asks finds the `provision.lock` free.
         drop(run_lock);
         drop(lease_lock);
-        let why = format!(
-            "project '{}' has a live lease on {}",
-            key.project, key.platform
-        );
+        let why = if key.is_default() {
+            format!(
+                "project '{}' has a live lease on {}",
+                key.project, key.platform
+            )
+        } else {
+            format!(
+                "host '{}' has a live lease on {}",
+                key.host_name(),
+                key.platform
+            )
+        };
         say_why(&why);
         return Ok(End::Live(why));
     }

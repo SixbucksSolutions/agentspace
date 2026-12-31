@@ -58,10 +58,34 @@ fn five(id: &str, state: &str) -> String {
     )
 }
 
-/// The `Host` line of a record: every host's stack is `agentspace-host-<project>`, swimcoach's
+#[derive(Clone, Copy)]
+enum LastUse {
+    Now,
+    Never,
+    Ended(i64),
+    Unknown,
+}
+
+use LastUse::{Ended, Never, Now, Unknown};
+
+/// The heading of a record: every host's stack is `agentspace-host-<project>`, swimcoach's
 /// included (D128).
-fn host_line(project: &str, state: &str) -> String {
-    format!("Host      {project} (agentspace-host-{project}), {state}\n")
+fn host_line(project: &str, state: &str, last: LastUse) -> String {
+    let usage = match last {
+        Now => "Last used now\n".to_string(),
+        Never => "Last used never\n".to_string(),
+        Unknown => String::new(),
+        Ended(end) => {
+            let offset =
+                agentspace_zone::local_utc_offset(end).expect("the system gives the laptop's zone");
+            let date = iso_at(end + i64::from(offset));
+            let time = clock_text(end.div_euclid(60) * 60);
+            format!("Last used {time}, {}\n", &date[..10])
+        }
+    };
+    format!(
+        "Host      {project} (agentspace-host-{project}), {state}\nHostname  architect\n{usage}"
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -118,13 +142,17 @@ fn box_and_a_running_host(launch: i64) -> Rig {
 }
 
 /// The whole report of `box_and_a_running_host`, with `host`'s `Leases` and `Guard` lines.
-fn report_of_box_and_host(n_box: usize, n_host: usize, guard: Option<&str>) -> String {
+fn report_of_box_and_host(
+    (n_box, box_use): (usize, LastUse),
+    (n_host, host_use): (usize, LastUse),
+    guard: Option<&str>,
+) -> String {
     format!(
         "{}{}{}{}{}{}{}",
-        host_line(BOX, "ready"),
+        host_line(BOX, "ready", box_use),
         five(ID, "stopped"),
         leases_line(n_box),
-        host_line(HOST, "ready"),
+        host_line(HOST, "ready", host_use),
         five(OTHER_ID, "running"),
         leases_line(n_host),
         guard.map_or_else(String::new, guard_line)
@@ -158,14 +186,14 @@ fn the_report_of_a_host_under_a_lease_a_host_with_none_and_a_host_being_made() {
         out.err(),
         format!(
             "{}{}{}{}{}{}{}{}{}{}",
-            host_line(BOX, "ready"),
+            host_line(BOX, "ready", Now),
             five(ID, "running"),
             leases_line(1),
-            host_line(HOST, "ready"),
+            host_line(HOST, "ready", Ended(now - 7300)),
             five(OTHER_ID, "running"),
             leases_line(0),
             guard_line(&shown(now - 300 + 900)),
-            host_line(MAKING, "creating"),
+            host_line(MAKING, "creating", Never),
             "Instance  none recorded\n",
             leases_line(1),
         )
@@ -190,7 +218,11 @@ fn the_labels_are_padded_to_ten_characters() {
     // Each label fills 10 characters, as the other lines' do.
     for line in err.lines() {
         let (label, rest) = line.split_at(10.min(line.len()));
-        if label.starts_with("Leases") || label.starts_with("Guard") {
+        if label.starts_with("Hostname")
+            || label.starts_with("Last used")
+            || label.starts_with("Leases")
+            || label.starts_with("Guard")
+        {
             assert!(label.ends_with(' '), "{line:?}");
             assert!(!rest.starts_with(' '), "{line:?}");
         }
@@ -203,7 +235,7 @@ fn the_labels_are_padded_to_ten_characters() {
 
 /// Runs `status -All` over swimcoach's host (stopped) and `agentspace`'s (stopped, so no `Guard`
 /// line), with `records` in the lease state file, and returns the two counts it printed.
-fn counts_for(records: &[String]) -> (usize, usize) {
+fn counts_for([box_use, host_use]: [LastUse; 2], records: &[String]) -> (usize, usize) {
     let rig = Rig::standard();
     rig.write_hosts(&[box_rec(Some(ID)), host_rec(HOST, "ready", Some(OTHER_ID))]);
     instance_of(&rig, ID, "stopped", None);
@@ -228,10 +260,10 @@ fn counts_for(records: &[String]) -> (usize, usize) {
         err,
         format!(
             "{}{}{}{}{}{}",
-            host_line(BOX, "ready"),
+            host_line(BOX, "ready", box_use),
             five(ID, "stopped"),
             leases_line(counts[0]),
-            host_line(HOST, "ready"),
+            host_line(HOST, "ready", host_use),
             five(OTHER_ID, "stopped"),
             leases_line(counts[1]),
         )
@@ -242,33 +274,46 @@ fn counts_for(records: &[String]) -> (usize, usize) {
 #[test]
 fn zero_one_and_two_live_leases_are_counted_for_every_host() {
     let now = now_unix();
-    assert_eq!(counts_for(&[]), (0, 0), "an empty file is no leases");
     assert_eq!(
-        counts_for(&[pending_lease(1, HOST)]),
+        counts_for([Never, Never], &[]),
+        (0, 0),
+        "an empty file is no leases"
+    );
+    assert_eq!(
+        counts_for([Never, Never], &[pending_lease(1, HOST)]),
         (0, 1),
         "a pending lease is live"
     );
     assert_eq!(
-        counts_for(&[ready_lease(1, HOST)]),
+        counts_for([Never, Now], &[ready_lease(1, HOST)]),
         (0, 1),
         "an unexpired ready lease is live"
     );
     assert_eq!(
-        counts_for(&[ready_lease(1, HOST), pending_lease(2, HOST)]),
+        counts_for(
+            [Never, Now],
+            &[ready_lease(1, HOST), pending_lease(2, HOST)]
+        ),
         (0, 2)
     );
     assert_eq!(
-        counts_for(&[
-            ready_lease(1, HOST),
-            ready_lease(2, HOST),
-            pending_lease(3, HOST),
-            ready_lease(4, BOX),
-        ]),
+        counts_for(
+            [Now, Now],
+            &[
+                ready_lease(1, HOST),
+                ready_lease(2, HOST),
+                pending_lease(3, HOST),
+                ready_lease(4, BOX),
+            ]
+        ),
         (1, 3)
     );
     // Live until a minute from now: still live at the report.
     assert_eq!(
-        counts_for(&[lease_rec(1, HOST, "ready", Some(now + 120), None)]),
+        counts_for(
+            [Never, Now],
+            &[lease_rec(1, HOST, "ready", Some(now + 120), None)]
+        ),
         (0, 1)
     );
 }
@@ -278,21 +323,30 @@ fn an_expired_a_released_and_an_unsatisfiable_lease_are_not_counted() {
     let now = now_unix();
     let expired = lease_rec(1, HOST, "ready", Some(now - 3600), None);
     // A stored `ready` lease at or past its `expires_at` is `expired`, whatever the file says.
-    assert_eq!(counts_for(std::slice::from_ref(&expired)), (0, 0));
+    assert_eq!(
+        counts_for([Never, Ended(now - 3600)], std::slice::from_ref(&expired)),
+        (0, 0)
+    );
     let released_after_use = lease_rec(2, HOST, "released", Some(now + 3600), Some(now - 60));
-    assert_eq!(counts_for(&[released_after_use]), (0, 0));
+    assert_eq!(
+        counts_for([Never, Ended(now - 60)], &[released_after_use]),
+        (0, 0)
+    );
     let released_from_pending = lease_rec(3, HOST, "released", None, Some(now - 60));
-    assert_eq!(counts_for(&[released_from_pending]), (0, 0));
+    assert_eq!(counts_for([Never, Never], &[released_from_pending]), (0, 0));
     let unsatisfiable = lease_rec(4, HOST, "unsatisfiable", None, None);
-    assert_eq!(counts_for(&[unsatisfiable]), (0, 0));
+    assert_eq!(counts_for([Never, Never], &[unsatisfiable]), (0, 0));
     // Each beside one live lease: only the live one counts.
     assert_eq!(
-        counts_for(&[
-            expired,
-            lease_rec(5, HOST, "released", Some(now + 3600), Some(now - 60)),
-            lease_rec(6, HOST, "unsatisfiable", None, None),
-            pending_lease(7, HOST),
-        ]),
+        counts_for(
+            [Never, Ended(now - 60)],
+            &[
+                expired,
+                lease_rec(5, HOST, "released", Some(now + 3600), Some(now - 60)),
+                lease_rec(6, HOST, "unsatisfiable", None, None),
+                pending_lease(7, HOST),
+            ]
+        ),
         (0, 1)
     );
 }
@@ -301,21 +355,27 @@ fn an_expired_a_released_and_an_unsatisfiable_lease_are_not_counted() {
 fn another_projects_leases_are_not_counted_and_the_project_is_compared_exactly() {
     // Live leases of projects whose names resemble the host's, and of an unrelated one.
     assert_eq!(
-        counts_for(&[
-            pending_lease(1, "agentspace-2"),
-            pending_lease(2, "agentspace2"),
-            pending_lease(3, "agentspac"),
-            pending_lease(4, "xagentspace"),
-            ready_lease(5, "other"),
-        ]),
+        counts_for(
+            [Never, Never],
+            &[
+                pending_lease(1, "agentspace-2"),
+                pending_lease(2, "agentspace2"),
+                pending_lease(3, "agentspac"),
+                pending_lease(4, "xagentspace"),
+                ready_lease(5, "other"),
+            ]
+        ),
         (0, 0)
     );
     assert_eq!(
-        counts_for(&[
-            pending_lease(1, "agentspace-2"),
-            pending_lease(2, HOST),
-            ready_lease(3, "other"),
-        ]),
+        counts_for(
+            [Never, Never],
+            &[
+                pending_lease(1, "agentspace-2"),
+                pending_lease(2, HOST),
+                ready_lease(3, "other"),
+            ]
+        ),
         (0, 1)
     );
 }
@@ -325,12 +385,15 @@ fn swimcoachs_host_counts_its_projects_leases_and_no_lease_of_its_stacks_name() 
     // swimcoach's record is project `swimcoach`, stack `agentspace-host-swimcoach`: its leases are
     // swimcoach's.
     assert_eq!(
-        counts_for(&[ready_lease(1, BOX), pending_lease(2, BOX)]),
+        counts_for([Now, Never], &[ready_lease(1, BOX), pending_lease(2, BOX)]),
         (2, 0)
     );
     // A lease of a project named as its stack is no lease of swimcoach's host.
     assert_eq!(
-        counts_for(&[pending_lease(1, "agentspace-host-swimcoach")]),
+        counts_for(
+            [Never, Never],
+            &[pending_lease(1, "agentspace-host-swimcoach")]
+        ),
         (0, 0)
     );
 }
@@ -347,13 +410,13 @@ fn a_host_being_made_shows_its_count_after_instance_none_recorded() {
         out.err(),
         format!(
             "{}{}{}{}{}{}{}{}{}",
-            host_line(BOX, "ready"),
+            host_line(BOX, "ready", Never),
             five(ID, "stopped"),
             leases_line(0),
-            host_line(HOST, "ready"),
+            host_line(HOST, "ready", Never),
             five(OTHER_ID, "stopped"),
             leases_line(0),
-            host_line(MAKING, "creating"),
+            host_line(MAKING, "creating", Never),
             "Instance  none recorded\n",
             leases_line(2),
         )
@@ -374,7 +437,7 @@ fn a_host_being_made_shows_its_count_after_instance_none_recorded() {
 
 #[test]
 fn a_failed_host_prints_no_leases_line() {
-    // operator.md: a host whose call failed prints its failure line after its Host line, and no
+    // operator.md: a host whose call failed prints its failure line after its last use, and no
     // Leases or Guard line; the report goes on.
     let now = now_unix();
     let rig = box_and_a_running_host(now - 300);
@@ -396,8 +459,8 @@ fn a_failed_host_prints_no_leases_line() {
         out.err(),
         format!(
             "{}agentspace: An error occurred: boom\n{}{}{}{}agentspace: 1 of 2 hosts failed.\n",
-            host_line(BOX, "ready"),
-            host_line(HOST, "ready"),
+            host_line(BOX, "ready", Never),
+            host_line(HOST, "ready", Never),
             five(OTHER_ID, "running"),
             leases_line(0),
             guard_line(&shown(now - 300 + 900)),
@@ -413,23 +476,29 @@ fn a_failed_host_prints_no_leases_line() {
 fn a_running_host_a_live_lease_explains_gets_no_guard_line() {
     let now = now_unix();
     let ended = lease_rec(9, HOST, "released", Some(now - 900), Some(now - 950));
-    for (what, records) in [
-        ("a ready lease", vec![ready_lease(1, HOST)]),
-        ("a pending lease", vec![pending_lease(1, HOST)]),
+    for (what, records, last) in [
+        ("a ready lease", vec![ready_lease(1, HOST)], Now),
+        ("a pending lease", vec![pending_lease(1, HOST)], Never),
         (
             "a ready lease beside an ended one",
             vec![ended.clone(), ready_lease(1, HOST)],
+            Now,
         ),
         (
             "a pending lease beside an ended one",
             vec![pending_lease(1, HOST), ended],
+            Ended(now - 950),
         ),
     ] {
         let rig = box_and_a_running_host(now - 300);
         write_leases(&rig, &records);
         let out = rig.run(&["status", "-All"]);
         assert_eq!(out.code, Some(0), "{what}: {:?}", out.err());
-        assert_eq!(out.err(), report_of_box_and_host(0, 1, None), "{what}");
+        assert_eq!(
+            out.err(),
+            report_of_box_and_host((0, Never), (1, last), None),
+            "{what}"
+        );
     }
 }
 
@@ -460,13 +529,13 @@ fn a_host_that_is_not_running_gets_no_guard_line_whatever_its_leases() {
             out.err(),
             format!(
                 "{}{}{}{}{}{}{}{}{}",
-                host_line(BOX, "ready"),
+                host_line(BOX, "ready", Never),
                 five(ID, state),
                 leases_line(0),
-                host_line(HOST, "ready"),
+                host_line(HOST, "ready", Never),
                 five(OTHER_ID, state),
                 leases_line(0),
-                host_line(MAKING, "creating"),
+                host_line(MAKING, "creating", Never),
                 "Instance  none recorded\n",
                 leases_line(0),
             ),
@@ -496,17 +565,17 @@ fn only_a_running_host_with_no_live_lease_gets_the_guard_line_and_each_gets_its_
         out.err(),
         format!(
             "{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
-            host_line(BOX, "ready"),
+            host_line(BOX, "ready", Now),
             five(ID, "running"),
             leases_line(1),
-            host_line("alpha", "ready"),
+            host_line("alpha", "ready", Never),
             five(OTHER_ID, "running"),
             leases_line(0),
             guard_line(&shown(now - 300 + 900)),
-            host_line("beta", "ready"),
+            host_line("beta", "ready", Never),
             five(THIRD_ID, "stopped"),
             leases_line(1),
-            host_line("gamma", "ready"),
+            host_line("gamma", "ready", Never),
             five(FOURTH_ID, "running"),
             leases_line(0),
             guard_line(&shown(now - 200 + 900)),
@@ -520,14 +589,20 @@ fn only_a_running_host_with_no_live_lease_gets_the_guard_line_and_each_gets_its_
 
 /// Runs the report with `host`'s `Guard` line expected at the stop time `stop`: the host launched
 /// at `launch`, the file holding `records`.
-fn assert_stops_at(what: &str, launch: i64, records: &[String], stop: i64) {
+fn assert_stops_at(
+    [box_use, host_use]: [LastUse; 2],
+    what: &str,
+    launch: i64,
+    records: &[String],
+    stop: i64,
+) {
     let rig = box_and_a_running_host(launch);
     write_leases(&rig, records);
     let out = rig.run(&["status", "-All"]);
     assert_eq!(out.code, Some(0), "{what}: {:?}", out.err());
     assert_eq!(
         out.err(),
-        report_of_box_and_host(0, 0, Some(&shown(stop))),
+        report_of_box_and_host((0, box_use), (0, host_use), Some(&shown(stop))),
         "{what}"
     );
 }
@@ -535,9 +610,16 @@ fn assert_stops_at(what: &str, launch: i64, records: &[String], stop: i64) {
 #[test]
 fn the_stop_time_is_the_launch_time_plus_15_minutes_for_a_project_with_no_lease_end() {
     let now = now_unix();
-    assert_stops_at("an empty file", now - 300, &[], now - 300 + 900);
+    assert_stops_at(
+        [Never, Never],
+        "an empty file",
+        now - 300,
+        &[],
+        now - 300 + 900,
+    );
     // Leases of other projects add no end to this one.
     assert_stops_at(
+        [Ended(now - 100), Never],
         "another project's leases",
         now - 300,
         &[
@@ -548,6 +630,7 @@ fn the_stop_time_is_the_launch_time_plus_15_minutes_for_a_project_with_no_lease_
     );
     // An unsatisfiable lease has no end, so it adds none.
     assert_stops_at(
+        [Never, Never],
         "an unsatisfiable lease",
         now - 300,
         &[lease_rec(1, HOST, "unsatisfiable", None, None)],
@@ -560,6 +643,7 @@ fn the_since_is_a_released_leases_released_at_when_that_is_the_later() {
     let now = now_unix();
     // Launched two hours ago; released two minutes ago, before its `expires_at`.
     assert_stops_at(
+        [Never, Ended(now - 120)],
         "released before it expired",
         now - 7200,
         &[lease_rec(
@@ -573,6 +657,7 @@ fn the_since_is_a_released_leases_released_at_when_that_is_the_later() {
     );
     // A lease released while it was `pending`: its `released_at` is its end.
     assert_stops_at(
+        [Never, Never],
         "released from pending",
         now - 7200,
         &[lease_rec(1, HOST, "released", None, Some(now - 180))],
@@ -584,6 +669,7 @@ fn the_since_is_a_released_leases_released_at_when_that_is_the_later() {
 fn the_since_is_an_expired_leases_expires_at_when_that_is_the_later() {
     let now = now_unix();
     assert_stops_at(
+        [Never, Ended(now - 240)],
         "a stored ready lease past its expires_at",
         now - 7200,
         &[lease_rec(1, HOST, "ready", Some(now - 240), None)],
@@ -596,6 +682,7 @@ fn a_lease_released_after_it_expired_ended_when_it_expired() {
     // P11: the end of a released lease is the earlier of `released_at` and `expires_at`.
     let now = now_unix();
     assert_stops_at(
+        [Never, Ended(now - 200)],
         "released 140 seconds after it expired",
         now - 7200,
         &[lease_rec(
@@ -613,6 +700,7 @@ fn a_lease_released_after_it_expired_ended_when_it_expired() {
 fn the_launch_time_is_the_since_when_it_is_later_than_the_last_lease_end() {
     let now = now_unix();
     assert_stops_at(
+        [Never, Ended(now - 3700)],
         "launched after the lease ended",
         now - 120,
         &[lease_rec(
@@ -625,6 +713,7 @@ fn the_launch_time_is_the_since_when_it_is_later_than_the_last_lease_end() {
         now - 120 + 900,
     );
     assert_stops_at(
+        [Never, Ended(now - 3600)],
         "launched after an expired lease",
         now - 120,
         &[lease_rec(1, HOST, "ready", Some(now - 3600), None)],
@@ -632,6 +721,7 @@ fn the_launch_time_is_the_since_when_it_is_later_than_the_last_lease_end() {
     );
     // An unsatisfiable lease adds no end, so a launch later than the one real end is the since.
     assert_stops_at(
+        [Never, Ended(now - 3100)],
         "an unsatisfiable lease beside an earlier end",
         now - 300,
         &[
@@ -646,6 +736,7 @@ fn the_launch_time_is_the_since_when_it_is_later_than_the_last_lease_end() {
 fn the_last_lease_end_is_the_latest_among_the_projects_leases_that_are_not_live() {
     let now = now_unix();
     assert_stops_at(
+        [Never, Ended(now - 400)],
         "two ended leases",
         now - 7200,
         &[
@@ -657,6 +748,7 @@ fn the_last_lease_end_is_the_latest_among_the_projects_leases_that_are_not_live(
     );
     // The project is compared exactly: another project's later end is not this one's.
     assert_stops_at(
+        [Ended(now - 100), Ended(now - 700)],
         "another project's later end",
         now - 7200,
         &[
@@ -694,7 +786,7 @@ fn seconds_round_up_to_the_next_whole_minute() {
         let want = clock_text(ceil_minute(launch + 900));
         assert_eq!(
             out.err(),
-            report_of_box_and_host(0, 0, Some(&want)),
+            report_of_box_and_host((0, Never), (0, Never), Some(&want)),
             "{what}"
         );
     }
@@ -734,10 +826,19 @@ fn a_stop_time_that_has_passed_shows_the_reports_time_never_a_time_in_the_past()
         let out = rig.run(&["status", "-All"]);
         let after = now_unix();
         assert_eq!(out.code, Some(0), "{what}: {:?}", out.err());
+        let last = if records.is_empty() {
+            Never
+        } else {
+            Ended(now - 8100)
+        };
         let mut candidates = Vec::new();
         let mut minute = ceil_minute(before);
         while minute <= ceil_minute(after) {
-            candidates.push(report_of_box_and_host(0, 0, Some(&clock_text(minute))));
+            candidates.push(report_of_box_and_host(
+                (0, Never),
+                (0, last),
+                Some(&clock_text(minute)),
+            ));
             minute += 60;
         }
         assert!(
@@ -758,7 +859,7 @@ fn the_printed_time_is_never_more_than_the_grace_after_the_report() {
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         out.err(),
-        report_of_box_and_host(0, 0, Some(&shown(now + 900)))
+        report_of_box_and_host((0, Never), (0, Never), Some(&shown(now + 900)))
     );
 }
 
@@ -767,7 +868,7 @@ fn the_time_is_in_the_laptops_zone_and_agentspace_timezone_does_not_change_it() 
     // AGENTSPACE_TIMEZONE is the token push's alone (operator.md, status -All). The rig sets it to
     // America/New_York for every run; a different one changes nothing.
     let now = now_unix();
-    let want = report_of_box_and_host(0, 0, Some(&shown(now - 300 + 900)));
+    let want = report_of_box_and_host((0, Never), (0, Never), Some(&shown(now - 300 + 900)));
     for zone in [
         "America/New_York",
         "Asia/Kolkata",
@@ -878,11 +979,11 @@ fn unreadable_prefix(path: &std::path::Path) -> String {
 fn bare_report() -> String {
     format!(
         "{}{}{}{}{}{}{}",
-        host_line(BOX, "ready"),
+        host_line(BOX, "ready", Unknown),
         five(ID, "running"),
-        host_line(HOST, "ready"),
+        host_line(HOST, "ready", Unknown),
         five(OTHER_ID, "running"),
-        host_line(MAKING, "creating"),
+        host_line(MAKING, "creating", Unknown),
         "Instance  none recorded\n",
         ""
     )
@@ -896,7 +997,7 @@ fn assert_unreadable(what: &str, out: &Out, rig: &Rig, quiet_exit: i32) -> Strin
     let err = out.err();
     let bare = bare_report();
     let rest = err.strip_prefix(bare.as_str()).unwrap_or_else(|| {
-        panic!("{what}: every host's five lines and no Leases or Guard line: {err:?}")
+        panic!("{what}: every host's report without lease information: {err:?}")
     });
     let prefix = unreadable_prefix(&leases_path(rig));
     let message = rest
@@ -1087,7 +1188,7 @@ fn the_message_prints_once_after_the_last_host_and_whatever_quiet_says() {
     assert_eq!(quiet.err(), loud.err());
     assert_eq!(
         quiet.err(),
-        report_of_box_and_host(0, 0, Some(&shown(now - 300 + 900)))
+        report_of_box_and_host((0, Never), (0, Never), Some(&shown(now - 300 + 900)))
     );
 }
 
@@ -1172,7 +1273,7 @@ fn the_lease_state_file_is_read_without_its_lock_and_never_written() {
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         out.err(),
-        report_of_box_and_host(1, 0, Some(&shown(now - 300 + 900)))
+        report_of_box_and_host((1, Now), (0, Never), Some(&shown(now - 300 + 900)))
     );
     assert!(
         out.elapsed < std::time::Duration::from_secs(30),
@@ -1203,7 +1304,10 @@ fn agentspace_state_dir_moves_the_lease_state_file_and_nothing_else() {
         .env("AGENTSPACE_STATE_DIR", &moved)
         .run();
     assert_eq!(out.code, Some(0), "{:?}", out.err());
-    assert_eq!(out.err(), report_of_box_and_host(0, 1, None));
+    assert_eq!(
+        out.err(),
+        report_of_box_and_host((0, Never), (1, Now), None)
+    );
     // The host registry stays under the home: it was read from there, and nothing was written to
     // the moved folder.
     assert_eq!(
@@ -1241,7 +1345,10 @@ fn an_empty_agentspace_state_dir_is_the_default_folder() {
         .env("AGENTSPACE_STATE_DIR", "")
         .run();
     assert_eq!(out.code, Some(0), "{:?}", out.err());
-    assert_eq!(out.err(), report_of_box_and_host(0, 1, None));
+    assert_eq!(
+        out.err(),
+        report_of_box_and_host((0, Never), (1, Now), None)
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1279,10 +1386,10 @@ fn a_running_unexplained_host_with_no_launch_time_fails_its_part_alone() {
             out.err(),
             format!(
                 "{}{}{}{}{message}\nagentspace: 1 of 2 hosts failed.\n",
-                host_line(BOX, "ready"),
+                host_line(BOX, "ready", Never),
                 five(ID, "stopped"),
                 leases_line(0),
-                host_line(HOST, "ready"),
+                host_line(HOST, "ready", Never),
             ),
             "{what}: that host's part fails before its five lines, and the report goes on"
         );
@@ -1299,7 +1406,10 @@ fn the_launch_time_is_read_only_for_a_host_that_gets_a_guard_line() {
     write_leases(&rig, &[pending_lease(1, HOST)]);
     let out = rig.run(&["status", "-All"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
-    assert_eq!(out.err(), report_of_box_and_host(0, 1, None));
+    assert_eq!(
+        out.err(),
+        report_of_box_and_host((0, Never), (1, Never), None)
+    );
     // Not running: not read.
     let rig = box_and_a_running_host(now - 300);
     rig.host_is(
@@ -1366,11 +1476,11 @@ fn the_lease_state_file_adds_no_aws_call() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// status -Host prints the five lines alone; down -All never reads the file
+// status -Host shows last use alone from the file. down -All never reads it.
 // ---------------------------------------------------------------------------------------------
 
 #[test]
-fn status_of_one_host_prints_the_five_lines_alone_and_never_reads_the_lease_state_file() {
+fn status_of_one_host_adds_last_use_only_if_the_lease_file_can_be_read() {
     // D128: a line with no -Host is refused, which host_required.rs shows; swimcoach's host is
     // named and signed for as every host is.
     let args = ["status", "-Host", "swimcoach"];
@@ -1394,10 +1504,11 @@ fn status_of_one_host_prints_the_five_lines_alone_and_never_reads_the_lease_stat
             "setup {setup}, {args:?}: {:?}",
             out.err()
         );
+        let usage = if setup == 2 { "Last used now\n" } else { "" };
         assert_eq!(
             out.err(),
-            five(ID, "running"),
-            "setup {setup}, {args:?}: the five lines alone"
+            format!("Hostname  architect\n{usage}{}", five(ID, "running")),
+            "setup {setup}, {args:?}: a hostname and instance, no count or guard"
         );
         assert_eq!(out.out(), "");
     }

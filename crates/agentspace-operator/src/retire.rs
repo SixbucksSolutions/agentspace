@@ -28,15 +28,15 @@ use std::path::Path;
 use std::time::Duration;
 
 use agentspace_hosts::{
-    Host, HostKey, Marked, RunLock, host_dir_keyed, host_for_keyed, host_run_lock_path_keyed,
-    known_hosts_old_path, known_hosts_path,
+    Host, HostKey, Marked, RunLock, host_dir_keyed, host_run_lock_path_keyed, known_hosts_old_path,
+    known_hosts_path,
 };
 use agentspace_operator_api::{Aws, AwsError, Call, CallerFailure, Failure, Output};
 use agentspace_sync::host_key::{self, Look};
 use serde_json::Value;
 
 use crate::cache::{read_registry, registry_failure};
-use crate::commands::Parts;
+use crate::commands::{Parts, checked_record};
 use crate::desktop::viewer::{FILE_END, FILE_START};
 use crate::status;
 
@@ -127,7 +127,7 @@ struct Tally {
 pub(crate) fn retire(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
     let home = &parts.ctx.home;
     // Step 2: the record, read without the registry's lock.
-    let recorded = host_for_keyed(&read_registry(home)?, key).is_some();
+    let recorded = checked_record(&read_registry(home)?, key)?.is_some();
     // Step 3: provision.lock, held until step 11. A host with no record whose folder is missing has
     // no lock to take, and its folder is not made.
     if !recorded && !host_dir_keyed(home, key).is_dir() {
@@ -137,7 +137,7 @@ pub(crate) fn retire(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
     let run_lock = wait_for_run_lock(parts, key)?;
     // The record again, now that nothing else changes the host: the command that held the lock MAY
     // have removed it, or left the record of a new host, whose files are kept while its lease is live.
-    match host_for_keyed(&read_registry(home)?, key) {
+    match checked_record(&read_registry(home)?, key)? {
         Some(record) => retire_the_recorded(parts, key, record, run_lock),
         None => no_record(parts, key, Some(run_lock), lock_was_there),
     }

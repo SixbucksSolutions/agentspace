@@ -191,8 +191,8 @@ pub struct Request {
     /// `-Alias`, as given, or `None` when it was not: `up` then pushes over the host's own alias
     /// (D128). Only `up` takes it.
     pub alias: Option<String>,
-    /// `-Host`, in its normalized form (lowercase, trimmed). Every command but `ca` and `guard` has
-    /// it, or `-All` where `-All` applies; with neither the line is refused (D128).
+    /// The normalized `-Host` argument, a project with an optional hostname (D259 H12).
+    /// Its platform may follow it on the command line.
     pub host: Option<String>,
     /// `-All`: every host in the host registry.
     pub all: bool,
@@ -236,14 +236,34 @@ pub struct Request {
 }
 
 impl Request {
-    /// The host the line names, as its key: `-Host`'s project on [`Request::platform`], or `None`
-    /// without `-Host`, which only `-All`, `ca` and `guard` are given, each naming no one host
-    /// (D128).
+    /// The host the line names, once the platform and its default are known.
     pub fn host_key(&self) -> Option<HostKey> {
         self.host
             .as_deref()
-            .map(|project| HostKey::new(project, self.platform.as_str()))
+            .map(|host| host_key(host, &self.platform))
     }
+}
+
+/// The same key for dispatch and for both destructive confirmations (D259 H12).
+fn host_key(host: &str, platform: &str) -> HostKey {
+    match host.split_once('.') {
+        Some((project, name)) => HostKey::named(project, platform, name),
+        None => HostKey::new(host, platform),
+    }
+}
+
+/// A bare project retains its normalization. The hostname is taken verbatim.
+fn host_argument(value: &str) -> Option<String> {
+    let Some((project, name)) = value.split_once('.') else {
+        return agentspace_values::project(value).ok();
+    };
+    if project.trim_end() != project || !agentspace_values::is_host_name_form(name) {
+        return None;
+    }
+    Some(format!(
+        "{}.{name}",
+        agentspace_values::project(project).ok()?
+    ))
 }
 
 /// The platforms agentspace supports, as `-Platform` normalizes them (D91, D98; pin P21 of
@@ -748,9 +768,15 @@ pub fn parse(args: &[String]) -> Parsed {
                         gib = Some(n);
                         gib_text = Some(value.clone());
                     }
-                    Param::Host => match agentspace_values::project(value) {
-                        Ok(project) => host = Some(project),
-                        Err(_) => {
+                    Param::Host => match host_argument(value) {
+                        Some(argument) => host = Some(argument),
+                        None if value.contains('.') => {
+                            return Parsed::Failure(format!(
+                                "agentspace: -Host MUST be <project>.<hostname> or <project>. Use 3 to 30 lowercase letters, digits and single internal hyphens for the hostname. Received '{}'.",
+                                shown(value)
+                            ));
+                        }
+                        None => {
                             return Parsed::Failure(format!(
                                 "agentspace: -Host MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '{}'.",
                                 shown(value)
@@ -990,14 +1016,14 @@ pub fn parse(args: &[String]) -> Parsed {
         if let Some((_, p)) = given.iter().find(|(is_given, _)| *is_given) {
             return Parsed::Failure(format!("agentspace: {} does not apply to disk.", p.name()));
         }
-        let Some(project) = host else {
+        let Some(argument) = host else {
             return Parsed::Failure(needs_host(command).unwrap_or_default());
         };
         // An unsupported value was refused as it was read.
         let Some(platform) = platform else {
             return Parsed::Failure(DISK_PLATFORM.to_string());
         };
-        let key = HostKey::new(&project, platform.as_str());
+        let key = host_key(&argument, &platform);
         let size = gib.zip(gib_text.as_deref());
         let action = match disk_action(
             [add, grow, rename, remove_disk],
@@ -1014,7 +1040,7 @@ pub fn parse(args: &[String]) -> Parsed {
             command,
             gib: gib.unwrap_or(DEFAULT_GIB),
             alias: None,
-            host: Some(project),
+            host: Some(argument),
             all: false,
             instance_type: None,
             quiet,
@@ -1181,9 +1207,9 @@ pub fn parse(args: &[String]) -> Parsed {
     // (operator.md, retire, its command line; pins P2, P3 and P21 of v0.12-T06; D128): the
     // confirmation, compared byte for byte with the host's name, with no trim and no case fold.
     if command == Command::Retire
-        && let (Some(project), Some(given)) = (host.as_deref(), confirm.as_deref())
+        && let (Some(argument), Some(given)) = (host.as_deref(), confirm.as_deref())
     {
-        let name = HostKey::new(project, platform.as_str()).host_name();
+        let name = host_key(argument, &platform).host_name();
         if given != name {
             return Parsed::Failure(format!(
                 "agentspace: -Confirm '{}' is not the host's name, '{name}'; nothing was retired.",
@@ -2383,6 +2409,86 @@ mod tests {
             run(&["up", "-Host", "p", "-Platform", "linux/arm64"]),
             run(&["up", "-Host", "p"])
         );
+    }
+
+    #[test]
+    fn named_host_and_default_share_platform_rules_but_not_confirmations() {
+        for (platform, default, full) in [
+            ("linux/arm64", "architect", "garden.linux-arm64.build"),
+            ("linux/amd64", "architect-amd64", "garden.linux-amd64.build"),
+            ("windows/amd64", "gpu-desktop", "garden.windows-amd64.build"),
+        ] {
+            let original = run(&["status", "-Host", "garden", "-Platform", platform]);
+            assert_eq!(
+                original.host_key(),
+                run(&[
+                    "status",
+                    "-Host",
+                    &format!("garden.{default}"),
+                    "-Platform",
+                    platform
+                ])
+                .host_key()
+            );
+            let key = HostKey::named("garden", platform, "build");
+            let retire = |confirm: &str| {
+                p(&[
+                    "retire",
+                    "-Host",
+                    "Garden.build",
+                    "-Platform",
+                    platform,
+                    "-Confirm",
+                    confirm,
+                ])
+            };
+            assert!(matches!(retire(full), Parsed::Run(r) if r.host_key().as_ref() == Some(&key)));
+            let disk = |confirm: &str| {
+                p(&[
+                    "disk",
+                    "-Platform",
+                    platform,
+                    "-Host",
+                    "garden.build",
+                    "-Remove",
+                    "D",
+                    "-Confirm",
+                    confirm,
+                ])
+            };
+            assert!(
+                matches!(disk(&format!("{full}:D")), Parsed::Run(r) if r.host_key().as_ref() == Some(&key))
+            );
+            for wrong in [
+                "garden.build",
+                &original.host_key().unwrap().host_name(),
+                &full.to_uppercase(),
+            ] {
+                assert!(matches!(retire(wrong), Parsed::Failure(_)));
+                assert!(matches!(disk(&format!("{wrong}:D")), Parsed::Failure(_)));
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_qualified_hosts_never_fall_back_to_the_default() {
+        for bad in [
+            ".build",
+            "p.",
+            "p.x",
+            "p.a.b",
+            "p.build.cache",
+            "p.abc--def",
+            "p.abc-",
+            "p .abc",
+            "p. abc",
+            "p.a/b",
+            "p.Build",
+            "p.abc ",
+            &format!("p.{}", "a".repeat(31)),
+        ] {
+            assert!(fails(&["down", "-Host", bad]).starts_with("agentspace: -Host MUST"));
+        }
     }
 
     #[test]

@@ -43,7 +43,7 @@ pub fn refuse_while_a_run_holds_the_lock(
                 return Err(Failure {
                     message: format!(
                         "agentspace: A provisioning run or resize for '{}' is under way; the host was not started.",
-                        key.project
+                        key.operator_host()
                     ),
                     caller: CallerFailure::Same,
                 });

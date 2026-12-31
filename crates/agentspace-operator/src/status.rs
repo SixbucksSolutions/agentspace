@@ -1,13 +1,14 @@
-//! `status -All`'s lease lines: `Leases    <n> live` for every host, and `Guard     unexplained;
+//! Both forms of `status` give each host's last use (D259 H13). Only `-All` gives the other
+//! lease lines: `Leases    <n> live` for every host, and `Guard     unexplained;
 //! stops at <h:mm><am|pm>` for a running host that no live lease explains (docs/operator.md, status,
 //! status -All; D56, D60, D63).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! The decisions about a lease (live, last lease end) are `agentspace-state`'s, and are never made
-//! here: this module reads the lease state file, once, takes the report's time, and writes the two
-//! lines. It never writes the file, never takes its lock, and never puts a lease's ID or any other
-//! member of a lease on a line: only a count (D60).
+//! here: this module reads the lease state file once, takes the report's time, and writes the
+//! lines. It never writes the file, never takes its lock, and never puts a lease's ID on a line
+//! (D60).
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -108,13 +109,46 @@ impl LeaseView {
             .collect()
     }
 
+    /// `Last used` counts only leases that reached `ready` (D259 H13). A release keeps
+    /// `expires_at` only for those leases. A pending lease still counts for the guard.
+    pub(crate) fn last_used_line(
+        &self,
+        host: &HostKey,
+        offset_at: impl FnOnce(i64) -> Option<i32>,
+    ) -> String {
+        let mut latest = None;
+        for lease in self
+            .leases
+            .iter()
+            .filter(|l| agentspace_hosts::lease_on_host(l, host))
+        {
+            if lease.state == "ready" && agentspace_state::is_live(lease, self.now) {
+                return "Last used now".to_string();
+            }
+            if lease.expires_at.is_some() {
+                latest = latest.max(agentspace_state::lease_end(lease, self.now));
+            }
+        }
+        let Some(end) = latest else {
+            return "Last used never".to_string();
+        };
+        // Show the minute in which the lease ended. The guard rounds a future stop up.
+        let minute = end.div_euclid(60) * 60;
+        let offset = offset_at(end);
+        let seconds = offset.unwrap_or_default();
+        let clock = agentspace_zone::clock_time_at(minute, seconds);
+        let local = agentspace_state::format_time(end + i64::from(seconds));
+        let zone = if offset.is_some() { "" } else { " UTC" };
+        format!("Last used {clock}, {}{zone}", &local[..10])
+    }
+
     /// How many of the host's leases are live at the report's time.
     pub(crate) fn live(&self, host: &HostKey) -> usize {
         live_count(&self.host_leases(host), &host.project, self.now)
     }
 
     /// Whether the host's `Guard` line needs its `LaunchTime`: it is running, and no live lease of
-    /// its project on its platform explains it. `LaunchTime` is read for such a host alone
+    /// the same host explains it. `LaunchTime` is read for such a host alone
     /// (operator.md, status -All).
     pub(crate) fn needs_launch_time(&self, host: &HostKey, state: &str) -> bool {
         state == "running" && self.live(host) == 0
@@ -125,7 +159,7 @@ impl LeaseView {
     ///
     /// `launch_time` is the instance's `LaunchTime` in Unix seconds, which a running host with no
     /// live lease needs and no other host is given. `clock_time` gives the text of the stop time,
-    /// which is `agentspace_zone`'s alone (D63): this module never converts a time.
+    /// which `agentspace_zone` alone formats (D63).
     pub(crate) fn lines(
         &self,
         host: &HostKey,

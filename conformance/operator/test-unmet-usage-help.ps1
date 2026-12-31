@@ -61,8 +61,8 @@ Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arc
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
-made in, and the disks a project adds to its host. A project has a host on
-each platform it uses. Every command but ca, guard, github-token, region,
+made in, and the disks a project adds to each host. A project can have
+several hosts on one platform. Every command but ca, guard, github-token, region,
 network, shared, tailscale-client and aws-roles names its host with -Host, or
 every host with -All.
 
@@ -102,8 +102,9 @@ Commands:
              settings, after a yes; check them; or remove them
 
 Parameters:
-  -Host <project>  The project whose host to act on; every command but ca
-                   and guard needs it, or -All where -All applies
+  -Host <project>.<hostname>
+                   Select one host. With just <project>, select the
+                   platform's default host even if others exist
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64, the one desktop is for and
@@ -120,8 +121,8 @@ Parameters:
                    For retire: the host's name, typed out; for disk
                    -Remove: <host name>:<disk>; for aws-roles:
                    agentspace-stacks
-  -Unleased        For down: stop the host only if no live lease of the
-                   project on its platform exists and no run is making it
+  -Unleased        For down: stop the host only if it has no live lease
+                   and no run is making it
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
@@ -156,6 +157,9 @@ Exit codes:
   'deploy' = @'
 Usage: agentspace-operator deploy -Host <project> [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Creates or updates a host's CloudFormation stack in the host's region from its
 template, records the host's instance type in ~/.agentspace/hosts.json, then
 runs sync. It deploys the stack of -Host's project's host: when there is
@@ -186,6 +190,9 @@ Exit codes: 0 success, 1 failure.
   'up' = @'
 Usage: agentspace-operator up -Host <project> [-Platform <os/arch>] [-Alias <alias>] [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Starts a host if it is stopped, waits until its boot-time patch run has
 finished, and sends the localswim Bot token and the laptop's time zone if
 either has changed since the last confirmed send.
@@ -194,8 +201,8 @@ either has changed since the last confirmed send.
   -Platform <os/arch>
                    With -Host: that host's platform (default: linux/arm64).
   -Alias <alias>   The SSH host alias the token push connects with
-                   (default: the host's own, agentspace-host.<project>,
-                   with .<os>-<arch> after it off linux/arm64). Letters,
+                   (default: agentspace-host.<host name>, including
+                   .<os>-<arch>.<hostname> for a named host). Letters,
                    digits, '.', '_' and '-', not starting with '-'.
 
 Writes nothing to stdout, so it is safe inside an SSH ProxyCommand.
@@ -205,6 +212,9 @@ Exit codes: 0 the host is ready, 1 failure.
 '@
   'sync' = @'
 Usage: agentspace-operator sync (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
+
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
 
 Checks the agentspace SSH CA, then installs box/system and the CA's public
 key on a host, waits until the host has finished this boot's patch run,
@@ -222,6 +232,9 @@ Exit codes: 0 success, 1 failure.
   'bootstrap' = @'
 Usage: agentspace-operator bootstrap -Host <project> [-Platform <os/arch>] [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Runs the agent toolchain's bootstrap on a host as its login user: gh, Node
 through fnm, Claude Code, Codex, uv, build-essential, and Rust through
 rustup. Starts the host first if it is stopped. Safe to run again. It needs
@@ -232,9 +245,12 @@ Exit codes: 0 success, 1 failure.
   'provision' = @'
 Usage: agentspace-operator provision -Host <project> [-Platform <os/arch>] [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Makes a project's host, or makes it again: deploys its stack, starts it and
 waits, runs sync and bootstrap, records it ready in ~/.agentspace/hosts.json,
-and places the project's pending leases. Its deploy gives the host the
+and places this host's pending leases. Its deploy gives the host the
 instance type the largest of those leases needs, unless a ready lease holds
 the host. -Platform picks the host's platform (default: linux/arm64). A
 project's host on a platform is made only if ~/.agentspace/projects.json
@@ -242,8 +258,8 @@ approves that platform for it. One run per host at a time; each run logs to
 provision.log in the host's folder under ~/.agentspace/hosts.
 
 Lease commands start a run on their own when a lease needs a host; you can
-also run it yourself. When the run has ended, good or bad, and no lease of the
-project on that platform is live, it stops the host.
+also run it yourself. When the run has ended, good or bad, and no lease on
+this host is live, it stops the host.
 
 Exit codes: 0 the host is ready, 1 failure.
 '@
@@ -263,13 +279,16 @@ Exit codes: 0 the CA exists and is sound, 1 failure.
   'down' = @'
 Usage: agentspace-operator down (-Host <project> [-Unleased] | -All) [-Platform <os/arch>] [-Quiet]
 
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
 Stops a host, or with -All every host. Does not wait for it to stop. Open
-sessions on it end. A connection starts it again only while a lease of its
-project on its platform is live; up starts it without one. It needs -Host or
+sessions on it end. A connection starts it again only while a lease on that
+host is live. The up command starts it without one. It needs -Host or
 -All; -Platform picks the host's platform (default: linux/arm64).
 
 With -Unleased, which needs -Host and never -All, it stops the host only when
-no live lease of the project on that platform exists and no provisioning run
+no live lease on that host exists and no provisioning run or deploy
 holds the host; otherwise it stops nothing, exits 0 and says why on stderr,
 -Quiet or not. It writes no alias and signs no certificate. A lease's last
 release asks for this stop.
@@ -279,24 +298,27 @@ Exit codes: 0 the stop was requested, or none was needed; 1 failure.
   'status' = @'
 Usage: agentspace-operator status (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
 
-Shows a host's instance ID, state, type, root disk size and volume, and
-whether Session Manager can reach it; with -All, each host's, after lines
-naming it and, off linux/arm64, its platform, then its count of live leases
-and, for a running host that no live lease explains, the time the guard
-will stop it.
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
+
+Shows the hostname, when a ready lease last used the host if the lease
+file can be read, the instance ID, state, type, root disk and volume, and
+whether Session Manager can reach it. With -All, each host's report starts
+with its full name and ends with its count of live leases and any guard stop.
 Never starts a host. Prints to stderr. It needs -Host or -All; -Platform
 picks the host's platform (default: linux/arm64).
 
-With -Host, it then signs a fresh one-hour certificate, so
-'ssh agentspace-host.<project>' signs in for the next hour
-(agentspace-host.<project>.<os>-<arch> off linux/arm64): run it before you
-sign in there, and again after an hour. Sign in under a live lease of the
-project on that platform, created first, or the guard stops the host.
+With -Host, it signs a fresh one-hour certificate for ssh to
+agentspace-host.<host name>. For a named host the full name is
+<project>.<os>-<arch>.<hostname>. The guard stops an unleased host.
 
 Exit codes: 0 success, 1 failure.
 '@
   'grow' = @'
 Usage: agentspace-operator grow -Host <project> [-Platform <os/arch>] [-GiB <n>] [-Quiet]
+
+Use -Host <project>.<hostname> for a named host. The project alone selects
+the original host on that platform.
 
 Grows a host's root volume by -GiB, a whole number of 1 or more (default 2),
 and, if the host is running, its filesystem online; a stopped host grows its

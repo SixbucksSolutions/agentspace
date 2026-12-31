@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/retire.rs b/crates/agentspace-operator/src/retire.rs
+--- a/crates/agentspace-operator/src/retire.rs
++++ b/crates/agentspace-operator/src/retire.rs
+@@ -687,7 +687,7 @@
+     let held = agentspace_hosts::lock(home).map_err(|e| registry_failure(home, e))?;
+     let mut hosts = read_registry(home)?;
+     let before = hosts.hosts.len();
+-    hosts.hosts.retain(|h| !h.is_for(key));
++    hosts.hosts.retain(|h| h.project != key.project);
+     if hosts.hosts.len() != before {
+         agentspace_hosts::write(home, &hosts, &held).map_err(|e| registry_failure(home, e))?;
+     }

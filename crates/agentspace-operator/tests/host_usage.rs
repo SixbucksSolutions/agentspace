@@ -24,6 +24,8 @@ fn a_host_that_is_not_a_project_name_names_the_value_as_given() {
         "abc-",
         "a_b",
         "a.b",
+        "orchard.Build",
+        "orchard.build.cache",
         "a/b",
         "a b",
         "a\u{e9}b",
@@ -31,10 +33,16 @@ fn a_host_that_is_not_a_project_name_names_the_value_as_given() {
         "a!",
         "x*",
         thirty_three.as_str(),
-        "agentspace-host.agentspace",
     ] {
-        assert_failure(&["status", "-Host", bad], &not_a_project(bad));
-        assert_failure(&["up", "-host", bad], &not_a_project(bad));
+        let message = if bad.contains('.') {
+            format!(
+                "agentspace: -Host MUST be <project>.<hostname> or <project>. Use 3 to 30 lowercase letters, digits and single internal hyphens for the hostname. Received '{bad}'."
+            )
+        } else {
+            not_a_project(bad)
+        };
+        assert_failure(&["status", "-Host", bad], &message);
+        assert_failure(&["up", "-host", bad], &message);
     }
 }
 
@@ -64,6 +72,17 @@ fn a_host_accepts_the_lease_clis_forms_in_any_case_with_surrounding_whitespace()
     ] {
         let normalized = good.trim().to_lowercase();
         assert_failure(&["status", "-Host", good], &no_host(&normalized));
+    }
+    // A formerly invalid dotted value now selects a named host and reaches the registry.
+    let qualified = "agentspace-host.agentspace";
+    let (project, hostname) = qualified.split_once('.').unwrap();
+    for command in ["up", "status"] {
+        assert_failure(
+            &[command, "-Host", qualified],
+            &format!(
+                "agentspace: Host '{project}.linux-arm64.{hostname}' has no record. Run provision -Host {qualified} -Platform linux/arm64 to make one."
+            ),
+        );
     }
     // And swimcoach's project is found in the seed, so it reaches the command itself.
     assert_reaches_command(&["status", "-Host", "swimcoach"], "status");
