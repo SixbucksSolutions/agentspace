@@ -1046,6 +1046,15 @@ reads before it prints it").
    `git push origin --delete <branch>`, then move the card to Ready For Review, then tell the dev
    lead.
 
+### What v1.24 added to a review (2026-12-31)
+
+- **The whole Windows list SHOULD run on the first stack of a turn that compiles,** before any story is finished. Three runs one after another found some 90 old checks that held the former behaviour, and one early run would have named them all.
+- **One check of a stack MAY stand for each merge in it,** when each merge's tree is compared with the tested one and `main` ends as that tree. Squashing a stack branch by branch conflicts, so each branch gets the stack's tree on the new `main` first.
+- **A story that touches a real host's connection SHOULD be tried on one within its first half hour.** Two faults that no stand-in could show were in the design itself: a bound shorter than a connection takes, and an answer cut off by its own release.
+- **A live check MUST go on after a red point where the points do not depend on each other, and MUST print what it got.** Each stop at the first red cost one more run.
+- **A test that fails once in a whole run MUST be looped under load before it is called chance.** One such on Linux was a real race in the test, 3 of 24, and took 3 minutes to find so.
+- **A condition in a Codex lead's first brief MUST say when it ends,** since the lead holds that brief above a later message.
+
 ### What v1.23 added to a review (2026-12-30)
 
 - **When one story touches what the others of its turn change, a stack of all of them SHOULD be checked before they are merged.** Its lead puts the others' final heads and its own on one branch, settles the conflicts there, and the whole Windows check runs on that. **A head whose tree is the same, byte for byte, MAY be merged on that check:** the architect MUST compare the two trees by `git rev-parse <head>^{tree}`, and the comment on the pull request MUST name both heads. It saved about 13 minutes.

@@ -591,6 +591,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D260] R1, R2 **Holds.** Our test hosts are of `agentspace-tests`, which has no GitHub token; a commit's programs keep a project of their own. **Before you** name a test host.
 - [D262] P1 to P9, L1 to L8 **Holds.** v1.24's exact names, one owner a file, order, key, live check and install, while it is built. **Before you** edit its files.
 - [D262] S2 to S11 **Holds.** v1.24's exact start of a host's request and its exits 69 and 75, a port for one host for good, what a refusal tells, AWS asked before the locks, how disks count against a limit. **Before you** change any of them.
+- [D262] S13 to S19 **Holds.** A guide that comes through the laptop, how long an answer may take, and a host that ends itself and is answered first. **Before you** change how a lease's connection ends, or a bound of the live check.
 
 ## Which release holds what, and their order
 
