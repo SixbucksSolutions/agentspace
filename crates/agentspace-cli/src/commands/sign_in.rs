@@ -3,12 +3,12 @@
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
-//! - **`create`, `renew`, `touch` and `get --wait` MUST make it once their values are checked and
-//!   their state folder is found, and before they take the lease state lock or read the records.**
-//!   So one that fails it has written nothing, read no lease and held no other command back.
+//! - **`create`, `renew`, `touch`, `resize` and `get --wait` MUST make it once their values are checked and
+//!   their state folder is found, before taking the lease state lock or reading the records,
+//!   except for a host's check of project ownership** (D261 G4). A failed check writes nothing.
 //! - **`get` without `--wait`, `list` and `release` MUST NOT make it**: a lease can always be seen
 //!   and given up.
-//! - **A `--wait` MUST make it again after a poll's sleep, before the read, once [`AGAIN`] or more
+//! - **A `--wait` MUST make it again after a poll's sleep, before the next poll, once [`AGAIN`] or more
 //!   have passed since its last check ended, and never sooner** (the architect's pin P5).
 //! - **Only an answer that the sign-in has expired fails a command.** Every other one changes nothing
 //!   and says nothing (D187 F3).
@@ -37,8 +37,8 @@ pub fn expired(world: &World<'_>, paths: &Paths) -> bool {
     matches!(answer, Ok(SignIn::Expired))
 }
 
-/// The check before a command reads anything: `sign_in_expired`, with `outcome` as what became of the
-/// lease, when the sign-in has expired or is missing.
+/// Before a command takes the lease lock or polls, an expired or missing sign-in yields
+/// `sign_in_expired`, with `outcome` as what became of the lease.
 pub fn check(world: &World<'_>, paths: &Paths, sub: Sub, outcome: &str) -> Result<(), LeaseError> {
     if expired(world, paths) {
         return Err(failure(sub, outcome));

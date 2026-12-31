@@ -201,7 +201,11 @@ fn request(
         Some(v) => check_value(v, "profile", agentspace_values::profile)?,
         None => default_profile(&platform).to_owned(),
     };
-    let file_plan = flag(cmd, "plan").map(|v| read_plan(v, world)).transpose()?;
+    let file_plan = match flag(cmd, "plan") {
+        None => None,
+        Some(_) if cmd.asked_by.is_some() => Some(super::plan::from_stdin()?),
+        Some(path) => Some(read_plan(path, world)?),
+    };
     let board = flag(cmd, "board")
         .map(|v| check_value(v, "board", board::board).map(|b| (v, b)))
         .transpose()?;
@@ -344,7 +348,11 @@ const RESIDENT_TTL_SECONDS: u32 = 24 * 3600;
 
 /// Draws a new lease ID, again while a kept lease (in any state) has the same ID or the same
 /// alias, up to `MAX_DRAWS` draws (lease-api.md, Fields). Only records count, never files.
-fn draw_id(world: &World<'_>, file: &StateFile, project: &str) -> Result<String, LeaseError> {
+pub(super) fn draw_id(
+    world: &World<'_>,
+    file: &StateFile,
+    project: &str,
+) -> Result<String, LeaseError> {
     let ids: HashSet<&str> = file.leases.iter().map(|r| r.id.as_str()).collect();
     let mut aliases: HashSet<String> = file
         .leases
@@ -588,12 +596,12 @@ pub(crate) fn create_with(
         begun,
         bound: wait_bound(world),
         checked,
-        expired: &|| give_up(&id, world),
+        expired: &|| give_up(&id, world, cmd),
     };
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Create)?;
     let now = (world.now)();
-    show(world, &paths, dir, &id, now, Some(&wait), Sub::Create)
+    show(world, &paths, dir, &id, now, Some(&wait), cmd)
 }
 
 /// Ends a `create --wait` whose sign-in expired while it waited: its lease `id` is released as
@@ -602,12 +610,15 @@ pub(crate) fn create_with(
 /// `unsatisfiable` has nothing to release, and is the command's answer, as the wait's next read would
 /// have made it (lease-api.md, The sign-in check; the architect's pin P6). Whatever the release
 /// warned of is dropped with the failure, whose error document is the last line of stderr.
-fn give_up(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
-    let outcome = match release_id(id, world) {
+fn give_up(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Value, LeaseError> {
+    let outcome = match release_id(id, world, cmd) {
         Ok(doc) if doc.get("state").and_then(Value::as_str) == Some("unsatisfiable") => {
             return Ok(doc);
         }
         Ok(_) => format!("Lease {id} was released."),
+        Err(e) if e.field.as_deref() == Some("yes") => format!(
+            "Lease {id} was kept because releasing it would stop this host. To stop it, run 'agentspace lease release {id} --yes'."
+        ),
         Err(_) => format!(
             "Lease {id} could not be released; release it with 'agentspace lease release {id}'."
         ),
@@ -703,7 +714,7 @@ fn create_once(
         .as_ref()
         .and_then(|hosts| agentspace_driver_ec2::host_conflict(hosts, &key))
     {
-        return Err(host::invalid(message));
+        return Err(conflict(cmd, message));
     }
     known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
     sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
@@ -732,10 +743,11 @@ fn create_once(
                             platform: &req.platform,
                             host: Some(&req.host),
                             disks: &disks,
+                            resize_type: None,
                         },
                         world.var,
                     )
-                    .map_err(|f| driver_failure(Sub::Create, &f))?
+                    .map_err(|f| driver_failure(cmd, &f))?
             }
             _ => agentspace_driver_api::Observation::default(),
         };
@@ -786,7 +798,7 @@ fn create_once(
                     },
                     &seen,
                 )
-                .map_err(|f| driver_failure(Sub::Create, &f))?,
+                .map_err(|f| driver_failure(cmd, &f))?,
         };
         if let Some(placed) = placed {
             break (held, now, file, driver, ctx, id, placed);
@@ -806,12 +818,16 @@ fn create_once(
             .as_ref()
             .and_then(|hosts| agentspace_driver_ec2::host_conflict(hosts, &key))
     {
-        return Err(host::invalid(message));
+        return Err(conflict(cmd, message));
+    }
+    if let Placed::InvalidHost { message } = placed {
+        return Err(conflict(cmd, message));
     }
     let ready = matches!(placed, Placed::Ready { .. });
     let record = record_of(&req, &id, now, placed, driver.name())?;
     let doc = lease_document(&record, now);
     let undo = Undo {
+        forwarded: cmd.asked_by.is_some(),
         driver,
         ctx: &ctx,
         id: &id,
@@ -837,6 +853,7 @@ fn create_once(
     if ready && let Some(record) = next.leases.last() {
         keep_stable(
             Sub::Create,
+            cmd.asked_by.is_some(),
             paths.home(),
             Some(&ctx.ssh_dir),
             &next.leases,
@@ -883,6 +900,7 @@ fn record_it(
 /// released again through its driver, and the first failure is reported, naming what that release
 /// left (lease-api.md, Concurrency and atomicity; driver.md, Ordering and concurrency, gap FA-02).
 struct Undo<'a> {
+    forwarded: bool,
     driver: &'a dyn Driver,
     ctx: &'a Context,
     id: &'a str,
@@ -915,7 +933,7 @@ impl Undo<'_> {
             // nothing" row: never "Nothing was changed", since the Include line, a backup and
             // agentspace.d MAY stay (architect, 2026-11-19, bfb9a1b).
             Ok(()) => "No lease was recorded.".to_owned(),
-            Err(f) if f.leftovers.is_empty() => {
+            Err(f) if self.forwarded || f.leftovers.is_empty() => {
                 "No lease was recorded, but some of the lease's files could not be removed."
                     .to_owned()
             }
@@ -926,4 +944,12 @@ impl Undo<'_> {
         };
         failed(Sub::Create, &format!("{first} {tail}"))
     }
+}
+
+fn conflict(cmd: &ParsedCommand, message: String) -> LeaseError {
+    host::invalid(if cmd.asked_by.is_some() {
+        "This name is taken. Choose another host name.".to_owned()
+    } else {
+        message
+    })
 }

@@ -7,7 +7,7 @@
 # The program under test is untrusted (docs/conformance.md, "The program under test is untrusted"), so
 # every write below calls Assert-ConformancePath first.
 
-$script:ExitCodeOf = @{ internal = 1; sign_in_expired = 1; usage = 2; invalid_value = 2; out_of_range = 2; not_found = 3; unknown_project = 3; invalid_state = 4 }
+$script:ExitCodeOf = @{ internal = 1; sign_in_expired = 1; usage = 2; invalid_value = 2; out_of_range = 2; not_found = 3; unknown_project = 3; not_allowed = 3; over_limit = 3; invalid_state = 4; cannot_resize = 4 }
 
 # The GiB of memory the smallest Windows host has at the least, an `l` with no GPU (lease-api.md, Size; D249 W1): 32, or 64
 # if D249 W4's measurement asks for it. The type of `l` there and the messages of these cases follow from this one number.

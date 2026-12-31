@@ -3,7 +3,7 @@ index 01d73948..d9bcfa51 100644
 --- a/crates/agentspace-cli/src/commands/release.rs
 +++ b/crates/agentspace-cli/src/commands/release.rs
 @@ -111,7 +111,7 @@ pub fn release_id(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
-                 Sub::Release,
+                 cmd.asked_by.is_some(),
                  paths.home(),
                  Some(&ctx.ssh_dir),
 -                &next.leases,

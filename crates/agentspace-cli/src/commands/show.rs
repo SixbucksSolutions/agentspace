@@ -21,8 +21,8 @@
 //!   other state gets none, and a command that fails writes its error document alone.
 //! - **A lease MUST be told of the disks it asked for alone** ([`of_its_disks`]; D217 K6): a disk that
 //!   failed for another lease is no failure of its host's setup for it.
-//! - **`--wait` MUST check the sign-in before its first read, and again as `sign_in.rs` says**
-//!   (lease-api.md, The sign-in check; #0502).
+//! - **`--wait` MUST check the sign-in after host authorization but before its first poll, and
+//!   again as `sign_in.rs` says** (lease-api.md, The sign-in check, #0502).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -34,8 +34,8 @@ use serde_json::Value;
 
 use super::sign_in;
 use super::support::{
-    Paths, Purpose, check_value, check_values, checked, context, flag, flags, lease_id, not_found,
-    paths, state_dir, store_error, stored_driver,
+    Paths, Purpose, check_scope, check_value, check_values, checked, context, find_lease, flag,
+    flags, lease_id, paths, state_dir, store_error, stored_driver,
 };
 use crate::parse::WAIT;
 use crate::{LeaseError, ParsedCommand, Sub, World};
@@ -69,16 +69,17 @@ pub fn wait_bound(world: &World<'_>) -> i64 {
     }
 }
 
-/// `get <id> [--wait]`: the ID, then the records (or no home), then `not_found`; with `--wait`, the
-/// sign-in before the records, and then polled while the lease is `pending`.
+/// `get <id> [--wait]` checks ownership on every read. A wait also checks ownership before
+/// checking sign-in, then polls while the lease is `pending`.
 pub fn get(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
     let id = lease_id(cmd)?;
     let begun = (world.now)();
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Get)?;
     if flag(cmd, WAIT).is_none() {
-        return show(world, &paths, dir, &id, begun, None, Sub::Get);
+        return show(world, &paths, dir, &id, begun, None, cmd);
     }
+    check_scope(cmd, dir, &id)?;
     const UNCHANGED: &str = "The lease is unchanged.";
     sign_in::check(world, &paths, Sub::Get, UNCHANGED)?;
     let checked = (world.now)();
@@ -88,7 +89,7 @@ pub fn get(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> 
         checked,
         expired: &|| Err(sign_in::failure(Sub::Get, UNCHANGED)),
     };
-    show(world, &paths, dir, &id, checked, Some(&wait), Sub::Get)
+    show(world, &paths, dir, &id, checked, Some(&wait), cmd)
 }
 
 /// What a `--wait` keeps to, its times read from the world's clock.
@@ -121,14 +122,15 @@ pub fn show(
     id: &str,
     mut now: i64,
     wait: Option<&Wait<'_>>,
-    sub: Sub,
+    cmd: &ParsedCommand,
 ) -> Result<Value, LeaseError> {
+    let sub = cmd.sub;
     let mut checked = wait.map_or(now, |w| w.checked);
     let mut heard = Heard::default();
     // A wait's first poll alone asks about the last try after its check ([`read_once`]).
     let mut check_first = wait.is_some();
     loop {
-        let (doc, answers) = read_once(world, paths, dir, id, now, check_first, sub)?;
+        let (doc, answers) = read_once(world, paths, dir, id, now, check_first, cmd)?;
         check_first = false;
         let Some(answers) = answers else {
             return Ok(doc);
@@ -147,6 +149,7 @@ pub fn show(
         (world.sleep)(POLL);
         now = (world.now)();
         if now.saturating_sub(checked) >= sign_in::AGAIN {
+            check_scope(cmd, dir, id)?;
             if sign_in::expired(world, paths) {
                 return (wait.expired)();
             }
@@ -461,14 +464,12 @@ fn read_once(
     id: &str,
     now: i64,
     check_first: bool,
-    sub: Sub,
+    cmd: &ParsedCommand,
 ) -> Result<(Value, Option<Answers>), LeaseError> {
+    let sub = cmd.sub;
     let file = read(dir).map_err(store_error)?;
-    let record = file
-        .leases
-        .iter()
-        .find(|r| r.id == id)
-        .ok_or_else(|| not_found(id))?;
+    let index = find_lease(&file.leases, id, cmd.asked_by.as_ref())?;
+    let record = &file.leases[index];
     // The document is made from the record as read, before the check, whatever the check does.
     let doc = checked(lease_document(record, now), OutputKind::Lease, sub)?;
     if record.state != "pending" {

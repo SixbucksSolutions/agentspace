@@ -25,6 +25,7 @@ fn name(sub: Sub) -> &'static str {
         Sub::List | Sub::CopyList => "list",
         Sub::CopyMake => "make",
         Sub::CopyDelete => "delete",
+        Sub::Resize => "resize",
         Sub::Touch => "touch",
         Sub::ProjectCreate => "create",
         Sub::ProjectLimits => "limits",
@@ -39,6 +40,8 @@ fn code_name(code: ErrorCode) -> &'static str {
         ErrorCode::InvalidValue => "invalid_value",
         ErrorCode::OutOfRange => "out_of_range",
         ErrorCode::NotFound => "not_found",
+        ErrorCode::NotAllowed => "not_allowed",
+        ErrorCode::CannotResize => "cannot_resize",
         ErrorCode::InvalidState => "invalid_state",
         ErrorCode::SignInExpired => "sign_in_expired",
         ErrorCode::UnknownProject => "unknown_project",
@@ -70,6 +73,7 @@ fn command_for(sub: Sub) -> ParsedCommand {
             Some(os("snap-0123456789abcdef0")),
         ),
         Sub::Get | Sub::Release | Sub::Touch => (vec![], Some(os(ID))),
+        Sub::Resize => (vec![("size".to_string(), os("m"))], Some(os(ID))),
         Sub::Renew => (vec![("ttl".to_string(), os("8h"))], Some(os(ID))),
         Sub::List => (
             vec![
@@ -79,7 +83,12 @@ fn command_for(sub: Sub) -> ParsedCommand {
             None,
         ),
     };
-    ParsedCommand { sub, flags, id }
+    ParsedCommand {
+        sub,
+        asked_by: None,
+        flags,
+        id,
+    }
 }
 
 /// Runs `f` with an empty world (E0.05-T03-S02): no variable is set, the working folder is a
@@ -154,6 +163,7 @@ fn run_never_panics_on_a_command_with_no_flags_or_an_odd_id() {
         let label = name(sub);
         let cmd = ParsedCommand {
             sub,
+            asked_by: None,
             flags: vec![],
             id: Some(os("")),
         };
@@ -181,8 +191,8 @@ fn a_lease_error_carries_its_code_message_field_lease_id_and_state() {
 }
 
 #[test]
-fn error_codes_are_the_eight_of_the_table() {
-    // An exhaustive match: a ninth code, or a missing one, stops this from compiling.
+fn error_codes_are_those_of_the_table() {
+    // An exhaustive match: a new code, or a missing one, stops this from compiling.
     let all = [
         ErrorCode::Internal,
         ErrorCode::Usage,
@@ -192,6 +202,9 @@ fn error_codes_are_the_eight_of_the_table() {
         ErrorCode::InvalidState,
         ErrorCode::SignInExpired,
         ErrorCode::UnknownProject,
+        ErrorCode::NotAllowed,
+        ErrorCode::CannotResize,
+        ErrorCode::OverLimit,
     ];
     let names: Vec<&str> = all.into_iter().map(code_name).collect();
     assert_eq!(
@@ -204,7 +217,10 @@ fn error_codes_are_the_eight_of_the_table() {
             "not_found",
             "invalid_state",
             "sign_in_expired",
-            "unknown_project"
+            "unknown_project",
+            "not_allowed",
+            "cannot_resize",
+            "over_limit"
         ]
     );
 }

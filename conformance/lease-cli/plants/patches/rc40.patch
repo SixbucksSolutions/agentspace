@@ -5,7 +5,7 @@ index 462aff9..ae8c8ea 100644
 @@ -125,7 +125,7 @@ pub fn show(
      let mut check_first = wait.is_some();
      loop {
-         let (doc, answers) = read_once(world, paths, dir, id, now, check_first, sub)?;
+         let (doc, answers) = read_once(world, paths, dir, id, now, check_first, cmd)?;
 -        check_first = false;
 +        check_first = wait.is_some();
          let Some(answers) = answers else {

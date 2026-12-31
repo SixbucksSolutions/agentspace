@@ -129,9 +129,12 @@ fn the_error_document_is_valid_against_the_error_schema_for_every_usage_error_sh
         schema["properties"]["code"]["enum"]
             .as_array()
             .map(Vec::len),
-        Some(9)
+        Some(11)
     );
     let lines = [
+        args(&["--asked-by", "demo", "lease", "list", "--project", "other"]),
+        args(&["--asked-by", "demo", "project", "create", "other"]),
+        args(&["lease", "resize", ID]),
         args(&[]),
         args(&["lease", "create", "--host", "architect", "--project"]),
         args(&["lease", "get"]),

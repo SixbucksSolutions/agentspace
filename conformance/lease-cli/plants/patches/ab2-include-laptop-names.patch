@@ -1,0 +1,21 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -935,3 +935,3 @@
+             Ok(()) => "No lease was recorded.".to_owned(),
+-            Err(f) if self.forwarded || f.leftovers.is_empty() => {
++            Err(f) if (self.forwarded && false) || f.leftovers.is_empty() => {
+                 "No lease was recorded, but some of the lease's files could not be removed."
+diff --git a/crates/agentspace-cli/src/commands/support.rs b/crates/agentspace-cli/src/commands/support.rs
+--- a/crates/agentspace-cli/src/commands/support.rs
++++ b/crates/agentspace-cli/src/commands/support.rs
+@@ -211,3 +211,3 @@
+     // Use the structured signal before copying any part of that text.
+-    if cmd.asked_by.is_some() && !f.leftovers.is_empty() {
++    if cmd.asked_by.is_some() && false && !f.leftovers.is_empty() {
+         let message = match sub {
+@@ -564,3 +564,3 @@
+     if let Err(why) = done {
+-        let warning = if forwarded {
++        let warning = if forwarded && false {
+             format!(
