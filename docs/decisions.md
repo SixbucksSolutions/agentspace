@@ -13067,3 +13067,14 @@ Terry, 2026-12-31, on the architect's answer to his question about other instanc
 - **G6, a project's Rust builds are its own to time.** Its keeper is told our figures, and nothing is promised.
 - **G7, from then on each layout** asks for its hosts by these results, has a second host for checks from six leads on, and names the slowest test programs and files of the release before, with what it cuts.
 - **When to reopen:** when a whole run is held up by something other than its longest piece.
+
+## D264: `--fast-scratch` becomes `--ephemeral-local-nvme`, in v1.25
+
+Terry, 11:14am Eastern, 2026-12-31: "BTW as part of 1.25 scope: rename --fast-scratch to --ephemeral-local-nvme". RFC 2119 keywords; the capitals are load-bearing. #0614 has the whole of it.
+
+- **O1, the option gets the new word** in every place that a person or an agent reads, from v1.25's install. It changes D257 F2 for the word alone.
+- **O1a, the guide for other agents MUST have the new word from the install on** (Terry, right after: "guide for other agents must reflect that change obviously"): `docs/using-agentspace.md`, what `agentspace guide` prints, and every `--help`, held by a check. The page on GitHub MUST NOT send an agent to a word that the installed programs refuse.
+- **O2, the record's member `fast_scratch`, the folder `/data/fast-scratch` and `S:` stay,** the architect's call. Nobody types the first, projects' scripts name the others, and no older build is shut out by it.
+- **O3, what the old word does is settled at the layout.** The recommendation: it works for one release and names the new one in one line of stderr.
+- **O4, until that install every line still says `--fast-scratch`,** since the installed programs know no other.
+- **When to reopen:** when Terry wants the folder renamed too.

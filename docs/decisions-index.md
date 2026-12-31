@@ -80,7 +80,8 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D249] W7, W8 **Holds.** How a left-out size is read may change, after the guide's contract and keepers; a named one never does. **Before you** change a default.
 - [D252] A1, A2, A5, A14 **Holds.** From v1.20 a pending lease lives an hour after a touch, is tried again for you and says so; a touch waits 4 min on Windows. **Before you** change a wait.
 - [D253] T2, T3 **Holds.** From v1.20 `--wait` is no touch; new causes are `no-network`, `stack-stuck` and `start-failed` with AWS's code, and a line says agentspace tries again. **Before you** add a cause.
-- [D257] F2, F3, F5 **Holds.** From v1.22 `--fast-scratch`, member `fast_scratch`, no figure, goes with every other flag; its size is not promised. **Before you** add a word for a kind of machine.
+- [D257] F2, F3, F5 **Changed by [D264].** From v1.22 `--fast-scratch`, member `fast_scratch`, no figure, goes with every other flag; its size is not promised. **Before you** add a word for a kind of machine.
+- [D264] O1 to O4 **Holds.** From v1.25's install the option is `--ephemeral-local-nvme`; the member `fast_scratch` and the folder stay. **Before you** write the option's name, in a line or a program.
 - [D259] H2, H3, H11, H15 **Changed by [D261].** From v1.23 `create` MUST have `--host`, a name that says why, no yes stands in for it; eight hosts a project (`most_hosts`); v3. **Before you** change what names a host.
 - [D261] G4, G5, G7, G18 **Holds.** From v1.24 a host asks for its own project alone; `lease resize`; past one of five limits is `over_limit`; v3. **Before you** add a command or a limit.
 
@@ -996,3 +997,4 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 [D261]: decisions.md#d261-v124s-design-a-hosts-agent-runs-agentspace-for-its-own-project-copies-a-disk-and-finds-the-rules-by-one-command
 [D262]: decisions.md#d262-v124s-layout-six-stories-at-once-then-three
 [D263]: decisions.md#d263-our-checks-end-sooner-first-in-v125-and-in-each-release-after-it
+[D264]: decisions.md#d264---fast-scratch-becomes---ephemeral-local-nvme-in-v125

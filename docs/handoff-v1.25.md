@@ -2,24 +2,56 @@
 
 RFC 2119 keywords; the capitals are load-bearing. Written anew on 2026-12-31, for an architect who remembers nothing. It stands alone. Times are Eastern.
 
-## Where it stands
+## Where it stands on 2026-12-31
 
-- **v1.24 (#0643), a project helps itself, is built, merged and installed since 5:34am on 2026-12-31,** all ten of its stories, and #0643 is in Completed since 10:06am that day. Its records are [runs/v1.24-t01.md](runs/v1.24-t01.md) and [runs/v1.24-t02.md](runs/v1.24-t02.md), and its rulings S1 to S19 are at the end of D262. **#0614 MUST NOT be laid out before Terry has said the word.**
-- **agentspace's own host has no fast scratch disk between releases.** At 10:40am on 2026-12-31 it was an `xl` with 32 GiB. A turn's lease MUST be asked anew, by its plan (D221), and with `--fast-scratch`.
-- **v1.25 is not laid out, and nothing of it is written or built.** What is in it and its order are yours (D241). **Terry said on 2026-12-31 "Do not lay out v1.25 yet"**, so ask for his word first.
-- **Dev leads, writers and reviewers run on Astra/high in Codex, fast,** by his standing order of 2026-12-31 (AGENTS.md, "Models by role"). Do not ask for it again.
+- **v1.24 (#0643), a project helps itself, is installed since 5:34am and in Completed since 10:06am,** with its ten stories. Its records are [runs/v1.24-t01.md](runs/v1.24-t01.md) and [runs/v1.24-t02.md](runs/v1.24-t02.md), and its rulings S1 to S19 are at the end of D262. No dev lead runs, no test host is left, and `milestones.json` holds none.
+- **v1.25 is not laid out, and nothing of it is written or built.** What is in it and its order are yours (D241). Terry said that day "Do not lay out v1.25 yet", and then asked for the prompt that starts its planning: **when he sends it, that is his word to lay it out.** It is no key.
+- **His goal for the plan:** v1.25's programs on his laptop in the least wall-clock time, with AWS resources "to prudently optimize for wall clock time".
+- **Your host at 11:12am was an `xl`,** 16 CPUs and 30 GiB, on a lease that ends at 6:37pm. An hour with no sign of life ends it sooner. It has no `/data/fast-scratch`, and its boot disk is 78% full (2.4 GB free), so a build belongs on `/data/d`. That is enough to plan on: `uv run check.py` takes 40 to 75 seconds.
+- **Dev leads, writers and reviewers run on Astra/high in Codex, fast,** by his standing order of that day (AGENTS.md, "Models by role"). Do not ask for it again.
 
 ## Start here
 
 1. **You are agentspace's architect,** on agentspace's own `linux/arm64` host, in `/data/d/agentspace`, branch `main`. AGENTS.md has your role and Terry's rules, and is loaded already.
 2. **Read all of #0614 first:** `localswim card get c74ddc68-9c3a-4434-8435-563c596d3229 614`, with what is folded in, #0619, #0689 and #0739, its comments (`localswim comment list`) and its one attachment, Terry's own notes.
-3. **Read [decisions-index.md](decisions-index.md) whole,** then the decisions that it names. For this release: D217 K2 to K5, D219, D223, D224, D226, D227, D228, D243, D252, D259 H9, D261 G9, D262 with its rulings, and D263.
-4. **Lay it out by D214** once he has said so. The models are D261, D262, [plans/v1.24.json](plans/v1.24.json) and card #0731.
-5. **Then tell him in a few lines,** with one paste for the key in a block of its own (D220). Start nothing that builds, and no machine, before he has sent it.
+3. **Read [decisions-index.md](decisions-index.md) whole,** then the decisions that it names. For this release: D217 K2 to K6, D219, D223, D224, D226 to D230, D235, D237, D243, D252, D257, D259 H9, D261 G9, D262 with its rulings, D263 and D264. Then [architect.md](architect.md): "Breaking an epic into stories", "Dev leads in Codex" and "AWS resources that cut the time to production".
+4. **Settle #0619 on paper,** then the design as D265 and the layout as D266 in [decisions.md](decisions.md), each with its entry in the index and a mark on every decision that they change.
+5. **Lay it out by D214:** `docs/plans/v1.25.json`; a card for each story, a child of #0614, made in Ready For Work, with `blocks` where one waits; the plan, its turns and its staffing at the top of #0614; AGENTS.md's bullet; the roadmap's row; `uv run check.py`; the push. The models are D261, D262, [plans/v1.24.json](plans/v1.24.json) and card #0731. `/data/d/briefs/v1.24/` has `make_cards.py`, `cards.py` and `epic.py`, which made v1.24's.
+6. **Then tell Terry in a few lines,** with one paste for the key in a block of its own (D220): the hosts, the license, the retires, the install and all that only he can say, together. Start nothing that builds, and no machine, before he has sent it.
+
+## Where v1.24's time went, from the key to the laptop
+
+| From | To | Minutes | What |
+|---|---|---|---|
+| 2:36am | 2:45am | 9 | The key, the host's growth, the leads' start |
+| 2:45am | 3:58am | 73 | T01. The code was there after 15, and what followed was old Windows tests, found in three runs one after another |
+| 3:59am | 4:40am | 41 | T02 |
+| 4:40am | 5:30am | 50 | The live check on real hosts (39), every test at `main`, and a second round of those for one test that failed by chance |
+| 5:30am | 5:34am | 4 | The projects told, and the install |
+
+**What that says about this layout** (yours to weigh, none of it is decided):
+- **The 50 minutes after the last merge are the longest stretch with no code in it.** A whole live check on the last stack's tree, before it is merged, counts as well when `main` ends as that same tree, byte for byte. That has been done for tests (v1.23, v1.24) and not yet for a live check.
+- **The faster checks (D263) pay only for what comes after them,** so they are in the first turn, and in the first minutes of it. They touch `crates/agentspace-operator/tests/disk.rs`, which any story on disks touches too, so those two MUST NOT be in one turn, or have one owner.
+- **What needs a real host to be known belongs into the first turn beside them:** way A against way B with a disk that holds real amounts of files, on each system, and a host that boots with its disks deleted. The deletion's code waits on both.
+- **The keepers' confirmations could hold the install for hours,** since eight projects MUST have confirmed (the card, "Before its install"). Ask them at the key, not after the live check, or have the programs go in with deletion off for a project that has not answered.
+
+## What to ask AWS for
+
+**The bound is Terry's: prudent, not frugal** (AGENTS.md, "Sizing a host before it runs agents"). Ask for all that shortens the time and nothing that stands idle, and give a price as a percent. The figures to begin from:
+
+| What | v1.24 had | For v1.25 |
+|---|---|---|
+| agentspace's own host | `4xl`, 128 GiB, `--fast-scratch` | The same, unless your staffing's peak says less. Ten leads used 22 GiB at the most. Its load reached 60 on 64 cores with six leads, and 160 in v1.23 |
+| A second host for checks | None | D263 G4: `linux/arm64`, `--fast-scratch`, of the project `agentspace`, from six leads on. You make and release it yourself with `agentspace lease create`, once the key is there |
+| Windows test hosts, `agentspace-tests`, named `0614-win-NN-tests` | 32, `xl`, 16 at the key and 16 later | By D235's rule 2: the minutes of all pieces, 263, against the longest piece AFTER the first turn's cuts. 20 made a run no shorter than 10 did. Two to four of them with `--fast-scratch` for D263 G3 |
+| Hosts to measure and to try on, projects named `v0614-` | Up to 12 at one time | Way A against B needs pairs on Linux and on Windows, at the same time. The live check took three waves of 12: 24 at one time would have made it shorter, if the laptop's relay carries it (`--most` was 12) |
+| The account's room | About 700 of 1,920 vCPUs | Not in the way |
+
+**In the key, in Terry's words before:** Microsoft's Build Tools license on the Windows hosts; the retire of every test host, with its disks and copies, when its last use is over and by a time that he names (he gave 12 hours for v1.24, and D235's rule says 4); no GPU host unless the plan says why; the install and the restart of the keeper program; and your own host's size at the end. **The sign-in to AWS is of 2026-12-27 and lasts 90 days,** so nobody signs in anew.
 
 ## The scope ahead
 
-**This is the first release that deletes a project's data by itself.** Everything else in it is small beside that. Terry's own words on the card are strict on both sides: a data volume that nobody marked to survive MUST go at the last lease's end, and nothing MAY go unless agentspace is certain that the end has come.
+**This is the first release that deletes a project's data by itself.** Everything else in it is small beside that, but for the checks, which come first. Terry's own words on the card are strict on both sides: a data volume that nobody marked to survive MUST go at the last lease's end, and nothing MAY go unless agentspace is certain that the end has come.
 
 | Part | In short | What it stands on |
 |---|---|---|
@@ -28,8 +60,9 @@ RFC 2119 keywords; the capitals are load-bearing. Written anew on 2026-12-31, fo
 | **B, the mark and the deletion** | `lease release --retain-data-dir <name>`, in Terry's sketch. What is not marked is deleted, and at an expiry all of it | A disk's tags are the one record of it (D259 H9) |
 | **C, what is kept is cut to size** | A smaller volume, or a copy and no volume, measured before one is chosen | `agentspace-copies` makes copies and disks from them since v1.24 |
 | **D, a host boots whatever became of its disks** | To be shown on a real host of each system before anything deletes by itself | `agentspace-disks.service`, `agentspace-boot.ps1` |
-| **F, `lease list` shows what is live** (#0739) | Found by the first real agents: 34 KB of old leases for one question | `lease list`, the guide, what reads the list today |
 | **E, a full boot disk** (#0689) | A set-up goes through, or the lease's line names the disk | `SETUP_RUN` in agentspace-platforms |
+| **F, `lease list` shows what is live** (#0739) | Found by the first real agents: 34 KB of old leases for one question | `lease list`, the guide, what reads the list today |
+| **G, `--fast-scratch` becomes `--ephemeral-local-nvme`** (D264, Terry's word of 2026-12-31) | The word that people and agents type. The guide for other agents MUST have it from the install on, held by a check. The record's member and the folder stay. In 150 files, so one owner, and not beside another story that writes the lease CLI | `crates/agentspace-cli`, `crates/agentspace-driver-ec2`, `conformance/`, the guide |
 
 ## What the code says (read on 2026-12-31 at the end of v1.24)
 
@@ -38,7 +71,7 @@ RFC 2119 keywords; the capitals are load-bearing. Written anew on 2026-12-31, fo
 - **A release on a host by its own agent answers first and stops after** (#0738). An agent that gives its own host back reads the answer, so what will be deleted MUST be in it.
 - **A disk's life is in `crates/agentspace-sync/src/disks.rs`:** made, grown, attached, removed, each by the volume's own tags. `may_change_disks` (`disk_gate.rs`) is the gate that says no while a stack changes. `disk -Remove` looks for work that is not pushed; the card says that this release's deletion MUST NOT.
 - **A copy is an EBS snapshot that a project asks for** (D261 G9): `agentspace copy make`, and `--disk <name>:from=<id>`. Making one MUST write the system's cache out first, which takes a running host: a snapshot of a stopped host's disk is whole by itself.
-- **Measured on 2026-12-31:** a snapshot of a nearly empty 32 GiB disk was complete after 37 seconds, a volume from it was there after 3 and attached after 2. A real project's disk was not measured. AWS went on showing a deleted volume as `deleting` for more than ten minutes, so "gone" MUST NOT be waited for by its absence.
+- **Measured on 2026-12-31:** a snapshot of a nearly empty 32 GiB disk was complete after 37 seconds, a volume from it was there after 3 and attached after 2. A real project's disk was not measured. AWS went on showing a deleted volume as `deleting` for more than an hour and a half, so "gone" MUST NOT be waited for by its absence.
 - **The limits of a project** count its data disks and its copies (`limits.rs` in `-driver-ec2`). A disk put away as a snapshot would count as neither today.
 - **A project sees all it has by `agentspace project show`,** and is told what it needs by `agentspace guide`: the contract there changes first (D243 S6), since D217 K4 and K5 end.
 
