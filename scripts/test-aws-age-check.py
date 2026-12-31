@@ -3189,6 +3189,17 @@ class LeftBeforeTests(Base):
         self.assertIn("a person MUST look at it", result.out)
         self.assertNotIn("--clean-up " + self.A, result.out)
 
+    def test_a_disk_on_its_way_out_stops_no_run(self):
+        """AWS showed a deleted disk as deleting for more than half an hour, on 2026-12-31."""
+        project = "agentspace-check-" + self.A
+        for state, code in (("deleting", 0), ("available", 2)):
+            with self.subTest(state=state):
+                bench = Bench(self)
+                disk = a_volume(project + "-disk", project, state=state)
+                disk["tags"]["agentspace-host"] = "aws-age-check"
+                bench.add(volumes={resource_id("vol", 9101): disk})
+                self.assertEqual(bench.run().code, code)
+
     def test_what_earlier_runs_left(self):
         bench = self.bench()
         before = bench.state()

@@ -559,6 +559,8 @@ class Step(NamedTuple):
 
 HOST, NETWORK, REQUESTS_STACK = "a host's stack", "a network's stack", "the requests stack"
 DISKS = ("ec2 describe-volumes",)
+# AWS can show a disk so for more than half an hour after it took the delete. Nothing can use it or bring it back from then on.
+DISK_GOING = ("deleting", "deleted")
 # A tag the disk is made with, for the delete of one.
 OLD_TAG = "agentspace-new-name"
 DISK_HOST = "aws-age-check"
@@ -1021,7 +1023,7 @@ class Check:
                 else [
                     text_at(thing, name_at) if name_at else self.disk_name(thing)
                     for thing in things
-                    if dig(thing, "StackStatus") != "DELETE_COMPLETE"
+                    if dig(thing, "StackStatus") != "DELETE_COMPLETE" and dig(thing, "State") not in DISK_GOING
                 ]
             )
             if None in names:
@@ -1522,7 +1524,7 @@ class Check:
 
     @staticmethod
     def on_the_way_out(disks: list[Any]) -> bool:
-        return all(dig(disk, "State") in ("deleting", "deleted") for disk in disks)
+        return all(dig(disk, "State") in DISK_GOING for disk in disks)
 
     def disk_made(self):
         kind = "ec2 create-volume"
@@ -2093,14 +2095,14 @@ class Check:
     def find_disks(self):
         disks = self.look_twice(lambda: self.own_disks(self.list_disks()))
         self.found = self.found or bool(disks)
-        return disks
+        return disks and [disk for disk in disks if dig(disk, "State") not in DISK_GOING]
 
     def remove_disks(self):
         for disk in self.find_disks() or []:
             self.remove_disk(disk["VolumeId"])
 
     def remove_disk(self, volume: str) -> None:
-        """Detached, deleted and seen gone. Each read is a new one, and its tags are read again with it."""
+        """Detached, deleted and seen on its way out. Each read is a new one, and its tags are read again with it."""
         detach_asked = delete_asked = False
         for read in range(READS):
             if read:
@@ -2109,7 +2111,7 @@ class Check:
             if disks is None:
                 continue
             disk = next((d for d in disks if d["VolumeId"] == volume), None)
-            if disk is None:
+            if disk is None or dig(disk, "State") in DISK_GOING:
                 return
             if self.is_free(disk):
                 if not delete_asked:
