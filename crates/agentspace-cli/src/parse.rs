@@ -29,8 +29,29 @@ enum Level {
     Lease,
     Project,
     Copy,
+    Guide(Page),
     Sub(Sub),
 }
+
+// Installed pages are compiled in. Neither local nor forwarded requests supply file paths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Summary,
+    Windows,
+    Codex,
+}
+
+impl Page {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Summary => include_str!("../../../docs/using-agentspace.md"),
+            Self::Windows => include_str!("../../../docs/on-a-windows-host.md"),
+            Self::Codex => include_str!("../../../docs/codex-on-a-host.md"),
+        }
+    }
+}
+
+const GUIDE_USAGE: &str = "Usage: agentspace guide [windows|codex]";
 
 const MINUS: u32 = b'-' as u32;
 const EQUALS: u32 = b'=' as u32;
@@ -242,6 +263,7 @@ fn unknown_option(arg: &Arg<'_>, level: Level) -> LeaseError {
             Level::Project => {
                 format!("Unknown option {value}. Run 'agentspace project --help' for its options.")
             }
+            Level::Guide(_) => GUIDE_USAGE.to_owned(),
             Level::Sub(sub) => format!(
                 "Unknown option {value} for {line}. Run '{line} --help'.",
                 line = sub.line()
@@ -633,6 +655,8 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                     level = Level::Project;
                 } else if arg.eq_ignore_case("copy") {
                     level = Level::Copy;
+                } else if arg.eq_ignore_case("guide") {
+                    level = Level::Guide(Page::Summary);
                 } else {
                     unknown_word = Some(usage(
                         format!(
@@ -681,6 +705,20 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                     }
                 }
             }
+            Level::Guide(Page::Summary) => {
+                let page = if arg.eq_ignore_case("windows") {
+                    Page::Windows
+                } else if arg.eq_ignore_case("codex") {
+                    Page::Codex
+                } else {
+                    unknown_word = Some(usage(GUIDE_USAGE.to_owned(), None));
+                    break;
+                };
+                level = Level::Guide(page);
+            }
+            Level::Guide(_) => {
+                first_error.get_or_insert_with(|| usage(GUIDE_USAGE.to_owned(), None));
+            }
             Level::Sub(sub) => {
                 if takes_id(sub) && id.is_none() {
                     id = Some(arg.os.clone());
@@ -698,6 +736,7 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
             Level::Lease => Parsed::Help(help::LEASE, None),
             Level::Project => Parsed::Help(help::PROJECT, None),
             Level::Copy => Parsed::Help(help::COPY, None),
+            Level::Guide(page) => Parsed::Help(page.text(), None),
             Level::Sub(sub) => Parsed::Help(
                 match sub {
                     Sub::Create => help::CREATE,
@@ -733,6 +772,7 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
     }
     // 4. A missing command, subcommand, lease ID, `--project`, `--host` or project name.
     match level {
+        Level::Guide(page) => Parsed::Help(page.text(), None),
         Level::Top => Parsed::Error(usage(
             "No command given. Run 'agentspace --help' for the commands.".to_owned(),
             None,

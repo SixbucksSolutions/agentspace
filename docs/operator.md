@@ -5033,7 +5033,7 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
     the line above, byte for byte. **From v1.10 both lines name gh alone** (D181 G1, worded by the
     architect for #0491): Claude Code needs no sign-in on a host, and Codex needs Terry's, once
     per new host, only for a project that runs it (D197 A1), which
-    [using-agentspace.md](using-agentspace.md#signing-codex-in) gives and the lines do not name; a host,
+    [Signing Codex in](codex-on-a-host.md#signing-codex-in) gives and the lines do not name; a host,
     on Linux or, from v1.15, on Windows (D206 K), needs gh's only when its project has no GitHub token
     stored on the laptop.
 
@@ -11095,7 +11095,7 @@ and runs its `install.sh` as root from that folder. The install:
   - **The settings** raise the limit on a project's `AGENTS.md` to 262144 bytes, and make the
     profile `agentspace` the default: Codex's own `:workspace`, with the network, the workspace's
     `.git`, the proof file's folder and cargo's download folders. What a session still cannot do
-    under them (D197 S5) is for [using-agentspace.md](using-agentspace.md) to say.
+    under them is in [Codex's sandbox on a host](codex-on-a-host.md#codexs-sandbox-on-a-host) (D197 S5).
   - **A file at `/etc/codex/config.toml` without agentspace's mark,
     `agentspace-codex-settings-marker`, on its first line MUST be left alone**, and so MUST one at
     `/etc/codex/config.toml.refused`. A symlink or a folder there counts as one without the mark. The

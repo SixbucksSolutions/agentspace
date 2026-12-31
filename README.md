@@ -7,19 +7,20 @@ A new name starts a new host. A later lease for that name reuses its disks. The 
 a host asks it to stop at once, and an hour without proof of life also stops it
 ([A host's life](#a-hosts-life)).
 
-**New to agentspace? [What a lease can ask for](docs/using-agentspace.md#what-a-lease-can-ask-for) is one table, with
-a line to copy for each.** It covers the host, size, memory, disks, `--fast-scratch`, GPU, label,
-plan and length, on Linux and on Windows. From v1.16 a Linux size has half the memory it had, and `--memory` asks for
-more (D217).
+**Before asking for a machine, changing one, copying or deleting disk contents or giving a machine back,
+a project's session MUST run `agentspace guide` and read it whole.** The [guide](docs/using-agentspace.md)
+opens with the contract and includes a [worked example](docs/using-agentspace.md#worked-example).
+It also comes with two pages for specific jobs.
 
-**A project that uses agentspace reads [docs/using-agentspace.md](docs/using-agentspace.md)**, the
-guide to taking a lease, connecting, renewing, releasing and proving life, and to what a project's
-sessions MUST NOT do (D153 F9, D155).
+| To read about | Command |
+|---|---|
+| [Windows and GPU hosts](docs/on-a-windows-host.md) | `agentspace guide windows` |
+| [Claude Code, Codex and sign-ins](docs/codex-on-a-host.md) | `agentspace guide codex` |
+| [Lease options](docs/lease-api.md#agentspace-lease-create) | `agentspace lease create --help` |
 
-**From v1.23 a project MAY have several hosts on the same platform** (D259). The default limit is
-eight hosts across `linux/arm64`, `linux/amd64` and `windows/amd64` together, including stopped hosts.
-A project MAY ask agentspace's keeper for more. Each host keeps its platform for life. A Windows host
-MAY have an NVIDIA GPU ([Windows and GPU hosts](docs/using-agentspace.md#windows-and-gpu-hosts)).
+**A project MAY have several hosts on the same platform.** Each keeps its platform for life.
+The default limit is eight hosts across all platforms, including stopped hosts. A Windows host
+MAY have an NVIDIA GPU. `agentspace project show` on a host lists the project's limits and usage.
 
 **How it was built, what Terry set up, and how agents on it reach the laptop's localswim board:
 [docs/how-it-was-built.md](docs/how-it-was-built.md).**
@@ -51,14 +52,15 @@ the old box's record, its stack or its files.
 
 ## Use it
 
-**A project's keeper MUST name the host in every lease request**, even with `--yes`. A project uses
-the lease commands alone. Its sessions MUST NOT run `agentspace-operator` or `aws`, or read agentspace's
-state files (D155). They ask agentspace's keeper for anything below the lease.
+**A project MUST name the host in every lease creation**, even with `--yes`. Its first lease comes
+from the laptop. On any of its hosts a session MAY manage its project's leases, inspect the project,
+copy data disks and run commands on another host of the project through `agentspace ssh`.
+Sessions MUST NOT run `agentspace-operator` or `aws`, or read agentspace's state files (D261 G17).
+The guide lists [what still needs agentspace's keeper](docs/using-agentspace.md#what-a-project-asks-of-agentspaces-keeper).
 
 For a host from before v1.23, the name is `architect` on `linux/arm64`, `architect-amd64` on `linux/amd64`
 or `gpu-desktop` on `windows/amd64`. Its disks and sign-ins stay in place. **A mistyped name asks for
-a new, empty host.** [Name the host](docs/using-agentspace.md#changed-in-v123-name-the-host) gives the
-old and new commands and the naming rules.
+a new, empty host.** The [naming rules](docs/lease-api.md#host) say which names the CLI accepts.
 
 A project can run a build beside its architect. With the project's own name in place of `<project>`,
 these commands run on the laptop. Each connection MUST wait for its own lease to be `ready`.
@@ -72,7 +74,7 @@ ssh <project>-nightly-build.<project>.project.agentspace
 
 Each host has its own disks, board connection and proof of life. `agentspace lease release <id>` on
 the last build lease leaves the architect running. To give a host back for good, the project MUST
-[ask for retirement](docs/using-agentspace.md#the-end-of-a-host).
+[ask for retirement](docs/using-agentspace.md#what-a-project-asks-of-agentspaces-keeper).
 
 The stable name `<project>-<hostname>.<project>.project.agentspace` reaches the `ready` lease on that
 host that expires last ([Use a lease from a project](#use-a-lease-from-a-project), step 3).
@@ -191,10 +193,11 @@ then each runs by its full path, `%USERPROFILE%\.agentspace\bin\agentspace-opera
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**The lease CLI is the installed `agentspace`**, `%USERPROFILE%\.agentspace\bin\agentspace.exe`,
-the Rust build of D38. It is `agentspace lease` and, from v1.13, `agentspace project create`, which adds
-a project (D191 P1). The contract of both is [docs/lease-api.md](docs/lease-api.md). `--help` works at
-every level, and every subcommand works.
+**The installed CLI on the laptop is `%USERPROFILE%\.agentspace\bin\agentspace.exe`** (D38).
+On a host, `agentspace` forwards requests to that CLI through the keeper's connection.
+The host's project is implicit. Adding a project, changing limits and reading a board plan
+require the laptop. The [command reference](docs/lease-api.md) and each command's
+`--help` describe the options.
 Leases are kept in `%USERPROFILE%\.agentspace\leases.json`, or in the folder that
 `AGENTSPACE_STATE_DIR` names.
 
@@ -261,7 +264,7 @@ Include agentspace.d/*
   any ssh ([operator.md, The ProxyCommand](docs/operator.md#the-proxycommand)). Nothing in a
   checkout is read at run time, so no checkout needs to exist for a connection (D37).
 - **There is one stable alias per host with a ready lease.** The lease CLI copies one such lease's
-  alias file, changing its `Host` line. For the [original names](docs/using-agentspace.md#changed-in-v123-name-the-host)
+  alias file, changing its `Host` line. For the [original names](#use-it)
   the file remains `agentspace-project.<project>` on `linux/arm64` and
   `agentspace-project.<project>.<os>-<arch>` otherwise. For other names the file is
   `agentspace-project.<project>.<os>-<arch>.<hostname>`, including `linux-arm64` in full
@@ -287,7 +290,7 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
 
    It has 4 vCPUs and 8 GiB of memory. A missing `--host` gives exit 2, even with `--yes`.
    Omitting the size or platform needs a yes (D249 W6).
-   [What a lease can ask for](docs/using-agentspace.md#what-a-lease-can-ask-for) gives the options.
+   [`agentspace lease create --help`](docs/lease-api.md#agentspace-lease-create) gives the options.
 
    Where the install folder is not yet on `PATH`, call it by its full path,
    `%USERPROFILE%\.agentspace\bin\agentspace.exe`. The default ProxyCommand names the install's
@@ -297,9 +300,9 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    on a host is `pending` while its host starts, and `--wait` polls
    it until it is `ready`, for up to 30 minutes** (D153 F1, F2); `ready` then means the host takes
    SSH now. **A lease still `pending` after the wait is not an error**, and a session connects only
-   to a `ready` one ([docs/using-agentspace.md, Taking a lease](docs/using-agentspace.md#taking-a-lease)).
+   to a `ready` one ([worked example](docs/using-agentspace.md#worked-example)).
 
-   **Once v0.11 is installed, a lease for a turn of an epic MAY be sized from the plan on the
+   **On the laptop, a lease for a turn of an epic MAY be sized from the plan on the
    epic's card** ([D83](docs/decisions.md#d83-an-epic-carries-its-plan-as-one-fenced-agentspace-plan-block-in-its-description-holding-exactly-a-plan-document),
    [D84](docs/decisions.md#d84---turn-names-the-turn-a-lease-is-for-without-it-the-plans-busiest-turn),
    [D86](docs/decisions.md#d86-create---board-id---epic-ticket-reads-the-epics-plan-from-the-board-and-only-reads)):
@@ -330,7 +333,7 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    ([D3](docs/decisions.md#d3-ssh-credential-per-agent-isolation-per-project)), so the checkout is
    in a home that every lease on that host shares, and it outlives the lease.
 3. **A script MAY connect with `ssh <alias>` for the life of the lease.** A new desktop SSH environment
-   MUST use the host's [stable name](docs/using-agentspace.md#connecting) and open the project's folder.
+   MUST use the host's [stable name](docs/state.md#a-projects-stable-alias) and open the project's folder.
    The first connection after a stop starts the box, when a lease on that host is live (from
    v1.08), and any connection may push the Bot token, over the alias that connection used. **The
    desktop app's Test connection does not show the proxy's output**, so `Sending the localswim Bot
@@ -464,10 +467,8 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    the keeper retries it with backoff. Only a session still holding them after 2 minutes is cleared by hand:
    it MUST be cleared as D12's E3.03 finding says.
 
-**Between the steps, a lease is renewed and kept alive** (D153 F10, F11; both are
-[docs/using-agentspace.md](docs/using-agentspace.md)'s, under
-[Renewing](docs/using-agentspace.md#renewing) and
-[Proof of life](docs/using-agentspace.md#proof-of-life)):
+**Between the steps, both [renewal](docs/lease-api.md#agentspace-lease-renew) and
+[proof of life](docs/using-agentspace.md#proof-of-life) matter.**
 - **A lease MUST be renewed before its `expires_at`** when the work will outlast it:
   `agentspace lease renew <id>`. Nothing renews a lease on its own, and an expired lease cannot be
   renewed.
@@ -485,9 +486,8 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
   whose only proof for an hour is one of those stops itself while its lease stays live, and the next connection through
   the lease's alias starts it again, so a long command during which no session writes MUST run
   under `agentspace-touch --` on the host.
-- **A project's session runs no `agentspace-operator` command and no `aws`, and reads no
-  agentspace state file** (D153 F9, D155): it asks agentspace's keeper for a host's status, a disk
-  grow or a host check.
+- **A project uses `agentspace project show` for the host's state** and asks agentspace's keeper
+  for a boot disk grow or a host check.
 
 #### Measure a turn
 
@@ -1001,7 +1001,7 @@ uses `-Host <project>.<hostname>` with the matching platform. Its log folder is
      URL-and-code option.
    - **Codex**, only on a host that runs it: `codex login --device-auth`, which prints a link and a
      one-time code for the laptop's browser, then `codex login status` to check it
-     ([using-agentspace.md, Signing Codex in](docs/using-agentspace.md#signing-codex-in)).
+     ([codex-on-a-host.md, Signing Codex in](docs/codex-on-a-host.md#signing-codex-in)).
 6. **Clone the project's checkout once gh works**, with the project's token or its sign-in, never
    before, since a private repository needs gh's credential (D52):
 
@@ -1078,8 +1078,7 @@ Linux procedure:
    `l` is the smallest a Windows host takes from v1.20: 8 vCPUs and 32 GiB of memory (D249 W1). `--size xl` asks for at least
    16 vCPUs and 64 GiB, and is the smallest with a GPU, `--size 2xl` asks for at least 32 vCPUs and 64 GiB, and `--size 4xl`, the largest, for 64 vCPUs and
    128 GiB (D206 G4d, G4f). `--memory <GiB>` beside a size asks for more memory, from v1.16, and `--class m` or
-   `--class r` is the older way ([What a lease can ask
-   for](docs/using-agentspace.md#what-a-lease-can-ask-for)).
+   `--class r` is the older way ([Windows lease options](docs/lease-api.md#agentspace-lease-create)).
 
    The full path, `%USERPROFILE%\.agentspace\bin\agentspace.exe`, is used until the install
    folder is on `PATH`. Its JSON gives the lease's `id` for step 8. A lease that would end before
@@ -1633,8 +1632,8 @@ done once per host, by Terry, at the host's shell prompt, under the steps of
   is signed in on a host only for a script or hook that runs `claude` there: run `claude` and
   choose the option that shows a URL and a code.
 - **Codex on a Linux host, where it runs:** `codex login --device-auth`, by Terry, once per new
-  host, then `codex login status` to check it (D197 A1; [using-agentspace.md, Signing Codex
-  in](docs/using-agentspace.md#signing-codex-in)). It is not on a Windows host (D97).
+  host, then `codex login status` to check it (D197 A1; [codex-on-a-host.md, Signing Codex
+  in](docs/codex-on-a-host.md#signing-codex-in)). It is not on a Windows host (D97).
 
 ## Logs
 

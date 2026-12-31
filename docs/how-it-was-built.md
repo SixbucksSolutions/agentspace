@@ -90,7 +90,7 @@ Claude did everything else.
      sign-in redirects to `localhost:1455`, which the tunnel carries to the box. This avoids
      device-code sign-in, which needs a ChatGPT security setting turned on. Since 2026-12-19 Terry
      signs Codex in on a host with that device code instead, `codex login --device-auth` (D197 A1;
-     [using-agentspace.md, Signing Codex in](using-agentspace.md#signing-codex-in)).
+     [Signing Codex in](codex-on-a-host.md#signing-codex-in)).
    - **gh:** `gh auth login`, choosing HTTPS and the web browser; it prints a code to enter at
      `github.com/login/device`.
 6. **GitHub repo settings for swimcoach,** approved by Terry: auto-merge allowed, branches

@@ -109,7 +109,7 @@ is `0660-win-11-tests`. The numbers in `--hosts` and in the relay's requests sta
   the project has no stored token and refuses to proceed if it cannot tell. A test host needs no Codex sign-in.
 - **The keeper MUST check that the project's limit covers the fleet**, including stopped hosts and
   other fleets still on the project. The default is eight across all platforms. A larger fleet
-  needs a higher `most_hosts` on `agentspace-tests` ([Name the host](using-agentspace.md#changed-in-v123-name-the-host)).
+  needs a higher `most_hosts` on `agentspace-tests` ([project limits](lease-api.md#agentspace-project-limits)).
 - **The program checks the installed CLI's `lease create --help`** when adding a host to the fleet.
   Without `--host`, each gets its own project `v<card>-win-<nn>` as before. Existing entries keep their
   recorded project and host across an upgrade. A program that lacks `--host` cannot address a named test host.

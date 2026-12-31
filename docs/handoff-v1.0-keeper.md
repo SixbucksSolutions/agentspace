@@ -297,9 +297,15 @@ pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"
   `stop not made reason=` that a live lease or a held lock kept the host up, and `stop failed reason=`
   that the stop did not happen. **A `stop asked` with no `host=` line near it is a stop that did not
   finish**, and then you MUST read the host's status. Bring an expired sign-in to Terry.
+- **Before installing v1.24**, the keeper MUST send [the guide announcement](v1.24-keeper-message.md)
+  to each project's keeper with that project's limits. At install the keeper MUST add
+  [the approved section](global-agentspace.md) to Terry's global `CLAUDE.md` and sync every running
+  host so both agents receive it (D262 L5 and L6).
 - **Every message you send a project's keeper MUST follow the same rule**: it cites
   [using-agentspace.md](using-agentspace.md), names no `agentspace-operator` command and no `aws`,
-  and gives a project what it needs as a lease command or as your own act on request. A project that
+  and gives the project its own command or offers the keeper's help. Projects manage their own
+  leases and copies on their hosts. Boot disk growth, data disk removal and retirement stay
+  with agentspace's keeper (D261 G17). A project that
   runs an operator command, as one project's keeper did with `up` and `status` before D153, is
   told so in a message that cites the guide's
   [What a project's session MUST NOT do](using-agentspace.md#what-a-projects-session-must-not-do),
@@ -529,7 +535,7 @@ Request at <time> from <project> (<agent> on <host>), log line <n>, <can be answ
 ## When a project that runs Codex gets a new host
 
 RFC 2119 keywords; the capitals are load-bearing. From v1.14 (D197 A1, A2;
-[using-agentspace.md, Signing Codex in](using-agentspace.md#signing-codex-in)).
+[Signing Codex in](codex-on-a-host.md#signing-codex-in)).
 
 - **Terry signs Codex in there by hand, once for each new host**, under a live lease: `codex login
   --device-auth` in an interactive shell on the host, its link and code in the laptop's browser, then `codex
