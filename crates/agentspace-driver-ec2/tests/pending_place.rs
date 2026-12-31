@@ -139,12 +139,8 @@ fn a_ready_host_with_a_transport_override_has_both_the_override_and_the_host_key
 
 #[test]
 fn a_record_places_its_project_whether_or_not_the_project_is_listed() {
-    // Listed, not listed and an invalid list all place a project that has a ready record.
-    for list in [
-        None,
-        Some(&b"{"[..]),
-        Some(&b"{\"version\":0,\"projects\":[]}\n"[..]),
-    ] {
+    // A missing or empty list leaves the default limits on an existing host.
+    for list in [None, Some(&b"{\"version\":0,\"projects\":[]}\n"[..])] {
         let (fx, detach) = world(PROJECT);
         fx.write_hosts(&[H::ready(PROJECT)]);
         hold(&fx, PROJECT);
@@ -759,25 +755,25 @@ fn a_project_list_that_is_not_valid_fails_a_project_with_no_record_and_writes_no
 }
 
 #[test]
-fn a_project_list_that_is_not_valid_matters_only_to_a_project_with_no_record() {
-    // Conformance C21.
-    let (fx, detach) = world("swimcoach");
-    fx.write_hosts(&[H::ready("swimcoach")]);
-    hold(&fx, "swimcoach");
-    fx.write_projects_raw(b"{");
-    let d = fx.driver_with(&detach);
-    assert!(matches!(
-        fx.place_for(&d, "swimcoach"),
-        Ok(Placed::Ready { .. })
-    ));
-    assert_eq!(detach.count(), 0);
-
-    let (fx, detach) = world(PROJECT);
-    fx.write_projects_raw(b"{");
-    fx.write_hosts(&[H::creating(PROJECT)]);
-    let d = fx.driver_with(&detach);
-    assert_pending(&fx.place_for(&d, PROJECT));
-    assert_eq!(detach.count(), 1);
+fn a_damaged_list_blocks_both_ready_and_creating_records() {
+    // C21. Both hosts need a trustworthy limit check before any issue or start.
+    for (project, host) in [
+        ("swimcoach", H::ready("swimcoach")),
+        (PROJECT, H::creating(PROJECT)),
+    ] {
+        let (fx, detach) = world(project);
+        fx.write_hosts(&[host]);
+        if project == "swimcoach" {
+            hold(&fx, project);
+        }
+        fx.write_projects_raw(b"{");
+        let before = fx.hosts_bytes();
+        let d = fx.driver_with(&detach);
+        assert_lookup_failure(&fx, fx.place_for(&d, project));
+        assert_eq!(detach.count(), 0);
+        assert_eq!(fx.hosts_bytes(), before);
+        assert!(!fx.has_files_of(project, ID));
+    }
 }
 
 #[test]

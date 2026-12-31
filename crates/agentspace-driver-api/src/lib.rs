@@ -129,6 +129,7 @@ pub struct ObservedMachine {
 }
 
 /// One data disk in the project, including a rename still under way (D261 G7).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataDisk {
     pub host: String,
     pub platform: String,
@@ -142,6 +143,9 @@ pub struct DataDisk {
 pub struct Observation {
     pub machine: Option<ObservedMachine>,
     pub disks: Vec<DataDisk>,
+    /// Each disk request of the project, and whether it was live before AWS was asked.
+    /// Includes ended leases so a new grow followed by release is visible as well.
+    pub disk_history: Vec<(DataDisk, bool)>,
     pub copies: Vec<(String, i32)>,
 }
 

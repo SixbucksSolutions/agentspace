@@ -849,11 +849,28 @@ fn race_for_host(second: &str) {
             assert_eq!(doc["state"], "pending");
         } else {
             assert_eq!(doc["state"], "unsatisfiable");
-            assert_eq!(doc["reasons"][0]["code"], "no_capacity");
+            assert_eq!(
+                doc["reasons"],
+                json!([{
+                    "code": "over_limit",
+                    "message": "Project 'demo' exceeds most_hosts. Asked for 2, limit 1. The keeper will ask Terry."
+                }])
+            );
         }
     }
     let leases: Value = serde_json::from_slice(&t.read("leases.json").unwrap()).unwrap();
-    assert_eq!(leases["leases"].as_array().unwrap().len(), 2);
+    let recorded = leases["leases"].as_array().unwrap();
+    assert_eq!(recorded.len(), 2);
+    for result in &results {
+        let doc = stdout_doc(result);
+        let entry = recorded
+            .iter()
+            .find(|entry| entry["id"] == doc["id"])
+            .unwrap();
+        assert_eq!(entry["host"], doc["host"]);
+        assert_eq!(entry["state"], doc["state"]);
+        assert_eq!(entry["reasons"], doc["reasons"]);
+    }
     let started = t
         .started(Duration::from_secs(20))
         .expect("The run was started");

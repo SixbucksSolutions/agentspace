@@ -396,6 +396,16 @@ impl Fx {
         fs::write(agentspace_hosts::projects_path(&self.home), bytes).unwrap();
     }
 
+    /// The capacity table tests the whole size and GPU ladder (D261 G7).
+    pub fn permit_full_ladder(&self, name: &str, platforms: &[&str]) {
+        let mut entry: serde_json::Value =
+            serde_json::from_str(&PE::approving(name, platforms).json()).unwrap();
+        entry["largest_size"] = serde_json::json!("4xl");
+        entry["gpus"] = serde_json::json!(["l4", "l40s"]);
+        let list = serde_json::json!({"version":0, "projects":[entry]});
+        self.write_projects_raw(&serde_json::to_vec(&list).unwrap());
+    }
+
     /// Writes the lease state file in `ctx.state_dir`.
     pub fn write_leases(&self, leases: &[L]) {
         write_leases(&self.ctx.state_dir, leases);

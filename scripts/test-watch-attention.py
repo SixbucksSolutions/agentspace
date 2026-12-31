@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -95,6 +96,19 @@ class Watch(unittest.TestCase):
         self.write(WAITING, other, UNREAD, WAITING_OVER)
         self.stand_in()
         self.assertEqual(self.end(self.start(3)), [f"Still open: {other}", f"Still open: {UNREAD}"])
+
+    def test_recent_limit_questions_repeat_at_start_and_new_ones_are_shown_once(self):
+        now = datetime.now(UTC)
+        question = "limit project=demo request=1 most_hosts asked=9 limit=8"
+        recent = f"{now:%Y-%m-%dT%H:%M:%SZ} {question}"
+        old = f"{now - timedelta(hours=2):%Y-%m-%dT%H:%M:%SZ} {question}"
+        self.write(old, recent)
+        self.stand_in()
+        watch = self.start(3)
+        self.assertEqual(self.line(watch), recent)
+        new = recent.replace("request=1 most_hosts asked=9 limit=8", "request=2 gpus asked=l40s limit=l4")
+        self.write(new, new + " trailing data")
+        self.assertEqual(self.end(watch), [new])
 
     def test_a_new_line_is_said_once_as_it_stands_and_only_when_it_is_whole(self):
         self.write(WAITING)

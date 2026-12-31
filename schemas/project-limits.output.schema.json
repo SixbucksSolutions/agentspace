@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/v3/project-limits.output.schema.json",
+  "title": "Effective project limits (contract v3, D261 G7)",
+  "description": "The five limits that agentspace project limits reports for one project, including defaults for any omitted settings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["project", "limits"],
+  "properties": {
+    "project": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\\n)" },
+    "limits": { "$ref": "#/$defs/limits" }
+  },
+  "$defs": {
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["most_hosts", "largest_size", "gpus", "most_disk_gib", "most_copies"],
+      "properties": {
+        "most_hosts": { "type": "integer", "minimum": 1, "maximum": 500 },
+        "largest_size": { "enum": ["xs", "s", "m", "l", "xl", "2xl", "4xl"] },
+        "gpus": { "type": "array", "uniqueItems": true, "items": { "enum": ["l4", "l40s"] } },
+        "most_disk_gib": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "most_copies": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+      }
+    }
+  }
+}

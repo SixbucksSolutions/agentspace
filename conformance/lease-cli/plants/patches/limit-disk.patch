@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-driver-ec2/src/limits.rs b/crates/agentspace-driver-ec2/src/limits.rs
+--- a/crates/agentspace-driver-ec2/src/limits.rs
++++ b/crates/agentspace-driver-ec2/src/limits.rs
+@@ -347,5 +347,5 @@
+     if !req.disks.is_empty()
+         && let Some(total) = increased_total(&key, req, disks, &live)?
+-        && total > limits.most_disk_gib
++        && total >= limits.most_disk_gib
+     {
+         return refuse(

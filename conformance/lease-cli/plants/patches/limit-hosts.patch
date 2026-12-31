@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-driver-ec2/src/limits.rs b/crates/agentspace-driver-ec2/src/limits.rs
+--- a/crates/agentspace-driver-ec2/src/limits.rs
++++ b/crates/agentspace-driver-ec2/src/limits.rs
+@@ -268,5 +268,5 @@
+         .filter(|h| h.project == project)
+         .count();
+-    if count >= limits.most_hosts {
++    if count > limits.most_hosts {
+         Some(count + 1)
+     } else {

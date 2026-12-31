@@ -200,6 +200,8 @@ pub enum OutputKind {
     Error,
     /// `project create`'s document, from v1.13 (D191 P1 to P7).
     ProjectCreate,
+    ProjectLimits,
+    ProjectShow,
 }
 
 /// The `<why>` of a file that does not validate (lease-api.md, "Records unreadable").
@@ -875,13 +877,15 @@ pub fn validate_output(kind: OutputKind, doc: &Value) -> bool {
         OutputKind::LeaseList => "lease-list.output",
         OutputKind::Error => "error.output",
         OutputKind::ProjectCreate => "project-create.output",
+        OutputKind::ProjectLimits => "project-limits.output",
+        OutputKind::ProjectShow => "project-show.output",
     };
     schemas::validate(name, doc) == Some(true)
 }
 
-/// Validates a document against one of the eighteen embedded schemas, named by its file name
-/// without `.schema.json`, such as `lease-create.input`, `plan.input` or `leases.state`: contract
-/// v3's ten (lease-api.md, Schemas), `lease-touch.input` from v1.05, and seven state schemas,
+/// Validates a document against one of the embedded schemas, named by its file name
+/// without `.schema.json`, such as `lease-create.input`, `plan.input` or `leases.state`:
+/// v3's contract schemas (lease-api.md, Schemas) and the state schemas,
 /// `regions.state` from v1.11. `None` for a name that is not one of
 /// them, v0's kept schemas under `schemas/v0/` included, which are not embedded.
 pub fn validate_schema(name: &str, doc: &Value) -> Option<bool> {

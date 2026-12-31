@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-driver-ec2/src/limits.rs b/crates/agentspace-driver-ec2/src/limits.rs
+--- a/crates/agentspace-driver-ec2/src/limits.rs
++++ b/crates/agentspace-driver-ec2/src/limits.rs
+@@ -325,5 +325,5 @@
+             .ok_or_else(|| failed("size"))
+     };
+-    if rank(req.size)? > rank(&limits.largest_size)? {
++    if rank(req.size)? >= rank(&limits.largest_size)? {
+         return refuse("largest_size", req.size, &limits.largest_size);
+     }

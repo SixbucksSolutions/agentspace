@@ -555,23 +555,21 @@ fn a_record_on_the_platform_places_the_lease_whatever_the_list_says() {
 }
 
 #[test]
-fn a_project_list_that_cannot_be_read_fails_only_a_lease_on_a_platform_with_no_host() {
-    // M13: the project's linux/arm64 record is `ready` and projects.json does not validate: the
-    // default platform is `ready`; linux/amd64 fails with `internal`, records nothing, starts
-    // nothing and leaves the registry as it was.
+fn a_project_list_that_cannot_be_read_fails_on_each_platform() {
+    // M13. A held host and a new host both need limits from a valid list.
     let (fx, detach) = world();
     fx.write_hosts(&[H::ready(PROJECT)]);
     hold_on(&fx, &[ARM]);
     fx.write_projects_raw(b"not json");
     let hosts_before = fx.hosts_bytes();
     let d = fx.driver_with(&detach);
-    let got = fx.place_default_on(&d, PROJECT, ID, ARM, "m");
-    assert_ready_on(&fx, got, ID, ARM);
-    let id2 = id_n(2);
-    let got = fx.place_default_on(&d, PROJECT, &id2, AMD, "m");
-    let f = got.expect_err("A list that cannot be read fails the lease");
-    fx.assert_failure_plain(&f);
-    assert!(!fx.has_files_of(PROJECT, &id2));
+    for (platform, id) in [(ARM, ID.to_owned()), (AMD, id_n(2))] {
+        let got = fx.place_default_on(&d, PROJECT, &id, platform, "m");
+        let f = got.expect_err("A list that cannot be read fails the lease");
+        fx.assert_failure_plain(&f);
+        assert!(f.message.contains("project list is not valid"));
+        assert!(!fx.has_files_of(PROJECT, &id));
+    }
     assert_eq!(detach.count(), 0);
     assert_eq!(fx.hosts_bytes(), hosts_before);
 }
@@ -670,7 +668,7 @@ fn an_amd64_host_places_by_its_type_on_both_amd64_platforms() {
         (WIN, U_2XL, "2xl", "4xl", U_4XL),
     ] {
         let (fx, detach) = world();
-        fx.write_project_entries(&[PE::approving(PROJECT, &[ARM, AMD, WIN])]);
+        fx.permit_full_ladder(PROJECT, &[ARM, AMD, WIN]);
         fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(held)]);
         fx.write_leases(&[L::ready(&id_n(7), PROJECT).on(platform)]);
         let d = fx.driver_with(&detach);
@@ -687,7 +685,7 @@ fn an_amd64_host_places_by_its_type_on_both_amd64_platforms() {
         assert_eq!(detach.count(), 0, "{platform}");
 
         let (fx, detach) = world();
-        fx.write_project_entries(&[PE::approving(PROJECT, &[ARM, AMD, WIN])]);
+        fx.permit_full_ladder(PROJECT, &[ARM, AMD, WIN]);
         fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(larger)]);
         let d = fx.driver_with(&detach);
         let got = fx.place_default_on(&d, PROJECT, ID, platform, met);
@@ -704,7 +702,7 @@ fn an_amd64_host_places_by_its_type_on_both_amd64_platforms() {
 fn a_held_larger_windows_host_places_a_smaller_lease_at_once() {
     // Row 4 on windows/amd64: `xl` on a held `m8a.8xlarge`.
     let (fx, detach) = world();
-    fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
+    fx.permit_full_ladder(PROJECT, &[WIN]);
     fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_2XL)]);
     hold_on(&fx, &[WIN]);
     let d = fx.driver_with(&detach);
@@ -734,7 +732,7 @@ fn a_windows_host_of_a_type_no_longer_mapped_answers_pending_with_one_run() {
             for held in [true, false] {
                 let what = format!("{size} {gpu:?} on {have}, held {held}");
                 let (fx, detach) = world();
-                fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
+                fx.permit_full_ladder(PROJECT, &[WIN]);
                 fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(have).full_run_ago(3600)]);
                 if held {
                     hold_on(&fx, &[WIN]);
@@ -792,7 +790,7 @@ fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
     for (platform, pairs) in columns {
         for &(size, instance_type) in pairs {
             let (fx, detach) = world();
-            fx.write_project_entries(&[PE::approving(PROJECT, &[ARM, AMD, WIN])]);
+            fx.permit_full_ladder(PROJECT, &[ARM, AMD, WIN]);
             fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(instance_type)]);
             hold_on(&fx, &[platform]);
             let d = fx.driver_with(&detach);
@@ -824,7 +822,7 @@ fn a_held_gpu_host_places_a_lease_of_its_own_model_and_a_plain_one() {
             for full_run in [true, false] {
                 let what = format!("{size} {asked:?} on {instance_type}, full run {full_run}");
                 let (fx, detach) = world();
-                fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
+                fx.permit_full_ladder(PROJECT, &[WIN]);
                 let mut host = H::ready(PROJECT).on(WIN).typed(instance_type);
                 if full_run {
                     host = host.full_run_ago(3600);

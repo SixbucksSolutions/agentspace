@@ -314,6 +314,8 @@ function Test-SqZ5 {
   Use-PvLab -Name $sub.Name -Body {
     param($lab)
     $seed = @((New-SqSwimcoach $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $sub.Type))
+    # Z5 exercises the resize up to 4xl, above the default project limit.
+    Set-ConformanceListedElsewhere -ConformanceHome $lab -Name $script:SqProject -AllSizes
     Set-SqHosts $lab $seed
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
     $before = Get-CcNowSecond

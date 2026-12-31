@@ -310,7 +310,7 @@ pub fn exit_for(code: &str) -> i32 {
     match code {
         "internal" | "sign_in_expired" => 1,
         "usage" | "invalid_value" | "out_of_range" => 2,
-        "not_found" | "unknown_project" => 3,
+        "not_found" | "unknown_project" | "over_limit" => 3,
         "invalid_state" => 4,
         other => panic!("No exit code for the error code '{other}'"),
     }
@@ -390,9 +390,9 @@ pub fn help_blocks() -> BTreeMap<String, String> {
     blocks
 }
 
-/// The ten levels, as the help blocks name them, and the words that reach each; `touch` is from
-/// v1.05 (E1.05-T01-S03, #0432), and `project`'s two from v1.13 (E1.13-T01-S06, #0510).
-pub const LEVELS: [(&str, &[&str]); 10] = [
+/// The levels, as the help blocks name them, and the words that reach each; `touch` is from
+/// v1.05 (E1.05-T01-S03, #0432), and `project` from v1.13 with `limits` and `show` from v1.24.
+pub const LEVELS: [(&str, &[&str]); 12] = [
     ("agentspace", &[]),
     ("agentspace lease", &["lease"]),
     ("agentspace lease create", &["lease", "create"]),
@@ -403,6 +403,8 @@ pub const LEVELS: [(&str, &[&str]); 10] = [
     ("agentspace lease list", &["lease", "list"]),
     ("agentspace project", &["project"]),
     ("agentspace project create", &["project", "create"]),
+    ("agentspace project limits", &["project", "limits"]),
+    ("agentspace project show", &["project", "show"]),
 ];
 
 /// The problems with a run that was meant to print one level's help: exit 0, nothing on stderr, and

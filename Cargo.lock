@@ -91,6 +91,7 @@ version = "0.5.0"
 dependencies = [
  "agentspace-alias",
  "agentspace-board",
+ "agentspace-box",
  "agentspace-ca",
  "agentspace-detach",
  "agentspace-driver-api",
@@ -158,6 +159,7 @@ dependencies = [
  "agentspace-push",
  "agentspace-run",
  "agentspace-state",
+ "agentspace-values",
  "serde_json",
  "tempfile",
 ]

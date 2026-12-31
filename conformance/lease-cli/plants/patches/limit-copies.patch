@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-driver-ec2/src/limits.rs b/crates/agentspace-driver-ec2/src/limits.rs
+--- a/crates/agentspace-driver-ec2/src/limits.rs
++++ b/crates/agentspace-driver-ec2/src/limits.rs
+@@ -197,5 +197,5 @@
+         .map_err(|_| failed("limits"))?
+         .limits(project);
+-    if copies_after <= limits.most_copies {
++    if copies_after < limits.most_copies {
+         return Ok(None);
+     }

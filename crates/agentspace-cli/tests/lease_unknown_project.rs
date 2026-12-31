@@ -276,11 +276,10 @@ fn an_unknown_project_never_waits_for_the_lease_state_lock() {
     assert!(took < Duration::from_secs(15), "It took {took:?}");
 }
 
-/// A project with a host on the platform is served, listed or not, in any state, and with a list that
-/// is not valid: it goes on past the project check, the sign-in's and the look-up, to the certificate
-/// authority, which these homes have none of. Plant up4.
+/// The host passes the project check (plant up4). A damaged list fails the later
+/// limit check, while a missing list supplies defaults and placement reaches the CA.
 #[test]
-fn a_project_with_a_host_on_the_platform_is_served_whatever_the_list_holds() {
+fn a_known_host_passes_the_project_check_but_needs_readable_limits() {
     for state in ["ready", "creating", "failed"] {
         for list in [None, Some("not json")] {
             let home = Home::new();
@@ -292,7 +291,14 @@ fn a_project_with_a_host_on_the_platform_is_served_whatever_the_list_holds() {
             let run = home.run(&CREATE, aws.value());
             assert_eq!(
                 error_of(&run),
-                ("internal".to_owned(), MSG_NO_CA.to_owned()),
+                (
+                    "internal".to_owned(),
+                    if list.is_some() {
+                        "agentspace lease create failed: The lease's host could not be looked up: agentspace's project list is not valid. Nothing was recorded.".to_owned()
+                    } else {
+                        MSG_NO_CA.to_owned()
+                    }
+                ),
                 "{state} {list:?}"
             );
             assert_eq!(aws.starts(), 1, "{state} {list:?}: the sign-in is checked");

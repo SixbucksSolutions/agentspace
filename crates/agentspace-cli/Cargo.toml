@@ -22,6 +22,8 @@ agentspace-alias = { path = "../agentspace-alias" }
 # The board read of `create --board --epic` and the plan block (lease-api.md, The board read and
 # The plan block; D83, D86, D89), called and never changed.
 agentspace-board = { path = "../agentspace-board" }
+# The same regional instance read that status -All uses.
+agentspace-box = { path = "../agentspace-box" }
 agentspace-driver-api = { path = "../agentspace-driver-api" }
 agentspace-driver-ec2 = { path = "../agentspace-driver-ec2" }
 # The project list, its one writer and the host registry lock, for `project create` (D191 P1, P2).

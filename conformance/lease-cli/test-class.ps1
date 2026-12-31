@@ -226,6 +226,7 @@ function Test-ClHeld {
     # A GPU host is one a full run has set up (state.md), so that no case here waits for one.
     $record = New-LpHostRecord -Project 'clheld' -Platform 'windows/amd64' -InstanceType $sub.HostType
     if ($sub.HostType -clike 'g6*') { $record = $record.Substring(0, $record.Length - 1) + ',"full_run_at":"' + (Get-PvAgo 3600) + '"}' }
+    Set-ConformanceListedElsewhere -ConformanceHome $lab -AllSizes -Name 'clheld'
     [void](Set-LpHosts -Lab $lab -Records @($record))
     if (-not $sub.Unheld) { [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'clheld' -Platform 'windows/amd64') }
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
@@ -283,7 +284,7 @@ try {
   # clcase has no host and is listed for linux/amd64 alone: agentspace knows it, so each line reaches its reasons, and
   # it is approved for no windows/amd64 host. clc has a ready windows/amd64 host at c8a.8xlarge, clm one at
   # m8a.4xlarge, clr one at r8a.4xlarge, and clpend one whose size is not recorded, which answers pending.
-  Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'clcase'
+  Set-ConformanceListedElsewhere -ConformanceHome $lab -AllSizes -Name 'clcase','clpend'
   [void](Set-LpHosts -Lab $lab -Records @(
       (New-LpHostRecord -Project 'clc' -Platform 'windows/amd64' -InstanceType 'c8a.8xlarge'),
       (New-LpHostRecord -Project 'clm' -Platform 'windows/amd64' -InstanceType 'm8a.4xlarge'),

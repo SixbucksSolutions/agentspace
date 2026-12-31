@@ -38,6 +38,7 @@ mod guardlock;
 mod json;
 mod key;
 mod knownhosts;
+mod limit_requests;
 mod model;
 mod paths;
 #[cfg(windows)]
@@ -46,6 +47,7 @@ mod paths;
     reason = "The one module that calls Windows, for the names of the processes above"
 )]
 mod process_table;
+pub use limit_requests::{deliver_limits, note_limit};
 mod projects;
 mod registry;
 mod runlock;
@@ -72,8 +74,8 @@ pub use paths::{
     known_hosts_old_path, known_hosts_path, projects_path, start_log_path,
 };
 pub use projects::{
-    ApprovedPlatform, NewProject, Project, Projects, add_project, is_approved, is_listed,
-    platform_place, read_projects,
+    ApprovedPlatform, NewProject, Project, ProjectLimits, Projects, add_project, is_approved,
+    is_listed, platform_place, read_projects, set_limits,
 };
 pub use registry::{
     HostsLock, lock, read, remove_full_run_keyed, set_full_run_alone_keyed, set_full_run_keyed,

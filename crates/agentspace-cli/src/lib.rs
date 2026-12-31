@@ -21,8 +21,7 @@ pub use quote::quote_os;
 pub use run::{Outcome, World, execute, execute_in, main_with};
 pub use talk::Talk;
 
-/// The six lease subcommands, of which `touch` is from v1.05 (D153 F11), and `project create`, from
-/// v1.13 (D191 P1).
+/// Lease and project subcommands (D153 F11, D191 P1, D261 G7 and G8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sub {
     Create,
@@ -32,6 +31,8 @@ pub enum Sub {
     List,
     Touch,
     ProjectCreate,
+    ProjectLimits,
+    ProjectShow,
 }
 
 impl Sub {
@@ -45,13 +46,15 @@ impl Sub {
             Sub::List => "list",
             Sub::Touch => "touch",
             Sub::ProjectCreate => "create",
+            Sub::ProjectLimits => "limits",
+            Sub::ProjectShow => "show",
         }
     }
 
     /// The command it is a subcommand of, in lowercase.
     pub fn command(self) -> &'static str {
         match self {
-            Sub::ProjectCreate => "project",
+            Sub::ProjectCreate | Sub::ProjectLimits | Sub::ProjectShow => "project",
             _ => "lease",
         }
     }
@@ -68,7 +71,7 @@ pub struct ParsedCommand {
     pub sub: Sub,
     /// Each flag's lowercase long name and its value as given, in line order. A switch's value is empty.
     pub flags: Vec<(String, OsString)>,
-    /// The one positional argument: a lease ID, or `project create`'s name.
+    /// The one positional argument: a lease ID or a project name.
     pub id: Option<OsString>,
 }
 
@@ -86,6 +89,7 @@ pub enum ErrorCode {
     /// From v1.13: the project has no host on the lease's platform and is not on the project list
     /// (D191 U1).
     UnknownProject,
+    OverLimit,
 }
 
 impl ErrorCode {
@@ -93,7 +97,7 @@ impl ErrorCode {
         match self {
             ErrorCode::Internal | ErrorCode::SignInExpired => 1,
             ErrorCode::Usage | ErrorCode::InvalidValue | ErrorCode::OutOfRange => 2,
-            ErrorCode::NotFound | ErrorCode::UnknownProject => 3,
+            ErrorCode::NotFound | ErrorCode::UnknownProject | ErrorCode::OverLimit => 3,
             ErrorCode::InvalidState => 4,
         }
     }
@@ -108,6 +112,7 @@ impl ErrorCode {
             ErrorCode::InvalidState => "invalid_state",
             ErrorCode::SignInExpired => "sign_in_expired",
             ErrorCode::UnknownProject => "unknown_project",
+            ErrorCode::OverLimit => "over_limit",
         }
     }
 }

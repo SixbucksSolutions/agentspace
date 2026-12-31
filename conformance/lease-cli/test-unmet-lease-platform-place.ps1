@@ -25,8 +25,8 @@
 #   M12  The registry by project and platform: two records of one project on linux/arm64, one with the platform and
 #        one with none, fail a supported create with internal, recording and starting nothing; the project's records
 #        on linux/arm64 and on linux/amd64 are valid, and a create on each platform is placed by its own record.
-#   M13  A project list that cannot be read, with a host on one platform: linux/arm64 answers ready, while
-#        create --platform linux/amd64 fails with internal, records no lease and leaves the registry as it was.
+#   M13  A project list that cannot be read, with a host on one platform: both platforms fail with internal,
+#        record no lease and leave the registry as it was (D261 G7).
 #   M14  With no hosts.json and no projects.json, create --platform linux/amd64 for swimcoach fails with
 #        unknown_project (v1.13), and leaves hosts.json absent, and a create with --platform linux/arm64 --size m fails so
 #        too, since a missing registry reads as no records (D128).
@@ -224,16 +224,15 @@ Use-PvLab -Name "M13 ($where): With the project's linux/arm64 record ready at th
   param($lab)
   [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:PlProject -Platform $script:PlArm -InstanceType $script:LpPlatform[$script:PlArm].Type['m'])))
   Write-PvText -Lab $lab -Path (Get-PvProjectsPath $lab) -Text "this is not json`n"
-  # From v1.05 a ready record with no live ready lease of the project on its platform answers pending (D153 F1, D156 T4):
-  # the harness's holder lease holds the host, so a create there is still placed ready at once.
+  # The held host would take the lease at once with readable limits.
   [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:PlProject -Platform $script:PlArm)
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $before = Get-LpSnapshot $lab
   $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
-  $p = Get-LpReadyProblems -Lab $lab -Run $run -Project $script:PlProject -Platform $script:PlArm
-  foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
-  $results['a create with --platform linux/arm64 --size m answers ready, the project list not being read for a project that has a host there'] = $p
+  $p = Get-PvInternalProblems -Run $run
+  foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 0 -NewFiles 0)) { $p.Add($x) }
+  $results['A create for the existing host fails with internal before it can bypass the project limits'] = $p
   $before = Get-LpSnapshot $lab
   $run = Invoke-LpCreate -Lab $lab -Project $script:PlProject -Extra @('--platform', 'linux/amd64', '--size', 'm') -StandIn $standIn
   $p = Get-PvInternalProblems -Run $run

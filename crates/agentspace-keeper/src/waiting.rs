@@ -250,6 +250,15 @@ impl Look {
         ending: &AtomicBool,
         boards: &dyn Fn() -> Vec<Board>,
     ) {
+        if !ending.load(std::sync::atomic::Ordering::Relaxed)
+            && crate::attention::limits(&setup.home, &setup.state_dir, clock).is_err()
+        {
+            let _ = failed(
+                &setup.state_dir,
+                clock,
+                "The limit questions could not be delivered.",
+            );
+        }
         let programs = Check {
             setup,
             clock,

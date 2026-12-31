@@ -8,7 +8,8 @@ exit code, and gives the `--help` text at every level word for word. The JSON sc
 [`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/`,
 `schemas/v1/` and `schemas/v2/`, which are contract v0's, v1's and v2's ([Schemas](#schemas)).
 Where this page and a schema disagree, both are wrong and MUST be fixed together. What agentspace's
-v1.23 release changes within contract v3 is in
+v1.24 release changes for limits is in [Project limits](#agentspace-project-limits) and
+[Project show](#agentspace-project-show). Its v1.23 changes are in
 [Changes in v1.23, within v3](#changes-in-v123-within-v3), what its v1.22 release changed in
 [Changes in v1.22, within v3](#changes-in-v122-within-v3), what its v1.20 release changed in
 [Changes in v1.20, within v3](#changes-in-v120-within-v3), what its v1.17 release changed in
@@ -136,11 +137,11 @@ need `--host <name>` from this release. This change stays in v3 by explicit exce
   document, including each entry of a list. Old leases keep their original form. A missing member
   there identifies `architect` on Linux arm64, `architect-amd64` on Linux amd64 and `gpu-desktop`
   on Windows amd64. The host's own record omits the member for those names on those platforms.
-- **A project gets up to eight hosts by default**, across platforms. At the limit, a request
-  for another name on an approved platform gives an `unsatisfiable` lease with `no_capacity`.
+- **A project gets up to eight hosts by default**, across platforms. Since v1.24, a new
+  name beyond the limit gets `unsatisfiable` with `over_limit` (previously `no_capacity`).
   Existing hosts remain usable. [The project list](state.md#the-project-list) holds the override.
-  The message reads `No capacity can be found for host '<name>' of project '<project>'. The project has reached its limit of <n> hosts. Ask agentspace's keeper to raise it.`
-  For one it says `1 host`. In the earlier capacity messages below, `its host` becomes
+  The message reads `Project '<project>' exceeds most_hosts. Asked for <count>, limit <n>. The keeper will ask Terry.`
+  In the earlier capacity messages below, `its host` becomes
   `host '<name>'` for a named lease, and `no host there` becomes `no host '<name>' there`.
 
 ## Changes in v1.22, within v3
@@ -701,7 +702,9 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
 ### Output
 
 - **On success (exit 0), a command MUST write exactly one JSON document to stdout**, followed by one
-  line feed, and nothing to stderr. `--help` is the one exception: it writes text (below).
+  line feed. `--help` writes text instead. Stderr MUST stay empty except as set out below.
+  - **A [`project show`](#agentspace-project-show) that finds an expired AWS sign-in MUST
+    write the sign-in warning once to stderr.** Its JSON still gives the local facts.
   - **From agentspace's v1.20 release (#0685; D249 W5), a `create` MUST write one line to stderr first, which says how
     it read the request**, whether it then succeeds or fails:
     `That request is parsed as CPU: 8, mem: 32 GiB, OS: windows, arch: amd64, GPU: none. Host gpu-desktop of xpired is there already.`
@@ -1698,6 +1701,7 @@ larger. One that is `plan_too_large` has `--memory`'s alone, or none.
 | `unsupported_disk` | From v1.16: no backend can provide a [disk](#disk) asked for: the project's host would have more than the four disks it can have (#0609; D219 N3). **The lease is `pending` first**, since only the setup of its host finds how many the host has, so a caller MUST read the lease again to see it. One reason names every disk that is not there yet. |
 | `unsupported_fast_scratch` | From v1.22 the platform is supported but has no type that offers [fast scratch](#fast-scratch) (D258 P6). An unsupported platform receives `unsupported_platform` instead. |
 | `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl`, the largest size a plan takes, holds at agentspace's footprint ([Plan](#plan); D131, D193). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
+| `over_limit` | The request exceeds one of the [project limits](#agentspace-project-limits). This reason stands alone. It names the limit, what was asked and what fits, and says the keeper will ask Terry. The host, lease credentials and disks are unchanged. |
 | `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68), or, from v1.15, with less memory than the class asked for (D206 G4c, G4f), or, from v1.16, than the memory asked for (D217 M2), or, from v1.11, its project had no host there and no zone of the region a new one can go in offers the size (D183 Z2), or, from v1.15, the GPU asked for cannot be had: that host is in use and lacks the GPU or cannot set it up, no zone of the region offers it, or the host's own zone does not (D206 G5, G6, N3). From v1.22 the host in use can lack fast scratch, or the zone or region can lack a type that offers it. |
 
 **Every reason that applies MUST be listed, each code once,** in the order of the table, so a
@@ -1741,8 +1745,7 @@ these cases:
   approve the lease's platform, and no host on that platform** (D91; architect, 2026-11-26, for
   v0.12-T01, pin P3). **A project with no entry is always the case above, on every platform**, and so,
   from v1.13, always `unknown_project` when it has no host on the lease's platform. A host that already exists
-  on the lease's platform serves the lease whatever the list says, as D54 has a project's existing
-  host do. Which platforms an entry approves is
+  on the lease's platform needs no new platform approval. The limits still apply (D261 G7). Which platforms an entry approves is
   [docs/driver.md](driver.md#where-it-places-a-lease)'s and [docs/state.md](state.md)'s.
 - **From v0.09 (#0049), for a project whose host is serving another of the project's `ready`
   leases, and is smaller than the size asked for** (D66), or, from v1.15, has less memory than the
@@ -3350,7 +3353,7 @@ A lease is compute for one agent for a bounded time, reached over SSH.
 
 Commands:
   lease       Create, show, renew, release and list leases
-  project     Add a project, so that it may lease compute
+  project     Add a project, set limits or show what a project has
 
 Options:
   -h, --help  Print this help and exit
@@ -4599,7 +4602,7 @@ agentspace project [--help]
 agentspace project <subcommand> ...
 ```
 
-**The project commands, from v1.13** (D191 P1). The one subcommand is `create`.
+**The project commands, from v1.13** (D191 P1). From v1.24, `limits` and `show` join `create` (D261 G7, G8).
 
 | Flag | Meaning |
 |---|---|
@@ -4615,6 +4618,8 @@ Adding a project makes no host. The first lease for each hostname does.
 
 Subcommands:
   create   Add a project, and have its GitHub token stored
+  limits   Read or change a project's limits on the laptop
+  show     Show a project's limits, usage, hosts, leases, disks and copies
 
 Options:
   -h, --help  Print this help and exit
@@ -4623,6 +4628,7 @@ Exit codes:
   0  Success; stdout holds one JSON document
   1  Internal error
   2  Usage error, or a value that is malformed or refused
+  3  Unknown project
 ```
 
 ### agentspace project create
@@ -4744,6 +4750,71 @@ Options:
   -h, --help                   Print this help and exit
 ```
 
+### agentspace project limits
+
+The laptop prints the project's normalized name in `project` and the five effective
+values in `limits`, including defaults, as [the project list](state.md#the-project-list)
+defines them. Each flag below names the corresponding member with underscores in place of hyphens.
+
+A change MUST name a listed project and give `--confirm` with the same normalized name.
+Only the supplied limits change. The command checks each value before writing the list
+under the host registry lock. A missing confirmation or one given alone is `usage`,
+a mismatch or invalid limit is `invalid_value`, and the error's `field` names the flag.
+The read also works for an unlisted project with an existing host, using defaults.
+An unknown project gives `unknown_project`, exit 3. No AWS call is made.
+
+**Help:**
+
+```
+Usage: agentspace project limits <project> [<limits> --confirm <project>]
+
+Prints the project's five effective limits as JSON. Runs on the laptop.
+To change limits, give one or more flags and confirm the same project name.
+Other limits stay as they are. A change needs Terry's approval.
+
+Options:
+  --most-hosts <n>      Hosts across all platforms, from 1 to 500.
+  --largest-size <size> One of xs, s, m, l, xl, 2xl or 4xl.
+  --gpus <list>         One of none, l4, l40s or l4,l40s.
+  --most-disk-gib <n>   Total data disk GiB, from 0 to 4294967295.
+  --most-copies <n>     Copies kept, from 0 to 4294967295.
+  --confirm <project>   Required for a change. Omit it to read the limits.
+  -h, --help            Print this help and exit
+```
+
+### agentspace project show
+
+This read returns one JSON document, with the same `project` and `limits` as
+[`project limits`](#agentspace-project-limits). A project with no entry and no host
+gets `unknown_project`, exit 3. A session on a host MAY omit its own project's name.
+
+- **`hosts`** gives each hostname as `host`, its `platform`, observed `size`, `gpu`
+  (null for none), machine `state` and `last_used`. Last use is `now` under a live ready
+  lease, the latest end of a lease that reached ready in UTC, or `never`.
+- **`leases`** gives each live lease's `id`, `host`, `platform`, requested `size`,
+  `state` and `expires_at` (null while pending).
+- **`disks`** gives each data disk's `host`, `platform`, `name` and `gib`.
+- **`copies`** gives each retained copy's `id`, `disk`, `host`, `platform`, `region`,
+  `gib`, creation `time` and whether it is `complete`. A copy can outlive its source host.
+- **`used`** gives the count of `hosts`, their `largest_size` (null with no hosts),
+  distinct `gpus`, total `disk_gib` and count of `copies`. A failed observation gives
+  the string `unknown` for that field or list and any total that depends on it.
+  When AWS reports a lost sign-in, the command MUST also write one sign-in warning
+  to stderr. The inventory remains on stdout and the exit remains 0.
+
+**Help:**
+
+```
+Usage: agentspace project show [<project>]
+
+Prints a project's limits and usage, hosts, live leases, data disks and copies
+as JSON. Give the project name on the laptop. A host shows its own project.
+An unavailable observation reads as "unknown", including any affected total.
+
+Options:
+  -h, --help  Print this help and exit
+```
+
 ## Exit codes and errors
 
 | Exit | Error code | When |
@@ -4755,7 +4826,8 @@ Options:
 | 2 | `invalid_value` | A value outside its [accepted forms](#values), a plan that is not well formed among them ([Plan](#plan)), a board or epic that the board read refuses ([The board read](#the-board-read)), or a turn the plan does not have ([Turn](#turn)), or from v1.13 a `project create` whose platform or repository is not the one its project already has. |
 | 2 | `out_of_range` | A well-formed value outside its allowed range; in v3, only the TTL. |
 | 3 | `not_found` | No kept lease has the ID given. |
-| 3 | `unknown_project` | From v1.13: the project a `create` names is not known to agentspace, and no lease was made ([The project check](#the-project-check)). |
+| 3 | `unknown_project` | The project is unknown to [lease create](#the-project-check), `project show` or `project limits`. An update of limits requires a listed project. |
+| 3 | `over_limit` | A resize or copy would exceed a project limit. A lease create instead returns an `unsatisfiable` lease, exit 0. |
 | 4 | `invalid_state` | The lease's state does not allow the subcommand; in v3, `renew` and, from v1.05, `touch`. |
 
 **An exit code not in the table MUST NOT be used.** Each non-zero exit code MUST come with one of
@@ -5024,6 +5096,7 @@ them differently where this page does not say MUST.
 | `not_found` | Any subcommand | `No lease has ID '<id>'.` The prototype's `renew` and `release` say `No lease has the ID '<id>'.` |
 | `invalid_state` | `renew` | `Lease '<id>' is <state>, and only a ready lease can be renewed. <advice>`, where `<advice>` is `Create a new lease.` for `expired`, `Wait for it to be ready.` for `pending`, and `The <state> state is final.` for `released` and `unsatisfiable` |
 | `invalid_state` | `touch`, from v1.05 | `Lease '<id>' is <state>, and only a ready or pending lease can be touched. <advice>`, where `<advice>` is `Create a new lease.` for `expired`, and `The <state> state is final.` for `released` and `unsatisfiable` |
+| `unknown_project` | `project limits` and `project show` | `Project '<project>' is not listed. Check the name or add the project first.` |
 | `unknown_project` | `create`, from v1.13 | `Project '<project>' is not known to agentspace. No lease was made. Check the name, or create the project with 'agentspace project create <project>', then run this command again.` |
 | `sign_in_expired` | `create`, and `create --wait` before its lease is made | `agentspace lease create failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. No lease was made. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.` |
 | `sign_in_expired` | `create --wait`, once its lease is made and is released | `agentspace lease create failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. Lease <id> was released. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.` |
@@ -5153,6 +5226,8 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
 | `lease-list.output.schema.json` | A list of leases | Output of `list` |
 | `error.output.schema.json` | One error | Stderr of every command that fails |
 | `project-create.output.schema.json` | One project, from v1.13 | Output of `project create` |
+| `project-limits.output.schema.json` | Effective limits, from v1.24 | Output of `project limits` |
+| `project-show.output.schema.json` | Project inventory, from v1.24 | Output of `project show` |
 | `lease-create.input.schema.json` | A `create` request | The flags of `create` |
 | `lease-get.input.schema.json` | A `get` request | The argument of `get` |
 | `lease-renew.input.schema.json` | A `renew` request | The argument and flag of `renew` |

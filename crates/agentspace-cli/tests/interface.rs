@@ -25,6 +25,8 @@ fn name(sub: Sub) -> &'static str {
         Sub::List => "list",
         Sub::Touch => "touch",
         Sub::ProjectCreate => "create",
+        Sub::ProjectLimits => "limits",
+        Sub::ProjectShow => "show",
     }
 }
 
@@ -38,6 +40,7 @@ fn code_name(code: ErrorCode) -> &'static str {
         ErrorCode::InvalidState => "invalid_state",
         ErrorCode::SignInExpired => "sign_in_expired",
         ErrorCode::UnknownProject => "unknown_project",
+        ErrorCode::OverLimit => "over_limit",
     }
 }
 
@@ -51,7 +54,7 @@ fn command_for(sub: Sub) -> ParsedCommand {
             ],
             None,
         ),
-        Sub::ProjectCreate => (vec![], Some(os("x"))),
+        Sub::ProjectCreate | Sub::ProjectLimits | Sub::ProjectShow => (vec![], Some(os("x"))),
         Sub::Get | Sub::Release | Sub::Touch => (vec![], Some(os(ID))),
         Sub::Renew => (vec![("ttl".to_string(), os("8h"))], Some(os(ID))),
         Sub::List => (
@@ -102,6 +105,8 @@ fn run_answers_every_subcommand_with_internal_when_no_home_is_set() {
         Sub::List,
         Sub::Touch,
         Sub::ProjectCreate,
+        Sub::ProjectLimits,
+        Sub::ProjectShow,
     ] {
         let expected = format!(
             "agentspace {} {} failed: The home folder is not set (USERPROFILE is unset or empty), so agentspace cannot find its files. Nothing was changed.",

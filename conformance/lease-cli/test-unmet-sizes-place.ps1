@@ -118,6 +118,7 @@ function New-SpHostsText {
 # Writes hosts.json and returns its text. A registry that does not validate is the case's mistake, so it throws.
 function Set-SpHosts {
   param([Parameter(Mandatory)]$Lab, [string[]]$Records = @())
+  Set-ConformanceListedElsewhere -ConformanceHome $Lab -AllSizes -Name $script:SpProject
   $text = New-SpHostsText -Records $Records
   if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema 'state/hosts.state.schema.json')) { throw 'The case wrote a hosts.json that does not validate against its schema.' }
   Write-PvText -Lab $Lab -Path (Get-PvHostsPath $Lab) -Text $text

@@ -129,7 +129,7 @@ fn the_error_document_is_valid_against_the_error_schema_for_every_usage_error_sh
         schema["properties"]["code"]["enum"]
             .as_array()
             .map(Vec::len),
-        Some(8)
+        Some(9)
     );
     let lines = [
         args(&[]),

@@ -154,10 +154,35 @@ fn machine_answer(answer: &Value, id: &str) -> Option<(String, MachineState, Opt
 
 /// The disk limits and copies share one observation, even when the request asks for several disks.
 fn disk_facts(
-    _req: &ObserveRequest<'_>,
-    _var: &dyn Fn(&str) -> Option<OsString>,
+    req: &ObserveRequest<'_>,
+    var: &dyn Fn(&str) -> Option<OsString>,
 ) -> Result<Observation, Failure> {
-    Ok(Observation::default())
+    if req.disks.is_empty() {
+        return Ok(Observation::default());
+    }
+    let disk_history =
+        crate::limits::disk_history(req.state_dir, req.project, agentspace_state::now())?;
+    let hosts = agentspace_hosts::read(req.home)
+        .map_err(|e| crate::host::lookup(&crate::host::registry_why(e)))?;
+    let ctx = agentspace_operator_api::Context {
+        home: req.home.to_owned(),
+        local_app_data: None,
+        system_root: std::path::PathBuf::new(),
+        nested: false,
+    };
+    let seam = var("AGENTSPACE_AWS_CMD");
+    let path = var("PATH");
+    let aws = agentspace_run::Runner::with_lookup(ctx, move |key| match key {
+        "AGENTSPACE_AWS_CMD" => seam.clone(),
+        "PATH" => path.clone(),
+        _ => None,
+    });
+    let disks = crate::limits::data_disks(&aws, &hosts, req.project)?;
+    Ok(Observation {
+        disks,
+        disk_history,
+        ..Observation::default()
+    })
 }
 
 /// True if the registry still identifies the machine that the lookup was made for.

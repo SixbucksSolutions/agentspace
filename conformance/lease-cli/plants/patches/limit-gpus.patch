@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-driver-ec2/src/limits.rs b/crates/agentspace-driver-ec2/src/limits.rs
+--- a/crates/agentspace-driver-ec2/src/limits.rs
++++ b/crates/agentspace-driver-ec2/src/limits.rs
+@@ -329,5 +329,5 @@
+     }
+     if let Some(gpu) = req.gpu
+-        && !limits.gpus.iter().any(|g| g == gpu)
++        && !limits.gpus.iter().any(|g| gpu.starts_with(g))
+     {
+         let allowed = if limits.gpus.is_empty() {

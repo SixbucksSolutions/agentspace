@@ -243,3 +243,30 @@ fn write(state_dir: &Path, clock: &dyn Clock, text: &str) -> bool {
     };
     append(state_dir, ATTENTION_LOG, clock, &line)
 }
+
+/// The registry lock serializes deliveries and the producer's edits. Look for
+/// a completed line before appending in case the previous pass lost its save.
+pub(crate) fn limits(home: &Path, dir: &Path, clock: &dyn Clock) -> io::Result<()> {
+    let mut log = None;
+    agentspace_hosts::deliver_limits(home, dir, |line| {
+        if log.is_none() {
+            log = Some(match std::fs::read(dir.join(ATTENTION_LOG)) {
+                Ok(bytes) => bytes,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+                Err(e) => return Err(e),
+            });
+        }
+        let said = log
+            .as_deref()
+            .unwrap_or_default()
+            .split_inclusive(|b| *b == b'\n')
+            .filter_map(|bytes| std::str::from_utf8(bytes.strip_suffix(b"\n")?).ok())
+            .filter_map(|text| text.trim_end_matches('\r').split_once(' '))
+            .any(|(at, text)| text == line && agentspace_state::parse_time(at).is_some());
+        if said || write(dir, clock, line) {
+            Ok(())
+        } else {
+            Err(io::Error::other("The limit question could not be written."))
+        }
+    })
+}
