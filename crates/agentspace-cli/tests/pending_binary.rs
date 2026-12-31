@@ -219,6 +219,11 @@ impl Throwaway {
             .stderr(Stdio::piped())
             .env("USERPROFILE", &self.home)
             .env("HOME", &self.home)
+            .env("AWS_CONFIG_FILE", self.home.join("aws-config"))
+            .env(
+                "AWS_SHARED_CREDENTIALS_FILE",
+                self.home.join("aws-credentials"),
+            )
             .env("LOCALAPPDATA", self.home.join("AppData").join("Local"))
             .env("APPDATA", self.home.join("AppData").join("Roaming"))
             .env(SSH_VAR, self.tripwire.value())
