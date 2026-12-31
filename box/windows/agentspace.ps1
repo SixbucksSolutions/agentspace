@@ -173,6 +173,9 @@ public sealed class AgentspaceLine
     [DllImport("kernel32.dll")]
     private static extern bool WriteFile(IntPtr handle, byte[] data, int size, out int written, IntPtr overlapped);
 
+    [DllImport("libc", EntryPoint = "write", SetLastError = true)]
+    private static extern nint WriteUnix(int fd, ref byte first, nuint count);
+
     // Console's streams silently drop writes when a pipe closes. A local reader
     // that has finished is a reason to stop, independent of the laptop's health.
     private static bool Emit(bool error, byte[] bytes, int size)
@@ -190,9 +193,14 @@ public sealed class AgentspaceLine
             }
             else
             {
-                using var handle = new Microsoft.Win32.SafeHandles.SafeFileHandle((IntPtr)(error ? 2 : 1), false);
-                using var pipe = new FileStream(handle, FileAccess.Write, 1);
-                pipe.Write(bytes, 0, size);
+                // Use the descriptor's current offset even for append and combined redirection.
+                for (int offset = 0; offset < size;)
+                {
+                    nint n = WriteUnix(error ? 2 : 1, ref bytes[offset], (nuint)(size - offset));
+                    if (n < 0 && Marshal.GetLastPInvokeError() == 4) continue; // EINTR
+                    if (n <= 0) return false;
+                    offset += (int)n;
+                }
             }
         }
         catch (IOException) { return false; }

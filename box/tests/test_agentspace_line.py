@@ -81,7 +81,7 @@ class LinuxClient(unittest.TestCase):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
     @contextlib.contextmanager
-    def client(self, words, code=0, out=b"", err=b"", data=None, listen=True, port=None, closed=False):
+    def client(self, words, code=0, out=b"", err=b"", data=None, listen=True, port=None, closed=False, redirect=False):
         """Drain both pipes while the stand-in is active. None holds stdin open and idle."""
         with contextlib.ExitStack() as resources:
             server = resources.enter_context(socket.socket())
@@ -108,6 +108,10 @@ class LinuxClient(unittest.TestCase):
                 resources.callback(os.close, stdin)
                 resources.callback(os.close, writer)
             destination = subprocess.PIPE
+            error_stream = subprocess.PIPE
+            if redirect:
+                destination = resources.enter_context((self.home / "out").open("ab"))
+                error_stream = resources.enter_context((self.home / "err").open("ab"))
             if closed:
                 reader, destination = os.pipe()
                 os.close(reader)
@@ -119,7 +123,7 @@ class LinuxClient(unittest.TestCase):
                     env=env,
                     stdin=stdin,
                     stdout=destination,
-                    stderr=subprocess.PIPE,
+                    stderr=error_stream,
                 )
             )
             pool = resources.enter_context(concurrent.futures.ThreadPoolExecutor(1))
@@ -131,6 +135,9 @@ class LinuxClient(unittest.TestCase):
                 if child.poll() is None:
                     child.kill()  # Only the unreaped child that this test started.
             self.assertEqual(child.returncode, code)
+            if redirect:
+                stdout = (self.home / "out").read_bytes()
+                stderr = (self.home / "err").read_bytes()
             self.assertTrue(stdout == (None if closed else out), "Wrong stdout bytes")
             self.assertTrue(stderr == err, "Wrong stderr bytes")
             if listen:
@@ -270,6 +277,12 @@ class LinuxClient(unittest.TestCase):
             sock.sendall(end(256))
         with self.request(LIST, code=1, err=b"failed") as sock:
             sock.sendall(frame(b"r", b"failed") + end(0xFFFFFFFF))
+
+    def test_redirected_files_keep_their_offset(self):
+        (self.home / "out").write_bytes(b"first")
+        with self.started(redirect=True, out=b"firstac", err=b"bd") as sock:
+            self.take_input(sock)
+            sock.sendall(frame(b"o", b"a") + frame(b"r", b"b") + frame(b"o", b"c") + frame(b"r", b"d") + end(0))
 
     def test_local_reader_closed(self):
         with self.started(code=141, closed=True) as sock:
