@@ -799,6 +799,8 @@ deliberately red tests green.** A dev lead's brief carries these.
 
 ## Live checks on Terry's laptop and the box
 
+For D262 L4 (#0735) the keeper MUST run `uv run scripts/live/self-service.py --commit <full-sha> --evidence <directory>` after the last merge. The [script](../scripts/live/self-service.py) lists the five results it reads, the architect's session trial and the parts that run separately. Only a complete run ends in `Yes`.
+
 **A live check runs on Terry's real setup, so it reads and writes only what its card names**
 (AGENTS.md, "Terry's real files in a review"; "A live run on Terry's real setup MUST mask what it
 reads before it prints it").

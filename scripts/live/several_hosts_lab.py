@@ -2,7 +2,7 @@
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
-"""Laptop side of the live check of several hosts per project (#0728, D260 L4).
+"""Laptop side of the live check of named hosts and self-service (D260 and D262).
 
 RFC 2119 keywords are binding. Only a fresh, private project is a target. A retirement MUST
 match its reservation, the registry, and the stack's own name and public CA key. A missing
@@ -59,10 +59,21 @@ class Lab:
 
     def _build(self, ref: str) -> str:
         sha: str = new.spool_of.commit(new.HERE.parents[1], ref)
-        folder: Path = self.builds.folder / sha[:12]
-        if folder.exists() and (folder / "whole").read_text().strip() != sha:
-            raise RuntimeError("The cached build is for another commit")
-        programs: Path = self.builds.bin(sha)
+        # Builds.bin has a thread lock. Separate invocations of a part need
+        # the same exclusion across processes, including the marker check.
+        until = time.monotonic() + 5400
+        while not (held := new.hold(self.work / "live-build.lock")):
+            if time.monotonic() >= until:
+                raise RuntimeError("Another live build is still running")
+            time.sleep(2)
+        with held:
+            folder: Path = self.builds.folder / sha[:12]
+            marker = folder / "whole"
+            if folder.exists() and marker.read_text().strip() != sha:
+                raise RuntimeError("The cached build is for another commit")
+            programs: Path = self.builds.bin(sha)
+            if marker.read_text().strip() != sha:
+                raise RuntimeError("The build marker is for another commit")
         required = ("agentspace", "agentspace-operator", "agentspace-keeper", "agentspace-ssh-proxy")
         if not all((programs / f"{name}.exe").is_file() for name in required):
             raise RuntimeError("The build is incomplete")
@@ -82,9 +93,9 @@ class Lab:
 class _Home:
     """The reservation that new-host-times.Host reads to prepare one home shared by the whole group."""
 
-    def __init__(self, lab: Lab, platform: str, gpu: bool, legacy: bool) -> None:
+    def __init__(self, lab: Lab, platform: str, gpu: bool, legacy: bool, ticket: str) -> None:
         self.work = lab.work
-        self.project = f"v0615-{secrets.token_hex(9)}"
+        self.project = f"v{ticket}-{secrets.token_hex(9)}"
         self.platform = platform
         self.system = "gpu" if gpu else "win" if platform == WINDOWS else "arm"
         self.commit = lab.old if legacy else lab.commit
@@ -105,7 +116,11 @@ class _Reservation:
         part = "" if platform == ARM else platform.replace("/", "-") + "-"
         self.stack = f"agentspace-{part}host-{project}" + (f"--{named}" if named else "")
         self.retired = False
-        self.volume: str | None = None
+        self.volumes: dict[str, str] = {}
+        self.requests: dict[str, tuple[str, int, str | None]] = {}
+        if disk:
+            name, size = disk.split(":")
+            self.requests[name] = disk, int(size), None
 
     def aliases(self, ssh: Path) -> bool:
         return any(
@@ -136,9 +151,12 @@ def _valid_start(value: str) -> bool:
 class Group:
     """One private registry and CA, and the in-memory list of just what this run reserved."""
 
+    ticket = "0615"
+
     def __init__(self, lab: Lab, tag: str, platform: str, gpu: bool, legacy: bool, limit: int) -> None:
-        source = _Home(lab, platform, gpu, legacy)
+        source = _Home(lab, platform, gpu, legacy, self.ticket)
         self.project, self.platform, self._legacy, self._gpu = source.project, platform, legacy, gpu
+        self._other: str | None = None
         self._reservations: dict[str, _Reservation] = {}
         self._lock = threading.Lock()
         self._keeper: subprocess.Popen[bytes] | None = None
@@ -157,7 +175,7 @@ class Group:
             raise RuntimeError("The home is taken or the SSH configuration has changed")
         if not re.fullmatch(r"[A-Za-z0-9 -]{1,40}", tag):
             raise ValueError("Invalid group label")
-        new.say(f"Preparing {tag} in {self.project} on {platform} for #0615")
+        new.say(f"Preparing {tag} in {self.project} on {platform} for #{self.ticket}")
         try:
             self._host.make_home()
             self._prepare(limit)
@@ -219,6 +237,12 @@ class Group:
         raise RuntimeError("Could not check whether the stack exists")
 
     def _volumes(self) -> list[Record]:
+        if self._other:
+            code, out, _ = self._aws(
+                "ec2", "describe-volumes", "--filters", f"Name=tag:agentspace-project,Values={self._other}"
+            )
+            if code != 0 or json.loads(out)["Volumes"] != []:
+                raise RuntimeError("Unexpected second project disk")
         code, out, _ = self._aws(
             "ec2", "describe-volumes", "--filters", f"Name=tag:agentspace-project,Values={self.project}"
         )
@@ -226,20 +250,39 @@ class Group:
             raise RuntimeError("Could not check the project's disks")
         return json.loads(out)["Volumes"]
 
-    def reserve(self, host: str, disk: str | None) -> None:
+    def second_project(self) -> str:
+        """A second project in the same registry, for a real scope check. It never requests disks."""
+        if self._other or self._closed or self.ticket != "0643":
+            raise RuntimeError("Unexpected second project")
+        name = f"v0643-{secrets.token_hex(9)}"
+        if name == self.project:
+            raise RuntimeError("Project collision")
+        self._host.lease_cli(
+            "project", "create", name, "--platform", self.platform, "--repository", f"SixbucksSolutions/{name}"
+        )
+        if {p["name"] for p in self._records("projects")} != {self.project, name}:
+            raise RuntimeError("Unexpected project list")
+        self._other = name
+        self._volumes()
+        return name
+
+    def reserve(self, host: str, disk: str | None, *, other: bool = False) -> None:
         """Run before the start barrier. Never adopt a pre-existing host, stack or alias."""
         if (self._legacy and host != "architect") or (
-            not self._legacy and not re.fullmatch(r"0615-[a-z0-9-]{1,25}", host)
+            not self._legacy and not re.fullmatch(self.ticket + r"-[a-z0-9-]{1,25}", host)
         ):
             raise ValueError("Not a host of this check")
         if disk is not None and not new.fits(self.platform, disk):
             raise ValueError("Invalid disk for this check")
+        project = self._other if other else self.project
+        if not project or (other and disk):
+            raise ValueError("Unexpected project or disk")
         with self._lock:
             if host in self._reservations:
-                if self._item(host).disk != disk:
+                if self._item(host).disk != disk or self._item(host).target.project != project:
                     raise ValueError("The reserved disk cannot change")
                 return
-        item = _Reservation(self.project, self.platform, host, disk)
+        item = _Reservation(project, self.platform, host, disk)
         if item.aliases(self.ssh) or self._stack(item) is not None:
             raise RuntimeError("Refusing a name already in use")
         with self._lock:
@@ -247,6 +290,22 @@ class Group:
                 raise RuntimeError("The reservation is no longer free")
             self._reservations[host] = item
             new.say(f"Reserved {item.label} for the check" + (f" with disk {disk}" if disk else ""))
+
+    def reserve_disk(self, host: str, disk: str, snapshot: str, original_gib: int) -> None:
+        """Reserve an additional data disk made from a known copy of this test."""
+        item = self._item(host)
+        name, _, amount = disk.partition(":")
+        if not re.fullmatch(r"snap-[0-9a-f]{17}", snapshot):
+            raise ValueError("Invalid snapshot")
+        if amount == f"from={snapshot}":
+            size = original_gib
+        elif re.fullmatch(r"[0-9]{2,3},from=" + re.escape(snapshot), amount):
+            size = int(amount.partition(",")[0])
+        else:
+            raise ValueError("Unexpected restore request")
+        if name in item.requests or not new.fits(self.platform, f"{name}:{size}") or size < original_gib:
+            raise ValueError("Disk conflicts with its reservation")
+        item.requests[name] = disk, size, snapshot
 
     def _item(self, host: str) -> _Reservation:
         item = self._reservations.get(host)
@@ -337,12 +396,13 @@ class Group:
             if not value or value.startswith("-"):
                 raise ValueError("Missing create argument")
             options[flag] = value
-        if options.get("--project") != self.project or not new.has_include(self.ssh / "config"):
+        if not new.has_include(self.ssh / "config"):
             raise RuntimeError("Unexpected project or missing SSH include")
         platform = options.get("--platform")
         name = options.get("--host", "architect" if self._legacy else "")
         if (
-            name in ("", "host-001")
+            options.get("--project") == self.project
+            and name in ("", "host-001")
             and platform == self.platform == ARM
             and not self._legacy
             and not ({"--gpu", "--disk"} & options.keys())
@@ -351,7 +411,11 @@ class Group:
         item = self._item(name)
         if platform != self.platform and not (platform == AMD and self.platform == ARM and name in self._registry()):
             raise ValueError("Unexpected platform")
-        if options.get("--disk") not in (None, item.disk) or ("--gpu" in options) != self._gpu:
+        if (
+            options.get("--project") != item.target.project
+            or options.get("--disk") not in (None, *(request[0] for request in item.requests.values()))
+            or ("--gpu" in options) != self._gpu
+        ):
             raise ValueError("Unexpected disk or GPU")
 
     def cli(self, *args: str) -> Result:
@@ -381,7 +445,9 @@ class Group:
                 args[1:] == self._item(name).where for name in registry
             ):
                 raise ValueError("Unexpected operator command")
-        if args[0] == "sync" and not self._verify(self._item("architect")):
+        if args[0] == "sync" and not self._verify(
+            next(self._item(name) for name in registry if args[1:] == self._item(name).where)
+        ):
             raise RuntimeError("The original host has no verified record")
         return self._host.operator(*args, seconds=1800)
 
@@ -415,8 +481,8 @@ class Group:
             stderr=subprocess.DEVNULL,
         )
 
-    def _disk(self, item: _Reservation, row: Record | None) -> tuple[str, str] | None:
-        disks: list[tuple[str, str]] = []
+    def _disks(self, item: _Reservation, row: Record | None, *, retiring: bool = False) -> dict[str, str]:
+        disks: dict[str, str] = {}
         for volume in self._volumes():
             tags = {t["Key"]: t["Value"] for t in volume["Tags"]}
             if tags["agentspace-project"] != self.project or tags["agentspace-platform"] != self.platform:
@@ -431,11 +497,19 @@ class Group:
             if (
                 not row
                 or not row.get("instance_id")
-                or f"{name}:{volume['Size']}" != item.disk
+                or name not in item.requests
+                or name in disks
+                or volume["Size"] != item.requests[name][1]
+                or (volume.get("SnapshotId") or None) != item.requests[name][2]
                 or not volume["VolumeId"]
-                or (item.volume is not None and item.volume != volume["VolumeId"])
+                or (name in item.volumes and item.volumes[name] != volume["VolumeId"])
                 or (
-                    item.volume is None
+                    not (
+                        retiring
+                        and name in item.volumes
+                        and volume["State"] == "available"
+                        and not volume["Attachments"]
+                    )
                     and (
                         volume["State"] != "in-use"
                         or len(volume["Attachments"]) != 1
@@ -445,25 +519,21 @@ class Group:
                 or any(a["InstanceId"] != row.get("instance_id") for a in volume["Attachments"])
             ):
                 raise RuntimeError("The disk or its attachment does not match the reservation")
-            disks.append((name, volume["VolumeId"]))
-        if len(disks) > 1:
-            raise RuntimeError("More than one disk matched")
-        return disks[0] if disks else None
+            disks[name] = volume["VolumeId"]
+        return disks
 
-    def bind_disk(self, host: str, instance: str) -> str:
-        """Pin a single in-use disk to its verified stack before any guest write or removal."""
+    def bind_disk(self, host: str, instance: str, name: str | None = None) -> str:
+        """Pin the in-use data disks to their verified stack before any guest write or removal."""
         item = self._item(host)
         row = self._verify(item)
-        if not item.disk or not row or row["state"] != "ready" or row["instance_id"] != instance:
+        if not row or row["state"] != "ready" or row["instance_id"] != instance:
             raise RuntimeError("The disk has no verified machine")
-        disk = self._disk(item, row)
-        if not disk:
-            raise RuntimeError("The reserved disk is missing")
-        _, identity = disk
-        if item.volume is not None and item.volume != identity:
-            raise RuntimeError("The verified disk was replaced")
-        item.volume = identity
-        return identity
+        disks = self._disks(item, row)
+        key = name or (item.disk or "").partition(":")[0]
+        if not disks.get(key) or not item.volumes.items() <= disks.items():
+            raise RuntimeError("One of the disks is missing")
+        item.volumes.update(disks)
+        return disks[key]
 
     def _stopped(self, instance: str) -> None:
         """A stopping machine can still hold its data disk. A lease release starts the stop detached."""
@@ -487,15 +557,16 @@ class Group:
                 if self.cli("lease", "release", lease["id"])[0] != 0:
                     raise RuntimeError("The lease was not released")
         row = self._verify(item)
-        disk = self._disk(item, row)
+        disks = self._disks(item, row, retiring=True)
         if row:
-            if disk:
-                if not item.volume or disk[1] != item.volume:
+            if disks:
+                if disks != item.volumes:
                     raise RuntimeError("No proof of the original disk")
                 self._stopped(row["instance_id"])
-                if self._disk(item, self._verify(item)) != disk:
-                    raise RuntimeError("The disk changed while waiting")
-                name, _ = disk
+            while disks:
+                if self._disks(item, self._verify(item), retiring=True) != disks:
+                    raise RuntimeError("A disk changed while waiting")
+                name, _ = disks.popitem()
                 new.say(f"Removing disk {name} of {item.label} because its test files are no longer needed")
                 extra = ("-DiscardWork",) if self.platform == ARM else ()
                 self._host.patiently(
@@ -504,7 +575,7 @@ class Group:
                 self._verify(item)
             new.say(f"Retiring {item.label} and its boot disk because the check has finished with them")
             self._host.patiently("retire", *item.where, "-Confirm", item.target.key)
-        if self._verify(item) or self._disk(item, None) or item.aliases(self.ssh):
+        if self._verify(item) or self._disks(item, None) or item.aliases(self.ssh):
             raise RuntimeError("The host, disk or alias remains")
         item.retired = True
 
@@ -514,7 +585,7 @@ class Group:
         try:
             self.retire(item.host)
         except Exception:  # noqa: BLE001  # Fail this reservation while the other retirements run.
-            return [item.label + (f" with disk {item.disk}" if item.disk else "")]
+            return [item.label + (" with reserved disks " + ", ".join(item.requests) if item.requests else "")]
         return []
 
     def _unlink(self) -> list[str]:
@@ -538,9 +609,12 @@ class Group:
         for row in self._records("leases"):
             if row["state"] in ("pending", "ready"):
                 return True
+            project = self._reservations[row.get("host", "architect")].target.project
+            if project != row["project"]:
+                return True
             short = row["id"][:8]
             if not re.fullmatch("[a-f0-9]{8}", short) or os.path.lexists(
-                self.ssh / "agentspace.d" / f"agentspace-{self.project}-{short}"
+                self.ssh / "agentspace.d" / f"agentspace-{project}-{short}"
             ):
                 return True
         return False
