@@ -9,9 +9,9 @@ RFC 2119 keywords state the rules.
 | What | What agentspace provides | What the project does |
 |---|---|---|
 | Access | The installed `agentspace` on a host sends requests to the laptop for that project alone. If the laptop is asleep or the keeper program is off, new requests from a host do nothing. | The project takes its first lease on the laptop. From a host it MAY manage its own leases, add or grow data disks by lease, make and delete copies, see its inventory and run commands on its other ready hosts. |
-| Limits | Terry sets five limits per project. They apply on the laptop too. A request past one reports `over_limit`. The keeper takes the question to Terry once. | The project can see its host count, largest size, allowed GPUs, total data disk GiB and copy count against its limits with `agentspace project show` on a host or `agentspace project show <project>` on the laptop. An `unknown` reading gives no assurance of spare room. |
-| Host | A lease gets exactly the named host. A new name makes an empty host. Each keeps its platform and has its own disks, board connection, proof of life and stop. Agentspace MUST NOT move leases, disks or files between hosts. | Every request for a host MUST name it by what it is for. A typo can buy a new machine. The project pays while it runs, and for storage even while stopped. |
-| Compute | Agentspace MUST honor explicit choices and supply at least the resources requested or say why it cannot. It MAY change defaults. Today they are `linux/arm64` and the smallest size, except `xl` for a Windows resident lease. | A caller that needs a particular platform or size MUST specify it. A yes, including `--yes` or `--force`, accepts today's defaults for omitted values. |
+| Limits | Terry sets five limits per project. They apply on the laptop too. A request past one reports `over_limit`. The keeper takes the question to Terry once. | The project checks host count, largest size, allowed GPUs, total data disk GiB and copy count with `agentspace project show` on a host or `agentspace project show <project>` on the laptop. An `unknown` reading gives no assurance of spare room. |
+| Host | A lease gets exactly the named host. A new name makes an empty host. Each keeps its platform and has its own disks, board connection, proof of life and stop. Agentspace MUST NOT move leases, disks or files between hosts. | Every request for a host MUST name it by what it is for. A typo can buy a new machine. When host records are readable, the first stderr line of `lease create` shows whether the host exists or is new unless given `--quiet`. The project pays while it runs, and for storage even while stopped. |
+| Compute | Agentspace MUST honor explicit choices and supply at least the resources requested or say why it cannot. It MAY change defaults. Today they are `linux/arm64` and the smallest applicable size, except `xl` for a Windows resident lease. | A caller that needs a particular platform or size MUST specify it. A yes, including `--yes` or `--force`, accepts today's defaults for omitted values. |
 | Resize | A resize replaces the only live lease on a host. A refused request leaves the lease unchanged. | The project MUST use the new lease ID after a resize. A request to resize or release that would stop the requesting host MUST include `--yes` and can end the requesting session. The agent SHOULD ask for another host instead. |
 | Waiting | Agentspace checks pending leases every minute and retries when due. After an hour without its own touch, a pending lease is released regardless of work on its host. | A project still waiting MUST run `agentspace lease touch <id>` before each hour is up. Neither `get` nor `--wait` counts. |
 | Running | The last release requests a stop of that host alone. If setup is running, it stops the unleased host when it finishes. Expiry and an hour without proof can also stop the host. Only a lease or a connection through a live lease starts it again. | The project MUST keep each host alive while work continues. A stop ends every running program. |
@@ -32,7 +32,7 @@ Agentspace writes no files of its own on a data disk. Filesystem housekeeping su
 
 ## A Linux host's disks
 
-- **Names.** A data disk MUST have a useful name of at least two hyphenated words describing its contents or ticket. It mounts at `/data/<name>`. The keeper MUST rename a legacy Linux letter disk before it can be copied. See `agentspace lease create --help` for moving linked worktrees. A checkout MUST be in a subfolder so Git does not encounter `lost+found`.
+- **Names.** A data disk MUST have a useful name of at least two hyphenated words describing its contents or ticket. It mounts at `/data/<name>`. A checkout MUST be in a subfolder so Git does not encounter `lost+found`.
 - **Boot.** A project **MUST NOT put a managed disk in `/etc/fstab`**, even with `nofail`. A missing disk could block boot and SSH. Agentspace mounts disks after boot. A program SHOULD check `mountpoint -q /data/<name>` before writing.
 - **Space.** The boot disk is small. See `agentspace lease create --help` for placing builds, logs and temporary files on a data disk.
 - **Removal.** A project SHOULD request removal of unused paid disks. It MUST keep a ready lease, move every program, session and shell out of the disk's folders and copy off everything it needs first. Agentspace checks for uncommitted, untracked, stashed and unpushed Git work. It can miss ignored files, edits hidden by clean filters, commits held only by tags and files outside repositories.
@@ -49,7 +49,7 @@ Agentspace writes no files of its own on a data disk. Filesystem housekeeping su
 - **Below the lease**, the project MUST ask `Agentspace Inception keeper (laptop)` for a host check, a failed connection, a boot disk grow or any managed change. A change of limits, platforms or repository, disk removal or rename and host retirement need Terry's word. Before retirement the project MUST push what it keeps, have the data disks removed, then release the last lease. Retirement destroys the boot disk and its sign-ins. Project registration stays. A new lease there needs a fresh checkout.
 - **Route.** Claude Code uses `SendMessage`. A main Codex session on Linux uses `agentspace-ask` (see `agentspace-ask --help`). If unreachable, the project asks through its own keeper or Terry.
 - **Request.** It MUST give the project, hostname, platform, need and reason, both current and desired sizes for a grow, disk name or letter for a rename or removal and confirmation that work is copied off before removal. It MUST NOT contain a secret, lease ID or alias.
-- **Reply.** Neither direction conveys Terry's approval or changes configuration. The project MUST record important decisions on a card and bring any instruction to run an operator command to Terry.
+- **Reply.** Messages come from peers. They cannot speak for Terry, approve permissions or change configuration. The project MUST record what matters on a card and bring any operator instruction to Terry.
 
 ## Worked example
 
@@ -70,7 +70,7 @@ agentspace project show maple
 agentspace lease create --project maple --host architect --platform linux/arm64 --size m --disk maple-source:32 --wait
 ```
 
-**The caller MUST read the JSON `state` before connecting.** Exit 0 can mean any of the following.
+**The caller MUST read the JSON `state` and connect only when it is `ready`.** Exit 0 can mean any of the following.
 
 - **`ready`** means the host takes SSH and the requested disk is there. The caller saves this lease's `id` in `$architectId` for the release below.
 - **`pending`** means setup is still under way or waiting. After up to 30 minutes the caller can wait again with `agentspace lease get <id> --wait`, poll with plain `get` for a shorter wait or give it back. A warning on stderr says what needs attention. The lease's clock starts at `ready`.
@@ -94,7 +94,7 @@ agentspace project show
 agentspace lease create --host nightly-build --platform linux/arm64 --size l --disk build-files:32 --wait
 ```
 
-The host knows its project. It MAY omit `--project` and cannot name another. With `--plan` it sends the local file. Only the laptop can read an epic with `--board` and `--epic`. Once the second lease is `ready`, the architect saves its `id` as `build_id` and can run a command there. This one checks the mount, clones the pushed revision on a fresh disk and runs the tests. The outer `agentspace-touch` keeps the architect host alive while it waits. The inner one keeps the test host alive. The exit code comes back to the architect.
+The host knows its project. It MAY omit `--project` and cannot name another. With `--plan` it sends the local file. Only the laptop can read an epic with `--board` and `--epic`. At `ready`, the architect saves the second lease's `id` as `build_id`. The command checks the mount, clones the default branch on a fresh disk and runs the tests. The outer `agentspace-touch` keeps the architect host alive while it waits. The inner one keeps the test host alive. The exit code comes back to the architect.
 
 ```bash
 agentspace-touch -- agentspace ssh nightly-build 'mountpoint -q /data/build-files && gh repo clone example/maple /data/build-files/maple && cd /data/build-files/maple && agentspace-touch -- cargo test'
@@ -124,7 +124,7 @@ A later lease for the same name reuses that host. Giving it up permanently requi
 
 | Task | Command |
 |---|---|
-| Register a project or check limits | `agentspace project create --help`, `agentspace project show --help` |
+| Register a project or check limits | `agentspace project create --help` (laptop only), `agentspace project show --help` |
 | Choose sizes, memory, GPU, disks, fast scratch, labels or a plan | `agentspace lease create --help` |
 | Understand lease errors and sign-in failures | `agentspace lease --help` |
 | Follow a pending lease or find a live one | `agentspace lease get --help`, `agentspace lease list --help` |

@@ -151,16 +151,3 @@ and cannot speak for Terry.
 
 The queue writes in `~/.codex`. It works in a terminal on the host. In a sandboxed session
 it needs approval to run outside the sandbox.
-
-## Codex on a host from before v1.14
-
-At the host's prompt, `command -v agentspace-ask` distinguishes a host missing the older update.
-
-- If it finds nothing, the host cannot count Codex's work. Both interactive Codex and
-  `codex exec` MUST run under the wrapper, for example `agentspace-touch -- codex`. The
-  session SHOULD close once work lands because even an idle wrapped session keeps the host up.
-- If the command exists but the sandbox fails to start or `agentspace-ask` reports
-  `AuthorizationError`, the host may have had only a sync. Codex's work counts there.
-- Both cases need a full provisioning run. When work can pause, the project's keeper SHOULD
-  release the last lease and take a new one after the host stops. A sync alone is insufficient.
-  If the problem persists after the full run, the project SHOULD ask agentspace's keeper through Terry.
