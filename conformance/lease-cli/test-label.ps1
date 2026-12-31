@@ -500,18 +500,19 @@ try {
   $id = Get-LbId
   $r = Invoke-LbLease -Arguments @('create', '--help')
   $rows = @(
-    "  --label <text>        What the lease is for, which its host's name in the console shows:"
-    '                        a ticket, as in 0553, kept as #0553, alone or with a word behind'
-    '                        it, as in 0553-tests, or a keyword of up to 40 letters, digits,'
-    "                        '.', '_' and '-' that starts with a letter, as in security_test."
-    '                        Unquoted, a shell reads #0553 as a comment.'
+    '  --label <text>        An agent SHOULD name its ticket or give one keyword.'
+    '                        A ticket has 1 to 6 digits and MAY have a suffix,'
+    '                        as in 0123-tests. Digits alone SHOULD be used for'
+    '                        #0123 since an unquoted hash starts a shell comment.'
+    '                        A keyword has 1 to 40 ASCII letters, digits, dots,'
+    '                        underscores or hyphens, starting with a letter.'
   )
   $p = New-LbProblems
   if ($r.ExitCode -ne 0) { $p.Add("Exit $($r.ExitCode), not 0") }
   $said = [string]$r.Stdout
   if ([regex]::Matches($said, '(?m)^  --label ').Count -ne 1) { $p.Add('The help does not have one row for --label') }
-  if (-not $said.Contains("`n" + ($rows -join "`n") + "`n  --ttl <duration> ")) { $p.Add('The rows of --label are not the five of the spec, right before --ttl''s') }
-  Complete-ConformanceCheck -Name "$id ($create, Help): create --help says what a label is, in five rows right before --ttl's (plant lb9-help-no-label)" -Problems $p
+  if (-not $said.Contains("`nPurpose in the management console`n" + ($rows -join "`n") + "`n  --for <project> ")) { $p.Add('Expected the six --label rows under Purpose in the management console, right before --for') }
+  Complete-ConformanceCheck -Name "$id ($create, Help): The six --label rows in create --help describe tickets and keywords right before --for (plant lb9-help-no-label)" -Problems $p
 
   # ===== Pending and ready leases, through every command: they need the throwaway CA =====
 
