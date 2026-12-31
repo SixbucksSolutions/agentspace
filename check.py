@@ -495,6 +495,8 @@ ON_WINDOWS = {
     "scripts/live/first-setup-timing.py",
     "scripts/live/new-host-times.py",
     "scripts/live/secret-places.py",
+    "scripts/live/several-hosts.py",
+    "scripts/live/several_hosts_lab.py",
     "scripts/live/windows-fleet-host.py",
     "scripts/live/windows-fleet-run.py",
     "scripts/live/windows-fleet.py",

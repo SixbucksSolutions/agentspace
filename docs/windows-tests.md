@@ -31,7 +31,7 @@ count for it. A head pushed after the comment needs a new run
 1. **Push.** The commit MUST be on a branch of `origin`, or the run is refused as `not pushed`.
 2. **Ask the keeper for the relay,** if it is not running. On the laptop:
    ```
-   uv run scripts\live\windows-fleet.py relay --fleet <fleet.json> --from host-001.agentspace.project.agentspace
+   uv run scripts\live\windows-fleet.py relay --fleet <fleet.json> --from agentspace-architect.agentspace.project.agentspace
    ```
    It runs until Ctrl-C. The EC2 program that it starts is the one in `/data/d/agentspace`;
    `--ec2-script <path>` names another.
@@ -100,16 +100,29 @@ own installation keep their usual PowerShell. A check without this option uses t
 
 ## The fleet's life
 
-Each host is one project, `v<card>-win-<nn>`, with an `xl` lease. The programs refuse a fleet file
-that names any other project. Terry's word is asked each time for the number of hosts, for
-Microsoft's license on them, and for the retires
+From v1.23 the fleet shares one project, `agentspace-tests`. Each host has its own name,
+`<card>-win-<nn>-tests`, and its own `xl` lease on `windows/amd64`. For example, host 11 of #0660
+is `0660-win-11-tests`. The numbers in `--hosts` and in the relay's requests stay the same.
+
+- **The keeper MUST use a project with no GitHub token.** The fleet refuses `agentspace` itself.
+  `make` registers `agentspace-tests` if needed. Before a lease or connection the program checks that
+  the project has no stored token and refuses to proceed if it cannot tell. A test host needs no Codex sign-in.
+- **The keeper MUST check that the project's limit covers the fleet**, including stopped hosts and
+  other fleets still on the project. The default is eight across all platforms. A larger fleet
+  needs a higher `most_hosts` on `agentspace-tests` ([Name the host](using-agentspace.md#changed-in-v123-name-the-host)).
+- **The program checks the installed CLI's `lease create --help`** when adding a host to the fleet.
+  Without `--host`, each gets its own project `v<card>-win-<nn>` as before. Existing entries keep their
+  recorded project and host across an upgrade. A program that lacks `--host` cannot address a named test host.
+
+**The keeper MUST have Terry's word each time** for the number of hosts, Microsoft's license and the retires
 ([D211](decisions.md#d211-windows-checks-run-on-ec2-test-hosts-and-the-laptop-keeps-what-they-cannot-show)
 R6, [D235](decisions.md#d235-a-big-test-fleet-made-ahead-asleep-until-there-is-work-is-how-a-release-is-tested)).
 
-In the EC2 console each reads `agentspace - project: agentspace - Win/amd64 - #0660-win-11`, since each lease is asked for with
-`--for agentspace --label <card>-win-<nn>` ([D248](decisions.md#d248-a-throwaway-hosts-name-in-ec2-says-whom-it-is-for-and-what-it-is)).
-When the laptop's programs are older than v1.20 the name says less, and `make` and `wake` say so. A lease that is there
-already is used as it is.
+The fleet asks for each new lease with `--for agentspace --label <card>-win-<nn>`
+([D248](decisions.md#d248-a-throwaway-hosts-name-in-ec2-says-whom-it-is-for-and-what-it-is)).
+For example, the EC2 console shows `agentspace - project: agentspace - Win/amd64 - 0660-win-11-tests - #0660-win-11`.
+The lease still belongs to `agentspace-tests`. The fleet reuses a ready or pending lease only for
+the same project, host and platform.
 
 All on the laptop, each as `uv run scripts\live\windows-fleet.py <command> --fleet <fleet.json> ...`:
 
