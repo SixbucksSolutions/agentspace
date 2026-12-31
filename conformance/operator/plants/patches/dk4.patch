@@ -6,8 +6,8 @@ index bcb20c0..a638030 100644
      key: &HostKey,
      region: &str,
  ) -> Result<(), Failure> {
--    let disks = read(parts.aws, region, key)?;
-+    let disks = read(parts.aws, region, key).unwrap_or_default();
+-    let disks = read(parts.aws, region, key, parts.say)?;
++    let disks = read(parts.aws, region, key, parts.say).unwrap_or_default();
      let named: Vec<String> = disks
          .iter()
          .map(|disk| format!("{} ({} GiB)", disk.label(), disk.gib))

@@ -561,6 +561,7 @@ HOST, NETWORK, REQUESTS_STACK = "a host's stack", "a network's stack", "the requ
 DISKS = ("ec2 describe-volumes",)
 # A tag the disk is made with, for the delete of one.
 OLD_TAG = "agentspace-new-name"
+DISK_HOST = "aws-age-check"
 
 STEPS = (
     Step("identity", "sts get-caller-identity"),
@@ -706,6 +707,8 @@ class Check:
         self.issued_at: int | None = None
         self.started_age = 0.0  # Set by run_all, before anything reads it.
         self.profile = "default"  # The profile signed in to.
+        self.legacy_disks = False  # Only --clean-up accepts disks made before D259 H9.
+        self.disk_conflict = False
         self.found = False  # Whether the removal saw anything of this run.
         self.signals = self.signals_said = 0
         self.removing = False  # From here on a signal cuts nothing short.
@@ -1041,11 +1044,24 @@ class Check:
         raise Refuse("Things of an earlier run are there, so nothing was made")
 
     @staticmethod
-    def disk_name(disk: Any) -> str | None:
-        """The disk's Name, when both its tags are as a run gives them, for the removal finds it by both."""
-        tags = {text_at(t, "Key"): text_at(t, "Value") for t in items(disk, "Tags")}
-        project, name = tags.get("agentspace-project"), tags.get("Name")
-        return name if project and name == f"{project}-disk" else project
+    def disk_tags(disk: Any, *, legacy: bool) -> tuple[str | None, bool]:
+        """The project and whether its name and host tags agree, for discovery and every later read."""
+        tags = items(disk, "Tags")
+
+        def values(key: str) -> list[str | None]:
+            return [text_at(tag, "Value") for tag in tags if text_at(tag, "Key") == key]
+
+        projects = values("agentspace-project")
+        if len(projects) != 1 or not (project := projects[0]):
+            return None, False
+        hosts = values("agentspace-host")
+        matches = values("Name") == [f"{project}-disk"] and (hosts == [DISK_HOST] or (legacy and not hosts))
+        return project, matches
+
+    def disk_name(self, disk: Any) -> str | None:
+        """Only recommend clean-up for a volume it can claim, including an older run's untagged one."""
+        project, matches = self.disk_tags(disk, legacy=True)
+        return f"{project}-disk" if matches else project
 
     def list_topics(self) -> tuple[list[str] | None, str | None]:
         """(the ARN of every topic in the region, None), or (None, why) for an answer that does not say."""
@@ -1443,17 +1459,29 @@ class Check:
 
     # The disk. Every read is by its tag, as the removal's is.
 
+    def owns_disk(self, disk: Any) -> bool:
+        """Every tag that identifies this run MUST agree before a change, even during clean-up."""
+        project, matches = self.disk_tags(disk, legacy=self.legacy_disks)
+        if project == self.own and not matches:
+            self.disk_conflict = True
+        return project == self.own and matches
+
     def own_disks(self, answer: Answer) -> list[Any] | None:
         """The volumes in the answer whose own tags say this run, or None for an answer that does not say."""
         volumes = dig(answer.json, "Volumes") if answer.ok else None
         if not is_list(volumes):
             return None
-        wanted = {("Name", f"{self.own}-disk"), ("agentspace-project", self.own)}
-        return [
-            v
-            for v in volumes
-            if text_at(v, "VolumeId") and wanted <= {(text_at(t, "Key"), text_at(t, "Value")) for t in items(v, "Tags")}
-        ]
+        return [v for v in volumes if text_at(v, "VolumeId") and self.owns_disk(v)]
+
+    def disk_for_change(self, kind: str) -> Any:
+        """Recheck the selected volume before each change. A saved ID alone proves no ownership."""
+        answer = self.list_disks()
+        self.note_answer("ec2 describe-volumes", answer)
+        for disk in self.own_disks(answer) or []:
+            if disk["VolumeId"] == self.facts["a disk"]:
+                return disk
+        self.note(kind, FAILED, "The selected disk could not be verified as this run's")
+        return None
 
     def list_disks(self):
         return self.call("ec2 describe-volumes", "--filters", f"Name=tag:agentspace-project,Values={self.own}")
@@ -1497,7 +1525,8 @@ class Check:
             "--encrypted",
             "--tag-specifications",
             f"ResourceType=volume,Tags=[{{Key=Name,Value={self.own}-disk}},"
-            f"{{Key=agentspace-project,Value={self.own}}},{{Key={OLD_TAG},Value={self.own}}}]",
+            f"{{Key=agentspace-project,Value={self.own}}},{{Key=agentspace-host,Value={DISK_HOST}}},"
+            f"{{Key={OLD_TAG},Value={self.own}}}]",
         )
         if not answer.ok:
             return
@@ -1509,6 +1538,8 @@ class Check:
     def disk_tag_deleted(self):
         # By its key alone, as disk -Rename deletes one: whatever its value is.
         kind = "ec2 delete-tags"
+        if self.disk_for_change(kind) is None:
+            return
         if self.ask(kind, "--resources", self.facts["a disk"], "--tags", f"Key={OLD_TAG}").ok:
             self.wait_for_disk(
                 kind,
@@ -1518,6 +1549,8 @@ class Check:
 
     def disk_attached(self):
         kind, host = "ec2 attach-volume", self.facts["a host"]
+        if self.disk_for_change(kind) is None:
+            return
         answer = self.ask(kind, "--volume-id", self.facts["a disk"], "--instance-id", host, "--device", "/dev/sdf")
         if not answer.ok:
             return
@@ -1533,6 +1566,8 @@ class Check:
 
     def disk_grown(self):
         kind = "ec2 modify-volume"
+        if self.disk_for_change(kind) is None:
+            return
         if self.ask(kind, "--volume-id", self.facts["a disk"], "--size", "33").ok:
             self.fact("a disk asked to grow", self.facts["a disk"])
             self.wait_for_disk(kind, "grown", lambda ds: ds and dig(ds[0], "Size") == 33)
@@ -1554,17 +1589,18 @@ class Check:
 
     def disk_detached(self):
         kind = "ec2 detach-volume"
+        if self.disk_for_change(kind) is None:
+            return
         if self.ask(kind, "--volume-id", self.facts["a disk"]).ok:
             if self.wait_for_disk(kind, "detached", lambda ds: ds and self.is_free(ds[0])):
                 self.fact("a free disk")
 
     def disk_deleted(self):
         kind = "ec2 delete-volume"
-        disks = self.own_disks(self.list_disks())
-        if not disks:
-            self.note(kind, FAILED, "The disk was not listed, so its delete is left to the removal")
+        disk = self.disk_for_change(kind)
+        if disk is None:
             return
-        answer = self.delete_disk(disks[0])
+        answer = self.delete_disk(disk)
         self.note_answer(kind, answer)
         if answer.ok:
             self.wait_for_disk(kind, "gone", lambda ds: not ds)
@@ -1780,6 +1816,8 @@ class Check:
         tags = {text_at(t, "Key"): text_at(t, "Value") for t in items(disk, "Tags")}
         self.guard(tags.get("Name") or "")
         self.guard(tags.get("agentspace-project") or "")
+        if not self.owns_disk(disk):
+            raise ValueError("The disk does not belong to this run")
         return self.call("ec2 delete-volume", "--volume-id", disk["VolumeId"])
 
     def look[T](self, read: Callable[[], T | None]) -> T | None:
@@ -2109,6 +2147,7 @@ class Check:
             and not other
             and not self.signals
             and not self.unexpected
+            and not self.disk_conflict
             and not left
         )
         return 0 if good else 1
@@ -2119,6 +2158,10 @@ class Check:
                 "Windows would not hold a call and what it started together, so a program that a call started, "
                 "such as session-manager-plugin.exe, can still run on this machine"
             )
+        if self.disk_conflict:
+            self.say(f"A disk marked for {self.own} has conflicting tags. A person MUST inspect it in {self.region}")
+            if not left:
+                return
         if left:
             network = f"{self.own}-network"
             # Its VPC carries the live network's tags, so a person could take the one for the other.
@@ -2152,9 +2195,10 @@ class Check:
     def clean_up(self) -> int:
         self.begin()
         self.refuse_another_region()
+        self.legacy_disks = True
         left = self.remove_everything()
         self.say_left(left)
-        return 1 if left or self.unexpected or not self.found else 0
+        return 1 if left or self.unexpected or self.disk_conflict or not self.found else 0
 
 
 def client_of(entry: Any) -> str:
@@ -2241,6 +2285,7 @@ class DryRun(Check):
                 "Tags": [
                     {"Key": "Name", "Value": f"{self.own}-disk"},
                     {"Key": "agentspace-project", "Value": self.own},
+                    {"Key": "agentspace-host", "Value": DISK_HOST},
                     {"Key": OLD_TAG, "Value": self.own},
                 ],
             }

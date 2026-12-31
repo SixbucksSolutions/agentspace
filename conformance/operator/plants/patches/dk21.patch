@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
+--- a/crates/agentspace-sync/src/disks.rs
++++ b/crates/agentspace-sync/src/disks.rs
+@@ -979,7 +979,7 @@
+         let host_tag = self
+             .key
+             .record_host()
+-            .map(|name| format!("{{Key={HOST_TAG},Value={name}}},"))
++            .map(|_| String::new())
+             .unwrap_or_default();
+         let tags = format!(
+             "ResourceType=volume,Tags=[{{Key=Name,Value={host}-{name}}},{{Key={PROJECT_TAG},Value={}}},{{Key={PLATFORM_TAG},Value={}}},{host_tag}{{Key={its_tag},Value={name}}}]",

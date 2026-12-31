@@ -1653,6 +1653,57 @@ mod host_deploy_and_provision {
         })
     }
 
+    #[test]
+    fn named_host_deploy_creates_and_resizes_only_its_stack() {
+        use agentspace_hosts::{Host, HostKey, host_for_keyed, lock, read, write};
+
+        for (platform, bigger) in [
+            ("linux/arm64", "m9g.2xlarge"),
+            ("linux/amd64", "m8a.2xlarge"),
+            ("windows/amd64", "m8a.8xlarge"),
+        ] {
+            let w = with_ca(World::new("named-host-deploy").with_deploy_files());
+            let sibling = seed_on(&w, platform);
+            let key = HostKey::named(PROJECT, platform, "build");
+            let home = home(&w);
+            let held = lock(&home).unwrap();
+            let mut hosts = read(&home).unwrap();
+            hosts.hosts.push(Host::new(&key, HostState::Creating));
+            write(&home, &hosts, &held).unwrap();
+            drop(held);
+            let stack = key.stack_name();
+            let check = format!("cloudformation describe-stacks [json] --stack-name | {stack}");
+            for (before, size) in [(missing(), None), (status("UPDATE_COMPLETE"), Some(bigger))] {
+                let mut answer = outputs().unwrap();
+                answer["Stacks"][0]["Parameters"][0]["ParameterValue"] =
+                    json!(size.unwrap_or(STACK_TYPE));
+                let aws = ScriptedAws::new(vec![before, Ok(answer)]);
+                let instance = keyed_stack(&w, &aws, &key, size, &FakeSay::default()).unwrap();
+                assert!(instance == ID);
+                let calls = aws.calls();
+                assert_eq!(calls.iter().filter(|line| **line == check).count(), 2);
+                let deploy = calls
+                    .iter()
+                    .find(|line| line.starts_with("cloudformation deploy "))
+                    .unwrap();
+                assert!(deploy.contains(&format!("--stack-name | {stack} |")));
+                assert!(deploy.contains(&format!("--tags | project={stack} |")));
+                if let Some(size) = size {
+                    assert!(deploy.ends_with(&format!("InstanceType={size}")));
+                } else {
+                    assert!(deploy.contains(&format!("HostName={stack} |")));
+                }
+                let after = read(&home).unwrap();
+                assert!(host_for_keyed(&after, &sibling) == host_for_keyed(&hosts, &sibling));
+                let selected = host_for_keyed(&after, &key).unwrap();
+                assert!(selected.instance_id.as_deref() == Some(ID));
+                if let Some(size) = size {
+                    assert!(selected.instance_type.as_deref() == Some(size));
+                }
+            }
+        }
+    }
+
     /// A stack `deploy` creates on `linux/amd64` or `windows/amd64` reads the platform's image once,
     /// after the existence check and the CA's, and before any call that changes anything, and
     /// passes `ImageId=<image>` after `CaPublicKey`, the platform's other creation parameters in

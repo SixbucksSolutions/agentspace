@@ -601,7 +601,7 @@ def a_role(**more) -> dict[str, Any]:
     return dict({"trust": {}, "policies": {}, "attached": [], "description": ""}, **more)
 
 
-def a_volume(name, project, **more):
+def a_volume(name, project, **more) -> dict[str, Any]:
     return dict(
         {
             "size": 8,
@@ -2890,6 +2890,7 @@ class WholeRunTests(Base):
         tags = " ".join(volume)
         self.assertIn(result.name("-disk"), tags)
         self.assertIn("agentspace-project", tags)
+        self.assertIn("{Key=agentspace-host,Value=aws-age-check}", tags)
         resize = bench.calls("ec2 modify-volume")[0]["args"]
         self.assertEqual(resize[resize.index("--size") + 1], "33")
         for e in bench.calls():
@@ -3104,6 +3105,18 @@ class LeftBeforeTests(Base):
             self.HEAD.format(self.G, self.G) + self.UNSAID,
             self.LAST,
         ]
+
+    def test_a_foreign_disk_needs_inspection_instead_of_repeated_clean_up(self):
+        bench = Bench(self)
+        project = "agentspace-check-" + self.A
+        disk = a_volume(project + "-disk", project)
+        disk["tags"]["agentspace-host"] = "other"
+        bench.add(volumes={resource_id("vol", 9101): disk})
+        result = bench.run()
+        self.clean(result)
+        self.assertEqual(result.last, self.LAST)
+        self.assertIn("a person MUST look at it", result.out)
+        self.assertNotIn("--clean-up " + self.A, result.out)
 
     def test_what_earlier_runs_left(self):
         bench = self.bench()
@@ -3596,6 +3609,23 @@ class CleanUpTests(Base):
     def test_a_disk_that_something_holds_is_detached(self):
         self.all_gone(self.cleaned(volumes=self.a_disk(**self.ATTACHED)))
 
+    def test_a_named_disk_of_this_run_is_removed(self):
+        disks = self.a_disk(**self.ATTACHED)
+        disks[self.VOLUME]["tags"]["agentspace-host"] = "aws-age-check"
+        self.all_gone(self.cleaned(volumes=disks))
+
+    def test_a_sibling_or_malformed_host_tag_prevents_even_a_detach(self):
+        for host in ("build", "", "architect", "bad--name"):
+            with self.subTest(host=host):
+                disks = self.a_disk(**self.ATTACHED)
+                disks[self.VOLUME]["tags"]["agentspace-host"] = host
+                result = self.cleaned(volumes=disks, roles=self.a_run_role())
+                self.assertEqual(result.code, 1)
+                self.assertIn("A person MUST inspect", result.last)
+                self.assertFalse(result.bench.calls("ec2 detach-volume"))
+                self.assertFalse(result.bench.calls("ec2 delete-volume"))
+                self.assertTrue(result.bench.state()["volumes"][self.VOLUME] == disks[self.VOLUME])
+
     def test_a_disk_of_another_name_is_left_as_it_is(self):
         # Only a disk with both of this run's tags is its own, and a detach is a change too.
         disks = {self.VOLUME: a_volume("somebody", self.OWN, **self.ATTACHED)}
@@ -3613,6 +3643,17 @@ class CleanUpTests(Base):
         result = self.cleaned(faults=[fault], roles=self.a_run_role(attached=[self.READ_ONLY]))
         self.assertEqual(result.bench.calls("iam delete-role-policy"), [])
         self.assertEqual(not_removed_problems(result, self.OWN), [], result.brief())
+
+    def test_a_disk_conflict_and_a_failed_role_removal_are_both_said(self):
+        disks = self.a_disk()
+        disks[self.VOLUME]["tags"]["agentspace-host"] = "build"
+        result = self.cleaned(
+            volumes=disks, faults=[NewCallTests.REFUSED_DETACH], roles=self.a_run_role(attached=[self.READ_ONLY])
+        )
+        self.assertEqual(result.code, 1)
+        self.assertIn("A person MUST inspect", result.out)
+        self.assertIn("--clean-up", result.last)
+        self.assertFalse(result.bench.calls("ec2 delete-volume"))
 
     def test_a_role_that_cannot_be_looked_up_is_not_gone(self):
         # AWS refuses every look and every delete of it, and says nothing of whether it is there.
@@ -4619,6 +4660,27 @@ class EndingTests(Base):
 
 
 class GuardUnitTests(Base):
+    def test_cached_disk_is_rechecked_before_every_change(self):
+        module = load_check()
+        for change in ("disk_tag_deleted", "disk_attached", "disk_grown", "disk_detached", "disk_deleted"):
+            for new_owner in ("other", "bad--host", None):
+                with self.subTest(change=change, new_owner=new_owner):
+                    run = module.DryRun("us-east-1")
+                    run.listed = module.read_list()
+                    run.show = lambda *_: None
+                    run.facts.update({"a host": "<instance>", "a host's zone": "<zone>"})
+                    run.disk_made()
+                    self.assertIn("a disk", run.facts)
+                    if new_owner is None:
+                        run.disk["VolumeId"] = "<another disk>"
+                    else:
+                        host = next(t for t in run.disk["Tags"] if t["Key"] == "agentspace-host")
+                        host["Value"] = new_owner
+                    calls = []
+                    run.show = lambda _route, line: calls.append(line[1])
+                    getattr(run, change)()
+                    self.assertEqual(calls, ["describe-volumes"])
+
     def test_only_this_runs_names_pass_the_guard(self):
         check = load_check().Check("us-east-1", "12270101ab", [])
         own = "agentspace-check-12270101ab"
@@ -4788,7 +4850,7 @@ class PlantTests(Base):
         self.assertTrue(result.last.startswith("Not removed: "), result.brief())
         self.assertIn("role " + result.name(), bench.left())
 
-    FILTER = ' and wanted <= {(text_at(t, "Key"), text_at(t, "Value")) for t in items(v, "Tags")}'
+    FILTER = " and self.owns_disk(v)"
 
     def test_the_guard_holds_when_the_look_up_gives_too_much(self):
         bench = Bench(self)
@@ -4800,6 +4862,7 @@ class PlantTests(Base):
         bench = Bench(self)
         bench.plant(self.FILTER, "")
         bench.plant('            raise ValueError("not a name of this run")\n', "            return name\n")
+        bench.plant("if not self.owns_disk(disk):", "if False:")
         result = GuardTests("test_another_runs_volume_is_never_deleted").foreign_volume(bench)
         self.sound(result)
         self.assertNotEqual(guard_problems(result, GuardTests.FOREIGN), [], result.brief())

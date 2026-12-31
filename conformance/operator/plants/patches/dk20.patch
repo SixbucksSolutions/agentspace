@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
+--- a/crates/agentspace-sync/src/disks.rs
++++ b/crates/agentspace-sync/src/disks.rs
+@@ -340,5 +340,5 @@
+         }
+         return false;
+     }
+-    host == key.record_host()
++    true
+ }

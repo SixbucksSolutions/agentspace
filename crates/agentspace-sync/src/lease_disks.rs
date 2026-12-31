@@ -136,6 +136,8 @@ pub(crate) struct Told<'a> {
 #[derive(Default)]
 pub(crate) struct Progress {
     tried: HashSet<String>,
+    /// Whether an earlier batch of this run warned about an invalid volume host tag.
+    warned: bool,
     /// One host check per run, shared even by leases that arrive while other disks are made.
     scratch_ready: Option<bool>,
     /// The leases whose every disk is ready.
@@ -150,6 +152,11 @@ pub(crate) struct Progress {
 }
 
 impl Progress {
+    /// One warning per run, even when several batches encountered bad tags.
+    pub(crate) fn warned(&self) -> bool {
+        self.warned
+    }
+
     /// The IDs of the leases whose every disk this run has seen ready.
     pub(crate) fn ready(&self) -> &HashSet<String> {
         &self.ready
@@ -188,7 +195,9 @@ impl Progress {
             .map(Request::from)
             .collect();
         let alias = on.key.operator_alias();
+        let warned = std::cell::Cell::new(self.warned);
         let disks = HostDisks {
+            warned: &warned,
             aws: on.aws,
             region: on.region,
             say: on.say,
@@ -280,6 +289,7 @@ impl Progress {
                 }
             }
         }
+        self.warned = warned.get();
     }
 
     /// Checks the host's disk once, with the same log and fault as a failed EBS disk.

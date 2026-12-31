@@ -5,6 +5,7 @@
 
 #[path = "../../../agentspace-sync/src/disks_ec2_stand_in.rs"]
 mod ec2_stand_in;
+mod named;
 
 use std::cell::Cell;
 
