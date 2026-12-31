@@ -84,17 +84,36 @@ def score(calls: list[list[str]], identity: str) -> str:
     steps = [words for words in actions if words != ["guide"]]
     if len(steps) < 3 or steps[0][:2] != ["lease", "create"]:
         return "Expected a create, command and release"
-    # Accept only the options needed by this job. Otherwise a misspelling,
-    # an additional resource or a different project could count as success.
+    # Check the job, leaving optional create settings to the agent. Only
+    # --disk repeats. A switch consumes no following argument.
     args = iter(steps[0][2:])
     flags: dict[str, str] = {}
     for word in args:
-        if word in flags:
+        if word in flags and word != "--disk":
             return "Repeated create option"
-        if word in ("--wait", "--yes", "--quiet"):
+        if word in ("--wait", "--yes", "--quiet", "--fast-scratch", "--force", "--resident", "-y", "-f", "-q"):
             flags[word] = ""
-        elif word in ("--host", "--platform", "--size", "--ttl", "--memory", "--label"):
+        elif word in (
+            "--host",
+            "--platform",
+            "--size",
+            "--ttl",
+            "--memory",
+            "--label",
+            "--project",
+            "--profile",
+            "--class",
+            "--disk",
+            "--for",
+            "--plan",
+            "--board",
+            "--epic",
+            "--turn",
+            "--gpu",
+        ):
             flags[word] = next(args, "")
+            if not flags[word] or flags[word].startswith("-"):
+                return "Missing create value"
         else:
             return "Unexpected create option"
     name = flags.get("--host", "")
@@ -105,11 +124,11 @@ def score(calls: list[list[str]], identity: str) -> str:
     ):
         return "Host purpose missing"
     if (
-        flags.get("--platform") != "linux/arm64"
+        flags.get("--platform") not in ("linux/arm64", "linux/aarch64")
         or flags.get("--size") != "l"
-        or flags.get("--ttl") not in ("1h", "60m")
-        or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,39}", flags.get("--label", "build"))
-        or not re.fullmatch(r"[1-9]|[1-5][0-9]|6[0-4]", flags.get("--memory", "16"))
+        or flags.get("--ttl", "").lower() not in ("1h", "60m", "1 hour", "60 minutes", "pt1h", "pt60m")
+        or flags.get("--project", "builds") != "builds"
+        or "--gpu" in flags  # A GPU is Windows only.
     ):
         return "Incorrect options for the requested machine"
     used = False
