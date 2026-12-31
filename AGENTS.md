@@ -611,7 +611,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   **`agentspace lease create --fast-scratch` gives a host an SSD of its own,** `/data/fast-scratch` or `S:`, empty after each stop, on all three platforms. **A Rust build waits on its disk, and not on its processor:** four of ours at once took 88% less time on `linux/arm64`. **A new host that AWS turns away is made with nobody's help,** seen on a real shortage that afternoon. Its live check (D258 L4) ended with `Yes`. **v1.22 is in Completed** (Terry, by 5:05pm that day): #0640 and its seven stories, so `milestones.json` holds none.
 - **v1.22 was installed on the laptop at 4:11pm Eastern, 2026-12-30,** built from 2a3f83ec (8 files, none different), the keeper program restarted on it with its four holders kept, and agentspace's host synced at 4:11pm. The installed programs made a new host with the disk `ready` in 105 seconds. **No build before v1.22 MAY be installed** while a record holds `fast_scratch`.
 - **v1.23 (#0615), more than one host a project, each named for why it exists, is laid out on Terry's words** (2026-12-30: "Lay v1.23 out by yourself, stories, turns, staffing and hosts, and push it"; its design D259, its layout D260): nine stories, #0720 to #0728, in Ready For Work, as two turns: T01's three, then T02's six, which start by themselves once T01 is merged. Its plan is [docs/plans/v1.23.json](docs/plans/v1.23.json).
-  Every dev and every review of it is Astra/high in Codex, fast, on his word. **He turned the key's first half a little before 5:49pm that day,** by his paste to the keeper; his "Start" in the architect's session is the second, and nothing is built before it. **The architect who runs it reads [docs/handoff-v1.23.md](docs/handoff-v1.23.md) first**, written anew that evening; it stands alone.
+  Every dev and every review of it is Astra/high in Codex, fast, on his word. He turned the key a little before 5:49pm that day, and said "Start" a little before 6:12pm.
+- **v1.23 ran 6:12pm to 7:35pm Eastern, 2026-12-30,** T01's three stories and T02's five of the programs, and #0728, the guide and the live check, was merged at 8:29pm as 85164c9d. Its rulings are D260's R1 to R19, and its run records [docs/runs/v1.23-t01.md](docs/runs/v1.23-t01.md) and [docs/runs/v1.23-t02.md](docs/runs/v1.23-t02.md).
+  **A lease names its host, and a new name makes a new host with disks, a stop and a sign of life of its own.** The live check (D260 L4) passed that evening on real hosts of Linux and Windows. **Its epic, #0615, and its nine stories are in Ready For Review,** so `milestones.json` holds none.
+- **v1.23 was installed on the laptop at 8:55pm Eastern, 2026-12-30,** built from 85164c9d (8 files, none different), the keeper program restarted on it with its holder kept, and agentspace's host synced. **No build before v1.23 MAY be installed any more,** since a lease's record holds `host` (D259 H15). A session connects to `agentspace-architect.agentspace.project.agentspace`; the saved connection by `host-001` goes on working until Terry moves it.
+- **v1.24 (#0643) is next in order. The architect who lays it out reads [docs/handoff-v1.24.md](docs/handoff-v1.24.md) first**; it stands alone. It MAY be laid out once #0615 is in Completed (D241).
 - **PowerShell 7.8 waits for its release in late 2027** (#0692, P5, in Backlog by itself), and from it on only the latest stable LTS is taken (D254).
 - **A preparation comes before v1.20 and blocks it: #0660, the laptop and every Windows host on the latest stable PowerShell** (Terry, 2026-12-29: "latest _stable/GA_"; D246). **It is laid out since that day** (D247): #0661 and #0662 as turn T00a on agentspace's EC2 host, 2.5 hours, then #0663 on the laptop, its plan [docs/plans/v1.20-t00.json](docs/plans/v1.20-t00.json). Two releases are new that day too:
   v1.21 (#0658), nothing of ours needs the old Windows PowerShell, and v1.32 (#0659), Windows Server 2028, which starts as soon as EC2 has an image. The others from v1.21 on moved down one, and D246 T5 has every number.
@@ -620,7 +624,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   **7f0e7964 was installed at 7:37pm that day,** the third install of the day, the keeper program restarted with every holder kept, agentspace's host synced, and eight projects' keepers told. The laptop runs PowerShell 7.7.1 since 4:39pm.
 - **From that install, before an older build goes on again,** `/var/lib/agentspace/sshd-open` MUST be looked for on each Linux host that it will sync (docs/operator.md, "When sshd refuses every login").
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
-  configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
+  configuration on the laptop alone, with no code change. Sessions MUST be started on `agentspace-architect.agentspace.project.agentspace` from v1.23, and MAY use `host-001.agentspace.project.agentspace` until Terry has moved the saved connection. No
   other project's old name is touched. #0534, a code change for it, is dropped.
 - **#0518, a `2xl` lease size (32 vCPUs, 128 GiB), and #0519, the name a session connects to, are merged into v1.13's T01**
   (2026-12-24; Terry put both there that day; D193, D194): #0518 as 82f5766d at 2:32pm Eastern and #0519 as 4b05ef0c at 2:35pm,
@@ -1053,6 +1057,9 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   for `l4` and `g6e` for `l40s`, `4xlarge` for `xl`, `8xlarge` for `2xl` and `16xlarge` for `4xl`.
 - **Every Windows host MUST have at least 8 vCPUs, 32 GiB of memory and a C: of 100 GiB, and one with a GPU at least 16 vCPUs and 64 GiB** (Terry, 2026-12-29: "please set minimums for vCPU and memory on Windows hosts to what you recommend based on authoritative best practices"; D249 W1, W2, D253 T17; the C: is D206 E1). So a Windows lease is `l`, `xl`, `2xl` or `4xl`, and `l` never with a GPU.
   **A size there is a minimum: 8 vCPUs and 32 GiB, 16 and 64, 32 and 64, or 64 and 128.** `--memory <GiB>` asks for more memory, or `--class m` or `--class r`, never both (D206 G4f, D217 M5). `--memory` MUST NOT lower a size's own.
+- **From v1.23 every lease MUST name its host, by what it is for** (D259 H1 to H3): `--project agentspace --host architect` is this host. A line with no `--host` makes no lease, with `--yes` too. **A mistyped name is a new and empty host,** so the first line of stderr MUST be read: it says whether the host is there already or new.
+  - The older hosts are `architect` on `linux/arm64`, `gpu-desktop` on `windows/amd64` and `architect-amd64` on `linux/amd64`, and have no other name. `-Host <project>` alone goes on meaning them; every other host is `-Host <project>.<hostname>`.
+  - **A Windows test host of ours is a host of the project `agentspace-tests`,** as in `0660-win-11-tests`, never of `agentspace`, whose GitHub token it would get. `agentspace-tests` MUST NOT be given a token (D260 R1). A script that runs a commit's own programs keeps a project of its own, `v<card>-...` (D260 R2).
 - **Every lease that agentspace's own sessions ask for MUST name its `--platform`, and its `--size` or its plan** (D249 W3, W6, W8). **A line that leaves one out makes no lease without a yes**: with no terminal, as every session here has none, it fails with exit 2. `--yes` or `--force` takes the smallest, `xs` on Linux and `l` on Windows, so it MUST NOT stand in for a size that the work needs.
   **`create` says how it read the request in the first line of stderr**, before a failure's error document too. `-q` leaves the line out and is not a yes.
 - **Cents an hour SHOULD NOT outweigh speed or Terry's time** (Terry, 2026-11-30: "We're messing
@@ -1091,7 +1098,7 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
 - **A host SHOULD be `linux/arm64` unless the work needs `linux/amd64`** (Terry, 2026-12-23: "I'm fine with amd64
   whenever needed, but prefer 20% savings on arm64 when it doesn't matter"). It covers a throwaway host for a live
   check, too. `linux/amd64` MAY be used without asking him where the work needs it, and the request MUST say why.
-- **A turn's lease MUST ask with `agentspace lease create --platform <os/arch> --plan <file>`** (agentspace's own releases by D221 instead, `--size` and `--memory` named), a plan document holding
+- **A turn's lease MUST ask with `agentspace lease create --project agentspace --host architect --platform <os/arch> --plan <file>`** (agentspace's own releases by D221 instead, `--size` and `--memory` named), a plan document holding
   the turn (D74): its stories, each story's subagents with their model, effort and `after`. The CLI
   counts each turn's agents at once as D27 does, the sum of its stories' peaks plus 1 for its dev
   lead, and picks the smallest size that holds the busiest turn by F1 (D131): `s` (2 vCPUs)
@@ -1125,7 +1132,7 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   writes no code. The architect MUST NOT merge such a PR before that comment. Only a story with no
   Linux-testable part MAY be laid out on the laptop.
 - **The architect's resident lease is made at `m` when Terry's work session starts** (D139 E2), **and from v1.16's install it
-  MUST ask `--memory 16` too** (`--platform linux/arm64 --resident --size m --memory 16`; D217 M4, M6; D249 W6), so
+  MUST ask `--memory 16` too** (`--host architect --platform linux/arm64 --resident --size m --memory 16`; D217 M4, M6; D249 W6; D259 H2), so
   a turn's plan of `m` or smaller is placed on the same host with no resize. Held at 8 GiB, a plan of 3 agents or more is
   refused with `no_capacity`. A plan sized `l` or
   `xl` resizes the host, which restarts it and ends the architect's session's program, so such a turn MUST be
@@ -1591,7 +1598,7 @@ Docs cite its cards as `#0001`.
 - **A throwaway host is named to Terry by the card it is for, never by its letter** (Terry, 2026-12-26: "I'd
   rather you track hosts by ticket number than `v115-d` -- that tells me basically nothing"): "the #0567 test
   host, Linux arm64". A host that several cards share is named by the card that uses it at the time.
-  **A new throwaway host's project SHOULD carry its card's number**, such as `v115-0562` (architect), so the
+  **A new throwaway host's project or hostname SHOULD carry its card's number**, such as `v115-0562` or `0660-win-11-tests` (architect), so the
   keeper's commands and lists say it too.
 - **Humor and casual register belong in conversation with Terry, never in commits, docs, code
   comments or program output.**
