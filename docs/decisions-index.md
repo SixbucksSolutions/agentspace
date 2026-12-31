@@ -590,6 +590,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D260] R10 to R18 **Holds.** v1.23's exact words: which hostnames say enough, what a refusal and `status` say, whose a mistagged volume is, `host=` in log lines, and that a retire leaves the keeper's files. **Before you** change one of these texts.
 - [D260] R1, R2 **Holds.** Our test hosts are of `agentspace-tests`, which has no GitHub token; a commit's programs keep a project of their own. **Before you** name a test host.
 - [D262] P1 to P9, L1 to L8 **Holds.** v1.24's exact names, one owner a file, order, key, live check and install, while it is built. **Before you** edit its files.
+- [D262] S2 to S11 **Holds.** v1.24's exact start of a host's request and its exits 69 and 75, a port for one host for good, what a refusal tells, AWS asked before the locks, how disks count against a limit. **Before you** change any of them.
 
 ## Which release holds what, and their order
 
