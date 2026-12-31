@@ -302,7 +302,7 @@ the original host on that platform.
 Shows the hostname, when a ready lease last used the host if the lease
 file can be read, the instance ID, state, type, root disk and volume, and
 whether Session Manager can reach it. With -All, each host's report starts
-with its full name and ends with its live lease count and any guard stop.
+with its full name and ends with its count of live leases and any guard stop.
 Never starts a host. Prints to stderr. It needs -Host or -All; -Platform
 picks the host's platform (default: linux/arm64).
 
