@@ -23,7 +23,8 @@
 //!   `provision` (D260 P2).
 //! - **A stop that cannot be asked, or whose start fails, fails nothing**: the release's answer
 //!   does not change (D153 F3). One line is added to `release.log` only when the start was begun
-//!   (D158 U6): `<time> lease=<id> stop asked project=<project> platform=<os/arch>`. How the stop
+//!   (D158 U6, D259 H10): `<time> lease=<id> stop asked project=<project> platform=<os/arch>`
+//!   followed by ` host=<host name>` only for a nondefault host. How the stop
 //!   ended is the stop's own line, `<time> host=<host name> <text>`, which `down -Unleased` adds
 //!   through [`crate::append_host_line`] (D175 K14); the release never waits for it.
 
@@ -103,12 +104,17 @@ pub(crate) fn ask_after_release(ctx: &Context, lease: &LeaseRef, detach: &Shared
     if !start_run(ctx, &key, run, detach, STOP_START_BOUND).begun() {
         return false;
     }
+    let host = if key.is_default() {
+        String::new()
+    } else {
+        format!(" host={}", key.host_name())
+    };
     append_release_line(
         &ctx.state_dir,
         &format!("lease={}", lease.id),
         &format!(
-            "stop asked project={} platform={}",
-            lease.project, lease.platform
+            "stop asked project={} platform={}{host}",
+            key.project, key.platform
         ),
     );
     true

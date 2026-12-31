@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-keeper/src/hosts.rs b/crates/agentspace-keeper/src/hosts.rs
+--- a/crates/agentspace-keeper/src/hosts.rs
++++ b/crates/agentspace-keeper/src/hosts.rs
+@@ -113,3 +113,3 @@
+ pub(crate) fn record_hosts(names: &[String]) -> Vec<HostKey> {
+-    hosts_named(names, host_of_holder_record_file)
++    hosts_named(names, host_of_holder_record_file).into_iter().map(|h| HostKey::new(h.project, h.platform)).collect()
+ }

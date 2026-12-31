@@ -5,37 +5,36 @@
 
 use crate::NotValid;
 use crate::json::{Schema, file_bytes, is_time, is_valid, object, read_value, why_not_valid};
-use agentspace_hosts::{HostKey, LINUX_ARM64};
+use agentspace_hosts::{HostKey, LINUX_ARM64, default_host, is_host_name_form};
 use agentspace_keeper_api::HolderRecord;
 use serde_json::Value;
 
 /// The highest PID a record names (state.md, The holder record).
 const MAX_PID: u64 = 2_147_483_647;
 
-/// The record's bytes for a `linux/arm64` host: what
-/// [`serialize_holder_record_keyed`] gives for a `linux/arm64` host, so with no `platform` member
-/// and byte for byte what v0.11 wrote (state.md, The holder record; pin P16).
+/// The record's bytes for the original `linux/arm64` host, with neither `platform` nor
+/// `host` and byte for byte what v0.11 wrote (state.md, The holder record).
 pub fn serialize_holder_record(record: &HolderRecord) -> Result<Vec<u8>, NotValid> {
-    serialize_on(record, LINUX_ARM64)
+    serialize_on(record, LINUX_ARM64, None)
 }
 
 /// The record's bytes for the holder on `host`, as a writer MUST write them: strict to the schema
 /// (`lease_id` a normalized version 4 UUID, `alias` `agentspace-<project>-<8 hex digits>`),
-/// compact, in the order `pid`, `process_started_at`, `lease_id`, `alias`, then `platform`, then
-/// one LF. **`platform` is written only for a host that is not `linux/arm64`**, as the host's
-/// platform, so every `linux/arm64` record keeps v0.11's bytes (state.md, The holder record;
-/// keeper.md, A host's key and name; architect, 2026-11-26, for v0.12-T01, pins P5, P14 and P16).
-/// A record that would not validate, a platform out of the schema's form included, is refused,
-/// and nothing is produced.
+/// compact, in the order `pid`, `process_started_at`, `lease_id`, `alias`, optional `platform`
+/// and optional `host`, then one LF. A writer omits `platform` on `linux/arm64` and `host` for
+/// the original host of each platform (D91, D259 H5). Invalid records produce no bytes.
 pub fn serialize_holder_record_keyed(
     record: &HolderRecord,
     host: &HostKey,
 ) -> Result<Vec<u8>, NotValid> {
-    serialize_on(record, &host.platform)
+    serialize_on(record, &host.platform, host.record_host())
 }
 
-/// The writer of both: `platform` is the host's, compared exactly with `linux/arm64`.
-fn serialize_on(record: &HolderRecord, platform: &str) -> Result<Vec<u8>, NotValid> {
+fn serialize_on(
+    record: &HolderRecord,
+    platform: &str,
+    hostname: Option<&str>,
+) -> Result<Vec<u8>, NotValid> {
     let mut doc = object([
         ("pid", Value::from(record.pid)),
         (
@@ -45,10 +44,13 @@ fn serialize_on(record: &HolderRecord, platform: &str) -> Result<Vec<u8>, NotVal
         ("lease_id", Value::from(record.lease_id.as_str())),
         ("alias", Value::from(record.alias.as_str())),
     ]);
-    if platform != LINUX_ARM64
-        && let Value::Object(members) = &mut doc
-    {
-        members.insert("platform".to_string(), Value::from(platform));
+    if let Value::Object(members) = &mut doc {
+        if platform != LINUX_ARM64 {
+            members.insert("platform".to_string(), Value::from(platform));
+        }
+        if let Some(name) = hostname {
+            members.insert("host".to_string(), Value::from(name));
+        }
     }
     if !is_valid(Schema::Holder, &doc) {
         return Err(why_not_valid(Schema::Holder, &doc, "The holder record"));
@@ -97,27 +99,21 @@ pub(crate) fn is_alias(s: &str) -> bool {
 /// `lease_id` as stored, for the keeper to compare without regard to ASCII case (state.md, The
 /// holder record; architect, 2026-11-19, for E0.06-T01-S07).
 ///
-/// **It reads the record of a `linux/arm64` host**, as `board-holder.<project>.json` is
-/// (state.md, The holder record; D128): it is what
-/// [`parse_holder_record_keyed`] gives for a `linux/arm64` host, so a record written before v0.12,
-/// with no `platform`, is read as `linux/arm64`'s, and one whose `platform` names another platform
-/// is not valid.
+/// This reads only the original `linux/arm64` host's record (`board-holder.<project>.json`).
+/// A record written before v0.12, with neither `platform` nor `host`, still belongs to it.
 pub fn parse_holder_record(bytes: &[u8]) -> Option<HolderRecord> {
-    parse_on(bytes, LINUX_ARM64)
+    parse_on(bytes, LINUX_ARM64, default_host(LINUX_ARM64))
 }
 
-/// Reads the bytes of the record of the holder on `host`, as [`parse_holder_record`] reads one,
-/// with one more rule (state.md, The holder record; keeper.md, A host's key and name; architect,
-/// 2026-11-26, for v0.12-T01, pins P5 and P16): **a record whose platform is not `host`'s is not
-/// valid**. Its platform is its `platform` member, compared exactly, or `linux/arm64` when the
-/// member is absent, so an explicit `"platform":"linux/arm64"` reads as an absent one, and a
-/// `platform` that is not a string, `null` included, is not valid.
+/// Reads as [`parse_holder_record`] does, for the host named by the file. The project comes
+/// from the filename. Both the platform and the hostname in the record MUST match exactly.
+/// Only an absent member takes its default, `linux/arm64` for `platform` and the platform's
+/// original hostname for `host` (D91, D259 H5). Explicit defaults also match.
 pub fn parse_holder_record_keyed(bytes: &[u8], host: &HostKey) -> Option<HolderRecord> {
-    parse_on(bytes, &host.platform)
+    parse_on(bytes, &host.platform, &host.host)
 }
 
-/// The reader of both: `platform` is the platform of the host the file is named for.
-fn parse_on(bytes: &[u8], platform: &str) -> Option<HolderRecord> {
+fn parse_on(bytes: &[u8], platform: &str, hostname: &str) -> Option<HolderRecord> {
     let doc = read_value(bytes)?;
     let o = doc.as_object()?;
     let pid = o
@@ -134,7 +130,11 @@ fn parse_on(bytes: &[u8], platform: &str) -> Option<HolderRecord> {
         None => LINUX_ARM64,
         Some(v) => v.as_str()?,
     };
-    if recorded != platform {
+    let recorded_host = match o.get("host") {
+        None => default_host(recorded),
+        Some(v) => v.as_str().filter(|s| is_host_name_form(s))?,
+    };
+    if recorded != platform || recorded_host != hostname {
         return None;
     }
     Some(HolderRecord {
@@ -236,6 +236,70 @@ mod tests {
                 "{bad}"
             );
             assert_eq!(parse_holder_record(text.as_bytes()), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_the_named_host_accepts_its_record() {
+        for platform in [LINUX_ARM64, "linux/amd64", "windows/amd64"] {
+            let original = HostKey::new("demo", platform);
+            let first = HostKey::named("demo", platform, "build-one");
+            let second = HostKey::named("demo", platform, "build-two");
+            for owner in [&original, &first, &second] {
+                let bytes = serialize_holder_record_keyed(&record(), owner).unwrap();
+                for reader in [&original, &first, &second] {
+                    let parsed = parse_holder_record_keyed(&bytes, reader);
+                    assert!(parsed == (owner == reader).then(record));
+                }
+                let legacy = owner == &original && platform == LINUX_ARM64;
+                assert_eq!(parse_holder_record(&bytes).is_some(), legacy);
+            }
+        }
+    }
+
+    #[test]
+    fn explicit_defaults_read_like_older_records() {
+        for (platform, name) in [
+            (LINUX_ARM64, "architect"),
+            ("linux/amd64", "architect-amd64"),
+            ("windows/amd64", "gpu-desktop"),
+        ] {
+            let key = HostKey::named("demo", platform, name);
+            let bytes = serialize_holder_record_keyed(&record(), &key).unwrap();
+            let mut doc = read_value(&bytes).unwrap();
+            assert!(doc.get("host").is_none());
+            doc["host"] = Value::from(name);
+            let explicit = file_bytes(&doc).unwrap();
+            assert!(parse_holder_record_keyed(&explicit, &key) == Some(record()));
+            assert_eq!(
+                parse_holder_record(&explicit).is_some(),
+                platform == LINUX_ARM64
+            );
+            let other = HostKey::named("demo", platform, "builder");
+            assert!(parse_holder_record_keyed(&explicit, &other).is_none());
+        }
+    }
+
+    #[test]
+    fn a_bad_hostname_does_not_name_a_holder() {
+        let bytes = serialize_holder_record(&record()).unwrap();
+        let mut doc = read_value(&bytes).unwrap();
+        for bad in ["", "ab", "Builder", "a--b", "builder\n", &"b".repeat(31)] {
+            let key = HostKey::named("demo", LINUX_ARM64, bad);
+            assert!(serialize_holder_record_keyed(&record(), &key).is_err());
+            doc["host"] = Value::from(bad);
+            let malformed = file_bytes(&doc).unwrap();
+            assert!(parse_holder_record_keyed(&malformed, &key).is_none());
+            assert!(parse_holder_record(&malformed).is_none());
+        }
+        for bad in [
+            Value::Null,
+            Value::from(42),
+            Value::from(false),
+            Value::Array(vec![]),
+        ] {
+            doc["host"] = bad;
+            assert!(parse_holder_record(&file_bytes(&doc).unwrap()).is_none());
         }
     }
 

@@ -82,30 +82,29 @@ pub use waiting::{
 };
 
 /// The holder records: `<state folder>\board-holder.<host name>.json` for each host (state.md,
-/// Another host's holder), whose host name is its project on `linux/arm64` and
-/// `<project>.<os>-<arch>` on any other platform (keeper.md, A host's key and name; pin P12).
+/// Another host's holder). The name is the canonical name of the whole key (D259 H5, H7).
 /// swimcoach's `linux/arm64` host is named so too (D128), and no method names v0.06's
 /// `board-holder.json`, which a keeper ignores.
 ///
 /// The real one is [`FileRecords`], over `agentspace-keeper-files` and `agentspace-state`
 /// (E0.06-T03-S04, #0129); a pass is tested against a fake.
 ///
-/// Each method takes the host by its `agentspace_hosts::HostKey`, its project and its platform
-/// (D91, D101). Their defaults give that host's real file in the state folder, so a host's record
+/// Each method takes the host by its `agentspace_hosts::HostKey`, its project, platform and
+/// hostname (D259 H10). Their defaults give that host's real file in the state folder, so a host's record
 /// is a file a test can see in its throwaway state folder.
 pub trait Records {
     /// A host's record, as one of the four answers of [`RecordRead`] (keeper.md, Trusting the
     /// record, item 1; state.md, The holder record; D134, R1). A file that is missing MUST be
     /// [`RecordRead::Missing`]. A file read whole MUST be [`RecordRead::NotValid`] when it cannot be
     /// parsed, a member is missing or not of its type or form, its alias is not of the reader's
-    /// form, its PID is out of range, or its platform, `linux/arm64` when it holds none, is not
-    /// `host`'s; otherwise it is [`RecordRead::Valid`]. A file that could not be read, by any I/O
+    /// form, its PID is out of range, or its platform or hostname differs from the file's
+    /// after applying defaults. Otherwise it is [`RecordRead::Valid`]. A file that could not be read, by any I/O
     /// error other than not found, MUST be [`RecordRead::Unreadable`].
     fn read_host(&self, state_dir: &Path, host: &HostKey) -> RecordRead {
         records::read_file(state_dir, host)
     }
     /// Writes a host's record, replacing any other atomically, with `platform` only for a host
-    /// that is not `linux/arm64` (keeper.md, A host's key and name; pin P16). The error is the
+    /// that is not `linux/arm64` and `host` only for a nondefault host. The error is the
     /// `<error>` of keeper.md's two texts for a record that cannot be written.
     fn write_host(
         &self,

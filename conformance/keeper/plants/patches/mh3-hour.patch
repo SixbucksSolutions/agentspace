@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-keeper/src/idle.rs b/crates/agentspace-keeper/src/idle.rs
+--- a/crates/agentspace-keeper/src/idle.rs
++++ b/crates/agentspace-keeper/src/idle.rs
+@@ -1112,5 +1112,5 @@
+         let key = agentspace_hosts::lease_key(r);
+         let proof = recorded_proof(r);
+-        let at = match hosts.iter().position(|h| h.key == key) {
++        let at = match hosts.iter().position(|h| h.key.project == key.project && h.key.platform == key.platform) {
+             Some(i) => i,
+             None => {

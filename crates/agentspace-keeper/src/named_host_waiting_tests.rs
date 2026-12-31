@@ -8,6 +8,7 @@ fn named_host_waits_name_the_host_of_each_pending_lease() {
     agentspace_state::parse(file.as_bytes()).unwrap();
     std::fs::write(w.state.join("leases.json"), file).unwrap();
     w.look(&mut Look::new(), 0);
+    assert!(w.got() == [id(1), id(2)]);
     let expected = [
         line(0, "waiting begun", 1, "demo", NO_REASON),
         line(0, "waiting begun", 2, "demo.linux-arm64.build", NO_REASON),

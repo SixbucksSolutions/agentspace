@@ -3362,11 +3362,12 @@ owns the file as a file.
   `AGENTSPACE_STATE_DIR`**, as `leases.json` does ([What moves which
   files](#what-moves-which-files)), so a check that sets the variable gets a log of its own.
 - **From v1.05 a release that asks the last release's stop appends a second line after the first**
-  (D158 U6): `<time> lease=<id> stop asked project=<project> platform=<os/arch>`, in the form
+  (D158 U6): `<time> lease=<id> stop asked project=<project> platform=<os/arch>[ host=<host name>]`, in the form
   above, written when the stop's start was begun, after the release step and its line, and not at
-  all when no stop is asked, so a release writes one line or two. It carries the project and the
-  platform, which are names of the lease, and never the alias, a path or the stop's arguments, and it
-  has no `last-look`
+  all when no stop is asked, so a release writes one line or two. The writer MUST add
+  ` host=<host name>` after the platform only for nondefault hosts (D259 H7, H10). Readers
+  MUST accept both forms. A line without the field identifies the original host of the
+  project and platform. The line contains no alias, path, stop arguments or `last-look`
   ([driver.md, The last release's stop](driver.md#the-last-releases-stop)).
 - **From v1.08 every run of `agentspace-operator down -Unleased` that gets past its checks of the
   command line adds exactly one line as it ends**, whether a release or a person started it (D175 K14,
@@ -4596,32 +4597,15 @@ strict, as a writer MUST write it.
 | `process_started_at` | The holder's creation time in UTC, truncated to the millisecond, as `YYYY-MM-DDTHH:MM:SS.fffZ` |
 | `lease_id` | The ID of the lease it holds through, normalized |
 | `alias` | That lease's `ssh.host_alias`, which the holder was started with, in the form [lease-api.md](lease-api.md#fields) gives it |
-| `platform` | Optional, from v0.12: the platform of the host the holder is on, the normalized platform in the host registry's form, `^[a-z0-9]+/[a-z0-9]+$(?!\n)` and not one whose architecture is `aarch64` ([A host's platform and names](#a-hosts-platform-and-names)). **Absent means `linux/arm64`**. Written last, after `alias` |
+| `platform` | Optional, from v0.12: the platform of the host the holder is on, the normalized platform in the host registry's form, `^[a-z0-9]+/[a-z0-9]+$(?!\n)` and not one whose architecture is `aarch64` ([A host's platform and names](#a-hosts-platform-and-names)). **Absent means `linux/arm64`**. Written after `alias` |
+| `host` | Optional hostname, such as `build`, written last. Absence means the platform's original hostname (D259 H5) |
 
-- **From v0.12 the record is kept per host, keyed by its project and platform, and gains
-  `platform`** (D50 under D91; architect, 2026-11-26, for v0.12-T01, pins P5 and P14): the file's
-  name carries the host's name, `board-holder.<project>.<os>-<arch>.json` for a host of a platform
-  other than `linux/arm64` ([Another host's holder](#another-hosts-holder); pin P12), and the record
-  names the platform too, since a lease's alias names none (pin P7).
-  - **A writer omits `platform` for a `linux/arm64` host, and writes it for a host of any other
-    platform** (pin P16), so every `linux/arm64` record keeps the bytes it had before v0.12, in
-    the block above, and a record for a host of another platform is:
-
-    ```
-    {"pid":<int>,"process_started_at":"<time>","lease_id":"<id>","alias":"<alias>","platform":"<platform>"}
-    ```
-
-  - **A reader takes an explicit `"platform":"linux/arm64"` as equal to an absent one** (pin P16).
-  - **A record whose platform, `linux/arm64` when it is absent, is not the platform of the host its
-    file is named for is not valid**: a reader MUST treat it as a record whose members do not have
-    their forms (below), and keeper.md says the same. `board-holder.json` and
-    `board-holder.<project>.json` are `linux/arm64`'s, and `board-holder.<project>.<os>-<arch>.json`
-    is that platform's. A holder record is one object per file, so the host registry's rule for two
-    records with one key has no counterpart here.
-  - **The member is optional, and `null` is never accepted for it.** A keeper built before v0.12
-    reads a record holding it without the member, since a reader ignores a member the schema does
-    not name (below); v0.12's programs are installed together all the same
-    ([A host's platform and names](#a-hosts-platform-and-names)).
+- **A writer MUST omit `platform` for `linux/arm64` and `host` for the original host of
+  each platform**, and MUST include each otherwise. The original hosts keep their bytes.
+- **A reader MUST check both members against the filename** after applying the defaults
+  ([keeper.md, A host's key and name](keeper.md#a-hosts-key-and-name)). Explicit defaults
+  and omitted defaults agree. A `null`, a malformed value or a mismatch invalidates the
+  record. A file copied from one hostname to another cannot authorize stopping the holder.
 
 - **Written by:** a keeper pass that started a holder. **Read by:** every keeper pass. **Removed
   by:** a keeper pass, when the holder it names is stopped, gone or not to be trusted, or when the
@@ -4630,7 +4614,7 @@ strict, as a writer MUST write it.
   - **Missing**: the file is not found.
   - **Not valid**: the file was read whole, and it cannot be parsed, or a member is missing or not
     of its type or form, its alias is not of the form below, its PID is out of range, or its
-    platform is not its file's (above). **A keeper pass MUST remove such a record** in that host's
+    platform or hostname differs from its file's (above). **A keeper pass MUST remove such a record** in that host's
     turn, and the turn goes on as with no holder (R2). It names no process, so none is opened or
     stopped. A removal that fails MUST NOT be tried again in the pass, and MUST change neither
     the turn's line nor the pass's outcome or exit; the next pass tries again, and the removal has
@@ -4653,10 +4637,7 @@ strict, as a writer MUST write it.
 
 ### Another host's holder
 
-**The keeper holds one holder per host (D50), and every host has its own record and
-its own holder log, named by its project** (D55; architect, 2026-11-20, for v0.07-T01, the dev
-lead's pin P6), **and from v0.12 by its host name, `<host name>`, which carries its project and
-platform** (D50 under D91; architect, 2026-11-26, for v0.12-T01, pins P5 and P12):
+**The keeper has one holder per host** (D50, D259 H10). Each has its own record and ssh log.
 
 | File | What it is | In the form of |
 |---|---|---|
@@ -4665,19 +4646,10 @@ platform** (D50 under D91; architect, 2026-11-26, for v0.12-T01, pins P5 and P12
 | `<state folder>\board-holder-ssh.<host name>.log` | That holder's output | `board-holder-ssh.log` ([The keeper's logs](#the-keepers-logs)) |
 | `<state folder>\board-holder-ssh.<host name>.log.1` | Its rotation | `board-holder-ssh.log.1` |
 
-- **`<project>` is the host's record's `project`** in [the host registry](#the-host-registry), and
-  **`<host name>` is `<project>` for a `linux/arm64` host and `<project>.<os>-<arch>` for a host of
-  another platform** ([A host's platform and names](#a-hosts-platform-and-names)), so a
-  `linux/arm64` host's files keep their v0.11 names, byte for byte (pin P12), and a
-  `windows/amd64` host of agentspace's has
-  `board-holder.agentspace.windows-amd64.json` and `board-holder-ssh.agentspace.windows-amd64.log`.
-  A project holds no `.`, so in a file's name the part after `board-holder.` and before `.json`
-  is a project alone, or a project, `.` and a platform. v0.06's box's files,
-  `board-holder.json` and `board-holder-ssh.log`, carry no project and so name no host: from
-  v1.0-T05 no program writes, reads, rotates or removes them (D128). swimcoach's
-  `linux/arm64` host has `board-holder.swimcoach.json` and `board-holder-ssh.swimcoach.log`, as any
-  host does (D128), and a swimcoach host of another platform has its own,
-  `board-holder.swimcoach.<os>-<arch>.json`.
+- **The [host name](#a-hosts-platform-and-names) identifies one host**. Original hosts keep
+  `<project>` on `linux/arm64` and `<project>.<os>-<arch>` elsewhere. For all others it is
+  `<project>.<os>-<arch>.<hostname>`, including on `linux/arm64`. The former
+  `board-holder.json` and `board-holder-ssh.log` identify no host and remain unused (D128).
 - **Which files a keeper pass lists, and how it reads a name, are keeper.md's**
   ([keeper.md, The hosts of a pass](keeper.md#the-hosts-of-a-pass)).
 - **Every rule of the form each file is in binds it**: its bytes, schema, reading rules,
@@ -4968,11 +4940,9 @@ D63). Which events write a line, and the exact text of each line, are operator.m
   <time> host=<host name> <text>
   ```
 
-  - **`<host name>` is the host's name** ([A host's platform and names](#a-hosts-platform-and-names);
-    D91; architect, 2026-11-26, for v0.12-T01, pin P12): the host's record's `project` in
-    [the host registry](#the-host-registry) for a `linux/arm64` host, such as
-    `swimcoach`, so every such line is as it was before v0.12, and `<project>.<os>-<arch>` for a
-    host of another platform, such as `host=agentspace.windows-amd64`.
+  - **`<host name>` is the [canonical host name](#a-hosts-platform-and-names)**.
+    The original hosts keep their names. Every other host has
+    `host=<project>.<os>-<arch>.<hostname>` (D259 H7).
   - **A line that is not about one host carries no `host=` field and no space for it**: it is
     `<time> <text>`. A failed AWS call, an expired AWS sign-in and the guard's own failure are such
     lines.
@@ -5055,9 +5025,7 @@ here. RFC 2119 keywords, and the capitals are load-bearing, as in the rest of th
   ```
 
   - **`<time>` is read from the clock for that line**, when the line is written, as the guard's is.
-  - **`<host name>` is the guard log's** ([The guard's log](#the-guards-log)): the host's
-    `project` for a `linux/arm64` host, and `<project>.<os>-<arch>` for a host of another platform,
-    such as `host=agentspace.linux-amd64`.
+  - **`<host name>` is the same as in [the guard log](#the-guards-log)** (D259 H7).
   - **`start asked` is two words, fixed.** A line says that a start was asked for, never that it
     succeeded: **it is written right before the call**, so a program killed during the call, and a
     call that fails, still leave their line. The line MUST NOT be read as proof that the host

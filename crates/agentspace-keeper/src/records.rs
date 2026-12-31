@@ -17,14 +17,14 @@ use std::path::Path;
 /// - **A read tells three answers apart besides a valid record** (keeper.md, Trusting the record,
 ///   item 1; state.md, The holder record; D134, R1): a file that is not found is
 ///   [`RecordRead::Missing`]; a file read whole that cannot be parsed, whose members do not have
-///   their forms, or whose platform, `linux/arm64` when it holds none, is not the platform of the
-///   host its file is named for (pins P5 and P16) is [`RecordRead::NotValid`]; and a file that
+///   their forms, or whose platform or hostname differs from the file's after applying defaults
+///   (D259 H5) is [`RecordRead::NotValid`]; and a file that
 ///   could not be read, by any other I/O error, such as a sharing violation, is
 ///   [`RecordRead::Unreadable`]. The bytes are read by the tolerant reader of state.md, so a
 ///   record written before v0.12 is read as a `linux/arm64` host's.
 /// - **A write is strict to the schema, and atomic**: the bytes are
 ///   `serialize_holder_record_keyed`'s, with `platform` only for a host that is not `linux/arm64`,
-///   and they replace the file with `write_atomically`, so a reader never sees half a record. A
+///   and `host` only for a nondefault host. They replace the file with `write_atomically`, so a reader never sees half a record. A
 ///   record the schema refuses is not written.
 /// - **A removal of a record that is already gone is `Ok`.**
 ///
@@ -43,7 +43,7 @@ impl FileRecords {
 /// Every method is the trait's default, the host's real file.
 impl Records for FileRecords {}
 
-/// A host's record file, read tolerantly, as the record of a host of `host`'s platform, giving
+/// A host's record file, read tolerantly, for the platform and hostname in its key, giving
 /// one of the answers of [`RecordRead`] (D134, R1).
 pub(crate) fn read_file(state_dir: &Path, host: &HostKey) -> RecordRead {
     match agentspace_state::read_state(&state_dir.join(holder_record_file_keyed(host))) {

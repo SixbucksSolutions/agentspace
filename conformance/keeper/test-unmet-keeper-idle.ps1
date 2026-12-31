@@ -455,8 +455,8 @@ function Read-IdleLog {
 
 # A line of idle.log by keeper.md's two pinned forms (Its log): Kind acted or failed, with its fields; other for any other.
 function ConvertFrom-IdleLine([string]$Line) {
-  if ($Line -cmatch ('\A(' + $timeRx + ') alive acted project=(\S+) platform=(\S+) last=(' + $timeRx + ') released=(\d+) of=(\d+)\z')) {
-    return [pscustomobject]@{ Kind = 'acted'; Time = $Matches[1]; Project = $Matches[2]; Platform = $Matches[3]; Last = $Matches[4]; Released = [int]$Matches[5]; Of = [int]$Matches[6]; Line = $Line }
+  if ($Line -cmatch ('\A(' + $timeRx + ') alive acted project=(\S+) platform=(\S+)(?: host=(?<name>\S+))? last=(' + $timeRx + ') released=(\d+) of=(\d+)\z')) {
+    return [pscustomobject]@{ Kind = 'acted'; Time = $Matches[1]; Project = $Matches[2]; Platform = $Matches[3]; HostName = [string]$Matches['name']; Last = $Matches[4]; Released = [int]$Matches[5]; Of = [int]$Matches[6]; Line = $Line }
   }
   if ($Line -cmatch ('\A(' + $timeRx + ') idle failed step=(leases|status|host|release|check)(?: host=(\S+))? reason=(\S.*)\z')) {
     return [pscustomobject]@{ Kind = 'failed'; Time = $Matches[1]; Step = $Matches[2]; HostName = [string]$Matches[3]; Reason = $Matches[4]; Line = $Line }

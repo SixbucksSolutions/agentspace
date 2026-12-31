@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-guard/src/decide.rs b/crates/agentspace-guard/src/decide.rs
+--- a/crates/agentspace-guard/src/decide.rs
++++ b/crates/agentspace-guard/src/decide.rs
+@@ -165,5 +165,5 @@
+             let own: Vec<Record> = leases
+                 .iter()
+-                .filter(|lease| agentspace_hosts::lease_on_host(lease, &host.key))
++                .filter(|lease| agentspace_hosts::lease_on_host(lease, &host.key) || (lease.project == host.key.project && lease.platform == host.key.platform && agentspace_state::is_live(lease, now)))
+                 .cloned()
+                 .collect();

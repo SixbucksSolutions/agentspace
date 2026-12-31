@@ -106,8 +106,8 @@ fn hosts_named(names: &[String], of: fn(&str) -> Option<HostKey>) -> Vec<HostKey
 }
 
 /// The hosts' records among `names` (keeper.md, The hosts of a pass, item 3): each
-/// `board-holder.<host name>.json` whose `<host name>`, taken in lowercase, is a project, or a
-/// project, a `.` and `linux-amd64` or `windows-amd64`. In the ordinal order of their host names,
+/// `board-holder.<host name>.json` whose lowercased name is canonical for a supported
+/// platform (D259 H5, H7). In the ordinal order of their host names,
 /// each once. A file of any other name, a leftover v0.06 `board-holder.json` among them, names no
 /// host and is ignored (D128).
 pub(crate) fn record_hosts(names: &[String]) -> Vec<HostKey> {

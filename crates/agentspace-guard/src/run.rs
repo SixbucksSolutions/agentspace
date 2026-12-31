@@ -4,7 +4,7 @@
 //!
 //! The run takes `guard.lock`, reads the host registry and the lease state file without their
 //! locks (and both once more, under the lease state lock, right before it stops a host), finds each host's instance ID, asks EC2 about every host in one call a region, has
-//! [`decide`](crate::decide::decide) decide each host, carries out what it returns, and sends
+//! [`decide_on`] decide each host, carries out what it returns, and sends
 //! every running host its horizon. Every call about a host is made in its region (D183 R2). It
 //! writes neither file it reads. The streams are `say`'s alone, and the log is [`crate::log`]'s.
 //!
@@ -765,6 +765,8 @@ mod tests {
 /// The run's flows, against a scripted AWS CLI and a throwaway home.
 #[cfg(test)]
 mod flow_tests {
+    include!("named_host_run.rs");
+
     use super::*;
     use agentspace_operator_api::{AwsError, Call, CallerLine, Context, Mode};
     use serde_json::{Value, json};
