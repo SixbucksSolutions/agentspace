@@ -310,8 +310,8 @@ pub fn exit_for(code: &str) -> i32 {
     match code {
         "internal" | "sign_in_expired" => 1,
         "usage" | "invalid_value" | "out_of_range" => 2,
-        "not_found" | "unknown_project" | "over_limit" => 3,
-        "invalid_state" => 4,
+        "not_found" | "unknown_project" | "not_allowed" | "over_limit" => 3,
+        "invalid_state" | "cannot_resize" => 4,
         other => panic!("No exit code for the error code '{other}'"),
     }
 }
@@ -546,9 +546,28 @@ pub fn shape_problems(doc: &Value, schema: &Value) -> Vec<String> {
             }
         }
         Some("not_found") => {
-            if !has("lease_id") || has("field") || has("state") {
-                p.push("not_found needs lease_id, and no field or state".to_string());
+            let lease = obj
+                .get("message")
+                .and_then(Value::as_str)
+                .is_some_and(|m| m.starts_with("No lease "));
+            if (lease && !has("lease_id")) || has("field") || has("state") {
+                p.push(
+                    "A missing lease needs its ID. No not_found has a field or state.".to_string(),
+                );
             }
+        }
+        Some("cannot_resize") if !has("lease_id") || has("field") || has("state") => {
+            p.push("A resize refusal needs only the lease ID.".to_string());
+        }
+        Some("not_allowed")
+            if has("lease_id")
+                || has("state")
+                || obj.get("field").is_some_and(|v| v != "project") =>
+        {
+            p.push("A scope refusal can name only the project field.".to_string());
+        }
+        Some("over_limit") if has("lease_id") || has("state") || has("field") => {
+            p.push("A limit refusal carries only the code and message.".to_string());
         }
         Some("unknown_project") => {
             if obj.get("field").and_then(Value::as_str) != Some("project")

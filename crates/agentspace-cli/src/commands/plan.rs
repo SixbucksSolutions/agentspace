@@ -9,8 +9,8 @@
 //! - **No `<why>` carries an operating system's error text, or a path other than the argument**
 //!   (D81, as changed for v0.10-T01): a file that cannot be read for any reason is `the file could
 //!   not be read`.
-//! - **No more than 262145 bytes of the file are ever read** (pin P1), and a device or a pipe is
-//!   never read at all, so `create` never waits on one (pin P7).
+//! - **No more than 262145 bytes of the file are ever read** (pin P1), and a file argument MUST NOT
+//!   open a device or pipe (pin P7). A forwarded plan uses bounded stdin (D262 P1).
 
 use std::ffi::OsStr;
 use std::fs::File;
@@ -32,6 +32,22 @@ fn refused(value: &OsStr, why: &str) -> LeaseError {
         lease_id: None,
         state: None,
     }
+}
+
+/// A forwarded plan is the input stream alone. Keep the file reader
+/// separate so that even a file named "-" is unreachable from a host.
+pub fn from_stdin() -> Result<Plan, LeaseError> {
+    let value = OsStr::new("-");
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(MAX_FILE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| refused(value, WHY_UNREADABLE))?;
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(refused(value, WHY_TOO_LARGE));
+    }
+    agentspace_plan::parse(&bytes).map_err(|e| refused(value, &e.message))
 }
 
 /// Reads and parses the plan that `--plan` names.

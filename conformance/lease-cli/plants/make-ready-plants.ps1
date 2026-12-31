@@ -150,12 +150,14 @@ l.project == key.project && is_live(l, now)
   rr10 = @{
     File = 'crates/agentspace-cli/src/parse.rs'
     Old = @'
-        Sub::Release => &[],
+        Sub::Release => &[YES],
+        Sub::Resize => &["size", MEMORY, GPU, FAST_SCRATCH, WAIT, YES],
         Sub::Renew => &["ttl"],
         Sub::List => &["project", "state"],
 '@
     New = @'
-        Sub::Release => &[WAIT],
+        Sub::Release => &[YES, WAIT],
+        Sub::Resize => &["size", MEMORY, GPU, FAST_SCRATCH, WAIT, YES],
         Sub::Renew => &["ttl", WAIT],
         Sub::List => &["project", "state", WAIT],
 '@

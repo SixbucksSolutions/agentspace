@@ -9,5 +9,5 @@ index 462aff9..16bd2ab 100644
 -    let mut check_first = wait.is_some();
 +    let mut check_first = true;
      loop {
-         let (doc, answers) = read_once(world, paths, dir, id, now, check_first, sub)?;
+         let (doc, answers) = read_once(world, paths, dir, id, now, check_first, cmd)?;
          check_first = false;

@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use agentspace_driver_api::{MachineState, ObservedMachine};
+use agentspace_driver_api::{MachineState, ObservedMachine, ResizeOffer};
 use agentspace_hosts::{self as hosts, HostState};
 use serde_json::Value;
 
@@ -17,7 +17,7 @@ pub(crate) fn observe(
     req: &ObserveRequest<'_>,
     var: &dyn Fn(&str) -> Option<OsString>,
 ) -> Result<Observation, Failure> {
-    observe_for(req, var, false)
+    observe_for(req, var, req.resize_type.is_some())
 }
 
 /// A resize needs the zone even for a pending host that has a machine already.
@@ -32,7 +32,17 @@ pub(crate) fn observe_for(
         .as_ref()
         .and_then(|r| hosts::host_for_keyed(r, &key));
     let Some((host, id)) = host.and_then(|h| Some((h, h.instance_id.as_deref()?))) else {
-        return disk_facts(req, var, registry.as_ref());
+        let mut seen = disk_facts(req, var, registry.as_ref())?;
+        if let Some(ty) = req.resize_type {
+            let region = match host {
+                Some(host) => Some(host.region().to_owned()),
+                None => agentspace_state::read_regions(req.home)
+                    .ok()
+                    .map(|r| r.current),
+            };
+            seen.resize_offer = region.and_then(|region| offerings(var, &region, ty));
+        }
+        return Ok(seen);
     };
     let holder = agentspace_state::read(req.state_dir).ok().and_then(|file| {
         let now = agentspace_state::now();
@@ -62,6 +72,11 @@ pub(crate) fn observe_for(
                 .ok()
         });
         let mut seen = disk_facts(req, var, registry.as_ref())?;
+        // Resize asks for no disks. Read offerings while the machine
+        // lookup is in flight, independently of what its zone turns out to be.
+        seen.resize_offer = req
+            .resize_type
+            .and_then(|ty| offerings(var, host.region(), ty));
         if let Some(worker) = lookup {
             if let Some((ty, state, zone)) = worker.and_then(|w| w.join().ok().flatten()) {
                 machine.instance_type = Some(ty);
@@ -76,30 +91,81 @@ pub(crate) fn observe_for(
     })
 }
 
-/// Guard the read just like the sign-in check. No byte of either stream goes to a log.
-/// A pipe held by a grandchild, a partial answer or an oversized answer fails closed.
 fn describe(
     program: &Path,
     region: &str,
     id: &str,
     bound: Duration,
 ) -> Option<(String, MachineState, Option<String>)> {
+    let answer = aws_json(
+        program,
+        &[
+            "ec2",
+            "describe-instances",
+            "--region",
+            region,
+            "--output",
+            "json",
+            "--instance-ids",
+            id,
+        ],
+        bound,
+    )?;
+    machine_answer(&answer, id)
+}
+
+fn offerings(
+    var: &dyn Fn(&str) -> Option<OsString>,
+    region: &str,
+    ty: &str,
+) -> Option<ResizeOffer> {
+    let program = agentspace_run::aws_found_with(var).ok()?;
+    let filter = format!("Name=instance-type,Values={ty}");
+    let answer = aws_json(
+        &program.path,
+        &[
+            "ec2",
+            "describe-instance-type-offerings",
+            "--region",
+            region,
+            "--output",
+            "json",
+            "--location-type",
+            "availability-zone",
+            "--filters",
+            &filter,
+        ],
+        Duration::from_secs(10),
+    )?;
+    offer_answer(&answer, region, ty)
+}
+
+fn offer_answer(answer: &Value, region: &str, ty: &str) -> Option<ResizeOffer> {
+    let mut zones = Vec::new();
+    for row in answer["InstanceTypeOfferings"].as_array()? {
+        let zone = row["Location"].as_str()?;
+        if row["InstanceType"].as_str()? != ty || !agentspace_state::is_zone_of(zone, region) {
+            return None;
+        }
+        zones.push(zone.to_owned());
+    }
+    Some(ResizeOffer {
+        region: region.to_owned(),
+        instance_type: ty.to_owned(),
+        zones,
+    })
+}
+
+/// Guard the read just like the sign-in check. No byte of either stream goes to a log.
+/// A pipe held by a grandchild, a partial answer or an oversized answer fails closed.
+fn aws_json(program: &Path, args: &[&str], bound: Duration) -> Option<Value> {
     const MAX: usize = 1024 * 1024;
     let deadline = Instant::now() + bound;
     let mut cmd = Command::new(program);
-    cmd.args([
-        "ec2",
-        "describe-instances",
-        "--region",
-        region,
-        "--output",
-        "json",
-        "--instance-ids",
-        id,
-    ])
-    .stdin(Stdio::null())
-    .stderr(Stdio::null())
-    .stdout(Stdio::piped());
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped());
     agentspace_run::prepare_child_env(&mut cmd);
     let mut child = agentspace_run::start_guarded(&mut cmd).ok()?;
     let (tx, rx) = mpsc::channel();
@@ -127,7 +193,7 @@ fn describe(
     let bytes = rx
         .recv_timeout(deadline.saturating_duration_since(Instant::now()))
         .ok()?;
-    machine_answer(&serde_json::from_slice(&bytes).ok()?, id)
+    serde_json::from_slice(&bytes).ok()
 }
 
 fn machine_answer(answer: &Value, id: &str) -> Option<(String, MachineState, Option<String>)> {
@@ -242,6 +308,23 @@ pub(crate) fn matches_host(seen: &Observation, host: Option<&agentspace_hosts::H
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_offerings_for_the_requested_type_and_region_count() {
+        let answer = |rows| json!({"InstanceTypeOfferings": rows});
+        let offers = |rows| offer_answer(&answer(rows), "us-east-2", "c9g.large");
+        assert!(offers(json!([])).unwrap().zones.is_empty());
+        let good = json!({"Location":"us-east-2b","InstanceType":"c9g.large"});
+        assert_eq!(offers(json!([good])).unwrap().zones, ["us-east-2b"]);
+        for bad in [
+            json!({}),
+            json!({"Location":"us-east-1b","InstanceType":"c9g.large"}),
+            json!({"Location":"us-east-2b","InstanceType":"m9g.large"}),
+        ] {
+            assert!(offers(json!([good, bad])).is_none());
+        }
+        assert!(offer_answer(&json!({}), "us-east-2", "c9g.large").is_none());
+    }
 
     #[test]
     fn only_the_one_running_machine_can_authorize_placement() {

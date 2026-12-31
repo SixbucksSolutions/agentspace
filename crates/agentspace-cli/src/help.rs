@@ -340,3 +340,24 @@ pub const COPY_DELETE: &str = r"Usage: agentspace copy delete <id> --project <pr
 Deletes this project's copy permanently. A copy is paid for until it is deleted.
 Disks already made from the copy are kept.
 ";
+
+pub const SSH: &str = "Usage: agentspace ssh <hostname> <command>
+
+Runs one command on another ready host of your project, from a host only.
+On the laptop, use ssh with the lease's alias.
+A PowerShell object pipeline converts bytes to text. For binary data use
+Git Bash, or run this native command in the pipeline on Windows
+  pwsh -NoProfile -File C:\\ProgramData\\agentspace\\bin\\agentspace.ps1 ssh <hostname> <command>
+";
+
+pub const RESIZE: &str = "Usage: agentspace lease resize <id> --size <size> [--memory <GiB>]
+                               [--gpu <model>] [--fast-scratch] [--wait] [--yes]
+
+Replaces the only live lease on a host. The host can stop and restart.
+A host resizing itself requires --yes. Reopen the session by hand afterwards.
+The new lease keeps the project, host, platform, profile, label, purpose and TTL.
+Ask for memory, GPU and fast scratch again if needed. Data disks stay on the host.
+The answer includes the new lease ID. From another host or the laptop,
+use agentspace lease get <new-id> --wait to follow it through a restart.
+Use --wait to wait for the new lease as in lease create.
+";

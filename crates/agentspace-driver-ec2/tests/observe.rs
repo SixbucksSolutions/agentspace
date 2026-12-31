@@ -40,6 +40,7 @@ printf '{"Reservations":[{"Instances":[{"InstanceId":"%s","State":{"Name":"runni
         platform: "linux/arm64",
         host: None,
         disks: &[],
+        resize_type: None,
     };
     for exit in [0, 1] {
         fs::write(&program, format!("{script}exit {exit}\n")).unwrap();

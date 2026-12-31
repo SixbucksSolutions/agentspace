@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use agentspace_driver_api::{Context, Driver, Failure};
 use agentspace_state::{OutputKind, Record, StoreError, validate_output};
-use agentspace_values::{ValueCode, ValueError};
+use agentspace_values::{HostKey, ValueCode, ValueError};
 use serde_json::Value;
 
 use crate::osx::{Piece, pieces};
@@ -152,8 +152,7 @@ pub fn check_value<T>(
     })
 }
 
-/// The lease ID of `get`, `renew` or `release`, normalized. The parser has already refused a line
-/// without one.
+/// The normalized lease ID. The parser has already refused a line without one.
 pub fn lease_id(cmd: &ParsedCommand) -> Result<String, LeaseError> {
     let empty = OsString::new();
     let id = cmd.id.as_ref().unwrap_or(&empty);
@@ -203,14 +202,74 @@ pub fn unwritable_why(e: &StoreError) -> &str {
     }
 }
 
-/// A driver's failure: `agentspace lease <sub> failed: ` and the driver's message as it is, with
-/// its control characters escaped and nothing more (driver.md, Failure). The message already names
-/// what the driver could not remove, so nothing is appended (architect, 2026-11-19).
-pub fn driver_failure(sub: Sub, f: &Failure) -> LeaseError {
+/// The laptop sees the driver's message with control characters escaped
+/// (driver.md, Failure). A host gets the same recovery advice unless the
+/// message names leftover files. In that case it gets advice without names.
+pub fn driver_failure(cmd: &ParsedCommand, f: &Failure) -> LeaseError {
+    let sub = cmd.sub;
+    // A driver embeds the names in the message as well as in leftovers.
+    // Use the structured signal before copying any part of that text.
+    if cmd.asked_by.is_some() && !f.leftovers.is_empty() {
+        let message = match sub {
+            Sub::Create => {
+                "No lease was recorded. Some files could not be removed. Ask the keeper to finish cleanup."
+            }
+            Sub::Renew => {
+                "The lease could not be renewed cleanly. Ask the keeper to check the credential before retrying."
+            }
+            Sub::Release => "Some lease files could not be removed. Run release again to finish.",
+            _ => "Some lease files could not be removed. Ask the keeper to finish cleanup.",
+        };
+        return failed(sub, message);
+    }
     if f.message.is_empty() {
         return LeaseError::internal(format!("agentspace lease {} failed.", sub.name()));
     }
     failed(sub, &escape_controls(&f.message))
+}
+
+/// Each lookup checks the project on the record the command will use,
+/// even after an earlier successful lookup (D261 G4).
+pub fn find_lease(
+    leases: &[Record],
+    id: &str,
+    asked_by: Option<&HostKey>,
+) -> Result<usize, LeaseError> {
+    leases
+        .iter()
+        .position(|r| asked_by.is_none_or(|host| host.project == r.project) && r.id == id)
+        .ok_or_else(|| not_found(id))
+}
+
+/// Before a sign-in check or a lock, a host asking about an unknown or
+/// foreign lease gets exactly the same answer. Laptop calls keep their order.
+pub fn check_scope(cmd: &ParsedCommand, dir: &Path, id: &str) -> Result<(), LeaseError> {
+    if let Some(host) = &cmd.asked_by {
+        let file = agentspace_state::read(dir).map_err(store_error)?;
+        find_lease(&file.leases, id, Some(host))?;
+    }
+    Ok(())
+}
+
+/// Only an explicit release or resize can confirm a stop (D261 G5).
+/// A create's yes confirms its defaults, even if its wait later gives up.
+pub fn confirm_stop(cmd: &ParsedCommand, key: &HostKey) -> Result<(), LeaseError> {
+    let confirmed =
+        matches!(cmd.sub, Sub::Release | Sub::Resize) && flag(cmd, crate::parse::YES).is_some();
+    if cmd.asked_by.as_ref() == Some(key) && !confirmed {
+        return Err(LeaseError {
+            code: ErrorCode::Usage,
+            message: format!(
+                "This would stop the host '{}' running this command and end its sessions. \
+                 Nothing was done. Give --yes to confirm.",
+                key.host
+            ),
+            field: Some("yes".to_owned()),
+            lease_id: None,
+            state: None,
+        });
+    }
+    Ok(())
 }
 
 /// The record's lease ID was not found (lease-api.md, Messages, `not_found`).
@@ -487,6 +546,7 @@ pub fn stable_ssh_dir(paths: &Paths, sub: Sub) -> Option<PathBuf> {
 /// which is a list that cannot be read and fails nothing (D194).
 pub fn keep_stable(
     sub: Sub,
+    forwarded: bool,
     home: Option<&Path>,
     ssh_dir: Option<&Path>,
     leases: &[Record],
@@ -502,7 +562,16 @@ pub fn keep_stable(
         None => Err(agentspace_driver_ec2::StableWhy::WriteFailed),
     };
     if let Err(why) = done {
-        crate::run::warn(agentspace_alias::stable_warning(sub.name(), &key, why));
+        let warning = if forwarded {
+            format!(
+                "agentspace lease {}: warning: The stable host alias could not be updated: {}. The next create, renew or release of this host's leases updates it.",
+                sub.name(),
+                why.text()
+            )
+        } else {
+            agentspace_alias::stable_warning(sub.name(), &key, why)
+        };
+        crate::run::warn(warning);
     }
 }
 
@@ -654,7 +723,16 @@ mod tests {
             leftovers: vec!["~/.agentspace/leases/x/id_ed25519".to_owned()],
         };
         assert_eq!(
-            driver_failure(Sub::Create, &f).message,
+            driver_failure(
+                &ParsedCommand {
+                    sub: Sub::Create,
+                    asked_by: None,
+                    flags: vec![],
+                    id: None
+                },
+                &f
+            )
+            .message,
             "agentspace lease create failed: The credential could not be issued.\\u000aTry again."
         );
     }

@@ -2,20 +2,23 @@
 //! Release, and what it leaves).
 
 use agentspace_driver_api::LeaseRef;
+use agentspace_hosts::{HostKey, lease_key, lease_on_host};
 use agentspace_state::{
-    NotValid, StoreError, format_time, lease_document, lock, read, serialize, write,
+    NotValid, Record, StoreError, format_time, is_live, lease_document, lock, read, serialize,
+    write,
 };
 use serde_json::Value;
 
 use super::support::{
-    Purpose, context, driver_failure, failed, keep_stable, lease_document_is_valid, lease_id,
-    not_found, not_valid_document, paths, state_dir, store_error, stored_driver,
+    Purpose, check_scope, confirm_stop, context, driver_failure, failed, find_lease, keep_stable,
+    lease_document_is_valid, lease_id, not_valid_document, paths, state_dir, store_error,
+    stored_driver,
 };
 use crate::{LeaseError, ParsedCommand, Sub, World};
 
 /// `release <id>`: the ID, then [`release_id`]. It makes no sign-in check (D188 L2).
 pub fn release(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
-    release_id(&lease_id(cmd)?, world)
+    release_id(&lease_id(cmd)?, world, cmd)
 }
 
 /// Releases the lease `id`, a normalized ID, for `release`, and for a `create --wait` whose sign-in
@@ -31,18 +34,15 @@ pub fn release(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErr
 ///   released (lease-api.md, `release`; card #0150). A driver this build lacks fails the release
 ///   as for a `ready` lease; with no home folder, a `pending` lease's driver is not asked, and the
 ///   record is written `released` all the same.
-pub fn release_id(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
+pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Value, LeaseError> {
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Release)?;
+    check_scope(cmd, dir, id)?;
     let held = lock(dir).map_err(store_error)?;
     // The clock is read once the lock is held, never before a wait on it.
     let now = (world.now)();
     let file = read(dir).map_err(store_error)?;
-    let index = file
-        .leases
-        .iter()
-        .position(|r| r.id == id)
-        .ok_or_else(|| not_found(id))?;
+    let index = find_lease(&file.leases, id, cmd.asked_by.as_ref())?;
     let record = &file.leases[index];
 
     let mut next = file.clone();
@@ -63,6 +63,8 @@ pub fn release_id(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
             ));
         }
     };
+    let allow_stop =
+        record.state != "unsatisfiable" && may_stop(cmd, &lease_key(record), &next.leases, now)?;
     // The change and its document are checked before anything changes, so a failed check changes
     // nothing: the records' own check first, as `create` and `renew` do.
     if changed && let Err(NotValid(why)) = serialize(&next) {
@@ -98,7 +100,7 @@ pub fn release_id(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
         };
         driver
             .check_release(&ctx, &lease)
-            .map_err(|f| driver_failure(Sub::Release, &f))?;
+            .map_err(|f| driver_failure(cmd, &f))?;
         if changed {
             write(dir, &next, &held).map_err(store_error)?;
         }
@@ -110,6 +112,7 @@ pub fn release_id(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
         if matches!(record.state.as_str(), "ready" | "released") {
             keep_stable(
                 Sub::Release,
+                cmd.asked_by.is_some(),
                 paths.home(),
                 Some(&ctx.ssh_dir),
                 &next.leases,
@@ -117,12 +120,61 @@ pub fn release_id(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
                 now,
             );
         }
-        driver
-            .release(&ctx, &lease)
-            .map_err(|f| driver_failure(Sub::Release, &f))?;
+        if allow_stop {
+            driver.release(&ctx, &lease)
+        } else {
+            driver.release_without_stop(&ctx, &lease)
+        }
+        .map_err(|f| driver_failure(cmd, &f))?;
     } else if changed {
         write(dir, &next, &held).map_err(store_error)?;
     }
     drop(held);
     Ok(doc)
+}
+
+/// Even a retry of a released lease can ask for a stop. A sibling lease
+/// MUST be ready to prevent a provisioning run resizing the host to the
+/// remaining pending requests. Even that lease can expire during cleanup,
+/// so an unconfirmed self-release skips the stop in the driver too
+/// (D261 G5).
+fn may_stop(
+    cmd: &ParsedCommand,
+    key: &HostKey,
+    remaining: &[Record],
+    now: i64,
+) -> Result<bool, LeaseError> {
+    let Err(refusal) = confirm_stop(cmd, key) else {
+        return Ok(true);
+    };
+    if remaining
+        .iter()
+        .any(|r| r.state == "ready" && lease_on_host(r, key) && is_live(r, now))
+    {
+        Ok(false)
+    } else {
+        Err(refusal)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_release_yes_confirms_the_last_self_release() {
+        let key = HostKey::named("sample", "linux/arm64", "builder");
+        let mut cmd = ParsedCommand {
+            sub: Sub::Release,
+            asked_by: Some(key.clone()),
+            flags: vec![],
+            id: None,
+        };
+        assert!(may_stop(&cmd, &key, &[], 0).is_err());
+        cmd.flags
+            .push((crate::parse::YES.to_owned(), Default::default()));
+        assert!(may_stop(&cmd, &key, &[], 0).unwrap());
+        cmd.sub = Sub::Create;
+        assert!(may_stop(&cmd, &key, &[], 0).is_err());
+    }
 }

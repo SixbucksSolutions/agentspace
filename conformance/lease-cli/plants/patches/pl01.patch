@@ -10,4 +10,4 @@ index 2d766eb7..9ae5eed9 100644
 +    if false && ready && let Some(record) = next.leases.last() {
          keep_stable(
              Sub::Create,
-             paths.home(),
+             cmd.asked_by.is_some(),

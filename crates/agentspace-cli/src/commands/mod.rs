@@ -34,6 +34,7 @@ mod project_show;
 mod reach;
 mod release;
 mod renew;
+mod resize;
 mod show;
 mod sign_in;
 mod support;
@@ -67,6 +68,7 @@ pub fn run(cmd: ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
         Sub::Get => show::get(&cmd, world),
         Sub::Renew => renew::renew(&cmd, world),
         Sub::Release => release::release(&cmd, world),
+        Sub::Resize => resize::resize(&cmd, world),
         Sub::List => show::list(&cmd, world),
         Sub::Touch => touch::touch(&cmd, world),
         Sub::ProjectCreate => project::create(&cmd, world),

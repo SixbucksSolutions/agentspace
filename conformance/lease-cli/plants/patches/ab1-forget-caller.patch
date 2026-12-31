@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-cli/src/caller.rs b/crates/agentspace-cli/src/caller.rs
+--- a/crates/agentspace-cli/src/caller.rs
++++ b/crates/agentspace-cli/src/caller.rs
+@@ -34,5 +34,5 @@
+     }) {
+         return Err(bad());
+     }
+-    Ok((caller, rest))
++    Ok((caller.filter(|_| false), rest))
+ }

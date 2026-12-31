@@ -107,6 +107,8 @@ pub struct ObserveRequest<'a> {
     pub platform: &'a str,
     pub host: Option<&'a str>,
     pub disks: &'a [DiskAsked<'a>],
+    /// Only a resize checks the zone's offerings before committing (D261 G5).
+    pub resize_type: Option<&'a str>,
 }
 
 /// The machine is queried only when another lease can allow immediate placement.
@@ -140,9 +142,17 @@ pub struct DataDisk {
     pub new_name: Option<String>,
 }
 
+/// Zones offering this replacement type in the host's region.
+pub struct ResizeOffer {
+    pub region: String,
+    pub instance_type: String,
+    pub zones: Vec<String>,
+}
+
 /// The facts a driver fetched without a lock. Only this placement can use them.
 #[derive(Default)]
 pub struct Observation {
+    pub resize_offer: Option<ResizeOffer>,
     pub machine: Option<ObservedMachine>,
     pub disks: Vec<DataDisk>,
     /// Each disk request of the project, and whether it was live before AWS was asked.
@@ -400,6 +410,23 @@ pub trait Driver {
         self.place(ctx, req).map(Some)
     }
 
+    /// Checks a replacement while the CLI holds the lease lock. The sole
+    /// live lease on this host is `old_id`. The driver MUST NOT start work
+    /// or issue credentials before the CLI commits the swap (D261 G5).
+    /// A successful check answers pending, and the CLI then asks check_pending.
+    fn replace(
+        &self,
+        _ctx: &Context,
+        _req: &PlaceRequest,
+        _old_id: &str,
+        _seen: &Observation,
+    ) -> Result<Option<Placed>, Failure> {
+        Err(Failure {
+            message: "This driver cannot resize a lease.".to_owned(),
+            leftovers: Vec::new(),
+        })
+    }
+
     /// Gives a `ready` lease a new certificate (driver.md, Renew a lease).
     fn renew(
         &self,
@@ -415,6 +442,12 @@ pub trait Driver {
     /// Deletes the alias file, then the lease folder. A missing one is not a failure. It MUST work
     /// for a lease just placed that has no record (driver.md, Ordering and concurrency).
     fn release(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure>;
+
+    /// Cleans up without stopping the host. A driver that stops hosts
+    /// in release MUST override this for replacement and shared self-release.
+    fn release_without_stop(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
+        self.release(ctx, lease)
+    }
 
     /// Asked by `get` for a lease whose stored state is `pending` (driver.md, check_pending). It
     /// MUST NOT write the lease state file or take its lock, MUST end within 20 seconds, and MAY

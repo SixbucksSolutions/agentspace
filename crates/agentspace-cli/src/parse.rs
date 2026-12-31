@@ -98,7 +98,8 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
             QUIET,
         ],
         Sub::Get => &[WAIT],
-        Sub::Release => &[],
+        Sub::Release => &[YES],
+        Sub::Resize => &["size", MEMORY, GPU, FAST_SCRATCH, WAIT, YES],
         Sub::Renew => &["ttl"],
         Sub::List => &["project", "state"],
         Sub::Touch => &[],
@@ -215,7 +216,7 @@ fn as_flag(arg: &Arg<'_>, sub: Sub) -> Option<FlagArg> {
     })
 }
 
-fn usage(message: String, field: Option<&str>) -> LeaseError {
+pub(crate) fn usage(message: String, field: Option<&str>) -> LeaseError {
     LeaseError {
         code: ErrorCode::Usage,
         message,
@@ -446,6 +447,7 @@ fn lease_sub_from(arg: &Arg<'_>) -> Option<Sub> {
         Sub::Get,
         Sub::Renew,
         Sub::Release,
+        Sub::Resize,
         Sub::List,
         Sub::Touch,
     ]
@@ -460,6 +462,7 @@ fn takes_id(sub: Sub) -> bool {
         Sub::Get
             | Sub::Renew
             | Sub::Release
+            | Sub::Resize
             | Sub::Touch
             | Sub::ProjectCreate
             | Sub::ProjectLimits
@@ -481,6 +484,21 @@ fn most_times(sub: Sub, name: &str) -> usize {
 
 /// Reads the command line, which is the arguments after the program's name.
 pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> Parsed {
+    let (asked_by, args) = match crate::caller::split(args) {
+        Ok(parts) => parts,
+        Err(error) => return Parsed::Error(error),
+    };
+    if let [word, rest @ ..] = args
+        && word.eq_ignore_ascii_case("ssh")
+    {
+        if rest.first().is_some_and(|arg| Arg::new(arg).is_help()) {
+            return Parsed::Help(help::SSH, None);
+        }
+        return Parsed::Error(usage(
+            "The ssh command runs on a host. On the laptop use ssh <the lease's alias>.".to_owned(),
+            None,
+        ));
+    }
     let args: Vec<Arg<'_>> = args.iter().map(Arg::new).collect();
 
     let mut level = Level::Top;
@@ -514,6 +532,9 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                 first_error.get_or_insert_with(|| unknown_option(arg, level));
                 continue;
             };
+            if asked_by.is_some() && matches!(flag.name, "board" | "epic") {
+                return Parsed::Error(crate::caller::denied());
+            }
             if flag.name == "board" {
                 board_on_line = true;
             }
@@ -571,6 +592,9 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                 });
                 continue;
             }
+            if asked_by.is_some() && flag.name == "plan" && value != [MINUS] {
+                return Parsed::Error(crate::caller::denied());
+            }
             let given = flags.iter().filter(|(n, _)| n == flag.name).count();
             if given >= most_times(sub, flag.name) {
                 first_error.get_or_insert_with(|| {
@@ -621,6 +645,12 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                 }
             }
             Level::Lease | Level::Project | Level::Copy => {
+                if asked_by.is_some()
+                    && level == Level::Project
+                    && (arg.eq_ignore_case("create") || arg.eq_ignore_case("limits"))
+                {
+                    return Parsed::Error(crate::caller::denied());
+                }
                 let (command, found) = if level == Level::Project {
                     let sub = [Sub::ProjectCreate, Sub::ProjectLimits, Sub::ProjectShow]
                         .into_iter()
@@ -674,6 +704,7 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                     Sub::Get => help::GET,
                     Sub::Renew => help::RENEW,
                     Sub::Release => help::RELEASE,
+                    Sub::Resize => help::RESIZE,
                     Sub::List => help::LIST,
                     Sub::Touch => help::TOUCH,
                     Sub::ProjectCreate => help::PROJECT_CREATE,
@@ -719,6 +750,11 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
             None,
         )),
         Level::Sub(sub) => {
+            if let Some(caller) = &asked_by
+                && let Err(error) = crate::caller::bind(caller, sub, &mut flags, &mut id)
+            {
+                return Parsed::Error(error);
+            }
             if takes_id(sub) && id.is_none() {
                 let (what, field) = match sub {
                     Sub::ProjectCreate | Sub::ProjectLimits | Sub::ProjectShow => {
@@ -752,6 +788,7 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                 Sub::CopyMake => &["project", "host"],
                 Sub::CopyList => &["project"],
                 Sub::CopyDelete => &["project", YES],
+                Sub::Resize => &["size"],
                 _ => &[],
             };
             for &field in required {
@@ -762,7 +799,12 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                     ));
                 }
             }
-            Parsed::Command(ParsedCommand { sub, flags, id })
+            Parsed::Command(ParsedCommand {
+                sub,
+                asked_by,
+                flags,
+                id,
+            })
         }
     }
 }

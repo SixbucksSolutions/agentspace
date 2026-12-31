@@ -620,6 +620,107 @@ fn place_checked(
     place_with(ctx, req, detach, ca, None)?.ok_or_else(|| lookup(LEASES_WHY))
 }
 
+/// A resize checks the same limits as placement, excluding the outgoing
+/// lease. Even on a ready host it defers the run to check_pending after
+/// the lease file has been replaced (D261 G5).
+pub(crate) fn replace(
+    ctx: &Context,
+    req: &PlaceRequest<'_>,
+    old_id: &str,
+    seen: &Observation,
+) -> Result<Option<Placed>, Failure> {
+    replace_checked(ctx, req, old_id, seen, check_ca)
+}
+
+fn replace_checked(
+    ctx: &Context,
+    req: &PlaceRequest<'_>,
+    old_id: &str,
+    seen: &Observation,
+    ca: CaCheck,
+) -> Result<Option<Placed>, Failure> {
+    let unmet = reasons_of(req);
+    if !unmet.is_empty() {
+        return Ok(Some(Placed::Unsatisfiable { reasons: unmet }));
+    }
+    let key = HostKey::from_parts(req.project, req.platform, req.host);
+    if !key.is_valid() {
+        return Err(lookup(&registry_why(HostsError::BadProject)));
+    }
+    let _held = hosts::lock(&ctx.home).map_err(|e| lookup(&registry_why(e)))?;
+    let registry = hosts::read(&ctx.home).map_err(|e| lookup(&registry_why(e)))?;
+    let host = hosts::host_for_keyed(&registry, &key);
+    if !crate::observe::matches_host(seen, host) {
+        return Ok(None);
+    }
+    let list = hosts::read_projects(&ctx.home).map_err(|e| lookup(&projects_why(e)))?;
+    if host.is_none() {
+        if let Some(message) = host_conflict(&registry, &key) {
+            return Ok(Some(Placed::InvalidHost { message }));
+        }
+        if !hosts::is_approved(&list, req.project, req.platform) {
+            return Ok(Some(not_approved(&list, req)));
+        }
+    }
+    if let Some(refusal) =
+        crate::limits::check_lease(ctx, req, &registry, &list, &seen.disks, Some(old_id))?
+    {
+        return Ok(Some(refusal));
+    }
+    if !resize_offered(ctx, req, host, seen)? {
+        return Ok(Some(Placed::Unsatisfiable {
+            reasons: vec![Reason {
+                code: "no_capacity",
+                message: "No eligible zone of this host offers the requested machine type. Choose another size or host.".to_owned(),
+            }],
+        }));
+    }
+    operator_run(ctx, &key)?;
+    ca(&ctx.home).map_err(|f| failure(ca_failure_message(f).to_string(), Vec::new()))?;
+    Ok(Some(Placed::Pending))
+}
+
+/// A host with a machine keeps its zone. Before the first machine
+/// exists, only a zone with a subnet in the selected region can serve it.
+/// A missing answer is an error, never evidence that a resize will work.
+fn resize_offered(
+    ctx: &Context,
+    req: &PlaceRequest,
+    host: Option<&Host>,
+    seen: &Observation,
+) -> Result<bool, Failure> {
+    let unknown = || {
+        failure(
+            "The host's zone or its available machine types could not be checked. The lease is unchanged.".to_owned(),
+            Vec::new(),
+        )
+    };
+    let offer = seen.resize_offer.as_ref().ok_or_else(unknown)?;
+    if lease_type_on(req.platform, req.into()) != Some(offer.instance_type.as_str()) {
+        return Err(unknown());
+    }
+    if let Some(machine) = &seen.machine {
+        let zone = machine.zone.as_ref().ok_or_else(unknown)?;
+        if machine.region != offer.region {
+            return Err(unknown());
+        }
+        return Ok(offer.zones.contains(zone));
+    }
+    if host.is_some_and(|h| h.state == HostState::Ready) {
+        return Err(unknown());
+    }
+    let regions = agentspace_state::read_regions(&ctx.home).map_err(|_| unknown())?;
+    let region = host.map_or(regions.current.as_str(), |h| h.region());
+    if offer.region != region {
+        return Err(unknown());
+    }
+    let network = regions.network(region).ok_or_else(unknown)?;
+    Ok(network
+        .subnets
+        .iter()
+        .any(|subnet| offer.zones.contains(&subnet.zone)))
+}
+
 /// Placement after the CLI has made its observation outside the locks.
 pub(crate) fn place_observed(
     ctx: &Context,
@@ -2938,6 +3039,79 @@ mod tests {
         let got = place_with(&f.ctx, &req, &f.detach, ca_passes, Some(&seen));
         assert!(matches!(got, Ok(Some(Placed::Pending))));
         assert!(f.host_on(WIN).unwrap().full_run_at.is_none());
+    }
+
+    #[test]
+    fn resize_checks_capacity_without_starting_work_or_issuing_a_credential() {
+        let f = fx();
+        f.seed_with(OTHER_READY_XLARGE);
+        f.list("other");
+        let before = f.registry();
+        let host = f.host("other").unwrap();
+        let mut req = request("other");
+        let zone = format!("{}a", host.region());
+        let mut seen = Observation {
+            machine: Some(agentspace_driver_api::ObservedMachine {
+                holder: Some(holding("other").id),
+                previous_type: host.instance_type.clone(),
+                state: agentspace_driver_api::MachineState::Running,
+                zone: Some(zone.clone()),
+                instance_id: host.instance_id.clone().unwrap(),
+                region: host.region().to_owned(),
+                instance_type: host.instance_type.clone(),
+            }),
+            resize_offer: Some(agentspace_driver_api::ResizeOffer {
+                region: host.region().to_owned(),
+                instance_type: lease_type_on(req.platform, (&req).into())
+                    .unwrap()
+                    .to_owned(),
+                zones: vec![zone],
+            }),
+            ..Observation::default()
+        };
+        let old = live(holding("other"));
+        let mut leases = vec![old.clone()];
+        for n in 1..64 {
+            let mut other = live(waiting("other", "m"));
+            other.id.replace_range(..8, &format!("{n:08x}"));
+            other.host = Some(format!("worker-{n}"));
+            leases.push(other);
+        }
+        f.leases(&leases);
+        let _lock = agentspace_state::lock(&f.ctx.state_dir).unwrap();
+        let preflight = |r: &PlaceRequest, id: &str, observation: &Observation| {
+            replace_checked(&f.ctx, r, id, observation, ca_passes).unwrap()
+        };
+        assert!(preflight(&req, &old.id, &Observation::default()).is_none());
+        assert!(matches!(
+            preflight(&req, &old.id, &seen),
+            Some(Placed::Pending)
+        ));
+        assert!(
+            matches!(preflight(&req, req.id, &seen), Some(Placed::Unsatisfiable { reasons }) if reasons[0].code == "no_capacity")
+        );
+        let mut missing = f.ctx.clone();
+        missing.operator_program = None;
+        assert!(replace_checked(&missing, &req, &old.id, &seen, ca_passes).is_err());
+        req.fast_scratch = true;
+        let offer = seen.resize_offer.as_mut().unwrap();
+        offer.instance_type = lease_type_on(req.platform, (&req).into())
+            .unwrap()
+            .to_owned();
+        offer.zones = vec![format!("{}b", host.region())];
+        assert!(
+            matches!(preflight(&req, &old.id, &seen), Some(Placed::Unsatisfiable { reasons }) if reasons[0].code == "no_capacity")
+        );
+        seen.machine.as_mut().unwrap().zone = None;
+        assert!(replace_checked(&f.ctx, &req, &old.id, &seen, ca_passes).is_err());
+        req.fast_scratch = false;
+        req.size = "xxl";
+        assert!(
+            matches!(preflight(&req, &old.id, &seen), Some(Placed::Unsatisfiable { reasons }) if reasons[0].code == "unsupported_size")
+        );
+        assert!(f.registry() == before);
+        assert!(f.starts().is_empty());
+        f.nothing_issued();
     }
 
     #[test]

@@ -1,10 +1,11 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -706,5 +706,4 @@
-         return Err(host::invalid(message));
+@@ -717,5 +717,5 @@
+         return Err(conflict(cmd, message));
      }
 -    known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
++    let _ = known_project::check;
      sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
      let checked = flag(cmd, WAIT).map(|_| (world.now)());
 diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs

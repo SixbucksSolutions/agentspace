@@ -183,6 +183,16 @@ impl Driver for Ec2Driver {
         host::place_observed(ctx, req, &self.detach, seen)
     }
 
+    fn replace(
+        &self,
+        ctx: &Context,
+        req: &PlaceRequest,
+        old_id: &str,
+        seen: &Observation,
+    ) -> Result<Option<Placed>, Failure> {
+        host::replace(ctx, req, old_id, seen)
+    }
+
     fn renew(
         &self,
         ctx: &Context,
@@ -207,9 +217,13 @@ impl Driver for Ec2Driver {
     /// -Quiet`, started detached and never waited for, and one more line in `release.log` (U6).
     /// The answer of the release does not change, and a release that failed asks nothing.
     fn release(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
-        ops::release(ctx, lease, &self.walk).inspect_err(|f| stop::log_failed(ctx, lease, f))?;
+        self.release_without_stop(ctx, lease)?;
         stop::ask_after_release(ctx, lease, &self.detach);
         Ok(())
+    }
+
+    fn release_without_stop(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
+        ops::release(ctx, lease, &self.walk).inspect_err(|f| stop::log_failed(ctx, lease, f))
     }
 
     fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> PendingCheck {

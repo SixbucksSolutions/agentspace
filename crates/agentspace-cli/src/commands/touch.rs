@@ -22,7 +22,8 @@ use serde_json::Value;
 
 use super::sign_in;
 use super::support::{
-    lease_document_is_valid, lease_id, not_found, not_valid_document, paths, state_dir, store_error,
+    check_scope, find_lease, lease_document_is_valid, lease_id, not_valid_document, paths,
+    state_dir, store_error,
 };
 use crate::{ErrorCode, LeaseError, ParsedCommand, Sub, World};
 
@@ -50,17 +51,14 @@ pub fn touch(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
     let id = lease_id(cmd)?;
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Touch)?;
+    check_scope(cmd, dir, &id)?;
     sign_in::check(world, &paths, Sub::Touch, "The lease was not touched.")?;
     let held = lock(dir).map_err(store_error)?;
     // The clock is read once the lock is held, so a touch that waited on it decides expiry, and
     // records its time, as of when it reads the lease.
     let now = (world.now)();
     let file = read(dir).map_err(store_error)?;
-    let index = file
-        .leases
-        .iter()
-        .position(|r| r.id == id)
-        .ok_or_else(|| not_found(&id))?;
+    let index = find_lease(&file.leases, &id, cmd.asked_by.as_ref())?;
     let record = &file.leases[index];
     // The state as of now: a stored `ready` past its expiry is `expired`, and is not live.
     let current = lease_document(record, now);

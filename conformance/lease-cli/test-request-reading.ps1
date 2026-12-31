@@ -14,7 +14,7 @@
 #   RQ5  -y, --yes, -f and --force, in any case: the lease is made and the line has no question. They change no value that
 #        a line names.
 #   RQ6  -q and --quiet leave the line out, and nothing else: they are no yes, and errors and warnings stay.
-#   RQ7  The switches are `create`'s alone, and take no value.
+#   RQ7  Only `--yes` of these switches also applies to `release` (D261 G5). None takes a value.
 #   RQ8  A line that names its platform and its size is never asked.
 #
 # The question at a console is test-request-reading-console.ps1's. The harness takes the line off stderr for every
@@ -399,7 +399,7 @@ Use-PvLab -Name "RQ6 ($out; D249 W9): On a ready host, with the call that names 
   return , @{ 'create --quiet makes the ready lease, and its warning stays on stderr, alone (plants rq13-quiet-ignored, rq19-quiet-drops-warnings)' = $p }
 }
 
-# ===== RQ7: create's alone =============================================================================================
+# ===== RQ7: scope of the switches =============================================================================================
 Use-PvLab -NoCa -Name "RQ7 ($lines; D249 W5, W9):" -Body {
   param($lab)
   [void](Set-RqHome $lab)
@@ -415,9 +415,17 @@ Use-PvLab -NoCa -Name "RQ7 ($lines; D249 W5, W9):" -Body {
     $p = [System.Collections.Generic.List[string]]::new()
     foreach ($s in '-y', '--yes', '-f', '--force', '-q', '--quiet') {
       $run = Invoke-PvLease -Lab $lab -Arguments ($o.A + $s)
+      if ($o.Sub -ceq 'lease release' -and $s -ceq '--yes') {
+        foreach ($x in (Get-ConformanceErrorProblems -Run $run -Code 'not_found' -LeaseId $id)) { $p.Add("$($s): $x") }
+        $message = ConvertTo-Json -InputObject "No lease has ID '$id'." -Compress
+        $want = '{"code":"not_found","message":' + $message + ',"lease_id":"' + $id + '"}' + "`n"
+        if ([string]$run.RawStderr -cne $want) { $p.Add('The confirmed release did not report the missing lease byte for byte') }
+        continue
+      }
       foreach ($x in (Get-RqUsageProblems -Run $run -Message "Unknown option '$s' for agentspace $($o.Sub). Run 'agentspace $($o.Sub) --help'.")) { $p.Add("$($s): $x") }
     }
-    $results["agentspace $($o.Sub) takes none of -y, --yes, -f, --force, -q and --quiet: each is an unknown option, byte for byte (plant rq14-short-on-every-command)"] = $p
+    $scope = if ($o.Sub -ceq 'lease release') { 'takes only --yes of these six switches' } else { 'refuses all six switches' }
+    $results["Agentspace $($o.Sub) $scope (-y, --yes, -f, --force, -q and --quiet), byte for byte (plant rq14-short-on-every-command)"] = $p
   }
   $p = [System.Collections.Generic.List[string]]::new()
   foreach ($s in '-y', '--yes', '-f', '--quiet') {

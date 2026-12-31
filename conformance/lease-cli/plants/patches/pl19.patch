@@ -16,13 +16,16 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
 diff --git a/crates/agentspace-cli/src/commands/renew.rs b/crates/agentspace-cli/src/commands/renew.rs
 --- a/crates/agentspace-cli/src/commands/renew.rs
 +++ b/crates/agentspace-cli/src/commands/renew.rs
-@@ -43,5 +43,4 @@
+@@ -43,7 +43,6 @@
      let paths = paths(world)?;
      let dir = state_dir(&paths, Sub::Renew)?;
+     check_scope(cmd, dir, &id)?;
 -    sign_in::check(world, &paths, Sub::Renew, "The lease was not renewed.")?;
      let held = lock(dir).map_err(store_error)?;
      // The clock is read once the lock is held, so a renew that waited on it decides expiry with
-@@ -136,4 +135,7 @@
+     // the time it reads the lease at (lease-api.md, States; driver.md, Renew a lease).
+@@ -135,6 +134,9 @@
+             Err(error)
          }
      };
 +    if renewed.is_ok() {
@@ -30,18 +33,23 @@ diff --git a/crates/agentspace-cli/src/commands/renew.rs b/crates/agentspace-cli
 +    }
      // After the stable alias, so that its warning is the first of two.
      if renewed.is_ok() {
+         super::reach::reach(Sub::Renew, &next.leases[index], world);
 diff --git a/crates/agentspace-cli/src/commands/touch.rs b/crates/agentspace-cli/src/commands/touch.rs
 --- a/crates/agentspace-cli/src/commands/touch.rs
 +++ b/crates/agentspace-cli/src/commands/touch.rs
-@@ -51,5 +51,4 @@
+@@ -51,7 +51,6 @@
      let paths = paths(world)?;
      let dir = state_dir(&paths, Sub::Touch)?;
+     check_scope(cmd, dir, &id)?;
 -    sign_in::check(world, &paths, Sub::Touch, "The lease was not touched.")?;
      let held = lock(dir).map_err(store_error)?;
      // The clock is read once the lock is held, so a touch that waited on it decides expiry, and
-@@ -84,4 +83,5 @@
+     // records its time, as of when it reads the lease.
+@@ -83,6 +82,7 @@
+     }
      write(dir, &next, &held).map_err(store_error)?;
      drop(held);
 +    sign_in::check(world, &paths, Sub::Touch, "The lease was not touched.")?;
      super::reach::reach(Sub::Touch, &next.leases[index], world);
      Ok(doc)
+ }

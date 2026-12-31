@@ -53,6 +53,8 @@ struct Fake {
     on_check: Box<dyn Fn()>,
     /// Runs inside `place`, after the call is logged (the `--wait` tests: a place that takes time).
     on_place: Box<dyn Fn()>,
+    on_observe: Box<dyn Fn()>,
+    stale_observations: Cell<usize>,
     /// Answers `check_sign_in`, which is not logged unless this does it (#0502).
     on_sign_in: Box<dyn Fn() -> SignIn>,
     /// Answers `check_project` for a project and a platform, which is not logged unless this does it
@@ -82,6 +84,8 @@ impl Fake {
             on_renew: Box::new(|| {}),
             on_check: Box::new(|| {}),
             on_place: Box::new(|| {}),
+            on_observe: Box::new(|| {}),
+            stale_observations: Cell::new(0),
             on_sign_in: Box::new(|| SignIn::Works),
             on_project: Box::new(|_, _, _| ProjectCheck::Known),
             on_setup: Box::new(|| SetupCheck::Unsure),
@@ -167,6 +171,29 @@ impl Driver for Fake {
             other => other,
         })
     }
+    fn observe(
+        &self,
+        _req: &agentspace_driver_api::ObserveRequest<'_>,
+        _var: &dyn Fn(&str) -> Option<OsString>,
+    ) -> Result<agentspace_driver_api::Observation, Failure> {
+        (self.on_observe)();
+        Ok(agentspace_driver_api::Observation::default())
+    }
+
+    fn replace(
+        &self,
+        ctx: &Context,
+        req: &PlaceRequest<'_>,
+        old_id: &str,
+        _seen: &agentspace_driver_api::Observation,
+    ) -> Result<Option<Placed>, Failure> {
+        self.log.borrow_mut().push(format!("replace {old_id}"));
+        if let Some(left) = self.stale_observations.get().checked_sub(1) {
+            self.stale_observations.set(left);
+            return Ok(None);
+        }
+        self.place(ctx, req).map(Some)
+    }
     fn renew(
         &self,
         _ctx: &Context,
@@ -228,6 +255,12 @@ impl Driver for Fake {
     ) -> SetupCheck {
         assert_eq!((project, platform), ("demo", "linux/arm64"));
         (self.on_setup)()
+    }
+    fn release_without_stop(&self, _ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
+        self.log
+            .borrow_mut()
+            .push(format!("release_without_stop {}", lease.id));
+        Ok(())
     }
     fn release(&self, _ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
         self.log.borrow_mut().push(format!("release {}", lease.id));
@@ -1502,6 +1535,7 @@ mod touch;
 /// What `create` says of how it read a request, and what it asks (E1.20-T01-S08, #0685).
 mod reading;
 
+mod asked_by;
 mod board;
 /// The name a `ready` `create` gives its host in the console (E1.15-T02-S14, #0585).
 mod console_name;

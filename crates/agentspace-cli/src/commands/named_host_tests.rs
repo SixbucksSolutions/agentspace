@@ -99,6 +99,7 @@ fn named_host_release_removes_only_the_stable_alias_of_its_own_lease() {
         std::fs::write(aliases.join(name), bytes).unwrap();
         super::support::keep_stable(
             crate::Sub::Renew,
+            false,
             Some(home.path()),
             Some(&ssh),
             &leases,
@@ -116,6 +117,7 @@ fn named_host_release_removes_only_the_stable_alias_of_its_own_lease() {
     after[1].released_at = Some(format_time(NOW));
     super::support::keep_stable(
         crate::Sub::Release,
+        false,
         Some(home.path()),
         Some(&ssh),
         &after,

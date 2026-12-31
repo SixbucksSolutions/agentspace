@@ -179,13 +179,13 @@ $defs = [ordered]@{
   sp14 = @{
     File = 'crates/agentspace-driver-ec2/src/lib.rs'
     Old = @'
-        ops::release(ctx, lease, &self.walk).inspect_err(|f| stop::log_failed(ctx, lease, f))?;
+        self.release_without_stop(ctx, lease)?;
         stop::ask_after_release(ctx, lease, &self.detach);
         Ok(())
 '@
     New = @'
         let released =
-            ops::release(ctx, lease, &self.walk).inspect_err(|f| stop::log_failed(ctx, lease, f));
+            self.release_without_stop(ctx, lease);
         stop::ask_after_release(ctx, lease, &self.detach);
         released
 '@

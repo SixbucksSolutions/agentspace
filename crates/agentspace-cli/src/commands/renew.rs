@@ -7,8 +7,8 @@ use serde_json::Value;
 
 use super::sign_in;
 use super::support::{
-    Purpose, check_value, context, driver_failure, failed, flag, keep_stable,
-    lease_document_is_valid, lease_id, not_found, paths, stable_ssh_dir, state_dir, store_error,
+    Purpose, check_scope, check_value, context, driver_failure, failed, find_lease, flag,
+    keep_stable, lease_document_is_valid, lease_id, paths, stable_ssh_dir, state_dir, store_error,
     stored_driver, unwritable_why,
 };
 use crate::{ErrorCode, LeaseError, ParsedCommand, Sub, World};
@@ -42,17 +42,14 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
         .transpose()?;
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Renew)?;
+    check_scope(cmd, dir, &id)?;
     sign_in::check(world, &paths, Sub::Renew, "The lease was not renewed.")?;
     let held = lock(dir).map_err(store_error)?;
     // The clock is read once the lock is held, so a renew that waited on it decides expiry with
     // the time it reads the lease at (lease-api.md, States; driver.md, Renew a lease).
     let now = (world.now)();
     let file = read(dir).map_err(store_error)?;
-    let index = file
-        .leases
-        .iter()
-        .position(|r| r.id == id)
-        .ok_or_else(|| not_found(&id))?;
+    let index = find_lease(&file.leases, &id, cmd.asked_by.as_ref())?;
     let record = &file.leases[index];
     // The state as of now: a stored `ready` past its expiry is `expired`, refused before any
     // driver is asked (driver.md, Ordering and concurrency).
@@ -85,7 +82,7 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
     // back: dropped without either, it puts the previous certificate back (card #0106's ruling).
     let renewal = driver
         .renew(&ctx, &lease, ttl_seconds)
-        .map_err(|f| driver_failure(Sub::Renew, &f))?;
+        .map_err(|f| driver_failure(cmd, &f))?;
     let mut next = file.clone();
     next.leases[index].expires_at = Some(format_time(renewal.expires_at()));
     next.leases[index].ttl_seconds = i64::from(ttl_seconds);
@@ -108,6 +105,7 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
             let ssh_dir = stable_ssh_dir(&paths, Sub::Renew);
             keep_stable(
                 Sub::Renew,
+                cmd.asked_by.is_some(),
                 paths.home(),
                 ssh_dir.as_deref(),
                 &next.leases,

@@ -349,7 +349,7 @@ fn a_yes_beside_a_named_size_and_platform_changes_nothing() {
 /// B9, B12: each switch takes no value and is given once, its short form counting as its long one, and no
 /// other command has it. Its errors name no `field`, since the error schema has no value for it.
 #[test]
-fn the_switches_take_no_value_and_are_given_once_and_only_create_has_them() {
+fn the_switches_take_no_value_and_are_given_once_where_supported() {
     let schema = error_schema();
     let refused = |line: &[&str], message: &str| {
         let env = Env::new();
@@ -385,6 +385,13 @@ fn the_switches_take_no_value_and_are_given_once_and_only_create_has_them() {
         );
         for option in [long_flag.as_str(), short] {
             for sub in ["get", "renew", "release", "touch"] {
+                if sub == "release" && option == "--yes" {
+                    // D261 G5 adds the long form on release, even on the laptop.
+                    let out = Env::new().run(&["lease", sub, ID_A, option], &[], &[]);
+                    assert_eq!(out.exit_code, 3);
+                    assert_eq!(err(&out)["code"], "not_found");
+                    continue;
+                }
                 refused(
                     &["lease", sub, ID_A, option],
                     &format!(

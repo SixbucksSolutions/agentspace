@@ -2,7 +2,7 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
 @@ -706,6 +706,6 @@
-         return Err(host::invalid(message));
+         return Err(conflict(cmd, message));
      }
 +    sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
      known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;

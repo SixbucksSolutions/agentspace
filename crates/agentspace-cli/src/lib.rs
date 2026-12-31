@@ -4,6 +4,7 @@
 //! writes to stdout or stderr, except `main_with`, which is the program's own entry point and gives the
 //! run the one [`Talk`] that writes to stderr, and it never panics on bad input.
 
+mod caller;
 pub mod commands;
 mod console;
 mod disk;
@@ -28,6 +29,7 @@ pub enum Sub {
     Get,
     Renew,
     Release,
+    Resize,
     List,
     Touch,
     ProjectCreate,
@@ -50,6 +52,7 @@ impl Sub {
             Sub::List | Sub::CopyList => "list",
             Sub::CopyMake => "make",
             Sub::CopyDelete => "delete",
+            Sub::Resize => "resize",
             Sub::Touch => "touch",
             Sub::ProjectCreate => "create",
             Sub::ProjectLimits => "limits",
@@ -76,6 +79,8 @@ impl Sub {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedCommand {
     pub sub: Sub,
+    /// The authenticated caller of a forwarded command. Absent on the laptop.
+    pub asked_by: Option<agentspace_values::HostKey>,
     /// Each flag's lowercase long name and its value as given, in line order. A switch's value is empty.
     pub flags: Vec<(String, OsString)>,
     /// The one positional argument: a lease ID, a project name, a disk name or a copy ID.
@@ -90,6 +95,8 @@ pub enum ErrorCode {
     InvalidValue,
     OutOfRange,
     NotFound,
+    NotAllowed,
+    CannotResize,
     InvalidState,
     /// From v1.12: the caller's AWS sign-in has expired or is missing (D187, D188 L4).
     SignInExpired,
@@ -104,8 +111,11 @@ impl ErrorCode {
         match self {
             ErrorCode::Internal | ErrorCode::SignInExpired => 1,
             ErrorCode::Usage | ErrorCode::InvalidValue | ErrorCode::OutOfRange => 2,
-            ErrorCode::NotFound | ErrorCode::UnknownProject | ErrorCode::OverLimit => 3,
-            ErrorCode::InvalidState => 4,
+            ErrorCode::NotFound
+            | ErrorCode::UnknownProject
+            | ErrorCode::NotAllowed
+            | ErrorCode::OverLimit => 3,
+            ErrorCode::InvalidState | ErrorCode::CannotResize => 4,
         }
     }
 
@@ -116,6 +126,8 @@ impl ErrorCode {
             ErrorCode::InvalidValue => "invalid_value",
             ErrorCode::OutOfRange => "out_of_range",
             ErrorCode::NotFound => "not_found",
+            ErrorCode::NotAllowed => "not_allowed",
+            ErrorCode::CannotResize => "cannot_resize",
             ErrorCode::InvalidState => "invalid_state",
             ErrorCode::SignInExpired => "sign_in_expired",
             ErrorCode::UnknownProject => "unknown_project",

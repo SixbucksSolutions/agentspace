@@ -357,6 +357,7 @@ fn recorded_change(outcome: &Outcome) -> Option<String> {
         Sub::Create => "recorded",
         Sub::Renew => "renewed",
         Sub::Release => "released",
+        Sub::Resize => "replaced",
         Sub::Touch => "touched",
         Sub::Get | Sub::List | Sub::ProjectShow | Sub::CopyList => return None,
         Sub::ProjectLimits => {
