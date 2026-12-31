@@ -94,7 +94,7 @@ fn keygen_text(args: &[&Path]) -> String {
 
 fn status_lines(id: &str) -> String {
     format!(
-        "Instance  {id}\nState     running\nType      m9g.xlarge\nDisk      8 GiB gp3 ({VOL})\nSSM       online\n"
+        "Hostname  architect\nInstance  {id}\nState     running\nType      m9g.xlarge\nDisk      8 GiB gp3 ({VOL})\nSSM       online\n"
     )
 }
 

@@ -24,6 +24,8 @@ fn a_host_that_is_not_a_project_name_names_the_value_as_given() {
         "abc-",
         "a_b",
         "a.b",
+        "orchard.Build",
+        "orchard.build.cache",
         "a/b",
         "a b",
         "a\u{e9}b",
@@ -33,8 +35,15 @@ fn a_host_that_is_not_a_project_name_names_the_value_as_given() {
         thirty_three.as_str(),
         "agentspace-host.agentspace",
     ] {
-        assert_failure(&["status", "-Host", bad], &not_a_project(bad));
-        assert_failure(&["up", "-host", bad], &not_a_project(bad));
+        let message = if bad.contains('.') {
+            format!(
+                "agentspace: -Host MUST be <project>.<hostname> or <project>. Use 3 to 30 lowercase letters, digits and single internal hyphens for the hostname. Received '{bad}'."
+            )
+        } else {
+            not_a_project(bad)
+        };
+        assert_failure(&["status", "-Host", bad], &message);
+        assert_failure(&["up", "-host", bad], &message);
     }
 }
 

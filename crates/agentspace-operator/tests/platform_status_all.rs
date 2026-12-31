@@ -98,6 +98,7 @@ fn status_all_prints_each_hosts_name_and_platform_and_counts_its_leases_on_its_p
             "agentspace-host-swimcoach",
             "ready",
         ),
+        "Hostname  architect\nLast used never\n".to_string(),
         five(ID, "stopped"),
         leases_line(0),
         host_line(
@@ -106,6 +107,7 @@ fn status_all_prints_each_hosts_name_and_platform_and_counts_its_leases_on_its_p
             "agentspace-host-agentspace",
             "ready",
         ),
+        "Hostname  architect\nLast used now\n".to_string(),
         five(OTHER_ID, "running"),
         leases_line(1),
         host_line(
@@ -115,6 +117,7 @@ fn status_all_prints_each_hosts_name_and_platform_and_counts_its_leases_on_its_p
             "creating",
         ),
         platform_line(AMD64),
+        "Hostname  architect-amd64\nLast used never\n".to_string(),
         "Instance  none recorded
 "
         .to_string(),
@@ -126,6 +129,7 @@ fn status_all_prints_each_hosts_name_and_platform_and_counts_its_leases_on_its_p
             "ready",
         ),
         platform_line(WINDOWS),
+        "Hostname  gpu-desktop\nLast used never\n".to_string(),
         five(WINDOWS_ID, "stopped"),
         leases_line(0),
         host_line(
@@ -135,6 +139,7 @@ fn status_all_prints_each_hosts_name_and_platform_and_counts_its_leases_on_its_p
             "ready",
         ),
         platform_line(AMD64),
+        "Hostname  architect-amd64\nLast used never\n".to_string(),
         five(THIRD_ID, "running"),
         leases_line(0),
         guard,
@@ -170,6 +175,7 @@ fn a_lease_on_the_hosts_platform_explains_it_and_one_on_another_platform_does_no
             "agentspace-host-swimcoach",
             "ready",
         ),
+        "Hostname  architect\nLast used never\n".to_string(),
         five(ID, "stopped"),
         leases_line(0),
         host_line(
@@ -178,6 +184,7 @@ fn a_lease_on_the_hosts_platform_explains_it_and_one_on_another_platform_does_no
             "agentspace-host-agentspace",
             "ready",
         ),
+        "Hostname  architect\nLast used never\n".to_string(),
         five(OTHER_ID, "running"),
         leases_line(0),
         guard,
@@ -188,6 +195,7 @@ fn a_lease_on_the_hosts_platform_explains_it_and_one_on_another_platform_does_no
             "ready",
         ),
         platform_line(AMD64),
+        "Hostname  architect-amd64\nLast used now\n".to_string(),
         five(THIRD_ID, "running"),
         leases_line(1),
     ];
@@ -216,6 +224,7 @@ fn status_all_lists_the_hosts_in_the_files_order_whatever_their_platforms() {
             "agentspace-host-swimcoach",
             "ready",
         ),
+        "Hostname  architect\nLast used never\n".to_string(),
         five(ID, "stopped"),
         leases_line(0),
         host_line(
@@ -225,6 +234,7 @@ fn status_all_lists_the_hosts_in_the_files_order_whatever_their_platforms() {
             "ready",
         ),
         platform_line(AMD64),
+        "Hostname  architect-amd64\nLast used never\n".to_string(),
         five(THIRD_ID, "stopped"),
         leases_line(0),
         host_line(
@@ -233,6 +243,7 @@ fn status_all_lists_the_hosts_in_the_files_order_whatever_their_platforms() {
             "agentspace-host-agentspace",
             "ready",
         ),
+        "Hostname  architect\nLast used never\n".to_string(),
         five(OTHER_ID, "stopped"),
         leases_line(0),
     ];
@@ -252,7 +263,7 @@ fn status_all_lists_the_hosts_in_the_files_order_whatever_their_platforms() {
 }
 
 #[test]
-fn a_linux_arm64_hosts_part_is_v011s_byte_for_byte_with_no_platform_line() {
+fn a_linux_arm64_hosts_part_has_no_platform_line() {
     // A record that holds `"platform":"linux/arm64"` is read as one that holds none, and the
     // platform line is for a host off `linux/arm64` alone, swimcoach's included.
     let rig = Rig::standard();
@@ -276,6 +287,7 @@ fn a_linux_arm64_hosts_part_is_v011s_byte_for_byte_with_no_platform_line() {
             "agentspace-host-swimcoach",
             "ready",
         ),
+        "Hostname  architect\nLast used never\n".to_string(),
         five(ID, "stopped"),
         leases_line(0),
         host_line(
@@ -284,6 +296,7 @@ fn a_linux_arm64_hosts_part_is_v011s_byte_for_byte_with_no_platform_line() {
             "agentspace-host-agentspace",
             "ready",
         ),
+        "Hostname  architect\nLast used never\n".to_string(),
         five(OTHER_ID, "stopped"),
         leases_line(0),
         host_line(
@@ -293,6 +306,7 @@ fn a_linux_arm64_hosts_part_is_v011s_byte_for_byte_with_no_platform_line() {
             "ready",
         ),
         platform_line(AMD64),
+        "Hostname  architect-amd64\nLast used never\n".to_string(),
         five(THIRD_ID, "stopped"),
         leases_line(0),
     ];
@@ -361,9 +375,13 @@ fn the_platform_line_comes_right_after_the_host_line_before_a_failure_or_a_missi
         })
         .expect("the failed host's Host line");
     assert_eq!(lines[at + 1], "Platform  linux/amd64", "{lines:?}");
+    assert_eq!(
+        &lines[at + 2..at + 4],
+        ["Hostname  architect-amd64", "Last used never"]
+    );
     assert!(
-        lines[at + 2].starts_with("agentspace: "),
-        "the failure line follows the platform line: {lines:?}"
+        lines[at + 4].starts_with("agentspace: "),
+        "the failure line follows the last use: {lines:?}"
     );
     let at = lines
         .iter()
@@ -372,9 +390,11 @@ fn the_platform_line_comes_right_after_the_host_line_before_a_failure_or_a_missi
         })
         .expect("the host with no instance's Host line");
     assert_eq!(
-        &lines[at + 1..at + 4],
+        &lines[at + 1..at + 6],
         [
             "Platform  windows/amd64",
+            "Hostname  gpu-desktop",
+            "Last used never",
             "Instance  none recorded",
             "Leases    0 live"
         ],

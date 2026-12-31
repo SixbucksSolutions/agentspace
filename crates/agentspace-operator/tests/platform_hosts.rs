@@ -87,8 +87,13 @@ fn keygen_missing(rig: &Rig) -> String {
 }
 
 fn status_lines(id: &str) -> String {
+    let hostname = match id {
+        THIRD_ID => "architect-amd64",
+        WINDOWS_ID => "gpu-desktop",
+        _ => "architect",
+    };
     format!(
-        "Instance  {id}\nState     running\nType      m9g.xlarge\nDisk      8 GiB gp3 ({VOL})\nSSM       online\n"
+        "Hostname  {hostname}\nInstance  {id}\nState     running\nType      m9g.xlarge\nDisk      8 GiB gp3 ({VOL})\nSSM       online\n"
     )
 }
 
@@ -216,8 +221,8 @@ fn status_reports_the_instance_of_the_host_on_the_platform_it_is_given() {
             ),
             "{shown}"
         );
-        // A host off `linux/arm64` prints `Platform  <platform>` first, before the five lines; a
-        // `linux/arm64` host prints none (pin P57), so its report is v0.11's byte for byte.
+        // A host off `linux/arm64` prints `Platform  <platform>` first, before the hostname. A
+        // `linux/arm64` host prints none (pin P57).
         let platform_line = match id {
             THIRD_ID => "Platform  linux/amd64\n",
             WINDOWS_ID => "Platform  windows/amd64\n",
@@ -259,10 +264,8 @@ fn the_platform_line_of_a_status_is_part_of_the_report_and_quiet_does_not_hide_i
 }
 
 #[test]
-fn status_for_a_host_on_a_platform_never_reads_the_lease_state_file() {
-    // `status -Host <project> -Platform <platform>` prints the five lines alone, as `status -Host`
-    // does, and MUST NOT read the lease state file (operator.md, status). A file that is not valid
-    // would be said once after the last host's part of a `status -All`; here it is never opened.
+fn status_for_a_host_on_a_platform_omits_last_use_if_the_lease_file_is_bad() {
+    // Only `status -All` warns about the lease state file after the report.
     let rig = three_platforms();
     std::fs::create_dir_all(rig.state_dir()).expect("the state folder");
     std::fs::write(rig.state_dir().join("leases.json"), b"not json").expect("a bad file");
@@ -270,7 +273,7 @@ fn status_for_a_host_on_a_platform_never_reads_the_lease_state_file() {
     let err = out.err();
     assert!(!err.contains("lease state file"), "{err:?}");
     assert!(!err.contains("Leases"), "{err:?}");
-    // And the line was run: the platform line and the five lines of the amd64 host's own report.
+    // And the line was run: the platform line, hostname and five lines of the amd64 host's own report.
     assert_eq!(
         err,
         format!(

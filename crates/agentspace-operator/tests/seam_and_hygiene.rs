@@ -418,7 +418,7 @@ fn a_cmd_file_can_stand_in_for_the_aws_cli() {
     assert_eq!(
         out.err(),
         format!(
-            "Instance  {ID}\nState     running\nType      m9g.xlarge\nDisk      8 GiB gp3 ({VOL})\nSSM       online\n"
+            "Hostname  architect\nInstance  {ID}\nState     running\nType      m9g.xlarge\nDisk      8 GiB gp3 ({VOL})\nSSM       online\n"
         )
     );
 }

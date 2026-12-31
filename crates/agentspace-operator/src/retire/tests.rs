@@ -15,7 +15,7 @@ use crate::testing::{FakeRemote, FakeSay, TempHome};
 use crate::{Outcome, Parsed, dispatch, parse};
 use agentspace_box::Clock;
 use agentspace_ca::CaEnv;
-use agentspace_hosts::{HostState, Hosts, LINUX_ARM64, hosts_path};
+use agentspace_hosts::{HostState, Hosts, LINUX_ARM64, host_for_keyed, hosts_path};
 use agentspace_operator_api::{Context, SIGN_IN_MESSAGE};
 use serde_json::json;
 use std::cell::{Cell, RefCell};
@@ -301,7 +301,7 @@ impl World {
         let mut args = vec![
             "retire".to_string(),
             "-Host".to_string(),
-            key.project.clone(),
+            key.operator_host(),
         ];
         if !key.is_linux_arm64() {
             args.extend(["-Platform".to_string(), key.platform.clone()]);
@@ -2329,3 +2329,102 @@ fn legacy_hosts() -> agentspace_hosts::Hosts {
 }
 
 include!("named_host_tests.rs");
+
+/// Three hosts share a project and the original Linux host has a live lease.
+fn retire_world() -> World {
+    let mut w = World::new("retire-named", LINUX_ARM64);
+    let desktop = HostKey::new(PROJECT, WINDOWS);
+    let build = HostKey::named(PROJECT, LINUX_ARM64, "build");
+    let mut target = Host::new(&build, HostState::Ready);
+    target.instance_type = Some("m9g.2xlarge".into());
+    w.write_hosts(&Hosts {
+        hosts: vec![
+            w.record().unwrap(),
+            target,
+            Host::new(&desktop, HostState::Ready),
+        ],
+    });
+    w.write_leases(&[lease(
+        "ready",
+        LINUX_ARM64,
+        PROJECT,
+        Some(agentspace_state::now() + 900),
+    )]);
+    for key in [HostKey::linux_arm64(PROJECT), desktop, build] {
+        w.key = key;
+        w.make_laptop_files();
+    }
+    w
+}
+
+#[test]
+fn named_host_retire() {
+    let mut w = retire_world();
+    let mut kept = w.hosts();
+    let removed = kept.hosts.remove(1);
+    // D104 P9. Even the retired host's holder record and log belong to the keeper.
+    let holders: Vec<_> = w
+        .hosts()
+        .hosts
+        .into_iter()
+        .flat_map(|host| {
+            let name = host.key().host_name();
+            [
+                w.state_dir().join(format!("board-holder.{name}.json")),
+                w.state_dir().join(format!("board-holder-ssh.{name}.log")),
+            ]
+        })
+        .collect();
+    for path in &holders {
+        fs::write(path, b"keeper").unwrap();
+    }
+    let aws = HookAws::new(vec![status("CREATE_COMPLETE"), deleted(), gone()]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    let calls = aws.calls();
+    assert_eq!(calls.len(), 4);
+    assert!(calls[0].starts_with(&disk_read(LINUX_ARM64)));
+    let describe = "cloudformation describe-stacks --stack-name agentspace-host-demo--build";
+    assert_eq!(
+        &calls[1..],
+        [
+            describe,
+            "cloudformation delete-stack --stack-name agentspace-host-demo--build",
+            describe,
+        ]
+    );
+    assert_eq!(lines, the_retire_lines(&w, &removed.stack));
+    assert!(w.left().is_empty());
+    assert!(w.hosts() == kept);
+    for path in holders {
+        assert_eq!(fs::read(path).unwrap(), b"keeper");
+    }
+    for host in kept.hosts {
+        w.key = host.key();
+        for path in w.folder_files() {
+            assert_eq!(fs::read(path).unwrap(), b"x");
+        }
+        assert!(fs::read(w.alias()).unwrap() == w.alias_bytes());
+        assert!(fs::read(w.alias_temp()).unwrap() == w.alias_bytes());
+    }
+}
+
+#[test]
+#[cfg_attr(
+    unix,
+    ignore = "Starts ssh-keygen, so runs alone with the other known_hosts tests"
+)]
+fn named_host_retire_marks_only_its_own_key() {
+    let w = retire_world();
+    let public = public_key(&w, "throwaway");
+    let lines: Vec<_> = w
+        .hosts()
+        .hosts
+        .iter()
+        .map(|h| format!("{} {public}\n", h.key().operator_alias()))
+        .collect();
+    fs::write(w.known_hosts(), lines.concat()).unwrap();
+    retire_with_no_stack(&w).unwrap();
+    let expected = format!("{}{}{}", lines[0], marked(&lines[1]), lines[2]);
+    assert!(fs::read_to_string(w.known_hosts()).unwrap() == expected);
+}

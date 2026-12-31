@@ -770,6 +770,12 @@ pub fn parse(args: &[String]) -> Parsed {
                     }
                     Param::Host => match host_argument(value) {
                         Some(argument) => host = Some(argument),
+                        None if value.contains('.') => {
+                            return Parsed::Failure(format!(
+                                "agentspace: -Host MUST be <project>.<hostname> or <project>. Use 3 to 30 lowercase letters, digits and single internal hyphens for the hostname. Received '{}'.",
+                                shown(value)
+                            ));
+                        }
                         None => {
                             return Parsed::Failure(format!(
                                 "agentspace: -Host MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '{}'.",

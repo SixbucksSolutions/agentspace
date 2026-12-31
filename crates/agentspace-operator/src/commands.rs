@@ -208,7 +208,7 @@ pub trait Reach {
             Err(not_built())
         }
     }
-    /// The state folder whose `leases.json` `status -All` reads: `AGENTSPACE_STATE_DIR` when it is
+    /// The state folder whose `leases.json` both forms of `status` read: `AGENTSPACE_STATE_DIR` when it is
     /// set and not empty, made full, else `<home>\.agentspace` (operator.md, Environment
     /// variables). The default is the home's, for a stand-in that moves nothing.
     fn lease_state_dir(&self, ctx: &Context) -> PathBuf {
@@ -227,11 +227,14 @@ pub trait Reach {
     /// does not change it (operator.md, status -All). The default is
     /// [`agentspace_zone::local_clock_time_or_utc`], the one formatter of the guard's stop time
     /// (D63) with the one fallback: for a system that gives no offset for the instant it is
-    /// `<h:mm><am|pm> UTC`, so it is never read as the laptop's own time. The operator never
-    /// converts a time itself and keeps no fallback of its own, so a test that needs a fixed zone
-    /// overrides this with a stand-in that yields the text.
+    /// `<h:mm><am|pm> UTC`, so it is never read as the laptop's own time. A test that needs
+    /// a fixed zone overrides this with a stand-in that yields the guard's text.
     fn clock_time(&self, unix: i64) -> String {
         agentspace_zone::local_clock_time_or_utc(unix)
+    }
+    /// The system's UTC offset at the end of a lease, for both the date and the time of last use.
+    fn local_offset(&self, unix: i64) -> Option<i32> {
+        agentspace_zone::local_utc_offset(unix)
     }
     /// A variable of the environment as the program started, which `desktop` finds its programs
     /// and its test's interval by (operator.md, desktop). The default is none, for a stand-in that
@@ -285,14 +288,12 @@ pub(crate) fn linux_arm64_project(key: &HostKey) -> Option<&str> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostRef {
     pub project: String,
-    /// The host's key, its project and its platform (D91): every step that names the host's folder,
+    /// The project, platform and hostname (D259). Every step that names the host's folder,
     /// alias, stack or record takes its name from it, never from the project alone.
     pub key: HostKey,
     /// The record's `stack`.
     pub stack: String,
-    /// The alias the host's own ssh, scp and push use, `agentspace-host.<host name>`:
-    /// `agentspace-host.<project>` on `linux/arm64`, swimcoach's included, and
-    /// `agentspace-host.<project>.<os>-<arch>` on any other platform (D91, D128).
+    /// The alias the host's own ssh, scp and push use, `agentspace-host.<host name>` (D259 H7).
     pub alias: String,
     pub state: HostState,
     /// The record's `instance_id`, when it holds one.
@@ -316,25 +317,51 @@ impl HostRef {
         }
     }
 
-    /// The host's name: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any other
-    /// platform (operator.md, A host's platform and its names).
+    /// The full name for folders and reports, including the platform for named hosts (D259 H7).
     pub fn host_name(&self) -> String {
         self.key.host_name()
     }
 
-    /// The host as the token push names it for its stamp: the host's folder's name, which is its
-    /// project on `linux/arm64`.
+    /// The token push names its stamp for the host's folder.
     fn stamp_host(&self) -> String {
         self.key.folder_name()
     }
 }
 
-/// The record of the host `key` names: `-Host`'s project on the command's platform, both compared
-/// exactly (D91, D128). A host with no record fails before any program
+/// Only a name unused by the project can take the no-record path of `retire` or `provision`.
+/// A host's name belongs to one platform for life (D259 H1).
+pub(crate) fn checked_record<'a>(
+    hosts: &'a Hosts,
+    key: &HostKey,
+) -> Result<Option<&'a Record>, Failure> {
+    if let Some(record) = host_for_keyed(hosts, key) {
+        return Ok(Some(record));
+    }
+    if let Some(other) = hosts
+        .hosts
+        .iter()
+        .find(|h| h.project == key.project && h.hostname() == key.host)
+    {
+        return Err(Failure {
+            message: format!(
+                "agentspace: Host '{}' of project '{}' is on {}, not {}.",
+                key.host,
+                key.project,
+                other.platform(),
+                key.platform
+            ),
+            caller: CallerFailure::Same,
+        });
+    }
+    Ok(None)
+}
+
+/// The record of the host `key` names: its project, hostname and platform compared
+/// exactly (D91, D128, D259). A host with no record fails before any program
 /// starts or any AWS call is made (operator.md, From the command line), and a project's host on
 /// one platform never stands in for its host on another.
 pub(crate) fn resolve(hosts: &Hosts, key: &HostKey) -> Result<HostRef, Failure> {
-    host_for_keyed(hosts, key)
+    checked_record(hosts, key)?
         .map(HostRef::from_record)
         .ok_or_else(|| Failure {
             message: no_host_message(key),
@@ -342,13 +369,17 @@ pub(crate) fn resolve(hosts: &Hosts, key: &HostKey) -> Result<HostRef, Failure> 
         })
 }
 
-/// `agentspace: Project '<project>' has no host; provision -Host <project> makes one.`, byte for
-/// byte on `linux/arm64`; on any other platform the host is named by its host name, and
-/// ` -Platform <platform>` follows `-Host <project>` (operator.md, From the command line, Messages;
-/// pins P12 and P44 of v0.12-T01).
+/// The original Linux arm64 host keeps the short hint. Every other hint gives both the
+/// operator's host argument and the platform (D259 H12).
 fn no_host_message(key: &HostKey) -> String {
     let project = key.operator_host();
-    if key.is_linux_arm64() && key.is_default() {
+    if !key.is_default() {
+        format!(
+            "agentspace: Host '{}' has no record. Run provision -Host {project} -Platform {} to make one.",
+            key.host_name(),
+            key.platform
+        )
+    } else if key.is_linux_arm64() {
         format!("agentspace: Project '{project}' has no host; provision -Host {project} makes one.")
     } else {
         format!(
@@ -416,8 +447,8 @@ pub(crate) fn named_key(request: &Request) -> Result<HostKey, Failure> {
 
 /// Runs a parsed command that is neither `guard` nor `down -Unleased`.
 ///
-/// `ca`, `provision` and `sync -All` read no record here: `ca` takes no host, `provision` finds its
-/// own (operator.md, provision, step 1), and `sync -All` reads the registry itself. Every other
+/// `ca` takes no host, `provision` accepts a new host but never a change of platform, and
+/// `sync -All` reads the registry itself. Every other
 /// command finds its host's record, or every record for `-All`, before it starts any program or
 /// makes any AWS call.
 fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
@@ -450,6 +481,11 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
         Command::Provision => {
             // The command line gives `provision` a `-Host` always, and `-Platform` or none.
             let key = named_key(request)?;
+            // A name on another platform is a command error, before even the run's log.
+            // An unreadable registry is the run's own failure to record (D197 W1).
+            if let Ok(hosts) = read_registry(&parts.ctx.home) {
+                checked_record(&hosts, &key)?;
+            }
             let ended = parts.reach.provision_keyed(
                 parts.ctx,
                 parts.ca_env,
@@ -544,7 +580,7 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
 ///
 /// **`down` works host by host: each host's part is its own stop. `status` prints host by host, but
 /// asks AWS once a region**: when the report reaches a region's first host that needs AWS, after
-/// that host's `Host` and `Platform` lines, it reads all of that region's hosts, in at most three
+/// that host's name and last use, it reads all of that region's hosts, in at most three
 /// calls (region_status.rs; D191 I1), and each host's part prints what was read of it.
 ///
 /// A failure ends that host's part, and the command goes on to the next. A region's failed call
@@ -555,15 +591,14 @@ fn all(parts: &Parts, command: Command, hosts: &[HostRef]) -> Result<(), Failure
     let mut failed = 0usize;
     // `status -All` reads the lease state file once, before the first host's part, and takes the
     // report's time as it reads it (operator.md, status -All). A file it cannot read leaves out
-    // every host's `Leases` and `Guard` lines and is said once, after the last host.
+    // every host's `Last used`, `Leases` and `Guard` lines and is said once, after the last host.
     let lease_dir = parts.reach.lease_state_dir(parts.ctx);
     let leases: Option<Result<LeaseView, String>> = matches!(command, Command::Status)
         .then(|| status::read_leases(&lease_dir, status::unix_seconds(parts.clock.utc_now())));
     let view = leases.as_ref().and_then(|read| read.as_ref().ok());
     let mut readings = Readings::default();
     for (at, host) in hosts.iter().enumerate() {
-        // From v0.12 the line names the host by its host name, which is its project on
-        // `linux/arm64`, so that platform's line is unchanged (pins P12 and P44 of v0.12-T01).
+        // The Host line keeps H5's spelling for each platform's default (D259).
         parts.report.report(&format!(
             "Host      {} ({}), {}",
             host.host_name(),
@@ -575,6 +610,7 @@ fn all(parts: &Parts, command: Command, hosts: &[HostRef]) -> Result<(), Failure
                 // A host off `linux/arm64` gets its platform first, before anything else of its
                 // part, a failure line included (D91; pin P57 of v0.12-T01).
                 report_platform(parts, host);
+                report_usage(parts, host, view);
                 if needs_aws(host) {
                     readings
                         .take(parts, hosts, at)
@@ -741,13 +777,23 @@ pub(crate) fn sign(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
 
 /// `Platform  <platform>`, for a host off `linux/arm64`, the label padded to 10 characters: part of
 /// `status`'s report, so it prints whatever `-Quiet` says, and needs no AWS call. A `linux/arm64`
-/// host gets none, so its report is byte for byte as v0.11's (D91; pin P57 of
-/// v0.12-T01).
+/// host gets none, as before (D91, pin P57 of v0.12-T01).
 fn report_platform(parts: &Parts, host: &HostRef) {
     if !host.key.is_linux_arm64() {
         parts
             .report
             .report(&format!("Platform  {}", host.key.platform));
+    }
+}
+
+/// Both forms of `status` give the hostname used by a lease. An unreadable lease file
+/// gives no last use, since it cannot show that the host has never been used.
+fn report_usage(parts: &Parts, host: &HostRef, leases: Option<&LeaseView>) {
+    parts.report.report(&format!("Hostname  {}", host.key.host));
+    if let Some(view) = leases {
+        parts
+            .report
+            .report(&view.last_used_line(&host.key, |end| parts.reach.local_offset(end)));
     }
 }
 
@@ -1016,16 +1062,21 @@ fn read_host(parts: &Parts, host: &HostRef) -> Result<Reading, Failure> {
     })
 }
 
-/// `status` (operator.md, status): five lines about the host's instance, to stderr, whatever
-/// `-Quiet` says. It never starts the host, and prints nothing when a call fails. **It then writes
+/// `status` (operator.md, status): the host's name, last use when known and five lines about the
+/// instance, to stderr, whatever `-Quiet` says. Only the optional platform line precedes a failed
+/// call. It never starts the host. **It then writes
 /// the host's alias and signs a fresh one-hour certificate**, and a
 /// failure there fails `status` after its report.
 pub fn status(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
-    // A host off `linux/arm64` gets `Platform  <platform>` first, before the five, as `status -All`
+    // A host off `linux/arm64` gets `Platform  <platform>` first, before its hostname, as `status -All`
     // prints it (pin P57 of v0.12-T01).
     report_platform(parts, host);
-    // No lease state file is read, and no `LaunchTime`: the five lines alone, as before v0.07.
-    report_status(parts, host, &read_host(parts, host)?, None)?;
+    let reading = read_host(parts, host)?;
+    let lease_dir = parts.reach.lease_state_dir(parts.ctx);
+    let view = status::read_leases(&lease_dir, status::unix_seconds(parts.clock.utc_now()));
+    report_usage(parts, host, view.as_ref().ok());
+    // The count and guard lines, and their need for `LaunchTime`, remain exclusive to `-All`.
+    report_status(parts, host, &reading, None)?;
     sign(parts, host)
 }
 

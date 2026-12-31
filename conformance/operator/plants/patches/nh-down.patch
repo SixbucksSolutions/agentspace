@@ -1,0 +1,18 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -240,6 +240,13 @@
+     pub fn host_key(&self) -> Option<HostKey> {
+         self.host
+             .as_deref()
+-            .map(|host| host_key(host, &self.platform))
++            .map(|host| {
++                let key = host_key(host, &self.platform);
++                if self.command == Command::Down && !self.unleased {
++                    HostKey::new(&key.project, &key.platform)
++                } else {
++                    key
++                }
++            })
+     }
+ }

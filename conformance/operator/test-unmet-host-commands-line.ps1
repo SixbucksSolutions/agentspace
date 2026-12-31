@@ -76,11 +76,11 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
     @('x-', 'a value that ends with a hyphen'),
     @('a_b', 'an underscore'),
     @('a b', 'a space inside'),
-    @('a.b', 'a dot'),
     @(('a' * 33), '33 characters, one past the longest'),
     @('-', 'a lone hyphen'),
     @('--help2', 'a double-dash word that is not help')
   )
+  Test-Usage "${c}: a hostname shorter than three characters is refused" @('status', '-Host', 'a.b') "agentspace: -Host MUST be <project>.<hostname> or <project>. Use 3 to 30 lowercase letters, digits and single internal hyphens for the hostname. Received 'a.b'."
   foreach ($b in $badHosts) {
     Test-Usage "${c}: $($b[1]) is refused with the -Host message ('$($b[0])')" @('status', '-Host', $b[0]) (& $hostMsg $b[0])
   }

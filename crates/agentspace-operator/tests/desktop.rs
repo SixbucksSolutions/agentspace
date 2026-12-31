@@ -2163,6 +2163,61 @@ fn a_link_that_is_not_tailscales_is_not_shown() {
 }
 
 #[test]
+fn named_host_desktop_joins_and_opens_only_the_requested_gpu_host() {
+    let case = Case::new("two GPU hosts");
+    let gpu = host_record("windows/amd64", Some("g6.4xlarge"), None);
+    let mut named: serde_json::Value = serde_json::from_str(&gpu).unwrap();
+    named["host"] = "render".into();
+    named["stack"] = "agentspace-windows-amd64-host-gpuproj--render".into();
+    case.host(&[
+        gpu.replace(INSTANCE, "i-00000000000000001"),
+        named.to_string(),
+        host_record("linux/arm64", None, None).replace(INSTANCE, "i-00000000000000002"),
+    ]);
+    let mut lease: serde_json::Value = serde_json::from_str(&Lease::ready(2).text()).unwrap();
+    lease["host"] = "render".into();
+    let longer = Lease {
+        left: Some(7200),
+        ..Lease::ready(1)
+    };
+    let file = case.state().join("leases.json");
+    fs::write(
+        &file,
+        format!(r#"{{"version":0,"leases":[{},{}]}}"#, longer.text(), lease),
+    )
+    .unwrap();
+    let registry = case.state().join("hosts.json");
+    let before = fs::read(&registry).unwrap();
+    case.answer("address", 10, "Tailscale is stopped.\n");
+    case.answer("address.2", 0, &format!("{TAILNET}\n"));
+    case.answer("join", 0, "Joined.\n");
+    let done = case.run(&["desktop", "-Host", "gpuproj.render", "-Join"]);
+    case.ended_by_the_viewer(&done);
+    assert!(case.only("aws").args.iter().any(|arg| arg == INSTANCE));
+    let join = case.only("join");
+    assert!(join.args[5] == alias(2));
+    assert!(join.args[6] == JOIN.replace("gpuproj-windows-amd64", "gpuproj-render"));
+    assert!(
+        case.calls_of("address")
+            .iter()
+            .all(|call| call.args[5] == alias(2))
+    );
+    assert!(
+        case.viewer_file().parent()
+            == Some(
+                case.state()
+                    .join("hosts")
+                    .join("gpuproj.windows-amd64.render")
+                    .as_path()
+            )
+    );
+    assert!(!case.viewer_file().exists());
+    assert!(fs::read(registry).unwrap() == before);
+    case.assert_connection(TAILNET, 8443, "auto");
+    assert!(done.has_line("Opening the desktop of gpuproj.windows-amd64.render over Tailscale."));
+}
+
+#[test]
 fn a_join_that_says_joined_at_once_needs_no_link() {
     let case = Case::new("joined by now");
     case.answer("address", 10, "Tailscale is stopped.\n");

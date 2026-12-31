@@ -540,11 +540,11 @@ try {
       $s = 'operator.md#status'
       $statusLines = {
         param([string]$State = 'running', [string]$Type = 'm9g.xlarge', [long]$Size = 20, [string]$Ssm = 'online', [string]$Volume = $vol)
-        Join-Lines @("Instance  $id", "State     $State", "Type      $Type", "Disk      $Size GiB gp3 ($Volume)", "SSM       $Ssm")
+        Join-Lines @("Hostname  architect", "Instance  $id", "State     $State", "Type      $Type", "Disk      $Size GiB gp3 ($Volume)", "SSM       $Ssm")
       }
       $callsRunning = @($cDescribeInstances, $cDescribeVolumes, $cSsm)
       $callsNoSsm = @($cDescribeInstances, $cDescribeVolumes)
-      Test-Case "${s}: a running host whose agent is Online prints the five lines on stderr, SSM online, with nothing on stdout, exit 0" @('status', '-Host', 'swimcoach') @{
+      Test-Case "${s}: a running host whose agent is Online prints the hostname and five instance lines on stderr, SSM online, with nothing on stdout, exit 0" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning }
       Test-Case "${s}: the calls are describe-instances, describe-volumes for the root volume, then ssm describe-instance-information" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Calls = $callsRunning }
@@ -566,7 +566,7 @@ try {
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning }
       Test-Case "${s}: the root volume is the one attached at RootDeviceName, when it is listed before another" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning } -Setup { Set-Healthy -RootFirst }
-      Test-Case "${s}: -Quiet still prints the five lines" @('status', '-Host', 'swimcoach', '-Quiet') @{
+      Test-Case "${s}: -Quiet still prints the hostname and five instance lines" @('status', '-Host', 'swimcoach', '-Quiet') @{
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning }
       Test-Case "${s}: never starts the host, and starts no ssh" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Calls = $callsRunning; Check = { param($r, $t) if ((@(Get-AwsCalls) | Where-Object { $_.Text -match 'start-instances|stop-instances|modify-volume' }).Count -gt 0) { 'A call that changes the host was made' } } }
