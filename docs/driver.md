@@ -1894,8 +1894,9 @@ D91's platform-only test, including in the older cases below.
   Wherever an older command below names `-Host <project>`, the driver MUST use
   `-Host <project>.<hostname> -Platform <os/arch>` for such a host, even on Linux arm64.
 - **Under the registry lock**, before adding a record, the driver MUST check the name across
-  the project's platforms. On Windows it MUST also check `<project>-<hostname>` against
-  every Windows host's Tailscale name, including the original ones. It MUST NOT start a run
+  the project's platforms. On Windows it MUST also check the new host's Tailscale name against
+  every Windows host's. The original `gpu-desktop` uses `<project>-windows-amd64`, even when
+  first made today. Other names use `<project>-<hostname>`. The driver MUST NOT start a run
   on a collision. With platform approval it MUST count all the project's records in every
   state and on every platform, check [`most_hosts`](state.md#the-project-list) and keep
   that same lock through the write. A retry MUST make these checks too. It starts nothing
@@ -2302,12 +2303,13 @@ message of its own with the original as the cause.
 **A provisioning run is `agentspace-operator provision -Host <project>`**, which makes the
 project's host by D46's four steps, or runs them again on a host that is already `ready`, each
 step being safe to repeat, and ends by placing the project's `pending` leases with
-[`place_pending`](#place_pending) (D46, D48). **From v0.12 a run is for one host, its project's on
-one platform** (D91, D101): `-Platform <platform>` names the platform, and a run without it is
+[`place_pending`](#place_pending) (D46, D48). **From v1.23 a run is for one named host** (D259 H12).
+For a host outside the original three forms the driver MUST pass
+`provision -Host <project>.<hostname> -Platform <platform>`. In the original forms `-Platform <platform>` names the platform, and a run without it is
 `linux/arm64`'s, so every command line before v0.12 keeps its meaning. The operator's `-Platform`
 takes every form the lease's `--platform` takes, through the same parser, and normalizes it the
 same way (architect, 2026-11-26, for v0.12-T01, pins P9 and P38). A run places only the
-`pending` leases of its project on its platform. Its steps, its log and its own records are
+`pending` leases of its own host. Its steps, its log and its own records are
 [operator.md, provision](operator.md#provision)'s. **The driver starts one from place (a `create`)
 and from [`check_pending`](#check_pending) (a `get` of a `pending` lease), always for the lease's
 own host, its project's on its platform:**
@@ -2758,9 +2760,8 @@ after it has recorded the host `ready` or kept it `ready` (pin P3, architect, 20
 v0.07-T01; [operator.md, provision](operator.md#provision)), and not a boundary operation: the
 lease CLI never calls it, and neither does [`check_pending`](#check_pending).
 
-**From v0.12 it is called for one host, a project's on one platform, and touches only that
-project's leases on that platform** (D91): the run that calls it passes its own platform, and a
-`pending` lease of the project on another platform is left as it was, for its own host's run.
+**The run MUST place only its own host's leases** (D259 H10). A `pending` lease of another
+host, even of this same project on this same platform, is left for its own host's run.
 
 **From v1.15 a run that cannot set up the host's GPU while another lease is `ready` there calls
 `place_plain_keyed` in its place** (D206 N3), so that such a run still places the plain leases, those

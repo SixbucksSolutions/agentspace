@@ -123,7 +123,7 @@ need `--host <name>` from this release. This change stays in v3 by explicit exce
   field `host`. For example, the message for two hosts reads
   `No lease was made: name its host with --host, by what the host is for. xpired has architect (linux/arm64) and gpu-desktop (windows/amd64). As in: agentspace lease create --project xpired --host architect --platform linux/arm64 --size m`.
   The middle sentence lists just that project's records by hostname, with commas between entries
-  and ` and ` before the last. The example uses the first listed host and its platform, with
+  and the word `and` before the last. The example uses the first listed host and its platform, with
   `--size m` on Linux or `--size l` on Windows. With none it reads `xpired has no host yet.`
   A failed read omits that sentence. Both use `architect` on `linux/arm64` in the example.
 - **A platform conflict makes no lease.** A registered host or a live lease of this project
@@ -1772,10 +1772,8 @@ these cases:
 - **From v1.22, for a lease that asks for fast scratch** when another ready lease holds the host on a machine without
   the disk, or the host's zone lacks the machine requested, or no zone in the current region offers it for a new host
   (D257 F4, #0710).
-- **From v0.12, "its host" in every case above is the project's host on the lease's platform,
-  and "the project's leases" are those on that platform** (D91; architect, 2026-11-26, for
-  v0.12-T01, pin P23). A `ready` lease on another platform's host never makes a lease
-  `no_capacity`.
+- **From v1.23, only leases of the requested host count in these cases** (D259 H10).
+  A `ready` lease on a sibling never makes this lease `no_capacity` for size or memory.
 
 How the driver decides each case is docs/driver.md's: place's in
 [Where it places a lease](driver.md#where-it-places-a-lease) and
@@ -2216,8 +2214,7 @@ how they are made and removed, are [docs/state.md](state.md)'s.
   failed, and still logs in. A caller MUST NOT rely on these forwards.
 - **From v1.23 the CLI keeps one stable alias per host** in the same OpenSSH client configuration
   (D259 H4 to H6). It points at one of that host's `ready` leases and goes when none is left.
-  Its names,
-  bytes and writers are
+  Its names, bytes and writers are
   [docs/state.md, A project's stable alias](state.md#a-projects-stable-alias)'s. **It changes no
   output, field, error or exit code**: no document names it, `ssh.host_alias` stays the lease's own
   alias, and a failure to keep it fails no command, which then MAY write one warning line to
