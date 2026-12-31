@@ -78,8 +78,21 @@ try {
     Assert-Wt (@(Get-WtLines -Text $r.Stderr)[0].StartsWith('agentspace-touch: ')) ("The line MUST start 'agentspace-touch: ': {0}" -f $r.Stderr)
     Assert-Wt (-not (Test-Path -LiteralPath $c.Alive)) 'The program MUST NOT make the proof file'
   }
+  Test-WtCase 'Help: Quiet jobs, examples and exits, without a stamp' {
+    foreach ($flag in '-h', '--help') {
+      $c = New-WtTouch -WithFile
+      $r = Invoke-WtTouch -Case $c -Arguments @($flag)
+      Assert-WtEqual $r.ExitCode 0 'Help exit'
+      Assert-WtEqual $r.Stderr '' 'Help stderr'
+      Assert-WtEqual (Get-WtAliveUnix -Case $c) $c.Old 'Proof time after help'
+      foreach ($phrase in 'proof of life', '5 minutes', 'agentspace-touch -- pwsh', '127') {
+        Assert-Wt ($r.Stdout.Contains($phrase)) ("Missing help text for {0}" -f $phrase)
+      }
+      foreach ($line in Get-WtLines -Text $r.Stdout) { Assert-Wt ($line.Length -le 80) 'Help line too long' }
+    }
+  }
   Test-WtCase 'Usage: Every other shape is exit 2 with a usage line on stderr, nothing on stdout and no stamp' {
-    foreach ($shape in @(@('x'), @('--'), @('-h'), @('true'), @('a', '--', 'b'), @('--words', 'x'), @('--words'))) {
+    foreach ($shape in @(@('x'), @('--'), @('-h', 'x'), @('true'), @('a', '--', 'b'), @('--words', 'x'), @('--words'))) {
       $c = New-WtTouch -WithFile
       $r = Invoke-WtTouch -Case $c -Arguments $shape
       Assert-WtEqual $r.ExitCode 2 ("Exit code for '{0}'" -f ($shape -join ' '))
@@ -343,7 +356,7 @@ exit 0
       Assert-WtSilent $r
       Assert-WtEqual (Get-WtRecord $c.Record) '0 True|0 True|0 True' 'Exit code and stamp of each form'
     }
-    Test-WtCase ("Usage, {0}: A first word that starts with - is the usage line, exit 2, no stamp and no command run (plant at5-dash-word-runs)" -f $by) {
+    Test-WtCase ("Usage, {0}: Help and mistaken options run no command and never stamp (plant at5-dash-word-runs)" -f $by) {
       $c = New-WtTouch -WithFile
       # A command of each mistyped name, on the PATH: it says when it has run.
       $decoys = New-WtFolder -TestHome $testHome -Path (Join-Path $c.Dir 'decoys')
@@ -354,14 +367,15 @@ exit 0
         'agentspace-touch ''--'' ''-help''; agentspace-touch ''--'' ''--help''; agentspace-touch ''--'' ''-x'''
         ('Add-Record (''control '' + @([IO.File]::ReadAllLines({0})).Count); [IO.File]::Delete({0}); Set-AliveOld' -f $ran)
         '$global:LASTEXITCODE = 99; agentspace-touch -help; Add-Record "$LASTEXITCODE"'
-        '$global:LASTEXITCODE = 99; agentspace-touch --help; Add-Record "$LASTEXITCODE"'
+        '$global:LASTEXITCODE = 99; $got = agentspace-touch --help; Add-Record "$LASTEXITCODE $([bool]($got -like ''*proof of life*''))"'
+        '$global:LASTEXITCODE = 99; agentspace-touch --help extra; Add-Record "$LASTEXITCODE"'
         '$global:LASTEXITCODE = 99; agentspace-touch -help cmd.exe /c ''exit 0''; Add-Record "$LASTEXITCODE"'
         '$global:LASTEXITCODE = 99; agentspace-touch -- -x; Add-Record "$LASTEXITCODE"'
         ('Add-Record (''ran '' + (Test-Path -LiteralPath {0}))' -f $ran)
         'Add-Record (''alive '' + (Get-Alive))'
       ) -join "`r`n"
       $r = Invoke-WtByName -Case $c -Engine $engine -Text $text -First @($decoys)
-      Assert-WtEqual (Get-WtRecord $c.Record) ('control 3|2|2|2|2|ran False|alive ' + $c.Old) ("The control, the four exit codes, no command and no stamp. {0}" -f (Format-WtRun $r))
+      Assert-WtEqual (Get-WtRecord $c.Record) ('control 3|2|0 True|2|2|2|ran False|alive ' + $c.Old) ("The control, the help and four usage errors, no command and no stamp. {0}" -f (Format-WtRun $r))
       Assert-WtEqual $r.Stdout.Trim() '' 'stdout'
       $errors = @(Get-WtLines -Text $r.Stderr)
       Assert-WtEqual $errors.Count 4 ('stderr lines: {0}' -f $r.Stderr)

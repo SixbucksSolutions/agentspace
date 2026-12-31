@@ -1,16 +1,14 @@
 diff --git a/crates/agentspace-cli/src/help.rs b/crates/agentspace-cli/src/help.rs
-index 2386fb1..5f2b521 100644
 --- a/crates/agentspace-cli/src/help.rs
 +++ b/crates/agentspace-cli/src/help.rs
-@@ -107,11 +107,6 @@ Options:
-   --for <project>       The project the lease's host is for, which its host's name in the
-                         console shows in place of --project. For a throwaway host, whose
-                         own project is a name made up for it. It is not looked up.
--  --label <text>        What the lease is for, which its host's name in the console shows:
--                        a ticket, as in 0553, kept as #0553, alone or with a word behind
--                        it, as in 0553-tests, or a keyword of up to 40 letters, digits,
--                        '.', '_' and '-' that starts with a letter, as in security_test.
--                        Unquoted, a shell reads #0553 as a comment.
-   --ttl <duration>      Default 8h, or with a plan, its turn's budget and half again.
-                         From 1m to 24h, never clamped.
-                         Examples: 8h, 90m, 1h30m, '2 hours', PT8H.
+@@ -186,10 +186,4 @@
+
+ Purpose in the management console
+-  --label <text>        An agent SHOULD name its ticket or give one keyword.
+-                        A ticket has 1 to 6 digits and MAY have a suffix,
+-                        as in 0123-tests. Digits alone SHOULD be used for
+-                        #0123 since an unquoted hash starts a shell comment.
+-                        A keyword has 1 to 40 ASCII letters, digits, dots,
+-                        underscores or hyphens, starting with a letter.
+   --for <project>       A throwaway host SHOULD name the project it serves.
+                         Same syntax as --project. Display only, no lookup.

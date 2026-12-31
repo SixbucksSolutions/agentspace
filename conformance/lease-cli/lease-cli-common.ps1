@@ -179,7 +179,7 @@ function Get-ConformanceHelpBlocks {
   $blocks = @{}
   $level = $null
   for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -cmatch '^### (agentspace(?: lease(?: [a-z]+)?)?)$') { $level = $Matches[1]; continue }
+    if ($lines[$i] -cmatch '^### (agentspace(?: ssh| (?:lease|project|copy)(?: [a-z]+)?)?)$') { $level = $Matches[1]; continue }
     if ($lines[$i] -ceq '**Help:**' -and $level) {
       $j = $i + 1
       while ($j -lt $lines.Count -and $lines[$j] -cne '```') { $j++ }

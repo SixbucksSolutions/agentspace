@@ -62,18 +62,23 @@ fn help_requires_host_immediately_after_project() {
     let run = Lab::new().run(&["lease", "create", "--help"]);
     assert_eq!(run.code, 0);
     let text = std::str::from_utf8(&run.stdout).unwrap();
-    assert!(text.starts_with("Usage: agentspace lease create --project <name> --host <name>"));
+    assert!(text.starts_with("Usage: agentspace lease create [--project <name>] --host <name>"));
     let mut options = text
         .lines()
-        .map(str::trim_start)
+        .filter_map(|line| line.strip_prefix("  "))
         .filter(|line| line.starts_with("--"));
-    assert!(options.next().unwrap().starts_with("--project <name>"));
+    let project = options
+        .next()
+        .unwrap()
+        .strip_prefix("--project <name>")
+        .unwrap();
+    assert!(project.trim_start().starts_with("Required on the laptop."));
     let host = options
         .next()
         .unwrap()
         .strip_prefix("--host <name>")
         .unwrap();
-    assert!(host.trim_start().starts_with("Required."));
+    assert!(host.trim_start().starts_with("Required even with --yes."));
 }
 
 #[test]

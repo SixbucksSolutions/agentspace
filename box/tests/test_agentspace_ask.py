@@ -942,7 +942,9 @@ class Usage(Base):
             with self.subTest(arg):
                 r = self.ask(args=[arg])
                 self.assertEqual((r.code, r.err), (0, ""))
-                self.assertTrue("agentspace-ask" in r.out, "The usage names the program")
+                for phrase in ("agentspace-ask <", "16 KiB", "main session", "it may have been sent", "MUST NOT retry"):
+                    self.assertTrue(phrase in r.out, phrase)
+                self.assertTrue(all(len(line) <= 80 for line in r.out.splitlines()))
                 self.assert_no_call(r)
 
     def test_any_other_argument_is_usage_on_stderr_exit_2(self):
