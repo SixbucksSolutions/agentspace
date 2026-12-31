@@ -25,6 +25,7 @@
 
 pub mod console_name;
 mod host;
+pub mod limits;
 #[cfg(test)]
 #[path = "../tests/common/look.rs"]
 mod look;
@@ -61,7 +62,7 @@ pub use crate::sizes::{
     gpu_of_type, gpu_sizes_on, gpu_type_on, has_fast_scratch_on, instance_type_for,
     instance_type_on, is_latest_family_on, is_mapped_on, latest_families_on, lease_type_on, meets,
     meets_lease_on, meets_on, memory_ladder_on, needs_zone_check, plan_size_on, read_as,
-    resize_target, resize_target_keyed, sizes_on, smallest_size_on, types_on,
+    resize_target, resize_target_keyed, size_of_type, sizes_on, smallest_size_on, types_on,
 };
 // A project's stable alias (docs/state.md, "A project's stable alias"; D118), which the lease CLI
 // keeps for `create`, `renew` and `release` and `place_pending` for a run: not a driver operation.

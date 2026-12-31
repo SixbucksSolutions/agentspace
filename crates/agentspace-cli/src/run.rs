@@ -358,7 +358,14 @@ fn recorded_change(outcome: &Outcome) -> Option<String> {
         Sub::Renew => "renewed",
         Sub::Release => "released",
         Sub::Touch => "touched",
-        Sub::Get | Sub::List => return None,
+        Sub::Get | Sub::List | Sub::ProjectShow => return None,
+        Sub::ProjectLimits => {
+            return Some(
+                "The document could not be written. Run 'agentspace project limits <project>' \
+                 without flags to see the current limits."
+                    .to_owned(),
+            );
+        }
         Sub::ProjectCreate => {
             return doc.get("created")?.as_bool()?.then(|| {
                 "The project was added, but its document could not be written. Run the command \

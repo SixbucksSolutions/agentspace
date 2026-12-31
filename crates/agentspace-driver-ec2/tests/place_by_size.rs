@@ -39,7 +39,9 @@ const TYPES: [&str; 7] = [
 /// A home with a CA and the operator program installed, and a fake start that looks at the home
 /// when it is made.
 fn world() -> (Fx, Arc<FakeDetach>) {
-    world_for(PROJECT)
+    let (fx, detach) = world_for(PROJECT);
+    fx.permit_full_ladder(PROJECT, &["linux/arm64"]);
+    (fx, detach)
 }
 
 fn world_for(project: &str) -> (Fx, Arc<FakeDetach>) {
@@ -848,20 +850,26 @@ fn a_creating_or_failed_record_is_pending_for_every_size_whatever_the_leases_hol
 }
 
 #[test]
-fn a_creating_record_does_not_read_the_lease_state_file() {
-    // The lease state file is read only for a ready record.
+fn a_creating_record_needs_a_readable_live_lease_count() {
+    // D261 G7 caps live leases even on hosts still being created.
     let (fx, _) = world();
     fx.write_hosts(&[H::creating(PROJECT)]);
     std::fs::create_dir_all(&fx.ctx.state_dir).unwrap();
     std::fs::write(fx.ctx.state_dir.join("leases.json"), b"{").unwrap();
-    attempt(&fx, 1, PROJECT, "l").assert_pending_started(&fx, "creating", HostState::Creating);
+    let run = attempt(&fx, 1, PROJECT, "l");
+    let failure = run
+        .got
+        .as_ref()
+        .expect_err("The live lease count is unknown");
+    assert!(failure.message.contains("lease records could not be read"));
+    assert_eq!(run.detach.count(), 0);
+    fx.assert_unchanged(&run.snapshot_before, "Creating with unreadable leases");
 }
 
 #[test]
 fn a_project_with_no_record_is_pending_when_listed_and_unknown_when_not_for_every_size() {
     for (i, size) in SIZES.iter().enumerate() {
         let (fx, detach) = world();
-        fx.write_projects(&[PROJECT]);
         let d = fx.driver_with(&detach);
         let got = fx.place_sized(&d, PROJECT, &id_n(800 + i as u32), size);
         assert!(matches!(got, Ok(Placed::Pending)), "{size}: {got:?}");

@@ -18,7 +18,7 @@
 #        unsupported size with a registry and a list that cannot be read: unsupported_size, with no CA.
 #   C17  A supported create with a host registry that does not validate, or a project with no record
 #        and a project list that does not validate: internal, nothing recorded.
-#   C21  A project that has a record is placed by it whatever the project list holds.
+#   C21  Even a project with a record needs a readable project list for its limits.
 #   C24  A record that is creating or failed wins over the list: pending, and one run started.
 #   C32  A pending answer checks the CA first: with no CA, internal, nothing recorded, no run started.
 # Sections enforced: driver.md "Where it places a lease", "Starting a provisioning run" and "Unsatisfiable
@@ -187,43 +187,35 @@ Test-LookupFails -Label 'A project list with an approved date that names no real
 }
 
 # ---- C21 ------------------------------------------------------------------------------------------------
-function Test-ListIgnored {
+function Test-ListRequired {
   # The registry holds swimcoach's ordinary record before the records given, unless -NoSwimcoachRecord says the records are all it holds (D128).
-  param([string]$Label, [string]$Project, [string]$ProjectsText, [string[]]$Records, [string]$Expect, [switch]$NoSwimcoachRecord)
-  $sub = @{ Name = "$where C21: $Label"; Project = $Project; Text = $ProjectsText; Records = $Records; Expect = $Expect; NoSwimcoach = [bool]$NoSwimcoachRecord }
+  param([string]$Label, [string]$Project, [string]$ProjectsText, [string[]]$Records, [switch]$Held, [switch]$NoSwimcoachRecord)
+  $sub = @{ Name = "$where C21: $Label"; Project = $Project; Text = $ProjectsText; Records = $Records; Held = [bool]$Held; NoSwimcoach = [bool]$NoSwimcoachRecord }
   Use-PvLab -Name $sub.Name -Body {
     param($lab)
     Write-PvText -Lab $lab -Path (Get-PvProjectsPath $lab) -Text $sub.Text
     if ($sub.Records.Count -gt 0) { Set-PvHosts -Lab $lab -Records $sub.Records -NoSwimcoach:$sub.NoSwimcoach }
     # From v1.05 a ready record answers a first lease pending unless another live ready lease of the project holds the
     # host (D153 F1, D156 T4): the ready case is asked with the harness's holder lease.
-    if ($sub.Expect -ceq 'ready') { [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $sub.Project) }
+    if ($sub.Held) { [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $sub.Project) }
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $hostsBefore = Get-PvHostsHash $lab
     $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $sub.Project, '--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn
-    $p = [System.Collections.Generic.List[string]]::new()
-    if ($sub.Expect -ceq 'ready') {
-      foreach ($x in (Get-ConformanceSuccessProblems -Run $run)) { $p.Add($x) }
-      if ($run.Json -is [hashtable]) {
-        if ($run.Json['state'] -cne 'ready') { $p.Add("The lease's state is '$(ConvertTo-ConformanceMasked $run.Json['state'])', not ready") }
-        elseif ($run.Json['ssh']['host_alias'] -cnotmatch "\Aagentspace-$($sub.Project)-[0-9a-f]{8}\z") { $p.Add('The host alias is not a lease alias''s form') }
-      }
-    } else {
-      foreach ($x in (Get-PvPendingDocProblems -Run $run -Project $sub.Project)) { $p.Add($x) }
-    }
+    $p = Get-ConformanceErrorProblems -Run $run -Code 'internal'
+    if ($run.ErrorJson -is [hashtable] -and $run.ErrorJson['message'] -notlike '*project list is not valid*') { $p.Add('The damaged project list was not diagnosed') }
     if ((Get-PvHostsHash $lab) -ne $hostsBefore) { $p.Add('hosts.json was written') }
     foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
     return , $p
   }
 }
 $garbage = "this is not json`n"
-Test-ListIgnored -Label 'With a project list that is not valid, a create for swimcoach whose ordinary record is ready answers ready' -Project 'swimcoach' -ProjectsText $garbage `
-  -Records @(('{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $script:ConformanceInstanceId + '","instance_type":"m9g.xlarge"}')) -NoSwimcoachRecord -Expect 'ready'
-Test-ListIgnored -Label 'With a project list that is not valid, a create for a project whose record is creating answers pending' -Project 'agentspace' -ProjectsText $garbage `
-  -Records @((New-PvHostRecord -Project 'agentspace' -State 'creating' -LastAttemptAt (Get-PvAgo 60))) -Expect 'pending'
-Test-ListIgnored -Label 'With a project list of two entries of one name, a create for a project whose record is creating answers pending' -Project 'agentspace' `
+Test-ListRequired -Label 'With a project list that is not valid, a create for swimcoach whose ordinary record is ready fails the limits check' -Project 'swimcoach' -ProjectsText $garbage `
+  -Records @(('{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $script:ConformanceInstanceId + '","instance_type":"m9g.xlarge"}')) -NoSwimcoachRecord -Held
+Test-ListRequired -Label 'With a project list that is not valid, a create for a project whose record is creating fails the limits check' -Project 'agentspace' -ProjectsText $garbage `
+  -Records @((New-PvHostRecord -Project 'agentspace' -State 'creating' -LastAttemptAt (Get-PvAgo 60)))
+Test-ListRequired -Label 'With a project list of two entries of one name, a create for a project whose record is creating fails the limits check' -Project 'agentspace' `
   -ProjectsText ('{"version":0,"projects":[{"name":"agentspace","approved":"2026-11-20"},{"name":"agentspace","approved":"2026-11-20"}]}' + "`n") `
-  -Records @((New-PvHostRecord -Project 'agentspace' -State 'creating' -LastAttemptAt (Get-PvAgo 60))) -Expect 'pending'
+  -Records @((New-PvHostRecord -Project 'agentspace' -State 'creating' -LastAttemptAt (Get-PvAgo 60)))
 
 # ---- C24 ------------------------------------------------------------------------------------------------
 function Test-RecordWins {

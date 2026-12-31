@@ -174,7 +174,7 @@ try {
     (New-LpHostRecord -Project 'mdpwin' -Platform 'windows/amd64' -InstanceType $script:LpPlatform['windows/amd64'].Type['xl']),
     (New-LpHostRecord -Project 'mdpgpu' -Platform 'windows/amd64' -InstanceType 'g6.4xlarge'))
   foreach ($held in @(@('mdbig', 'linux/arm64'), @('mdbig', 'linux/amd64'), @('mdr', 'linux/arm64'))) { [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $held[0] -Platform $held[1]) }
-  Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'mdother'
+  Set-ConformanceListedElsewhere -ConformanceHome $lab -AllSizes -Name 'mdother','mdheld','mdpend','mdpamd','mdpwin','mdpgpu'
 
   $W = @('create', '--project', 'mdheld')
   $leaseId = '3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f'

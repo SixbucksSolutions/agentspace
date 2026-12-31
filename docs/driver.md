@@ -499,7 +499,7 @@ says what today's driver leaves, which is nothing except in the alias row.
 | The credential could not be issued | Making the key, checking that it has no passphrase, or signing fails | Nothing from the credential: every file this call made is removed, and the lease's folder too if this call made it. A folder that already existed, and held neither key nor certificate, stays (gap FA-01) |
 | The lease ID already has a credential | A key or certificate for this ID exists. A driver MUST refuse, and MUST NOT overwrite or remove it | The existing files, untouched |
 | The alias could not be set up | The caller's OpenSSH configuration cannot take it, an alias file for this alias belongs to another lease or to no lease, the transport cannot be found, the transport or a path holds a line break, the alias is not a valid name, or a write fails | The credential is removed, and a foreign file at the alias's place is kept. See below for what the alias step itself can leave |
-| The project's host cannot be looked up | From v0.07: the host registry cannot be read or does not validate, the project list, which is read only for a project with no record, cannot be read or does not validate, or the host registry's lock cannot be had within 30 seconds. From v0.09 also: for a project whose record is `ready`, the lease state file cannot be read or does not validate when place reads it for the project's live leases ([Where it places a lease](#where-it-places-a-lease)) | Nothing |
+| The project's host cannot be looked up | From v0.07: the host registry cannot be read or does not validate, the project list cannot be read or does not validate, or the host registry's lock cannot be had within 30 seconds. From v0.09 also: for a project whose record is `ready`, the lease state file cannot be read or does not validate when place reads it for the project's live leases ([Where it places a lease](#where-it-places-a-lease)) | Nothing |
 | A provisioning run cannot be started | From v0.07: a run is due and the operator program cannot be found ([Starting a provisioning run](#starting-a-provisioning-run)). A start that fails after the program was found is not a failure of place | Nothing: the host registry is not written |
 | Anything else | A file cannot be written | Nothing |
 
@@ -1012,7 +1012,7 @@ place a lease ([The driver's name](#the-drivers-name)).
 **The EC2 driver's check** reads [the host registry](state.md#the-host-registry), then, only when that holds
 no record for the exact project, platform and hostname, [the project list](state.md#the-project-list):
 - **A record of the named host on the platform is `known`**, in state `ready`, `creating` or `failed`, and the
-  project list is not read, so one that is not valid never matters to a project that has this host. A sibling alone
+  project check skips the list. Placement still reads it for limits (D261 G7). A sibling alone
   does not make it `known`.
 - **With no such record, an entry on the project list is `known`, whatever platforms it approves.** Whether
   the entry approves the lease's platform is place's to decide
@@ -1901,7 +1901,7 @@ D91's platform-only test, including in the older cases below.
   state and on every platform, check [`most_hosts`](state.md#the-project-list) and keep
   that same lock through the write. A retry MUST make these checks too. It starts nothing
   when another host has taken the name or the last place.
-- **At the limit, place answers `unsatisfiable` with `no_capacity`** for a new host
+- **At the host limit, place answers `unsatisfiable` with `over_limit`** for a new host (D261 G7)
   ([the message](lease-api.md#changes-in-v123-within-v3)). The default limit is eight.
   A concurrent request for an existing name sees the same record. The limit never blocks
   that host's own leases. Only leases on that host can prevent its resize.
@@ -1934,8 +1934,8 @@ sections that follow, means that the list approves the lease's platform for the 
 | No record, and no entry of the project list names the project | From v1.13, that the project is unknown (D191 U1; architect, 2026-12-23, for v1.13-T01, pin N2), which the CLI turns into `unknown_project` | Nothing | Nothing, and writes nothing to the host registry |
 
 - **A project that has a record on the lease's platform is placed by it, whatever the list says
-  of that platform** (D54; architect, 2026-11-26, for v0.12-T01, pin P3). The list governs only
-  making a host. A record of the project on another platform neither places the lease nor stands
+  of that platform** (D54; architect, 2026-11-26, for v0.12-T01, pin P3). Platform approval governs only
+  making a host. The five limits apply independently. A record of the project on another platform neither places the lease nor stands
   for an approval.
 - **The `no_capacity` reason's message names the project and no backend (D1), and the EC2 driver
   MUST emit it byte for byte as below** (from v0.12, D91 and architect, 2026-11-26, for v0.12-T01, pin
@@ -1969,13 +1969,17 @@ sections that follow, means that the list approves the lease's platform for the 
   (D128), and the write of a `pending` answer starts from the read that decided it, under the same
   hold (pins P31 and P38). A `ready` record MUST identify the machine before immediate placement
   ([On a `ready` host](#on-a-ready-host), D261 G11).
-- **To place a lease, the project list is read only for a project that has no record in the host
-  registry on the lease's platform** (pin P14.3, architect, 2026-11-20, for v0.07-T01; D91). A project that has a
-  record on that platform is placed by it whatever the list holds, so a project list that is
-  missing, unreadable or not valid never fails a lease of a project that has a host on the lease's
-  platform (D43, D128). It is read for a lease on a platform
-  where the project has no host, even when the project has a host on another platform, so such a
-  list fails that lease as below.
+- **From v1.24 placement MUST read the project list under the registry lock for every
+  supported request** (D261 G7, replacing pin P14.3). A missing entry supplies defaults for
+  an existing host. An unreadable or invalid list fails placement. The driver MUST check
+  [the limits](state.md#the-project-list) before making or changing any host. An excess
+  gets one `over_limit` reason and a question for the keeper. The separate ceiling of
+  64 live leases gives `no_capacity` and no question.
+- **For a disk request the driver MUST read the project's disk requests before observing
+  its volumes outside both locks.** Under the lease and registry locks it compares that
+  history, including ended requests, with the current one. A change requires another
+  observation. Otherwise a sibling could finish a grow and release its lease while the
+  volume read still reported its old size.
 - **A host registry that cannot be read, or does not validate against its schema, fails the
   place** with `internal`, writing nothing, **and so does a lock on the registry that cannot be
   had within its 30 seconds, and a project list, when it is read, that cannot be read or does not
@@ -3896,7 +3900,7 @@ with this release; the harness's change for it is E0.07-T04-S01's (pin P12).
 | C18 | A `.cmd` stand-in is started through `cmd.exe /d /c`, and receives the same three arguments | [Starting a provisioning run](#starting-a-provisioning-run), the program |
 | C19 | A record in state `ready` never has its `state` changed by the driver: a `get` that starts the stand-in for it, and a `get` whose `AGENTSPACE_PROVISION_CMD` names no file, each leave its `state` `ready` and its `instance_id` as they were, the first changing only `last_attempt_at` and the second nothing. From v1.14 the first writes nothing to stderr, and the second the one line that says the try could not be started (D197 W4) | [Starting a provisioning run](#starting-a-provisioning-run), steps 3 and 4 |
 | C20 | A `create` for a project whose record is `ready`, while another lease of the project is `pending`, answers `ready` and starts nothing, whatever the record's `last_attempt_at` | [Starting a provisioning run](#starting-a-provisioning-run), from place |
-| C21 | With a `projects.json` that does not validate, a `create` for a project that has a record succeeds as it would with a valid one: `swimcoach` with its host's record answers `ready` (until v1.0-T04, with no `hosts.json`; D128), and a project whose record is `creating` answers `pending` | [Where it places a lease](#where-it-places-a-lease) |
+| C21 | A damaged project list fails a supported `create` with `internal`, including one for a `ready` or `creating` record (D261 G7) | [Where it places a lease](#where-it-places-a-lease) |
 | C22 | With `hosts.lock` held by the check: a `create` for a listed project with no record, whose hold is let go after under 30 seconds, succeeds as C5 says once it is let go; one whose hold lasts past 30 seconds fails with `internal`, records no lease, leaves the host registry as it was and starts nothing | [Where it places a lease](#where-it-places-a-lease) |
 | C23 | A `create` for a listed project with no record, while the check holds the project's `provision.lock`, answers `pending`, adds the record `creating` with no `last_attempt_at`, and starts nothing | [Starting a provisioning run](#starting-a-provisioning-run), steps 2 and 4 |
 | C24 | A `create` for a project whose record is `creating` or `failed`, and that is not on the project list (none, or one that does not list it), answers `pending` and starts the stand-in once: the record wins over the list | [Where it places a lease](#where-it-places-a-lease) |
@@ -4172,7 +4176,7 @@ lease record it needs, and sets `AGENTSPACE_PROVISION_CMD` to v0.07's recording 
 | M10 | Each host has its own lock: with the check holding the `provision.lock` of the project's `linux/arm64` host, a `create --platform linux/amd64` for a project whose `linux/amd64` record is `creating` with no `last_attempt_at` starts the stand-in once, with five arguments; with the check holding `hosts\<project>.linux-amd64\provision.lock` instead, the same `create` starts nothing and leaves the registry as it was | [Starting a provisioning run](#starting-a-provisioning-run), step 2; [Lock order](#lock-order) |
 | M11 | `get` of a stored `pending` `windows/amd64` lease whose host's record is `ready` at `<u:m>`, with `last_attempt_at` absent, starts the stand-in once, with five arguments, the fifth `windows/amd64`, the platform stored at place; sets that record's `last_attempt_at` and no other record's; and leaves the lease state file byte for byte as it was (architect, 2026-11-26, for v0.12-T01, pin P32) | [Starting a provisioning run](#starting-a-provisioning-run), from `check_pending` |
 | M12 | The registry by project and platform: a `hosts.json` holding two records of one project on one platform, among them one with `"platform":"linux/arm64"` beside one with no `platform`, fails a supported `create` of that project with `internal`, records nothing and starts nothing (architect, 2026-11-26, for v0.12-T01, pin P16); one holding the project's records on `linux/arm64` and on `linux/amd64` is valid, and a `create` on each platform is placed by its own record | [Where it places a lease](#where-it-places-a-lease) |
-| M13 | A project list that cannot be read, with a host on one platform: for a project whose `linux/arm64` record is `ready` at `<t:m>`, with a `projects.json` that does not validate, a `create` with the default platform answers `ready`, while `create --platform linux/amd64` fails with `internal`, records no lease and leaves the registry as it was | [Where it places a lease](#where-it-places-a-lease) |
+| M13 | A damaged project list fails placement both on a held Linux arm64 host and on Linux amd64 where the project has no host. Neither attempt makes a lease or changes the registry | [Where it places a lease](#where-it-places-a-lease) |
 | M14 | With no `hosts.json` and no `projects.json`, `create --platform linux/amd64` for `swimcoach` fails with `unknown_project`, since no entry names it (D191 U1; until v1.13 it answered `no_capacity` with v0.07's message: architect, 2026-11-26, for v0.12-T01, pin P3), and leaves `hosts.json` absent, while a `create` for `swimcoach` with the default platform and no `hosts.json` fails with `unknown_project` too, since a missing registry reads as no records, and leaves `hosts.json` absent (D128; until v1.0-T04 it answered `ready` with v0.06's alias bytes and left `hosts.json` as it was, as Z15 did) | [Where it places a lease](#where-it-places-a-lease) |
 | M15 | A `windows/amd64` lease made `ready` by M1's seeding: `renew` answers with a new `expires_at` and `ssh.user` still `agent`, and from v1.15 starts one ssh, a stand-in, with the arguments that run the host's stamp program (D206 W4a); `release` starts none, succeeds with exit 0 and its usual document, removes the alias file and the lease folder, and appends one `release.log` line, with a `hosts.json` that the check made not valid after the `create`, since neither reads it (D95; architect, 2026-11-26, for v0.12-T01, pins P19 and P25) | [Renew and release](#renew-and-release) |
 

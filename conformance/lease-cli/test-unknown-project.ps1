@@ -233,11 +233,18 @@ foreach ($arm in @(
     @{ Id = 'KP2'; What = 'and no project list'; List = $null; Plants = 'plant up4-list-alone' }
     @{ Id = 'KP3'; What = 'beside a project list that is not valid'; List = '{not json'; Plants = 'no plant of the check: the registry is read first, so this project''s list is never opened by it' })) {
   $sub = $arm
-  Use-PvLab -Name "$($sub.Id) ($stays): A create for an unlisted project that has a ready host on the lease's platform, $($sub.What), is served: exit 0 and a ready lease, after the sign-in check's call and the one that names its host ($($sub.Plants))" -Body {
+  $answer = if ($sub.List) { 'fails the limits check after sign-in' } else { 'gets a ready lease after sign-in and naming' }
+  Use-PvLab -Name "$($sub.Id) ($stays): A create for an unlisted project with a ready host, $($sub.What), $answer ($($sub.Plants))" -Body {
     param($lab)
     [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project $script:UkProject)
     if ($null -ne $sub.List) { Write-PvText -Lab $lab -Path (Get-PvProjectsPath $lab) -Text $sub.List }
     $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject, '--platform', 'linux/arm64', '--size', 'm')
+    if ($sub.List) {
+      $p = Get-PvInternalProblems -Run $made.Run
+      foreach ($x in (Get-UkCallProblems -Lab $lab -Count 1)) { $p.Add($x) }
+      foreach ($x in (Get-PvNoStartProblems -StandIn $made.StandIn)) { $p.Add($x) }
+      return , $p
+    }
     $p = Get-ConformanceSuccessProblems -Run $made.Run
     if ($made.Run.Json -isnot [hashtable] -or $made.Run.Json['state'] -cne 'ready') { $p.Add("The create printed no ready lease: $(Format-CcRun $made.Run)") }
     # The second call names the lease's host (#0585; D210 Y4), which has no number, since no list that can be read has the project.

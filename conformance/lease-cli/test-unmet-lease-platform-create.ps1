@@ -145,6 +145,7 @@ foreach ($plat in 'linux/amd64', 'windows/amd64') {
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:CpProject -Platform $sub.Platform)
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $results = [ordered]@{}
+    Set-ConformanceListedElsewhere -ConformanceHome $lab -AllSizes -Name $script:CpProject
     $sizes = @(foreach ($s in 'xs', 's', 'm', 'l', 'xl', '2xl', '4xl') { if ($script:LpPlatform[$sub.Platform].Type.ContainsKey($s)) { $s } })
     foreach ($size in $sizes) {
       [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform $sub.Platform -InstanceType $script:LpPlatform[$sub.Platform].Type[$size])))

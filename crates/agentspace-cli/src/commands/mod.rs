@@ -1,4 +1,4 @@
-//! The six lease commands, and from v1.13 `project create` (lease-api.md, Commands; driver.md,
+//! The lease and project commands (lease-api.md, Commands; driver.md,
 //! Ordering and concurrency; docs/state.md, The lease state file and The lease state lock).
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
@@ -13,7 +13,7 @@
 //!   reports errors in lease-api.md's order** (Exit codes and errors): the values, then the no-home
 //!   failure of the state folder, then `unknown_project`, then `sign_in_expired`, then the records,
 //!   then `not_found`, then `invalid_state`, then any other `internal`.
-//! - **`create` checks that its project is known before it checks the sign-in**, and no other command
+//! - **`create` checks that its project is known before it checks the sign-in**, and no other lease command
 //!   does (`known_project.rs`; D191 U1).
 //! - **`create`, `renew`, `touch` and a `--wait` check the caller's sign-in before they take the lock
 //!   or read the records**, and no other command does (`sign_in.rs`; D187, D188).
@@ -28,6 +28,8 @@ mod host;
 mod known_project;
 mod plan;
 mod project;
+mod project_limits;
+mod project_show;
 mod reach;
 mod release;
 mod renew;
@@ -67,5 +69,7 @@ pub fn run(cmd: ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
         Sub::List => show::list(&cmd, world),
         Sub::Touch => touch::touch(&cmd, world),
         Sub::ProjectCreate => project::create(&cmd, world),
+        Sub::ProjectLimits => project_limits::limits(&cmd, world),
+        Sub::ProjectShow => project_show::show(&cmd, world),
     }
 }

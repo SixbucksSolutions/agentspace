@@ -30,9 +30,9 @@ use aws_stand_in::{AWS_VAR, AwsTripwire};
 use ssh_stand_in::{SSH_VAR, SshStandIn, Tripwire};
 use talk_stand_in::TalkStandIn;
 
-const NOW: i64 = 1_800_000_000;
-const ID_A: &str = "3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f";
-const ID_B: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+pub(super) const NOW: i64 = 1_800_000_000;
+pub(super) const ID_A: &str = "3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f";
+pub(super) const ID_B: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
 type Log = Rc<RefCell<Vec<String>>>;
 
@@ -357,7 +357,7 @@ impl Env {
     }
 }
 
-fn record(id: &str, state: &str, driver: Option<&str>) -> Record {
+pub(super) fn record(id: &str, state: &str, driver: Option<&str>) -> Record {
     let mut r = Record {
         sized_for: None,
         plan: None,

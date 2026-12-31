@@ -46,8 +46,10 @@ function Get-ConformanceUnknownProjectProblems {
 # platform than its lease's is known and not approved: its create still reaches `unsatisfiable` with no host
 # (D54). It throws when the text does not validate against the list's schema.
 function Set-ConformanceListedElsewhere {
-  param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string[]]$Name, [string]$Platform = 'linux/amd64')
-  $entries = foreach ($n in $Name) { '{"name":"' + $n + '","approved":"2026-11-20","platforms":[{"platform":"' + $Platform + '","approved":"2026-11-20"}]}' }
+  param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string[]]$Name, [string]$Platform = 'linux/amd64', [switch]$AllSizes)
+  # Sizing cases need permission for the whole ladder and both GPUs (D261 G7).
+  $bounds = if ($AllSizes) { ',"largest_size":"4xl","gpus":["l4","l40s"]' } else { '' }
+  $entries = foreach ($n in $Name) { '{"name":"' + $n + '"' + $bounds + ',"approved":"2026-11-20","platforms":[{"platform":"' + $Platform + '","approved":"2026-11-20"}]}' }
   $text = '{"version":0,"projects":[' + (@($entries) -join ',') + ']}'
   if (-not (Test-ConformanceSchema -Json $text -Schema 'state/projects.state.schema.json')) { throw 'The check wrote a projects.json that does not validate against its schema.' }
   $dir = Join-Path $ConformanceHome.UserProfile '.agentspace'

@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/v3/project-show.output.schema.json",
+  "title": "Project inventory (contract v3, D261 G8)",
+  "description": "The limits, usage, hosts, live leases, data disks and copies that agentspace project show reports for one project. Unavailable AWS observations and totals that depend on them are marked unknown.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["project", "limits", "used", "hosts", "leases", "disks", "copies"],
+  "properties": {
+    "project": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\\n)" },
+    "limits": { "$ref": "#/$defs/limits" },
+    "used": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hosts", "largest_size", "gpus", "disk_gib", "copies"],
+      "properties": {
+        "hosts": { "type": "integer", "minimum": 0 },
+        "largest_size": { "anyOf": [{ "$ref": "#/$defs/size" }, { "type": "null" }] },
+        "gpus": { "anyOf": [{ "$ref": "#/$defs/limits/properties/gpus" }, { "const": "unknown" }] },
+        "disk_gib": { "$ref": "#/$defs/count" },
+        "copies": { "$ref": "#/$defs/count" }
+      }
+    },
+    "hosts": { "type": "array", "items": { "$ref": "#/$defs/host" } },
+    "leases": { "type": "array", "items": { "$ref": "#/$defs/lease" } },
+    "disks": { "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/disk" } }, { "const": "unknown" }] },
+    "copies": { "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/copy" } }, { "const": "unknown" }] }
+  },
+  "$defs": {
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["most_hosts", "largest_size", "gpus", "most_disk_gib", "most_copies"],
+      "properties": {
+        "most_hosts": { "type": "integer", "minimum": 1, "maximum": 500 },
+        "largest_size": { "enum": ["xs", "s", "m", "l", "xl", "2xl", "4xl"] },
+        "gpus": { "type": "array", "uniqueItems": true, "items": { "enum": ["l4", "l40s"] } },
+        "most_disk_gib": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "most_copies": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+      }
+    },
+    "count": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "const": "unknown" }] },
+    "size": { "anyOf": [{ "$ref": "#/$defs/limits/properties/largest_size" }, { "const": "unknown" }] },
+    "hostname": { "type": "string", "pattern": "^(?=[a-z0-9-]{3,30}$)[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)" },
+    "platform": { "type": "string", "pattern": "^[a-z0-9]+/[a-z0-9]+$(?!\\n)" },
+    "diskName": { "type": "string", "pattern": "^([D-G]|(?=[a-z0-9-]{3,40}$)[a-z0-9]+(-[a-z0-9]+)+)$(?!\\n)" },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$(?!\\n)"
+    },
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "platform", "size", "gpu", "state", "last_used"],
+      "properties": {
+        "host": { "$ref": "#/$defs/hostname" },
+        "platform": { "$ref": "#/$defs/platform" },
+        "size": { "$ref": "#/$defs/size" },
+        "gpu": { "enum": [null, "l4", "l40s", "unknown"] },
+        "state": { "enum": ["pending", "running", "shutting-down", "terminated", "stopping", "stopped", "unknown"] },
+        "last_used": { "anyOf": [{ "$ref": "#/$defs/time" }, { "enum": ["now", "never"] }] }
+      }
+    },
+    "lease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "host", "platform", "size", "state", "expires_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$(?!\\n)" },
+        "host": { "$ref": "#/$defs/hostname" },
+        "platform": { "$ref": "#/$defs/platform" },
+        "size": { "$ref": "#/$defs/limits/properties/largest_size" },
+        "state": { "enum": ["ready", "pending"] },
+        "expires_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] }
+      },
+      "if": { "properties": { "state": { "const": "pending" } } },
+      "then": { "properties": { "expires_at": { "type": "null" } } },
+      "else": { "properties": { "expires_at": { "$ref": "#/$defs/time" } } }
+    },
+    "disk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "platform", "name", "gib"],
+      "properties": {
+        "host": { "$ref": "#/$defs/hostname" },
+        "platform": { "$ref": "#/$defs/platform" },
+        "name": { "$ref": "#/$defs/diskName" },
+        "gib": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "copy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "disk", "host", "platform", "region", "gib", "time", "complete"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^snap-([0-9a-f]{8}|[0-9a-f]{17})$(?!\\n)" },
+        "disk": { "$ref": "#/$defs/diskName" },
+        "host": { "$ref": "#/$defs/hostname" },
+        "platform": { "$ref": "#/$defs/platform" },
+        "region": { "type": "string", "pattern": "^[a-z]{2}(-[a-z]+)+-[0-9]{1,2}$(?!\\n)" },
+        "gib": { "type": "integer", "minimum": 1 },
+        "time": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]+)?(Z|\\+00:00)$(?!\\n)"
+        },
+        "complete": { "type": "boolean" }
+      }
+    }
+  }
+}

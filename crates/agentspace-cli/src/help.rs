@@ -1,4 +1,4 @@
-//! The ten help texts, byte for byte as docs/lease-api.md prints them, each line ending in LF.
+//! The help texts, byte for byte as docs/lease-api.md prints them, each line ending in LF.
 //! A change to either MUST change both; the tests read the doc and compare.
 
 pub const TOP: &str = r"Usage: agentspace <command> [<subcommand>] [<args>] [--help]
@@ -8,7 +8,7 @@ A lease is compute for one agent for a bounded time, reached over SSH.
 
 Commands:
   lease       Create, show, renew, release and list leases
-  project     Add a project, so that it may lease compute
+  project     Add a project, set limits or show what a project has
 
 Options:
   -h, --help  Print this help and exit
@@ -249,6 +249,8 @@ Adding a project makes no host. The first lease for each hostname does.
 
 Subcommands:
   create   Add a project, and have its GitHub token stored
+  limits   Read or change a project's limits on the laptop
+  show     Show a project's limits, usage, hosts, leases, disks and copies
 
 Options:
   -h, --help  Print this help and exit
@@ -257,6 +259,7 @@ Exit codes:
   0  Success; stdout holds one JSON document
   1  Internal error
   2  Usage error, or a value that is malformed or refused
+  3  Unknown project
 ";
 
 pub const PROJECT_CREATE: &str = r#"Usage: agentspace project create <name> [--platform <os/arch>]... [--repository <owner>/<name>]
@@ -282,4 +285,30 @@ Options:
                                the one owner that every listed project's repository has.
                                Needed when there is no such owner.
   -h, --help                   Print this help and exit
+"#;
+
+pub const PROJECT_LIMITS: &str = r"Usage: agentspace project limits <project> [<limits> --confirm <project>]
+
+Prints the project's five effective limits as JSON. Runs on the laptop.
+To change limits, give one or more flags and confirm the same project name.
+Other limits stay as they are. A change needs Terry's approval.
+
+Options:
+  --most-hosts <n>      Hosts across all platforms, from 1 to 500.
+  --largest-size <size> One of xs, s, m, l, xl, 2xl or 4xl.
+  --gpus <list>         One of none, l4, l40s or l4,l40s.
+  --most-disk-gib <n>   Total data disk GiB, from 0 to 4294967295.
+  --most-copies <n>     Copies kept, from 0 to 4294967295.
+  --confirm <project>   Required for a change. Omit it to read the limits.
+  -h, --help            Print this help and exit
+";
+
+pub const PROJECT_SHOW: &str = r#"Usage: agentspace project show [<project>]
+
+Prints a project's limits and usage, hosts, live leases, data disks and copies
+as JSON. Give the project name on the laptop. A host shows its own project.
+An unavailable observation reads as "unknown", including any affected total.
+
+Options:
+  -h, --help  Print this help and exit
 "#;

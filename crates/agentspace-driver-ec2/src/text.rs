@@ -172,16 +172,6 @@ fn sentence_subject(host: Option<&str>) -> String {
     )
 }
 
-/// The limit applies to new hosts only, across every platform (D259 H11).
-pub fn no_capacity_at_limit(key: &agentspace_hosts::HostKey, limit: usize) -> String {
-    let unit = if limit == 1 { "host" } else { "hosts" };
-    format!(
-        "No capacity can be found for host '{}' of project '{}'. The project has reached its limit of {limit} {unit}. Ask agentspace's keeper to raise it.",
-        quote(&key.host),
-        quote(&key.project)
-    )
-}
-
 /// driver.md's `no_capacity` message from v0.12 (Where it places a lease; D91; pin P3), for a
 /// project with no host on the lease's platform whose entry on the project list does not approve
 /// that platform, and for no other lease. **It MUST be emitted byte for byte.** `project` and

@@ -121,7 +121,10 @@ try {
   }
   # mdheld has a held host on each platform; mdother is listed and has no host.
   Initialize-MdHeld -Lab $lab
-  Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'mdother'
+  # The disk grammar cases include a full 16384 GiB Windows disk beside the Linux disks.
+  Set-LpProjects -Lab $lab -Entries @(
+    (New-LpProjectEntry -Name 'mdother' -Platforms @(@{ platform = 'linux/amd64'; approved = '2026-11-20' })),
+    '{"name":"mdheld","approved":"2026-11-20","most_disk_gib":32768}')
 
   $W = @('create', '--project', 'mdheld')
   $leaseId = '3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f'

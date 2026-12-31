@@ -84,7 +84,7 @@ fn an_empty_list_has_no_place() {
             approved: "2026-11-20".to_string(),
             platforms: Some(Vec::new()),
             repository: None,
-            most_hosts: Project::DEFAULT_MOST_HOSTS,
+            limits: agentspace_hosts::ProjectLimits::defaults(),
         }],
     };
     assert_eq!(platform_place(&no_platform, "plain", "linux/arm64"), None);

@@ -444,7 +444,7 @@ BY_HAND = (
     cloudformation describe-stack-events, cloudformation describe-stacks, cloudformation list-stack-resources,
     cloudformation wait stack-delete-complete, ec2 attach-volume,
     ec2 create-tags, ec2 create-volume, ec2 delete-tags, ec2 delete-volume, ec2 describe-availability-zones,
-    ec2 describe-instance-type-offerings, ec2 describe-instances, ec2 describe-volumes,
+    ec2 describe-instance-type-offerings, ec2 describe-instances, ec2 describe-snapshots, ec2 describe-volumes,
     ec2 detach-volume, ec2 modify-instance-attribute, ec2 modify-volume, ec2 start-instances, ec2 stop-instances,
     ec2 wait instance-stopped, sns publish, sqs delete-message, sqs get-queue-url,
     sqs receive-message, ssm describe-instance-information, ssm get-command-invocation,
@@ -494,7 +494,7 @@ PINNED = {
 }
 for _op in (  # noqa: SIM905  # A block of words is easier to read than a list of them
     "attach-volume create-tags create-volume delete-tags delete-volume describe-availability-zones "
-    "describe-instance-type-offerings describe-instances describe-volumes detach-volume "
+    "describe-instance-type-offerings describe-instances describe-snapshots describe-volumes detach-volume "
     "describe-volumes-modifications modify-instance-attribute modify-volume start-instances stop-instances"
 ).split():
     PINNED["ec2 " + _op] = (SIGN_IN, 1)

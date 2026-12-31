@@ -263,10 +263,7 @@ fn named_host_limit_counts_only_this_project_across_platforms_and_states() {
     let before = f.registry();
     let extra = named_request(ARM, "build-six");
     let placement = place_checked(&f.ctx, &extra, &f.detach, ca_passes).unwrap();
-    assert_eq!(
-        no_capacity_message(placement),
-        "No capacity can be found for host 'build-six' of project 'other'. The project has reached its limit of 8 hosts. Ask agentspace's keeper to raise it."
-    );
+    assert_project_limit(placement, "most_hosts", "9", "8");
     assert_eq!(retry_named(&f, &extra), PendingCheck::NotStarted);
     assert!(f.registry() == before);
     assert_eq!(f.starts().len(), 5);
@@ -323,12 +320,7 @@ fn simultaneous_new_names_share_one_last_place() {
         if name == winner.hostname() {
             assert_eq!(result, Placed::Pending);
         } else {
-            assert_eq!(
-                no_capacity_message(result),
-                format!(
-                    "No capacity can be found for host '{name}' of project 'other'. The project has reached its limit of 1 host. Ask agentspace's keeper to raise it."
-                )
-            );
+            assert_project_limit(result, "most_hosts", "2", "1");
         }
     }
 }
@@ -377,4 +369,255 @@ fn named_siblings_only_refuse_a_resize_on_the_one_in_use() {
         }
         f.nothing_issued();
     }
+}
+
+// D261 G7. Every refusal has exactly one reason, even for the old host limit.
+#[track_caller]
+fn assert_project_limit(placed: Placed, limit: &str, ask: &str, allowed: &str) {
+    let Placed::Unsatisfiable { reasons } = placed else {
+        panic!("Expected a refusal at {limit}");
+    };
+    assert_eq!(reasons.len(), 1);
+    assert_eq!(reasons[0].code, "over_limit");
+    assert_eq!(
+        reasons[0].message,
+        format!(
+            "Project 'other' exceeds {limit}. Asked for {ask}, limit {allowed}. The keeper will ask Terry."
+        )
+    );
+}
+
+/// The same absence of side effects is required for a new host and one already in use.
+#[track_caller]
+fn refused_at_limit(f: &Fx, req: &PlaceRequest, limit: &str, ask: &str, allowed: &str) {
+    let before = f.registry();
+    let placed = place_checked(&f.ctx, req, &f.detach, ca_passes).unwrap();
+    assert_project_limit(placed, limit, ask, allowed);
+    assert!(f.registry() == before);
+    assert!(f.starts().is_empty());
+    f.nothing_issued();
+}
+
+#[test]
+fn largest_size_includes_the_last_size_and_refuses_the_next() {
+    let f = fx();
+    f.list("other");
+    let mut req = named_request(ARM, "builder");
+    req.size = "4xl";
+    refused_at_limit(&f, &req, "largest_size", "4xl", "2xl");
+    req.size = "2xl";
+    assert_eq!(
+        place_checked(&f.ctx, &req, &f.detach, ca_passes).unwrap(),
+        Placed::Pending
+    );
+    assert_eq!(f.starts().len(), 1);
+}
+
+#[test]
+fn a_held_host_does_not_bypass_the_project_size_limit() {
+    let f = fx();
+    f.seed_with(ARM_READY_XLARGE);
+    f.leases(&[holder(ID6, "other", ARM)]);
+    f.write(
+        "projects.json",
+        r#"{"version":0,"projects":[{"name":"other","approved":"2026-12-30","largest_size":"s"}]}"#,
+    );
+    let req = named_request(ARM, "architect");
+    refused_at_limit(&f, &req, "largest_size", "m", "s");
+}
+
+#[test]
+fn a_damaged_project_list_never_opens_access_to_a_known_host() {
+    let f = fx();
+    f.seed_with(ARM_READY_XLARGE);
+    f.write("projects.json", "not json");
+    let before = f.registry();
+    let req = named_request(ARM, "architect");
+    assert!(place_checked(&f.ctx, &req, &f.detach, ca_passes).is_err());
+    assert!(f.registry() == before);
+    assert!(f.starts().is_empty());
+    f.nothing_issued();
+}
+
+#[test]
+fn gpus_matches_whole_models_and_never_a_prefix() {
+    let f = fx();
+    f.list_platforms(&[WIN]);
+    let mut req = named_request(WIN, "renderer");
+    req.gpu = Some("l40s");
+    refused_at_limit(&f, &req, "gpus", "l40s", "l4");
+    req.gpu = Some("l4");
+    assert_eq!(
+        place_checked(&f.ctx, &req, &f.detach, ca_passes).unwrap(),
+        Placed::Pending
+    );
+    assert_eq!(f.starts().len(), 1);
+}
+
+#[test]
+fn most_disk_gib_counts_every_disk_in_a_first_request() {
+    use agentspace_driver_api::DiskAsked;
+
+    let f = fx();
+    f.write(
+        "projects.json",
+        r#"{"version":0,"projects":[{"name":"other","approved":"2026-12-30","most_disk_gib":64}]}"#,
+    );
+    let mut req = named_request(ARM, "builder");
+    let disks = |gib| {
+        [
+            DiskAsked {
+                name: "git-repo",
+                gib: 32,
+            },
+            DiskAsked {
+                name: "build-cache",
+                gib,
+            },
+        ]
+    };
+    let over = disks(33);
+    let fits = disks(32);
+    req.disks = &over;
+    refused_at_limit(&f, &req, "most_disk_gib", "65", "64");
+    req.disks = &fits;
+    assert_eq!(
+        place_checked(&f.ctx, &req, &f.detach, ca_passes).unwrap(),
+        Placed::Pending
+    );
+    assert_eq!(f.starts().len(), 1);
+}
+
+// Use a supplied inventory and the same lock order as placement. No AWS call is made.
+fn admission(
+    f: &Fx,
+    req: &PlaceRequest,
+    disks: &[crate::limits::DataDisk],
+    replacing: Option<&str>,
+) -> Option<Placed> {
+    let _leases = agentspace_state::lock(&f.ctx.state_dir).unwrap();
+    let _registry = hosts::lock(&f.ctx.home).unwrap();
+    let registry = hosts::read(&f.ctx.home).unwrap();
+    let projects = hosts::read_projects(&f.ctx.home).unwrap();
+    crate::limits::check_lease(&f.ctx, req, &registry, &projects, disks, replacing).unwrap()
+}
+
+#[test]
+fn most_disk_gib_counts_a_pending_grow_once_and_a_siblings_disk_separately() {
+    use agentspace_driver_api::DiskAsked;
+
+    let f = fx();
+    f.write(
+        "projects.json",
+        r#"{"version":0,"projects":[{"name":"other","approved":"2026-12-30","most_disk_gib":132}]}"#,
+    );
+    f.seed_with(ARM_READY_XLARGE);
+    let mut unrelated = with_a_disk(live(waiting("swimcoach", "m")));
+    unrelated.id = ID6.into();
+    f.leases(&[with_a_disk(live(waiting("other", "m"))), unrelated]);
+    // The old host has 64 GiB on disk and 100 requested. A rename changes no size.
+    let mut disk = crate::limits::DataDisk {
+        host: "architect".into(),
+        platform: ARM.into(),
+        name: "git-repo".into(),
+        gib: 64,
+        new_name: None,
+    };
+    let ask = |disk, gib| {
+        let disks = [DiskAsked {
+            name: "git-repo",
+            gib,
+        }];
+        let mut req = named_request(ARM, "builder");
+        req.disks = &disks;
+        admission(&f, &req, &[disk], None)
+    };
+    assert!(ask(disk.clone(), 32).is_none());
+    assert_project_limit(
+        ask(disk.clone(), 33).unwrap(),
+        "most_disk_gib",
+        "133",
+        "132",
+    );
+    disk.name = "old-repo".into();
+    disk.new_name = Some("git-repo".into());
+    assert!(ask(disk.clone(), 32).is_none());
+    assert_project_limit(ask(disk, 33).unwrap(), "most_disk_gib", "133", "132");
+}
+
+#[test]
+fn the_live_lease_cap_is_per_project_and_a_replacement_reuses_its_slot() {
+    let f = fx();
+    f.list("other");
+    let req = named_request(ARM, "builder");
+    let mut leases = (0..64)
+        .map(|n| {
+            let mut lease = live(waiting("other", "m"));
+            lease.id.replace_range(..8, &format!("{n:08x}"));
+            lease
+        })
+        .collect::<Vec<_>>();
+    leases[0].project = "swimcoach".into();
+    f.leases(&leases);
+    assert!(admission(&f, &req, &[], None).is_none());
+    leases[0].project = "other".into();
+    f.leases(&leases);
+    let denial = admission(&f, &req, &[], None).unwrap();
+    assert!(no_capacity_message(denial).contains("64 live leases"));
+    assert!(admission(&f, &req, &[], Some(&leases[0].id)).is_none());
+}
+
+#[test]
+fn a_siblings_grow_and_release_between_observation_and_placement_requires_a_retry() {
+    use agentspace_driver_api::DiskAsked;
+    use agentspace_operator_api::{Aws, AwsError, Call};
+
+    struct Stub(u64);
+    impl Aws for Stub {
+        fn call(&self, call: &Call<'_>) -> Result<serde_json::Value, AwsError> {
+            assert_eq!(call.operation, "describe-volumes");
+            assert_eq!(
+                call.args,
+                ["--filters", "Name=tag:agentspace-project,Values=other"]
+            );
+            Ok(
+                serde_json::json!({"Volumes":[{"Size":self.0, "State":"in-use", "Tags":[
+                    {"Key":"agentspace-project","Value":"other"},
+                    {"Key":"agentspace-platform","Value":ARM},
+                    {"Key":"agentspace-name","Value":"git-repo"}
+                ]}]}),
+            )
+        }
+    }
+
+    let f = fx();
+    f.seed_with(ARM_READY_XLARGE);
+    f.write("projects.json",r#"{"version":0,"projects":[{"name":"other","approved":"2026-12-30","most_disk_gib":132}]}"#);
+    let registry = hosts::read(&f.ctx.home).unwrap();
+    let observe = |size| Observation {
+        disk_history: crate::limits::disk_history(&f.ctx.state_dir, "other", now()).unwrap(),
+        disks: crate::limits::data_disks(&Stub(size), &registry, "other").unwrap(),
+        ..Observation::default()
+    };
+    let before = observe(64);
+    let mut grow = with_a_disk(live(waiting("other", "m")));
+    f.leases(std::slice::from_ref(&grow));
+    let during = observe(64);
+    let disks = [DiskAsked {
+        name: "build-cache",
+        gib: 64,
+    }];
+    let mut req = named_request(ARM, "builder");
+    req.disks = &disks;
+    grow.state = "released".into();
+    grow.released_at = Some(format_time(now()));
+    grow.expires_at = Some(format_time(now() + 3000));
+    f.leases(&[grow]);
+    let after = observe(100);
+    let _held = agentspace_state::lock(&f.ctx.state_dir).unwrap();
+    let place = |seen| place_with(&f.ctx, &req, &f.detach, ca_passes, Some(seen)).unwrap();
+    assert!(place(&before).is_none());
+    assert!(place(&during).is_none());
+    assert_project_limit(place(&after).unwrap(), "most_disk_gib", "164", "132");
+    assert!(f.starts().is_empty());
 }

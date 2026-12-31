@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/state/v0/projects.state.schema.json",
   "title": "Project list (laptop, written by agentspace project create, or by a person)",
-  "description": "RFC 2119 keywords apply. %USERPROFILE%\\.agentspace\\projects.json (D54, D55, D91): the projects that may have a host made, each with the date it was added, and from v0.12 the platforms each MAY have a host made on, each with the date it was added (D91). Until v1.13 each date was the day of Terry's yes, and a person wrote every entry. From v1.13 agentspace project create adds an entry, and changes none (D191 P1, P2, P5); agentspace's keeper makes any other change, on Terry's word. Read by those two, the driver and the operator. It governs only making a host. An existing host can be used even if the project list no longer approves its platform or the project has reached its host limit. A missing file lists nothing. Strict like the contract's output schemas: anchored patterns end with $(?!\\n). A file in which two entries share a name is not valid, though this schema cannot refuse it. A program before v0.12 refuses an entry holding platforms, so v0.12's programs MUST be installed together (D91); the version stays 0, since an older reader refuses such a file rather than misreading it. The same holds for repository, from v1.10 (D181 G3): a program before v1.10 refuses an entry holding it. See docs/state.md, \"The project list\".",
+  "description": "RFC 2119 keywords apply. %USERPROFILE%\\.agentspace\\projects.json (D54, D55, D91): the projects that may have a host made, each with the date it was added, and from v0.12 the platforms each MAY have a host made on, each with the date it was added (D91). Until v1.13 each date was the day of Terry's yes, and a person wrote every entry. From v1.13 agentspace project create adds an entry, and changes none (D191 P1, P2, P5); agentspace's keeper makes any other change, on Terry's word. Read by those two, the driver and the operator. It governs platform approval for a new host and limits on every project request. An existing host can be used even if the project list no longer approves its platform or the project has reached its host limit. A missing file lists nothing. Strict like the contract's output schemas: anchored patterns end with $(?!\\n). A file in which two entries share a name is not valid, though this schema cannot refuse it. A program before v0.12 refuses an entry holding platforms, so v0.12's programs MUST be installed together (D91); the version stays 0, since an older reader refuses such a file rather than misreading it. The same holds for repository, from v1.10 (D181 G3): a program before v1.10 refuses an entry holding it. See docs/state.md, \"The project list\".",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "projects"],
@@ -49,6 +49,28 @@
           "minimum": 1,
           "maximum": 500,
           "default": 8
+        },
+        "largest_size": {
+          "description": "Largest permitted lease size, including a size selected by a plan. Defaults to 2xl.",
+          "enum": ["xs", "s", "m", "l", "xl", "2xl", "4xl"]
+        },
+        "gpus": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["l4", "l40s"] },
+          "default": ["l4"]
+        },
+        "most_disk_gib": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "default": 1024
+        },
+        "most_copies": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "default": 10
         },
         "repository": {
           "description": "From v1.10 (D181 G3): the project's one GitHub repository, <owner>/<name>, for which its GitHub token is made (agentspace-operator github-token; docs/state.md, A project's GitHub token). The owner is 1 to 39 letters, digits and '-', starting and ending with a letter or digit; the name is 1 to 100 letters, digits, '.', '_' and '-', and neither . nor .. Optional: an entry without it has no repository, and github-token refuses to store a token for it. Written by agentspace project create in the entry it adds (from v1.13), and otherwise by the keeper on Terry's word, like any other change to an entry. Written after platforms when present, else after approved.",

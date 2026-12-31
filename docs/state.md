@@ -653,10 +653,11 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<state folder>\leases.json.<hex>.tmp` | The state file's temporary file | The same | None | At once |
 | `<state folder>\release.log` | [The release log](#the-release-log) (D59, D63; pin P16; architect, 2026-11-21, for v0.08-T01) | The EC2 driver's `release`, from v1.08 `agentspace-operator down -Unleased` (D175 K14, #0478), and from v1.20 `agentspace-operator provision` once its run has ended (D252 A9, #0681); each appends to it through the driver's one writer, and nobody else writes it | People | Never |
 | `%USERPROFILE%\.agentspace\hosts.json` | [The host registry](#the-host-registry) (D45) | The driver, in `create` and in `get` through `check_pending`; `provision`, which from v0.10 also records `last_success_at` at the end of a run that succeeded (D77; architect, 2026-11-24, for v0.10-T01, pin P23); an operator command that caches a host's instance ID; every `deploy` that names or implies a host, `provision`'s deploy step included, which records `instance_type` (D67, D71); the ProxyCommand, only a missing `instance_id`; from v0.12-T06 `retire`, which removes a record's `instance_type` and then the record (D104) | The driver; the operator's commands; the ProxyCommand, without its lock but for that write; the keeper, read-only and without its lock; the guard, read-only and without its lock (architect, 2026-11-21, for v0.08-T01, pin P18). Never `list`, `renew` or `release` | Never; a record, by `retire` alone |
-| `%USERPROFILE%\.agentspace\hosts.lock` | [The host registry lock](#the-host-registry-lock) | Every writer of `hosts.json`; from v1.13 `agentspace project create`, for `projects.json` | None; it is held, not read | Never |
+| `%USERPROFILE%\.agentspace\hosts.lock` | [The host registry lock](#the-host-registry-lock) | Every writer of `hosts.json`; From v1.13 `agentspace project create` and from v1.24 `project limits`, for `projects.json` | None; it is held, not read | Never |
 | `%USERPROFILE%\.agentspace\hosts.json.<hex>.tmp` | The host registry's temporary file | The same | None | At once |
-| `%USERPROFILE%\.agentspace\projects.json` | [The project list](#the-project-list) (D54) | From v1.13 `agentspace project create`, which adds an entry and changes none (D191 P2); agentspace's keeper, on Terry's word, for any other change | The driver and `provision`, for a project with no host on the lease's or the run's platform (D91); from v1.10 `github-token`, for the project's `repository`; from v1.13 `agentspace project create` | Never |
-| `%USERPROFILE%\.agentspace\projects.json.<hex>.tmp` | Its temporary file, from v1.13 | `agentspace project create` | None | At once |
+| `%USERPROFILE%\.agentspace\projects.json` | [The project list](#the-project-list) (D54) | From v1.13 `agentspace project create`, which adds an entry and changes none (D191 P2); From v1.24 `project limits` on Terry's word | The driver and project commands for limits, and `provision` for a new host (D91); from v1.10 `github-token`, for the project's `repository`; from v1.13 `agentspace project create` | Never |
+| `%USERPROFILE%\.agentspace\projects.json.<hex>.tmp` | Its temporary file, from v1.13 | `agentspace project create` and `project limits` | None | At once |
+| `limit-requests.json` in the state folder | [The project list](#the-project-list) | The driver, `project limits` and the keeper | The same three | Never |
 | `%USERPROFILE%\.agentspace\regions.json` | [The regions file](#the-regions-file) (D183 R3, D184 L4), from v1.11 | `agentspace-operator region -Set`, which writes `current` alone, and `network`, which adds its region's network; `scripts/set-v111-us-east-2-zones.ps1`, once, for `us-east-2`'s network made before v1.11 | `region`; `network`; from E1.11-T01-S03 a stack deploy that creates a host, for the current region and its network | Never |
 | `%USERPROFILE%\.agentspace\regions.json.<hex>.tmp` | Its temporary file | Its writers | None | At once |
 | `%USERPROFILE%\.agentspace\regions.json.before-v1.11` | The regions file as it was before v1.11's install, a copy kept for a person ([The regions file](#the-regions-file); D184 L4) | `scripts/set-v111-us-east-2-zones.ps1`, once, before its own write, only when `regions.json` exists; the script refuses to run again while this copy exists | A person, to put the earlier file back; never agentspace | Never |
@@ -2326,9 +2327,9 @@ the files on this page** (D49, D55; architect, 2026-11-20, for v0.07-T01, the de
 **`%USERPROFILE%\.agentspace\projects.json` lists the projects that may have a host made (D54,
 D55), and from v0.12 the platforms each MAY have a host made on (D91).** A host costs money while
 it exists, so a mistyped project MUST NOT make one: no `lease` command ever adds a project, and from
-v1.13 `agentspace project create` alone does (D191 P2). It governs only
-making a host. A matching record in [the host registry](#the-host-registry) places a lease
-on that host, whatever the list approves. A sibling's record gives no such approval
+v1.13 `agentspace project create` alone does (D191 P2). From v1.24 the five limits apply to every project request.
+Platform approval governs making a host. A matching record in [the host registry](#the-host-registry)
+lets a lease use that host without a new platform approval. A sibling's record gives no such approval
 (D54; architect, 2026-11-26, for v0.12-T01, pin P3). Its schema is
 [`schemas/state/projects.state.schema.json`](../schemas/state/projects.state.schema.json), draft
 2020-12 and strict (D20), carried inside every program that reads it, and where this section and
@@ -2346,11 +2347,34 @@ the schema disagree, both are wrong and MUST be fixed together.
 | `platforms` | No | From v0.12: the whole list of platforms the project MAY have a host made on, each with the date it was added; until v1.13, the date Terry approved it (D91, D101; architect, 2026-11-26, for v0.12-T01, pin P4). An array of at least one approval, each an object with exactly two members, both required: `platform`, a normalized platform by the lease's normalized platform pattern, the lease state file's and lease.output.schema.json's, by its form and not from a list (pin P4): `^[a-z0-9]+/[a-z0-9]+(/[a-z0-9]+)?$(?!\n)`, and not one whose architecture is `aarch64` or that is `arm64/v8`; and `approved`, the date that platform was added for the project, in the form of the entry's `approved`. Written after `approved` |
 | `repository` | No | From v1.10 (D181 G3): the project's one GitHub repository, `<owner>/<name>`, for which its [GitHub token](#a-projects-github-token) is made: the owner `^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`, a `/`, then the name, 1 to 100 of ASCII letters, digits, `.`, `_` and `-`, and neither `.` nor `..`; the schema's pattern is `^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$(?!\n)`. Absent, the project has no repository, and `github-token` stores no token for it ([operator.md, github-token](operator.md#github-token)). Stored as written: a reader MUST NOT change its case. Written after `platforms` when the entry has it, else after `approved` |
 | `most_hosts` | No | From v1.23, the limit on the project's hosts across all platforms, an integer from 1 to 500. Absent means 8 (D259 H11). |
+| `largest_size` | No | One of `xs`, `s`, `m`, `l`, `xl`, `2xl` or `4xl`. Absent means `2xl`. |
+| `gpus` | No | An array of distinct values from `l4` and `l40s`. An empty array allows neither. Absent means `["l4"]`. |
+| `most_disk_gib` | No | Total data disk GiB across hosts, an integer from 0 to 4294967295. Absent means 1024. |
+| `most_copies` | No | Copies kept across all regions, an integer from 0 to 4294967295. Absent means 10. |
 
-- **The keeper MAY set `most_hosts` when the project's keeper asks.** A new project omits it.
-  The driver MUST count the project's records in every state under the same lock that adds one.
-  At or above the limit it MUST refuse another name with `no_capacity`. An existing host keeps
-  taking leases. A retry MUST NOT add a record over the limit.
+- **From v1.24 (D261 G7) only Terry sets the limits.** The keeper MUST use
+  [`agentspace project limits`](lease-api.md#agentspace-project-limits) with
+  `--confirm <project>` on his word. A new project omits all five. A read supplies
+  each missing value without rewriting the list. A lease on an existing host whose
+  project has no entry uses the same defaults. An invalid list MUST fail placement.
+- **The driver MUST count every record of the project under the lock that adds a host.**
+  At the limit a new host gets `over_limit`. An existing one still takes leases within
+  the other limits. A retry MUST NOT add a record over the limit. A plan counts at its
+  selected size with its requested memory. A disk counts once per platform, host and
+  name, at the largest of its observed size and its live reservations. A grow counts
+  only the extra GiB. A project MAY have at most 64 live leases even with higher limits.
+- **The driver and keeper MUST hold `hosts.lock` when reading or writing
+  `limit-requests.json` in the state folder.** This atomically replaced object maps each
+  project to its effective `limits`, the next question number (`next`), the questions
+  already asked under those limits (`seen`), and the undelivered `pending` array of
+  `number` and `question` pairs. A changed setting invalidates the old limits without
+  dropping pending questions. A question names the member, amount requested and limit.
+  For hosts, disk GiB and copies only a larger number MAY raise another question for
+  the same limit until a setting changes. The driver keeps the largest request for
+  each of those three in `seen`. GPU models and size names are separate questions.
+  The keeper MUST append each new question once to `attention.log` before acknowledging
+  delivery. The number lets a restart recognize a line already written. The watcher
+  shows the last hour of questions on startup and new ones as they arrive.
 - **A new project name MUST NOT contain two adjacent hyphens** (D259 H7). A reader still
   accepts an older entry by the stored form above.
 
@@ -2402,8 +2426,9 @@ the schema disagree, both are wrong and MUST be fixed together.
 
 **Who writes it, from v1.13: `agentspace project create`, which adds one entry, and agentspace's
 keeper, who makes any other change on Terry's word** (D191 P1, P2, P5, replacing the yes from Terry
-that D54 and D91 had each entry and platform take). Adding a project takes no yes. No other agentspace
-program writes it. **`agentspace project create`**
+that D54 and D91 had each entry and platform take). Adding a project takes no yes. From v1.24 `agentspace project limits` also writes it, holding the same
+lock from the read through validation and atomic replacement, changing only named
+limits of one existing entry. **`agentspace project create`**
 ([lease-api.md](lease-api.md#agentspace-project-create)):
 - **MUST hold [the host registry lock](#the-host-registry-lock)** from before it reads the file until
   after the rename, for a project that is listed already too, and MUST let it go before the project's
@@ -2444,8 +2469,9 @@ entry like any project's, which Terry's `scripts\retire-v10-box-record.ps1` adds
   Whoever writes it writes compact JSON followed by one LF, a new entry's members in the order of the
   member table, and each approval's `platform` before its `approved`.
 
-**Who reads it, and when:** the driver, in `create` and in `get`'s `check_pending`, and
-`provision`, each only for a project with no record in the host registry
+**Who reads it, and when:** the driver for limits in every placement from v1.24,
+`project limits` and `project show` for the effective figures, and the driver in
+`get`'s `check_pending` and `provision` for platform approval when making a host
 ([driver.md](driver.md#where-it-places-a-lease); [operator.md](operator.md#provision)), and from
 v0.12 for a project with no record on the lease's platform, or the run's (D91). A reader
 reads it while it holds [the host registry lock](#the-host-registry-lock), so its answer and the
@@ -2469,9 +2495,8 @@ the lease's platform, fails with the error `unknown_project`, whatever platform 
 lease** (D191 U1); until then it was `unsatisfiable` with `no_capacity` too, with a message of its own.
 The first message is [lease-api.md, Fields](lease-api.md#fields)'s, the error's is
 [lease-api.md, Messages](lease-api.md#messages)'s, which answer a `create` gets is
-[driver.md](driver.md#where-it-places-a-lease)'s, and this page restates none of them. **A host that
-already exists on the platform serves the lease whatever the list says**, as D54 does for a project
-with a host.
+[driver.md](driver.md#where-it-places-a-lease)'s, and this page restates none of them. **An existing host needs no fresh platform approval.** The project's
+limits still apply (D261 G7).
 
 **Its form, and programs built before v0.12** (D91): **the file's `version` stays `0`**, and
 `platforms` is optional, with `null` never accepted for it or in it. A program built before v0.12

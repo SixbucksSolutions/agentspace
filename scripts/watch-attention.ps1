@@ -30,6 +30,8 @@ Set-StrictMode -Version 3.0
 
 $utf8 = [Text.UTF8Encoding]::new($false)
 $lineForm = '\A\S+ (?<word>waiting|unreadable|no-board) (?<end>begun|over) lease=(?<lease>\S+) project=\S+ host=(?<host>\S+) reason='
+# A question has no closing line. Repeat the last hour on startup so a gap between windows loses none.
+$limitForm = '\A(?<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z) limit project=[a-z0-9-]{1,32} request=[0-9]+ (?:most_hosts|largest_size|gpus|most_disk_gib|most_copies) asked=[0-9a-z]+ limit=[0-9a-z,]+\z'
 # How much of the log has been read, in bytes, and always to the end of a line.
 $script:readTo = [long]0
 $script:saidUnreadable = $false
@@ -57,7 +59,7 @@ function Read-NewLine([string]$Path) {
   $end = [Array]::LastIndexOf($bytes, [byte]10)
   if ($end -lt 0) { return }
   $script:readTo += $end + 1
-  $utf8.GetString($bytes, 0, $end).Split("`n") | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -match $lineForm }
+  $utf8.GetString($bytes, 0, $end).Split("`n") | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -match $lineForm -or $_ -cmatch $limitForm }
 }
 
 # A read that fails is said once, until one works again. It gives no line then, and the next read finds them.
@@ -129,6 +131,10 @@ try {
     $lines = @(Read-Attention $log)
     if ($first -and -not $script:saidUnreadable) {
       foreach ($line in @(Select-OpenLine $lines)) { Write-WatchLine "Still open: $line" }
+      $since = [DateTime]::UtcNow.AddHours(-1).ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
+      foreach ($line in $lines) {
+        if ($line -cmatch $limitForm -and $Matches['at'] -cge $since) { Write-WatchLine $line }
+      }
       $first = $false
     } else {
       foreach ($line in $lines) { Write-WatchLine $line }

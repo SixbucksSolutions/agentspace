@@ -1,0 +1,23 @@
+{
+  "project": "demo",
+  "limits": {
+    "most_hosts": 8,
+    "largest_size": "2xl",
+    "gpus": [
+      "l4"
+    ],
+    "most_disk_gib": 1024,
+    "most_copies": 10
+  },
+  "used": {
+    "hosts": 0,
+    "largest_size": null,
+    "gpus": [],
+    "disk_gib": 0,
+    "copies": "unknown"
+  },
+  "hosts": [],
+  "leases": [],
+  "disks": [],
+  "copies": "unknown"
+}

@@ -21,7 +21,8 @@ path = "tests/support/stub.rs"
 test = false
 
 [dependencies]
-serde_json = { version = "=1.0.157", default-features = false, features = ["std", "preserve_order"] }
+agentspace-operator-api = { path = "../agentspace-operator-api" }
+agentspace-values = { path = "../agentspace-values" }
 agentspace-driver-api = { path = "../agentspace-driver-api" }
 agentspace-credential = { path = "../agentspace-credential" }
 agentspace-alias = { path = "../agentspace-alias" }
@@ -39,13 +40,14 @@ agentspace-state = { path = "../agentspace-state" }
 agentspace-run = { path = "../agentspace-run" }
 agentspace-push = { path = "../agentspace-push" }
 
+serde_json = { version = "=1.0.157", default-features = false, features = ["std", "preserve_order"] }
+
 [dev-dependencies]
 # For the integration tests: throwaway folders, at the version agentspace-credential and
 # agentspace-state already use.
 tempfile = { version = "=3.27.0", default-features = false }
 # For the integration tests: the operator's `ca`, run in process to make each throwaway CA
 # (architect, 2026-11-20, for E0.06-T06-S01).
-agentspace-operator-api = { path = "../agentspace-operator-api" }
 agentspace-ca = { path = "../agentspace-ca" }
 # For the integration tests of E0.07-T03-S01 (the test author's): the Detach trait for a fake start,
 # the host registry and its locks to seed and to hold, and the lease state file's JSON to read back.

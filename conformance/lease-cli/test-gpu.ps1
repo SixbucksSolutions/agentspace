@@ -119,6 +119,7 @@ function Test-GpHeld {
   $sub = @{ HostType = $HostType; NoFullRun = [bool]$NoFullRun; Size = $Size; Gpu = $Gpu; Want = $Want; Message = $Message }
   Use-PvLab -Name $Name -Body {
     param($lab)
+    Set-ConformanceListedElsewhere -ConformanceHome $lab -AllSizes -Name 'gpheld'
     [void](Set-LpHosts -Lab $lab -Records @((New-GpHostRecord -Project 'gpheld' -InstanceType $sub.HostType -NoFullRun:$sub.NoFullRun)))
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'gpheld' -Platform 'windows/amd64')
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
@@ -290,7 +291,7 @@ try {
   # gpucase has no host and is listed for linux/amd64 alone: agentspace knows it, so each line reaches its reasons, and
   # it is approved for no windows/amd64 host. gpwin has a ready windows/amd64 host with an L4, gpwin40 one with an L40S,
   # each after a full run, and gppend one whose size is not recorded, which answers pending.
-  Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'gpucase'
+  Set-ConformanceListedElsewhere -ConformanceHome $lab -AllSizes -Name 'gpucase','gpwin40','gppend'
   [void](Set-LpHosts -Lab $lab -Records @(
       (New-GpHostRecord -Project 'gpwin' -InstanceType $script:GpHostTypeL4),
       (New-GpHostRecord -Project 'gpwin40' -InstanceType $script:GpHostTypeL40s),

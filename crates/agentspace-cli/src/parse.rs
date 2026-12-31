@@ -102,6 +102,15 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
         Sub::List => &["project", "state"],
         Sub::Touch => &[],
         Sub::ProjectCreate => &["platform", "repository"],
+        Sub::ProjectLimits => &[
+            "most-hosts",
+            "largest-size",
+            "gpus",
+            "most-disk-gib",
+            "most-copies",
+            "confirm",
+        ],
+        Sub::ProjectShow => &[],
     }
 }
 
@@ -436,11 +445,17 @@ fn lease_sub_from(arg: &Arg<'_>) -> Option<Sub> {
     .find(|s| arg.eq_ignore_case(s.name()))
 }
 
-/// Whether a subcommand takes one positional argument: a lease ID, or `project create`'s name.
+/// Whether a subcommand takes one positional argument: a lease ID or a project name.
 fn takes_id(sub: Sub) -> bool {
     matches!(
         sub,
-        Sub::Get | Sub::Renew | Sub::Release | Sub::Touch | Sub::ProjectCreate
+        Sub::Get
+            | Sub::Renew
+            | Sub::Release
+            | Sub::Touch
+            | Sub::ProjectCreate
+            | Sub::ProjectLimits
+            | Sub::ProjectShow
     )
 }
 
@@ -595,8 +610,10 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
             }
             Level::Lease | Level::Project => {
                 let (command, found) = if level == Level::Project {
-                    let create = arg.eq_ignore_case(Sub::ProjectCreate.name());
-                    ("project", create.then_some(Sub::ProjectCreate))
+                    let sub = [Sub::ProjectCreate, Sub::ProjectLimits, Sub::ProjectShow]
+                        .into_iter()
+                        .find(|s| arg.eq_ignore_case(s.name()));
+                    ("project", sub)
                 } else {
                     ("lease", lease_sub_from(arg))
                 };
@@ -640,6 +657,8 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                     Sub::List => help::LIST,
                     Sub::Touch => help::TOUCH,
                     Sub::ProjectCreate => help::PROJECT_CREATE,
+                    Sub::ProjectLimits => help::PROJECT_LIMITS,
+                    Sub::ProjectShow => help::PROJECT_SHOW,
                 },
                 Some(sub),
             ),
@@ -674,7 +693,9 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
         Level::Sub(sub) => {
             if takes_id(sub) && id.is_none() {
                 let (what, field) = match sub {
-                    Sub::ProjectCreate => ("project name", "project"),
+                    Sub::ProjectCreate | Sub::ProjectLimits | Sub::ProjectShow => {
+                        ("project name", "project")
+                    }
                     _ => ("lease ID", "id"),
                 };
                 return Parsed::Error(usage(

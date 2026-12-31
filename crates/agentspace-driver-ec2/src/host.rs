@@ -25,8 +25,8 @@
 //! - **Place and `check_pending` MUST read the registry under `hosts.lock`, and the lock MUST be
 //!   released before a run is started.** The reads that decide come first, then the program, then
 //!   the one write, so a failure before the write leaves the registry as it was.
-//! - **The project list MUST be read only when the lease's host has no record**,
-//!   and it approves that platform alone (pins P3 and P4).
+//! - **Every placement MUST read the project list for limits.** Platform approval is
+//!   needed only for a new host (D261 G7, D259 H11).
 //! - **A `pending` answer from place MUST check the CA first**, and `check_pending` runs no CA check.
 //! - **The driver MUST NOT change the `state` of a `ready` record.**
 //! - **A run MUST NOT be started while the host's `provision.lock` is held, or when the record's
@@ -170,7 +170,7 @@ impl StartOutcome {
     }
 }
 
-fn lookup(why: &str) -> Failure {
+pub(crate) fn lookup(why: &str) -> Failure {
     failure(host_lookup_failed(why), Vec::new())
 }
 
@@ -220,7 +220,7 @@ enum OnReady {
 }
 
 /// The `<why>` of a lease state file that place cannot read, or that does not validate (pin P19).
-const LEASES_WHY: &str = "agentspace's lease records could not be read";
+pub(crate) const LEASES_WHY: &str = "agentspace's lease records could not be read";
 
 /// Whether a live `ready` lease of the host `key` holds it as of `now` (driver.md, "On a `ready`
 /// host"; state.md, "Live leases and the lease horizon"; D56, D66, D91): a record stored `ready`,
@@ -453,18 +453,6 @@ pub fn host_conflict(registry: &Hosts, key: &HostKey) -> Option<String> {
         other.hostname(),
         other.project
     ))
-}
-
-/// A new record counts against its project across every platform and state.
-/// Both callers hold the registry lock through the write (D259 H11).
-fn reached_limit(registry: &Hosts, list: &hosts::Projects, project: &str) -> Option<usize> {
-    let limit = list.projects.iter().find(|p| p.name == project)?.most_hosts;
-    let count = registry
-        .hosts
-        .iter()
-        .filter(|h| h.project == project)
-        .count();
-    (count >= limit).then_some(limit)
 }
 
 /// Whether agentspace knows `project`, for a lease on `platform` (driver.md, check_project; D191 U1;
@@ -716,6 +704,32 @@ fn place_with(
     // file reads as no records (D128), so every project, swimcoach's included, has no host in it.
     let held = hosts::lock(&ctx.home).map_err(|e| lookup(&registry_why(e)))?;
     let mut placing = hosts::read(&ctx.home).map_err(|e| lookup(&registry_why(e)))?;
+    let existing = hosts::host_for_keyed(&placing, &key);
+    if seen.is_some_and(|s| !crate::observe::matches_host(s, existing)) {
+        return Ok(None);
+    }
+    if existing.is_none()
+        && let Some(message) = host_conflict(&placing, &key)
+    {
+        return Ok(Some(Placed::InvalidHost { message }));
+    }
+    let list = hosts::read_projects(&ctx.home).map_err(|e| lookup(&projects_why(e)))?;
+    if existing.is_none() && !hosts::is_approved(&list, req.project, req.platform) {
+        return Ok(Some(not_approved(&list, req)));
+    }
+    let at = agentspace_state::now();
+    if let Some(seen) = seen
+        && !req.disks.is_empty()
+        && seen.disk_history != crate::limits::disk_history(&ctx.state_dir, req.project, at)?
+    {
+        return Ok(None);
+    }
+    let disks = seen.map_or(&[][..], |o| o.disks.as_slice());
+    if let Some(refusal) =
+        crate::limits::check_lease_at(ctx, req, &placing, &list, disks, None, at)?
+    {
+        return Ok(Some(refusal));
+    }
     if let Some(seen) = seen
         && !apply_observation(ctx, &key, &mut placing, &held, seen)?
     {
@@ -745,24 +759,7 @@ fn place_with(
             }
         }
         Some(_) => Record::Existing,
-        None => {
-            if let Some(message) = host_conflict(&placing, &key) {
-                return Ok(Some(Placed::InvalidHost { message }));
-            }
-            let list = hosts::read_projects(&ctx.home).map_err(|e| lookup(&projects_why(e)))?;
-            if !hosts::is_approved(&list, req.project, req.platform) {
-                return Ok(Some(not_approved(&list, req)));
-            }
-            if let Some(limit) = reached_limit(&placing, &list, req.project) {
-                return Ok(Some(Placed::Unsatisfiable {
-                    reasons: vec![Reason {
-                        code: "no_capacity",
-                        message: crate::text::no_capacity_at_limit(&key, limit),
-                    }],
-                }));
-            }
-            Record::New
-        }
+        None => Record::New,
     };
 
     // A `pending` answer checks the CA first, and reads only (pin P14.1).
@@ -826,7 +823,8 @@ pub fn check_pending(ctx: &Context, lease: &LeaseRef, detach: &SharedDetach) -> 
         }
         // A retry cannot reclaim a name or a place taken since creation.
         if host_conflict(&registry, &key).is_some()
-            || reached_limit(&registry, &list, &key.project).is_some()
+            || crate::limits::excess_hosts(&registry, &key.project, &list.limits(&key.project))
+                .is_some()
         {
             return PendingCheck::NotStarted;
         }
@@ -1399,11 +1397,9 @@ mod tests {
             "The lease's host could not be looked up: agentspace's project list is not valid. Nothing was recorded."
         );
         assert_eq!(f.registry(), None);
-        // A project with a record never reads the list: swimcoach's ready record goes on to issue,
-        // which fails here only for want of a CA (D128).
+        // An existing host still needs a readable list for its limits (D261 G7).
         f.write("hosts.json", SWIMCOACH_READY);
-        let e = f.place("swimcoach").unwrap_err();
-        assert!(e.message.starts_with("agentspace's certificate authority"));
+        assert_eq!(f.place("swimcoach").unwrap_err().message, e.message);
     }
 
     /// D128: with no registry, swimcoach has no host, and until its entry is in the project list
@@ -3023,13 +3019,16 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn the_lease_state_file_is_read_only_for_a_ready_record() {
-        // A `creating` record is placed `pending` without reading it.
+    fn a_creating_host_requires_a_readable_live_lease_count() {
+        // D261 G7 applies the live cap even before a host is ready.
         let f = fx_ca();
         f.seed_with(r#"{"project":"other","stack":"agentspace-host-other","state":"creating"}"#);
         f.write("leases.json", "{");
-        assert_eq!(f.place_size("other", "m").unwrap(), Placed::Pending);
-        assert_eq!(f.starts().len(), 1);
+        let before = f.registry();
+        let failure = f.place_size("other", "m").unwrap_err();
+        assert!(failure.message.contains("lease records could not be read"));
+        assert_eq!(f.registry(), before);
+        assert!(f.starts().is_empty());
     }
 
     /// D128: with no registry a listed project's create writes its own record alone, with no
@@ -3194,6 +3193,14 @@ mod tests {
                 &format!(r#"{{"version":0,"hosts":[{}]}}"#, all.join(",")),
             );
         }
+        // These cases exercise placement on every supported machine (D206).
+        fn permit_all_sizes(&self) {
+            self.write(
+                "projects.json",
+                r#"{"version":0,"projects":[{"name":"other","approved":"2026-11-20","largest_size":"4xl","gpus":["l4","l40s"],"platforms":[{"platform":"windows/amd64","approved":"2026-11-26"},{"platform":"linux/amd64","approved":"2026-11-26"}]}]}"#,
+            );
+        }
+
         fn list_platforms(&self, platforms: &[&str]) {
             let items: Vec<String> = platforms
                 .iter()
@@ -3491,19 +3498,18 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn m13_a_list_that_cannot_be_read_fails_only_the_platform_with_no_host() {
+    fn m13_a_list_that_cannot_be_read_blocks_held_and_new_hosts() {
         let mut f = fx_ca();
         f.ctx.proxy_override = Some("proxy %h".to_string());
         f.seed_with(ARM_READY_XLARGE);
         f.write("projects.json", "{}");
-        // From v1.05 the linux/arm64 host is held, so its lease is `ready` at once (D153 F1).
+        // The Linux host is held but the driver cannot check its limits.
         f.leases(&[holder(ID6, "other", "linux/arm64")]);
         let before = f.registry();
-        assert!(matches!(
-            f.place_size("other", "m").unwrap(),
-            Placed::Ready { .. }
-        ));
+        let existing = f.place_size("other", "m").unwrap_err();
         let e = f.place_on(AMD, "m").unwrap_err();
+        assert_eq!(existing.message, e.message);
+        assert!(f.starts().is_empty());
         assert_eq!(
             e.message,
             "The lease's host could not be looked up: agentspace's project list is not valid. Nothing was recorded."
@@ -3723,7 +3729,7 @@ mod tests {
                 for host_type in [None, Some("m8a.4xlarge"), Some(own)] {
                     let what = format!("{gpu} at {size}, a ready host: {host_type:?}");
                     let f = fx();
-                    f.list_platforms(&["linux/arm64", WIN]);
+                    f.permit_all_sizes();
                     if let Some(have) = host_type {
                         f.hosts_with(&[&ready_m_host(WIN).replace("m8a.4xlarge", have)]);
                     }
@@ -4131,6 +4137,7 @@ mod tests {
             ("m8a.4xlarge", "2xl", None, smaller("2xl")),
         ] {
             let f = fx();
+            f.permit_all_sizes();
             f.hosts_with(&[&ready_m_host(WIN).replace("m8a.4xlarge", have)]);
             f.leases(&[holder(ID6, "other", WIN)]);
             let leases = f.ctx.state_dir.join("leases.json");
@@ -4266,6 +4273,7 @@ mod tests {
             (AMD, "c8a.large", "m", None, smaller("m")),
         ] {
             let f = fx();
+            f.permit_all_sizes();
             let host = ready_m_host(platform);
             let was = the_type(platform);
             assert!(host.contains(was), "{host}");
@@ -4390,6 +4398,7 @@ mod tests {
             (WIN, "g6.8xlarge", "xl", Some("l40s"), 128, no_gpu.into()),
         ] {
             let f = fx();
+            f.permit_all_sizes();
             let host = ready_m_host(platform).replace(the_type(platform), have);
             assert!(host.contains(have), "{host}");
             f.hosts_with(&[&host]);
@@ -4631,6 +4640,7 @@ mod tests {
                 for (recorded, want) in [(false, without), (true, with)] {
                     let what = format!("{size} {asked:?} on {have}, full run {recorded}");
                     let f = fx();
+                    f.permit_all_sizes();
                     let mut host = ready_m_host(WIN).replace("m8a.4xlarge", &have);
                     if recorded {
                         host = host.strip_suffix('}').unwrap().to_string() + full_run;

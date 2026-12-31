@@ -1,6 +1,6 @@
 //! The project list (docs/state.md, The project list; D54, D191 P1 to P7): the projects that may
-//! have a host made. Its one writer in agentspace is [`add_project`], from v1.13, which adds an entry
-//! and changes none; a person may change it too.
+//! have a host made. [`add_project`] appends an entry. [`set_limits`] changes only a listed
+//! project's five bounds.
 
 use crate::error::{Failure, HostsError, Invalid, ProjectsError};
 use crate::folder;
@@ -32,13 +32,80 @@ pub struct Project {
     /// project's one GitHub repository, `<owner>/<name>`, as stored, or `None` when the member is
     /// absent. Its form is the schema's; nothing here reaches GitHub.
     pub repository: Option<String>,
-    /// The most hosts this project can have across all platforms (D259 H11).
-    pub most_hosts: usize,
+    /// All five effective limits, including defaults for omitted members.
+    pub limits: ProjectLimits,
 }
 
-impl Project {
-    /// The limit when the project list leaves out `most_hosts`.
-    pub const DEFAULT_MOST_HOSTS: usize = 8;
+/// The bounds Terry sets for one project (D261 G7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectLimits {
+    pub most_hosts: usize,
+    pub largest_size: String,
+    pub gpus: Vec<String>,
+    pub most_disk_gib: u64,
+    pub most_copies: usize,
+}
+
+impl ProjectLimits {
+    /// Defaults apply independently, even on a host whose project is no longer listed.
+    pub fn defaults() -> Self {
+        Self {
+            most_hosts: 8,
+            largest_size: "2xl".to_owned(),
+            gpus: vec!["l4".to_owned()],
+            most_disk_gib: 1024,
+            most_copies: 10,
+        }
+    }
+
+    /// The five members as seen by the CLI and by the keeper.
+    pub fn json(&self) -> Value {
+        json!({
+            "most_hosts": self.most_hosts, "largest_size": self.largest_size,
+            "gpus": self.gpus, "most_disk_gib": self.most_disk_gib, "most_copies": self.most_copies
+        })
+    }
+
+    fn read(item: &Value) -> Result<Self, Invalid> {
+        let mut limits = Self::defaults();
+        // The schema accepts 8.0 too. All three integers fit exactly in f64 and u32.
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "The schema checked a whole number within u32"
+        )]
+        let count = |n: &Value| n.as_f64().map(|x| x as u32).ok_or(Invalid::Schema);
+        if let Some(n) = item.get("most_hosts") {
+            limits.most_hosts = count(n)? as usize;
+        }
+        if let Some(size) = item.get("largest_size") {
+            limits.largest_size = size.as_str().ok_or(Invalid::Schema)?.to_owned();
+        }
+        if let Some(gpus) = item.get("gpus") {
+            limits.gpus = gpus
+                .as_array()
+                .ok_or(Invalid::Schema)?
+                .iter()
+                .map(|gpu| gpu.as_str().map(str::to_owned).ok_or(Invalid::Schema))
+                .collect::<Result<_, _>>()?;
+        }
+        if let Some(n) = item.get("most_disk_gib") {
+            limits.most_disk_gib = u64::from(count(n)?);
+        }
+        if let Some(n) = item.get("most_copies") {
+            limits.most_copies = count(n)? as usize;
+        }
+        Ok(limits)
+    }
+}
+
+impl Projects {
+    /// Effective bounds for a normalized project. This grants no platform approval.
+    pub fn limits(&self, project: &str) -> ProjectLimits {
+        self.projects
+            .iter()
+            .find(|p| p.name == project)
+            .map_or_else(ProjectLimits::defaults, |p| p.limits.clone())
+    }
 }
 
 /// One approval of an entry's `platforms`: a platform, and the date it was added to the entry.
@@ -135,21 +202,14 @@ pub fn parse(bytes: &[u8]) -> Result<Projects, Invalid> {
             None => None,
             Some(_) => Some(field(item, "repository")?),
         };
-        // The schema also accepts a whole number written as 8.0.
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "The schema checked a whole number from 1 to 500"
-        )]
-        let most_hosts = match item.get("most_hosts") {
-            Some(n) => n.as_f64().ok_or(Invalid::Schema)? as usize,
-            None => Project::DEFAULT_MOST_HOSTS,
-        };
+        let name = field(item, "name")?;
+        let limits = ProjectLimits::read(item)?;
         projects.push(Project {
-            name: field(item, "name")?,
+            name,
             approved: field(item, "approved")?,
             platforms,
             repository,
-            most_hosts,
+            limits,
         });
     }
     let mut seen = HashSet::new();
@@ -295,6 +355,46 @@ fn add_with(
         .map_err(|why| ProjectsError::Unwritable(Failure::from(why)))
 }
 
+/// Change only limit fields of one listed project. The registry lock covers
+/// the read, validation of the whole new list, and its atomic replacement.
+pub fn set_limits(
+    home: &Path,
+    state_dir: &Path,
+    project: &str,
+    changes: &Map<String, Value>,
+) -> Result<Option<ProjectLimits>, HostsError> {
+    let _held = crate::lock(home)?;
+    let Some(bytes) = read_bytes(home).map_err(HostsError::Unreadable)? else {
+        return Ok(None);
+    };
+    let old = parse(&bytes).map_err(HostsError::NotValid)?;
+    let Some(index) = old.projects.iter().position(|p| p.name == project) else {
+        return Ok(None);
+    };
+    let invalid = || HostsError::NotValid(Invalid::Schema);
+    let mut doc = json::parse(&bytes).map_err(HostsError::NotValid)?;
+    let entry = doc["projects"][index].as_object_mut().ok_or_else(invalid)?;
+    let current = &old.projects[index].limits;
+    let allowed = current.json();
+    for (field, value) in changes {
+        if allowed.get(field).is_none() {
+            return Err(invalid());
+        }
+        entry.insert(field.clone(), value.clone());
+    }
+    let mut bytes = doc.to_string().into_bytes();
+    bytes.push(b'\n');
+    let updated = parse(&bytes).map_err(HostsError::NotValid)?.limits(project);
+    if &updated != current {
+        // Account for any previous successful edit, even on a change back.
+        crate::limit_requests::forget_old_bounds(state_dir, project, current)
+            .map_err(|_| HostsError::Unwritable(Failure::CannotOpen))?;
+        agentspace_state::write_atomically_within(&projects_path(home), &bytes, REPLACE_WAIT)
+            .map_err(|e| HostsError::Unwritable(Failure::from(e)))?;
+    }
+    Ok(Some(updated))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,10 +456,10 @@ mod tests {
             );
             parse(doc.as_bytes())
         };
-        assert_eq!(list("").unwrap().projects[0].most_hosts, 8);
+        assert_eq!(list("").unwrap().projects[0].limits.most_hosts, 8);
         for (value, limit) in [("1", 1), ("100", 100), ("12.0", 12), ("500", 500)] {
             let doc = list(&format!(r#","most_hosts":{value}"#)).unwrap();
-            assert_eq!(doc.projects[0].most_hosts, limit);
+            assert_eq!(doc.projects[0].limits.most_hosts, limit);
         }
         for value in ["0", "-1", "501", "1.5", "null", "false", r#""2""#] {
             assert_eq!(

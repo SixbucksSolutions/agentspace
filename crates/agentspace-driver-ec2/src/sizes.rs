@@ -804,7 +804,7 @@ pub(crate) fn most_memory_on(platform: &str, gpu: Option<&str>, size: &str) -> O
 /// The size whose type on `platform` is `instance_type`, a plain one, a class's or a GPU one, compared
 /// exactly, the smaller of two that share it; `None` for a type the map does not hold there. So on
 /// `windows/amd64` `g6.4xlarge` is `xl`, and `c8a.8xlarge` is `2xl`.
-pub(crate) fn size_of_type(platform: &str, instance_type: &str) -> Option<&'static str> {
+pub fn size_of_type(platform: &str, instance_type: &str) -> Option<&'static str> {
     type_place(platform, instance_type).map(|place| SIZES[place])
 }
 

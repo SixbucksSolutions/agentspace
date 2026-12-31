@@ -1429,3 +1429,84 @@ mod thread {
 }
 
 include!("named_host_waiting_tests.rs");
+
+#[test]
+fn limit_questions_survive_restarts_and_a_failed_acknowledgement() {
+    use agentspace_hosts::{ProjectLimits, lock, note_limit};
+    let w = world();
+    let mut limits = ProjectLimits::defaults();
+    let request = |bounds: &ProjectLimits| {
+        let _held = lock(&w.home).unwrap();
+        note_limit(&w.state, "demo", bounds, "most_hosts", "9", "8").unwrap();
+    };
+    request(&limits);
+    request(&limits);
+    let queue = w.state.join("limit-requests.json");
+    let unacknowledged = std::fs::read(&queue).unwrap();
+    w.look(&mut Look::new(), 0);
+    let first = format!(
+        "{} limit project=demo request=1 most_hosts asked=9 limit=8",
+        at_text(0)
+    );
+    assert_eq!(w.lines(), std::slice::from_ref(&first));
+    std::fs::write(&queue, unacknowledged).unwrap();
+    w.look(&mut Look::new(), 60);
+    request(&limits);
+    w.look(&mut Look::new(), 120);
+    assert_eq!(w.lines(), std::slice::from_ref(&first));
+    limits.most_copies += 1;
+    request(&limits);
+    w.look(&mut Look::new(), 180);
+    let second = format!(
+        "{} limit project=demo request=2 most_hosts asked=9 limit=8",
+        at_text(180)
+    );
+    assert_eq!(w.lines(), [first, second]);
+}
+
+#[test]
+fn limits_wait_for_the_lock_and_a_writable_log_and_ignore_a_torn_line() {
+    use agentspace_hosts::{ProjectLimits, lock, note_limit};
+    let w = world();
+    let held = lock(&w.home).unwrap();
+    note_limit(
+        &w.state,
+        "demo",
+        &ProjectLimits::defaults(),
+        "gpus",
+        "l40s",
+        "l4",
+    )
+    .unwrap();
+    let mut look = Look::new();
+    w.look(&mut look, 0);
+    assert!(w.lines().is_empty());
+    drop(held);
+    let path = w.state.join(ATTENTION_LOG);
+    std::fs::create_dir(&path).unwrap();
+    w.look(&mut look, 60);
+    std::fs::remove_dir(&path).unwrap();
+    let question = "limit project=demo request=1 gpus asked=l40s limit=l4";
+    std::fs::write(&path, format!("{} {question}", at_text(60))).unwrap();
+    w.look(&mut look, 120);
+    assert_eq!(
+        w.lines(),
+        [
+            format!("{} {question}", at_text(60)),
+            format!("{} {question}", at_text(120))
+        ]
+    );
+}
+
+#[test]
+fn damaged_questions_do_not_supply_log_lines() {
+    let w = world();
+    std::fs::write(
+        w.state.join("limit-requests.json"),
+        r#"{"demo":{"pending":[{"number":1,"question":"gpus asked=l4 limit=l4\nsecond"}]}}"#,
+    )
+    .unwrap();
+    w.look(&mut Look::new(), 0);
+    assert!(w.lines().is_empty());
+    assert!(w.idle_log().contains("limit questions"));
+}

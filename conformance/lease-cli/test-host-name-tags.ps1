@@ -212,8 +212,7 @@ foreach ($arm in @(
 foreach ($arm in @(
     @{ Id = 'HN8'; Say = 'With no project list'; Set = { param($l) } }
     @{ Id = 'HN9'; Say = 'With a project list that names another project alone'; Set = { param($l) Set-NtList -Lab $l -Name 'other' } }
-    @{ Id = 'HN10'; Say = 'With an entry that names another platform alone'; Set = { param($l) Set-NtList -Lab $l -Platforms @('linux/amd64') } }
-    @{ Id = 'HN11'; Say = 'With a project list that is not valid'; Set = { param($l) Write-PvText -Lab $l -Path (Get-PvProjectsPath $l) -Text "This is not a project list.`n" } })) {
+    @{ Id = 'HN10'; Say = 'With an entry that names another platform alone'; Set = { param($l) Set-NtList -Lab $l -Platforms @('linux/amd64') } } )) {
   $sub = $arm
   Use-PvLab -Name "$($sub.Id) ($named H8): $($sub.Say), a create that is ready makes the one call with both tags, including the hostname, and says nothing (plants nt1-create-unnamed, nt6-unlisted-named, nt7-tag-missing)" -Body {
     param($lab)
@@ -221,6 +220,19 @@ foreach ($arm in @(
     Set-NtHost -Lab $lab
     return , (Get-NtReadyProblems -Lab $lab -Calls @($script:NtCheck, (Get-NtNaming)))
   }
+}
+
+Use-PvLab -Name "HN11 ($named H8): A damaged list fails placement on an existing host before any naming call" -Body {
+  param($lab)
+  Write-PvText -Lab $lab -Path (Get-PvProjectsPath $lab) -Text "This is not a project list.`n"
+  Set-NtHost -Lab $lab
+  $standIn = New-PvStandIn -Lab $lab -Name 'run'
+  $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'nt'
+  $run = Invoke-LpCreate -Lab $lab -Project $script:NtProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
+  $p = Get-PvInternalProblems -Run $run
+  foreach ($x in (Get-NtCallProblems -Lab $lab -Name 'nt' -Want @($script:NtCheck))) { $p.Add($x) }
+  foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
+  return , $p
 }
 
 # --- The region ----------------------------------------------------------------------------------------------------
