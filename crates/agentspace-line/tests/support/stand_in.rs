@@ -37,6 +37,23 @@ fn main() -> io::Result<ExitCode> {
     let exe = std::env::current_exe()?;
     let dir = exe.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "-T") {
+        // As for a direct ssh, the proxy must recheck the lease before starting a host.
+        for key in ["AGENTSPACE_NESTED", "AGENTSPACE_NO_PROOF"] {
+            assert!(std::env::var_os(key).is_none(), "Unexpected proxy flag");
+        }
+    }
+    if args.last().is_some_and(|arg| arg == "self-stop") {
+        File::create(dir.join("released"))?;
+        let until = Instant::now() + Duration::from_secs(15);
+        while !dir.join("continue").exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Output larger than both the child pipe and the bounded queue.
+        io::stdout().write_all(&vec![0; 1_000_000])?;
+        File::create(dir.join("last-step"))?;
+        return Ok(ExitCode::SUCCESS);
+    }
     #[cfg(windows)]
     if args == ["detached"] {
         // Only work requested AFTER the caller has exited proves survival.
@@ -64,7 +81,10 @@ fn main() -> io::Result<ExitCode> {
         io::stdout().write_all(b"+")?;
         io::stdout().flush()?;
         if args.last().is_some_and(|arg| arg == "detach-wait") {
-            std::thread::sleep(Duration::from_secs(30));
+            let until = Instant::now() + Duration::from_secs(15);
+            while !dir.join("end-parent").exists() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
         return Ok(ExitCode::SUCCESS);
     }

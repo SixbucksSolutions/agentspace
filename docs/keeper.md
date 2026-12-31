@@ -501,6 +501,8 @@ RFC 2119 keywords apply (D261 G2, G3, G6 and D262 P1 to P4).
 - **A watching keeper MUST bind one listener per host on the laptop's IPv4 loopback.**
   The holder adds `-R 127.0.0.1:53148:127.0.0.1:<port>` immediately before its alias.
   The listener knows the caller from [the port's claim](state.md#the-holder-record).
+  For both start and adoption, the lease alias MUST match the project and ID and MUST NOT
+  resolve to another ready host, even through a second lease with an inconsistent stored alias.
   A single pass starts a board connection alone and leaves a matching watched holder alone.
 - **A restart MUST reuse each trusted holder and its recorded port** while its lease and alias
   still match and the port is still claimed for this host and free. The holder keeps its connection.
@@ -518,14 +520,18 @@ RFC 2119 keywords apply (D261 G2, G3, G6 and D262 P1 to P4).
   Each handshake read has ten seconds. A refusal can send error output and an exit code instead.
   The host sends input in `i` frames and ends it with an empty `e`. The laptop sends output in
   `o`, errors in `r`, an empty `k` every ten seconds and finally `x` with a four-byte big-endian exit code.
+  When the child blocks its input pipe for half a second, an extra `k` every half second checks
+  for a disconnect behind the queued input. A slow reader has no write deadline after the handshake.
 - **The keeper MUST pass the words unchanged to the adjacent `agentspace.exe`** after
   `--asked-by <host name>`, without a shell. For `ssh` it MUST find a live ready lease of the
   caller's project by hostname, checking again after the handshake. A missing host and another
   project's host give the same `not_found`, exit 3. Windows OpenSSH gets
   `-T -o ClearAllForwardings=yes -- <alias> <command>`, with the command as one argument.
   The `--` keeps a leading `-o` in the remote command.
-- **A disconnect MUST end the child and its job.** A detached provisioning run or stop started
-  through WMI continues. Each valid request appends one line to `asked.log` in the state folder,
+- **A disconnect MUST end ssh and its job at once.** A CLI can lose its own holder as it
+  releases or resizes the caller. The keeper MUST keep its slot and drain and discard its output
+  for up to 60 seconds, ending the job if still running then. A detached provisioning run or
+  stop started through WMI continues. Each valid request appends one line to `asked.log` in the state folder,
   `<time> host=<host name> command=<label> exit=<code> ms=<milliseconds>`. Only a fixed command
   label or `other` goes there. No argument, lease ID or command output MAY appear.
 

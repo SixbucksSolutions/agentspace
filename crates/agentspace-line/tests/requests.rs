@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use agentspace_line::Listener;
+use agentspace_line::{Listener, Quotas};
 use agentspace_state::{format_time, now};
 use agentspace_values::HostKey;
 use serde_json::{Value, json};
@@ -19,6 +19,7 @@ const RATE: &[u8] =
     b"agentspace: Too many requests from this host. Nothing was done. Try again in a minute.";
 
 struct Lab {
+    quotas: std::cell::RefCell<Quotas>,
     dir: tempfile::TempDir,
     program: PathBuf,
 }
@@ -41,11 +42,18 @@ impl Lab {
         );
         #[cfg(not(unix))]
         assert!(fs::copy(source, &program).is_ok());
-        Self { dir, program }
+        Self {
+            dir,
+            program,
+            quotas: std::cell::RefCell::default(),
+        }
     }
 
     fn bind(&self, key: HostKey) -> Listener {
-        Listener::bind(key, 0, self.dir.path(), &self.program, &self.program).unwrap()
+        self.quotas
+            .borrow_mut()
+            .bind(key, 0, self.dir.path(), &self.program, &self.program)
+            .unwrap()
     }
 
     fn starts(&self) -> u64 {
@@ -327,11 +335,16 @@ fn only_a_live_ready_target_in_the_callers_project_gets_the_remote_command() {
 
     let own = ready("violet", 4, now() + 1000);
     let alias = own["ssh"]["host_alias"].as_str().unwrap().to_owned();
+    let mut wrong = other.clone();
+    wrong["ssh"]["host_alias"] = json!(alias);
+    lab.leases(&[wrong, own.clone()]);
+    assert!(refused(&listener, &line, 3) == missing);
+    assert!(lab.starts() == 0);
     lab.leases(&[other, own]);
     let args = run(&listener, &line);
     assert!(args == ["-T", "-o", "ClearAllForwardings=yes", "--", &alias, command]);
     assert!(lab.starts() == 1);
-    let log = lab.log(3);
+    let log = lab.log(4);
     for value in ["builder", "indigo", "ProxyCommand", "never-local", &alias] {
         assert!(!log.contains(value), "The ssh log disclosed an argument");
     }
@@ -384,18 +397,36 @@ fn the_sixty_first_request_is_refused_on_its_port_alone() {
     for _ in 0..60 {
         let _ = refused(&first, line, 3);
     }
-    assert!(refused(&first, line, 69).trim_ascii_end() == RATE);
+    // A holder replacement cannot reset the caller's allowance.
+    drop(first);
+    let replacement = lab.bind(HostKey::linux_arm64("violet"));
+    assert!(refused(&replacement, line, 69).trim_ascii_end() == RATE);
     assert!(lab.starts() == 0);
     assert!(run(&second, LIST)[1] == "indigo");
 }
 
 #[test]
-fn disconnect_after_end_of_input_ends_the_child_and_its_descendant() {
+fn disconnect_after_end_of_input_ends_ssh_and_its_descendant() {
+    disconnect(false);
+}
+
+#[test]
+fn disconnect_with_unread_input_ends_ssh_and_its_descendant() {
+    disconnect(true);
+}
+
+fn disconnect(backlog: bool) {
     let lab = Lab::new();
     let listener = lab.bind(HostKey::linux_arm64("violet"));
-    let mut socket = acknowledged(&listener, r#"{"v":1,"args":["hold-tree"]}"#);
+    lab.leases(&[ready("violet", 1, now() + 3000)]);
+    let mut socket = acknowledged(
+        &listener,
+        r#"{"v":1,"ssh":{"host":"builder","command":"hold-tree"}}"#,
+    );
     send(&mut socket, b'i', &[]);
-    send(&mut socket, b'e', &[]);
+    if !backlog {
+        send(&mut socket, b'e', &[]);
+    }
     let mut ready = Vec::new();
     while ready.len() < 5 {
         let (kind, data) = frame(&mut socket);
@@ -410,6 +441,12 @@ fn disconnect_after_end_of_input_ends_the_child_and_its_descendant() {
             lock.try_lock(),
             Err(std::fs::TryLockError::WouldBlock)
         ));
+    }
+    if backlog {
+        let payload = vec![0; 65536];
+        for _ in 0..9 {
+            send(&mut socket, b'i', &payload);
+        }
     }
     drop(socket);
     for lock in &locks {
@@ -431,6 +468,24 @@ fn a_lease_lost_between_acknowledgement_and_go_cannot_authorize_ssh() {
     assert!(reply.out.is_empty());
     assert!(reply.err == refused(&listener, line, 3));
     assert!(lab.starts() == 0);
+}
+
+#[test]
+fn ending_the_holder_after_the_lease_write_allows_the_cli_to_finish() {
+    let lab = Lab::new();
+    let listener = lab.bind(HostKey::linux_arm64("violet"));
+    let mut socket = acknowledged(
+        &listener,
+        r#"{"v":1,"args":["lease","release","self-stop"]}"#,
+    );
+    send(&mut socket, b'i', &[]);
+    send(&mut socket, b'e', &[]);
+    wait_until(|| lab.dir.path().join("released").exists());
+    drop(listener);
+    closed(&mut socket);
+    File::create(lab.dir.path().join("continue")).unwrap();
+    wait_until(|| lab.dir.path().join("last-step").exists());
+    assert!(lab.log(1).contains("lease.release"));
 }
 
 /// The actual CLI uses WMI for its provisioning run and its last-release stop.
@@ -462,6 +517,7 @@ fn detached_work_outlives_both_a_normal_exit_and_a_disconnect() {
             Reply::default().finish(&mut socket, 0);
         }
         drop(socket);
+        File::create(lab.dir.path().join("end-parent")).unwrap();
         wait_until(|| parent.try_lock().is_ok());
         File::create(lab.dir.path().join("continue")).unwrap();
         wait_until(|| lab.dir.path().join("done").is_file());

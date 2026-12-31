@@ -22,7 +22,7 @@ const LEASE: &str = "0a0a0a0a-1111-4222-a333-444455556666";
 const ALPHA_LEASE: &str = "0b0b0b0b-1111-4222-a333-444455556666";
 const PENDING_LEASE: &str = "0c0c0c0c-1111-4222-a333-444455556666";
 const ALPHA_ALIAS: &str = "agentspace-alpha-0b0b0b0b";
-const ALIAS: &str = "agentspace-demo-0a0a0a0a";
+const ALIAS: &str = "agentspace-swimcoach-0a0a0a0a";
 
 struct FakeClock {
     mono: Cell<Duration>,
@@ -123,6 +123,7 @@ struct World {
     /// A second host, `alpha`, `ready` in the registry with a ready lease of its own, whose every
     /// start fails.
     alpha: Cell<bool>,
+    conflict: Cell<bool>,
     /// alpha's starts give a holder, as swimcoach's do.
     alpha_starts: Cell<bool>,
     /// What each start writes to its host's holder log, in the order of the starts, a failed one
@@ -219,6 +220,7 @@ impl World {
             keeper_lock: RefCell::new(None),
             pass_locks: Cell::new(0),
             alpha: Cell::new(false),
+            conflict: Cell::new(false),
             alpha_starts: Cell::new(false),
             says: RefCell::new(Vec::new()),
             aliases: RefCell::new(HashMap::new()),
@@ -638,6 +640,9 @@ fn keeper(world: &Rc<World>, given: &[&str]) -> Ran {
     let ssh = root.join("ssh-stub");
     std::fs::write(&ssh, b"stub").unwrap();
     let mut leases = swimcoachs_lease(world.expires_at.get());
+    if world.conflict.get() {
+        leases["leases"][0]["ssh"]["host_alias"] = ALPHA_ALIAS.into();
+    }
     if world.alpha.get() {
         if let Some(list) = leases["leases"].as_array_mut() {
             list.push(serde_json::json!({
@@ -1051,11 +1056,11 @@ fn a_started_holder_runs_the_command_with_the_connect_timeout() {
     for (ssh, want) in [
         (
             SSH_EXE,
-            r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-demo-0a0a0a0a"#,
+            r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-swimcoach-0a0a0a0a"#,
         ),
         (
             SSH_BATCH,
-            r#""C:\Windows\System32\cmd.exe" /d /c ""C:\Tools\stub.cmd" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-demo-0a0a0a0a""#,
+            r#""C:\Windows\System32\cmd.exe" /d /c ""C:\Tools\stub.cmd" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-swimcoach-0a0a0a0a""#,
         ),
     ] {
         let w = World::new();
@@ -1079,6 +1084,16 @@ fn a_single_pass_keeps_an_earlier_holder_until_expiry() {
     assert_eq!(*w.stops.borrow(), [55]);
     assert_eq!(w.starts.get(), 0);
     assert!(w.record.borrow().is_none());
+}
+
+#[test]
+fn a_watch_never_binds_a_listener_through_a_conflicting_alias() {
+    let w = World::new();
+    w.lines.set(true);
+    w.alpha.set(true);
+    w.conflict.set(true);
+    let _ = watch_undivided(&w, "1");
+    assert_eq!(w.starts.get(), 0);
 }
 
 #[test]

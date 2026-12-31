@@ -343,6 +343,11 @@ fn locked_pass(
         .iter()
         .filter_map(|r| {
             let lease = Ready::from(r, when.secs)?;
+            // A request forward cannot trust a stored alias that the proxy could
+            // resolve to somebody else. Exclude it for both adoption and launch.
+            if keeping.lines.is_some() && !agentspace_line::unambiguous(&leases, r, when.secs) {
+                return None;
+            }
             Some((host_of(&registry, agentspace_hosts::lease_key(r))?, lease))
         })
         .collect();

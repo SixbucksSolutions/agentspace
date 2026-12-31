@@ -31,6 +31,10 @@ impl Tree {
             cmd.process_group(0);
         }
         agentspace_run::prepare_child_env(cmd);
+        // Both entry points run on behalf of the host. In particular the proxy
+        // MUST recheck its lease and refresh the token as for a direct user ssh.
+        cmd.env_remove("AGENTSPACE_NESTED");
+        cmd.env_remove("AGENTSPACE_NO_PROOF");
         let child = agentspace_run::start_guarded(cmd)?;
         let tree = Self {
             child,

@@ -46,18 +46,23 @@ fn destination<'a>(
                 .unwrap_or_else(|| agentspace_values::default_host(&lease.platform))
                 == hostname
     })?;
-    let alias = target.ssh.as_ref()?.host_alias.as_str();
+    unambiguous(leases, target, now).then_some(target.ssh.as_ref()?.host_alias.as_str())
+}
+
+/// The holder and an outbound ssh both go through the same proxy. A ready
+/// alias MUST point to the intended host whichever matching lease comes first.
+pub fn unambiguous(leases: &[Record], target: &Record, now: i64) -> bool {
+    let Some(ssh) = &target.ssh else { return false };
+    let alias = &ssh.host_alias;
+    let project = &target.project;
+    let ready = |lease: &&Record| lease.state == "ready" && is_live(lease, now);
     // The proxy also recognizes an alias computed from the ID. Refuse an ambiguous
     // destination even if the state file is structurally valid.
     let key = HostKey::from_parts(project, &target.platform, target.host.as_deref());
-    if alias != alias_name(project, &target.id)
-        || leases.iter().filter(ready).any(|lease| {
+    *alias == alias_name(project, &target.id)
+        && !leases.iter().filter(ready).any(|lease| {
             !key.matches(&lease.project, &lease.platform, lease.host.as_deref())
-                && (lease.ssh.as_ref().is_some_and(|s| s.host_alias == alias)
-                    || alias_name(&lease.project, &lease.id) == alias)
+                && (lease.ssh.as_ref().is_some_and(|s| s.host_alias == *alias)
+                    || alias_name(&lease.project, &lease.id) == *alias)
         })
-    {
-        return None;
-    }
-    Some(alias)
 }

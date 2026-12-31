@@ -167,14 +167,22 @@ impl Input {
         &self,
         chunks: &std::sync::mpsc::SyncSender<Vec<u8>>,
         mut chunk: Vec<u8>,
+        probe: impl Fn(),
     ) -> io::Result<()> {
         use std::sync::mpsc::TrySendError;
         let socket = &self.0.get_ref().socket;
         let pause = Duration::from_millis(20);
+        let mut last_probe = Instant::now();
         loop {
             match chunks.try_send(chunk) {
                 Ok(()) | Err(TrySendError::Disconnected(_)) => return Ok(()),
                 Err(TrySendError::Full(data)) => chunk = data,
+            }
+            // A FIN may itself be queued behind unread input. Ask the
+            // sole frame writer to test the return path under back pressure.
+            if last_probe.elapsed() >= Duration::from_millis(500) {
+                probe();
+                last_probe = Instant::now();
             }
             socket.set_read_timeout(Some(pause))?;
             let result = socket.peek(&mut [0]);

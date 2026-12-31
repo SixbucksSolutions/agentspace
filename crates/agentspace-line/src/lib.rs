@@ -10,7 +10,8 @@ mod ssh;
 mod wire;
 
 use agentspace_values::HostKey;
-use std::collections::VecDeque;
+pub use ssh::unambiguous;
+use std::collections::{HashMap, VecDeque};
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
@@ -34,15 +35,21 @@ pub struct Listener {
     worker: Option<JoinHandle<()>>,
 }
 
-impl Listener {
+/// One allowance per host for the watcher's lifetime. Replacing a holder
+/// does not reset its rolling minute or give back slots of CLIs still ending.
+#[derive(Default)]
+pub struct Quotas(HashMap<HostKey, Arc<Mutex<Limits>>>);
+
+impl Quotas {
     /// An exact port on restart, or zero to ask the system for a free one.
     pub fn bind(
+        &mut self,
         host: HostKey,
         port: u16,
         state_dir: &Path,
         cli: &Path,
         ssh: &Path,
-    ) -> io::Result<Self> {
+    ) -> io::Result<Listener> {
         if HostKey::parse_supported(&host.host_name()).as_ref() != Some(&host) {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
         }
@@ -52,20 +59,22 @@ impl Listener {
         let end = Arc::new(AtomicBool::new(false));
         let endpoint = Arc::new(Endpoint {
             ending: Arc::clone(&end),
+            limits: Arc::clone(self.0.entry(host.clone()).or_default()),
             host,
             state_dir: state_dir.to_owned(),
             cli: cli.to_owned(),
             ssh: ssh.to_owned(),
-            limits: Mutex::default(),
         });
         let worker = thread::Builder::new().spawn(move || accept(&socket, &endpoint))?;
-        Ok(Self {
+        Ok(Listener {
             port,
             end,
             worker: Some(worker),
         })
     }
+}
 
+impl Listener {
     pub fn port(&self) -> u16 {
         self.port
     }
@@ -146,7 +155,7 @@ struct Endpoint {
     state_dir: PathBuf,
     cli: PathBuf,
     ssh: PathBuf,
-    limits: Mutex<Limits>,
+    limits: Arc<Mutex<Limits>>,
 }
 
 impl Endpoint {
@@ -225,6 +234,8 @@ impl Endpoint {
         if input.confirm().is_err() {
             return Ok(None);
         }
+        // After the go, a slow reader may pause for as long as it needs.
+        stream.set_write_timeout(None)?;
         // A lease can have ended while the peer waited to send its go-ahead.
         if matches!(request, Request::Ssh { .. }) {
             command = match self.command(request) {
@@ -238,7 +249,7 @@ impl Endpoint {
         let Ok(tree) = process::Tree::spawn(&mut command) else {
             return refusal(stream, UNAVAILABLE, 69);
         };
-        relay::run(stream, input, tree).map(Some)
+        relay::run(stream, input, tree, matches!(request, Request::Args { .. })).map(Some)
     }
 
     fn log(&self, label: &'static str, exit: u32, elapsed: Duration) {

@@ -6,7 +6,7 @@
 
 use agentspace_hosts::HostKey;
 use agentspace_keeper_files::HolderMatcher;
-use agentspace_line::Listener;
+use agentspace_line::{Listener, Quotas};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -26,6 +26,7 @@ pub(crate) struct Lines {
     system: PathBuf,
     cli: PathBuf,
     active: RefCell<HashMap<HostKey, Listener>>,
+    quotas: RefCell<Quotas>,
     /// A second old holder waits until the first one's replacement has had its turn.
     replacing: RefCell<Option<HostKey>>,
 }
@@ -37,6 +38,7 @@ impl Lines {
             system: system.to_owned(),
             cli: keeper.with_file_name("agentspace.exe"),
             active: RefCell::default(),
+            quotas: RefCell::default(),
             replacing: RefCell::default(),
         }
     }
@@ -60,7 +62,7 @@ impl Lines {
         if !listening {
             self.active.borrow_mut().remove(host);
         }
-        if tried_start && self.replacing.borrow().as_ref() == Some(host) {
+        if (listening || tried_start) && self.replacing.borrow().as_ref() == Some(host) {
             *self.replacing.borrow_mut() = None;
         }
     }
@@ -71,7 +73,9 @@ impl Lines {
         if !ssh.is_absolute() || !self.cli.is_absolute() {
             return Err(ErrorKind::InvalidInput.into());
         }
-        Listener::bind(host.clone(), port, &self.state, &self.cli, &ssh)
+        self.quotas
+            .borrow_mut()
+            .bind(host.clone(), port, &self.state, &self.cli, &ssh)
     }
 
     /// A full host name and LF. A short write, even one ending in another valid name, fails
@@ -199,8 +203,15 @@ mod tests {
         let occupied = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
         next.begin_pass(|host| host == &first);
         assert!(!next.keep(&first, Some(port)));
-        assert_ne!(next.start(&first).unwrap().port(), Some(port));
         drop(occupied);
+        // A failed stop leaves the holder alive. Rebinding after the port
+        // clears must also let the next old holder move over.
+        assert!(next.keep(&first, Some(port)));
+        next.finish(&first, true, false);
+        assert!(!next.keep(&other, None));
+        next.retain(|_| false);
+        let _occupied = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
+        assert_ne!(next.start(&first).unwrap().port(), Some(port));
     }
 
     #[test]
