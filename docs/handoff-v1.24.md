@@ -2,6 +2,8 @@
 
 RFC 2119 keywords; the capitals are load-bearing. Written anew on 2026-12-31, for an architect who remembers nothing. It stands alone. Times are Eastern.
 
+**v1.24 was laid out on 2026-12-31, after this was written:** its design is D261 and its layout D262 in [decisions.md](decisions.md). They settle what is open below, and where they differ from this page they are right.
+
 ## Where it stands on the morning of 2026-12-31
 
 - **v1.23 (#0615) is installed and in Completed,** its nine stories with it. No dev lead runs, no host of ours but this one, and `milestones.json` holds none.

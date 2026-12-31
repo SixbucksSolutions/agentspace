@@ -12838,3 +12838,196 @@ The times saved are the architect's estimates. Each prompt says "You MUST use yo
 - **R17, the warning about a stable alias** says "The next create, renew or release of this host's leases updates it.", since another host's lease mends nothing there.
 - **R18, a single `status` has no `Host` line and gets none.** `Hostname` and `Last used` come first, or behind `Platform`. When its read of AWS fails it says that alone, as before.
 - **R19, "no slower than twelve of twelve projects" in L4 means at most 15% slower.** Twelve hosts of one wave are 11% apart by themselves (v1.22), so an equal pair would fail half the time.
+
+## D261: v1.24's design: a host's agent runs `agentspace` for its own project, copies a disk, and finds the rules by one command
+
+RFC 2119 keywords; the capitals are load-bearing. The architect's, 2026-12-31, for #0643, whose goal is Terry's: "an agent on a project's host gets what its project may have by itself, with nobody in between". **It was made by reading `main` at 06e852ff and the makers' pages. Nothing of it has been tried but the one time in G2.**
+
+**A, a project's own hosts, asked for from a host:**
+- **G1, `agentspace` is a command on every host, Linux and Windows, and says and does what the laptop's does.** It is a small program that hands its words to the laptop, where the installed lease CLI runs them. So there is one set of commands, one help and one guide. Any agent there MAY use it, Claude Code and Codex alike.
+- **G2, the way is the board connection that the keeper program holds to each host.** It gets a third forwarded port. An answer from the laptop over that connection took 52 to 57 ms, five times, on 2026-12-31. **The request queue is not taken:** it has no way back, and a project's name in it is the sender's own word (D197 K7). It stays for requests to a person's session.
+- **G3, a host proves its project by the port that its words come out of on the laptop.** Each host's forward ends at a port of the laptop's own, which the keeper program opened for that host alone. The laptop's end of a forward is fixed by the laptop, so a host cannot choose another's. **There is no key or token on a host, and so none to steal.** Whoever takes over a host can do what its project may, within G7, and nothing to another project.
+- **G4, what it can do there:** all of `lease` for its own project, `project show` (G8), `copy` (G9) and `ssh` (G6). A disk is added or grown by a lease that asks for it, on a host in use too, as today (D217).
+  - **`--project` MAY be left out there,** and is refused when it names another project. Another project's lease is `not_found`, in the words of one that never was.
+  - **Not from a host:** `project create`, a change of a limit, `--board` and `--epic`, which read with the laptop's credential, and every operator command. `--plan` works: its file is sent along.
+- **G5, a host is resized by one command, `agentspace lease resize <id> --size <size>`.** It puts a new lease in the place of the old one in one write, so a request that cannot be met leaves the old lease as it was. It is refused while another live lease is on the host.
+  - **A resize or a release that stops the very host that asks MUST have `--yes`,** since it ends the session that asked. Without it nothing happens, and the answer says what would. A session ended so is opened again by hand and has its history. An agent SHOULD ask for another host instead.
+- **G6, `agentspace ssh <hostname> <command>` runs a command on another host of the project,** with its input, output and exit code. No host can reach another by itself, and a host that an agent makes and cannot use would be worth nothing. It goes through the laptop's own ssh, so no key leaves the laptop. It is as fast as the laptop's network, so much data SHOULD go by git or by a copy of a disk.
+- **G7, five limits for each project, in the project list, set by Terry's word alone.** They bind whoever asks, the laptop's sessions too. **He sets the figures at the key; these are what the architect recommends:**
+
+  | Limit | Member | Without a figure of its own |
+  |---|---|---|
+  | Hosts | `most_hosts` | 8, as today (D259 H11) |
+  | The largest size | `largest_size` | `2xl`. `agentspace` gets `4xl` |
+  | GPUs | `gpus` | `l4` alone |
+  | All its data disks together | `most_disk_gib` | 1,024 GiB |
+  | Copies kept | `most_copies` | 10 |
+
+  - **Which systems** are the platforms that the list has already, and **how long** is the 24 hours that every lease has at the most.
+  - **No project starts past its limits:** at the install the keeper gives one that has more today the figure that it has.
+  - **What is past a limit is `unsatisfiable`, with a new reason, `over_limit`,** which names the limit, what was asked and what would fit. It takes the place of `no_capacity` for one host too many. The keeper program writes one line in `attention.log`, and the keeper's session puts it to Terry as one question (D252 A19). The same thing asked again is no second question.
+  - **The keeper sets a limit with `agentspace project limits <project> ... --confirm <project>`** once he has said yes.
+  - **A bound on a loop, and not Terry's to set:** 64 live leases a project, 60 requests a minute and 16 at once from a host.
+- **G8, `agentspace project show` says what a project has:** its limits and what is used of each, its hosts with platform, size, state and last use, its live leases, its data disks and its copies, each with its GiB.
+- **When the laptop sleeps, or the keeper program is off, nothing is done,** and the command says so within 10 seconds, with an exit code of its own. #0338 ends that. **A project's first lease still comes from the laptop,** since there is no host to ask from.
+
+**B, a copy of a data disk (D243 S3):**
+- **G9, three commands and one word:**
+
+  | What | How |
+  |---|---|
+  | Make one | `agentspace copy make <disk> --host <hostname>`, which answers at once with the copy's ID |
+  | Use one | `lease create ... --disk <name>:<GiB>,from=<copy ID>`, a new disk with what the copy holds. With no GiB it is as large as the copied one |
+  | See them | `agentspace copy list`, each with its disk, its time, its GiB and whether it is complete |
+  | Delete one | `agentspace copy delete <copy ID> --yes`. It is the project's own to do |
+
+  - **It is an EBS snapshot, and its ID is AWS's own,** which Terry asked for by name. It is an exception to D1.
+  - **It holds what was on the disk when the command answered.** AWS: "It does not include data that has been cached by applications or the operating system." So agentspace writes the system's cache out first, on a running host, and says so when it could not. **A program that is writing SHOULD be stopped until the command has answered,** a few seconds. AWS goes on copying in the background, sometimes for hours, and work goes on meanwhile.
+  - **A copy that is not complete cannot be used yet,** and `from=` says so. **A disk made from one is slower until it has been read once,** in AWS's words "increased I/O latency".
+  - **`from=` never writes over a disk:** a name that the host has already is refused. A copy MAY be used on another host of the project, in another zone and more than once, in the same region alone.
+  - **Never the boot disk,** which holds sign-ins. **A copy is its project's alone,** by its tags. It outlives its disk and its host, and is paid for until it is deleted. The keeper's weekly list (D217 K5) has them. What a project leaves behind goes on Terry's word.
+  - **Nothing makes, keeps or deletes one by itself,** and nothing reminds anybody.
+- **G10, a folder in S3 is not in this release.** All hosts of a region share one role, so a bucket that only one project can read needs a proof of the project at AWS. That is #0338's (v1.26), and the wish goes there.
+
+**C, a lease is never `ready` on a smaller machine than it asked for (#0719):**
+- **G11, each run reads the machine's own type,** in the quick start too, from the `describe-instances` that it makes anyway. What is recorded is that, and never the stack's word.
+- **G12, when it is not what it should be and no lease holds the host, the run changes the machine itself,** stopped, with `modify-instance-attribute`. The stack says the right type already, so one change ends the difference. When a lease holds it, the new lease is judged by what the machine is.
+
+**D, the rules of engagement:**
+- **G13, `agentspace guide` prints the guide, on the laptop and on every host.** So an agent needs no checkout and no network, and reads the version that is installed. `agentspace guide windows` and `agentspace guide codex` print the two other pages.
+- **G14, the guide is a summary of 2,500 words at the most, that an agent reads whole:** the contract, the few rules that lose work or data when they are broken, one worked example, and which `--help` has the rest. **A rule is said in one place.** Where the 23,600 words go:
+
+  | Part of today's guide | Where it goes |
+  |---|---|
+  | The contract; what agentspace promises of a disk; data protection; a fully managed service | The guide. The last three, 1,196 words, become rows and at most 250 words under the contract |
+  | The one-minute version; who does what; what a session MUST NOT do; what it asks the keeper | The guide, cut to the example and one list of each |
+  | What a lease can ask for; taking a lease; its sizes, memory, disks, labels | `lease create --help` |
+  | Renewing; releasing; what `ready` means; connecting | The help of `renew`, `release`, `get` and `ssh`; the name to connect to is in the example |
+  | Proof of life | One rule in the guide, the rest in `agentspace-touch --help` |
+  | A project's first host | `project create --help` and the example |
+  | A Linux host's disks | One rule each on `/etc/fstab`, names and removal in the guide, the rest in `lease create --help` |
+  | Windows and GPU hosts; seeing a desktop; proof of life there | `docs/on-a-windows-host.md` |
+  | Claude Code and Codex; signing in | `docs/codex-on-a-host.md`, and `agentspace-ask --help` for its part |
+  | Fast scratch | What it is and how to use it in `lease create --help` |
+  | Its build times; a build folder in memory | Out: [the measurement](runs/v1.22-fast-disk.md) has the times |
+  | Every "Changed in v1.x"; where each rule comes from | Out: each keeper was told, and the decisions have the rest |
+  | Codex on a host from before v1.14; a disk that has a letter | Out, when the keeper finds no such host or disk on the day. Else the page that fits |
+
+- **G15, his global `CLAUDE.md` names it,** which a sync puts on each host for Claude Code and whole into Codex's file. It is his file, so the text is in the key. The words:
+
+  > ## Machines come from agentspace
+  >
+  > RFC 2119 keywords; the capitals are load-bearing. agentspace gives a project its machines, on Linux and on Windows, with or without a GPU. It works on this laptop and on every one of its hosts, for the project that you work on.
+  >
+  > - **Before you ask for a machine, change one, copy or delete what is on its disks, or give one back, you MUST run `agentspace guide` and read it whole.** It is short, and it binds you whether you have read it or not.
+  > - `agentspace <command> --help` has the rest.
+  > - When `agentspace` is not found, read <https://github.com/SixbucksSolutions/agentspace/blob/main/docs/using-agentspace.md>.
+
+**The sign-ins are not in it, and nothing waits on them:**
+- **G16, no token of Terry's goes on a host.** A Claude Code session that the desktop app starts brings its own sign-in. `claude setup-token` gives a token for a year that "can't establish Remote Control sessions or fetch claude.ai connectors", and the page does not say how one is revoked. It would open his account on every host and spare him nothing that he does by hand today.
+- **Codex keeps his hand, once for each host where it runs** (D259 H14). OpenAI's page on access tokens gives them to Business and Enterprise workspaces, with an owner's leave and an end after some days. That was read as a summary. **When to reopen:** when either maker offers a token for one machine on his own plan.
+
+**What changes for others:**
+- **G17, D155 is changed:** a project's sessions, on a host and on the laptop, do all of the above themselves. Everything else below the lease stays the keeper's: a grow of a boot disk, the removal of a data disk, a retire. They still run no operator command and no `aws`.
+- **G18, the contract stays v3,** by ruling, as in v1.15 to v1.23: what is new is there because it was asked for. **From the first record that holds a limit, a `from` or a holder's port, no build before v1.24 MAY be installed.**
+- **G19, no right at AWS changes.** The plain sign-in makes, reads and deletes the snapshots and changes the type, as it does for disks today. That a sign-in some days old may do it is to be shown (D215 C1).
+- **When to reopen:** when a host's agent waits for the laptop more than once a week, when a copy turns out not to hold what its project thought, or when an agent asks for a machine without having read the guide.
+
+## D262: v1.24's layout: six stories at once, then three
+
+RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's words of 2026-12-31: "This is my word to lay out all of v1.24 (#0643), a project helps itself, by yourself: design, stories, turns, staffing and hosts, and to push it." D261 is the design.
+
+| Story | Card | Carries | Estimate | Dev lead |
+|---|---|---|---|---|
+| E1.24-T01-S01, the lease CLI runs for one project alone, and resizes a host | #0729 | G4, G5 | 3 h | 1 |
+| E1.24-T01-S02, a project has limits, sees what it has, and Terry gets one question | #0730 | G7, G8 | 3 h | 2 |
+| E1.24-T01-S03, the laptop answers each host as its own project | #0731 | G2, G3, G6 | 3 h | 3 |
+| E1.24-T01-S04, `agentspace` is a command on every host | #0732 | G1, G6 | 2.5 h | 4 |
+| E1.24-T01-S05, a project copies a data disk and uses the copy | #0733 | G9 | 3 h | 5 |
+| E1.24-T01-S06, a lease is never ready on a smaller machine than it asked for | #0734 | G11, G12 | 2 h | 6 |
+| E1.24-T02-S01, one command shows it all on real hosts | #0735 | L4 | 2.5 h | 1 |
+| E1.24-T02-S02, each command's `--help` has what the guide said of it | #0736 | G14 | 2 h | 2 |
+| E1.24-T02-S03, the guide is a summary, and every agent finds it | #0737 | G13 to G15 | 2.5 h | 3 |
+
+**The work graph.** T01's six share P1 to P5 alone, which are written here, so none waits on another. T02's three each need commands that are there: a proof on real hosts, and texts that say what the programs do. None of them waits on another, by G14's table.
+
+**The pins:**
+- **P1, who asks.** `agentspace --asked-by <host name> <command> ...`, the host name in D259 H7's form. It counts as the first argument alone, and anywhere else it is a usage error. Only the laptop's end writes it, in front of a host's words. With it, G4's rules hold. `--plan` there takes `-` alone, the file on stdin, so no path of the laptop's can be read. A refusal of G4 is the error `not_allowed`, exit 3.
+- **P2, the line between the two programs.** The host's port is `127.0.0.1:53148`. One JSON object on one line, at most 64 KiB, begins it: `{"v":1,"args":[...]}` or `{"v":1,"ssh":{"host":"<hostname>","command":"<command>"}}`. Then frames go both ways: one byte of kind, four bytes of length, high byte first, and at most 65,536 bytes.
+
+  | Kind | From | What |
+  |---|---|---|
+  | `i`, `e` | The host | Input, and its end |
+  | `o`, `r` | The laptop | Output and error output |
+  | `k` | The laptop | Still there, every 10 seconds |
+  | `x` | The laptop | The end, with the exit code in 4 bytes |
+
+  - **Anything else as a first line is closed with no answer.** It is no HTTP on purpose, so a page in a browser on the laptop cannot ask for a machine.
+  - **Exit 69:** the laptop does not answer, nothing was done. **Exit 75:** the line was lost before the end, and what was asked may have been done, so `agentspace lease list` first.
+- **P3, the laptop's end.** A thread of the keeper program listens on `127.0.0.1` alone, one port for each host, and starts the CLI beside it as a child. The holder's command gets `-R 127.0.0.1:53148:127.0.0.1:<port>`, and its record gets `port`. A keeper that starts again listens on the recorded ports. One that is taken means a new holder. **A holder of an earlier form is ended and started again, one host at a time.** Each request is a line of `asked.log`: time, host name, subcommand, exit code and milliseconds, and no value.
+- **P4, `ssh` starts as `ssh -T -o ClearAllForwardings=yes -- <alias> <command>`.** **The `--` MUST be there:** ssh reads options behind the host's name too, and a command such as `-oProxyCommand=...` would run on Terry's laptop.
+- **P5, the names:** `over_limit`, `most_hosts`, `largest_size`, `gpus`, `most_disk_gib`, `most_copies`; `from` in a disk of a lease; `limit` in `attention.log`; the tag `agentspace-copy` with the disk's name, beside D259 H9's.
+- **P6, one owner a file:**
+
+  | File | Who |
+  |---|---|
+  | `crates/agentspace-cli`'s `parse.rs`, `run.rs`, `lib.rs` and `commands/` as they are | T01-S01. S02 and S05 each add one arm to `parse.rs` and `help.rs`, and files of their own |
+  | `projects.rs` of `-hosts`, a new `limits.rs` in `-driver-ec2` with its one call in `host.rs`; `waiting.rs` and `attention.rs` of `-keeper`; `schemas/state/projects`; the new reason in the contract's schemas | T01-S02 |
+  | A new crate `agentspace-line`; the rest of `-keeper`, `-keeper-files`; `schemas/state/board-holder`; `docs/keeper.md` | T01-S03 |
+  | `box/system/agentspace`, `box/windows/agentspace` and `agentspace.ps1`; both `agentspace-forwards`; the lists of what a sync sends | T01-S04 |
+  | A new crate `agentspace-copies`; `disk.rs` of the CLI; `lease_disks.rs` and `disks.rs` of `-sync`, both `agentspace-disk`; a disk in the lease's schemas | T01-S05 |
+  | `deploy.rs`, `provision.rs`, `quick.rs` and `machine_look.rs` of `-sync`; `host.rs` of `-driver-ec2` where it reads the type | T01-S06 |
+  | A new script in `scripts/live/` | T02-S01 |
+  | Every help text, in `help.rs` and in `box/`, with docs/lease-api.md's copies | T02-S02 |
+  | docs/using-agentspace.md, the two new pages, `agentspace guide`, README.md, and every link into the guide | T02-S03 |
+  | `scripts/live/aws-calls.json` and its check | Each adds its own call |
+
+- **P7, T01-S03's first step is the third forward on one real host,** with the time of an answer, before the rest is built. The way stands on it.
+- **P8, a try is made by the pushed commit's own programs,** in a home of their own on the laptop, for a project whose name begins `v0643-` (D245 R15). It MUST NOT listen on a port of the installed keeper's.
+- **P9, a stack of all six is checked before the last three of T01 are merged,** since S01, S02 and S05 meet in the CLI and S05 and S06 in the runs.
+
+**The staffing. At once at the most: T01 has 21 agents, 6 of them leads, and T02 has 9, 3 of them leads.** The plan names Opus/high, the standing rule from this day on. **The architect recommends Astra/high in Codex, fast, for all of it,** as in v1.23: both turns were merged in 83 minutes, the architect, on Opus, then reads what another lab's model wrote, and its leads start with no click of Terry's, where the app starts five at a time. No like work was ever timed on both. What Terry says at the key replaces it in the plan.
+
+| Story | Agents beside its lead, each Opus/high | Why it is split so |
+|---|---|---|
+| T01-S01, T01-S02, T01-S06 | Implementer and test-writer side by side; reviewer after both | The tests are written from D261 and not from the code: about 40 minutes of 3 hours |
+| T01-S03 | Implementer-line and implementer-holder side by side, and test-writer; reviewer after all | The listener with its child, and the holder with its record: about 1 hour of 4 |
+| T01-S04 | Implementer-linux and implementer-windows side by side, and test-writer; reviewer after all | One Python and one PowerShell program: about 50 minutes of 3.5 hours |
+| T01-S05 | Implementer-copy and implementer-disk side by side, and test-writer; reviewer after all | Three commands, and a disk made from a copy in a run: about 1 hour of 4 |
+| T02-S01 | Implementer and test-writer side by side; reviewer after both | The checks of the script are written from L4: about 30 minutes of 3 hours |
+| T02-S02 | Writer-cli and writer-hosts side by side; reviewer after both | The lease CLI's help and the host programs': about 40 minutes of 2.5 hours |
+| T02-S03 | Guide-writer and pages-writer side by side; reviewer after both | The summary, and the two pages: about 40 minutes of 3 hours |
+
+**Each reviewer's brief says where a mistake hurts most:** one project that reaches another's hosts, leases or copies; a host's words that run on Terry's laptop; a disk formatted or written over; and a rule of the guide that is lost. T01-S01, S03 and S05 get a second reviewer, who has not seen the first one's findings.
+
+**What sets the pace,** by v1.23's day: the Windows checks, real hosts, and the architect's reading. The code does not.
+
+| What | How much | What it buys |
+|---|---|---|
+| agentspace's own host | `4xl` with its own 128 GiB, and `--fast-scratch` | 21 agents at once by whole builds. It is the largest size there is. Ten leads used 22 GiB at the most, one step up is 64, and a `4xl` has 128 without being asked |
+| Windows test hosts | **32,** `xl`, no GPU: 16 at the key, 16 when T01's first pull request is there | Five of T01's six need a check, which is 13 minutes on 6 hosts. Three run at once, and the leads try on the rest |
+| New hosts to try | **Up to 12 at one time,** on Linux and Windows, none with a GPU | Two projects with two hosts each on both systems, for T01-S03 to S06 and the live check |
+
+**All of it at once is about 700 vCPUs** of the 1,920 that the account may run. More hosts would stand idle: three pull requests are checked at once, and one architect reads them.
+
+**The rest:**
+- **L1, the estimates are 3 hours for T01, 2.5 for T02 and 1.5 for the check after it, 7 in all.** They are no cap. It is an hour more than D220's aim, since the texts cannot be written before the commands are there. v1.23 had 7 by its layout and was installed after 2 hours 43 minutes. The plan is [plans/v1.24.json](plans/v1.24.json). Sessions are `Agentspace Inception v1.24 <turn> dev lead <n> (EC2)`.
+- **L2, the key has two parts, some 5 minutes apart:** Terry's paste to the keeper, which grows agentspace's host and so ends the architect's program, then his word in the architect's session. Nothing waits on him after that, the start of T02 and the install included.
+- **L3, the hosts' life:** each is retired when its last use is over, and by 4 hours after it was made, with its disks and copies.
+- **L4, the live check after the last merge,** with `main`'s programs on throwaway hosts, by T02-S01's one command, whose last line is yes or no. On Linux and on Windows:
+  - **From a host, with no hand on the laptop:** make a host, run a command on it, add a disk to it in use, resize it, renew, touch and release it, and see what the project has. Each answer is timed, and none that waits for no machine takes more than 10 seconds.
+  - **No host touches another project's:** with a second project's lease ID, host name and copy ID in hand, each command is refused and nothing of the other's has changed. The same with `--project`, with `--asked-by` in the words sent, and with an ssh command that starts with `-o`.
+  - **Each of the five limits,** one past it: `over_limit`, nothing made, one line in `attention.log`, and none the second time. After the limit is raised the same words are met.
+  - **A resize and a release of the host that asks:** nothing without `--yes`. With it the host comes back at its new size.
+  - **A copy:** its files are the same by hash on a new disk of the same host and of another, and a file deleted since is there again. A copy made while a program writes mounts and is whole but for that program's last writes. One that is not complete is refused.
+  - **The keeper program is stopped:** a host's command says so within 10 seconds. Started again, it answers with the same holder.
+  - **#0719:** a machine whose type was changed at AWS by hand, stopped and in use.
+  - **A host made by v1.23's programs, with a session open on it, gets v1.24's,** and the session goes on.
+  - **The new kinds of AWS call** on a sign-in more than 28 hours old.
+  - **A new session of each agent,** Claude Code and Codex, in an empty repository, with G15's part in its global file and a job that needs a second machine: it reads the guide first and takes a lease rightly. It runs on agentspace's own host, where both are signed in, with a stand-in for `agentspace` that makes nothing. Three of three each.
+  - The whole Windows check at `main` twice, and every Rust test on Linux.
+- **L5, before the install** the guide's contract has what D261 changes, and each project's keeper has been told, with its project's limits.
+- **L6, the install,** on Terry's word given ahead: L4 has passed and no lease is `pending`. The keeper installs, restarts the keeper program, writes each project's limits, puts G15's part in the global file, and syncs every running host. One new session of each agent then does L4's last trial with the real command. A stopped host takes it all at its next full run, and until then `agentspace` is not found there.
+- **L7, the versions** that `uv run scripts/versions.py` names on the day of the key go into T01-S06.
+- **L8, not tested by it:** a day of a real project's work without its keeper session, the laptop asleep in the middle of a request, and a copy of more than 100 GiB.
+- **When to reopen:** when P7 fails. The way is then settled anew before S03 and S04 go on, and the other four are not touched by it.
