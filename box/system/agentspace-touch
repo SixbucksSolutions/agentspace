@@ -15,12 +15,13 @@
 #   a file that cannot be written does the same.
 # - With `--` and a command it stamps once, runs the command with this program's stdin, stdout and
 #   stderr, stamps again every 5 minutes until the command exits, and exits with the command's exit
-#   code (128 plus the signal for a command a signal killed; 127 for one that cannot be started). A
+#   code (128 plus the signal, 127 for a missing command, 126 for one that cannot run). A
 #   failed stamp warns once on stderr and never changes the exit code or stops the command. SIGTERM,
 #   SIGINT and SIGHUP are forwarded to the command. Nothing is left running when this program
 #   exits: the stamping loop is stopped and waited for.
+# - With -h or --help alone it prints help on stdout and stamps nothing.
 # - Any other argument shape prints a usage line on stderr and exits 2.
-# - It MUST print nothing on stdout, in either form (T9): /etc/ssh/sshrc runs it for every SSH
+# - It MUST print nothing on stdout when stamping (T9): /etc/ssh/sshrc runs it for every SSH
 #   connection, and anything it printed would corrupt scp and sftp. Only the command's own output
 #   reaches stdout in the `--` form.
 #
@@ -29,6 +30,60 @@
 # 300 seconds between stamps. A value of AGENTSPACE_TOUCH_SECONDS that is not 1 to 6 digits, or is
 # 0, is 300. No unit, script or file that sync installs sets either.
 set -u
+
+if [[ $# == 1 && ($1 == --help || $1 == -h) ]]; then
+  cat <<'HELP'
+Record proof of life on this Linux host, once or while a command runs.
+RFC 2119 keywords apply.
+
+Usage
+  agentspace-touch                         Stamp once, with no output.
+  agentspace-touch -- <command> [args...]  Stamp now and every 5 minutes.
+  agentspace-touch -h | --help             Print this help without stamping.
+
+A long command during which no session writes MUST run under
+agentspace-touch --. This includes a build or test an agent waits for.
+An agent other than Claude Code or Codex MUST run under it too.
+See agentspace guide codex for ephemeral sessions.
+
+Examples
+  agentspace-touch
+  agentspace-touch -- cargo test --workspace
+  agentspace-touch -- bash build.sh > build.log 2>&1
+
+What keeps a host running
+  Only proof on this host counts toward its own idle check. The boot and
+  each ordinary SSH connection stamp once. Leaving a connection open or
+  keeping the CPU busy adds nothing. A session SHOULD NOT set
+  AGENTSPACE_NO_PROOF=1. It suppresses the SSH stamp for keeper checks.
+
+  Work by any Claude Code or Codex session here counts, including a
+  subagent's. The newest transcript line or Codex thread history write
+  counts. An idle session gives no proof.
+
+  After 60 minutes without proof the host powers off unless it is patching,
+  even with the laptop off. The keeper checks about every 5 minutes and
+  releases ready leases without proof for an hour, including resident ones.
+  One stamp covers all ready leases here. It never extends a lease's expiry.
+  If a lease is gone the project MUST take a new one before resuming work.
+
+  A host can stop while its lease is still ready. The next connection
+  through the lease starts it again. A pending lease needs its own touch.
+  See agentspace lease touch --help for what reaches the host.
+
+Results
+  A single stamp exits 0, or 1 with an error on stderr if the proof file
+  cannot be stamped. With a command, a failed stamp warns once on stderr
+  and the command runs on. Its input, output, errors and exit code pass
+  through. Stamps end when it exits. A missing command exits 127, one that
+  cannot run exits 126, and a signal gives 128 plus its number.
+  Other arguments give usage on stderr and exit 2.
+
+  If agentspace-touch is missing, the session SHOULD ask agentspace's
+  keeper to update the host. A quiet job can lose the host in an hour.
+HELP
+  exit 0
+fi
 
 alive=${AGENTSPACE_ALIVE_FILE:-/var/lib/agentspace/alive}
 interval=${AGENTSPACE_TOUCH_SECONDS:-}

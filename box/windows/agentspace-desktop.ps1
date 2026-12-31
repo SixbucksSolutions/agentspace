@@ -19,7 +19,7 @@
 #   changes nothing else.
 # - A caller that stops reading is told to the command as a direct start would tell it: its next writes fail. A lost
 #   ssh connection is not: the command runs on to its own end with its output thrown away, and is stamped until then.
-# - It prints nothing on stdout of its own.
+# - Only -h or --help alone prints help on stdout. It starts no command and stamps nothing.
 #
 # How it works: the client, in the caller's session, makes four named pipes with a random name (control, input,
 # output, errors) and starts the permanent task \agentspace\agentspace-desktop with that name as its one
@@ -281,10 +281,79 @@ $own = $false
 if ($at -gt 0 -and $at -lt $raw.Length) {
     try { $own = [IO.Path]::GetFullPath($raw[$at]) -ieq [IO.Path]::GetFullPath($PSCommandPath) } catch { $own = $false }
 }
-if (-not $own) {
+# A call by name can lose its first --. As for size, a word behind that separator belongs to the command.
+if ($own) {
+    $given = @($raw | Select-Object -Skip ($at + 1))
+} else {
+    $given = @($args)
+}
+$asksHelp = $given.Count -gt 0 -and [string]$given[0] -cin '-h', '--help' -and
+    ($own -or [string]$MyInvocation.Statement -cnotmatch '(^|\s)--\s+[''"]?--?h')
+if ($asksHelp -and $given.Count -eq 1) {
+    @'
+Run a command on a Windows GPU host's signed-in desktop or set its size.
+RFC 2119 keywords apply.
+
+Usage
+  agentspace-desktop -- <command> [args...]
+  agentspace-desktop size [<width>x<height>]
+  agentspace-desktop -h | --help    Print help without using the desktop.
+
+An SSH session has no desktop. A program that opens a window or draws
+with the GPU MUST run through this command from Git Bash or PowerShell 7.
+Older PowerShell versions can refuse it and leave a stale exit code.
+
+Examples
+  agentspace-desktop size
+  agentspace-desktop size 1720x1440
+  agentspace-desktop -- pwsh -NoProfile -File check.ps1 > run.log 2>&1
+
+Running a command
+  When you run as agent, the command uses your folder and environment.
+  Input, output, errors and the exit code pass through. For a long run
+  you SHOULD send output to a log as above and read the log.
+  In PowerShell, arguments like '-name:value' MUST be quoted. In Git Bash
+  the command can be /c/tools/app.exe but paths in arguments MUST use
+  Windows form such as C:/work.
+
+  The command proves life every 5 minutes until it exits. It needs no
+  agentspace-touch. Helpers left running give no proof. Their output can
+  be lost after 2 seconds of silence. If SSH drops, the command runs on
+  and its output is discarded. The lease MUST cover the run, so renew it
+  before expiry if needed. See agentspace guide windows for the viewer.
+
+  Exit 127 means the command could not start. Exit 1 can mean no sign-in
+  or no answer in 30 seconds. Just after boot, try again in a minute.
+  Exit 2 means wrong arguments. A program can return any of these too.
+  The line on stderr tells them apart. Git Bash keeps only the low byte.
+  For the full code you MUST use PowerShell 7 and read $LASTEXITCODE.
+
+Choosing a size
+  A new host starts at 1920x1080. A project SHOULD set its size during
+  setup before work begins. A running program may need a restart to see a
+  change. The size persists through sign-ins, stops, restarts and syncs.
+  It is also meant to survive a resize of the host. That case is untested.
+
+  Both dimensions MUST be even, width 640 to 4096 and height 480 to 2160.
+  The shape MUST be no wider than 32 to 9. The separator is a lowercase x.
+  The screen may refuse a size within those limits.
+
+  With no dimensions, size prints the current size. With dimensions it
+  sets and prints them. Exit 0 confirms the requested size. Exit 2 means
+  bad syntax. Exit 1 gives a reason on stderr and says if a restart is
+  needed. A printed size with exit 1 can differ from the requested size,
+  for example with a connected viewer.
+
+  During image comparisons the size, viewer window and display settings
+  SHOULD stay unchanged. A viewer at a custom size is untested.
+'@
+    exit 0
+}
+
+if (-not $own -and -not $asksHelp) {
     # PowerShell drops an unquoted -- before a script sees it, so it is put back. The word size means another thing with
     # none, and there the caller's own statement tells.
-    $rest = @($args)
+    $rest = $given
     $dashes = $rest.Count -eq 0 -or [string]$rest[0] -cne 'size' -or [string]$MyInvocation.Statement -cmatch '(^|\s)--(\s|$)'
     if ($rest.Count -gt 0 -and [string]$rest[0] -ceq '--') { $rest = @($rest | Select-Object -Skip 1) }
     # PowerShell hands a script a,b as one array, and a program the word a,b.
@@ -298,7 +367,6 @@ if (-not $own) {
     if ($MyInvocation.ExpectingInput) { $piped | & ([Environment]::ProcessPath) @self @rest } else { & ([Environment]::ProcessPath) @self @rest }
     exit $LASTEXITCODE
 }
-$given = @($raw | Select-Object -Skip ($at + 1))
 
 # The size is a command like any other, run on the desktop, where alone the screens can be seen.
 if ($given.Count -in 1, 2 -and $given[0] -ceq 'size' -and ($given.Count -eq 1 -or $given[1] -cmatch '\A[1-9][0-9]{2,4}x[1-9][0-9]{2,4}\z')) {

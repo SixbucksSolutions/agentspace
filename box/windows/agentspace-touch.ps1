@@ -17,13 +17,14 @@
 #   stderr, stamps again every 5 minutes until the command exits, and exits with the command's exit
 #   code (127 for a command that cannot be started). A failed stamp warns once on stderr and never
 #   changes the exit code or stops the command. Nothing is left running when it exits.
+# - With -h or --help alone it prints help on stdout and stamps nothing.
 # - Any other argument shape prints a usage line on stderr and exits 2.
 # - Both forms work by name from PowerShell, from the shim and by -File. By name, PowerShell takes an unquoted
 #   `--` away before a script sees it, so there the first word is the command, with `--` or without it, and one
-#   that starts with `-` is a mistyped option: the usage line and exit 2.
+#   that starts with `-` outside help is a mistyped option: the usage line and exit 2.
 # - Every argument reaches the command whole, but for one that PowerShell itself splits when it is typed there
 #   unquoted, such as -name:value, which MUST be quoted there.
-# - It prints nothing on stdout of its own, in either form: only the command's own output reaches stdout.
+# - When stamping, only the command's own output reaches stdout.
 #
 # AGENTSPACE_ALIVE_FILE and AGENTSPACE_TOUCH_SECONDS are the only test-only variables; they are for
 # box/windows/tests alone (D63), and unset or empty they mean the real values: the proof file above,
@@ -110,6 +111,41 @@ if ($byFile) {
 if ($words.Count -eq 0) {
     if (Invoke-AgentspaceStamp $false) { exit 0 }
     exit 1
+}
+
+if ($words.Count -eq 1 -and $words[0] -cin '-h', '--help') {
+    @'
+Record proof of life on this Windows host, once or while a command runs.
+RFC 2119 keywords apply.
+
+Usage
+  agentspace-touch                         Stamp once, with no output.
+  agentspace-touch -- <command> [args...]  Stamp now and every 5 minutes.
+  agentspace-touch -h | --help             Print this help without stamping.
+
+A long command during which no session writes MUST run under
+agentspace-touch --. A plain SSH connection gives no proof on Windows.
+After an hour without proof the host can stop even during a build.
+A stamp never extends a lease's expiry.
+
+Examples in PowerShell 7 or Git Bash
+  agentspace-touch
+  agentspace-touch -- pwsh -NoProfile -File build.ps1 > build.log 2>&1
+  agentspace-touch -- dotnet build '-p:Configuration=Release'
+
+The command MUST be an executable. Scripts need their interpreter.
+In PowerShell, arguments like '-name:value' MUST be quoted. Git Bash
+passes paths unchanged, so paths MUST use Windows form such as C:/work.
+See agentspace guide windows for pipelines, lost SSH and desktop work.
+
+Results
+  A single stamp exits 0, or 1 with an error on stderr if the proof file
+  is missing or unwritable. With a command, a failed stamp warns once on
+  stderr and the command runs on. Its input, output, errors and exit code
+  pass through. Stamps end when the command exits, even if helpers remain.
+  A command that cannot start exits 127. Invalid usage exits 2.
+'@
+    exit 0
 }
 
 if ($words[0] -cne '--' -or $words.Count -lt 2 -or $words[1] -eq '') {

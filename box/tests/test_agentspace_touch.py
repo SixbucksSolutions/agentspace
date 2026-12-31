@@ -154,12 +154,24 @@ class TouchUsage(TouchBase):
     """Any other argument shape is a usage line on stderr and exit 2, and nothing on stdout, and no
     stamp. Plant: U-EXIT (the usage exit 1)."""
 
+    def test_help_explains_quiet_jobs_without_stamping(self):
+        self.old_alive()
+        before = self.mtime_ns()
+        for flag in ("-h", "--help"):
+            with self.subTest(flag):
+                code, out, err = self.run_touch(flag)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.mtime_ns(), before)
+                for phrase in ("proof of life", "5 minutes", "60 minutes", "MUST", "agentspace-touch -- cargo"):
+                    self.assertTrue(phrase in out, phrase)
+                self.assertTrue(all(len(line) <= 80 for line in out.splitlines()))
+
     def test_every_other_shape_is_exit_2(self):
         for args in (
             ["x"],
             ["--"],
-            ["-h"],
-            ["--help"],
+            ["-h", "true"],
+            ["--help", "--"],
             ["-x", "true"],
             ["true"],
             [

@@ -20,6 +20,18 @@ fn the_doc_holds_all_help_blocks_and_they_are_read_whole() {
             block.ends_with('\n'),
             "{name}: every line ends in a line feed"
         );
+        for (i, line) in block.lines().enumerate() {
+            assert!(
+                line.chars().count() <= 80,
+                "{name}: line {} exceeds 80 columns",
+                i + 1
+            );
+            assert!(
+                !line.to_ascii_lowercase().contains("from v1."),
+                "{name}: stale release note"
+            );
+        }
+        assert!(block.contains("Example"), "{name}: missing example");
         assert!(!block.contains('\r'), "{name}: no carriage return");
         assert!(
             !block.contains("\n\n\n"),
@@ -86,6 +98,8 @@ fn help_is_found_whatever_case_the_command_and_subcommand_are_in() {
         check_help(&["lease", "RELEASE", "--help"], "agentspace lease release"),
         check_help(&["lease", "Touch", "-h"], "agentspace lease touch"),
         check_help(&["lease", "List", "--help"], "agentspace lease list"),
+        check_help(&["LeAsE", "Resize", "-H"], "agentspace lease resize"),
+        check_help(&["SSH", "--HELP"], "agentspace ssh"),
         check_help(&["PROJECT", "-H"], "agentspace project"),
         check_help(&["Project", "Create", "-h"], "agentspace project create"),
     ]);
@@ -315,10 +329,10 @@ fn lease_release_help_says_it_ends_connections_and_is_the_docs_block_byte_for_by
     let blocks = help_blocks();
     let block = &blocks["agentspace lease release"];
     for line in [
-        "Ends this computer's ssh connections to the lease, then deletes the lease's local key,\n",
-        "certificate and host alias. A pending lease has no connections to end.\n",
-        "Connections made from other computers are not ended.\n",
-        "Releasing a released or unsatisfiable lease again keeps its record and exits 0.\n",
+        "A pending lease has no connections to end. Release ends laptop SSH clients\nusing this lease's alias.",
+        "Connections from other computers can continue until the stop.",
+        "Release removes the local key, certificate and alias.",
+        "Repeating release on a\nreleased or unsatisfiable lease preserves its record.",
     ] {
         assert!(block.contains(line), "The doc's block lacks a line");
     }
@@ -350,118 +364,123 @@ fn help_prints_lf_line_endings_only() {
     }
 }
 
-/// The parts of `create`'s help that changed in v0.12 (D93; pin P24), in v1.0 (D131: `xs`) and in
-/// v1.15 (D206 G1, G4c and G4f: `--gpu` and `--class`; D210 Y9: `--label`) and in v1.16 (D217, D218 G9:
-/// `--memory` and `--disk`) and in v1.17 (D230 X3: a disk has a size alone) and in v1.20 (D248: `--for`,
-/// and a word behind a label's ticket; D249: the smallest sizes, and the switches that say yes and that leave
-/// the line out), written out from the text pins, not read from the doc, so that a doc and a program that drifted together would still be caught. Each
-/// is its lines, joined with a line feed.
-const CREATE_HELP_PARTS: [&[&str]; 8] = [
+/// Selected lines from the contract, independent of both the help and its copy.
+/// A change to both MUST NOT quietly lose an option or change a limit.
+const CREATE_HELP_PARTS: &[&[&str]] = &[
     &[
-        "Usage: agentspace lease create --project <name> --host <name>",
-        "                               [--platform <os/arch>] [--profile <name>]",
-        "                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]",
-        "                               [--gpu <model> | --class <class>] [--turn <name>]",
-        "                               [--memory <GiB>] [--disk <name>:<GiB>]... [--fast-scratch]",
-        "                               [--for <project>] [--label <text>]",
-        "                               [--ttl <duration>] [--resident] [--wait]",
-        "                               [--yes | --force] [--quiet]",
-        "",
-        "Requests a lease for one agent of a project, and prints it as JSON.",
-        "Says on stderr how it parsed the request, before it does anything else.",
-        "With no --platform, or no --size and no plan, it then asks whether to go on. Where nobody",
-        "can answer it makes no lease and says so: name what you need, or give --yes.",
+        "  --platform <os/arch>  Default linux/arm64. Also linux/amd64 or windows/amd64.",
+        "                        Also aarch64 or arm64/v8 for arm64 and x86_64 or",
+        "                        x86-64 for amd64.",
     ],
     &[
-        "  --platform <os/arch>  Default linux/arm64. Also accepts aarch64 for arm64,",
-        "                        and x86_64 for amd64.",
+        "  --profile <name>      Default agent-linux on Linux, agent-windows on Windows.",
+        "                        Accepts name or name@version, a positive version.",
+        "                        Names take 1 to 64 letters, digits or interior hyphens.",
+        "                        Only the defaults without a version can be met.",
     ],
     &[
-        "  --profile <name>      Default agent-linux, or agent-windows on windows/amd64.",
-        "                        Accepts name or name@version.",
+        "  --size <size>         Minimum allocation. A plan can take its place.",
+        "  --memory <GiB>        Minimum whole GiB, 1 to 65536, without a unit.",
+        "                        Cannot be combined with --class.",
     ],
     &[
-        // The smallest size is what a lease that names none gets (D249 W3).
-        "  --size <size>         Default the smallest: xs, or l on windows/amd64, xl with --gpu",
-        // The largest size on every platform is 4xl (D206 G4d).
-        "                        and 2xl with --class c. One of xs, s, m, l, xl, 2xl or 4xl: at",
-        // A Linux size's own memory is a C type's (D217 M1).
-        "                        least 2, 2, 4, 8, 16, 32 or 64 vCPUs and 4, 4, 8, 16, 32, 64 or",
-        // The Windows sizes' own minimums (D206 G4f; D249 W1), and what asks for more memory (D217 M2).
-        "                        128 GiB. windows/amd64 takes l, xl, 2xl and 4xl alone, with at",
-        "                        least 32, 64, 64 or 128 GiB. A size is a minimum; --memory asks",
-        "                        for more memory.",
-        "  --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64",
-        "                        and size xl, 2xl or 4xl. Not with --plan, --board, --epic or",
-        "                        --resident.",
-        "  --class <class>       The memory the lease asks for, at the least: c, 64 GiB at 2xl or",
-        "                        128 at 4xl; m, 32, 64, 128 or 256 at l, xl, 2xl or 4xl; r, 64,",
-        "                        128, 256 or 512. With none, the size's own minimum. Needs",
-        "                        --platform windows/amd64, and c needs size 2xl or 4xl. Not with",
-        "                        --gpu, --plan, --board, --epic or --resident.",
-        // The most a size can have, and a plan's own (D217 M3, M4).
-        "  --memory <GiB>        The memory the lease asks for, at the least: 1 to 65536, as in 64.",
-        "                        With none, the size's own minimum. The most a size can have is",
-        "                        16 GiB at xs and s, then 32, 64, 128, 256 and 512, or half of",
-        "                        it with an l4. A plan asks for its own, and the larger counts.",
-        "                        Not with --class.",
-        // When the lease is ready, and that a disk outlives it (D217 K3, K4).
-        "  --disk <name>:<GiB>   A disk for the lease, as in agentspace-git-repo:128. Repeat it",
-        "                        for up to 4 disks. The name is two words or more, with",
-        "                        hyphens, that say what is on it or which ticket it is for. On",
-        "                        Windows it is a letter, D to G, as in D:128. From 32 to 512 GiB,",
-        "                        or to 16384 on Windows. A disk has a size alone. The lease is",
-        "                        ready only once each disk is on its host, at /data/<name> on",
-        "                        Linux. A disk stays when the lease ends, for the next one that",
-        "                        names it.",
-        "  --fast-scratch        A fast scratch disk at /data/fast-scratch on Linux or S: on",
-        "                        Windows. It is empty at every start of the host. Keep only",
-        "                        files you can make again there. Its size depends on the host.",
-        // The `--plan` row of the architect's ruling R7 (D131's floor of `m` for 3 or more agents).
-        "  --plan <file>         Size the lease for a plan: a JSON file of turns, stories and",
-        "                        subagents. Picks the smallest size that holds its busiest turn,",
-        "                        and at least m from 3 agents, or l on windows/amd64. Not with",
-        "                        --size.",
+        "  Size                  xs     s     m     l    xl    2xl    4xl",
+        "  vCPUs                  2     2     4     8    16     32     64",
+        "  Linux GiB              4     4     8    16    32     64    128",
+        "  Windows GiB            -     -     -    32    64     64    128",
+        "  Maximum GiB           16    16    32    64   128    256    512",
     ],
     &[
-        "                        Needs --plan or --epic.",
-        "  --for <project>       The project the lease's host is for, which its host's name in the",
-        "                        console shows in place of --project. For a throwaway host, whose",
-        "                        own project is a name made up for it. It is not looked up.",
-        "  --label <text>        What the lease is for, which its host's name in the console shows:",
-        "                        a ticket, as in 0553, kept as #0553, alone or with a word behind",
-        "                        it, as in 0553-tests, or a keyword of up to 40 letters, digits,",
-        "                        '.', '_' and '-' that starts with a letter, as in security_test.",
-        "                        Unquoted, a shell reads #0553 as a comment.",
-        "  --ttl <duration>      Default 8h, or with a plan, its turn's budget and half again.",
+        "  The default is xs on Linux and l on Windows, xl with a GPU or a Windows",
+        "  resident lease, and 2xl with class c. CPU, memory and disk figures are",
     ],
     &[
-        "  --resident            A long-lived lease, such as an architect's between turns.",
-        "                        Size xs by default, or m. On windows/amd64 it is xl: give no",
-        "                        --size. TTL 24h by default.",
+        "  --plan <file>         JSON turns, stories and subagents, up to 262144 bytes.",
+        "                        A host sends its local file. A plan excludes --size,",
+        "                        --gpu, --class and --resident.",
     ],
     &[
-        "  -y, --yes             Take the request as it is parsed, and ask nothing. What is taken",
-        "                        for a size or a platform left out MAY change with any version.",
-        "  -f, --force           The same as --yes.",
-        "  -q, --quiet           Leave out the line that says how the request was parsed. It is no",
-        "                        yes: a line with no --platform or no --size needs one beside it.",
+        "  A plan counts agents at once including the lead. Up to 2 gives s, 3 to 12",
+        "  gives m, 13 to 28 gives l and 29 to 32 gives xl, with at least l on Windows.",
+        "  More gives plan_too_large. Only --size selects 2xl or 4xl. A plan also",
+        "  asks for 4 GiB plus 1 per agent, raised to 16 GiB for 3 or 4 agents.",
+        "  The larger of that figure and --memory counts.",
+    ],
+    &["Usage: agentspace lease create [--project <name>] --host <name> [options]"],
+    &[
+        "  --gpu <model>         One l4 or l40s. At xl, 2xl and 4xl, l4 has 64, 128",
+        "                        and 256 GiB. The l40s has 128, 256 and 512 GiB. A lease",
+        "                        needing a GPU MUST name it each time. Excludes",
+        "                        --class, plans and --resident.",
+    ],
+    &["A GPU, l4 or l40s, is met on windows/amd64 alone, at xl, 2xl and 4xl."],
+    &[
+        "  --class <class>       A memory minimum of 2 (c), 4 (m) or 8 (r) GiB per",
+        "                        vCPU. Excludes --memory, --gpu, plans and --resident.",
+    ],
+    &[
+        "A class, c, m or r, is met on windows/amd64 alone: c at 2xl and 4xl, and",
+        "m and r at l, xl, 2xl and 4xl. See agentspace guide windows.",
+    ],
+    &[
+        "  --disk <name>:<GiB>   One disk per flag, up to four distinct disks per host.",
+        "                        Linux takes 32 to 512 GiB at /data/<name>. Windows",
+        "                        takes D to G and 32 to 16384 GiB, as in D:128.",
+        "                        There MUST be no space after the colon.",
+        "    --disk <name>:from=<id>",
+        "    --disk <name>:<GiB>,from=<id>",
+        "                        Start a new disk from a completed copy at its own",
+        "                        size or larger. Unknown and other projects' copies",
+        "                        both give invalid_value for disk, exit 2.",
+        "                        See agentspace copy list --help.",
+    ],
+    &[
+        "  --fast-scratch        Local NVMe for disposable builds and caches. Takes no",
+        "                        value. Works on all platforms with plans, resident",
+        "                        leases, data disks, memory and Windows GPU hosts.",
+    ],
+    &[
+        "  --label <text>        An agent SHOULD name its ticket or give one keyword.",
+        "                        A ticket has 1 to 6 digits and MAY have a suffix,",
+        "                        as in 0123-tests. Digits alone SHOULD be used for",
+        "                        #0123 since an unquoted hash starts a shell comment.",
+        "                        A keyword has 1 to 40 ASCII letters, digits, dots,",
+        "                        underscores or hyphens, starting with a letter.",
+    ],
+    &[
+        "  --for <project>       A throwaway host SHOULD name the project it serves.",
+        "                        Same syntax as --project. Display only, no lookup.",
+    ],
+    &[
+        "  --resident            A long-lived session, default 24h. Linux takes xs",
+        "                        for a session that builds nothing, or m. On Windows",
+        "                        the caller MUST omit --size and give --yes for xl.",
+        "                        Excludes plans, --gpu and --class. Proof of life",
+        "                        still applies.",
+    ],
+    &[
+        "  A request SHOULD name the platform and size or plan. Defaults MAY change.",
+        "  A caller that needs a particular machine MUST name what it needs.",
+        "  Omitting either requires consent, even for --resident. An unattended",
+        "  caller MUST supply both or give --yes. A console can wait forever for",
+        "  consent. Without a console or consent the command exits 2.",
+    ],
+    &[
+        "  Stderr reports the parsed request and, when known, whether the host is",
+        "  new or existing. A script reading an error as JSON MUST take the last",
+        "  stderr line or use --quiet. Early errors can appear alone.",
+    ],
+    &[
+        "  --wait                Poll for up to 30 minutes as lease get does.",
+        "  -y, --yes             Accept omitted values without a prompt.",
+        "  -f, --force           Same as --yes.",
+        "  -q, --quiet           Omit the request summary. Errors and prompts remain.",
         "  -h, --help            Print this help and exit",
-    ],
-    &[
-        "In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux, at",
-        "the sizes xs, s, m, l, xl, 2xl and 4xl, and windows/amd64 with agent-windows, at",
-        "l, xl, 2xl and 4xl, since every Windows host has at least 32 GiB of memory.",
-        "A GPU, l4 or l40s, is met on windows/amd64 alone, at xl, 2xl and 4xl.",
-        "A class, c, m or r, is met on windows/amd64 alone: c at 2xl and 4xl, and m and",
-        "r at l, xl, 2xl and 4xl.",
-        "Any other well-formed value gives an unsatisfiable lease, never a substitute.",
-        "So does a plan whose busiest turn, or the turn --turn names, no size holds.",
     ],
 ];
 
 #[test]
-fn create_help_holds_the_v0_12_v1_0_v1_13_v1_15_and_v1_16_parts_byte_for_byte() {
+fn create_help_holds_its_options_and_limits_byte_for_byte() {
     let run = run_str(&["lease", "create", "--help"]);
     assert_eq!(run.status, Some(0));
     let text = String::from_utf8(run.stdout).expect("Help is UTF-8");
@@ -518,5 +537,5 @@ fn create_help_holds_the_v0_12_v1_0_v1_13_v1_15_and_v1_16_parts_byte_for_byte() 
     ] {
         assert!(!text.contains(old), "The help still holds {old:?}");
     }
-    assert!(text.ends_with("no size holds.\n"));
+    assert!(!text.contains("iops=") && !text.contains("mbps="));
 }
