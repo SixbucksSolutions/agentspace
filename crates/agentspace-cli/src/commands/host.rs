@@ -15,37 +15,43 @@ pub(super) fn registry(paths: &Paths) -> Option<Hosts> {
     agentspace_hosts::read(paths.home()?).ok()
 }
 
-/// Names sorted by hostname, with a final "and" and no Oxford comma.
-fn listing(registry: &Hosts, project: &str) -> String {
-    let mut names: Vec<_> = registry
-        .hosts
-        .iter()
-        .filter(|h| h.project == project)
-        .map(|h| format!("{} ({})", h.hostname(), h.platform()))
-        .collect();
-    names.sort_unstable();
-    let hosts = match names.as_slice() {
-        [] => "no host yet".to_owned(),
-        [only] => only.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    };
-    format!(" {project} has {hosts}.")
-}
-
 /// The missing `--host` usage error comes before value checks. Only a
 /// well-formed project can be looked up or quoted in a line to run.
 pub(crate) fn missing_host(world: &World<'_>, given: &OsStr) -> String {
     let project = given
         .to_str()
         .and_then(|s| agentspace_values::project(s).ok());
-    let names = project
-        .as_deref()
-        .and_then(|name| registry(&paths(world).ok()?).map(|hosts| listing(&hosts, name)))
-        .unwrap_or_default();
+    let records = project.as_ref().and_then(|_| registry(&paths(world).ok()?));
     let project = project.as_deref().unwrap_or("<project>");
+    let mut hosts: Vec<_> = records
+        .iter()
+        .flat_map(|r| &r.hosts)
+        .filter(|h| h.project == project)
+        .map(|h| (h.hostname(), h.platform()))
+        .collect();
+    hosts.sort_unstable();
+    let (host, platform) = hosts
+        .first()
+        .copied()
+        .unwrap_or(("architect", "linux/arm64"));
+    let size = if platform == "windows/amd64" {
+        "l"
+    } else {
+        "m"
+    };
+    let names: Vec<_> = hosts
+        .iter()
+        .map(|(name, platform)| format!("{name} ({platform})"))
+        .collect();
+    let listing = match names.as_slice() {
+        [] if records.is_none() => String::new(),
+        [] => format!(" {project} has no host yet."),
+        [only] => format!(" {project} has {only}."),
+        [rest @ .., last] => format!(" {project} has {} and {last}.", rest.join(", ")),
+    };
     format!(
-        "No lease was made: name its host with --host, by what the host is for.{names} \
-         As in: agentspace lease create --project {project} --host architect --platform linux/arm64 --size m"
+        "No lease was made: name its host with --host, by what the host is for.{listing} \
+         As in: agentspace lease create --project {project} --host {host} --platform {platform} --size {size}"
     )
 }
 

@@ -669,12 +669,6 @@ fn create_once(
     let placed = match req.plan.as_ref().filter(|p| !p.fits) {
         // No driver is asked to place it, so no driver sees a size the plan does not fit (D81).
         Some(planned) => {
-            if let Some(message) = host::registry(&paths)
-                .as_ref()
-                .and_then(|hosts| agentspace_driver_ec2::host_conflict(hosts, &key))
-            {
-                return Err(host::invalid(message));
-            }
             transport_is_installed(&ctx)?;
             Placed::Unsatisfiable {
                 reasons: vec![planned.too_large()],
@@ -700,6 +694,15 @@ fn create_once(
             )
             .map_err(|f| driver_failure(Sub::Create, &f))?,
     };
+    // A plan that does not fit and an unsupported request can both skip
+    // the driver's registry lock. A name taken during sign-in still wins.
+    if matches!(placed, Placed::Unsatisfiable { .. })
+        && let Some(message) = host::registry(&paths)
+            .as_ref()
+            .and_then(|hosts| agentspace_driver_ec2::host_conflict(hosts, &key))
+    {
+        return Err(host::invalid(message));
+    }
     let ready = matches!(placed, Placed::Ready { .. });
     let record = record_of(&req, &id, now, placed, driver.name())?;
     let doc = lease_document(&record, now);

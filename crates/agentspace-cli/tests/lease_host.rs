@@ -123,6 +123,27 @@ fn a_missing_project_wins_and_a_missing_value_or_repeated_host_is_usage() {
 }
 
 #[test]
+fn the_example_uses_the_first_listed_host_and_a_size_its_platform_takes() {
+    for (hosts, expected) in [
+        (
+            vec![desktop()],
+            "gpu-desktop --platform windows/amd64 --size l",
+        ),
+        (
+            vec![desktop(), build()],
+            "build --platform linux/arm64 --size m",
+        ),
+    ] {
+        let lab = Lab::new();
+        registry(&lab, &hosts);
+        let message = error(&lab.run(CREATE), "usage", "host");
+        assert!(message.ends_with(&format!(
+            "As in: agentspace lease create --project demo --host {expected}"
+        )));
+    }
+}
+
+#[test]
 fn an_invalid_name_explains_the_form_and_gives_an_example_without_placing_a_lease() {
     let (lab, driver) = Lab::with_fake();
     for name in [
@@ -329,6 +350,39 @@ fn a_different_project_or_dead_lease_does_not_reserve_a_name_across_platforms() 
         assert_eq!(created["platform"], "windows/amd64");
         assert_eq!(lab.records().len(), 2);
     }
+}
+
+#[test]
+fn an_unsupported_request_cannot_take_a_name_registered_during_placement() {
+    let (lab, driver) = Lab::with_fake();
+    registry(&lab, &[]);
+    let file = lab.home.join(".agentspace/hosts.json");
+    driver.set_probe(std::sync::Arc::new(move |_| {
+        fs::write(&file, json!({"version":0,"hosts":[desktop()]}).to_string()).unwrap();
+        String::new()
+    }));
+    driver.script_place(Ok(Placed::Unsatisfiable {
+        reasons: vec![Reason {
+            code: "unsupported_size",
+            message: "Size is unsupported.".into(),
+        }],
+    }));
+    let run = lab.run(
+        &[
+            CREATE,
+            &[
+                "--host",
+                "gpu-desktop",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "xxl",
+            ],
+        ]
+        .concat(),
+    );
+    assert!(error(&run, "invalid_value", "host").contains("windows/amd64"));
+    assert!(lab.state_bytes().is_none());
 }
 
 #[test]
