@@ -64,6 +64,8 @@
     "scripts/live/retires-together.py",
     "scripts/live/secret-places-linux.py",
     "scripts/live/secret-places.py",
+    "scripts/live/several-hosts.py",
+    "scripts/live/several_hosts_lab.py",
     "scripts/live/waiting-lease.py",
     "scripts/live/windows-fleet-host.py",
     "scripts/live/windows-fleet-run.py",

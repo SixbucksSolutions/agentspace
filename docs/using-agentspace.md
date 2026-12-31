@@ -14,6 +14,7 @@ problem. So a project's agent MUST read this part before its first lease.
 | | agentspace | The project |
 |---|---|---|
 | **Compute** | Gives a host of at least the size that was asked, and says so when it cannot. Never reads what a request names as anything else. **MAY change what it takes for a size or a system that a request leaves out**, which today is `linux/arm64` and the smallest size (but `xl` for a `--resident` lease on Windows), and says each time how it read the request | Asks for what its work needs, and releases what it does not. **MUST name the size and the system when it needs a certain machine.** Whoever gives `--yes` or `--force` takes the reading of that day |
+| **A host** | Gives the host that the lease names, and no other. Makes it when the project has none of that name. Each has a size, disks, a sign of life and a stop of its own. MUST NOT move a lease, a disk or a file from one to another | **MUST name the host in every lease, by what it is for:** `architect`, `0789-win-test-01`. A mistyped name is a new and empty host. It is paid for while it runs, and its disks until it is retired, so the project says which may go. More than eight are asked of agentspace's keeper |
 | **A lease that waits** | A pending lease is tried again by agentspace itself, once a minute, whether or not anybody asks. A pending lease that nobody touches for an hour is released, whatever its host does: `agentspace lease touch <id>` keeps it, and `agentspace lease get <id>`, with `--wait` or without, does not | Touches a lease that it still waits for, and releases one that it does not |
 | **Storage** | **MUST keep every data disk that is to last between leases with exactly the files it had: none missing, none extra, each bit for bit the same,** as far as AWS keeps the disk ([what that means](#what-agentspace-promises-of-a-disk)). MUST NOT delete one unless it is certain that it may | Asks for enough, and says which disk may go. A removal is for good |
 | **A fast scratch disk** | Gives one on the machine itself when the lease asks with `--fast-scratch`, there before the lease is `ready`, and made anew at every start. MUST NOT promise its size, and never saves anything from it | **Loses everything on it whenever the host stops, whoever stops it and why, an hour with no sign of life among it.** It MUST NOT keep there what it cannot make again, a repository first of all |
@@ -28,35 +29,38 @@ agentspace's keeper.
 
 ## What a lease can ask for
 
+**From v1.23 a lease MUST [name its host](#changed-in-v123-name-the-host).** A new name asks for a new host.
 **From v1.16 a Linux size has half the memory it had: [what keeps
 yours](#changed-in-v116-a-linux-size-has-half-the-memory-it-had).** `--memory` and `--disk` work from v1.16 alone. When
 `agentspace lease create --help` does not list one, or says that the build does not serve it, leave it out.
 **From v1.17 a disk has a size alone: [what to leave out](#changed-in-v117-a-disk-has-a-size-alone).**
 **From v1.20 a line that names no size or no system makes no lease without a yes: [what that
-means](#changed-in-v120-name-the-size-and-the-system).** `create` also writes how it read the request to stderr first, so when
-it fails, that line stands before the error. **A script that reads all of stderr as JSON MUST take its last line instead, or
-give `--quiet`.**
+means](#changed-in-v120-name-the-size-and-the-system).** A request that reaches this check prints its reading on stderr
+unless given `--quiet`. An earlier error, such as a missing `--host`, comes alone. **A script that reads an error as JSON
+MUST take the last line of stderr or give `--quiet`.**
 
-**Each line is whole: put the project's name in and run it.** `--wait` waits for the lease to be
-ready, for up to 30 minutes. The flags go together, except where the table says otherwise.
+**The caller MUST substitute its project and check the hostname before running a line.**
+The plain Windows examples use `windows-build`, which asks for a new host if the project has none by that name.
+`--wait` waits up to 30 minutes for the lease to be ready. The flags go together except where the table says otherwise.
 
 | Ask for | On Linux | On Windows | When it is left out |
 |---|---|---|---|
-| **The system**, `--platform` | `linux/arm64`, or `linux/amd64` when the work needs it: `agentspace lease create --project <project> --platform linux/amd64 --size m --wait` | `windows/amd64`: `agentspace lease create --project <project> --platform windows/amd64 --size l --wait` | `linux/arm64`, and `create` needs a yes |
-| **A size**, `--size`: vCPUs, with a little memory | `xs` or `s`: 2 vCPUs, 4 GiB. `m`: 4 vCPUs, 8 GiB. `l`: 8 vCPUs, 16 GiB. `xl`: 16 vCPUs, 32 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. `agentspace lease create --project <project> --platform linux/arm64 --size xl --wait` | `l`: 8 vCPUs, 32 GiB, never with a GPU. `xl`: 16 vCPUs, 64 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. No smaller one. `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --wait` | The smallest, `xs` on Linux and `l` on Windows, or `xl` with a GPU, and `create` needs a yes |
-| **More memory**, `--memory`: the least the work needs, in GiB | Up to 8 GiB for each vCPU of the size, so `m` to 32, `l` to 64, `xl` to 128: `agentspace lease create --project <project> --platform linux/arm64 --size xl --memory 64 --wait` | The same, `l` to 64, `xl` to 128, `2xl` to 256 and `4xl` to 512: `agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --wait` | The size's own memory |
-| **A disk**, `--disk`, up to four times. It stays until it is removed | By a name of two words or more, with hyphens, that says what is on it, 32 to 512 GiB. It is at `/data/<name>`: `agentspace lease create --project <project> --platform linux/arm64 --size m --disk <project>-git-repo:32 --wait` | By a letter, `D` to `G`, 32 to 16,384 GiB: `agentspace lease create --project <project> --platform windows/amd64 --size xl --disk D:200 --wait` | No disk is added, and one that is there stays |
-| **[Fast scratch](#fast-scratch)**, `--fast-scratch`, from v1.22 | Local NVMe at `/data/fast-scratch` on both architectures. `agentspace lease create --project <project> --platform linux/arm64 --size xl --fast-scratch --wait` | Local NVMe at `S:`. `agentspace lease create --project <project> --platform windows/amd64 --size xl --fast-scratch --wait` | The lease has no fast scratch requirement |
-| **A GPU**, `--gpu`. Not with a plan or `--resident` | None: a GPU is on Windows alone | `l4` or `l40s`, one a host. The memory is the machine's: with `l4` 64, 128 or 256 GiB at `xl`, `2xl` or `4xl`, with `l40s` 128, 256 or 512. `agentspace lease create --project <project> --platform windows/amd64 --size xl --gpu l4 --wait` | No GPU, and one that the host has is taken off once no lease holds the host |
-| **A label**, `--label`: what the host is for | A ticket's digits, alone or with a word behind them, or one word: `agentspace lease create --project <project> --platform linux/arm64 --size m --label 0123 --wait` | The same, with `--platform windows/amd64 --size l` | The host's name in the console says nothing of it |
-| **A [plan](lease-api.md#plan)**, `--plan`, in place of a size | A file with the turn's agents, from which the size, the memory and the length come: `agentspace lease create --project <project> --platform linux/arm64 --plan plan.json --turn T01 --wait` | The same, `l` at the least: `agentspace lease create --project <project> --platform windows/amd64 --plan plan.json --turn T01 --wait` | The size is `--size`'s |
-| **A length**, `--ttl`: 1 minute to 24 hours, from when the lease is ready | `agentspace lease create --project <project> --platform linux/arm64 --size m --ttl 12h --wait` | The same, with `--platform windows/amd64 --size l` | 8 hours, or with a plan its turn's budget and half again |
+| **A [host](#changed-in-v123-name-the-host)**, `--host` | `architect` on `linux/arm64` or `architect-amd64` on `linux/amd64`, or a name of your own | `gpu-desktop` or a name of your own. A GPU still needs `--gpu` | No lease, even with `--yes` |
+| **The system**, `--platform` | `linux/arm64`, or `linux/amd64` when the work needs it: `agentspace lease create --project <project> --host architect-amd64 --platform linux/amd64 --size m --wait` | `windows/amd64`: `agentspace lease create --project <project> --host windows-build --platform windows/amd64 --size l --wait` | `linux/arm64`, and `create` needs a yes |
+| **A size**, `--size`: vCPUs, with a little memory | `xs` or `s`: 2 vCPUs, 4 GiB. `m`: 4 vCPUs, 8 GiB. `l`: 8 vCPUs, 16 GiB. `xl`: 16 vCPUs, 32 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. `agentspace lease create --project <project> --host architect --platform linux/arm64 --size xl --wait` | `l`: 8 vCPUs, 32 GiB, never with a GPU. `xl`: 16 vCPUs, 64 GiB. `2xl`: 32 vCPUs, 64 GiB. `4xl`: 64 vCPUs, 128 GiB. No smaller one. `agentspace lease create --project <project> --host windows-build --platform windows/amd64 --size 2xl --wait` | The smallest, `xs` on Linux and `l` on Windows, or `xl` with a GPU, and `create` needs a yes |
+| **More memory**, `--memory`: the least the work needs, in GiB | Up to 8 GiB for each vCPU of the size, so `m` to 32, `l` to 64, `xl` to 128: `agentspace lease create --project <project> --host architect --platform linux/arm64 --size xl --memory 64 --wait` | The same, `l` to 64, `xl` to 128, `2xl` to 256 and `4xl` to 512: `agentspace lease create --project <project> --host windows-build --platform windows/amd64 --size 2xl --memory 128 --wait` | The size's own memory |
+| **A disk**, `--disk`, up to four times. It stays until it is removed | By a name of two words or more, with hyphens, that says what is on it, 32 to 512 GiB. It is at `/data/<name>`: `agentspace lease create --project <project> --host architect --platform linux/arm64 --size m --disk <project>-git-repo:32 --wait` | By a letter, `D` to `G`, 32 to 16,384 GiB: `agentspace lease create --project <project> --host windows-build --platform windows/amd64 --size xl --disk D:200 --wait` | No disk is added, and one that is there stays |
+| **[Fast scratch](#fast-scratch)**, `--fast-scratch`, from v1.22 | Local NVMe at `/data/fast-scratch` on both architectures. `agentspace lease create --project <project> --host architect --platform linux/arm64 --size xl --fast-scratch --wait` | Local NVMe at `S:`. `agentspace lease create --project <project> --host windows-build --platform windows/amd64 --size xl --fast-scratch --wait` | The lease has no fast scratch requirement |
+| **A GPU**, `--gpu`. Not with a plan or `--resident` | None: a GPU is on Windows alone | `l4` or `l40s`, one a host. The memory is the machine's: with `l4` 64, 128 or 256 GiB at `xl`, `2xl` or `4xl`, with `l40s` 128, 256 or 512. `agentspace lease create --project <project> --host gpu-desktop --platform windows/amd64 --size xl --gpu l4 --wait` | No GPU, and one that the host has is taken off once no lease holds the host |
+| **A label**, `--label`: what this lease is for | A ticket's digits, alone or with a word behind them, or one word: `agentspace lease create --project <project> --host architect --platform linux/arm64 --size m --label 0123 --wait` | The same, with `--host windows-build --platform windows/amd64 --size l` | The host's name in the console says nothing of it |
+| **A [plan](lease-api.md#plan)**, `--plan`, in place of a size | A file with the turn's agents, from which the size, the memory and the length come: `agentspace lease create --project <project> --host architect --platform linux/arm64 --plan plan.json --turn T01 --wait` | The same, `l` at the least: `agentspace lease create --project <project> --host windows-build --platform windows/amd64 --plan plan.json --turn T01 --wait` | The size is `--size`'s |
+| **A length**, `--ttl`: 1 minute to 24 hours, from when the lease is ready | `agentspace lease create --project <project> --host architect --platform linux/arm64 --size m --ttl 12h --wait` | The same, with `--host windows-build --platform windows/amd64 --size l` | 8 hours, or with a plan its turn's budget and half again |
 
 **Several at once**, as most projects ask, on Linux and then on Windows:
 
 ```bat
-agentspace lease create --project <project> --platform linux/arm64 --size xl --memory 64 --disk <project>-git-repo:32 --disk <project>-build-output:128 --label 0123 --wait
-agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --disk D:200 --label 0123 --wait
+agentspace lease create --project <project> --host architect --platform linux/arm64 --size xl --memory 64 --disk <project>-git-repo:32 --disk <project>-build-output:128 --label 0123 --wait
+agentspace lease create --project <project> --host windows-build --platform windows/amd64 --size 2xl --memory 128 --disk D:200 --label 0123 --wait
 ```
 
 - **Every figure of vCPUs, memory and disk is the least the lease gets**, and a lease MAY get more.
@@ -70,8 +74,8 @@ agentspace lease create --project <project> --platform windows/amd64 --size 2xl 
 - **agentspace is a fully managed service.** A project writes what it likes on its disks, and MUST NOT change what
   agentspace manages, the disks' own places and mounts among it. Bad results of such a change are not agentspace's problem
   ([The list](#agentspace-is-a-fully-managed-service)).
-- **Another platform is another host**, with disks of its own, and the project MUST be approved for it first:
-  agentspace's keeper adds it on Terry's word.
+- **A host keeps its platform for life.** Another platform needs another name. Before the project can use a new
+  platform, Terry MUST approve it and agentspace's keeper MUST add it to the project.
 - **A project's keeper on the laptop runs these lines, or Terry.** A session on a host asks its project's keeper
   ([Who does what](#who-does-what)).
 - **The flags that the table leaves out:** `--resident`, for a session that stays for days ([Taking a
@@ -204,13 +208,67 @@ one build, runs Cargo only after the mount succeeds and drops that build's outpu
 )
 ```
 
+### Changed in v1.23: name the host
+
+**Every lease request MUST give both `--project` and `--host`** (D259). For example, the line for swimcoach's
+existing Linux host changed as follows.
+
+| Version | Command |
+|---|---|
+| Before v1.23 | `agentspace lease create --project swimcoach --platform linux/arm64 --size m --wait` |
+| From v1.23 | `agentspace lease create --project swimcoach --host architect --platform linux/arm64 --size m --wait` |
+
+**A lease for an existing host MUST use its name.** Hosts made before v1.23 keep their disks, checkouts
+and sign-ins. Their names depend on the platform.
+
+| Platform | Existing host's name |
+|---|---|
+| `linux/arm64` | `architect` |
+| `linux/amd64` | `architect-amd64` |
+| `windows/amd64` | `gpu-desktop` |
+
+- **A missing `--host` makes no lease**, even with `--yes` or `--force`. The command exits 2 and, when it can
+  read the host records, lists the project's hosts and platforms. A lease made from v1.23 has a `host` field.
+  A lease made earlier lacks it and uses the name above for its platform.
+- **A name is unique within the project across all platforms.** The same name on another platform makes no lease.
+  The command never infers a platform from the name. A host cannot be renamed.
+- **A new Windows host also needs a unique Tailscale name.** If that name is already taken, `create`
+  returns `invalid_value` for `host`. The caller MUST choose a different hostname.
+- **A new name makes a new host, even when it is a typo.** Unless given `--quiet`, the command says on stderr
+  whether the host exists or is new when it can read the records. An accidental lease SHOULD be released at once.
+  Its disks still cost money until [the host is retired](#the-end-of-a-host).
+- **A name MUST say what the host is for.** It MUST have 3 to 30 lowercase ASCII letters, digits or single hyphens,
+  with no hyphen first or last. Numbers alone and generic names such as `host-001` or `win-01` are refused.
+  A ticket of four to six digits followed by a word works, as in `0789-win-test-01`.
+- **The default limit is eight hosts per project**, including stopped hosts, across all platforms. A ninth name
+  gives `unsatisfiable` with `no_capacity`. A project's keeper MAY ask agentspace's keeper to raise the limit.
+
+#### Using two hosts at once
+
+A project's keeper MAY ask for two hosts on the same platform. Here the architect keeps working while a build
+runs on a larger host. Each line asks for a separate disk with the same name.
+
+```bat
+agentspace lease create --project <project> --host architect --platform linux/arm64 --size m --disk source-code:32 --wait
+agentspace lease create --project <project> --host nightly-build --platform linux/arm64 --size xl --disk source-code:32 --wait
+```
+
+Each host has its own `/data/source-code`. The project MUST put its checkout on each host where it needs one.
+Both hosts receive the project's GitHub token if it has one. **Every new Linux host starts with Codex signed out.** Terry
+[signs it in](#signing-codex-in) by hand once on each host that runs it. A test host that never runs Codex needs none.
+
+Each lease has its own `id`. Each host is reachable [by name](#connecting) once its lease is `ready`. It has its own
+board connection and needs its own [proof of life](#proof-of-life). Releasing the last lease on `nightly-build`
+stops that host alone. To give it back for good, the project MUST [ask for retirement](#the-end-of-a-host).
+
 ### Changed in v1.20: name the size and the system
 
-**From v1.20 `create` says how it read a request, and a line that leaves out its size or its system needs a yes** (D249). The
-first line it writes to stderr is this one, and stdout is the lease's JSON alone, as before:
+**From v1.20 `create` says how it read a request, and a line that leaves out its size or its system needs a yes** (D249).
+From v1.23 the first line on stderr also names the host. For example, a request for an existing Windows host gives
+the line below. Standard output still holds the lease's JSON alone.
 
 ```
-That request is parsed as CPU: 8, mem: 32 GiB, OS: windows, arch: amd64, GPU: none.
+That request is parsed as CPU: 8, mem: 32 GiB, OS: windows, arch: amd64, GPU: none. Host gpu-desktop of xpired is there already.
 ```
 
 - **A line that names no `--platform`, or no `--size` and no plan, makes no lease by itself.** At a console it asks
@@ -288,7 +346,7 @@ needs what it had MUST ask for it with `--memory`, on every lease:**
 - **`--memory` MUST be on each lease that needs it, not on the first alone.** A host that no lease holds is changed
   to what the next lease asks, larger or smaller. So one lease without it halves the memory again.
 - **A line that asks by a plan needs no change**: a plan asks for its memory by itself, and gets no less than before
-  (D217 M4). `--memory` beside a plan counts when it is the larger. **The project's other lines need their `--memory` all
+  (D217 M4). `--memory` beside a plan counts when it is the larger. **Other leases on that host need their `--memory` all
   the same**: a plain `m` that holds the host at 8 GiB makes the lease of a plan of 3 agents or more `unsatisfiable` with
   `no_capacity`.
 - **`xs` is as it was**, 2 vCPUs and 4 GiB. A resident lease at `m` is
@@ -391,7 +449,7 @@ keeper](#what-a-project-asks-of-agentspaces-keeper)). Two examples are worked ou
 ## About this guide
 
 **It is written for a project's sessions** (D153 F9): its keeper on the laptop, which holds the project's leases,
-and the sessions that work on the project's host. **It holds for every coding agent agentspace
+and the sessions that work on the project's hosts. **It holds for every coding agent agentspace
 supports, Claude Code and Codex alike** (D185). Where the two differ, the rule names the
 difference and [Claude Code and Codex](#claude-code-and-codex) gives it, and everything else
 holds for both. **It gives one way in: a lease.** A project asks
@@ -405,17 +463,18 @@ together.
 0. **A new project is set up once**, on the laptop: `agentspace project create <project>` lists it
    with its repository, and Terry makes its GitHub token ([A project's first
    host](#a-projects-first-host)).
-1. **Take a lease and wait for it**: `agentspace lease create --project <project> --platform linux/arm64 --size m --wait`. That
-   is 4 vCPUs and 8 GiB, and [What a lease can ask for](#what-a-lease-can-ask-for) gives the rest.
-2. **Connect** with `ssh host-001.<project>.project.agentspace`, or the lease's own alias.
-3. **Renew** the lease before its `expires_at` if the work will outlast it.
-4. **Release it when the work is done**: `agentspace lease release <id>`. The last release stops
-   the host.
-5. **Keep proving life.** A lease with no proof of life for an hour is released, and its host
-   stopped.
-6. **Run no operator command, no `aws`, and read no agentspace state file.** Ask agentspace's
-   keeper for anything below the lease.
-7. **A host that is no longer needed is retired** by agentspace's keeper, on Terry's word
+1. **The keeper MUST wait for a ready lease** before connecting. For example,
+   `agentspace lease create --project <project> --host architect --platform linux/arm64 --size m --wait`
+   asks for 4 vCPUs and 8 GiB ([What a lease can ask for](#what-a-lease-can-ask-for)).
+2. **The project MAY connect** with `ssh <project>-architect.<project>.project.agentspace` or the lease's own alias.
+3. **The keeper MUST renew** before `expires_at` if the work will outlast the lease.
+4. **The keeper SHOULD release the lease when the work is done** with `agentspace lease release <id>`.
+   The last release on a host stops that host alone.
+5. **The project MUST keep [proof of life](#proof-of-life) on each host it needs.**
+   An hour without proof releases the host's leases and stops it.
+6. **The project MUST NOT run operator commands or `aws`, or read agentspace state files.**
+   Anything below the lease goes to agentspace's keeper.
+7. **A project giving up a host for good MUST ask agentspace's keeper for retirement** on Terry's word
    ([The end of a host](#the-end-of-a-host)).
 
 **A project that needs Windows or a GPU MUST also read [Windows and GPU hosts](#windows-and-gpu-hosts)
@@ -452,11 +511,10 @@ before its first lease there.** Its sizes, its shells and its proof of life diff
   has finished. Before v1.05 it meant only that a connection was expected to succeed after a start
   of a few minutes, and a session started the host by hand. **A session MUST NOT start a host by
   hand** (D158 U9): the lease starts it.
-- **A project's first live lease on a platform is `pending` while its host is started**, and
-  becomes `ready` when the host takes SSH. A later lease of the project on the same platform, taken
-  while a `ready` lease holds the host, is `ready` at once when the host already has what it asks for
-  and no other lease of the project is `pending`. One that asks for a disk is `ready` only once the disk is
-  there, on any host (D217 K3)
+- **The first live lease on a host is `pending` while it starts**, and becomes `ready` when the host takes SSH.
+  A later lease on that host can be `ready` at once while a `ready` lease holds it, when the host already has
+  what it asks for and no other lease there is `pending`. One that asks for a disk is `ready` only once
+  the disk is there (D217 K3)
   ([lease-api.md, Changes in v1.05, within v3](lease-api.md#changes-in-v105-within-v3);
   [driver.md, On a `ready` host](driver.md#on-a-ready-host), rows 1, 3a, 3b and 4).
 - **How long a lease is `pending` depends on its host.** A lease on a stopped host that agentspace
@@ -476,8 +534,8 @@ before its first lease there.** Its sizes, its shells and its proof of life diff
 
 ## A project's first host
 
-**A project's first lease on a platform makes its host**, and nothing else does: no session makes
-a host by hand. The whole life, from nothing to a retired host:
+**The first lease for a new name makes that host.** When adding a second host to a project on an approved
+platform, the keeper starts at step 2 with the new name.
 
 1. **Add the project, once, on the laptop** (from v1.13; D191 P1 to P7). A session of the project's
    own MAY do it, and so MAY Terry, with no yes to wait for
@@ -488,12 +546,11 @@ a host by hand. The whole life, from nothing to a retired host:
    agentspace project create <project> --platform <os/arch> --repository <owner>/<repo>
    ```
 
-   - **The project's name** is lowercase letters, digits and `-`, up to 32 characters, and every
-     lease and alias uses it ([state.md, The project list](state.md#the-project-list)).
+   - **The project's name** is up to 32 lowercase letters, digits and hyphens. New project names MUST NOT contain
+     two consecutive hyphens ([state.md, The project list](state.md#the-project-list)).
    - **Its platform** is `linux/arm64` unless `--platform` names another, and `--platform` MAY be given
-     more than once. Each platform is a host of its own, which costs its disk while it exists, so a
-     project SHOULD name only what it needs. **A project that runs Codex MUST be on a Linux
-     platform**, since Codex is not on a Windows host (D97).
+     more than once. A project MAY have several hosts on each approved platform.
+     **A host that runs Codex MUST be on a Linux platform**, since Codex is not on a Windows host (D97).
    - **Its one GitHub repository** is the project's name under the owner that every listed project
      shares, unless `--repository` names another. When the listed projects have no one owner, the
      command says that `--repository` is needed.
@@ -536,29 +593,28 @@ a host by hand. The whole life, from nothing to a retired host:
    needs Terry's sign-in by hand ([Signing Codex in](#signing-codex-in)).
 6. **Work**, proving life ([Proof of life](#proof-of-life)), and renew the lease if the work will
    outlast it ([Renewing](#renewing)).
-7. **Release the lease when the work has landed** ([Releasing](#releasing)). The host stops, and
-   keeps its disk: the checkout, the sign-ins and every file a session left.
-8. **The next piece of work takes a new lease.** On a Linux host already made, with nothing changed
-   since its last full provisioning run, it is `ready` in well under 2 minutes: 25.2 seconds on
-   2026-12-13 (D162). A stopped Windows GPU host was `ready` in 99 seconds,
+7. **The keeper SHOULD release the lease when the work has landed** ([Releasing](#releasing)). The last
+   release stops the host. Its checkout and sign-ins on persistent disks survive the stop.
+8. **The next lease for the same name reuses the host.** A stopped Linux host with nothing changed
+   since its last full provisioning run was `ready` in 25.2 seconds on 2026-12-13 (D162). A stopped Windows GPU host was `ready` in 99 seconds,
    once, on 2026-12-26, and a stopped one with no GPU in 250 seconds the next morning. Steps 3 to 5 are not repeated.
 9. **When the project no longer needs the host, it is retired** ([The end of a
    host](#the-end-of-a-host)).
 
 ## Taking a lease
 
-**A lease SHOULD be taken with `agentspace lease create` and its `--wait` switch**, which takes no
-value (D153 F2, F9; [lease-api.md, `create`](lease-api.md#agentspace-lease-create)). A caller that
+**A lease request SHOULD include the `--wait` switch**, which takes no value (D153 F2, F9; [lease-api.md, `create`](lease-api.md#agentspace-lease-create)). A caller that
 does not wait MUST call `agentspace lease get <id>` until the state changes
 ([lease-api.md, States](lease-api.md#states)):
 
 ```bat
-agentspace lease create --project <project> --platform <os/arch> --size <size> --memory <GiB> --disk <name>:<GiB> --label <ticket or keyword> --wait
-agentspace lease create --project <project> --platform <os/arch> --plan <file> --turn <turn> --wait
+agentspace lease create --project <project> --host <hostname> --platform <os/arch> --size <size> --memory <GiB> --disk <name>:<GiB> --label <ticket or keyword> --wait
+agentspace lease create --project <project> --host <hostname> --platform <os/arch> --plan <file> --turn <turn> --wait
 ```
 
-- **`--project` is required, and `--platform` and a size SHOULD be named on every lease**: `linux/arm64`, `linux/amd64` or
-  `windows/amd64`. A line that leaves one out needs a yes ([Name the size and the
+- **Every lease MUST [name its project and host](#changed-in-v123-name-the-host)** and SHOULD name a size
+  and a platform, one of `linux/arm64`, `linux/amd64` or
+  `windows/amd64`. Omitting the size or platform needs a yes ([Name the size and the
   system](#changed-in-v120-name-the-size-and-the-system)).
 - **A size is `--size` or a plan, never both**, and [What a lease can ask for](#what-a-lease-can-ask-for) gives each
   size. `2xl` and `4xl` are asked for by name, and no
@@ -575,7 +631,7 @@ agentspace lease create --project <project> --platform <os/arch> --plan <file> -
   after the `:`.**
 - **`windows/amd64` has other sizes and another default, and alone has `--gpu` and `--class`**
   ([Windows and GPU hosts](#windows-and-gpu-hosts)).
-- **An agent that asks for a lease SHOULD say what its host is for** (from v1.15, #0586; D210 Y9): the ticket, as in
+- **An agent that asks for a lease SHOULD say what the lease is for** (from v1.15, #0586; D210 Y9): the ticket, as in
   `--label 0123`, when the lease is for one ticket, and otherwise one keyword, as in `--label security_test`. The host's
   name in the EC2 console then ends in `#0123` or `security_test`, so a person there sees what the host is for.
   - **The digits SHOULD be written alone.** A POSIX shell and PowerShell read an unquoted `#0123` as a comment, so the
@@ -644,24 +700,21 @@ agentspace lease create --project <project> --platform <os/arch> --plan <file> -
 
 ## Connecting
 
-- **`ssh host-001.<project>.project.agentspace`** is the project's stable alias for its first
-  platform, which is `linux/arm64` unless the project was set up otherwise. A second platform is
-  `host-002`, a third `host-003`: the number is the platform's place in the project's own list, and it
-  does not change (D194). A platform that is not on the project's list has only the old name, below.
-  The name points at the project's `ready` lease on that
-  platform that expires last ([README, Use a lease from a project](../README.md#use-a-lease-from-a-project),
-  step 3; [state.md, A project's stable alias](state.md#a-projects-stable-alias)). **A desktop
-  session or a person MUST use it for a new connection.** The old name still works for a connection
-  another project saved before v1.13, until Terry's word for that project; agentspace's own is going
-  (D199). It is `agentspace-project.<project>` for `linux/arm64`, and `agentspace-project.<project>.<os>-<arch>`
-  for another platform, such as `agentspace-project.<project>.windows-amd64`. The old name is also the
-  name of its file in `agentspace.d`.
+- **A new desktop connection MUST use `<project>-<hostname>.<project>.project.agentspace`** (D259 H4).
+  For example, a person connects to swimcoach's `architect` with `ssh swimcoach-architect.swimcoach.project.agentspace`.
+  For the [two hosts above](#using-two-hosts-at-once), the other connection is
+  `ssh <project>-nightly-build.<project>.project.agentspace`. Each name follows the `ready` lease on that
+  host that expires last ([README, Use a lease from a project](../README.md#use-a-lease-from-a-project),
+  step 3, [state.md, A project's stable alias](state.md#a-projects-stable-alias)).
+- **A saved connection using an older host's numbered name keeps working for now.** Terry moves saved
+  connections at his pace and decides when to switch off the old names for each project. Hosts added under
+  other names never get numbers.
 - **A lease's own alias is `ssh.host_alias`** in the lease's JSON, and it names that lease alone
   ([README, Lease host aliases](../README.md#lease-host-aliases)). **A script or an agent that
   needs one lease SHOULD use it**, and MUST read it from the lease, never build it. The login user
   is `ssh.user`: `ubuntu` on a Linux host and `agent` on a Windows one.
-- **The first connection after the host has stopped starts it again, while a lease of the project is
-  live (from v1.08),** and waits for its patch run, which can take a few minutes. A caller SHOULD
+- **The first connection after a stop starts that host again while it has a live lease** (from v1.08)
+  and waits for its patch run, which can take a few minutes. A caller SHOULD
   allow for that in its SSH timeouts
   ([lease-api.md, States](lease-api.md#states)).
 - **Nothing connects through a lease that is not `ready`.** The alias of a released, expired,
@@ -672,22 +725,20 @@ agentspace lease create --project <project> --platform <os/arch> --plan <file> -
 - **From Git Bash, `ssh` MUST be called by its full path**,
   `C:\Windows\System32\OpenSSH\ssh.exe` ([README](../README.md#use-a-lease-from-a-project), step 3).
 
-- **The name an instance has in the EC2 console is not one to connect to** (from v1.15, #0585). It reads
-  `agentspace - project: <project> - Linux/arm64 - host-001`, with the same number as the stable alias, or ends in the
-  label of the newest `ready` lease there that has one, as in `#0553` (#0586), or names the project a lease there was made
-  `--for` (#0664), and is there for a person who looks at the
-  console. Two hosts MAY have the same one. A `create` that could not set it says so in one
+- **The EC2 console shows the hostname and, when given, the lease label** (D259 H8). For example,
+  `agentspace - project: swimcoach - Linux/arm64 - architect - #0553`. The project shown can be the one
+  named by `--for`. Two hosts MAY have the same display name. A `create` that could not set it says so in one
   warning line on stderr, and its lease is `ready` all the same ([operator.md, The host's name in the EC2
   console](operator.md#the-hosts-name-in-the-ec2-console)).
 
 ### Seeing a Windows host's desktop
 
 **On the laptop, a person opens the desktop of a project's Windows GPU host with one command**, while
-the project has a ready lease on `windows/amd64` (from v1.15; D206 V4, D208;
+the project has a ready lease on that host (from v1.15; D206 V4, D208;
 [operator.md, desktop](operator.md#desktop)):
 
 ```bat
-agentspace-operator desktop -Host <project>
+agentspace-operator desktop -Host <project>.<hostname>
 ```
 
 - **DCV's own viewer has been opened by it on a host over Tailscale** (2026-12-26). Through the ssh tunnel
@@ -773,7 +824,7 @@ needs none by hand, and Terry signs Codex in once per host ([Signing Codex in](#
   do not change, so sessions and saved aliases need nothing new.
 - **A renew is proof of life** ([Proof of life](#proof-of-life)).
 - **Sessions open at `expires_at` stay open**, since a certificate is checked only at login, but the
-  lease has ended: once the project holds no live lease, agentspace's guard stops the host within
+  lease has ended: once that host has no live lease, agentspace's guard stops the host within
   25 minutes, whatever is running there ([README, A host's life](../README.md#a-hosts-life)).
 
 ## Releasing
@@ -781,17 +832,16 @@ needs none by hand, and Terry signs Codex in once per host ([Signing Codex in](#
 - **A lease that is no longer needed SHOULD be released at once** (D153 F8): `agentspace lease
   release <id>`. Holding a lease costs a running host, so it SHOULD NOT be left to expire or to be
   released for want of proof of life.
-- **The last release of a project's leases on a platform stops that host.** Agentspace asks the
-  stop as the release ends, and does not wait for it, so the release's answer is what it always was
+- **The last release on a host stops that host alone.** Agentspace requests the stop
+  as the release ends. It returns the usual answer without waiting for the host to stop
   (D153 F3; D158 U1 to U3; [lease-api.md, `release`](lease-api.md#agentspace-lease-release);
   [driver.md, The last release's stop](driver.md#the-last-releases-stop)). The
-  stop is asked only when no live lease of the project on the platform is left and the host has
-  been made (its record is `ready`, D158 U1), and is made only when that still holds. A lease made
-  meanwhile stops nothing. Under a provisioning run the stop waits for the run's end: a run that ends
-  and finds no live lease stops the host itself (from v1.20, D252 A9). Agentspace's guard stops a host
-  no live lease explains within 25 minutes (D56).
+  stop is asked only for that host and proceeds only while no live lease holds it. From v1.20 this includes a
+  host whose first provisioning run failed (D253 T6). A new lease there prevents the stop. A provisioning run checks for
+  leases when it ends and stops the host itself if it finds none (D252 A9). Agentspace's guard stops a
+  host with no live lease within 25 minutes (D56).
 - **Open sessions on the host end when it stops.** A session SHOULD have pushed or saved what it
-  needs before the project's last lease is released. The project's checkout stays on the host's
+  needs before the host's last lease is released. The project's checkout stays on the host's
   disk, and the next lease starts the host again.
 - **A release ends the ssh clients on the laptop that use the lease's alias**, and the host drops
   each ended session about 90 seconds later ([README, Use a lease from a project](../README.md#use-a-lease-from-a-project),
@@ -805,9 +855,10 @@ needs none by hand, and Terry signs Codex in once per host ([Signing Codex in](#
 
 ## The end of a host
 
-- **A host is retired by agentspace's keeper alone, on Terry's word**, never by a project's
-  session. The project asks for it ([What a project asks of agentspace's
-  keeper](#what-a-project-asks-of-agentspaces-keeper)) once its last lease is released.
+- **A release leaves the host available for another lease.** To give it back for good, the project MUST
+  [ask agentspace's keeper](#what-a-project-asks-of-agentspaces-keeper) to retire it by project,
+  hostname and platform after releasing its last lease. Only agentspace's keeper MAY retire it, on Terry's word.
+  Retirement leaves the project's other hosts alone.
 - **A retired host's disk goes with it**: the checkout, every sign-in made on it and every file a
   session left. **A session MUST have pushed everything the project keeps before it asks.**
 - **A host with a data disk is not retired** (from v1.15; D206 E5, D209 X14). While the project still
@@ -815,15 +866,14 @@ needs none by hand, and Terry signs Codex in once per host ([Signing Codex in](#
   everything on it ([A Linux host's disks](#a-linux-hosts-disks), [A Windows host's
   disks](#a-windows-hosts-disks-and-what-a-stop-keeps)). Then it releases the lease and asks for the retire.
 - **The project stays set up**: its name, platforms, repository and token stay on the laptop, so
-  it needs no second `agentspace project create`. Its next lease makes a new host, and steps 3 to 5 of
+  it needs no second `agentspace project create`. Its next lease for the retired name makes a new host, and steps 3 to 5 of
   [A project's first host](#a-projects-first-host) are done again there.
 
 ## Proof of life
 
 **A lease needs proof of life** (D153 F10 to F15): a host with no proof for an hour has every live
 lease on it released by agentspace's keeper, and stops itself, whatever a lease's `expires_at` is.
-There is no warning, and a resident lease is no exception. An hour with no proof means the work
-that was directed has landed.
+Only work on that host counts. A resident lease follows the same rule.
 
 **A `pending` lease is judged by its own last touch alone, from v1.20** (D252 A2): one that nobody has touched for
 an hour is released, whatever its host does and whoever works there. `agentspace lease touch <id>` keeps it. `agentspace
@@ -907,7 +957,7 @@ root, so that a full disk still lets people in, and a project adds data disks to
 asking for them in its lease** (from v1.16; D217 K1 to K6, D219):
 
 ```bat
-agentspace lease create --project <project> --platform linux/arm64 --size m --disk <project>-git-repo:32 --disk <project>-build-output:128 --wait
+agentspace lease create --project <project> --host architect --platform linux/arm64 --size m --disk <project>-git-repo:32 --disk <project>-build-output:128 --wait
 ```
 
 **The project's keeper asks, and needs no word of Terry's for a new disk or a larger one** (D217 K5). A session on the
@@ -1057,7 +1107,7 @@ installed on every Linux host, the newest at each boot; Codex is not on a Window
 | | Claude Code | Codex |
 |---|---|---|
 | **Its work as proof of life** | Read: the newest line of any transcript under `~/.claude/projects` on the host, by the host's idle check and agentspace's keeper alike | Read by the same two: the newest line of any session's file under `~/.codex/sessions` and `~/.codex/archived_sessions`, and the time a turn last wrote Codex's thread history (D197 L1, L2) |
-| **Its sign-in on a host** | None by hand: the desktop app signs each SSH session in itself. A script or hook that runs `claude` on the host needs Claude Code's own sign-in, which a project asks of agentspace's keeper, and Terry makes by hand ([README, Signing in on a new host](../README.md#signing-in-on-a-new-host)) | Terry's, by hand, once for each new host ([Signing Codex in](#signing-codex-in)) |
+| **Its sign-in on a host** | None by hand: the desktop app signs each SSH session in itself. A script or hook that runs `claude` on the host needs Claude Code's own sign-in, which a project asks of agentspace's keeper, and Terry makes by hand ([README, Signing in on a new host](../README.md#signing-in-on-a-new-host)) | Terry's, by hand, once for each Linux host where it runs ([Signing Codex in](#signing-codex-in)) |
 | **The rules it reads** | `CLAUDE.md`: the project's own, and Terry's global `~/.claude/CLAUDE.md`, which `sync` copies to the host | `AGENTS.md`: the project's own, from the repository's root to the working folder, and `~/.codex/AGENTS.md`, which `sync` makes from Terry's global `CLAUDE.md` under a short preface ([The rules Codex reads](#the-rules-codex-reads)) |
 | **Its route to agentspace's keeper** | Cross-session messaging: `SendMessage` to the name `ListAgents` prints, `Agentspace Inception keeper (laptop)` | `agentspace-ask` on the host, and the answer comes into the session that asked ([Asking agentspace's keeper from Codex](#asking-agentspaces-keeper-from-codex)) |
 | **Its route to the project's own keeper on the laptop** | Cross-session messaging, as above | None of its own: through Terry. So that keeper SHOULD take a TTL that covers the work, and renew it without being asked |
@@ -1076,15 +1126,14 @@ installed on every Linux host, the newest at each boot; Codex is not on a Window
 
 ### Signing Codex in
 
-**Terry signs Codex in by hand, once for each new host** (D197 A1). No agent signs it in or out, and no
-secret passes through an agent. The project's keeper asks Terry for it, and he does this, under a live
-lease:
+**Each new Linux host starts with Codex signed out.** Terry signs it in by hand once per host that runs it,
+including a second host on the same platform (D259 H14). A test host that does not run Codex needs no sign-in.
+The project's keeper asks Terry for it under a live lease. The steps below are his alone.
 
-1. **Open an interactive shell on the host**, from a terminal on the laptop (`host-002` for the project's
-   second platform):
+1. **Terry opens an interactive shell on the named host** from a terminal on the laptop.
 
    ```bat
-   ssh host-001.<project>.project.agentspace
+   ssh <project>-<hostname>.<project>.project.agentspace
    ```
 
 2. **Start the sign-in** at the host's prompt. It prints a link and a one-time code:
@@ -1101,8 +1150,8 @@ lease:
    codex login status
    ```
 
-- **It is needed again only on a new host**, a project's second platform and the host made after one was
-  retired included. The sign-in is in `~/.codex/auth.json` on the host's disk, so it outlives every stop,
+- **A new lease on the same host keeps the sign-in.** A replacement after retirement needs a new one.
+  The sign-in is in `~/.codex/auth.json` on the host's disk, so it outlives every stop,
   start and lease, and goes with a retired host.
 - **`~/.codex/auth.json` is a secret.** A session MUST NOT print, copy, move or commit it, and MUST NOT run
   `codex login` or `codex logout`. A session MAY run `codex login status`, and one that finds `Not logged
@@ -1178,7 +1227,7 @@ to 16 KiB of text, and adds the project, the host, the folder and the session by
 
 ```sh
 agentspace-ask <<'EOF'
-Project <project>, linux/arm64. Please remove the data disk <project>-old-datasets: it is not needed any more, and what we keep from it has been copied off.
+Project <project>, host architect, linux/arm64. Please remove the data disk <project>-old-datasets. We have copied off everything we need.
 EOF
 ```
 
@@ -1261,10 +1310,13 @@ and a tool's own sign-in kept over a stop. `--memory 128` at `xl`, and `--disk D
 
 ### Asking for a Windows host
 
+The first two examples use the same build host. The third uses a separate GPU host. The name
+`gpu-desktop` alone requests no GPU. A plain lease on an idle GPU host can remove its GPU.
+
 ```bat
-agentspace lease create --project <project> --platform windows/amd64 --size l --wait
-agentspace lease create --project <project> --platform windows/amd64 --size 2xl --memory 128 --disk D:200 --wait
-agentspace lease create --project <project> --platform windows/amd64 --gpu l40s --size 2xl --wait
+agentspace lease create --project <project> --host windows-build --platform windows/amd64 --size l --wait
+agentspace lease create --project <project> --host windows-build --platform windows/amd64 --size 2xl --memory 128 --disk D:200 --wait
+agentspace lease create --project <project> --host gpu-desktop --platform windows/amd64 --gpu l40s --size 2xl --wait
 ```
 
 - **`--platform windows/amd64` MUST be given.** The default platform is `linux/arm64`, where a lease
@@ -1282,8 +1334,8 @@ agentspace lease create --project <project> --platform windows/amd64 --gpu l40s 
 | `2xl` | 32 | 64 GiB | 128 or 256 GiB | 128 GiB | 256 GiB |
 | `4xl` | 64 | 128 GiB | 256 or 512 GiB | 256 GiB | 512 GiB |
 
-- **Each is a minimum, not a machine by name.** A larger host that serves the project's other leases, a GPU host
-  among them, MAY meet a lease with no GPU, and nothing in the lease says so.
+- **The size is a minimum.** The named host MAY already be larger or have a GPU because another lease
+  holds it. A plain lease can use it without a GPU appearing in its answer.
 - **A lease that needs more memory than its size's own SHOULD ask for it with `--memory`** (from v1.16; D217 M2). A
   project SHOULD check that the memory is enough for its work.
 - **With `--gpu` the memory is the machine's**, as the table gives it. `--memory` beside it asks for no other machine: it
@@ -1315,7 +1367,7 @@ agentspace lease create --project <project> --platform windows/amd64 --gpu l40s 
 - **A lease that changes the host's type, to a GPU, off it or to another one, waits for AWS to change it**: 4 minutes 26 seconds to
   10 minutes 51 seconds in three changes on 2026-12-26, the longest because AWS had none of the type at the first try.
 - **A stop took about 7 minutes three times out of five on 2026-12-26 and the morning after**, and under a minute the other two.
-- **A project that wants its GPU MUST name `--gpu` on every lease.** When no lease is `ready` on the host
+- **Every lease that needs a GPU MUST name `--gpu`.** When no lease is `ready` on the host
   and none is waiting for a GPU, a lease without `--gpu` takes the GPU off: the host is changed to one
   with none ([lease-api.md, A host's life follows its
   leases](lease-api.md#a-hosts-life-follows-its-leases)).
@@ -1323,8 +1375,8 @@ agentspace lease create --project <project> --platform windows/amd64 --gpu l40s 
   after one with `--memory 128` gets 64 GiB, not 128. **A change of size, of memory or of GPU stops and starts the host and
   sets it up in full again.** Its disks are kept.
 - **While another lease holds the host, a lease that needs more vCPUs or more memory than it has is `unsatisfiable`**
-  with `no_capacity`, and its reason says to release the other leases.
-- **A project SHOULD release its other leases before it asks for a GPU.** While another lease holds the
+  with `no_capacity`, and its reason says to release the other leases on that host.
+- **A project SHOULD release its other leases on that host before it asks for a GPU.** While another lease holds the
   host, a GPU lease is one of these (D206 G5, N3):
 
 | The host that the other lease holds | The GPU lease |
@@ -1613,7 +1665,7 @@ first.
   keeper. A grow of the boot disk is a request, for a project that needs only a little more room. A disk never shrinks.
 - **A new Windows host's `C:` is 100 GiB** (from v1.15; D206 E1), and
   [A Windows host's disks](#a-windows-hosts-disks-and-what-a-stop-keeps) says how much of it is used.
-- **A request MUST name the project and the platform and say what is needed and why.** It MUST NOT
+- **A request MUST name the project, hostname and platform for a host and say what is needed and why.** It MUST NOT
   hold a secret, such as a token or a key, a lease ID or a lease's alias (D197 K7), and a request for
   a grow MUST say the size now and the size wanted. A request to remove or
   rename a data disk MUST say its name or letter, and that what the project keeps from a removed one has been copied off.
@@ -1629,10 +1681,11 @@ first.
 
 | Rule | Where |
 |---|---|
+| A lease names one host, which keeps its platform, disks and sign-ins | D259 H1 to H6 and H9 to H15 |
 | `ready` means the host takes SSH; a first lease is `pending` | [lease-api.md, Changes in v1.05, within v3](lease-api.md#changes-in-v105-within-v3), D153 F1, D156 T4 |
 | `--wait`, its bound and its error | [lease-api.md, `create`](lease-api.md#agentspace-lease-create) and [`get`](lease-api.md#agentspace-lease-get), D153 F2, D156 T5, T6, T12 |
 | The warning line of a `pending` lease, and what ends a wait early | [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending), D195 R4, D197 W3 to W5, D215 R1 and R2, D252 A1 to A5 |
-| Connecting, the stable alias | [README, Use a lease from a project](../README.md#use-a-lease-from-a-project), [state.md](state.md#a-projects-stable-alias), D118, D194 |
+| Connecting, the stable alias | [README, Use a lease from a project](../README.md#use-a-lease-from-a-project), [state.md](state.md#a-projects-stable-alias), D118, D194, D259 H4 and H6 |
 | Renewing | [lease-api.md, `renew`](lease-api.md#agentspace-lease-renew), D24, D56 |
 | The last release stops the host | [lease-api.md, `release`](lease-api.md#agentspace-lease-release), [driver.md, The last release's stop](driver.md#the-last-releases-stop), D153 F3, D158 |
 | Proof of life | [operator.md](operator.md#the-proof-of-life), [keeper.md](keeper.md#a-hosts-proof-of-life), [lease-api.md, `touch`](lease-api.md#agentspace-lease-touch), D153 F10 to F15 |

@@ -1,14 +1,14 @@
 # agentspace
 
-A Graviton EC2 instance in us-east-2 for running coding agents off the laptop. It is stopped
-most of the time: connecting starts it while a lease of its project is live (from v1.08), and it
-stops itself when it has had no proof of life for an hour. Once v0.08 is installed, it is also
-stopped once its project holds no live lease, and from v1.05 the last release of a project's leases
-on its platform stops it at once, when its host is ready ([A host's life](#a-hosts-life)). Lead
-agents are told to "run this in agentspace".
+RFC 2119 keywords. The capitals are load-bearing.
+
+Agentspace runs coding agents on EC2, off the laptop. Each lease names a project and one host.
+A new name starts a new host. A later lease for that name reuses its disks. The last release on
+a host asks it to stop at once, and an hour without proof of life also stops it
+([A host's life](#a-hosts-life)).
 
 **New to agentspace? [What a lease can ask for](docs/using-agentspace.md#what-a-lease-can-ask-for) is one table, with
-a line to copy for each.** It covers size, memory, disks, `--fast-scratch`, GPU, label,
+a line to copy for each.** It covers the host, size, memory, disks, `--fast-scratch`, GPU, label,
 plan and length, on Linux and on Windows. From v1.16 a Linux size has half the memory it had, and `--memory` asks for
 more (D217).
 
@@ -16,9 +16,10 @@ more (D217).
 guide to taking a lease, connecting, renewing, releasing and proving life, and to what a project's
 sessions MUST NOT do (D153 F9, D155).
 
-**A host is not always Graviton or Linux.** From v0.12 a project MAY have a host on each platform it is
-approved for, `linux/arm64`, `linux/amd64` or `windows/amd64` (D91), and from v1.15 a Windows host MAY have an
-NVIDIA GPU ([Windows and GPU hosts](docs/using-agentspace.md#windows-and-gpu-hosts)).
+**From v1.23 a project MAY have several hosts on the same platform** (D259). The default limit is
+eight hosts across `linux/arm64`, `linux/amd64` and `windows/amd64` together, including stopped hosts.
+A project MAY ask agentspace's keeper for more. Each host keeps its platform for life. A Windows host
+MAY have an NVIDIA GPU ([Windows and GPU hosts](docs/using-agentspace.md#windows-and-gpu-hosts)).
 
 **How it was built, what Terry set up, and how agents on it reach the laptop's localswim board:
 [docs/how-it-was-built.md](docs/how-it-was-built.md).**
@@ -34,15 +35,15 @@ installed programs ([Build](#build), [Install it](#install-it)).
 
 | Piece | What |
 |---|---|
-| Instance | Ubuntu 26.04 LTS on Graviton by default. A lease's `--size` sizes its project's host on the lease's platform, and SHOULD be named: a lease that names none gets the smallest, `xs` on Linux and `l` on Windows, and only with a yes ([D249](docs/decisions.md#d249-the-smallest-windows-host-is-set-by-data), [D65](docs/decisions.md#d65-four-sizes-s-to-xl-on-the-m9g-ladder-m-stays-the-default-and-todays-host), [D69](docs/decisions.md#d69-d39-ends-with-v009-the-architect-picks-a-turns-size-by-terrys-per-agent-rule-and-asks-for-it-through-the-lease)). Once v1.16 is installed, a Linux size's own memory is a C type's, 2 GiB for each vCPU, `c9g` on `linux/arm64` and `c8a` on `linux/amd64`: `xs` and `s` (2 vCPUs, 4 GiB), `m` (4, 8), `l` (8, 16), `xl` (16, 32), `2xl` (32, 64) and `4xl` (64, 128), and `--memory` gets an M or R type of the same vCPUs, with 4 or 8 GiB for each. Until then `s` to `4xl` are M types with twice that memory (D217 M1, M2). `xs` is a resident lease's size, and a plan is sized by measured load, never `xs` ([D131](docs/decisions.md#d131-plans-sized-by-the-measured-fit-f1-sizes-keep-their-floors-option-a-and-a-resident-size-xs)); `2xl` ([D193](docs/decisions.md#d193-v113-gains-a-2xl-size-32-vcpus-and-128-gib-asked-by-name)) and `4xl` are asked by name, and never picked by a plan. A `windows/amd64` host takes `l` (8 vCPUs, 32 GiB, `m8a.2xlarge`), `xl` (16, 64, `m8a.4xlarge`), `2xl` (32, 64, `c8a.8xlarge`) and `4xl` (64, 128, `c8a.16xlarge`) alone, with `--memory` or `--class` for more memory, or with `--gpu l4` or `l40s` a host with one such GPU at `xl`, `2xl` and `4xl` ([D206](docs/decisions.md#d206-v115s-design-windows-on-ec2-gpu-instances-with-a-small-c-disks-a-project-adds-and-a-desktop-that-can-be-seen), G4 to G4f). Each figure is a minimum |
+| Instance | Ubuntu 26.04 LTS on Graviton by default. A lease's `--size` sizes that host alone, and SHOULD be named: a lease that names none gets the smallest, `xs` on Linux and `l` on Windows, and only with a yes ([D249](docs/decisions.md#d249-the-smallest-windows-host-is-set-by-data), [D65](docs/decisions.md#d65-four-sizes-s-to-xl-on-the-m9g-ladder-m-stays-the-default-and-todays-host), [D69](docs/decisions.md#d69-d39-ends-with-v009-the-architect-picks-a-turns-size-by-terrys-per-agent-rule-and-asks-for-it-through-the-lease)). Once v1.16 is installed, a Linux size's own memory is a C type's, 2 GiB for each vCPU, `c9g` on `linux/arm64` and `c8a` on `linux/amd64`: `xs` and `s` (2 vCPUs, 4 GiB), `m` (4, 8), `l` (8, 16), `xl` (16, 32), `2xl` (32, 64) and `4xl` (64, 128), and `--memory` gets an M or R type of the same vCPUs, with 4 or 8 GiB for each. Until then `s` to `4xl` are M types with twice that memory (D217 M1, M2). `xs` is a resident lease's size, and a plan is sized by measured load, never `xs` ([D131](docs/decisions.md#d131-plans-sized-by-the-measured-fit-f1-sizes-keep-their-floors-option-a-and-a-resident-size-xs)); `2xl` ([D193](docs/decisions.md#d193-v113-gains-a-2xl-size-32-vcpus-and-128-gib-asked-by-name)) and `4xl` are asked by name, and never picked by a plan. A `windows/amd64` host takes `l` (8 vCPUs, 32 GiB, `m8a.2xlarge`), `xl` (16, 64, `m8a.4xlarge`), `2xl` (32, 64, `c8a.8xlarge`) and `4xl` (64, 128, `c8a.16xlarge`) alone, with `--memory` or `--class` for more memory, or with `--gpu l4` or `l40s` a host with one such GPU at `xl`, `2xl` and `4xl` ([D206](docs/decisions.md#d206-v115s-design-windows-on-ec2-gpu-instances-with-a-small-c-disks-a-project-adds-and-a-desktop-that-can-be-seen), G4 to G4f). Each figure is a minimum |
 | Disk | gp3, encrypted, per host: the box's is 20 GiB and a new Linux host starts at 12 GiB once v1.15 is installed, 20 GiB until then ([operator.md, A new Linux host's boot disk](docs/operator.md#a-new-linux-hosts-boot-disk)), or 100 GiB on `windows/amd64` once v1.15 is installed, 30 GiB until then ([D206](docs/decisions.md#d206-v115s-design-windows-on-ec2-gpu-instances-with-a-small-c-disks-a-project-adds-and-a-desktop-that-can-be-seen) E1). A project adds disks of its own to a Windows host or a Linux one, from v1.16 by asking for them in its lease ([A Linux host's disks](docs/using-agentspace.md#a-linux-hosts-disks)), and [operator.md, disk](docs/operator.md#disk) lists and removes them; each host's own is grown on demand under the disk order ([AGENTS.md](AGENTS.md#growing-the-boxs-disk)), never shrunk |
 | Access | Session Manager only: no inbound ports, no key pair, no Elastic IP |
 | Patching | On a Linux host, every boot: `apt-get dist-upgrade` (phased updates included) and `snap refresh`, then one reboot if the kernel or another package needs it; then the newest Node LTS, Codex and uv. With less than 1 GiB free on the boot disk it patches nothing. On a Windows host, every boot: Windows Update, with a restart only before the first session, then the newest Node LTS, uv, gh and Git; PowerShell 7 keeps its pinned version ([operator.md, The patch run](docs/operator.md#the-patch-run-and-its-restart-rule)) |
-| Lease guard | Once v0.08 is installed: on the laptop, `agentspace-operator guard`, started by the keeper every 5 minutes, stops a host within 25 minutes of its project's last live lease's end ([D56](docs/decisions.md#d56-a-host-runs-only-while-its-project-holds-a-live-lease-the-laptops-guard-stops-it-otherwise); [A host's life](#a-hosts-life)) |
+| Lease guard | Once v0.08 is installed: on the laptop, `agentspace-operator guard`, started by the keeper every 5 minutes, stops a host within 25 minutes of its own last live lease's end ([D56](docs/decisions.md#d56-a-host-runs-only-while-its-project-holds-a-live-lease-the-laptops-guard-stops-it-otherwise); [A host's life](#a-hosts-life)) |
 | Idle stop | On-host timer: powers off 60 minutes after the host's newest proof of life, a stamp of `agentspace-touch`, a line of a Claude Code transcript, from v1.14 Codex's work (D197), or the boot (D153 F10 to F15, D156 T8; the 480-minute rule of D137 and the CPU reading are gone, and an SSH session no longer holds it off); and, once v0.08 is installed, once the host's lease horizon plus the 15-minute grace has passed, at the first check with no session and no patch run, whatever its CPU is doing ([D57](docs/decisions.md#d57-a-host-bounds-itself-by-its-lease-horizon-while-the-laptop-is-away)) |
 | Backstop | CloudWatch alarm: stops it after 24 hours averaging under 1% CPU once v0.08 is installed, 3 hours until then ([D58](docs/decisions.md#d58-the-cloudwatch-backstop-stays-lengthened-from-3-hours-to-24)) |
 | Memory | Once E1.0-T00-S03 is installed and a host synced: the Amazon CloudWatch agent, one pinned version, sends memory to CloudWatch every 60 seconds, so the EC2 console's Monitoring tab shows it beside CPU, network and disk, which the hypervisor alone cannot see. A Linux host sends memory used, swap used and the root filesystem's use; a Windows host its committed memory in use and `C:`'s free space. About $0.30 a month per metric per host: about $0.90 for a Linux host and $0.60 for a Windows host ([D120](docs/decisions.md#d120-memory-in-the-ec2-console-the-cloudwatch-agent-on-every-host-as-v10s-t00-s03-0286); [Memory in the console](#memory-in-the-console)) |
-| Defined in | [`infra/agentspace.yaml`](infra/agentspace.yaml), deployed as one CloudFormation stack per host: `agentspace-host-<project>` on `linux/arm64`, swimcoach's included |
+| Defined in | [`infra/agentspace.yaml`](infra/agentspace.yaml), deployed as one CloudFormation stack per host. A new name such as `nightly-build` appends `--nightly-build` to the platform's usual stack name, for example `agentspace-host-<project>--nightly-build` on `linux/arm64` (D259 H7) |
 
 **The box ends** ([D128](docs/decisions.md#d128-the-box-ends-swimcoachs-host-becomes-agentspace-host-swimcoach-an-ordinary-project-host)):
 swimcoach's host is `agentspace-host-swimcoach`, an ordinary project host, and no program reads
@@ -50,36 +51,42 @@ the old box's record, its stack or its files.
 
 ## Use it
 
-**A project's sessions use agentspace through a lease alone, as
-[docs/using-agentspace.md](docs/using-agentspace.md) says** (D153 F9, D155): they take one with
-`agentspace lease create --project <project> --platform <os/arch> --size <size> --wait`, connect, renew it, and release it when the
-work is done, and they run no `agentspace-operator` command and no `aws`, read none of agentspace's
-state files, and ask agentspace's keeper for anything below the lease. The rest of this page is
-agentspace's own: how the box works, and what its keeper and Terry run.
+**A project's keeper MUST name the host in every lease request**, even with `--yes`. A project uses
+the lease commands alone. Its sessions MUST NOT run `agentspace-operator` or `aws`, or read agentspace's
+state files (D155). They ask agentspace's keeper for anything below the lease.
+
+For a host from before v1.23, the name is `architect` on `linux/arm64`, `architect-amd64` on `linux/amd64`
+or `gpu-desktop` on `windows/amd64`. Its disks and sign-ins stay in place. **A mistyped name asks for
+a new, empty host.** [Name the host](docs/using-agentspace.md#changed-in-v123-name-the-host) gives the
+old and new commands and the naming rules.
+
+A project can run a build beside its architect. With the project's own name in place of `<project>`,
+these commands run on the laptop. Each connection MUST wait for its own lease to be `ready`.
 
 ```bat
-ssh host-001.<project>.project.agentspace
+agentspace lease create --project <project> --host architect --platform linux/arm64 --size m --wait
+agentspace lease create --project <project> --host nightly-build --platform linux/arm64 --size xl --wait
+ssh <project>-architect.<project>.project.agentspace
+ssh <project>-nightly-build.<project>.project.agentspace
 ```
 
-A project's stable alias, `host-001.<project>.project.agentspace`, reaches that project's host under its
-`ready` lease that expires last ([state.md, A project's stable alias](docs/state.md#a-projects-stable-alias);
-D118, D194): swimcoach's is `host-001.swimcoach.project.agentspace`. The number is the platform's place in
-the project's own list, so a second platform's host is `host-002` ([Use a lease from a
-project](#use-a-lease-from-a-project), step 3). Its ProxyCommand, `agentspace-ssh-proxy.exe`,
-starts the instance if it is stopped and a lease of the project is live (from v1.08; [operator.md, A
+Each host has its own disks, board connection and proof of life. `agentspace lease release <id>` on
+the last build lease leaves the architect running. To give a host back for good, the project MUST
+[ask for retirement](docs/using-agentspace.md#the-end-of-a-host).
+
+The stable name `<project>-<hostname>.<project>.project.agentspace` reaches the `ready` lease on that
+host that expires last ([Use a lease from a project](#use-a-lease-from-a-project), step 3).
+Its ProxyCommand, `agentspace-ssh-proxy.exe`, starts a stopped host if that host has a live lease ([operator.md, A
 host starts only for a live lease](docs/operator.md#a-host-starts-only-for-a-live-lease)), waits
 until its boot-time patch run has finished, and tunnels SSH through Session Manager. **From v1.05 a
 lease is `ready` only when its host takes SSH now** (D153 F1), so a connection under a `ready`
 lease finds the host running, unless it stopped since for want of proof of life ([A host's
 life](#a-hosts-life)); the first connection after such a stop takes under a minute, longer when a
 new kernel means a reboot. VS Code Remote-SSH and the Claude desktop app's SSH connections can use
-the same host name. The operator reaches a host over its operator alias,
-`agentspace-host.<project>` ([A host's life](#a-hosts-life)).
+the same host name. The operator uses its own alias ([Signing in on a new host](#signing-in-on-a-new-host)).
 
-**Every connection is made under a live lease of the host's project** (D56; Terry, 2026-11-21), or
-the guard stops the host within 25 minutes of the later of its launch and its project's last lease
-end, sessions and all; and from v1.05 the last release of a project's lease on its platform stops
-its host at once, when its host is ready (D158 U1; [A host's life](#a-hosts-life)).
+**Every connection MUST have a live lease on that host.** The guard stops a host without one
+within 25 minutes of the later of its launch and its last lease end ([A host's life](#a-hosts-life)).
 `agentspace-ssh-proxy.exe` given no
 argument refuses the connection (D128).
 
@@ -90,19 +97,19 @@ A person builds and installs them as [Build](#build) and [Install it](#install-i
 project asks agentspace's keeper for what it needs below the lease, and the keeper runs it:
 
 ```bat
-agentspace-operator status -Host <project>
+agentspace-operator status -Host <project>.<hostname>
 agentspace-operator status -All
-agentspace-operator down -Host <project>
-agentspace-operator grow -Host <project> -GiB 2
-agentspace-operator sync -Host <project>
-agentspace-operator deploy -Host <project>
+agentspace-operator down -Host <project>.<hostname>
+agentspace-operator grow -Host <project>.<hostname> -GiB 2
+agentspace-operator sync -Host <project>.<hostname>
+agentspace-operator deploy -Host <project>.<hostname>
 agentspace-operator ca
 ```
 
 The commands are the operator's ([docs/operator.md, Command line](docs/operator.md#command-line)).
-Every command but `ca` and `guard` names its host with `-Host`, or every host with `-All` where
-`-All` applies, and none acts on a host it was not given
-([D128](docs/decisions.md#d128-the-box-ends-swimcoachs-host-becomes-agentspace-host-swimcoach-an-ordinary-project-host)).
+For a particular host the keeper SHOULD give `-Host <project>.<hostname>` and the matching `-Platform <os/arch>`.
+The examples above are for `linux/arm64`. As before, `-Host <project>` alone selects the original host for
+the platform, even when other hosts exist (D259 H12). Commands that support `-All` can address all hosts.
 `agentspace-operator` runs once the install folder is on the user's `PATH`, which is persistent
 configuration on Terry's laptop and so takes his yes ([Install it](#install-it), step 4). Until
 then each runs by its full path, `%USERPROFILE%\.agentspace\bin\agentspace-operator.exe`.
@@ -253,15 +260,12 @@ Include agentspace.d/*
   whoever writes a ProxyCommand line already runs commands, and `up` checks the alias again before
   any ssh ([operator.md, The ProxyCommand](docs/operator.md#the-proxycommand)). Nothing in a
   checkout is read at run time, so no checkout needs to exist for a connection (D37).
-- **Once v1.0-T00 is installed, `agentspace.d` also holds one stable alias per project and
-  platform**, in the file `agentspace-project.<project>` for `linux/arm64` and
-  `agentspace-project.<project>.<os>-<arch>` for another, which the lease CLI keeps as a copy of one
-  ready lease's alias file. From v1.13 a session connects to it as
-  `host-<nnn>.<project>.project.agentspace`, which its `Host` line names before the file's name (D194)
-  ([D118](docs/decisions.md#d118-a-stable-ssh-alias-per-project-and-platform-pointing-at-one-live-lease-as-v10s-t00-s02-0281);
-  [state.md, A project's stable alias](docs/state.md#a-projects-stable-alias)). Its first line,
-  `# agentspace project alias <project> <platform>; ...`, tells it apart from a lease's alias and
-  an operator alias. How a person uses it is step 3 of "Use a lease from a project" below.
+- **There is one stable alias per host with a ready lease.** The lease CLI copies one such lease's
+  alias file, changing its `Host` line. For the [original names](docs/using-agentspace.md#changed-in-v123-name-the-host)
+  the file remains `agentspace-project.<project>` on `linux/arm64` and
+  `agentspace-project.<project>.<os>-<arch>` otherwise. For other names the file is
+  `agentspace-project.<project>.<os>-<arch>.<hostname>`, including `linux-arm64` in full
+  ([state.md, A project's stable alias](docs/state.md#a-projects-stable-alias), D259 H7).
 
 ### Use a lease from a project
 
@@ -278,19 +282,19 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
 1. **Create the lease with the installed CLI**, from any folder, and wait for it:
 
    ```bat
-   agentspace lease create --project swimcoach --platform linux/arm64 --size m --wait
+   agentspace lease create --project swimcoach --host architect --platform linux/arm64 --size m --wait
    ```
 
-   It has 4 vCPUs and, from v1.16, 8 GiB of memory. From v1.20 a line that names no size or no platform makes no lease
-   without `--yes` (D249 W6). [What a lease can ask
-   for](docs/using-agentspace.md#what-a-lease-can-ask-for) has the flags for more.
+   It has 4 vCPUs and 8 GiB of memory. A missing `--host` gives exit 2, even with `--yes`.
+   Omitting the size or platform needs a yes (D249 W6).
+   [What a lease can ask for](docs/using-agentspace.md#what-a-lease-can-ask-for) gives the options.
 
    Where the install folder is not yet on `PATH`, call it by its full path,
    `%USERPROFILE%\.agentspace\bin\agentspace.exe`. The default ProxyCommand names the install's
    `agentspace-ssh-proxy.exe`, so no checkout needs to exist ([Install it](#install-it)). The JSON
    gives the lease's `id`, its `state`, its `expires_at` (8 hours from now unless `--ttl` says
-   otherwise) and `ssh.host_alias`, such as `agentspace-swimcoach-3a9c5e21`. **From v1.05 a
-   project's first live lease on a platform is `pending` while its host starts, and `--wait` polls
+   otherwise) and `ssh.host_alias`. **The first live lease
+   on a host is `pending` while its host starts, and `--wait` polls
    it until it is `ready`, for up to 30 minutes** (D153 F1, F2); `ready` then means the host takes
    SSH now. **A lease still `pending` after the wait is not an error**, and a session connects only
    to a `ready` one ([docs/using-agentspace.md, Taking a lease](docs/using-agentspace.md#taking-a-lease)).
@@ -304,8 +308,8 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    architect's turn lease, which `--turn` sizes for one turn of the epic's plan:
 
    ```bat
-   agentspace lease create --project <project> --platform linux/arm64 --board 0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f --epic <ticket>
-   agentspace lease create --project agentspace --platform linux/arm64 --board 0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f --epic <ticket> --turn T02
+   agentspace lease create --project <project> --host architect --platform linux/arm64 --board 0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f --epic <ticket>
+   agentspace lease create --project agentspace --host architect --platform linux/arm64 --board 0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f --epic <ticket> --turn T02
    ```
 
    Without `--turn` the lease is sized for the plan's busiest turn. Either way its `expires_at` is
@@ -324,10 +328,10 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    folder the agents will open, for example `ssh <alias> "git clone <url> ~/swimcoach"`. Every
    lease on a Windows host is `agent` (D95), and on a Linux host `ubuntu` in the MVP
    ([D3](docs/decisions.md#d3-ssh-credential-per-agent-isolation-per-project)), so the checkout is
-   in a home that every lease shares, and it outlives the lease.
-3. **Connect** with `ssh <alias>`, or in the Claude desktop app add an SSH environment whose host
-   is the alias and open a session in the project's folder on the box (`/home/ubuntu/swimcoach`).
-   The first connection after a stop starts the box, when a lease of the project is live (from
+   in a home that every lease on that host shares, and it outlives the lease.
+3. **A script MAY connect with `ssh <alias>` for the life of the lease.** A new desktop SSH environment
+   MUST use the host's [stable name](docs/using-agentspace.md#connecting) and open the project's folder.
+   The first connection after a stop starts the box, when a lease on that host is live (from
    v1.08), and any connection may push the Bot token, over the alias that connection used. **The
    desktop app's Test connection does not show the proxy's output**, so `Sending the localswim Bot
    token to the instance...` never appears there (E0.02-T03-S01). A push from the app MUST be
@@ -336,27 +340,20 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    From cmd or PowerShell, `ssh` is Windows OpenSSH. From Git Bash it MUST be called by its full
    path, `C:\Windows\System32\OpenSSH\ssh.exe`, because MSYS ssh mangles the ProxyCommand.
 
-   **Once v1.0-T00 is installed, connect through the project's stable alias instead, and keep one
-   Claude desktop SSH environment per project and platform**
-   ([D118](docs/decisions.md#d118-a-stable-ssh-alias-per-project-and-platform-pointing-at-one-live-lease-as-v10s-t00-s02-0281);
-   [state.md, A project's stable alias](docs/state.md#a-projects-stable-alias)):
-   - **The stable alias is `host-<nnn>.<project>.project.agentspace`** (D194), `<nnn>` being the
-     platform's place in the project's own list of platforms, from 001: `host-001` for a project on
-     `linux/arm64` alone, and `host-002` for the second platform a project gains. swimcoach's is
-     `host-001.swimcoach.project.agentspace`. `ssh host-001.<project>.project.agentspace` works as
-     `ssh <alias>` does, from a terminal too.
-   - **A new connection MUST use that name.** A connection another project saved before v1.13 by the old name
-     still works, until Terry's word for that project; agentspace's own old name is going, and MUST NOT be used
-     (D199). The old name is `agentspace-project.<project>` for `linux/arm64`, and `agentspace-project.<project>.<os>-<arch>` for another platform, as in
-     `agentspace-project.<project>.windows-amd64`. It is also the file's name in `agentspace.d`, and
-     the only name of a platform that is not in the project's list.
-   - **It points at the project's ready lease on that platform that expires last**, the newest of
+   **A new desktop SSH environment MUST use the host's stable alias**
+   ([state.md, A project's stable alias](docs/state.md#a-projects-stable-alias), D259 H4, H6).
+   - **The name is `<project>-<hostname>.<project>.project.agentspace`**. For example, the host in
+     step 1 is `swimcoach-architect.swimcoach.project.agentspace`.
+   - **Saved connections to the old numbered names keep working for now.** Terry decides when to
+     switch them off for each project. Hosts with other names get no number. The older file name
+     remains disabled for agentspace's own original host (D199).
+   - **The stable alias points at that host's ready lease that expires last**, the newest of
      them on a tie, and the lease CLI moves it whenever that can change: when a lease is created
      ready or placed, renewed, or released. So a long-lived lease, such as an architect's, holds
      it, and a turn's lease released before it leaves it in place.
    - **A desktop SSH environment whose host is the stable alias SHOULD be the one a person keeps**,
-     one per project and platform. It keeps working as leases come and go, as long as at least one
-     lease of the project on that platform is ready when they connect. With none ready the file is
+     one per host. It keeps working as leases come and go, as long as at least one lease on
+     the host is ready when they connect. With none ready the file is
      gone, ssh says the host is unknown, and a new lease brings it back.
    - **The agents, the keeper's holder and every script keep using a lease's own alias**,
      `ssh.host_alias`, which names that lease alone; nothing in a lease's JSON names the stable
@@ -367,8 +364,7 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
      keeps the released lease's ProxyCommand line until the session is opened again, is not yet
      observed; a session that the ProxyCommand refuses after a release SHOULD be opened again.
    - **A `create`, `renew` or `release` that could not update it still succeeds**, and says so in
-     one `warning:` line on stderr; the next of those commands for the project's leases on that
-     platform updates it.
+     one `warning:` line on stderr. The next of those commands for that host updates it.
 4. **A desktop-app session MUST have a holder open on the laptop for as long as it needs the
    board, and the keeper provides it.** The app connects with `ClearAllForwardings=yes`, so the
    alias's `RemoteForward` lines never apply to its own connection (card #0042). The holder holds
@@ -376,7 +372,7 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    ([D30](docs/decisions.md#d30-a-keeper-on-the-laptop-holds-the-boards-forwards)):
    - **The keeper runs at logon as the scheduled task `agentspace board holder`.** It runs
      `agentspace-keeper-task.exe -Watch`, a no-window launcher in the install folder, which runs
-     `agentspace-keeper.exe` beside it. While a lease is ready and no holder runs, the keeper
+     `agentspace-keeper.exe` beside it. For each host with a ready lease and no holder, the keeper
      starts `ssh.exe -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>` through the
      ready lease that expires last, and it stops a holder whose lease is no longer ready. A holder
      whose connection never comes up ends itself after about 120 seconds, and the keeper starts
@@ -452,12 +448,12 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    exact behavior is [lease-api.md](docs/lease-api.md)'s and [driver.md](docs/driver.md)'s), and
    the host drops each ended session about 90 seconds later. **Archiving a desktop-app session
    does not close its SSH connections** (E0.02-T03-S01); the release ends them, and no session
-   keeps a host up once the project holds no live lease. **From v1.05 the release of a project's
-   last lease on a platform asks that host's stop at once** (D153 F3, D158), and the guard stops
+   keeps a host up once it has no live lease. **Releasing a host's last live lease asks that
+   host to stop at once** (D153 F3, D158, D259 H10), and the guard stops
    it within 25 minutes of the release if that stop was not made
    ([A host's life](#a-hosts-life)). A desktop SSH environment whose host is the
    lease's own alias SHOULD then be removed, since that alias no longer exists; one whose host is
-   the project's stable alias SHOULD be kept (step 3). The project's checkout stays on the box.
+   the host's stable alias SHOULD be kept (step 3). The project's checkout stays on the box.
 
    **Once v0.11 is installed, the ProxyCommand refuses the alias of a lease that is released, expired, unsatisfiable or pending**, with exit 1 and no connection, so a client that kept the alias's ProxyCommand line after the release, as the desktop app does, cannot connect through it again (#0229; [operator.md, A lease that is not ready (#0229)](docs/operator.md#a-lease-that-is-not-ready-0229)).
 
@@ -711,31 +707,28 @@ no guard runs, no host holds a lease horizon, the backstop stops a host after 3 
 under 1% CPU, a release ends no connection, and every host a turn starts is stopped at its close
 (D51).
 
-**A host runs only while its project holds a live lease on the host's platform** (v0.08;
+**A host runs only while it has a live lease** (D259 H10,
 [D56](docs/decisions.md#d56-a-host-runs-only-while-its-project-holds-a-live-lease-the-laptops-guard-stops-it-otherwise),
 [D57](docs/decisions.md#d57-a-host-bounds-itself-by-its-lease-horizon-while-the-laptop-is-away),
 [D58](docs/decisions.md#d58-the-cloudwatch-backstop-stays-lengthened-from-3-hours-to-24),
 [D60](docs/decisions.md#d60-status--all-is-the-one-command-that-lists-every-host-with-its-live-leases)).
 A live lease explains its host whatever the host is doing, a quiet lease with no session and no
-CPU work included. What counts as a project's live lease, its last lease end and its horizon is
+CPU work included. What counts as a host's live lease, its last lease end and its horizon is
 [state.md, Live leases and the lease horizon](docs/state.md#live-leases-and-the-lease-horizon)'s.
-**Once v0.12 is installed, a project holds a host per platform**
-([D91](docs/decisions.md#d91-a-host-per-project-and-platform)), and a live lease explains the host of
-its own platform alone: a running Windows host with only Linux leases is unexplained.
+**A lease counts only for the host it names.** Two hosts of the same project and platform start,
+resize and stop independently. Work on one proves no life on the other.
 
 **From v1.05 (#0434; D153) a lease means a running host, and a lease needs proof of life.**
 [docs/using-agentspace.md](docs/using-agentspace.md) is the guide that tells a project what that
 asks of it:
 - **A lease is `ready` only when its host takes SSH now** (F1): the host is running and its
-  boot-time patch run has finished. A project's first live lease on a platform is `pending` while
-  its host starts, and `agentspace lease create --wait` and `get --wait` poll it until it is `ready`
-  (F2). A lease placed beside another `ready` lease of its project on the platform is `ready` at
-  once, since that lease holds the host.
-- **The release of a project's last live lease on a platform stops its host** (F3; D158 U1): the
-  lease CLI asks the stop as the release ends and never waits for it, only when the host's record
-  is `ready`, and the stop is made only when no live lease of the project on the platform exists
-  and no provisioning run holds the host. A release of a project that still holds another live
-  lease stops nothing.
+  boot-time patch run has finished. The first live lease on a host is `pending` while the host
+  starts. The `--wait` switch on `create` and `get` polls it (F2). A later lease on the same
+  host can be `ready` at once when the host already meets it.
+- **Releasing a host's last live lease stops that host alone.** The CLI asks for the stop as the
+  release ends and never waits for it. A new live lease on that host prevents the stop. A
+  provisioning run still under way checks again when it ends and stops the host if no lease holds it
+  (D252 A9, D253 T6).
 - **Holding a lease costs a running host** (F8), so a lease that is no longer needed SHOULD be
   released at once.
 - **A host with no proof of life for 60 minutes has every live lease on it released, and powers
@@ -757,8 +750,8 @@ Four things stop a host:
 
 | Stop | Where it runs | When |
 |---|---|---|
-| The last release | The laptop, the lease CLI | At the release of a project's last live lease on the platform, asked at once and not waited for (D153 F3; D158) |
-| The guard | The laptop, while the keeper runs | Within 25 minutes of the project's last live lease's end, by release or by expiry |
+| The last release | The laptop, the lease CLI | At the release of the host's last live lease, asked at once and not waited for (D153 F3; D158) |
+| The guard | The laptop, while the keeper runs | Within 25 minutes of the host's last live lease's end, by release or by expiry |
 | The idle check | The host | 60 minutes after the host's newest proof of life, a stamp of `agentspace-touch`, a transcript line, from v1.14 Codex's work (D197), or the boot, with no patch run (D153 F14; it was 480 minutes with no session and no CPU work from D137); and, past the host's lease horizon plus the grace, at the first check with no session and no patch run, whatever its CPU is doing |
 | The backstop | CloudWatch | After 24 hours averaging under 1% CPU, for a host whose idle check has died |
 
@@ -768,36 +761,36 @@ Four things stop a host:
   ([keeper.md, Starting the guard](docs/keeper.md#starting-the-guard)). In one
   run it reads `hosts.json`, the lease state file and every host's EC2 state, and stops each
   running host that no live lease explains, as `down -Host` stops it, once the grace has passed
-  since the later of the host's launch and its project's last lease end. It never stops a host
+  since the later of the host's launch and its last lease end. It never stops a host
   whose provisioning run is under way.
 - **The grace is 15 minutes, a constant** (Terry, 2026-11-21). With up to 5 minutes until the next
   guard run and the rest for the stop itself, a host is `stopped` within 25 minutes of its last
   live lease's end. A host started with no lease at all is stopped within 25 minutes of its launch.
-- **A stopped host stays `ready`** in the host registry. **From v1.05 its project's next lease is
+- **A stopped host stays `ready`** in the host registry. **The next lease for that name is
   `pending` while a provisioning run starts the host**, and is `ready` once the host takes SSH; a
   connection through the alias of a lease that is still `ready` on a host stopped meanwhile starts
   it again (D153 F1, F6).
-- **A host is kept until it is retired, and nothing in agentspace removes one on its own.** Once
-  v0.12-T06 is installed, `agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm
-  <host name>` removes one host: its stack, and with it its instance and its root volume, then its
-  record and its laptop files. **The volume, and everything on it, is gone for good**
-  ([D104](docs/decisions.md#d104-a-host-is-retired-by-the-operator-and-v012-gains-t06-and-t07-for-the-clean-windows-rerun);
-  [operator.md, retire](docs/operator.md#retire)). It refuses a host with a live lease of its
-  project on its platform, and refuses no host by its name (D128). **An
-  agent MUST NOT run it for any host but a test host without Terry's yes for that host** (D104),
-  and no agentspace program runs it.
+- **Retirement permanently deletes that host's boot disk, sign-ins and files.** The project MUST
+  save its work off the host, ask agentspace's keeper to remove its data disks while a ready lease
+  still holds it, then release its leases there and request retirement. Other hosts are unaffected.
+  Only agentspace's keeper MAY retire it, on Terry's word. The keeper uses
+  `agentspace-operator retire -Host <project>.<hostname> -Platform <os/arch> -Confirm <host name>`.
+  The confirmation is the full `Host` value from `status`, for example
+  `<project>.linux-arm64.nightly-build` for `-Host <project>.nightly-build`
+  ([operator.md, retire](docs/operator.md#retire)). A live lease or a data disk there blocks retirement.
+  Nothing retires a host automatically.
 - **Each guard run sends every running host its lease horizon, or its launch time when that is
-  later**, in short the latest `expires_at` among its project's live leases, which the host keeps
+  later**, in short the latest `expires_at` among its own live leases, which the host keeps
   until its next boot ([operator.md, guard](docs/operator.md#guard)). With the laptop off or
-  asleep, the guard cannot run, and the host bounds itself: a host with no proof of life for 60
-  minutes stops, and one that has proof no later than its horizon, the grace and one 5-minute check
-  after its last session or patch run ends. A host that has just booted holds no horizon until the
-  next guard run, and keeps the proof stop alone until then (D153 F14; D11's 480 minutes of D137 before).
-- **`agentspace-operator status -All` shows it**, after each host's existing lines: `Leases` with
-  the count of its live leases, and, for a running host no live lease explains, `Guard` with
-  `unexplained` and the time the guard stops it ([operator.md, status](docs/operator.md#status)).
-  It prints counts, never lease IDs. When the lease file cannot be read, it prints the host lines
-  without `Leases` and `Guard`, and says why once ([operator.md, status](docs/operator.md#status)).
+  asleep, the guard cannot run. The host stops itself after 60 minutes without proof of life.
+  Even with proof, it stops at the first 5-minute check after its horizon and the grace period have
+  passed and its last session or patch run has ended. A newly booted host has no horizon until the
+  next guard run. Until then, only the proof stop applies (D153 F14).
+- **`agentspace-operator status -All` shows each host's `Hostname` and `Last used`** (D259 H13).
+  The latter is `now` for a live ready lease, the local time the last such lease ended, or `never`.
+  Pending and unsatisfiable leases do not count as use. `Leases` counts live leases. For a running
+  host without one, `Guard` gives `unexplained` and the stop time. When the lease file cannot be read,
+  the command omits `Last used`, `Leases` and `Guard` and says why ([operator.md, status](docs/operator.md#status)).
 - **The guard logs to `%USERPROFILE%\.agentspace\guard.log`**: one line for each host it stops,
   finds unexplained, or fails on, a failed horizon send included, and nothing for a host that is
   explained or stopped. A run whose AWS call fails, an expired sign-in included, logs that and
@@ -818,13 +811,13 @@ Four things stop a host:
 - **Nothing renews a lease on its own.** A lease ends at its `expires_at` unless whoever holds it
   renews it
   ([D24](docs/decisions.md#d24-a-leases-ttl-is-8-hours-by-default-at-least-1-minute-and-at-most-24-hours)),
-  and its host is stopped by the guard within 25 minutes of the project's last lease end. Whoever
+  and its host is stopped by the guard within 25 minutes of the host's last lease end. Whoever
   needs a host past its lease's `expires_at` MUST renew the lease before then. Sessions open at expiry stay open, since a certificate is checked
   only at login, and end when the host stops. The architect's turns SHOULD give a dev lead's lease
   a TTL that covers the turn, and renew it when a turn runs long.
-- **Work on a host by hand MUST be done under a live lease of its project on its platform**: the sign-in below, a
+- **Work on a host by hand MUST be done under a live lease on that host**: the sign-in below, a
   `sync`, `grow` or `bootstrap` run by a person, and any direct session. Without one, the guard
-  stops the host within 25 minutes of the later of its launch and its project's last lease end,
+  stops the host within 25 minutes of the later of its launch and its last lease end,
   whatever is running there. **A project's sessions run no operator command at all** (D153 F9,
   D155): `sync`, `grow` and the rest are agentspace's keeper's, asked of it.
 - **Every host is guarded alike** (Terry, 2026-11-21), swimcoach's included (D128).
@@ -833,18 +826,17 @@ Four things stop a host:
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**From v1.15 (#0585; #0586; D210) an instance in the EC2 console is named for its project, its system and what it is
-for**, as in `agentspace - project: swimcoach - Linux/arm64 - #0553`, and has the tag `agentspace` with the value `true`.
+**From v1.23 the EC2 console shows the project, system, hostname and optional lease label** (D259 H8).
+For example, `agentspace - project: swimcoach - Linux/arm64 - architect - #0553` includes
+`--host architect` and `--label 0553`. Without a label the name ends in `architect`.
+The instance also has the tag `agentspace` with the value `true`.
 
-- **What it is for is what a lease on it was given**, `agentspace lease create --label 0553` or `--label security_test`: a
-  ticket, from v1.20 also with a word behind it, as in `0553-tests`, or a keyword
-  ([lease-api.md, Label](docs/lease-api.md#label)). The newest `ready` lease with one names the host, and from
-  v1.20, on a host with no `ready` lease, such as a new one, the newest `pending` lease with one.
-- **With no such lease it is the host's number**, as in `agentspace - project: swimcoach - Linux/arm64 - host-001`, the one
-  a session connects by, `host-001.<project>.project.agentspace`.
-- **The project is the host's own, or from v1.20 the one a lease on it was made `--for`** (#0664; D248). A throwaway host is
-  a project of its own to the programs, so **each lease of agentspace's own throwaway hosts MUST be given both**, as in `--for agentspace --label
-  0660-win-11`, and its host reads `agentspace - project: agentspace - Win/amd64 - #0660-win-11`.
+- **A label describes the lease's work.** It can be a ticket, a ticket with a word behind it
+  or a keyword ([lease-api.md, Label](docs/lease-api.md#label)). The newest ready lease with a
+  label supplies it. With no ready lease, the newest pending one with a label supplies it.
+- **`--for` changes the displayed project.** The [Windows test fleet](docs/windows-tests.md#the-fleets-life)
+  uses `--project agentspace-tests --host 0660-win-11-tests --for agentspace --label 0660-win-11`
+  for host 11 of #0660. A trial of a pushed commit's own programs keeps a separate throwaway project.
 
 - **It is set after each deploy, and each time a lease becomes `ready`.** A host that has had neither since v1.15 was
   installed shows the name its stack gave it, such as `agentspace-host-swimcoach`. A stopped host keeps its name, and a
@@ -923,9 +915,10 @@ no sign-in** (D181 G1 to G8, closing card #0009):
 - **Claude Code needs none**: the desktop app signs each SSH session in itself. **A host needs Claude
   Code's own sign-in only for a script or hook that runs `claude` there**, and then step 5 signs it
   in.
-- **Codex needs Terry's sign-in by hand, once per new host, for a project that runs it** (D197 A1): step 5
-  signs it in. A project that runs Claude Code alone leaves it signed out. The bootstrap installs both
-  tools either way, as the profile promises.
+- **Every new Linux host starts with Codex signed out.** Terry signs in by hand once on each host
+  where Codex runs (D259 H14). A test host that never runs it needs no sign-in. The laptop's
+  `uv run scripts/sign-in-hosts.py` offers Terry sign-in on each Linux host with a ready lease.
+  An agent MUST use only its `--check` mode (D229 H10). Step 5 gives the single-host procedure.
 - **gh and git use the project's GitHub token on a Linux host**, once it is stored on
   the laptop, by `agentspace project create` at a console or by `agentspace-operator github-token
   -Project <project>` (D181 G4, D191 P6): the token push puts it on the host at the next connection,
@@ -942,18 +935,20 @@ a lease starts is detached, its output goes to a hidden console that nothing rea
 its only record
 ([operator.md, provision](docs/operator.md#provision)).
 
-**This is the `linux/arm64` host's procedure** (D91). A `linux/amd64` host's is the same, with
-`--platform linux/amd64` on the lease, `-Platform linux/amd64` beside each `-Host <project>`, and
-the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
-[its own](#signing-in-on-a-new-windows-host).
+**The example uses `architect` on `linux/arm64`.** For `architect-amd64` the keeper MUST use
+`--host architect-amd64 --platform linux/amd64`, `-Platform linux/amd64` with `-Host <project>.architect-amd64`,
+and `agentspace-host.<project>.linux-amd64` for SSH. For a different name on either platform the operator
+uses `-Host <project>.<hostname>` with the matching platform. Its log folder is
+`<project>.<os>-<arch>.<hostname>` and its operator alias is `agentspace-host.<project>.<os>-<arch>.<hostname>`
+(D259 H7). A Windows host has [its own procedure](#signing-in-on-a-new-windows-host).
 
-1. **Create a lease for the project first**, and keep it live until step 8 releases it
+1. **The keeper MUST take a lease on this host first** and keep it live through step 8
    ([D56](docs/decisions.md#d56-a-host-runs-only-while-its-project-holds-a-live-lease-the-laptops-guard-stops-it-otherwise)).
    Without one, the guard stops the host within 25 minutes of the later of its launch and its
-   project's last lease end, mid sign-in or not ([A host's life](#a-hosts-life)):
+   last lease end, mid sign-in or not ([A host's life](#a-hosts-life)):
 
    ```bat
-   agentspace lease create --project <project> --platform linux/arm64 --size m
+   agentspace lease create --project <project> --host architect --platform linux/arm64 --size m
    ```
 
    The full path, `%USERPROFILE%\.agentspace\bin\agentspace.exe`, is used until the install
@@ -961,23 +956,23 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
    the sign-in does MUST be renewed before its `expires_at`, since nothing renews it on its own.
 2. **Start once the host is `ready`**: its log,
    `%USERPROFILE%\.agentspace\hosts\<project>\provision.log`, ends `run done`, and step 3's
-   `status -Host <project>` shows the host `ready`. Only a project listed in
+   `status -Host <project>.architect` shows the host `ready`. Only a project listed in
    `%USERPROFILE%\.agentspace\projects.json` gets a host (D54), and `agentspace project create
    <project>` adds one ([lease-api.md](docs/lease-api.md#agentspace-project-create); D191 P1).
-   A lease for the project answers `pending` until its host is ready.
+   A lease for that host answers `pending` until its host is ready.
    - **A new host's first provisioning run waits out its first patch run itself**, in the set-up's
      `patch` step, up to 30 minutes, and then makes the host `ready` (#0163, fixed by v0.08, D61;
      shown live in [docs/runs/e0.08-t05-s01.md](docs/runs/e0.08-t05-s01.md), when the wait was in
      `sync`). Before v0.08 the run failed there and needed a second run (E0.07-T05-S01,
      [docs/runs/e0.07-t05-s01.md](docs/runs/e0.07-t05-s01.md), finding 2). A run that still ends
-     `setup failed` is a finding. A `lease create` or `lease get` for the project starts the
+     `setup failed` is a finding. A `lease create` or `lease get` for that host starts the
      next run, at most one every 5 minutes from the last run's start (D48), or from v1.20 one a minute after
      a run that AWS had no host free for (D252 A1). From v1.20 the keeper program asks `lease get` for each
      live `pending` lease once a minute, so the next run comes by itself.
 3. **Sign the operator's one-hour certificate:**
 
    ```bat
-   %USERPROFILE%\.agentspace\bin\agentspace-operator.exe status -Host <project>
+   %USERPROFILE%\.agentspace\bin\agentspace-operator.exe status -Host <project>.architect
    ```
 
    The full path is used until the install folder is on `PATH`
@@ -991,7 +986,7 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
    ```
 
    The alias `agentspace-host.<project>` is written by the provisioning run, and written again by
-   any operator command given `-Host <project>`, step 3's `status` included, whenever its bytes
+   any operator command given `-Host <project>.architect`, step 3's `status` included, whenever its bytes
    differ ([operator.md, How the operator reaches a host](docs/operator.md#how-the-operator-reaches-a-host)).
 5. **Check gh at the host's prompt, and sign in only what still needs it:**
    - **With the project's GitHub token stored**, step 4's connection pushed it, and
@@ -1004,7 +999,7 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
      [Signing the tools in](#signing-the-tools-in) gives it.
    - **Claude Code**, only for a script or hook that runs `claude` on the host: `claude`, then its
      URL-and-code option.
-   - **Codex**, only for a project that runs it: `codex login --device-auth`, which prints a link and a
+   - **Codex**, only on a host that runs it: `codex login --device-auth`, which prints a link and a
      one-time code for the laptop's browser, then `codex login status` to check it
      ([using-agentspace.md, Signing Codex in](docs/using-agentspace.md#signing-codex-in)).
 6. **Clone the project's checkout once gh works**, with the project's token or its sign-in, never
@@ -1026,8 +1021,7 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
    agentspace lease release <id>
    ```
 
-   The guard then stops the host within 25 minutes, unless another live lease of the project
-   explains it ([A host's life](#a-hosts-life)).
+   The last release asks this host to stop at once ([A host's life](#a-hosts-life)).
 
 ### Signing in on a new Windows host
 
@@ -1039,8 +1033,10 @@ needs no sign-in there either, but for a script or hook that runs `claude` on th
 not on a Windows host (D181 G1). **gh needs no hand sign-in when the project's GitHub token is
 stored on the laptop**, from v1.15, as on a Linux host (D206 K): the token push puts it in gh's own
 sign-in file on the host, and git asks gh for it. Without a stored token, gh is signed in by hand.
-It is done as `agent` over the operator's alias, `agentspace-host.<project>.windows-amd64`
-([D91](docs/decisions.md#d91-a-host-per-project-and-platform)). How the host is made, and what its
+This example uses a new host named `windows-build`. Terry connects as `agent` over the operator's alias,
+`agentspace-host.<project>.windows-amd64.windows-build`. For an existing host named `gpu-desktop`,
+the operator alias and folder still omit the hostname (D259 H5). A lease for it MUST include
+`--gpu` to keep its GPU when starting it. How the host is made, and what its
 files do, is [operator.md, Windows hosts](docs/operator.md#windows-hosts)'s. What differs from the
 Linux procedure:
 - **The user is `agent`**, the host's one local user, made by the first boot, in Administrators
@@ -1071,12 +1067,12 @@ Linux procedure:
   every `sync` turn its own updates off, and the patch run at each start of the host is its one
   updater ([operator.md, Windows hosts](docs/operator.md#windows-hosts)).
 
-1. **Create a lease for the Windows platform first**, and keep it live until step 8 releases it
+1. **The keeper MUST take a lease on the Windows host** and keep it live through step 8
    (D56). Without one, the guard stops the host within 25 minutes of the later of its launch and the
-   project's last `windows/amd64` lease end ([A host's life](#a-hosts-life)):
+   host's last lease end ([A host's life](#a-hosts-life)):
 
    ```bat
-   agentspace lease create --project <project> --platform windows/amd64 --size l
+   agentspace lease create --project <project> --host windows-build --platform windows/amd64 --size l
    ```
 
    `l` is the smallest a Windows host takes from v1.20: 8 vCPUs and 32 GiB of memory (D249 W1). `--size xl` asks for at least
@@ -1089,34 +1085,34 @@ Linux procedure:
    folder is on `PATH`. Its JSON gives the lease's `id` for step 8. A lease that would end before
    the sign-in does MUST be renewed before its `expires_at`, since nothing renews it on its own.
 2. **Start once the host is `ready`**: its log,
-   `%USERPROFILE%\.agentspace\hosts\<project>.windows-amd64\provision.log`, ends `run done`, and
+   `%USERPROFILE%\.agentspace\hosts\<project>.windows-amd64.windows-build\provision.log`, ends `run done`, and
    step 3's `status` shows the host `ready`. Only a project listed for `windows/amd64` in
    `%USERPROFILE%\.agentspace\projects.json` gets a Windows host (D91): `agentspace project create
    <project> --platform windows/amd64` adds a new project so, and agentspace's keeper adds the platform
    to a listed one on Terry's word (D191 P1, P5). The keeper MUST add it at the end of the entry's
    `platforms`, and MUST list `linux/arm64` before it when the entry had no `platforms`, since a
-   platform's place is the number in the name a session connects to
-   ([state.md, The project list](docs/state.md#the-project-list); D194). For a listed project
+   platform's place still determines its old number for saved connections (D194, D259 H6,
+   [state.md, The project list](docs/state.md#the-project-list)). For a listed project
    not approved for it, the lease is `unsatisfiable` with `no_capacity`, and its message names the platform; for one that is
-   not listed, `create` fails with `unknown_project`. A lease for the project answers `pending` until
+   not listed, `create` fails with `unknown_project`. A lease for that host answers `pending` until
    its host is ready.
 3. **Sign the operator's one-hour certificate:**
 
    ```bat
-   %USERPROFILE%\.agentspace\bin\agentspace-operator.exe status -Host <project> -Platform windows/amd64
+   %USERPROFILE%\.agentspace\bin\agentspace-operator.exe status -Host <project>.windows-build -Platform windows/amd64
    ```
 
-   The certificate names `agent` and the key ID `operator-<project>.windows-amd64`. It lasts an
+   The certificate names `agent` and the key ID `operator-<project>.windows-amd64.windows-build`. It lasts an
    hour, so the same command MUST be run again after an hour, before any new `ssh` to the host
    ([operator.md, How the operator reaches a host](docs/operator.md#how-the-operator-reaches-a-host)).
 4. **Connect:**
 
    ```bat
-   ssh agentspace-host.<project>.windows-amd64
+   ssh agentspace-host.<project>.windows-amd64.windows-build
    ```
 
    The alias is written by the provisioning run, and written again by any operator command given
-   `-Host <project> -Platform windows/amd64`, step 3's `status` included, whenever its bytes
+   `-Host <project>.windows-build -Platform windows/amd64`, step 3's `status` included, whenever its bytes
    differ. The prompt is Git Bash's.
 5. **Sign gh in at the host's prompt, only when the project has no GitHub token stored**: `gh auth
    login`, HTTPS and the web browser. It is kept in the folder that `GH_CONFIG_DIR` names. A sign-in
@@ -1159,7 +1155,7 @@ Linux procedure:
    ```
 
 7. **The host's laptop files are agentspace's and MUST NOT be edited by hand**, as the Linux
-   procedure's step 7 says, with the alias `agentspace-host.<project>.windows-amd64` and its key
+   procedure's step 7 says, with the alias `agentspace-host.<project>.windows-amd64.windows-build` and its key
    in agentspace's own `known_hosts` under that name (D47).
 8. **Release the lease** once the sign-ins and the clone are done, with step 1's `id`. Step 4's
    connection is the operator's, which the release does not end; close it first:
@@ -1168,14 +1164,13 @@ Linux procedure:
    agentspace lease release <id>
    ```
 
-   The guard then stops the host within 25 minutes, unless another live lease of the project on
-   `windows/amd64` explains it ([A host's life](#a-hosts-life)).
+   The last release asks this host to stop at once ([A host's life](#a-hosts-life)).
 
 ### The localswim board on the box
 
 Terry's localswim board (`127.0.0.1:8811`) and the localpost queue behind its watcher
 (`127.0.0.1:53147`) run on the laptop. The two `RemoteForward` lines lend them to the box: while
-an `ssh host-001.<project>.project.agentspace` connection is open, both answer at the same addresses on the host's loopback,
+an `ssh <project>-<hostname>.<project>.project.agentspace` connection is open, both answer at the same addresses on the host's loopback,
 so agents there use the board exactly as they would on the laptop. The board stays on the laptop
 because the box is stopped most of the time, and a tunnel held open to a board on the box would
 keep it from ever stopping (Terry, 2026-11-16).
@@ -1209,7 +1204,7 @@ wrapper (`box/system/localswim`, installed to `/usr/local/bin`) around the real 
 - **The push rides the alias the caller connected with** (card #0057). A lease alias's
   ProxyCommand runs `agentspace-ssh-proxy.exe <alias>`, which runs `up -Alias <alias>`, so the push
   uses that lease's key and certificate. An operator command's push goes over its host's own
-  alias, `agentspace-host.<project>`, and the ProxyCommand given no alias refuses the connection
+  operator alias, and the ProxyCommand given no alias refuses the connection
   (D128). The push's ssh runs with `BatchMode=yes`, so an alias that
   resolves to an unknown host fails at once rather than waiting on a prompt.
 - **A send is recorded only once the box confirms it.** The box reads the lines sent, puts the
@@ -1254,6 +1249,27 @@ wrapper (`box/system/localswim`, installed to `/usr/local/bin`) around the real 
 **`uv run check.py` runs every linter and formatter of ours, and our own checks of the whole tree** (D250). It MUST pass before every push, and takes about a minute on agentspace's host. Exit 0 is a pass, 1 is a find, and 2 is a check that could not run, which is no pass. It fetches the tools that it needs by itself, each at a pinned version with its digest. `uv run check.py --changed` is for the time between two edits.
 
 `uv run scripts/versions.py` says which of our pinned versions are behind their makers' latest stable one, and which have a known fault (D251). It reads the network. A new version of Rust also needs the language servers' install again on each host where agentspace is worked on ([below](#language-servers-for-work-on-agentspace)): until then no session there is shown a mistake in Rust.
+
+### Checking two hosts of one project
+
+`uv run scripts/test-several-hosts.py` rehearses the v1.23 live check with made-up replies. Each
+bad reply fails its own row and passes a copy with that check weakened. It starts no host.
+
+**Only the keeper MAY run the live check on the laptop**, with Terry's approval for the hosts
+and their retirement (D260 L3, L4). The request watcher MUST be running. The command builds the
+pushed commit and v1.22 in the new-host relay's build folder. It uses private project records,
+the laptop's SSH include and the relay's sign-in links. Each group has a fresh project name
+beginning with `v0615-`. The keeper MUST leave room for up to 14 hosts at once, two with GPUs.
+
+```bat
+uv run scripts/live/several-hosts.py --commit <full-sha> --confirm 0615
+```
+
+The idle check takes a real hour while the other groups run. The table reports elapsed seconds
+from the start. A skipped or failed row gives `No` and exit 1. The shorter trials `--pair` (Linux
+disks) and `--stop` (also release, the surviving session and board connection, and
+a v1.22 upgrade) always give that overall result. The keeper MUST check the cleanup row and reconcile any remaining resources
+against the printed reservations. The Windows suites and Linux Rust tests run separately.
 
 ## Build
 
@@ -1301,8 +1317,13 @@ cargo xtask decisions
 RFC 2119 keywords; the capitals are load-bearing.
 
 **An install is a copy of one build's files into one folder, `%USERPROFILE%\.agentspace\bin`**
-(D37; [operator.md, The install folder](docs/operator.md#the-install-folder)). No agentspace
-program makes it: a person, or an agent at the person's request, does.
+(D37; [operator.md, The install folder](docs/operator.md#the-install-folder)). A person or an agent acting
+at that person's request copies the files.
+
+**The v1.23 install MUST wait until no lease is pending.** The keeper MUST restart the keeper program,
+sync agentspace's host and renew each live lease once so the new connection name appears in its alias file
+(D260 L6). **Once a record holds `host`, no build before v1.23 MAY be installed** (D259 H15). An older
+program can confuse two hosts' disks. This takes precedence over the historical rollback steps below.
 
 1. **Build in release mode:**
 
@@ -1540,7 +1561,7 @@ when it has ended ([operator.md, bootstrap](docs/operator.md#bootstrap)). After 
 current at every boot, all but Rust. Run the bootstrap again at any time:
 
 ```bat
-ssh host-001.<project>.project.agentspace "bash -s" < box\bootstrap.sh
+ssh <project>-<hostname>.<project>.project.agentspace "bash -s" < box\bootstrap.sh
 ```
 
 ### Language servers for work on agentspace
@@ -1611,23 +1632,23 @@ done once per host, by Terry, at the host's shell prompt, under the steps of
 - **Claude Code needs no sign-in on a host**: the desktop app signs each SSH session in itself. It
   is signed in on a host only for a script or hook that runs `claude` there: run `claude` and
   choose the option that shows a URL and a code.
-- **Codex on a Linux host, for a project that runs it:** `codex login --device-auth`, by Terry, once per new
+- **Codex on a Linux host, where it runs:** `codex login --device-auth`, by Terry, once per new
   host, then `codex login status` to check it (D197 A1; [using-agentspace.md, Signing Codex
   in](docs/using-agentspace.md#signing-codex-in)). It is not on a Windows host (D97).
 
 ## Logs
 
 ```bat
-ssh host-001.<project>.project.agentspace journalctl -u agentspace-idle --since -1h
-ssh host-001.<project>.project.agentspace journalctl -u agentspace-patch -b
+ssh <project>-<hostname>.<project>.project.agentspace journalctl -u agentspace-idle --since -1h
+ssh <project>-<hostname>.<project>.project.agentspace journalctl -u agentspace-patch -b
 ```
 
-On a Windows host the same two logs are files. `host-<nnn>` is the Windows platform's name in the
-project ([Use a lease from a project](#use-a-lease-from-a-project)):
+A Windows host keeps the same two logs in files. Each command uses
+[the chosen host's name](#use-a-lease-from-a-project).
 
 ```bat
-ssh -o ClearAllForwardings=yes host-<nnn>.<project>.project.agentspace cat C:/ProgramData/agentspace/idle.log
-ssh -o ClearAllForwardings=yes host-<nnn>.<project>.project.agentspace cat C:/ProgramData/agentspace/patch.log
+ssh -o ClearAllForwardings=yes <project>-<hostname>.<project>.project.agentspace cat C:/ProgramData/agentspace/idle.log
+ssh -o ClearAllForwardings=yes <project>-<hostname>.<project>.project.agentspace cat C:/ProgramData/agentspace/patch.log
 ```
 
 The guard's log is on the laptop, `%USERPROFILE%\.agentspace\guard.log`
@@ -1644,8 +1665,8 @@ sshd logs the key ID of every certificate login, and a lease's key ID is its lea
 list the last hour's logins and refusals, or those of one lease:
 
 ```bat
-ssh host-001.<project>.project.agentspace "journalctl -u ssh --since -1h --no-pager -o short-iso | grep -E 'Accepted|Refusing'"
-ssh host-001.<project>.project.agentspace "journalctl -u ssh --since -1h --no-pager -o short-iso | grep 'ID.*<lease id>'"
+ssh <project>-<hostname>.<project>.project.agentspace "journalctl -u ssh --since -1h --no-pager -o short-iso | grep -E 'Accepted|Refusing'"
+ssh <project>-<hostname>.<project>.project.agentspace "journalctl -u ssh --since -1h --no-pager -o short-iso | grep 'ID.*<lease id>'"
 ```
 
 - A lease login reads `Accepted publickey for ubuntu from 127.0.0.1 port ... ssh2: ED25519-CERT
