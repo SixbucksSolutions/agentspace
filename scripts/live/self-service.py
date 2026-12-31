@@ -315,9 +315,10 @@ def scope(group: Group, record: Record) -> None:
         missing(
             group.guest(caller, "ssh", owner, "true"), f"No host named '{owner}' of {own['project']} has a ready lease."
         )
-        code, out, err = group.guest(caller, "ssh", caller, "-oBatchMode=yes")
+        # The far side's bash reads the word as options of its own and prints its settings.
+        code, _, err = group.guest(caller, "ssh", caller, "-oBatchMode=yes")
         require(
-            code and not out and re.search(r"bash(\.exe)?: -M: invalid option|-oBatchMode=yes: command not found", err),
+            code and re.search(r"bash(\.exe)?: -M: invalid option|-oBatchMode=yes: command not found", err),
             "Missing remote option refusal",
         )
         record("Foreign host", time.monotonic() - then)
