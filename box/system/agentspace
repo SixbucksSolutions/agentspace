@@ -157,12 +157,17 @@ def frame(line: socket.socket, allowed: set[bytes], deadline: float | None = Non
 
 def output(fd: int, data: bytes) -> None:
     if (fd == 1 and sys.stdout is None) or (fd == 2 and sys.stderr is None):
-        raise OSError
+        sys.exit(1)
     while data:
         try:
             data = data[os.write(fd, data) :]
         except BlockingIOError:
             wait_for(fd, select.POLLOUT)
+        except BrokenPipeError:
+            # The local reader (for example head) finished early. The laptop did not go away.
+            sys.exit(141)
+        except OSError:
+            sys.exit(1)
 
 
 def run(number: int, request_line: bytes, plan: bytes | None) -> int:
@@ -212,7 +217,8 @@ def run(number: int, request_line: bytes, plan: bytes | None) -> int:
 def main() -> int:
     try:
         request_line, plan = request(sys.argv[1:])
-        return run(port(), request_line, plan)
+        code = run(port(), request_line, plan)
+        return code if code <= 255 else 1
     except UsageError as error:
         output(2, f"{error}\n".encode())
         return 2

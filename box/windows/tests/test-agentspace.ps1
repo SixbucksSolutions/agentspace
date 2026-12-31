@@ -55,7 +55,7 @@ function Read-WtLineInput {
 # the same redirections go on a process held while the stand-in answers it. Only a failed test ends it.
 function Invoke-WtLine {
   param([string[]]$Words, [string]$Request, [scriptblock]$Answer, [int]$Code,
-        [byte[]]$OutBytes = @(), [byte[]]$ErrBytes = @(), [switch]$ByName)
+        [byte[]]$OutBytes = @(), [byte[]]$ErrBytes = @(), [switch]$ByName, [switch]$Closed)
   $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
   $client = $null
   $child = $null
@@ -85,7 +85,10 @@ function Invoke-WtLine {
     else { $launch += @('-File', $scriptPath) + $Words }
     foreach ($word in $launch) { $info.ArgumentList.Add($word) }
     $child = [Diagnostics.Process]::Start($info)
-    $outTask = $child.StandardOutput.BaseStream.CopyToAsync($stdout)
+    if ($Closed) {
+      $child.StandardOutput.Close()
+      $outTask = [Threading.Tasks.Task]::CompletedTask
+    } else { $outTask = $child.StandardOutput.BaseStream.CopyToAsync($stdout) }
     $errTask = $child.StandardError.BaseStream.CopyToAsync($stderr)
     if ($Answer) {
       $accept = $listener.AcceptTcpClientAsync()
@@ -138,6 +141,23 @@ try {
       param($wire)
       Start-WtRequest $wire
       $wire.Write([byte[]]@(120,0,0,0,4,0,0,0,3))
+    }
+  }
+  Test-WtCase 'A closed local output pipe ends quietly' {
+    Invoke-WtLine -Words lease,list -Request $list -Code 1 -Closed -Answer {
+      param($wire)
+      Start-WtRequest $wire
+      Assert-WtLineBytes $wire @(101,0,0,0,0)
+      $wire.Write([byte[]]@(111,0,0,0,1,65))
+      Assert-WtEqual $wire.ReadByte() -1 'The writer did not end'
+    }
+  }
+  Test-WtCase 'An exit of 256 cannot become success' {
+    Invoke-WtLine -Words lease,list -Request $list -Code 1 -Answer {
+      param($wire)
+      Start-WtRequest $wire
+      Assert-WtLineBytes $wire @(101,0,0,0,0)
+      $wire.Write([byte[]]@(120,0,0,0,4,0,0,1,0))
     }
   }
   Test-WtCase 'A command called from PowerShell passes the exit code back to its caller' {

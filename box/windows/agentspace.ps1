@@ -116,6 +116,7 @@ using System.Buffers.Binary;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -162,8 +163,40 @@ public sealed class AgentspaceLine
             // A peer may already have sent its exit code. The reader decides.
             catch (IOException) { return; }
             catch (ObjectDisposedException) { return; }
-            if (size == 0) return;
+            if (size == 0) return true;
         }
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetStdHandle(int number);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool WriteFile(IntPtr handle, byte[] data, int size, out int written, IntPtr overlapped);
+
+    // Console's streams silently drop writes when a pipe closes. A local reader
+    // that has finished is a reason to stop, independent of the laptop's health.
+    private static bool Emit(bool error, byte[] bytes, int size)
+    {
+        if (size == 0) return true;
+        try
+        {
+            if (!(error ? Console.IsErrorRedirected : Console.IsOutputRedirected))
+                (error ? Console.OpenStandardError() : Console.OpenStandardOutput()).Write(bytes, 0, size);
+            else if (OperatingSystem.IsWindows())
+            {
+                var pipe = GetStdHandle(error ? -12 : -11);
+                if (!WriteFile(pipe, bytes, size, out int written, IntPtr.Zero) || written != size)
+                    return false;
+            }
+            else
+            {
+                using var handle = new Microsoft.Win32.SafeHandles.SafeFileHandle((IntPtr)(error ? 2 : 1), false);
+                using var pipe = new FileStream(handle, FileAccess.Write, 1);
+                pipe.Write(bytes, 0, size);
+            }
+        }
+        catch (IOException) { return false; }
+        return true;
     }
 
     public int Run(int port, byte[] line, byte[] plan, bool ssh)
@@ -175,8 +208,6 @@ public sealed class AgentspaceLine
         var wire = client.GetStream();
         wire.ReadTimeout = 30000;
         wire.WriteAsync(line, opening).AsTask().GetAwaiter().GetResult();
-        var output = Console.OpenStandardOutput();
-        var error = Console.OpenStandardError();
         var answer = Frame(wire, "kro", opening);
         if (answer.kind != 'k')
         {
@@ -190,8 +221,9 @@ public sealed class AgentspaceLine
                 (answer.kind == 'r' ? stderr : stdout).Write(payload, 0, answer.size);
                 answer = Frame(wire, "rox", opening);
             }
-            stdout.WriteTo(output);
-            stderr.WriteTo(error);
+            if (!Emit(false, stdout.GetBuffer(), (int)stdout.Length) ||
+                !Emit(true, stderr.GetBuffer(), (int)stderr.Length))
+                return OperatingSystem.IsWindows() ? 1 : 141;
             return BinaryPrimitives.ReadInt32BigEndian(payload);
         }
 
@@ -204,7 +236,8 @@ public sealed class AgentspaceLine
         {
             var (kind, size) = Frame(wire, "orkx", CancellationToken.None);
             if (kind == 'x') return BinaryPrimitives.ReadInt32BigEndian(payload);
-            if (kind != 'k') (kind == 'r' ? error : output).Write(payload, 0, size);
+            if (kind != 'k' && !Emit(kind == 'r', payload, size))
+                return OperatingSystem.IsWindows() ? 1 : 141;
         }
     }
 }
@@ -221,4 +254,5 @@ try {
     if ($ssh) { Exit-LineError ($lost + 'The command may have run, or may still run.') 75 }
     Exit-LineError ($lost + 'What you asked for may have been done: run "agentspace lease list" first.') 75
 }
+if ($result -lt 0 -or $result -gt 255) { exit 1 }
 exit $result

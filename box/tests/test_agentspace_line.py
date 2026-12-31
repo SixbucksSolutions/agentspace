@@ -81,7 +81,7 @@ class LinuxClient(unittest.TestCase):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
     @contextlib.contextmanager
-    def client(self, words, code=0, out=b"", err=b"", data=None, listen=True, port=None):
+    def client(self, words, code=0, out=b"", err=b"", data=None, listen=True, port=None, closed=False):
         """Drain both pipes while the stand-in is active. None holds stdin open and idle."""
         with contextlib.ExitStack() as resources:
             server = resources.enter_context(socket.socket())
@@ -107,13 +107,18 @@ class LinuxClient(unittest.TestCase):
                 stdin, writer = os.pipe()
                 resources.callback(os.close, stdin)
                 resources.callback(os.close, writer)
+            destination = subprocess.PIPE
+            if closed:
+                reader, destination = os.pipe()
+                os.close(reader)
+                resources.callback(os.close, destination)
             child = resources.enter_context(
                 subprocess.Popen(
                     self.program + words,
                     cwd=self.home,
                     env=env,
                     stdin=stdin,
-                    stdout=subprocess.PIPE,
+                    stdout=destination,
                     stderr=subprocess.PIPE,
                 )
             )
@@ -126,7 +131,7 @@ class LinuxClient(unittest.TestCase):
                 if child.poll() is None:
                     child.kill()  # Only the unreaped child that this test started.
             self.assertEqual(child.returncode, code)
-            self.assertTrue(stdout == out, "Wrong stdout bytes")
+            self.assertTrue(stdout == (None if closed else out), "Wrong stdout bytes")
             self.assertTrue(stderr == err, "Wrong stderr bytes")
             if listen:
                 self.assertFalse(ready(server), "Unexpected connection or retry")
@@ -258,6 +263,19 @@ class LinuxClient(unittest.TestCase):
         with self.request(LIST, code=69, err=refusal) as sock:
             sock.sendall(frame(b"r", refusal) + end(69))
             self.assertEqual(sock.recv(1), b"", "A refusal must not start a command")
+
+    def test_nonzero_exit_never_wraps_to_success(self):
+        with self.started(code=1) as sock:
+            self.take_input(sock)
+            sock.sendall(end(256))
+        with self.request(LIST, code=1, err=b"failed") as sock:
+            sock.sendall(frame(b"r", b"failed") + end(0xFFFFFFFF))
+
+    def test_local_reader_closed(self):
+        with self.started(code=141, closed=True) as sock:
+            self.take_input(sock)
+            sock.sendall(frame(b"o", b"line"))
+            self.assertEqual(sock.recv(1), b"")
 
     def test_refusal_split_across_frames(self):
         message = b"a" * MAX
