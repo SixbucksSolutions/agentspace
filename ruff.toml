@@ -6,6 +6,7 @@ line-length = 120
 target-version = "py314"  # Behind: Ubuntu 26.04 has Python 3.14, and a host's programs run under the system's
 # The programs of a host that have no ending. Ruff finds one only by its whole path.
 extend-include = [
+    "box/system/agentspace",
     "box/system/agentspace-agents",
     "box/system/agentspace-answer",
     "box/system/agentspace-ask",

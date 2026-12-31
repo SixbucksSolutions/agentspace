@@ -7,8 +7,8 @@ agentspace-forwards.service. It takes no arguments and prints its journal lines 
 Python 3, standard library only.
 
 RFC 2119 keywords; the capitals are load-bearing.
-- The laptop's board connection forwards 127.0.0.1:8811 and :53147 to the host. When the laptop
-  goes away without a word, the host's sshd-session keeps both ports bound. sshd drops a dead
+- The laptop's board connection forwards 127.0.0.1:8811, :53147 and :53148 (D262 P2). When the laptop
+  goes away without a word, the host's sshd-session keeps the ports bound. sshd drops a dead
   client only after waiting whole intervals with nothing to do on any of the session's sockets,
   so requests to the board through the dead forward every few seconds put that off without end.
 - Every 5 seconds it looks once, with one run of ss: who listens on each board port, and how long
@@ -29,7 +29,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 The test seams, for box/tests and a trial on a private sshd alone (D63); a unit, script or file
 that sync installs MUST NOT set any of them:
 - AGENTSPACE_FORWARDS_SSHD_PORT replaces 22, and AGENTSPACE_FORWARDS_PORTS, 1 to 4 distinct ports
-  with one space between, replaces "8811 53147".
+  with one space between, replaces "8811 53147 53148".
 - AGENTSPACE_FORWARDS_LOOK_SECONDS, over 0 and at most 5, replaces the 5 seconds between looks.
 - Unset or empty, each is its real value. When any is set, both port seams MUST be set, so no test
   reaches the host's real ports; anything else exits 2 before any ss runs.
@@ -49,7 +49,7 @@ NAME = "agentspace-forwards"
 HOLDER = "sshd-session"
 
 SSHD_PORT = 22
-BOARD_PORTS = (8811, 53147)
+BOARD_PORTS = (8811, 53147, 53148)
 LOOK_S = 5.0
 
 SEAM_SSHD_PORT = "AGENTSPACE_FORWARDS_SSHD_PORT"

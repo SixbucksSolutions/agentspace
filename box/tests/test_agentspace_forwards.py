@@ -14,7 +14,7 @@ of ../system for the text checks of the unit and the seams.
 
 The safety rules, which the harness holds and no case may step around: the host's real sshd carries
 the board and every session on it, so nothing here connects to, filters on or signals anything at
-ports 22, 8811 or 53147.
+ports 22, 8811, 53147 or 53148.
 - `launch` is the one place the program is started. It builds the program's environment from nothing,
   its PATH holding the case's stand-in folder alone, which holds `ss` or nothing. It refuses a real
   port in a seam, and it refuses a run without both port seams unless the stand-in lists no socket.
@@ -59,7 +59,7 @@ UNIT = "agentspace-forwards.service"
 SSHD = "AGENTSPACE_FORWARDS_SSHD_PORT"
 PORTS = "AGENTSPACE_FORWARDS_PORTS"
 LOOK = "AGENTSPACE_FORWARDS_LOOK_SECONDS"
-REAL_PORTS = {22, 8811, 53147}
+REAL_PORTS = {22, 8811, 53147, 53148}
 AS_ROOT = os.geteuid() == 0
 
 # The stand-in ss. It reads the case's state.json beside its folder, picks the phase for this call
@@ -760,6 +760,18 @@ def both_ended(run):
     run.table(sockets)
     run.board = board
     run.start(sshd, board)
+    run.sleep_until(58)
+    run.snapshot()
+
+
+@scenario
+def command_port_only(run):
+    """The command port has a holder even when neither board port has one."""
+    sshd, ports, holder, _parent, sockets = one_session(run, ["fixed", 100000])
+    ports.append(run.port())
+    sockets[0] = listen(ports[2].number, users(holder.pid))
+    run.table(sockets)
+    run.start(sshd, ports)
     run.sleep_until(58)
     run.snapshot()
 
@@ -1514,6 +1526,15 @@ class Ending(ProgramCase):
         self.assertEqual(run.out, [ended(run.sessions["a"], run.ports[1:3], 95)])
         self.assertEqual(len(run.ports[2].seen), 0, "Connections to the second held port")
 
+    @needs("command_port_only")
+    def test_only_the_command_port_is_held(self):
+        run = self.seen("command_port_only")
+        self.assert_untouched(run, "parent")
+        self.ended_once(run)
+        self.assertEqual(run.out, [ended(run.sessions["a"], run.ports[3:4], 100)])
+        self.assertTrue(all(not port.seen for port in run.ports[1:3]))
+        self.assertGreaterEqual(len(run.ports[3].of("probe")), 1)
+
     @needs("second_port_only")
     def test_a_session_holding_the_second_port_alone_is_probed_there_and_ended(self):
         run = self.seen("second_port_only")
@@ -1955,7 +1976,9 @@ class Seams(ProgramCase):
         run = self.seen(name)
         self.assertGreaterEqual(run.proved, 1, "The program takes its ss from PATH")
         self.assertGreaterEqual(len(run.calls), 2, "Looks with no seams")
-        self.assertEqual(run.calls[0]["argv"], ["-HOtinap", "( sport = :22 or sport = :8811 or sport = :53147 )"])
+        self.assertEqual(
+            run.calls[0]["argv"], ["-HOtinap", "( sport = :22 or sport = :8811 or sport = :53147 or sport = :53148 )"]
+        )
         gap = run.calls[1]["t"] - run.calls[0]["t"]
         self.assertGreaterEqual(gap, 4.8, "Seconds between looks")
         self.assertLessEqual(gap, 6.0, "Seconds between looks")

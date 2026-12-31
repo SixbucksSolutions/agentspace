@@ -90,7 +90,7 @@ fn no_embedded_file_is_a_cache_a_tool_left() {
 }
 
 #[test]
-fn the_list_holds_the_thirty_four_files_of_box_system_at_v1_15() {
+fn the_list_holds_the_files_of_box_system_at_v1_24() {
     // D138's 17 files, the 3 that E1.05-T01-S02 adds (D153 F11, F12; D156 T9): agentspace-touch,
     // agentspace-alive.service and sshrc, the 1 that E1.10-T01-S02 adds (D181 H7):
     // agentspace-sshd-restore, the 2 that E1.10-T01-S05 adds (D181 G6): gh and git, the 2 that
@@ -98,15 +98,16 @@ fn the_list_holds_the_thirty_four_files_of_box_system_at_v1_15() {
     // that E1.14-T01-S04 adds (D197 S2, S3): agentspace-codex-settings and codex-config.toml, the 2
     // that E1.14-T01-S05 adds (D197 K4, K6): agentspace-ask and agentspace-answer, the 2 that E1.14-T02-S01
     // adds (D197 R2, R3): agentspace-codex-rules and codex-rules.md, the 2 that E1.15-T02-S09 adds
-    // (D209 X11): agentspace-disk and agentspace-disks.service, and the 1 that E1.15-T02-S10 adds
-    // (D209 X16): 60-agentspace-journal.conf.
+    // (D209 X11): agentspace-disk and agentspace-disks.service, the 1 that E1.15-T02-S10 adds
+    // (D209 X16): 60-agentspace-journal.conf, and the host command (D262 P2).
     let names: Vec<String> = listed_files().into_iter().map(|(name, _)| name).collect();
-    assert_eq!(names.len(), 34);
+    assert_eq!(names.len(), 35);
     for name in [
         "install.sh",
         "idle.conf",
         "agentspace-idle-check",
         "localswim",
+        "agentspace",
         "agentspace-touch",
         "agentspace-alive.service",
         "sshrc",

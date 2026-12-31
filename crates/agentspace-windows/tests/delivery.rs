@@ -98,6 +98,8 @@ fn sync_carries_the_host_agents_files_of_the_spec() {
         "agentspace-gpu.ps1",
         "localswim.ps1",
         "localswim",
+        "agentspace",
+        "agentspace.ps1",
         "agentspace-touch",
         "agentspace-touch.ps1",
         "agentspace-desktop",
