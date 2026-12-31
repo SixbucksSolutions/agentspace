@@ -404,6 +404,19 @@ impl World {
         );
     }
 
+    /// Looks at second `t` until the log has `count` lines. On Linux a child that another test forks
+    /// holds the registry's lock for an instant after it was dropped (agentspace-hosts, sys.rs), and
+    /// a look tries that lock once. The keeper comes again a minute later, this test at once.
+    fn look_for(&self, look: &mut Look, t: u64, count: usize) {
+        for _ in 0..200 {
+            self.look(look, t);
+            if self.lines().len() >= count {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// A look at each of these seconds, in order.
     fn looks(&self, look: &mut Look, at: impl IntoIterator<Item = u64>) {
         for t in at {
@@ -1443,7 +1456,7 @@ fn limit_questions_survive_restarts_and_a_failed_acknowledgement() {
     request(&limits);
     let queue = w.state.join("limit-requests.json");
     let unacknowledged = std::fs::read(&queue).unwrap();
-    w.look(&mut Look::new(), 0);
+    w.look_for(&mut Look::new(), 0, 1);
     let first = format!(
         "{} limit project=demo request=1 most_hosts asked=9 limit=8",
         at_text(0)
@@ -1456,7 +1469,7 @@ fn limit_questions_survive_restarts_and_a_failed_acknowledgement() {
     assert_eq!(w.lines(), std::slice::from_ref(&first));
     limits.most_copies += 1;
     request(&limits);
-    w.look(&mut Look::new(), 180);
+    w.look_for(&mut Look::new(), 180, 2);
     let second = format!(
         "{} limit project=demo request=2 most_hosts asked=9 limit=8",
         at_text(180)
@@ -1488,7 +1501,7 @@ fn limits_wait_for_the_lock_and_a_writable_log_and_ignore_a_torn_line() {
     std::fs::remove_dir(&path).unwrap();
     let question = "limit project=demo request=1 gpus asked=l40s limit=l4";
     std::fs::write(&path, format!("{} {question}", at_text(60))).unwrap();
-    w.look(&mut look, 120);
+    w.look_for(&mut look, 120, 2);
     assert_eq!(
         w.lines(),
         [
