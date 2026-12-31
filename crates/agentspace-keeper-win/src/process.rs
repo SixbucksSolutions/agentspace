@@ -108,7 +108,7 @@ fn new_look_finds<O: Os>(
                 && info
                     .command_line
                     .as_deref()
-                    .is_some_and(|cl| matcher.is_holder(cl, ssh_exe, &holder.alias))
+                    .is_some_and(|cl| matcher.matches_record(cl, ssh_exe, holder))
         }
         Query::Gone | Query::CannotOpen(_) => false,
     }
@@ -173,7 +173,7 @@ pub(crate) fn stop<O: Os>(
     let same = filetime_text(created) == holder.process_started_at
         && os
             .command_line(&h)
-            .is_some_and(|cl| matcher.is_holder(&cl, ssh_exe, &holder.alias));
+            .is_some_and(|cl| matcher.matches_record(&cl, ssh_exe, holder));
     // The table's "for another reason" row: a holder that fails the check on the handle opened to
     // stop it, while a new look on a fresh handle still trusts it, is `NotStopped` with these
     // words (keeper.md, Stopping a holder; architect, 2026-11-19).
@@ -414,6 +414,7 @@ mod tests {
 
     fn record(pid: u32) -> HolderRecord {
         HolderRecord {
+            port: None,
             pid,
             process_started_at: HOLDER_AT.to_string(),
             lease_id: "lease".to_string(),

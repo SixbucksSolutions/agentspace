@@ -23,8 +23,14 @@
       "type": "string",
       "pattern": "^agentspace-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?-[0-9a-f]{8}$(?!\\n)"
     },
+    "port": {
+      "description": "The loopback listener for this host on the laptop, absent on an older holder or one started by a single pass (D262 P3).",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
     "platform": {
-      "description": "From v0.12 (D91; architect, 2026-11-26, for v0.12-T01, pins P5 and P14): the platform of the host the holder is on, the normalized platform in the form of hosts.state.schema.json's platform. Absent means linux/arm64. A writer omits it for linux/arm64 and writes it for every other platform, and a reader takes an explicit linux/arm64 as equal to absent (pin P16). Written after alias.",
+      "description": "From v0.12 (D91; architect, 2026-11-26, for v0.12-T01, pins P5 and P14): the platform of the host the holder is on, the normalized platform in the form of hosts.state.schema.json's platform. Absent means linux/arm64. A writer omits it for linux/arm64 and writes it for every other platform, and a reader takes an explicit linux/arm64 as equal to absent (pin P16). Written after port when present, otherwise after alias.",
       "type": "string",
       "pattern": "^[a-z0-9]+/[a-z0-9]+$(?!\\n)",
       "not": { "pattern": "^[a-z0-9]+/aarch64$(?!\\n)" }

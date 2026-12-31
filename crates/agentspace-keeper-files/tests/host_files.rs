@@ -22,6 +22,7 @@ const V006_RECORD: &str = "{\"pid\":24112,\"process_started_at\":\"2026-11-18T05
 
 fn v006_record() -> HolderRecord {
     HolderRecord {
+        port: None,
         pid: 24112,
         process_started_at: "2026-11-18T05:07:00.123Z".to_string(),
         lease_id: "0b6f4c1e-8d1a-4f0e-9c3b-2a5d7e9f1c44".to_string(),
@@ -67,6 +68,7 @@ fn every_hosts_record_is_in_v006s_form() {
         "agentspace-my-project-3f2a9c1e",
     ] {
         let record = HolderRecord {
+            port: None,
             pid: 31337,
             process_started_at: "2026-11-20T08:09:10.001Z".to_string(),
             lease_id: "3f2a9c1e-6b7d-4c8e-9f01-2d3e4f5a6b7c".to_string(),

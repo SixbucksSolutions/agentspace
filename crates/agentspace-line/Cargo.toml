@@ -1,0 +1,35 @@
+[package]
+name = "agentspace-line"
+version = "0.6.0"
+edition.workspace = true
+description = "The keeper's loopback listener for a host's requests (D261, D262)"
+publish = false
+
+[lints]
+workspace = true
+
+# A test fixture only. No installed program includes it.
+[[bin]]
+name = "agentspace-line-stand-in"
+path = "tests/support/stand_in.rs"
+test = false
+
+[dependencies]
+agentspace-alias = { path = "../agentspace-alias" }
+agentspace-run = { path = "../agentspace-run" }
+agentspace-state = { path = "../agentspace-state" }
+agentspace-values = { path = "../agentspace-values" }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+
+[target.'cfg(windows)'.dependencies]
+# Only the Windows test stand-in starts a detached helper.
+agentspace-detach = { path = "../agentspace-detach" }
+agentspace-keeper-win = { path = "../agentspace-keeper-win" }
+
+[target.'cfg(unix)'.dependencies]
+# Only for native tests. The keeper itself runs on Windows.
+rustix = { version = "=1.1.7", features = ["process"] }
+
+[dev-dependencies]
+tempfile = { version = "=3.27.0", default-features = false }

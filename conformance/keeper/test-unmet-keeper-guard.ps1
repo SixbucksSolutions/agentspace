@@ -303,7 +303,7 @@ function Get-PassLines($Log) { Remove-GuardLines $Log }
 # the holder.
 function Start-KeptHolder {
   Write-Leases @((New-ReadyRecord 'a' $farFuture))
-  Start-TrustedHolder 'a'
+  Start-TrustedHolder 'a' -Forward
 }
 
 # Whether a line is the kept line of the holder Start-KeptHolder gave.
@@ -597,7 +597,7 @@ function Read-GuardEnv($Stand) {
   # unchanged, and the keeper exits 0 at -MaxPasses.
   if (Test-Selected 'G8a') { Invoke-GuardCase 'G8a' 'keeper.md#what-a-failed-start-changes' {
     Write-Leases @((New-ReadyRecord 'a' $farFuture))
-    $holder = Start-TrustedHolder 'a'
+    $holder = Start-TrustedHolder 'a' -Forward
     $recordPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json'
     $before = [IO.File]::ReadAllBytes($recordPath)
     $stand = New-GuardStandIn -Missing

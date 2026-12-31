@@ -54,6 +54,7 @@ mod front;
 mod guard;
 mod hosts;
 mod idle;
+mod lines;
 mod log;
 mod pass;
 mod records;

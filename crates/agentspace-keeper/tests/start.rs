@@ -19,6 +19,7 @@ use std::path::PathBuf;
 
 fn holder() -> HolderRecord {
     HolderRecord {
+        port: None,
         pid: 31337,
         process_started_at: "2026-11-19T11:59:58.500Z".to_string(),
         lease_id: ID_A.to_string(),

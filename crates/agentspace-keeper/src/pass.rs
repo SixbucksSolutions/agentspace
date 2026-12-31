@@ -5,12 +5,13 @@ use crate::args::check_ssh_exe;
 use crate::hosts::{
     host_of, list_state_folder, read_registry, record_hosts, ssh_log_hosts, turn_order,
 };
+use crate::lines::Lines;
 use crate::log::{
     Logger, pass_line, pass_line_host, rotate_ssh_log, ssh_log_length, start_refused_since,
 };
 use crate::{Deps, RecordRead};
 use agentspace_hosts::HostKey;
-use agentspace_keeper_api::{HolderRecord, Query, StartRequest, Started, Stopped, Taken};
+use agentspace_keeper_api::{HolderRecord, Matcher, Query, StartRequest, Started, Stopped, Taken};
 use agentspace_keeper_files::holder_ssh_log_file_keyed;
 use agentspace_launch::exited_at_once;
 use agentspace_state::{Record, StoreError};
@@ -119,6 +120,7 @@ pub(crate) struct Passed {
 /// hold-off is running (keeper.md, Watching). A one-pass run gives nothing. A host is keyed by its
 /// project and its platform (D91).
 pub(crate) struct Tracking<'a> {
+    pub lines: Option<&'a Lines>,
     pub tracked: &'a HashMap<HostKey, HolderRecord>,
     pub held_off: &'a dyn Fn(&HostKey) -> bool,
     /// The passes in a row before this one whose turn on the host could not read its record
@@ -158,6 +160,7 @@ pub fn run_pass(ctx: &PassContext, deps: &Deps, stdout: &mut dyn Write) -> PassR
     // A one-pass run counts its one pass as the first in a row (D138, K2).
     let none = |_: &HostKey| 0;
     let keeping = Tracking {
+        lines: None,
         tracked: &tracked,
         held_off: &never,
         unread: &none,
@@ -358,6 +361,9 @@ fn locked_pass(
 
     // Step 8: each host's turn, one at a time. A turn that fails, or meets an error, ends only
     // that turn.
+    if let Some(lines) = keeping.lines {
+        lines.begin_pass(|host| ready.iter().any(|(h, _)| h == host));
+    }
     let mut turns = Vec::new();
     let mut exit_code = 0;
     for host in &hosts {
@@ -366,7 +372,11 @@ fn locked_pass(
             .filter(|(h, _)| h == host)
             .map(|(_, l)| l)
             .collect();
-        let who = Who::of(host);
+        let who = Who {
+            key: host,
+            name: host.host_name(),
+            lines: keeping.lines,
+        };
         let tracked = keeping.tracked.get(host);
         let (outcome, unread) = turn(
             ctx,
@@ -379,6 +389,12 @@ fn locked_pass(
             (keeping.unread)(host),
             keeping.waiting.map(|waiting| waiting(host)),
         );
+        if let Some(lines) = keeping.lines {
+            let serving = matches!(outcome.action, Action::Started(_) | Action::Kept(_))
+                || (unread && tracked.is_some() && !on_host.is_empty());
+            let tried = matches!(outcome.action, Action::Started(_) | Action::StartFailed(_));
+            lines.finish(host, serving, tried);
+        }
         if outcome.exit_code != 0 {
             exit_code = 1;
         }
@@ -420,16 +436,10 @@ fn locked_pass(
 struct Who<'a> {
     key: &'a HostKey,
     name: String,
+    lines: Option<&'a Lines>,
 }
 
-impl<'a> Who<'a> {
-    fn of(key: &'a HostKey) -> Who<'a> {
-        Who {
-            key,
-            name: key.host_name(),
-        }
-    }
-
+impl Who<'_> {
     /// A line of this host's turn (keeper.md, A pass's line): `host=<host name>` on every line.
     fn line(
         &self,
@@ -612,7 +622,11 @@ fn decide(
         let keep = ready
             .iter()
             .any(|l| l.id.eq_ignore_ascii_case(&record.lease_id) && l.alias == record.alias);
-        if keep {
+        if keep
+            && who
+                .lines
+                .is_none_or(|lines| lines.keep(who.key, record.port))
+        {
             return Outcome {
                 line: Some(who.holder_line(time, "kept", &record, None)),
                 action: Action::Kept(record),
@@ -694,7 +708,7 @@ fn is_trusted(record: &HolderRecord, ssh_exe: &Path, deps: &Deps) -> bool {
                 && info
                     .command_line
                     .as_deref()
-                    .is_some_and(|cl| deps.matcher.is_holder(cl, ssh_exe, &record.alias))
+                    .is_some_and(|cl| deps.matcher.matches_record(cl, ssh_exe, record))
         }
         Query::Gone | Query::CannotOpen(_) => false,
     }
@@ -853,7 +867,20 @@ fn start(
     // What the log holds already is an earlier holder's, so a keeper that reads it for this one reads
     // from here (keeper.md, The holder's log; D191 F7).
     let log_from = ssh_log_length(ctx.state_dir, who.key);
-    let holder = match deps.starter.start(&req, deps.matcher) {
+    let forwarded;
+    let matcher: &dyn Matcher = if let Some(lines) = who.lines {
+        let Ok(m) = lines.start(who.key) else {
+            return failed(
+                None,
+                "The holder could not be started: Its listener could not be opened.",
+            );
+        };
+        forwarded = m;
+        &forwarded
+    } else {
+        deps.matcher
+    };
+    let holder = match deps.starter.start(&req, matcher) {
         Started::Holder(h) => h,
         // `Started::Failed` is the whole `reason=` text, `The holder could not be started: `
         // included; only the refusals above add that prefix themselves (architect, 2026-11-19,

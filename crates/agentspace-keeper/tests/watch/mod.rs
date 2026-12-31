@@ -642,6 +642,7 @@ impl Starter for Start {
                     },
                 );
                 Started::Holder(HolderRecord {
+                    port: None,
                     pid,
                     process_started_at: started_at,
                     lease_id: req.lease_id.to_string(),

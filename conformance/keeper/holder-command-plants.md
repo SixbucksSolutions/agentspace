@@ -19,8 +19,8 @@ form, and one whose matcher takes any value of `ConnectTimeout`
 
 | Tag | Patch | The edit | Run | Fails |
 |---|---|---|---|---|
-| `hc1-no-connect-timeout` | `hc1-no-connect-timeout.patch` | The command a pass starts leaves out `-o ConnectTimeout=120` | `-Case 'Start'`, then `-Case 'Watch: a keeper adopts*'` | The check of the started holder's whole command line in `Start`, and the check of the holder started after the adopted one ends |
-| `hc2-old-form-refused` | `hc2-old-form-refused.patch` | The matcher refuses the earlier form | `-Case '*earlier command'` | The kept line of `Keep`, the holder gone and the stopped line of `Stop on release`, and the first pass's keep of the watching keeper, each of the case under the earlier command |
+| `hc1-no-connect-timeout` | `hc1-no-connect-timeout.patch` | The command a pass starts leaves out `-o ConnectTimeout=120` | `-Case 'Start'`, then `-Case 'Watch: a keeper replaces*'` | The check of the started holder's whole command line in `Start`, and the check of the holder started after the earlier one ends |
+| `hc2-old-form-refused` | `hc2-old-form-refused.patch` | The matcher refuses the earlier form | `-Case '*earlier command'` | The kept line of `Keep`, the holder gone and the stopped line of `Stop on release`, and the first pass's stop of the watching keeper, each of the case under the earlier command |
 | `hc3-any-timeout` | `hc3-any-timeout.patch` | The matcher takes any value of `ConnectTimeout` | `cargo test --no-fail-fast -p agentspace-keeper-files -p agentspace-keeper` | `another_value_of_the_connect_timeout_does_not_match` and `the_self_check_passes`, among others of agentspace-keeper-files, and agentspace-keeper's `a_process_with_another_connect_timeout_is_not_the_holder`. No conformance check |
 
 ## What hc2 and hc3 show
@@ -41,6 +41,13 @@ nothing.
   `a_holder_started_without_the_connect_timeout_matches` and `the_self_check_passes`, among others,
   MUST fail under it.
 - **agentspace-keeper's own tests show what each keeper would do**, since their matcher's self-check
-  always passes. Under hc2, `a_holder_under_the_earlier_command_is_adopted` and
-  `a_holder_under_the_earlier_command_is_kept_and_stopped_when_its_lease_ends` MUST fail. Under hc3,
+  always passes. Under hc2, `a_watch_replaces_an_earlier_holder_after_grace` and
+  `a_single_pass_keeps_an_earlier_holder_until_expiry` MUST fail. Under hc3,
   `a_process_with_another_connect_timeout_is_not_the_holder` MUST fail.
+
+## Host identity on the request forward
+
+The separate Rust plant `hl1-same-host.patch` makes both listeners pass the same caller
+to the CLI (#0731). Its isolated build MUST fail
+`cargo test -p agentspace-line --test requests each_port_prepends_its_own_name_and_passes_all_words_unchanged`
+on the caller's name. It has no PowerShell case.

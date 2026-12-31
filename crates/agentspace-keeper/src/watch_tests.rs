@@ -134,6 +134,8 @@ struct World {
     /// throwaway home's own path is not a Windows path on Linux, and the real matcher reads text
     /// alone.
     real_ssh: Cell<Option<&'static str>>,
+    /// Give the keeper real listeners in the throwaway home.
+    lines: Cell<bool>,
     /// The command line of each process that a start or a test gave one, by PID.
     command_lines: RefCell<HashMap<u32, String>>,
     /// Each holder a stop was asked for, by PID.
@@ -221,6 +223,7 @@ impl World {
             says: RefCell::new(Vec::new()),
             aliases: RefCell::new(HashMap::new()),
             real_ssh: Cell::new(None),
+            lines: Cell::new(false),
             command_lines: RefCell::new(HashMap::new()),
             stops: RefCell::new(Vec::new()),
             expires_at: Cell::new("2036-11-19T10:00:00Z"),
@@ -265,6 +268,21 @@ fn real_matcher() -> HolderMatcher {
 }
 
 impl Matcher for W {
+    fn system_folder(&self) -> Option<&Path> {
+        self.0.lines.get().then(|| {
+            Path::new(if cfg!(windows) {
+                r"C:\absent-system-folder"
+            } else {
+                "/absent-system-folder"
+            })
+        })
+    }
+    fn matches_record(&self, line: &str, path: &Path, record: &HolderRecord) -> bool {
+        match self.0.real_ssh.get() {
+            Some(ssh) => real_matcher().matches_record(line, Path::new(ssh), record),
+            None => record.port.is_none() && self.is_holder(line, path, &record.alias),
+        }
+    }
     fn holder_command(&self, _: &Path, alias: &str) -> String {
         match self.0.real_ssh.get() {
             Some(ssh) => real_matcher().holder_command(Path::new(ssh), alias),
@@ -348,10 +366,13 @@ impl Starter for W {
             .aliases
             .borrow_mut()
             .insert(pid, req.alias.to_string());
-        self.0
-            .command_lines
-            .borrow_mut()
-            .insert(pid, matcher.holder_command(req.ssh_exe, req.alias));
+        self.0.command_lines.borrow_mut().insert(
+            pid,
+            matcher.holder_command(
+                self.0.real_ssh.get().map_or(req.ssh_exe, Path::new),
+                req.alias,
+            ),
+        );
         let life = {
             let l = self.0.lifetimes.borrow();
             l.get(n as usize - 1).copied().flatten()
@@ -360,6 +381,7 @@ impl Starter for W {
         let dies = life.map(|s| self.0.clock.monotonic() + Duration::from_secs(s));
         self.0.dies_at.borrow_mut().insert(pid, dies);
         Started::Holder(HolderRecord {
+            port: matcher.port(),
             pid,
             process_started_at: started_at(pid),
             lease_id: req.lease_id.to_string(),
@@ -867,6 +889,7 @@ fn a_holder_that_ends_between_the_look_and_the_pass_is_lost() {
 fn a_trusted_holder_the_keeper_did_not_start_is_adopted_with_no_grace_later_than_its_end() {
     let w = World::new();
     let adopted = HolderRecord {
+        port: None,
         pid: 55,
         process_started_at: started_at(55),
         lease_id: LEASE.to_string(),
@@ -1005,6 +1028,7 @@ fn recorded(command_line: String, ends: Option<u64>) -> Rc<World> {
     let w = World::new();
     w.real_ssh.set(Some(SSH_EXE));
     *w.record.borrow_mut() = Some(HolderRecord {
+        port: None,
         pid: 55,
         process_started_at: started_at(55),
         lease_id: LEASE.to_string(),
@@ -1042,50 +1066,48 @@ fn a_started_holder_runs_the_command_with_the_connect_timeout() {
     }
 }
 
-/// It is kept in every pass, with no start, and stopped when its lease ends: here, 75 seconds after
-/// the keeper's start.
+/// Only a watch owns listeners and upgrades holders. A single pass still trusts both
+/// earlier forms and stops them only at lease end.
 #[test]
-fn a_holder_under_the_earlier_command_is_kept_and_stopped_when_its_lease_ends() {
+fn a_single_pass_keeps_an_earlier_holder_until_expiry() {
     let w = recorded(earlier_command(), None);
+    w.lines.set(true);
     w.expires_at.set("2026-11-18T11:07:55Z");
-    let ran = watch_undivided(&w, "5");
-    assert_eq!(ran.code, 0);
-    assert_eq!(
-        ran.lines,
-        vec![
-            kept(55),
-            kept(55),
-            kept(55),
-            stopped(55),
-            "grace seconds=95 host=swimcoach".to_string(),
-        ]
-    );
-    assert_eq!(*w.stops.borrow(), vec![55]);
-    assert_eq!(w.starts.get(), 0, "Its form is no reason to start another");
-    assert_eq!(*w.record.borrow(), None);
+    assert!(keeper(&w, &[]).lines == [kept(55)]);
+    w.clock.ms.set(w.clock.ms.get() + 75_000);
+    assert!(keeper(&w, &[]).lines == [stopped(55)]);
+    assert_eq!(*w.stops.borrow(), [55]);
+    assert_eq!(w.starts.get(), 0);
+    assert!(w.record.borrow().is_none());
 }
 
-/// The keeper adopts it, as proven: when it ends, 45 seconds on, the grace follows, and the next
-/// holder has the connect timeout.
 #[test]
-fn a_holder_under_the_earlier_command_is_adopted() {
-    let w = recorded(earlier_command(), Some(45));
-    let ran = watch_undivided(&w, "4");
-    assert_eq!(
-        ran.lines,
-        vec![
-            kept(55),
-            kept(55),
-            "grace seconds=95 host=swimcoach".to_string(),
-            started(101),
-            kept(101),
-        ]
-    );
-    assert!(w.stops.borrow().is_empty());
-    assert_eq!(
-        w.command_lines.borrow()[&101],
-        r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-demo-0a0a0a0a"#
-    );
+fn a_watch_replaces_an_earlier_holder_after_grace() {
+    for old in [
+        earlier_command(),
+        format!(r#""{SSH_EXE}" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}"#),
+    ] {
+        let w = recorded(old, None);
+        w.lines.set(true);
+        let ran = watch_undivided(&w, "3");
+        assert!(
+            ran.lines
+                == [
+                    stopped(55),
+                    "grace seconds=95 host=swimcoach".to_string(),
+                    started(101),
+                    kept(101),
+                ]
+        );
+        assert_eq!(*w.stops.borrow(), [55]);
+        let port = w.record.borrow().as_ref().unwrap().port.unwrap();
+        assert!(
+            w.command_lines.borrow()[&101]
+                == format!(
+                    r#""{SSH_EXE}" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 -R 127.0.0.1:53148:127.0.0.1:{port} {ALIAS}"#,
+                )
+        );
+    }
 }
 
 /// A command that is neither form is not the holder's: its record is dropped, and its process is left
@@ -1617,6 +1639,7 @@ fn a_holder_that_ended_otherwise_gets_no_reason() {
 fn an_adopted_holder_gets_no_reason() {
     let w = World::new();
     *w.record.borrow_mut() = Some(HolderRecord {
+        port: None,
         pid: 55,
         process_started_at: started_at(55),
         lease_id: LEASE.to_string(),

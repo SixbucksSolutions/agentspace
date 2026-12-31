@@ -126,6 +126,7 @@ impl Holder {
             panic!("The holder is not running");
         };
         HolderRecord {
+            port: None,
             pid: self.pid(),
             process_started_at: info.process_started_at,
             lease_id: "lease-test".to_string(),

@@ -281,6 +281,7 @@ fn handshake(
         Some(_) => {}
     }
     Started::Holder(HolderRecord {
+        port: matcher.port(),
         pid,
         process_started_at,
         lease_id: req.lease_id.to_string(),
@@ -569,6 +570,7 @@ mod tests {
         assert_eq!(
             got,
             Started::Holder(HolderRecord {
+                port: None,
                 pid: PID,
                 process_started_at: STARTED_AT.to_string(),
                 lease_id: "0a1b2c3d-0000-4000-8000-000000000001".to_string(),

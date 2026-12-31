@@ -202,8 +202,10 @@ function Get-HostRecordPath([string]$Project, [string]$FileName = '') {
   Join-Path $env:AGENTSPACE_STATE_DIR $FileName
 }
 
-function Write-HostRecord([string]$Project, [int]$ProcessId, [string]$StartedAt, [string]$LeaseId, [string]$Alias, [string]$FileName = '') {
-  $text = [ordered]@{ pid = $ProcessId; process_started_at = $StartedAt; lease_id = $LeaseId; alias = $Alias } | ConvertTo-Json -Compress
+function Write-HostRecord([string]$Project, [int]$ProcessId, [string]$StartedAt, [string]$LeaseId, [string]$Alias, [string]$FileName = '', [int]$Port = 0) {
+  $record = [ordered]@{ pid = $ProcessId; process_started_at = $StartedAt; lease_id = $LeaseId; alias = $Alias }
+  if ($Port) { $record['port'] = $Port }
+  $text = $record | ConvertTo-Json -Compress
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Get-HostRecordPath $Project $FileName)), $text + "`n")
 }
 
@@ -220,9 +222,10 @@ function Read-HostRecord([string]$Project) {
 
 # A running holder the keeper would trust on a host: a stand-in with the holder's arguments, and the
 # host's record naming it.
-function Start-HostHolder([string]$Project, [string]$Tag) {
-  $h = Start-Stub (Get-HostAlias $Project $Tag)
-  Write-HostRecord $Project $h.Pid $h.Started (Get-HostLeaseId $Tag) (Get-HostAlias $Project $Tag)
+function Start-HostHolder([string]$Project, [string]$Tag, [switch]$Forward) {
+  $port = if ($Forward) { New-HolderPort $Project } else { 0 }
+  $h = Start-Stub (Get-HostAlias $Project $Tag) -Port $port
+  Write-HostRecord $Project $h.Pid $h.Started (Get-HostLeaseId $Tag) (Get-HostAlias $Project $Tag) -Port $port
   $h
 }
 

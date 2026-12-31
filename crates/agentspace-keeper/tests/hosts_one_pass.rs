@@ -560,6 +560,7 @@ fn only_files_named_for_a_normalized_project_are_records() {
     let a = lease("alpha", 1);
     // The record, in another case, naming a trusted running holder.
     let rec = agentspace_keeper_api::HolderRecord {
+        port: None,
         pid: 200,
         process_started_at: STARTED_AT.to_string(),
         lease_id: a.id.clone(),
@@ -588,6 +589,7 @@ fn only_files_named_for_a_normalized_project_are_records() {
         std::fs::write(w.state.join(name), World::record_text(300 + n, &l)).unwrap();
         w.add_process(
             &agentspace_keeper_api::HolderRecord {
+                port: None,
                 pid: 300 + n,
                 process_started_at: STARTED_AT.to_string(),
                 lease_id: l.id.clone(),
@@ -619,6 +621,7 @@ fn swimcoachs_turn_uses_its_own_record_beside_a_leftover_v006_record() {
     std::fs::write(&leftover, World::record_text(101, &s2)).unwrap();
     w.add_process(
         &agentspace_keeper_api::HolderRecord {
+            port: None,
             pid: 101,
             process_started_at: STARTED_AT.to_string(),
             lease_id: s2.id.clone(),
@@ -975,6 +978,7 @@ fn v006s_record_is_read_with_v006s_rules() {
         ..s.clone()
     };
     let rec = agentspace_keeper_api::HolderRecord {
+        port: None,
         pid: 4242,
         process_started_at: STARTED_AT.to_string(),
         lease_id: upper.id.clone(),
