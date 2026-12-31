@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
 --- a/crates/agentspace-driver-ec2/src/pending.rs
 +++ b/crates/agentspace-driver-ec2/src/pending.rs
-@@ -408,7 +408,7 @@
+@@ -468,7 +468,7 @@
          return Ok(Vec::new());
      };
      let of_model =
@@ -9,4 +9,4 @@ diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-dri
 +        |r: &Record| r.gpu.is_some() && lease_type_on(platform, r.into()).is_some();
      refuse_each(ctx, key, &of_model, &|r| match host_zone {
          None => no_capacity_gpu_no_zone(&r.project, &r.size, gpu, asked),
-         Some(zone) => no_capacity_gpu_host_zone(&r.project, &r.size, gpu, zone, asked),
+         Some(zone) => {

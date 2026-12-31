@@ -2366,6 +2366,14 @@ the schema disagree, both are wrong and MUST be fixed together.
 | `approved` | Yes | The date the project was added, `YYYY-MM-DD`, in UTC when `agentspace project create` added it; until v1.13, the date Terry approved it: `^[0-9]{4}-(0[1-9]\|1[0-2])-(0[1-9]\|[12][0-9]\|3[01])$(?!\n)` |
 | `platforms` | No | From v0.12: the whole list of platforms the project MAY have a host made on, each with the date it was added; until v1.13, the date Terry approved it (D91, D101; architect, 2026-11-26, for v0.12-T01, pin P4). An array of at least one approval, each an object with exactly two members, both required: `platform`, a normalized platform by the lease's normalized platform pattern, the lease state file's and lease.output.schema.json's, by its form and not from a list (pin P4): `^[a-z0-9]+/[a-z0-9]+(/[a-z0-9]+)?$(?!\n)`, and not one whose architecture is `aarch64` or that is `arm64/v8`; and `approved`, the date that platform was added for the project, in the form of the entry's `approved`. Written after `approved` |
 | `repository` | No | From v1.10 (D181 G3): the project's one GitHub repository, `<owner>/<name>`, for which its [GitHub token](#a-projects-github-token) is made: the owner `^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`, a `/`, then the name, 1 to 100 of ASCII letters, digits, `.`, `_` and `-`, and neither `.` nor `..`; the schema's pattern is `^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$(?!\n)`. Absent, the project has no repository, and `github-token` stores no token for it ([operator.md, github-token](operator.md#github-token)). Stored as written: a reader MUST NOT change its case. Written after `platforms` when the entry has it, else after `approved` |
+| `most_hosts` | No | From v1.23, the limit on the project's hosts across all platforms, an integer from 1 to 500. Absent means 8 (D259 H11). |
+
+- **The keeper MAY set `most_hosts` when the project's keeper asks.** A new project omits it.
+  The driver MUST count the project's records in every state under the same lock that adds one.
+  At or above the limit it MUST refuse another name with `no_capacity`. An existing host keeps
+  taking leases. A retry MUST NOT add a record over the limit.
+- **A new project name MUST NOT contain two adjacent hyphens** (D259 H7). A reader still
+  accepts an older entry by the stored form above.
 
 - **A project is listed when an entry's `name` equals the lease's normalized project, exactly.** A
   reader MUST NOT normalize a stored name: one that is not in the normalized form fails the schema.
