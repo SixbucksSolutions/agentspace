@@ -15,7 +15,7 @@
 //! - **The record's type is removed before the first call to AWS**, whether the run will pass a
 //!   type or none, under the lease state lock and the registry's, and both are released before
 //!   any call to AWS (pin P26). A run's failed deploy step leaves none (pin P30).
-//! - **Every run records the type `describe-stacks` reads back**, and logs the type it passed on
+//! - **Every run records the type `describe-instances` reads back**, and logs the type it passed on
 //!   step 4's line (pin P24).
 //! - **No run reads `stack-parameters.json`'s `InstanceType`** (D67, D71), swimcoach's host's
 //!   included, a host like any other (D128).
@@ -218,7 +218,7 @@ fn a_run_with_no_pending_lease_passes_no_type_and_records_the_one_it_reads_back(
             record.instance_type.as_deref() == Some(AFTER)
                 && record.instance_id.as_deref() == Some(ID2)
                 && record.state.as_str() == "ready",
-            "The run MUST record the type describe-stacks reads back, whether or not it passed one",
+            "The run MUST record the type describe-instances reads back, whether or not it passed one",
         );
     });
 }
@@ -292,7 +292,7 @@ fn one_record_case(kind: Kind, record: String, size: &'static str, ty: &'static 
         let record = rig.record(PROJECT);
         rig.check(
             record.instance_type.as_deref() == Some(ty) && record.state.as_str() == "ready",
-            "The run MUST record the type its stack reports once resized, and end ready",
+            "The run MUST record the type its machine reports once resized, and end ready",
         );
     });
 }
@@ -406,7 +406,7 @@ fn holder_case(holder: String, expected: Option<&'static str>) {
         Kind::Ready,
         None,
         Some(records),
-        stack_of_kind(Kind::Ready, STACK_TYPE),
+        stack_of_kind(Kind::Ready, expected.unwrap_or(STACK_TYPE)),
     );
     rig.run(move |rig| {
         let say = rig.say();

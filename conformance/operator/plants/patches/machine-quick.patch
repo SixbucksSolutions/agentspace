@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -2508,5 +2508,5 @@
+         return Ok(false);
+     }
+-    let machine = prepare_machine(ctx, env, &at, machine, wanted)?;
++    let machine = prepare_machine(ctx, env, &at, machine, wanted.filter(|_| false))?;
+     let mut observed = record.clone();
+     observed.instance_type = Some(machine.instance_type.clone());

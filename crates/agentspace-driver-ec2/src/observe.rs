@@ -1,0 +1,212 @@
+//! Facts for a placement, read before the lease and registry locks (D261 G7, G9, G11).
+
+use std::ffi::OsString;
+use std::io::Read;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use agentspace_driver_api::{MachineState, ObservedMachine};
+use agentspace_hosts::{self as hosts, HostState};
+use serde_json::Value;
+
+use agentspace_driver_api::{Failure, Observation, ObserveRequest};
+
+pub(crate) fn observe(
+    req: &ObserveRequest<'_>,
+    var: &dyn Fn(&str) -> Option<OsString>,
+) -> Result<Observation, Failure> {
+    observe_for(req, var, false)
+}
+
+/// A resize needs the zone even for a pending host that has a machine already.
+pub(crate) fn observe_for(
+    req: &ObserveRequest<'_>,
+    var: &dyn Fn(&str) -> Option<OsString>,
+    resize: bool,
+) -> Result<Observation, Failure> {
+    let key = hosts::HostKey::from_parts(req.project, req.platform, req.host);
+    let registry = hosts::read(req.home).ok();
+    let host = registry
+        .as_ref()
+        .and_then(|r| hosts::host_for_keyed(r, &key));
+    let Some((host, id)) = host.and_then(|h| Some((h, h.instance_id.as_deref()?))) else {
+        return disk_facts(req, var);
+    };
+    let holder = agentspace_state::read(req.state_dir).ok().and_then(|file| {
+        let now = agentspace_state::now();
+        file.leases
+            .into_iter()
+            .find(|l| crate::host::holds_host(std::slice::from_ref(l), &key, now))
+            .map(|l| l.id)
+    });
+    let held = host.state == HostState::Ready && holder.is_some();
+    let mut machine = ObservedMachine {
+        holder,
+        previous_type: host.instance_type.clone(),
+        instance_id: id.to_owned(),
+        region: host.region().to_owned(),
+        instance_type: None,
+        state: MachineState::Unchecked,
+        zone: None,
+    };
+    // A disk request and the machine lookup can both take a network round trip.
+    std::thread::scope(|scope| {
+        let lookup = (resize || held).then(|| {
+            let program = agentspace_run::aws_found_with(var).ok()?;
+            std::thread::Builder::new()
+                .spawn_scoped(scope, move || {
+                    describe(&program.path, host.region(), id, Duration::from_secs(10))
+                })
+                .ok()
+        });
+        let mut seen = disk_facts(req, var)?;
+        if let Some(worker) = lookup {
+            if let Some((ty, state, zone)) = worker.and_then(|w| w.join().ok().flatten()) {
+                machine.instance_type = Some(ty);
+                machine.state = state;
+                machine.zone = zone;
+            } else {
+                machine.state = MachineState::Unreadable;
+            }
+        }
+        seen.machine = Some(machine);
+        Ok(seen)
+    })
+}
+
+/// Guard the read just like the sign-in check. No byte of either stream goes to a log.
+/// A pipe held by a grandchild, a partial answer or an oversized answer fails closed.
+fn describe(
+    program: &Path,
+    region: &str,
+    id: &str,
+    bound: Duration,
+) -> Option<(String, MachineState, Option<String>)> {
+    const MAX: usize = 1024 * 1024;
+    let deadline = Instant::now() + bound;
+    let mut cmd = Command::new(program);
+    cmd.args([
+        "ec2",
+        "describe-instances",
+        "--region",
+        region,
+        "--output",
+        "json",
+        "--instance-ids",
+        id,
+    ])
+    .stdin(Stdio::null())
+    .stderr(Stdio::null())
+    .stdout(Stdio::piped());
+    agentspace_run::prepare_child_env(&mut cmd);
+    let mut child = agentspace_run::start_guarded(&mut cmd).ok()?;
+    let (tx, rx) = mpsc::channel();
+    let pipe = child.stdout.take();
+    let reader = std::thread::Builder::new().spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(pipe) = pipe
+            && pipe.take((MAX + 1) as u64).read_to_end(&mut bytes).is_ok()
+            && bytes.len() <= MAX
+        {
+            let _ = tx.send(bytes);
+        }
+    });
+    let status = reader
+        .ok()
+        .and_then(|_| crate::sign_in::ended_by(&mut child, deadline));
+    let Some(status) = status else {
+        let _ = agentspace_push::end_process_tree(&mut child);
+        let _ = crate::sign_in::ended_by(&mut child, Instant::now() + Duration::from_secs(1));
+        return None;
+    };
+    if !status.success() {
+        return None;
+    }
+    let bytes = rx
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .ok()?;
+    machine_answer(&serde_json::from_slice(&bytes).ok()?, id)
+}
+
+fn machine_answer(answer: &Value, id: &str) -> Option<(String, MachineState, Option<String>)> {
+    let [reservation] = answer["Reservations"].as_array()?.as_slice() else {
+        return None;
+    };
+    let [machine] = reservation["Instances"].as_array()?.as_slice() else {
+        return None;
+    };
+    if machine["InstanceId"].as_str()? != id {
+        return None;
+    }
+    let ty = machine["InstanceType"].as_str()?;
+    let state = match machine["State"]["Name"].as_str()? {
+        "running" => MachineState::Running,
+        "pending" | "stopped" | "stopping" => MachineState::Waiting,
+        _ => return None,
+    };
+    let zone = machine["Placement"]["AvailabilityZone"]
+        .as_str()
+        .filter(|z| hosts::is_zone_name(z));
+    Some((ty.to_owned(), state, zone.map(str::to_owned)))
+}
+
+/// The disk limits and copies share one observation, even when the request asks for several disks.
+fn disk_facts(
+    _req: &ObserveRequest<'_>,
+    _var: &dyn Fn(&str) -> Option<OsString>,
+) -> Result<Observation, Failure> {
+    Ok(Observation::default())
+}
+
+/// True if the registry still identifies the machine that the lookup was made for.
+pub(crate) fn matches_host(seen: &Observation, host: Option<&agentspace_hosts::Host>) -> bool {
+    let actual = host.and_then(|h| {
+        Some((
+            h.instance_id.as_deref()?,
+            h.region(),
+            h.instance_type.as_deref(),
+        ))
+    });
+    let expected = seen.machine.as_ref().map(|m| {
+        (
+            m.instance_id.as_str(),
+            m.region.as_str(),
+            m.previous_type.as_deref(),
+        )
+    });
+    actual == expected
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_the_one_running_machine_can_authorize_placement() {
+        let id = format!("i-{:017x}", 7);
+        let instance = json!({"InstanceId": id, "State": {"Name":"running"}, "InstanceType":"c9g.large", "Placement":{"AvailabilityZone":"us-east-2a"}});
+        let answer = |v: Value| json!({"Reservations":[{"Instances":v}]});
+        let good = answer(json!([instance]));
+        let (ty, state, zone) = machine_answer(&good, &id).unwrap();
+        assert_eq!(ty, "c9g.large");
+        assert_eq!(zone.as_deref(), Some("us-east-2a"));
+        assert!(state == MachineState::Running);
+        assert!(machine_answer(&good, "another").is_none());
+        assert!(machine_answer(&answer(json!([instance, instance])), &id).is_none());
+        for field in ["InstanceId", "InstanceType", "State"] {
+            let mut broken = instance.clone();
+            broken.as_object_mut().unwrap().remove(field);
+            assert!(machine_answer(&answer(json!([broken])), &id).is_none());
+        }
+        for name in ["stopped", "stopping", "pending"] {
+            let mut waiting = instance.clone();
+            waiting["State"]["Name"] = json!(name);
+            assert!(
+                machine_answer(&answer(json!([waiting])), &id).unwrap().1 == MachineState::Waiting
+            );
+        }
+    }
+}

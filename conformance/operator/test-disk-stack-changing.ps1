@@ -264,14 +264,14 @@ Invoke-DgCase 'run' $runName {
   $describe = New-DgInstance 'running'
   $first = @{ 'cloudformation describe-stacks' = @((New-HpStack $stack 'UPDATE_COMPLETE' $hostId $type)); 'cloudformation deploy' = @((New-HpStep "deploy-out`n")); 'ec2 describe-instances' = @($describe) }
   Write-HpFile -H $h -Path (Join-Path $s.Dir 'ec2-disks.json') -Text (ConvertTo-Json -Compress -Depth 8 -InputObject @{ zone = $zone; devices = @('/dev/sda1'); volumes = @(); changes = @{}; next = 0 })
-  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $first; rules = @(); disks = @{} }
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $first; rules = @(); disks = @{ instanceType = $type } }
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
   if ($r.ExitCode -ne 0 -or [IO.File]::ReadAllText((Get-HpHostsFile $h)) -cnotmatch '"full_run_at":"[^"]*","fingerprint":\{') { throw "the first run, a full one, exited $($r.ExitCode) and left no fingerprint" }
   $lease = [ordered]@{ id = $leaseId; project = 'agentspace'; state = 'pending'; platform = 'linux/arm64'; profile = 'agent-linux'; size = 'm'; disks = @([ordered]@{ name = $newDisk; gib = 64 }); ttl_seconds = 3600; created_at = '2026-12-30T00:00:00Z'; driver = 'ec2' }
   Set-HpLeases $h @((New-HpLeaseRecord -Id $plainId), $lease)
   Remove-HpPath -H $h -Path (Get-HpLogFile $h 'agentspace')
   $changing = @{ 'cloudformation describe-stacks' = @((New-HpStack $stack 'UPDATE_IN_PROGRESS' $hostId $type)); 'ec2 describe-instances' = @($describe) }
-  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $changing; rules = @(); disks = @{} }
+  Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $changing; rules = @(); disks = @{ instanceType = $type } }
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
   $calls = @(Get-HpCalls $s)
   $p = New-HpProblems

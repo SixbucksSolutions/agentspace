@@ -43,7 +43,7 @@ impl Step {
             Step::Start => rig.rule(
                 "aws",
                 0,
-                "describe-instances",
+                &describe_instances_args(ID2).join(" "),
                 255,
                 "",
                 "Unable to locate credentials\\n",

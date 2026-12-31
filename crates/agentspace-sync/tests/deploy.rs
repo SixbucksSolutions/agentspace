@@ -122,11 +122,12 @@ fn deploy_makes_its_calls_in_order_and_runs_sync_last() {
 
             // The AWS calls, in order, with their arguments (Calls by command; FB-07).
             let aws = log.calls("aws");
-            // The existence check (D111), the deploy, the read of the stack's output, from v1.15 the
+            // The existence check (D111), the deploy, the stack output and machine reads, the
             // host's name in the console (D210), and sync's two `ec2 describe-instances`. The host's patch run is
             // waited for on the host, with no call of AWS's.
-            rig.check(aws.len() == 6, &format!("deploy and sync MUST make 6 AWS calls here, and made {}", aws.len()));
-            rig.same_list("The call that names the host", &aws[3].args, &name_args());
+            rig.check(aws.len() == 7, &format!("The deploy and sync MUST make 7 AWS calls here, and made {}", aws.len()));
+            rig.same_list("The machine's type", &aws[3].args, &describe_instances_args(ID2));
+            rig.same_list("The call that names the host", &aws[4].args, &name_args());
             rig.same_list(
                 "The existence check",
                 &aws[0].args,
@@ -161,7 +162,7 @@ fn deploy_makes_its_calls_in_order_and_runs_sync_last() {
                 ]),
             );
             // sync starts the host named by the new stack output, not by the old one the record held.
-            rig.same_list("The first call of sync's start-and-wait", &aws[4].args, &describe_instances_args(ID2));
+            rig.same_list("The first call of sync's start-and-wait", &aws[5].args, &describe_instances_args(ID2));
 
             // The template is written before the call that reads it, and is the repository's.
             let snap = log.file_snap("aws", 2);
@@ -361,12 +362,12 @@ fn the_pinned_deploy_is_that_deploy_when_no_go_is_on_path() {
         rig.succeeded(rig.do_pinned_deploy(&say), "The pinned deploy");
         let log = rig.log();
         let aws = log.calls("aws");
-        // The existence check (D111), the deploy, the read of the stack's output, from v1.15 the
+        // The existence check (D111), the deploy, the stack output and machine reads, the
         // host's name in the console (D210), and sync's two `ec2 describe-instances`.
         rig.check(
-            aws.len() == 6,
+            aws.len() == 7,
             &format!(
-                "The pinned deploy and its sync MUST make 6 AWS calls here, and made {}",
+                "The pinned deploy and its sync MUST make 7 AWS calls here, and made {}",
                 aws.len()
             ),
         );
@@ -377,7 +378,7 @@ fn the_pinned_deploy_is_that_deploy_when_no_go_is_on_path() {
         );
         rig.same_list(
             "The first call of its sync's start-and-wait",
-            &aws[4].args,
+            &aws[5].args,
             &describe_instances_args(ID2),
         );
         rig.check(
@@ -494,8 +495,8 @@ fn step_6_deploy_fails_with_the_ca_check_when_there_is_no_ca_after_the_stack_is_
         rig.same("deploy's failure is its sync's CA check", &f.message, &want.message);
         let log = rig.log();
         rig.check(
-            log.calls("aws").len() == 4 && log.remote_calls().is_empty(),
-            "The stack is checked, deployed and its output read, its host is named, and sync then stops at the CA before the host is touched",
+            log.calls("aws").len() == 5 && log.remote_calls().is_empty(),
+            "The deploy checks the stack, deploys, reads the stack and machine, names the host, and stops at the CA check",
         );
     });
 }
@@ -505,9 +506,15 @@ fn step_6_a_sign_in_that_expires_in_syncs_start_and_wait_reaches_deploy() {
     let rig = Rig::new(false);
     rig.make_ca();
     rig.with_deploy_inputs();
-    rig.rule(
+    rig.seq(
         "aws",
+        "describe-instances",
         0,
+        &json_instance("running"),
+        "",
+    );
+    rig.seq(
+        "aws",
         "describe-instances",
         255,
         "",

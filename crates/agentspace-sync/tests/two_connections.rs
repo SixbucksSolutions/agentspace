@@ -79,6 +79,7 @@ impl Aws for Running<'_> {
         );
         match call.operation {
             "describe-instances" => Ok(json!({"Reservations": [{"Instances": [{
+                "InstanceId": ID, "InstanceType": "c9g.xlarge",
                 "State": {"Name": "running"}, "LaunchTime": "2020-01-01T00:00:00+00:00"
             }]}]})),
             _ => Err(AwsError::Failed("unexpected call".into())),

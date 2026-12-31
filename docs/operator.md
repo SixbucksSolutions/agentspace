@@ -36,7 +36,7 @@ the spike reader's findings**, made the same day.
 
 **From v0.09 a host's size is asked for through a lease** (D65 to D68, D71): the operator takes an
 instance type and knows no size (D67). `deploy -InstanceType <type>` sizes every host, and `stack-parameters.json`'s `InstanceType` is no longer passed or used
-([deploy](#deploy)); every `deploy` records the stack's type in the host's record
+([deploy](#deploy)); the host's record gets its type from EC2 (D261 G11)
 ([The host registry, as the operator uses it](#the-host-registry-as-the-operator-uses-it)); and a
 provisioning run finds the type its project's `pending` leases need at its deploy step
 ([provision](#provision)). **A rule cited "architect, 2026-11-23, for v0.09-T01, pin Pn" is one of
@@ -1982,7 +1982,7 @@ The project's approval of a platform still applies to all its hosts on that plat
 | Where its host key is checked | `%USERPROFILE%\.agentspace\known_hosts`, under `agentspace-host.<project>` (D47) |
 | Its push stamp | `%USERPROFILE%\.agentspace\hosts\<project>\localswim-pushed.json` (D50, D55): `agentspace-push` keeps no stamp but a host's, and v0.06's `%USERPROFILE%\.agentspace\localswim-pushed.json` is no host's (D128) |
 | The parameters `deploy` passes | Creating the stack: `SubnetId` and `VpcId` from `stack-parameters.json`, `SshPublicKey`, `HostName=<stack>` and `CaPublicKey=<the CA's public key>`, then `ImageId=<image>` (pin L2), every other parameter at the template's default, but `InstanceType` when `-InstanceType` is given. Updating it: every parameter's previous value, but `InstanceType` when `-InstanceType` is given (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy)) |
-| What `deploy` records | The stack's `InstanceType` parameter, read back after the deploy, as the record's `instance_type` (D67, D71) |
+| What `deploy` records | The machine's `InstanceType` from EC2 as the record's `instance_type` (D261 G11) |
 | The `journalctl` hint in start-and-wait's deadline message | `ssh agentspace-host.<project>` |
 
 **For a host that is not on `linux/arm64`, the table holds with that platform's names**
@@ -2220,31 +2220,15 @@ registry](state.md#the-host-registry)'s.
   ([provision](#provision); D77); and, from v0.12-T06, in `retire` alone, the removal of a record's
   `instance_type` and then of the whole record ([retire](#retire), steps 5 and 10; D104). **No other command adds a record, removes one or changes a `state`.** The EC2 driver's
   writes are [driver.md](driver.md)'s.
-- **A record's `instance_type` is the host's instance type as its stack last reported it after a
-  deploy** (D67): the stack's `InstanceType` parameter, read with `cloudformation describe-stacks`
-  once `cloudformation deploy` has succeeded, and written under `hosts.lock`
-  ([deploy](#deploy), step 5). Its form and schema are [state.md, The host
-  registry](state.md#the-host-registry)'s, and who writes it when is [state.md, The instance
-  type](state.md#the-instance-type)'s, which this page's `deploy` follows (architect, 2026-11-23,
-  for v0.09-T01, pins P11, P26 and P30): a provisioning run's deploy step removes it before it
-  decides its type, a person's `deploy` that passes `InstanceType` removes it before
-  `cloudformation deploy` runs, and every `deploy` writes the type it reads back after success; a
-  run's deploy step that fails or is killed after that removal, a person's `deploy` that passed
-  `InstanceType` and fails or is killed, and any `deploy` whose read fails or is malformed, leave
-  the record with no type, and a person's `deploy` that passed none and fails before its read
-  leaves the type as it was. **The
-  operator writes it from no other source**: never from `-InstanceType`'s value, never from
-  `ec2 describe-instances` (which `status` reads for its report), and never from
-  `stack-parameters.json`. **`retire` is the one other writer, and only removes it**, so that no
-  lease is placed `ready` on a host whose stack it deletes ([retire](#retire), step 5; architect,
-  2026-11-28, for v0.12-T06, pin P16). The EC2 driver's place reads it, with no AWS call (D66,
-  D67); no operator command reads it to decide anything. **A record without it is valid**, and
-  meets no
-  size (D67): both hosts' records predate v0.09, and each gains it at its project's first `deploy`
-  after the install, which a provisioning run makes. **The ProxyCommand and every other command
-  that writes a missing `instance_id` leave `instance_type` exactly as they find it**, as they
-  leave every other member, and a program that does not know the member MUST NOT write the file
-  (architect, 2026-11-23, for v0.09-T01, pin P12).
+- **The record's `instance_type` MUST come from the machine's own `ec2 describe-instances`**
+  (D261 G11, replacing D67's source). The stack gives the ID and intended type. A person's
+  [deploy](#deploy) reads EC2 after it reads the stack. A [provisioning run](#provision)
+  uses its start step's read, including on [a quick start](#the-quick-start).
+  A lease on a held host also checks the machine before placement
+  ([driver.md](driver.md#on-a-ready-host)). A missing type meets no size.
+  [The instance type](state.md#the-instance-type) describes the writes under `hosts.lock`.
+  `retire` MUST remove the type before deleting the stack. The ProxyCommand and commands
+  that only cache an instance ID MUST leave the type alone.
 - **It is laptop state, never a lease's output** (D45, D1). The operator's own messages MAY name a
   host's project, stack and instance ID, under [Messages](#messages)' rule.
 - **The project list, `%USERPROFILE%\.agentspace\projects.json`, is read by `provision`, and from v1.10
@@ -3618,21 +3602,13 @@ names no way to remove it at all.
    `Instance: <id>`. The ID is removed first so that it comes from the stack as the deploy left
    it, never from an older record. If the read fails, `deploy` fails with no instance ID in the
    record, and the next command that needs the ID reads it from the stack.
-   **It records the host's instance type from the same answer** (D67, D71; architect, 2026-11-23,
-   for v0.09-T01, pin P11): **the removal of the instance ID removes `instance_type` too, in the
-   same write**, so that a read-back that fails or is malformed leaves no type, which is the only
-   way a person's `deploy` that passed no `InstanceType` loses it (architect, 2026-11-23, for
-   v0.09-T01, pin P30); it changes nothing for a `deploy` whose step 4, or whose provisioning run's
-   step 4.2, already removed it. `deploy` holds no lock but `provision.lock` during the call to
-   AWS (pin P34). The
-   `cloudformation describe-stacks` call that reads `InstanceId` also gives the stack's
-   parameters, and `deploy` reads the `ParameterValue` of the element of `Stacks[0].Parameters`
-   whose `ParameterKey` is `InstanceType` ([Calls by command](#calls-by-command)), and writes it as
-   the record's `instance_type` in the same write as the instance ID, under `hosts.lock`. **So
-   every `deploy` that succeeds leaves the record holding the type the stack holds**, whether or
-   not `-InstanceType` was given, and a provisioning run's deploy step does the
-   same. One call reads both, and the record takes one write, so `deploy` makes no call, and needs
-   no permission, that it did not before v0.09 (architect, 2026-11-23, for v0.09-T01, pin P23).
+   **The same removal MUST clear both the ID and the type.** One `describe-stacks` reads the
+   `InstanceId` output and the `InstanceType` parameter. The latter is the stack's intent (D261 G11).
+   A person's `deploy` MUST then read `ec2 describe-instances --instance-ids <id>` in the host's
+   region and write the ID and observed type together under `hosts.lock`. A failed machine read
+   leaves the ID alone and `deploy` goes on to `sync`. A provisioning run writes the ID
+   alone here and uses the machine read in [step 5](#provision). Neither path holds the registry
+   or lease lock during the call.
    - **`InstanceId` is checked first**, as before: a stack with no `InstanceId` output fails with
      its message and writes nothing, so the record holds neither an instance ID nor a type.
    - **An answer with no such element, with two such elements, or whose `ParameterValue` is
@@ -4897,12 +4873,13 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    place, so it is either wholly before step 4.1 or wholly after it. **Wholly before**, its
    `ready` lease is in the file step 4.3 reads, and the run passes no type, so the host is not
    resized under it. **Wholly after**, it finds the record with no type and answers `pending` by
-   pin P2, until step 4.5 writes the type the host then has ([driver.md, A resizing
+   pin P2, until step 5 records the type EC2 reports ([driver.md, A resizing
    run](driver.md#a-resizing-run)). **A deploy step that fails, or a run killed, anywhere after
    step 4.2 leaves the record with no type, by design** (architect, 2026-11-23, for v0.09-T01,
    pin P30), whether it was to pass a type or none; the next run records it.
 
-5. **Starts the host and waits for it** ([Starting a host](#starting-a-host-and-waiting-for-it)),
+5. **Checks the machine, starts it and waits for it** ([Starting a host](#starting-a-host-and-waiting-for-it)),
+   using [the machine check](#the-machine-check) before any lease can become `ready`. It starts
    as `up` does, with no push. **A start it asks for gets one line in `start.log`, right before
    the call**, as a quick start's does; a start that CloudFormation makes, with a new stack or a
    resize, is no `ec2 start-instances` and gets none ([state.md, The start
@@ -5070,12 +5047,8 @@ to succeed (lease-api.md, States), not that an agent can work there yet.
   **A record that was `ready` when the run began is not written at all**: the failure is logged,
   and the record stays `ready`, with the `last_attempt_at` step 3 wrote (P3, architect, 2026-11-20,
   for v0.07-T01). A registry that cannot be written then is logged, and changes nothing else.
-  **Neither write touches `instance_type`, and nothing undoes what the deploy step wrote of it**
-  (architect, 2026-11-23, for v0.09-T01, pins P11, P12, P26 and P30): after a deploy step that
-  failed after its step 4.2, the record holds no type, whether the run was to pass a type or none;
-  after one that failed in step 4.1, or on step 4.2's own write, the type it held before, which the
-  stack still has, since no call to AWS was made; after a later step fails, the type the deploy
-  recorded (D67, D68).
+  **Neither outcome write changes `instance_type`.** If a run removed it, the record has no
+  type until a successful machine check. A later failure keeps the type that check recorded.
 - **Prints the step's own failure message as its last line**, releases `provision.lock` and exits 1.
 - **Leaves the project's leases `pending`, never `unsatisfiable`** (D48): a later `create` or `get`
   for the project starts another run, at most once every 5 minutes, or from v1.20 once a minute after one that AWS had
@@ -5749,7 +5722,36 @@ the middle of a change of type:
 - With nobody starting the machine, the stack gave up after 41 minutes, put the old type back, and waited for a start that failed too. So
   on a build before v1.20 a lease could wait for more than an hour with no word.
 
+#### The machine check
+
+RFC 2119 keywords apply here. From v1.24 (D261 G11 and G12), the full run and the quick start
+MUST use the first `ec2 describe-instances --instance-ids <id>` of the start step for both
+the type and the state. The reply MUST identify just the requested machine, with a usable
+`InstanceType` and state. A second read for launch time MUST identify the same running
+machine at the same type. A failed read cannot authorize placement. A change of GPU family
+since the previous setup requires a full setup even if the resize request has gone away.
+
+- **A live ready lease holds the machine.** The run MUST leave its size alone and judge
+  new requests by its actual type. Without a pending target the run makes no correction.
+- **When the machine differs from the pending target on a stack already at that target,**
+  the run MUST confirm the same pending target and no holder under the lease lock. Under
+  `hosts.lock` it MUST check that this host alone names the machine and remove the type
+  before releasing both locks. It logs `start changing from=<old> type=<target>`.
+  It stops a running machine and waits for `instance-stopped` on a running or stopping machine.
+  A stopped machine needs neither call. A machine still starting cannot be changed in this run.
+- **Before changing the type**, the run MUST repeat both checks. If a lease arrived or the target changed, it
+  rechecks the stopped machine and starts it at its current size. Otherwise it calls
+  `ec2 modify-instance-attribute --instance-id <id> --instance-type Value=<target>`.
+  It MUST see the same machine stopped at the requested type on a fresh read before logging
+  `start changed from=<old> type=<target>` and starting it. A refusal for capacity or a type
+  unsupported in this zone follows the ordinary shortage path, naming the target and known zone.
+- **Only the observed type goes into the record.** The ordinary start then uses the same
+  answer for its first state check. No registry or lease lock spans an AWS call.
+
 #### The quick start
+
+**A quick start MUST make [the machine check](#the-machine-check)** before it can place a
+lease, including after a resize. The fingerprint says what was installed, not what EC2 runs.
 
 **From v1.06 a provisioning run on a host that was `ready` MAY only start the host, wait for it,
 record it and place its leases, when nothing it would send the host has changed since its last full
@@ -5913,8 +5915,9 @@ MUST be a full run**, since only a full run sets a GPU up.
    `fingerprint` in one write, reads the leases, decides the type and deploys it, with step 4's own log lines, and names
    the host in the EC2 console.
 3. **Puts both members back exactly as it had read them**, in one write under `hosts.lock`, and only when the record,
-   as it is under that lock, is still `ready`, holds the instance ID it had at the choice and the type that step 4 passed,
-   and holds neither member. When step 4.3 decided none this time, the type MUST be the one the host had.
+   as it is under that lock, is still `ready`, holds the same instance ID and has neither member nor a type.
+   The stack's type MUST match what step 4 passed or, if it passed none, the type at the choice.
+   The machine check supplies the record's type.
 4. **Makes the quick start**, from its `quick begun` line on. On a host with a GPU it asks whether the driver works.
 
 **A run that is killed between the removal and the write of point 3 leaves neither member, so the next run is a full run.**
@@ -6005,7 +6008,7 @@ three parts passed their check in the host's last full run.** For a lease this r
 run. One placed on a host in use, or by a quick start, rests on the `full_run_at` that only a full run
 which succeeded writes, and a quick start checks the driver again.
 
-**The run decides from the host's type whether a GPU is due**: the record's `instance_type` as step 4
+**The run decides from the host's type whether a GPU is due**: the record's `instance_type` as the machine check
 left it, by its family, the part before the dot compared exactly: `g6` is an `l4`'s and `g6e` an `l40s`'s, on
 `windows/amd64` alone (D206 G4b; #0573). **It MUST NOT go by the size map**, which says only what a host may
 meet ([driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)), so a host of a type the map
@@ -16317,7 +16320,7 @@ D183 R1): `us-east-2` for every host made before v1.11 and for every stack `depl
 
 | Parameter | Type | Default | Set by | Notes |
 |---|---|---|---|---|
-| `InstanceType` | String | `m9g.xlarge` | The template; for every host, `deploy -Host <project> -InstanceType <type>` alone, which a provisioning run gives its deploy step from its project's `pending` leases (D67, D68, D71); from v0.12, for a stack `deploy` creates on a platform other than `linux/arm64` with no `-InstanceType`, that platform's type from [the platform seam](#the-platform-seam), `m8a.xlarge` on `linux/amd64` (architect, 2026-11-26, for v0.12-T01, pin P41). Never the stack parameters file, from v0.09 | Changing it on an update stops and restarts the instance; the disk is kept. A new host starts at the default unless `-InstanceType` is given (D55). Read back after every deploy into the host's record as `instance_type` (D67). The default is `m`'s type in the EC2 driver's map (D65), so a host made with no type meets the default size. |
+| `InstanceType` | String | `m9g.xlarge` | The template; for every host, `deploy -Host <project> -InstanceType <type>` alone, which a provisioning run gives its deploy step from its project's `pending` leases (D67, D68, D71); from v0.12, for a stack `deploy` creates on a platform other than `linux/arm64` with no `-InstanceType`, that platform's type from [the platform seam](#the-platform-seam), `m8a.xlarge` on `linux/amd64` (architect, 2026-11-26, for v0.12-T01, pin P41). Never the stack parameters file, from v0.09 | Changing it on an update stops and restarts the instance; the disk is kept. A new host starts at the default unless `-InstanceType` is given (D55). The machine supplies `instance_type` after deploy (D261 G11). The default is `m`'s type in the EC2 driver's map (D65), so a host made with no type meets the default size. |
 | `ImageId` | EC2 image ID | None (dev lead, 2026-11-28, for v1.0-T00, pin L5; D111). The template's default, a pinned Ubuntu 26.04 LTS arm64 image of one region, is removed | `deploy`, when it creates a stack, on every platform, `linux/arm64` included: the image that platform's public parameter names, read with `ssm get-parameter` once then ([The platform seam](#the-platform-seam); D94; architect, 2026-11-26, for v0.12-T01, pin P43; dev lead, 2026-11-28, for v1.0-T00, pin L2) | MUST NOT be changed on a live stack: it replaces the instance and destroys its disk. So no `deploy` passes it to a stack that exists, and an update keeps its previous value on every platform, since a kept host patches itself (D46). The resolved ID is never printed unmasked or written to the repository (architect, 2026-11-26, for v0.12-T01, pin P43). **The template MUST NOT give it a default**: an image ID exists in one region only, so every stack `deploy` creates is given its platform's image, and a creation without `ImageId` is refused by CloudFormation, never served by an image of another region (D111; pin L5). **The stack parameters file MUST NOT name it** ([deploy](#deploy), step 2; pin L4). |
 | `SubnetId` | Subnet ID | None | The stack parameters file, for a stack `deploy` creates | A subnet that assigns a public IPv4 address at launch, as a default VPC's do. |
 | `VpcId` | VPC ID | None | The stack parameters file, for a stack `deploy` creates | The subnet's VPC. |
@@ -16532,7 +16535,8 @@ made, against its own stack and instance, and this list gains no service. **Nor 
 it describes and stops instances and sends a Session Manager command, each of which `status`,
 `down` and `up` already do ([guard](#guard)). **Nor does a size** (D67): a resize is an update of
 the stack's `InstanceType`, which `deploy -Host <project> -InstanceType <type>` already made, and
-recording the type reads the `cloudformation describe-stacks` answer `deploy` already gets. **A
+recording the type uses `ec2 describe-instances`. **From v1.24 the operator also needs
+`ec2:ModifyInstanceAttribute`** for [the machine check](#the-machine-check) (D261 G12). **A
 platform adds one read** (D94; architect, 2026-11-26, for v0.12-T01, pin P43): creating a stack, on every platform
 from v1.0-T00 (D111; pin L2), `deploy` reads one public Systems Manager parameter, Canonical's, or on
 `windows/amd64` Amazon's, so the list
@@ -16573,7 +16577,9 @@ host and names none makes no call**, since the command line refuses it (D128). *
 no call to any command**: every `deploy` already reads
 `cloudformation describe-stacks` after `cloudformation deploy`, and reads the instance type from
 that answer (architect, 2026-11-23, for v0.09-T01, pin P23), and `provision`'s reading of the
-lease state file, under its lock, is a file read. **v0.12 adds one call, to one command**:
+lease state file, under its lock, is a file read. **From v1.24 a person's deploy also reads
+`ec2 describe-instances` after the stack read.** A run reuses the start read and corrects
+drift as [the machine check](#the-machine-check) describes. **v0.12 adds one call, to one command**:
 `deploy`'s `ssm get-parameter` when it creates a stack on a platform other than `linux/arm64`
 (architect, 2026-11-26, for v0.12-T01, pin P43). **v0.12-T06 adds one command, `retire`, and with
 it one call no command made before**, `cloudformation delete-stack` (D104). **v1.0-T00 adds no
@@ -16633,7 +16639,7 @@ name in the EC2 console](#the-hosts-name-in-the-ec2-console); #0585).
 | `deploy -Host`, creating a stack (from v1.19) | Right after the image's `ssm get-parameter`: `cloudformation describe-stacks --stack-name agentspace-shared` (JSON), once, in the region the stack is created in; then the rest of the rows above, with `SharedInstanceProfile=<name>` and `SharedSecurityGroup=<ID>` right before `InstanceType` when they can be used ([What a new host shares](#what-a-new-host-shares)). An update makes no such call |
 | `deploy -Host`, updating a stack to a GPU type (from v1.15) | Right after the existence check: `ec2 describe-instances --filters Name=tag:project,Values=<stack> Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then, only when it holds an instance, `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<type>` (JSON), both in the record's region; then the rest of `deploy -Host`'s row above. **With a zone that does not offer the type, nothing more** ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host); D206 G6) |
 | `bootstrap` | The start and wait's below, then nothing more from AWS: the bootstrap goes over SSH, whose nested `up` makes its own calls and a tunnel |
-| `provision` | `deploy -Host`'s, without its `sync`, with `-InstanceType <type>` when its step 4 found a type and without it otherwise (D68, D71); then the start and wait's; then nothing more for the set-up, which goes over SSH; then, from v1.15 on a host whose type has a GPU, [the GPU setup](#the-gpu-setup)'s: for each command `ssm describe-instance-information`, `ssm send-command` with the comment `agentspace provision: gpu` and `--timeout-seconds 300`, and `ssm get-command-invocation` until it ends, and the patch wait's again after a restart, and from v1.19 those of its [ahead command](#the-ahead-command) before them: right after the start `ssm describe-instance-information` and `ssm send-command` with the comment `agentspace provision: gpu ahead`, and in the step at most two `ssm get-command-invocation`; then, once Tailscale was touched with no restart after it, those of its `viewer` check again ([Joining Tailscale by a key](#joining-tailscale-by-a-key)); **A quick start on such a host** makes those of the driver's check alone, after its start and wait's. From v1.13, a `cloudformation deploy` there that AWS refuses is followed by one `cloudformation describe-stack-events --stack-name <stack> --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10` (JSON), and nothing more (D193 X6), but for the cases that follow. **From v1.16, with the role `agentspace-stacks` not taken there is no such read, and a creation that AWS refused**, when that read tells of it, makes the read by the stack's ID, the `delete-stack` and the `wait` of the next sentence, and nothing after them ([A refused stack](#a-refused-stack)). **From v1.15, when that says AWS has no host free** ([No capacity](#no-capacity)): for a creation, `cloudformation describe-stacks --stack-name <the stack's ID>` (JSON), `cloudformation list-stack-resources --stack-name <the stack's ID>` (JSON), `cloudformation delete-stack --stack-name <the stack's ID>` (JSON), `cloudformation wait stack-delete-complete --stack-name <the stack's ID>` (JSON), and, with a zone left to try, `cloudformation describe-stacks --stack-name <stack>` (JSON) and `cloudformation deploy` again with the next zone's `SubnetId`, and so on, each `cloudformation delete-stack` and each `cloudformation deploy` with the role's two calls right before it when the settings hold the stacks profile (from v1.16); for a resize, or a start that failed so, a quick start's included, `ec2 describe-instances --filters Name=tag:project,Values=<stack> Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON). Its first and last steps, the registry and `place_pending`, make none (D48), but for the `ec2 create-tags` of `deploy -Host`'s row, made again when `place_pending` placed a lease (from v1.15; #0585), a quick start's included, nor does its reading of the lease state file, under the lease state lock it releases before its first call (pin P26); a lease state lock not taken, or a lease state file that cannot be read or is not valid, fails the deploy step before any call **From v1.20, once the run has ended** and no live lease wants its host, `down`'s row, after one `cloudformation describe-stacks --stack-name <stack>` (JSON) when the run's deploy step failed or the record holds no instance ID. In the first case the stop is left out while the stack changes ([provision](#provision), "When a run has ended") |
+| `provision` | [The machine check](#the-machine-check) at each start, including a quick start. A full run begins with `deploy -Host`'s calls, without its `sync` or separate EC2 type read, with `-InstanceType <type>` when its step 4 found a type and without it otherwise (D68, D71); then the start and wait's; then nothing more for the set-up, which goes over SSH; then, from v1.15 on a host whose type has a GPU, [the GPU setup](#the-gpu-setup)'s: for each command `ssm describe-instance-information`, `ssm send-command` with the comment `agentspace provision: gpu` and `--timeout-seconds 300`, and `ssm get-command-invocation` until it ends, and the patch wait's again after a restart, and from v1.19 those of its [ahead command](#the-ahead-command) before them: right after the start `ssm describe-instance-information` and `ssm send-command` with the comment `agentspace provision: gpu ahead`, and in the step at most two `ssm get-command-invocation`; then, once Tailscale was touched with no restart after it, those of its `viewer` check again ([Joining Tailscale by a key](#joining-tailscale-by-a-key)); **A quick start on such a host** makes those of the driver's check alone, after its start and wait's. From v1.13, a `cloudformation deploy` there that AWS refuses is followed by one `cloudformation describe-stack-events --stack-name <stack> --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10` (JSON), and nothing more (D193 X6), but for the cases that follow. **From v1.16, with the role `agentspace-stacks` not taken there is no such read, and a creation that AWS refused**, when that read tells of it, makes the read by the stack's ID, the `delete-stack` and the `wait` of the next sentence, and nothing after them ([A refused stack](#a-refused-stack)). **From v1.15, when that says AWS has no host free** ([No capacity](#no-capacity)): for a creation, `cloudformation describe-stacks --stack-name <the stack's ID>` (JSON), `cloudformation list-stack-resources --stack-name <the stack's ID>` (JSON), `cloudformation delete-stack --stack-name <the stack's ID>` (JSON), `cloudformation wait stack-delete-complete --stack-name <the stack's ID>` (JSON), and, with a zone left to try, `cloudformation describe-stacks --stack-name <stack>` (JSON) and `cloudformation deploy` again with the next zone's `SubnetId`, and so on, each `cloudformation delete-stack` and each `cloudformation deploy` with the role's two calls right before it when the settings hold the stacks profile (from v1.16); for a resize, or a start that failed so, a quick start's included, `ec2 describe-instances --filters Name=tag:project,Values=<stack> Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON). Its first and last steps, the registry and `place_pending`, make none (D48), but for the `ec2 create-tags` of `deploy -Host`'s row, made again when `place_pending` placed a lease (from v1.15; #0585), a quick start's included, nor does its reading of the lease state file, under the lease state lock it releases before its first call (pin P26); a lease state lock not taken, or a lease state file that cannot be read or is not valid, fails the deploy step before any call **From v1.20, once the run has ended** and no live lease wants its host, `down`'s row, after one `cloudformation describe-stacks --stack-name <stack>` (JSON) when the run's deploy step failed or the record holds no instance ID. In the first case the stop is left out while the stack changes ([provision](#provision), "When a run has ended") |
 | `provision`, updating a stack (from v1.20) | Right before `cloudformation deploy`, and before the role's two calls for it: `ec2 describe-instances --instance-ids <id>` (JSON), when the record holds an instance ID. While the deploy runs, about every 10 seconds: that call again; when it tells of a failed launch, `cloudformation describe-stacks --stack-name <stack>` (JSON); at the second of the same, `ec2 start-instances --instance-ids <id>` (JSON), once in a run; and at a failure for want of a free host, the read of the host's zone, `ec2 describe-instances --filters ...` as [No capacity](#no-capacity) says ([A machine that AWS could not start](#a-machine-that-aws-could-not-start)) |
 | `provision`, a stack in `UPDATE_ROLLBACK_FAILED` (from v1.20) | After the existence check: `ec2 describe-instances --instance-ids <id>` (JSON); the role's two calls; `cloudformation continue-update-rollback --stack-name <stack>` (JSON), once in a run; then `cloudformation describe-stacks --stack-name <stack>` (JSON) at once and every 10 seconds, with the look's calls of the row above after each; then the rest of `deploy -Host`'s row for an update, or, when it failed, the run's read of the stack's events ([A stack that is stuck](#a-stack-that-is-stuck)) |
 | `up`, `sync`: [start and wait](#starting-a-host-and-waiting-for-it) | `ec2 describe-instances --instance-ids <id>` (JSON); if stopped, `ec2 start-instances --instance-ids <id>` (JSON); if stopping, `ec2 wait instance-stopped --instance-ids <id>`, then `ec2 start-instances`; `ec2 describe-instances` again, for the launch time, only if it was `running` (FB-09) and is not the instance a nested `up` was told is ready (D172 K13), for which it makes no further call; while waiting, every 5 seconds, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and once that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace up: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON) |
@@ -16681,14 +16687,14 @@ fails the command, under [AWS failures](#aws-failures).
 
 **What is read from each answer** (B-32). Members are named by their path in the JSON the AWS CLI
 prints; `[0]` is the first element of an array. Every other member is ignored, and the answers of
-`ec2 start-instances`, `ec2 stop-instances`, `ec2 modify-volume`, from v0.12-T06
+`ec2 start-instances`, `ec2 stop-instances`, `ec2 modify-instance-attribute`, `ec2 modify-volume`, from v0.12-T06
 `cloudformation delete-stack`, from v1.20 `cloudformation continue-update-rollback` and, from v1.15, `cloudformation wait stack-delete-complete`, `ec2 create-volume`, `ec2 attach-volume`,
 `ec2 detach-volume` and `ec2 delete-volume` and, from v1.16, `ec2 create-tags`, `ec2 delete-tags` and every changing call of `aws-roles` are not read beyond their exit code.
 
 | Call | Members read | Used for |
 |---|---|---|
 | `cloudformation describe-stacks` | `Stacks[0].Outputs`: the element whose `OutputKey` is `InstanceId`, its `OutputValue` | The host's record's instance ID. No such element is the "no `InstanceId` output" failure ([The host registry, as the operator uses it](#the-host-registry-as-the-operator-uses-it)) |
-| `cloudformation describe-stacks`, as `deploy`'s read after `cloudformation deploy` succeeded, every host's | As the row above, and also `Stacks[0].Parameters`: the element whose `ParameterKey` is `InstanceType`, its `ParameterValue` (D67, D71) | The host's record's instance ID and its `instance_type` ([deploy](#deploy), step 5). No such element, two such elements, or a `ParameterValue` that is not a string of the host registry's form for `instance_type`, is the "no `InstanceType` parameter" failure, `agentspace: Stack '<stack>' has no InstanceType parameter.`, exit 1, checked after `InstanceId`, leaving the record with no type (architect, 2026-11-23, for v0.09-T01, pin P22). Every other element of `Parameters` is ignored, and a read for the instance ID alone, by a command that is not `deploy`, never reads `Parameters` |
+| `cloudformation describe-stacks`, as `deploy`'s read after `cloudformation deploy` succeeded, every host's | As the row above, and also `Stacks[0].Parameters`: the element whose `ParameterKey` is `InstanceType`, its `ParameterValue` (D67, D71) | The host's instance ID and the stack's intended type ([deploy](#deploy), step 5). EC2 supplies the recorded type. No such element, two such elements, or a `ParameterValue` that is not a string of the host registry's form for `instance_type`, is the "no `InstanceType` parameter" failure, `agentspace: Stack '<stack>' has no InstanceType parameter.`, exit 1, checked after `InstanceId`, leaving the record with no type (architect, 2026-11-23, for v0.09-T01, pin P22). Every other element of `Parameters` is ignored, and a read for the instance ID alone, by a command that is not `deploy`, never reads `Parameters` |
 | `cloudformation describe-stacks`, as `deploy`'s existence check | `Stacks[0].StackStatus` alone | Whether `deploy` creates the stack, updates it or fails ([deploy](#deploy); P17, architect, 2026-11-20, for v0.07-T01). A missing or non-string `StackStatus` fails with `agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.` |
 | `cloudformation describe-stacks`, as a provisioning run's read while a stack changes (from v1.20) | `Stacks[0].StackStatus` alone | Whether a rollback that was gone on with has ended ([A stack that is stuck](#a-stack-that-is-stuck)), and whether the stack still waits for its machine ([A machine that AWS could not start](#a-machine-that-aws-could-not-start)) |
 | `cloudformation describe-stacks`, by `grow`, by every form of `disk` but the list, and by a provisioning run before it makes a lease's disks (from v1.20) | `Stacks[0].StackStatus` alone; a failure whose error text holds `Stack with id <stack> does not exist` is no stack, and every other failure is one | Whether a disk may be changed now ([disk](#disk)). A missing or non-string `StackStatus` fails as for `deploy`'s existence check |

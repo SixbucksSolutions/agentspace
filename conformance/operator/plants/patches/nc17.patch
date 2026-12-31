@@ -1,18 +1,17 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 89d221c..b1eddac 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1598,11 +1598,8 @@ fn start_quickly(
-             };
-             let full = full_start(&at, &f);
-             log.line("quick", "failed", Some(&f.message));
--            let Some(cause) = full else {
--                return Ok(false);
--            };
--            leave_note(home, key, cause, log);
--            return Err(f);
-+            let _ = (full, f);
-+            return Ok(false);
-         }
+@@ -2461,11 +2461,8 @@
+     let failed = |f: Failure| {
+         let full = full_start(&at, &f);
+         log.failed("quick", &f);
+-        let Some(cause) = full else {
+-            return Ok(false);
+-        };
+-        leave_note(home, key, cause, log);
+-        Err(f)
++        let _ = (full, f);
++        Ok(false)
      };
-     agentspace_run::note_ready_instance(&instance_id);
+     agentspace_run::forget_ready_instance();
+     let cache = crate::registry::RegistryCache::new(home, record);

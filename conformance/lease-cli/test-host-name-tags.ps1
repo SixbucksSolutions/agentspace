@@ -34,7 +34,7 @@
 #   HN13 to HN16  A call that is refused, one with an expired sign-in, one with no answer, and a host whose record has no instance ID.
 #   HN17          The lease state lock while the call waits.
 #   HN18 to HN23  What makes no such call: a `pending` and an `unsatisfiable` create, `renew`, `touch`, `release` and `get`.
-# A program that cannot be started is test-sign-in-expired.ps1's OF7.
+# With no AWS program, OF7 in test-sign-in-expired.ps1 now fails at the machine read before naming.
 #
 # Run: pwsh -NoProfile -File conformance/lease-cli/test-host-name-tags.ps1
 # Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped.
@@ -257,11 +257,17 @@ Use-PvLab -Name "HN15 ($fails; the 10-second bound): A create whose naming call 
   return , $p
 }
 
-Use-PvLab -Name "HN16 ($fails): For a host whose record has no instance ID, a create that is ready makes no call but the sign-in check's, and says exactly the one line that the host is not known: exit 0, the lease's document and record as ever (plants nt1-create-unnamed, nt8-failure-fails-create)" -Body {
+Use-PvLab -Name "HN16 ($fails): A ready record with no instance ID leaves the lease pending and starts a run without a naming call" -Body {
   param($lab)
   Set-NtList -Lab $lab
   Set-NtHost -Lab $lab -NoInstanceId
-  return , (Get-NtReadyProblems -Lab $lab -Why 'not-known' -Calls @($script:NtCheck))
+  $standIn = New-PvStandIn -Lab $lab -Name 'run'
+  $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'nt'
+  $run = Invoke-LpCreate -Lab $lab -Project $script:NtProject -Extra @('--platform', 'linux/arm64', '--size', 'm') -StandIn $standIn -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
+  $p = Get-LpPendingProblems -Lab $lab -Run $run -Project $script:NtProject -Platform 'linux/arm64'
+  foreach ($x in (Get-LpStartedOnceProblems -StandIn $standIn -Project $script:NtProject -Platform 'linux/arm64')) { $p.Add($x) }
+  foreach ($x in (Get-NtCallProblems -Lab $lab -Name 'nt' -Want @($script:NtCheck))) { $p.Add($x) }
+  return , $p
 }
 
 # --- The lease state lock ------------------------------------------------------------------------------------------
@@ -339,12 +345,12 @@ Use-PvLab -Name "HN18 ($never): A create that is pending, on a ready host that n
   return , $p
 }
 
-Use-PvLab -Name "HN19 ($never): A create that is unsatisfiable, larger than a host that serves another lease, makes the sign-in check's call alone (plant nt12-pending-named)" -Body {
+Use-PvLab -Name "HN19 ($never): A held host recorded at l but measured at m refuses l without a naming call (plant nt12-pending-named)" -Body {
   param($lab)
   Set-NtList -Lab $lab
-  Set-NtHost -Lab $lab
+  Set-NtHost -Lab $lab -Size 'l'
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
-  $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'nt'
+  $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'nt' -MachineType 'c9g.xlarge'
   $run = Invoke-LpCreate -Lab $lab -Project $script:NtProject -Extra @('--size', 'l', '--platform', 'linux/arm64') -StandIn $standIn -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
   $p = Get-LpUnsatProblems -Run $run -Project $script:NtProject -Codes @('no_capacity') -Messages @((Get-LpSmallerMessage -Project $script:NtProject -Size 'l')) -Platform 'linux/arm64' -Size 'l'
   foreach ($x in (Get-NtCallProblems -Lab $lab -Name 'nt' -Want @($script:NtCheck))) { $p.Add($x) }

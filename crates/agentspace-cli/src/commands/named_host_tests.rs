@@ -125,3 +125,74 @@ fn named_host_release_removes_only_the_stable_alias_of_its_own_lease() {
     assert!(!named.exists());
     assert!(std::fs::read(old).unwrap() == before);
 }
+
+#[test]
+fn create_reobserves_outside_the_lock_once_then_stops_on_a_second_change() {
+    use agentspace_driver_api::{Observation, ObserveRequest};
+    struct Changing(Log, bool);
+    impl Driver for Changing {
+        fn name(&self) -> &'static str {
+            "fake"
+        }
+        fn observe(
+            &self,
+            req: &ObserveRequest<'_>,
+            _: &dyn Fn(&str) -> Option<OsString>,
+        ) -> Result<Observation, Failure> {
+            let _lock = agentspace_state::lock(req.state_dir).unwrap();
+            self.0.borrow_mut().push("observe".into());
+            Ok(Observation::default())
+        }
+        fn place_observed(
+            &self,
+            _: &Context,
+            _: &PlaceRequest,
+            _: &Observation,
+        ) -> Result<Option<Placed>, Failure> {
+            let mut log = self.0.borrow_mut();
+            log.push("place".into());
+            Ok((self.1 && log.len() == 4).then_some(Placed::Pending))
+        }
+        fn place(&self, _: &Context, _: &PlaceRequest) -> Result<Placed, Failure> {
+            panic!("Unobserved placement")
+        }
+        fn renew(&self, _: &Context, _: &LeaseRef, _: u32) -> Result<Box<dyn Renewal>, Failure> {
+            panic!("Unexpected renewal")
+        }
+        fn check_release(&self, _: &Context, _: &LeaseRef) -> Result<(), Failure> {
+            panic!("Unexpected release check")
+        }
+        fn release(&self, _: &Context, _: &LeaseRef) -> Result<(), Failure> {
+            panic!("Unexpected release")
+        }
+    }
+    for stable in [false, true] {
+        let env = Env::new();
+        let log = Log::default();
+        let drivers: Vec<Box<dyn Driver>> = vec![Box::new(Changing(log.clone(), stable))];
+        let out = env.run(
+            &[
+                "lease",
+                "create",
+                "--host",
+                "build",
+                "--project",
+                "demo",
+                "--platform",
+                "linux/arm64",
+                "--size",
+                "m",
+            ],
+            &drivers,
+            &[ID_A, ID_B],
+        );
+        assert_eq!(log_of(&log), ["observe", "place", "observe", "place"]);
+        assert_eq!(env.records().len(), usize::from(stable));
+        if stable {
+            assert_eq!(doc(&out)["state"], "pending");
+        } else {
+            assert_eq!(out.exit_code, 1);
+            assert!(String::from_utf8_lossy(&out.stderr).contains("internal"));
+        }
+    }
+}

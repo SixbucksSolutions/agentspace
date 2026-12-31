@@ -107,8 +107,7 @@ impl<'a> Seed<'a> {
 }
 
 /// A stack's `describe-stacks` answer, with the status the existence check reads, an `InstanceId`
-/// output (for `Some`) and an `InstanceType` parameter of [`STACK_TYPE`], which a deploy reads back
-/// and records (operator.md, deploy, step 5).
+/// output (for `Some`) and an `InstanceType` parameter of [`STACK_TYPE`] (operator.md, deploy, step 5).
 pub fn json_stack_status(status: &str, id: Option<&str>) -> String {
     json_stack_typed(status, id, STACK_TYPE)
 }
@@ -363,7 +362,7 @@ impl Rig {
     }
 
     /// Every `describe-stacks` answers with `status`, an `InstanceId` output, `ID2`, and an
-    /// `InstanceType` parameter of `instance_type`.
+    /// `InstanceType` parameter of `instance_type`. An earlier rule can give the machine another type.
     pub fn stack_status_typed(&self, status: &str, instance_type: &str) {
         self.rule(
             "aws",
@@ -371,6 +370,14 @@ impl Rig {
             "describe-stacks",
             0,
             &json_stack_typed(status, Some(ID2), instance_type),
+            "",
+        );
+        self.rule(
+            "aws",
+            0,
+            &super::describe_instances_args(ID2).join(" "),
+            0,
+            &super::json_machine(ID2, "running", instance_type),
             "",
         );
     }

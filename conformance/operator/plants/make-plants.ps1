@@ -187,7 +187,7 @@ $defs = [ordered]@{
   st1  = @{ File = $proxy; Old = "    let gate = LoggedStart::new(`n        ctx,`n        &host.key(),`n        StartProgram::SshProxy,`n        host::alias_kind(alias),`n        &gate,`n    );`n"; New = "" }
   st2  = @{ File = 'crates/agentspace-operator/src/commands.rs'; Old = "&agentspace_sync::LoggedStart::operator(parts.ctx, &host.key)"; New = "&agentspace_box::AlwaysStart" }
   st3  = @{ File = $provision; Old = "        &instance_id,`n        &alias,`n        platform,`n        &crate::LoggedStart::operator(ctx, key),`n"; New = "        &instance_id,`n        &alias,`n        platform,`n        &agentspace_box::AlwaysStart,`n" }
-  st4  = @{ File = $provision; Old = "        &record.stack,`n        &alias,`n        platform,`n        &crate::LoggedStart::operator(ctx, key),`n"; New = "        &record.stack,`n        &alias,`n        platform,`n        &agentspace_box::AlwaysStart,`n" }
+  st4  = @{ File = $provision; Old = "        &record.stack,`n        &key.operator_alias(),`n        platform,`n        &crate::LoggedStart::operator(ctx, key),`n"; New = "        &record.stack,`n        &key.operator_alias(),`n        platform,`n        &agentspace_box::AlwaysStart,`n" }
   st5  = @{ File = 'crates/agentspace-sync/src/syncing.rs'; Old = "&crate::LoggedStart::operator(ctx, &plan.key)"; New = "&agentspace_box::AlwaysStart" }
   # st7: the line is written before the inner gate is asked, so a start it refuses leaves one.
   st7  = @{ File = $logged; Old = "        self.inner.before_start(instance_id)?;`n        log_start(&self.ctx.home, &self.start);`n        Ok(())`n"; New = "        log_start(&self.ctx.home, &self.start);`n        self.inner.before_start(instance_id)`n" }

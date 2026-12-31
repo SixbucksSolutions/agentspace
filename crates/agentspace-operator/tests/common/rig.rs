@@ -775,6 +775,17 @@ impl Rig {
         );
     }
 
+    /// The single instance named by a deploy's read of its machine, after the stack update.
+    pub fn deployed_instance(&self, id: &str, instance_type: &str) {
+        self.ok(
+            "ec2-describe-instances",
+            &serde_json::json!({"Reservations": [{"Instances": [{
+                "InstanceId": id, "InstanceType": instance_type, "State": {"Name": "running"}
+            }]}]})
+            .to_string(),
+        );
+    }
+
     /// Every host is in `state`, launched long ago.
     pub fn instance(&self, state: &str) {
         let answer = full_instance(state, &old_launch());

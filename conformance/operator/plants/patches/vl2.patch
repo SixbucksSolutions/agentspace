@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index 18c44b6..5cd718c 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -289,7 +289,13 @@ pub(crate) fn host_stack_keyed(
+@@ -292,7 +292,13 @@
          seams,
          None,
      )
@@ -16,4 +15,4 @@ index 18c44b6..5cd718c 100644
 +    })?;
      // The host's name in the EC2 console, whose failure warns and fails nothing (D210 Y4).
      let _ = crate::console::name_host(ctx, &crate::PROCESS_ENV, key, say, aws);
-     Ok(id)
+     Ok(deployed.id)

@@ -8,9 +8,8 @@
 //! registry's content and whether a lock is held, which is how a test sees what a record said
 //! while a step ran.
 //!
-//! - **The type is recorded after a deploy that succeeds, from the stack's `InstanceType`
-//!   parameter as `describe-stacks` reads it back**, never from `-InstanceType` and never from an
-//!   older record (state.md, The instance type; pin P23).
+//! - **The type comes from the machine's own `describe-instances` reply** (D261 G11).
+//!   The stack still supplies the instance ID and its declared type.
 //! - **A deploy that passes `-InstanceType` removes the record's type before `cloudformation
 //!   deploy` runs**, and a deploy that fails or whose read-back fails leaves none (pins P11 and
 //!   P30). A deploy that passes none and fails before its read-back keeps the type.
@@ -63,7 +62,7 @@ fn names_type(record: &str, t: &str) -> bool {
 // ------------------------------------------------------------------ The type recorded
 
 #[test]
-fn a_new_stack_records_the_type_describe_stacks_reads_back() {
+fn a_new_stack_records_the_type_describe_instances_reads_back() {
     let rig = host_rig(true);
     let (stack, _) = names();
     rig.seed_hosts(&[Seed::new(PROJECT, "creating")]);
@@ -89,7 +88,7 @@ fn a_new_stack_records_the_type_describe_stacks_reads_back() {
                 && record.instance_id.as_deref() == Some(ID2)
                 && record.state.as_str() == "creating"
                 && record.last_attempt_at.is_none(),
-            "The record MUST hold the type the stack reports, its instance ID, and nothing else new",
+            "The record MUST hold the type the machine reports, its instance ID, and nothing else new",
         );
         rig.check(
             rig.record("swimcoach").instance_type.is_none(),
@@ -103,7 +102,7 @@ fn a_new_stack_records_the_type_describe_stacks_reads_back() {
 }
 
 #[test]
-fn an_update_records_the_type_the_stack_holds_after_it_and_keeps_the_old_one_until_then() {
+fn an_update_records_the_machine_type_and_keeps_the_old_one_until_read_back() {
     let rig = host_rig(true);
     let (stack, _) = names();
     rig.seed_hosts(&[Seed::new(PROJECT, "ready").id(ID).itype(BEFORE)]);
@@ -133,9 +132,10 @@ fn an_update_records_the_type_the_stack_holds_after_it_and_keeps_the_old_one_unt
             &describe_stacks_args(&stack),
         );
         rig.check(
-            aws[3].args.get(1).map(String::as_str) == Some("create-tags")
-                && aws[4].args.get(1).map(String::as_str) == Some("describe-instances"),
-            "deploy MUST make no AWS call that it did not before v0.09, but the one that names the host (D210): the one read gives the instance ID and the type (pin P23)",
+            aws[3].args == describe_instances_args(ID2)
+                && aws[4].args.get(1).map(String::as_str) == Some("create-tags")
+                && aws[5].args == describe_instances_args(ID2),
+            "The deploy MUST read the machine before it names the host and starts sync",
         );
         // A deploy that passes no InstanceType writes nothing to the record at step 4: the type
         // is kept until the read-back (pin P30).
@@ -155,7 +155,7 @@ fn an_update_records_the_type_the_stack_holds_after_it_and_keeps_the_old_one_unt
             record.instance_type.as_deref() == Some(AFTER)
                 && record.instance_id.as_deref() == Some(ID2)
                 && record.state.as_str() == "ready",
-            "The record MUST hold the type the stack reports after the deploy, not the one it held before",
+            "The record MUST hold the machine's type after the deploy",
         );
         rig.check(
             !log.calls("ssh").is_empty(),
@@ -194,18 +194,26 @@ fn an_update_with_an_instance_type_removes_the_type_before_cloudformation_deploy
         );
         rig.check(
             rig.record(PROJECT).instance_type.as_deref() == Some(AFTER),
-            "The record MUST hold the type the stack reports once the deploy has succeeded",
+            "The record MUST hold the type the machine reports once the deploy has succeeded",
         );
     });
 }
 
 #[test]
-fn the_type_recorded_is_the_stacks_own_never_the_one_asked_for() {
-    // The stack reports `BEFORE` although `AFTER` was asked for: what is stored is exactly what
-    // describe-stacks returns (state.md, The instance type).
+fn the_type_recorded_is_the_machines_even_when_the_stack_and_request_both_differ() {
+    // Three distinct types let this test tell which one reached the registry.
     let rig = host_rig(true);
     rig.seed_hosts(&[Seed::new(PROJECT, "ready").id(ID).itype(AFTER)]);
+    rig.rule(
+        "aws",
+        0,
+        &describe_instances_args(ID2).join(" "),
+        0,
+        &json_machine(ID2, "running", STACK_TYPE),
+        "",
+    );
     rig.stack_status_typed("CREATE_COMPLETE", BEFORE);
+    watch_registry(&rig);
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
@@ -213,15 +221,20 @@ fn the_type_recorded_is_the_stacks_own_never_the_one_asked_for() {
             "deploy -Host -InstanceType",
         );
         rig.check(
-            rig.record(PROJECT).instance_type.as_deref() == Some(BEFORE),
-            "The recorded type MUST be what describe-stacks reads back, never -InstanceType's value",
+            rig.record(PROJECT).instance_type.as_deref() == Some(STACK_TYPE),
+            "The recorded type MUST be what describe-instances reads back",
+        );
+        let log = rig.log();
+        let read = &aws_named(&log, "describe-instances")[0];
+        rig.check(
+            !has(&record_at(&log, read.n, PROJECT), "instance_type"),
+            "The registry MUST publish no type before the machine answers",
         );
     });
 }
 
 #[test]
-fn a_new_stack_with_an_instance_type_records_what_the_stack_reports_and_has_none_during_the_deploy()
-{
+fn a_new_stack_with_an_instance_type_records_the_machine_type_and_has_none_during_the_deploy() {
     let rig = host_rig(true);
     let (stack, _) = names();
     rig.seed_hosts(&[Seed::new(PROJECT, "creating").itype(BEFORE)]);
@@ -249,7 +262,7 @@ fn a_new_stack_with_an_instance_type_records_what_the_stack_reports_and_has_none
         );
         rig.check(
             rig.record(PROJECT).instance_type.as_deref() == Some(AFTER),
-            "The record MUST hold the type the new stack reports",
+            "The record MUST hold the type the new machine reports",
         );
     });
 }
@@ -382,13 +395,35 @@ fn failed_read_back_case(instance_type: Option<&'static str>) {
 }
 
 #[test]
+fn a_failed_machine_read_keeps_only_the_id_returned_by_the_stack() {
+    let rig = host_rig(true);
+    rig.seed_hosts(&[Seed::new(PROJECT, "ready").id(ID).itype(BEFORE)]);
+    rig.rule(
+        "aws",
+        0,
+        &describe_instances_args(ID2).join(" "),
+        1,
+        "",
+        "Read failed",
+    );
+    rig.stack_status_typed("CREATE_COMPLETE", AFTER);
+    rig.run(|rig| {
+        let result = rig.do_deploy_sized(&rig.say(), PROJECT, None);
+        assert!(result.is_err());
+        let record = rig.record(PROJECT);
+        assert!(record.instance_id.as_deref() == Some(ID2));
+        assert!(record.instance_type.is_none());
+        assert!(rig.log().remote_calls().is_empty());
+    });
+}
+
+#[test]
 fn a_failed_read_back_after_an_instance_type_leaves_no_type() {
     failed_read_back_case(Some(AFTER));
 }
 
 #[test]
 fn a_failed_read_back_without_an_instance_type_removes_the_type_too() {
-    // The one way a deploy that passed none loses the type (pin P30).
     failed_read_back_case(None);
 }
 

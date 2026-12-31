@@ -401,7 +401,7 @@ foreach ($case in @(
     $record = '{"project":"agentspace",' + $member + '"stack":"' + $c.Stack + '","state":"ready","instance_id":"' + $script:HpHostId + '","instance_type":"' + $c.Type + '","last_attempt_at":"2026-01-01T00:00:00Z"}'
     Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @($record))
     New-HpClaudeMd $h
-    $describe = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
+    $describe = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ InstanceId = $script:HpHostId; InstanceType = $c.Type; State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
     $aws = @{
       'cloudformation describe-stacks' = @((New-HpStack $c.Stack 'UPDATE_COMPLETE' $script:HpHostId $c.Type))
       'cloudformation deploy'          = @((New-HpStep "deploy-out`n"))
@@ -438,7 +438,7 @@ function Get-SetupAws([string]$Stack, [string]$Type) {
   @{
     'cloudformation describe-stacks' = @((New-HpStack $Stack 'UPDATE_COMPLETE' $script:HpHostId $Type))
     'cloudformation deploy'          = @((New-HpStep "deploy-out`n"))
-    'ec2 describe-instances'         = @((New-HpDescribe))
+    'ec2 describe-instances'         = @((New-HpDescribe -Type $Type))
   }
 }
 foreach ($case in @(

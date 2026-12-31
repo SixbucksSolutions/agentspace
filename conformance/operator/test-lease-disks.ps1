@@ -118,14 +118,14 @@ function Initialize-LdHome($H, $Pf) {
   New-HpClaudeMd $H
 }
 function Set-LdScenario($H, $S, $Pf, [hashtable]$Disks = @{}, [hashtable]$Steps = @{}, [object[]]$Rules = @()) {
-  $describe = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = $zone } }) }) })
+  $describe = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ InstanceId = $hostId; InstanceType = $Pf.Type; State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = $zone } }) }) })
   $aws = @{
     'cloudformation describe-stacks' = @((New-HpStack $Pf.Stack 'UPDATE_COMPLETE' $hostId $Pf.Type))
     'cloudformation deploy'          = @((New-HpStep "deploy-out`n"))
     'ec2 describe-instances'         = @($describe)
   }
   Set-HpScenario -H $H -S $S -LockProject $Pf.HostName -Scenario @{
-    aws = $aws; rules = @($Rules); disks = $Disks; diskSteps = $Steps
+    aws = $aws; rules = @($Rules); disks = $Disks + @{ instanceType = $Pf.Type }; diskSteps = $Steps
     leasesSnap = (Get-HpLeasesFile $H)
     locks = @{ leases = (Join-Path $H.StateDir 'leases.lock'); hosts = (Join-Path $H.UserProfile '.agentspace\hosts.lock') }
   }

@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 5a4bf58..d3914cf 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1006,7 +1006,7 @@ fn quick_start(
+@@ -2491,7 +2491,7 @@
          &record.stack,
-         &alias,
+         &key.operator_alias(),
          platform,
 -        &crate::LoggedStart::operator(ctx, key),
 +        &agentspace_box::AlwaysStart,
-     );
-     let instance_id = match started {
+     ) {
          Ok(id) => id,
+         Err(f) => return failed(f),

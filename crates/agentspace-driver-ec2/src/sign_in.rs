@@ -169,7 +169,7 @@ fn text_by(chunks: &Receiver<Vec<u8>>, deadline: Instant) -> String {
 }
 
 /// Waits for `child` until `deadline`. `None` when it has not ended by then.
-fn ended_by(child: &mut Child, deadline: Instant) -> Option<ExitStatus> {
+pub(crate) fn ended_by(child: &mut Child, deadline: Instant) -> Option<ExitStatus> {
     loop {
         if let Ok(Some(status)) = child.try_wait() {
             return Some(status);

@@ -152,7 +152,7 @@ function Invoke-RiyWindows {
   $record = '{"project":"agentspace","platform":"windows/amd64","stack":"' + $stack + '","state":"ready","instance_id":"' + $script:RiyHost + '","instance_type":"m8a.4xlarge","last_attempt_at":"2026-01-01T00:00:00Z"}'
   Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @($record))
   New-HpFakeLocalswim -H $H | Out-Null
-  $describe = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'running' }; LaunchTime = [DateTime]::UtcNow.AddMinutes(-5).ToString("yyyy-MM-dd'T'HH:mm:ss'+00:00'", [Globalization.CultureInfo]::InvariantCulture); Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
+  $describe = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ InstanceId = $script:RiyHost; InstanceType = 'm8a.4xlarge'; State = @{ Name = 'running' }; LaunchTime = [DateTime]::UtcNow.AddMinutes(-5).ToString("yyyy-MM-dd'T'HH:mm:ss'+00:00'", [Globalization.CultureInfo]::InvariantCulture); Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
   $aws = @{
     'cloudformation describe-stacks' = @((New-HpStack $stack 'UPDATE_COMPLETE' $script:RiyHost 'm8a.4xlarge'))
     'cloudformation deploy'          = @((New-HpStep "deploy-out`n"))

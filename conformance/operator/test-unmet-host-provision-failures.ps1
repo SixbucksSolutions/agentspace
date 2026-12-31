@@ -159,10 +159,10 @@ function Test-FailedStep($C) {
       elseif ($fin.ContainsKey('instance_id')) { $p.Add('The record holds an instance ID the run never learned') }
       if ($fin['last_attempt_at'] -cne $first['last_attempt_at']) { $p.Add('last_attempt_at is not the run''s start, as step 3 wrote it') }
       if (-not (Test-HpTimeBetween $fin['last_attempt_at'] $t0 $t1)) { $p.Add('last_attempt_at is not the time of this run''s start') }
-      # A deploy that succeeded recorded the type it read back (deploy step 5); one that failed left none (step 4.2).
-      $wantType = $C.Shape -like '*deploy done*'
-      if ($wantType -and $fin['instance_type'] -cne 'm9g.xlarge') { $p.Add('The record does not hold the instance_type the deploy read back') }
-      if (-not $wantType -and $fin.ContainsKey('instance_type')) { $p.Add('The record holds an instance_type after a deploy that failed') }
+      # Only a successful machine read gives the record a type, even if the subsequent start fails.
+      $wantType = $C.Shape -like '*deploy done*' -and -not $C.NoMachine
+      if ($wantType -and $fin['instance_type'] -cne 'm9g.xlarge') { $p.Add('The record does not hold the instance_type read from EC2') }
+      if (-not $wantType -and $fin.ContainsKey('instance_type')) { $p.Add('The record holds an instance_type without a machine read') }
       if (@($fin.Keys | Where-Object { $_ -notin 'project', 'stack', 'state', 'instance_id', 'instance_type', 'last_attempt_at' }).Count -gt 0) { $p.Add('The record holds another member') }
     }
     $box = Get-HpRecord $h 'swimcoach'
@@ -194,7 +194,7 @@ Test-FailedStep @{
   N = 'a failed start, whose AWS error text is the log line''s reason'; Seed = 'none'
   Aws = @{ 'ec2 describe-instances' = @((New-HpStep '' $ec2Error 254)) }
   Rules = @(); Seq = $stackNew + @($dsc); Shape = 'run begun,deploy done,start failed'
-  Msg = $ec2Error; Id = $script:HpHostId
+  Msg = $ec2Error; Id = $script:HpHostId; NoMachine = $true
 }
 $patchWhy = 'this boot''s patch run did not finish within 30 minutes; see journalctl -u agentspace-patch'
 $unpackWhy = 'the SHA-256 of bootstrap.sh is not the one in the manifest'

@@ -1,12 +1,12 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -2168,7 +2168,7 @@ fn start_quickly(
-     let cache = crate::registry::RegistryCache::new(home, record);
-     let alias = key.operator_alias();
-     agentspace_run::forget_ready_instance();
--    let started = agentspace_box::start_and_wait_answered_on(
-+    let started = agentspace_box::start_and_wait_on(
-         aws,
+@@ -2482,7 +2482,7 @@
+     observed.instance_type = Some(machine.instance_type.clone());
+     observed.instance_id = Some(id.clone());
+     let record = &observed;
+-    let instance_id = match agentspace_box::start_and_wait_answered_on(
++    let instance_id = match agentspace_box::start_and_wait_on(
+         &machine,
          record.region(),
          &QuickLogged { say, log },

@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
+--- a/crates/agentspace-driver-ec2/src/host.rs
++++ b/crates/agentspace-driver-ec2/src/host.rs
+@@ -681,5 +681,5 @@
+         ));
+     }
+-    if host.instance_type != machine.instance_type {
++    if host.instance_type.is_none() {
+         let gpu = |ty: &Option<String>| {
+             ty.as_deref()

@@ -1,7 +1,7 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -625,12 +625,6 @@
+@@ -626,12 +626,6 @@
      // after confirmation, and placement checks the registry under its lock.
      let paths = paths(world);
      let registry = paths.as_ref().ok().and_then(host::registry);
@@ -14,7 +14,7 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
      let paths = paths?;
      let dir = state_dir(&paths, Sub::Create)?;
      if let Some(message) = registry
-@@ -641,6 +635,12 @@
+@@ -642,6 +636,12 @@
      }
      known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
      sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
@@ -25,5 +25,5 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
 +        &host::description(registry.as_ref(), &key),
 +    )?;
      let checked = flag(cmd, WAIT).map(|_| (world.now)());
-     let held = lock(dir).map_err(store_error)?;
-     // The clock is read once the lock is held, never before a wait on it.
+     let disks: Vec<DiskAsked<'_>> = req
+         .disks

@@ -1967,9 +1967,8 @@ sections that follow, means that the list approves the lease's platform for the 
   for up to 30 seconds, and place takes it while it holds the lease state lock, as the lock order
   allows ([Lock order](#lock-order)). Every answer takes it, a missing `hosts.json` included
   (D128), and the write of a `pending` answer starts from the read that decided it, under the same
-  hold (pins P31 and P38). An answer for a `ready` record needs only the record's
-  `state`, from v0.09 its `instance_type`, and from v0.12 its platform: place MUST NOT read, check
-  for or depend on the record's `instance_id` ([How it is reached](#how-it-is-reached)).
+  hold (pins P31 and P38). A `ready` record MUST identify the machine before immediate placement
+  ([On a `ready` host](#on-a-ready-host), D261 G11).
 - **To place a lease, the project list is read only for a project that has no record in the host
   registry on the lease's platform** (pin P14.3, architect, 2026-11-20, for v0.07-T01; D91). A project that has a
   record on that platform is placed by it whatever the list holds, so a project list that is
@@ -2009,6 +2008,17 @@ sections that follow, means that the list approves the lease's platform for the 
   from AWS (D66, D67).
 
 #### On a `ready` host
+
+**From v1.24, before taking either lock**, the CLI MUST ask the driver to observe the named
+host (D261 G11 and G12). For a held host the driver asks EC2 for that instance in its own
+region, with a 10-second limit. Under the lease and registry locks a change of ID, region
+or recorded type, a new need for a lookup or the loss of the observed holder while the host
+is still held MUST trigger one fresh attempt outside both locks. A second change or
+an unreadable held machine fails with `internal` and no new lease. A missing instance ID or a
+machine known to be stopped, stopping or starting gives `pending`. For the same held host the
+driver updates a present type from EC2 before using the table below. A change of GPU
+family MUST invalidate the fingerprint and full run time so the new GPU gets its setup. It MUST leave a missing
+type alone while a run or retirement can be changing the host.
 
 **From v0.09, place decides a supported request for a project whose record is `ready` by four
 things** (D66, D67, and D71's pins), **and from v1.15, for a lease that asks for a GPU alone, by a
@@ -3835,7 +3845,7 @@ checkout are there.
   P29), and a host powers
   itself off past its lease horizon (D56, D57); a release's part in that is to end the lease's
   connections on the laptop ([Ending a lease's connections](#ending-a-leases-connections)).
-- **Each host's size is its stack's `InstanceType`, one of the types of its platform's column of
+- **Each host's intended size is its stack's `InstanceType`, one of the types of its platform's column of
   [Sizes and instance types](#sizes-and-instance-types) from v0.09** (D65, D67): one of four until
   v1.0, and on the two Linux platforms one of five from v1.0, `xs`'s C class type among them
   (D131). Before v0.09 both

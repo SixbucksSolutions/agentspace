@@ -110,7 +110,7 @@ function Get-SzAws([string]$Kind, [string]$ReadBack, [hashtable]$Override = @{})
     'new' { @((New-HpNoStack $stack), (New-HpStack $stack 'CREATE_COMPLETE' $script:HpHostId -InstanceType $ReadBack)) }
     default { @((New-HpStack $stack 'UPDATE_COMPLETE' $script:HpHostId -InstanceType $ReadBack)) }
   }
-  $aws = @{ 'cloudformation describe-stacks' = $ds; 'cloudformation deploy' = @((New-HpStep "deploy-out`n")); 'ec2 describe-instances' = @((New-HpDescribe)) }
+  $aws = @{ 'cloudformation describe-stacks' = $ds; 'cloudformation deploy' = @((New-HpStep "deploy-out`n")); 'ec2 describe-instances' = @((New-HpDescribe -Id $(if ($Kind -eq 'swimcoach') { $script:HpBoxId } else { $script:HpHostId }) -Type $ReadBack)) }
   foreach ($k in $Override.Keys) { $aws[$k] = $Override[$k] }
   $aws
 }
@@ -221,11 +221,11 @@ function Test-SzType($C) {
     }
     $wantState = if ($kind -eq 'new') { 'failed' } else { 'ready' }
     $wantId = if ($kind -eq 'swimcoach') { $script:HpBoxId } else { $script:HpHostId }
-    foreach ($m in (Get-SzRecordProblems $h $project $wantState $wantId $rb)) { $p.Add($m) }
+    foreach ($m in (Get-SzRecordProblems $h $project $wantState $wantId $null)) { $p.Add($m) }
     if ($kind -ne 'swimcoach') { foreach ($m in (Get-SzSwimcoachProblems $h)) { $p.Add($m) } }
     if (-not (Test-HpSameBytes (Get-HpFileBytes (Join-Path $stateDir 'leases.json')) $leasesBefore)) { $p.Add('The lease state file changed: the deploy step writes nothing to it') }
     if ($C.Extra) { & $C.Extra $h $stateDir $p }
-    Write-HpProblems "type: $($C.N): the log's deploy line, and the record holds the type the stack's read-back gave, $rb" $p
+    Write-HpProblems "type: $($C.N): the log's deploy line, and the failed machine read leaves the record without a type" $p
 
     if ($C.Locks) {
       $p = New-HpProblems
@@ -1030,7 +1030,7 @@ Invoke-HpInHome -Name 'resize: the resizes of a ready linux/arm64 host' -Body {
   Invoke-RzCase 'a resize whose deploy leaves another instance' {
     Reset-RzHome $h $registry @((New-SzLease 2 -Size 'l'))
     # The existence check reads the stack, and the read after the deploy names another instance.
-    $aws = Get-SzAws 'exists' 'c9g.2xlarge' @{ 'cloudformation describe-stacks' = @((New-HpStack $stack 'UPDATE_COMPLETE' $script:HpHostId 'c9g.xlarge'), (New-HpStack $stack 'UPDATE_COMPLETE' $script:HpIdA 'c9g.2xlarge')) }
+    $aws = Get-SzAws 'exists' 'c9g.2xlarge' @{ 'cloudformation describe-stacks' = @((New-HpStack $stack 'UPDATE_COMPLETE' $script:HpHostId 'c9g.xlarge'), (New-HpStack $stack 'UPDATE_COMPLETE' $script:HpIdA 'c9g.2xlarge')); 'ec2 describe-instances' = @((New-HpDescribe -Id $script:HpIdA -Type 'c9g.2xlarge')) }
     Set-RzScenario $h $s $aws
     $r = Invoke-RzRun $h $s
     $calls = @(Get-HpCalls $s)
@@ -1051,7 +1051,7 @@ Invoke-HpInHome -Name 'resize: the resizes of a ready linux/arm64 host' -Body {
 
   Invoke-RzCase 'a resize whose start AWS has no host free for' {
     Reset-RzHome $h $registry @((New-SzLease 2 -Size 'l'))
-    $stopped = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'stopped' }; LaunchTime = '2020-01-01T00:00:00+00:00'; InstanceType = 'c9g.2xlarge'; Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
+    $stopped = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ InstanceId = $script:HpHostId; State = @{ Name = 'stopped' }; LaunchTime = '2020-01-01T00:00:00+00:00'; InstanceType = 'c9g.2xlarge'; Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
     $aws = Get-SzAws 'exists' 'c9g.2xlarge' @{ 'ec2 describe-instances' = @($stopped); 'ec2 start-instances' = @((New-HpStep '' $rzCapacity 254)) }
     Set-RzScenario $h $s $aws
     $r = Invoke-RzRun $h $s

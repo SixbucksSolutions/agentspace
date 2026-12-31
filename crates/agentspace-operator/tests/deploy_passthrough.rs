@@ -64,6 +64,7 @@ fn a_deploy_whose_cli_writes_to_stdout_passes_it_through_and_goes_on_to_step_5()
         Some("a line on the CLI's stderr\n"),
         Some(0),
     );
+    rig.deployed_instance(ID, "m9g.xlarge");
     rig.ok("ec2-create-tags", "");
     let out = rig
         .op(&["deploy", "-Host", "swimcoach"])
@@ -101,10 +102,12 @@ fn a_deploy_whose_cli_writes_to_stdout_passes_it_through_and_goes_on_to_step_5()
             "cloudformation-describe-stacks",
             "cloudformation-deploy",
             "cloudformation-describe-stacks",
+            "ec2-describe-instances",
             "ec2-create-tags"
         ],
-        "deploy's four AWS calls, in order, and nothing of sync's after its failure"
+        "Deploy's five AWS calls, in order, and nothing of sync's after its failure"
     );
+    assert!(rig.calls_of("ec2-describe-instances")[0].aws_rest() == ["--instance-ids", ID]);
 }
 
 #[test]

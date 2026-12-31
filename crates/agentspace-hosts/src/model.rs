@@ -67,8 +67,7 @@ pub struct Host {
     pub state: HostState,
     /// The host's EC2 instance ID, cached from its stack's `InstanceId` output.
     pub instance_id: Option<String>,
-    /// The instance type of the host's stack, its `InstanceType` parameter as `describe-stacks`
-    /// read it back after the last `deploy` that recorded it (D67, D71): `None` when the member is
+    /// The machine's instance type from EC2 (D261 G11). It is `None` when the member is
     /// absent, and the string as stored when it is present. A record with none meets no size.
     pub instance_type: Option<String>,
     /// The start time of the host's last provisioning run, UTC.

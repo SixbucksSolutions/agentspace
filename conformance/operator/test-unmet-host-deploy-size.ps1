@@ -178,7 +178,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   function Get-SuccessScn([string]$Target, [string]$Type, [switch]$Create) {
     $doc = New-Step (New-StackDoc -StackName (Get-StackName $Target) -Id $idNew -Status $(if ($Create) { 'CREATE_COMPLETE' } else { 'UPDATE_COMPLETE' }) -InstanceType $Type)
     $steps = if ($Target -eq 'swimcoach') { @($doc) } elseif ($Create) { @((New-Step '' (Get-DoesNotExist $stack) 254), $doc) } else { @($doc) }
-    Merge-Scenario (Get-HealthyAnswers -Id $idNew) @{ $(if ($Target -eq 'swimcoach') { $swKey } else { $hostKey }) = $steps }
+    Merge-Scenario (Get-HealthyAnswers -Id $idNew -Type $Type) @{ $(if ($Target -eq 'swimcoach') { $swKey } else { $hostKey }) = $steps }
   }
   function Test-Usage([string]$Name, [AllowEmptyString()][string[]]$Arguments, [string]$Message, [scriptblock]$Setup = {}, [hashtable]$Environment = @{}) {
     Test-SizeCase $Name $Arguments @{ Exit = 1; Stderr = "$Message`n"; Calls = @() } -Setup $Setup -Environment $Environment
@@ -356,11 +356,15 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     Check = { param($run, $started)
       & $registryIs (Get-Want 'swimcoach' $idNew $type2) "swimcoach's record holding the new instance ID and $type2, every other record as it was"
       Get-RegistryProblems } } -Setup { Set-Target $initial (Get-SuccessScn 'swimcoach' $type2) }
-  Test-SizeCase "${r4}: the type is the stack's, never -InstanceType's: deploy -InstanceType $type2 with a stack that reports $type4 records $type4" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2) @{
+  Test-SizeCase "${r4}: The machine has $type1, the stack reports $type4 and deploy asks for $type2. The record holds $type1" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type2) @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
-      & $registryIs (Get-Want 'swimcoach' $idNew $type4) 'swimcoach''s record holding the type the stack reported'
-      Get-RegistryProblems } } -Setup { Set-Target $initial (Get-SuccessScn 'swimcoach' $type4) }
+      & $registryIs (Get-Want 'swimcoach' $idNew $type1) 'The record holding the type EC2 reported'
+      Get-RegistryProblems } } -Setup {
+    $scenario = Get-SuccessScn 'swimcoach' $type4
+    $scenario["ec2 describe-instances $idNew"] = @(New-Step (New-InstanceDoc -Id $idNew -Type $type1))
+    Set-Target $initial $scenario
+  }
   Test-SizeCase "${r4}: swimcoach's record that held no instance_type gains the stack's, with the instance_id, from a plain deploy" @('deploy', '-Host', 'swimcoach') @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
@@ -560,6 +564,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     $tg = $case[0]; $ty = $case[1]
     $calls = @('cloudformation describe-stacks', 'cloudformation deploy', 'cloudformation describe-stacks')
     $afterCalls = $calls.Count
+    $calls += 'ec2 describe-instances'
     $script:CaseKey = if ($tg -eq 'swimcoach') { "$r5-held-write-swimcoach.E" } else { "$r5-held-write-host.F" }
     Test-SizeCase "${r5}: hosts.lock held past its 30 seconds $($case[2]), after a removal the case lets through ($tg, $(if ($ty) { "with -InstanceType $ty" } else { 'with no -InstanceType' })), gives the lock's message, exit 1, and the record with neither" (Get-ArgsOf $tg $ty) @{
       Exit = 1; Calls = 'any'
@@ -569,8 +574,10 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
         Test-Kinds $calls
         if ((Get-HostsAt 'describe-stacks') -cne (Get-Text (Get-Want $tg '' ''))) { 'The removal did not go through before the lock was held: the record the stack was read under is not the target''s with neither' }
         & $registryIs (Get-Want $tg '' '') 'the target''s record with neither the instance_id nor the instance_type' } } -Setup {
-      # The read of the stack, the call before the write, is answered once the lock is held.
-      Set-Target $initial (Get-Scn $tg @((@{ await = (Get-LockHeldPath) } + (New-Step (New-StackDoc -StackName (Get-StackName $tg) -Id $idNew -InstanceType $type2)))))
+      # Hold the lock through the stack and machine reads, until the write fails.
+      $scenario = Get-Scn $tg @((@{ await = (Get-LockHeldPath) } + (New-Step (New-StackDoc -StackName (Get-StackName $tg) -Id $idNew -InstanceType $type2))))
+      $scenario["ec2 describe-instances $idNew"] = @(New-Step (New-InstanceDoc -Id $idNew -Type $type2))
+      Set-Target $initial $scenario
       Start-LockHolder -AfterCalls $afterCalls
     } -Timeout 150
   }

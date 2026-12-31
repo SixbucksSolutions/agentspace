@@ -4,7 +4,8 @@
 use std::collections::HashSet;
 
 use agentspace_driver_api::{
-    Context, DiskAsked, Driver, LeaseRef, PlaceRequest, Placed, Reason as DriverReason,
+    Context, DiskAsked, Driver, LeaseRef, ObserveRequest, PlaceRequest, Placed,
+    Reason as DriverReason,
 };
 use agentspace_driver_ec2::{Asks, plan_size_on, read_as, smallest_size_on};
 use agentspace_push::{DpapiUnprotect, StdFiles};
@@ -642,22 +643,6 @@ fn create_once(
     known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
     sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
     let checked = flag(cmd, WAIT).map(|_| (world.now)());
-    let held = lock(dir).map_err(store_error)?;
-    // The clock is read once the lock is held, never before a wait on it.
-    let now = (world.now)();
-    let file = read(dir).map_err(store_error)?;
-    host::check_live(&file.leases, now, &key)?;
-    // driver.md, Failure: "A CLI with no driver MUST fail `create` with `internal`, in words that
-    // name no driver" (lease-api.md, Messages, "No driver"). Which driver of several places a
-    // lease is driver.md Q2's; the first is asked.
-    let Some(driver) = world.drivers.first().map(|d| d.as_ref()) else {
-        return Err(failed(
-            Sub::Create,
-            "No lease driver is available. Nothing was recorded.",
-        ));
-    };
-    let ctx = context(world, &paths, Sub::Create, Purpose::Place)?;
-    let id = draw_id(world, &file, &req.project)?;
     let disks: Vec<DiskAsked<'_>> = req
         .disks
         .iter()
@@ -666,33 +651,80 @@ fn create_once(
             gib: d.gib,
         })
         .collect();
-    let placed = match req.plan.as_ref().filter(|p| !p.fits) {
-        // No driver is asked to place it, so no driver sees a size the plan does not fit (D81).
-        Some(planned) => {
-            transport_is_installed(&ctx)?;
-            Placed::Unsatisfiable {
-                reasons: vec![planned.too_large()],
+    let mut retried = false;
+    let (held, now, file, driver, ctx, id, placed) = loop {
+        // The first read is advisory. The driver checks its identity under the registry lock.
+        let seen = match (world.drivers.first(), paths.home()) {
+            (Some(driver), Some(home)) if req.plan.as_ref().is_none_or(|p| p.fits) => driver
+                .observe(
+                    &ObserveRequest {
+                        home,
+                        state_dir: dir,
+                        project: &req.project,
+                        platform: &req.platform,
+                        host: Some(&req.host),
+                        disks: &disks,
+                    },
+                    world.var,
+                )
+                .map_err(|f| driver_failure(Sub::Create, &f))?,
+            _ => agentspace_driver_api::Observation::default(),
+        };
+        let held = lock(dir).map_err(store_error)?;
+        // The clock is read once the lock is held, never before a wait on it.
+        let now = (world.now)();
+        let file = read(dir).map_err(store_error)?;
+        host::check_live(&file.leases, now, &key)?;
+        // driver.md, Failure: "A CLI with no driver MUST fail `create` with `internal`, in words that
+        // name no driver" (lease-api.md, Messages, "No driver"). Which driver of several places a
+        // lease is driver.md Q2's; the first is asked.
+        let Some(driver) = world.drivers.first().map(|d| d.as_ref()) else {
+            return Err(failed(
+                Sub::Create,
+                "No lease driver is available. Nothing was recorded.",
+            ));
+        };
+        let ctx = context(world, &paths, Sub::Create, Purpose::Place)?;
+        let id = draw_id(world, &file, &req.project)?;
+        let placed = match req.plan.as_ref().filter(|p| !p.fits) {
+            // No driver is asked to place it, so no driver sees a size the plan does not fit (D81).
+            Some(planned) => {
+                transport_is_installed(&ctx)?;
+                Some(Placed::Unsatisfiable {
+                    reasons: vec![planned.too_large()],
+                })
             }
+            None => driver
+                .place_observed(
+                    &ctx,
+                    &PlaceRequest {
+                        id: &id,
+                        project: &req.project,
+                        platform: &req.platform,
+                        host: Some(&req.host),
+                        profile: &req.profile,
+                        size: &req.size,
+                        ttl_seconds: req.ttl_seconds,
+                        gpu: req.gpu.as_deref(),
+                        class: req.class.as_deref(),
+                        memory_gib: req.memory_gib,
+                        disks: &disks,
+                        fast_scratch: req.fast_scratch,
+                    },
+                    &seen,
+                )
+                .map_err(|f| driver_failure(Sub::Create, &f))?,
+        };
+        if let Some(placed) = placed {
+            break (held, now, file, driver, ctx, id, placed);
         }
-        None => driver
-            .place(
-                &ctx,
-                &PlaceRequest {
-                    id: &id,
-                    project: &req.project,
-                    platform: &req.platform,
-                    host: Some(&req.host),
-                    profile: &req.profile,
-                    size: &req.size,
-                    ttl_seconds: req.ttl_seconds,
-                    gpu: req.gpu.as_deref(),
-                    class: req.class.as_deref(),
-                    memory_gib: req.memory_gib,
-                    disks: &disks,
-                    fast_scratch: req.fast_scratch,
-                },
-            )
-            .map_err(|f| driver_failure(Sub::Create, &f))?,
+        if retried {
+            return Err(failed(
+                Sub::Create,
+                "The host changed during placement. No lease was made. Try again.",
+            ));
+        }
+        retried = true;
     };
     // A plan that does not fit and an unsupported request can both skip
     // the driver's registry lock. A name taken during sign-in still wins.

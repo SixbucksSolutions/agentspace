@@ -250,6 +250,7 @@ impl Default for FakeAws {
                 ]
             }]})),
             describe: RefCell::new(Ok(json!({"Reservations": [{"Instances": [{
+                "InstanceId": ID, "InstanceType": STACK_TYPE,
                 "State": {"Name": "running"},
                 "LaunchTime": "2020-01-01T00:00:00+00:00"
             }]}]}))),
@@ -686,14 +687,18 @@ fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
         "cloudformation describe-stacks [json] --stack-name | agentspace-host-swimcoach"
     );
     // The old cache was deleted, so sync read the new one and asked the stack nothing more.
-    // Before it, the host is named in the console (D210): this home has no project list.
     assert_eq!(
         calls[3],
+        format!("ec2 describe-instances [json] --instance-ids | {ID}")
+    );
+    // After the machine read and before sync, the host is named in the console (D210): this home has no project list.
+    assert_eq!(
+        calls[4],
         "ec2 create-tags [checked] --resources | i-1234567890abcdef0 | --tags | Key=Name,Value=agentspace - project: swimcoach - Linux/arm64 - architect | Key=agentspace,Value=true"
     );
-    assert!(calls[4].starts_with("ec2 describe-instances"));
     assert!(calls[5].starts_with("ec2 describe-instances"));
-    assert_eq!(calls.len(), 6);
+    assert!(calls[6].starts_with("ec2 describe-instances"));
+    assert_eq!(calls.len(), 7);
     assert!(std::fs::read(&template).unwrap() == crate::embedded::TEMPLATE);
     // swimcoach's record holds the ID the stack gave, and the retired cache is never written.
     assert_eq!(w.box_instance_id().as_deref(), Some(ID));
@@ -1221,12 +1226,16 @@ fn bare_ssh_host() -> String {
 /// `ec2 describe-instances`' answer for an instance that is `pending`, which the start-and-wait
 /// step waits on without starting it.
 fn pending_instance() -> Result<Value, AwsError> {
-    Ok(json!({"Reservations": [{"Instances": [{"State": {"Name": "pending"}}]}]}))
+    Ok(
+        json!({"Reservations": [{"Instances": [{"InstanceId": ID, "InstanceType": STACK_TYPE, "State": {"Name": "pending"}}]}]}),
+    )
 }
 
 /// `ec2 describe-instances`' answer for an instance that is stopped.
 fn stopped_instance() -> Result<Value, AwsError> {
-    Ok(json!({"Reservations": [{"Instances": [{"State": {"Name": "stopped"}}]}]}))
+    Ok(
+        json!({"Reservations": [{"Instances": [{"InstanceId": ID, "InstanceType": STACK_TYPE, "State": {"Name": "stopped"}}]}]}),
+    )
 }
 
 /// The start-and-wait deadline's message for the instance [`ID`], naming `alias` and `log`.
@@ -1589,7 +1598,13 @@ mod host_deploy_and_provision {
              ImageId=ami-0a0a0a0a"
         )));
         assert!(!calls[3].contains("InstanceType") && !calls[3].contains("NAME"));
-        assert_eq!(calls[5..], [TAGGED]);
+        assert_eq!(
+            calls[5..],
+            [
+                format!("ec2 describe-instances [json] --instance-ids | {ID}").as_str(),
+                TAGGED
+            ]
+        );
         assert!(w.ca_checked.get());
         let r = record(&w, PROJECT);
         assert_eq!(r.instance_id.as_deref(), Some(ID));
@@ -1678,6 +1693,8 @@ mod host_deploy_and_provision {
                 answer["Stacks"][0]["Parameters"][0]["ParameterValue"] =
                     json!(size.unwrap_or(STACK_TYPE));
                 let aws = ScriptedAws::new(vec![before, Ok(answer)]);
+                aws.inner.describe.borrow_mut().as_mut().unwrap()["Reservations"][0]["Instances"]
+                    [0]["InstanceType"] = json!(size.unwrap_or(STACK_TYPE));
                 let instance = keyed_stack(&w, &aws, &key, size, &FakeSay::default()).unwrap();
                 assert!(instance == ID);
                 let calls = aws.calls();
@@ -1753,7 +1770,13 @@ mod host_deploy_and_provision {
             } else {
                 TAGGED_WIN.to_owned()
             };
-            assert_eq!(calls[5..], [expected]);
+            assert_eq!(
+                calls[5..],
+                [
+                    format!("ec2 describe-instances [json] --instance-ids | {ID}"),
+                    expected
+                ]
+            );
             assert!(
                 say.lines().iter().all(|l| !l.contains("ami-")),
                 "{:?}",
@@ -1888,7 +1911,7 @@ mod host_deploy_and_provision {
     /// Whether `call` is one of the zone choice's two reads.
     fn is_zone_read(call: &str) -> bool {
         call.starts_with("ec2 describe-instance-type-offerings ")
-            || call.starts_with("ec2 describe-instances ")
+            || call.starts_with("ec2 describe-instances [json] --filters ")
     }
 
     /// Z4: an update is given no `SubnetId` and no `VpcId`, with a type or without one, however the
@@ -1933,7 +1956,14 @@ mod host_deploy_and_provision {
                 calls[3].contains(" | SubnetId=SUBNET_Y | VpcId=VPC_X | "),
                 "{instance_type:?}"
             );
-            assert_eq!(calls[5..], [TAGGED], "{instance_type:?}");
+            assert_eq!(
+                calls[5..],
+                [
+                    format!("ec2 describe-instances [json] --instance-ids | {ID}").as_str(),
+                    TAGGED
+                ],
+                "{instance_type:?}"
+            );
         }
     }
 
@@ -2141,6 +2171,7 @@ mod host_deploy_and_provision {
                     "cloudformation describe-stacks us-east-1",
                     "cloudformation deploy us-east-1",
                     "cloudformation describe-stacks us-east-1",
+                    "ec2 describe-instances us-east-1",
                     "ec2 create-tags us-east-1",
                 ]
             );
@@ -2208,9 +2239,9 @@ mod host_deploy_and_provision {
             aws.counted = counted(&["us-east-2a"; 6]);
             deploy_of(&w, &aws, &FakeSay::default()).unwrap();
             assert!(aws.regions().iter().all(|c| c.ends_with(" us-east-2")));
-            assert_eq!(aws.regions().len(), 8);
+            assert_eq!(aws.regions().len(), 9);
             assert_eq!(aws.inner.calls()[4], SHARED_READ);
-            assert_eq!(aws.inner.calls()[7], TAGGED);
+            assert_eq!(aws.inner.calls()[8], TAGGED);
             assert!(
                 aws.inner.calls()[5]
                     .contains(&format!(" | SubnetId={SUBNET_2B} | VpcId={VPC_2} | "))
@@ -2312,6 +2343,7 @@ mod host_deploy_and_provision {
                         format!("cloudformation describe-stacks {region}"),
                         format!("cloudformation deploy {region}"),
                         format!("cloudformation describe-stacks {region}"),
+                        format!("ec2 describe-instances {region}"),
                         format!("ec2 create-tags {region}"),
                     ]
                 );
@@ -4306,7 +4338,7 @@ mod host_deploy_and_provision {
                         assert!(
                             calls[1].ends_with(&format!("--tags | project={STACK}{overrides}"))
                         );
-                        assert_eq!(calls.len(), 4, "{calls:?}");
+                        assert_eq!(calls.len(), 5, "{calls:?}");
                     }
                 }
 
@@ -5173,7 +5205,13 @@ mod host_deploy_and_provision {
                         "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=g6.4xlarge".to_string(),
                     ]
                 );
-                assert_eq!(calls[5..], [TAGGED_WIN]);
+                assert_eq!(
+                    calls[5..],
+                    [
+                        format!("ec2 describe-instances [json] --instance-ids | {ID}").as_str(),
+                        TAGGED_WIN
+                    ]
+                );
                 assert!(calls[3].ends_with(" | --parameter-overrides | InstanceType=g6.4xlarge"));
                 assert!(aws.regions.borrow().iter().all(|r| r == "us-east-1"));
             }
@@ -5247,7 +5285,14 @@ mod host_deploy_and_provision {
                     );
                     gpu_stack(&w, &key, &aws, instance_type).unwrap();
                     assert!(!aws.calls().iter().any(|c| is_zone_read(c)));
-                    assert_eq!(aws.calls()[3..], [TAGGED_WIN], "{instance_type:?}");
+                    assert_eq!(
+                        aws.calls()[3..],
+                        [
+                            format!("ec2 describe-instances [json] --instance-ids | {ID}").as_str(),
+                            TAGGED_WIN
+                        ],
+                        "{instance_type:?}"
+                    );
                 }
             }
 
@@ -6343,6 +6388,7 @@ mod host_deploy_and_provision {
             std::fs::write(home(&w).join(".agentspace").join("leases.json"), bytes).unwrap();
             let (aws, remote) = (ScriptedAws::new(vec![]), FakeRemote::default());
             *aws.inner.describe.borrow_mut() = Ok(json!({"Reservations": [{"Instances": [{
+                "InstanceId": ID, "InstanceType": "c9g.xlarge",
                 "State": {"Name": "running"}, "LaunchTime": "2020-01-01T00:00:00+00:00",
                 "Placement": {"AvailabilityZone": "us-east-2b"},
                 "BlockDeviceMappings": [{"DeviceName": "/dev/sda1"}]
@@ -6531,6 +6577,7 @@ mod host_deploy_and_provision {
                 seed(&w, HostState::Ready, |_| {});
                 let inner = FakeAws::default();
                 *inner.describe.borrow_mut() = Ok(json!({"Reservations": [{"Instances": [{
+                "InstanceId": ID, "InstanceType": STACK_TYPE,
                     "State": {"Name": "running"}, "LaunchTime": time(0)
                 }]}]}));
                 let in_result = send.is_none();
@@ -6697,6 +6744,7 @@ mod host_deploy_and_provision {
             let started = || {
                 let aws = FakeAws::default();
                 *aws.describe.borrow_mut() = Ok(json!({"Reservations": [{"Instances": [{
+                "InstanceId": ID, "InstanceType": STACK_TYPE,
                     "State": {"Name": "running"}, "LaunchTime": time(0)
                 }]}]}));
                 aws
@@ -7321,6 +7369,7 @@ mod host_deploy_and_provision {
                     }
                     ("ec2", "wait") => Ok(Value::Null),
                     ("ec2", "describe-instances") => Ok(json!({"Reservations": [{"Instances": [{
+                        "InstanceId": self.stack.borrow().0, "InstanceType": self.stack.borrow().1,
                         "State": {"Name": if self.started.get() { "running" } else { "stopped" }},
                         "LaunchTime": time(0),
                         "Placement": {"AvailabilityZone": "us-east-2b"}
@@ -7474,6 +7523,195 @@ mod host_deploy_and_provision {
             })
         }
 
+        fn running_machine(ty: &str) -> Option<Result<Value, AwsError>> {
+            Some(Ok(
+                json!({"Reservations":[{"Instances":[{"InstanceId":ID, "InstanceType":ty, "State":{"Name":"running"}, "LaunchTime":"2020-01-01T00:00:00+00:00"}]}]}),
+            ))
+        }
+
+        #[test]
+        fn a_second_ec2_read_cannot_shrink_the_machine_unnoticed() {
+            let w = host("stale-second", "c9g.xlarge", "m");
+            let seen = Cell::new(0);
+            let aws = Cloud::new(
+                "c9g.xlarge",
+                Box::new(|call| {
+                    if call.operation == "describe-instances" {
+                        seen.set(seen.get() + 1);
+                        if seen.get() == 1 {
+                            return running_machine("c9g.xlarge");
+                        }
+                        write_leases(&w, vec![]);
+                        return running_machine("c9g.large");
+                    }
+                    None
+                }),
+            );
+            let outcome = run(&w, &arm(), &aws);
+            assert!(seen.get() >= 2);
+            assert!(
+                !(outcome.is_ok()
+                    && host_of(&w, &arm()).instance_type.as_deref() == Some("c9g.xlarge")),
+                "Reported success at the old larger type after a newer EC2 answer showed half the capacity"
+            );
+        }
+
+        #[test]
+        fn an_old_launch_time_cannot_cover_a_stop_during_the_read() {
+            let w = host("second-stop", "c9g.xlarge", "m");
+            let reads = Cell::new(0);
+            let aws = Cloud::new(
+                "c9g.xlarge",
+                Box::new(|call| {
+                    if call.operation != "describe-instances" {
+                        return None;
+                    }
+                    reads.set(reads.get() + 1);
+                    match reads.get() {
+                        1 => running_machine("c9g.xlarge"),
+                        2 => Some(Ok(json!({"Reservations":[{"Instances":[{
+                            "InstanceId": ID, "InstanceType":"c9g.xlarge",
+                            "State":{"Name":"stopping"}, "LaunchTime":time(-3600)
+                        }]}]}))),
+                        _ => fail(FAILED_START),
+                    }
+                }),
+            );
+            assert!(run(&w, &arm(), &aws).is_err());
+            assert!(reads.get() >= 2);
+            assert!(
+                log_lines_of(&w, &arm())
+                    .iter()
+                    .any(|s| s.contains("machine changed during the start"))
+            );
+        }
+
+        #[test]
+        fn a_machine_also_recorded_for_another_host_is_never_repaired() {
+            let w = host("duplicate", "c9g.xlarge", "m");
+            crate::deploy::change_record(&home(&w), &HostKey::linux_arm64("swimcoach"), |h| {
+                h.instance_id = Some(ID.to_string());
+                h.state = HostState::Ready;
+                true
+            })
+            .unwrap();
+            let mut other = holding();
+            other.project = "swimcoach".into();
+            write_leases(&w, vec![pending(&arm(), "m", None), other]);
+            let aws = Cloud::new(
+                "c9g.xlarge",
+                Box::new(|call| match call.operation {
+                    "describe-instances" => running_machine("c9g.large"),
+                    "stop-instances" => fail("Refused simulated stop"),
+                    _ => None,
+                }),
+            );
+            let _outcome = run(&w, &arm(), &aws);
+            let calls = aws.names();
+            assert!(calls.contains(&"ec2 describe-instances".to_string()));
+            assert!(
+                !calls.contains(&"ec2 stop-instances".to_string()),
+                "A machine also recorded for another held host was asked to stop"
+            );
+        }
+
+        #[test]
+        fn unreadable_lease_file_prevents_a_repair() {
+            let w = host("malformed", "c9g.xlarge", "m");
+            let aws = Cloud::new(
+                "c9g.xlarge",
+                Box::new(|call| {
+                    if call.operation == "describe-instances" {
+                        std::fs::write(home(&w).join(".agentspace").join("leases.json"), "{")
+                            .unwrap();
+                        return running_machine("c9g.large");
+                    }
+                    None
+                }),
+            );
+            assert!(run(&w, &arm(), &aws).is_err());
+            let calls = aws.names();
+            assert!(calls.contains(&"ec2 describe-instances".to_string()));
+            assert!(!calls.contains(&"ec2 stop-instances".to_string()));
+        }
+
+        #[test]
+        fn disappeared_lease_file_prevents_a_repair() {
+            let w = host("vanished", "c9g.xlarge", "m");
+            let aws = Cloud::new(
+                "c9g.xlarge",
+                Box::new(|call| match call.operation {
+                    "describe-instances" => {
+                        let dir = home(&w).join(".agentspace");
+                        if !dir.join("leases.old").exists() {
+                            std::fs::rename(dir.join("leases.json"), dir.join("leases.old"))
+                                .unwrap();
+                        }
+                        running_machine("c9g.large")
+                    }
+                    "stop-instances" => fail("Refused simulated stop"),
+                    _ => None,
+                }),
+            );
+            let _outcome = run(&w, &arm(), &aws);
+            let calls = aws.names();
+            assert!(calls.contains(&"ec2 describe-instances".to_string()));
+            assert!(
+                !calls.contains(&"ec2 stop-instances".to_string()),
+                "A lease file that disappeared between choice and authorization allowed a stop"
+            );
+        }
+
+        fn repair_stopped(quick: bool) {
+            let w = host("real-size", "c9g.xlarge", "m");
+            if !quick {
+                crate::deploy::change_record(&home(&w), &arm(), |r| {
+                    r.fingerprint = None;
+                    true
+                })
+                .unwrap();
+            }
+            let changed = Cell::new(false);
+            let aws = Cloud::new(
+                "c9g.xlarge",
+                Box::new(|call| match call.operation {
+                    "describe-instances" => Some(Ok(json!({"Reservations":[{"Instances":[{
+                        "InstanceId":ID,"InstanceType":if changed.get() {"c9g.xlarge"}else{"c9g.large"},"State":{"Name":"stopped"}
+                    }]}]}))),
+                    "modify-instance-attribute" => {
+                        assert!(
+                            call.args
+                                .ends_with(&["--instance-type", "Value=c9g.xlarge"])
+                        );
+                        assert!(!changed.replace(true));
+                        Some(Ok(Value::Null))
+                    }
+                    "start-instances" => {
+                        assert!(changed.get(), "Tried to start the smaller machine");
+                        fail("Stop at start")
+                    }
+                    _ => None,
+                }),
+            );
+            assert!(run(&w, &arm(), &aws).is_err());
+            assert!(changed.get());
+            assert!(aws.names().iter().any(|name| name == "ec2 start-instances"));
+            assert_eq!(
+                host_of(&w, &arm()).instance_type.as_deref(),
+                Some("c9g.xlarge")
+            );
+        }
+
+        #[test]
+        fn quick_repairs_a_smaller_machine_before_start() {
+            repair_stopped(true);
+        }
+
+        #[test]
+        fn full_repairs_a_smaller_machine_before_start() {
+            repair_stopped(false);
+        }
+
         fn quick_lines() -> [&'static str; 5] {
             [
                 "quick begun",
@@ -7567,17 +7805,18 @@ mod host_deploy_and_provision {
             let seen = seen.borrow();
             let large = Some("c9g.2xlarge".to_string());
             assert_eq!(
-                seen[..5],
+                seen[..6],
                 [
                     ("describe-stacks".to_string(), false, None),
                     ("describe-instances".to_string(), false, None),
                     ("deploy".to_string(), false, None),
                     ("describe-stacks".to_string(), false, None),
-                    ("create-tags".to_string(), false, large.clone()),
+                    ("create-tags".to_string(), false, None),
+                    ("describe-instances".to_string(), true, None),
                 ]
             );
-            assert!(seen.len() > 5);
-            for (operation, both, instance_type) in &seen[5..] {
+            assert!(seen.len() > 6);
+            for (operation, both, instance_type) in &seen[6..] {
                 assert!(both, "{operation}");
                 assert_eq!(*instance_type, large, "{operation}");
             }
@@ -7943,7 +8182,41 @@ mod host_deploy_and_provision {
             assert_eq!(*aws.deploys.borrow(), ["none"]);
             let after = host_of(&w, &arm());
             assert_eq!(members(&after), (None, None));
-            assert_eq!(after.instance_type.as_deref(), Some("c9g.4xlarge"));
+            assert_eq!(after.instance_type.as_deref(), None);
+        }
+
+        #[test]
+        fn a_resize_losing_its_target_still_checks_the_gpu_of_the_previous_setup() {
+            let w = windows_host("resize-no-target", "m8a.4xlarge", "2xl", None);
+            let key = HostKey::new(PROJECT, WINDOWS);
+            let deployed = Cell::new(false);
+            let aws = Cloud::new(
+                "m8a.4xlarge",
+                Box::new(|call| match call.operation {
+                    "deploy" => {
+                        deployed.set(true);
+                        None
+                    }
+                    "describe-instances" if deployed.get() => running_machine("g6.4xlarge"),
+                    _ => None,
+                }),
+            );
+            let mut late = holding();
+            late.platform = WINDOWS.to_string();
+            late.profile = "agent-windows".to_string();
+            late.ssh.as_mut().unwrap().user = "agent".to_string();
+            late.size = "xl".to_string();
+            let _outcome = run_with_late_leases(&w, &key, &aws, vec![late]);
+            assert!(
+                log_lines_of(&w, &key)
+                    .iter()
+                    .any(|s| s.contains("GPU changed"))
+            );
+            assert!(
+                !aws.names()
+                    .iter()
+                    .any(|name| name == "ec2 modify-instance-attribute")
+            );
         }
 
         /// A lease for a GPU that comes after the choice of a size with none: the type is the one asked for,
@@ -8329,8 +8602,11 @@ mod host_deploy_and_provision {
 
         impl GpuAws {
             fn saying(line: &'static str) -> GpuAws {
+                let inner = FakeAws::default();
+                inner.describe.borrow_mut().as_mut().unwrap()["Reservations"][0]["Instances"][0]
+                    ["InstanceType"] = json!("g6.4xlarge");
                 GpuAws {
-                    inner: FakeAws::default(),
+                    inner,
                     line,
                     gpu_sent: RefCell::default(),
                     last_is_gpu: Cell::new(false),
@@ -9046,6 +9322,8 @@ mod host_deploy_and_provision {
                 let w = World::new("gpu-quick-none");
                 let (key, record) = typed(&w, platform, Some(instance_type));
                 let aws = GpuAws::saying(BROKEN);
+                aws.inner.describe.borrow_mut().as_mut().unwrap()["Reservations"][0]["Instances"]
+                    [0]["InstanceType"] = json!(instance_type);
                 assert!(quickly(&w, &key, &record, &aws), "{platform}");
                 assert_eq!(aws.sent(), 0, "{platform}");
                 assert_eq!(state(&w, &key), HostState::Ready);
@@ -10010,7 +10288,7 @@ mod host_deploy_and_provision {
             let text = at_deploy.hosts.unwrap();
             assert!(!text.contains("instance_type"), "{text}");
             let calls = aws.calls();
-            assert!(calls[calls.len() - 2].starts_with("cloudformation describe-stacks"));
+            assert!(calls[calls.len() - 3].starts_with("cloudformation describe-stacks"));
             assert_eq!(calls[calls.len() - 1], TAGGED);
             let r = record(&w, PROJECT);
             assert_eq!(r.instance_type.as_deref(), Some("m9g.xlarge"));
@@ -10106,7 +10384,7 @@ mod host_deploy_and_provision {
             let aws = Probe::new(&w, "swimcoach", vec![]);
             person_up_to_the_connection(&w, &aws, None);
             assert_eq!(aws.at("cloudformation deploy").hosts, before);
-            // After a successful deploy the record holds what the stack reports, with the ID.
+            // After a successful deploy the record holds what EC2 reports, with the ID.
             let r = record(&w, "swimcoach");
             assert_eq!(r.instance_type.as_deref(), Some(STACK_TYPE));
             assert_eq!(r.instance_id.as_deref(), Some(ID));
@@ -10115,7 +10393,21 @@ mod host_deploy_and_provision {
         // ---- Step 5: the one read ----
 
         #[test]
-        fn a_deploy_records_the_type_and_the_id_from_one_describe_stacks_answer() {
+        fn a_persons_deploy_can_sync_by_id_before_ec2_reports_the_machine() {
+            let w = World::new("delayed-ec2");
+            w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
+            set_type(&w, PROJECT, Some("m9g.large"));
+            let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+            *aws.inner.describe.borrow_mut() = Ok(json!({"Reservations": []}));
+            host_stack_with(&w, &aws, None).unwrap();
+            let r = record(&w, PROJECT);
+            assert_eq!(r.instance_id.as_deref(), Some(ID));
+            assert_eq!(r.instance_type, None);
+            assert_eq!(aws.calls().last().unwrap(), TAGGED);
+        }
+
+        #[test]
+        fn a_deploy_takes_the_id_from_the_stack_and_the_type_from_ec2() {
             let w = World::new("sized-one-read");
             w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
             let aws = ScriptedAws::new(vec![
@@ -10134,7 +10426,7 @@ mod host_deploy_and_provision {
             // One for the existence check, one for the read-back that gives both values.
             assert_eq!(describes, 2);
             let r = record(&w, PROJECT);
-            assert_eq!(r.instance_type.as_deref(), Some("m9g.4xlarge"));
+            assert_eq!(r.instance_type.as_deref(), Some(STACK_TYPE));
             assert_eq!(r.instance_id.as_deref(), Some(ID));
             assert_eq!(r.state, HostState::Creating, "Deploy never sets a state");
         }
@@ -10566,11 +10858,8 @@ mod host_deploy_and_provision {
                         assert_eq!(deploy_log(&w), "deploy done");
                     }
                 }
-                // The deploy's step 5 recorded the type the stack reports, whatever was passed.
-                assert_eq!(
-                    record(&w, PROJECT).instance_type.as_deref(),
-                    Some(STACK_TYPE)
-                );
+                // The EC2 read failed. The stack alone cannot give the record a type.
+                assert_eq!(record(&w, PROJECT).instance_type.as_deref(), None);
             }
         }
 
@@ -10598,10 +10887,7 @@ mod host_deploy_and_provision {
             let call = deploy_call(&aws.calls());
             assert!(!call.contains("InstanceType"), "{call}");
             assert_eq!(deploy_log(&w), "deploy done");
-            assert_eq!(
-                record(&w, PROJECT).instance_type.as_deref(),
-                Some(STACK_TYPE)
-            );
+            assert_eq!(record(&w, PROJECT).instance_type.as_deref(), None);
             // Another project's live lease holds nothing of this host.
             let (w, aws) = ready_host("run-held-elsewhere");
             write_leases(
@@ -11009,6 +11295,7 @@ mod host_deploy_and_provision {
             fn new(w: &'a World, state: &str, refuses: bool) -> Ec2<'a> {
                 let inner = ScriptedAws::new(vec![]);
                 *inner.inner.describe.borrow_mut() = Ok(json!({"Reservations": [{"Instances": [{
+                "InstanceId": ID, "InstanceType": STACK_TYPE,
                     "State": {"Name": state},
                     "LaunchTime": "2020-01-01T00:00:00+00:00"
                 }]}]}));
@@ -11339,6 +11626,7 @@ mod ready_instance {
         let aws = FakeAws::default();
         let launched = agentspace_state::format_time(agentspace_state::now() - 300);
         *aws.describe.borrow_mut() = Ok(json!({"Reservations": [{"Instances": [{
+                "InstanceId": ID, "InstanceType": STACK_TYPE,
             "State": {"Name": "running"}, "LaunchTime": launched
         }]}]}));
         aws

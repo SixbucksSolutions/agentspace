@@ -56,7 +56,7 @@ fn next(list: &RefCell<Vec<Reply>>) -> Reply {
 /// The host's machine as `describe-instances` gives it. `code` is its `StateReason`'s, whose message begins with
 /// it as AWS's does.
 fn machine(state: &str, code: Option<&str>, launched: &str) -> Reply {
-    let mut machine = json!({"State": {"Name": state}, "LaunchTime": launched});
+    let mut machine = json!({"InstanceId": ID, "InstanceType": STACK_TYPE, "State": {"Name": state}, "LaunchTime": launched});
     if let Some(code) = code {
         machine["StateReason"] = json!({"Code": code, "Message": format!("{code}: Made up.")});
     }
@@ -722,9 +722,9 @@ fn a_creation_makes_no_look() {
     );
 }
 
-/// A person's `deploy` is not watched and makes no look, whatever the machine is.
+/// A person's `deploy` reads the machine once after the stack has settled.
 #[test]
-fn a_persons_deploy_makes_no_look() {
+fn a_persons_deploy_reads_the_type_once() {
     let w = world("look-person", HostState::Ready);
     let aws = Site::new(
         &[WELL],
@@ -738,7 +738,7 @@ fn a_persons_deploy_makes_no_look() {
     assert_eq!(id.unwrap(), ID);
     assert_eq!(
         aws.calls(),
-        ["stack", "deploy-alone", "stack", "create-tags"]
+        ["stack", "deploy-alone", "stack", "look", "create-tags"]
     );
 }
 
@@ -836,8 +836,8 @@ fn a_run_that_goes_on_with_a_stack_keeps_its_record_as_any_other() {
             let r = record(&w, PROJECT);
             assert_eq!((r.state, r.last_success_at), (at_the_end, None));
             assert_eq!(r.instance_id.as_deref(), Some(ID));
-            let kept = ends_well.then_some(STACK_TYPE);
-            assert_eq!(r.instance_type.as_deref(), kept);
+            // The start step could not read the machine even if the deploy succeeded.
+            assert_eq!(r.instance_type, None);
             assert_eq!(aws.count("deploy"), usize::from(ends_well));
         }
     }
