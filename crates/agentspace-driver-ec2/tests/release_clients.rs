@@ -201,6 +201,51 @@ fn ok(n: usize) -> Result<usize, EndError> {
 // ---- A ready lease, an expired one and a pending one ----
 
 #[test]
+fn self_release_and_resize_leave_the_holder_and_proxy_for_an_ordinary_release() {
+    for allow_stop in [false, true] {
+        let rel = Rel::ready(600);
+        let mut lab = Lab::new();
+        // The keeper's actual argument form. These are copies of the stand-in and open no port.
+        let holder = lab.start(
+            "ssh.exe",
+            &[
+                "-N",
+                "-o",
+                "ExitOnForwardFailure=yes",
+                "-o",
+                "ConnectTimeout=120",
+                "-R",
+                "127.0.0.1:53148:127.0.0.1:42042",
+                &rel.alias,
+            ],
+        );
+        let proxy = lab.start("agentspace-ssh-proxy.exe", &[&rel.alias]);
+        let other = lab.start("ssh.exe", &[&rel.other]);
+        let driver = Ec2Driver::with_detach(std::sync::Arc::new(agentspace_detach::NoDetach))
+            .with_walk_under(&lab.dir);
+
+        driver
+            .release_self(&rel.fx.ctx, &rel.lease(), allow_stop)
+            .unwrap();
+        assert!(lab.alive(holder), "Self cleanup ended the holder");
+        assert!(lab.alive(proxy), "Self cleanup ended the proxy");
+        assert!(!rel.alias_file().exists() && !rel.lease_dir().exists());
+
+        // An ordinary retry walks even with the files gone. Both clients really match.
+        if allow_stop {
+            driver.release(&rel.fx.ctx, &rel.lease()).unwrap();
+        } else {
+            driver
+                .release_without_stop(&rel.fx.ctx, &rel.lease())
+                .unwrap();
+        }
+        assert_eq!(lab.exit_code(holder), Some(1));
+        assert_eq!(lab.exit_code(proxy), Some(1));
+        assert!(lab.alive(other));
+    }
+}
+
+#[test]
 fn a_ready_leases_release_ends_the_aliass_clients_and_only_them() {
     let rel = Rel::ready(600);
     let mut lab = Lab::new();

@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-cli/src/commands/release.rs b/crates/agentspace-cli/src/commands/release.rs
+--- a/crates/agentspace-cli/src/commands/release.rs
++++ b/crates/agentspace-cli/src/commands/release.rs
+@@ -122,3 +122,3 @@
+         }
+-        if cmd.asked_by.as_ref() == Some(&key) {
++        if cmd.asked_by.is_some() {
+             driver.release_self(&ctx, &lease, allow_stop)

@@ -287,6 +287,63 @@ fn a_release_with_no_client_logs_one_line_for_both_walks() {
 }
 
 #[test]
+fn self_release_skips_both_walks_but_removes_the_files_and_logs_why() {
+    use agentspace_driver_api::Driver;
+    for allow_stop in [false, true] {
+        let w = World::new();
+        w.place_files();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let driver = crate::Ec2Driver::with_detach(Arc::new(agentspace_detach::NoDetach))
+            .with_walk_under(&w.scope)
+            .with_walks_seen({
+                let seen = Arc::clone(&seen);
+                let alias = w.alias_path();
+                move |_| seen.lock().unwrap().push(alias.exists())
+            });
+        driver.release_self(&w.ctx, &w.lease(), allow_stop).unwrap();
+        assert!(
+            seen.lock().unwrap().is_empty(),
+            "Self cleanup walked for clients"
+        );
+        assert!(!w.alias_path().exists());
+        assert!(!w.folder().exists());
+        lines_have_the_form(&w);
+        let log = w.log();
+        assert_eq!(log.lines().count(), 1);
+        assert!(log.ends_with(
+            "Ended 0 of the lease's connections. The host asked for its own release or resize and needs the connection for the answer.\n"
+        ));
+
+        // Prove the observer sees both walks in the corresponding ordinary cleanup.
+        w.place_files();
+        if allow_stop {
+            driver.release(&w.ctx, &w.lease()).unwrap();
+        } else {
+            driver.release_without_stop(&w.ctx, &w.lease()).unwrap();
+        }
+        assert_eq!(*seen.lock().unwrap(), [true, false]);
+    }
+}
+
+#[test]
+fn self_release_refuses_an_alias_owned_by_another_lease() {
+    use agentspace_driver_api::Driver;
+    let w = World::new();
+    w.place_files();
+    fs::write(
+        w.alias_path(),
+        format!("# agentspace lease {}; other\nHost x\n", random_uuid()),
+    )
+    .unwrap();
+    let driver = crate::Ec2Driver::with_detach(Arc::new(agentspace_detach::NoDetach))
+        .with_walk_under(&w.scope);
+    assert!(driver.release_self(&w.ctx, &w.lease(), true).is_err());
+    assert!(w.alias_path().exists());
+    assert!(w.folder().join("id_ed25519").exists());
+    assert!(!w.log_path().exists());
+}
+
+#[test]
 fn a_second_release_logs_a_line_of_its_own_and_appends_it() {
     let w = World::new();
     w.place_files();

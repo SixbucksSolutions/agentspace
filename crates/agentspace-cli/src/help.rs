@@ -775,6 +775,7 @@ Arguments and options
   --gpu <model>   l4 or l40s on Windows at xl, 2xl or 4xl
   --fast-scratch  Ask for local disposable storage
   --wait          Poll as lease get does for up to 30 minutes
+                  On the caller's own host, return after the first poll.
   --yes           Required when resizing the caller's own host
   -h, --help      Print this help and exit
 

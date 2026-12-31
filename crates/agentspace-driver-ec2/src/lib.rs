@@ -226,6 +226,19 @@ impl Driver for Ec2Driver {
         ops::release(ctx, lease, &self.walk).inspect_err(|f| stop::log_failed(ctx, lease, f))
     }
 
+    fn release_self(
+        &self,
+        ctx: &Context,
+        lease: &LeaseRef,
+        allow_stop: bool,
+    ) -> Result<(), Failure> {
+        ops::release_self(ctx, lease).inspect_err(|f| stop::log_failed(ctx, lease, f))?;
+        if allow_stop {
+            stop::ask_after_release(ctx, lease, &self.detach);
+        }
+        Ok(())
+    }
+
     fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> PendingCheck {
         host::check_pending(ctx, lease, &self.detach)
     }

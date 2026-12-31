@@ -328,6 +328,37 @@ mod tests {
     }
 
     #[test]
+    fn self_release_still_asks_for_a_stop_only_when_allowed_and_last() {
+        for (allow_stop, sibling, expected) in
+            [(true, false, 1), (true, true, 0), (false, false, 0)]
+        {
+            let w = world();
+            w.host(ARM, HostState::Ready);
+            let mut leases = vec![record(ID, "swim", ARM, "released", false)];
+            if sibling {
+                leases.push(record(OTHER, "swim", ARM, "ready", false));
+            }
+            w.leases(leases);
+            let lease = LeaseRef {
+                id: ID,
+                project: "swim",
+                platform: ARM,
+                host: None,
+            };
+            w.driver.release_self(&w.ctx, &lease, allow_stop).unwrap();
+            let starts = w.starts();
+            assert_eq!(starts.len(), expected);
+            if let Some(stop) = starts.first() {
+                assert_eq!(
+                    stop.args,
+                    args(&["down", "-Host", "swim", "-Unleased", "-Quiet"])
+                );
+            }
+            assert_eq!(w.log().matches("stop asked ").count(), expected);
+        }
+    }
+
+    #[test]
     fn the_last_release_starts_one_stop_with_exact_arguments_on_linux_arm64() {
         let w = world();
         w.host(ARM, HostState::Ready);

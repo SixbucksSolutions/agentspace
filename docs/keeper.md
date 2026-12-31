@@ -435,7 +435,8 @@ keeps one holder running on that host through a ready lease's alias
   whose record was dropped is the exception: no pass stops it
   ([Trusting the record](#trusting-the-record)).
   - **From v0.08 a release ends the holder itself** (D59, as D63 changed it): `agentspace lease
-    release` ends every ssh client of the lease's alias on the laptop, the holder included. The
+    release` ends every ssh client of the lease's alias on the laptop, the holder included, except
+    [when the host itself asks](#requests-from-a-host). The
     keeper then finds the holder gone, as if it had ended by itself, and waits the release grace
     before the next start on that host ([Release grace](#release-grace)). It stops a holder of a
     released lease only when the release did not end it. Expiry is unchanged: the keeper's stop is
@@ -528,6 +529,13 @@ RFC 2119 keywords apply (D261 G2, G3, G6 and D262 P1 to P4).
   project's host give the same `not_found`, exit 3. Windows OpenSSH gets
   `-T -o ClearAllForwardings=yes -- <alias> <command>`, with the command as one argument.
   The `--` keeps a leading `-o` in the remote command.
+- **A host releasing or resizing a lease on itself MUST get the reply through its holder** (#0738).
+  The driver leaves the clients alone. Before the keeper stops a trusted holder it MUST close
+  admission on that host's matching listener and give the requests already there up to 15 seconds
+  in all to finish. For release and resize the listener writes the exit frame and waits for the
+  host to close its end. That wait has the same 15-second bound and cannot extend the stop deadline.
+  This lets ssh carry the last frame across the forward. A host resizing itself with `--wait`
+  gets the replacement after the first poll and a warning, since a restart ends its connection.
 - **A disconnect MUST end ssh and its job at once.** A CLI can lose its own holder as it
   releases or resizes the caller. The keeper MUST keep its slot and drain and discard its output
   for up to 60 seconds, ending the job if still running then. A detached provisioning run or
@@ -1190,7 +1198,7 @@ a host's record out of `ready` is seen the same way, at the first pass that read
   to a released lease's holder in two other cases, and its stop, its line and the grace after it
   are then as for any other:
   - **The release did not end it**: a holder whose program is not `ssh.exe`, as a check's stub is,
-    or one the release could not open or end.
+    one the release could not open or end, or one [carrying the reply to its own host](#requests-from-a-host).
   - **A pass came between the release's write and its end of the clients**: the release writes
     `released` before it ends the lease's connections
     ([driver.md, Ending a lease's connections](driver.md#ending-a-leases-connections)), so a pass
@@ -2122,7 +2130,8 @@ on each host's own loopback, so a session left on one host holds nothing on anot
   pass. With one host, the wait comes after that pass.
 
 **A holder ended by a release is a holder a look finds gone, with its release grace** (D59, as D63
-changed it). From v0.08, `agentspace lease release` ends every ssh client on the laptop whose
+changed it). Except for [a host asking for itself](#requests-from-a-host),
+`agentspace lease release` ends every ssh client on the laptop whose
 destination is the lease's alias, each with its tree, before it deletes the alias
 ([driver.md](driver.md), [lease-api.md](lease-api.md)). The keeper's holder, `ssh.exe -N -o
 ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>`, or one under the
@@ -3439,8 +3448,10 @@ command that holds it never delays a pass, and a pass never delays them.
 - **The holder never carries it.** The handle is not inheritable, and the holder inherits only its
   two log handles ([Starting a holder](#starting-a-holder)).
 
-**A one-pass run beside a keeper is allowed**, and contends with it only on `board-holder.lock`. It
-acts on the same records; a one-pass run with another `-SshExe` drops the keeper's records and
+**A one-pass run beside a keeper is allowed.** Before stopping a trusted holder with a request
+port, it MUST check whether the keeper lock is held, without creating it or writing a PID (#0738).
+If held, the pass MUST leave that holder to the watching keeper, which can finish its replies.
+Both runs still contend on `board-holder.lock` and act on the same records. A one-pass run with another `-SshExe` drops the keeper's records and
 orphans their holders, on every host ([Trusting the record](#trusting-the-record)).
 
 **A one-pass run keeps no state, so it never waits a grace or a backoff, on any host.** One run

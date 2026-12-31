@@ -1,0 +1,9 @@
+diff --git a/crates/agentspace-driver-ec2/src/lib.rs b/crates/agentspace-driver-ec2/src/lib.rs
+--- a/crates/agentspace-driver-ec2/src/lib.rs
++++ b/crates/agentspace-driver-ec2/src/lib.rs
+@@ -225,2 +225,5 @@
+     fn release_without_stop(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
++        if lease.platform == "linux/arm64" {
++            return ops::release_self(ctx, lease);
++        }
+         ops::release(ctx, lease, &self.walk).inspect_err(|f| stop::log_failed(ctx, lease, f))

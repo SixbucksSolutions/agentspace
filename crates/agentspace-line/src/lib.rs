@@ -18,10 +18,13 @@ use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Condvar, Mutex, Weak, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use wire::{BEAT, Input, Request, frame};
+
+/// The most time a retiring holder gives its listener to finish replies (#0738).
+pub const DRAIN_BOUND: Duration = Duration::from_secs(15);
 
 const BUSY: &[u8] =
     b"agentspace: Too many requests from this host. Nothing was done. Try again in a minute.\n";
@@ -31,7 +34,7 @@ const UNAVAILABLE: &[u8] = b"agentspace: The laptop cannot run this now. Nothing
 /// and disconnects the requests it accepted.
 pub struct Listener {
     port: u16,
-    end: Arc<AtomicBool>,
+    service: Arc<Endpoint>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -56,19 +59,20 @@ impl Quotas {
         let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         let port = socket.local_addr()?.port();
         socket.set_nonblocking(true)?;
-        let end = Arc::new(AtomicBool::new(false));
         let endpoint = Arc::new(Endpoint {
-            ending: Arc::clone(&end),
+            ending: AtomicBool::new(false),
+            answers: Answers::default(),
             limits: Arc::clone(self.0.entry(host.clone()).or_default()),
             host,
             state_dir: state_dir.to_owned(),
             cli: cli.to_owned(),
             ssh: ssh.to_owned(),
         });
+        let service = Arc::clone(&endpoint);
         let worker = thread::Builder::new().spawn(move || accept(&socket, &endpoint))?;
         Ok(Listener {
             port,
-            end,
+            service,
             worker: Some(worker),
         })
     }
@@ -78,11 +82,17 @@ impl Listener {
     pub fn port(&self) -> u16 {
         self.port
     }
+
+    /// Stop admitting requests before ending this holder. Return as soon as
+    /// the last reply finishes. Return false at the bound for a stalled peer.
+    pub fn drain(&self, bound: Duration) -> bool {
+        self.service.answers.drain(bound)
+    }
 }
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        self.end.store(true, Ordering::Release);
+        self.service.ending.store(true, Ordering::Release);
         if let Some(worker) = self.worker.take() {
             worker.thread().unpark();
             let _ = worker.join();
@@ -149,8 +159,57 @@ impl Drop for Slot<'_> {
     }
 }
 
+// Admission and the decision to stop share a mutex. No child can be
+// started without first reserving its answer on this particular listener.
+#[derive(Default)]
+struct Answers {
+    state: Mutex<Admission>,
+    finished: Condvar,
+}
+
+#[derive(Default)]
+struct Admission {
+    closed: bool,
+    active: usize,
+}
+
+struct Answer<'a>(&'a Answers);
+
+impl Answers {
+    fn begin(&self) -> Option<Answer<'_>> {
+        let mut state = self.state.lock().ok()?;
+        if state.closed {
+            return None;
+        }
+        state.active += 1;
+        Some(Answer(self))
+    }
+
+    fn drain(&self, bound: Duration) -> bool {
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        state.closed = true;
+        self.finished
+            .wait_timeout_while(state, bound, |s| s.active > 0)
+            .is_ok_and(|(state, _)| state.active == 0)
+    }
+}
+
+impl Drop for Answer<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.0.state.lock() {
+            state.active -= 1;
+            if state.active == 0 {
+                self.0.finished.notify_all();
+            }
+        }
+    }
+}
+
 struct Endpoint {
-    ending: Arc<AtomicBool>,
+    ending: AtomicBool,
+    answers: Answers,
     host: HostKey,
     state_dir: PathBuf,
     cli: PathBuf,
@@ -190,11 +249,16 @@ impl Endpoint {
         stream.set_nodelay(true)?;
         stream.set_write_timeout(Some(BEAT))?;
         let (input, request) = Input::start(stream)?;
+        let Some(_answer) = self.answers.begin() else {
+            return Ok(());
+        };
         let slot = self.slot();
+        let (closed, peer) = mpsc::channel();
         // The mutex was released before any file access, network I/O or spawn.
         let result = if slot.is_some() {
-            self.run(stream, input, &request)
+            self.run(stream, input, &request, closed)
         } else {
+            drop(closed);
             refusal(stream, BUSY, 69)
         };
         // An incomplete handshake has no reply. Only after the go-ahead
@@ -207,6 +271,12 @@ impl Endpoint {
         self.log(request.label(), exit, start.elapsed());
         if let Some(code) = result? {
             frame(stream, b'x', &code.to_be_bytes())?;
+            // A local write can still be queued inside ssh. Both host
+            // clients close their socket after reading the exit frame.
+            if matches!(request.label(), "lease.release" | "lease.resize") {
+                let _ = stream.shutdown(Shutdown::Write);
+                let _ = peer.recv_timeout(DRAIN_BOUND);
+            }
         }
         Ok(())
     }
@@ -216,6 +286,7 @@ impl Endpoint {
         stream: &TcpStream,
         mut input: Input,
         request: &Request,
+        closed: mpsc::Sender<()>,
     ) -> io::Result<Option<u32>> {
         let mut command = match self.command(request) {
             Ok(cmd) => cmd,
@@ -249,7 +320,14 @@ impl Endpoint {
         let Ok(tree) = process::Tree::spawn(&mut command) else {
             return refusal(stream, UNAVAILABLE, 69);
         };
-        relay::run(stream, input, tree, matches!(request, Request::Args { .. })).map(Some)
+        relay::run(
+            stream,
+            input,
+            tree,
+            matches!(request, Request::Args { .. }),
+            closed,
+        )
+        .map(Some)
     }
 
     fn log(&self, label: &'static str, exit: u32, elapsed: Duration) {

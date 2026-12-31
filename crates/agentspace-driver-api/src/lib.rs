@@ -449,6 +449,22 @@ pub trait Driver {
         self.release(ctx, lease)
     }
 
+    /// Cleans up a lease on the host that asked for its own release or resize.
+    /// A driver that ends clients MUST override this to keep the connection
+    /// carrying the answer open. Only a confirmed release allows a stop.
+    fn release_self(
+        &self,
+        ctx: &Context,
+        lease: &LeaseRef,
+        allow_stop: bool,
+    ) -> Result<(), Failure> {
+        if allow_stop {
+            self.release(ctx, lease)
+        } else {
+            self.release_without_stop(ctx, lease)
+        }
+    }
+
     /// Asked by `get` for a lease whose stored state is `pending` (driver.md, check_pending). It
     /// MUST NOT write the lease state file or take its lock, MUST end within 20 seconds, and MAY
     /// start work that outlives `get`. Nothing it answers fails the command. The default does nothing

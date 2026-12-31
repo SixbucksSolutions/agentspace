@@ -69,7 +69,13 @@ fn lost() -> io::Error {
     io::Error::from(ErrorKind::ConnectionAborted)
 }
 
-pub(super) fn run(stream: &TcpStream, input: Input, mut tree: Tree, cli: bool) -> io::Result<u32> {
+pub(super) fn run(
+    stream: &TcpStream,
+    input: Input,
+    mut tree: Tree,
+    cli: bool,
+    closed: std::sync::mpsc::Sender<()>,
+) -> io::Result<u32> {
     let stdin = tree.child.stdin.take().ok_or_else(lost)?;
     let stdout = tree.child.stdout.take().ok_or_else(lost)?;
     let stderr = tree.child.stderr.take().ok_or_else(lost)?;
@@ -85,6 +91,7 @@ pub(super) fn run(stream: &TcpStream, input: Input, mut tree: Tree, cli: bool) -
     let wake = stream.try_clone()?;
     thread::Builder::new().spawn(move || {
         read_stdin(input, chunks, &events);
+        let _ = closed.send(());
         // Wake even a blocked output write on a malformed frame or lost peer.
         let _ = wake.shutdown(Shutdown::Both);
         let _ = events.send(Event::Lost);

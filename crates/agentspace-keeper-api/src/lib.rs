@@ -152,6 +152,10 @@ pub enum Taken {
 pub trait Locks {
     fn pass(&self, state_dir: &Path) -> Taken;
     fn keeper(&self, state_dir: &Path) -> Taken;
+    /// Whether a watcher holds the keeper lock. A probe MUST NOT create or write it.
+    fn watching(&self, _state_dir: &Path) -> bool {
+        false
+    }
 }
 
 /// The keeper's clocks (keeper.md, Times).

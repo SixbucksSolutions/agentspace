@@ -232,7 +232,13 @@ pub fn resize(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErro
                 now,
             );
         }
-        if driver.release_without_stop(&ctx, &lease).is_err() {
+        let on_caller = cmd.asked_by.as_ref() == Some(&lease_key(original));
+        let cleanup = if on_caller {
+            driver.release_self(&ctx, &lease, false)
+        } else {
+            driver.release_without_stop(&ctx, &lease)
+        };
+        if cleanup.is_err() {
             crate::run::warn(format!(
                 "The lease was resized. Retry release of {id} to finish cleaning up its credentials."
             ));
@@ -246,7 +252,15 @@ pub fn resize(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErro
                 &format!("The replacement lease {new_id} was kept."),
             ))
         };
-        let wait = flag(cmd, WAIT).map(|_| Wait {
+        // A restart would take the caller's connection before a second poll.
+        // The first poll still starts provisioning, just as without --wait.
+        let requested = flag(cmd, WAIT).is_some();
+        if requested && on_caller {
+            crate::run::warn(
+                "This host may restart to resize. Returning the new lease without waiting.".into(),
+            );
+        }
+        let wait = (requested && !on_caller).then(|| Wait {
             begun,
             bound: wait_bound(world),
             checked: last_check,

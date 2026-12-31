@@ -264,6 +264,24 @@ impl Driver for Fake {
     }
     fn release(&self, _ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
         self.log.borrow_mut().push(format!("release {}", lease.id));
+        self.release_result()
+    }
+
+    fn release_self(
+        &self,
+        _ctx: &Context,
+        lease: &LeaseRef,
+        allow_stop: bool,
+    ) -> Result<(), Failure> {
+        self.log
+            .borrow_mut()
+            .push(format!("release_self {allow_stop} {}", lease.id));
+        self.release_result()
+    }
+}
+
+impl Fake {
+    fn release_result(&self) -> Result<(), Failure> {
         let left = self.release_failures.get();
         if left > 0 {
             self.release_failures.set(left - 1);

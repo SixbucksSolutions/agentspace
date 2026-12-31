@@ -63,8 +63,8 @@ pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Va
             ));
         }
     };
-    let allow_stop =
-        record.state != "unsatisfiable" && may_stop(cmd, &lease_key(record), &next.leases, now)?;
+    let key = lease_key(record);
+    let allow_stop = record.state != "unsatisfiable" && may_stop(cmd, &key, &next.leases, now)?;
     // The change and its document are checked before anything changes, so a failed check changes
     // nothing: the records' own check first, as `create` and `renew` do.
     if changed && let Err(NotValid(why)) = serialize(&next) {
@@ -120,7 +120,9 @@ pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Va
                 now,
             );
         }
-        if allow_stop {
+        if cmd.asked_by.as_ref() == Some(&key) {
+            driver.release_self(&ctx, &lease, allow_stop)
+        } else if allow_stop {
             driver.release(&ctx, &lease)
         } else {
             driver.release_without_stop(&ctx, &lease)

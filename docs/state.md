@@ -3264,7 +3264,9 @@ go before the lease folder, so that an alias never points at a key that is gone.
    the alias file ([A project's stable alias](#a-projects-stable-alias); D118), so that it moves to
    another `ready` lease, or goes, while this lease's files are still there. A failed write fails
    no `release`.
-3. **End the lease's connections on the laptop, and delete the alias file between the first two
+3. **A host releasing or resizing its own lease skips the walks** (#0738). It still removes the alias
+   file and logs why no connections were ended, as [the driver specifies](driver.md#the-order-of-a-release).
+   **Otherwise the driver MUST end the lease's connections on the laptop and delete the alias file between the first two
    walks** (D59, as D63 and pin P23.3 changed it, and as changed for v0.10-T03): the driver ends
    the ssh clients that use the lease's alias, the keeper's holder among them, through
    `agentspace-connections`; deletes the alias file; ends them again; from v0.10 ends them again
