@@ -496,6 +496,49 @@ class TestAnswers(unittest.TestCase):
                 for value in ("Guest check", "exit 17", "Missing file"):
                     self.assertIn(value, text)
 
+    def test_private_profile_without_moving_the_windows_ssh_include(self):
+        code = program()
+        with tempfile.TemporaryDirectory() as root:
+            home = Path(root) / "private"
+            ssh = Path(root) / "include"
+            relay = types.SimpleNamespace(
+                home=home,
+                ssh=ssh,
+                bin=home / "programs",
+                make_home=home.mkdir,
+                env={"HOME": str(home), "USERPROFILE": str(home), "AGENTSPACE_SSH_DIR": str(ssh)},
+            )
+            lab = types.SimpleNamespace(
+                work=home, commit="fixture", builds=types.SimpleNamespace(bin=lambda _: relay.bin)
+            )
+
+            def verify_env(env):
+                self.assertTrue("HOME" not in env)
+                self.assertTrue(env["USERPROFILE"] == str(home))
+                self.assertTrue(env["AGENTSPACE_STATE_DIR"] == str(home / ".agentspace"))
+                self.assertTrue(env["AGENTSPACE_SSH_DIR"] == str(ssh))
+
+            def keeper(*args, **kwargs):
+                verify_env(kwargs["env"])
+                self.assertTrue(bool(kwargs["env"].get("AGENTSPACE_GUARD_CMD")))
+                return object()
+
+            with (
+                patch.object(code.new, "Host", return_value=relay),
+                patch.object(code.new, "has_include", return_value=True),
+                patch.object(code.new, "say", lambda _: None),
+                patch.object(code.Group, "_prepare", lambda *_: None),
+                patch.object(code.Group, "_registry", lambda _: {A: {}}),
+                patch.object(code.Group, "_records", lambda *_: []),
+                patch("subprocess.Popen", keeper),
+            ):
+                group = code.Group(lab, "pair", ARM, False, False, 8)
+                verify_env(group.env)
+                group.start_keeper()
+                wrapper = (home / "holder-ssh.cmd").read_text()
+                self.assertIn('set "HOME="', wrapper)
+                self.assertNotIn('set "HOME=%USERPROFILE%"', wrapper)
+
 
 if __name__ == "__main__":
     unittest.main()

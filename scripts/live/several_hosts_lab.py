@@ -129,7 +129,10 @@ class Group:
         self.ssh: Path = self._host.ssh
         self.env: dict[str, str] = self._host.env
         self.state = self.home / ".agentspace"
-        self.env.update(HOME=str(self.home), AGENTSPACE_STATE_DIR=str(self.state), POWERSHELL_TELEMETRY_OPTOUT="1")
+        # Windows OpenSSH resolves Include under HOME if set. USERPROFILE keeps the
+        # programs and proxy in this private home, but SSH needs the laptop's include.
+        self.env.pop("HOME", None)
+        self.env.update(AGENTSPACE_STATE_DIR=str(self.state), POWERSHELL_TELEMETRY_OPTOUT="1")
         if os.path.lexists(self.home) or not new.has_include(self.ssh / "config"):
             raise RuntimeError("The home is taken or the SSH configuration has changed")
         if not re.fullmatch(r"[A-Za-z0-9 -]{1,40}", tag):
@@ -375,7 +378,7 @@ class Group:
         wrapper.write_text(
             "@echo off\r\nsetlocal DisableDelayedExpansion\r\n"
             'set "AGENTSPACE_SSH_DIR=%USERPROFILE%\\.ssh"\r\n'
-            'set "USERPROFILE=%~dp0."\r\nset "HOME=%USERPROFILE%"\r\n'
+            'set "USERPROFILE=%~dp0."\r\nset "HOME="\r\n'
             'set "AGENTSPACE_STATE_DIR=%USERPROFILE%\\.agentspace"\r\n'
             '"%SystemRoot%\\System32\\OpenSSH\\ssh.exe" %*\r\n',
             encoding="ascii",
