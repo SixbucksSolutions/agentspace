@@ -24,6 +24,7 @@ pub(crate) type Figures = (i64, i64, i64);
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Vol {
     pub(crate) id: String,
+    pub(crate) snapshot: Option<String>,
     /// Its letter or its name, which says the tag it has.
     pub(crate) name: String,
     pub(crate) figures: Figures,
@@ -43,6 +44,7 @@ pub(crate) struct Vol {
 pub(crate) fn vol(id: &str, name: &str, gib: i64) -> Vol {
     Vol {
         id: id.to_string(),
+        snapshot: None,
         name: name.to_string(),
         figures: (gib, 16_000, 1_000),
         shown: None,
@@ -116,6 +118,7 @@ impl Vol {
             "VolumeId": self.id, "Size": gib, "Iops": iops, "Throughput": mbps,
             "State": self.state, "VolumeType": "gp3", "AvailabilityZone": self.zone,
             "Attachments": attachments, "Tags": tags,
+            "SnapshotId": self.snapshot.as_deref().unwrap_or_default(),
         })
     }
 }
@@ -308,6 +311,19 @@ impl Ec2 {
                 more => format!("vol-0c62d3e4f5a60718{more}"),
             };
             let mut made = vol(&id, name, number("--size").unwrap());
+            if let Some(snapshot) = of("--snapshot-id") {
+                let (_, rest) = tags.split_once("{Key=agentspace-restore,Value=").unwrap();
+                let (token, _) = rest.split_once('}').unwrap();
+                assert!(of("--client-token").as_deref() == Some(token));
+                assert!(tags.contains(&format!(
+                    "{{Key=agentspace-platform,Value={}}}",
+                    self.platform
+                )));
+                made.snapshot = Some(snapshot);
+                made = made
+                    .tagged("agentspace-restore", token)
+                    .tagged("agentspace-platform", &self.platform);
+            }
             // Echo only the host tag the caller actually sent. Each poll returns the
             // project's other hosts' disks too, even while this disk is being attached.
             if let Some((_, rest)) = tags.split_once("{Key=agentspace-host,Value=") {
@@ -318,7 +334,7 @@ impl Ec2 {
                 made.speed(number("--iops").unwrap(), number("--throughput").unwrap())
                     .state("creating"),
             );
-            return Ok(json!({}));
+            return Ok(json!({"VolumeId": id}));
         }
         let id = of("--volume-id").or_else(|| of("--resources")).unwrap();
         let v = volumes.iter_mut().find(|v| v.id == id).expect("a volume");

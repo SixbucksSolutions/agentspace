@@ -34,6 +34,7 @@ fn state_text(env: &Env) -> String {
 fn disk(name: &str, gib: i32) -> Disk {
     Disk {
         name: name.to_owned(),
+        from: None,
         gib,
         iops: None,
         mbps: None,

@@ -1352,6 +1352,7 @@ mod tests {
         // And so are more memory than the size can have (D217 M3). A disk is no reason.
         let asks = [agentspace_driver_api::DiskAsked {
             name: "git-repo",
+            from: None,
             gib: 64,
         }];
         for (memory_gib, disks, want) in [
@@ -2400,6 +2401,7 @@ mod tests {
     fn with_a_disk(mut lease: Lease) -> Lease {
         lease.disks = vec![agentspace_state::Disk {
             name: "git-repo".to_string(),
+            from: None,
             gib: 100,
             iops: None,
             mbps: None,
@@ -2450,6 +2452,7 @@ mod tests {
     fn a_lease_that_asks_for_a_disk_is_never_placed_at_once() {
         let asks = [agentspace_driver_api::DiskAsked {
             name: "git-repo",
+            from: None,
             gib: 64,
         }];
         let f = fx();
@@ -2543,6 +2546,7 @@ mod tests {
     fn a_lease_with_memory_and_a_disk_is_judged_by_its_memory_first() {
         let asks = [agentspace_driver_api::DiskAsked {
             name: "git-repo",
+            from: None,
             gib: 64,
         }];
         let f = fx();

@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -626,12 +626,6 @@
-     // after confirmation, and placement checks the registry under its lock.
+@@ -692,10 +692,4 @@
      let paths = paths(world);
      let registry = paths.as_ref().ok().and_then(host::registry);
 -    confirm(
@@ -13,9 +12,7 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
 -    )?;
      let paths = paths?;
      let dir = state_dir(&paths, Sub::Create)?;
-     if let Some(message) = registry
-@@ -642,6 +636,12 @@
-     }
+@@ -708,4 +702,10 @@
      known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
      sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
 +    confirm(
@@ -25,5 +22,4 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
 +        &host::description(registry.as_ref(), &key),
 +    )?;
      let checked = flag(cmd, WAIT).map(|_| (world.now)());
-     let disks: Vec<DiskAsked<'_>> = req
-         .disks
+     let requested = req.disks.clone();

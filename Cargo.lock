@@ -93,6 +93,7 @@ dependencies = [
  "agentspace-board",
  "agentspace-box",
  "agentspace-ca",
+ "agentspace-copies",
  "agentspace-detach",
  "agentspace-driver-api",
  "agentspace-driver-ec2",
@@ -116,6 +117,17 @@ name = "agentspace-connections"
 version = "0.8.0"
 dependencies = [
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "agentspace-copies"
+version = "1.24.0"
+dependencies = [
+ "agentspace-hosts",
+ "agentspace-operator-api",
+ "agentspace-state",
+ "agentspace-values",
+ "serde_json",
 ]
 
 [[package]]
@@ -151,6 +163,7 @@ dependencies = [
  "agentspace-alias",
  "agentspace-ca",
  "agentspace-connections",
+ "agentspace-copies",
  "agentspace-credential",
  "agentspace-detach",
  "agentspace-driver-api",
@@ -407,6 +420,7 @@ dependencies = [
  "agentspace-alias",
  "agentspace-box",
  "agentspace-ca",
+ "agentspace-copies",
  "agentspace-credential",
  "agentspace-driver-api",
  "agentspace-driver-ec2",

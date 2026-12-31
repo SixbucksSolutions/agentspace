@@ -596,7 +596,11 @@ STEPS = (
     Step("disk_grown", "ec2 modify-volume", None, ("a disk",), DISKS),
     Step("disk_growth_read", "ec2 describe-volumes-modifications", None, ("a disk asked to grow",)),
     Step("disk_detached", "ec2 detach-volume", None, ("an attached disk",), DISKS),
+    Step("snapshot_made", "ec2 create-snapshot", None, ("a free disk",), DISKS),
     Step("disk_deleted", "ec2 delete-volume", None, ("a free disk",), DISKS),
+    Step("snapshot_read", "ec2 describe-snapshots", None, ("a snapshot",)),
+    Step("disk_restored", "ec2 create-volume", "a disk restored", ("a completed snapshot", "source gone"), DISKS),
+    Step("snapshot_deleted", "ec2 delete-snapshot", None, ("a completed snapshot",), ("ec2 describe-snapshots",)),
     Step("host_stopped", "ec2 stop-instances", None, ("a host",)),
     Step("host_seen_stopped", "ec2 wait instance-stopped", None, ("a host asked to stop",)),
     Step("host_resized", "ec2 modify-instance-attribute", None, ("a host seen stopped",)),
@@ -998,6 +1002,13 @@ class Check:
                 "ec2 describe-volumes",
                 ("--filters", f"Name=tag:agentspace-project,Values={PREFIX}*"),
                 "Volumes",
+                None,
+            ),
+            (
+                "disk",
+                "ec2 describe-snapshots",
+                ("--owner-ids", "self", "--filters", f"Name=tag:agentspace-project,Values={PREFIX}*"),
+                "Snapshots",
                 None,
             ),
             ("role", "iam list-roles", (), "Roles", "RoleName"),
@@ -1603,8 +1614,154 @@ class Check:
             return
         answer = self.delete_disk(disk)
         self.note_answer(kind, answer)
+        if answer.ok and self.wait_for_disk(kind, "gone", lambda ds: not ds) == []:
+            self.fact("source gone")
+
+    def snapshot_made(self):
+        kind = "ec2 create-snapshot"
+        disk = self.disk_for_change(kind)
+        if disk is None or not self.is_free(disk):
+            self.note(kind, FAILED, "The source could not be verified as free")
+            return
+        answer = self.ask(
+            kind,
+            "--volume-id",
+            disk["VolumeId"],
+            "--tag-specifications",
+            f"ResourceType=snapshot,Tags=[{{Key=Name,Value={self.own}-disk}},"
+            f"{{Key=agentspace-project,Value={self.own}}},{{Key=agentspace-host,Value={DISK_HOST}}},"
+            "{Key=agentspace-platform,Value=linux/arm64},{Key=agentspace-name,Value=age-check},"
+            "{Key=agentspace-copy,Value=age-check}]",
+        )
         if answer.ok:
-            self.wait_for_disk(kind, "gone", lambda ds: not ds)
+            if snapshot := text_at(answer.json, "SnapshotId"):
+                self.fact("a snapshot", snapshot)
+            else:
+                self.note(kind, FAILED, "No snapshot ID was returned")
+
+    def own_snapshots(self) -> list[Any] | None:
+        kind = "ec2 describe-snapshots"
+        answer = self.call(kind, "--owner-ids", "self", "--filters", f"Name=tag:agentspace-project,Values={self.own}")
+        self.note_answer(kind, answer)
+        rows = dig(answer.json, "Snapshots") if answer.ok else None
+        if not is_list(rows):
+            return None
+        ours: list[Any] = []
+        for row in rows:
+            project, matches = self.disk_tags(row, legacy=False)
+            tags = items(row, "Tags")
+            if project != self.own:
+                if any(
+                    text_at(tag, "Key") == "agentspace-project" and text_at(tag, "Value") == self.own for tag in tags
+                ):
+                    self.disk_conflict = True
+                    return None
+                continue
+            if (
+                not matches
+                or not re.fullmatch(
+                    r"<snapshot>" if self.dry else r"snap-[0-9a-f]{17}", text_at(row, "SnapshotId") or ""
+                )
+                or any(
+                    [text_at(tag, "Value") for tag in tags if text_at(tag, "Key") == key] != [value]
+                    for key, value in (
+                        ("agentspace-platform", "linux/arm64"),
+                        ("agentspace-name", "age-check"),
+                        ("agentspace-copy", "age-check"),
+                    )
+                )
+            ):
+                self.disk_conflict = True
+                return None
+            ours.append(row)
+        return ours
+
+    def current_copy(self):
+        return next(
+            (
+                row
+                for row in self.own_snapshots() or []
+                if row["SnapshotId"] == self.facts["a snapshot"]
+                and dig(row, "VolumeId") == self.facts["a disk"]
+                and dig(row, "State") == "completed"
+            ),
+            None,
+        )
+
+    def snapshot_read(self):
+        for read in range(READS):
+            if read:
+                self.pause()
+            if self.current_copy():
+                self.fact("a completed snapshot")
+                return
+        self.note("ec2 describe-snapshots", FAILED, "The snapshot was not seen completed", part="completion")
+
+    def disk_restored(self):
+        kind, case = "ec2 create-volume", "a disk restored"
+        if not self.current_copy():
+            self.note(kind, FAILED, "The copy could not be verified", case)
+            return
+        answer = self.call(
+            kind,
+            "--availability-zone",
+            self.facts["a host's zone"],
+            "--volume-type",
+            "gp3",
+            "--size",
+            "33",
+            "--iops",
+            "3000",
+            "--throughput",
+            "125",
+            "--encrypted",
+            "--snapshot-id",
+            self.facts["a snapshot"],
+            "--tag-specifications",
+            f"ResourceType=volume,Tags=[{{Key=Name,Value={self.own}-disk}},"
+            f"{{Key=agentspace-project,Value={self.own}}},{{Key=agentspace-host,Value={DISK_HOST}}}]",
+        )
+        self.note_answer(kind, answer, case)
+        if not answer.ok:
+            return
+        for read in range(READS):
+            if read:
+                self.pause()
+            listed = self.list_disks()
+            self.note_answer("ec2 describe-volumes", listed)
+            if any(
+                dig(disk, "SnapshotId") == self.facts["a snapshot"]
+                and dig(disk, "State") == "available"
+                and dig(disk, "Size") == 33
+                and disk["VolumeId"] == text_at(answer.json, "VolumeId")
+                for disk in self.own_disks(listed) or []
+            ):
+                return
+        self.note(kind, FAILED, "The disk was not seen available from the copy", case)
+
+    def delete_snapshot(self, snapshot: str) -> Answer | None:
+        # Each removal MUST check ownership again, including after an interrupted run.
+        if not any(row["SnapshotId"] == snapshot for row in self.own_snapshots() or []):
+            return None
+        self.guard(self.own)
+        return self.call("ec2 delete-snapshot", "--snapshot-id", snapshot)
+
+    def snapshot_deleted(self):
+        kind = "ec2 delete-snapshot"
+        answer = self.delete_snapshot(self.facts["a snapshot"])
+        if answer is None:
+            self.note(kind, FAILED, "The selected snapshot could not be verified as this run's")
+        else:
+            self.note_answer(kind, answer)
+
+    def find_snapshots(self):
+        copies = self.look_twice(self.own_snapshots)
+        self.found = self.found or bool(copies)
+        return copies
+
+    def remove_snapshots(self):
+        for row in self.find_snapshots() or []:
+            self.delete_snapshot(row["SnapshotId"])
 
     def host_stopped(self):
         if self.ask("ec2 stop-instances", "--instance-ids", self.facts["a host"]).ok:
@@ -1999,6 +2156,7 @@ class Check:
 
         return [
             (f"{self.own}-disk", self.remove_disks, lambda: self.find_disks() == []),
+            (f"{self.own}-copy", self.remove_snapshots, lambda: self.find_snapshots() == []),
             *map(stack, STACK_PARTS),
             (self.own, self.remove_role, lambda: self.look_twice(self.role_there) is False),
         ]
@@ -2235,6 +2393,7 @@ class DryRun(Check):
         self.pause_seconds = 0
         self.stacks_profile = self.run_command_profile = True
         self.stacks: set[str | None] = set()
+        self.snapshot: dict[str, Any] = {}
         self.disk: dict[str, Any] = {}  # Empty while there is none.
         self.role, self.message = False, None
         self.templates = {
@@ -2288,11 +2447,22 @@ class DryRun(Check):
             self.role = True
         elif kind == "iam delete-role":
             self.role = False
+        elif kind == "ec2 create-snapshot":
+            self.snapshot = dict(self.disk, SnapshotId="<snapshot>", State="completed")
+            self.snapshot["Tags"] = [
+                *self.disk["Tags"],
+                {"Key": "agentspace-copy", "Value": "age-check"},
+                {"Key": "agentspace-name", "Value": "age-check"},
+                {"Key": "agentspace-platform", "Value": "linux/arm64"},
+            ]
+        elif kind == "ec2 delete-snapshot":
+            self.snapshot = {}
         elif kind == "ec2 create-volume":
             self.disk = {
                 "VolumeId": "<disk>",
+                "SnapshotId": given.get("--snapshot-id"),
                 "State": "available",
-                "Size": 32,
+                "Size": int(given["--size"]),
                 "Tags": [
                     {"Key": "Name", "Value": f"{self.own}-disk"},
                     {"Key": "agentspace-project", "Value": self.own},
@@ -2366,6 +2536,9 @@ class DryRun(Check):
                     }
                 ]
             },
+            "ec2 create-snapshot": self.snapshot,
+            "ec2 describe-snapshots": {"Snapshots": [self.snapshot] if self.snapshot else []},
+            "ec2 create-volume": self.disk,
             "ec2 describe-volumes": {"Volumes": [self.disk] if self.disk else []},
             "ec2 describe-volumes-modifications": {"VolumesModifications": [{"ModificationState": "completed"}]},
             "ssm describe-instance-information": {"InstanceInformationList": [{"PingStatus": "Online"}]},

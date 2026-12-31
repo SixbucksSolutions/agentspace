@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/v3/copy-delete.output.schema.json",
+  "title": "Output of copy delete (contract v3)",
+  "description": "The ID of the project copy deleted after explicit confirmation. Disks already made from it are unchanged.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "deleted"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^snap-[0-9a-f]{17}$(?!\\n)"
+    },
+    "deleted": {
+      "const": true
+    }
+  }
+}

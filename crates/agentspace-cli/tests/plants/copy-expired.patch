@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-cli/src/commands/copy.rs b/crates/agentspace-cli/src/commands/copy.rs
+--- a/crates/agentspace-cli/src/commands/copy.rs
++++ b/crates/agentspace-cli/src/commands/copy.rs
+@@ -109,3 +109,3 @@
+         let reason = e.message.strip_prefix("agentspace: ").unwrap_or(&e.message);
+-        if aws.read_failed.load(Ordering::Relaxed) && super::sign_in::expired(world, &paths) {
++        if aws.read_failed.load(Ordering::Relaxed) && !super::sign_in::expired(world, &paths) {
+             return super::sign_in::failure(cmd.sub, reason);

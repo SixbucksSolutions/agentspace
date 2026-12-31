@@ -1,15 +1,12 @@
 diff --git a/crates/agentspace-state/src/lib.rs b/crates/agentspace-state/src/lib.rs
-index ee1e65c..6374889 100644
 --- a/crates/agentspace-state/src/lib.rs
 +++ b/crates/agentspace-state/src/lib.rs
-@@ -260,8 +260,8 @@ fn disk_from(v: &Value) -> Option<Disk> {
-     Some(Disk {
-         name: text(o, "name")?,
-         gib: figure(o.get("gib")?)?,
+@@ -293,6 +293,6 @@
+             None => None,
+         },
 -        iops: optional("iops")?,
 -        mbps: optional("mbps")?,
 +        iops: optional("iops")?.filter(|_| false),
 +        mbps: optional("mbps")?.filter(|_| false),
      })
  }
- 

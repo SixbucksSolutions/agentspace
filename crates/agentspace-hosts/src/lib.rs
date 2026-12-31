@@ -78,9 +78,10 @@ pub use projects::{
     is_listed, platform_place, read_projects, set_limits,
 };
 pub use registry::{
-    HostsLock, lock, read, remove_full_run_keyed, set_full_run_alone_keyed, set_full_run_keyed,
-    set_instance, set_instance_keyed, set_instance_type, set_instance_type_keyed,
-    set_last_success_at, set_last_success_at_keyed, try_lock, write,
+    CopiesLock, HostsLock, lock, lock_copies, read, remove_full_run_keyed,
+    set_full_run_alone_keyed, set_full_run_keyed, set_instance, set_instance_keyed,
+    set_instance_type, set_instance_type_keyed, set_last_success_at, set_last_success_at_keyed,
+    try_lock, write,
 };
 pub use runlock::{
     RunLock, run_is_running, run_is_running_keyed, try_run_lock, try_run_lock_keyed,

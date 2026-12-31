@@ -358,7 +358,7 @@ fn recorded_change(outcome: &Outcome) -> Option<String> {
         Sub::Renew => "renewed",
         Sub::Release => "released",
         Sub::Touch => "touched",
-        Sub::Get | Sub::List | Sub::ProjectShow => return None,
+        Sub::Get | Sub::List | Sub::ProjectShow | Sub::CopyList => return None,
         Sub::ProjectLimits => {
             return Some(
                 "The document could not be written. Run 'agentspace project limits <project>' \
@@ -366,6 +366,9 @@ fn recorded_change(outcome: &Outcome) -> Option<String> {
                     .to_owned(),
             );
         }
+        Sub::CopyMake | Sub::CopyDelete => return Some(
+            "The copy changed, but the answer could not be written. Run 'agentspace copy list' to check it.".to_owned()
+        ),
         Sub::ProjectCreate => {
             return doc.get("created")?.as_bool()?.then(|| {
                 "The project was added, but its document could not be written. Run the command \

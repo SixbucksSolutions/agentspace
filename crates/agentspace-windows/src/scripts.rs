@@ -240,7 +240,9 @@ exit 0\n";
 /// `None` for a volume or a letter that is not in its form, since each goes inside the script and is
 /// refused rather than quoted, and for a name's check and a rename, since a Windows disk has a letter alone.
 pub fn disk(step: DiskStep<'_>) -> Option<String> {
-    let (DiskStep::SetUp { volume, name, .. } | DiskStep::Release { volume, name, .. }) = step
+    let (DiskStep::SetUp { volume, name, .. }
+    | DiskStep::Restore { volume, name, .. }
+    | DiskStep::Release { volume, name, .. }) = step
     else {
         return None;
     };
@@ -255,6 +257,9 @@ pub fn disk(step: DiskStep<'_>) -> Option<String> {
     }
     let arguments = match step {
         DiskStep::SetUp { gib, .. } => format!("-SetUp -Volume {volume} -Letter {name} -GiB {gib}"),
+        DiskStep::Restore { gib, .. } => {
+            format!("-Restore -Volume {volume} -Letter {name} -GiB {gib}")
+        }
         DiskStep::Release { .. } => format!("-Release -Volume {volume}"),
         DiskStep::Check { .. } | DiskStep::Rename { .. } => return None,
     };

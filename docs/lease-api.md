@@ -705,6 +705,8 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
   line feed. `--help` writes text instead. Stderr MUST stay empty except as set out below.
   - **A [`project show`](#agentspace-project-show) that finds an expired AWS sign-in MUST
     write the sign-in warning once to stderr.** Its JSON still gives the local facts.
+  - **A [`copy make`](#agentspace-copy-make) that cannot flush a running host's cache MUST warn on stderr**
+    that recent writes may be missing. It MUST also warn if the flush connection might still be running.
   - **From agentspace's v1.20 release (#0685; D249 W5), a `create` MUST write one line to stderr first, which says how
     it read the request**, whether it then succeeds or fails:
     `That request is parsed as CPU: 8, mem: 32 GiB, OS: windows, arch: amd64, GPU: none. Host gpu-desktop of xpired is there already.`
@@ -3352,6 +3354,7 @@ Leases compute for coding agents.
 A lease is compute for one agent for a bounded time, reached over SSH.
 
 Commands:
+  copy        Make, list and delete copies of data disks
   lease       Create, show, renew, release and list leases
   project     Add a project, set limits or show what a project has
 
@@ -4813,6 +4816,58 @@ An unavailable observation reads as "unknown", including any affected total.
 
 Options:
   -h, --help  Print this help and exit
+```
+
+### agentspace copy
+
+A failed AWS read during a copy command triggers the lease driver's sign-in check. A confirmed expiry
+returns `sign_in_expired` (exit 1) with the operation's outcome. A successful command makes no extra
+sign-in check. On Linux a disk with a drive letter needs a name from agentspace's keeper before it
+can be copied. A letter there returns `invalid_value` for the field `disk` (exit 2).
+
+**Help:**
+
+```
+Usage: agentspace copy <subcommand> [<args>]
+
+  make    Copy a data disk in the background
+  list    List this project's copies, including those still in progress
+  delete  Permanently delete one copy
+```
+
+### agentspace copy make
+
+**Help:**
+
+```
+Usage: agentspace copy make <disk> --host <hostname> --project <project>
+
+Pause writers until this command answers. Only writes that reached the disk
+when the snapshot began are included. A warning says if the cache flush failed.
+Use copy list to check when the copy is complete.
+```
+
+### agentspace copy list
+
+**Help:**
+
+```
+Usage: agentspace copy list --project <project>
+
+Lists the project's copies in all known regions. Use a completed copy on
+the same OS and in the same region with lease create --disk <name>:from=<id>
+or --disk <name>:<GiB>,from=<id>. The name MUST be new on that host.
+```
+
+### agentspace copy delete
+
+**Help:**
+
+```
+Usage: agentspace copy delete <id> --project <project> --yes
+
+Deletes this project's copy permanently. A copy is paid for until it is deleted.
+Disks already made from the copy are kept.
 ```
 
 ## Exit codes and errors

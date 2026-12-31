@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -663,3 +663,3 @@
+                 && existing.platform == key.platform
+-                && (existing.name == disk.name || existing.new_name.as_ref() == Some(&disk.name))
++                && (existing.name == disk.name && existing.new_name.as_ref() == Some(&disk.name))
+         }) {

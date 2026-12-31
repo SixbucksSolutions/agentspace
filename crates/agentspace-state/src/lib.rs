@@ -157,6 +157,8 @@ pub struct Disk {
     /// The disk's name, in lower case, or on a Windows platform its letter, in upper case.
     pub name: String,
     pub gib: i32,
+    /// The snapshot explicitly requested for a new disk (D261 G9).
+    pub from: Option<String>,
     /// Of a record made before v1.17 alone.
     pub iops: Option<i32>,
     /// MiB/s, of a record made before v1.17 alone.
@@ -202,6 +204,10 @@ pub enum OutputKind {
     ProjectCreate,
     ProjectLimits,
     ProjectShow,
+
+    CopyMake,
+    CopyList,
+    CopyDelete,
 }
 
 /// The `<why>` of a file that does not validate (lease-api.md, "Records unreadable").
@@ -282,6 +288,10 @@ fn disk_from(v: &Value) -> Option<Disk> {
     Some(Disk {
         name: text(o, "name")?,
         gib: figure(o.get("gib")?)?,
+        from: match o.get("from") {
+            Some(v) => Some(v.as_str()?.to_owned()),
+            None => None,
+        },
         iops: optional("iops")?,
         mbps: optional("mbps")?,
     })
@@ -294,6 +304,9 @@ fn disks_value(disks: &[Disk]) -> Value {
         let mut m = Map::new();
         m.insert("name".into(), d.name.clone().into());
         m.insert("gib".into(), d.gib.into());
+        if let Some(id) = &d.from {
+            m.insert("from".into(), id.clone().into());
+        }
         if let Some(n) = d.iops {
             m.insert("iops".into(), n.into());
         }
@@ -876,6 +889,9 @@ pub fn validate_output(kind: OutputKind, doc: &Value) -> bool {
         OutputKind::Lease => "lease.output",
         OutputKind::LeaseList => "lease-list.output",
         OutputKind::Error => "error.output",
+        OutputKind::CopyMake => "copy-make.output",
+        OutputKind::CopyList => "copy-list.output",
+        OutputKind::CopyDelete => "copy-delete.output",
         OutputKind::ProjectCreate => "project-create.output",
         OutputKind::ProjectLimits => "project-limits.output",
         OutputKind::ProjectShow => "project-show.output",
@@ -2022,6 +2038,7 @@ mod tests {
         Disk {
             name: name.to_string(),
             gib,
+            from: None,
             iops,
             mbps,
         }

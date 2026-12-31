@@ -188,6 +188,13 @@ pub enum DiskStep<'a> {
         /// The size the volume has, in GiB.
         gib: i64,
     },
+    /// Grow and mount an existing file system copied from a snapshot. A host with
+    /// no support for this step rejects it before any setup can run (D261 G9).
+    Restore {
+        volume: &'a str,
+        name: &'a str,
+        gib: i64,
+    },
     /// Let go of the volume before it is detached. It deletes no data. On Windows its disk is taken
     /// offline. On Linux the step first looks for work that is only on the disk, and fails when it
     /// finds any (D209 X13); then it unmounts the disk.

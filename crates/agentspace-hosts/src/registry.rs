@@ -68,12 +68,32 @@ pub fn try_lock(home: &Path) -> Result<Option<HostsLock>, HostsError> {
 }
 
 fn lock_waiting(home: &Path, wait: Duration) -> Result<HostsLock, HostsError> {
-    folder::ensure(&agentspace_dir(home)).map_err(HostsError::CannotLock)?;
-    let path = hosts_lock_path(home);
+    let file = take_lock(&agentspace_dir(home), &hosts_lock_path(home), wait)?;
+    Ok(HostsLock { _file: file })
+}
+
+/// Serializes a project's snapshot count and changes without holding the
+/// global registry lock during AWS or SSH calls (D261 G9).
+pub struct CopiesLock {
+    _file: File,
+}
+
+/// The project name MUST be normalized before it can be part of the lock path.
+pub fn lock_copies(state_dir: &Path, project: &str) -> Result<CopiesLock, HostsError> {
+    if !is_normalized_project(project) {
+        return Err(HostsError::CannotLock(Failure::CannotOpenLock));
+    }
+    let path = state_dir.join(format!("copies-{project}.lock"));
+    let file = take_lock(state_dir, &path, LOCK_WAIT)?;
+    Ok(CopiesLock { _file: file })
+}
+
+fn take_lock(dir: &Path, path: &Path, wait: Duration) -> Result<File, HostsError> {
+    folder::ensure(dir).map_err(HostsError::CannotLock)?;
     let start = Instant::now();
     loop {
-        match sys::open_lock(&path, true) {
-            Ok(file) => return Ok(HostsLock { _file: file }),
+        match sys::open_lock(path, true) {
+            Ok(file) => return Ok(file),
             Err(OpenFailure::Held) => {
                 let elapsed = start.elapsed();
                 if elapsed >= wait {
@@ -371,6 +391,20 @@ mod tests {
 
     fn home() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn a_copy_excludes_only_a_change_for_the_same_project() {
+        let dir = home();
+        let _held = lock_copies(dir.path(), "one").unwrap();
+        let _other = lock_copies(dir.path(), "two").unwrap();
+        let _registry = lock(dir.path()).unwrap();
+        let path = dir.path().join("copies-one.lock");
+        assert!(matches!(
+            take_lock(dir.path(), &path, Duration::ZERO),
+            Err(HostsError::Busy)
+        ));
+        assert!(lock_copies(dir.path(), "../one").is_err());
     }
 
     /// swimcoach's record alone.

@@ -23,6 +23,7 @@
 //!   change it reports is made where the document is known first.
 
 mod board;
+mod copy;
 mod create;
 mod host;
 mod known_project;
@@ -71,5 +72,39 @@ pub fn run(cmd: ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
         Sub::ProjectCreate => project::create(&cmd, world),
         Sub::ProjectLimits => project_limits::limits(&cmd, world),
         Sub::ProjectShow => project_show::show(&cmd, world),
+
+        Sub::CopyMake | Sub::CopyList | Sub::CopyDelete => {
+            let kind = match cmd.sub {
+                Sub::CopyMake => agentspace_state::OutputKind::CopyMake,
+                Sub::CopyDelete => agentspace_state::OutputKind::CopyDelete,
+                _ => agentspace_state::OutputKind::CopyList,
+            };
+            support::checked(copy::run(&cmd, world)?, kind, cmd.sub)
+        }
     }
+}
+
+/// Only the local limit check needs the registry lock. The project's copy lock protects the count.
+fn copy_limit(world: &World<'_>, project: &str, count: usize) -> Result<(), LeaseError> {
+    let paths = support::paths(world)?;
+    let sub = Sub::CopyMake;
+    let _held = agentspace_hosts::lock(support::home_dir(&paths, sub)?)
+        .map_err(|_| support::failed(sub, "The host records could not be locked."))?;
+    let refusal = agentspace_driver_ec2::limits::check_copy(
+        support::home_dir(&paths, sub)?,
+        support::state_dir(&paths, sub)?,
+        project,
+        count.saturating_add(1),
+    )
+    .map_err(|e| support::failed(sub, &e.message))?;
+    if let Some(message) = refusal {
+        return Err(LeaseError {
+            code: crate::ErrorCode::OverLimit,
+            message,
+            field: None,
+            lease_id: None,
+            state: None,
+        });
+    }
+    Ok(())
 }

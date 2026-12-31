@@ -32,7 +32,7 @@ pub(crate) fn observe_for(
         .as_ref()
         .and_then(|r| hosts::host_for_keyed(r, &key));
     let Some((host, id)) = host.and_then(|h| Some((h, h.instance_id.as_deref()?))) else {
-        return disk_facts(req, var);
+        return disk_facts(req, var, registry.as_ref());
     };
     let holder = agentspace_state::read(req.state_dir).ok().and_then(|file| {
         let now = agentspace_state::now();
@@ -61,7 +61,7 @@ pub(crate) fn observe_for(
                 })
                 .ok()
         });
-        let mut seen = disk_facts(req, var)?;
+        let mut seen = disk_facts(req, var, registry.as_ref())?;
         if let Some(worker) = lookup {
             if let Some((ty, state, zone)) = worker.and_then(|w| w.join().ok().flatten()) {
                 machine.instance_type = Some(ty);
@@ -156,14 +156,20 @@ fn machine_answer(answer: &Value, id: &str) -> Option<(String, MachineState, Opt
 fn disk_facts(
     req: &ObserveRequest<'_>,
     var: &dyn Fn(&str) -> Option<OsString>,
+    registry: Option<&hosts::Hosts>,
 ) -> Result<Observation, Failure> {
     if req.disks.is_empty() {
         return Ok(Observation::default());
     }
     let disk_history =
         crate::limits::disk_history(req.state_dir, req.project, agentspace_state::now())?;
-    let hosts = agentspace_hosts::read(req.home)
-        .map_err(|e| crate::host::lookup(&crate::host::registry_why(e)))?;
+    let unavailable = || {
+        crate::text::failure(
+            "The disk inventory could not be checked. No lease was made.".to_owned(),
+            Vec::new(),
+        )
+    };
+    let hosts = registry.ok_or_else(unavailable)?;
     let ctx = agentspace_operator_api::Context {
         home: req.home.to_owned(),
         local_app_data: None,
@@ -177,9 +183,37 @@ fn disk_facts(
         "PATH" => path.clone(),
         _ => None,
     });
-    let disks = crate::limits::data_disks(&aws, &hosts, req.project)?;
+    let ids: Vec<_> = req.disks.iter().filter_map(|disk| disk.from).collect();
+    let (disks, copies) = if ids.is_empty() {
+        (
+            crate::limits::data_disks(&aws, hosts, req.project)?,
+            Vec::new(),
+        )
+    } else {
+        let key = hosts::HostKey::from_parts(req.project, req.platform, req.host);
+        let region = match hosts::host_for_keyed(hosts, &key) {
+            Some(host) => host.region().to_owned(),
+            None => {
+                agentspace_state::read_regions(req.home)
+                    .map_err(|_| unavailable())?
+                    .current
+            }
+        };
+        std::thread::scope(|scope| -> Result<_, Failure> {
+            let inventory = std::thread::Builder::new()
+                .spawn_scoped(scope, || {
+                    crate::limits::data_disks(&aws, hosts, req.project)
+                })
+                .map_err(|_| unavailable())?;
+            let copies =
+                agentspace_copies::restore_sizes(&aws, &region, req.project, req.platform, &ids);
+            let disks = inventory.join().map_err(|_| unavailable())??;
+            Ok((disks, copies.map_err(|_| unavailable())?))
+        })?
+    };
     Ok(Observation {
         disks,
+        copies,
         disk_history,
         ..Observation::default()
     })

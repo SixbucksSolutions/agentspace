@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-copies/src/lib.rs b/crates/agentspace-copies/src/lib.rs
+--- a/crates/agentspace-copies/src/lib.rs
++++ b/crates/agentspace-copies/src/lib.rs
+@@ -86,3 +86,3 @@
+ fn owner(item: &Value, project: &str) -> Option<HostKey> {
+-    if tag(item, PROJECT).ok()?? != project {
++    if tag(item, PROJECT).ok()??.is_empty() {
+         return None;

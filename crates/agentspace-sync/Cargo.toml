@@ -13,6 +13,7 @@ name = "agentspace_sync"
 path = "src/lib.rs"
 
 [dependencies]
+agentspace-copies = { path = "../agentspace-copies" }
 agentspace-operator-api = { path = "../agentspace-operator-api" }
 agentspace-ca = { path = "../agentspace-ca" }
 # The start-and-wait step and the instance-ID cache's bytes.

@@ -467,10 +467,12 @@ fn most_disk_gib_counts_every_disk_in_a_first_request() {
     let disks = |gib| {
         [
             DiskAsked {
+                from: None,
                 name: "git-repo",
                 gib: 32,
             },
             DiskAsked {
+                from: None,
                 name: "build-cache",
                 gib,
             },
@@ -525,6 +527,7 @@ fn most_disk_gib_counts_a_pending_grow_once_and_a_siblings_disk_separately() {
     };
     let ask = |disk, gib| {
         let disks = [DiskAsked {
+            from: None,
             name: "git-repo",
             gib,
         }];
@@ -604,6 +607,7 @@ fn a_siblings_grow_and_release_between_observation_and_placement_requires_a_retr
     f.leases(std::slice::from_ref(&grow));
     let during = observe(64);
     let disks = [DiskAsked {
+        from: None,
         name: "build-cache",
         gib: 64,
     }];

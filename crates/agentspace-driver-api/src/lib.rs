@@ -95,6 +95,8 @@ pub struct DiskAsked<'a> {
     /// The disk's name, in lower case, or on a Windows platform its letter, `D` to `G`.
     pub name: &'a str,
     pub gib: i32,
+    /// A snapshot requested for a new disk. Before observation only, its GiB may be zero.
+    pub from: Option<&'a str>,
 }
 
 /// What can be looked up before a placement takes either lock (D261 G7, G9, G11).
@@ -146,7 +148,9 @@ pub struct Observation {
     /// Each disk request of the project, and whether it was live before AWS was asked.
     /// Includes ended leases so a new grow followed by release is visible as well.
     pub disk_history: Vec<(DataDisk, bool)>,
-    pub copies: Vec<(String, i32)>,
+
+    /// Each requested source and its size or the reason it cannot supply a disk.
+    pub copies: Vec<(String, Result<i32, String>)>,
 }
 
 /// Why a request cannot be met (lease-api.md, Fields: the reason codes and messages).

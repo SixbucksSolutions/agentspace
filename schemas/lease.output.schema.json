@@ -137,12 +137,13 @@
       ]
     },
     "disk": {
-      "description": "A disk a lease asked for. Its name is a disk_letter where the lease's platform is a windows one, and a disk_name on every other. A disk has a size alone: only a lease made before v1.17 holds iops or mbps, and no program acts on them (D230 X3, X4). Each is left out where it was not given, never null.",
+      "description": "A disk a lease asked for. Its name is a disk_letter where the lease's platform is a windows one, and a disk_name on every other. From v1.24, from names the copy requested for a new disk. A disk has no speed request: only a lease made before v1.17 holds iops or mbps, and no program acts on them (D230 X3, X4). Each is left out where it was not given, never null.",
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "gib"],
       "properties": {
         "name": { "type": "string" },
+        "from": {"type": "string", "pattern": "^snap-[0-9a-f]{17}$(?!\\n)"},
         "gib": { "type": "integer", "minimum": 32, "maximum": 16384 },
         "iops": { "type": "integer", "minimum": 3000, "maximum": 80000 },
         "mbps": { "type": "integer", "minimum": 125, "maximum": 2000 }

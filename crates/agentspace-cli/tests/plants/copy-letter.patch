@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-cli/src/commands/copy.rs b/crates/agentspace-cli/src/commands/copy.rs
+--- a/crates/agentspace-cli/src/commands/copy.rs
++++ b/crates/agentspace-cli/src/commands/copy.rs
+@@ -146,3 +146,3 @@
+                 .map(|h| h.key());
+-            if disk_letter(&disk).is_some()
++            if disk_letter(&disk).is_some() && disk.len() > 1
+                 && key

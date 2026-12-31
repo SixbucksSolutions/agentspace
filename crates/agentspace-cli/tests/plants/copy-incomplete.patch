@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-copies/src/lib.rs b/crates/agentspace-copies/src/lib.rs
+--- a/crates/agentspace-copies/src/lib.rs
++++ b/crates/agentspace-copies/src/lib.rs
+@@ -273,3 +273,3 @@
+     let item = find(copies, id)?.ok_or_else(|| failure(MISSING))?;
+-    if item["complete"] != true {
++    if item["complete"].is_null() {
+         return Err(failure(

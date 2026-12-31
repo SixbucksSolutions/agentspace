@@ -22,7 +22,9 @@ fn name(sub: Sub) -> &'static str {
         Sub::Get => "get",
         Sub::Renew => "renew",
         Sub::Release => "release",
-        Sub::List => "list",
+        Sub::List | Sub::CopyList => "list",
+        Sub::CopyMake => "make",
+        Sub::CopyDelete => "delete",
         Sub::Touch => "touch",
         Sub::ProjectCreate => "create",
         Sub::ProjectLimits => "limits",
@@ -55,6 +57,18 @@ fn command_for(sub: Sub) -> ParsedCommand {
             None,
         ),
         Sub::ProjectCreate | Sub::ProjectLimits | Sub::ProjectShow => (vec![], Some(os("x"))),
+        Sub::CopyList => (vec![("project".into(), os("x"))], None),
+        Sub::CopyMake => (
+            vec![
+                ("project".into(), os("x")),
+                ("host".into(), os("architect")),
+            ],
+            Some(os("git-repo")),
+        ),
+        Sub::CopyDelete => (
+            vec![("project".into(), os("x")), ("yes".into(), os(""))],
+            Some(os("snap-0123456789abcdef0")),
+        ),
         Sub::Get | Sub::Release | Sub::Touch => (vec![], Some(os(ID))),
         Sub::Renew => (vec![("ttl".to_string(), os("8h"))], Some(os(ID))),
         Sub::List => (
@@ -107,6 +121,9 @@ fn run_answers_every_subcommand_with_internal_when_no_home_is_set() {
         Sub::ProjectCreate,
         Sub::ProjectLimits,
         Sub::ProjectShow,
+        Sub::CopyList,
+        Sub::CopyMake,
+        Sub::CopyDelete,
     ] {
         let expected = format!(
             "agentspace {} {} failed: The home folder is not set (USERPROFILE is unset or empty), so agentspace cannot find its files. Nothing was changed.",

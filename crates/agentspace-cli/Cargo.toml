@@ -16,6 +16,7 @@ name = "agentspace"
 path = "src/main.rs"
 
 [dependencies]
+agentspace-copies = { path = "../agentspace-copies" }
 # The ProxyCommand program's search beside this program, for the checks a `plan_too_large` lease
 # still makes before it is recorded (lease-api.md, `create`, pin P32).
 agentspace-alias = { path = "../agentspace-alias" }

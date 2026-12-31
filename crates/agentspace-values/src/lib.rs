@@ -364,7 +364,9 @@ fn whole(v: &str) -> Option<u32> {
 pub struct Disk {
     /// The disk's name, in lower case, or on Windows its letter, in upper case.
     pub name: String,
+    /// Zero only while the size of a copy is still to be read.
     pub gib: i32,
+    pub from: Option<String>,
 }
 
 /// A disk, from v1.16: `<name>:<GiB>` (lease-api.md, Disk; D219 N1 and N2, D230 X3, D234 P3). `platform` is
@@ -387,7 +389,7 @@ pub fn disk(platform: &str, v: &str) -> Result<Disk, ValueError> {
              '{example}:128'."
         )));
     }
-    let Some((name, gib)) = disk_parts(t) else {
+    let Some((name, gib, from)) = disk_parts(t) else {
         return Err(refused(format!(
             "is not a disk. Give {form}:<GiB>, as in '{example}:128'."
         )));
@@ -422,13 +424,15 @@ pub fn disk(platform: &str, v: &str) -> Result<Disk, ValueError> {
     // One Windows platform's limits are every Windows platform's here, since a lease on one that is not
     // supported is still recorded with its letters.
     let limits_of = if on_windows { WINDOWS } else { platform };
-    check_disk_gib(limits_of, gib).map_err(|limit| {
+    if gib != 0 || from.is_none() {
+        check_disk_gib(limits_of, gib).map_err(|limit| {
         refused(format!(
             "has no size that agentspace takes. Give a whole number of GiB from {DISK_MIN_GIB} to {}.",
             limit.max
         ))
     })?;
-    Ok(Disk { name, gib })
+    }
+    Ok(Disk { name, gib, from })
 }
 
 /// The platform whose limits `disks.rs` gives a disk with a letter.
@@ -446,18 +450,53 @@ fn asks_for_a_speed(t: &str) -> bool {
     })
 }
 
-/// The name and the GiB of a disk's text, as they stand in it, or `None` when it has not their form. A size
-/// that is no whole number is 0, which is outside every range.
-fn disk_parts(t: &str) -> Option<(&str, i32)> {
+/// A copy ID is a long EBS snapshot ID. Only a newly made snapshot can have the copy tags.
+pub fn is_copy_id(value: &str) -> bool {
+    value.strip_prefix("snap-").is_some_and(|digits| {
+        digits.len() == 17
+            && digits
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    })
+}
+
+/// Accept a size, a copy, or a size followed by a copy. The zero for an omitted size never
+/// reaches a record. A zero explicitly requested with a copy is invalid.
+fn disk_parts(t: &str) -> Option<(&str, i32, Option<String>)> {
     if t.contains(is_trim_space) {
         return None;
     }
-    let (name, gib) = t.split_once(':')?;
-    if name.is_empty() || gib.contains([':', ',']) {
+    let (name, rest) = t.split_once(':')?;
+    if name.is_empty() || rest.contains(':') {
         return None;
     }
-    let gib = whole(gib).map_or(0, |n| i32::try_from(n).unwrap_or(i32::MAX));
-    Some((name, gib))
+    let (size, source) = match rest.split_once(',') {
+        Some((size, source)) if !size.is_empty() => (Some(size), Some(source)),
+        Some(_) => return None,
+        None if rest
+            .split_once('=')
+            .is_some_and(|(key, _)| key.eq_ignore_ascii_case("from")) =>
+        {
+            (None, Some(rest))
+        }
+        None => (Some(rest), None),
+    };
+    let from = if let Some(source) = source {
+        let (key, id) = source.split_once('=')?;
+        if !key.eq_ignore_ascii_case("from") || !is_copy_id(id) {
+            return None;
+        }
+        Some(id.to_owned())
+    } else {
+        None
+    };
+    let gib = size
+        .and_then(whole)
+        .map_or(0, |n| i32::try_from(n).unwrap_or(i32::MAX));
+    if size.is_some() && gib == 0 && from.is_some() {
+        return None;
+    }
+    Some((name, gib, from))
 }
 
 /// Refuses disks of one lease that name one disk twice (lease-api.md, Disk). The field is `disk`.

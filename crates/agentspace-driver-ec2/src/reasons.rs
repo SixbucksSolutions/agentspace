@@ -1033,6 +1033,7 @@ mod tests {
 
     const D: DiskAsked<'static> = DiskAsked {
         name: "D",
+        from: None,
         gib: 128,
     };
 

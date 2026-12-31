@@ -7,6 +7,7 @@ Leases compute for coding agents.
 A lease is compute for one agent for a bounded time, reached over SSH.
 
 Commands:
+  copy        Make, list and delete copies of data disks
   lease       Create, show, renew, release and list leases
   project     Add a project, set limits or show what a project has
 
@@ -312,3 +313,30 @@ An unavailable observation reads as "unknown", including any affected total.
 Options:
   -h, --help  Print this help and exit
 "#;
+
+pub const COPY: &str = r"Usage: agentspace copy <subcommand> [<args>]
+
+  make    Copy a data disk in the background
+  list    List this project's copies, including those still in progress
+  delete  Permanently delete one copy
+";
+
+pub const COPY_MAKE: &str = r"Usage: agentspace copy make <disk> --host <hostname> --project <project>
+
+Pause writers until this command answers. Only writes that reached the disk
+when the snapshot began are included. A warning says if the cache flush failed.
+Use copy list to check when the copy is complete.
+";
+
+pub const COPY_LIST: &str = r"Usage: agentspace copy list --project <project>
+
+Lists the project's copies in all known regions. Use a completed copy on
+the same OS and in the same region with lease create --disk <name>:from=<id>
+or --disk <name>:<GiB>,from=<id>. The name MUST be new on that host.
+";
+
+pub const COPY_DELETE: &str = r"Usage: agentspace copy delete <id> --project <project> --yes
+
+Deletes this project's copy permanently. A copy is paid for until it is deleted.
+Disks already made from the copy are kept.
+";

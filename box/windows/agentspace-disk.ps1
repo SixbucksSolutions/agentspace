@@ -4,6 +4,7 @@
 # capitals are load-bearing.
 #
 #   agentspace-disk.ps1 -SetUp -Volume <volume ID> -Letter <D to G> -GiB <n>
+#   agentspace-disk.ps1 -Restore -Volume <volume ID> -Letter <D to G> -GiB <n>
 #   agentspace-disk.ps1 -Release -Volume <volume ID>
 #
 # - The disk is found by its serial number alone, which is the volume's ID without its hyphen, and MUST
@@ -12,7 +13,9 @@
 # - SetUp brings the disk online, makes its partition and file system when the disk is new, grows them to
 #   the disk's size, and gives the partition its letter last, so no window ever offers to format it. On a
 #   disk already set up it changes nothing.
-# - Content decides whether a disk is formatted, every time. A disk is new when it has no partition table
+# - Restore MUST NOT initialize, partition or format the volume, even with a marker. Only the restored
+#   disk can get a new GUID if Windows kept it offline because of a collision (D261 G9).
+# - In SetUp content decides whether a disk is formatted, every time. A disk is new when it has no partition table
 #   and its first 32 MiB and last 2 MiB read as an encrypted EBS volume does until it is written: zero in
 #   the disk's first and last 4 KiB, and noise in the rest. All zero is not new: a wiped disk reads so.
 # - A format needs the marker, C:\ProgramData\agentspace\disks\<volume ID>.new, which this script writes
@@ -35,6 +38,7 @@
 
 param(
     [switch]$SetUp,
+    [switch]$Restore,
     [switch]$Release,
     [string]$Volume,
     [string]$Letter,
@@ -252,9 +256,9 @@ function Remove-AgentspaceMarker {
     }
 }
 
-$usage = 'Usage: agentspace-disk.ps1 -SetUp -Volume <volume ID> -Letter <D to G> -GiB <n>, or agentspace-disk.ps1 -Release -Volume <volume ID>'
-if ($args.Count -gt 0 -or [bool]$SetUp -eq [bool]$Release -or $Volume -cnotmatch '^vol-[0-9a-f]+\z') { Stop-AgentspaceDisk $usage 2 }
-if ($SetUp -and ($Letter -notmatch '^[D-G]\z' -or $GiB -notmatch '^[1-9][0-9]{0,5}\z')) { Stop-AgentspaceDisk $usage 2 }
+$usage = 'Usage: agentspace-disk.ps1 (-SetUp | -Restore) -Volume <volume ID> -Letter <D to G> -GiB <n>, or agentspace-disk.ps1 -Release -Volume <volume ID>'
+if ($args.Count -gt 0 -or ([int]$SetUp.IsPresent + [int]$Restore.IsPresent + [int]$Release.IsPresent) -ne 1 -or $Volume -cnotmatch '^vol-[0-9a-f]+\z') { Stop-AgentspaceDisk $usage 2 }
+if (($SetUp -or $Restore) -and ($Letter -notmatch '^[D-G]\z' -or $GiB -notmatch '^[1-9][0-9]{0,5}\z')) { Stop-AgentspaceDisk $usage 2 }
 if ($Release -and ($PSBoundParameters.ContainsKey('Letter') -or $PSBoundParameters.ContainsKey('GiB'))) { Stop-AgentspaceDisk $usage 2 }
 
 $Letter = $Letter.ToUpperInvariant()
@@ -304,12 +308,23 @@ try {
         Stop-AgentspaceDisk ('A drive that is on no disk of this host holds ' + $Letter + ':, so disk ' + $number + ' (' + $Volume + ') was not set up and nothing was changed.')
     }
 
+    # With the source on this host, Windows reports Collision and brings the copy online
+    # with fresh GPT disk and partition identifiers. The EBS serial stays the same.
     # 2. Online, and not read only.
     $doing = 'Bringing disk ' + $number + ' online'
     if ($disk.IsOffline) { Set-Disk -Number $number -IsOffline $false -ErrorAction Stop | Out-Null }
     if ($disk.IsReadOnly) { Set-Disk -Number $number -IsReadOnly $false -ErrorAction Stop | Out-Null }
     $disk = Find-AgentspaceDisk
     if ($null -eq $disk -or $disk.Number -ne $number) { Stop-AgentspaceDisk ($named + ' went away while it was brought online.') }
+
+    if ($Restore) {
+        $duplicate = $disk.Guid -and @(Get-Disk -ErrorAction Stop | Where-Object {
+                $_.Number -ne $number -and $_.Guid -eq $disk.Guid
+            }).Count -gt 0
+        if ($disk.IsOffline -or $duplicate) {
+            Stop-AgentspaceDisk 'Windows did not bring the copy online with its own disk identifier.'
+        }
+    }
 
     # 3. The size the volume has, once Windows shows it, before anything is read: a new disk's end MUST be
     # its true end.
@@ -329,6 +344,9 @@ try {
     }
 
     # 4. A disk with no partition table: its own bytes say whether it is new, marker or not.
+    if ($Restore -and [string]$disk.PartitionStyle -ne 'GPT') {
+        Stop-AgentspaceDisk 'The copy has no GPT partition table. A disk made from a copy cannot be initialized.'
+    }
     $readNow = $false
     if ([string]$disk.PartitionStyle -eq 'RAW') {
         $notNew = ''
@@ -355,6 +373,7 @@ try {
     $doing = 'Reading the partitions of disk ' + $number
     $partitions = @(Get-AgentspacePartitions $number)
     if ($partitions.Count -eq 0) {
+        if ($Restore) { Stop-AgentspaceDisk 'The copy has no data partition. No partition was made.' }
         if (-not $marked) {
             Stop-AgentspaceDisk ($named + ' was not set up: it has no partition and this host has no marker for it, and nothing on it was changed.' + $wayOn)
         }
@@ -386,6 +405,9 @@ try {
     # 6. A file system. One that is there is never formatted, marker or not.
     $doing = 'Reading the file system of disk ' + $number
     $fileSystem = [string](Get-AgentspaceVolume $partition).FileSystem
+    if ($Restore -and $fileSystem -ne 'NTFS') {
+        Stop-AgentspaceDisk 'The copy has no NTFS file system. A disk made from a copy cannot be formatted.'
+    }
     if ([string]::IsNullOrWhiteSpace($fileSystem) -or $fileSystem -eq 'RAW') {
         if (-not $marked) {
             Stop-AgentspaceDisk ($named + ' was not set up: its partition has no file system Windows can read and this host has no marker for it, and nothing on it was changed.' + $wayOn)

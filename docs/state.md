@@ -5317,6 +5317,14 @@ stay `pending`.
   step 6), and at no other time: for one read of the lease state file and the host registry, let go before any call to
   AWS. It waits for it as every program does, and a run that does not get it stops nothing.
 
+### The project copy lock
+
+From v1.24 (D261 G9, #0733), `copy make` and `copy delete` MUST hold `copies-<project>.lock` in the state folder
+from the count or lookup through the snapshot request. The name MUST use the normalized project. A make checks the source
+again after the cache flush and waits for the copy to be listed, even while pending. The copy lock uses the host registry lock's file sharing and 30-second wait.
+Only the local limit check takes `hosts.lock`. No AWS call or cache flush MAY hold it. A list takes neither lock.
+The lock file stays in place. The operating system releases the lock when the handle closes.
+
 ### The host registry lock
 
 **`%USERPROFILE%\.agentspace\hosts.lock` serializes every change to [the host

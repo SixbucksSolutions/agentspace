@@ -55,6 +55,8 @@ const PROJECT_TAG: &str = "agentspace-project";
 const PLATFORM_TAG: &str = "agentspace-platform";
 const HOST_TAG: &str = "agentspace-host";
 pub(crate) const INVALID_HOST_TAG: &str = "agentspace: Ignoring volumes with an invalid or repeated agentspace-host tag. They belong to no host.";
+/// Only the lease that made a restored volume can resume creating it (D261 G9).
+const RESTORE_TAG: &str = "agentspace-restore";
 const LETTER_TAG: &str = "agentspace-letter";
 const NAME_TAG: &str = "agentspace-name";
 /// The mark of a rename that has started (D219 N5): the name the disk is to have. It never says what the
@@ -92,6 +94,10 @@ pub struct Disk {
     pub attachment: Option<Attachment>,
     /// The zone, needed by an add alone, which fails without it.
     zone: Option<String>,
+    /// AWS's immutable SnapshotId is present even after the original snapshot is gone.
+    snapshot: Option<String>,
+    /// The digest used for EC2's idempotency token. No lease ID goes into a tag.
+    restore_token: Option<String>,
     /// Its place in the answer, for a message that names a member.
     index: usize,
 }
@@ -161,6 +167,31 @@ pub struct Asked<'a> {
     /// Its letter, `D` to `G`, or, on Linux, its name.
     pub name: &'a str,
     pub gib: i32,
+}
+
+/// A validated request to make one new disk from a snapshot, or finish the
+/// very same creation. If the volume already existed at the first read, losing
+/// sight of it is a failure, never grounds to start over.
+pub(crate) struct Restore {
+    snapshot: String,
+    token: String,
+    existing: Option<String>,
+}
+
+impl Restore {
+    fn check(&self, disk: &Disk) -> Result<(), Failure> {
+        if disk.snapshot.as_ref() != Some(&self.snapshot)
+            || disk.restore_token.as_ref() != Some(&self.token)
+            || self.existing.as_ref().is_some_and(|id| id != &disk.id)
+            || disk.new_name.is_some()
+        {
+            return Err(refused(
+                "agentspace: The host already has a different disk at the requested name."
+                    .to_string(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Why a disk was not made or raised, or a change of one not made.
@@ -421,6 +452,26 @@ fn read_disks(
             }
         };
         let linux = key.platform != WINDOWS_AMD64;
+        let snapshot = match volume.get("SnapshotId") {
+            None => None,
+            Some(Value::String(s)) if s.is_empty() => None,
+            Some(Value::String(s)) if agentspace_values::is_copy_id(s) => Some(s.clone()),
+            _ => return Err(missing("SnapshotId")),
+        };
+        let restore_token = tag(volume, RESTORE_TAG).map(str::to_owned);
+        if restore_token.is_some() && snapshot.is_none() {
+            return Err(missing("SnapshotId"));
+        }
+        // Recheck the filter fields too before treating anything as a copy.
+        if snapshot.is_some()
+            && (!tag_values(volume, PROJECT_TAG).eq([key.project.as_str()])
+                || !tag_values(volume, PLATFORM_TAG).eq([key.platform.as_str()])
+                || tag_values(volume, RESTORE_TAG).count() > 1
+                || tag_values(volume, if linux { NAME_TAG } else { LETTER_TAG }).count() != 1
+                || volume.pointer("/Attachments/1").is_some())
+        {
+            return Err(missing("unambiguous data disk tags and attachment"));
+        }
         disks.push(Disk {
             id: id.to_string(),
             name,
@@ -435,6 +486,8 @@ fn read_disks(
             state: state.to_string(),
             attachment,
             zone: text("AvailabilityZone").map(str::to_string),
+            snapshot,
+            restore_token,
             index,
         });
     }
@@ -748,14 +801,59 @@ impl HostDisks<'_> {
 
     /// Sets the disk up on the host, with the size its volume has: the exit code of the host's script.
     pub fn set_up(&self, disk: &Disk, gib: i64) -> Result<i32, Failure> {
+        // The volume's origin, not the current lease's request, controls whether
+        // formatting is possible. This includes a later plain add, grow or rename.
+        let volume = &disk.id;
+        let name = &disk.name;
+        let step = if disk.snapshot.is_some() {
+            DiskStep::Restore { volume, name, gib }
+        } else {
+            DiskStep::SetUp { volume, name, gib }
+        };
         self.on_the_host(
-            DiskStep::SetUp {
-                volume: &disk.id,
-                name: &disk.name,
-                gib,
-            },
+            step,
             Some(&format!("Setting disk {} up on the host...", disk.label())),
         )
+    }
+
+    /// Validate the entire request before any disk of the lease is made. An interrupted
+    /// creation already has a volume whose origin and request token prove which one it is.
+    pub(crate) fn restore(
+        &self,
+        there: &[Disk],
+        lease: &str,
+        disk: &agentspace_state::Disk,
+        snapshot: &str,
+    ) -> Result<Restore, Failure> {
+        let name = &disk.name;
+        let mut request = Restore {
+            token: crate::fingerprint::sha256_hex(format!("{lease}:{name}:{snapshot}").as_bytes()),
+            snapshot: snapshot.to_owned(),
+            existing: None,
+        };
+        if self.marked_for(there, name)?.is_some() {
+            return Err(refused(
+                "agentspace: A disk is being renamed to the requested name.".to_string(),
+            ));
+        }
+        if let Some(found) = self.one_of(there.to_vec(), name)? {
+            request.check(&found)?;
+            request.existing = Some(found.id);
+        } else {
+            let gib = agentspace_copies::restore_size(
+                self.aws,
+                self.region,
+                &self.key.project,
+                &self.key.platform,
+                snapshot,
+            )?;
+            if disk.gib < gib {
+                return Err(refused(
+                    "agentspace: A new disk cannot be smaller than its copy.".to_string(),
+                ));
+            }
+        }
+        Ok(request)
     }
 
     /// Makes the disk on `instance`, which the caller has seen running, or raises the one that is there
@@ -777,6 +875,15 @@ impl HostDisks<'_> {
         instance: &mut Instance,
         asked: &Asked<'_>,
     ) -> Result<(), DiskFailure> {
+        self.make_lease_disk(instance, asked, None)
+    }
+
+    pub(crate) fn make_lease_disk(
+        &self,
+        instance: &mut Instance,
+        asked: &Asked<'_>,
+        restore: Option<&Restore>,
+    ) -> Result<(), DiskFailure> {
         let (host, name, label) = (self.host(), asked.name, label(asked.name));
         check_disk_gib(&self.key.platform, asked.gib)
             .map_err(|limit| refused(format!("agentspace: {limit}.")))?;
@@ -790,7 +897,23 @@ impl HostDisks<'_> {
         let disks = self.read()?;
         let count = disks.len();
         let marked = self.marked_for(&disks, name);
+        if restore.is_some() && !matches!(&marked, Ok(None)) {
+            return Err(refused(
+                "agentspace: Another disk is being renamed to the requested name.".to_string(),
+            )
+            .into());
+        }
         let found = self.one_of(disks, name)?;
+        if let Some(request) = restore {
+            if let Some(disk) = &found {
+                request.check(disk)?;
+            } else if request.existing.is_some() {
+                return Err(not_reached(
+                    "agentspace: The restored disk is no longer visible.".to_string(),
+                )
+                .into());
+            }
+        }
         let marked = if found.is_none() { marked? } else { None };
 
         if !is_letter(name) && self.on_the_host(DiskStep::Check { name }, None)? != 0 {
@@ -811,11 +934,27 @@ impl HostDisks<'_> {
         } else {
             self.may_be_made(name, count)?;
             device(self.key, name, instance)?;
-            self.create(name, zone, asked)?;
-            (self.wait_to_settle(name, &instance.id)?, asked)
+            let created = self.create(name, zone, asked, restore)?;
+            let disk = self.wait_to_settle(name, &instance.id)?;
+            if let Some(request) = restore {
+                request.check(&disk)?;
+                if created.as_ref() != Some(&disk.id)
+                    || disk.gib < asked
+                    || disk.zone.as_ref() != Some(zone)
+                {
+                    return Err(not_reached(
+                        "agentspace: AWS did not confirm the restored disk.".to_string(),
+                    )
+                    .into());
+                }
+            }
+            (disk, asked)
         };
         let disk = self.attach(disk, instance)?;
 
+        if let Some(request) = restore {
+            request.check(&disk)?;
+        }
         if self.set_up(&disk, gib)? != 0 {
             return Err(not_reached(format!(
                 "agentspace: The host did not set disk {label} up; the volume is made and attached, and running the same command again goes on from there. The line above says why."
@@ -899,9 +1038,24 @@ impl HostDisks<'_> {
             device(self.key, &disk.name, instance)?;
         }
         if now == Place::Moving {
-            return self.wait_to_settle(&disk.name, &instance.id);
+            let settled = self.wait_to_settle(&disk.name, &instance.id)?;
+            return Self::same_volume(&disk, settled);
         }
         Ok(disk)
+    }
+
+    /// A wait looks up a name again. A different volume, or a lost snapshot field,
+    /// can never stand in for the one that was checked before the wait.
+    fn same_volume(before: &Disk, after: Disk) -> Result<Disk, Failure> {
+        if before.id != after.id
+            || before.snapshot != after.snapshot
+            || before.restore_token != after.restore_token
+        {
+            return Err(not_reached(
+                "agentspace: The disk changed while waiting for AWS.".to_string(),
+            ));
+        }
+        Ok(after)
     }
 
     fn wait_to_settle(&self, name: &str, instance: &str) -> Result<Disk, Failure> {
@@ -934,9 +1088,10 @@ impl HostDisks<'_> {
                 &device,
             ],
         )?;
-        self.wait(&disk.name, ("attached", AGAIN), |disk| {
+        let attached = self.wait(&disk.name, ("attached", AGAIN), |disk| {
             Ok(self.place(disk, &instance.id)? == Place::AttachedHere)
-        })
+        })?;
+        Self::same_volume(&disk, attached)
     }
 
     /// Refuses a disk that a Linux host may not be given: one with a letter (D219 N4), with a name that
@@ -964,7 +1119,13 @@ impl HostDisks<'_> {
         Ok(())
     }
 
-    fn create(&self, name: &str, zone: &str, gib: i64) -> Result<(), Failure> {
+    fn create(
+        &self,
+        name: &str,
+        zone: &str,
+        gib: i64,
+        restore: Option<&Restore>,
+    ) -> Result<Option<String>, Failure> {
         let host = self.host();
         self.say.progress(
             &format!("Making disk {} of {gib} GiB for '{host}'...", label(name)),
@@ -980,29 +1141,51 @@ impl HostDisks<'_> {
             .record_host()
             .map(|name| format!("{{Key={HOST_TAG},Value={name}}},"))
             .unwrap_or_default();
+        let restore_tag = restore
+            .map(|r| format!(",{{Key={RESTORE_TAG},Value={}}}", r.token))
+            .unwrap_or_default();
         let tags = format!(
-            "ResourceType=volume,Tags=[{{Key=Name,Value={host}-{name}}},{{Key={PROJECT_TAG},Value={}}},{{Key={PLATFORM_TAG},Value={}}},{host_tag}{{Key={its_tag},Value={name}}}]",
+            "ResourceType=volume,Tags=[{{Key=Name,Value={host}-{name}}},{{Key={PROJECT_TAG},Value={}}},{{Key={PLATFORM_TAG},Value={}}},{host_tag}{{Key={its_tag},Value={name}}}{restore_tag}]",
             self.key.project, self.key.platform
         );
-        self.change(
-            "create-volume",
-            &[
-                "--availability-zone",
-                zone,
-                "--volume-type",
-                "gp3",
-                "--size",
-                &gib.to_string(),
-                "--iops",
-                NEW_IOPS,
-                "--throughput",
-                NEW_MBPS,
-                "--encrypted",
-                "--tag-specifications",
-                &tags,
-            ],
-        )
-        .map_err(Failure::from)
+        let size = gib.to_string();
+        let mut args = vec![
+            "--availability-zone",
+            zone,
+            "--volume-type",
+            "gp3",
+            "--size",
+            &size,
+            "--iops",
+            NEW_IOPS,
+            "--throughput",
+            NEW_MBPS,
+            "--encrypted",
+            "--tag-specifications",
+            &tags,
+        ];
+        let Some(request) = restore else {
+            self.change("create-volume", &args)?;
+            return Ok(None);
+        };
+        args.extend([
+            "--snapshot-id",
+            &request.snapshot,
+            "--client-token",
+            &request.token,
+        ]);
+        let volume = self.aws.call(&Call {
+            region: self.region,
+            service: "ec2",
+            operation: "create-volume",
+            args: &args,
+            output: Output::Json,
+        })?;
+        let id = volume["VolumeId"]
+            .as_str()
+            .filter(|id| is_volume_id(id))
+            .ok_or_else(|| unexpected("ec2 create-volume", "VolumeId"))?;
+        Ok(Some(id.to_owned()))
     }
 
     /// Raises a disk that has fewer GiB than `asked`, by one change that names its size alone, and gives the

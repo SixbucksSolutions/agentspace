@@ -906,6 +906,11 @@ impl Runner {
         cmd.args(aws_args(call, through_profile))
             .stdin(Stdio::null());
         set_stack_attempts(&mut cmd, call, &*self.lookup);
+        if call.service == "ec2" && call.operation == "create-snapshot" {
+            // There is no idempotency token. An automatic retry after a lost
+            // reply could charge for a second copy beyond the project's limit.
+            cmd.env("AWS_MAX_ATTEMPTS", "1");
+        }
         if let Some(session) = session {
             // From here on `cmd` MUST NOT be formatted: its `Debug` prints the session.
             session.give_to(&mut cmd);

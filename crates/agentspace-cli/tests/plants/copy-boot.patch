@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-copies/src/source.rs b/crates/agentspace-copies/src/source.rs
+--- a/crates/agentspace-copies/src/source.rs
++++ b/crates/agentspace-copies/src/source.rs
+@@ -248,3 +248,3 @@
+         .ok_or_else(unsafe_source)?;
+-    if root_id == volume || data.is_none() {
++    if root_id.is_empty() || data.is_none() {
+         return Err(unsafe_source());
