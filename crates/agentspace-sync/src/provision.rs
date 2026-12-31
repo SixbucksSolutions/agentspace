@@ -3873,21 +3873,25 @@ mod tests {
     }
 
     /// D210 Y9: a run that made a lease `ready` names the host by what the leases say then, its label, a
-    /// ticket or a keyword, or the number without one, and in the project's place whom the lease says it
+    /// ticket or a keyword after its hostname (D259 H8), and in the project's place whom the lease says it
     /// is for (D248). Leases that cannot be read leave the `Name`.
     #[test]
     fn a_run_names_the_host_by_the_label_of_the_lease_it_placed() {
         for (whom, label, tag) in [
-            (None, Some("#0553"), Some("#0553")),
-            (None, Some("security_test"), Some("security_test")),
-            (None, None, Some("host-001")),
+            (None, Some("#0553"), Some("architect - #0553")),
+            (
+                None,
+                Some("security_test"),
+                Some("architect - security_test"),
+            ),
+            (None, None, Some("architect")),
             (None, Some("not a label"), None),
             (
                 Some("agentspace"),
                 Some("#0660-win-11"),
-                Some("#0660-win-11"),
+                Some("architect - #0660-win-11"),
             ),
-            (Some("agentspace"), None, Some("host-001")),
+            (Some("agentspace"), None, Some("architect")),
             (Some("not a project"), Some("#0553"), None),
         ] {
             let dir = Scratch::new("name-label");

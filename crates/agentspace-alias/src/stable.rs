@@ -11,10 +11,10 @@
 //! - **It MUST be a byte-for-byte copy of the chosen lease's alias file but for its first two
 //!   lines**: the owner mark, and its `Host` line. Its ProxyCommand keeps naming the lease's own
 //!   alias.
-//! - **An original host's numbered `Host` line names it twice (D194): `host-<nnn>.<project>.project.agentspace`, the name a
-//!   session connects to, then the file's own name.** `<nnn>` is the platform's place in the
-//!   project's entry of the project list, which the caller gives as a [`StableNumber`]. With no such
-//!   place it names the file's name alone. A number MUST NOT be made up.
+//! - **The `Host` line starts with the name a session connects to** (D259 H4 and H6),
+//!   `<project>-<hostname>.<project>.project.agentspace`, and ends with the file's own name.
+//!   An original host keeps its numbered name between them when known (D194). A number MUST
+//!   NOT be made up.
 //! - **The chosen lease is, of the host's leases that are `ready` at the
 //!   reading's time and the EC2 driver's, the one with the latest `expires_at`, then the newest
 //!   `created_at`, then the greatest ID**, so two writers that read the same records always choose
@@ -46,72 +46,66 @@ pub const STABLE_ALIAS_COMMENT: &str = "written by agentspace; it follows the pr
 /// `# agentspace host `, and neither of those starts with it.
 const MARK_PREFIX: &str = "# agentspace project alias ";
 
-/// The platform every name leaves out: the stable alias of a `linux/arm64` lease is
-/// `agentspace-project.<project>`, so swimcoach's is `agentspace-project.swimcoach` (D118).
-const NAMELESS_PLATFORM: &str = "linux/arm64";
-
-/// The name of a project's stable alias's file in `agentspace.d` for a platform, which its `Host`
-/// line always names too: `agentspace-project.<project>` for `linux/arm64`, and
-/// `agentspace-project.<project>.<os>-<arch>` for any other platform (docs/state.md, "A project's
-/// stable alias", Its names; D118, D91). The name a session connects to is the other name of its
-/// `Host` line (D194). `project` and `platform` are the normalized values a lease record stores, and
-/// are used as given.
+/// The file name for a platform's original host (D118, D91). All hosts also answer to their
+/// file name, the last name on their `Host` line.
 pub fn stable_alias_name(project: &str, platform: &str) -> String {
-    if platform == NAMELESS_PLATFORM {
-        format!("agentspace-project.{project}")
-    } else {
-        format!(
-            "agentspace-project.{project}.{}",
-            platform.replacen('/', "-", 1)
-        )
-    }
+    stable_name(&HostKey::new(project, platform))
 }
 
-/// What the caller knows of a stable alias's number, the `<nnn>` of its new name: its platform's
-/// place, from 1, in the project's entry of the project list (docs/state.md, "A project's stable
-/// alias", Its number; D194). This crate never reads that list.
+/// What the caller knows of an original host's number, its platform's place from 1 in the
+/// project's entry of the project list (D194). This crate never reads that list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StableNumber {
     /// The entry lists the platform at this place. Places start at 1, so 0 is no place and is
     /// written as [`StableNumber::NotListed`] is.
     Listed(usize),
-    /// The project has no entry, or its entry does not list the platform: the `Host` line has the
-    /// file's name alone.
+    /// This host has no numbered name.
     NotListed,
-    /// The list could not be read, or is not valid: the number the stable alias's own file carries
-    /// is kept, and with none there the `Host` line has the file's name alone.
+    /// The list could not be read or is invalid. An original host keeps its own file's number
+    /// if it has one.
     Unreadable,
 }
 
-/// The stable alias's `Host` line, with its LF, the one place it is made (docs/state.md, "A
-/// project's stable alias", Its bytes; D194): `Host host-<nnn>.<project>.project.agentspace <name>`
-/// for a number, padded with zeros to three digits, and `Host <name>` for none. `name` is
-/// [`stable_alias_name`]'s.
-fn host_line(project: &str, name: &str, number: Option<usize>) -> String {
+/// The names a host keeps for saved connections, with the closing LF (D194, D259 H6).
+fn former_names(project: &str, name: &str, number: Option<usize>) -> String {
     match number {
-        Some(n) if n > 0 => format!("Host host-{n:03}.{project}.project.agentspace {name}\n"),
-        _ => format!("Host {name}\n"),
+        Some(n) if n > 0 => format!("host-{n:03}.{project}.project.agentspace {name}\n"),
+        _ => format!("{name}\n"),
     }
 }
 
-/// The number that `bytes`, a stable alias whose owner mark the caller has checked, carries in its
-/// second line. The line MUST be exactly the one [`host_line`] makes for that number, project and
-/// name; any other line carries none.
-fn carried_number(bytes: &[u8], project: &str, name: &str) -> Option<usize> {
+/// The number from a file whose owner mark the caller checked. The second line MUST match
+/// exactly, with or without the connection name that v1.23 added.
+fn carried_number(bytes: &[u8], connection: &str, project: &str, name: &str) -> Option<usize> {
     let line = bytes.split_inclusive(|&b| b == b'\n').nth(1)?;
-    let line = std::str::from_utf8(line).ok()?;
-    let digits = line.strip_prefix("Host host-")?.split('.').next()?;
+    let names = std::str::from_utf8(line).ok()?.strip_prefix("Host ")?;
+    let former = names
+        .strip_prefix(&format!("{connection} "))
+        .unwrap_or(names);
+    let digits = former.strip_prefix("host-")?.split_once('.')?.0;
     let number = digits.parse().ok()?;
-    (host_line(project, name, Some(number)) == line).then_some(number)
+    (former_names(project, name, Some(number)) == former).then_some(number)
 }
 
-/// The alias name for the whole key. The original platforms keep their file names.
+/// The stable alias's `Host` line, including its LF (D259 H4 and H6). A number belongs only
+/// to the platform's original host, even if the caller supplies one for another host.
+fn host_line(key: &HostKey, name: &str, number: StableNumber, at: &At) -> String {
+    let project = &key.project;
+    let connection = format!("{project}-{}.{project}.project.agentspace", key.host);
+    let number = match (key.is_default(), number, at) {
+        (true, StableNumber::Listed(n), _) => Some(n),
+        (true, StableNumber::Unreadable, At::Mine(old)) => {
+            carried_number(old, &connection, project, name)
+        }
+        _ => None,
+    };
+    let former = former_names(project, name, number);
+    format!("Host {connection} {former}")
+}
+
+/// The stable alias file uses the same host name as the operator alias (D259 H5 and H7).
 fn stable_name(key: &HostKey) -> String {
-    if key.is_default() {
-        stable_alias_name(&key.project, &key.platform)
-    } else {
-        format!("agentspace-project.{}", key.host_name())
-    }
+    format!("agentspace-project.{}", key.host_name())
 }
 
 /// Validate the key itself before using its name as a path component.
@@ -120,7 +114,8 @@ fn checked_name(key: &HostKey) -> Option<String> {
     (key.is_valid() && is_valid_alias(&name)).then_some(name)
 }
 
-/// The owner mark's line, without its LF: `# agentspace project alias <project> <platform>;
+/// The owner is the original host's project or another host's full name. The owner mark's
+/// line, without its LF, is `# agentspace project alias <owner> <platform>;
 /// <comment>`, the platform written `<os>/<arch>` for every platform, `linux/arm64` included (P1;
 /// pin S-MARK).
 pub fn stable_owner_mark_line(project: &str, platform: &str) -> String {
@@ -258,13 +253,12 @@ pub enum StableDone {
 
 /// S-WARN's line, exactly, without its line feed: the one warning a `create`, `renew` or `release`
 /// that succeeds MAY write to stderr (lease-api.md, Output; docs/state.md, "A failed write fails no
-/// lease command"). `sub` is the subcommand's name. It names the stable alias, which holds the
-/// project alone, and never a lease's alias or ID, a path or a user.
+/// lease command"). `sub` is the subcommand's name. The line names the stable alias file,
+/// never a lease's alias or ID, a path or a user.
 pub fn stable_warning(sub: &str, key: &HostKey, why: StableWhy) -> String {
-    let platform = &key.platform;
     format!(
         "agentspace lease {sub}: warning: The stable host alias {} could not be updated: {}. The \
-         next create, renew or release of the project's leases on {platform} updates it.",
+         next create, renew or release of this host's leases updates it.",
         stable_name(key),
         why.text()
     )
@@ -317,8 +311,7 @@ fn stable_bytes(
     lease: &StableLease<'_>,
     project: &str,
     platform: &str,
-    name: &str,
-    number: Option<usize>,
+    line: &str,
 ) -> Result<Vec<u8>, StableWhy> {
     let alias = lease
         .host_alias
@@ -347,15 +340,14 @@ fn stable_bytes(
     let mut out = Vec::with_capacity(bytes.len() + 128);
     out.extend_from_slice(stable_owner_mark_line(project, platform).as_bytes());
     out.push(b'\n');
-    out.extend_from_slice(host_line(project, name, number).as_bytes());
+    out.extend_from_slice(line.as_bytes());
     out.extend_from_slice(tail);
     Ok(out)
 }
 
 /// Writes, leaves alone or removes the stable alias of `key` in `ssh_dir`, from
 /// `leases`, the lease state file's records as the writer has just written them, as of `now`, the
-/// writer's reading's time, its new name's number as `number` says (docs/state.md, "A write, for one
-/// project and platform, in order"):
+/// writer's reading's time. An original host's numbered name follows `number` (D194, D259 H6).
 ///
 /// 1. The lease is chosen as [`choose_stable`] chooses it.
 /// 2. First, whether or not a lease was chosen, a file where `ssh_dir` has to be fails with
@@ -404,11 +396,6 @@ pub fn keep_stable_alias(
         key.host_name()
     };
     let owner = owner.as_str();
-    let number = if key.is_default() {
-        number
-    } else {
-        StableNumber::NotListed
-    };
     let path = alias_dir(ssh_dir).join(&name);
     let at = look(&path, owner, platform).map_err(|e| match e {
         NotMine::Foreign => StableWhy::Foreign,
@@ -428,12 +415,8 @@ pub fn keep_stable_alias(
             },
         };
     };
-    let number = match (number, &at) {
-        (StableNumber::Listed(n), _) => Some(n),
-        (StableNumber::Unreadable, At::Mine(old)) => carried_number(old, owner, &name),
-        (StableNumber::NotListed, _) | (StableNumber::Unreadable, At::Missing) => None,
-    };
-    let bytes = stable_bytes(ssh_dir, lease, owner, platform, &name, number)?;
+    let line = host_line(key, &name, number, &at);
+    let bytes = stable_bytes(ssh_dir, lease, owner, platform, &line)?;
     if let At::Mine(old) = &at
         && *old == bytes
     {

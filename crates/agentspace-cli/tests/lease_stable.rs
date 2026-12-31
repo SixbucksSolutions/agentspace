@@ -45,11 +45,17 @@ fn ec2_ready(id: &str, expires_at: i64) -> Rec {
 }
 
 /// The stable alias docs/state.md gives for a lease's alias file: the owner mark (pin S-MARK),
-/// `Host <stable name>`, and every byte after the lease file's second line, worked out here from
+/// `Host <connection name> <stable name>`, and every byte after the lease file's second line, worked out here from
 /// the spec.
 fn copy_of(lease: &[u8], project: &str, platform: &str) -> Vec<u8> {
     let text = std::str::from_utf8(lease).unwrap();
     let tail = text.splitn(3, '\n').nth(2).unwrap();
+    let hostname = match platform {
+        "linux/arm64" => "architect",
+        "linux/amd64" => "architect-amd64",
+        "windows/amd64" => "gpu-desktop",
+        _ => panic!("Unexpected test platform"),
+    };
     let name = if platform == "linux/arm64" {
         format!("agentspace-project.{project}")
     } else {
@@ -60,7 +66,7 @@ fn copy_of(lease: &[u8], project: &str, platform: &str) -> Vec<u8> {
     };
     format!(
         "# agentspace project alias {project} {platform}; written by agentspace; it follows the \
-         project's ready lease that expires last, and MUST NOT be edited\nHost {name}\n{tail}"
+         project's ready lease that expires last, and MUST NOT be edited\nHost {project}-{hostname}.{project}.project.agentspace {name}\n{tail}"
     )
     .into_bytes()
 }
@@ -69,8 +75,7 @@ fn copy_of(lease: &[u8], project: &str, platform: &str) -> Vec<u8> {
 fn warning(sub: &str, why: &str) -> String {
     format!(
         "agentspace lease {sub}: warning: The stable host alias agentspace-project.swim could not \
-         be updated: {why}. The next create, renew or release of the project's leases on \
-         linux/arm64 updates it.\n"
+         be updated: {why}. The next create, renew or release of this host's leases updates it.\n"
     )
 }
 
@@ -81,28 +86,87 @@ fn alias_in(doc: &serde_json::Value) -> String {
 
 // ---- create ---------------------------------------------------------------------------------------
 
+fn create_arm(lab: &Lab) -> serde_json::Value {
+    lab.run(&[
+        "lease",
+        "create",
+        "--project",
+        "swim",
+        "--platform",
+        "linux/arm64",
+        "--size",
+        "m",
+    ])
+    .lease_doc()
+}
+
 /// Plant pl01-create: a `create` that places a `ready` lease writes the project's stable alias, a
 /// copy of the lease's alias file.
 #[test]
 fn create_of_a_ready_lease_writes_the_stable_alias() {
     let (lab, _h) = ec2_lab();
-    let doc = lab
-        .run(&[
-            "lease",
-            "create",
-            "--project",
-            "swim",
-            "--platform",
-            "linux/arm64",
-            "--size",
-            "m",
-        ])
-        .lease_doc();
+    let doc = create_arm(&lab);
     let lease = fs::read(lab.alias_dir().join(alias_in(&doc))).unwrap();
     assert_eq!(
         fs::read(lab.stable_file("swim", "linux/arm64")).ok(),
         Some(copy_of(&lease, "swim", "linux/arm64"))
     );
+}
+
+/// D259 H4, H6. Seed two named hosts before the original one gets a lease. Each write
+/// for the original MUST leave the other hosts' stable and lease files intact.
+#[test]
+fn named_host_siblings_survive_create_renew_and_release() {
+    let (mut lab, _h) = ec2_lab();
+    lab.quiet_ssh();
+    let mut records = Vec::new();
+    let mut siblings = Vec::new();
+    for (id, hostname) in [(ID1, "compile"), (ID2, "preview")] {
+        let lease = ec2_ready(id, NOW + 1800);
+        let mut record = lease.record();
+        record["host"] = hostname.into();
+        records.push(record);
+        let bytes = lab.seed_alias(&lease);
+        siblings.push((lab.alias_dir().join(lease.alias()), bytes));
+    }
+    lab.seed_value(&serde_json::json!({"version": 0, "leases": records}));
+    for (id, hostname) in [(ID1, "compile"), (ID2, "preview")] {
+        lab.run(&["lease", "renew", id, "--ttl", "12h"]).lease_doc();
+        let stable = lab
+            .alias_dir()
+            .join(format!("agentspace-project.swim.linux-arm64.{hostname}"));
+        let bytes = fs::read(&stable).unwrap();
+        assert!(
+            std::str::from_utf8(&bytes)
+                .unwrap()
+                .lines()
+                .nth(1)
+                .unwrap()
+                .starts_with(&format!("Host swim-{hostname}.swim.project.agentspace "))
+        );
+        siblings.push((stable, bytes));
+    }
+    let original = lab.stable_file("swim", "linux/arm64");
+    let check = |operation: &str| {
+        for (path, bytes) in &siblings {
+            assert!(
+                fs::read(path).is_ok_and(|actual| actual == *bytes),
+                "Sibling changed on {operation}"
+            );
+        }
+    };
+    let doc = create_arm(&lab);
+    let id = doc["id"].as_str().unwrap();
+    let own = fs::read(lab.alias_dir().join(alias_in(&doc))).unwrap();
+    let expected = copy_of(&own, "swim", "linux/arm64");
+    check("create");
+    assert!(fs::read(&original).unwrap() == expected);
+    lab.run(&["lease", "renew", id, "--ttl", "4h"]).lease_doc();
+    check("renew");
+    assert!(fs::read(&original).unwrap() == expected);
+    lab.run(&["lease", "release", id]).lease_doc();
+    check("release");
+    assert!(!original.exists());
 }
 
 /// Pin S-DRIVER, which no plant of the 15 breaks: a lease of a driver named `fake` makes no write,
@@ -511,8 +575,8 @@ const SWIM_ARM_SECOND: &str = r#"{"version":0,"projects":[{"name":"swim","approv
 fn numbered_copy_of(lease: &[u8], number: &str) -> Vec<u8> {
     let old = String::from_utf8(copy_of(lease, "swim", "linux/arm64")).unwrap();
     old.replacen(
-        "\nHost agentspace-project.swim\n",
-        &format!("\nHost host-{number}.swim.project.agentspace agentspace-project.swim\n"),
+        "\nHost swim-architect.swim.project.agentspace agentspace-project.swim\n",
+        &format!("\nHost swim-architect.swim.project.agentspace host-{number}.swim.project.agentspace agentspace-project.swim\n"),
         1,
     )
     .into_bytes()

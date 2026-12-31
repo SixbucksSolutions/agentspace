@@ -256,7 +256,7 @@ fn every_tag_key_of_a_machine_can_be_shown_in_its_metadata() {
         .collect();
     let later = agentspace_driver_ec2::console_name::tag_args(
         "i-0123456789abcdef0",
-        Some("agentspace - project: demo - Linux/arm64 - #0646"),
+        Some("agentspace - project: demo - Linux/arm64 - architect - #0646"),
     );
     keys.extend(
         later

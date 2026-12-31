@@ -1,5 +1,5 @@
-//! The two names of a project's stable alias on its `Host` line (docs/state.md, "A project's stable
-//! alias", Its names, Its number and Its bytes; D194 and the architect's rulings Y1 to Y3; #0519).
+//! The names of a host's stable alias on its `Host` line (docs/state.md, "A project's stable
+//! alias", Its names, Its number and Its bytes; D194, Y1 to Y3 and D259 H4, H6).
 //!
 //! RFC 2119 keywords in these comments, and the capitals are load-bearing. Every folder is a
 //! throwaway one, and no test reads or writes the real `.ssh` or `.agentspace`. Each `Host` line
@@ -28,6 +28,9 @@ const MARK: &str = "# agentspace project alias swim linux/arm64; written by agen
 
 /// The `Host` line of the old form.
 const OLD_LINE: &str = "Host agentspace-project.swim\n";
+
+/// The preferred name and the file name, with no number available.
+const UNNUMBERED: &str = "Host swim-architect.swim.project.agentspace agentspace-project.swim\n";
 
 /// The OpenSSH client folder, a throwaway one, removed when dropped.
 struct Ssh(PathBuf);
@@ -104,52 +107,38 @@ fn file(line: &str, alias: &str) -> String {
     format!("{MARK}\n{line}{}", tail(alias))
 }
 
-/// N1 and Y1: listed at 1, 2, 12, 999 and 1000, the `Host` line has the new name, its number padded
-/// to three digits, one space and the old name, and every other byte is the lease file's.
+/// H4, H6 and D194 N1. Numbering starts at one, with at least three digits.
 #[test]
-fn a_listed_platform_gives_the_new_name_and_then_the_old() {
-    for (place, line) in [
-        (
-            1,
-            "Host host-001.swim.project.agentspace agentspace-project.swim\n",
-        ),
-        (
-            2,
-            "Host host-002.swim.project.agentspace agentspace-project.swim\n",
-        ),
-        (
-            12,
-            "Host host-012.swim.project.agentspace agentspace-project.swim\n",
-        ),
-        (
-            999,
-            "Host host-999.swim.project.agentspace agentspace-project.swim\n",
-        ),
-        (
-            1000,
-            "Host host-1000.swim.project.agentspace agentspace-project.swim\n",
-        ),
+fn the_preferred_name_precedes_the_number_and_the_file_name() {
+    for (place, digits) in [
+        (1, "001"),
+        (2, "002"),
+        (12, "012"),
+        (999, "999"),
+        (1000, "1000"),
     ] {
         let ssh = Ssh::new();
         let done = ssh.keep(ready(A, A_ALIAS), StableNumber::Listed(place));
         assert_eq!(done, Ok(StableDone::Written), "{place}");
-        assert_eq!(ssh.text(OLD), file(line, A_ALIAS), "{place}");
+        let line = format!(
+            "Host swim-architect.swim.project.agentspace host-{digits}.swim.project.agentspace \
+             agentspace-project.swim\n"
+        );
+        assert!(ssh.text(OLD) == file(&line, A_ALIAS), "Place {place}");
     }
 }
 
-/// Y2: a platform that is not listed has the old name alone, and every other byte is the lease
-/// file's. So has a place of 0, which is no place.
+/// Y2. A platform that is not listed has no number. Zero is no place either.
 #[test]
-fn a_platform_that_is_not_listed_gives_the_old_name_alone() {
+fn an_unlisted_platform_still_has_the_preferred_name_and_the_file_name() {
     for number in [StableNumber::NotListed, StableNumber::Listed(0)] {
         let ssh = Ssh::new();
         ssh.keep(ready(A, A_ALIAS), number).unwrap();
-        assert_eq!(ssh.text(OLD), file(OLD_LINE, A_ALIAS), "{number:?}");
+        assert!(ssh.text(OLD) == file(UNNUMBERED, A_ALIAS), "{number:?}");
     }
 }
 
-/// Y1: a file of the old form, with its own mark, is rewritten to the new form in place, and a
-/// second write changes nothing.
+/// A saved file with just the file name upgrades in place and only once.
 #[test]
 fn an_old_form_file_becomes_the_new_form_and_a_second_write_is_unchanged() {
     let ssh = Ssh::new();
@@ -160,62 +149,60 @@ fn an_old_form_file_becomes_the_new_form_and_a_second_write_is_unchanged() {
         (first, second),
         (Ok(StableDone::Written), Ok(StableDone::Unchanged))
     );
-    assert_eq!(
-        ssh.text(OLD),
-        file(
-            "Host host-001.swim.project.agentspace agentspace-project.swim\n",
-            A_ALIAS
-        )
-    );
+    let line = "Host swim-architect.swim.project.agentspace host-001.swim.project.agentspace \
+                agentspace-project.swim\n";
+    assert!(ssh.text(OLD) == file(line, A_ALIAS));
 }
 
-/// Y2: a file of the new form becomes the old form when the platform is not listed: the number it
-/// carries is kept only when the list cannot be read.
+/// A readable list that omits the platform removes only the number.
 #[test]
-fn a_new_form_file_becomes_the_old_form_when_the_platform_is_not_listed() {
+fn an_unlisted_platform_loses_only_its_number() {
     let ssh = Ssh::new();
     ssh.put(
         OLD,
         &file(
-            "Host host-002.swim.project.agentspace agentspace-project.swim\n",
+            "Host swim-architect.swim.project.agentspace host-002.swim.project.agentspace \
+             agentspace-project.swim\n",
             A_ALIAS,
         ),
     );
     let done = ssh.keep(ready(A, A_ALIAS), StableNumber::NotListed);
     assert_eq!(done, Ok(StableDone::Written));
-    assert_eq!(ssh.text(OLD), file(OLD_LINE, A_ALIAS));
+    assert!(ssh.text(OLD) == file(UNNUMBERED, A_ALIAS));
 }
 
-/// Y3: with a list that cannot be read, the number of a file in the exact form is kept. The same
-/// lease writes nothing, and another chosen lease's copy carries the number too.
+/// H6 and Y3. With an unreadable list the first write after v1.22 keeps
+/// the number. Subsequent writes can still read it from the new form.
 #[test]
-fn an_unreadable_list_keeps_the_number_the_file_carries() {
-    for line in [
-        "Host host-001.swim.project.agentspace agentspace-project.swim\n",
-        "Host host-042.swim.project.agentspace agentspace-project.swim\n",
-        "Host host-1000.swim.project.agentspace agentspace-project.swim\n",
-    ] {
+fn an_unreadable_list_keeps_the_number_across_an_upgrade_and_a_change_of_lease() {
+    for digits in ["001", "042", "1000"] {
         let ssh = Ssh::new();
-        ssh.put(OLD, &file(line, A_ALIAS));
+        let old = format!("Host host-{digits}.swim.project.agentspace agentspace-project.swim\n");
+        let line = format!(
+            "Host swim-architect.swim.project.agentspace host-{digits}.swim.project.agentspace \
+             agentspace-project.swim\n"
+        );
+        ssh.put(OLD, &file(&old, A_ALIAS));
+        let upgrade = ssh.keep(ready(A, A_ALIAS), StableNumber::Unreadable);
+        assert_eq!(upgrade, Ok(StableDone::Written));
+        assert!(ssh.text(OLD) == file(&line, A_ALIAS));
         let same = ssh.keep(ready(A, A_ALIAS), StableNumber::Unreadable);
-        assert_eq!(same, Ok(StableDone::Unchanged), "{line}");
+        assert_eq!(same, Ok(StableDone::Unchanged));
         let other = ssh.keep(ready(B, B_ALIAS), StableNumber::Unreadable);
-        assert_eq!(other, Ok(StableDone::Written), "{line}");
-        assert_eq!(ssh.text(OLD), file(line, B_ALIAS), "{line}");
+        assert_eq!(other, Ok(StableDone::Written));
+        assert!(ssh.text(OLD) == file(&line, B_ALIAS));
     }
 }
 
-/// Y3: with a list that cannot be read and no file there, the old name is written alone.
 #[test]
-fn an_unreadable_list_and_no_file_give_the_old_name_alone() {
+fn an_unreadable_list_and_no_file_give_no_number() {
     let ssh = Ssh::new();
     let done = ssh.keep(ready(A, A_ALIAS), StableNumber::Unreadable);
     assert_eq!(done, Ok(StableDone::Written));
-    assert_eq!(ssh.text(OLD), file(OLD_LINE, A_ALIAS));
+    assert!(ssh.text(OLD) == file(UNNUMBERED, A_ALIAS));
 }
 
-/// Y3: a `Host` line that is not exactly the writer's form carries no number, so the old name is
-/// written alone.
+/// Y3. Only exact lines of the previous and current forms carry a number.
 #[test]
 fn a_host_line_of_any_other_form_carries_no_number() {
     for (what, line) in [
@@ -284,12 +271,22 @@ fn a_host_line_of_any_other_form_carries_no_number() {
             "A number too large for the type",
             "Host host-99999999999999999999999999.swim.project.agentspace agentspace-project.swim\n",
         ),
+        (
+            "Another host in the preferred name",
+            "Host swim-builder.swim.project.agentspace host-002.swim.project.agentspace \
+             agentspace-project.swim\n",
+        ),
+        (
+            "An extra space in the current form",
+            "Host swim-architect.swim.project.agentspace  host-002.swim.project.agentspace \
+             agentspace-project.swim\n",
+        ),
     ] {
         let ssh = Ssh::new();
         ssh.put(OLD, &file(line, A_ALIAS));
         let done = ssh.keep(ready(A, A_ALIAS), StableNumber::Unreadable);
         assert_eq!(done, Ok(StableDone::Written), "{what}");
-        assert_eq!(ssh.text(OLD), file(OLD_LINE, A_ALIAS), "{what}");
+        assert!(ssh.text(OLD) == file(UNNUMBERED, A_ALIAS), "{what}");
     }
 }
 
@@ -307,8 +304,8 @@ fn a_file_with_no_whole_host_line_second_carries_no_number() {
         let ssh = Ssh::new();
         ssh.put(OLD, &text);
         let done = ssh.keep(ready(A, A_ALIAS), StableNumber::Unreadable);
-        assert_eq!(done, Ok(StableDone::Written), "{text}");
-        assert_eq!(ssh.text(OLD), file(OLD_LINE, A_ALIAS), "{text}");
+        assert_eq!(done, Ok(StableDone::Written));
+        assert!(ssh.text(OLD) == file(UNNUMBERED, A_ALIAS));
     }
 }
 
@@ -337,7 +334,7 @@ fn a_file_with_a_foreign_mark_is_refused_and_kept() {
     }
 }
 
-/// N1 and Y1: another platform's file keeps its own old name, with the platform, after the new one.
+/// The Windows host keeps both of its old names behind its preferred name.
 #[test]
 fn another_platforms_host_line_has_its_own_number_and_its_own_old_name() {
     let ssh = Ssh::new();
@@ -347,6 +344,9 @@ fn another_platforms_host_line_has_its_own_number_and_its_own_old_name() {
     let text = ssh.text("agentspace-project.swim.windows-amd64");
     assert_eq!(
         text.lines().nth(1),
-        Some("Host host-003.swim.project.agentspace agentspace-project.swim.windows-amd64")
+        Some(
+            "Host swim-gpu-desktop.swim.project.agentspace host-003.swim.project.agentspace \
+              agentspace-project.swim.windows-amd64"
+        )
     );
 }

@@ -37,15 +37,15 @@ fn stable_file(fx: &Fx) -> std::path::PathBuf {
         .join(format!("agentspace-project.{PROJECT}"))
 }
 
-/// The stable alias docs/state.md gives for a lease's alias file: the owner mark, `Host <stable
-/// name>`, and every byte after the lease file's second line, worked out here from the spec.
+/// The stable alias docs/state.md gives for a lease's alias file: the owner mark, the host's
+/// connection and file names, and every byte after the lease file's second line, worked out here from the spec.
 fn copy_of(lease: &[u8]) -> Vec<u8> {
     let text = std::str::from_utf8(lease).unwrap();
     let tail = text.splitn(3, '\n').nth(2).unwrap();
     format!(
         "# agentspace project alias {PROJECT} linux/arm64; written by agentspace; it follows the \
          project's ready lease that expires last, and MUST NOT be edited\nHost \
-         agentspace-project.{PROJECT}\n{tail}"
+         {PROJECT}-architect.{PROJECT}.project.agentspace agentspace-project.{PROJECT}\n{tail}"
     )
     .into_bytes()
 }
@@ -61,9 +61,9 @@ fn place_pending_writes_the_projects_stable_alias() {
     assert_eq!(fs::read(stable_file(&fx)).ok(), Some(copy_of(&lease)));
 }
 
-/// D194 N1 and Y1: for a listed project, `place_pending` writes both names, the new one first.
+/// D259 H6. For a listed project the number goes between the preferred name and the file name.
 #[test]
-fn place_pending_of_a_listed_project_writes_the_new_name_and_the_old() {
+fn place_pending_of_a_listed_project_keeps_both_old_names() {
     let fx = world();
     fx.write_projects(&[PROJECT]);
     fx.write_leases(&[L::pending(A, PROJECT)]);
@@ -71,8 +71,8 @@ fn place_pending_of_a_listed_project_writes_the_new_name_and_the_old() {
     let lease = fs::read(fx.alias_file_of(PROJECT, A)).unwrap();
     let old = String::from_utf8(copy_of(&lease)).unwrap();
     let want = old.replacen(
-        "\nHost agentspace-project.agentspace\n",
-        "\nHost host-001.agentspace.project.agentspace agentspace-project.agentspace\n",
+        " agentspace-project.agentspace\n",
+        " host-001.agentspace.project.agentspace agentspace-project.agentspace\n",
         1,
     );
     assert_ne!(want, old);

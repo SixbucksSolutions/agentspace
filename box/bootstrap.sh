@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs the agent toolchain for the ubuntu user. Safe to run again.
-# Run from the laptop:  ssh host-001.<project>.project.agentspace 'bash -s' < box/bootstrap.sh
+# Run from the laptop:  ssh <project>-<hostname>.<project>.project.agentspace 'bash -s' < box/bootstrap.sh
 # From v0.07 the operator's `agentspace-operator bootstrap` runs it (D46), and from v1.19 box/setup.sh.
 # RFC 2119 keywords; the capitals are load-bearing.
 #

@@ -1131,9 +1131,9 @@ faults are in one folder. Their tags are on the results of [`test-host-name-tags
 | nt1 | `nt1-create-unnamed` | `agentspace-cli/src/commands/create.rs` | A `ready` `create` makes no call | `a_ready_create_names_its_host_by_one_call_and_says_nothing` and 4 more of the CLI's `console_name` |
 | nt2 | `nt2-run-unnamed` | `agentspace-sync/src/provision.rs` | A run whose placing step made a lease `ready` makes no call for it | `placing_names_the_host_only_when_a_lease_became_ready` |
 | nt3 | `nt3-deploy-unnamed` | `agentspace-sync/src/deploy.rs` and `provision.rs` | A deploy that succeeded, a person's or a run's, makes no call | `a_deploy_that_succeeded_names_its_host`, `a_runs_deploy_names_its_host_and_logs_nothing_of_it` and 17 more that count a deploy's calls |
-| nt4 | `nt4-always-first` | `agentspace-driver-ec2/src/console_name.rs` | The number is always 001 | `two_platforms_of_one_project_are_001_and_002_on_their_own_instances`, `a_third_platform_is_003_though_the_second_has_no_host` and 2 more |
+| nt4 | `nt4-always-first` | `agentspace-driver-ec2/src/console_name.rs` | The hostname becomes `host-001` without a label | `the_last_part_is_the_original_hosts_name_even_when_unlisted` |
 | nt5 | `nt5-arch-before-system` | The same | The architecture comes before the system | `the_name_has_the_project_first_then_the_system_and_the_architecture` and 8 more that compare a whole name |
-| nt6 | `nt6-unlisted-named` | The same | A host with no number is named `host-001` | `a_host_with_no_number_gets_the_other_tag_alone` and 8 more |
+| nt6 | `nt6-unlisted-named` | The same | A host missing from the project list loses its Name tag without a label | `the_last_part_is_the_original_hosts_name_even_when_unlisted` |
 | nt7 | `nt7-tag-missing` | The same | The call has no tag `agentspace` | `the_arguments_are_the_instance_and_one_for_each_tag` and 16 more |
 | nt8 | `nt8-failure-fails-create` | `agentspace-cli/src/commands/create.rs` | A call that fails, fails the `create` | `a_call_that_fails_fails_no_create_and_is_one_warning` and `a_call_that_cannot_be_made_is_one_warning` |
 | nt9 | `nt9-failure-fails-run` | `agentspace-sync/src/provision.rs` | A call that fails after a run's deploy, fails the run | `a_run_whose_host_cannot_be_named_goes_on_and_logs_why` and 1 more |
@@ -1169,8 +1169,8 @@ that has one. Its plants of that rule are `patches/lb10.patch` to `lb18.patch`; 
 | lb13 | `lb13-released-label` | The same | A released lease's label is used | `a_released_leases_label_is_not_used` |
 | lb14 | `lb14-other-platform-label` | The same | The label of a lease on another of the project's platforms is used | `another_platforms_label_is_not_used` |
 | lb15 | `lb15-other-project-label` | The same | The label of another project's lease on the platform is used | `another_projects_label_is_not_used` |
-| lb16 | `lb16-number-over-label` | The same | The number names the host though there is a label, which is used only for a host with no number | `a_held_lease_state_lock_is_not_waited_for`, `a_pending_leases_label_is_not_used` and 9 more |
-| lb17 | `lb17-number-though-unreadable` | The same | Leases that cannot be read, or are not valid, are taken as no lease, so the number is written | `leases_that_cannot_be_read_leave_the_name_and_set_the_other_tag_alone`, `a_run_names_the_host_by_the_label_of_the_lease_it_placed` and 1 more |
+| lb16 | `lb16-number-over-label` | The same | The hostname loses its label | `a_ready_leases_label_follows_the_hostname_in_the_call` |
+| lb17 | `lb17-number-though-unreadable` | The same | An unreadable lease state file allows a new Name tag | `leases_that_cannot_be_read_leave_the_name_and_set_the_other_tag_alone` |
 | lb18 | `lb18-reads-under-the-lock` | The same | The leases are read under `leases.lock`, waited for up to 30 seconds | `a_held_lease_state_lock_is_not_waited_for`, `a_missing_lease_state_file_or_folder_is_no_lease` and 1 more |
 
 ## The v1.15 Windows C: plants

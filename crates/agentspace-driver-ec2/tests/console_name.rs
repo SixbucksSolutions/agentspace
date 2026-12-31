@@ -1,5 +1,5 @@
 //! The two tags that name a host in the EC2 console, against stand-ins for the AWS CLI in throwaway
-//! folders (docs/operator.md, "The host's name in the EC2 console"; D210; E1.15-T02-S14, #0585, and,
+//! folders (docs/operator.md, "The host's name in the EC2 console"; D210, D259 H8; E1.15-T02-S14, #0585, and,
 //! for a lease's label, E1.15-T02-S15, #0586).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
@@ -192,8 +192,8 @@ fn the_name_has_the_project_first_then_the_system_and_the_architecture() {
         (LINUX_ARM, "Linux/arm64"),
     ] {
         assert_eq!(
-            form("swim", platform, "host-001").as_deref(),
-            Some(format!("agentspace - project: swim - {system} - host-001").as_str())
+            form("swim", platform, "builder").as_deref(),
+            Some(format!("agentspace - project: swim - {system} - builder").as_str())
         );
     }
 }
@@ -202,7 +202,7 @@ fn the_name_has_the_project_first_then_the_system_and_the_architecture() {
 #[test]
 fn a_platform_of_neither_system_has_no_name() {
     for platform in ["darwin/arm64", "linux", ""] {
-        assert_eq!(form("swim", platform, "host-001"), None, "{platform}");
+        assert_eq!(form("swim", platform, "builder"), None, "{platform}");
     }
 }
 
@@ -230,14 +230,14 @@ fn the_arguments_are_the_instance_and_one_for_each_tag() {
     );
 }
 
-/// The last part is the number of the project's stable alias on the platform: its place in the list.
+/// H5 and H8. The platform of an original host determines its hostname even when unlisted.
 #[test]
-fn the_last_part_is_the_platforms_place_in_the_projects_entry() {
+fn the_last_part_is_the_original_hosts_name_even_when_unlisted() {
     let home = Home::new();
     home.list(&[WINDOWS, LINUX_ARM]);
-    assert_eq!(home.part(WINDOWS).as_deref(), Some("host-001"));
-    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("host-002"));
-    assert_eq!(home.part(LINUX_AMD), None);
+    assert_eq!(home.part(WINDOWS).as_deref(), Some("gpu-desktop"));
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("architect"));
+    assert_eq!(home.part(LINUX_AMD).as_deref(), Some("architect-amd64"));
 }
 
 // ---- What a lease's label says (D210 Y9) ---------------------------------------------------------
@@ -288,12 +288,15 @@ fn lease(n: u8, platform: &str, state: &str, label: Option<&str>, age: i64) -> R
 /// A lease with a ticket, one with a keyword and one with neither each give the whole call, on a host
 /// of each system: the label is a part of one argument.
 #[test]
-fn a_ready_leases_label_is_in_the_call_and_the_number_without_one() {
-    for (platform, system) in [(LINUX_ARM, "Linux/arm64"), (WINDOWS, "Win/amd64")] {
+fn a_ready_leases_label_follows_the_hostname_in_the_call() {
+    for (platform, system) in [
+        (LINUX_ARM, "Linux/arm64 - architect"),
+        (WINDOWS, "Win/amd64 - gpu-desktop"),
+    ] {
         for (label, last) in [
-            (Some("#0553"), "#0553"),
-            (Some("security_test"), "security_test"),
-            (None, "host-001"),
+            (Some("#0553"), " - #0553"),
+            (Some("security_test"), " - security_test"),
+            (None, ""),
         ] {
             let home = Home::new();
             home.list(&[platform]);
@@ -302,7 +305,7 @@ fn a_ready_leases_label_is_in_the_call_and_the_number_without_one() {
             let aws = AwsStandIn::works(&home.path().join("aws"));
             assert_eq!(home.name(platform, &aws, BOUND), Ok(()));
             assert_eq!(aws.starts(), 1);
-            let name = format!("agentspace - project: swim - {system} - {last}");
+            let name = format!("agentspace - project: swim - {system}{last}");
             assert_eq!(aws.args(), call("us-east-2", &instance(7), Some(&name)));
         }
     }
@@ -324,7 +327,7 @@ fn the_newest_ready_lease_with_a_label_names_the_host() {
         [&none, &old, &newer],
     ] {
         home.leases(&order.map(Clone::clone));
-        assert_eq!(home.part(LINUX_ARM).as_deref(), Some("newer"));
+        assert_eq!(home.part(LINUX_ARM).as_deref(), Some("architect - newer"));
     }
 }
 
@@ -335,9 +338,9 @@ fn of_two_leases_of_one_second_the_later_in_the_file_names_the_host() {
     let a = lease(1, LINUX_ARM, "ready", Some("a"), 60);
     let b = lease(2, LINUX_ARM, "ready", Some("b"), 60);
     home.leases(&[a.clone(), b.clone()]);
-    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("b"));
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("architect - b"));
     home.leases(&[b, a]);
-    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("a"));
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("architect - a"));
 }
 
 /// Though it is the newer, and though the `ready` one has no label.
@@ -346,7 +349,7 @@ fn a_pending_leases_label_is_not_used_beside_a_ready_lease() {
     let home = Home::new();
     home.list(&[LINUX_ARM]);
     let pending = lease(2, LINUX_ARM, "pending", Some("pending"), 60);
-    for (label, want) in [(Some("ready"), "ready"), (None, "host-001")] {
+    for (label, want) in [(Some("ready"), "architect - ready"), (None, "architect")] {
         let ready = lease(1, LINUX_ARM, "ready", label, 300);
         home.leases(&[ready, pending.clone()]);
         assert_eq!(home.part(LINUX_ARM).as_deref(), Some(want));
@@ -370,7 +373,10 @@ fn with_no_live_ready_lease_the_newest_pending_ones_name_the_host() {
     expired.expires_at = Some(format_time(NOW));
     let elsewhere = lease(5, WINDOWS, "ready", Some("elsewhere"), 50);
     let released = lease(6, LINUX_ARM, "released", Some("released"), 50);
-    let want = Some(("agentspace".to_owned(), "#0660-win-11".to_owned()));
+    let want = Some((
+        "agentspace".to_owned(),
+        "architect - #0660-win-11".to_owned(),
+    ));
     let mut all = [old, newer, none, expired, elsewhere, released];
     for _ in 0..2 {
         home.leases(&all);
@@ -385,8 +391,11 @@ fn a_pending_lease_on_another_host_is_not_used() {
     let home = Home::new();
     home.list(&[LINUX_ARM, WINDOWS]);
     home.leases(&[lease(1, WINDOWS, "pending", Some("#0660-win-11"), 60)]);
-    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("host-001"));
-    assert_eq!(home.part(WINDOWS).as_deref(), Some("#0660-win-11"));
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("architect"));
+    assert_eq!(
+        home.part(WINDOWS).as_deref(),
+        Some("gpu-desktop - #0660-win-11")
+    );
 }
 
 /// A stored `ready` lease is expired from its `expires_at`, to the second.
@@ -394,7 +403,11 @@ fn a_pending_lease_on_another_host_is_not_used() {
 fn an_expired_leases_label_is_not_used() {
     let home = Home::new();
     home.list(&[LINUX_ARM]);
-    for (expires, last) in [(-60, "host-001"), (0, "host-001"), (1, "#0553")] {
+    for (expires, last) in [
+        (-60, "architect"),
+        (0, "architect"),
+        (1, "architect - #0553"),
+    ] {
         let mut l = lease(1, LINUX_ARM, "ready", Some("#0553"), 300);
         l.expires_at = Some(format_time(NOW + expires));
         home.leases(&[l]);
@@ -408,9 +421,9 @@ fn a_released_leases_label_is_not_used() {
     home.list(&[LINUX_ARM]);
     let released = lease(2, LINUX_ARM, "released", Some("released"), 60);
     home.leases(std::slice::from_ref(&released));
-    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("host-001"));
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("architect"));
     home.leases(&[lease(1, LINUX_ARM, "ready", Some("ready"), 300), released]);
-    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("ready"));
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("architect - ready"));
 }
 
 #[test]
@@ -418,7 +431,7 @@ fn an_unsatisfiable_leases_label_is_not_used() {
     let home = Home::new();
     home.list(&[LINUX_ARM]);
     home.leases(&[lease(1, LINUX_ARM, "unsatisfiable", Some("#0553"), 60)]);
-    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("host-001"));
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("architect"));
 }
 
 /// Each platform's host is named by its own leases, though the other's lease is the newer.
@@ -430,9 +443,9 @@ fn another_platforms_label_is_not_used() {
         lease(1, LINUX_ARM, "ready", Some("arm"), 300),
         lease(2, WINDOWS, "ready", Some("win"), 60),
     ]);
-    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("arm"));
-    assert_eq!(home.part(WINDOWS).as_deref(), Some("win"));
-    assert_eq!(home.part(LINUX_AMD).as_deref(), Some("host-003"));
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("architect - arm"));
+    assert_eq!(home.part(WINDOWS).as_deref(), Some("gpu-desktop - win"));
+    assert_eq!(home.part(LINUX_AMD).as_deref(), Some("architect-amd64"));
 }
 
 #[test]
@@ -442,7 +455,7 @@ fn another_projects_label_is_not_used() {
     let mut other = lease(1, LINUX_ARM, "ready", Some("other"), 60);
     other.project = "demo".to_owned();
     home.leases(&[other]);
-    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("host-001"));
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("architect"));
 }
 
 /// A lease of another driver is on another host. One with no driver, as a v0 record, is on this one.
@@ -450,7 +463,7 @@ fn another_projects_label_is_not_used() {
 fn another_drivers_label_is_not_used() {
     let home = Home::new();
     home.list(&[LINUX_ARM]);
-    for (driver, last) in [(Some("other"), "host-001"), (None, "#0553")] {
+    for (driver, last) in [(Some("other"), "architect"), (None, "architect - #0553")] {
         let mut l = lease(1, LINUX_ARM, "ready", Some("#0553"), 60);
         l.driver = driver.map(str::to_owned);
         home.leases(&[l]);
@@ -458,9 +471,9 @@ fn another_drivers_label_is_not_used() {
     }
 }
 
-/// A label needs no number: it names a host whose project list is missing, unreadable or without it.
+/// The label still follows the hostname when the project list is missing, unreadable or incomplete.
 #[test]
-fn a_label_names_a_host_that_has_no_number() {
+fn a_label_follows_the_hostname_without_a_project_entry() {
     for list in [
         None,
         Some("{not json"),
@@ -471,12 +484,15 @@ fn a_label_names_a_host_that_has_no_number() {
             home.put("projects.json", list);
         }
         home.leases(&[lease(1, LINUX_ARM, "ready", Some("#0553"), 60)]);
-        assert_eq!(home.part(LINUX_ARM).as_deref(), Some("#0553"), "{list:?}");
+        assert_eq!(
+            home.part(LINUX_ARM).as_deref(),
+            Some("architect - #0553"),
+            "{list:?}"
+        );
     }
 }
 
-/// Leases that cannot be read may hold a purpose, so the `Name` is left as it is, though the host has a
-/// number: the other tag is set alone.
+/// Unreadable leases may hold a label or a project. Only the other tag is safe to set.
 #[test]
 fn leases_that_cannot_be_read_leave_the_name_and_set_the_other_tag_alone() {
     let good = lease(1, LINUX_ARM, "ready", Some("#0553"), 60);
@@ -512,7 +528,7 @@ fn leases_that_cannot_be_read_leave_the_name_and_set_the_other_tag_alone() {
     assert_eq!(home.part_in(LINUX_ARM, Some(&file)), None);
 }
 
-/// No lease state file, and no state folder, are no lease, and the number is known to be right.
+/// Without leases the hostname stands alone.
 #[test]
 fn a_missing_lease_state_file_or_folder_is_no_lease() {
     let home = Home::new();
@@ -521,7 +537,7 @@ fn a_missing_lease_state_file_or_folder_is_no_lease() {
     for state in [home.state(), nowhere] {
         assert_eq!(
             home.part_in(LINUX_ARM, Some(&state)).as_deref(),
-            Some("host-001")
+            Some("architect")
         );
         assert!(!state.join("leases.lock").exists());
     }
@@ -536,7 +552,7 @@ fn a_held_lease_state_lock_is_not_waited_for() {
     home.leases(&[lease(1, LINUX_ARM, "ready", Some("#0553"), 60)]);
     let _held = agentspace_state::lock(&home.state()).unwrap();
     let began = Instant::now();
-    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("#0553"));
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("architect - #0553"));
     // A lock that is waited for is waited for 30 seconds.
     assert!(began.elapsed() < Duration::from_secs(15));
 }
@@ -555,16 +571,19 @@ fn made_for(n: u8, platform: &str, state: &str, whom: Option<&str>, age: i64) ->
 /// the region are its own project's as before.
 #[test]
 fn a_ready_leases_for_is_in_the_call_and_the_hosts_own_project_without_one() {
-    for (platform, system) in [(LINUX_ARM, "Linux/arm64"), (WINDOWS, "Win/amd64")] {
+    for (platform, system) in [
+        (LINUX_ARM, "Linux/arm64 - architect"),
+        (WINDOWS, "Win/amd64 - gpu-desktop"),
+    ] {
         for (whom, label, name) in [
             (
                 Some("agentspace"),
                 Some("#0660-win-11"),
                 "agentspace - SYSTEM - #0660-win-11",
             ),
-            (Some("agentspace"), None, "agentspace - SYSTEM - host-001"),
+            (Some("agentspace"), None, "agentspace - SYSTEM"),
             (None, Some("#0660-win-11"), "swim - SYSTEM - #0660-win-11"),
-            (None, None, "swim - SYSTEM - host-001"),
+            (None, None, "swim - SYSTEM"),
         ] {
             let home = Home::new();
             home.list(&[platform]);
@@ -626,7 +645,10 @@ fn a_for_and_a_label_of_two_leases_are_each_picked_on_its_own() {
         ]);
         assert_eq!(
             home.parts_in(LINUX_ARM, Some(&home.state())),
-            Some(("agentspace".to_owned(), "#0660-win-11".to_owned())),
+            Some((
+                "agentspace".to_owned(),
+                "architect - #0660-win-11".to_owned()
+            )),
             "{whom_age} {label_age}"
         );
     }
@@ -659,10 +681,13 @@ fn a_ready_lease_that_says_neither_keeps_a_waiting_one_from_naming_the_host() {
         home.leases(leases);
         home.parts_in(LINUX_ARM, Some(&home.state()))
     };
-    let own = Some(("swim".to_owned(), "host-001".to_owned()));
+    let own = Some(("swim".to_owned(), "architect".to_owned()));
     assert_eq!(named(&[ready, waiting.clone()]), own);
     // Without the lease that is `ready`, both are taken.
-    let said = Some(("agentspace".to_owned(), "#0660-win-11".to_owned()));
+    let said = Some((
+        "agentspace".to_owned(),
+        "architect - #0660-win-11".to_owned(),
+    ));
     assert_eq!(named(&[waiting]), said);
 }
 
@@ -714,9 +739,9 @@ fn a_for_of_a_lease_on_another_host_is_not_used() {
     assert_eq!(on(&|l| l.driver = None).as_deref(), Some("agentspace"));
 }
 
-/// A `for` makes no last part: a host with no label and no number keeps the name it has.
+/// Even with no project list a lease can supply the project without a label.
 #[test]
-fn a_for_with_no_label_and_no_number_leaves_the_name() {
+fn a_for_without_a_label_keeps_the_hostname_even_without_a_project_list() {
     let home = Home::new();
     home.hosts(&[(LINUX_ARM, Some(&instance(7)), None)]);
     let mut l = made_for(1, LINUX_ARM, "ready", Some("agentspace"), 60);
@@ -724,13 +749,17 @@ fn a_for_with_no_label_and_no_number_leaves_the_name() {
     let aws = AwsStandIn::works(&home.path().join("aws"));
     assert_eq!(home.name(LINUX_ARM, &aws, BOUND), Ok(()));
     assert_eq!(aws.starts(), 1);
-    assert_eq!(aws.args(), call("us-east-2", &instance(7), None));
-    // With a label it needs no number.
+    let expected = "agentspace - project: agentspace - Linux/arm64 - architect";
+    assert!(aws.args() == call("us-east-2", &instance(7), Some(expected)));
+    // A label follows the hostname.
     l.label = Some("#0660-win-11".to_owned());
     home.leases(&[l]);
     assert_eq!(
         home.parts_in(LINUX_ARM, Some(&home.state())),
-        Some(("agentspace".to_owned(), "#0660-win-11".to_owned()))
+        Some((
+            "agentspace".to_owned(),
+            "architect - #0660-win-11".to_owned()
+        ))
     );
 }
 
@@ -757,10 +786,13 @@ fn a_for_out_of_its_form_leaves_the_name() {
 #[test]
 fn a_host_is_named_by_one_call() {
     for (platform, name) in [
-        (WINDOWS, "agentspace - project: swim - Win/amd64 - host-001"),
+        (
+            WINDOWS,
+            "agentspace - project: swim - Win/amd64 - gpu-desktop",
+        ),
         (
             LINUX_ARM,
-            "agentspace - project: swim - Linux/arm64 - host-001",
+            "agentspace - project: swim - Linux/arm64 - architect",
         ),
     ] {
         let home = Home::new();
@@ -773,9 +805,9 @@ fn a_host_is_named_by_one_call() {
     }
 }
 
-/// D210 Y2: a project with a host on two platforms has 001 and 002, each on its own instance.
+/// Each platform's original hostname goes to its own instance.
 #[test]
-fn two_platforms_of_one_project_are_001_and_002_on_their_own_instances() {
+fn two_platforms_of_one_project_name_their_own_instances() {
     let home = Home::new();
     home.list(&[LINUX_ARM, WINDOWS]);
     // The registry has them in the other order, which says nothing.
@@ -787,12 +819,12 @@ fn two_platforms_of_one_project_are_001_and_002_on_their_own_instances() {
         (
             LINUX_ARM,
             1,
-            "agentspace - project: swim - Linux/arm64 - host-001",
+            "agentspace - project: swim - Linux/arm64 - architect",
         ),
         (
             WINDOWS,
             2,
-            "agentspace - project: swim - Win/amd64 - host-002",
+            "agentspace - project: swim - Win/amd64 - gpu-desktop",
         ),
     ] {
         let aws = AwsStandIn::works(&home.path().join(format!("aws-{n}")));
@@ -801,10 +833,9 @@ fn two_platforms_of_one_project_are_001_and_002_on_their_own_instances() {
     }
 }
 
-/// The number is the platform's place in the list, not the host's place among the hosts there are: with
-/// no host on the second platform, the third's is still 003.
+/// A gap in the listed platforms has no effect on the hostname.
 #[test]
-fn a_third_platform_is_003_though_the_second_has_no_host() {
+fn a_missing_host_on_a_listed_platform_changes_no_name() {
     let home = Home::new();
     home.list(&[LINUX_ARM, LINUX_AMD, WINDOWS]);
     home.hosts(&[
@@ -818,14 +849,14 @@ fn a_third_platform_is_003_though_the_second_has_no_host() {
         call(
             "us-east-2",
             &instance(3),
-            Some("agentspace - project: swim - Win/amd64 - host-003")
+            Some("agentspace - project: swim - Win/amd64 - gpu-desktop")
         )
     );
 }
 
-/// D210 Y2: with no number to be had, the host keeps the `Name` it has, and gets the other tag.
+/// H8. Without a readable project entry, both tags are still set.
 #[test]
-fn a_host_with_no_number_gets_the_other_tag_alone() {
+fn a_host_with_no_project_entry_gets_both_tags() {
     let lists: [(&str, Option<&str>); 4] = [
         ("No list", None),
         ("A list that is not JSON", Some("{not json")),
@@ -849,7 +880,11 @@ fn a_host_with_no_number_gets_the_other_tag_alone() {
         let aws = AwsStandIn::works(&home.path().join("aws"));
         assert_eq!(home.name(LINUX_ARM, &aws, BOUND), Ok(()), "{what}");
         assert_eq!(aws.starts(), 1, "{what}");
-        assert_eq!(aws.args(), call("us-east-2", &instance(7), None), "{what}");
+        let name = "agentspace - project: swim - Linux/arm64 - architect";
+        assert!(
+            aws.args() == call("us-east-2", &instance(7), Some(name)),
+            "{what}"
+        );
     }
 }
 
@@ -866,7 +901,7 @@ fn the_call_is_made_in_the_hosts_own_region() {
         call(
             "us-east-1",
             &instance(7),
-            Some("agentspace - project: swim - Linux/arm64 - host-001")
+            Some("agentspace - project: swim - Linux/arm64 - architect")
         )
     );
 }

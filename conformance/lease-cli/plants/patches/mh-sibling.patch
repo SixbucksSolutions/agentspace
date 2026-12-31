@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-alias/src/stable.rs b/crates/agentspace-alias/src/stable.rs
+--- a/crates/agentspace-alias/src/stable.rs
++++ b/crates/agentspace-alias/src/stable.rs
+@@ -392,2 +392,6 @@
+     };
++    let misdirected = leases.iter().find(|l| l.project == key.project && l.platform == key.platform && l.host.is_some())
++        .map(|l| HostKey::from_parts(l.project, l.platform, l.host));
++    let key = if key.is_default() { misdirected.as_ref().unwrap_or(key) } else { key };
++    let name = if misdirected.is_some() { stable_name(key) } else { name };
+     let platform = key.platform.as_str();

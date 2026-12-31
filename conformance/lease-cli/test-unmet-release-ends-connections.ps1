@@ -807,19 +807,18 @@ function New-CeProblems { , [System.Collections.Generic.List[string]]::new() }
 # The problems with a lease command's standard error that must be S-WARN's one line for a stable alias
 # whose copy was refused (docs/state.md, "A project's stable alias", "A failed write fails no lease command"):
 # `agentspace lease <sub>: warning: The stable host alias <stable name> could not be updated: <why>. The next
-# create, renew or release of the project's leases on <platform> updates it.` and one line feed. The line is
-# matched by its shape; the sub-command, the stable name (from the project and the platform), the platform and
+# create, renew or release of this host's leases updates it.` and one line feed. The line is
+# matched by its shape; the sub-command, the stable name (from the project and the platform) and
 # the copy reason are each compared exactly.
 function Get-CeWarnProblems {
   param([Parameter(Mandatory)][AllowEmptyString()][string]$Stderr, [Parameter(Mandatory)][string]$Sub, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform)
   $p = [System.Collections.Generic.List[string]]::new()
-  $m = [regex]::Match($Stderr, '\Aagentspace lease (create|renew|release): warning: The stable host alias (agentspace-project\.[a-z0-9.-]+) could not be updated: (.+?)\. The next create, renew or release of the project''s leases on ([a-z0-9]+/[a-z0-9]+) updates it\.\n\z')
+  $m = [regex]::Match($Stderr, '\Aagentspace lease (create|renew|release): warning: The stable host alias (agentspace-project\.[a-z0-9.-]+) could not be updated: (.+?)\. The next create, renew or release of this host''s leases updates it\.\n\z')
   if (-not $m.Success) { $p.Add("Standard error is not S-WARN's one line and one line feed ($($Stderr.Length) characters)"); return , $p }
   $stable = if ($Platform -ceq 'linux/arm64') { "agentspace-project.$Project" } else { "agentspace-project.$Project.$($Platform.Replace('/', '-'))" }
   if ($m.Groups[1].Value -cne $Sub) { $p.Add('The line names another sub-command than the one that ran') }
   if ($m.Groups[2].Value -cne $stable) { $p.Add('The line names another stable alias than the project''s') }
   if ($m.Groups[3].Value -cne 'the host alias file of the lease it would point at could not be copied') { $p.Add('The reason is not the copy reason') }
-  if ($m.Groups[4].Value -cne $Platform) { $p.Add('The line names another platform than the lease''s') }
   return , $p
 }
 
@@ -1358,7 +1357,7 @@ try {
       # planted wrong reason, a planted line with no closing period and an empty standard error (the plant
       # pl12-no-warning prints no warning).
       Invoke-CeCase $aStable 'S-WARN' {
-        $good = "agentspace lease release: warning: The stable host alias agentspace-project.confwarn could not be updated: the host alias file of the lease it would point at could not be copied. The next create, renew or release of the project's leases on linux/arm64 updates it.`n"
+        $good = "agentspace lease release: warning: The stable host alias agentspace-project.confwarn could not be updated: the host alias file of the lease it would point at could not be copied. The next create, renew or release of this host's leases updates it.`n"
         $plants = [ordered]@{
           'a reason that is not the copy reason' = $good.Replace('the host alias file of the lease it would point at could not be copied', 'it could not be written')
           'no closing period' = $good.Replace('updates it.', 'updates it')

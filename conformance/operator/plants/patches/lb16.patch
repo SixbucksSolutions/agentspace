@@ -1,24 +1,8 @@
 diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
-index 109b60f..82c5215 100644
 --- a/crates/agentspace-driver-ec2/src/console_name.rs
 +++ b/crates/agentspace-driver-ec2/src/console_name.rs
-@@ -129,14 +129,11 @@ pub fn parts(host: &Named<'_>) -> Option<(String, String)> {
-     let key = host.key;
-     let whom =
-         said_in(&leases, key, host.now, |l| l.for_project.as_deref()).unwrap_or(&key.project);
--    let last = match said_in(&leases, key, host.now, |l| l.label.as_deref()) {
--        Some(label) => label.to_owned(),
--        None => match number_in_list(host.home, &key.project, &key.platform) {
--            StableNumber::Listed(n) if n > 0 => format!("host-{n:03}"),
--            StableNumber::Listed(_) | StableNumber::NotListed | StableNumber::Unreadable => {
--                return None;
--            }
--        },
-+    let last = match number_in_list(host.home, &key.project, &key.platform) {
-+        StableNumber::Listed(n) if n > 0 => format!("host-{n:03}"),
-+        StableNumber::Listed(_) | StableNumber::NotListed | StableNumber::Unreadable => {
-+            said_in(&leases, key, host.now, |l| l.label.as_deref())?.to_owned()
-+        }
-     };
-     Some((whom.to_owned(), last))
- }
+@@ -126,3 +126,3 @@
+     let last = match said_in(&leases, key, host.now, |l| l.label.as_deref()) {
+-        Some(label) => format!("{} - {label}", key.host),
++        Some(_) => key.host.clone(),
+         None => key.host.clone(),

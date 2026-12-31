@@ -1,13 +1,7 @@
 diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
-index 109b60f..9a1cd38 100644
 --- a/crates/agentspace-driver-ec2/src/console_name.rs
 +++ b/crates/agentspace-driver-ec2/src/console_name.rs
-@@ -134,7 +134,7 @@ pub fn parts(host: &Named<'_>) -> Option<(String, String)> {
-         None => match number_in_list(host.home, &key.project, &key.platform) {
-             StableNumber::Listed(n) if n > 0 => format!("host-{n:03}"),
-             StableNumber::Listed(_) | StableNumber::NotListed | StableNumber::Unreadable => {
--                return None;
-+                "host-001".to_owned()
-             }
-         },
-     };
+@@ -127,2 +127,3 @@
+         Some(label) => format!("{} - {label}", key.host),
++        None if agentspace_hosts::read_projects(host.home?).ok().and_then(|list| agentspace_hosts::platform_place(&list, &key.project, &key.platform)).is_none() => return None,
+         None => key.host.clone(),

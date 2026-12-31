@@ -689,7 +689,7 @@ fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
     // Before it, the host is named in the console (D210): this home has no project list.
     assert_eq!(
         calls[3],
-        "ec2 create-tags [checked] --resources | i-1234567890abcdef0 | --tags | Key=agentspace,Value=true"
+        "ec2 create-tags [checked] --resources | i-1234567890abcdef0 | --tags | Key=Name,Value=agentspace - project: swimcoach - Linux/arm64 - architect | Key=agentspace,Value=true"
     );
     assert!(calls[4].starts_with("ec2 describe-instances"));
     assert!(calls[5].starts_with("ec2 describe-instances"));
@@ -1496,9 +1496,10 @@ mod host_deploy_and_provision {
     const PROJECT: &str = "example";
     const STACK: &str = "agentspace-host-example";
 
-    /// The call that names a host whose project the list does not have, as [`FakeAws`] records it: the
-    /// tag `agentspace` alone (D210 Y2).
-    const TAGGED: &str = "ec2 create-tags [checked] --resources | i-1234567890abcdef0 | --tags | Key=agentspace,Value=true";
+    /// The naming call for the original Arm host as [`FakeAws`] records it.
+    /// The hostname comes from the key even with no project list (D259 H8).
+    const TAGGED: &str = "ec2 create-tags [checked] --resources | i-1234567890abcdef0 | --tags | Key=Name,Value=agentspace - project: example - Linux/arm64 - architect | Key=agentspace,Value=true";
+    const TAGGED_WIN: &str = "ec2 create-tags [checked] --resources | i-1234567890abcdef0 | --tags | Key=Name,Value=agentspace - project: example - Win/amd64 - gpu-desktop | Key=agentspace,Value=true";
 
     fn missing() -> Result<Value, AwsError> {
         Err(AwsError::Failed(
@@ -1696,7 +1697,12 @@ mod host_deploy_and_provision {
                  SubnetId=SUBNET_Y | VpcId=VPC_X | HostName={stack} | CaPublicKey=ssh-ed25519 AAAAcakey | \
                  ImageId=ami-0a0a0a0a{extras} | InstanceType={new}"
             )), "{}", calls[3]);
-            assert_eq!(calls[5..], [TAGGED]);
+            let expected = if platform == "linux/amd64" {
+                TAGGED.replace("Linux/arm64 - architect", "Linux/amd64 - architect-amd64")
+            } else {
+                TAGGED_WIN.to_owned()
+            };
+            assert_eq!(calls[5..], [expected]);
             assert!(
                 say.lines().iter().all(|l| !l.contains("ami-")),
                 "{:?}",
@@ -5116,7 +5122,7 @@ mod host_deploy_and_provision {
                         "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=g6.4xlarge".to_string(),
                     ]
                 );
-                assert_eq!(calls[5..], [TAGGED]);
+                assert_eq!(calls[5..], [TAGGED_WIN]);
                 assert!(calls[3].ends_with(" | --parameter-overrides | InstanceType=g6.4xlarge"));
                 assert!(aws.regions.borrow().iter().all(|r| r == "us-east-1"));
             }
@@ -5190,7 +5196,7 @@ mod host_deploy_and_provision {
                     );
                     gpu_stack(&w, &key, &aws, instance_type).unwrap();
                     assert!(!aws.calls().iter().any(|c| is_zone_read(c)));
-                    assert_eq!(aws.calls()[3..], [TAGGED], "{instance_type:?}");
+                    assert_eq!(aws.calls()[3..], [TAGGED_WIN], "{instance_type:?}");
                 }
             }
 
@@ -5860,7 +5866,7 @@ mod host_deploy_and_provision {
         use super::*;
 
         /// The call for a listed `PROJECT`'s `linux/arm64` host.
-        const NAMED: &str = "ec2 create-tags [checked] --resources | i-1234567890abcdef0 | --tags | Key=Name,Value=agentspace - project: example - Linux/arm64 - host-001 | Key=agentspace,Value=true";
+        const NAMED: &str = TAGGED;
 
         /// The warning's one line.
         fn warned(why: &str) -> String {
@@ -5936,17 +5942,17 @@ mod host_deploy_and_provision {
         fn a_deploy_names_its_host_by_the_label_of_a_ready_lease() {
             const LEASE: &str = r#"{"version":0,"leases":[{"id":"8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9001","project":"example","state":"ready","platform":"linux/arm64","profile":"agent-linux","size":"m","label":"LABEL","ttl_seconds":3600,"created_at":"2026-11-23T10:00:00Z","expires_at":"2099-01-01T00:00:00Z","ssh":{"host_alias":"agentspace-example-8d41b6a2","user":"ubuntu"},"driver":"ec2"}]}"#;
             let other_tag_alone = NAMED.replace(
-                "Key=Name,Value=agentspace - project: example - Linux/arm64 - host-001 | ",
+                "Key=Name,Value=agentspace - project: example - Linux/arm64 - architect | ",
                 "",
             );
             for (leases, want) in [
                 (
                     LEASE.replace("LABEL", "#0553"),
-                    NAMED.replace("host-001", "#0553"),
+                    NAMED.replace("architect", "architect - #0553"),
                 ),
                 (
                     LEASE.replace("LABEL", "architect"),
-                    NAMED.replace("host-001", "architect"),
+                    NAMED.replace("architect", "architect - architect"),
                 ),
                 // Whom the lease says the host is for, in its own project's place (D248).
                 (
@@ -5956,7 +5962,7 @@ mod host_deploy_and_provision {
                     ),
                     NAMED
                         .replace("project: example", "project: agentspace")
-                        .replace("host-001", "#0660-win-11"),
+                        .replace("architect", "architect - #0660-win-11"),
                 ),
                 (
                     LEASE.replace("\"label\":\"LABEL\"", "\"for\":\"agentspace\""),
@@ -5986,7 +5992,7 @@ mod host_deploy_and_provision {
             assert_eq!(deploy_host(&w, &aws, &FakeSay::default()).unwrap(), ID);
             let want = NAMED
                 .replace("project: example", "project: agentspace")
-                .replace("host-001", "#0660-win-11");
+                .replace("architect", "architect - #0660-win-11");
             assert_eq!(tags(&aws), [want]);
         }
 

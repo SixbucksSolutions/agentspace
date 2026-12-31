@@ -36,7 +36,7 @@ const CALL: [&str; 11] = [
     "--resources",
     INSTANCE,
     "--tags",
-    "Key=Name,Value=agentspace - project: demo - Linux/arm64 - host-001",
+    "Key=Name,Value=agentspace - project: demo - Linux/arm64 - architect",
     "Key=agentspace,Value=true",
 ];
 
@@ -171,9 +171,9 @@ fn a_ready_create_names_its_host_by_one_call_and_says_nothing() {
     assert_eq!(aws.args(), CALL);
 }
 
-/// `CALL` with `last` in the number's place.
+/// The call with the hostname and any following label as its last part.
 fn call_for(last: &str) -> Vec<String> {
-    CALL.iter().map(|a| a.replace("host-001", last)).collect()
+    CALL.iter().map(|a| a.replace("architect", last)).collect()
 }
 
 /// D210 Y9: a `ready` `create` names its host by its own label, a ticket or a keyword, which is in the
@@ -181,11 +181,11 @@ fn call_for(last: &str) -> Vec<String> {
 #[test]
 fn a_ready_create_names_its_host_by_the_label() {
     for (label, before, last) in [
-        (Some("0553"), None, "#0553"),
-        (Some("Security_Test"), None, "Security_Test"),
-        (Some("0553"), Some("architect"), "#0553"),
-        (None, Some("architect"), "architect"),
-        (None, None, "host-001"),
+        (Some("0553"), None, "architect - #0553"),
+        (Some("Security_Test"), None, "architect - Security_Test"),
+        (Some("0553"), Some("architect"), "architect - #0553"),
+        (None, Some("architect"), "architect - architect"),
+        (None, None, "architect"),
     ] {
         let env = known();
         if let Some(before) = before {
@@ -205,7 +205,7 @@ fn a_ready_create_names_its_host_by_the_label() {
     }
 }
 
-/// D248: `--for` stands in the project's place and `--label` in the number's, each from the newest lease
+/// D248 and D259 H8. The project override and label each come from the newest lease
 /// that says it, though the host's instance is its own project's as before.
 #[test]
 fn a_ready_create_names_its_host_by_whom_it_is_for() {
@@ -214,16 +214,16 @@ fn a_ready_create_names_its_host_by_whom_it_is_for() {
         (
             &["--for", "agentspace", "--label", "0660-win-11"][..],
             None,
-            "#0660-win-11",
+            "architect - #0660-win-11",
         ),
-        (&["--for", "Agentspace"][..], None, "host-001"),
+        (&["--for", "Agentspace"][..], None, "architect"),
         // An older lease's is kept when the new one says nothing of it.
         (
             &["--label", "0660-win-11"][..],
             Some("agentspace"),
-            "#0660-win-11",
+            "architect - #0660-win-11",
         ),
-        (&["--for", "agentspace"][..], Some("swimcoach"), "host-001"),
+        (&["--for", "agentspace"][..], Some("swimcoach"), "architect"),
     ] {
         let env = known();
         if let Some(older) = older {

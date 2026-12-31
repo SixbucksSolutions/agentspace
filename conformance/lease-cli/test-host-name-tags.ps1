@@ -15,9 +15,9 @@
 #
 # Plants. Each case names plants it certainly fails on, and not every one, or says why it has none (docs/conformance.md, "v1.15-T02-S14's cases and plants"):
 # - nt1-create-unnamed: a ready create makes no such call.
-# - nt4-always-first: the number is always 001.
+# - nt4-always-first: host-001 replaces the hostname when there is no label.
 # - nt5-arch-before-system: the name has the architecture before the system.
-# - nt6-unlisted-named: a host with no number is named host-001.
+# - nt6-unlisted-named: a host with no list entry loses the Name tag.
 # - nt7-tag-missing: the call has no tag `agentspace`.
 # - nt8-failure-fails-create: a call that fails, fails the create.
 # - nt10-under-the-lock: the call is made while the lease state lock is held.
@@ -27,9 +27,9 @@
 # - nt14-id-in-warning: the warning holds the instance ID.
 #
 # The cases:
-#   HN1 to HN5    A ready create on each platform, with the number 001, and two with 002.
-#   HN6 and HN7   A project with two hosts, each named by its own number, and one whose second platform has no host.
-#   HN8 to HN11   A host with no number: the one tag, and no `Name`.
+#   HN1 to HN5    A ready create on each platform, with the platform listed first or second.
+#   HN6 and HN7   A project with two hosts, each named by its own hostname, and one whose second platform has no host.
+#   HN8 to HN11   A host with no number: both tags, including its hostname.
 #   HN12          A host in another region.
 #   HN13 to HN16  A call that is refused, one with an expired sign-in, one with no answer, and a host whose record has no instance ID.
 #   HN17          The lease state lock while the call waits.
@@ -101,10 +101,10 @@ function Get-NtCallProblems {
   return , $p
 }
 
-# The call that names the project's host, as Get-NtCallProblems compares it. -Number 0 is a host with no number.
+# The call that names the project's host, as Get-NtCallProblems compares it.
 function Get-NtNaming {
-  param([string]$Platform = 'linux/arm64', [int]$Number = 1, [string]$Region = 'us-east-2', [string]$InstanceId = $script:ConformanceInstanceId)
-  Get-CnCallLine -InstanceId $InstanceId -Project $script:NtProject -Platform $Platform -Number $Number -Region $Region
+  param([string]$Platform = 'linux/arm64', [string]$Region = 'us-east-2', [string]$InstanceId = $script:ConformanceInstanceId)
+  Get-CnCallLine -InstanceId $InstanceId -Project $script:NtProject -Platform $Platform -Region $Region
 }
 
 # Runs a create that MUST be `ready` on $Platform, with the AWS stand-in 'nt' whose answer to the naming call is $NameAnswer, and
@@ -169,45 +169,45 @@ function Get-NtHangProblems {
   return , $p
 }
 
-# --- A host with a number ------------------------------------------------------------------------------------------
+# --- A host on a listed platform ------------------------------------------------------------------------------------------
 
 foreach ($arm in @(
-    @{ Id = 'HN1'; Platform = 'linux/arm64'; List = @(); Number = 1; Say = 'whose entry names no platform' }
-    @{ Id = 'HN2'; Platform = 'linux/amd64'; List = @('linux/amd64'); Number = 1; Say = 'whose entry names that platform alone' }
-    @{ Id = 'HN3'; Platform = 'windows/amd64'; List = @('windows/amd64'); Number = 1; Say = 'whose entry names that platform alone' }
-    @{ Id = 'HN4'; Platform = 'linux/amd64'; List = @('linux/arm64', 'linux/amd64'); Number = 2; Say = 'whose entry names that platform second' }
-    @{ Id = 'HN5'; Platform = 'linux/arm64'; List = @('windows/amd64', 'linux/arm64'); Number = 2; Say = 'whose entry names that platform second' })) {
+    @{ Id = 'HN1'; Platform = 'linux/arm64'; List = @(); Say = 'whose entry names no platform' }
+    @{ Id = 'HN2'; Platform = 'linux/amd64'; List = @('linux/amd64'); Say = 'whose entry names that platform alone' }
+    @{ Id = 'HN3'; Platform = 'windows/amd64'; List = @('windows/amd64'); Say = 'whose entry names that platform alone' }
+    @{ Id = 'HN4'; Platform = 'linux/amd64'; List = @('linux/arm64', 'linux/amd64'); Say = 'whose entry names that platform second' }
+    @{ Id = 'HN5'; Platform = 'linux/arm64'; List = @('windows/amd64', 'linux/arm64'); Say = 'whose entry names that platform second' })) {
   $sub = $arm
-  $plants = if ($sub.Number -eq 1) { 'plants nt1-create-unnamed, nt5-arch-before-system, nt7-tag-missing' } else { 'plants nt1-create-unnamed, nt4-always-first, nt5-arch-before-system, nt7-tag-missing' }
-  Use-PvLab -Name "$($sub.Id) ($named Y1, Y2): A create that is ready on $($sub.Platform), for a project $($sub.Say), makes one call after the sign-in check's, which names the lease's host with the number $($sub.Number.ToString('000')) and sets the tag agentspace, says nothing and writes nothing more ($plants)" -Body {
+  $plants = 'plants nt1-create-unnamed, nt4-always-first, nt5-arch-before-system, nt7-tag-missing'
+  Use-PvLab -Name "$($sub.Id) ($named H8): A create that is ready on $($sub.Platform), for a project $($sub.Say), makes one call after the sign-in check's, which names the lease's host by hostname and sets the tag agentspace, says nothing and writes nothing more ($plants)" -Body {
     param($lab)
     Set-NtList -Lab $lab -Platforms $sub.List
     # A Windows host is asked at xl, a size that every version of the program has there (D206 G4b).
     $size = if ($sub.Platform -ceq 'windows/amd64') { 'xl' } else { 'm' }
     Set-NtHost -Lab $lab -Platform $sub.Platform -Size $size
-    return , (Get-NtReadyProblems -Lab $lab -Platform $sub.Platform -Size $size -Calls @($script:NtCheck, (Get-NtNaming -Platform $sub.Platform -Number $sub.Number)))
+    return , (Get-NtReadyProblems -Lab $lab -Platform $sub.Platform -Size $size -Calls @($script:NtCheck, (Get-NtNaming -Platform $sub.Platform)))
   }
 }
 
 foreach ($arm in @(
-    @{ Id = 'HN6'; List = @('linux/arm64', 'linux/amd64'); Second = 2; Say = 'With a host on each of the two platforms its entry names, a create on each names that platform''s own instance, the first 001 and the second 002' }
-    @{ Id = 'HN7'; List = @('linux/arm64', 'windows/amd64', 'linux/amd64'); Second = 3; Say = 'With an entry of three platforms whose second has no host, a create on the first names its instance 001 and one on the third names its own 003, its place in the list' })) {
+    @{ Id = 'HN6'; List = @('linux/arm64', 'linux/amd64'); Say = 'With a host on each of the two platforms its entry names, a create on each names that platform''s own instance, architect and architect-amd64' }
+    @{ Id = 'HN7'; List = @('linux/arm64', 'windows/amd64', 'linux/amd64'); Say = 'With an entry of three platforms whose second has no host, a create on the first names architect and one on the third names architect-amd64' })) {
   $sub = $arm
-  Use-PvLab -Name "$($sub.Id) ($named Y1, Y2): $($sub.Say) (plants nt1-create-unnamed, nt4-always-first, nt5-arch-before-system, nt7-tag-missing)" -Body {
+  Use-PvLab -Name "$($sub.Id) ($named H8): $($sub.Say) (plants nt1-create-unnamed, nt4-always-first, nt5-arch-before-system, nt7-tag-missing)" -Body {
     param($lab)
     $instances = @{ 'linux/arm64' = $script:ConformanceInstanceId; 'linux/amd64' = $script:NtOtherInstanceId }
     Set-NtList -Lab $lab -Platforms $sub.List
     Set-NtTwoHosts -Lab $lab -Instances $instances
     $p = New-NtProblems
-    foreach ($of in @(@{ Platform = 'linux/arm64'; Number = 1; Aws = 'nt' }, @{ Platform = 'linux/amd64'; Number = $sub.Second; Aws = 'nt-second' })) {
-      $want = Get-NtNaming -Platform $of.Platform -Number $of.Number -InstanceId $instances[$of.Platform]
+    foreach ($of in @(@{ Platform = 'linux/arm64'; Aws = 'nt' }, @{ Platform = 'linux/amd64'; Aws = 'nt-second' })) {
+      $want = Get-NtNaming -Platform $of.Platform -InstanceId $instances[$of.Platform]
       foreach ($x in (Get-NtReadyProblems -Lab $lab -Platform $of.Platform -AwsName $of.Aws -Calls @($script:NtCheck, $want))) { $p.Add("On $($of.Platform): $x") }
     }
     return , $p
   }
 }
 
-# --- A host with no number -----------------------------------------------------------------------------------------
+# --- A host on an unlisted platform -----------------------------------------------------------------------------------------
 
 foreach ($arm in @(
     @{ Id = 'HN8'; Say = 'With no project list'; Set = { param($l) } }
@@ -215,11 +215,11 @@ foreach ($arm in @(
     @{ Id = 'HN10'; Say = 'With an entry that names another platform alone'; Set = { param($l) Set-NtList -Lab $l -Platforms @('linux/amd64') } }
     @{ Id = 'HN11'; Say = 'With a project list that is not valid'; Set = { param($l) Write-PvText -Lab $l -Path (Get-PvProjectsPath $l) -Text "This is not a project list.`n" } })) {
   $sub = $arm
-  Use-PvLab -Name "$($sub.Id) ($named Y2): $($sub.Say), a create that is ready makes the one call with the tag agentspace alone and no Name, and says nothing (plants nt1-create-unnamed, nt6-unlisted-named, nt7-tag-missing)" -Body {
+  Use-PvLab -Name "$($sub.Id) ($named H8): $($sub.Say), a create that is ready makes the one call with both tags, including the hostname, and says nothing (plants nt1-create-unnamed, nt6-unlisted-named, nt7-tag-missing)" -Body {
     param($lab)
     & $sub.Set $lab
     Set-NtHost -Lab $lab
-    return , (Get-NtReadyProblems -Lab $lab -Calls @($script:NtCheck, (Get-NtNaming -Number 0)))
+    return , (Get-NtReadyProblems -Lab $lab -Calls @($script:NtCheck, (Get-NtNaming)))
   }
 }
 

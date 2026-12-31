@@ -38,7 +38,7 @@ fn named_host_tags_its_own_instance_with_its_own_label() {
     };
     name_host(&world, &paths(&world).unwrap(), &env.state_dir(), &build);
     assert_eq!(aws.starts(), 1);
-    let mut expected = call_for("builder");
+    let mut expected = call_for("build - builder");
     expected[7] = other;
     assert!(aws.args() == expected);
 }

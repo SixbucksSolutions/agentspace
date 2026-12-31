@@ -10,7 +10,7 @@
 //!   S-DRIVER): a record whose `driver` is `ec2`, or a stored `ready` or `released` record with no
 //!   `driver`, which the v0 default driver renews and releases. The alias files it copies are this
 //!   driver's.
-//! - **The number of the name a session connects to is read from the project list here** (D194),
+//! - **Only an original host needs the project list** for its numbered name (D194, D259 H6),
 //!   which the alias crate never reads. It is read without the host registry lock, which a caller
 //!   that holds the lease state lock MUST NOT take for it.
 
@@ -44,13 +44,14 @@ pub fn stable_lease(record: &Record) -> StableLease<'_> {
     }
 }
 
-/// The number of `project`'s stable alias on `platform`, as the project list under `home` gives it. A
-/// list that cannot be read or is not valid is [`StableNumber::Unreadable`], and so is one with no
-/// `home` to read it under. A missing list lists nothing. A host's name in the EC2 console is given the
-/// same number ([`crate::console_name`]).
-pub(crate) fn number_in_list(home: Option<&Path>, project: &str, platform: &str) -> StableNumber {
+/// Only an original host has a numbered name. A missing project list gives no number.
+/// An unreadable list leaves the file's own number in place.
+fn number_in_list(home: Option<&Path>, key: &agentspace_hosts::HostKey) -> StableNumber {
+    if !key.is_default() {
+        return StableNumber::NotListed;
+    }
     match home.map(read_projects) {
-        Some(Ok(list)) => platform_place(&list, project, platform)
+        Some(Ok(list)) => platform_place(&list, &key.project, &key.platform)
             .map_or(StableNumber::NotListed, StableNumber::Listed),
         Some(Err(_)) | None => StableNumber::Unreadable,
     }
@@ -59,7 +60,7 @@ pub(crate) fn number_in_list(home: Option<&Path>, project: &str, platform: &str)
 /// Writes, leaves alone or removes the stable alias of `key` in `ssh_dir`, choosing
 /// from `leases`, the records as the caller has just written them, as of `now`, the caller's
 /// reading's time under the lock it holds ([`agentspace_alias::keep_stable_alias`]). The project
-/// list under `home` is read once, for the number of the name a session connects to, and a list that
+/// list under `home` is read once for an original host's numbered name. A list that
 /// cannot be read fails nothing (D194). `home` `None` is a home folder that cannot be used.
 pub fn keep_stable_alias(
     home: Option<&Path>,
@@ -69,6 +70,6 @@ pub fn keep_stable_alias(
     now: i64,
 ) -> Result<StableDone, StableWhy> {
     let views: Vec<StableLease<'_>> = leases.iter().map(stable_lease).collect();
-    let number = number_in_list(home, &key.project, &key.platform);
+    let number = number_in_list(home, key);
     agentspace_alias::keep_stable_alias(ssh_dir, &views, key, number, now)
 }

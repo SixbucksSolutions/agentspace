@@ -9,9 +9,8 @@
 # - Every expectation below is taken from docs/state.md, "A project's stable alias", never from a build:
 #   the name, the owner mark of the architect's rulings P1 and S-MARK, the choice of the lease it copies
 #   (D118; S-TIE, S-EXPIRED, S-DRIVER) and the bytes (a copy of that lease's alias file with its first two
-#   lines replaced). From D194 the Host line names two hosts, the new name and then the stable name, when the
-#   platform has a number in the project's entry of the project list, and the stable name alone when it has
-#   none. The file keeps its name, which is the stable name, and its owner mark.
+#   lines replaced). From D259 the Host line starts with the connection name.
+#   Original hosts keep their number when known. The file name comes last.
 # - It starts no program and writes nothing. Where a check writes a file, the check calls
 #   Assert-ConformancePath at the call.
 # - A reader never quotes a file's bytes in a problem: a problem names the rule it saw broken.
@@ -24,55 +23,74 @@ $script:SaProjectShape = '[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?'
 $script:SaPlatformShape = '[a-z0-9]+/[a-z0-9]+'
 $script:SaStablePrefix = 'agentspace-project.'
 
+# A lease without a hostname names the original host on its platform (D259 H5).
+function Get-SaOriginalHost([string]$Platform) {
+  switch ($Platform) {
+    'linux/amd64' { return 'architect-amd64' }
+    'windows/amd64' { return 'gpu-desktop' }
+    default { return 'architect' }
+  }
+}
+
 # The stable alias's name, which is its file's name and the last name of its Host line:
-# agentspace-project.<project> for linux/arm64, and agentspace-project.<project>.<os>-<arch> for any other platform
+# Original hosts use the project with a platform suffix off linux/arm64. Other hosts include the platform and hostname
 # (state.md, "A project's stable alias").
 function Get-SaStableName {
-  param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform)
+  param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$Hostname = '')
+  if ($Hostname -and $Hostname -cne (Get-SaOriginalHost $Platform)) { return "agentspace-project.$Project.$($Platform -replace '/', '-').$Hostname" }
   if ($Platform -ceq 'linux/arm64') { return "agentspace-project.$Project" }
   return "agentspace-project.$Project.$($Platform -replace '/', '-')"
 }
 
-# The new name (D194): host-<nnn>.<project>.project.agentspace, <nnn> the platform's place in the project's entry of
+# The numbered name (D194): host-<nnn>.<project>.project.agentspace, <nnn> the platform's place in the project's entry of
 # the project list, from 1, in at least three digits, zero padded. A file of this alias is not named by it.
-function Get-SaNewName {
+function Get-SaNumberedName {
   param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][ValidateRange(1, 99999)][int]$Number)
   return ('host-{0:D3}.{1}.project.agentspace' -f $Number, $Project)
 }
 
-# The Host line of a stable alias, exactly, without its line feed (D194). $Number is the platform's number, or 0 for a
-# platform that has none, since numbers start at 1: with a number, `Host`, the new name, one space and the stable
-# name; with none, `Host` and the stable name alone.
+# The original hosts of these cases keep their numbered names when known (D259 H4 to H6).
 function Get-SaHostLine {
   param(
     [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform,
-    [ValidateRange(0, 99999)][int]$Number = 0
+    [ValidateRange(0, 99999)][int]$Number = 0, [string]$Hostname = ''
   )
-  $stable = Get-SaStableName -Project $Project -Platform $Platform
-  if ($Number -eq 0) { return "Host $stable" }
-  return "Host $(Get-SaNewName -Project $Project -Number $Number) $stable"
+  $stable = Get-SaStableName -Project $Project -Platform $Platform -Hostname $Hostname
+  $original = Get-SaOriginalHost $Platform
+  if (-not $Hostname) { $Hostname = $original }
+  $names = @("Host", "$Project-$Hostname.$Project.project.agentspace")
+  if ($Hostname -ceq $original -and $Number -gt 0) { $names += Get-SaNumberedName -Project $Project -Number $Number }
+  return ($names + $stable) -join ' '
 }
 
 # The owner mark, exactly (P1, S-MARK): the platform as the record stores it, with its slash, for every platform.
 function Get-SaMarkLine {
-  param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform)
-  return "# agentspace project alias $Project $Platform; $($script:SaMarkComment)"
+  param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$Hostname = '')
+  $owner = $Project
+  if ($Hostname -and $Hostname -cne (Get-SaOriginalHost $Platform)) { $owner += ".$($Platform -replace '/', '-').$Hostname" }
+  return "# agentspace project alias $owner $Platform; $($script:SaMarkComment)"
 }
 
 # The project and the platform an owner mark names, by shape, or $null when the line is not one.
 function Get-SaMarkNames {
   param([AllowNull()][string]$Line)
-  $m = [regex]::Match($Line, "\A# agentspace project alias ($($script:SaProjectShape)) ($($script:SaPlatformShape)); (.+)\z")
+  $m = [regex]::Match($Line, "\A# agentspace project alias ($($script:SaProjectShape))(?:\.([a-z0-9]+-[a-z0-9]+)\.([a-z0-9][a-z0-9-]{1,28}[a-z0-9]))? ($($script:SaPlatformShape)); (.+)\z")
   if (-not $m.Success) { return $null }
-  if ($m.Groups[3].Value -cne $script:SaMarkComment) { return $null }
-  return [pscustomobject]@{ Project = $m.Groups[1].Value; Platform = $m.Groups[2].Value }
+  if ($m.Groups[5].Value -cne $script:SaMarkComment) { return $null }
+  $platform = $m.Groups[4].Value
+  $hostname = $m.Groups[3].Value
+  if ($hostname) {
+    if ($hostname.Contains('--') -or $hostname -ceq (Get-SaOriginalHost $platform) -or $m.Groups[2].Value -cne ($platform -replace '/', '-')) { return $null }
+  } else { $hostname = Get-SaOriginalHost $platform }
+  return [pscustomobject]@{ Project = $m.Groups[1].Value; Platform = $platform; Hostname = $hostname }
 }
 
 # True when the line is the owner mark of the project's stable alias on the platform, matched by its shape.
 function Test-SaMarkLine {
-  param([AllowNull()][string]$Line, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform)
+  param([AllowNull()][string]$Line, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$Hostname = '')
+  if (-not $Hostname) { $Hostname = Get-SaOriginalHost $Platform }
   $n = Get-SaMarkNames $Line
-  return ($null -ne $n -and $n.Project -ceq $Project -and $n.Platform -ceq $Platform)
+  return ($null -ne $n -and $n.Project -ceq $Project -and $n.Platform -ceq $Platform -and $n.Hostname -ceq $Hostname)
 }
 
 function Get-SaAliasDir($Lab) { Join-Path $Lab.SshDir 'agentspace.d' }
@@ -80,8 +98,8 @@ function Get-SaAliasDir($Lab) { Join-Path $Lab.SshDir 'agentspace.d' }
 # The stable alias's path, checked at the call. The name is built from a project and a platform the check
 # itself names.
 function Get-SaStablePath {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform)
-  $path = Join-Path (Get-SaAliasDir $Lab) (Get-SaStableName -Project $Project -Platform $Platform)
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$Hostname = '')
+  $path = Join-Path (Get-SaAliasDir $Lab) (Get-SaStableName -Project $Project -Platform $Platform -Hostname $Hostname)
   [void](Assert-ConformancePath -ConformanceHome $Lab -Path $path)
   return $path
 }
@@ -121,7 +139,7 @@ function Test-SaBytesEqual([byte[]]$A, [byte[]]$B) {
 function Get-SaBytesProblems {
   param(
     [Parameter(Mandatory)][byte[]]$Source, [AllowNull()][byte[]]$Actual,
-    [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [int]$Number = 0
+    [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [int]$Number = 0, [string]$Hostname = ''
   )
   $p = [System.Collections.Generic.List[string]]::new()
   $src = Split-SaBytes $Source
@@ -129,10 +147,10 @@ function Get-SaBytesProblems {
   if ($null -eq $Actual) { $p.Add('There is no stable alias file'); return , $p }
   $act = Split-SaBytes $Actual
   if ($act.Lines -lt 2) { $p.Add('The stable alias has fewer than two lines'); return , $p }
-  if ($act.First -cne (Get-SaMarkLine -Project $Project -Platform $Platform)) { $p.Add('The first line is not the owner mark') }
-  if (-not [string]::Equals($act.Second, (Get-SaHostLine -Project $Project -Platform $Platform -Number $Number), [StringComparison]::Ordinal)) {
-    if ($Number -eq 0) { $p.Add('The second line is not Host and the stable name alone') }
-    else { $p.Add("The second line is not Host, the new name with the number $Number, one space and the stable name") }
+  if ($act.First -cne (Get-SaMarkLine -Project $Project -Platform $Platform -Hostname $Hostname)) { $p.Add('The first line is not the owner mark') }
+  if (-not [string]::Equals($act.Second, (Get-SaHostLine -Project $Project -Platform $Platform -Number $Number -Hostname $Hostname), [StringComparison]::Ordinal)) {
+    if ($Number -eq 0) { $p.Add('The connection and file names are not the expected pair') }
+    else { $p.Add("The second line is not Host, the connection name, the numbered name ($Number) and the file name") }
   }
   if (-not (Test-SaBytesEqual $act.Rest $src.Rest)) { $p.Add('The bytes after the second line are not the lease alias file''s') }
   return , $p
@@ -152,12 +170,13 @@ function Get-SaLeaseAliasBytes {
   return (Get-SaBytes (Get-CcAliasPath $Lab ([string]$Record['ssh']['host_alias'])))
 }
 
-# The ID of the lease the stable alias of a project on a platform MUST point at, from the lease state file as it is now
-# (D118; S-TIE, S-EXPIRED, S-DRIVER): of the records of the project and the platform, stored ready, not past their
+# The ID of the lease this host's stable alias MUST point at, from the lease state file as it is now
+# (D118; S-TIE, S-EXPIRED, S-DRIVER): of the records of this host, stored ready, not past their
 # expires_at, and of the EC2 driver (or of none, the v0 default), the one with the latest expires_at, then the newest
 # created_at, then the greatest ID compared byte by byte. An empty string when there is none.
 function Get-SaChosenId {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [DateTime]$Now = [DateTime]::UtcNow)
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [DateTime]$Now = [DateTime]::UtcNow, [string]$Hostname = '')
+  if (-not $Hostname) { $Hostname = Get-SaOriginalHost $Platform }
   $state = Read-CcState $Lab
   if ($null -eq $state) { return '' }
   $best = $null
@@ -165,6 +184,8 @@ function Get-SaChosenId {
     if ($r['project'] -cne $Project -or $r['state'] -cne 'ready') { continue }
     $plat = if ($r.ContainsKey('platform')) { [string]$r['platform'] } else { 'linux/arm64' }
     if ($plat -cne $Platform) { continue }
+    $actualHost = if ($r.ContainsKey('host')) { $r['host'] } else { Get-SaOriginalHost $plat }
+    if ($actualHost -cne $Hostname) { continue }
     if ($r.ContainsKey('driver') -and $r['driver'] -cne 'ec2') { continue }
     $exp = ConvertFrom-CcTime ([string]$r['expires_at'])
     if ($exp -le $Now) { continue }
@@ -183,8 +204,8 @@ function Get-SaChosenId {
 # $LeaseId (by Get-SaBytesProblems, with the platform's number $Number, 0 for none). When $LeaseId is empty, the stable
 # alias MUST NOT exist.
 function Get-SaCopyProblems {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$LeaseId, [int]$Number = 0)
-  $path = Get-SaStablePath -Lab $Lab -Project $Project -Platform $Platform
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$LeaseId, [int]$Number = 0, [string]$Hostname = '')
+  $path = Get-SaStablePath -Lab $Lab -Project $Project -Platform $Platform -Hostname $Hostname
   $actual = Get-SaBytes $path
   $p = [System.Collections.Generic.List[string]]::new()
   if (-not $LeaseId) {
@@ -195,7 +216,7 @@ function Get-SaCopyProblems {
   if ($null -eq $rec) { $p.Add('Setup: the lease to point at has no record'); return , $p }
   $src = Get-SaLeaseAliasBytes -Lab $Lab -Record $rec
   if ($null -eq $src) { $p.Add('Setup: the lease to point at has no alias file'); return , $p }
-  foreach ($x in (Get-SaBytesProblems -Source $src -Actual $actual -Project $Project -Platform $Platform -Number $Number)) { $p.Add($x) }
+  foreach ($x in (Get-SaBytesProblems -Source $src -Actual $actual -Project $Project -Platform $Platform -Number $Number -Hostname $Hostname)) { $p.Add($x) }
   return , $p
 }
 
@@ -226,7 +247,7 @@ function Get-SaNameProblem {
   param([Parameter(Mandatory)][string]$Name, [AllowNull()][string]$Line)
   $n = Get-SaMarkNames $Line
   if ($null -eq $n) { return "The file $($script:SaStablePrefix)... has no stable alias owner mark first" }
-  if ($Name -cne (Get-SaStableName -Project $n.Project -Platform $n.Platform)) { return 'A stable alias''s name is not the one its owner mark gives' }
+  if ($Name -cne (Get-SaStableName -Project $n.Project -Platform $n.Platform -Hostname $n.Hostname)) { return 'A stable alias''s name is not the one its owner mark gives' }
   return $null
 }
 
@@ -258,7 +279,7 @@ function Get-SaListingProblems {
 }
 
 # The stable names a snapshot expects after a command (the snapshots of lease-platform-common.ps1 and
-# test-unmet-sizes-place.ps1): those it held before, and one for each project and platform of a record the command
+# test-unmet-sizes-place.ps1): those it held before, and one for each host of a record the command
 # added ready. A record's text is the canonical JSON the snapshot keeps.
 function Get-SaSnapshotStableProblems {
   param([Parameter(Mandatory)]$Before, [Parameter(Mandatory)]$After)
@@ -269,7 +290,7 @@ function Get-SaSnapshotStableProblems {
     $r = ConvertFrom-CcJson $After.Records[$id]
     if ($r -isnot [hashtable] -or $r['state'] -cne 'ready') { continue }
     $plat = if ($r.ContainsKey('platform')) { [string]$r['platform'] } else { 'linux/arm64' }
-    $name = Get-SaStableName -Project ([string]$r['project']) -Platform $plat
+    $name = Get-SaStableName -Project ([string]$r['project']) -Platform $plat -Hostname ([string]$r['host'])
     if ($expected -cnotcontains $name) { $expected.Add($name) }
   }
   return (Get-SaStableSetProblems -Stable $After.Stable -Expected @($expected))
@@ -283,24 +304,24 @@ $script:SaWhyCopy = 'the host alias file of the lease it would point at could no
 $script:SaWhyForeign = 'a file at its place is not agentspace''s, so a person has to move it'
 $script:SaWhyNotFile = 'something at its place is not a file, so a person has to move it'
 # P12 (the architect's ruling for v1.0-T00b): a file where <ssh folder> or agentspace.d has to be fails the write first,
-# each with its own reason (state.md, "A write, for one project and platform, in order", step 2, and the table of seven).
+# each with its own reason (state.md, "A write, for one host, in order", step 2, and the table of seven).
 $script:SaWhySshFile = 'the OpenSSH client folder is a file, not a folder'
 $script:SaWhyDirFile = 'the folder for host aliases is a file, not a folder'
 
 # The one line, exactly, with its one line feed. $Sub is create, renew or release.
 function Get-SaWarning {
   param([Parameter(Mandatory)][ValidateSet('create', 'renew', 'release')][string]$Sub, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [Parameter(Mandatory)][string]$Why)
-  return "agentspace lease ${Sub}: warning: The stable host alias $(Get-SaStableName -Project $Project -Platform $Platform) could not be updated: $Why. The next create, renew or release of the project's leases on $Platform updates it.`n"
+  return "agentspace lease ${Sub}: warning: The stable host alias $(Get-SaStableName -Project $Project -Platform $Platform) could not be updated: $Why. The next create, renew or release of this host's leases updates it.`n"
 }
 
-# The parts of a warning line, by its shape (S-WARN): the lease command, the stable name, the reason and the platform, or
+# The parts of a warning line, by its shape (S-WARN): the lease command, the stable name and the reason, or
 # $null when the text is not one line of that shape ending in exactly one line feed. A reader of a failed check can then say
 # which reason a build gave, without quoting the line.
 function Get-SaWarningParts {
   param([AllowNull()][string]$Text)
-  $m = [regex]::Match($Text, "\Aagentspace lease (create|renew|release): warning: The stable host alias (agentspace-project\.[^\s:]+) could not be updated: ([^`n]+)\. The next create, renew or release of the project's leases on ($($script:SaPlatformShape)) updates it\.`n\z")
+  $m = [regex]::Match($Text, "\Aagentspace lease (create|renew|release): warning: The stable host alias (agentspace-project\.[^\s:]+) could not be updated: ([^`n]+)\. The next create, renew or release of this host's leases updates it\.`n\z")
   if (-not $m.Success) { return $null }
-  return [pscustomobject]@{ Sub = $m.Groups[1].Value; Name = $m.Groups[2].Value; Why = $m.Groups[3].Value; Platform = $m.Groups[4].Value }
+  return [pscustomobject]@{ Sub = $m.Groups[1].Value; Name = $m.Groups[2].Value; Why = $m.Groups[3].Value }
 }
 
 # The problems with the stderr bytes of a lease command that MUST have written exactly the warning of S-WARN, for the
@@ -314,7 +335,6 @@ function Get-SaWarningProblems {
   if ($null -eq $parts) { $p.Add('Stderr is not exactly one warning line of the shape of S-WARN, ending in one line feed'); return , $p }
   if ($parts.Sub -cne $Sub) { $p.Add('The warning names another lease command') }
   if ($parts.Name -cne (Get-SaStableName -Project $Project -Platform $Platform)) { $p.Add('The warning names another stable alias') }
-  if ($parts.Platform -cne $Platform) { $p.Add('The warning names another platform') }
   if ($parts.Why -cne $Why) { $p.Add('The warning gives another reason than the one the spec gives for this case') }
   if ($p.Count -eq 0 -and $text -cne (Get-SaWarning -Sub $Sub -Project $Project -Platform $Platform -Why $Why)) { $p.Add('The warning is not the exact line of S-WARN') }
   return , $p

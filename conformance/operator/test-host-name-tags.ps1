@@ -5,7 +5,7 @@
 # D210 Y9; E1.20-T00a-S03, #0664; D248), run through the test seam (docs/operator.md, "The host's name in the EC2 console" and "The test seam"). From v1.15 a deploy that succeeded, a person's or a
 # provisioning run's, makes one `aws ec2 create-tags` call once the instance is recorded, and a run whose placing step made a lease
 # ready makes one after it. A call that fails is one warning and, in a run, one log line, and fails nothing. What the host is for is
-# the label of the newest live `ready` lease on it that has one, and with none its number. From #0664 the name says for whom the
+# the label of the newest live `ready` lease on it that has one, after the hostname, or just the hostname without a label. From #0664 the name says for whom the
 # host is: the `for` of the newest live `ready` lease on it that has one, and with none its own project; `for` and `label` are each
 # picked on their own. With no live `ready` lease on the host at all, the newest live `pending` one's are used, by the same rules,
 # which replaces D210 Y9's "a pending lease's label MUST NOT be used". A lease state file that cannot be read, or is not valid,
@@ -20,9 +20,9 @@
 # Plants. Each case names plants it certainly fails on, and not every one (docs/conformance.md, "v1.15-T02-S14's cases and plants"):
 # - nt2-run-unnamed: a provisioning run that made a lease ready makes no call for it.
 # - nt3-deploy-unnamed: a deploy that succeeded makes no call.
-# - nt4-always-first: the number is always 001.
+# - nt4-always-first: host-001 replaces the hostname when there is no label.
 # - nt5-arch-before-system: the name has the architecture before the system.
-# - nt6-unlisted-named: a host with no number is named host-001.
+# - nt6-unlisted-named: a host with no list entry loses the Name tag.
 # - nt7-tag-missing: the call has no tag `agentspace`.
 # - nt9-failure-fails-run: a call that fails, fails the run.
 # - nt13-region-default: the call goes to us-east-2 whatever the host's record says.
@@ -31,8 +31,8 @@
 # - lb10-oldest-label: the oldest live `ready` lease's label names the host.
 # - lb11-pending-label, lb12-expired-label, lb13-released-label: the label of a lease in that state is used.
 # - lb14-other-platform-label, lb15-other-project-label: the label of a lease on another host is used.
-# - lb16-number-over-label: the number is written though there is a label.
-# - lb17-number-though-unreadable: the number is written though the lease state file cannot be read or is not valid.
+# - lb16-number-over-label: the label is dropped.
+# - lb17-number-though-unreadable: the hostname is written though the lease state file cannot be read or is not valid.
 # - lb18-reads-under-the-lock: the leases are read under the lease state lock, waited for up to 30 seconds, and read all the same after.
 # And of for (docs/conformance.md, "E1.20-T00a-S03's cases and plants"):
 # - fr4-name-ignores-for: the name says the host's own project though there is a for.
@@ -140,15 +140,15 @@ function Set-HnLeases($H, $Records) {
 # ---- What a case compares ----------------------------------------------------------------------------------------------
 function Get-HnTagCalls($Calls) { @($Calls | Where-Object { $_['kind'] -eq 'aws' -and (Get-HpCallName $_) -ceq $tagCall }) }
 # Each naming call has exactly the arguments the spec gives, in order, each whole, and there are $Count of them.
-# -Labels is the label each call names the host by, in the calls' order, '' for the number; the last one stands for every call after it.
+# -Labels is the label each call names the host by, in the calls' order, '' for no label; the last one stands for every call after it.
 # -Fors is in the same way whom each call says the host is for, '' for the host's own project.
-function Add-HnCallProblems($P, $Calls, [int]$Count, [string]$Platform = 'linux/arm64', [int]$Number = 1, [string]$Region = 'us-east-2', [string[]]$Labels = @(''), [string[]]$Fors = @('')) {
+function Add-HnCallProblems($P, $Calls, [int]$Count, [string]$Platform = 'linux/arm64', [string]$Region = 'us-east-2', [string[]]$Labels = @(''), [string[]]$Fors = @(''), [switch]$Unreadable) {
   $tags = @(Get-HnTagCalls $Calls)
   if ($tags.Count -ne $Count) { $P.Add("ec2 create-tags was called $($tags.Count) time(s), not $Count") }
   for ($n = 0; $n -lt $tags.Count; $n++) {
     $label = $Labels[[Math]::Min($n, $Labels.Count - 1)]
     $whom = $Fors[[Math]::Min($n, $Fors.Count - 1)]
-    $want = Get-CnCallArguments -InstanceId $hostId -Project 'agentspace' -Platform $Platform -Number $Number -Label $label -For $whom -Region $Region
+    $want = Get-CnCallArguments -Unreadable:$Unreadable -InstanceId $hostId -Project 'agentspace' -Platform $Platform -Label $label -For $whom -Region $Region
     $got = @($tags[$n]['a'])
     if ($got.Count -ne $want.Count) { $P.Add("The naming call has $($got.Count) arguments, not $($want.Count)"); continue }
     for ($i = 0; $i -lt $want.Count; $i++) { if ([string]$got[$i] -cne $want[$i]) { $P.Add("Argument $($i + 1) of the naming call is not '$($want[$i])': it is '$($got[$i])'") } }
@@ -200,16 +200,16 @@ function Get-HnShapeProblem($Log, [string]$Want) { if ((Get-HpLogShape $Log) -cn
 
 # ---- A person's deploy -------------------------------------------------------------------------------------------------
 $deployForms = @(
-  @{ Key = 'updated'; Say = 'a deploy of a host whose stack is there names it once, after the stack is read and before the sync, with the number 001, says nothing of it, and gives cloudformation deploy no tag of the two'
-    Platform = 'linux/arm64'; State = 'ready'; List = (New-HnList); Number = 1; Region = 'us-east-2'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing' }
-  @{ Key = 'created'; Say = 'a deploy that makes the host''s stack names the new instance once, after the stack is read and before the sync, with the number 001, and gives cloudformation deploy no tag of the two'
-    Platform = 'linux/arm64'; State = 'creating'; List = (New-HnList); Number = 1; Region = 'us-east-2'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing' }
-  @{ Key = 'second'; Say = 'a deploy of a linux/amd64 host whose project''s entry names that platform second names it with the number 002'
-    Platform = 'linux/amd64'; State = 'ready'; List = (New-HnList @('linux/arm64', 'linux/amd64')); Number = 2; Region = 'us-east-2'; Plants = 'plants nt3-deploy-unnamed, nt4-always-first, nt5-arch-before-system, nt7-tag-missing' }
-  @{ Key = 'unlisted'; Say = 'a deploy of a host with no project list sets the tag agentspace alone, and names no Name'
-    Platform = 'linux/arm64'; State = 'ready'; List = ''; Number = 0; Region = 'us-east-2'; Plants = 'plants nt3-deploy-unnamed, nt6-unlisted-named, nt7-tag-missing' }
+  @{ Key = 'updated'; Say = 'a deploy of a host whose stack is there names it once, after the stack is read and before the sync, with hostname architect, says nothing of it, and gives cloudformation deploy no tag of the two'
+    Platform = 'linux/arm64'; State = 'ready'; List = (New-HnList); Region = 'us-east-2'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing' }
+  @{ Key = 'created'; Say = 'a deploy that makes the host''s stack names the new instance once, after the stack is read and before the sync, with hostname architect, and gives cloudformation deploy no tag of the two'
+    Platform = 'linux/arm64'; State = 'creating'; List = (New-HnList); Region = 'us-east-2'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing' }
+  @{ Key = 'second'; Say = 'a deploy of a linux/amd64 host whose project''s entry names that platform second names it with hostname architect-amd64'
+    Platform = 'linux/amd64'; State = 'ready'; List = (New-HnList @('linux/arm64', 'linux/amd64')); Region = 'us-east-2'; Plants = 'plants nt3-deploy-unnamed, nt4-always-first, nt5-arch-before-system, nt7-tag-missing' }
+  @{ Key = 'unlisted'; Say = 'a deploy of a host with no project list sets both tags with hostname architect'
+    Platform = 'linux/arm64'; State = 'ready'; List = ''; Region = 'us-east-2'; Plants = 'plants nt3-deploy-unnamed, nt6-unlisted-named, nt7-tag-missing' }
   @{ Key = 'region'; Say = 'a deploy of a host whose record says us-east-1, with us-east-2 the current region, names it in us-east-1'
-    Platform = 'linux/arm64'; State = 'ready'; List = (New-HnList); Number = 1; Region = 'us-east-1'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, nt13-region-default' }
+    Platform = 'linux/arm64'; State = 'ready'; List = (New-HnList); Region = 'us-east-1'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, nt13-region-default' }
 )
 foreach ($f in $deployForms) {
   if (-not (Get-Selected $f.Key)) { continue }
@@ -226,7 +226,7 @@ foreach ($f in $deployForms) {
     $calls = @(Get-HpCalls $s)
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    Add-HnCallProblems $p $calls 1 $f.Platform $f.Number $f.Region
+    Add-HnCallProblems $p $calls 1 $f.Platform $f.Region
     Add-HnPlaceProblems $p $calls -Create:(-not $exists)
     Add-HnDeployArgumentProblems $p $calls $f.Platform
     Add-HnWarningProblems $p $r 0
@@ -236,25 +236,25 @@ foreach ($f in $deployForms) {
 
 # ---- A label, in a person's deploy (D210 Y9) ---------------------------------------------------------------------------
 # A person's deploy reads the leases for the host's name alone, so each case here gives it a lease state file and reads the one call.
-# `Label` is the label that names the host, '' for the number, and `Number` 0 with no label is a call with the tag agentspace alone.
+# `Label` is the label that names the host, '' for no label, and only an unreadable lease file leaves out the Name tag.
 # `For` is whom the name says the host is for, '' for its own project. A case with `Case` is picked by it, and every other by
 # label-<Key>.
 $other = '33333333-3333-4333-8333-333333333333'
 $early = '2026-11-20T00:00:00Z'
 $late = '2026-11-22T00:00:00Z'
 $labelForms = @(
-  @{ Key = 'ticket'; Say = 'a deploy of a host that a ready lease with the label #0586 holds names it by that ticket, and not by its number'
+  @{ Key = 'ticket'; Say = 'a deploy of a host that a ready lease with the label #0586 holds names it by that ticket, after its hostname'
     Leases = { @((New-HnLease $firstLease 'ready' '#0586')) }; Label = '#0586'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, lb16-number-over-label' }
   @{ Key = 'keyword'; Say = 'a deploy of a host that a ready lease with the label Security_Test holds names it by that keyword, as it is stored'
     Leases = { @((New-HnLease $firstLease 'ready' 'Security_Test')) }; Label = 'Security_Test'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, lb16-number-over-label' }
   @{ Key = 'newest'; Say = 'of three ready leases, a deploy takes the label of the newest that has one, though an older one with a label stands after it in the file and the newest of all has none'
     Leases = { @((New-HnLease $other 'ready' '' -CreatedAt $late), (New-HnLease $firstLease 'ready' 'newer'), (New-HnLease $secondLease 'ready' 'older' -CreatedAt $early)) }; Label = 'newer'
     Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, lb10-oldest-label, lb16-number-over-label' }
-  @{ Key = 'unlisted'; Say = 'a deploy of a host with no project list, and so no number, names it by its ready lease''s label'
-    Leases = { @((New-HnLease $firstLease 'ready' '#0586')) }; NoList = $true; Number = 0; Label = '#0586'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing' }
+  @{ Key = 'unlisted'; Say = 'a deploy of a host with no project list, names it by its ready lease''s label'
+    Leases = { @((New-HnLease $firstLease 'ready' '#0586')) }; NoList = $true; Label = '#0586'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing' }
   @{ Key = 'pending'; Say = 'a deploy of a host that no ready lease holds, whose one lease with a label is pending, names it by that label'
     Leases = { @((New-HnLease $firstLease 'pending' 'architect')) }; Label = 'architect'; Plants = 'plants nt3-deploy-unnamed, lb23-no-pending-name' }
-  @{ Key = 'pending-beside-ready'; Say = 'a deploy of a host that a ready lease with no label holds names it by its number, though a pending lease with a label waits'
+  @{ Key = 'pending-beside-ready'; Say = 'a deploy of a host that a ready lease with no label holds names it by its hostname, though a pending lease with a label waits'
     Leases = { @((New-HnLease $secondLease 'ready' -CreatedAt $early), (New-HnLease $firstLease 'pending' 'architect')) }; Plants = 'plants nt3-deploy-unnamed, lb11-pending-label, lb24-pending-per-member' }
   @{ Key = 'pending-newest'; Say = 'of three pending leases on a host that no ready lease holds, a deploy takes the label of the newest that has one, though an older one with a label stands after it in the file and the newest of all has none'
     Leases = { @((New-HnLease $other 'pending' -CreatedAt $late), (New-HnLease $firstLease 'pending' 'newer'), (New-HnLease $secondLease 'pending' 'older' -CreatedAt $early)) }; Label = 'newer'
@@ -262,25 +262,25 @@ $labelForms = @(
   @{ Key = 'pending-expired'; Say = 'a deploy of a host whose one ready lease has expired names it by the label of its pending lease, and not by the expired one''s'
     Leases = { @((New-HnLease $secondLease 'ready' 'older' -CreatedAt $early -Expired), (New-HnLease $firstLease 'pending' 'architect')) }; Label = 'architect'
     Plants = 'plants nt3-deploy-unnamed, lb12-expired-label, lb23-no-pending-name' }
-  @{ Key = 'pending-elsewhere'; Say = 'a deploy of a host that no ready lease holds takes no label of a pending lease on another platform or of another project: the host has its number'
+  @{ Key = 'pending-elsewhere'; Say = 'a deploy of a host that no ready lease holds takes no label of a pending lease on another platform or of another project: the host has its hostname'
     Leases = { @((New-HnLease $firstLease 'pending' 'architect' -Platform 'linux/amd64'), (New-HnLease $secondLease 'pending' 'architect' -Project 'other')) }; Plants = 'plants nt3-deploy-unnamed' }
-  @{ Key = 'expired'; Say = 'a deploy names a host whose one lease with a label has expired by its number'
+  @{ Key = 'expired'; Say = 'a deploy names a host whose one lease with a label has expired by its hostname'
     Leases = { @((New-HnLease $firstLease 'ready' 'architect' -Expired)) }; Plants = 'plants nt3-deploy-unnamed, lb12-expired-label' }
-  @{ Key = 'released'; Say = 'a deploy names a host whose one lease with a label is released, before its expires_at, by its number'
+  @{ Key = 'released'; Say = 'a deploy names a host whose one lease with a label is released, before its expires_at, by its hostname'
     Leases = { @((New-HnLease $firstLease 'released' 'architect')) }; Plants = 'plants nt3-deploy-unnamed, lb13-released-label' }
-  @{ Key = 'platform'; Say = 'a deploy of the project''s linux/arm64 host does not take the label of its ready lease on linux/amd64: the host has its number'
+  @{ Key = 'platform'; Say = 'a deploy of the project''s linux/arm64 host does not take the label of its ready lease on linux/amd64: the host has its hostname'
     Leases = { @((New-HnLease $firstLease 'ready' 'architect' -Platform 'linux/amd64')) }; Plants = 'plants nt3-deploy-unnamed, lb14-other-platform-label' }
-  @{ Key = 'project'; Say = 'a deploy does not take the label of another project''s ready lease on the same platform: the host has its number'
+  @{ Key = 'project'; Say = 'a deploy does not take the label of another project''s ready lease on the same platform: the host has its hostname'
     Leases = { @((New-HnLease $firstLease 'ready' 'architect' -Project 'other')) }; Plants = 'plants nt3-deploy-unnamed, lb15-other-project-label' }
   @{ Key = 'text'; Say = 'with a lease state file that is not JSON, a deploy sets the tag agentspace alone and leaves the Name as it is, and says nothing of it'
-    Write = { param($H) Write-HpFile -H $H -Path (Get-HpLeasesFile $H) -Text "This is not a lease state file.`n" }; Number = 0; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing, lb17-number-though-unreadable' }
+    Write = { param($H) Write-HpFile -H $H -Path (Get-HpLeasesFile $H) -Text "This is not a lease state file.`n" }; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing, lb17-number-though-unreadable' }
   @{ Key = 'member'; Say = 'with a lease state file that is not valid for one label alone, #586 with three digits, a deploy sets the tag agentspace alone and leaves the Name as it is'
-    Write = { param($H) Set-HpLeases $H @((New-HnLease $firstLease 'ready' '#586')) }; Number = 0; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing, lb17-number-though-unreadable' }
+    Write = { param($H) Set-HpLeases $H @((New-HnLease $firstLease 'ready' '#586')) }; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing, lb17-number-though-unreadable' }
   @{ Key = 'folder'; Say = 'with a folder where the lease state file belongs, which cannot be read, a deploy sets the tag agentspace alone and leaves the Name as it is'
-    Write = { param($H) New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $H -Path (Get-HpLeasesFile $H)) | Out-Null }; Number = 0; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing, lb17-number-though-unreadable' }
+    Write = { param($H) New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $H -Path (Get-HpLeasesFile $H)) | Out-Null }; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing, lb17-number-though-unreadable' }
   @{ Key = 'locked'; Say = 'a deploy during which another program holds the lease state lock names the host by its ready lease''s label with no wait for it, the leases being read without the lock'
     Leases = { @((New-HnLease $firstLease 'ready' '#0586')) }; Label = '#0586'; Locked = $true; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, lb16-number-over-label, lb18-reads-under-the-lock' }
-  @{ Case = 'for-deploy'; Say = 'a deploy of a host that a ready lease with for alpha holds names it for alpha, by its number'
+  @{ Case = 'for-deploy'; Say = 'a deploy of a host that a ready lease with for alpha holds names it for alpha, by its hostname'
     Leases = { @((New-HnLease $firstLease 'ready' -For 'alpha')) }; For = 'alpha'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, fr4-name-ignores-for, fr6-for-with-the-label' }
   @{ Case = 'for-both'; Say = 'a deploy of a host that a ready lease with for alpha and the label #0660-win-11 holds names it for alpha, by the ticket and its word'
     Leases = { @((New-HnLease $firstLease 'ready' '#0660-win-11' -For 'alpha')) }; For = 'alpha'; Label = '#0660-win-11'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, fr4-name-ignores-for, lb16-number-over-label' }
@@ -290,8 +290,8 @@ $labelForms = @(
   @{ Case = 'for-apart'; Say = 'of a newer ready lease with a label alone and an older one with a for alone, a deploy takes the label of the one and the for of the other'
     Leases = { @((New-HnLease $secondLease 'ready' -For 'alpha' -CreatedAt $early), (New-HnLease $firstLease 'ready' 'architect')) }; For = 'alpha'; Label = 'architect'
     Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, fr4-name-ignores-for, fr6-for-with-the-label, lb16-number-over-label' }
-  @{ Case = 'for-unlisted'; Say = 'a deploy of a host with no project list and no label, whose ready lease has a for, sets the tag agentspace alone and leaves the Name as it is'
-    Leases = { @((New-HnLease $firstLease 'ready' -For 'alpha')) }; NoList = $true; Number = 0; For = 'alpha'; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing' }
+  @{ Case = 'for-unlisted'; Say = 'a deploy with no project list or label uses the hostname and the lease''s for'
+    Leases = { @((New-HnLease $firstLease 'ready' -For 'alpha')) }; NoList = $true; For = 'alpha'; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing' }
   @{ Case = 'for-pending'; Say = 'a deploy of a host that a ready lease with no for holds names it for its own project, though a pending lease with a for waits'
     Leases = { @((New-HnLease $secondLease 'ready' -CreatedAt $early), (New-HnLease $firstLease 'pending' -For 'alpha')) }; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, fr7-pending-for, lb24-pending-per-member' }
   @{ Case = 'for-pending-alone'; Say = 'a deploy of a host that no ready lease holds names it for the for of its pending lease, by that lease''s label'
@@ -308,7 +308,7 @@ $labelForms = @(
 foreach ($form in $labelForms) {
   $picked = if ($form.ContainsKey('Case')) { $form.Case } else { "label-$($form.Key)" }
   if (-not (Get-Selected $picked)) { continue }
-  $f = @{ Leases = $null; Write = $null; Label = ''; For = ''; Number = 1; NoList = $false; Locked = $false }
+  $f = @{ Leases = $null; Write = $null; Label = ''; For = ''; NoList = $false; Locked = $false }
   foreach ($k in @($form.Keys)) { $f[$k] = $form[$k] }
   $story = if ($form.ContainsKey('Case')) { 'D248' } else { 'D210 Y9' }
   $name = "${nm}: $($f.Say) ($story; $($f.Plants))"
@@ -325,7 +325,7 @@ foreach ($form in $labelForms) {
     $calls = @(Get-HpCalls $s)
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    Add-HnCallProblems $p $calls 1 -Number $f.Number -Labels @($f.Label) -Fors @($f.For)
+    Add-HnCallProblems $p $calls 1 -Unreadable:($null -ne $f.Write) -Labels @($f.Label) -Fors @($f.For)
     Add-HnPlaceProblems $p $calls
     Add-HnDeployArgumentProblems $p $calls
     if ($f.Locked) { Add-HnPromptProblems $p $calls }

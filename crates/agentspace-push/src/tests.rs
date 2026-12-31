@@ -1774,3 +1774,30 @@ fn named_host_push_keeps_the_host_and_uses_its_platform() {
         assert_eq!(host_platform(&name), Some(platform));
     }
 }
+
+#[test]
+fn two_named_hosts_on_one_platform_need_separate_pushes() {
+    let disk = laptop(DUMMY_TOKEN);
+    let send = |name| {
+        push_to(
+            &disk,
+            &FakeSsh::new(Reply::Honest),
+            name,
+            &agentspace_platforms::LINUX_ARM64,
+            None,
+        )
+        .0
+    };
+    let build = "orchard.linux-arm64.build";
+    let preview = "orchard.linux-arm64.preview";
+    assert_eq!(send(build), Outcome::Pushed);
+    assert_eq!(send(preview), Outcome::Pushed);
+    assert_eq!(send(build), Outcome::NotDue);
+    assert_eq!(send(preview), Outcome::NotDue);
+    let hosts = ctx().home.join(".agentspace").join("hosts");
+    let writes = disk.writes.borrow();
+    assert_eq!(writes.len(), 2);
+    for (write, host) in writes.iter().zip([build, preview]) {
+        assert!(write.0 == hosts.join(host).join("localswim-pushed.json"));
+    }
+}

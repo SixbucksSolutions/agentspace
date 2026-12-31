@@ -20,7 +20,7 @@
 //!   is `pending`, and for good when its set-up fails. **An expired, released or `unsatisfiable` lease's MUST
 //!   NOT be used,** nor another host's, nor a `pending` one's beside a `ready` one.
 //! - **A lease state file that cannot be read MUST leave the `Name` as it is,** since it may hold either:
-//!   the host's own project and its number are written only when it is known that there is none.
+//!   the host's own project and hostname alone are written only when neither was given.
 //! - **A failure MUST fail nothing**, and MUST be told in this module's own words ([`NotNamed`]), which
 //!   hold no text of AWS's, no instance ID, no account and no path.
 
@@ -28,12 +28,11 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 
-use agentspace_alias::StableNumber;
 use agentspace_hosts::{HostKey, host_for_keyed};
 use agentspace_state::{Record, is_live, parse_time};
 
 use crate::sign_in::{self, Answer};
-use crate::stable::{is_ec2_lease, number_in_list};
+use crate::stable::is_ec2_lease;
 
 /// How long the lease CLI's call may take, in the program. The sign-in check has its own 20 seconds.
 pub const BOUND: Duration = Duration::from_secs(10);
@@ -41,15 +40,14 @@ pub const BOUND: Duration = Duration::from_secs(10);
 /// The host to name, and where what is said of it is found.
 #[derive(Debug, Clone, Copy)]
 pub struct Named<'a> {
-    /// The home folder, whose registry and project list are read, or `None` for one that cannot be
-    /// used.
+    /// The home folder whose registry is read, or `None` for one that cannot be used.
     pub home: Option<&'a Path>,
     /// The state folder, whose leases say what a host is for (D210 Y9, #0586), or `None` for one that
     /// cannot be used, whose leases are then not known.
     pub state_dir: Option<&'a Path>,
     /// The reading's time, in Unix seconds, which a lease is live or expired at.
     pub now: i64,
-    /// The project and the platform the host serves.
+    /// The project's host, including its platform and hostname.
     pub key: &'a HostKey,
 }
 
@@ -103,7 +101,7 @@ pub struct Tagging {
     pub args: Vec<String>,
 }
 
-/// The `Name` of a host for `project` on `platform` whose last part is `last` (D210 Y1, D248):
+/// The `Name` of a host for `project` on `platform` whose hostname and optional label form `last` (D259 H8):
 /// `agentspace - project: <project> - <OS>/<arch> - <last>`. `None` for a platform of neither system, which
 /// no host has.
 pub fn form(project: &str, platform: &str, last: &str) -> Option<String> {
@@ -117,28 +115,17 @@ pub fn form(project: &str, platform: &str, last: &str) -> Option<String> {
     ))
 }
 
-/// Whom a host is for and the last part of its name, what it is for, read from the leases once. Each is
-/// what the newest live lease that names the host and says it says ([`said_in`]).
-///
-/// - **With no `for` there, it is for its own project** (D248).
-/// - **With no label there, the last part is `host-<nnn>`**, the number of its project's stable alias on
-///   its platform, read as that alias reads it (D210 Y2).
-///
-/// `None` when the leases cannot be read, or when none has a label and the project list gives no number,
-/// and the host then keeps the name it has.
+/// The project and the hostname with its optional label (D259 H8). The newest live leases
+/// supply `--for` and `--label` independently ([`said_in`]). With neither, the host's own
+/// project and hostname stand alone. `None` leaves the name in place when leases cannot be read.
 pub fn parts(host: &Named<'_>) -> Option<(String, String)> {
     let leases = agentspace_state::read(host.state_dir?).ok()?.leases;
     let key = host.key;
     let whom =
         said_in(&leases, key, host.now, |l| l.for_project.as_deref()).unwrap_or(&key.project);
     let last = match said_in(&leases, key, host.now, |l| l.label.as_deref()) {
-        Some(label) => label.to_owned(),
-        None => match number_in_list(host.home, &key.project, &key.platform) {
-            StableNumber::Listed(n) if n > 0 => format!("host-{n:03}"),
-            StableNumber::Listed(_) | StableNumber::NotListed | StableNumber::Unreadable => {
-                return None;
-            }
-        },
+        Some(label) => format!("{} - {label}", key.host),
+        None => key.host.clone(),
     };
     Some((whom.to_owned(), last))
 }

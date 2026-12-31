@@ -1,13 +1,8 @@
 diff --git a/crates/agentspace-alias/src/stable.rs b/crates/agentspace-alias/src/stable.rs
-index c1682e8d..d22f6a01 100644
 --- a/crates/agentspace-alias/src/stable.rs
 +++ b/crates/agentspace-alias/src/stable.rs
-@@ -347,7 +347,7 @@ fn stable_bytes(
-     out.extend_from_slice(stable_owner_mark_line(project, platform).as_bytes());
-     out.push(b'\n');
-     out.extend_from_slice(host_line(project, name, number).as_bytes());
+@@ -344,3 +344,3 @@
+     out.extend_from_slice(line.as_bytes());
 -    out.extend_from_slice(tail);
-+    out.extend_from_slice(String::from_utf8_lossy(tail).replace(alias, name).as_bytes());
++    out.extend_from_slice(String::from_utf8_lossy(tail).replace(alias, line.split_whitespace().last().unwrap()).as_bytes());
      Ok(out)
- }
- 

@@ -18,7 +18,7 @@
 #   nn5-old-name-dropped  the Host line is the new name alone
 #
 # Every case's home lists agentspace with no platforms (Initialize-HpHome's project list), so linux/arm64 has the number
-# 001 and the Host line is `Host host-001.agentspace.project.agentspace agentspace-project.agentspace` (D194). The
+# 001 and the Host line is `Host agentspace-architect.agentspace.project.agentspace host-001.agentspace.project.agentspace agentspace-project.agentspace` (D194). The
 # file's name is unchanged.
 #
 # What it does: each case makes its own throwaway home with the stand-ins of host-provision-common.ps1, a lease state
@@ -172,11 +172,11 @@ Invoke-HpInHome -Name "${drv}: a stable alias is written for the placed leases" 
   if ($null -eq $bytes) { $p.Add('There is no stable alias') }
   else {
     $ls = (Split-SaBytes $bytes)
-    if (-not [string]::Equals($ls.Second, (Get-SaHostLine -Project 'agentspace' -Platform $arm -Number 1), [StringComparison]::Ordinal)) { $p.Add('The Host line is not Host, the new name with host-001, one space and the stable name') }
+    if (-not [string]::Equals($ls.Second, (Get-SaHostLine -Project 'agentspace' -Platform $arm -Number 1), [StringComparison]::Ordinal)) { $p.Add('The connection, numbered and file names are not in the expected order') }
     $pc = @(([Text.UTF8Encoding]::new($false).GetString($bytes) -split "`n") | Where-Object { $_ -like '  ProxyCommand *' })
     if ($pc.Count -ne 1 -or -not ($pc[0].EndsWith(' ' + (Get-LeaseAliasOf $chosen)))) { $p.Add('The ProxyCommand line does not end with the chosen lease''s own alias') }
   }
-  Write-HpProblems "${sec}: The stable alias's Host line names host-001.agentspace.project.agentspace and then the stable name, and its one ProxyCommand line still names the chosen lease's own alias (plants pl02-place, pl14-copy, nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" $p
+  Write-HpProblems "${sec}: The stable alias's Host line names the connection, host-001.agentspace.project.agentspace and then the stable name, and its one ProxyCommand line still names the chosen lease's own alias (plants pl02-place, pl14-copy, nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" $p
 }
 
 # ---- 2. One lease placed, one left pending ---------------------------------------------------------------------------

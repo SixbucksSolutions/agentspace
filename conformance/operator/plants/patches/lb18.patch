@@ -1,12 +1,7 @@
 diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
-index 109b60f..8246287 100644
 --- a/crates/agentspace-driver-ec2/src/console_name.rs
 +++ b/crates/agentspace-driver-ec2/src/console_name.rs
-@@ -125,6 +125,7 @@ pub fn form(project: &str, platform: &str, last: &str) -> Option<String> {
- /// `None` when the leases cannot be read, or when none has a label and the project list gives no number,
- /// and the host then keeps the name it has.
+@@ -121,2 +121,3 @@
  pub fn parts(host: &Named<'_>) -> Option<(String, String)> {
 +    let _held = agentspace_state::lock(host.state_dir?);
      let leases = agentspace_state::read(host.state_dir?).ok()?.leases;
-     let key = host.key;
-     let whom =
