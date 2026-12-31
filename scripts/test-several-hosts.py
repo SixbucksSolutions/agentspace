@@ -6,6 +6,7 @@
 
 import contextlib
 import hashlib
+import importlib
 import io
 import json
 import os
@@ -395,7 +396,7 @@ class TestAnswers(unittest.TestCase):
     def test_disk_ownership(self):
         """Use the real adapter against a private CA, fake CloudFormation and EC2 answers, and no executable."""
         with patch.dict(sys.modules), patch.object(sys, "path", [str(HERE), *sys.path]):
-            import several_hosts_lab as adapter
+            adapter = importlib.import_module("several_hosts_lab")
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("subprocess.Popen", side_effect=AssertionError("Unexpected external command")),
