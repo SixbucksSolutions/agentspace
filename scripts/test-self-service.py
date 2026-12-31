@@ -135,6 +135,11 @@ def check_answers(cli, lab):
     gpu = cli(*REMOTE, *lab.create_words(WINDOWS, "0643-worker", "--gpu", "l40s", large=True))
     lab.over_limit(lab.answer(gpu), "gpus")
     lab.check_time("lease create", 10, True, gpu[0], gpu[1])
+    for operation in ("ssh", "lease touch", "lease renew", "copy make", "lease resize", "lease release"):
+        lab.check_time(operation, 45, False, gpu[0], gpu[1])
+        rejected(lab.Failed, lab.check_time, operation, 45.01, False, gpu[0], gpu[1])
+        rejected(lab.Failed, lab.check_time, operation, 10.01, False, 69, "")
+
     rejected(lab.Failed, lab.check_time, "lease create", 10.01, True, gpu[0], gpu[1])
     loosen(lab.check_time, 'json.loads(output)["state"] == "ready"')("lease create", 10.01, True, gpu[0], gpu[1])
 

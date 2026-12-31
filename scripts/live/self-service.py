@@ -58,6 +58,7 @@ class Report:
     def __init__(self, names: list[str]) -> None:
         self.names = names
         self.rows: dict[str, float] = {}
+        self.timings: dict[str, list[tuple[str, str, float]]] = {}
         self.failed = False
         self.lock = threading.Lock()
 
@@ -70,6 +71,12 @@ class Report:
             print(f"{name} passed in {seconds:.2f} s", flush=True)
 
     def finish(self) -> int:
+        if self.timings:
+            print(f"{'Guest command without outer SSH or checks':52} {'Exit':10} Seconds")
+            for title, calls in sorted(self.timings.items()):
+                for index, (operation, status, elapsed) in enumerate(calls, 1):
+                    label = f"{title} {index} {operation}"
+                    print(f"{label:52} {status:10} {elapsed:.3f}")
         print(f"{'Check':40} Result  Seconds")
         for name in self.names:
             print(f"{name:40} Yes     {self.rows[name]:.2f}" if name in self.rows else f"{name:40} No")
@@ -483,6 +490,8 @@ def trial(report: Report, work: lab.Lab, platform: str, part: str) -> None:
             PARTS[part][0](group, record)
         finally:
             then = time.monotonic()
+            with report.lock:
+                report.timings[title] = group.timings
             left = group.close()
             for item in left:
                 print(f"Left for keeper — {item}", flush=True)

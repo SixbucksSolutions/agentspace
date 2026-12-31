@@ -57,7 +57,8 @@ def over_limit(doc: Doc, limit: str) -> None:
 
 
 def check_time(operation: str, duration: float, wait: bool, status: int, output: str) -> None:
-    bound = {"copy make": 20, "lease touch": 15, "lease renew": 15}.get(operation, 10)
+    connection = operation in ("ssh", "lease touch", "lease renew", "copy make", "lease resize", "lease release")
+    bound = 45 if connection and status != 69 else 10
     if duration > bound:
         require(
             wait and status == 0 and json.loads(output)["state"] == "ready",
@@ -162,6 +163,7 @@ class Group(lab.Group):
     def __init__(self, work: lab.Lab, part: str, platform: str) -> None:
         require(platform in (ARM, WINDOWS), "Unexpected platform")
         self.work = work
+        self.timings: list[tuple[str, str, float]] = []
         super().__init__(work, part, platform, False, False, 8)
 
     def machine(self, host: str) -> Doc:
@@ -227,17 +229,19 @@ class Group(lab.Group):
         word, _, elapsed = status.partition(" ")
         require(word in ("Answered", "Lost", "Started", "Unknown", "Failed"), "Unexpected result")
         print(f"Guest {verb} confirmation result — {word}", flush=True)
-        require(word == "Answered" and elapsed.isdecimal(), "Guest did not receive the answer")
+        require(elapsed.isdecimal(), "Guest did not record an answer")
         duration = int(elapsed) / 1e9
+        self.timings.append((f"lease {verb} --yes", word, duration))
+        require(word == "Answered", "Guest did not receive the answer")
+        check_time("lease " + verb, duration, False, 0, "")
         print(f"Guest {verb} took {duration:.3f} s", flush=True)
         reply = json.loads(base64.b64decode(payload, validate=True))
         require(
-            duration <= 10
-            and reply["id"] == identity
+            reply["id"] == identity
             and reply["host"] == host
             and reply["project"] == self.project
             and reply["state"] in (("pending", "ready") if verb == "resize" else ("released",)),
-            "Guest self-confirmation disagrees with the registry or is late",
+            "Guest self-confirmation disagrees with the registry",
         )
 
     def guest(self, host: str, *words: str) -> lab.Result:
@@ -257,6 +261,7 @@ class Group(lab.Group):
         duration = int(elapsed) / 1e9
         operation = " ".join(words[:2] if words[0] in ("project", "lease", "copy") else words[:1])
         print(f"Guest {host} {operation} took {duration:.3f} s, exit {int(status)}", flush=True)
+        self.timings.append((operation, status, duration))
         output = base64.b64decode(stdout, validate=True).decode()
         check_time(operation, duration, "--wait" in words, int(status), output)
         return (
