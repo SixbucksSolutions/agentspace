@@ -615,7 +615,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.23 ran 6:12pm to 7:35pm Eastern, 2026-12-30,** T01's three stories and T02's five of the programs, and #0728, the guide and the live check, was merged at 8:29pm as 85164c9d. Its rulings are D260's R1 to R19, and its run records [docs/runs/v1.23-t01.md](docs/runs/v1.23-t01.md) and [docs/runs/v1.23-t02.md](docs/runs/v1.23-t02.md).
   **A lease names its host, and a new name makes a new host with disks, a stop and a sign of life of its own.** The live check (D260 L4) passed that evening on real hosts of Linux and Windows. **Its epic, #0615, and its nine stories are in Ready For Review,** so `milestones.json` holds none.
 - **v1.23 was installed on the laptop at 8:55pm Eastern, 2026-12-30,** built from 85164c9d (8 files, none different), the keeper program restarted on it with its holder kept, and agentspace's host synced. **No build before v1.23 MAY be installed any more,** since a lease's record holds `host` (D259 H15). A session connects to `agentspace-architect.agentspace.project.agentspace`; the saved connection by `host-001` goes on working until Terry moves it.
-- **v1.24 (#0643) is next in order. The architect who lays it out reads [docs/handoff-v1.24.md](docs/handoff-v1.24.md) first**; it stands alone. It MAY be laid out once #0615 is in Completed (D241).
+- **v1.23 is in Completed** (Terry, "Reviewed & approved" on the board, by 1:59am Eastern, 2026-12-31): #0615 and its nine stories, all installed. Every host and lease of that evening's was released by 9:06pm, on his word.
+- **v1.24 (#0643), a project helps itself, is next in order and MAY be laid out** (D241). **The architect who lays it out reads [docs/handoff-v1.24.md](docs/handoff-v1.24.md) first**, written anew on 2026-12-31; it stands alone.
 - **PowerShell 7.8 waits for its release in late 2027** (#0692, P5, in Backlog by itself), and from it on only the latest stable LTS is taken (D254).
 - **A preparation comes before v1.20 and blocks it: #0660, the laptop and every Windows host on the latest stable PowerShell** (Terry, 2026-12-29: "latest _stable/GA_"; D246). **It is laid out since that day** (D247): #0661 and #0662 as turn T00a on agentspace's EC2 host, 2.5 hours, then #0663 on the laptop, its plan [docs/plans/v1.20-t00.json](docs/plans/v1.20-t00.json). Two releases are new that day too:
   v1.21 (#0658), nothing of ours needs the old Windows PowerShell, and v1.32 (#0659), Windows Server 2028, which starts as soon as EC2 has an image. The others from v1.21 on moved down one, and D246 T5 has every number.
@@ -1015,6 +1016,13 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
 - **Windows keeps its drive letters**, D: to G:, since a volume there is known by its letter.
 - **Every EBS volume runs at AWS's lowest speed,** 3,000 IOPS and 125 MiB/s, and a project asks for its size alone (Terry, 2026-12-27: "all disks stay at slowest", "only lever we expose to customers is EBS volume size, full stop the end"; D227 W6). It replaces D222, that none MAY run so. Fast storage is the machine's own NVMe, asked for by `--fast-scratch` since v1.22 (D257), or a build folder in memory ([the guide](docs/using-agentspace.md#fast-scratch)).
 - **Until v1.16's T02 is installed, the programs know letters alone**, so agentspace's own disk is `/data/d` and T01's build disk is `/data/e`. Each Linux disk there is MUST be given its name after that install, by `disk -Rename`, at a quiet time and on Terry's word (D219 N5, N7).
+
+## What must outlive a release
+
+**Terry, 2026-12-31: "you may get stopped after every release. if you have built artifacts you want to keep, those will need to go in a project-specific S3 bucket or EBS volume that gets marked to keep".** It holds for agentspace's own host.
+- **Work MUST be left so that a stop after any release loses nothing.** What a later session needs MUST be in git, on the board, or on a kept EBS volume or in an S3 bucket of the project's own, before the release's last message to Terry.
+- **What can be built again SHOULD NOT be kept.** `/data/fast-scratch` is empty after each stop (D257), so nothing that is to be kept MAY be there alone.
+- **How it stands:** `/data/d` is an EBS volume, and stays through a stop with nothing to mark. From #0614 (v1.25) on, a release deletes each data volume that it does not mark to survive, and an expiry deletes them all. agentspace has no S3 bucket for a project yet; #0643 weighs one.
 
 ## Sizing a host before it runs agents
 
