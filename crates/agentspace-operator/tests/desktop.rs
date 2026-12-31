@@ -2170,9 +2170,9 @@ fn named_host_desktop_joins_and_opens_only_the_requested_gpu_host() {
     named["host"] = "render".into();
     named["stack"] = "agentspace-windows-amd64-host-gpuproj--render".into();
     case.host(&[
-        gpu.replace(INSTANCE, "i-00000000000000001"),
+        gpu.replace(INSTANCE, "i-0123456789abcdef0"),
         named.to_string(),
-        host_record("linux/arm64", None, None).replace(INSTANCE, "i-00000000000000002"),
+        host_record("linux/arm64", None, None).replace(INSTANCE, "i-0fedcba9876543210"),
     ]);
     let mut lease: serde_json::Value = serde_json::from_str(&Lease::ready(2).text()).unwrap();
     lease["host"] = "render".into();

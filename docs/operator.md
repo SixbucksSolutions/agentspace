@@ -239,8 +239,8 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   lowercase ASCII letters, digits or hyphens, with no doubled, leading or trailing hyphen.
   The operator MUST NOT trim it or change its case. It checks the form only, so a host made
   earlier stays reachable. A bad form is a usage error.
-- **`-Project`'s value, from v1.10, MUST be a project alone, normalized as the project in
-  `-Host`'s is** (D181 G4): `github-token`'s project, so `-Project Agentspace` names `agentspace`.
+- **`-Project`'s value, from v1.10, MUST be a project alone, normalized like the project in
+  `-Host`** (D181 G4): `github-token`'s project, so `-Project Agentspace` names `agentspace`.
   Anything else is a usage error, worded as `-Host`'s with its own name.
 - **`-Set`'s and `-Region`'s values, from v1.11, MUST each be an AWS region's name** (D183 R4):
   they match `^[a-z]{2}(-[a-z]+)+-[0-9]{1,2}$`, case-sensitively, with no whitespace, such as
@@ -453,7 +453,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 | Parameter | Type | Default | Applies to | Notes |
 |---|---|---|---|---|
 | `-GiB <n>` | Integer | `2` for `grow`; none for `disk`, whose `-Add` and `-Grow` need it | `grow`, `disk` | For `grow`, the GiB to add to the root volume, 1 or more (D61); from v1.15, for `disk -Add` the size the disk is made with or raised to and for `disk -Grow` the GiB to add ([disk](#disk)). Every command checks its form ([Command line](#command-line)), so `status -GiB abc` is a usage error; `grow` then refuses a value of 0 or less before any AWS call, `disk` refuses one outside its range or with neither `-Add` nor `-Grow`, and every other command, `guard` included, ignores the value ([grow](#grow)). |
-| `-Alias <alias>` | SSH host alias | The host's own alias: `agentspace-host.<project>` for a `linux/arm64` host, swimcoach's included, `agentspace-host.<project>.<os>-<arch>` for a host of another platform (D91) | `up` | The SSH host alias the token push connects with (D9, card #0057). Any other command given `-Alias` fails. |
+| `-Alias <alias>` | SSH host alias | The host's own alias, `agentspace-host.<host name>` (D259 H7) | `up` | The SSH host alias the token push connects with (D9, card #0057). Any other command given `-Alias` fails. |
 | `-Host <project>[.<hostname>]` | Project and optional hostname | None: every command that takes it needs it, or `-All` where `-All` applies (D128) | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D104, D128), from v1.15 `disk` (D206) and `desktop` | The exact host, with the original as the default (D259 H12). `-Host swimcoach` names swimcoach's record, an ordinary host's (D128). `ca` and `guard` given `-Host` fail. [Which host a command acts on](#which-host-a-command-acts-on). |
 | `-Platform <os/arch>` | Platform | `linux/arm64`; for `desktop`, `windows/amd64` | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D91, D101, D104), from v1.15 `disk`, which needs it and has no default (D206 E2, D209 X7), and `desktop`, which takes `windows/amd64` alone | The platform of the project's host the command acts on: `linux/arm64`, `linux/amd64` or `windows/amd64`, normalized, in every form the lease CLI's `--platform` takes ([Command line](#command-line); architect, 2026-11-26, for v0.12-T01, pins P1, P9 and P38). With `-Host`, `-Platform linux/arm64` is the same as no `-Platform` in every respect. **It needs `-Host`**: `-Platform` without `-Host` fails, so swimcoach's host on another platform is named `-Host swimcoach -Platform <platform>`. `ca` and `guard` given `-Platform` fail, and so does `-Platform` with `-All`, which acts on every platform's hosts (architect, 2026-11-26, for v0.12-T01, pin P39). [A host's platform and its names](#a-hosts-platform-and-its-names). |
 | `-InstanceType <type>` | EC2 instance type | None: the stack's previous value, or the template's default for a stack `deploy` creates | `deploy`, for every host | The instance type the host's stack is deployed with (P13, architect, 2026-11-20, for v0.07-T01; D67, D71). **It is the one way any host changes size** (D67): `stack-parameters.json`'s `InstanceType` is not passed and not used ([deploy](#deploy), step 2; architect, 2026-11-23, for v0.09-T01, pin P6). A provisioning run gives its deploy step one from its project's `pending` leases when no live `ready` lease holds the host ([provision](#provision), step 4), and its command line takes none. Any other command given `-InstanceType` fails. |
@@ -593,9 +593,8 @@ passes them runs `disk`, after the home and the system folder; no other check be
    because it lands on ssh's command line, where a leading `-` would be read as an option. `\z`,
    unlike `$`, never matches before a trailing newline, and an empty alias fails. Any other value fails with
    `agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not
-   start with '-'.` Without `-Alias`, `up` pushes over the host's own alias, `agentspace-host.<project>`
-   or `agentspace-host.<project>.<os>-<arch>`, which every normalized project and supported
-   platform make a valid alias. Nothing is started before this check, not even an AWS call.
+   start with '-'.` Without `-Alias`, `up` pushes over the host's own alias, `agentspace-host.<host name>`,
+   built from the [full host name](#a-hosts-platform-and-its-names). Nothing is started before this check, not even an AWS call.
 
 **The host checks run next, in this order** (D49, D55; each message is confirmed by the architect, 2026-11-20, for v0.07-T01):
 1. **`-Host` given with `ca` or `guard`** fails with `agentspace: -Host does not apply to <command>.`,
@@ -1132,7 +1131,7 @@ call to AWS, by `configure get` and `configure export-credentials`:
 | `USERNAME`, `COMPUTERNAME` | Read by `ca` and `sync` | The user named in the CA's messages, and the computer named in a new CA's key comment (docs/state.md). |
 | `AGENTSPACE_AWS_CMD`, `AGENTSPACE_SSH_CMD`, `AGENTSPACE_SCP_CMD`, `AGENTSPACE_TIMEZONE` | Read, each time the operator needs what it names | Name the programs the operator starts in place of the AWS CLI, `ssh` and `scp`, and the zone the token push sends in place of the laptop's. For tests only ([The test seam](#the-test-seam)). |
 | `AGENTSPACE_DIAGNOSTIC` | Read by the ProxyCommand | When it is set to a non-empty value, the ProxyCommand MAY print backend detail to stderr that it otherwise withholds ([What a caller sees](#what-a-caller-sees-d1-card-0087)), and its token push drops nothing of its ssh's stderr, `The host is ready.` included ([What the laptop sends](#what-the-laptop-sends), step 2; #0167, P14, architect, 2026-11-21, for v0.08-T01). |
-| `AGENTSPACE_STATE_DIR` | Read by the ProxyCommand, `provision`, `status -All`, `guard` and, from v0.12-T06, `retire`, which reads the lease state file under its lock for a live lease of its host ([retire](#retire), step 4), from v1.15 `deploy`, for the label its host is named by ([The host's name in the EC2 console](#the-hosts-name-in-the-ec2-console)), and from v1.05 `down -Unleased`, which reads it there in the same way and from v1.08 writes its line in `release.log` there ([down](#down)), as `provision` does from v1.20 once its run has ended ([provision](#provision)) | Moves the state folder, where the lease state file is, as it does for the lease CLI ([state.md, What moves which files](state.md#what-moves-which-files)). The ProxyCommand reads the lease state file from there to find a lease alias's lease, refusing one that is not `ready` from v0.11, and its host ([From the ProxyCommand](#from-the-proxycommand)), `provision` reads its project's leases there for its deploy step's instance type ([provision](#provision), step 4) and places the project's pending leases there ([provision](#provision), step 9), `status -All` counts each host's live leases from it ([status](#status)), and `guard` reads it to decide which hosts a live lease explains ([guard](#guard)). It moves nothing else the operator reads: the host registry, the project list, each host's folder, `guard.log` and `guard.lock` stay under `%USERPROFILE%\.agentspace`, as state.md says. |
+| `AGENTSPACE_STATE_DIR` | Read by the ProxyCommand, `provision`, both forms of `status`, `guard` and, from v0.12-T06, `retire`, which reads the lease state file under its lock for a live lease of its host ([retire](#retire), step 4), from v1.15 `deploy`, for the label its host is named by ([The host's name in the EC2 console](#the-hosts-name-in-the-ec2-console)), and from v1.05 `down -Unleased`, which reads it there in the same way and from v1.08 writes its line in `release.log` there ([down](#down)), as `provision` does from v1.20 once its run has ended ([provision](#provision)) | Moves the state folder, where the lease state file is, as it does for the lease CLI ([state.md, What moves which files](state.md#what-moves-which-files)). The ProxyCommand reads the lease state file from there to find a lease alias's lease, refusing one that is not `ready` from v0.11, and its host ([From the ProxyCommand](#from-the-proxycommand)), `provision` reads its project's leases there for its deploy step's instance type ([provision](#provision), step 4) and places the project's pending leases there ([provision](#provision), step 9), both forms of `status` read last use there and `-All` counts live leases there ([status](#status)), and `guard` reads it to decide which hosts a live lease explains ([guard](#guard)). It moves nothing else the operator reads: the host registry, the project list, each host's folder, `guard.log` and `guard.lock` stay under `%USERPROFILE%\.agentspace`, as state.md says. |
 | `AGENTSPACE_SSH_DIR` | Read by `provision`, by every command that writes a host's operator alias, and by `retire`, which removes it ([retire](#retire), step 9) | Moves the ssh folder, where a placed lease's alias file and the `Include` line are written, as it does for the lease CLI ([state.md, What moves which files](state.md#what-moves-which-files)). `provision`'s step 9 uses it as `create` does. The operator's own alias for a host is written in the ssh folder it names too ([How the operator reaches a host](#how-the-operator-reaches-a-host)). |
 | `AGENTSPACE_PROXY_COMMAND` | Read by `provision` | The lease CLI's ProxyCommand override ([lease-api.md, Environment](lease-api.md#environment)): `provision`'s step 9 writes it into each placed lease's alias file as `create` would. |
 | `PATH` | Read; the ProxyCommand prepends two folders | Finding `go`, the AWS CLI's fallback, and the Session Manager plugin. |
@@ -1319,11 +1318,8 @@ are the prototype's places, which the prototype's removal (E0.06-T06-S01, 2026-1
 history;** where the rewrite keeps each is
 [Programs and install layout](#programs-and-install-layout) (D37).
 
-**`<host folder>` below is a host's folder name** (D91): `<project>` for a `linux/arm64` host, as
-before v0.12, and `<project>.<os>-<arch>` for a host of another platform; **`<host alias>` is a
-host's operator alias and host-key name**, `agentspace-host.<project>` or
-`agentspace-host.<project>.<os>-<arch>` ([A host's platform and its
-names](#a-hosts-platform-and-its-names)).
+**`<host folder>` below is the [full host name](#a-hosts-platform-and-its-names)** (D259 H7).
+**`<host alias>` is its operator alias and host-key name**, `agentspace-host.<host name>`.
 
 | File (as today's prototype has it) | Read by | Written by | What it is |
 |---|---|---|---|
@@ -2363,7 +2359,7 @@ Each of these messages is confirmed by the architect, 2026-11-20, for v0.07-T01.
 
 - **The host's key is checked under its own name, in agentspace's own known-hosts file** (D47).
   The alias accepts a new key on first use and checks it afterwards; ssh writes it to
-  `%USERPROFILE%\.agentspace\known_hosts` under `agentspace-host.<project>`
+  `%USERPROFILE%\.agentspace\known_hosts` under `agentspace-host.<host name>`
   ([state.md, Agentspace's host keys](state.md#agentspaces-host-keys)). **The operator never writes
   that file, but for `retire`, which makes each line of the host it retires a comment**
   ([retire](#retire), step 9; D104; D252 A11, #0682), **and never writes the user's `known_hosts`.** Accepting
@@ -2392,10 +2388,10 @@ Each of these messages is confirmed by the architect, 2026-11-20, for v0.07-T01.
 - **The ProxyCommand never signs and never writes the alias.** It only finds the host
   ([From the ProxyCommand](#from-the-proxycommand)). A connection through the alias with a
   certificate more than an hour old is refused by the host's sshd.
-- **A person's own `ssh agentspace-host.<project>`**, as D52's sign-ins use it, works for the hour
-  after any command that signed. **So a person runs `agentspace-operator status -Host <project>`
-  before signing in over `ssh agentspace-host.<project>`, and again after an hour** (P13,
-  architect, 2026-11-20, for v0.07-T01), **under a live lease of the project, created before
+- **A person's own `ssh agentspace-host.<host name>`**, as D52's sign-ins use it, works for the hour
+  after any command that signed. **A person SHOULD run `agentspace-operator status` with the
+  same host and platform before signing in over `ssh agentspace-host.<host name>`, and again after an hour** (P13,
+  architect, 2026-11-20, for v0.07-T01), **under a live lease of the host, created before
   either** (D56): without one, the guard stops the host mid sign-in ([Work on a host by
   hand](#what-the-guard-can-race)). `status` never starts a host and changes nothing on it, and its
   report shows whether the host is running. The sign-in procedure (D52), [README, Signing in on a
@@ -2746,7 +2742,7 @@ state folder, with times set relative to the real clock, and never reads Terry's
 | `status -All`'s `Leases` line for every host: `pending` and unexpired `ready` leases counted; an expired `ready`, a `released` and an `unsatisfiable` lease not counted; another project's leases not counted, the project compared exactly; the original host counting swimcoach's; a `creating` host with no instance ID showing its count after `Instance  none recorded` | Conformance case, E0.08-T04-S01 |
 | `status -All`'s `Guard` line, its padding and its time in the laptop's zone, read by the case from the same system: from the launch time, from a released lease's `released_at` and from an expired lease's `expires_at`, each when it is the later; an `unsatisfiable` lease adding no end; a past-due host showing the report's minute (the case accepts that minute or the next); no `Guard` line for a host a live lease explains, for a `stopped`, `stopping` or `pending` host, or for `Instance  none recorded` | Conformance case, E0.08-T04-S01, with launch and lease times relative to the run's time so the stop time falls inside the grace |
 | `status -All` over a missing lease state file, one that is not valid, one holding two records with one `id`, a folder at its path, and one that cannot be opened: each with every host's five lines and no `Leases` or `Guard` line, the lease state file's message once, on the stream the host lines go to, after the last host and before any closing count (`the file does not exist` for the missing one, architect, 2026-11-21, for v0.08-T01, pin P24), the exit code the one the host lines alone give, 0 when every host's part passed and 1 when one failed, and the same AWS calls (P18, architect, 2026-11-21, for v0.08-T01; architect, 2026-11-21, for v0.08-T01, pin P25); `AGENTSPACE_STATE_DIR` moving it; a running unexplained host with no `LaunchTime` failing its part alone; the same AWS calls as before v0.08, and from v1.13 the same calls as with a valid file; the file's bytes unchanged; a run finishing while the case holds the lease state lock; the lines, the lease state file's message among them, printed whatever `-Quiet` says; #0034's message ending it with the lease state file's line unprinted | Conformance case, E0.08-T04-S01 |
-| `status` and `status -Host` printing the five lines alone, with a lease state file that is not valid in the home; `status -All`'s `Leases` and `Guard` lines shown by `conformance/operator/test-unmet-status-leases.ps1`; `test-unmet-host-commands-all.ps1`'s `status -All` reports, in homes with no lease state file, gaining that file's one line instead, as E0.08-T03-S02 (#125) left them (row corrected by the architect, 2026-11-22, for v0.08-T04) | Conformance case, E0.08-T04-S01 |
+| `status -Host` printing the hostname and the five instance lines without last use, with a lease state file that is not valid in the home; `status -All`'s `Leases` and `Guard` lines shown by `conformance/operator/test-unmet-status-leases.ps1`; `test-unmet-host-commands-all.ps1`'s `status -All` reports, in homes with no lease state file, gaining that file's one line instead, as E0.08-T03-S02 (#125) left them (row corrected by the architect, 2026-11-22, for v0.08-T04) | Conformance case, E0.08-T04-S01 |
 | `provision`'s step 10 line, `If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.`, byte for byte, as the run's last line for a host that was not `ready`, and never for the original host or a `ready` host (P20, architect, 2026-11-21, for v0.08-T01) | Crate test of `agentspace-sync`, E0.08-T03-S05 (#0181), which builds the line and changes the crate's tests that assert v0.07's; conformance case: `conformance/operator/test-unmet-host-provision.ps1`'s expected line, changed by E0.08-T03-S05 itself (#123) so main's suite stayed green at its merge (architect, 2026-11-22, for v0.08-T03), not by E0.08-T04-S01 as first planned |
 | The 12-hour form at every hour: `12:05am` after midnight, `11:59am`, `12:00pm`, `1:07pm`, the minute rounded up, and a date on each side of a daylight saving change | Crate test, E0.08-T03-S02, over the formatting function with fixed times and zones, since a case cannot choose the hour of its run |
 | `guard.lock` held by the case: exit 0, nothing on stdout or stderr, no line in `guard.log`, no call the stand-in records; `guard.lock` that cannot be taken (a folder at its path): exit 1, its message, its `failed step=lock` line, no AWS call | Conformance case, E0.08-T04-S01 |
@@ -4048,8 +4044,7 @@ the host it found ([From the ProxyCommand](#from-the-proxycommand)).
 3. **Pushes the token over `<alias>`**, as [The token push](#the-token-push) says, with the host's
    push stamp, unless it is a nested `up` ([Every ssh runs the
    ProxyCommand](#every-ssh-runs-the-proxycommand)). `<alias>` is `-Alias`, whose default is the
-   host's own alias: `agentspace-host.<project>`, and from v0.12
-   `agentspace-host.<project>.<os>-<arch>` for a host not on `linux/arm64` (D91).
+   host's own alias, `agentspace-host.<host name>` (D259 H7).
    **`-Alias` and `-Host` MAY be given together**: `-Host` picks the host, its instance ID and its
    push stamp, and `-Alias` only the alias the push connects with, as the ProxyCommand runs it
    (architect, 2026-11-20, for v0.07-T01). **A person's `up` of a host, not nested, first
@@ -4232,7 +4227,7 @@ operator sync (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
 
 **Installs the host's system files and the CA's public key, copies the user's `CLAUDE.md`, builds
 and installs the localswim CLI, and pushes the token.** It needs `-Host` or `-All` (D128). Every
-connection goes through the host's own alias, `agentspace-host.<project>`, which the operator
+connection goes through the host's own alias, `agentspace-host.<host name>`, which the operator
 writes, with its key and certificate, between steps 1 and 2 ([How the
 operator reaches a host](#how-the-operator-reaches-a-host)). Forwards are cleared on every
 connection. **Below, `agentspace` in a call stands for the host's alias.** `sync -All` runs these
