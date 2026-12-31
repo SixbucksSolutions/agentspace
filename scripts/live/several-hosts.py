@@ -5,7 +5,7 @@
 """The keeper's live check of named hosts (#0728, D260 L4).
 
 RFC 2119 keywords are binding. Only the keeper MAY run this on the laptop, with approval for
-the throwaway hosts and their retirement. The request watcher MUST be running for the full check.
+the throwaway hosts and their retirement. The request watcher MUST be running for the full check and --refusals.
 The Windows and Rust suites run separately. A partial trial always ends in No.
 """
 
@@ -564,7 +564,7 @@ def requests(report: Report, a: Lease, b: Lease) -> None:
     expected = {f"Check 0615 {secrets.token_hex(12)}. No reply needed.": x.host for x in (a, b)}
     for text, lease in zip(expected, (a, b), strict=True):
         sent = lease.ssh(f"printf '%s' '{text}' | agentspace-ask", probe="Request")
-        require(sent.startswith("Sent to agentspace"), "Request did not send")
+        require(sent.startswith("agentspace-ask: Sent to agentspace's keeper."), "Request did not send")
     deadline = time.monotonic() + 180
     while not (ok := log.exists() and recorded(log, offset, expected)) and time.monotonic() < deadline:
         time.sleep(5)
@@ -590,7 +590,9 @@ def refusals(report: Report, a: Lease, b: Lease) -> None:
         (("--host", a.host.name), "linux/amd64"),
     ):
         code, out, err = group.cli(*base, "--platform", platform, *extra)
-        error = json.loads(err.strip().splitlines()[-1])["error"]
+        # A cross-platform conflict can follow the initial reading of the request on stderr.
+        error = json.loads(err.strip().splitlines()[-1])
+        require(isinstance(error, dict) and set(error) == {"code", "field", "message"}, "Unexpected refusal document")
         missing = "--host" not in extra
         ok = (
             code == 2
@@ -844,13 +846,15 @@ def check(report: Report, lab: Lab, trial: str | None) -> None:
             a, b = pair(report, group)
             if trial == "pair":
                 return
-            if not trial:
+            if trial in (None, "refusals"):
                 with point(report, "Status"):
                     status(report, a, b)
                 with point(report, "Refusals"):
                     refusals(report, a, b)
                 with point(report, "Requests"):
                     requests(report, a, b)
+                if trial == "refusals":
+                    return
             with point(report, "Linux stop"):
                 release_one(report, a, b)
             if legacy is not None:
@@ -889,11 +893,18 @@ def other_groups(report: Report, lab: Lab) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--commit", required=True)
+    parser.add_argument("--commit", required=True, help="Pushed program commit. Reuses its complete cached build")
     parser.add_argument(
         "--confirm", required=True, choices=["0615"], help="Create and retire this run's throwaway hosts"
     )
     trials = parser.add_mutually_exclusive_group()
+    trials.add_argument(
+        "--refusals",
+        dest="trial",
+        action="store_const",
+        const="refusals",
+        help="Linux pair and disks, status, refused requests and delivery to the keeper",
+    )
     trials.add_argument("--pair", dest="trial", action="store_const", const="pair", help="Linux disks only")
     trials.add_argument(
         "--stop", dest="trial", action="store_const", const="stop", help="Linux pair, release and v1.22 upgrade"
@@ -902,7 +913,7 @@ def main() -> int:
     report = Report()
     try:
         require(os.name == "nt", "Only the keeper's laptop runs this command")
-        lab = Lab(args.commit, None if args.trial == "pair" else OLD)
+        lab = Lab(args.commit, None if args.trial in ("pair", "refusals") else OLD)
         check(report, lab, args.trial)
     except Failed as exc:
         report.aborted = True

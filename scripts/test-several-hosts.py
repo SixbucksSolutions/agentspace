@@ -186,7 +186,8 @@ class Group:
                 "field": "host",
                 "message": f"{A} ({ARM}) and {B} ({ARM})",
             }
-            return code, "", json.dumps({"error": err})
+            reading = "That request is parsed as CPU: 4.\n" if platform != self.platform else ""
+            return code, "", reading + json.dumps({"error": err} if self.lab.fault == "Wrapped" else err)
         if host not in self.reserved:
             raise AssertionError("Unreserved host")
         if host == "0615-limit-8":
@@ -275,7 +276,9 @@ class Probes:
             body = json.dumps(dict(project=group.project, host=key, text=request))
             with (self.lab.root / ".agentspace/requests.log").open("a") as log:
                 log.write(json.dumps(dict(form="request", body=body)) + "\n")
-            return "Sent to agentspace"
+            if fault == "Bare receipt":
+                return "Sent to agentspace"
+            return "agentspace-ask: Sent to agentspace's keeper. The answer comes into this session."
         if "tailscale.exe" in command:
             return group.project + "-" + host.name + ("-wrong" if fault == "GPU" else "")
         if fault == "Project tag" and group.platform == ARM and group.tag == "pair" and "set -C" in command:
@@ -389,6 +392,21 @@ class TestAnswers(unittest.TestCase):
             self.assertEqual(table.splitlines()[-1], "No")
             self.assertCountEqual(lab.closed, ["pair", "old"] if mode == "--stop" else ["pair"])
             self.assertEqual("Upgrade passed" in table, mode == "--stop")
+
+    def test_short_refusal_run_checks_the_flat_error_and_the_sender_receipt(self):
+        for fault in ("", "Wrapped", "Bare receipt"):
+            with self.subTest(fault=fault):
+                result, table, lab = exercise(fault, trial="--refusals")
+                self.assertEqual(result, 1, table)
+                self.assertEqual(table.splitlines()[-1], "No")
+                self.assertEqual(lab.closed, ["pair"])
+                self.assertEqual(len(lab.made), 2)
+                for row in ("Linux pair", "Linux disks", "Status", "Cleanup"):
+                    self.assertIn(row + " passed", table)
+                self.assertEqual("Refusals passed" in table, fault != "Wrapped")
+                self.assertEqual("Requests passed" in table, fault != "Bare receipt")
+                self.assertNotIn("Linux stop passed", table)
+                self.assertNotIn("Upgrade passed", table)
 
     def test_wrong_guest_tag_aborts_before_writing(self):
         result, table, lab = exercise("Project tag")
