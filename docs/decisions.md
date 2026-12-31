@@ -11331,7 +11331,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27, adding to
 - **K1, `--disk <letter>:<GiB>[,iops=<n>][,mbps=<n>]`,** up to four times, for the letters D to G, on every platform. With no figures it is what `disk -Add` makes today, 16,000 IOPS and 1,000 MiB/s.
 - **K2, its limits:** 32 to 512 GiB on Linux (D209 X3), 32 to 16,384 on Windows, and AWS's own for a gp3 volume's IOPS, bandwidth and their ratios, read from AWS's page when it is built. A figure outside them is refused before anything is made.
 - **K3, the lease is `ready` only once each disk it asks for is there,** mounted at `/data/<letter>` or as `<letter>:`, with at least what it asked. One that is missing is made, and one that is smaller or slower is raised. **None is ever shrunk, slowed or formatted anew,** and a disk there already keeps what is on it.
-- **K4, a disk outlives the lease,** and stays with the project's host until `agentspace-operator disk -Remove`. It is paid for while the host is stopped, too. No release, and no lease that leaves it out, removes one.
+- **K4, a disk outlives the lease,** and stays with the project's host until `agentspace-operator disk -Remove`. It is paid for while the host is stopped, too. No release, and no lease that leaves it out, removes one. **Changed by D265 for a project on v1.25's terms: a disk ends with its last lease unless the release names it.**
 - **K5, any session that may ask for a lease may ask for a disk.** It replaces D206 E4's typed word for a disk a lease asks for. A removal still takes it. **Once a week the keeper MUST send Terry a list of the disks on stopped hosts**, with each one's project, name, GiB, speed and how long it has stood, since each is paid for until it is removed (put to him on 2026-12-27; from T02's install).
 - **K6, AWS limits how often a volume is changed:** four changes in a rolling 24 hours, each only once the one before is completed (AWS's pages, read by #0607's dev lead on 2026-12-27; this said once in 6 hours, which is AWS's old rule). A lease that needs a change AWS will not make yet says so in its line, with a cause for each of the two refusals, and is not left waiting without a word.
 
@@ -11481,6 +11481,7 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2026-12-27:** "v1.18 
 - **T5, the design is the architect's** (Terry, the same day: "that attachment was rough concept", "I gave you L8 vision, you turn into vision/intent into a good feature"). #0614 gives the intent, the calls made so far and two ways to build it, a copy to a smaller disk or an EBS snapshot, to be measured before one is chosen. (It first said that a lease that ends by itself keeps every disk. T6 replaces that.)
 - **T6, the vision, stated by Terry the same day, and the contract that follows from it** (#0614 has it whole). agentspace "strives to aggressively cost optimize EBS _when the associated EC2 instance is stopped_", and gives a project the storage and speed it needs "_if and only if_ customers explicitly restate their storage needs **every single lease request**". At the last release on a host every data volume not marked to survive is deleted, and a marked one loses its free space and goes to AWS's lowest IOPS and bandwidth. At a lease it is there with exactly what it held, with under 1 GB free and at the lowest speed, unless the lease asks for more. AWS's own limits still hold, and are not agentspace's promise. **The surprise is meant** (Terry, the same day: "It is **designed** to shock the rat. Do it enough times, the rat will learn."): a lease request names each volume with the free space, IOPS and bandwidth it wants, and one it does not name is handed over as good as read only and as slow as AWS allows. agentspace MUST NOT soften that.
   - **So D222 ends at v1.17's install, for data volumes and for boot disks alike, and stands until then** (Terry, 2026-12-27: "yes I am limitign all minspeed/minsize to 1.17", asked whether boot disks are slow by default too). v1.16 ships as it is built. D222 made one wish of his, for the host that v1.16 was built on, into a rule for every disk of every host, which was the architect's doing.
+  - **D265 is the design of all this,** and changes it in one point, on Terry's word at v1.25's key: a kept disk comes back at the size it had, and not with under 1 GB free (H10).
   - **What speed costs, by AWS's published rates:** it is billed while a host is stopped too, at $0.005 a month for each IOPS over 3,000 and $0.04 for each MiB/s over 125, beside $0.08 for each GiB. So a 12 GiB boot disk is about $1 a month at the lowest speed and $51 at D222's, and a 64 GiB data disk about $5 and $105. The rate for bandwidth was not read for us-east-2 by itself.
   - **T4 changes with it:** a volume is marked to survive at each release, never once for good.
   - **A lease that expires loses ALL its data volumes** (Terry, the same day: "That is a BAD FUCKIN DAY FOR THE CUSTOMER because _all data drives get released_", "if they don't maintain positive custody of their leases, they get data loss"). A project backs up its own data, or releases explicitly and names what survives. It replaces the architect's call that such a lease keeps its volumes. **What agentspace owes in return is certainty and a warning:** it says beforehand, loudly, what an expiry will delete.
@@ -13063,7 +13064,7 @@ Terry, 2026-12-31, on the architect's answer to his question about other instanc
 - **G2, the order:** no test waits a real minute, then the Linux run side by side, then the Windows pieces cut finer. The aims are 3 minutes on Linux and 5 on Windows with 20 hosts. The real bound of each wait keeps a check of its own.
 - **G3, NVMe on Windows test hosts is tried on two before a fleet has it.** Clean builds took half the time there (D257 R1), on machines with half the real cores, so the whole list decides and not the build.
 - **G4, checks move off the architect's host** to a second `linux/arm64` host with fast scratch, which the architect takes by itself since v1.24. **No size above `4xl` is made for it.**
-- **G5, a lease with a GPU should have its machine's own NVMe without asking,** or be told of it: the machine is the same (D257 F3). Which of the two is #0614's design, and the contract changes first (D243 S6).
+- **G5, a lease with a GPU should have its machine's own NVMe without asking,** or be told of it: the machine is the same (D257 F3). Which of the two is #0614's design, and the contract changes first (D243 S6). **D265 H26: it is told of it.**
 - **G6, a project's Rust builds are its own to time.** Its keeper is told our figures, and nothing is promised.
 - **G7, from then on each layout** asks for its hosts by these results, has a second host for checks from six leads on, and names the slowest test programs and files of the release before, with what it cuts.
 - **When to reopen:** when a whole run is held up by something other than its longest piece.
@@ -13078,3 +13079,185 @@ Terry, 11:14am Eastern, 2026-12-31: "BTW as part of 1.25 scope: rename --fast-sc
 - **O3, what the old word does is settled at the layout.** The recommendation: it works for one release and names the new one in one line of stderr.
 - **O4, until that install every line still says `--fast-scratch`,** since the installed programs know no other.
 - **When to reopen:** when Terry wants the folder renamed too.
+
+## D265: v1.25's design: a data disk ends with its last lease unless its project keeps it, and a kept one is a snapshot while the host is off
+
+RFC 2119 keywords; the capitals are load-bearing. The architect's, 2026-12-31, for #0614, whose goal and contract are Terry's (D224 T6, D227, D228, D243). **It was made by reading `main` at cdd4a035 and AWS's pages. Nothing of it has been tried.** The checks that come first are D263's and the option's new name is D264's.
+
+**A, what ends a disk (#0619):**
+- **H1, three things end a lease, and each says something else about its disks:**
+
+  | What happened | The host | Its data disks |
+  |---|---|---|
+  | The project released it | Stops, as today | Those it named are kept. The others go at once |
+  | Its `expires_at` passed | Stops, as today | All go |
+  | An hour of silence | Stops, as today | **They stay until that lease's own `expires_at`,** and go then |
+
+  - **A `touch` never matters to storage.** A `renew` does, since it moves the end.
+- **H2, a hold is what counts, and not one lease.** A hold is every lease of one host that became ready and follows on the other without a gap, a resized one and the one in its place among them. **The disks go at the latest end in the hold, once no lease on the host is live.** A name that any release of the hold kept is kept.
+  - **A lease that never became ready is in no hold,** but for one that a resize made. It ends no disk that was there before it.
+  - **A new lease taken before that end takes the disks over,** and its hold counts from then on. One taken after it gets what was kept and nothing else, also when the laptop slept and the files are still there.
+  - **After a silent hour the project MAY still release that lease and name what to keep,** until its `expires_at`. It is not renewed: a new lease on the same host does as much.
+- **H3, it is one pure function of the lease file and a time,** in `agentspace-state`. So it can be tested without a host, and can be asked again after any cut without harm.
+- **H4, each lease carries its terms.** A lease made for a project that has the new terms holds `disks_end`. **A hold with one ready lease that lacks it ends no disk.** So no record from before the install, whatever it says, can delete anything.
+
+**B, certain, or nothing (Terry's rule, D224 T6):**
+- **H5, a disk goes only when all of these hold,** and each doubt leaves every disk of that host:
+  - The lease file was read whole, under its lock, and H2's end has passed.
+  - **For an end by the clock, AWS's clock says so too:** the `Date` of an HTTPS answer of EC2's own address. Two clocks more than 5 minutes apart delete nothing.
+  - The host's machine reads `stopped`, or is gone.
+  - Each kept name is a disk of this host, or a snapshot of one. **A kept name that nothing has deletes nothing.**
+  - The volume carries this host's tags, and no other host's.
+- **H6, a release that names a disk which the host does not have is refused,** and says which it has. A typo would else delete the disk that was meant. When AWS cannot be asked the release is made all the same, as today, says so, and H5 guards the disks.
+- **H7, nothing else stands in the way** (Terry: "It is **designed** to shock the rat"): no question, no `--yes` and no look for work that is not pushed. `release` says what goes and what stays, before it ends the host.
+
+**C, what is kept:**
+- **H8, a kept disk becomes a snapshot, and its volume goes: way B of the card.** The host is stopped, the snapshot is asked, and the volume is deleted once AWS says `completed`. The next lease makes a volume from it, with its name, its place and the size it had, or a larger one that the lease asks for.
+  - **One whole copy exists at every moment.** A lease that comes while the snapshot is under way uses the volume, which is still there. A snapshot goes only when a later one of that disk is complete, or the disk ends.
+  - **It is the same disk block for block,** so owners, times, links and access lists are kept with nothing to copy and nothing to miss.
+  - **It works with the host off, by AWS's calls alone,** as #0619 asks.
+- **H9, why not way A, a smaller volume.** It copies every file at 125 MiB/s, twice with the comparison, while the host runs. For a 64 GiB disk half full that is about 9 minutes of machine time at each release, and what it then saves is 32 GiB for the hours of a lease. On Windows the common tools lose links or access lists.
+- **H10, so a kept disk comes back with the free space it had, and not under 1 GB.** That changes what the card says of the default, **and is Terry's to say at the key.** A project pays for that space only while it holds a lease. What it is billed while stopped is the blocks it ever wrote.
+  - **The files that it deleted MAY still be billed.** AWS leaves out of a snapshot what the system gives back by TRIM, and agentspace's own `linux/arm64` host was refused it on both of its EBS disks on 2026-12-31. H12 measures it.
+  - **When he says no,** the cut is a story of its own after the engine is there, and the release ends later by about its length.
+- **H11, no figure for free space.** Terry's sketch had `--data-mount-freespace`. A lease asks for a size, `--disk <name>:<GiB>`, as today, which is the only lever there is (D227 W6).
+- **H12, measured on real hosts in the first half hour, before the code stands on it,** on Linux and on Windows, with a disk that holds about 30 GiB of real files:
+  1. Are all files the same by hash, with owners, times, links and access lists? **If not, the release stops and Terry is told.**
+  2. How long from `stopped` to `completed`, and from a lease to a mounted disk? The second SHOULD add at most 30 seconds to a lease.
+  3. How long does the first full read take, plain and with AWS's 300 MiB/s for a new volume? **The rate is asked at every return when it ends that read at least 10% sooner.**
+  4. What does AWS bill for a disk that had 20 of 30 GiB deleted?
+  5. How long does way A take for the same disk, once, on Linux?
+
+**D, who does it, and when:**
+- **H13, one command does it all, `agentspace-operator disk -Host <host> -End`,** under the host's `provision.lock`. It is asked by a release's stop, by the end of a run, by the guard at each pass for a host whose end has passed, and by a run as its first step, so that a new lease never gets a disk that had ended.
+- **H14, it waits for the laptop.** Nothing of agentspace's runs without it until #0338 (v1.26). So a disk can outlive its end by the hours that the laptop slept, and the contract says that nobody may count on that.
+- **H15, what it did is written down:** a line in `release.log`, and `disks-end.json` in the host's folder with each disk, its GiB and what became of it.
+
+**E, a project is told loudly:**
+- **H16, `create`, `renew` and `touch` say when the disks end,** in local time, and how to keep them.
+- **H17, 2 hours before an end that nobody has moved, `attention.log` gets the word `ending`** with the host and its disks, whether the host runs or not. The keeper's session tells the project's keeper. The word `disks` comes when an end could not be carried out for 15 minutes, with why.
+- **H18, `project show` says of each disk whether it is there or put away,** and when it ends.
+
+**F, from which day:**
+- **H19, each project gets the new terms by itself,** with `agentspace project disks <project> --end-with-lease on --confirm <project>`, which the keeper runs once that project's keeper has confirmed that its release lines name what to keep. **That can only be after the install,** since the programs of before know no such word, and a release line of today would delete everything. Until then its disks are as today. **So no project holds up the install, and the install deletes nothing.** A project registered from v1.25 on has them from the start.
+- **H20, agentspace's own project stays on the old terms until `/data/d` has a name** (D219 N7). The rename ends the architect's session for good, so it is for a quiet time after the release and on Terry's word.
+- **H21, no build before v1.25 MAY be installed** once a record holds one of the new members.
+
+**G, the rest of the card:**
+- **H22, a kept disk counts against `most_disk_gib` at its size,** put away or not. `retire`, `disk -List`, `-Remove` and `-Rename` know one that is put away. `copy list` never shows it, since it is no copy of the project's.
+- **H23, a host boots and takes ssh whatever became of its disks.** That was shown once on each system in v1.16 (D218 G8). It is shown again with volumes that came back from snapshots.
+- **H24, a set-up goes through on a full boot disk, or says so** (#0689): the archive is unpacked where root has room, and a disk with too little gives the cause `disk-full` in the lease's line.
+- **H25, `lease list` shows live leases** (#0739), and `--all` every one. `--state` and `--project` stay. The document's form does not change.
+- **H26, a GPU lease is told that its machine has an NVMe disk of its own, at no extra cost,** and by which word it gets it (D263 G5). It does not get it by itself: a project that formats that disk by its own script would find it taken.
+- **H27, `--fast-scratch` goes on working for one release** and names the new word in one line of stderr. After that it is refused (D264 O3).
+
+**What does not change:** the boot disk, which is never ended, kept or cut here; a copy that a project made (D261 G9); the contract's version, v3, by ruling as in v1.15 to v1.24; and no right at AWS.
+
+- **When to reopen:** when a disk went that its project had a right to, when a returned disk differs by one file, or when a project says that the first reads of a returned disk cost it more than a few minutes.
+
+## D266: v1.25's layout: seven stories at once, then four, and the live check before the last merge
+
+RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's words of 2026-12-31: "This is my word to lay out all of v1.25 (#0614) by yourself, and push it: design, cards, turns, staffing and AWS resources." D265 is the design. **The goal is his: v1.25's programs on his laptop in the least time from the key.**
+
+| Story | Card | Carries | Estimate | Dev lead |
+|---|---|---|---|---|
+| E1.25-T01-S01, no test waits a real minute | #0740 | D263 G1, G2 | 1 h | 1 |
+| E1.25-T01-S02, the whole runs go wide, on Linux and on Windows | #0741 | D263 G2 to G4 | 1.5 h | 2 |
+| E1.25-T01-S03, the rule of when a disk ends | #0742 | H1 to H4, H19's member | 1.5 h | 3 |
+| E1.25-T01-S04, a disk is ended, put away and brought back | #0743 | H5, H8, H13, H15, H22 | 2 h | 4 |
+| E1.25-T01-S05, a full boot disk takes a set-up, or says so | #0744 | #0689, H24 | 1.5 h | 5 |
+| E1.25-T01-S06, the words an agent types: the NVMe option, and a short lease list | #0745 | D264, #0739, H25 to H27 | 1.5 h | 6 |
+| E1.25-T01-S07, the numbers from real hosts, and the live check's script | #0746 | H12, L4 | 2 h | 7 |
+| E1.25-T02-S01, a release says what it keeps | #0747 | H2, H6, H7, H16 | 1.5 h | 1 |
+| E1.25-T02-S02, the end is carried out, and only when it is certain | #0748 | H5, H13, H14, H17 | 1.5 h | 2 |
+| E1.25-T02-S03, a project sees its disks, and gets the new terms | #0749 | H18, H19 | 1 h | 3 |
+| E1.25-T02-S04, the guide says it first | #0750 | The contract, D264 O1a | 1 h | 4 |
+
+**The work graph.** T01's seven share P1 to P4 alone, which are written here, so none waits on another. T02's four each need commands or members that T01 merges, and none of them needs another, by P2 and P3.
+
+**The pins:**
+- **P1, the terms of a hold.** `ends(leases of the host, now)` answers one of: `Never`, the old terms or no hold; `Live`; `At(end)`; `Due { end, keep }`. S04's engine takes `end` and `keep` as plain values, so it needs none of S03's code.
+- **P2, the members.** In a lease's record, never in its output: `disks_end` (true), `retain` (a list of names), `silent` (true) and `continues` (a lease's ID). In the project list: `disks_end` (true), absent for the old terms.
+- **P3, the words.** `lease release <id> [--retain-data-dir <name>]...`, on Windows with the disk's letter. `lease release <id> --silent-hour`, the keeper program's alone, refused with `--asked-by`. `project disks <project> --end-with-lease on|off --confirm <project>`. `disk -Host <host> -End [-DryRun]`. `lease list --all`. `--ephemeral-local-nvme`.
+- **P4, at AWS and on the laptop.** A put-away disk's snapshot has the tags `agentspace-kept` (the name), `agentspace-kept-volume` and `agentspace-kept-end`, beside the disk's own project, platform and host tags, and never `agentspace-copy`. `disks-end.json` holds `end`, `state` (`ahead`, `waiting`, `held` or `done`), `why` and `disks`.
+- **P5, a run's first step** deletes only what was made before the end it carries out, so that a disk made for the new lease is never taken for an old one.
+- **P6, a resize is no end.** The old lease reads `released` in the same write that makes the new one, so without `continues` a resize would delete a project's data. **This has a test of its own, with a plant.** The same for a second lease taken while the first is live, and for a cut between any two steps of H8.
+- **P7, one owner a file:**
+
+  | File | Who |
+  |---|---|
+  | Every existing file in `crates/*/tests` that only waits less; the waits' own seam in `disks.rs` | T01-S01 |
+  | `scripts/live/windows-fleet*`, the parts table, the case option of the files that are cut, docs/windows-tests.md | T01-S02 |
+  | `-state`, `projects.rs` of `-hosts`, `schemas/state/leases` and `projects`, docs/state.md | T01-S03 |
+  | A new `disks_end.rs` in `-sync`, `disks.rs` and `lease_disks.rs`; `disk.rs` and `retire.rs` of the operator; `limits.rs`; docs/operator.md on disks | T01-S04 |
+  | `-platforms`' set-up command, the new cause, both `setup` scripts | T01-S05 |
+  | `-cli`, and each line with the old word, but for docs/using-agentspace.md and its two pages | T01-S06 |
+  | A new `scripts/live/disks-end.py` and its test | T01-S07, in T02 too |
+  | `release.rs`, `create.rs`, `renew.rs`, `resize.rs`, `touch.rs` of the CLI, and `-driver-ec2` | T02-S01 |
+  | `unleased.rs`, `provision.rs`, `-guard`, `-keeper`, docs/keeper.md | T02-S02 |
+  | `project*.rs` of the CLI and its schema | T02-S03. S01 and S03 each add their own lines to `parse.rs` and `help.rs` |
+  | docs/using-agentspace.md, its two pages, README.md, a new check of the old word | T02-S04 |
+
+  T01-S01's change to `disk.rs`'s tests is one test. **S04 writes its tests in new files,** so the two never meet.
+
+**The staffing. At once at the most: T01 has 22 agents, 7 of them leads, and T02 has 13, 4 of them leads.** Every one is Astra/high, in Codex on its fast tier (standing order, 2026-12-31). The architect stays Opus/high and reads each pull request.
+
+| Story | Agents beside its lead, each Astra/high | Why it is split so |
+|---|---|---|
+| T01-S01 | Implementer-operator and implementer-others side by side; reviewer after both | The operator's two files, and three of other crates: about 15 minutes of 1 hour |
+| T01-S02 | Implementer-fleet and implementer-cuts side by side; reviewer after both | The programs, and 14 files cut by case: about 25 minutes of 2 hours |
+| T01-S03 | Implementer and test-writer side by side; reviewer and second-reviewer after both | The tests are written from H1 to H4 and not from the code: about 25 minutes of 2 hours |
+| T01-S04 | Implementer-engine, implementer-operator and test-writer side by side; reviewer and second-reviewer after all | Crates of their own: about 40 minutes of 3 hours |
+| T01-S05 | Implementer and test-writer side by side; reviewer after both | About 20 minutes of 1.75 hours |
+| T01-S06 | Implementer-word and implementer-list side by side; reviewer after both | 35 files with one word, and one command: about 20 minutes of 1.75 hours |
+| T01-S07 | Implementer-numbers and implementer-check side by side; reviewer after both | The numbers are wanted first, and the check needs an hour: about 30 minutes of 2.5 hours |
+| T02-S01 | Implementer and test-writer side by side; reviewer and second-reviewer after both | About 25 minutes of 2 hours |
+| T02-S02 | Implementer-runs, implementer-guard and test-writer side by side; reviewer and second-reviewer after all | The operator's side and the keeper's: about 30 minutes of 2 hours |
+| T02-S03 | Implementer and test-writer side by side; reviewer after both | About 15 minutes of 1.25 hours |
+| T02-S04 | Guide-writer and check-writer side by side; reviewer after both | About 15 minutes of 1.25 hours |
+
+**Each reviewer's brief says where a mistake hurts most: a disk that goes and should not have.** The second reviewers of T01-S03, T01-S04, T02-S01 and T02-S02 get one task alone, to find a way in which a project loses a disk that it had a right to, and have not seen the first one's findings.
+
+**What sets the pace,** read from v1.24's runs:
+
+| What | Then | In this release |
+|---|---|---|
+| After the last merge: the live check, every test, a second round | 50 minutes, the longest stretch with no code | **The live check and both whole runs go on the last stack before it is merged,** beside its review. They count when `main` ends as that tree, byte for byte |
+| Old tests on Windows that held the former behaviour | About 40 of T01's 73 minutes, in three rounds | The whole list runs on the first stack that compiles, about 20 minutes in, and names them all |
+| The whole Windows list | 8 to 9 minutes and its build. The Rust piece took 472 seconds, 302 of them one test, then files of 407, 350, 342, 327, 320 | S01 and S02 cut every piece to 4 minutes. The Rust programs go over three hosts, where 183 seconds is the longest today |
+| Every Rust test on Linux | 12 minutes, one program after another, 300 seconds of it that one test and 121 `desktop.rs` | `windows-fleet-run.py here` runs them side by side already. With S01 the longest is 43 seconds, so about 2 minutes with the build |
+
+- **S01 is merged first, and as soon as it is green,** since every later run is shorter by it.
+- **The slowest that S01 and S02 cut** (D263 G7): `disk.rs`, `desktop.rs`, `isolation_guard`, `spec_launch_withdraw` and `spec_win_timeout`; and on Windows every file above 240 seconds, `test-unmet-host-provision-size`, `test-agentspace-setup`, `test-gpu-tailscale`'s first part, `test-stuck-stack`, `test-keeper`, `test-unmet-host-retire` and `test-gpu-setup` first.
+
+**What is asked of AWS:**
+
+| What | How much | What it buys |
+|---|---|---|
+| agentspace's own host | `4xl`, 128 GiB, with its NVMe disk, from the `xl` of today: 4.9 times the price an hour while the release runs | 22 agents that build. Six leads took 60 of its 64 cores in v1.24, so an `xl` would make each build wait. Ten leads used 22 GiB at the most: 32 holds it, 64 is one step up, and a `4xl` has 128 without being asked |
+| A second host for checks | One `linux/arm64`, `2xl`, 64 GiB, with its NVMe disk: half the price of the first | Whole runs and `check.py` with no queue behind the leads. In v1.23 leads waited minutes for one of two places |
+| Windows test hosts | **36,** `xl`, `0614-win-NN-tests`: 24 at the key and 12 right behind them. 13% more than v1.24's 32 | Three whole runs at once of 12 hosts each. The list is 263 minutes, which 12 hosts at eight a time do in under 3, so the 4-minute piece is the bound, and more hosts would end nothing sooner |
+| Of those, with an NVMe disk | Two, beside two without. About 4% more an hour, for two | D263 G3's answer for every later fleet |
+| Hosts to measure and to try on | **Up to 24 at one time,** projects `v0614-...`, Linux and Windows, no GPU | 8 for H12 at the start. For the live check, one wave in place of v1.24's three, which took 39 minutes |
+
+**That is about 850 vCPUs at the most,** of the 1,920 the account may run. **A fleet with nothing to run sleeps** (D234 U6). A larger host for the leads does not exist, and one architect reads the pull requests.
+
+**The rest:**
+- **L1, from the key to the laptop: about 2 hours 45 minutes,** and between 2 and 4 with what real hosts turn up. 10 minutes to start, 70 for T01, 50 for T02, 25 for what is left of the checks, 10 for the install. v1.24 took 3 hours. The caps are 3 hours for T01 and 2.5 for T02. The plan is [plans/v1.25.json](plans/v1.25.json). Sessions are `Agentspace Inception v1.25 <turn> dev lead <n> (EC2)`.
+- **L2, the key is one paste to the keeper.** It grows the architect's host, which ends the architect's program, makes the fleet beside it, and then sends the architect the key in Terry's words. **Whether a message wakes a session whose host was restarted has not been tried.** When nothing has come from the architect 5 minutes later, the keeper asks Terry to open that session and type `Start`. The leads are programs that the architect starts, so no start needs a turn of his (D220 E4).
+- **L3, the hosts' life:** each is retired, with its disks and snapshots, when its last use is over, and by 6 hours after it was made. v1.24 had 12.
+- **L4, the live check,** one command, `uv run scripts/live/disks-end.py`, on the last stack's programs, on Linux and on Windows, whose last line is yes or no:
+  - **A release that keeps one disk of two:** the other is gone. The kept one is put away, and is back at the next lease with the same files, owners, times, links and access lists, by hash both ways.
+  - **A lease that expires,** with a real clock and a short `--ttl`: every disk is gone, and the host boots and takes ssh.
+  - **A silent end:** the disks are there until the lease's end, and gone after it. A new lease before that end has them all. A release that keeps one, too.
+  - **What MUST NOT delete:** a resize; a second live lease; a hold on the old terms; a kept name that no disk has; a clock an hour ahead; a lease file that is cut in half; AWS that does not answer; and a lease that never became ready.
+  - **Cut off at each step** by killing the program: a repeat finishes it, and a whole copy is there at every moment.
+  - **A lease that comes while its disk is being put away,** and one that asks for it larger.
+  - **Terry's real lease file:** `disk -End -DryRun` for every host of his, with the new programs and the old records, names no disk. **When it names one, nothing is installed.**
+  - The whole Windows list twice, every Rust test on Linux, and `check.py`.
+- **L5, before the install** the guide's contract has the change (D243 S6). Each project's keeper gets [the message](v1.25-keeper-message.md) **at the key and not at the end,** so that nothing waits for it.
+- **L6, the install,** on Terry's word given ahead: L4 says yes, `main` is the tree that it ran on, and no lease is `pending`. The keeper installs, restarts the keeper program, syncs every running host, and sends each project's keeper one line: it is installed, change your lines. It turns the new terms on for each project when that one's keeper has confirmed (H19), with no further word of Terry's.
+- **L7, after the install:** a true hour of silence on a throwaway host, which nothing waits for. The architect's host goes back to `m` with 16 GiB.
+- **L8, not tested by it:** a real project's disk of more than about 30 GiB; a laptop that sleeps through an end; a machine with a GPU, whose new line is words alone; the loss of a zone; and whether every project marks what it wants to keep.
+- **L9, the versions** that `uv run scripts/versions.py` names on the day of the key go into T01-S05.
+- **When to reopen:** when H12's first question fails. S04 and all of T02 then wait, and the other six go on and MAY be installed without them.

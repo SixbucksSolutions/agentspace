@@ -297,6 +297,7 @@ pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"
   `stop not made reason=` that a live lease or a held lock kept the host up, and `stop failed reason=`
   that the stop did not happen. **A `stop asked` with no `host=` line near it is a stop that did not
   finish**, and then you MUST read the host's status. Bring an expired sign-in to Terry.
+- **At v1.25's key** the keeper MUST send [the notice on data disks](v1.25-keeper-message.md) once to each project's keeper, and MUST NOT run `project disks <project> --end-with-lease on` before that one has confirmed, after the install (D265 H19, D266 L5, L6).
 - **Before installing v1.24**, the keeper MUST send [the guide announcement](v1.24-keeper-message.md)
   to each project's keeper with that project's limits. At install the keeper MUST add
   [the approved section](global-agentspace.md) to Terry's global `CLAUDE.md` and sync every running

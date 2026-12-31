@@ -82,6 +82,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D253] T2, T3 **Holds.** From v1.20 `--wait` is no touch; new causes are `no-network`, `stack-stuck` and `start-failed` with AWS's code, and a line says agentspace tries again. **Before you** add a cause.
 - [D257] F2, F3, F5 **Changed by [D264].** From v1.22 `--fast-scratch`, member `fast_scratch`, no figure, goes with every other flag; its size is not promised. **Before you** add a word for a kind of machine.
 - [D264] O1 to O4 **Holds.** From v1.25's install the option is `--ephemeral-local-nvme`; the member `fast_scratch` and the folder stay. **Before you** write the option's name, in a line or a program.
+- [D265] H6, H16, H25 to H27 **Holds.** From v1.25 `release --retain-data-dir <name>`; `create`, `renew` and `touch` say when disks end; `lease list` shows live ones, `--all` every one. **Before you** change these words.
 - [D259] H2, H3, H11, H15 **Changed by [D261].** From v1.23 `create` MUST have `--host`, a name that says why, no yes stands in for it; eight hosts a project (`most_hosts`); v3. **Before you** change what names a host.
 - [D261] G4, G5, G7, G18 **Holds.** From v1.24 a host asks for its own project alone; `lease resize`; past one of five limits is `over_limit`; v3. **Before you** add a command or a limit.
 
@@ -122,7 +123,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D183] M1, M2, M5 **Holds.** Linux hosts are Ubuntu 26.04 `server-minimal`, one image setting a platform; another distribution is a profile. **Before you** change an image.
 - [D206] G3, G4 **Changed by [D217], [D249].** GPU is `windows/amd64` alone: `l4` is g6, `l40s` is g6e, in their own table, never a plain family. **Before you** add a GPU or platform.
 - [D246] T4 **Holds.** Windows Server 2028 (#0659) starts as soon as EC2 has an image, out of release order. **Before you** add a Windows version.
-- [D263] G5, G6 **Holds.** A GPU lease gets its machine's own NVMe or is told of it, as v1.25's design settles; a project times its own builds. **Before you** change `--gpu` or fast scratch.
+- [D263] G5, G6 **Changed by [D265].** A GPU lease is told of its machine's own NVMe, and does not get it by itself; a project times its own builds. **Before you** change `--gpu` or fast scratch.
 
 ## Placing a lease, and making its host ready
 
@@ -234,6 +235,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D252] A16, A17 **Holds.** From v1.20 each `apt-get update` waits up to 10 minutes for the lists' lock; a full boot disk is tried on purpose. **Before you** add an apt step.
 - [D253] T8 **Holds.** From v1.20 `agentspace-patch` keeps 256 MiB of the boot disk for root at each boot, and patches nothing with under 1 GiB free. **Before you** edit the patch run.
 - [D253] T14 **Holds.** From v1.20 a set-up with under 1 GiB free leaves Node, Codex and Rust alone when they run, since npm can take a tool away. **Before you** edit the bootstrap.
+- [D265] H24 **Holds.** From v1.25 a set-up's archive is unpacked where root has room, and a full boot disk is the cause `disk-full`. **Before you** edit the set-up's first step.
 
 ## SSH: keys, certificates, names and the host's sshd
 
@@ -312,7 +314,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D206] W1 to W1c **Holds.** Windows' idle check runs soon after any sync, reads each transcript's own write time, and a sync is proof. **Before you** edit idle.
 - [D206] W3 to W3c **Holds.** The keeper reads proof on `linux/amd64` and `windows/amd64` too; a host it cannot read is left. **Before you** change the proof check.
 - [D206] W4, W4a **Changed by [D252].** `touch` and `renew` of a Windows lease run `agentspace-touch.ps1` there, within a time limit. **Before you** change touch.
-- [D224] T6 **Changed by [D227], [D228].** An hour without proof only stops a host; with #0614, not built, disks go only when expiry is certain. **Before you** delete on a timeout.
+- [D224] T6 **Changed by [D227], [D228], [D265].** An hour without proof only stops a host; with #0614, not built, disks go only when expiry is certain. **Before you** delete on a timeout.
 - [D252] A2, A9, A10, A13 **Holds.** From v1.20 a run ends with `down -Unleased`; the board connection never starts a host; no-proof connections give none. **Before you** edit stops.
 - [D252] A15 **Holds.** From v1.20 what a release may have left running is a count of processes in `release.log` alone. **Before you** add to a release's answer.
 - [D253] T6 **Holds.** From v1.20 a release asks the stop for a `failed` record too; a run lets `provision.lock` go before the lease state lock, which it and `down -Unleased` try for up to a second. **Before you** edit the end of a run.
@@ -329,11 +331,11 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D209] X3, X7, X9 to X12 **Changed by [D217], [D219], [D230].** Linux disks: 32-512 GiB, bare ext4, found by volume ID, never block boot, mountpoint unwritable. **Before you** mount.
 - [D209] X4, X13 to X15 **Changed by [D219], [D252].** Removal refuses git work not pushed unless `-DiscardWork`; nothing of agentspace's needs a data disk. **Before you** remove one.
 - [D209] X15 **Holds.** The 60% floor and 64 GiB ceiling of AGENTS.md's disk rule are the boot disk's alone, never a data disk's. **Before you** grow a disk.
-- [D217] K2, K4 to K6 **Changed by [D219], [D224], [D227], [D230].** Disk limits; a disk outlives its lease; any session may ask; 4 volume changes a day. **Before you** edit disks.
+- [D217] K2, K4 to K6 **Changed by [D219], [D224], [D227], [D230], [D265].** Disk limits; a disk outlives its lease; any session may ask; 4 volume changes a day. **Before you** edit disks.
 - [D219] N1 to N4, N7 **Changed by [D257].** A Linux data disk has a slug name of two words or more at `/data/<name>`; letters are Windows' alone; four a host. **Before you** name one.
 - [D223] B9, B10, B13 **Holds.** `scripts/cutover-copy.py` copies a checkout and compares by hash; a renamed disk or moved folder ends its sessions for good; build folders are remade. **Before you** rename a disk.
-- [D224] T6 **Changed by [D227], [D228].** With #0614, not built, a last release deletes unmarked data disks; a host MUST boot without them, never fstab. **Before you** mount one.
-- [D224] T4, T5 **Holds.** Before #0614 is installed each keeper is told to mark its repository's disk at every release; a copy or a snapshot is measured first. **Before you** build #0614.
+- [D224] T6 **Changed by [D227], [D228], [D265].** With #0614, not built, a last release deletes unmarked data disks; a host MUST boot without them, never fstab. **Before you** mount one.
+- [D224] T4, T5 **Changed by [D265].** Before #0614 is installed each keeper is told to mark its repository's disk at every release; a copy or a snapshot is measured first. **Before you** build #0614.
 - [D227] W5, W6 **Holds.** Every EBS disk, boot and data, runs at 3,000 IOPS and 125 MiB/s; a project asks for its size alone. **Before you** set a volume's speed.
 - [D228] N2, N4, N5, N8 **Holds.** Size is all a project asks of EBS; local NVMe (#0640) is for what can be remade; growing a disk under a held lease is not built. **Before you** use NVMe.
 - [D230] X1, X2, X6 **Holds.** Nothing raises a boot disk; a new data disk is asked at 3,000/125 in the call; an old one keeps its speed. **Before you** make a volume.
@@ -345,6 +347,9 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D257] F6 to F10 **Holds.** From v1.22 a host makes `/data/fast-scratch` or `S:` at each start; only a disk of AWS's instance store is formatted, and nothing of ours is put there. **Before you** format one.
 - [D259] H9 **Holds.** From v1.23 a named host's volumes carry `agentspace-host`; one without the tag is the older host's of its platform. **Before you** look for a host's disks.
 - [D261] G9, G10 **Holds.** From v1.24 a project copies a data disk by a snapshot it asks for, and a new disk takes it by `from=`; never the boot disk, none in S3. **Before you** touch a copy.
+- [D265] H1 to H4 **Holds.** From v1.25 a data disk ends at the last end of its host's hold unless a release named it; silence ends none before `expires_at`; each lease carries its terms. **Before you** delete a disk or end a lease.
+- [D265] H5 to H7 **Holds.** A disk goes only when lease file, two clocks, machine, names and tags all agree; a wrong name to keep is refused, and nothing else is asked. **Before you** add a way to delete.
+- [D265] H8 to H13, H22, H23 **Holds.** A kept disk is a snapshot while its host is off, back at its old size at the next lease; one command, `disk -End`, does it all. **Before you** change how a disk is kept.
 
 ## Sign-ins, tokens and AWS rights
 
@@ -409,7 +414,8 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D204] F2 to F5 **Holds.** A request's id is a UUIDv7, its group the project; the watch skips ids already in `requests.log`. **Before you** change the watch.
 - [D206] W6 to W6b **Holds.** On Windows two sessions share a port, so a SYSTEM task ends one shown dead by probes. **Before you** change board forwards there.
 - [D217] K5 **Changed by [D261].** Once a week the keeper sends Terry the disks on stopped hosts, with size, speed and age. **Before you** change the keeper's reports.
-- [D252] A1, A10, A19 **Changed by [D261].** From v1.20 the keeper program retries pending leases and writes `attention.log`; nothing MAY send Terry a push or mail. **Before you** alert.
+- [D252] A1, A10, A19 **Changed by [D261], [D265].** From v1.20 the keeper program retries pending leases and writes `attention.log`; nothing MAY send Terry a push or mail. **Before you** alert.
+- [D265] H14, H17 **Holds.** From v1.25 `attention.log` says `ending` 2 hours before disks go, and `disks` when an end cannot be done; an end waits for the laptop. **Before you** alert on storage.
 - [D261] G2 **Holds.** From v1.24 the holder has a third forward, 53148, to a port of the laptop for that host alone, and the keeper program answers there. **Before you** change a holder.
 
 ## Files, programs and an install on the laptop
@@ -448,6 +454,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D248] V6 **Holds.** Once a lease holds `--for` or a ticket with a word, no build before #0664's MAY be installed. **Before you** install an older build.
 - [D259] H15 **Holds.** No build before v1.23 is installed once a record holds `host`. **Before you** roll the programs back.
 - [D261] G18 **Holds.** No build before v1.24 is installed once a record holds a limit, a `from` or a holder's port. **Before you** roll the programs back.
+- [D265] H21 **Holds.** No build before v1.25 is installed once a record holds `disks_end`, `retain`, `silent` or `continues`. **Before you** roll the programs back.
 
 ## The operator's commands
 
@@ -596,6 +603,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D262] S2 to S11 **Holds.** v1.24's exact start of a host's request and its exits 69 and 75, a port for one host for good, what a refusal tells, AWS asked before the locks, how disks count against a limit. **Before you** change any of them.
 - [D262] S13 to S19 **Holds.** A guide that comes through the laptop, how long an answer may take, and a host that ends itself and is answered first. **Before you** change how a lease's connection ends, or a bound of the live check.
 - [D263] G4, G7 **Holds.** Checks run on a second host from six leads on, and each layout names the slowest tests and what it cuts. **Before you** lay out a release.
+- [D266] P1 to P7, L1 to L9 **Holds.** v1.25's exact names, one owner a file, order, key, live check before the last merge, and install, while it is built. **Before you** edit its files.
 
 ## Which release holds what, and their order
 
@@ -623,6 +631,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D197] what the guide tells Codex **Changed by [D261].** A Codex session asks from its main session, never runs `codex login` or makes `AGENTS.override.md`, and reaches its own keeper through Terry alone. **Before you** edit the guide on Codex.
 - [D206] T3 **Holds.** A project's own tools, Unreal among them, are never agentspace's to install, test or support. **Before you** add a tool to a host for one project.
 - [D209] X15, X20 **Holds.** A project moves its checkouts, builds, `/tmp` or `/var` to a data disk itself, and the guide says how. **Before you** move them for it.
+- [D265] H19, H20 **Holds.** A project's disks end with its leases only from its keeper's yes on, after v1.25's install; agentspace's own waits for its disk's name. **Before you** turn the terms on for a project.
 - [D210] Y7 **Changed by [D248].** A throwaway host of agentspace's own shows as agentspace's in EC2, and no program guesses that. **Before you** name a test host.
 - [D212] R3 **Changed by [D219].** agentspace's own host keeps checkouts, builds and run folders on its data disk, not its boot disk. **Before you** put work there.
 - [D223] B5 **Holds.** The moves' snapshots, old folders and archived sessions go only on Terry's word for each. **Before you** delete anything left by a move.
@@ -998,3 +1007,5 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 [D262]: decisions.md#d262-v124s-layout-six-stories-at-once-then-three
 [D263]: decisions.md#d263-our-checks-end-sooner-first-in-v125-and-in-each-release-after-it
 [D264]: decisions.md#d264---fast-scratch-becomes---ephemeral-local-nvme-in-v125
+[D265]: decisions.md#d265-v125s-design-a-data-disk-ends-with-its-last-lease-unless-its-project-keeps-it-and-a-kept-one-is-a-snapshot-while-the-host-is-off
+[D266]: decisions.md#d266-v125s-layout-seven-stories-at-once-then-four-and-the-live-check-before-the-last-merge
