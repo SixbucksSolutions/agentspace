@@ -19,15 +19,16 @@ RFC 2119 keywords; the capitals are load-bearing. Written anew on 2026-12-31, fo
 
 ## The scope ahead: v1.24
 
-Three parts that hardly touch each other, so think of them as three designs:
+Four parts. The first three hardly touch each other, so think of them as three designs, and the fourth comes last, since it says what they made:
 
 | Part | In short | What it stands on |
 |---|---|---|
 | **A, its own hosts** | From a host, an agent makes, sizes, renews and releases its own project's hosts, adds a disk and sees what its project has. The answer comes in seconds | A way to the laptop, a proof of which project asks, limits by project |
 | **B, copies of its own data** | One command makes a copy, one more uses it. The project runs it, each time | D243's line: agentspace MUST NOT make one by itself, nor remind anybody |
 | **C, #0719** | A lease is `ready` on a machine of half its size when somebody changed it in the AWS console | One read of the machine's real type, on two paths |
+| **D, the rules of engagement** | The guide written anew, and named in Terry's global file, so that every agent finds it | One global file that every sync carries to both agents |
 
-**A fourth wish is on the card's comment, and whether it belongs here is yours to say:** Terry wants a new host's sign-ins with no hand of his, once for each host. What the makers' pages say is below.
+**A fifth wish is on the card's first comment, and whether it belongs here is yours to say:** Terry wants a new host's sign-ins with no hand of his, once for each host. What the makers' pages say is below.
 
 ## What the code and the logs say (read on 2026-12-31 at 8a2f60fc)
 
@@ -62,6 +63,12 @@ Three parts that hardly touch each other, so think of them as three designs:
 **Part C, #0719:**
 - **A full run records the type that the stack's own parameter says** (`refresh_instance`, `crates/agentspace-sync/src/deploy.rs`, 1123), and never looks at the machine.
 - **The quick start makes no deploy and does not look either** (`start_quickly`, `crates/agentspace-sync/src/provision.rs`, 2335). It is the path that hides the fault longest.
+
+**Part D, on Terry's word** (2026-12-31: "we will need to overhaul "using agentspace" docs and push to global AGENTS so every agent from here on knows where to find the rules of engagement"):
+- **No agent is told that the guide exists.** Neither his global  nor the  of a host names .
+- **One place reaches both agents:** his global  on the laptop. A sync puts it on each host for Claude Code, and whole into Codex's file. The keeper edits it, and each running host needs a sync after it.
+- **The guide has 1,716 lines and 23,612 words,** which no agent reads whole before a lease. The rules that it must know first belong on a page of their own, and the rest is found by need. The contract stays at the top (D243 S6).
+- **It is done when a new session of each agent, in a project that has never used agentspace, finds the rules by itself and takes a lease rightly.** Try it.
 
 **The sign-ins, from the makers' own pages:**
 - **`claude setup-token` gives a token for one year,** used by the variable `CLAUDE_CODE_OAUTH_TOKEN`, for a Pro plan or above. "It can't establish Remote Control sessions or fetch claude.ai connectors." Not said: how it is revoked, whether several can stand at once, and what the desktop app's sessions make of it ([Claude Code, Authentication](https://code.claude.com/docs/en/authentication)).
