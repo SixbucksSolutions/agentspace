@@ -1,13 +1,10 @@
 diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
-index 3588638..b86d4c7 100644
 --- a/crates/agentspace-sync/src/disks.rs
 +++ b/crates/agentspace-sync/src/disks.rs
-@@ -745,7 +745,7 @@ impl HostDisks<'_> {
-         let found = self.one_of(disks, name)?;
+@@ -917,5 +917,5 @@
          let marked = if found.is_none() { marked? } else { None };
  
 -        if !is_letter(name) && self.on_the_host(DiskStep::Check { name }, None)? != 0 {
 +        if false && self.on_the_host(DiskStep::Check { name }, None)? != 0 {
              return Err(not_reached(format!(
                  "agentspace: The host cannot take disk {label} yet, so nothing was changed. The line above says why."
-             ))

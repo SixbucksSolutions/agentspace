@@ -443,6 +443,7 @@ BY_HAND = (
     cloudformation continue-update-rollback, cloudformation delete-stack, cloudformation deploy,
     cloudformation describe-stack-events, cloudformation describe-stacks, cloudformation list-stack-resources,
     cloudformation wait stack-delete-complete, ec2 attach-volume,
+    ec2 create-snapshot, ec2 delete-snapshot,
     ec2 create-tags, ec2 create-volume, ec2 delete-tags, ec2 delete-volume, ec2 describe-availability-zones,
     ec2 describe-instance-type-offerings, ec2 describe-instances, ec2 describe-snapshots, ec2 describe-volumes,
     ec2 detach-volume, ec2 modify-instance-attribute, ec2 modify-volume, ec2 start-instances, ec2 stop-instances,
@@ -493,11 +494,13 @@ PINNED = {
     "sts get-caller-identity": (SIGN_IN, 1),
 }
 for _op in (  # noqa: SIM905  # A block of words is easier to read than a list of them
+    "create-snapshot delete-snapshot "
     "attach-volume create-tags create-volume delete-tags delete-volume describe-availability-zones "
     "describe-instance-type-offerings describe-instances describe-snapshots describe-volumes detach-volume "
     "describe-volumes-modifications modify-instance-attribute modify-volume start-instances stop-instances"
 ).split():
     PINNED["ec2 " + _op] = (SIGN_IN, 1)
+PINNED["ec2 create-volume"] = (SIGN_IN, 2)
 PINNED["ec2 wait instance-stopped"] = (SIGN_IN, 1)
 for _op in (  # noqa: SIM905  # A block of words is easier to read than a list of them
     "create-role delete-role delete-role-policy detach-role-policy get-role get-role-policy "
@@ -589,6 +592,7 @@ def live_things():
             SOMEBODYS: stack(SOMEBODYS, {}),
         },
         "roles": {SOMEBODYS: a_role()},
+        "snapshots": {},
         "volumes": {LIVE[4]: a_volume(SOMEBODYS + "-disk", SOMEBODYS)},
     }
 
@@ -727,8 +731,11 @@ SPECS = {
     "ec2 describe-volumes-modifications": spec("filters:+"),
     "ec2 create-tags": spec("resources:+ tags:+"),
     "ec2 delete-tags": spec("resources:+ tags:+"),
+    "ec2 create-snapshot": spec("volume-id:1 tag-specifications:+"),
+    "ec2 describe-snapshots": spec("owner-ids:1 filters:+"),
+    "ec2 delete-snapshot": spec("snapshot-id:1"),
     "ec2 create-volume": spec(
-        "availability-zone:1 volume-type:1 size:1 iops:1 throughput:1 encrypted:0 tag-specifications:+"
+        "availability-zone:1 volume-type:1 size:1 iops:1 throughput:1 encrypted:0 tag-specifications:+", "snapshot-id:1"
     ),
     "ec2 attach-volume": spec("volume-id:1 instance-id:1 device:1"),
     "ec2 modify-instance-attribute": spec("instance-id:1 instance-type:1"),
@@ -1477,6 +1484,7 @@ class StandIn:
                 continue
             element = {
                 "VolumeId": key,
+                "SnapshotId": volume.get("snapshot"),
                 "Size": volume["size"],
                 "State": volume["state"],
                 "VolumeType": "gp3",
@@ -1531,7 +1539,49 @@ class StandIn:
                 thing["tags"].pop(found.group(1), None)
         return ""
 
+    def do_ec2_create_snapshot(self, region, one, options):
+        volume = self.volume(one["volume-id"], "create-snapshot")
+        key = resource_id("snap", self.serial())
+        tags = dict(re.findall(r"\{Key=([^,}]+),Value=([^}]*)\}", " ".join(options["tag-specifications"])))
+        self.state["snapshots"][key] = {
+            "source": one["volume-id"],
+            "size": volume["size"],
+            "tags": tags,
+            "region": region,
+            "state": "pending",
+            "next": ["pending", "completed"],
+        }
+        return {"SnapshotId": key, "State": "pending"}
+
+    def do_ec2_describe_snapshots(self, region, one, options):
+        if one["owner-ids"] != "self":
+            raise usage("only snapshots of this account")
+        rows = []
+        for key, item in self.here("snapshots").items():
+            if not item.get("any") and not self.matches(item["tags"], options["filters"]):
+                continue
+            self.step(item, "state")
+            rows.append(
+                {
+                    "SnapshotId": key,
+                    "State": item["state"],
+                    "VolumeId": item["source"],
+                    "Tags": [{"Key": k, "Value": v} for k, v in item["tags"].items()],
+                }
+            )
+        return {"Snapshots": rows}
+
+    def do_ec2_delete_snapshot(self, region, one, options):
+        if one["snapshot-id"] not in self.here("snapshots"):
+            raise aws_error("InvalidSnapshot.NotFound", "delete-snapshot", "The snapshot does not exist.")
+        del self.state["snapshots"][one["snapshot-id"]]
+        return {}
+
     def do_ec2_create_volume(self, region, one, options):
+        if snapshot := one.get("snapshot-id"):
+            held = self.here("snapshots").get(snapshot)
+            if not held or held["state"] != "completed" or held["size"] > int(one["size"]):
+                raise usage("no such completed snapshot of the right size")
         text = " ".join(options["tag-specifications"])
         if text.lstrip().startswith("["):
             tags = {t["Key"]: t["Value"] for s in json.loads(text) for t in s["Tags"]}
@@ -1539,6 +1589,7 @@ class StandIn:
             tags = dict(re.findall(r"\{Key=([^,}]+),Value=([^}]*)\}", text))
         key = resource_id("vol", self.serial())
         self.state["volumes"][key] = {
+            "snapshot": one.get("snapshot-id"),
             "size": int(one["size"]),
             "iops": int(one["iops"]),
             "throughput": int(one["throughput"]),
@@ -2074,6 +2125,7 @@ class Bench:
                     changed.append("a changed " + name)
         left = changed + ["stack " + n for n in state["stacks"]]
         left += ["role " + n for n in state["roles"]]
+        left += ["snapshot" for s in state["snapshots"].values() if not s.get("any")]
         left += [
             "volume" for v in state["volumes"].values() if not v.get("any") and v["state"] not in ("deleting", "gone")
         ]
@@ -2339,6 +2391,7 @@ def passed_over_problems(result):
 MAKING = (
     "cloudformation deploy",
     "ec2 create-volume",
+    "ec2 create-snapshot",
     "iam create-role",
     "sns publish",
     "ssm send-command",
@@ -2887,6 +2940,12 @@ class WholeRunTests(Base):
             ["--location-type", "availability-zone", "--filters", "Name=instance-type,Values=c9g.large,m9g.large"],
         )
 
+        self.assertEqual(len(bench.calls("ec2 create-snapshot")), 1)
+        self.assertEqual(len(bench.calls("ec2 delete-snapshot")), 1)
+        self.assertEqual(len(bench.calls("ec2 create-volume")), 2)
+        restored = bench.calls("ec2 create-volume")[1]["args"]
+        self.assertIn("--snapshot-id", restored)
+        self.assertEqual(restored[restored.index("--size") + 1], "33")
         volume = bench.calls("ec2 create-volume")[0]["args"]
         for name, value in (
             ("--volume-type", "gp3"),
@@ -3229,7 +3288,8 @@ class RefusalTests(Base):
             self.assertEqual(result.verdict("cloudformation deploy", case), ["Refused"], result.brief())
         for kind in ("iam delete-role", "sts get-caller-identity"):
             self.assertEqual(result.verdict(kind), ["Worked"], result.brief())
-        for kind in ("ec2 create-volume", "ssm send-command", "sns publish"):
+        self.assertEqual(result.verdict("ec2 create-volume"), ["Not made", "Not made"], result.brief())
+        for kind in ("ec2 create-snapshot", "ssm send-command", "sns publish"):
             self.assertEqual(result.verdict(kind), ["Not made"], result.brief())
         cases, _ = result.cases()
         self.assertEqual(len(cases), len(listed_cases()), result.brief())
@@ -3423,7 +3483,7 @@ class HalfMadeTests(Base):
         reason = result.reason("cloudformation deploy", "a host's stack made")[0]
         self.assertIn("The instance type is not supported here", reason, "The oldest event's")
         self.assertNotIn("cancelled", reason)
-        self.assertEqual(result.verdict("ec2 create-volume"), ["Not made"], result.brief())
+        self.assertEqual(result.verdict("ec2 create-volume"), ["Not made", "Not made"], result.brief())
         self.assertEqual(result.verdict("iam create-role"), ["Worked"], result.brief())
         self.nothing_left(result)
 
@@ -3714,6 +3774,34 @@ class GuardTests(Base):
         result = bench.run("--clean-up", "12270101ab")
         self.clean(result)
         return result
+
+    def test_a_snapshot_of_another_project_or_host_is_never_deleted(self):
+        for project, host in (("someone-else", "aws-age-check"), ("agentspace-check-12270101ab", "not-this-host")):
+            with self.subTest(host=host):
+                bench = Bench(self)
+                tags = {
+                    "Name": project + "-disk",
+                    "agentspace-project": project,
+                    "agentspace-host": host,
+                    "agentspace-copy": "age-check",
+                    "agentspace-name": "age-check",
+                    "agentspace-platform": "linux/arm64",
+                }
+                bench.add(
+                    snapshots={
+                        resource_id("snap", 99): {
+                            "tags": tags,
+                            "any": True,
+                            "region": "us-east-1",
+                            "state": "completed",
+                            "source": self.FOREIGN,
+                        }
+                    }
+                )
+                result = bench.run("--clean-up", "12270101ab")
+                self.assertTrue(bench.calls("ec2 describe-snapshots"), result.brief())
+                self.assertFalse(bench.calls("ec2 delete-snapshot"), result.brief())
+                self.assertTrue(bench.state()["snapshots"])
 
     def test_another_runs_volume_is_never_deleted(self):
         result = self.foreign_volume(Bench(self))
@@ -4323,7 +4411,8 @@ class UnexpectedTests(Base):
     def test_in_a_removal(self):
         # The volume's removal fails; the others MUST still be made.
         result = self.raised("    def remove_disks(self):\n")
-        self.assertEqual(result.bench.left(), [], result.brief())
+        self.assertEqual(result.bench.left(), ["volume"], result.brief())
+        self.assertIn(result.name("-disk"), result.last, result.brief())
 
 
 # ---------------------------------------------------------------------------------------------

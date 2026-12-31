@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-copies/src/lib.rs b/crates/agentspace-copies/src/lib.rs
+--- a/crates/agentspace-copies/src/lib.rs
++++ b/crates/agentspace-copies/src/lib.rs
+@@ -278,3 +278,3 @@
+     }
+-    if !supported(platform) || (item["platform"] == WINDOWS) != (platform == WINDOWS) {
++    if !supported(platform) {
+         return Err(failure(

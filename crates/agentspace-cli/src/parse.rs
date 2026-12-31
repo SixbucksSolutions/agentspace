@@ -28,6 +28,7 @@ enum Level {
     Top,
     Lease,
     Project,
+    Copy,
     Sub(Sub),
 }
 
@@ -111,6 +112,10 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
             "confirm",
         ],
         Sub::ProjectShow => &[],
+
+        Sub::CopyMake => &["project", "host"],
+        Sub::CopyList => &["project"],
+        Sub::CopyDelete => &["project", YES],
     }
 }
 
@@ -229,6 +234,9 @@ fn unknown_option(arg: &Arg<'_>, level: Level) -> LeaseError {
             }
             Level::Lease => {
                 format!("Unknown option {value}. Run 'agentspace lease --help' for its options.")
+            }
+            Level::Copy => {
+                format!("Unknown option {value}. Run 'agentspace copy --help' for its options.")
             }
             Level::Project => {
                 format!("Unknown option {value}. Run 'agentspace project --help' for its options.")
@@ -456,6 +464,8 @@ fn takes_id(sub: Sub) -> bool {
             | Sub::ProjectCreate
             | Sub::ProjectLimits
             | Sub::ProjectShow
+            | Sub::CopyMake
+            | Sub::CopyDelete
     )
 }
 
@@ -597,6 +607,8 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                     level = Level::Lease;
                 } else if arg.eq_ignore_case("project") {
                     level = Level::Project;
+                } else if arg.eq_ignore_case("copy") {
+                    level = Level::Copy;
                 } else {
                     unknown_word = Some(usage(
                         format!(
@@ -608,12 +620,19 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                     break;
                 }
             }
-            Level::Lease | Level::Project => {
+            Level::Lease | Level::Project | Level::Copy => {
                 let (command, found) = if level == Level::Project {
                     let sub = [Sub::ProjectCreate, Sub::ProjectLimits, Sub::ProjectShow]
                         .into_iter()
                         .find(|s| arg.eq_ignore_case(s.name()));
                     ("project", sub)
+                } else if level == Level::Copy {
+                    (
+                        "copy",
+                        [Sub::CopyMake, Sub::CopyList, Sub::CopyDelete]
+                            .into_iter()
+                            .find(|s| arg.eq_ignore_case(s.name())),
+                    )
                 } else {
                     ("lease", lease_sub_from(arg))
                 };
@@ -648,6 +667,7 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
             Level::Top => Parsed::Help(help::TOP, None),
             Level::Lease => Parsed::Help(help::LEASE, None),
             Level::Project => Parsed::Help(help::PROJECT, None),
+            Level::Copy => Parsed::Help(help::COPY, None),
             Level::Sub(sub) => Parsed::Help(
                 match sub {
                     Sub::Create => help::CREATE,
@@ -659,6 +679,10 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                     Sub::ProjectCreate => help::PROJECT_CREATE,
                     Sub::ProjectLimits => help::PROJECT_LIMITS,
                     Sub::ProjectShow => help::PROJECT_SHOW,
+
+                    Sub::CopyMake => help::COPY_MAKE,
+                    Sub::CopyList => help::COPY_LIST,
+                    Sub::CopyDelete => help::COPY_DELETE,
                 },
                 Some(sub),
             ),
@@ -686,6 +710,10 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
             "No subcommand given. Run 'agentspace lease --help' for the subcommands.".to_owned(),
             None,
         )),
+        Level::Copy => Parsed::Error(usage(
+            "No subcommand given. Run 'agentspace copy --help' for the subcommands.".to_owned(),
+            None,
+        )),
         Level::Project => Parsed::Error(usage(
             "No subcommand given. Run 'agentspace project --help' for the subcommands.".to_owned(),
             None,
@@ -696,6 +724,8 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                     Sub::ProjectCreate | Sub::ProjectLimits | Sub::ProjectShow => {
                         ("project name", "project")
                     }
+                    Sub::CopyMake => ("disk name", "disk"),
+                    Sub::CopyDelete => ("copy ID", "id"),
                     _ => ("lease ID", "id"),
                 };
                 return Parsed::Error(usage(
@@ -716,6 +746,20 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                 }
                 if let Some(error) = missing_partner(&flags) {
                     return Parsed::Error(error);
+                }
+            }
+            let required: &[&str] = match sub {
+                Sub::CopyMake => &["project", "host"],
+                Sub::CopyList => &["project"],
+                Sub::CopyDelete => &["project", YES],
+                _ => &[],
+            };
+            for &field in required {
+                if !flags.iter().any(|(n, _)| n == field) {
+                    return Parsed::Error(usage(
+                        format!("Option --{field} is required. Run '{} --help'.", sub.line()),
+                        Some(field),
+                    ));
                 }
             }
             Parsed::Command(ParsedCommand { sub, flags, id })

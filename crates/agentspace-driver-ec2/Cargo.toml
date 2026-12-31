@@ -23,6 +23,8 @@ test = false
 [dependencies]
 agentspace-operator-api = { path = "../agentspace-operator-api" }
 agentspace-values = { path = "../agentspace-values" }
+
+agentspace-copies = { path = "../agentspace-copies" }
 agentspace-driver-api = { path = "../agentspace-driver-api" }
 agentspace-credential = { path = "../agentspace-credential" }
 agentspace-alias = { path = "../agentspace-alias" }

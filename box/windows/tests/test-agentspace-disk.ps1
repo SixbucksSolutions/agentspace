@@ -122,6 +122,7 @@ function global:ConvertTo-WtDisk($d) {
   [pscustomobject]@{
     Number = [uint32]$d.Number; DiskNumber = [uint32]$d.Number; SerialNumber = [string]$d.SerialNumber
     IsBoot = [bool]$d.IsBoot; IsSystem = [bool]$d.IsSystem; IsOffline = [bool]$d.IsOffline; IsReadOnly = [bool]$d.IsReadOnly
+    Guid = $d.Guid; OfflineReason = $d.OfflineReason
     PartitionStyle = [string]$d.PartitionStyle; Size = [uint64]$d.Size; BusType = 'NVMe'
     FriendlyName = 'NVMe Amazon Elastic Block Store'; OperationalStatus = $(if ($d.IsOffline) { 'Offline' } else { 'Online' })
     NumberOfPartitions = @($global:WtState.partitions | Where-Object { $_.DiskNumber -eq $d.Number }).Count
@@ -196,6 +197,13 @@ function global:Set-Disk {
     if ($null -eq $d) { throw 'No such disk (stand-in)' }
     if ($PSBoundParameters.ContainsKey('IsOffline')) {
       Add-WtCall "Set-Disk $Number IsOffline=$IsOffline"; Stop-WtIfPlanned 'Set-Disk'; $d.IsOffline = $IsOffline
+      if (-not $IsOffline -and $d.OfflineReason -eq 'Collision') {
+        $d.Guid = [guid]::NewGuid().ToString('B')
+        $d.OfflineReason = ''
+        foreach ($p in $global:WtState.partitions) {
+          if ($p.DiskNumber -eq $Number) { $p.Guid = [guid]::NewGuid().ToString('B') }
+        }
+      }
       if (-not $IsOffline -and $d.Contains('OnlineStyle')) { $d.PartitionStyle = $d.OnlineStyle }
     }
     if ($PSBoundParameters.ContainsKey('IsReadOnly')) { Add-WtCall "Set-Disk $Number IsReadOnly=$IsReadOnly"; Stop-WtIfPlanned 'Set-Disk'; $d.IsReadOnly = $IsReadOnly }
@@ -1008,6 +1016,51 @@ try {
       Assert-WtEqual $r.Stdout.Trim() '' 'stdout'
       Assert-WtEqual (@(Get-WtChanges -Case $c).Count) 0 'Changes'
     }
+  }
+
+  Test-WtDiskCase 'Restore: A RAW copy that reads like a new disk is never initialized or formatted' {
+    $c = New-WtHost
+    $r = Invoke-WtDisk -Case $c -Arguments "-Restore -Volume $volD -Letter D -GiB 32"
+    Assert-WtRefused -Case $c -Result $r
+    Assert-Wt ($r.Stderr -match 'copy') 'The refusal names the copy'
+  }
+
+  Test-WtDiskCase 'Restore: A marker with a matching hash cannot authorize a format on a copy' {
+    foreach ($hasPartition in @($true, $false)) {
+      $parts = @((New-WtPart -Reserved))
+      if ($hasPartition) { $parts += New-WtPart -FileSystem 'RAW' }
+      $c = New-WtHost -Marker -Hashed -Disks @((New-WtDisk -Style 'GPT')) -Partitions $parts
+      $r = Invoke-WtDisk -Case $c -Arguments "-Restore -Volume $volD -Letter D -GiB 32"
+      Assert-Wt (@(Get-WtWrites -Case $c) -cnotcontains 'Format-Volume') 'A copy MUST NOT be formatted'
+      Assert-WtRefused -Case $c -Result $r
+      Assert-Wt ($r.Stderr -match 'copy') 'The refusal names the copy'
+    }
+  }
+
+  Test-WtDiskCase 'Restore: Only the copy gets a new disk identifier, is grown and stays put on retry' {
+    $source = New-WtDisk -Number 2 -Serial ('vol' + ('3' * 17)) -Style 'GPT'
+    $source.Guid = [guid]::NewGuid().ToString('B')
+    $source.IsOffline = $false
+    $source.IsReadOnly = $false
+    $copy = New-WtDisk -Style 'GPT' -SizeGiB 64
+    $copy.Guid = $source.Guid
+    $copy.OfflineReason = 'Collision'
+    $parts = @((New-WtPart -Disk 2 -Letter 'E' -FileSystem 'NTFS'), (New-WtPart -Reserved), (New-WtPart -FileSystem 'NTFS'))
+    $parts[0].Guid = [guid]::NewGuid().ToString('B')
+    $parts[2].Guid = $parts[0].Guid
+    $c = New-WtHost -Disks @($source, $copy) -Partitions $parts
+    $arguments = "-Restore -Volume $volD -Letter D -GiB 64"
+    Assert-WtDone -Case $c -Result (Invoke-WtDisk -Case $c -Arguments $arguments) -Line '^D: 64\.0 GiB,'
+    Assert-WtEqual ((Get-WtWrites -Case $c) -join ',') 'Resize-Partition,Set-Partition' 'The writes'
+    Assert-WtOnLetter -Case $c
+    $state = Get-WtState -Case $c
+    Assert-WtEqual $state.disks[1].Guid $source.Guid 'The source identifier'
+    Assert-Wt ($state.disks[2].Guid -ne $source.Guid) 'The copy has its own disk identifier'
+    Assert-WtEqual $state.partitions[1].Guid $parts[0].Guid 'The source partition identifier'
+    Assert-Wt ($state.partitions[3].Guid -ne $parts[0].Guid) 'The copy has its own partition identifier'
+    Assert-Wt (@(Get-WtChanges -Case $c | Where-Object { $_ -cmatch '^\S+ 2\b' }).Count -eq 0) 'The source disk was left alone'
+    Assert-WtDone -Case $c -Result (Invoke-WtDisk -Case $c -Arguments $arguments)
+    Assert-WtEqual (@(Get-WtChanges -Case $c).Count) 0 'Changes on retry'
   }
 
   Test-WtCase ('Seam: Nothing was written outside the throwaway home' + $(if ($Shard -gt 0) { ', by part ' + $Shard })) { Assert-WtRealMarkUnchanged -Before $realBefore }

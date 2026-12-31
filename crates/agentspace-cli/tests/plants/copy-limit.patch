@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-cli/src/commands/mod.rs b/crates/agentspace-cli/src/commands/mod.rs
+--- a/crates/agentspace-cli/src/commands/mod.rs
++++ b/crates/agentspace-cli/src/commands/mod.rs
+@@ -89,3 +89,3 @@
+         project,
+-        count.saturating_add(1),
++        count,
+     )

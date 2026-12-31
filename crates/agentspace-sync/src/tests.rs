@@ -6376,6 +6376,7 @@ mod host_deploy_and_provision {
             let mut lease = super::setup_note::pending("m");
             lease.disks = vec![agentspace_state::Disk {
                 name: "git-repo".to_string(),
+                from: None,
                 gib: 100,
                 iops: None,
                 mbps: None,

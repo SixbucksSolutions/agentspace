@@ -1269,6 +1269,7 @@ fn polled_with(by: By, polls: &[Poll], ready_at: Option<u32>, names: &[&str]) ->
         let mut lease = record(ID_A, "pending", Some("fake"));
         let disk = |name: &&str| agentspace_state::Disk {
             name: name.to_string(),
+            from: None,
             gib: 100,
             iops: None,
             mbps: None,

@@ -15,7 +15,7 @@
 //! - **The host checks its own scratch disk once per run**, after the EBS disks needed by leases that did
 //!   not ask for scratch. The check costs no EBS slot and makes no AWS call (D257 F6, D258 P4).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use agentspace_box::Clock;
 use agentspace_ca::CaEnv;
@@ -25,7 +25,7 @@ use agentspace_operator_api::{Aws, CallerFailure, Context, Failure, HostPlatform
 
 use crate::Seams;
 use crate::disk_gate::may_change_disks;
-use crate::disks::{Asked, Disk, DiskCause, HostDisks, Instance};
+use crate::disks::{Asked, Disk, DiskCause, HostDisks, Instance, Restore};
 use crate::files::Places;
 use crate::scratch::NAME as FAST_SCRATCH;
 
@@ -146,6 +146,10 @@ pub(crate) struct Progress {
     unready: Vec<(String, Vec<String>)>,
     /// The names a lease was granted that the host had no disk of, whether or not they could be made.
     granted: Vec<String>,
+    /// Even a failed restore reserves its name for this run. A late plain request
+    /// MUST NOT make an empty disk in its place (D261 G9).
+    restoring: HashSet<String>,
+    restores: HashMap<String, Restore>,
     faults: Vec<DiskFault>,
     /// Whether a lease that had to be refused could not be.
     not_refused: bool,
@@ -209,31 +213,35 @@ impl Progress {
             sign: on.tools.sign,
         };
         let needs_ebs = new.iter().any(|l| !l.disks.is_empty());
-        let (mut granted, mut instance, there) = match needs_ebs
-            .then(|| look(&disks, on.id, on.stack))
-        {
-            None => (new, None, Vec::new()),
-            Some(Ok((instance, there))) => (self.grant(&there, told, new), Some(instance), there),
-            Some(Err(f)) => {
-                // A lease that needs only the host's disk can go on even if AWS failed.
-                let (local, others): (Vec<_>, Vec<_>) =
-                    new.into_iter().partition(|l| l.disks.is_empty());
-                let mut seen = HashSet::new();
-                for lease in others {
-                    let mut failed = Vec::new();
-                    for disk in lease.disks {
-                        if seen.insert(disk.name.clone()) {
-                            (told.note)("begun", &disk.name, None);
-                            (told.note)("failed", &disk.name, Some(&f.message));
-                            self.fault(&disk.name, DiskWhy::Failed);
-                        }
-                        failed.push(disk.name);
-                    }
-                    self.unready.push((lease.lease_id, failed));
+        let (mut granted, mut instance, there) =
+            match needs_ebs.then(|| look(&disks, on.id, on.stack)) {
+                None => (new, None, Vec::new()),
+                Some(Ok((instance, there))) => {
+                    (self.grant(&disks, &there, told, new), Some(instance), there)
                 }
-                (local, None, Vec::new())
-            }
-        };
+                Some(Err(f)) => {
+                    // A lease that needs only the host's disk can go on even if AWS failed.
+                    let (local, others): (Vec<_>, Vec<_>) =
+                        new.into_iter().partition(|l| l.disks.is_empty());
+                    let mut seen = HashSet::new();
+                    for lease in others {
+                        let mut failed = Vec::new();
+                        for disk in lease.disks {
+                            if disk.from.is_some() {
+                                self.restoring.insert(disk.name.clone());
+                            }
+                            if seen.insert(disk.name.clone()) {
+                                (told.note)("begun", &disk.name, None);
+                                (told.note)("failed", &disk.name, Some(&f.message));
+                                self.fault(&disk.name, DiskWhy::Failed);
+                            }
+                            failed.push(disk.name);
+                        }
+                        self.unready.push((lease.lease_id, failed));
+                    }
+                    (local, None, Vec::new())
+                }
+            };
         while let Some(step) = next_step(&granted) {
             match step {
                 Step::Volume(name) => {
@@ -285,7 +293,7 @@ impl Progress {
                         .filter(|l| self.tried.insert(l.lease_id.clone()))
                         .map(Request::from)
                         .collect();
-                    granted.extend(self.grant(&there, told, arrivals));
+                    granted.extend(self.grant(&disks, &there, told, arrivals));
                 }
             }
         }
@@ -316,7 +324,13 @@ impl Progress {
     /// The leases of `new` that the host has room for, in their order; each other one is refused (D219
     /// N3). A name the host has, or that an earlier lease was granted, takes no more room. **A disk that a
     /// rename was giving a new name has both names** (D219 N5): it is one disk, by whichever it is asked for.
-    fn grant(&mut self, there: &[Disk], told: &Told<'_>, new: Vec<Request>) -> Vec<Request> {
+    fn grant(
+        &mut self,
+        disks: &HostDisks<'_>,
+        there: &[Disk],
+        told: &Told<'_>,
+        new: Vec<Request>,
+    ) -> Vec<Request> {
         let is_there = |name: &String| {
             let mut disks = there.iter();
             disks.any(|disk| disk.name == *name || disk.new_name.as_ref() == Some(name))
@@ -335,6 +349,39 @@ impl Progress {
             if !more.is_empty() && names.len() + more.len() > MOST_DISKS {
                 let message = no_room(&more, &names);
                 self.not_refused |= !(told.refuse)(&lease.lease_id, &message);
+                continue;
+            }
+            // Validate every copy first. No other disk of this lease is made
+            // when even one copy cannot be used, or its name was already given out.
+            let mut failed = Vec::new();
+            for disk in &lease.disks {
+                let name = &disk.name;
+                let conflict = self.restoring.contains(name)
+                    || (disk.from.is_some() && self.granted.contains(name));
+                if disk.from.is_some() {
+                    self.restoring.insert(name.clone());
+                }
+                let result = if conflict {
+                    Err("Another request already needs the disk at this name.".to_string())
+                } else if let Some(snapshot) = &disk.from {
+                    disks
+                        .restore(there, &lease.lease_id, disk, snapshot)
+                        .map(|request| {
+                            self.restores.insert(name.clone(), request);
+                        })
+                        .map_err(|error| error.message)
+                } else {
+                    continue;
+                };
+                if let Err(message) = result {
+                    (told.note)("begun", name, None);
+                    (told.note)("failed", name, Some(&message));
+                    self.fault(name, DiskWhy::Failed);
+                    failed.push(name.clone());
+                }
+            }
+            if !failed.is_empty() {
+                self.unready.push((lease.lease_id, failed));
                 continue;
             }
             self.granted.extend(more.iter().cloned());
@@ -386,7 +433,7 @@ impl Progress {
         ended
     }
 
-    /// One call of [`HostDisks::make_or_raise`], with its two lines.
+    /// One call of [`HostDisks::make_lease_disk`], with its two lines.
     fn try_one(
         &mut self,
         disks: &HostDisks<'_>,
@@ -396,7 +443,7 @@ impl Progress {
         gib: i32,
     ) -> Result<(), DiskWhy> {
         (told.note)("begun", name, None);
-        match disks.make_or_raise(instance, &Asked { name, gib }) {
+        match disks.make_lease_disk(instance, &Asked { name, gib }, self.restores.get(name)) {
             Ok(()) => {
                 (told.note)("done", name, None);
                 Ok(())

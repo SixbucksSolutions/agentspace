@@ -6,6 +6,7 @@ every form but the last over ssh as root, and agentspace-disks.service runs that
 docs/operator.md, "disk on a Linux host", describes it. Python 3, standard library only.
 
     agentspace-disk set-up --volume <volume ID> (--letter <D to G> | --name <name>) --gib <n>
+    agentspace-disk restore --volume <volume ID> (--letter <D to G> | --name <name>) --gib <n>
     agentspace-disk release --volume <volume ID> (--letter <D to G> | --name <name>) [--discard-work]
     agentspace-disk check --name <name>
     agentspace-disk rename --volume <volume ID> --to <new name>
@@ -22,7 +23,8 @@ RFC 2119 keywords; the capitals are load-bearing.
   mounted as it is, a disk that reads as new MAY be formatted, and anything else is left alone. An
   unwritten encrypted volume reads as zero in its first and last 4 KiB and as noise in the rest, as
   measured on Windows (D206) and on both Linux platforms (#0567). All zero is not new: a wiped disk
-  reads so.
+  reads so. Restore MUST NOT format, including on a retry. A copy shares its ext4 UUID with
+  the original, so each mount and grow uses the device found by the volume serial (D261 G9).
 - While no disk is mounted there, /data/<disk> is an empty folder of root's that chattr +i closes
   to root too, so nothing is written to the boot disk in the disk's place.
 - /var/lib/agentspace/disks/<disk> holds the ID of the volume that a boot mounts there. A boot MUST
@@ -72,7 +74,7 @@ from typing import Any, NamedTuple, NoReturn
 NAME = "agentspace-disk"
 LETTERS = ("D", "E", "F", "G")
 USAGE = (
-    f"Usage: {NAME} set-up --volume <volume ID> (--letter <D to G> | --name <name>) --gib <n>, or {NAME} "
+    f"Usage: {NAME} (set-up | restore) --volume <volume ID> (--letter <D to G> | --name <name>) --gib <n>, or {NAME} "
     "release --volume <volume ID> (--letter <D to G> | --name <name>) [--discard-work], or "
     f"{NAME} check --name <name>, or {NAME} rename --volume <volume ID> --to <new name>, or {NAME} scratch, or {NAME} boot"
 )
@@ -723,7 +725,7 @@ def say_ready(name: str) -> None:
     say(1, ready_line(name))
 
 
-def set_up(volume: str, name: str, gib: int) -> None:
+def set_up(volume: str, name: str, gib: int, *, restore: bool) -> None:
     if not wait_for(lambda: find(volume)):
         raise Refused(f"Volume {volume} did not show as a disk of this host within {WAIT_S:g} seconds.")
     with Lock():
@@ -732,6 +734,8 @@ def set_up(volume: str, name: str, gib: int) -> None:
         if disk is None:
             raise Refused(f"Volume {volume} went away while it was worked on.")
         mounted = own_mount(disk, name)
+        if restore and mounted and mounted.kind != "ext4":
+            raise Refused("The mounted copy has no ext4 file system.")
         if not mounted:
             check_place(name)
         check_record(volume, name)
@@ -743,6 +747,8 @@ def set_up(volume: str, name: str, gib: int) -> None:
         if not mounted:
             size = disk.size
             is_new = judge(disk, "set up")
+            if restore and is_new:
+                raise Refused("The copy has no ext4 file system. A disk made from a copy cannot be formatted.")
             make_place(name)
             if is_new:
                 if own_mount(disk, name) or disk.size != size:
@@ -760,12 +766,18 @@ def set_up(volume: str, name: str, gib: int) -> None:
                     "try finds part of a file system on it, nothing of anybody's is there, and "
                     "agentspace-operator disk -Remove with -DiscardWork deletes it",
                 )
+            if own_mount(disk, name) or disk.size != size:
+                raise Refused("The disk changed before its file system could be checked.")
             check_file_system(disk, "set up")
+            if own_mount(disk, name) or disk.size != size:
+                raise Refused("The disk changed before it could be mounted.")
             write_record(volume, name)
             mount_at_place(disk, name)
-        write_record(volume, name)
         now = own_mount(disk, name)
-        if now is None or now.read_only:
+        if now is None:
+            raise Refused("The disk is no longer mounted.")
+        write_record(volume, name)
+        if now.read_only:
             must(
                 "mount",
                 "-o",
@@ -773,6 +785,9 @@ def set_up(volume: str, name: str, gib: int) -> None:
                 place_of(name),
                 words=f"{shown(place_of(name))} is mounted read-only and could not be made writable",
             )
+        before_resize = own_mount(disk, name)
+        if before_resize is None or before_resize.read_only:
+            raise Refused("The disk is no longer mounted for writing.")
         must("resize2fs", disk.path, words=f"{shown(place_of(name))} is mounted, but its file system was not grown")
         say_ready(name)
 
@@ -1567,6 +1582,7 @@ def read_arguments(
     # What each form needs, and the options of which it needs one.
     forms: dict[str, tuple[set[str], set[str]]] = {
         "set-up": ({"--volume", "--gib"}, {"--letter", "--name"}),
+        "restore": ({"--volume", "--gib"}, {"--letter", "--name"}),
         "release": ({"--volume"}, {"--letter", "--name"}),
         "check": (set(), {"--name"}),
         "rename": ({"--volume", "--to"}, set()),
@@ -1632,8 +1648,8 @@ def main() -> int:
             check_reserved(values.get("--to") or name, values.get("--volume"))
         if form == "check":
             check(name)
-        elif form == "set-up":
-            set_up(values["--volume"], name, int(values["--gib"]))
+        elif form in ("set-up", "restore"):
+            set_up(values["--volume"], name, int(values["--gib"]), restore=form == "restore")
         elif form == "rename":
             rename(values["--volume"], values["--to"])
         else:

@@ -1,35 +1,28 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -641,7 +641,6 @@
-         return Err(host::invalid(message));
+@@ -707,5 +707,4 @@
      }
      known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
 -    sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
      let checked = flag(cmd, WAIT).map(|_| (world.now)());
-     let disks: Vec<DiskAsked<'_>> = req
-         .disks
-@@ -772,6 +771,7 @@
-         );
+     let requested = req.disks.clone();
+@@ -846,4 +845,5 @@
      }
      drop(held);
 +    sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
      // With the lock let go, since the call can take seconds (D210 Y4). Its failure fails no `create`.
      if ready && let Some(record) = next.leases.last() {
-         name_host(world, &paths, dir, record);
 diff --git a/crates/agentspace-cli/src/commands/renew.rs b/crates/agentspace-cli/src/commands/renew.rs
 --- a/crates/agentspace-cli/src/commands/renew.rs
 +++ b/crates/agentspace-cli/src/commands/renew.rs
-@@ -42,7 +42,6 @@
-         .transpose()?;
+@@ -43,5 +43,4 @@
      let paths = paths(world)?;
      let dir = state_dir(&paths, Sub::Renew)?;
 -    sign_in::check(world, &paths, Sub::Renew, "The lease was not renewed.")?;
      let held = lock(dir).map_err(store_error)?;
      // The clock is read once the lock is held, so a renew that waited on it decides expiry with
-     // the time it reads the lease at (lease-api.md, States; driver.md, Renew a lease).
-@@ -135,6 +134,9 @@
-             Err(error)
+@@ -136,4 +135,7 @@
          }
      };
 +    if renewed.is_ok() {
@@ -37,23 +30,18 @@ diff --git a/crates/agentspace-cli/src/commands/renew.rs b/crates/agentspace-cli
 +    }
      // After the stable alias, so that its warning is the first of two.
      if renewed.is_ok() {
-         super::reach::reach(Sub::Renew, &next.leases[index], world);
 diff --git a/crates/agentspace-cli/src/commands/touch.rs b/crates/agentspace-cli/src/commands/touch.rs
 --- a/crates/agentspace-cli/src/commands/touch.rs
 +++ b/crates/agentspace-cli/src/commands/touch.rs
-@@ -50,7 +50,6 @@
-     let id = lease_id(cmd)?;
+@@ -51,5 +51,4 @@
      let paths = paths(world)?;
      let dir = state_dir(&paths, Sub::Touch)?;
 -    sign_in::check(world, &paths, Sub::Touch, "The lease was not touched.")?;
      let held = lock(dir).map_err(store_error)?;
      // The clock is read once the lock is held, so a touch that waited on it decides expiry, and
-     // records its time, as of when it reads the lease.
-@@ -83,6 +82,7 @@
-     }
+@@ -84,4 +83,5 @@
      write(dir, &next, &held).map_err(store_error)?;
      drop(held);
 +    sign_in::check(world, &paths, Sub::Touch, "The lease was not touched.")?;
      super::reach::reach(Sub::Touch, &next.leases[index], world);
      Ok(doc)
- }

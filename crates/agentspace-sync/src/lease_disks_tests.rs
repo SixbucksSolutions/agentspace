@@ -159,6 +159,7 @@ fn requested_disks(disks: &[(&str, i32)]) -> Vec<agentspace_state::Disk> {
         .iter()
         .map(|(name, gib)| agentspace_state::Disk {
             name: name.to_string(),
+            from: None,
             gib: *gib,
             iops: None,
             mbps: None,
@@ -178,6 +179,7 @@ fn lease(n: u32, (platform, ..): On1, state: &str, disks: &[(&str, i32)]) -> Rec
             .iter()
             .map(|(name, gib)| agentspace_state::Disk {
                 name: name.to_string(),
+                from: None,
                 gib: *gib,
                 iops: None,
                 mbps: None,
@@ -451,6 +453,19 @@ impl Case {
         reads.cloned().collect()
     }
 
+    fn restore(&self, volume: &str, name: &str, gib: i64) -> String {
+        let seam = agentspace_platforms::for_platform(&self.key.platform).unwrap();
+        let script = seam
+            .disk_script(DiskStep::Restore { volume, name, gib })
+            .unwrap();
+        assert!(script.contains(if self.key.platform == WINDOWS.0 {
+            "-Restore -Volume "
+        } else {
+            "restore --volume "
+        }));
+        seam.remote_command(&script).unwrap()
+    }
+
     /// The text ssh sends for the set-up of a disk.
     fn set_up(&self, volume: &str, name: &str, gib: i64) -> String {
         let seam = agentspace_platforms::for_platform(&self.key.platform).unwrap();
@@ -480,7 +495,8 @@ impl Aws for Case {
             }),
             // The tags of a volume too, which a rename changes, and not the instance's.
             operation
-                if operation.contains("volume")
+                if operation == "describe-snapshots"
+                    || operation.contains("volume")
                     || call.args.iter().any(|a| a.starts_with("vol-")) =>
             {
                 assert_eq!(call.region, REGION);
@@ -518,10 +534,13 @@ impl Remote for Case {
         self.no_lock_is_held();
         let command = command.unwrap().to_string();
         self.ssh.borrow_mut().push(command.clone());
-        let set_up = self
-            .volumes()
-            .into_iter()
-            .find(|v| command == self.set_up(&v.id, &v.name, v.figures.0));
+        let set_up = self.volumes().into_iter().find(|v| {
+            if v.snapshot.is_some() {
+                command == self.restore(&v.id, &v.name, v.figures.0)
+            } else {
+                command == self.set_up(&v.id, &v.name, v.figures.0)
+            }
+        });
         let Some(volume) = set_up else {
             return Ok(0);
         };
@@ -558,6 +577,113 @@ fn told(lines: &[String]) -> Vec<String> {
             None => l.clone(),
         })
         .collect()
+}
+
+// D261 G9. The data disk the copy came from can still be on the target host.
+fn restore_lease(n: u32, on: On1, gib: i32) -> Record {
+    let mut record = lease(n, on, "pending", &[(on.2[1], gib)]);
+    record.disks[0].from = Some(format!("snap-{}", "a".repeat(17)));
+    record
+}
+
+fn offer_copy(case: &Case, source: &str, project: &str, state: &str) {
+    let answer = json!({"Snapshots": [{
+        "SnapshotId": format!("snap-{}", "a".repeat(17)),
+        "StartTime": "2026-12-27T10:00:00Z", "State": state, "VolumeSize": 64,
+        "Tags": [
+            {"Key":"agentspace-project", "Value":project},
+            {"Key":"agentspace-platform", "Value":case.key.platform},
+            {"Key":"agentspace-copy", "Value":source}
+        ]
+    }]});
+    case.ec2
+        .answers
+        .borrow_mut()
+        .push(("ec2 describe-snapshots".into(), Ok(answer)));
+}
+
+#[test]
+fn restore_beside_the_source_and_plain_growth_both_prohibit_formatting() {
+    for on in EACH {
+        let [source, target] = on.2;
+        let original = there(VOLUME, source, 64);
+        let record = restore_lease(1, on, 96);
+        let case = Case::new(on, vec![original.clone()], vec![record.clone()]);
+        offer_copy(&case, source, PROJECT, "completed");
+        assert!(make(&case).0.ready().contains(&id(1)));
+        let volumes = case.volumes();
+        assert!(volumes.len() == 2 && volumes[0] == original);
+        assert!(volumes[1].snapshot == record.disks[0].from);
+        assert_eq!(volumes[1].figures, (96, 3_000, 125));
+        assert!(case.ssh.borrow().last() == Some(&case.restore(SECOND, target, 96)));
+
+        // The snapshot has since been deleted. Its origin stays on the volume.
+        case.ec2.answers.borrow_mut().clear();
+        case.write(vec![lease(2, on, "pending", &[(target, 128)])]);
+        assert!(make(&case).0.ready().contains(&id(2)));
+        assert!(case.ssh.borrow().last() == Some(&case.restore(SECOND, target, 128)));
+        assert!(case.volumes()[0] == original);
+    }
+}
+
+#[test]
+fn a_cut_after_create_can_only_resume_the_same_restore_request() {
+    for on in EACH {
+        let [source, target] = on.2;
+        let request = restore_lease(1, on, 64);
+        let case = Case::new(on, vec![], vec![request.clone()]);
+        offer_copy(&case, source, PROJECT, "completed");
+        case.cut.set(Some(Cut::After("create-volume")));
+        assert!(catch_unwind(AssertUnwindSafe(|| make(&case))).is_err());
+        assert_eq!(case.volumes().len(), 1);
+        case.operations.borrow_mut().clear();
+        case.ec2.answers.borrow_mut().clear();
+        case.write(vec![restore_lease(2, on, 64)]);
+        assert!(make(&case).0.ready().is_empty());
+        assert!(case.changes().is_empty());
+        case.write(vec![request.clone()]);
+        case.ec2.volumes.borrow_mut()[0].snapshot = Some(format!("snap-{}", "b".repeat(17)));
+        assert!(make(&case).0.ready().is_empty());
+        assert!(case.changes().is_empty());
+        case.ec2.volumes.borrow_mut()[0].snapshot = request.disks[0].from.clone();
+        case.broken.borrow_mut().push((target, 1));
+        assert!(make(&case).0.ready().is_empty());
+        case.broken.borrow_mut().clear();
+        assert!(make(&case).0.ready().contains(&id(1)));
+        assert!(case.ssh.borrow().last() == Some(&case.restore(VOLUME, target, 64)));
+        assert_eq!(case.volumes().len(), 1);
+        assert!(!case.changes().iter().any(|c| c.contains("create-volume")));
+    }
+}
+
+#[test]
+fn a_refused_restore_makes_no_sibling_or_empty_replacement_disk() {
+    for on in EACH {
+        let [source, target] = on.2;
+        for (project, state, gib, exists) in [
+            ("another", "completed", 64, false),
+            (PROJECT, "pending", 64, false),
+            (PROJECT, "completed", 32, false),
+            (PROJECT, "completed", 64, true),
+        ] {
+            let mut request = restore_lease(1, on, gib);
+            request
+                .disks
+                .insert(0, requested_disks(&[(source, 64)]).remove(0));
+            let volumes = if exists {
+                vec![there(VOLUME, target, 32)]
+            } else {
+                vec![]
+            };
+            let plain = lease(2, on, "pending", &[(target, 128)]);
+            let case = Case::new(on, volumes, vec![request, plain]);
+            offer_copy(&case, source, project, state);
+            let progress = make(&case).0;
+            assert!(progress.ready().is_empty());
+            assert_eq!(progress.unready().len(), 2);
+            assert!(case.changes().is_empty() && case.ssh.borrow().is_empty());
+        }
+    }
 }
 
 // ---- The order at step 9 --------------------------------------------------------------------------

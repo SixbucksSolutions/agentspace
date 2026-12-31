@@ -8,5 +8,5 @@ index 949541d..4f4117d 100644
      cmd.args(["-o", "BatchMode=yes"]);
 -    cmd.args(["-o", "ClearAllForwardings=yes"]);
      cmd.args([alias, remote]);
-     cmd.stdin(Stdio::null())
-         .stdout(Stdio::null())
+     run_ssh(cmd, bound, over_the_bound)
+ }

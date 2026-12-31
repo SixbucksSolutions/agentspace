@@ -1,19 +1,15 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -640,7 +640,6 @@
-     {
+@@ -706,5 +706,4 @@
          return Err(host::invalid(message));
      }
 -    known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
      sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
      let checked = flag(cmd, WAIT).map(|_| (world.now)());
-     let disks: Vec<DiskAsked<'_>> = req
-@@ -674,6 +673,7 @@
-         // The clock is read once the lock is held, never before a wait on it.
+@@ -744,4 +743,5 @@
          let now = (world.now)();
          let file = read(dir).map_err(store_error)?;
 +        known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
          host::check_live(&file.leases, now, &key)?;
-         // driver.md, Failure: "A CLI with no driver MUST fail `create` with `internal`, in words that
-         // name no driver" (lease-api.md, Messages, "No driver"). Which driver of several places a
+         resolve_copies(&mut req.disks, &requested, &seen, &file, &key, now)?;

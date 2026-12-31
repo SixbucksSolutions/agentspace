@@ -197,13 +197,18 @@ fn a_named_copy_requires_an_unambiguous_ownership_tag() {
         .as_array_mut()
         .unwrap()
         .push(json!({"Key": "agentspace-host", "Value": "architect"}));
-    assert!(matches!(super::copy_row("demo", SECOND, &row), Some(None)));
+    assert!(matches!(
+        agentspace_copies::copy_row("demo", SECOND, &row),
+        Ok(None)
+    ));
     row["Tags"][3]["Value"] = json!("builder");
-    let copy = super::copy_row("demo", SECOND, &row).unwrap().unwrap();
+    let copy = agentspace_copies::copy_row("demo", SECOND, &row)
+        .unwrap()
+        .unwrap();
     assert_eq!(copy["host"], "builder");
     row["Tags"]
         .as_array_mut()
         .unwrap()
         .push(json!({"Key": "agentspace-project", "Value": "other"}));
-    assert!(super::copy_row("demo", SECOND, &row).is_none());
+    assert!(agentspace_copies::copy_row("demo", SECOND, &row).is_err());
 }

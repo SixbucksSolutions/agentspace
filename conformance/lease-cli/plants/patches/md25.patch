@@ -1,9 +1,7 @@
 diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
-index 67d085a..4ec33c9 100644
 --- a/crates/agentspace-values/src/lib.rs
 +++ b/crates/agentspace-values/src/lib.rs
-@@ -323,12 +323,11 @@ pub fn disk(platform: &str, v: &str) -> Result<Disk, ValueError> {
-         ("<name>", "agentspace-git-repo")
+@@ -384,10 +384,9 @@
      };
      let t = trim(v);
 -    if asks_for_a_speed(t) {
@@ -17,6 +15,5 @@ index 67d085a..4ec33c9 100644
 +    } else {
 +        t
 +    };
-     let Some((name, gib)) = disk_parts(t) else {
+     let Some((name, gib, from)) = disk_parts(t) else {
          return Err(refused(format!(
-             "is not a disk. Give {form}:<GiB>, as in '{example}:128'."

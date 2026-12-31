@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-copies/src/source.rs b/crates/agentspace-copies/src/source.rs
+--- a/crates/agentspace-copies/src/source.rs
++++ b/crates/agentspace-copies/src/source.rs
+@@ -169,3 +169,3 @@
+     for item in answer["Volumes"].as_array().ok_or_else(unsafe_source)? {
+-        if owner(item, &key.project).as_ref() != Some(key)
++        if owner(item, &key.project).is_none()
+             || tag(item, name_tag(&key.platform))? != Some(disk)

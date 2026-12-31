@@ -52,9 +52,10 @@ pub fn failure(sub: Sub, outcome: &str) -> LeaseError {
     LeaseError {
         code: ErrorCode::SignInExpired,
         message: format!(
-            "agentspace lease {} failed: your AWS sign-in has expired or is missing, and nothing in \
+            "agentspace {} {} failed: your AWS sign-in has expired or is missing, and nothing in \
              agentspace works without it. {outcome} Run 'aws login --remote', open its link in a \
              fresh Incognito window, then run this command again.",
+            sub.command(),
             sub.name()
         ),
         field: None,

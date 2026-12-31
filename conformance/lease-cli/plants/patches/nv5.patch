@@ -1,24 +1,20 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -833,7 +833,7 @@
-     if lease_type_on(platform, asks).is_none() {
+@@ -834,5 +834,5 @@
          return false;
      }
 -    if asks.fast_scratch && !has_fast_scratch_on(platform, instance_type) {
 +    if asks.fast_scratch && !is_mapped_on(platform, instance_type) {
          return false;
      }
-     if asks.gpu.is_some() && gpu_of_type(platform, instance_type) != asks.gpu {
 diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
 --- a/crates/agentspace-driver-ec2/src/pending.rs
 +++ b/crates/agentspace-driver-ec2/src/pending.rs
-@@ -276,7 +276,7 @@
-                     if r.fast_scratch {
-                         disks.push(agentspace_state::Disk {
+@@ -284,5 +284,5 @@
                              name: "fast-scratch".to_string(),
+                             from: None,
 -                            gib: 0,
 +                            gib: 1,
                              iops: None,
                              mbps: None,
-                         });

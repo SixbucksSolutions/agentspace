@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-cli/src/commands/reach.rs b/crates/agentspace-cli/src/commands/reach.rs
+--- a/crates/agentspace-cli/src/commands/reach.rs
++++ b/crates/agentspace-cli/src/commands/reach.rs
+@@ -128,3 +128,3 @@
+     cmd.env(agentspace_push::NO_START_VAR, "1");
+-    let bound = Duration::from_secs(90).min(world.reach_bound);
++    let bound = Duration::from_secs(8).min(world.reach_bound);
+     run_ssh(cmd, bound, |ended| {

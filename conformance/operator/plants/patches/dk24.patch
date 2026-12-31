@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-disk.ps1 b/box/windows/agentspace-disk.ps1
+--- a/box/windows/agentspace-disk.ps1
++++ b/box/windows/agentspace-disk.ps1
+@@ -405,7 +405,7 @@
+     # 6. A file system. One that is there is never formatted, marker or not.
+     $doing = 'Reading the file system of disk ' + $number
+     $fileSystem = [string](Get-AgentspaceVolume $partition).FileSystem
+-    if ($Restore -and $fileSystem -ne 'NTFS') {
++    if ($false -and $fileSystem -ne 'NTFS') {
+         Stop-AgentspaceDisk 'The copy has no NTFS file system. A disk made from a copy cannot be formatted.'
+     }
+     if ([string]::IsNullOrWhiteSpace($fileSystem) -or $fileSystem -eq 'RAW') {

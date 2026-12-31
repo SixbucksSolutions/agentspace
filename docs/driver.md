@@ -369,7 +369,7 @@ credential, makes the lease reachable, and says how.**
 | GPU | `l4`, `l40s` or none, a normalized [GPU](lease-api.md#gpu) | From v1.15 (D206 G1, G2; #0544): the model the lease asks for, from the record's `gpu` or `create --gpu`, never re-derived. None says that the lease asks for no GPU, and is a request as it was before v1.15. |
 | Class | `c`, `m`, `r` or none, a normalized [class](lease-api.md#class) | From v1.15 (D206 G4c, #0574; `r` by D206 G4f, #0594): the class the lease asks for, from the record's `class` or `create --class`, never re-derived, and never beside a GPU. None is judged by the size's own minimum on the platform, not as `m`. |
 | Memory | A whole number of GiB, 1 to 65536, or none, a normalized memory ([lease-api.md](lease-api.md#fields)) | From v1.16 (D217 M2; #0606): `memory_gib`, what the lease asks for, from the record's `memory_gib` or `create --memory`, never re-derived, and never beside a class. None says that the lease asks for its size's own. |
-| Disks | A list of 0 to 4 disks, each a name and GiB, in the order given | From v1.16 (D217 K1, D219; #0606): `disks`, from the record's `disks` or `create --disk`, normalized and never re-derived. Each name is a letter where the platform's OS part is `windows`, and a slug on every other. From v1.17 a disk has a size alone (D230 X3; #0625): the `iops` and `mbps` of a record made before then are not in the request. |
+| Disks | A list of 0 to 4 disks, each a name and GiB, in the order given | From v1.16 (D217 K1, D219; #0606): `disks`, from the record's `disks` or `create --disk`, normalized and never re-derived. Each name is a letter where the platform's OS part is `windows`, and a slug on every other. From v1.17 a disk has a size alone (D230 X3; #0625): the `iops` and `mbps` of a record made before then are not in the request. From v1.24 a disk MAY carry `from`, the ID of the project's copy to restore (D261 G9, #0733). |
 | Fast scratch | A Boolean | From v1.22 (D257 F2), true exactly when `create` was given `--fast-scratch`. A stored lease without `fast_scratch` asks for none. |
 | TTL | A whole number of seconds, from 60 to 86400 | The CLI has refused anything else. A driver MUST NOT clamp it. |
 | OpenSSH client folder | Optional text | The caller's `AGENTSPACE_SSH_DIR` when it is set and not empty, and otherwise absent. The folder whose configuration the alias is added to. For tests and worktrees ([lease-api.md](lease-api.md#environment)). |
@@ -1366,6 +1366,15 @@ answers without asking a driver ([Place a lease](#place-a-lease)). Its record ke
 **A supported platform left out by the build measurements MUST answer a fast scratch request with
 `unsupported_fast_scratch`** (D258 P6). The message lists the platforms that have a twin. An unknown platform
 gets the ordinary platform reason. A plan too large for any size keeps its one reason in either case.
+
+**From v1.24, a disk MAY be made from a copy** (D261 G9, #0733). Before placement, the driver MUST read the copies in the
+target region for every `from` in the request, alongside the project's disks and outside the locks. A copy MUST belong to the
+project, be complete and be of the same operating system. The two Linux platforms MAY use each other's copies. A size left out
+becomes the copy's GiB. The CLI MUST refuse a smaller size or an occupied name before recording a lease.
+
+The run MUST check the source again before making a volume. A retry MAY finish a volume created for that same restore only.
+The guest MUST NOT format a volume made from a copy, even on a later run. It mounts the existing file system and grows it to
+the requested size. On Windows the system assigns new disk and partition identities when it brings a colliding copy online.
 
 **From v1.16 a request MAY ask for disks too** (#0609; D217 K1 to K4, D219). Place never answers `unsupported_disk`: how
 many disks the host has is not known without a call to AWS, which place makes none of. **The run that sets the disks up

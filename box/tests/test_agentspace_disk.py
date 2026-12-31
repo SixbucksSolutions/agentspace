@@ -2804,6 +2804,50 @@ class NameCommandLine(NameCase):
                 self.assertEqual(r.mounted(name), (dev, "rw"))
 
 
+class Restore(NameCase):
+    def test_a_copy_replaced_during_identification_or_repair_is_not_used(self):
+        for step in ("blkid", "e2fsck"):
+            with self.subTest(step=step):
+                self.rig = r = Rig(self)
+                r.disk(holds="ext4")
+                r.rule(step, then=[["sys", "nvme1n1", "device/serial", VOL_E.replace("-", "") + "\n"]])
+                result = r.run("restore", "--volume", VOL_D, "--name", REPO, "--gib", "1")
+                self.assert_one_error(result, "went away")
+                self.assertEqual(len(r.calls("e2fsck")), int(step == "e2fsck"))
+                self.assertIsNone(r.record(REPO))
+                self.assertIsNone(r.mounted(REPO))
+                self.assertEqual(r.calls("resize2fs"), [])
+
+    def test_a_copy_that_looks_new_must_never_be_formatted(self):
+        r = self.rig
+        r.disk()
+
+        def restore():
+            result = r.run("restore", "--volume", VOL_D, "--name", REPO, "--gib", "1")
+            self.assertEqual(len(r.mkfs_calls()), 0, "A copy MUST NOT be formatted")
+            return result
+
+        self.refused(restore, "copy")
+
+    def test_the_copy_and_the_source_can_share_an_ext4_uuid_and_only_the_copy_grows(self):
+        r = self.rig
+        r.set_up_state(letter=REPO)
+        dev = r.disk(volume=VOL_E, name="nvme2n1", holds="zero")
+        # The stand-in disks are sparse. Copy the filesystem with holes preserved.
+        subprocess.run(["/usr/bin/cp", "--sparse=always", r.dev(), dev], check=True, capture_output=True, timeout=60)
+        r.grow(2 * SIZE, name="nvme2n1")
+        for _ in range(2):
+            self.assert_done(r.run("restore", "--volume", VOL_E, "--name", SCRATCH, "--gib", "2"), SCRATCH)
+        self.assertEqual(r.mkfs_calls(), [])
+        self.assertEqual(r.mounted(REPO), (r.dev(), "rw"))
+        self.assertEqual(r.mounted(SCRATCH), (dev, "rw"))
+        self.assertEqual(r.record(SCRATCH), VOL_E + "\n")
+        self.assertEqual([c["args"][-1] for c in r.calls("resize2fs")], [dev, dev])
+        for path, blocks in ((r.dev(), 262_144), (dev, 524_288)):
+            head = subprocess.run(["/usr/sbin/dumpe2fs", "-h", path], capture_output=True, check=True, timeout=30)
+            self.assertIn(f"Block count:              {blocks}", head.stdout.decode())
+
+
 class NameSetUp(NameCase):
     def test_a_new_disk_is_set_up_at_its_name_in_the_letters_order(self):
         r = self.rig

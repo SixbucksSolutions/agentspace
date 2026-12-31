@@ -11,6 +11,7 @@ fn a_disk(name: &str, gib: i32) -> Disk {
     Disk {
         name: name.to_owned(),
         gib,
+        from: None,
     }
 }
 
@@ -357,5 +358,39 @@ fn one_disk_named_twice_is_refused_by_its_normal_name() {
             e.message,
             format!("Disk '{name}' is given twice. Give each disk once.")
         );
+    }
+}
+
+#[test]
+fn only_a_copy_can_supply_the_missing_size() {
+    let id = "snap-0123456789abcdef0";
+    for (os, name) in [(LINUX, "photo-raw"), (WINDOWS, "E")] {
+        for (size, gib) in [("", 0), ("032,", 32)] {
+            let ask = format!("{name}:{size}from={id}");
+            let parsed = disk(os, &ask).unwrap();
+            assert_eq!(parsed.gib, gib);
+            assert_eq!(parsed.from.as_deref(), Some(id));
+        }
+        for bad in [
+            "",
+            "from=",
+            "from=snap-0",
+            ",from=",
+            "0,from=",
+            "31,from=",
+            "32,from=bad,from=",
+            "32,,from=",
+        ] {
+            assert!(disk(os, &format!("{name}:{bad}{id}x")).is_err());
+        }
+        for bad in [
+            ",from=",
+            "0,from=",
+            "31,from=",
+            "32,from=bad,from=",
+            "32,,from=",
+        ] {
+            assert!(disk(os, &format!("{name}:{bad}{id}")).is_err());
+        }
     }
 }

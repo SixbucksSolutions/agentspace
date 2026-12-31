@@ -343,8 +343,8 @@ pub fn is_compact(text: &str) -> bool {
 fn is_level(name: &str) -> bool {
     let parts: Vec<&str> = name.split(' ').collect();
     match parts.as_slice() {
-        ["agentspace"] | ["agentspace", "lease" | "project"] => true,
-        ["agentspace", "lease" | "project", sub] => {
+        ["agentspace"] | ["agentspace", "lease" | "project" | "copy"] => true,
+        ["agentspace", "lease" | "project" | "copy", sub] => {
             !sub.is_empty() && sub.chars().all(|c| c.is_ascii_lowercase())
         }
         _ => false,
@@ -392,8 +392,12 @@ pub fn help_blocks() -> BTreeMap<String, String> {
 
 /// The levels, as the help blocks name them, and the words that reach each; `touch` is from
 /// v1.05 (E1.05-T01-S03, #0432), and `project` from v1.13 with `limits` and `show` from v1.24.
-pub const LEVELS: [(&str, &[&str]); 12] = [
+pub const LEVELS: [(&str, &[&str]); 16] = [
     ("agentspace", &[]),
+    ("agentspace copy", &["copy"]),
+    ("agentspace copy make", &["copy", "make"]),
+    ("agentspace copy list", &["copy", "list"]),
+    ("agentspace copy delete", &["copy", "delete"]),
     ("agentspace lease", &["lease"]),
     ("agentspace lease create", &["lease", "create"]),
     ("agentspace lease get", &["lease", "get"]),

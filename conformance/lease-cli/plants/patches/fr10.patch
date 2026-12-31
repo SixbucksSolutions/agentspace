@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -641,6 +641,9 @@
-         return Err(host::invalid(message));
+@@ -707,4 +707,7 @@
      }
      known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
 +    if let Some(whom) = &req.for_project {
@@ -10,4 +9,3 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
 +    }
      sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
      let checked = flag(cmd, WAIT).map(|_| (world.now)());
-     let disks: Vec<DiskAsked<'_>> = req

@@ -108,6 +108,39 @@ fn connect(alias: &str, remote: &str, bound: Duration, world: &World<'_>) -> Res
     cmd.args(["-o", "BatchMode=yes"]);
     cmd.args(["-o", "ClearAllForwardings=yes"]);
     cmd.args([alias, remote]);
+    run_ssh(cmd, bound, over_the_bound)
+}
+
+/// A copy talks only to a running host. Connection and cache write together
+/// get 90 seconds on either platform. A stopped host MUST NOT be restarted.
+pub(super) fn flush(alias: &str, remote: &str, world: &World<'_>) -> Result<(), String> {
+    let mut cmd = Command::new(ssh_program(world).ok_or(NOT_STARTED)?);
+    cmd.args([
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ClearAllForwardings=yes",
+        "--",
+        alias,
+        remote,
+    ]);
+    cmd.env(agentspace_push::NO_START_VAR, "1");
+    let bound = Duration::from_secs(90).min(world.reach_bound);
+    run_ssh(cmd, bound, |ended| {
+        if ended {
+            "The flush timed out".to_owned()
+        } else {
+            "The flush timed out and its ssh may still be running".to_owned()
+        }
+    })
+}
+
+fn run_ssh(
+    mut cmd: Command,
+    bound: Duration,
+    over_the_bound: fn(bool) -> String,
+) -> Result<(), String> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

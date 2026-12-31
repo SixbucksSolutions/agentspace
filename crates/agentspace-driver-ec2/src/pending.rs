@@ -139,6 +139,7 @@ fn place_one(
         .iter()
         .map(|d| DiskAsked {
             name: &d.name,
+            from: d.from.as_deref(),
             gib: d.gib,
         })
         .collect();
@@ -281,6 +282,7 @@ fn place_those(
                     if r.fast_scratch {
                         disks.push(agentspace_state::Disk {
                             name: "fast-scratch".to_string(),
+                            from: None,
                             gib: 0,
                             iops: None,
                             mbps: None,

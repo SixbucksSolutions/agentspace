@@ -248,6 +248,7 @@ fn disk_script(step: DiskStep<'_>) -> Option<String> {
     const PROGRAM: &str = "/usr/local/sbin/agentspace-disk";
     let (DiskStep::Check { name }
     | DiskStep::SetUp { name, .. }
+    | DiskStep::Restore { name, .. }
     | DiskStep::Release { name, .. }
     | DiskStep::Rename { to: name, .. }) = step;
     let named = agentspace_values::is_disk_name_form(name);
@@ -260,6 +261,7 @@ fn disk_script(step: DiskStep<'_>) -> Option<String> {
         DiskStep::Check { .. } | DiskStep::Rename { .. } if !named => return None,
         DiskStep::Check { .. } => format!("check {place}"),
         DiskStep::SetUp { volume, .. }
+        | DiskStep::Restore { volume, .. }
         | DiskStep::Release { volume, .. }
         | DiskStep::Rename { volume, .. }
             if !is_volume_id(volume) =>
@@ -268,6 +270,9 @@ fn disk_script(step: DiskStep<'_>) -> Option<String> {
         }
         DiskStep::SetUp { volume, gib, .. } => {
             format!("set-up --volume {volume} {place} --gib {gib}")
+        }
+        DiskStep::Restore { volume, gib, .. } => {
+            format!("restore --volume {volume} {place} --gib {gib}")
         }
         DiskStep::Release {
             volume,
@@ -279,10 +284,10 @@ fn disk_script(step: DiskStep<'_>) -> Option<String> {
         }
         DiskStep::Rename { volume, to } => format!("rename --volume {volume} --to {to}"),
     };
-    let too_old = if matches!(step, DiskStep::Rename { .. }) {
-        "cannot rename a disk yet"
-    } else {
-        "is older than disks with names"
+    let too_old = match step {
+        DiskStep::Rename { .. } => "cannot rename a disk yet",
+        DiskStep::Restore { .. } => "cannot restore a disk yet",
+        _ => "is older than disks with names",
     };
     let run = if named {
         format!(

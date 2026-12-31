@@ -324,6 +324,7 @@ impl HostPlatform for StandinSeam {
             DiskStep::Check { name } => format!("check {name}"),
             DiskStep::Rename { volume, to } => format!("rename {volume} {to}"),
             DiskStep::SetUp { volume, name, gib } => format!("set-up {volume} {name} {gib}"),
+            DiskStep::Restore { volume, name, gib } => format!("restore {volume} {name} {gib}"),
             // The Windows step takes the volume alone.
             DiskStep::Release { volume, .. } if self.platform.starts_with("windows/") => {
                 format!("release {volume}")

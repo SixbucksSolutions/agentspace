@@ -33,6 +33,10 @@ pub enum Sub {
     ProjectCreate,
     ProjectLimits,
     ProjectShow,
+
+    CopyMake,
+    CopyList,
+    CopyDelete,
 }
 
 impl Sub {
@@ -43,7 +47,9 @@ impl Sub {
             Sub::Get => "get",
             Sub::Renew => "renew",
             Sub::Release => "release",
-            Sub::List => "list",
+            Sub::List | Sub::CopyList => "list",
+            Sub::CopyMake => "make",
+            Sub::CopyDelete => "delete",
             Sub::Touch => "touch",
             Sub::ProjectCreate => "create",
             Sub::ProjectLimits => "limits",
@@ -55,6 +61,7 @@ impl Sub {
     pub fn command(self) -> &'static str {
         match self {
             Sub::ProjectCreate | Sub::ProjectLimits | Sub::ProjectShow => "project",
+            Sub::CopyMake | Sub::CopyList | Sub::CopyDelete => "copy",
             _ => "lease",
         }
     }
@@ -71,7 +78,7 @@ pub struct ParsedCommand {
     pub sub: Sub,
     /// Each flag's lowercase long name and its value as given, in line order. A switch's value is empty.
     pub flags: Vec<(String, OsString)>,
-    /// The one positional argument: a lease ID or a project name.
+    /// The one positional argument: a lease ID, a project name, a disk name or a copy ID.
     pub id: Option<OsString>,
 }
 

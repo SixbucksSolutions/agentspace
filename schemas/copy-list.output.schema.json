@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/v3/copy-list.output.schema.json",
+  "title": "Output of copy list (contract v3)",
+  "description": "The project's disk copies in all known regions, including copies still in progress and copies whose source host is gone.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "copies"
+  ],
+  "properties": {
+    "copies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "disk",
+          "host",
+          "platform",
+          "region",
+          "gib",
+          "time",
+          "complete"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^snap-[0-9a-f]{17}$(?!\\n)"
+          },
+          "disk": {
+            "type": "string",
+            "pattern": "^(?:[D-G]|(?=[a-z0-9-]{3,40}$)[a-z0-9]+(?:-[a-z0-9]+)+)$(?!\\n)"
+          },
+          "host": {
+            "type": "string",
+            "pattern": "^(?=[a-z0-9-]{3,30}$)[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)"
+          },
+          "platform": {
+            "enum": [
+              "linux/arm64",
+              "linux/amd64",
+              "windows/amd64"
+            ]
+          },
+          "region": {
+            "type": "string",
+            "pattern": "^[a-z]{2}(?:-[a-z]+)+-[0-9]+$(?!\\n)"
+          },
+          "gib": {
+            "type": "integer",
+            "minimum": 32,
+            "maximum": 16384
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "if": {
+          "properties": {
+            "platform": {
+              "const": "windows/amd64"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "disk": {
+              "type": "string",
+              "pattern": "^[D-G]$(?!\\n)"
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "disk": {
+              "minLength": 3,
+              "not": {
+                "const": "fast-scratch"
+              }
+            },
+            "gib": {
+              "maximum": 512
+            }
+          }
+        }
+      }
+    }
+  }
+}

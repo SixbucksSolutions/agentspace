@@ -1,0 +1,12 @@
+diff --git a/box/system/agentspace-disk b/box/system/agentspace-disk
+--- a/box/system/agentspace-disk
++++ b/box/system/agentspace-disk
+@@ -747,7 +747,7 @@
+         if not mounted:
+             size = disk.size
+             is_new = judge(disk, "set up")
+-            if restore and is_new:
++            if False and is_new:
+                 raise Refused("The copy has no ext4 file system. A disk made from a copy cannot be formatted.")
+             make_place(name)
+             if is_new:

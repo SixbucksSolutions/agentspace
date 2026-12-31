@@ -7,10 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use agentspace_driver_ec2::{SIZES, gpu_of_type, limits::data_disks, size_of_type};
 use agentspace_hosts::{Host, Hosts, ProjectLimits, lease_key, lease_on_host};
-use agentspace_operator_api::{Aws, AwsError, Call, Context, Output, SIGN_IN_MESSAGE};
-use agentspace_state::{
-    OutputKind, Record, format_time, is_live, lease_end, read_regions, validate_output,
-};
+use agentspace_operator_api::{Aws, AwsError, Call, Context, SIGN_IN_MESSAGE};
+use agentspace_state::{OutputKind, Record, format_time, is_live, lease_end, validate_output};
 use serde_json::{Value, json};
 
 use super::project_limits::{current, name, registry};
@@ -73,19 +71,6 @@ impl Aws for Inventory<'_> {
         }
         answer
     }
-}
-
-/// A copy can outlive its host. Include the old default and every region in the settings
-/// and registry even when the project has no host left (Y12).
-fn regions(home: &Path, hosts: &Hosts) -> Option<BTreeSet<String>> {
-    let settings = read_regions(home).ok()?;
-    let mut regions = BTreeSet::from([
-        agentspace_state::DEFAULT_CURRENT.to_owned(),
-        settings.current,
-    ]);
-    regions.extend(settings.networks.into_iter().map(|n| n.region));
-    regions.extend(hosts.hosts.iter().map(|h| h.region().to_owned()));
-    Some(regions)
 }
 
 struct View<'a> {
@@ -234,93 +219,9 @@ impl View<'_> {
         machines
     }
 
-    fn copies(&self, home: &Path, aws: &dyn Aws) -> Option<Vec<Value>> {
-        let mut copies = Vec::new();
-        let filter = format!("Name=tag:agentspace-project,Values={}", self.project);
-        for region in regions(home, self.hosts)? {
-            let answer = aws
-                .call(&Call {
-                    region: &region,
-                    service: "ec2",
-                    operation: "describe-snapshots",
-                    args: &[
-                        "--owner-ids",
-                        "self",
-                        "--filters",
-                        &filter,
-                        "Name=tag-key,Values=agentspace-copy",
-                    ],
-                    output: Output::Json,
-                })
-                .ok()?;
-            for snapshot in answer.get("Snapshots")?.as_array()? {
-                if let Some(row) = copy_row(self.project, &region, snapshot)? {
-                    copies.push(row);
-                }
-            }
-        }
-        Some(copies)
+    fn copies(&self, home: &Path, aws: &(dyn Aws + Sync)) -> Option<Vec<Value>> {
+        agentspace_copies::list_for_hosts(aws, home, self.project, self.hosts).ok()
     }
-}
-
-/// A filter alone is insufficient. A missing or ambiguous ownership tag cannot identify a
-/// project's copy. Discard foreign rows before reading even their IDs.
-fn copy_row(project: &str, region: &str, snapshot: &Value) -> Option<Option<Value>> {
-    let tags = snapshot.get("Tags")?.as_array()?;
-    let tag = |key: &str| {
-        let mut values = tags.iter().filter(|t| t["Key"] == key);
-        match values.next() {
-            None => Some(None),
-            Some(t) if values.next().is_none() => Some(Some(t["Value"].as_str()?)),
-            _ => None,
-        }
-    };
-    if tag("agentspace-project")? != Some(project) {
-        return Some(None);
-    }
-    let disk = tag("agentspace-copy")??;
-    let platform = tag("agentspace-platform")??;
-    let host = tag("agentspace-host")?;
-    let key = agentspace_hosts::HostKey::from_parts(project, platform, host);
-    if !key.is_valid() || (host.is_some() && key.is_default()) {
-        return Some(None);
-    }
-    let id = snapshot["SnapshotId"].as_str()?;
-    let hex = id.strip_prefix("snap-")?;
-    let gib = snapshot["VolumeSize"].as_u64()?;
-    let time = snapshot["StartTime"].as_str()?;
-    let utc = time
-        .strip_suffix('Z')
-        .or_else(|| time.strip_suffix("+00:00"))?;
-    let seconds = match utc.split_once('.') {
-        Some((seconds, fraction))
-            if !fraction.is_empty() && fraction.bytes().all(|b| b.is_ascii_digit()) =>
-        {
-            seconds
-        }
-        Some(_) => return None,
-        None => utc,
-    };
-    agentspace_state::parse_time(&format!("{seconds}Z"))?;
-    let state = snapshot["State"].as_str()?;
-    let disk_ok = if platform == "windows/amd64" {
-        agentspace_values::disk_letter(disk).is_some_and(|c| c.to_string() == disk)
-    } else {
-        agentspace_values::is_disk_name_form(disk)
-    };
-    if !disk_ok
-        || gib == 0
-        || !matches!(hex.len(), 8 | 17)
-        || !hex
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-    {
-        return None;
-    }
-    Some(Some(json!({
-        "id": id, "disk": disk, "host": key.host, "platform": platform,
-        "region": region, "gib": gib, "time": time, "complete": state == "completed",
-    })))
 }
 
 #[cfg(test)]

@@ -1,0 +1,8 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -669,3 +669,3 @@
+         }
+-        if ask.gib != 0 && ask.gib < size {
++        if ask.gib != 0 && ask.gib + 1 < size {
+             return Err(refused(

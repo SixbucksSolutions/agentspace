@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-driver-ec2/src/observe.rs b/crates/agentspace-driver-ec2/src/observe.rs
+--- a/crates/agentspace-driver-ec2/src/observe.rs
++++ b/crates/agentspace-driver-ec2/src/observe.rs
+@@ -186,5 +186,5 @@
+         let key = hosts::HostKey::from_parts(req.project, req.platform, req.host);
+         let region = match hosts::host_for_keyed(hosts, &key) {
+-            Some(host) => host.region().to_owned(),
++            Some(_) => agentspace_state::read_regions(req.home).map_err(|_| unavailable())?.current,
+             None => {
+                 agentspace_state::read_regions(req.home)

@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-cli/src/parse.rs b/crates/agentspace-cli/src/parse.rs
+--- a/crates/agentspace-cli/src/parse.rs
++++ b/crates/agentspace-cli/src/parse.rs
+@@ -734,3 +734,3 @@
+                 Sub::CopyList => &["project"],
+-                Sub::CopyDelete => &["project", YES],
++                Sub::CopyDelete => &["project"],
+                 _ => &[],
+diff --git a/crates/agentspace-cli/src/commands/copy.rs b/crates/agentspace-cli/src/commands/copy.rs
+--- a/crates/agentspace-cli/src/commands/copy.rs
++++ b/crates/agentspace-cli/src/commands/copy.rs
+@@ -64,3 +64,3 @@
+         .unwrap_or_default();
+-    if cmd.sub == Sub::CopyDelete && flag(cmd, "yes").is_none() {
++    if cmd.sub == Sub::CopyDelete && cmd.id.is_none() {
+         return Err(error(

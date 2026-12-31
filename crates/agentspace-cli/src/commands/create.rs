@@ -308,6 +308,7 @@ fn disks(cmd: &ParsedCommand, platform: &str) -> Result<Vec<Disk>, LeaseError> {
         .into_iter()
         .map(|d| Disk {
             name: d.name,
+            from: d.from,
             gib: d.gib,
             iops: None,
             mbps: None,
@@ -614,13 +615,77 @@ fn give_up(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
     Err(sign_in::failure(Sub::Create, &outcome))
 }
 
+/// The observed source size supplies an omitted GiB before a limit or a placement is judged.
+/// No AWS call runs here. A pending restore reserves the name until the run has finished it,
+/// including against a plain request that would otherwise create an empty disk first.
+fn resolve_copies(
+    disks: &mut [Disk],
+    requested: &[Disk],
+    seen: &agentspace_driver_api::Observation,
+    file: &StateFile,
+    key: &HostKey,
+    now: i64,
+) -> Result<(), LeaseError> {
+    let refused = |message: &str| LeaseError {
+        code: ErrorCode::InvalidValue,
+        message: message.to_owned(),
+        field: Some("disk".to_owned()),
+        lease_id: None,
+        state: None,
+    };
+    for (disk, ask) in disks.iter_mut().zip(requested) {
+        let claimed = file.leases.iter().any(|lease| {
+            agentspace_hosts::lease_on_host(lease, key)
+                && agentspace_state::is_live(lease, now)
+                && lease.disks.iter().any(|other| {
+                    other.name == disk.name
+                        && (ask.from.is_some()
+                            || (lease.state == "pending" && other.from.is_some()))
+                })
+        });
+        if claimed {
+            return Err(refused(
+                "A lease on this host already reserves that disk. Choose a new name or wait for the restore to finish.",
+            ));
+        }
+        let Some(id) = &ask.from else {
+            continue;
+        };
+        let Some((_, size)) = seen.copies.iter().find(|(source, _)| source == id) else {
+            return Err(failed(
+                Sub::Create,
+                "The size of the requested copy could not be checked. No lease was made.",
+            ));
+        };
+        let size = *size.as_ref().map_err(|why| refused(why))?;
+        if seen.disks.iter().any(|existing| {
+            existing.host == key.host
+                && existing.platform == key.platform
+                && (existing.name == disk.name || existing.new_name.as_ref() == Some(&disk.name))
+        }) {
+            return Err(refused(
+                "This host already has a disk of that name. A copy requires a new disk.",
+            ));
+        }
+        if ask.gib != 0 && ask.gib < size {
+            return Err(refused(
+                "The requested disk is smaller than its copy. Ask for at least the copied size.",
+            ));
+        }
+        disk.gib = ask.gib.max(size);
+        agentspace_values::check_disk_gib(&key.platform, disk.gib)
+            .map_err(|_| refused("The copy is too large for a disk on this platform."))?;
+    }
+    Ok(())
+}
+
 /// One `create`, as it is made without `--wait`, and, only with it, when its sign-in check ended.
 fn create_once(
     cmd: &ParsedCommand,
     world: &World<'_>,
     reader: &dyn EpicReader,
 ) -> Result<(Value, Option<i64>), LeaseError> {
-    let req = request(cmd, world, reader)?;
+    let mut req = request(cmd, world, reader)?;
     let key = HostKey::named(&req.project, &req.platform, &req.host);
     // A read for the first line is advisory. A folder error still comes
     // after confirmation, and placement checks the registry under its lock.
@@ -643,31 +708,35 @@ fn create_once(
     known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
     sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
     let checked = flag(cmd, WAIT).map(|_| (world.now)());
-    let disks: Vec<DiskAsked<'_>> = req
-        .disks
+    let requested = req.disks.clone();
+    let mut disks: Vec<DiskAsked<'_>> = requested
         .iter()
         .map(|d| DiskAsked {
             name: &d.name,
+            from: d.from.as_deref(),
             gib: d.gib,
         })
         .collect();
+    let restoring = requested.iter().any(|d| d.from.is_some());
     let mut retried = false;
     let (held, now, file, driver, ctx, id, placed) = loop {
         // The first read is advisory. The driver checks its identity under the registry lock.
         let seen = match (world.drivers.first(), paths.home()) {
-            (Some(driver), Some(home)) if req.plan.as_ref().is_none_or(|p| p.fits) => driver
-                .observe(
-                    &ObserveRequest {
-                        home,
-                        state_dir: dir,
-                        project: &req.project,
-                        platform: &req.platform,
-                        host: Some(&req.host),
-                        disks: &disks,
-                    },
-                    world.var,
-                )
-                .map_err(|f| driver_failure(Sub::Create, &f))?,
+            (Some(driver), Some(home)) if restoring || req.plan.as_ref().is_none_or(|p| p.fits) => {
+                driver
+                    .observe(
+                        &ObserveRequest {
+                            home,
+                            state_dir: dir,
+                            project: &req.project,
+                            platform: &req.platform,
+                            host: Some(&req.host),
+                            disks: &disks,
+                        },
+                        world.var,
+                    )
+                    .map_err(|f| driver_failure(Sub::Create, &f))?
+            }
             _ => agentspace_driver_api::Observation::default(),
         };
         let held = lock(dir).map_err(store_error)?;
@@ -675,6 +744,10 @@ fn create_once(
         let now = (world.now)();
         let file = read(dir).map_err(store_error)?;
         host::check_live(&file.leases, now, &key)?;
+        resolve_copies(&mut req.disks, &requested, &seen, &file, &key, now)?;
+        for (ask, resolved) in disks.iter_mut().zip(&req.disks) {
+            ask.gib = resolved.gib;
+        }
         // driver.md, Failure: "A CLI with no driver MUST fail `create` with `internal`, in words that
         // name no driver" (lease-api.md, Messages, "No driver"). Which driver of several places a
         // lease is driver.md Q2's; the first is asked.
