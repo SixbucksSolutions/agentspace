@@ -10,17 +10,17 @@
      "subagents": [
       {
        "name": "implementer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "test-writer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "reviewer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high",
        "after": [
         "implementer",
@@ -29,7 +29,7 @@
       },
       {
        "name": "second-reviewer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high",
        "after": [
         "implementer",
@@ -43,17 +43,17 @@
      "subagents": [
       {
        "name": "implementer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "test-writer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "reviewer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high",
        "after": [
         "implementer",
@@ -67,22 +67,22 @@
      "subagents": [
       {
        "name": "implementer-line",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "implementer-holder",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "test-writer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "reviewer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high",
        "after": [
         "implementer-line",
@@ -92,7 +92,7 @@
       },
       {
        "name": "second-reviewer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high",
        "after": [
         "implementer-line",
@@ -107,22 +107,22 @@
      "subagents": [
       {
        "name": "implementer-linux",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "implementer-windows",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "test-writer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "reviewer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high",
        "after": [
         "implementer-linux",
@@ -137,22 +137,22 @@
      "subagents": [
       {
        "name": "implementer-copy",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "implementer-disk",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "test-writer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "reviewer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high",
        "after": [
         "implementer-copy",
@@ -162,7 +162,7 @@
       },
       {
        "name": "second-reviewer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high",
        "after": [
         "implementer-copy",
@@ -177,17 +177,17 @@
      "subagents": [
       {
        "name": "implementer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "test-writer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "reviewer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high",
        "after": [
         "implementer",
@@ -207,17 +207,17 @@
      "subagents": [
       {
        "name": "implementer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "test-writer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "reviewer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high",
        "after": [
         "implementer",
@@ -231,17 +231,17 @@
      "subagents": [
       {
        "name": "writer-cli",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "writer-hosts",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "reviewer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high",
        "after": [
         "writer-cli",
@@ -255,17 +255,17 @@
      "subagents": [
       {
        "name": "guide-writer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "pages-writer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high"
       },
       {
        "name": "reviewer",
-       "model": "Opus",
+       "model": "Astra",
        "effort": "high",
        "after": [
         "guide-writer",

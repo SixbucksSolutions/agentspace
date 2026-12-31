@@ -12986,9 +12986,9 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's wo
 - **P8, a try is made by the pushed commit's own programs,** in a home of their own on the laptop, for a project whose name begins `v0643-` (D245 R15). It MUST NOT listen on a port of the installed keeper's.
 - **P9, a stack of all six is checked before the last three of T01 are merged,** since S01, S02 and S05 meet in the CLI and S05 and S06 in the runs.
 
-**The staffing. At once at the most: T01 has 21 agents, 6 of them leads, and T02 has 9, 3 of them leads.** The plan names Opus/high, the standing rule from this day on. **The architect recommends Astra/high in Codex, fast, for all of it,** as in v1.23: both turns were merged in 83 minutes, the architect, on Opus, then reads what another lab's model wrote, and its leads start with no click of Terry's, where the app starts five at a time. No like work was ever timed on both. What Terry says at the key replaces it in the plan.
+**The staffing. At once at the most: T01 has 21 agents, 6 of them leads, and T02 has 9, 3 of them leads.** **Every one is Astra/high, in Codex on its fast tier, on Terry's word for all of v1.24** (2026-12-31: "Astra/high on fast, I've been pleased with its work"). It replaces Opus/high for this release, reviewers and writers too. In v1.23 both turns were merged so in 83 minutes, and its leads start with no click of Terry's. The architect stays Opus/high and reads each pull request, so another lab's model has seen it before a merge. No like work was ever timed on both.
 
-| Story | Agents beside its lead, each Opus/high | Why it is split so |
+| Story | Agents beside its lead, each Astra/high | Why it is split so |
 |---|---|---|
 | T01-S01, T01-S02, T01-S06 | Implementer and test-writer side by side; reviewer after both | The tests are written from D261 and not from the code: about 40 minutes of 3 hours |
 | T01-S03 | Implementer-line and implementer-holder side by side, and test-writer; reviewer after all | The listener with its child, and the holder with its record: about 1 hour of 4 |
