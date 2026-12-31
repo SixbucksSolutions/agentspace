@@ -13054,3 +13054,16 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's wo
 - **S17, a host that resizes or releases itself gets its answer** (#0738, added as T02-S04). The driver ends no client of that lease's alias. The keeper lets the connection of an ended lease live for up to 15 seconds while a request of that host is still answered, and takes no new one. A self-resize with `--wait` answers `pending` at once. Until then the answer was lost: the release ended the connection that carried it.
 - **S18, letters on Linux and hosts from before v1.14 are out of the guide:** the keeper found neither with any project on that day. agentspace's own data disk still has a letter, and operator.md has what it needs.
 - **S19, L4 passed with the AWS age check's own last line at No.** Its first run, on a sign-in 91 hours old, did 55 of 57. The two it lacked came from its own wait for a disk that AWS showed as `deleting` for more than half an hour: that disk "not gone", and the restore after it not made. The live check's copy part made such a restore on both systems on the same sign-in. The script now takes such a disk as gone, and its second run went on beside the install.
+
+## D263: our checks end sooner first, in v1.25 and in each release after it
+
+Terry, 2026-12-31, on the architect's answer to his question about other instance types: "update the 1.25 planning card to make all those part of 1.25 and beyond". RFC 2119 keywords; the capitals are load-bearing. #0614 has the whole of it under "First: checks that end sooner".
+
+- **G1, what sets the pace of a whole run is one test, and not the machine.** Read at 2f09fa1d: every Rust test on Linux takes 12 minutes, 16 seconds of it the build, with 447 test programs one after another. The Windows list takes 8 to 9 minutes on 10, on 12 and on 20 hosts alike. In both the longest program is `disk.rs` of the operator, 5 minutes, and there it is one test that waits a real 5 minutes.
+- **G2, the order:** no test waits a real minute, then the Linux run side by side, then the Windows pieces cut finer. The aims are 3 minutes on Linux and 5 on Windows with 20 hosts. The real bound of each wait keeps a check of its own.
+- **G3, NVMe on Windows test hosts is tried on two before a fleet has it.** Clean builds took half the time there (D257 R1), on machines with half the real cores, so the whole list decides and not the build.
+- **G4, checks move off the architect's host** to a second `linux/arm64` host with fast scratch, which the architect takes by itself since v1.24. **No size above `4xl` is made for it.**
+- **G5, a lease with a GPU should have its machine's own NVMe without asking,** or be told of it: the machine is the same (D257 F3). Which of the two is #0614's design, and the contract changes first (D243 S6).
+- **G6, a project's Rust builds are its own to time.** Its keeper is told our figures, and nothing is promised.
+- **G7, from then on each layout** asks for its hosts by these results, has a second host for checks from six leads on, and names the slowest test programs and files of the release before, with what it cuts.
+- **When to reopen:** when a whole run is held up by something other than its longest piece.

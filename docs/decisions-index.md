@@ -121,6 +121,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D183] M1, M2, M5 **Holds.** Linux hosts are Ubuntu 26.04 `server-minimal`, one image setting a platform; another distribution is a profile. **Before you** change an image.
 - [D206] G3, G4 **Changed by [D217], [D249].** GPU is `windows/amd64` alone: `l4` is g6, `l40s` is g6e, in their own table, never a plain family. **Before you** add a GPU or platform.
 - [D246] T4 **Holds.** Windows Server 2028 (#0659) starts as soon as EC2 has an image, out of release order. **Before you** add a Windows version.
+- [D263] G5, G6 **Holds.** A GPU lease gets its machine's own NVMe or is told of it, as v1.25's design settles; a project times its own builds. **Before you** change `--gpu` or fast scratch.
 
 ## Placing a lease, and making its host ready
 
@@ -556,6 +557,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D253] P6, P8 **Holds.** "No room" is shown by a stand-in AWS CLI on a real lease; a try's host is never a project's. **Before you** fake AWS or make a host.
 - [D253] T10 **Holds.** `check.workspace` is on for Rust's language server, since with it off a mistake in another crate was lost or never told. **Before you** change its settings.
 - [D257] F1 **Holds.** A faster machine is judged by a whole real build on whole machines, once alone and four at once, never by a disk's figures. **Before you** measure a speed.
+- [D263] G1 to G3 **Holds.** A whole run is as long as its longest test: no test waits a real minute, programs run side by side, pieces are cut finer, and NVMe on Windows test hosts is tried first. **Before you** add a test that waits, or ask for more test hosts.
 
 ## How a release is run
 
@@ -592,6 +594,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D262] P1 to P9, L1 to L8 **Holds.** v1.24's exact names, one owner a file, order, key, live check and install, while it is built. **Before you** edit its files.
 - [D262] S2 to S11 **Holds.** v1.24's exact start of a host's request and its exits 69 and 75, a port for one host for good, what a refusal tells, AWS asked before the locks, how disks count against a limit. **Before you** change any of them.
 - [D262] S13 to S19 **Holds.** A guide that comes through the laptop, how long an answer may take, and a host that ends itself and is answered first. **Before you** change how a lease's connection ends, or a bound of the live check.
+- [D263] G4, G7 **Holds.** Checks run on a second host from six leads on, and each layout names the slowest tests and what it cuts. **Before you** lay out a release.
 
 ## Which release holds what, and their order
 
@@ -992,3 +995,4 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 [D260]: decisions.md#d260-v123s-layout-one-identity-first-then-six-stories-at-once
 [D261]: decisions.md#d261-v124s-design-a-hosts-agent-runs-agentspace-for-its-own-project-copies-a-disk-and-finds-the-rules-by-one-command
 [D262]: decisions.md#d262-v124s-layout-six-stories-at-once-then-three
+[D263]: decisions.md#d263-our-checks-end-sooner-first-in-v125-and-in-each-release-after-it

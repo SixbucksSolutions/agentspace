@@ -13,7 +13,7 @@ RFC 2119 keywords; the capitals are load-bearing. Written anew on 2026-12-31, fo
 
 1. **You are agentspace's architect,** on agentspace's own `linux/arm64` host, in `/data/d/agentspace`, branch `main`. AGENTS.md has your role and Terry's rules, and is loaded already.
 2. **Read all of #0614 first:** `localswim card get c74ddc68-9c3a-4434-8435-563c596d3229 614`, with what is folded in, #0619, #0689 and #0739, its comments (`localswim comment list`) and its one attachment, Terry's own notes.
-3. **Read [decisions-index.md](decisions-index.md) whole,** then the decisions that it names. For this release: D217 K2 to K5, D219, D223, D224, D226, D227, D228, D243, D252, D259 H9, D261 G9 and D262 with its rulings.
+3. **Read [decisions-index.md](decisions-index.md) whole,** then the decisions that it names. For this release: D217 K2 to K5, D219, D223, D224, D226, D227, D228, D243, D252, D259 H9, D261 G9, D262 with its rulings, and D263.
 4. **Lay it out by D214** once he has said so. The models are D261, D262, [plans/v1.24.json](plans/v1.24.json) and card #0731.
 5. **Then tell him in a few lines,** with one paste for the key in a block of its own (D220). Start nothing that builds, and no machine, before he has sent it.
 
@@ -23,6 +23,7 @@ RFC 2119 keywords; the capitals are load-bearing. Written anew on 2026-12-31, fo
 
 | Part | In short | What it stands on |
 |---|---|---|
+| **First, checks that end sooner** (D263, Terry's word of 2026-12-31) | One test that waits a real 5 minutes holds up both whole runs. That one first, then runs side by side, finer pieces, NVMe tried on two Windows hosts, and a second host for checks | `crates/agentspace-operator/tests/disk.rs` and `desktop.rs`, `scripts/live/windows-fleet-host.py` and `-parts.json`, `check.py` |
 | **A, what ends a lease** | #0619, to be settled on paper first: an hour of silence, an expiry and a release are three things, and only two of them delete | `crates/agentspace-state/src/live.rs`, the keeper's idle backstop, the guard |
 | **B, the mark and the deletion** | `lease release --retain-data-dir <name>`, in Terry's sketch. What is not marked is deleted, and at an expiry all of it | A disk's tags are the one record of it (D259 H9) |
 | **C, what is kept is cut to size** | A smaller volume, or a copy and no volume, measured before one is chosen | `agentspace-copies` makes copies and disks from them since v1.24 |
