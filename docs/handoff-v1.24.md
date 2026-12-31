@@ -28,7 +28,16 @@ The card has it. In short: an agent on a project's host makes, sizes, renews and
 
 ## What v1.23 left behind
 
-- **The saved connections in the desktop app** still use `host-001...`. They go on working. Terry moves each when he likes, and the numbered names go for a project on his word alone (D259 H6). The keeper has the list.
+- **The saved connections in the desktop app** still use `host-001...`. They go on working. Terry moves each when he likes, and the numbered names go for a project on his word alone (D259 H6). As the keeper read them at 8:58pm on 2026-12-30:
+
+  | The saved connection | The name to move it to |
+  |---|---|
+  | `host-001` of agentspace, citiesspire, itinerarywatch, swimcoach, opsfloor and xpired | `<project>-architect.<project>.project.agentspace` |
+  | `host-003` of xpired, its Windows host | `xpired-gpu-desktop.xpired.project.agentspace` |
+  | `agentspace-project.mobileflow` and `agentspace-project.mileagedollartracker` | `mobileflow-architect.mobileflow.project.agentspace`, `mileagedollartracker-architect.mileagedollartracker.project.agentspace` |
+  | `agentspace-host.personal-assistant`, the operator's own alias | `personal-assistant-architect.personal-assistant.project.agentspace` |
+
+  Two saved environments of swimcoach and ItineraryWatch name a connection that is no longer there, and MAY go.
 - **From the first lease with a host in it, no build before v1.23 MAY be installed** (D259 H15).
 - **`agentspace-tests` is the project of our Windows test hosts,** with no GitHub token and `most_hosts` 100. MUST NOT be given one (D260 R1).
 - **A project's name on Tailscale is not unique by its form** (D260 R8): `create` refuses the second.
