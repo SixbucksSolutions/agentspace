@@ -1394,11 +1394,11 @@ fn a_board_lease_gets_its_platforms_default_profile_as_a_plan_file_lease_does() 
             "agent-linux",
         ),
     ];
-    let rig = Rig::new();
-    let file = rig.plan_file(&plan_a());
     let mut problems = Vec::new();
     for (more, platform, profile) in cases {
-        rig.h.clear();
+        // A live lease reserves this name on its platform (D259 H1).
+        let rig = Rig::new();
+        let file = rig.plan_file(&plan_a());
         let mut from_file = vec!["--plan", file.as_str()];
         from_file.extend_from_slice(&more);
         let a = rig.create(&from_file).lease_doc();
@@ -1807,6 +1807,11 @@ impl Bin {
             .stderr(Stdio::piped())
             .env("USERPROFILE", &self.home)
             .env("HOME", &self.home)
+            .env("AWS_CONFIG_FILE", self.home.join("aws-config"))
+            .env(
+                "AWS_SHARED_CREDENTIALS_FILE",
+                self.home.join("aws-credentials"),
+            )
             .env("LOCALAPPDATA", self.appdata())
             .env("APPDATA", self.home.join("AppData").join("Roaming"))
             .env(
@@ -1886,7 +1891,7 @@ fn usage(line: &[&'static str], field: Option<&'static str>, message: impl Into<
 /// lease-api.md, Command lines ("Which of create's pairs and partners is reported", rules 1 to 7,
 /// each worked example there) and Exit codes and errors (the thirteen cases that carry `field`).
 fn usage_cases() -> Vec<Usage> {
-    const P: [&str; 2] = ["--project", "x"];
+    const P: [&str; 4] = ["--project", "x", "--host", "architect"];
     let line = |parts: &[&'static str]| -> Vec<&'static str> {
         let mut v = P.to_vec();
         v.extend_from_slice(parts);
@@ -2432,7 +2437,7 @@ fn project_platform_and_profile_are_checked_before_the_board_forms_and_the_board
     let rig = Rig::new();
     let mut problems = Vec::new();
     let mut check = |what: &str, line: &[&str], code: &str, field: &str, message: String| {
-        let mut full = vec!["lease", "create"];
+        let mut full = vec!["lease", "create", "--host", "architect"];
         full.extend_from_slice(line);
         let ran = rig.lab.run(&full);
         rig.guard(&ran);
@@ -2604,7 +2609,7 @@ fn a_plan_file_is_read_before_the_turn_form_and_after_the_project_platform_and_p
         ),
     ] {
         rig.plan_file(&plan_a());
-        let mut full = vec!["lease", "create"];
+        let mut full = vec!["lease", "create", "--host", "architect"];
         full.extend_from_slice(&line);
         let ran = rig.lab.run(&full);
         for p in error_problems(&rig.lab.root, &ran, code, Some(field), &message) {
@@ -4938,7 +4943,7 @@ fn a_board_leases_record_keeps_its_plan_and_where_it_came_from_and_no_output_pri
         }
     }
     for doc in docs.iter().chain(list["leases"].as_array().unwrap()) {
-        let older = &without_a_plans_memory(doc);
+        let older = &before_v3(doc);
         for (schema, doc) in [
             ("lease.output.schema.json", doc),
             ("v1/lease.output.schema.json", older),
@@ -4947,7 +4952,7 @@ fn a_board_leases_record_keeps_its_plan_and_where_it_came_from_and_no_output_pri
             assert!(p.is_empty(), "{schema}: {p:?}\n{doc}");
         }
     }
-    let older = without_a_plans_memory(&list);
+    let older = before_v3(&list);
     let p = schema_problems("v1/lease-list.output.schema.json", &older);
     assert!(p.is_empty(), "{p:?}");
     let p = schema_problems("lease-list.output.schema.json", &list);
@@ -5339,10 +5344,9 @@ fn both_versions(schema: &str, doc: &Value) -> Vec<String> {
     p
 }
 
-/// `doc`, a lease or a list, without the `memory_gib` that the lease of a plan a size holds has from v1.16
-/// (D217 M4), which the schemas before v3's do not know. All else in it is theirs still, and only a lease
-/// with `sized_for` has one.
-fn without_a_plans_memory(doc: &Value) -> Value {
+/// A copy for the schemas before v3, which know neither the requested
+/// host (D259 H15) nor a plan's memory (D217 M4).
+fn before_v3(doc: &Value) -> Value {
     let mut doc = doc.clone();
     let leases = match doc.get_mut("leases") {
         Some(list) => list.as_array_mut().unwrap().iter_mut().collect(),
@@ -5350,14 +5354,15 @@ fn without_a_plans_memory(doc: &Value) -> Value {
     };
     for lease in leases {
         let o = lease.as_object_mut().unwrap();
-        let memory = o.remove("memory_gib");
+        assert_eq!(o.shift_remove("host"), Some(json!("architect")));
+        let memory = o.shift_remove("memory_gib");
         assert!(memory.is_none() || o.contains_key("sized_for"), "{o:?}");
     }
     doc
 }
 
 fn v2_and_v1(schema: &str, doc: &Value) -> Vec<String> {
-    let doc = &without_a_plans_memory(doc);
+    let doc = &before_v3(doc);
     let mut p: Vec<String> = schema_problems(&format!("v2/{schema}"), doc)
         .into_iter()
         .map(|e| format!("v2: {e}"))
@@ -5471,7 +5476,7 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
     }
     let mut problems = Vec::new();
     for (i, d) in docs.iter().enumerate() {
-        for p in both_versions("lease.output.schema.json", d) {
+        for p in both_versions("lease.output.schema.json", &before_v3(d)) {
             problems.push(format!("lease document {i}: {p}"));
         }
         if d.get("sized_for").is_some() {
@@ -5483,7 +5488,7 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
         ("list by state", &by_state),
         ("list by project", &by_project),
     ] {
-        for p in both_versions("lease-list.output.schema.json", d) {
+        for p in both_versions("lease-list.output.schema.json", &before_v3(d)) {
             problems.push(format!("{what}: {p}"));
         }
     }
@@ -5601,7 +5606,7 @@ fn a_plan_lease_validates_against_v2_and_v1_and_not_v0_and_so_does_a_board_lease
         for p in v2_and_v1("lease.output.schema.json", d) {
             problems.push(format!("{what}: {p}"));
         }
-        if schema_problems("v0/lease.output.schema.json", &without_a_plans_memory(d)).is_empty() {
+        if schema_problems("v0/lease.output.schema.json", &before_v3(d)).is_empty() {
             problems.push(format!(
                 "{what}: v0's schema accepts a lease with sized_for"
             ));
@@ -5694,7 +5699,7 @@ fn an_error_naming_board_epic_or_turn_validates_against_v2_and_fails_v1() {
 // ---- The built program, with the real DPAPI, in a moved home -----------------------------------------------------
 
 /// The lease document a successful run of the built program printed, checked against the top
-/// level's schema, contract v3's, and, its plan's memory aside ([`without_a_plans_memory`]), v1's.
+/// level's schema, contract v3's, and, the host and its plan's memory aside ([`before_v3`]), v1's.
 #[track_caller]
 fn run_doc(run: &Run) -> Value {
     assert_eq!(
@@ -5710,7 +5715,7 @@ fn run_doc(run: &Run) -> Value {
     let doc: Value = serde_json::from_str(text.trim_end()).expect("Stdout is one JSON document");
     for (schema, doc) in [
         ("lease.output.schema.json", &doc),
-        ("v1/lease.output.schema.json", &without_a_plans_memory(&doc)),
+        ("v1/lease.output.schema.json", &before_v3(&doc)),
     ] {
         let p = schema_problems(schema, doc);
         assert!(p.is_empty(), "{schema}: {p:?}");
@@ -6111,6 +6116,8 @@ fn run_planted(given: Given) -> Planted {
         .env("LOCALAPPDATA", &b_local)
         .env("USERPROFILE", &home)
         .env("HOME", &home)
+        .env("AWS_CONFIG_FILE", home.join("aws-config"))
+        .env("AWS_SHARED_CREDENTIALS_FILE", home.join("aws-credentials"))
         .env("APPDATA", home.join("AppData").join("Roaming"));
     match given {
         Given::WorldA => cmd.env("LB_PLANTED_WORLD_LOCALAPPDATA", &a_local),
