@@ -4573,11 +4573,12 @@ strict, as a writer MUST write it.
 | `process_started_at` | The holder's creation time in UTC, truncated to the millisecond, as `YYYY-MM-DDTHH:MM:SS.fffZ` |
 | `lease_id` | The ID of the lease it holds through, normalized |
 | `alias` | That lease's `ssh.host_alias`, which the holder was started with, in the form [lease-api.md](lease-api.md#fields) gives it |
-| `platform` | Optional, from v0.12: the platform of the host the holder is on, the normalized platform in the host registry's form, `^[a-z0-9]+/[a-z0-9]+$(?!\n)` and not one whose architecture is `aarch64` ([A host's platform and names](#a-hosts-platform-and-names)). **Absent means `linux/arm64`**. Written after `alias` |
+| `port` | Optional integer from 1 to 65535 after `alias`. A watching keeper MUST record its listener's port. An older holder or a single pass omits it (D262 P3) |
+| `platform` | Optional, from v0.12: the platform of the host the holder is on, the normalized platform in the host registry's form, `^[a-z0-9]+/[a-z0-9]+$(?!\n)` and not one whose architecture is `aarch64` ([A host's platform and names](#a-hosts-platform-and-names)). **Absent means `linux/arm64`**. Written after `port` when present, otherwise after `alias` |
 | `host` | Optional hostname, such as `build`, written last. Absence means the platform's original hostname (D259 H5) |
 
 - **A writer MUST omit `platform` for `linux/arm64` and `host` for the original host of
-  each platform**, and MUST include each otherwise. The original hosts keep their bytes.
+  each platform**, and MUST include each otherwise.
 - **A reader MUST check both members against the filename** after applying the defaults
   ([keeper.md, A host's key and name](keeper.md#a-hosts-key-and-name)). Explicit defaults
   and omitted defaults agree. A `null`, a malformed value or a mismatch invalidates the
@@ -4610,6 +4611,13 @@ strict, as a writer MUST write it.
   "blanks" are ASCII whitespace: space, tab, CR, LF and form feed.
 - **The PID and the start time together are the holder's identity**; the record never names a
   process by its PID alone.
+
+**A port belongs to one host even after a crash** (D262 P3). Before starting ssh the keeper
+MUST reserve a port from 32768 through 49151 by creating `<state folder>\line-ports\<port>`
+exclusively and flushing the full host name in UTF-8 followed by LF. Only an exact match MAY be
+reused. A short or unreadable claim stays reserved. A keeper MUST NOT delete or reassign a claim,
+even when the holder record is gone. A holder can survive a crash before its record was written.
+[Requests from a host](keeper.md#requests-from-a-host) gives the restart rules.
 
 ### Another host's holder
 
@@ -4736,6 +4744,7 @@ once a holder it started there is gone ([keeper.md, The holder's log](keeper.md#
 
 | File | Written by | Its bytes | Lifetime |
 |---|---|---|---|
+| `asked.log` | The keeper's [request listeners](keeper.md#requests-from-a-host) | UTF-8 without a BOM, one line per valid request, ending in LF | Never rotated or removed |
 | `board-holder.log` | Every keeper pass and the `-Watch` loop | UTF-8 without a BOM, one line per entry, each ending in LF | Never rotated or removed |
 | `board-holder-ssh.log` | The holder, through the handle the launcher gives it (stdout and stderr together) | The holder's raw output, in the console's code page | Renamed to `.log.1` by the keeper's rotation ([keeper.md#log-lines](keeper.md#log-lines)) |
 | `board-holder-ssh.log.1` | The rotation | As above | Replaced by the next rotation |

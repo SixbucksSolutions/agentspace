@@ -1019,7 +1019,7 @@ $farFuture = '2099-01-01T00:00:00Z'
   # wait MUST fail the case by name, never as a missing start alone.
   Invoke-Case 'Watch: the holder after one the keeper stopped waits the release grace' 'keeper.md#release-grace' {
     Write-Leases @((New-ReadyRecord 'a' $farFuture))
-    [void](Start-TrustedHolder 'a')
+    [void](Start-TrustedHolder 'a' -Forward)
     $grace = if ($script:mut) { '1' } else { '10' }
     $p = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '300', '-ReleaseGraceSeconds', $grace) $stub
     $started = $false
@@ -1105,45 +1105,55 @@ $farFuture = '2099-01-01T00:00:00Z'
     } finally { if ($p1) { Stop-Watch $p1 }; if ($p2) { Stop-Watch $p2 } }
   }
 
-  # A watching keeper adopts a holder under the earlier form: its first pass keeps it, with no start,
-  # and tracks it, proven, so that its end gets the release grace and no backoff. The holder it then
-  # starts carries -o ConnectTimeout=120.
-  Invoke-Case 'Watch: a keeper adopts a holder under the earlier command' 'keeper.md#the-holder-command' {
+  # The watch trusts the earlier command for a stop. After the grace it starts
+  # one replacement with both the timeout and the port in the new record.
+  Invoke-Case 'Watch: a keeper replaces a holder under the earlier command' 'keeper.md#the-holder-command' {
     Write-Leases @((New-ReadyRecord 'a' $farFuture))
     $h = Start-TrustedHolder 'a' -EarlierForm
     if ($script:mut) { Write-Leases @((New-ReleasedRecord 'a' $farFuture)) }
     $cl = Get-CommandLine $h.Process
-    Write-Result ($cl.Contains($stub) -and $cl -cnotmatch 'ConnectTimeout') 'Watch adopt earlier: The stand-in runs the command without -o ConnectTimeout=120' "The stand-in's command line is '$cl'."
-    $recordPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json'
-    $before = [IO.File]::ReadAllText($recordPath)
-    $p = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '200', '-BackoffBaseSeconds', '30', '-BackoffMaxSeconds', '30', '-ReleaseGraceSeconds', '6') $stub
-    $started = $false
+    Write-Result ($cl.Contains($stub) -and $cl -cnotmatch 'ConnectTimeout') 'Watch upgrade: The earlier holder has no timeout'
+    $p = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '100', '-ReleaseGraceSeconds', '6') $stub
     $newLine = ''
+    $port = 0
     try {
-      # The first pass's line, whatever it is, so that a keeper that does not keep the holder ends the case
-      # at once and not at each deadline. Read-LogLines returns an array, and @() around it would count an
-      # empty log as 1.
-      $null = Wait-Until { (Read-LogLines).Count -ge 1 } 60 $p
-      $firstLog = Read-LogLines
-      $kept = $firstLog.Count -ge 1 -and (Test-LogLine $firstLog[0] 'kept' (Get-TestId 'a') (Get-TestAlias 'a') $h.Pid)
-      $after = if (Test-Path -LiteralPath $recordPath) { [IO.File]::ReadAllText($recordPath) } else { '' }
-      $graced = $false
-      if ($kept) {
-        Stop-OwnTree -Roots $h.Process
-        $graced = Wait-Until { @(Get-GraceSeconds (Read-LogLines)).Count -ge 1 } 60 $p
-        $started = Wait-Until { @(Get-ActionTimes (Read-LogLines) 'started').Count -ge 1 } 60 $p
-        if ($started) { $rec = Read-Record; if ($rec) { $newLine = Get-CommandLine (ConvertTo-RecordRoot $rec) } }
+      $started = Wait-Until { @(Get-ActionTimes (Read-LogLines) 'started').Count -gt 0 } 60 $p
+      $log = Read-LogLines
+      $rec = Read-Record
+      if ($rec) {
+        $port = [int]$rec['port']
+        $newLine = Get-CommandLine (ConvertTo-RecordRoot $rec)
       }
     } finally { Stop-Watch $p }
-    Write-Result ($kept -and $after -ceq $before) 'Watch adopt earlier: The keeper''s first pass keeps the holder it did not start, with the record unchanged (plant hc2-old-form-refused)'
-    $log = Read-LogLines
-    $iStarted = -1; $iGrace = -1
-    for ($i = 0; $i -lt $log.Count; $i++) {
-      if ($iStarted -lt 0 -and $log[$i] -cmatch ' started ') { $iStarted = $i }
-      if ($iGrace -lt 0 -and $log[$i] -cmatch ' grace seconds=') { $iGrace = $i }
-    }
-    Write-Result ($graced -and $iGrace -ge 0 -and ($iStarted -lt 0 -or $iGrace -lt $iStarted) -and -not ($log -cmatch ' backoff seconds=')) 'Watch adopt earlier: The adopted holder ends and gets the release grace before any start, with no backoff line'
-    Write-Result ($started -and $newLine -cmatch (' -o ConnectTimeout=120 ' + [regex]::Escape((Get-TestAlias 'a')) + '"?\s*\z')) 'Watch adopt earlier: The holder started after it runs with -o ConnectTimeout=120 (plant hc1-no-connect-timeout)' "The started holder's command line is '$newLine'."
+    Write-Result ($log.Count -gt 0 -and (Test-LogLine $log[0] 'stopped' (Get-TestId 'a') (Get-TestAlias 'a') $h.Pid) -and -not (Test-Alive $h.Process)) 'Watch upgrade: The first pass stops the earlier holder (plant hc2-old-form-refused)'
+    $g = @(Get-GraceSeconds $log)
+    Write-Result ($log.Count -ge 3 -and $log[1] -cmatch ' grace seconds=' -and $g[0] -ge 4 -and $log[2] -cmatch ' started ' -and -not ($log -cmatch ' backoff seconds=')) 'Watch upgrade: The grace comes before the replacement with no backoff'
+    $tail = [regex]::Escape(" -o ConnectTimeout=120 -R 127.0.0.1:53148:127.0.0.1:$port " + (Get-TestAlias 'a')) + '"?\s*\z'
+    Write-Result ($started -and $port -ge 32768 -and $port -lt 49152 -and $newLine -cmatch $tail) 'Watch upgrade: The replacement has the timeout and forwards to its own recorded port (plant hc1-no-connect-timeout)'
+  }
+
+  # An unknown target must be refused before go. No CLI, ssh or command runs.
+  function Test-LineAnswer([int]$Port) {
+    if ($Port -lt 32768 -or $Port -ge 49152) { return $false }
+    $client = [Net.Sockets.TcpClient]::new()
+    try {
+      $client.ReceiveTimeout = 3000
+      $client.SendTimeout = 3000
+      $client.Connect([Net.IPAddress]::Loopback, $Port)
+      $stream = $client.GetStream()
+      $request = [Text.Encoding]::UTF8.GetBytes('{"v":1,"ssh":{"host":"missing","command":"unused"}}' + "`n")
+      $stream.Write($request, 0, $request.Length)
+      $head = [byte[]]::new(5)
+      $stream.ReadExactly($head, 0, 5)
+      $size = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($head, 1))
+      if ($head[0] -ne 114 -or $size -lt 1 -or $size -gt 65536) { return $false }
+      $body = [byte[]]::new($size)
+      $stream.ReadExactly($body, 0, $size)
+      $errorDoc = [Text.Encoding]::UTF8.GetString($body) | ConvertFrom-Json -AsHashtable
+      $end = [byte[]]::new(9)
+      $stream.ReadExactly($end, 0, 9)
+      return ($errorDoc.code -ceq 'not_found' -and $errorDoc.message -ceq "No host named 'missing' of swimcoach has a ready lease." -and ($end -join ',') -ceq '120,0,0,0,4,0,0,0,3')
+    } catch { return $false } finally { $client.Dispose() }
   }
 
   # The lock goes when the keeper process is killed, and the holder it started does not carry it on.
@@ -1162,16 +1172,18 @@ $farFuture = '2099-01-01T00:00:00Z'
         Write-Result ($p1.WaitForExit(30000)) 'Watch kill: The first keeper has ended'
       }
       Write-Result ($holderPid -gt 0 -and (Test-RecordAlive $rec)) 'Watch kill: The holder is still running after its keeper was killed'
-      $p2 = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '1') $stub -Tag 'second'
+      $p2 = Start-Watch @('-IntervalSeconds', '6', '-MaxPasses', '2') $stub -Tag 'second'
+      $seen = Wait-Until { @(Get-ActionTimes (Read-LogLines) 'kept').Count -gt 0 } 30 $p2
+      $answered = $seen -and (Test-LineAnswer ([int]$rec['port']))
       $code = Wait-Watch $p2 90
       Write-Result ($code -eq 0) "Watch kill: The new keeper runs its pass and exits 0 (got $code)"
       $log = Read-LogLines
       Write-Result (@(Get-OtherKeeperLines $log).Count -eq 0) 'Watch kill: The new keeper does not log "another keeper is running"'
       $kept = @($log | Where-Object { Test-LogLine $_ 'kept' (Get-TestId 'a') (Get-TestAlias 'a') $holderPid })
-      Write-Result ($kept.Count -eq 1) "Watch kill: The new keeper's pass logs kept for the holder the dead keeper left (got $($kept.Count))"
+      Write-Result ($kept.Count -eq 2) "Watch kill: Both passes log kept for the holder the dead keeper left (got $($kept.Count))"
       Write-Result (@(Get-ActionTimes $log 'started').Count -eq 1) 'Watch kill: No second holder is started'
       $rec2 = Read-Record
-      Write-Result ($rec2 -and [int]$rec2['pid'] -eq $holderPid) 'Watch kill: The record still names the same holder'
+      Write-Result ($rec2 -and [int]$rec2['pid'] -eq $holderPid -and $rec2['port'] -eq $rec['port'] -and $answered) 'Watch kill: The new keeper answers for the same host on the same port with the same holder'
     } finally { Stop-Watch $p1; if ($p2) { Stop-Watch $p2 } }
   }
 

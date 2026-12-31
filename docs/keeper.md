@@ -157,7 +157,7 @@ in [decisions.md](decisions.md), cited as `D<n>`.
 
 | Word | Means |
 |---|---|
-| Holder | The ssh client process the keeper starts to hold the board's forwards on one host: `<ssh> -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>` ([The holder command](#the-holder-command)). |
+| Holder | The ssh client process the keeper starts to hold the board's forwards and, under `-Watch`, the host's request port ([The holder command](#the-holder-command)). |
 | Host | A machine leases connect to, identified by project and hostname, with one platform for life (D259 H1): one record of the host registry ([Hosts](#hosts)). |
 | A host's key | The host's project, normalized platform (`os/arch`) and hostname ([A host's key and name](#a-hosts-key-and-name)). |
 | A host's name | The name in files and logs, such as `foo.linux-arm64.build`. The original hosts keep their short names ([A host's key and name](#a-hosts-key-and-name)). |
@@ -481,7 +481,7 @@ nobody tracking it, and neither can stop it when a lease expires.
 - **The lease's alias carries the board's forwards** ([lease-api.md](lease-api.md#the-credential)).
   The desktop app connects with all forwards cleared, so they never apply to its connection. The
   holder connects through the same alias without clearing them, so the holder's connection is the
-  one that binds them on the host. The keeper's own process never connects anywhere.
+  one that binds them on the host. The keeper's own process accepts requests on loopback under `-Watch`.
 - **Another connection through any alias on the host may hold the forwards instead**, such as an
   interactive `ssh <alias>`. The board then works through that connection, and every holder the
   keeper starts meanwhile exits at once under `ExitOnForwardFailure`. Each is a fast failure, so
@@ -493,6 +493,47 @@ nobody tracking it, and neither can stop it when a lease expires.
   (`ConnectTimeout`; [The holder command](#the-holder-command)), and the keeper starts another
   after the release grace ([Fast failures and backoff](#fast-failures-and-backoff)). The board is
   down on that host until a holder connects.
+
+### Requests from a host
+
+RFC 2119 keywords apply (D261 G2, G3, G6 and D262 P1 to P4).
+
+- **A watching keeper MUST bind one listener per host on the laptop's IPv4 loopback.**
+  The holder adds `-R 127.0.0.1:53148:127.0.0.1:<port>` immediately before its alias.
+  The listener knows the caller from [the port's claim](state.md#the-holder-record).
+  For both start and adoption, the lease alias MUST match the project and ID and MUST NOT
+  resolve to another ready host, even through a second lease with an inconsistent stored alias.
+  A single pass starts a board connection alone and leaves a matching watched holder alone.
+- **A restart MUST reuse each trusted holder and its recorded port** while its lease and alias
+  still match and the port is still claimed for this host and free. The holder keeps its connection.
+  A missing port, lost claim or busy port means a replacement, with the usual stop checks and release
+  grace. Only one such host moves over at a time. The next waits for the preceding start attempt or
+  the end of that host's ready leases. Failure to bind for a start gives
+  `The holder could not be started: Its listener could not be opened.`
+- **One JSON object and LF MUST fit in 65,536 bytes.** Only `{"v":1,"args":[...]}` with string
+  arguments and `{"v":1,"ssh":{"host":"<hostname>","command":"<command>"}}` are accepted.
+  A malformed line or HTTP request gets no answer and starts nothing. Each listener admits up to
+  16 requests at once and 60 in a rolling minute. A refusal past either limit gives exit 69.
+  Each host has its own accept loop and each request its own workers and bounded queues.
+- **Each frame MUST have one kind byte and a four-byte big-endian length, then up to 65,536 bytes.**
+  The laptop sends an empty `k` and MUST wait for an empty `i` before starting anything.
+  Each handshake read has ten seconds. A refusal can send error output and an exit code instead.
+  The host sends input in `i` frames and ends it with an empty `e`. The laptop sends output in
+  `o`, errors in `r`, an empty `k` every ten seconds and finally `x` with a four-byte big-endian exit code.
+  When the child blocks its input pipe for half a second, an extra `k` every half second checks
+  for a disconnect behind the queued input. A slow reader has no write deadline after the handshake.
+- **The keeper MUST pass the words unchanged to the adjacent `agentspace.exe`** after
+  `--asked-by <host name>`, without a shell. For `ssh` it MUST find a live ready lease of the
+  caller's project by hostname, checking again after the handshake. A missing host and another
+  project's host give the same `not_found`, exit 3. Windows OpenSSH gets
+  `-T -o ClearAllForwardings=yes -- <alias> <command>`, with the command as one argument.
+  The `--` keeps a leading `-o` in the remote command.
+- **A disconnect MUST end ssh and its job at once.** A CLI can lose its own holder as it
+  releases or resizes the caller. The keeper MUST keep its slot and drain and discard its output
+  for up to 60 seconds, ending the job if still running then. A detached provisioning run or
+  stop started through WMI continues. Each valid request appends one line to `asked.log` in the state folder,
+  `<time> host=<host name> command=<label> exit=<code> ms=<milliseconds>`. Only a fixed command
+  label or `other` goes there. No argument, lease ID or command output MAY appear.
 
 ## Command line
 
@@ -780,6 +821,7 @@ at most one action and one line.
 
 | The host's holder | The host's leases | Action | Line |
 |---|---|---|---|
+| Trusted, with a matching ready lease and alias, but due for replacement under [Requests from a host](#requests-from-a-host) | Any | Stop it and wait for release grace | `stopped` or `failed` |
 | Trusted, and its lease is one of the host's ready leases under the recorded alias | Any | Keep it | `kept` |
 | Trusted, and its lease is not one of the host's ready leases, or its alias changed | Any | Stop it, and start nothing on this host this pass | `stopped`, or `failed` |
 | The record could not be read (D138, K2) | Any | Nothing: no start, no stop, no removal | None, or `idle` with no lease ready and no tracked holder; from the third pass in a row, `failed` ([A record that could not be read](#a-record-that-could-not-be-read)) |
@@ -1019,8 +1061,8 @@ holds the ports.
 
 ### The holder command
 
-**The holder is `<SshExe> -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>`** (D189,
-H1). Every holder a pass starts MUST run that command.
+**The single pass's holder is `<SshExe> -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>`** (D189,
+H1). Under `-Watch` the keeper MUST insert [the request forward](#requests-from-a-host) before the alias in each form below (D262 P3).
 - **For an exe, the command line the keeper gives Windows is**
   `"<SshExe>" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>`, and the program run is
   `<SshExe>`.
@@ -1064,14 +1106,12 @@ The trust check and the stop's re-check MUST use this one rule:
    then compared without regard to case. A path that is not fully qualified matches nothing.
 3. **The tokens after the program MUST be exactly those of the started form or of the earlier
    form**, in that order and no more, each compared exactly, case included (D189, H2):
-   - **The started form:** `-N`, `-o`, `ExitOnForwardFailure=yes`, `-o`, `ConnectTimeout=120` and
-     the alias.
-   - **The earlier form:** the same without `-o` and `ConnectTimeout=120`.
+   - **With a recorded port**, the tokens MUST be `-N -o ExitOnForwardFailure=yes -o ConnectTimeout=120`,
+     then `-R 127.0.0.1:53148:127.0.0.1:<port>` with that exact port, then the alias.
+   - **Without a recorded port**, the tokens MUST be the same without the forward. The earlier
+     form without `-o ConnectTimeout=120` too is trusted. A watching keeper MUST replace both
+     forms as [Requests from a host](#requests-from-a-host) describes.
 
-   **A holder under the earlier form is trusted, kept, adopted and stopped like any other, and MUST
-   NOT be restarted for its form.** A keeper that refused it would leave such a holder running,
-   untracked, with the forwards, and every holder it started after that would fail on
-   `ExitOnForwardFailure`.
 4. **For a `.cmd` or `.bat` `-SshExe` only**, the line MAY instead have `<System32>\cmd.exe` as its
    program (by rule 2), then optionally `/d`, then `/c`, each switch compared without regard to
    case on its raw text. The text after `/c`, less its leading blanks, is then read as cmd reads
@@ -1122,7 +1162,7 @@ the following, and a pass whose matcher gives any wrong answer MUST trust nothin
 
 **A trusted holder whose record's lease is one of its host's ready leases, by ID compared without
 regard to ASCII case, and whose ready lease's `ssh.host_alias` equals the recorded alias exactly,
-is kept.** (The ID
+is kept unless [its request forward needs replacement](#requests-from-a-host).** (The ID
 was "compared exactly" until 2026-11-19, when the architect ruled for E0.06-T01-S07 that a reader
 keeps a record's `lease_id` as stored, which state.md's MAY lets be in any case.) The pass logs `kept lease=<id>
 alias=<alias> pid=<pid> host=<host name>` and changes nothing. A keeper that did not start that
@@ -1133,7 +1173,7 @@ A holder started with `-o ConnectTimeout=120` and older than two minutes has had
 first line. The alias's keepalives then end it within about two minutes when its connection dies,
 and `ExitOnForwardFailure` ends it when a forward is refused
 ([The holder command](#the-holder-command)). **A holder under the earlier form has no such bound:**
-one whose far end never sends its first line stays alive, and is kept.
+One whose far end never sends its first line stays alive until replaced.
 
 ### Stopping a holder
 
@@ -1986,7 +2026,7 @@ of the guard's start, so a new keeper's first iteration starts the guard
 ([When the keeper starts it](#when-the-keeper-starts-it)). So does what it knows of the idle
 backstop's checks, the one under way and the end of the last, so a new keeper's first iteration
 starts a check ([When it runs](#when-it-runs)). What a new keeper inherits is the
-records, and its first pass adopts the holder each host's record names, if it is trusted. It
+records, and its first pass adopts the holder each host's record names, if it is trusted and [its port can be reused](#requests-from-a-host). It
 inherits the time of the last read of the sign-in's end as well, from `sign-in-read.json`, so it
 does not read again within the day ([The sign-in's end](#the-sign-ins-end)). And it inherits what
 `attention.log` says has begun and is not over, but none of the counts behind it, so a new keeper
@@ -3241,7 +3281,11 @@ and the cases run stand-ins.
 it is over, never one at each check** (D252 A19, #0680). The keeper sends nobody a message: a person or a
 follower reads the file.
 
-**Its two lines, pinned byte for byte**, each ending in one LF:
+**A request over a project limit has a separate line** (D262 P5),
+`<time> limit project=<name> request=<sequence> <member> asked=<value> limit=<value>`.
+It appears once per distinct excess until the limits change, without `begun` or `over`.
+
+**The two lines for an ongoing condition**, each ending in one LF, are pinned byte for byte.
 
 ```
 <time> <word> begun lease=<id> project=<project> host=<host name> reason=<reason>
@@ -4027,7 +4071,7 @@ accepted (D30): End is a step taken on purpose.
 
 **To start it again:** start the task (`Start-ScheduledTask`), or wait for the repeating trigger,
 or log on. The new keeper's first pass adopts each host's recorded holder (`kept`), with no new
-holder and no new login on that host, when the holder is still trusted.
+holder and no new login on that host, when the holder is still trusted and its request port can be reused.
 
 **To load new keeper code**, the keeper MUST be stopped and started again: a running keeper read
 its program once, when it started, and a merge does not reach it. A re-registration (a real
@@ -4038,13 +4082,12 @@ run that succeeds, the registry's records hold `full_run_at` and `fingerprint`, 
 program built before it reads as not valid. The restart MUST be made on Terry's word, typed to the keeper.
 
 **A keeper started while a holder it did not start runs on a host MUST adopt that holder, with no
-restart**, when the host's record names it and it passes the trust rules:
+restart**, when the host's record names it, it passes the trust rules and [its port can be reused](#requests-from-a-host).
 - **Original hosts keep their record format**, with `platform` only off `linux/arm64` ([A host's key and
   name](#a-hosts-key-and-name)), so a holder an earlier keeper recorded passes v0.06's trust rules
   when both keepers run with the same `-SshExe`.
 - **So the first pass logs `kept ... host=<host name>`** and adopts it, with no new holder and no new
-  login on the host, and writes nothing to the record. An upgrade MUST NOT move, rename or rewrite a
-  file of a host's holder.
+  login on the host, and writes nothing to the record. Adoption MUST NOT move, rename or rewrite a holder's file.
 - **v0.07's rule that a keeper adopts v0.06's box holder, recorded in `board-holder.json`, ended
   with the box** (D128): a keeper never reads that file or `board-holder-ssh.log`, and the box's
   stack is deleted, so no such holder runs.

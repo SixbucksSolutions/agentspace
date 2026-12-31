@@ -23,6 +23,7 @@ const EX_ALIAS: &str = "agentspace-swimcoach-0b6f4c1e";
 
 fn example_record(pid: u32) -> HolderRecord {
     HolderRecord {
+        port: None,
         pid,
         process_started_at: "2026-11-18T05:06:59.500Z".to_string(),
         lease_id: EX_ID.to_string(),
@@ -231,6 +232,7 @@ fn the_time_is_the_whole_second_in_utc_with_a_z() {
 fn any_whitespace_character_inside_a_value_is_written_as_an_underscore() {
     let h = Harness::new();
     let r = HolderRecord {
+        port: None,
         pid: 4242,
         process_started_at: "2026-11-19T11:30:00.123Z".to_string(),
         lease_id: "id with\tblanks".to_string(),
@@ -249,6 +251,7 @@ fn any_whitespace_character_inside_a_value_is_written_as_an_underscore() {
 fn a_failed_stops_line_has_the_records_values_with_the_same_rule() {
     let h = Harness::new();
     let r = HolderRecord {
+        port: None,
         pid: 9,
         process_started_at: "2026-11-19T11:30:00.123Z".to_string(),
         lease_id: ID_A.to_string(),
@@ -306,6 +309,7 @@ fn a_pass_whose_own_line_cannot_be_logged_exits_1_and_what_it_did_stands() {
     make_log_unwritable(&h);
     h.write_leases(vec![ready(ID_A, LATER)]);
     h.set_start(Started::Holder(HolderRecord {
+        port: None,
         pid: 31337,
         process_started_at: "2026-11-19T11:59:58.500Z".to_string(),
         lease_id: ID_A.to_string(),

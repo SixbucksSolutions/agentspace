@@ -467,6 +467,7 @@ impl World {
         lifetime: Option<Duration>,
     ) -> HolderRecord {
         let rec = HolderRecord {
+            port: None,
             pid,
             process_started_at: STARTED_AT.to_string(),
             lease_id: lease.id.clone(),
@@ -499,6 +500,7 @@ impl World {
         text: &str,
     ) -> HolderRecord {
         let rec = HolderRecord {
+            port: None,
             pid,
             process_started_at: STARTED_AT.to_string(),
             lease_id: lease.id.clone(),
@@ -879,6 +881,7 @@ impl Starter for Start {
                     },
                 );
                 Started::Holder(HolderRecord {
+                    port: None,
                     pid,
                     process_started_at: started_at,
                     lease_id: req.lease_id.to_string(),

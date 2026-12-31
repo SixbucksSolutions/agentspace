@@ -7,7 +7,7 @@
 //! builds and is tested the same on Linux and on Windows. The one fact it cannot know is
 //! `<System32>`, which the caller gives it.
 
-use agentspace_keeper_api::Matcher;
+use agentspace_keeper_api::{HolderRecord, Matcher};
 use std::path::{Path, PathBuf};
 
 /// The arguments of a holder a pass starts, before the alias.
@@ -222,14 +222,29 @@ fn is_batch(path: &str) -> bool {
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
 }
 
+/// A third forward always points back at this same laptop and only this listener (D262 P3).
+fn forward(port: u16) -> String {
+    format!("127.0.0.1:53148:127.0.0.1:{port}")
+}
+
 /// Rules 1 to 3: the program is `ssh`, then exactly the arguments of a started holder, or exactly
 /// those of an earlier one (the same without `-o ConnectTimeout=120`), then the alias, each token
 /// compared exactly, case included.
-fn matches_directly(line: &str, ssh: &str, alias: &str) -> bool {
+fn matches_directly(line: &str, ssh: &str, alias: &str, port: Option<u16>) -> bool {
     let tokens = split_tokens(line);
     let [program, args @ .., last] = tokens.as_slice() else {
         return false;
     };
+    if let Some(port) = port {
+        let [options @ .., flag, target] = args else {
+            return false;
+        };
+        return same_file(&program.text, ssh)
+            && last.text == alias
+            && options.iter().map(|t| t.text.as_str()).eq(STARTED_ARGS)
+            && flag.text == "-R"
+            && target.text == forward(port);
+    }
     let args: Vec<&str> = args.iter().map(|t| t.text.as_str()).collect();
     same_file(&program.text, ssh)
         && last.text == alias
@@ -262,7 +277,13 @@ fn as_cmd_reads(after_c: &str) -> String {
 
 /// Rule 4: `<System32>\cmd.exe` as the program, then optionally `/d`, then `/c`, each switch
 /// compared without regard to case on its raw text, then the rest as cmd reads it.
-fn matches_under_cmd(line: &str, system32_cmd: &str, ssh: &str, alias: &str) -> bool {
+fn matches_under_cmd(
+    line: &str,
+    system32_cmd: &str,
+    ssh: &str,
+    alias: &str,
+    port: Option<u16>,
+) -> bool {
     let t = split_tokens(line);
     if !t
         .first()
@@ -278,7 +299,7 @@ fn matches_under_cmd(line: &str, system32_cmd: &str, ssh: &str, alias: &str) -> 
     if !raw(at).is_some_and(|s| s.eq_ignore_ascii_case("/c")) {
         return false;
     }
-    matches_directly(&as_cmd_reads(&line[t[at].end..]), ssh, alias)
+    matches_directly(&as_cmd_reads(&line[t[at].end..]), ssh, alias, port)
 }
 
 /// The holder command and its matcher, for this machine's `<System32>` folder (keeper.md, The
@@ -287,15 +308,27 @@ fn matches_under_cmd(line: &str, system32_cmd: &str, ssh: &str, alias: &str) -> 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HolderMatcher {
     system32: String,
+    port: Option<u16>,
 }
 
 impl HolderMatcher {
+    fn matches(&self, command_line: &str, ssh_exe: &Path, alias: &str, port: Option<u16>) -> bool {
+        let ssh = ssh_exe.to_string_lossy();
+        if normalize_path(&ssh).is_none() {
+            return false;
+        }
+        matches_directly(command_line, &ssh, alias, port)
+            || (is_batch(&ssh)
+                && matches_under_cmd(command_line, &self.cmd_path(), &ssh, alias, port))
+    }
+
     /// A matcher for `<System32>`, the Windows system folder as Windows reports it. A folder that
     /// is not fully qualified gives a matcher that matches no `.cmd` under cmd, and whose
     /// `self_check` fails.
     pub fn new(system32: impl AsRef<Path>) -> HolderMatcher {
         HolderMatcher {
             system32: system32.as_ref().to_string_lossy().into_owned(),
+            port: None,
         }
     }
 
@@ -306,6 +339,13 @@ impl HolderMatcher {
 
     fn cmd_path(&self) -> String {
         format!("{}\\cmd.exe", self.system32.trim_end_matches(['\\', '/']))
+    }
+
+    /// A matcher that starts and accepts only the holder with this third forward.
+    #[must_use = "The returned matcher is the one that includes the forward"]
+    pub fn on_port(mut self, port: u16) -> Self {
+        self.port = Some(port);
+        self
     }
 
     /// The program run for this `-SshExe`: `<SshExe>` for an exe, or `<System32>\cmd.exe` for a
@@ -320,12 +360,29 @@ impl HolderMatcher {
 }
 
 impl Matcher for HolderMatcher {
+    fn system_folder(&self) -> Option<&Path> {
+        Some(Path::new(&self.system32))
+    }
+
+    fn port(&self) -> Option<u16> {
+        self.port
+    }
+
+    fn matches_record(&self, command_line: &str, ssh_exe: &Path, record: &HolderRecord) -> bool {
+        self.matches(command_line, ssh_exe, &record.alias, record.port)
+    }
+
+    /// A watch adds the third forward immediately before the alias (D262 P3).
     /// For an exe, `"<SshExe>" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>`; for a
     /// `.cmd` or `.bat`, `"<System32>\cmd.exe" /d /c ""<SshExe>" -N -o ExitOnForwardFailure=yes -o
     /// ConnectTimeout=120 <alias>"`.
     fn holder_command(&self, ssh_exe: &Path, alias: &str) -> String {
         let ssh = ssh_exe.to_string_lossy();
-        let direct = format!("\"{ssh}\" {} {alias}", STARTED_ARGS.join(" "));
+        let args = STARTED_ARGS.join(" ");
+        let direct = match self.port {
+            Some(port) => format!("\"{ssh}\" {args} -R {} {alias}", forward(port)),
+            None => format!("\"{ssh}\" {args} {alias}"),
+        };
         if is_batch(&ssh) {
             format!("\"{}\" /d /c \"{direct}\"", self.cmd_path())
         } else {
@@ -337,18 +394,13 @@ impl Matcher for HolderMatcher {
     /// byte for byte (keeper.md, The holder command, rules 1 to 5). A `-SshExe` that is not fully
     /// qualified matches nothing.
     fn is_holder(&self, command_line: &str, ssh_exe: &Path, alias: &str) -> bool {
-        let ssh = ssh_exe.to_string_lossy();
-        if normalize_path(&ssh).is_none() {
-            return false;
-        }
-        matches_directly(command_line, &ssh, alias)
-            || (is_batch(&ssh) && matches_under_cmd(command_line, &self.cmd_path(), &ssh, alias))
+        self.matches(command_line, ssh_exe, alias, self.port)
     }
 
     /// Runs the matcher against its own cases (keeper.md, The holder command): each row of its
     /// table and the splitter's three. The error names the first case answered wrongly.
     fn self_check(&self) -> Result<(), String> {
-        check_cases(self, &self.system32)
+        check_cases(&Self::new(&self.system32), &self.system32)
     }
 }
 
@@ -685,6 +737,41 @@ mod tests {
     }
 
     #[test]
+    fn a_forward_is_present_on_its_own_port_or_absent_exactly_as_recorded() {
+        let old = matcher();
+        let new = matcher().on_port(42042);
+        let mut record = HolderRecord {
+            port: Some(42042),
+            pid: 1,
+            process_started_at: String::new(),
+            lease_id: String::new(),
+            alias: ALIAS.to_string(),
+        };
+        for program in [SSH, SSH_SPACES, STUB, STUB_SPACES] {
+            let path = Path::new(program);
+            let line = new.holder_command(path, ALIAS);
+            assert!(line.contains(" -R 127.0.0.1:53148:127.0.0.1:42042 "));
+            assert!(new.is_holder(&line, path, ALIAS));
+            assert!(old.matches_record(&line, path, &record));
+            assert!(!old.is_holder(&line, path, ALIAS));
+            assert!(!new.is_holder(&old.holder_command(path, ALIAS), path, ALIAS));
+            for wrong in [
+                line.replace("42042", "42043"),
+                line.replace("53148", "53149"),
+                line.replace("127.0.0.1", "0.0.0.0"),
+                line.replace(" -R ", " -L "),
+                line.replace(" -o ConnectTimeout=120", ""),
+                line.replace(" -R ", " -o ForwardAgent=yes -R "),
+            ] {
+                assert!(!old.matches_record(&wrong, path, &record));
+            }
+            record.port = None;
+            assert!(!old.matches_record(&line, path, &record));
+            record.port = Some(42042);
+        }
+    }
+
+    #[test]
     fn the_self_check_passes() {
         assert_eq!(matcher().self_check(), Ok(()));
         assert_eq!(HolderMatcher::new(r"D:\Win\System32\").self_check(), Ok(()));
@@ -817,7 +904,7 @@ mod tests {
         let m = matcher();
         for ssh in [SSH, STUB] {
             assert!(!m.is_holder("", Path::new(ssh), ALIAS));
-            assert!(!matches_under_cmd("", &m.cmd_path(), ssh, ALIAS));
+            assert!(!matches_under_cmd("", &m.cmd_path(), ssh, ALIAS, None));
         }
     }
 

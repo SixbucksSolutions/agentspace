@@ -16,6 +16,8 @@ use std::time::Duration;
 /// for a `linux/arm64` host (docs/state.md, The holder record; D128).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HolderRecord {
+    /// The laptop end of this holder's third forward (D262 P3). Absent on older holders.
+    pub port: Option<u16>,
     pub pid: u32,
     /// The holder's creation time in UTC, `YYYY-MM-DDTHH:MM:SS.fffZ`.
     pub process_started_at: String,
@@ -70,6 +72,19 @@ pub enum Stopped {
 
 /// The holder command and its matcher (keeper.md, The holder command).
 pub trait Matcher {
+    /// The Windows system folder for a real keeper's third forward. A matcher that knows
+    /// only the old holder commands has no such folder or forward.
+    fn system_folder(&self) -> Option<&Path> {
+        None
+    }
+    /// The exact third forward this matcher starts and checks, if any.
+    fn port(&self) -> Option<u16> {
+        None
+    }
+    /// Whether the process matches the record, including the exact presence and port of its forward.
+    fn matches_record(&self, command_line: &str, ssh_exe: &Path, record: &HolderRecord) -> bool {
+        record.port == self.port() && self.is_holder(command_line, ssh_exe, &record.alias)
+    }
     /// The holder's command line for this ssh program and alias.
     fn holder_command(&self, ssh_exe: &Path, alias: &str) -> String;
     /// Whether a command line read back from a process is that holder command.

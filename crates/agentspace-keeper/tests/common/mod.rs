@@ -135,6 +135,7 @@ pub fn file_bytes(records: Vec<Value>) -> Vec<u8> {
 /// A holder with a made-up PID and start time, for the lease `id` and its own alias.
 pub fn holder_for(pid: u32, id: &str) -> HolderRecord {
     HolderRecord {
+        port: None,
         pid,
         process_started_at: "2026-11-19T11:30:00.123Z".to_string(),
         lease_id: id.to_string(),
@@ -404,6 +405,7 @@ impl Starter for FakeStarter {
         });
         if let Some(pid) = self.echo_pid.get() {
             return Started::Holder(HolderRecord {
+                port: None,
                 pid,
                 process_started_at: "2026-11-19T11:59:59.000Z".to_string(),
                 lease_id: req.lease_id.to_string(),

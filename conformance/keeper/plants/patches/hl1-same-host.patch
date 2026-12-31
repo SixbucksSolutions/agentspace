@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-line/src/lib.rs b/crates/agentspace-line/src/lib.rs
+--- a/crates/agentspace-line/src/lib.rs
++++ b/crates/agentspace-line/src/lib.rs
+@@ -161,7 +161,7 @@
+                 let mut command = Command::new(&self.cli);
+                 let _ = command
+                     .arg("--asked-by")
+-                    .arg(self.host.host_name())
++                    .arg("violet.linux-arm64.build-one")
+                     .args(args);
+                 Ok(command)
+             }

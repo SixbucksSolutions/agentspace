@@ -199,6 +199,7 @@ dependencies = [
  "agentspace-keeper-files",
  "agentspace-keeper-win",
  "agentspace-launch",
+ "agentspace-line",
  "agentspace-operator-api",
  "agentspace-run",
  "agentspace-ssh-proxy",
@@ -264,6 +265,22 @@ dependencies = [
  "agentspace-run",
  "agentspace-state",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "agentspace-line"
+version = "0.6.0"
+dependencies = [
+ "agentspace-alias",
+ "agentspace-detach",
+ "agentspace-keeper-win",
+ "agentspace-run",
+ "agentspace-state",
+ "agentspace-values",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

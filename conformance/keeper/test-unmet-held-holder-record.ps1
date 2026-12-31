@@ -190,8 +190,8 @@ function Initialize-HrHosts([bool]$PLease, [bool]$PHolder = $true) {
   $leases = @(New-HostLease $boxProject 'b1' $farFuture)
   if ($PLease) { $leases += New-HostLease $pProject 'c1' $farFuture }
   Write-Leases $leases
-  $b = Start-HostHolder $boxProject 'b1'
-  $p = if ($PHolder) { Start-HostHolder $pProject 'c1' } else { $null }
+  $b = Start-HostHolder $boxProject 'b1' -Forward
+  $p = if ($PHolder) { Start-HostHolder $pProject 'c1' -Forward } else { $null }
   [pscustomobject]@{ Box = $b; P = $p }
 }
 

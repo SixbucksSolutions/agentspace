@@ -102,6 +102,7 @@ type Request = (PathBuf, PathBuf, PathBuf, String, String, PathBuf);
 
 fn holder(pid: u32, lease: &str, alias: &str) -> HolderRecord {
     HolderRecord {
+        port: None,
         pid,
         process_started_at: STARTED_AT.into(),
         lease_id: lease.into(),

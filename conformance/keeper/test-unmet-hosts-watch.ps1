@@ -207,12 +207,12 @@ function Invoke-LostCase([string]$Id, [string]$LostProject, [string]$LostTag, [s
   if (Test-Selected 'H11a') { Invoke-LostCase 'H11a' $pProject 'c1' $boxProject 'b1' }
   if (Test-Selected 'H11b') { Invoke-LostCase 'H11b' $boxProject 'b1' $pProject 'c1' }
 
-  # H15. Upgrade: a holder recorded in v0.06's form, in swimcoach's host's record (D128), is adopted by a keeper's
+  # H15. Restart: a holder recorded with its forwarded port, in swimcoach's host's record (D128), is adopted by a keeper's
   # first pass.
   if (Test-Selected 'H15') { Invoke-HostCase 'H15' 'keeper.md#stopping-and-starting-the-keeper' {
     Write-Registry @((New-HostRecord $boxProject))
     Write-Leases @((New-HostLease $boxProject 'b1' $farFuture))
-    $h = Start-HostHolder $boxProject 'b1'
+    $h = Start-HostHolder $boxProject 'b1' -Forward
     $recordPath = Get-HostRecordPath $boxProject
     $before = [IO.File]::ReadAllText($recordPath)
     $graceSeconds = 6

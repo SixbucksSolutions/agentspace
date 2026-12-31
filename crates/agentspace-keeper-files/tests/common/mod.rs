@@ -59,6 +59,7 @@ pub fn good_request() -> Request {
 
 pub fn good_record() -> HolderRecord {
     HolderRecord {
+        port: None,
         pid: 4242,
         process_started_at: STARTED_AT.into(),
         lease_id: LEASE_ID.into(),

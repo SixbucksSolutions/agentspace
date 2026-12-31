@@ -20,7 +20,7 @@ pub fn serialize_holder_record(record: &HolderRecord) -> Result<Vec<u8>, NotVali
 
 /// The record's bytes for the holder on `host`, as a writer MUST write them: strict to the schema
 /// (`lease_id` a normalized version 4 UUID, `alias` `agentspace-<project>-<8 hex digits>`),
-/// compact, in the order `pid`, `process_started_at`, `lease_id`, `alias`, optional `platform`
+/// compact, in the order `pid`, `process_started_at`, `lease_id`, `alias`, optional `port`, optional `platform`
 /// and optional `host`, then one LF. A writer omits `platform` on `linux/arm64` and `host` for
 /// the original host of each platform (D91, D259 H5). Invalid records produce no bytes.
 pub fn serialize_holder_record_keyed(
@@ -45,6 +45,9 @@ fn serialize_on(
         ("alias", Value::from(record.alias.as_str())),
     ]);
     if let Value::Object(members) = &mut doc {
+        if let Some(port) = record.port {
+            members.insert("port".to_string(), Value::from(port));
+        }
         if platform != LINUX_ARM64 {
             members.insert("platform".to_string(), Value::from(platform));
         }
@@ -126,6 +129,10 @@ fn parse_on(bytes: &[u8], platform: &str, hostname: &str) -> Option<HolderRecord
         .filter(|s| is_time(s, 3))?;
     let lease_id = o.get("lease_id")?.as_str().filter(|s| is_uuid(s))?;
     let alias = o.get("alias")?.as_str().filter(|s| is_alias(s))?;
+    let port = match o.get("port") {
+        None => None,
+        Some(v) => Some(u16::try_from(v.as_u64()?).ok().filter(|&p| p > 0)?),
+    };
     let recorded = match o.get("platform") {
         None => LINUX_ARM64,
         Some(v) => v.as_str()?,
@@ -138,6 +145,7 @@ fn parse_on(bytes: &[u8], platform: &str, hostname: &str) -> Option<HolderRecord
         return None;
     }
     Some(HolderRecord {
+        port,
         pid: u32::try_from(pid).ok()?,
         process_started_at: started.to_string(),
         lease_id: lease_id.to_string(),
@@ -151,6 +159,7 @@ mod tests {
 
     fn record() -> HolderRecord {
         HolderRecord {
+            port: None,
             pid: 4242,
             process_started_at: "2026-11-19T04:05:06.123Z".to_string(),
             lease_id: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d".to_string(),
@@ -167,6 +176,28 @@ mod tests {
              \"lease_id\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\
              \"alias\":\"agentspace-demo-0a1b2c3d\"}\n"
         );
+    }
+
+    #[test]
+    fn port_is_optional_but_never_zero_or_ambiguous() {
+        let mut r = record();
+        r.port = Some(40123);
+        let bytes = serialize_holder_record(&r).unwrap();
+        assert!(parse_holder_record(&bytes) == Some(r.clone()));
+        let text = String::from_utf8(bytes).unwrap();
+        for bad in [
+            "0",
+            "65536",
+            "-1",
+            "2.5",
+            "null",
+            r#""40123""#,
+            r#"1,"port":2"#,
+        ] {
+            assert!(parse_holder_record(text.replace("40123", bad).as_bytes()).is_none());
+        }
+        r.port = Some(0);
+        assert!(serialize_holder_record(&r).is_err());
     }
 
     fn windows() -> HostKey {

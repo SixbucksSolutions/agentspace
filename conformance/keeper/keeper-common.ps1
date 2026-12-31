@@ -593,8 +593,10 @@ function Write-Leases($Records) {
 
 function Format-Utc([DateTime]$Time) { $Time.ToUniversalTime().ToString("yyyy-MM-dd\THH:mm:ss.fff\Z", $ci) }
 
-function Write-Record([long]$ProcessId, [string]$StartedAt, [string]$LeaseId, [string]$Alias) {
-  $text = [ordered]@{ pid = $ProcessId; process_started_at = $StartedAt; lease_id = $LeaseId; alias = $Alias } | ConvertTo-Json -Compress
+function Write-Record([long]$ProcessId, [string]$StartedAt, [string]$LeaseId, [string]$Alias, [int]$Port = 0) {
+  $record = [ordered]@{ pid = $ProcessId; process_started_at = $StartedAt; lease_id = $LeaseId; alias = $Alias }
+  if ($Port) { $record['port'] = $Port }
+  $text = $record | ConvertTo-Json -Compress
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json')), $text + "`n")
 }
 
@@ -1307,15 +1309,35 @@ function Stop-RunProcesses {
 # True when a command line is ping's: the stub's child.
 function Test-PingLine([string]$CommandLine) { $CommandLine -match '(?i)(\A|[\\"\s])ping(\.exe)?("|\s|\z)' }
 
+# A test that needs a current holder creates the same claim as a watching keeper.
+# The stub binds nothing. Only the keeper listens, in the case's own state folder.
+function New-HolderPort([string]$Name) {
+  $dir = Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'line-ports')
+  [void][IO.Directory]::CreateDirectory($dir)
+  for ($attempt = 0; $attempt -lt 64; $attempt++) {
+    $port = Get-Random -Minimum 32768 -Maximum 49152
+    $path = Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $dir "$port")
+    if (Test-Path -LiteralPath $path) { continue }
+    $socket = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
+    try {
+      try { $socket.Start() } catch [Net.Sockets.SocketException] { continue }
+      [IO.File]::WriteAllText($path, "$Name`n")
+      return $port
+    } finally { $socket.Stop() }
+  }
+  throw 'No free test port was found.'
+}
+
 # A stand-in process started by the check itself: it is foreign to the keeper. Returns its PID, its
 # start time as the record writes it, its children (the ping among them), each as a root (New-OwnRoot,
 # with the creation time the snapshot gives it), and the Process object,
 # whose handle pins the PID for as long as the object is held. The process is one of the run's roots.
 # Its arguments are those of the holder a pass starts (keeper.md, "The holder command"), or, with
 # -EarlierForm, those of the earlier form, the same without -o ConnectTimeout=120.
-function Start-Stub([string]$Alias, [switch]$EarlierForm) {
+function Start-Stub([string]$Alias, [switch]$EarlierForm, [int]$Port = 0) {
   $options = @('-N', '-o', 'ExitOnForwardFailure=yes')
   if (-not $EarlierForm) { $options += @('-o', 'ConnectTimeout=120') }
+  if ($Port) { $options += @('-R', "127.0.0.1:53148:127.0.0.1:$Port") }
   $p = Start-Process -FilePath $stub -ArgumentList ($options + $Alias) -PassThru -WindowStyle Hidden
   $null = $p.Handle
   Register-OwnRoot $p
@@ -1366,9 +1388,10 @@ function Test-LogLine([string]$Line, [string]$Action, [string]$LeaseId, [string]
 
 # A running holder that the keeper would trust: a stub with the holder's arguments, and its record.
 # -EarlierForm gives the stub the earlier form (Start-Stub).
-function Start-TrustedHolder([string]$Letter, [switch]$EarlierForm) {
-  $h = Start-Stub (Get-TestAlias $Letter) -EarlierForm:$EarlierForm
-  Write-Record $h.Pid $h.Started (Get-TestId $Letter) (Get-TestAlias $Letter)
+function Start-TrustedHolder([string]$Letter, [switch]$EarlierForm, [switch]$Forward) {
+  $port = if ($Forward) { New-HolderPort 'swimcoach' } else { 0 }
+  $h = Start-Stub (Get-TestAlias $Letter) -EarlierForm:$EarlierForm -Port $port
+  Write-Record $h.Pid $h.Started (Get-TestId $Letter) (Get-TestAlias $Letter) -Port $port
   $h
 }
 

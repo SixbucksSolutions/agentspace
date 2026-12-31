@@ -352,6 +352,7 @@ pub fn fake_ssh() -> PathBuf {
 /// The record of a running process, with the start time the kernel reports.
 pub fn record_of(proc: &Proc) -> agentspace_keeper_api::HolderRecord {
     agentspace_keeper_api::HolderRecord {
+        port: None,
         pid: proc.pid,
         process_started_at: proc.created_string(),
         lease_id: "0123456789abcdef".to_string(),

@@ -126,20 +126,22 @@ function New-PhLease([string]$Project, [string]$Platform, [string]$Tag, [string]
 
 # The holder's record, written as state.md gives it: pid, process_started_at, lease_id, alias, and platform last when
 # -Platform is given. -Path names the file, so that a case can write one that is not a host's record.
-function Write-PhHolderRecord([string]$Path, [int]$ProcessId, [string]$StartedAt, [string]$LeaseId, [string]$Alias, [string]$Platform = '') {
+function Write-PhHolderRecord([string]$Path, [int]$ProcessId, [string]$StartedAt, [string]$LeaseId, [string]$Alias, [string]$Platform = '', [int]$Port = 0) {
   $record = [ordered]@{ pid = $ProcessId; process_started_at = $StartedAt; lease_id = $LeaseId; alias = $Alias }
+  if ($Port) { $record['port'] = $Port }
   if ($Platform) { $record['platform'] = $Platform }
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path $Path), (($record | ConvertTo-Json -Compress) + "`n"))
 }
 
 # A running holder the keeper would trust on a host, and its record: a stand-in with the holder's arguments for the
 # lease's alias, and the host's record naming it. -FileName names another file than the host's own.
-function Start-PhHolder([string]$Project, [string]$Platform, [string]$Tag, [string]$FileName = '', [string]$RecordPlatform = '<default>') {
+function Start-PhHolder([string]$Project, [string]$Platform, [string]$Tag, [string]$FileName = '', [string]$RecordPlatform = '<default>', [switch]$Forward) {
   $alias = Get-HostAlias $Project $Tag
-  $proc = Start-Stub $alias
+  $port = if ($Forward) { New-HolderPort (Get-PhHostName $Project $Platform) } else { 0 }
+  $proc = Start-Stub $alias -Port $port
   $path = if ($FileName) { Join-Path $env:AGENTSPACE_STATE_DIR $FileName } else { Get-HostRecordPath (Get-PhHostName $Project $Platform) }
   $member = if ($RecordPlatform -ceq '<default>') { if ($Platform -ceq 'linux/arm64') { '' } else { $Platform } } else { $RecordPlatform }
-  Write-PhHolderRecord $path $proc.Pid $proc.Started (Get-HostLeaseId $Tag) $alias $member
+  Write-PhHolderRecord $path $proc.Pid $proc.Started (Get-HostLeaseId $Tag) $alias $member -Port $port
   $proc
 }
 
@@ -276,7 +278,7 @@ function Test-PhV011Record([string]$Text) {
     Write-Registry @((New-PhRecord $boxProject), (New-PhRecord $pProject), (New-PhRecord $pProject $phWin))
     # <p>'s windows/amd64 host is ready, and its only lease on that platform is released: no ready lease is on it.
     Write-Leases @((New-PhLease $pProject $phArm 'c1' $farFuture), (New-PhLease $pProject $phWin 'c2' $farFuture -Released))
-    $holdArm = Start-PhHolder $pProject $phArm 'c1'
+    $holdArm = Start-PhHolder $pProject $phArm 'c1' -Forward
     $holdWin = Start-PhHolder $pProject $phWin 'c2'
     $recArmPath = Get-HostRecordPath $pProject
     $recArmBefore = [IO.File]::ReadAllText($recArmPath)

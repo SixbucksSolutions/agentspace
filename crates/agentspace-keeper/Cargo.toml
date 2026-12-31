@@ -17,6 +17,8 @@ name = "agentspace-keeper"
 path = "src/main.rs"
 
 [dependencies]
+# The listener at the laptop end of the holder's third forward (D262 P3).
+agentspace-line = { path = "../agentspace-line" }
 agentspace-keeper-api = { path = "../agentspace-keeper-api" }
 # The lease state file, read as the lease commands read it (state.md, The lease state file), and
 # the contract's time form.

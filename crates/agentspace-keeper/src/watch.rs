@@ -56,6 +56,7 @@ use crate::Deps;
 use crate::args::WatchOptions;
 use crate::guard::{self, GuardSetup, Outcome};
 use crate::idle::{self, IdleSetup, IdleState, guarded};
+use crate::lines::Lines;
 use crate::log::{
     Logger, PORTS_REFUSED_REASON, WAITING_REASON, pass_line, pass_line_host, ports_refused_since,
     start_refused_since,
@@ -495,7 +496,7 @@ fn alive(deps: &Deps, ssh_exe: &Path, holder: &HolderRecord) -> bool {
                 && info
                     .command_line
                     .as_deref()
-                    .is_some_and(|cl| deps.matcher.is_holder(cl, ssh_exe, &holder.alias))
+                    .is_some_and(|cl| deps.matcher.matches_record(cl, ssh_exe, holder))
         }
         Query::Gone | Query::CannotOpen(_) => false,
     }
@@ -526,6 +527,10 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         }
     };
 
+    let lines = deps
+        .matcher
+        .system_folder()
+        .map(|system| Lines::new(state_dir, system, keeping.own_exe));
     let mut state = State {
         hosts: HashMap::new(),
         keeper_hosts: Vec::new(),
@@ -537,6 +542,9 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         // 1. The look, before the pass, at each host the keeper tracks a holder on, and the wait
         // it may earn at once.
         let set_any = look(keeping, deps, stdout, &mut state);
+        if let Some(lines) = &lines {
+            lines.retain(|key| state.hosts.get(key).is_some_and(|h| h.tracked.is_some()));
+        }
 
         // 1a. The looks at the leases that wait and at the boards, which run on beside the loop (D252
         // A1, A19). The first call starts them, and each one tells them which holders are tracked now. It
@@ -583,6 +591,7 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
                     tracked: None,
                 };
                 let tracking = Tracking {
+                    lines: lines.as_ref(),
                     tracked: &tracked,
                     held_off: &held_off,
                     unread: &unread,
@@ -1123,6 +1132,7 @@ mod tests {
 
     fn record(pid: u32) -> HolderRecord {
         HolderRecord {
+            port: None,
             pid,
             process_started_at: "2026-11-19T10:00:01.000Z".to_string(),
             lease_id: "0a0a0a0a-1111-4222-a333-444455556666".to_string(),
