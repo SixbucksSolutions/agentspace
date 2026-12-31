@@ -29,7 +29,7 @@ from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any
 
-from several_hosts_lab import Group, Lab
+from several_hosts_lab import Group, Lab, new
 
 ARM = "linux/arm64"
 WIN = "windows/amd64"
@@ -97,12 +97,30 @@ def document(reply: tuple[int | None, str, str]) -> Document:
     return json.loads(out)
 
 
-def run(group: Group, args: list[str]) -> str:
-    result = subprocess.run(
-        args, cwd=group.home, env=group.env, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False
-    )
-    require(result.returncode == 0, "Probe failed")
-    return result.stdout.decode().strip()
+def run(group: Group, args: list[str], probe: str, given: bytes = b"") -> str:
+    code, out, err = new.run(args, cwd=group.home, env=group.env, given=given, seconds=120)
+    if code != 0:
+        tail = new.last_line(err, out)
+        tail = new.mask(tail, [args[-1] if args[1] == "-G" else args[-2]]) if args[0] == SSH else tail
+        tail = re.sub(r"(?i)\S+\.project\.agentspace|\S+@\S+|[A-Za-z0-9+/_=-]{32,}", "<masked>", tail)
+        tail = re.sub(r"[\x00-\x1f\x7f]", " ", tail)
+        detail = f"{probe} failed, {new.ended(code)}. Last line — {tail}"
+        print(detail, flush=True)
+        raise Failed(detail)
+    return str(out).strip()
+
+
+@contextlib.contextmanager
+def point(report: Report, name: str) -> Generator[None]:
+    """A missing answer fails its row. Independent probes still run."""
+    try:
+        yield
+    except Exception as exc:  # A raw exception can contain command output, identifiers or paths.
+        reason = str(exc) if isinstance(exc, Failed) else type(exc).__name__
+        if name not in report.rows:
+            report.record(name, False, reason)
+        elif report.rows[name][0]:
+            raise
 
 
 def remote(platform: str, script: str) -> str:
@@ -149,6 +167,7 @@ class Host:
             run(
                 self.group,
                 [AWS, "ec2", action, *args, "--region", self.record().get("region", "us-east-2"), "--output", "json"],
+                f"EC2 {action} for {self.name}",
             )
         )
 
@@ -173,8 +192,16 @@ class Lease:
         )
         return doc
 
-    def ssh(self, script: str, alias: str | None = None) -> str:
-        return run(self.host.group, [SSH, *OPTIONS, alias or self.alias, remote(self.host.group.platform, script)])
+    def ssh(self, script: str, alias: str | None = None, *, probe: str) -> str:
+        command = new.BASH if self.host.group.platform == ARM else new.fleet.BOOTSTRAP
+        if self.host.group.platform == WIN:
+            script = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'\n" + script
+        return run(
+            self.host.group,
+            [SSH, *OPTIONS, alias or self.alias, command],
+            f"{probe} on {self.host.name}",
+            script.rstrip().encode() + b"\n#fleet-end",
+        )
 
 
 def create(
@@ -278,7 +305,7 @@ def guest_guard(lease: Lease) -> str:
 url=http://169.254.169.254/latest
 t=$(curl -fsS --max-time 5 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' "$url/api/token")
 v=$(printf 'X-aws-ec2-metadata-token: %s\\n' "$t" | curl -fsS --max-time 5 -H @- "$url/meta-data/instance-id")
-test "$(printf %s "$v" | sha256sum | cut -d ' ' -f 1)" = "{digest}" || exit 1
+test "$(printf %s "$v" | sha256sum | cut -d ' ' -f 1)" = "{digest}" || {{ echo "Wrong guest" >&2; exit 11; }}
 """
     return f"""$u='http://169.254.169.254/latest'
 $t=Invoke-RestMethod -NoProxy -TimeoutSec 5 -Method Put -Uri "$u/api/token" -Headers @{{'X-aws-ec2-metadata-token-ttl-seconds'='60'}}
@@ -294,8 +321,9 @@ def project_tag(lease: Lease) -> bool:
 url=http://169.254.169.254/latest
 t=$(curl -fsS --max-time 5 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' "$url/api/token")
 v=$(printf 'X-aws-ec2-metadata-token: %s\\n' "$t" | curl -fsS --max-time 5 -H @- "$url/meta-data/tags/instance/project")
-test "$v" = "{expected}" && echo Match"""
-    return lease.ssh(script) == "Match"
+test "$v" = "{expected}" || {{ echo "Wrong project tag" >&2; exit 10; }}
+echo Match"""
+    return lease.ssh(script, probe="Project tag") == "Match"
 
 
 def marker(lease: Lease, other: str, *, write: bool = False, alias: str | None = None) -> bool:
@@ -312,7 +340,10 @@ def marker(lease: Lease, other: str, *, write: bool = False, alias: str | None =
         if write:
             command += f"$f=[IO.File]::Open('D:\\{name}','CreateNew'); try {{ $f.Write([Text.Encoding]::ASCII.GetBytes('{value}')) }} finally {{ $f.Dispose() }}; "
         command += f"if(Test-Path {other}){{exit 1}}; (Get-FileHash {name}).Hash"
-    return lease.ssh(guest_guard(lease) + command, alias).lower() == hashlib.sha256(value.encode()).hexdigest()
+    return (
+        lease.ssh(guest_guard(lease) + command, alias, probe="File write" if write else "File read").lower()
+        == hashlib.sha256(value.encode()).hexdigest()
+    )
 
 
 def pair(report: Report, group: Group) -> tuple[Lease, Lease]:
@@ -327,9 +358,20 @@ def pair(report: Report, group: Group) -> tuple[Lease, Lease]:
         f"2 ready in {elapsed(leases):.1f}s. Starts {abs(a.began - b.began):.3f}s apart. Distinct hosts in one second = {valid}",
     )
     require(valid, "Invalid pair")
+    with point(report, title + " disks"):
+        check_disks(report, title, leases)
+    return a, b
+
+
+def check_disks(report: Report, title: str, leases: list[Lease]) -> None:
+    a, b = leases
+    linux = title == "Linux"
     volumes = [volume(x.host) for x in leases]
     right = len(set(volumes)) == 2
+    print(f"{title} disks. Verified both attachments and host tags, distinct volumes = {right}", flush=True)
     project = [project_tag(x) for x in leases] if linux else []
+    if linux:
+        print(f"Linux disks. Guest project tags matched {sum(project)}/2", flush=True)
     require(right and all(project), "Wrong volume or project tag")
     writes = [marker(a, b.host.name, write=True), marker(b, a.host.name, write=True)]
     reads = [marker(a, b.host.name), marker(b, a.host.name)]
@@ -339,8 +381,6 @@ def pair(report: Report, group: Group) -> tuple[Lease, Lease]:
         ok,
         f"Distinct tagged volumes attached. Project tags matched {sum(project)}/{len(project)}. Own hashes alone {sum(reads)}/2",
     )
-    require(ok, "Disks crossed")
-    return a, b
 
 
 def states(group: Group) -> dict[str, Document]:
@@ -384,7 +424,7 @@ def board(lease: Lease) -> bool:
     command = "curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8811/ && echo Board"
     if lease.host.group.platform == WIN:
         command = "curl.exe -fsS -o NUL --max-time 5 http://127.0.0.1:8811/; if(!$LASTEXITCODE){'Board'}"
-    return lease.ssh(command) == "Board"
+    return lease.ssh(command, probe="Board") == "Board"
 
 
 class Connection:
@@ -393,9 +433,7 @@ class Connection:
     def __init__(self, lease: Lease, alias: str) -> None:
         group = lease.host.group
         echo = (
-            'while IFS= read -r key; do echo "$key"; done'
-            if group.platform == ARM
-            else "while($null -ne ($k=[Console]::ReadLine())){[Console]::WriteLine($k)}"
+            "cat" if group.platform == ARM else "while($null -ne ($k=[Console]::ReadLine())){[Console]::WriteLine($k)}"
         )
         self.process = subprocess.Popen(
             [SSH, *OPTIONS, alias, remote(group.platform, echo)],
@@ -525,7 +563,7 @@ def requests(report: Report, a: Lease, b: Lease) -> None:
     offset = log.stat().st_size if log.exists() else 0
     expected = {f"Check 0615 {secrets.token_hex(12)}. No reply needed.": x.host for x in (a, b)}
     for text, lease in zip(expected, (a, b), strict=True):
-        sent = lease.ssh(f"printf '%s' '{text}' | agentspace-ask")
+        sent = lease.ssh(f"printf '%s' '{text}' | agentspace-ask", probe="Request")
         require(sent.startswith("Sent to agentspace"), "Request did not send")
     deadline = time.monotonic() + 180
     while not (ok := log.exists() and recorded(log, offset, expected)) and time.monotonic() < deadline:
@@ -666,7 +704,7 @@ def idle_and_retire(report: Report, a: Lease, b: Lease, before: Snapshot) -> Non
 
 
 def config(group: Group, name: str) -> list[str]:
-    text = run(group, [SSH, "-G", name])
+    text = run(group, [SSH, "-G", name], "SSH configuration")
     keys = {"hostkeyalias", "identityfile", "proxycommand", "user", "remoteforward"}
     selected = [line for line in text.splitlines() if line.partition(" ")[0] in keys]
     require(keys - {"remoteforward"} <= {s.partition(" ")[0] for s in selected}, "Incomplete SSH configuration")
@@ -710,7 +748,7 @@ def gpu_pair(report: Report, group: Group) -> None:
     command = r"""$s=& 'C:\Program Files\Tailscale\tailscale.exe' status --json | ConvertFrom-Json
 if($LASTEXITCODE -ne 0 -or $s.BackendState -ne 'Running' -or !$s.Self.Online){exit 1}
 $s.Self.DNSName.Split('.')[0]"""
-    names = [x.ssh(command) for x in leases]
+    names = [x.ssh(command, probe="Tailscale") for x in leases]
     ok = (
         len(set(names)) == 2
         and names == [f"{group.project}-{x.host.name}" for x in leases]
@@ -804,32 +842,45 @@ def check(report: Report, lab: Lab, trial: str | None) -> None:
             if trial == "pair":
                 return
             if not trial:
-                status(report, a, b)
-                refusals(report, a, b)
-                requests(report, a, b)
-            release_one(report, a, b)
+                with point(report, "Status"):
+                    status(report, a, b)
+                with point(report, "Refusals"):
+                    refusals(report, a, b)
+                with point(report, "Requests"):
+                    requests(report, a, b)
+            with point(report, "Linux stop"):
+                release_one(report, a, b)
             if legacy is not None:
                 legacy.result()
                 return
-            resized, before = resize(report, a, b)
             other = pool.submit(other_groups, report, lab)
-            idle_and_retire(report, resized, b, before)
+            if report.rows["Linux stop"][0]:
+                with point(report, "Resize"):
+                    resized, before = resize(report, a, b)
+                    with point(report, "Idle"):
+                        idle_and_retire(report, resized, b, before)
         other.result()
 
 
 def legacy_check(report: Report, lab: Lab) -> None:
     with managed(report, lab.group("old", ARM, legacy=True)) as group:
-        upgrade(report, group)
+        with point(report, "Upgrade"):
+            upgrade(report, group)
 
 
 def other_groups(report: Report, lab: Lab) -> None:
     legacy_check(report, lab)
     with managed(report, lab.group("win", WIN)) as group:
-        release_one(report, *pair(report, group))
+        with point(report, "Windows pair"):
+            a, b = pair(report, group)
+            with point(report, "Windows stop"):
+                release_one(report, a, b)
     with managed(report, lab.group("gpu", WIN, gpu=True)) as group:
-        gpu_pair(report, group)
+        with point(report, "GPU"):
+            gpu_pair(report, group)
     with managed(report, lab.group("limit", ARM)) as group:
-        ninth(report, group)
+        with point(report, "Ninth"):
+            ninth(report, group)
     twelve(report, lab)
 
 

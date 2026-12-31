@@ -255,13 +255,15 @@ class Probes:
         self.reads: dict[str, int] = {}
         self.sessions = 0
 
-    def ssh(self, lease, command, alias=None):
+    def ssh(self, lease, command, alias=None, **kwargs):
         host = lease.host
         group = host.group
         fault = self.lab.fault
         if "curl" in command and "8811" in command:
             return "Board"
         if "instance/project" in command:
+            if fault == "SSH":
+                raise RuntimeError("Made-up probe failure")
             return "Wrong" if fault == "Project tag" else "Match"
         if "agentspace-ask" in command:
             request = command.split("'")[3]
@@ -272,6 +274,8 @@ class Probes:
             return "Sent to agentspace"
         if "tailscale.exe" in command:
             return group.project + "-" + host.name + ("-wrong" if fault == "GPU" else "")
+        if fault == "Project tag" and group.platform == ARM and group.tag == "pair" and "set -C" in command:
+            self.lab.made.append("Unsafe write")
         if "sha256sum" not in command and "Get-FileHash" not in command:
             raise AssertionError("Unexpected command")
         expected = hashlib.sha256(group.hosts[host.name]["instance_id"].encode()).hexdigest()
@@ -300,7 +304,7 @@ class Probes:
             ]
         )
 
-    def config(self, group, args):
+    def config(self, group, args, probe):
         if args[1] != "-G":
             raise AssertionError("Unexpected local program")
         k = "other" if self.lab.fault == "Upgrade" and args[2].startswith("host-001") else "key"
@@ -342,7 +346,7 @@ def exercise(fault="", plant="", trial=None):
             patch.object(code, "Connection", probes.session),
             patch.object(code, "run", probes.config),
             patch.object(code.Host, "ec2", lambda *args: probes.ec2(*args)),
-            patch.object(code.Lease, "ssh", lambda *args: probes.ssh(*args)),
+            patch.object(code.Lease, "ssh", lambda *args, **kwargs: probes.ssh(*args, **kwargs)),
             patch.object(sys, "argv", ["check", "--commit", "trial", "--confirm", "0615", *([trial] if trial else [])]),
             patch("subprocess.Popen", side_effect=AssertionError("No real programs in this test")),
             contextlib.redirect_stdout(output),
@@ -385,8 +389,10 @@ class TestAnswers(unittest.TestCase):
     def test_wrong_guest_tag_aborts_before_writing(self):
         result, table, lab = exercise("Project tag")
         self.assertEqual(result, 1)
+        self.assertNotIn("Unsafe write", lab.made)
         self.assertIn("Wrong volume or project tag", table)
-        self.assertEqual(lab.closed, ["pair"])
+        self.assertIn("Windows disks passed", table)
+        self.assertIn("pair", lab.closed)
 
     def test_empty_lease_list_cannot_prove_a_refusal(self):
         result, table, _ = exercise("Empty inventory")
@@ -454,6 +460,41 @@ class TestAnswers(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 group.retire(A)
             self.assertFalse(item.retired)
+
+    def test_failed_probe_allows_independent_trials(self):
+        result, table, lab = exercise("SSH", trial="--stop")
+        self.assertEqual(result, 1)
+        self.assertIn("Linux disks failed", table)
+        self.assertIn("Upgrade passed", table)
+        self.assertIn("Cleanup passed", table)
+        self.assertCountEqual(lab.closed, ["pair", "old"])
+
+    def test_complete_scripts_on_stdin_and_masked_failure(self):
+        code = program()
+        for platform in (ARM, WIN):
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as directory:
+                group = types.SimpleNamespace(home=Path(directory), env={}, platform=platform)
+                lease = code.Lease(code.Host(group, A), "made-up", "private-alias", 0, 1, True)
+                script = 'echo "Quoted"\necho Done'
+                output = io.StringIO()
+                with (
+                    patch.dict(os.environ, USERPROFILE=directory, HOME=directory, clear=True),
+                    patch.object(
+                        code.new, "run", return_value=(17, "", "Previous\nMissing file private-alias token=fixture")
+                    ) as fake,
+                    contextlib.redirect_stdout(output),
+                ):
+                    with self.assertRaises(code.Failed):
+                        lease.ssh(script, probe="Guest check")
+                args = fake.call_args.args[0]
+                self.assertEqual(args[-1], code.new.BASH if platform == ARM else code.new.fleet.BOOTSTRAP)
+                self.assertNotIn(script, args)
+                self.assertTrue(fake.call_args.kwargs["given"].endswith(script.encode() + b"\n#fleet-end"))
+                text = output.getvalue()
+                for value in ("Previous", "fixture", "private-alias"):
+                    self.assertNotIn(value, text)
+                for value in ("Guest check", "exit 17", "Missing file"):
+                    self.assertIn(value, text)
 
 
 if __name__ == "__main__":
