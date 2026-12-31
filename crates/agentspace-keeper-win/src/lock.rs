@@ -64,6 +64,15 @@ impl Locks for WinLocks {
         }
     }
 
+    // The watcher allows readers only. Ask for write access without
+    // creating the file or replacing the PID as keeper() would.
+    fn watching(&self, state_dir: &Path) -> bool {
+        OpenOptions::new()
+            .write(true)
+            .open(state_dir.join(KEEPER_LOCK_FILE))
+            .is_err_and(|e| in_use(&e))
+    }
+
     /// `board-holder-keeper.lock`, opened for reading and writing, created if missing, sharing
     /// read only, and its content replaced with this process's PID. It is tried once and never
     /// waited for. While another holds it, it is `Busy` with the PID read from its first 32 bytes,

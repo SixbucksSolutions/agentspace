@@ -627,11 +627,15 @@ fn decide(
         let keep = ready
             .iter()
             .any(|l| l.id.eq_ignore_ascii_case(&record.lease_id) && l.alias == record.alias);
-        if keep
-            && who
-                .lines
+        // A one-pass run cannot drain a different process's listener.
+        // Leave that holder to the watcher that can (#0738).
+        let serving = if keep {
+            who.lines
                 .is_none_or(|lines| lines.keep(who.key, record.port))
-        {
+        } else {
+            who.lines.is_none() && record.port.is_some() && deps.locks.watching(ctx.state_dir)
+        };
+        if serving {
             return Outcome {
                 line: Some(who.holder_line(time, "kept", &record, None)),
                 action: Action::Kept(record),

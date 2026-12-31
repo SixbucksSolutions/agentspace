@@ -3448,8 +3448,10 @@ command that holds it never delays a pass, and a pass never delays them.
 - **The holder never carries it.** The handle is not inheritable, and the holder inherits only its
   two log handles ([Starting a holder](#starting-a-holder)).
 
-**A one-pass run beside a keeper is allowed**, and contends with it only on `board-holder.lock`. It
-acts on the same records; a one-pass run with another `-SshExe` drops the keeper's records and
+**A one-pass run beside a keeper is allowed.** Before stopping a trusted holder with a request
+port, it MUST check whether the keeper lock is held, without creating it or writing a PID (#0738).
+If held, the pass MUST leave that holder to the watching keeper, which can finish its replies.
+Both runs still contend on `board-holder.lock` and act on the same records. A one-pass run with another `-SshExe` drops the keeper's records and
 orphans their holders, on every host ([Trusting the record](#trusting-the-record)).
 
 **A one-pass run keeps no state, so it never waits a grace or a backoff, on any host.** One run

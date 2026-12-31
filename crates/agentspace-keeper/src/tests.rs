@@ -82,6 +82,7 @@ struct World {
     calls: Calls,
     now_ms: Cell<i64>,
     lock: Cell<LockMode>,
+    watching: Cell<bool>,
     self_check: RefCell<Result<(), String>>,
     record: RefCell<Option<HolderRecord>>,
     /// When set, what a read of swimcoach's record answers in place of `record`: a record read
@@ -123,6 +124,7 @@ impl World {
             calls: Rc::new(RefCell::new(Vec::new())),
             now_ms: Cell::new(NOW * 1000 + 999),
             lock: Cell::new(LockMode::Held),
+            watching: Cell::new(false),
             self_check: RefCell::new(Ok(())),
             record: RefCell::new(None),
             read_as: RefCell::new(None),
@@ -245,6 +247,9 @@ impl Clock for World {
 }
 
 impl Locks for World {
+    fn watching(&self, _: &Path) -> bool {
+        self.watching.get()
+    }
     fn pass(&self, _: &Path) -> Taken {
         self.call("lock");
         match self.lock.get() {
@@ -1177,6 +1182,25 @@ fn a_trusted_holder_whose_lease_was_released_or_is_gone_is_stopped() {
     )]);
     stop_case(&[lease(ID_B, "ready", Some("2026-11-18T09:00:00Z"), ALIAS_B)]);
     stop_case(&[]);
+}
+
+#[test]
+fn one_pass_leaves_only_a_watched_forward_to_its_watcher() {
+    for (watching, port) in [(true, Some(41000)), (false, Some(41000)), (true, None)] {
+        let (w, p) = (World::new(), Place::new());
+        w.watching.set(watching);
+        let mut record = holder(10, ID_A, ALIAS_A);
+        record.port = port;
+        w.trusted(record.clone());
+        let result = pass(&w, &p);
+        if watching && port.is_some() {
+            assert!(result.action == Action::Kept(record));
+            assert!(!w.called("stop 10"));
+        } else {
+            assert!(result.action == Action::Stopped(record));
+            assert!(w.called("stop 10"));
+        }
+    }
 }
 
 #[test]

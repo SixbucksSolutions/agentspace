@@ -688,8 +688,11 @@ fn a_second_process_is_refused_the_pass_lock_while_this_one_holds_it() {
 fn the_keeper_lock_holds_this_pid_and_shares_read_only() {
     let (dir, _) = scratch();
     let path = dir.path().join(KEEPER_LOCK_FILE);
+    assert!(!WinLocks.watching(dir.path()));
+    assert!(!path.exists());
     fs::write(&path, b"99999999 and more junk than a PID").unwrap();
     let g = held(WinLocks.keeper(dir.path()));
+    assert!(WinLocks.watching(dir.path()));
     // A reader of its PID, sharing read and write, can open it and read the PID.
     let mut text = String::new();
     OpenOptions::new()
@@ -708,6 +711,8 @@ fn the_keeper_lock_holds_this_pid_and_shares_read_only() {
         OpenOptions::new().read(true).share_mode(0x1).open(&path)
     ));
     drop(g);
+    assert!(!WinLocks.watching(dir.path()));
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
     assert!(path.exists(), "The lock file was removed");
 }
 
