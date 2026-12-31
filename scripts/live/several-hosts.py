@@ -591,8 +591,8 @@ def refusals(report: Report, a: Lease, b: Lease) -> None:
     ):
         code, out, err = group.cli(*base, "--platform", platform, *extra)
         # A cross-platform conflict can follow the initial reading of the request on stderr.
-        error = json.loads(err.strip().splitlines()[-1])
-        require(isinstance(error, dict) and set(error) == {"code", "field", "message"}, "Unexpected refusal document")
+        error: dict[str, str] = json.loads(err.strip().splitlines()[-1])
+        require(set(error) == {"code", "field", "message"}, "Unexpected refusal document")
         missing = "--host" not in extra
         ok = (
             code == 2
