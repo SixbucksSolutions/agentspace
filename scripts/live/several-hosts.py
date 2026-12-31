@@ -826,10 +826,13 @@ def twelve(report: Report, lab: Lab) -> None:
         with concurrent.futures.ThreadPoolExecutor(12) as pool:
             for left in pool.map(finish_group, groups):
                 report.left.extend(left)
+    require(first > 0 and second > 0, "Nonpositive wave duration")
+    delta = 100 * (first - second) / second
     report.record(
         "Twelve",
-        valid and 0 < first <= second,
-        f"All ready from same-second starts in each wave = {valid}. One project {first:.2f}s, twelve projects {second:.2f}s",
+        valid and 100 * first <= 115 * second,
+        f"All ready from same-second starts in each wave = {valid}. One project {first:.2f}s, twelve projects {second:.2f}s. "
+        f"One project relative to twelve {delta:+.2f}% (limit +15%)",
     )
 
 

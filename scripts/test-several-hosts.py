@@ -46,7 +46,7 @@ PLANTS = {
     "Upgrade": ("settings[0] == settings[1] == settings[2]", "True"),
     "GPU": ('names == [f"{group.project}-{x.host.name}" for x in leases]', "True"),
     "Ninth": ('doc["reasons"][0]["code"] == "no_capacity"', "True"),
-    "Twelve": ("0 < first <= second", "True"),
+    "Twelve": ("100 * first <= 115 * second", "100 * first <= 116 * second"),
     "Cleanup": ("left = group.close()", "left = group.close()[:0]"),
 }
 
@@ -245,7 +245,11 @@ class Group:
         if host == B:
             (self.state / "known_hosts").write_text(f"agentspace-host.{self.key(host)} test-key\n")
         message = f"Host {host} of {self.project} is new, and is made for this lease." if first else "There"
-        self.lab.local.delay = 3 if self.lab.fault == "Twelve" and self.tag == "many" else 2
+        self.lab.local.delay = 2
+        if self.tag == "many":
+            self.lab.local.delay = {"Twelve": 116, "At limit": 115, "Faster": 90}.get(self.lab.fault, 100)
+        elif self.tag.startswith("solo"):
+            self.lab.local.delay = 100
         return 0, json.dumps(doc), message
 
 
@@ -538,6 +542,19 @@ class TestAnswers(unittest.TestCase):
                 wrapper = (home / "holder-ssh.cmd").read_text()
                 self.assertIn('set "HOME="', wrapper)
                 self.assertNotIn('set "HOME=%USERPROFILE%"', wrapper)
+
+    def test_speed_relative_to_twelve_projects(self):
+        for case, status, elapsed, delta in (
+            ("At limit", 0, "115.00", "+15.00%"),
+            ("Twelve", 1, "116.00", "+16.00%"),
+            ("Faster", 0, "90.00", "-10.00%"),
+        ):
+            with self.subTest(case=case):
+                result, table, _ = exercise(case)
+                self.assertEqual(result, status, table)
+                self.assertIn(
+                    f"One project {elapsed}s, twelve projects 100.00s. One project relative to twelve {delta}", table
+                )
 
     def test_only_a_gone_or_reused_holder_is_clear(self):
         code = program()
