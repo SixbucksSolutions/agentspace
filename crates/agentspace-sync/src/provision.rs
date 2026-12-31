@@ -106,7 +106,7 @@ use crate::deploy_events::FailedOperation;
 use crate::fingerprint::NoFingerprint;
 use crate::gpu;
 use crate::lease_disks;
-use crate::machine_look::RunWatch;
+use crate::machine_look::{Machine, RunWatch};
 use crate::quick::{Choice, Inputs};
 use crate::scratch;
 use crate::zone::Creation;
@@ -517,6 +517,106 @@ fn is_held_now(ctx: &Context, env: Env<'_>, key: &HostKey) -> Result<bool, Failu
     let leases = read_leases(&state_dir)?;
     drop(lease_lock);
     Ok(is_held(&leases, key, agentspace_state::now()))
+}
+
+/// Store only the EC2 reading for the machine just read. A concurrent change to the host's
+/// identity MUST NOT be overwritten, even when removing the type ahead of a repair.
+fn machine_type(at: &Failing<'_>, id: &str, actual: Option<&str>) -> Result<(), Failure> {
+    let lock = crate::registry::lock(at.home)?;
+    let mut registry = read_hosts(at.home)?;
+    if actual.is_none()
+        && registry
+            .hosts
+            .iter()
+            .any(|h| !h.is_for(at.key) && h.instance_id.as_deref() == Some(id))
+    {
+        return Err(step_failed(
+            "agentspace: Another host record names this machine. Its size was left alone.",
+        ));
+    }
+    let record = registry
+        .hosts
+        .iter_mut()
+        .find(|r| r.is_for(at.key) && r.instance_id.as_deref() == Some(id))
+        .ok_or_else(|| {
+            step_failed("agentspace: The host changed while its type was being checked.")
+        })?;
+    if record.instance_type.as_deref() != actual {
+        record.instance_type = actual.map(str::to_owned);
+        deploy::write_hosts(at.home, &registry, &lock)?;
+    }
+    Ok(())
+}
+
+/// Hold the lease lock while removing the saved type from an unheld machine (D68). Release
+/// both locks before any AWS call. A newly arrived holder wins over the planned repair.
+fn may_repair(
+    ctx: &Context,
+    env: Env<'_>,
+    at: &Failing<'_>,
+    id: &str,
+    target: &str,
+) -> Result<bool, Failure> {
+    let state_dir = state_dir_for(ctx, env)?;
+    let _lease_lock = take_lease_lock(&state_dir)?;
+    let leases = read_leases(&state_dir)?;
+    if decide_type_for(&leases, at.key, agentspace_state::now()) != Some(target) {
+        return Ok(false);
+    }
+    machine_type(at, id, None)?;
+    Ok(true)
+}
+
+/// D261 G11 and G12. The first read of the start step supplies the real type. When the
+/// requested type differs, a held host keeps its machine and placement uses its real size.
+/// A repair MUST leave no type in the record until the stopped machine confirms the change.
+fn prepare_machine<'a>(
+    ctx: &Context,
+    env: Env<'_>,
+    at: &Failing<'_>,
+    machine: Machine<'a>,
+    wanted: Option<&str>,
+) -> Result<Machine<'a>, Failure> {
+    let fail = |f| fail_step(at, "start", SetupCause::Start, f);
+    let id = machine.id;
+    let target = wanted.filter(|t| *t != machine.instance_type);
+    let machine = if let Some(target) = target
+        && may_repair(ctx, env, at, id, target).map_err(fail)?
+    {
+        let fields = format!("from={} type={target}", machine.instance_type);
+        at.log.line_with("start", "changing", Some(&fields), None);
+        machine.stop().map_err(fail)?;
+        if may_repair(ctx, env, at, id, target).map_err(fail)? {
+            machine.change(target).map_err(|f| {
+                // The requested type can be unavailable in this zone even when it is
+                // not a temporary shortage. This interpretation is only for the change.
+                let unavailable = f.message.contains("(Unsupported)")
+                    || f.message
+                        .contains("is not supported in your requested Availability Zone");
+                if !unavailable && !capacity::is_no_capacity(&f.message) {
+                    return fail(f);
+                }
+                // The old machine's type would name the wrong shortage.
+                tell_full(at, "start", target, machine.zone.as_deref());
+                let cause = SetupCause::NoCapacity {
+                    instance_type: target.to_string(),
+                    zones: machine.zone.clone().into_iter().collect(),
+                };
+                fail_step(at, "start", cause, f)
+            })?;
+            let after = machine.stopped_again(Some(target)).map_err(fail)?;
+            at.log.line_with("start", "changed", Some(&fields), None);
+            after
+        } else {
+            // A new holder needs the ordinary start on the machine we found.
+            machine.stopped_again(None).map_err(fail)?
+        }
+    } else {
+        machine
+    };
+    machine_type(at, id, Some(&machine.instance_type))
+        .map_err(|f| fail_step(at, "record", SetupCause::Record, f))?;
+    Ok(machine)
 }
 
 /// Step 4's first three steps for `project`'s `linux/arm64` host: [`find_type_for`] of its key.
@@ -1082,10 +1182,11 @@ struct Failing<'a> {
 }
 
 /// A new attempt, with the first deploy's time and error only when AWS throttled that deploy.
-type DeployAgain<'a> = dyn Fn(Attempt, Option<(SystemTime, &str)>) -> Result<String, Creation> + 'a;
+type DeployAgain<'a> =
+    dyn Fn(Attempt, Option<(SystemTime, &str)>) -> Result<deploy::Deployed, Creation> + 'a;
 
 /// Step 4's end (operator.md, provision, step 4), for `deployed`, what its deploy at the type `found`, or
-/// at none, came to: the instance's ID, or the failure, logged and recorded by [`deploy_failed`], with the
+/// at none, came to: the instance ID and stack type, or the failure logged by [`deploy_failed`], with the
 /// run's cause. `again` tries the next zone, or with the failed call’s time and text pauses after a throttle
 /// and checks the stack before repeating the deploy (D257 F12, [`deploy::after_throttle`]).
 ///
@@ -1114,10 +1215,10 @@ fn end_deploy(
     env: Env<'_>,
     at: &Failing<'_>,
     found: Option<&str>,
-    mut deployed: Result<String, Creation>,
+    mut deployed: Result<deploy::Deployed, Creation>,
     again: &DeployAgain<'_>,
     watch: &RunWatch<'_>,
-) -> Result<String, (Failure, SetupCause)> {
+) -> Result<deploy::Deployed, (Failure, SetupCause)> {
     // A step 4 that failed before it found a type logs no `type` field (pin P24).
     let type_field = found.map(|t| format!("type={}", log_field(t)));
     let end = |failed: Creation, cause: SetupCause| {
@@ -1707,7 +1808,7 @@ pub(crate) fn run_keyed(
 
     // Step 4, twice only when a resize's quick start failed: that run goes on in full from here (D162
     // Q6), with no resize left to try (D244 B4).
-    let instance_id = loop {
+    let (instance_id, wanted) = loop {
         // Its type found in steps 4.1 to 4.4, then deploy's existence check and steps 1 to 5 (never its
         // `sync`) with `-InstanceType` when a type was found, and none otherwise (D68, D71; pin P26).
         let found = find_type_for(ctx, env, &home, key).map_err(|f| fail(SetupCause::Deploy, f))?;
@@ -1730,25 +1831,40 @@ pub(crate) fn run_keyed(
             }
             deploy::make(ctx, key, attempt, say, aws, seams, Some(&watch))
         };
-        let instance_id =
+        let deployed =
             end_deploy(ctx, env, &at, found, deployed, &again, &watch).map_err(|(f, cause)| {
                 leave_note(&home, key, cause, &log);
                 f
             })?;
         name_logged(ctx, env, key, say, aws, &log);
 
+        // A direct correction is for drift on a stack already at the requested type (D261 G12).
+        let wanted = found.filter(|t| *t == deployed.stack_type);
         let Some(chosen) = resizing.take() else {
-            break instance_id;
+            break (deployed.id, wanted);
         };
         // A resize that did not leave the host as it was but for its size goes on in full from step 5.
-        let record = match resized(&home, key, &chosen, found) {
+        let record = match resized(&home, key, &chosen, found, &deployed) {
             Ok(record) => record,
             Err(f) => {
                 log.failed("quick", &f);
-                break instance_id;
+                break (deployed.id, wanted);
             }
         };
-        if start_quickly(ctx, env, &home, key, &record, say, aws, seams, &tools, &log)? {
+        if start_quickly(
+            ctx,
+            env,
+            &home,
+            key,
+            &record,
+            chosen.instance_type.as_deref(),
+            found,
+            say,
+            aws,
+            seams,
+            &tools,
+            &log,
+        )? {
             return Ok(());
         }
     };
@@ -1767,8 +1883,11 @@ pub(crate) fn run_keyed(
     // In the host's region, its record's as the deploy left it (D183 R2).
     let record = host_after_deploy(&home, key).map_err(|f| fail(SetupCause::Start, f))?;
     agentspace_run::forget_ready_instance();
+    let machine = Machine::read(aws, record.region(), &instance_id)
+        .map_err(|f| fail(SetupCause::Start, f))?;
+    let machine = prepare_machine(ctx, env, &at, machine, wanted)?;
     agentspace_box::start_and_wait_for_on(
-        aws,
+        &machine,
         record.region(),
         say,
         seams.clock,
@@ -2148,10 +2267,10 @@ fn set_tailscale_up(
     })
 }
 
-/// The GPU due on the host `key`, by the family of its record's `instance_type` as the deploy left it
+/// The GPU due on the host `key`, by the family of its record's `instance_type` as EC2 reported it
 /// and never by the size map (D206 G4b), with the host's record; `None` for a type with none. **A type
 /// that is not recorded MUST NOT read as no GPU**
-/// on a platform that has a GPU setup: a deploy that succeeded leaves one, so none there is a failure.
+/// on a platform that has a GPU setup. A successful start leaves one, so none there is a failure.
 /// On a platform with no GPU setup, both Linux ones, nothing fails here.
 fn gpu_due(
     home: &Path,
@@ -2180,7 +2299,7 @@ fn gpu_due(
 }
 
 /// The quick start's check of the GPU's driver ([`gpu::check_driver`]; D206 N3), on a host whose type,
-/// in the `record` its choice was made from, is of a GPU's family. A host with none is asked nothing.
+/// as reported by EC2, is of a GPU's family. A host with none is asked nothing.
 fn check_gpu_driver(
     record: &Host,
     key: &HostKey,
@@ -2209,16 +2328,18 @@ enum Quick {
 /// step 4.3 passed.
 ///
 /// **The record MUST be judged and written under one hold of `hosts.lock`, and written only when** it is
-/// `ready`; holds the instance `chosen` did, since a new one was never set up; is at the type `found`, or
-/// at the one `chosen` had when none was passed, with the GPU `chosen` had, since step 4.3 reads the leases
-/// again and can decide another type than the choice did, or none; and holds neither member, since one
-/// that is there was written by somebody else after step 4.2. **Any other record MUST be left as it is**,
+/// `ready`, holds the instance `chosen` did, and has no type pending the EC2 read. The stack MUST
+/// name the type `found`, or the one `chosen` had when none was passed, with the GPU `chosen` had.
+/// Step 4.3 reads the leases again and can decide another type than the choice did, or none.
+/// Both members MUST still be absent, since either would mean a write by somebody else after
+/// step 4.2. **Any other record MUST be left as it is**,
 /// and is a failure, as one that cannot be read or written is.
 fn resized(
     home: &Path,
     key: &HostKey,
     chosen: &Host,
     found: Option<&str>,
+    deployed: &deploy::Deployed,
 ) -> Result<Host, Failure> {
     let had = chosen.instance_type.as_deref();
     let expected = found.or(had);
@@ -2231,7 +2352,9 @@ fn resized(
             && record.state == HostState::Ready
             && chosen.instance_id.is_some()
             && record.instance_id == chosen.instance_id
-            && record.instance_type.as_deref() == expected
+            && record.instance_id.as_deref() == Some(&deployed.id)
+            && record.instance_type.is_none()
+            && Some(deployed.stack_type.as_str()) == expected
             && record.full_run_at.is_none()
             && record.fingerprint.is_none();
         if is_as_expected {
@@ -2320,7 +2443,20 @@ fn quick_start(
         }
         _ => return Ok(Quick::InFull),
     };
-    let ended = start_quickly(ctx, env, home, key, &record, say, aws, seams, tools, log)?;
+    let ended = start_quickly(
+        ctx,
+        env,
+        home,
+        key,
+        &record,
+        record.instance_type.as_deref(),
+        decided,
+        say,
+        aws,
+        seams,
+        tools,
+        log,
+    )?;
     Ok(if ended { Quick::Ended } else { Quick::InFull })
 }
 
@@ -2338,6 +2474,8 @@ fn start_quickly(
     home: &Path,
     key: &HostKey,
     record: &Host,
+    setup_type: Option<&str>,
+    wanted: Option<&str>,
     say: &dyn Say,
     aws: &dyn Aws,
     seams: &Seams,
@@ -2349,40 +2487,64 @@ fn start_quickly(
     // Start and wait with no push, as `sync`'s start step does, through the record's instance ID
     // cache (D153 F1's ready: running, with its boot patch run finished). A host whose patch check
     // keeps giving no answer of its own may lack what runs it, which only a full run puts back (#0672).
-    let cache = crate::registry::RegistryCache::new(home, record);
-    let alias = key.operator_alias();
-    agentspace_run::forget_ready_instance();
-    let started = agentspace_box::start_and_wait_answered_on(
+    let at = Failing {
+        key,
+        home,
+        was_ready: true,
+        log,
         aws,
+        say,
+    };
+    let failed = |f: Failure| {
+        let full = full_start(&at, &f);
+        log.failed("quick", &f);
+        let Some(cause) = full else {
+            return Ok(false);
+        };
+        leave_note(home, key, cause, log);
+        Err(f)
+    };
+    agentspace_run::forget_ready_instance();
+    let cache = crate::registry::RegistryCache::new(home, record);
+    let id = match agentspace_box::instance_id(aws, record.region(), &cache, &record.stack) {
+        Ok(id) => id,
+        Err(f) => return failed(f),
+    };
+    let machine = match Machine::read(aws, record.region(), &id) {
+        Ok(machine) => machine,
+        Err(f) => return failed(f),
+    };
+    // A different GPU needs the full setup even when another lease holds the machine.
+    // After a resize neither the record nor the current leases necessarily name a
+    // type. Compare with the machine that received the setup, even in that case.
+    if setup_type.is_none_or(|previous| {
+        !crate::quick::is_same_gpu(&key.platform, previous, &machine.instance_type)
+    }) {
+        log.line(
+            "quick",
+            "failed",
+            Some("The machine's GPU changed. A full setup is needed."),
+        );
+        return Ok(false);
+    }
+    let machine = prepare_machine(ctx, env, &at, machine, wanted)?;
+    let mut observed = record.clone();
+    observed.instance_type = Some(machine.instance_type.clone());
+    observed.instance_id = Some(id.clone());
+    let record = &observed;
+    let instance_id = match agentspace_box::start_and_wait_answered_on(
+        &machine,
         record.region(),
         &QuickLogged { say, log },
         seams.clock,
-        &cache,
+        &crate::registry::RegistryCache::new(home, record),
         &record.stack,
-        &alias,
+        &key.operator_alias(),
         platform,
         &crate::LoggedStart::operator(ctx, key),
-    );
-    let instance_id = match started {
+    ) {
         Ok(id) => id,
-        Err(f) => {
-            // A quick start is made only on a host that was `ready`.
-            let at = Failing {
-                key,
-                home,
-                was_ready: true,
-                log,
-                aws,
-                say,
-            };
-            let full = full_start(&at, &f);
-            log.line("quick", "failed", Some(&f.message));
-            let Some(cause) = full else {
-                return Ok(false);
-            };
-            leave_note(home, key, cause, log);
-            return Err(f);
-        }
+        Err(f) => return failed(f),
     };
     agentspace_run::note_ready_instance(&instance_id);
     log.line("start", "done", None);
@@ -2435,7 +2597,20 @@ pub(crate) fn start_quickly_of(
 ) -> Result<bool, Failure> {
     let home = full_home(ctx);
     let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, key))?;
-    start_quickly(ctx, env, &home, key, record, say, aws, seams, tools, &log)
+    start_quickly(
+        ctx,
+        env,
+        &home,
+        key,
+        record,
+        record.instance_type.as_deref(),
+        None,
+        say,
+        aws,
+        seams,
+        tools,
+        &log,
+    )
 }
 
 /// [`start_gpu_ahead`] for the host `key`, with a log of its own opened as a run opens it.

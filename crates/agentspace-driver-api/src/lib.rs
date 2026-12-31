@@ -97,6 +97,54 @@ pub struct DiskAsked<'a> {
     pub gib: i32,
 }
 
+/// What can be looked up before a placement takes either lock (D261 G7, G9, G11).
+pub struct ObserveRequest<'a> {
+    pub home: &'a Path,
+    pub state_dir: &'a Path,
+    pub project: &'a str,
+    pub platform: &'a str,
+    pub host: Option<&'a str>,
+    pub disks: &'a [DiskAsked<'a>],
+}
+
+/// The machine is queried only when another lease can allow immediate placement.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MachineState {
+    Unchecked,
+    Unreadable,
+    Running,
+    Waiting,
+}
+
+/// A machine looked up before placement. The identity is private to the driver and never printed.
+pub struct ObservedMachine {
+    /// These snapshots distinguish a new lease after an in-place resize of the same instance.
+    pub holder: Option<String>,
+    pub previous_type: Option<String>,
+    pub state: MachineState,
+    pub zone: Option<String>,
+    pub instance_id: String,
+    pub region: String,
+    pub instance_type: Option<String>,
+}
+
+/// One data disk in the project, including a rename still under way (D261 G7).
+pub struct DataDisk {
+    pub host: String,
+    pub platform: String,
+    pub name: String,
+    pub gib: u64,
+    pub new_name: Option<String>,
+}
+
+/// The facts a driver fetched without a lock. Only this placement can use them.
+#[derive(Default)]
+pub struct Observation {
+    pub machine: Option<ObservedMachine>,
+    pub disks: Vec<DataDisk>,
+    pub copies: Vec<(String, i32)>,
+}
+
 /// Why a request cannot be met (lease-api.md, Fields: the reason codes and messages).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reason {
@@ -323,6 +371,26 @@ pub trait Driver {
     /// Places a lease (driver.md, Place a lease). A failure MUST leave nothing this call made
     /// but what docs/state.md, Creation in order, lets stay.
     fn place(&self, ctx: &Context, req: &PlaceRequest) -> Result<Placed, Failure>;
+
+    /// Reads what placing needs from the backend before either lock is taken.
+    fn observe(
+        &self,
+        _req: &ObserveRequest<'_>,
+        _var: &dyn Fn(&str) -> Option<OsString>,
+    ) -> Result<Observation, Failure> {
+        Ok(Observation::default())
+    }
+
+    /// Places with the facts just read. None means a race. Nothing was made, and the
+    /// caller MUST release the locks before trying once more from the observation.
+    fn place_observed(
+        &self,
+        ctx: &Context,
+        req: &PlaceRequest<'_>,
+        _seen: &Observation,
+    ) -> Result<Option<Placed>, Failure> {
+        self.place(ctx, req).map(Some)
+    }
 
     /// Gives a `ready` lease a new certificate (driver.md, Renew a lease).
     fn renew(

@@ -56,7 +56,7 @@ which D59 and D63 call for and the dev lead's pin P16 settles, is cited the same
 and the EC2 driver maps it to one instance type ([driver.md, Sizes and instance
 types](driver.md#sizes-and-instance-types)).
 This page owns one new fact for it: the host registry's record member `instance_type`, the
-instance type its host's stack was last deployed with ([The instance type](#the-instance-type)),
+instance type EC2 last reported for that machine ([The instance type](#the-instance-type)),
 and with it the rule that `stack-parameters.json`'s `InstanceType` is no longer read
 ([Files in the checkout](#files-in-the-checkout)). Every name is D71's. **A record's `size` is any size name in its
 normalized form, so `4xl`, from v1.15 (D206 G4d), changes nothing in the file's
@@ -1613,7 +1613,7 @@ schema disagree, both are wrong and MUST be fixed together.
 | `stack` | Yes | The CloudFormation stack for the whole key, given by [A host's platform and names](#a-hosts-platform-and-names) (D259 H7) |
 | `state` | Yes | `creating`, `ready` or `failed` ([Its states](#its-states)) |
 | `instance_id` | No | The host's EC2 instance ID, cached from its stack's `InstanceId` output: `^i-([0-9a-f]{8}\|[0-9a-f]{17})$(?!\n)`. Absent until a writer has read it ([The instance ID](#the-instance-id)) |
-| `instance_type` | No | The instance type of the host's stack, its `InstanceType` parameter as `cloudformation describe-stacks` read it back after the last `deploy` that recorded it (D67, D71): `^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$(?!\n)`, at most 64 characters, the form operator.md gives `-InstanceType`'s value ([operator.md, Command line](operator.md#command-line); architect, 2026-11-23, for v0.09-T01, pin P14). Absent until a `deploy` of v0.09 or later has recorded it, and while a provisioning run's deploy step, or a `deploy` that changes it, is under way ([The instance type](#the-instance-type)) |
+| `instance_type` | No | The machine's `InstanceType` from `ec2 describe-instances` (D261 G11): `^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$(?!\n)`, at most 64 characters, the form operator.md gives `-InstanceType`'s value ([operator.md, Command line](operator.md#command-line); architect, 2026-11-23, for v0.09-T01, pin P14). Absent until a `deploy` of v0.09 or later has recorded it, and while a provisioning run's deploy step, or a `deploy` that changes it, is under way ([The instance type](#the-instance-type)) |
 | `last_attempt_at` | No | The start time of the host's last provisioning run, UTC, in the contract's form `YYYY-MM-DDTHH:MM:SSZ` ([lease-api.md](lease-api.md#times)). Absent while no run has been started |
 | `last_success_at` | No | From v0.10: the time the host's last provisioning run that succeeded ended, UTC, in the same form as `last_attempt_at` (D77). Written only by that run, at its end, and removed by every write that sets `last_attempt_at` (architect, 2026-11-24, for v0.10-T01, pins P22 to P24). Absent while no run has succeeded since the last start ([The last success](#the-last-success)) |
 | `full_run_at` | No | From v1.06: the end of the host's last full provisioning run that succeeded by D77 and whose set-up logged `setup done`, UTC, in `last_attempt_at`'s form, the same string that run wrote as `last_success_at` (D162 Q2). From v1.16 also the end of one that failed by a lease's disk alone, which writes no `last_success_at` (#0609). Every writer writes and removes it with `fingerprint`, in one write; a reader that finds one without the other makes no quick start from it. A quick start keeps it except for the missing scratch command described below, so a later `last_success_at` may follow it, and from v1.19 a run that only changes the host's size puts back the same string (D244 B4). From v1.15 the EC2 driver's place reads whether it is there, for a lease that asks for a GPU alone (D206 N3; [driver.md, On a `ready` host](driver.md#on-a-ready-host), row 7) |
@@ -1745,12 +1745,8 @@ about, leaving every other record's members and values as it read them. The writ
   the whole record, under this lock alone, changing no other record (its step 10). **It is the one
   program that removes a record** (D128).
 
-**Every writer but `deploy` keeps a record's `instance_type` exactly as it read it, and `retire`
-alone of the others removes it, as above** (D71's pin
-names `deploy` alone as its writer; architect, 2026-11-23, for v0.09-T01, pin P12). The driver,
-`provision` outside its deploy step, an operator command that caches an instance ID, and the
-ProxyCommand never add, change or remove it, in a record they write `creating`, `failed` or
-`ready` alike. A record the driver or `provision` adds has none. **A program that cannot keep the member, because it
+**Only `deploy`, `provision`, the EC2 driver's observed placement and `retire` MAY change
+`instance_type`** (D261 G11 and G12). A record the driver or `provision` adds has none. **A program that cannot keep the member, because it
 does not know it, MUST NOT write the file** (pin P12): a program built before v0.09 refuses a file
 that holds `instance_type` as not valid, by its schema, and so never drops it, and a program built
 against this page MUST read it and write it back unchanged ([The instance type](#the-instance-type)).
@@ -1948,7 +1944,7 @@ what each writer records.
 |---|---|---|
 | No record | `creating`, without `last_attempt_at` unless a run is started | The driver, in `create` or in `get`'s `check_pending`, for a project with no record that is on [the project list](#the-project-list) (architect, 2026-11-20, for v0.07-T01); from v0.12, for a project with no record on the lease's platform that the project list approves for that platform, the record carrying `platform` when it is not `linux/arm64` (D91). When it starts a run in the same call, the record is written with `last_attempt_at` in that same write (the next row). `provision`, run by hand for such a project, adds the same record with `last_attempt_at` |
 | `creating` or `failed` | `creating`, with `last_attempt_at` set to now and `last_success_at` removed (pin P24) | The driver, in the same locked write in which it decides to start a run; `provision`, at its start, once it holds [the run's lock](#the-provisioning-runs-lock) (architect, 2026-11-20, for v0.07-T01) |
-| `creating` | `ready`, with `instance_id` | `provision`, when every step has succeeded. `instance_type` is as its deploy step recorded it ([The instance type](#the-instance-type)) |
+| `creating` | `ready`, with `instance_id` | `provision`, when every step has succeeded. `instance_type` is as the machine check recorded it ([The instance type](#the-instance-type)) |
 | `creating` | `failed` | `provision`, when a step has failed. `last_attempt_at` stays the run's start, and an `instance_id` the run learned is kept |
 | `ready` | `ready`, with `last_attempt_at` set to now and `last_success_at` removed (pin P24) | The driver, when it starts a run for a host that is `ready` (`check_pending`, for a pending lease of that project; architect, 2026-11-20, for v0.07-T01), and `provision` at its start on such a host. **The run never changes a `ready` record's `state`**: it keeps `ready` on success, writing the `instance_id` if it learned one, and on a failed step logs the failure and leaves `ready` (architect, 2026-11-20, for v0.07-T01; D48) |
 
@@ -1962,8 +1958,8 @@ what each writer records.
   pin P24). A host that is not `ready` has its own ready leases refused,
   with no tunnel, on every platform (architect, 2026-11-26, for v0.12-T01, pin P13; D128;
   [Which host a connection reaches](#which-host-a-connection-reaches)).
-- **`instance_type` is not a state, and no row of the table writes it.** A `deploy`,
-  `provision`'s deploy step included, writes it whatever the record's state, and every write the
+- **`instance_type` is not a state, and no row of the table writes it.** The machine check
+  writes it whatever the record's state, and every write the
   table names keeps it as it was ([The instance type](#the-instance-type)). A run on a `ready`
   host, a resize included (D68, D71), keeps the record `ready` and writes only
   `last_attempt_at` at its start, as above, and from v0.10 `last_success_at` at its end when it
@@ -2014,34 +2010,20 @@ read from its stack again, as a missing cache was.
 
 ### The instance type
 
-**A record's `instance_type` records the instance type of its host's stack, as the last `deploy`
-that recorded it left the stack** (D67; D71's pins). The stack's `InstanceType` parameter is the
-instance's type, and it changes only through the stack (D39, D40, D67). The record is how the EC2
-driver's place learns a host's size with no AWS call (D48). The member's form is in
-[the table above](#the-host-registry); this section says who writes it, when, and what it means.
+**The machine supplies `instance_type`** (D261 G11 and G12, replacing D67's source).
+The stack's parameter and the running machine can differ after a change in the EC2 console.
+The registry MUST store only the type EC2 gave for the identified machine.
+[The table above](#the-host-registry) gives its form.
 
-**Who writes it, and when** (D71's pin; D67's change note; architect, 2026-11-23, for v0.09-T01,
-pins P11, P26 and P30):
-- **Every `deploy` that names or implies a host, `provision`'s deploy step included**:
-  `deploy -Host <project>`, from v0.12 with or without `-Platform <os/arch>` (D91, D101), and
-  the deploy step of every provisioning
-  run, a resize included
-  ([operator.md, deploy](operator.md#deploy); [operator.md, provision](operator.md#provision)).
-  Nothing else changes it (architect, 2026-11-23, for v0.09-T01, pin P12), **but from v0.12-T06
-  `agentspace-operator retire`, which only removes it**, in the same hold of the lease state lock
-  in which it found no live lease on that host, with this registry's lock
-  taken inside it, and before any call to AWS (D104; [operator.md, retire](operator.md#retire),
-  step 5; architect, 2026-11-28, for v0.12-T06, pin P16). **Why:** the EC2 driver's place answers
-  a lease whose size the host's type meets exactly `ready`, whether or not a run holds the host's
-  `provision.lock` ([driver.md, On a `ready` host](driver.md#on-a-ready-host), row 3; D66), so with
-  the type kept a `create` made during the stack's delete would get a lease placed `ready` on a host
-  being deleted; with no type it answers row 2's `pending`, and the run it would start finds
-  `provision.lock` held. Below, **a run's
-  deploy step** is a provisioning run's, and **a person's `deploy`** is every other `deploy`, run
-  by hand, with `-InstanceType` or without.
-- **Its value comes only from the stack after `cloudformation deploy` succeeds**: the
-  `InstanceType` parameter of the host's stack as `cloudformation describe-stacks` reads it back,
-  stored exactly as that call returns it, never `-InstanceType`'s value and never an older record.
+- **A provisioning run** MUST make [the machine check](operator.md#the-machine-check)
+  even on a quick start. A correction removes the type under the lease and registry locks
+  and restores it only after EC2 confirms the result.
+- **The EC2 driver** MUST check a held machine before immediate placement, outside the locks.
+  Under both locks it checks the identity before refreshing a type already present
+  ([driver.md](driver.md#on-a-ready-host)). It MUST NOT fill a gap left by a deploy or retirement.
+- **`retire`** MUST remove the type before any AWS call under the same lease lock it used
+  to check holders ([operator.md](operator.md#retire), step 5). Until the type returns,
+  another lease can only wait for a run.
 - **In these steps, each write under [the host registry lock](#the-host-registry-lock)**, which the
   writer takes, re-reading the file under it, and releases after the rename, changing that record's
   `instance_type` and no other member but what operator.md's step writes in the same write:
@@ -2062,12 +2044,9 @@ pins P11, P26 and P30):
      page's but the host's [`provision.lock`](#the-provisioning-runs-lock), which a run's deploy
      step holds through its run and a person's `deploy` holds for its life (pins P11 and P34). One call reads both
      `InstanceId` and `InstanceType` (architect, 2026-11-23, for v0.09-T01, pin P23).
-  4. **It writes the value it read into the record**, in the same write as the `instance_id`
-     (pin P23).
-
-  So the type comes from the stack as the deploy left it, never from an older record, as the
-  instance ID does ([The instance ID](#the-instance-id)), and the record never holds a type from
-  before a change the deploy asked for.
+  4. **A person's deploy MUST read EC2 and write the ID and observed type together.**
+     A failed machine read leaves the ID alone. A run's deploy writes the ID alone and the
+     start step records the type. The stack's parameter is checked on both paths.
 - **A run's deploy step that fails, or is killed, anywhere after its step 1 leaves the record with
   no `instance_type`, by design** (architect, 2026-11-23, for v0.09-T01, pin P30), whether it was
   to pass a type or none. A failed run leaves none, and its next run records the type.

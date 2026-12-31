@@ -1,24 +1,22 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index c132e37..faee225 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -262,7 +262,6 @@ pub(crate) fn host_stack_keyed(
+@@ -294,7 +294,6 @@
      )
      .map_err(Creation::into_failure)?;
      // The host's name in the EC2 console, whose failure warns and fails nothing (D210 Y4).
 -    let _ = crate::console::name_host(ctx, &crate::PROCESS_ENV, key, say, aws);
-     Ok(id)
+     Ok(deployed.id)
  }
  
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 67231e8..b662095 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1621,7 +1621,6 @@ pub(crate) fn run_keyed(
+@@ -1822,7 +1822,6 @@
                  leave_note(&home, key, cause, &log);
                  f
              })?;
 -        name_logged(ctx, env, key, say, aws, &log);
  
-         let Some(chosen) = resizing.take() else {
-             break instance_id;
+         // A direct correction is for drift on a stack already at the requested type (D261 G12).
+         let wanted = found.filter(|t| *t == deployed.stack_type);

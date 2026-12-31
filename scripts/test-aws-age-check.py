@@ -445,7 +445,7 @@ BY_HAND = (
     cloudformation wait stack-delete-complete, ec2 attach-volume,
     ec2 create-tags, ec2 create-volume, ec2 delete-tags, ec2 delete-volume, ec2 describe-availability-zones,
     ec2 describe-instance-type-offerings, ec2 describe-instances, ec2 describe-volumes,
-    ec2 detach-volume, ec2 modify-volume, ec2 start-instances, ec2 stop-instances,
+    ec2 detach-volume, ec2 modify-instance-attribute, ec2 modify-volume, ec2 start-instances, ec2 stop-instances,
     ec2 wait instance-stopped, sns publish, sqs delete-message, sqs get-queue-url,
     sqs receive-message, ssm describe-instance-information, ssm get-command-invocation,
     ssm get-parameter, ssm send-command, ssm start-session, sts get-caller-identity
@@ -495,7 +495,7 @@ PINNED = {
 for _op in (  # noqa: SIM905  # A block of words is easier to read than a list of them
     "attach-volume create-tags create-volume delete-tags delete-volume describe-availability-zones "
     "describe-instance-type-offerings describe-instances describe-volumes detach-volume "
-    "describe-volumes-modifications modify-volume start-instances stop-instances"
+    "describe-volumes-modifications modify-instance-attribute modify-volume start-instances stop-instances"
 ).split():
     PINNED["ec2 " + _op] = (SIGN_IN, 1)
 PINNED["ec2 wait instance-stopped"] = (SIGN_IN, 1)
@@ -731,6 +731,7 @@ SPECS = {
         "availability-zone:1 volume-type:1 size:1 iops:1 throughput:1 encrypted:0 tag-specifications:+"
     ),
     "ec2 attach-volume": spec("volume-id:1 instance-id:1 device:1"),
+    "ec2 modify-instance-attribute": spec("instance-id:1 instance-type:1"),
     "ec2 modify-volume": spec("volume-id:1 size:1", "iops:1 throughput:1 volume-type:1"),
     "ec2 detach-volume": spec("volume-id:1", "instance-id:1 device:1"),
     "ec2 delete-volume": spec("volume-id:1"),
@@ -1592,6 +1593,15 @@ class StandIn:
         if volume["state"] not in ("available", "creating"):
             raise aws_error("IncorrectState", "delete-volume", "The volume is not available.")
         volume.update(state="deleting", next=["deleting", "gone"], attachment=None)
+        return ""
+
+    def do_ec2_modify_instance_attribute(self, region, one, options):
+        instance = self.here("instances")[one["instance-id"]]
+        if instance["state"] != "stopped":
+            raise aws_error("IncorrectInstanceState", "modify-instance-attribute", "Not stopped.")
+        if one["instance-type"] != "Value=m9g.large":
+            raise usage("An unexpected target for the change of instance type.")
+        instance["type"] = "m9g.large"
         return ""
 
     def do_ec2_start_instances(self, region, one, options):
@@ -2891,6 +2901,8 @@ class WholeRunTests(Base):
         self.assertIn(result.name("-disk"), tags)
         self.assertIn("agentspace-project", tags)
         self.assertIn("{Key=agentspace-host,Value=aws-age-check}", tags)
+        change = bench.calls("ec2 modify-instance-attribute")[0]["args"]
+        self.assertEqual(change[change.index("--instance-type") + 1], "Value=m9g.large")
         resize = bench.calls("ec2 modify-volume")[0]["args"]
         self.assertEqual(resize[resize.index("--size") + 1], "33")
         for e in bench.calls():
@@ -3226,6 +3238,7 @@ class RefusalTests(Base):
     PHRASES = [
         ("sts get-caller-identity", "AccessDenied", "no"),
         ("ec2 create-tags", "UnauthorizedOperation", "You are not allowed."),
+        ("ec2 modify-instance-attribute", "UnauthorizedOperation", "no"),
         ("ec2 modify-volume", "InvalidClientTokenId", "no"),
         ("cloudformation describe-stack-events", "UnrecognizedClientException", "no"),
         ("ec2 start-instances", "AuthFailure", "no"),

@@ -1,14 +1,14 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -639,7 +639,6 @@
+@@ -640,7 +640,6 @@
      {
          return Err(host::invalid(message));
      }
 -    known_project::check(world, &paths, &req.project, &req.platform, Some(&req.host))?;
      sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
      let checked = flag(cmd, WAIT).map(|_| (world.now)());
-     let held = lock(dir).map_err(store_error)?;
+     let disks: Vec<DiskAsked<'_>> = req
 diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
 --- a/crates/agentspace-driver-ec2/src/host.rs
 +++ b/crates/agentspace-driver-ec2/src/host.rs

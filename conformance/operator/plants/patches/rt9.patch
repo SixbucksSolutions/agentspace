@@ -1,9 +1,8 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 196de12..cfc0428 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1611,7 +1611,21 @@ pub(crate) fn run_keyed(
-     let instance_id = loop {
+@@ -1797,7 +1797,21 @@
+     let (instance_id, wanted) = loop {
          // Its type found in steps 4.1 to 4.4, then deploy's existence check and steps 1 to 5 (never its
          // `sync`) with `-InstanceType` when a type was found, and none otherwise (D68, D71; pin P26).
 -        let found = find_type_for(ctx, env, &home, key).map_err(|f| fail(SetupCause::Deploy, f))?;

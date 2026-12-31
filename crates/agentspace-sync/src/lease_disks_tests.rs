@@ -136,6 +136,7 @@ struct Case {
     world: World,
     key: HostKey,
     ec2: Ec2,
+    machine_type: &'static str,
     rest: FakeAws,
     /// Every AWS call, those that are not EC2's among them.
     operations: RefCell<Vec<String>>,
@@ -251,6 +252,7 @@ impl Case {
         let case = Case {
             world,
             ec2: Ec2::new(platform, volumes),
+            machine_type: instance_type,
             key,
             rest: FakeAws::default(),
             operations: RefCell::default(),
@@ -470,8 +472,10 @@ impl Aws for Case {
         self.operations.borrow_mut().push(line);
         let answer = match call.operation {
             "describe-instances" => self.ec2.call(call).map(|mut answer| {
-                answer["Reservations"][0]["Instances"][0]["LaunchTime"] =
-                    json!("2020-01-01T00:00:00+00:00");
+                let machine = &mut answer["Reservations"][0]["Instances"][0];
+                machine["InstanceId"] = json!(INSTANCE);
+                machine["InstanceType"] = json!(self.machine_type);
+                machine["LaunchTime"] = json!("2020-01-01T00:00:00+00:00");
                 answer
             }),
             // The tags of a volume too, which a rename changes, and not the instance's.

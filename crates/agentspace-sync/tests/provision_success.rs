@@ -335,7 +335,7 @@ fn a_run_that_placed_its_pending_lease_records_its_success_after_placing_it() {
 #[test]
 fn a_lease_the_call_answered_unsatisfiable_is_not_a_failure_and_the_run_records_its_success() {
     // A live ready lease holds the host, so the run passes no type and the host stays at the type
-    // the stack reads back; the pending `xl` lease it does not meet is answered `unsatisfiable`
+    // the machine reports; the pending `xl` lease it does not meet is answered `unsatisfiable`
     // with `no_capacity`: `place refused`, which is not a failure (operator.md, provision, step 9's
     // end; pin P22).
     let rig = prov_rig(Kind::Ready);
@@ -496,7 +496,7 @@ impl Step {
             Step::Start => rig.rule(
                 "aws",
                 0,
-                "describe-instances",
+                &describe_instances_args(ID2).join(" "),
                 255,
                 "",
                 "Unable to locate credentials\\n",
@@ -526,6 +526,12 @@ fn failed_step_case(step: Step, kind: Kind) {
         );
         check_no_success_recorded(rig, "A run that failed at a step");
         let record = rig.record(PROJECT);
+        if matches!(step, Step::Start) {
+            rig.check(
+                record.instance_type.is_none(),
+                "A failed machine read MUST leave no recorded type",
+            );
+        }
         rig.check(
             record.full_run_at.is_none() && record.fingerprint.is_none(),
             "A run whose host was not said to be set up MUST record no full run",

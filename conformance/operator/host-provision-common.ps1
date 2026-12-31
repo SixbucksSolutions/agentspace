@@ -314,8 +314,9 @@ function Get-DiskAnswer {
   $answer = $null
   switch -CaseSensitive ($op) {
     'describe-instances' {
+      $type = if ($disks['instanceType']) { $disks['instanceType'] } else { 'm9g.xlarge' }
       $mappings = @($st['devices'] | ForEach-Object { [ordered]@{ DeviceName = $_ } })
-      $out = [ordered]@{ Reservations = @([ordered]@{ Instances = @([ordered]@{ InstanceId = (& $opt '--instance-ids'); State = [ordered]@{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = [ordered]@{ AvailabilityZone = $st['zone'] }; InstanceType = 'm9g.xlarge'; BlockDeviceMappings = $mappings }) }) }
+      $out = [ordered]@{ Reservations = @([ordered]@{ Instances = @([ordered]@{ InstanceId = (& $opt '--instance-ids'); State = [ordered]@{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = [ordered]@{ AvailabilityZone = $st['zone'] }; InstanceType = $type; BlockDeviceMappings = $mappings }) }) }
     }
     'describe-volumes' {
       $want = @{}
@@ -642,8 +643,8 @@ function New-HpStep([string]$Out = '', [string]$Err = '', [int]$Code = 0, [strin
   if ($Hook) { $s['hook'] = $Hook }
   $s
 }
-function New-HpDescribe([string]$State = 'running', [string]$Launch = '2020-01-01T00:00:00+00:00') {
-  New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = $State }; LaunchTime = $Launch }) }) })
+function New-HpDescribe([string]$State = 'running', [string]$Launch = '2020-01-01T00:00:00+00:00', [string]$Id = $script:HpHostId, [string]$Type = 'm9g.xlarge') {
+  New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ InstanceId = $Id; InstanceType = $Type; State = @{ Name = $State }; LaunchTime = $Launch }) }) })
 }
 # A stack answer: its status and its InstanceId output (none when $Id is empty).
 function New-HpStack([string]$Stack, [string]$Status = 'CREATE_COMPLETE', [string]$Id = '', [string]$InstanceType = 'm9g.xlarge') {
@@ -1264,7 +1265,7 @@ function Get-HpHostAws {
   param([string]$Project = 'agentspace', [string]$Id = $script:HpHostId, [switch]$Exists, [string]$Status = 'UPDATE_COMPLETE')
   $stack = "agentspace-host-$Project"
   $ds = if ($Exists) { @((New-HpStack $stack $Status $Id)) } else { @((New-HpNoStack $stack), (New-HpStack $stack 'CREATE_COMPLETE' $Id)) }
-  @{ 'cloudformation describe-stacks' = $ds; 'cloudformation deploy' = @((New-HpStep "deploy-out`n")); 'ec2 describe-instances' = @((New-HpDescribe)) }
+  @{ 'cloudformation describe-stacks' = $ds; 'cloudformation deploy' = @((New-HpStep "deploy-out`n")); 'ec2 describe-instances' = @((New-HpDescribe -Id $Id)) }
 }
 # The read of the host's machine that a provisioning run makes right before the `cloudformation deploy` of a stack that
 # is there, for a host whose record holds an instance ID: the baseline of the look while the stack waits (D252 A6;

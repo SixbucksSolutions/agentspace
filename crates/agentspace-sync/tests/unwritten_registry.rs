@@ -57,6 +57,7 @@ impl Aws for Running {
                 {"OutputKey": "InstanceId", "OutputValue": INSTANCE}
             ]}]})),
             "describe-instances" => Ok(json!({"Reservations": [{"Instances": [{
+                "InstanceId": INSTANCE, "InstanceType": "c9g.xlarge",
                 "State": {"Name": "running"}, "LaunchTime": "2020-01-01T00:00:00+00:00"
             }]}]})),
             other => panic!("No case calls {other}"),

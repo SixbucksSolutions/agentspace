@@ -74,7 +74,7 @@ function New-EsRecord([string]$Platform) {
   '{"project":"agentspace",' + $member + '"stack":"' + (Get-EsStack $Platform) + '","state":"ready","instance_id":"' + $script:HpHostId + '","instance_type":"' + (Get-EsType $Platform) + '","last_attempt_at":"2026-01-01T00:00:00Z"}'
 }
 function Get-EsAws([string]$Platform) {
-  $describe = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
+  $describe = New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ InstanceId = $script:HpHostId; InstanceType = (Get-EsType $Platform); State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = 'us-east-2a' } }) }) })
   @{
     'cloudformation describe-stacks' = @((New-HpStack (Get-EsStack $Platform) 'UPDATE_COMPLETE' $script:HpHostId (Get-EsType $Platform)))
     'cloudformation deploy'          = @((New-HpStep "deploy-out`n"))

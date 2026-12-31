@@ -1,8 +1,7 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 67945a3..d5fc933 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1615,7 +1615,14 @@ pub(crate) fn run_keyed(
+@@ -1822,7 +1822,14 @@
                  leave_note(&home, key, cause, &log);
                  f
              })?;
@@ -16,5 +15,5 @@ index 67945a3..d5fc933 100644
 +            return Err(failure);
 +        }
  
-         let Some(chosen) = resizing.take() else {
-             break instance_id;
+         // A direct correction is for drift on a stack already at the requested type (D261 G12).
+         let wanted = found.filter(|t| *t == deployed.stack_type);

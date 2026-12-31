@@ -26,7 +26,8 @@
 # The cases:
 #   SI1 to SI11   An expired or missing sign-in: `sign_in_expired`, the pinned message, and nothing written.
 #   SG1 to SG5    A sign-in that works: the command as without the check, and exactly one check, for the current region.
-#   OF1 to OF8    A check that fails for any other reason, or does not end: the command goes on, and says nothing.
+#   OF1 to OF8    A check that fails for any other reason or does not end lets the command go on.
+#                 With no AWS program (OF7), the later machine read fails before placement (D261 G11).
 #   OF9           The harness, not the check: a pwsh that a stand-in starts waits for no other PowerShell (#0635).
 #   NC1 to NC6    The commands that make no check.
 #   W1 to W7      A `--wait`: when it checks again, and what it does when the sign-in has expired by then.
@@ -363,17 +364,20 @@ foreach ($arm in @(
   }
 }
 
-Use-PvLab -Name "OF7 ($other; D188 L1): With AGENTSPACE_AWS_CMD naming a program that cannot be run, a create goes on: exit 0, the ready lease, and on stderr only the one line that its host could not be named (plants pl21-all-expired, nt1-create-unnamed)" -Body {
+Use-PvLab -Name "OF7 ($other, D188 L1 and D261 G11) A missing AWS program leaves the sign-in unknown and the held machine unreadable, exit 1, internal, no new lease (plant pl21-all-expired)" -Body {
   param($lab)
   Set-SiHeldHost -Lab $lab
   $run = New-PvStandIn -Lab $lab -Name 'run'
   $missing = Get-ConformanceMissingAws -ConformanceHome $lab
+  $state = Assert-ConformancePath -ConformanceHome $lab -Path (Get-CcStatePath $lab)
+  $before = [IO.File]::ReadAllText($state)
   $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject, '--platform', 'linux/arm64', '--size', 'm') -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $missing }
-  # The program that checks the sign-in is the one that names the host, so this create says that it could not (#0585; D210 Y4).
-  $said = $r.Stderr
-  if ($r.ExitCode -eq 0) { $r.Stderr = ''; $r.StderrBytes = [byte[]]@() }
-  $p = Get-SiSuccessProblems -Run $r -State 'ready'
-  if ($r.ExitCode -eq 0 -and $said -cne (Get-CnCreateWarning -Why 'not-started')) { $p.Add("Stderr is not exactly the one line that the host could not be named: $(ConvertTo-ConformanceMasked $said.Trim())") }
+  $p = Get-ConformanceErrorProblems -Run $r -Code 'internal'
+  if ($null -eq $r.ErrorJson -or $r.ErrorJson['message'] -cnotlike "*EC2 did not confirm the host's instance type and state*") {
+    $p.Add('The error does not identify the unreadable machine')
+  }
+  if ([IO.File]::ReadAllText($state) -cne $before) { $p.Add('The lease file changed') }
+  foreach ($x in (Get-PvNoStartProblems -StandIn $run)) { $p.Add($x) }
   return , $p
 }
 

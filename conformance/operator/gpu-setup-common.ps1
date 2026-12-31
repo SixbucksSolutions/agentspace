@@ -138,8 +138,8 @@ function Initialize-GsHome {
 }
 # The host's instance, running, in its zone: a run that a waiting lease makes ask for a GPU type reads the zone first,
 # and fails its deploy on an answer with none (docs/operator.md, "A host that becomes a GPU host").
-function New-GsDescribe {
-  New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = $zone } }) }) })
+function New-GsDescribe([string]$Type) {
+  New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ InstanceId = $hostId; InstanceType = $Type; State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = $zone } }) }) })
 }
 # $More adds keys of its own to the scenario, such as `tailscale` and `secrets`. The ahead command is the run's first
 # send-command, or the one after $AheadAt others; $Ahead `none` is a run that sends none. $AheadEnd is what its end
@@ -148,7 +148,7 @@ function Set-GsScenario($H, $S, [string]$Type = 'g6.4xlarge', [hashtable]$Gpu = 
   $aws = @{
     'cloudformation describe-stacks' = @((New-HpStack $stack 'UPDATE_COMPLETE' $hostId $Type))
     'cloudformation deploy'          = @((New-HpStep "deploy-out`n"))
-    'ec2 describe-instances'         = @((New-GsDescribe))
+    'ec2 describe-instances'         = @((New-GsDescribe $Type))
     'ec2 describe-instance-type-offerings' = @((New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ InstanceTypeOfferings = @(@{ InstanceType = $Type; Location = $zone }) })))
   }
   if ($Sends.Count -eq 0 -and $Ahead -ceq 'sent') { $Sends = @(@($zeroSend) * $AheadAt) + @($aheadSend, $zeroSend) }

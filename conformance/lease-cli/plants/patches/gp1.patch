@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
-index 806c6273..be200a07 100644
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -576,7 +576,7 @@ fn create_once(
-                     profile: &req.profile,
-                     size: &req.size,
-                     ttl_seconds: req.ttl_seconds,
--                    gpu: req.gpu.as_deref(),
-+                    gpu: None,
-                     class: req.class.as_deref(),
-                     memory_gib: req.memory_gib,
-                     disks: &disks,
+@@ -705,7 +705,7 @@
+                         profile: &req.profile,
+                         size: &req.size,
+                         ttl_seconds: req.ttl_seconds,
+-                        gpu: req.gpu.as_deref(),
++                        gpu: None,
+                         class: req.class.as_deref(),
+                         memory_gib: req.memory_gib,
+                         disks: &disks,

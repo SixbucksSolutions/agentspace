@@ -121,8 +121,18 @@ fn deploy_updates_the_stack_of_the_host_on_the_platform_it_is_given_and_records_
         let rig = three_platforms();
         let shown = format!("deploy, -Platform {platform:?}");
         let before = String::from_utf8(rig.hosts_bytes().expect("the registry")).unwrap();
-        rig.ok("cloudformation-describe-stacks", &stack_of_host(id, itype));
+        // The stack and EC2 disagree. Only the machine supplies the saved type (D261 G11).
+        let stack_type = if id == OTHER_ID {
+            "c9g.large"
+        } else {
+            "c8a.2xlarge"
+        };
+        rig.ok(
+            "cloudformation-describe-stacks",
+            &stack_of_host(id, stack_type),
+        );
         rig.ok("cloudformation-deploy", "");
+        rig.deployed_instance(id, itype);
         let out = rig.run(&line(&["deploy"], platform));
         // Step 6 is `sync -Host`, which stops at its CA check in this rig.
         assert_eq!(
@@ -139,6 +149,9 @@ fn deploy_updates_the_stack_of_the_host_on_the_platform_it_is_given_and_records_
             "{shown}: the existence check names the platform's own stack: {:?}",
             calls[0].args
         );
+        let reads = rig.calls_of("ec2-describe-instances");
+        assert_eq!(reads.len(), 1);
+        assert!(reads[0].aws_rest() == ["--instance-ids", id]);
         let deploys = rig.calls_of("cloudformation-deploy");
         assert_eq!(deploys.len(), 1, "{shown}");
         assert!(names(&deploys[0], stack), "{shown}: {:?}", deploys[0].args);
@@ -205,6 +218,7 @@ fn deploy_with_an_instance_type_passes_it_to_the_existing_stack_of_the_platforms
         &stack_of_host(THIRD_ID, "m8a.2xlarge"),
     );
     rig.ok("cloudformation-deploy", "");
+    rig.deployed_instance(THIRD_ID, "m8a.2xlarge");
     let out = rig.run(&[
         "deploy",
         "-Host",
@@ -220,6 +234,9 @@ fn deploy_with_an_instance_type_passes_it_to_the_existing_stack_of_the_platforms
         "{:?}",
         out.err()
     );
+    let reads = rig.calls_of("ec2-describe-instances");
+    assert_eq!(reads.len(), 1);
+    assert!(reads[0].aws_rest() == ["--instance-ids", THIRD_ID]);
     let deploys = rig.calls_of("cloudformation-deploy");
     assert_eq!(deploys.len(), 1);
     let overrides: Vec<&String> = deploys[0]

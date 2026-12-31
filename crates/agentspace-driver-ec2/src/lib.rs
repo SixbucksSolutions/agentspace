@@ -28,6 +28,7 @@ mod host;
 #[cfg(test)]
 #[path = "../tests/common/look.rs"]
 mod look;
+mod observe;
 mod ops;
 mod pending;
 mod reasons;
@@ -48,8 +49,8 @@ use std::time::Duration;
 
 use agentspace_detach::Detach;
 use agentspace_driver_api::{
-    Context, Driver, Failure, LeaseRef, PendingCheck, PlaceRequest, Placed, ProjectCheck, Renewal,
-    SetupCheck, SignIn,
+    Context, Driver, Failure, LeaseRef, Observation, ObserveRequest, PendingCheck, PlaceRequest,
+    Placed, ProjectCheck, Renewal, SetupCheck, SignIn,
 };
 
 use crate::walk::Walker;
@@ -162,6 +163,23 @@ impl Driver for Ec2Driver {
 
     fn place(&self, ctx: &Context, req: &PlaceRequest) -> Result<Placed, Failure> {
         host::place(ctx, req, &self.detach)
+    }
+
+    fn observe(
+        &self,
+        req: &ObserveRequest<'_>,
+        var: &dyn Fn(&str) -> Option<OsString>,
+    ) -> Result<Observation, Failure> {
+        observe::observe(req, var)
+    }
+
+    fn place_observed(
+        &self,
+        ctx: &Context,
+        req: &PlaceRequest<'_>,
+        seen: &Observation,
+    ) -> Result<Option<Placed>, Failure> {
+        host::place_observed(ctx, req, &self.detach, seen)
     }
 
     fn renew(

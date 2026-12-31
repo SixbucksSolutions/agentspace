@@ -77,8 +77,8 @@ use std::time::{Duration, Instant};
 use agentspace_credential::{ca_failure_message, check_ca};
 use agentspace_detach::Detach;
 use agentspace_driver_api::{
-    Context, DiskFault, DiskWhy, Failure, LeaseRef, PendingCheck, PlaceRequest, Placed,
-    ProjectCheck, Reason, SetupCause as Cause, SetupCheck,
+    Context, DiskFault, DiskWhy, Failure, LeaseRef, Observation, PendingCheck, PlaceRequest,
+    Placed, ProjectCheck, Reason, SetupCause as Cause, SetupCheck,
 };
 use agentspace_hosts::{
     self as hosts, Host, HostKey, HostState, Hosts, HostsError, HostsLock, RunNote, SetupCause,
@@ -629,9 +629,82 @@ fn place_checked(
     detach: &SharedDetach,
     ca: CaCheck,
 ) -> Result<Placed, Failure> {
+    place_with(ctx, req, detach, ca, None)?.ok_or_else(|| lookup(LEASES_WHY))
+}
+
+/// Placement after the CLI has made its observation outside the locks.
+pub(crate) fn place_observed(
+    ctx: &Context,
+    req: &PlaceRequest<'_>,
+    detach: &SharedDetach,
+    seen: &Observation,
+) -> Result<Option<Placed>, Failure> {
+    place_with(ctx, req, detach, check_ca, Some(seen))
+}
+
+/// A different instance or a new holder needs a fresh observation outside both locks.
+/// A run removes the type while changing it. Only that run can fill the gap (D68).
+fn apply_observation(
+    ctx: &Context,
+    key: &HostKey,
+    registry: &mut Hosts,
+    lock: &HostsLock,
+    seen: &Observation,
+) -> Result<bool, Failure> {
+    use agentspace_driver_api::MachineState;
+
+    let host = registry.hosts.iter_mut().find(|h| h.is_for(key));
+    if !crate::observe::matches_host(seen, host.as_deref()) {
+        return Ok(false);
+    }
+    let (Some(machine), Some(host)) = (&seen.machine, host) else {
+        return Ok(true);
+    };
+    if host.state != HostState::Ready || host.instance_type.is_none() {
+        return Ok(true);
+    }
+    let file = agentspace_state::read(&ctx.state_dir).map_err(|_| lookup(LEASES_WHY))?;
+    let at = now();
+    if !holds_host(&file.leases, key, at) {
+        return Ok(true);
+    }
+    if machine.state == MachineState::Unchecked
+        || !file.leases.iter().any(|l| {
+            Some(&l.id) == machine.holder.as_ref() && holds_host(std::slice::from_ref(l), key, at)
+        })
+    {
+        return Ok(false);
+    }
+    if machine.state == MachineState::Unreadable || machine.instance_type.is_none() {
+        return Err(lookup(
+            "EC2 did not confirm the host's instance type and state",
+        ));
+    }
+    if host.instance_type != machine.instance_type {
+        let gpu = |ty: &Option<String>| {
+            ty.as_deref()
+                .and_then(|t| crate::sizes::gpu_of_family_on(&key.platform, t))
+        };
+        if gpu(&host.instance_type) != gpu(&machine.instance_type) {
+            host.full_run_at = None;
+            host.fingerprint = None;
+        }
+        host.instance_type.clone_from(&machine.instance_type);
+        hosts::write(&ctx.home, registry, lock).map_err(|e| lookup(&registry_why(e)))?;
+    }
+    Ok(true)
+}
+
+fn place_with(
+    ctx: &Context,
+    req: &PlaceRequest<'_>,
+    detach: &SharedDetach,
+    ca: CaCheck,
+    seen: Option<&Observation>,
+) -> Result<Option<Placed>, Failure> {
     let unmet = reasons_of(req);
     if !unmet.is_empty() {
-        return Ok(Placed::Unsatisfiable { reasons: unmet });
+        return Ok(Some(Placed::Unsatisfiable { reasons: unmet }));
     }
     let key = HostKey::from_parts(req.project, req.platform, req.host);
     if !key.is_valid() {
@@ -642,36 +715,51 @@ fn place_checked(
     // Step 1: the reads that decide, under `hosts.lock`, waited for up to 30 seconds. A missing
     // file reads as no records (D128), so every project, swimcoach's included, has no host in it.
     let held = hosts::lock(&ctx.home).map_err(|e| lookup(&registry_why(e)))?;
-    let placing = hosts::read(&ctx.home).map_err(|e| lookup(&registry_why(e)))?;
-    let record = match hosts::host_for_keyed(&placing, &key) {
+    let mut placing = hosts::read(&ctx.home).map_err(|e| lookup(&registry_why(e)))?;
+    if let Some(seen) = seen
+        && !apply_observation(ctx, &key, &mut placing, &held, seen)?
+    {
+        return Ok(None);
+    }
+    let host = hosts::host_for_keyed(&placing, &key);
+    let record = match host {
         Some(host) if host.state == HostState::Ready => {
-            match decide_on_ready(ctx, req, host, &key)? {
+            let choice = if seen.is_some_and(|s| {
+                s.machine
+                    .as_ref()
+                    .is_none_or(|m| m.state != agentspace_driver_api::MachineState::Running)
+            }) {
+                OnReady::Pending
+            } else {
+                decide_on_ready(ctx, req, host, &key)?
+            };
+            match choice {
                 OnReady::Ready => {
-                    // A `ready` answer writes nothing to the registry.
+                    // The observation has already been recorded.
                     let lines = HostLines(&key_name);
                     drop(held);
-                    return ops::issue_ready(ctx, req, lines);
+                    return ops::issue_ready(ctx, req, lines).map(Some);
                 }
-                OnReady::Refused => return Ok(refused(req, host)),
+                OnReady::Refused => return Ok(Some(refused(req, host))),
                 OnReady::Pending => Record::Existing,
             }
         }
         Some(_) => Record::Existing,
         None => {
             if let Some(message) = host_conflict(&placing, &key) {
-                return Ok(Placed::InvalidHost { message });
+                return Ok(Some(Placed::InvalidHost { message }));
             }
             let list = hosts::read_projects(&ctx.home).map_err(|e| lookup(&projects_why(e)))?;
             if !hosts::is_approved(&list, req.project, req.platform) {
-                return Ok(not_approved(&list, req));
+                return Ok(Some(not_approved(&list, req)));
             }
             if let Some(limit) = reached_limit(&placing, &list, req.project) {
-                return Ok(Placed::Unsatisfiable {
+                return Ok(Some(Placed::Unsatisfiable {
                     reasons: vec![Reason {
                         code: "no_capacity",
                         message: crate::text::no_capacity_at_limit(&key, limit),
                     }],
-                });
+                }));
             }
             Record::New
         }
@@ -689,7 +777,7 @@ fn place_checked(
         // The lease is `pending` whatever the start answers.
         start_run(ctx, &key, run, detach, PLACE_START_BOUND);
     }
-    Ok(Placed::Pending)
+    Ok(Some(Placed::Pending))
 }
 
 /// `check_pending` (driver.md, check_pending; Starting a provisioning run, "From `check_pending`"). What
@@ -2798,6 +2886,102 @@ mod tests {
     }
 
     const OTHER_READY_XLARGE: &str = r#"{"project":"other","stack":"agentspace-host-other","state":"ready","instance_id":"i-1234567890abcdef0","instance_type":"m9g.xlarge"}"#;
+
+    fn seen_with(f: &Fx, platform: &str, ty: &str) -> Observation {
+        let host = f.host_on(platform).unwrap();
+        Observation {
+            machine: Some(agentspace_driver_api::ObservedMachine {
+                region: host.region().to_string(),
+                instance_id: host.instance_id.unwrap(),
+                holder: Some(ID6.to_owned()),
+                previous_type: host.instance_type,
+                instance_type: Some(ty.to_owned()),
+                state: agentspace_driver_api::MachineState::Running,
+                zone: None,
+            }),
+            ..Observation::default()
+        }
+    }
+
+    #[test]
+    fn a_same_id_resize_cannot_reuse_a_previous_holders_observation() {
+        let f = fx();
+        let platform = "linux/arm64";
+        f.seed_with(OTHER_READY_XLARGE);
+        f.leases(&[holder(ID6, "other", platform)]);
+        let seen = seen_with(&f, platform, "m9g.xlarge");
+        let place = || place_observed(&f.ctx, &request("other"), &f.detach, &seen);
+        f.leases(&[holder(ID2, "other", platform)]);
+        assert!(place().unwrap().is_none());
+        f.leases(&[holder(ID6, "other", platform)]);
+        f.seed_with(&OTHER_READY_XLARGE.replace("m9g.xlarge", "c9g.large"));
+        assert!(place().unwrap().is_none());
+        assert_eq!(
+            f.host("other").unwrap().instance_type.as_deref(),
+            Some("c9g.large")
+        );
+    }
+
+    #[test]
+    fn a_new_gpu_cannot_use_the_plain_machines_setup() {
+        let f = fx();
+        let host = ready_m_host(WIN).strip_suffix('}').unwrap().to_string()
+            + r#","full_run_at":"2026-12-25T00:00:00Z"}"#;
+        f.hosts_with(&[&host]);
+        f.leases(&[holder(ID6, "other", WIN)]);
+        let seen = seen_with(&f, WIN, "g6.4xlarge");
+        let mut req = request("other");
+        req.platform = WIN;
+        req.profile = the_profile(WIN);
+        req.size = "xl";
+        req.gpu = Some("l4");
+        let got = place_with(&f.ctx, &req, &f.detach, ca_passes, Some(&seen));
+        assert!(matches!(got, Ok(Some(Placed::Pending))));
+        assert!(f.host_on(WIN).unwrap().full_run_at.is_none());
+    }
+
+    #[test]
+    fn a_held_machine_smaller_than_its_record_refuses_immediate_placement() {
+        use agentspace_driver_api::{MachineState, ObservedMachine};
+        let f = fx();
+        f.seed_with(OTHER_READY_XLARGE);
+        f.leases(&[live(holding("other"))]);
+        let host = f.host("other").unwrap();
+        let id = host.instance_id.clone().unwrap();
+        let mut seen = Observation {
+            machine: Some(ObservedMachine {
+                instance_id: id.clone(),
+                holder: Some(holding("other").id),
+                previous_type: host.instance_type.clone(),
+                region: host.region().to_owned(),
+                instance_type: Some("c9g.large".into()),
+                state: MachineState::Running,
+                zone: None,
+            }),
+            ..Observation::default()
+        };
+        let place = |s: &Observation| place_observed(&f.ctx, &request("other"), &f.detach, s);
+        let before = f.registry();
+        assert!(place(&Observation::default()).unwrap().is_none());
+        seen.machine.as_mut().unwrap().instance_id = "another".into();
+        assert!(place(&seen).unwrap().is_none());
+        seen.machine.as_mut().unwrap().instance_id = id;
+        seen.machine.as_mut().unwrap().state = MachineState::Unchecked;
+        assert!(place(&seen).unwrap().is_none());
+        seen.machine.as_mut().unwrap().state = MachineState::Unreadable;
+        assert!(place(&seen).is_err());
+        assert!(f.registry() == before);
+        seen.machine.as_mut().unwrap().state = MachineState::Running;
+        let Ok(Some(Placed::Unsatisfiable { reasons })) = place(&seen) else {
+            panic!("A held smaller machine must refuse the lease");
+        };
+        assert_eq!(reasons[0].code, "no_capacity");
+        assert_eq!(
+            f.host("other").unwrap().instance_type.as_deref(),
+            Some("c9g.large")
+        );
+        assert!(f.starts().is_empty());
+    }
 
     #[test]
     fn row_5_through_place_answers_d66s_message_and_writes_and_starts_nothing() {

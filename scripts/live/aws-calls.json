@@ -20,6 +20,7 @@
     {"kind": "ec2 describe-volumes", "route": "sign-in", "cases": ["a host's disks"]},
     {"kind": "ec2 describe-volumes-modifications", "route": "sign-in", "cases": ["a disk's last change read"]},
     {"kind": "ec2 detach-volume", "route": "sign-in", "cases": ["a disk detached from a host"]},
+    {"kind": "ec2 modify-instance-attribute", "route": "sign-in", "cases": ["a stopped host resized"]},
     {"kind": "ec2 modify-volume", "route": "sign-in", "cases": ["a disk grown"]},
     {"kind": "ec2 start-instances", "route": "sign-in", "cases": ["a host started"]},
     {"kind": "ec2 stop-instances", "route": "sign-in", "cases": ["a host stopped"]},

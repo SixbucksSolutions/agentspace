@@ -599,6 +599,7 @@ STEPS = (
     Step("disk_deleted", "ec2 delete-volume", None, ("a free disk",), DISKS),
     Step("host_stopped", "ec2 stop-instances", None, ("a host",)),
     Step("host_seen_stopped", "ec2 wait instance-stopped", None, ("a host asked to stop",)),
+    Step("host_resized", "ec2 modify-instance-attribute", None, ("a host seen stopped",)),
     Step("host_started", "ec2 start-instances", None, ("a host",), ("ec2 describe-instances",)),
     Step("host_changed", "cloudformation deploy", "a host's stack changed, its role and its type", (HOST,)),
     Step(
@@ -1610,7 +1611,17 @@ class Check:
             self.fact("a host asked to stop")
 
     def host_seen_stopped(self):
-        self.ask("ec2 wait instance-stopped", "--instance-ids", self.facts["a host"])
+        if self.ask("ec2 wait instance-stopped", "--instance-ids", self.facts["a host"]).ok:
+            self.fact("a host seen stopped")
+
+    def host_resized(self):
+        self.ask(
+            "ec2 modify-instance-attribute",
+            "--instance-id",
+            self.facts["a host"],
+            "--instance-type",
+            f"Value={SECOND_TYPE}",
+        )
 
     def host_started(self):
         kind = "ec2 start-instances"

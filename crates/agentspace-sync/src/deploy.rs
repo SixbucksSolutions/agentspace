@@ -18,7 +18,7 @@
 //!   `hosts.lock` before `cloudformation deploy` runs** (step 4; P11), so a killed or failed
 //!   deploy leaves no type that the host might not have.
 //! - **The instance ID and the instance type are removed from the host's record in one write
-//!   before the deploy's output is read, then written again in one write from that one answer**
+//!   before the deploy's output is read. Only the machine supplies the recorded type** (D261 G11)
 //!   (step 5; P11, P23, P30), each under `hosts.lock`. A read-back that fails or is malformed
 //!   leaves no type; a stack with no usable `InstanceType` parameter fails the deploy (P22).
 //!   `deploy` never sets a `state`.
@@ -280,7 +280,7 @@ pub(crate) fn host_stack_keyed(
     aws: &dyn Aws,
     seams: &Seams,
 ) -> Result<String, Failure> {
-    let id = host_stack_creating(
+    let deployed = host_stack_creating(
         ctx,
         ca_env,
         key,
@@ -295,7 +295,14 @@ pub(crate) fn host_stack_keyed(
     .map_err(Creation::into_failure)?;
     // The host's name in the EC2 console, whose failure warns and fails nothing (D210 Y4).
     let _ = crate::console::name_host(ctx, &crate::PROCESS_ENV, key, say, aws);
-    Ok(id)
+    Ok(deployed.id)
+}
+
+/// The stack names the machine and the type it intends. Only EC2 tells what the machine is.
+#[derive(Debug)]
+pub(crate) struct Deployed {
+    pub(crate) id: String,
+    pub(crate) stack_type: String,
 }
 
 /// [`host_stack_keyed`], whose creation that finds no zone of the region to put the host in (D183
@@ -342,7 +349,7 @@ pub(crate) fn host_stack_creating(
     aws: &dyn Aws,
     seams: &Seams,
     watch: Option<&RunWatch<'_>>,
-) -> Result<String, Creation> {
+) -> Result<Deployed, Creation> {
     let places = Places::new(ctx);
     let home = full_home(ctx);
     let hosts = read_hosts(&home)?;
@@ -639,11 +646,28 @@ pub(crate) fn make(
     aws: &dyn Aws,
     seams: &Seams,
     watch: Option<&RunWatch<'_>>,
-) -> Result<String, Creation> {
+) -> Result<Deployed, Creation> {
     let (region, stack) = (attempt.region.clone(), attempt.stack.clone());
     say.progress(&format!("Deploying stack '{stack}' in {region}..."), None);
     run_deploy(&Places::new(ctx), attempt, say, aws, seams, watch)?;
-    Ok(refresh_instance(ctx, key, &region, &stack, say, aws)?)
+    let deployed = refresh_instance(ctx, key, &region, &stack, aws)?;
+    // A run gets the type from its start step, including after a resize (D261 G11).
+    let machine = if watch.is_none() {
+        // A new instance can be absent from EC2's first answer. Sync still uses the ID.
+        crate::machine_look::Machine::read(aws, &region, &deployed.id).ok()
+    } else {
+        None
+    };
+    // A person's successful deploy publishes both members in one write. A failed read
+    // leaves the ID alone, as does a run until its start step has read EC2.
+    registry::set_instance_keyed(
+        &full_home(ctx),
+        key,
+        Some(&deployed.id),
+        machine.as_ref().map(|m| m.instance_type.as_str()),
+    )?;
+    say.progress(&format!("Instance: {}", deployed.id), None);
+    Ok(deployed)
 }
 
 /// A stack in `UPDATE_ROLLBACK_FAILED`, and the host's instance as its record names it.
@@ -1109,8 +1133,7 @@ fn run_deploy(
 
 /// Step 5 (operator.md, deploy; docs/state.md, The instance type; pins P11, P22, P23 and P30): the
 /// instance ID **and the instance type** removed from the record in one write, then one
-/// `describe-stacks` read for both, then both written in one write, each under `hosts.lock`; then
-/// `Instance: <id>`.
+/// `describe-stacks` read for both. The caller publishes the ID with any observed type (D261 G11).
 ///
 /// - **`InstanceId` is checked first**: a stack with no usable `InstanceId` output fails with its
 ///   message and writes nothing, so the record holds neither.
@@ -1125,9 +1148,8 @@ fn refresh_instance(
     key: &HostKey,
     region: &str,
     stack: &str,
-    say: &dyn Say,
     aws: &dyn Aws,
-) -> Result<String, Failure> {
+) -> Result<Deployed, Failure> {
     let home = full_home(ctx);
     registry::set_instance_keyed(&home, key, None, None)?;
     let answer = aws
@@ -1141,15 +1163,16 @@ fn refresh_instance(
         .map_err(Failure::from)?;
     // The one answer is read for both, through the same reading of `InstanceId` as every command's.
     let instance_id = agentspace_box::instance_id_from_stack(&Answer(&answer), region, stack)?;
-    let Some(instance_type) = instance_type_parameter(&answer) else {
+    let Some(stack_type) = instance_type_parameter(&answer) else {
         registry::set_instance_keyed(&home, key, Some(&instance_id), None)?;
         return Err(step_failed(&format!(
             "agentspace: Stack '{stack}' has no InstanceType parameter."
         )));
     };
-    registry::set_instance_keyed(&home, key, Some(&instance_id), Some(&instance_type))?;
-    say.progress(&format!("Instance: {instance_id}"), None);
-    Ok(instance_id)
+    Ok(Deployed {
+        id: instance_id,
+        stack_type,
+    })
 }
 
 /// An [`Aws`] that answers every call with one answer already read, so the instance ID is read from

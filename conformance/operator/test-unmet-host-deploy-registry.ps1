@@ -48,20 +48,21 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   $attempt = '2026-01-01T00:00:00Z'
   $recNone = @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'creating' -LastAttempt $attempt))
   $recOld = @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'creating' -InstanceId $idA -LastAttempt $attempt))
-  # A deploy that succeeds records the stack's InstanceType parameter, read back, in any state (operator.md, deploy step 5; pin P11).
-  $recNew = @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'creating' -InstanceId $idNew -LastAttempt $attempt -Typed))
+  # The machine differs from the stack's m9g.xlarge. The registry records EC2's answer (D261 G11).
+  $machineType = 'c9g.xlarge'
+  $recNew = @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'creating' -InstanceId $idNew -LastAttempt $attempt -Typed -InstanceType $machineType))
   $doesNotExist = New-Step '' "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $stack does not exist" 254
   $stackDone = New-Step (New-StackDoc -StackName $stack -Id $idNew -Status 'CREATE_COMPLETE')
   $deploying = "Deploying stack '$stack' in us-east-2..."
   $registryIs = { param($Want, [string]$What) if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) (Get-HostsBytes $Want))) { "hosts.json is not $What" } }
   # The calls a `deploy -Host` of a new stack that succeeds makes: the existence check, the read of the linux/arm64
-  # image's public parameter (pin L2), the deploy, the read of the stack's output, the call that names the host in the EC2
+  # image's public parameter (pin L2), the deploy, the stack and machine reads, the call that names the host in the EC2
   # console (here with no number, as there is no project list), then sync's start-and-wait of a running host launched long ago.
   # `sync` makes no Session Manager call after it: its connection waits for the patch run on the host (#0652).
-  $fullCalls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack), (Get-CallTags $idNew), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew))
+  $fullCalls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-CallShared), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack), (Get-CallDescribe $idNew), (Get-CallTags $idNew), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew))
   function Set-FullFlow([string[]]$Records, $StackSteps) {
     Set-HostsRecords $Records
-    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ "cloudformation describe-stacks $stack" = @($StackSteps) })
+    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew -Type $machineType) @{ "cloudformation describe-stacks $stack" = @($StackSteps) })
   }
 
   # ============ Step 5: the instance ID removed from the record, read from the stack, written again ============
@@ -73,14 +74,20 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   }
   Test-HostCase "${d}: step 5 removes the old instance ID from the record before it reads the stack, so the ID comes from the stack as the deploy left it, never from the record" @('deploy', '-Host', 'agentspace') @{
     Exit = 0
-    Calls = @((Get-CallStack $stack), (Get-DeployCall $stack), (Get-CallStack $stack), (Get-CallTags $idNew), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)); SshCalls = 'any'; ScpCalls = 'any'
+    Calls = @((Get-CallStack $stack), (Get-DeployCall $stack), (Get-CallStack $stack), (Get-CallDescribe $idNew), (Get-CallTags $idNew), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)); SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       $c = @(Get-AwsCalls)
       if ($c.Count -ge 3) {
         if ((Get-RecordMember ([string]$c[0].hosts) 'agentspace' 'instance_id') -cne $script:IdA -or (Get-RecordMember ([string]$c[1].hosts) 'agentspace' 'instance_id') -cne $script:IdA) { 'The old instance ID was removed before cloudformation deploy had run' }
         if ($null -ne (Get-RecordMember ([string]$c[2].hosts) 'agentspace' 'instance_id')) { 'The record still held an instance ID when the stack''s output was read' }
       }
-      & $registryIs $recNew 'the two records, the host''s now holding the new instance ID' } } -Setup {
+      if ($c.Count -ge 5) {
+        if ($null -ne (Get-RecordMember ([string]$c[3].hosts) 'agentspace' 'instance_id')) { 'An instance ID was recorded before the machine answered' }
+        if ((Get-RecordMember ([string]$c[4].hosts) 'agentspace' 'instance_id') -cne $script:IdNew) { 'The new instance ID was missing when the host was named' }
+        if ($null -ne (Get-RecordMember ([string]$c[3].hosts) 'agentspace' 'instance_type')) { 'A type was recorded before the machine answered' }
+        if ((Get-RecordMember ([string]$c[4].hosts) 'agentspace' 'instance_type') -cne $machineType) { 'The machine type was missing when the host was named' }
+      }
+      & $registryIs $recNew 'the two records, the host''s now holding the new instance ID and the machine''s type' } } -Setup {
     Set-FullFlow $recOld @((New-Step (New-StackDoc -StackName $stack -Id $idNew -Status 'UPDATE_COMPLETE')))
   }
   Test-HostCase "${d}: a stack with no InstanceId output fails step 5 with no instance ID in the record, which the next command reads from the stack, and runs no sync" @('deploy', '-Host', 'agentspace') @{
@@ -92,18 +99,22 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   # swimcoach's host is a host like any other (D128): its stack that exists is updated with no parameter, and step 5
   # removes its old instance ID before the stack is read, then writes the stack's.
   $swStack = 'agentspace-host-swimcoach'
-  Test-HostCase "${d}: deploy -Host swimcoach writes the new instance ID into swimcoach's record and prints Instance: <id>; the existence check finds the stack, so no image is read" @('deploy', '-Host', 'swimcoach') @{
+  Test-HostCase "${d}: deploy -Host swimcoach writes the new instance ID into swimcoach's record and prints Instance: <id> and runs sync even when EC2 first reports no machine, with no image read" @('deploy', '-Host', 'swimcoach') @{
     Exit = 0; StderrLines = @("Deploying stack '$swStack' in us-east-2...", "Instance: $idNew"); SshCalls = 'any'; ScpCalls = 'any'
-    Calls = @((Get-CallStack $swStack), (Get-DeployCall $swStack), (Get-CallStack $swStack), (Get-CallTags $idNew -Project 'swimcoach'), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew))
+    Calls = @((Get-CallStack $swStack), (Get-DeployCall $swStack), (Get-CallStack $swStack), (Get-CallDescribe $idNew), (Get-CallTags $idNew -Project 'swimcoach'), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew))
     Check = { param($run, $started)
       $c = @(Get-AwsCalls)
       if ($c.Count -ge 3) {
         if ((Get-RecordMember ([string]$c[1].hosts) 'swimcoach' 'instance_id') -cne $script:IdBox) { 'swimcoach''s old instance ID was removed before cloudformation deploy had run' }
         if ($null -ne (Get-RecordMember ([string]$c[2].hosts) 'swimcoach' 'instance_id')) { 'swimcoach''s record still held an instance ID when the stack''s output was read' }
       }
-      & $registryIs @((New-BoxRecord $script:IdNew)) 'swimcoach''s record holding the stack''s InstanceId output' } } -Setup {
+      & $registryIs @((New-BoxRecord $script:IdNew -NoInstanceType)) 'swimcoach''s record holding the new ID alone after sync' } } -Setup {
     Set-HostsRecords @((New-BoxRecord))
-    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ "cloudformation describe-stacks $swStack" = @((New-Step (New-StackDoc -StackName $swStack -Id $script:IdNew))) })
+    # EC2 sees the new machine only at sync. The first read gives deploy no type to record.
+    $answers = Get-HealthyAnswers -Id $script:IdNew
+    $key = "ec2 describe-instances $script:IdNew"
+    $answers[$key] = @((New-Step '{"Reservations":[]}')) + $answers[$key]
+    Set-AwsScenario (Merge-Scenario $answers @{ "cloudformation describe-stacks $swStack" = @((New-Step (New-StackDoc -StackName $swStack -Id $script:IdNew))) })
   }
   Test-HostCase "${d}: with no host registry at all, a deploy of swimcoach is refused with the no-host message: no AWS call, and no hosts.json is written (plant R3-missing-file-is-empty)" @('deploy', '-Host', 'swimcoach') @{
     Exit = 1; Stderr = "agentspace: Project 'swimcoach' has no host; provision -Host swimcoach makes one.`n"; Calls = @(); SshCalls = @(); ScpCalls = @()

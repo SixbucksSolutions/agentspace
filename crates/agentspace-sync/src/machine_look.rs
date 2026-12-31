@@ -16,7 +16,7 @@
 //!   launch with the stack in the same status, one of [`WAITING`].
 //! - **One start a run, whatever came of it**, over every deploy and continued rollback of the run
 //!   ([`RunWatch`]). It is noted as made before it is asked for.
-//! - **Every read here is best effort, and none changes what the deploy comes to.** One that fails is as if
+//! - **Every read while a stack waits is best effort.** One that fails is as if
 //!   nothing had been seen.
 //! - **CloudFormation's own change MUST NOT be met:** once an update's rollback has begun, it is about to put the
 //!   machine's old type back, which it cannot do to one that runs. So the machine is then started only once it has
@@ -28,7 +28,7 @@
 use std::cell::{Cell, RefCell};
 
 use agentspace_hosts::{SetupCause, is_reason_code};
-use agentspace_operator_api::{Aws, Call, Failure, Output, Say};
+use agentspace_operator_api::{Aws, AwsError, Call, Failure, Output, Say};
 use serde_json::Value;
 
 use crate::{capacity, deploy, stack_refusal};
@@ -364,17 +364,158 @@ impl Look<'_> {
     }
 }
 
+/// The start step's first read also supplies the machine's type (D261 G11). Hand the same
+/// response to the ordinary start step exactly once, including after verifying a change.
+pub(crate) struct Machine<'a> {
+    aws: &'a dyn Aws,
+    region: &'a str,
+    pub(crate) id: &'a str,
+    answer: Cell<Option<Value>>,
+    pub(crate) instance_type: String,
+    state: String,
+    pub(crate) zone: Option<String>,
+}
+
+impl<'a> Machine<'a> {
+    pub(crate) fn read(aws: &'a dyn Aws, region: &'a str, id: &'a str) -> Result<Self, Failure> {
+        let answer = describe(aws, region, id)?;
+        let invalid = || {
+            crate::step_failed(
+                "agentspace: EC2 did not identify the host and its instance type and state.",
+            )
+        };
+        let one = |value: &Value| value.as_array().is_some_and(|items| items.len() == 1);
+        let machine = answer
+            .pointer("/Reservations/0/Instances/0")
+            .ok_or_else(invalid)?;
+        if !answer.get("Reservations").is_some_and(one)
+            || !answer.pointer("/Reservations/0/Instances").is_some_and(one)
+            || machine.get("InstanceId").and_then(Value::as_str) != Some(id)
+        {
+            return Err(invalid());
+        }
+        let instance_type = member(machine, "/InstanceType")
+            .filter(|t| deploy::is_instance_type(t))
+            .ok_or_else(invalid)?;
+        let state = member(machine, "/State/Name")
+            .filter(|s| matches!(s.as_str(), "running" | "pending" | "stopping" | "stopped"))
+            .ok_or_else(invalid)?;
+        let zone = member(machine, "/Placement/AvailabilityZone")
+            .filter(|z| agentspace_hosts::is_zone_name(z));
+        Ok(Self {
+            aws,
+            region,
+            id,
+            answer: Cell::new(Some(answer)),
+            instance_type,
+            state,
+            zone,
+        })
+    }
+
+    /// A change MUST wait for a successful stop, even when one was already under way.
+    pub(crate) fn stop(&self) -> Result<(), Failure> {
+        match self.state.as_str() {
+            "stopped" => return Ok(()),
+            "stopping" => {}
+            "running" => agentspace_box::stop_host(self.aws, self.region, self.id)?,
+            _ => {
+                return Err(crate::step_failed(
+                    "agentspace: The host is still starting. Its type cannot be changed yet.",
+                ));
+            }
+        }
+        self.aws.call(&Call {
+            region: self.region,
+            service: "ec2",
+            operation: "wait",
+            args: &["instance-stopped", "--instance-ids", self.id],
+            output: Output::Checked,
+        })?;
+        Ok(())
+    }
+
+    /// A successful command alone does not prove the stopped machine changed.
+    pub(crate) fn change(&self, target: &str) -> Result<(), Failure> {
+        self.aws.call(&Call {
+            region: self.region,
+            service: "ec2",
+            operation: "modify-instance-attribute",
+            args: &[
+                "--instance-id",
+                self.id,
+                "--instance-type",
+                &format!("Value={target}"),
+            ],
+            output: Output::Checked,
+        })?;
+        Ok(())
+    }
+
+    /// A machine stopped for a repair MUST be read again before the ordinary start.
+    pub(crate) fn stopped_again(&self, target: Option<&str>) -> Result<Self, Failure> {
+        let after = Self::read(self.aws, self.region, self.id)?;
+        if after.state != "stopped" || target.is_some_and(|t| after.instance_type != t) {
+            return Err(crate::step_failed(
+                "agentspace: EC2 did not confirm the new type on the stopped host.",
+            ));
+        }
+        Ok(after)
+    }
+}
+
+impl Aws for Machine<'_> {
+    fn call(&self, call: &Call) -> Result<Value, AwsError> {
+        if call.service == "ec2"
+            && call.operation == "describe-instances"
+            && call.region == self.region
+            && call.output == Output::Json
+            && call.args == ["--instance-ids", self.id]
+        {
+            if let Some(answer) = self.answer.take() {
+                return Ok(answer);
+            }
+            // The ordinary start can read the machine again for its launch time.
+            // A newer answer that contradicts the first MUST stop placement.
+            let answer = self.aws.call(call)?;
+            let machine = &answer["Reservations"][0]["Instances"][0];
+            if answer["Reservations"]
+                .as_array()
+                .is_none_or(|a| a.len() != 1)
+                || answer["Reservations"][0]["Instances"]
+                    .as_array()
+                    .is_none_or(|a| a.len() != 1)
+                || machine["InstanceId"].as_str() != Some(self.id)
+                || machine["InstanceType"].as_str() != Some(&self.instance_type)
+                || machine["State"]["Name"].as_str() != Some("running")
+            {
+                return Err(AwsError::Failed(
+                    "The machine changed during the start.".into(),
+                ));
+            }
+            return Ok(answer);
+        }
+        self.aws.call(call)
+    }
+
+    fn call_routed(&self, call: &Call) -> (Result<Value, AwsError>, bool) {
+        self.aws.call_routed(call)
+    }
+}
+
+fn describe(aws: &dyn Aws, region: &str, id: &str) -> Result<Value, AwsError> {
+    aws.call(&Call {
+        region,
+        service: "ec2",
+        operation: "describe-instances",
+        args: &["--instance-ids", id],
+        output: Output::Json,
+    })
+}
+
 /// The machine `id`, as one `ec2 describe-instances` tells it, or `None` when that fails or tells of none.
 fn read_machine(aws: &dyn Aws, region: &str, id: &str) -> Option<Value> {
-    let mut answer = aws
-        .call(&Call {
-            region,
-            service: "ec2",
-            operation: "describe-instances",
-            args: &["--instance-ids", id],
-            output: Output::Json,
-        })
-        .ok()?;
+    let mut answer = describe(aws, region, id).ok()?;
     answer
         .pointer_mut("/Reservations/0/Instances/0")
         .map(Value::take)

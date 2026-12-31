@@ -139,7 +139,7 @@ fn creates(platform: &'static str, instance_type: Option<&'static str>) {
         );
         check_template(rig, &log, (at + 1) as u32, &template);
         rig.same_list(
-            "The call that reads the instance ID and type back",
+            "The call that reads the instance ID and stack parameter",
             &aws[at + 1].args,
             &describe_stacks_args(&stack),
         );
@@ -163,7 +163,7 @@ fn creates(platform: &'static str, instance_type: Option<&'static str>) {
                 && record.instance_type.as_deref() == Some(instance_type.unwrap_or(new_type(platform)))
                 && record.state.as_str() == "creating"
                 && record.stack == stack,
-            "deploy MUST record the instance ID and the type the stack reports in its own record, never a state",
+            "deploy MUST record the instance ID and the type the machine reports in its own record, never a state",
         );
         rig.check(
             rig.home_path(&format!(".agentspace/hosts/{host}/provision.lock")).exists(),
@@ -263,7 +263,7 @@ fn a_windows_deploy_goes_on_to_sync_over_the_hosts_alias() {
         );
         rig.same_list(
             "The first call of sync's start-and-wait, for the instance the stack made",
-            &log.calls("aws")[6].args,
+            &log.calls("aws")[7].args,
             &describe_instances_args(ID2),
         );
     });

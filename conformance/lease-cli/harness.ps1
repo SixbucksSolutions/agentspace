@@ -402,7 +402,8 @@ function New-ConformanceAwsStandIn {
     [string]$Answer = 'works',
     [ValidateRange(0, 9)][int]$WorksFirst = 0,
     [string]$BeforeAnswer = '',
-    [string]$NameAnswer = 'works'
+    [string]$NameAnswer = 'works',
+    [ValidatePattern('\A[a-z0-9-]+\.[a-z0-9-]+\z')][string]$MachineType
   )
   if ($Name -cnotmatch '\A[A-Za-z0-9-]+\z') { throw 'Refusing an AWS stand-in name that is not letters, digits and hyphens.' }
   if ($Answer -cne 'works' -and $Answer -cne 'hang' -and -not $script:ConformanceAwsFailures.Contains($Answer)) { throw "There is no AWS stand-in answer '$Answer'." }
@@ -414,6 +415,8 @@ function New-ConformanceAwsStandIn {
   $lines = [System.Collections.Generic.List[string]]::new()
   $lines.Add('@echo off')
   $lines.Add('setlocal DisableDelayedExpansion')
+  # The observation has its own answer and leaves the sign-in and naming counters alone (D261 G11).
+  $lines.Add('if "%~1 %~2"=="ec2 describe-instances" goto machine')
   $lines.Add(">>`"%~dp0aws-$Name-calls.txt`" echo(%*")
   $lines.Add('if "%~1"=="ec2" goto naming')
   $lines.Add('if not "%~1"=="sts" goto mistake')
@@ -479,6 +482,14 @@ function New-ConformanceAwsStandIn {
     $lines.Add(">&2 echo($($failure.Text)")
     $lines.Add("exit /b $($failure.Exit)")
   }
+  $lines.Add(':machine')
+  $lines.Add('if not "%~3 %~5 %~6 %~7"=="--region --output json --instance-ids" goto mistake')
+  $lines.Add('if "%~8"=="" goto mistake')
+  $lines.Add('if not "%~9"=="" goto mistake')
+  if ($MachineType) { $lines.Add("set `"AS_FIXTURE_TYPE=$MachineType`"") }
+  $lines.Add('if not defined AS_FIXTURE_TYPE set "AS_FIXTURE_TYPE=m9g.xlarge"')
+  $lines.Add('echo {"Reservations":[{"Instances":[{"InstanceId":"%~8","State":{"Name":"running"},"InstanceType":"%AS_FIXTURE_TYPE%"}]}]}')
+  $lines.Add('exit /b 0')
   $lines.Add(':mistake')
   $lines.Add(">>`"%~dp0aws-unexpected.txt`" echo($Name")
   $lines.Add('exit /b 1')
@@ -683,6 +694,29 @@ function Get-ConformanceHostName {
   }
 }
 
+# Several fixtures use the same made-up ID on different hosts. Select the machine by the request.
+# Only a syntactically valid type from this case's throwaway registry can enter the batch script.
+function Get-ConformanceMachineType($ConformanceHome, [string[]]$Arguments) {
+  $fields = @{ platform = 'linux/arm64' }
+  for ($i = 2; $i -lt $Arguments.Count; $i++) {
+    if ($Arguments[$i] -match '^--(project|platform|host)=(.*)$') { $fields[$Matches[1]] = $Matches[2].Trim() }
+    elseif ($Arguments[$i] -match '^--(project|platform|host)$' -and $i + 1 -lt $Arguments.Count) { $fields[$Matches[1]] = $Arguments[++$i].Trim() }
+  }
+  $file = Assert-ConformancePath -ConformanceHome $ConformanceHome -Path (Join-Path $ConformanceHome.UserProfile '.agentspace\hosts.json')
+  try {
+    $doc = ConvertFrom-Json -AsHashtable -DateKind String -InputObject ([IO.File]::ReadAllText($file)) -ErrorAction Stop
+    foreach ($r in $doc['hosts']) {
+      $platform = $r['platform'] ?? 'linux/arm64'
+      $name = $r['host'] ?? (Get-ConformanceHostName $platform)
+      if ($r['project'] -ne $fields['project'] -or ($fields['host'] -and $name -ne $fields['host'])) { continue }
+      if ($r['instance_type'] -cmatch '\A[a-z0-9-]+\.[a-z0-9-]+\z') { return $r['instance_type'] }
+    }
+  } catch {
+    # A deliberately broken registry belongs to the command's refusal cases.
+  }
+  return 'm9g.xlarge'
+}
+
 # Returns the whole line, including lease create. A help request MUST keep the line as given.
 # The usage, plan and compatibility cases without --project omit --host on purpose. They check
 # that the missing project or an earlier usage error wins. With a project, a test of a missing
@@ -747,6 +781,9 @@ function Invoke-ConformanceProgram {
   $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $ConformanceHome -Override $runEnvironment
   if ($Variable -ceq 'AGENTSPACE_CMD') {
     $Arguments = Get-ConformanceLeaseArguments -ConformanceHome $ConformanceHome -Arguments $Arguments -OmitHost:$OmitHost
+    if ($Arguments.Count -ge 2 -and $Arguments[1] -ieq 'create') {
+      $childEnv['AS_FIXTURE_TYPE'] = Get-ConformanceMachineType $ConformanceHome $Arguments
+    }
   }
   $splat = @{ FilePath = $program; Arguments = $Arguments; ChildEnvironment = $childEnv; TimeoutSeconds = $TimeoutSeconds }
   if ($PSBoundParameters.ContainsKey('InputJson')) { $splat['InputText'] = $InputJson }

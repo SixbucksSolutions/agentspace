@@ -99,6 +99,7 @@ function Set-HnScenario($H, $S, [string]$Platform = 'linux/arm64', [switch]$Exis
   $type = if ($Platform -ceq 'linux/arm64') { 'c9g.xlarge' } else { 'c8a.xlarge' }
   $aws = Get-HpHostAws -Project 'agentspace' -Id $hostId -Exists:$Exists
   $aws['cloudformation describe-stacks'] = if ($Exists) { @((New-HpStack $stack 'UPDATE_COMPLETE' $hostId $type)) } else { @((New-HpNoStack $stack), (New-HpStack $stack 'CREATE_COMPLETE' $hostId $type)) }
+  $aws['ec2 describe-instances'] = @((New-HpDescribe -Id $hostId -Type $type))
   if ($Naming.Count -gt 0) { $aws['ec2 create-tags'] = $Naming }
   Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @(); locks = @{ leases = (Join-Path $H.StateDir 'leases.lock') } }
 }
@@ -154,15 +155,24 @@ function Add-HnCallProblems($P, $Calls, [int]$Count, [string]$Platform = 'linux/
     for ($i = 0; $i -lt $want.Count; $i++) { if ([string]$got[$i] -cne $want[$i]) { $P.Add("Argument $($i + 1) of the naming call is not '$($want[$i])': it is '$($got[$i])'") } }
   }
 }
-# The deploy's own calls come first, and the naming call right after the read of the stack that gives the instance.
-# With -Run the deploy is a provisioning run's update of a ready host, which reads that host's instance right before it.
-function Add-HnPlaceProblems($P, $Calls, [switch]$Create, [switch]$Run) {
+# A person's deploy reads the machine's type before naming it. A run names the host after the stack read and
+# gets the type from the start step's first call (D261 G11). A run also looks at the ready host before deploy.
+function Add-HnPlaceProblems($P, $Calls, [switch]$Create, [switch]$Run, [string]$Region = 'us-east-2') {
   # A creation's one read of agentspace-shared, exactly, and none for a stack that is updated (#0646).
   foreach ($m in (Get-HpSharedReadProblems $Calls $(if ($Create) { 'Create' } else { 'Update' }))) { $P.Add($m) }
-  $want = @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter', 'aws cloudformation describe-stacks') } else { @() }) + $(if ($Run) { @($script:HpLookCall) } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks', $tagCall)
+  $want = @('aws cloudformation describe-stacks')
+  if ($Create) { $want += @('aws ssm get-parameter', 'aws cloudformation describe-stacks') }
+  if ($Run) { $want += $script:HpLookCall }
+  $want += @('aws cloudformation deploy', 'aws cloudformation describe-stacks')
+  if ($Run) { $want += @($tagCall, $script:HpLookCall) }
+  else { $want += @($script:HpLookCall, $tagCall) }
   $got = @(Get-HpSequence $Calls | Select-Object -First $want.Count)
-  if (($got -join ',') -cne ($want -join ',')) { $P.Add("The first calls are not $($want -join ', '): they are $($got -join ', ')") }
-  elseif ($Run -and (@($Calls)[1]['a'] -join ' ') -cne (Get-HpLookArguments $hostId)) { $P.Add('The read before the deploy is not of the host''s own instance') }
+  if (($got -join ',') -cne ($want -join ',')) { $P.Add("The first calls are not $($want -join ', '): they are $($got -join ', ')"); return }
+  for ($i = 0; $i -lt $want.Count; $i++) {
+    if ($want[$i] -ceq $script:HpLookCall -and (@($Calls)[$i]['a'] -join ' ') -cne (Get-HpLookArguments $hostId $Region)) {
+      $P.Add("EC2 call $($i + 1) did not read the host's own instance in its region")
+    }
+  }
 }
 # The naming call came within 25 seconds of the call before it, by the time each stand-in logged: the program waits 30 for the lease
 # state lock, and both are a pwsh's start apart when it waits for nothing.
@@ -227,7 +237,7 @@ foreach ($f in $deployForms) {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
     Add-HnCallProblems $p $calls 1 $f.Platform $f.Region
-    Add-HnPlaceProblems $p $calls -Create:(-not $exists)
+    Add-HnPlaceProblems $p $calls -Create:(-not $exists) -Region $f.Region
     Add-HnDeployArgumentProblems $p $calls $f.Platform
     Add-HnWarningProblems $p $r 0
     Write-HpProblems $name $p

@@ -704,6 +704,11 @@ impl Rig {
         let rules = self.rules.borrow();
         let defaults_aws = [
             format!(
+                "rule=0{US}{}{US}0{US}{}{US}",
+                describe_instances_args(ID).join(" "),
+                json_machine(ID, "running", STACK_TYPE)
+            ),
+            format!(
                 "rule=0{US}describe-instances{US}0{US}{}{US}",
                 json_instance("running")
             ),
@@ -823,6 +828,7 @@ impl Rig {
             .env("windir", &sysroot)
             .env("USERPROFILE", &self.home)
             .env("HOME", &self.home)
+            .env("AWS_CONFIG_FILE", self.home_path(".aws/config"))
             .env("LOCALAPPDATA", &self.lad)
             .env("APPDATA", self.root.join("appdata"))
             .env("TEMP", &tmp)
@@ -1093,14 +1099,18 @@ impl Rig {
 }
 
 pub fn json_instance(state: &str) -> String {
+    json_machine(ID2, state, STACK_TYPE)
+}
+
+/// A machine's own answer, independent of what CloudFormation reports (D261 G11).
+pub fn json_machine(id: &str, state: &str, instance_type: &str) -> String {
     format!(
-        "{{\"Reservations\":[{{\"Instances\":[{{\"State\":{{\"Name\":\"{state}\"}},\"LaunchTime\":\"2020-01-01T00:00:00+00:00\"}}]}}]}}"
+        "{{\"Reservations\":[{{\"Instances\":[{{\"InstanceId\":\"{id}\",\"InstanceType\":\"{instance_type}\",\"Placement\":{{\"AvailabilityZone\":\"us-east-2a\"}},\"State\":{{\"Name\":\"{state}\"}},\"LaunchTime\":\"2020-01-01T00:00:00+00:00\"}}]}}]}}"
     )
 }
 
 /// The instance type the stand-in `aws`'s stacks hold unless a test says another: `m9g.xlarge`, the
-/// template's default (operator.md, deploy, step 4), which meets `m`. A deploy reads it back from
-/// `describe-stacks` and records it (operator.md, deploy, step 5; D67, D71).
+/// template's default (operator.md, deploy, step 4), which meets `m`. The machine normally agrees.
 pub const STACK_TYPE: &str = "m9g.xlarge";
 
 /// A `Stacks[0].Parameters` array of `(key, value)` pairs, as `describe-stacks` writes it. A value

@@ -327,12 +327,16 @@ fn deploy_with_an_instance_type_passes_it_to_the_hosts_existing_stack_and_then_s
             ),
         );
         rig.ok("cloudformation-deploy", "");
+        rig.deployed_instance(OTHER_ID, itype);
         // Step 6 is `sync -Host`, which stops at its CA check in this rig.
         assert_eq!(
             last_line_of_failure(&rig, &line),
             keygen_missing(&rig),
             "{line:?}"
         );
+        let reads = rig.calls_of("ec2-describe-instances");
+        assert_eq!(reads.len(), 1);
+        assert!(reads[0].aws_rest() == ["--instance-ids", OTHER_ID]);
         let deploys = rig.calls_of("cloudformation-deploy");
         assert_eq!(deploys.len(), 1, "{line:?}");
         let overrides: Vec<&String> = deploys[0]

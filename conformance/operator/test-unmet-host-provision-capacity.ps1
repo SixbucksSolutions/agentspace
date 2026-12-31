@@ -163,7 +163,7 @@ function Get-NcWholeOfferings {
 # instance's state, and the read after no capacity reads the first instance's zone and type.
 function New-NcInstances([string[]]$InZones, [string]$State = 'running', [string]$Type = $typeM) {
   $res = @(foreach ($z in $InZones) {
-      [ordered]@{ Instances = @([ordered]@{ State = [ordered]@{ Name = $State }; LaunchTime = '2020-01-01T00:00:00+00:00'; InstanceType = $Type; Placement = [ordered]@{ AvailabilityZone = $z } }) }
+      [ordered]@{ Instances = @([ordered]@{ InstanceId = $script:HpHostId; State = [ordered]@{ Name = $State }; LaunchTime = '2020-01-01T00:00:00+00:00'; InstanceType = $Type; Placement = [ordered]@{ AvailabilityZone = $z } }) }
     })
   New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject ([ordered]@{ Reservations = $res }))
 }
@@ -856,9 +856,9 @@ Test-NcStart @{
   Sentence = (Get-NcSentence $typeL @('us-east-2c')); CallTag = '(plant nc16-start-stays-start)'; Tag = '(plants nc16-start-stays-start, nc20-note-without-zones)'
 }
 Test-NcStart @{
-  Key = 'H-start-read-fails'; N = 'a start whose read of the instance fails takes the type from the record and leaves the zone out'; Start = $capStart
-  Where = (New-NcDenied 'DescribeInstances'); Full = ' type=m9g.xlarge'
-  Sentence = (Get-NcSentence 'm9g.xlarge' @()); CallTag = '(plant nc16-start-stays-start)'; Tag = '(plants nc16-start-stays-start, nc19-failed-read-loses-cause, nc36-no-record-fallback)'
+  Key = 'H-start-read-fails'; N = 'a start whose zone read fails keeps the last observed type in the record and leaves the zone out'; Start = $capStart
+  Where = (New-NcDenied 'DescribeInstances'); Full = " type=$typeL"
+  Sentence = (Get-NcSentence $typeL @()); CallTag = '(plant nc16-start-stays-start)'; Tag = '(plants nc16-start-stays-start, nc19-failed-read-loses-cause, nc36-no-record-fallback)'
 }
 Test-NcStart @{
   Key = 'H-start-vcpu'; N = 'a start past the vCPU limit keeps the cause start'; Start = $vcpuStart; Full = $null

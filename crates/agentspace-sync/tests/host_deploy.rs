@@ -42,7 +42,7 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
         let aws = log.calls("aws");
 
         // The existence check first, then the image's read (D111), then the read of what the region
-        // shares (D244 B1), then the deploy, then the output's read, then the host's name in the
+        // shares (D244 B1), then the deploy, then the stack and machine reads, then the host's name in the
         // console (D210), then sync's start.
         rig.same_list(
             "The existence check",
@@ -69,7 +69,7 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
         );
         rig.same_list(
             "The first call of sync's start-and-wait, for the instance the stack made",
-            &aws[6].args,
+            &aws[7].args,
             &describe_instances_args(ID2),
         );
 
@@ -90,7 +90,7 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
         );
         rig.same("The third message", &lines[2], &format!("Instance: {ID2}"));
 
-        // The registry: the old ID removed before the read, the new one written, nothing else.
+        // The registry: the old ID removed before the read, the new one written with the machine type.
         rig.check(
             log.watched("aws", 4, "hosts.json")
                 .unwrap_or("")
@@ -104,7 +104,7 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
             "The instance ID MUST be removed from the record before it is read from the stack",
         );
         rig.check(
-            log.watched("aws", 6, "hosts.json")
+            log.watched("aws", 7, "hosts.json")
                 .unwrap_or("")
                 .contains(&format!("\"instance_id\":\"{ID2}\"")),
             "The record MUST hold the instance ID the stack's output names before the host is named and started",
@@ -112,10 +112,11 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
         let record = rig.record(PROJECT);
         rig.check(
             record.instance_id.as_deref() == Some(ID2)
+                && record.instance_type.as_deref() == Some(STACK_TYPE)
                 && record.stack == stack
                 && record.state.as_str() == "creating"
                 && record.last_attempt_at.is_none(),
-            "deploy MUST write the instance ID into the record and nothing else, never a state",
+            "The deploy MUST record the new instance ID and type and preserve the state",
         );
         rig.check(
             rig.record("swimcoach").instance_id.is_none(),
@@ -284,7 +285,7 @@ fn a_leftover_instance_id_cache_is_never_read_and_is_left_as_it_was() {
         let log = rig.log();
         rig.same_list(
             "The first call of sync's start-and-wait",
-            &log.calls("aws")[4].args,
+            &log.calls("aws")[5].args,
             &describe_instances_args(ID2),
         );
         rig.check(

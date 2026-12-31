@@ -259,6 +259,7 @@ fn run_deploy(case: Case) {
     // An update of a stack that exists, with a size: the resize, and the update, of D183 R2.
     let rig = deploy_rig(case);
     rig.ok("cloudformation-deploy", "");
+    rig.deployed_instance(ID, "m9g.xlarge");
     rig.ok("ec2-create-tags", "");
     let what = format!("deploy -InstanceType, {case:?}");
     let out = rig
@@ -276,12 +277,14 @@ fn run_deploy(case: Case) {
             "cloudformation-describe-stacks",
             "cloudformation-deploy",
             "cloudformation-describe-stacks",
+            "ec2-describe-instances",
             "ec2-create-tags"
         ],
         "{what}: the calls, in order; the run said {:?}",
         out.err()
     );
-    assert_every_call_names(&rig, case.region(), 4, &what);
+    assert_every_call_names(&rig, case.region(), 5, &what);
+    assert!(rig.calls_of("ec2-describe-instances")[0].aws_rest() == ["--instance-ids", ID]);
 }
 
 fn run_retire(case: Case) {

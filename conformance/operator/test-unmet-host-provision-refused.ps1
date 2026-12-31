@@ -191,7 +191,7 @@ function Get-RsOfferings {
 function Get-RsNoInstances { New-HpStep '{"Reservations":[]}' }
 # One running instance, launched long ago, which serves the count of a creation and the reads of the start.
 function Get-RsRunning {
-  $i = [ordered]@{ State = [ordered]@{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; InstanceType = $typeM; Placement = [ordered]@{ AvailabilityZone = 'us-east-2a' } }
+  $i = [ordered]@{ InstanceId = $script:HpHostId; State = [ordered]@{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; InstanceType = $typeM; Placement = [ordered]@{ AvailabilityZone = 'us-east-2a' } }
   New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject ([ordered]@{ Reservations = @([ordered]@{ Instances = @($i) }) }))
 }
 # A deploy that fails, printing $Text on stderr. The text ends with a line feed, as the AWS CLI's does.
