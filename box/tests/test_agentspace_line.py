@@ -111,7 +111,7 @@ class LinuxClient(unittest.TestCase):
             error_stream = subprocess.PIPE
             if redirect:
                 destination = resources.enter_context((self.home / "out").open("ab"))
-                error_stream = resources.enter_context((self.home / "err").open("ab"))
+                error_stream = resources.enter_context((self.home / "err").open("wb"))
             if closed:
                 reader, destination = os.pipe()
                 os.close(reader)
