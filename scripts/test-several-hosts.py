@@ -539,6 +539,41 @@ class TestAnswers(unittest.TestCase):
                 self.assertIn('set "HOME="', wrapper)
                 self.assertNotIn('set "HOME=%USERPROFILE%"', wrapper)
 
+    def test_only_a_gone_or_reused_holder_is_clear(self):
+        code = program()
+        group = object.__new__(code.Group)
+        group.project, group.platform, group.env = "fixture", ARM, {}
+        item = types.SimpleNamespace(target=types.SimpleNamespace(key="fixture.key"), label="Fixture")
+        group._reservations = {A: item}
+        start = "2026-12-30T12:00:00.123Z"
+        record = {"host": A, "pid": 123, "process_started_at": start}
+        with tempfile.TemporaryDirectory() as root, patch.object(code.new, "say") as say:
+            group.home = group.state = Path(root)
+            path = group.state / "board-holder.fixture.key.json"
+            path.write_text(json.dumps(record))
+            for status, answer, clear in (
+                (0, "Gone", True),
+                (0, "2026-12-30T12:00:00.124Z", True),
+                (0, start, False),
+                (1, "Gone", False),
+                (0, "", False),
+                (0, "2026-12-30T12:00:00Z", False),
+            ):
+                with (
+                    self.subTest(answer=answer, status=status),
+                    patch.object(code.new, "run", return_value=(status, answer + "\r\n", "")) as probe,
+                ):
+                    self.assertEqual(not group._holders_left(), clear)
+                    self.assertEqual(probe.call_args.kwargs["given"], b"123")
+            self.assertEqual(say.call_count, 2)
+            with patch.object(code.new, "run") as probe:
+                for bad in ({"pid": True}, {"host": B}, {"process_started_at": "2026-02-30T12:00:00.123Z"}):
+                    path.write_text(json.dumps(record | bad))
+                    self.assertTrue(group._holders_left())
+                path.write_text("{")
+                self.assertTrue(group._holders_left())
+                probe.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

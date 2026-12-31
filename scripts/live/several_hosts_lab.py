@@ -10,6 +10,7 @@ or ambiguous proof leaves the resource for the keeper. No home is removed recurs
 """
 
 import concurrent.futures
+import datetime
 import importlib.util
 import json
 import os
@@ -111,6 +112,25 @@ class _Reservation:
             os.path.lexists(ssh / "agentspace.d" / f"agentspace-{kind}.{self.target.key}")
             for kind in ("project", "host")
         )
+
+
+# Read only. A PID can already belong to another process when the keeper exits.
+HOLDER_START = """
+$ErrorActionPreference = 'Stop'
+$number = [int][Console]::ReadLine()
+try { $p = [Diagnostics.Process]::GetProcessById($number) }
+catch [ArgumentException] { 'Gone'; exit 0 }
+try {
+    $null = $p.SafeHandle
+    if ($p.HasExited) { 'Gone' }
+    else { $p.StartTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture) }
+} finally { $p.Dispose() }
+"""
+
+
+def _valid_start(value: str) -> bool:
+    when = datetime.datetime.fromisoformat(value)
+    return when.isoformat(timespec="milliseconds").replace("+00:00", "Z") == value
 
 
 class Group:
@@ -525,6 +545,47 @@ class Group:
                 return True
         return False
 
+    def _holders_left(self) -> list[str]:
+        left: list[str] = []
+        try:
+            for path in self.state.iterdir():
+                if not (path.name.startswith("board-holder.") and path.name.endswith(".json")):
+                    continue
+                record = json.loads(path.read_bytes())
+                item = self._reservations[record.get("host", "architect")]
+                pid, start = record["pid"], record["process_started_at"]
+                if (
+                    path.name != f"board-holder.{item.target.key}.json"
+                    or record.get("platform", ARM) != self.platform
+                    or type(pid) is not int
+                    or not 0 < pid <= 2147483647
+                    or not _valid_start(start)
+                ):
+                    raise ValueError("Unverified holder record")
+                code, out, _ = new.run(
+                    [
+                        r"C:\Program Files\PowerShell\7\pwsh.exe",
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-Command",
+                        HOLDER_START,
+                    ],
+                    cwd=self.home,
+                    env=self.env,
+                    given=str(pid).encode("ascii"),
+                    seconds=15,
+                )
+                found = out.strip()
+                if code != 0 or (found != "Gone" and not _valid_start(found)):
+                    raise ValueError("Unverified holder process")
+                if found == start:
+                    left.append(f"{item.label} live board holder")
+                else:
+                    new.say(f"Old board holder record for {item.label}. The recorded process has ended")
+        except OSError, KeyError, ValueError, TypeError, AttributeError:
+            left.append(f"{self.project} unverified board holder")
+        return left
+
     def close(self) -> list[str]:
         if self._closed:
             raise RuntimeError("The group is already closed")
@@ -545,7 +606,6 @@ class Group:
                     until = time.monotonic() + 60
                     while self._keeper.poll() is None and any(self.state.glob("board-holder.*.json")):
                         if time.monotonic() >= until:
-                            left.append(f"{self.project} board holder records")
                             break
                         time.sleep(2)
                     if self._keeper.poll() is None:
@@ -554,6 +614,7 @@ class Group:
                     else:
                         left.append(f"{self.project} keeper exited early")
                     self._keeper.wait(timeout=30)
+                    left.extend(self._holders_left())
                 except OSError, subprocess.TimeoutExpired:
                     left.append(f"{self.project} keeper may still be running")
             left.extend(self._unlink())
