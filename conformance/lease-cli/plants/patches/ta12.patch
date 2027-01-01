@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index dae717d5..bfc7cde5 100644
+index 6c09b27ff..a498ae653 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -397,8 +397,8 @@ fn how(cause: &SetupCause) -> String {
-                 in_zones(zones)
-             );
+@@ -419,8 +419,8 @@
+         SetupCause::DiskFull { free_mib } => {
+             return format!("found its boot disk full ({free_mib} MiB free for the login user)");
          }
 -        SetupCause::StartFailed { code } => {
 -            return format!("found that AWS could not start its machine, with the reason {code}");

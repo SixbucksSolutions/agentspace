@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index 9cf3795..2edd2e5 100644
+index 6c09b27ff..a374f4285 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -252,9 +252,9 @@ impl Heard {
+@@ -261,9 +261,9 @@
              format!(
                  "its stack is stuck in AWS, and agentspace could not free it. agentspace's keeper can say why. {BY_ITSELF}"
              )
@@ -12,5 +12,5 @@ index 9cf3795..2edd2e5 100644
 -                "the region for new hosts has no network. agentspace's keeper can put that right: agentspace-operator network -Region {region}. {BY_ITSELF}"
 +                "the region for new hosts has no network. agentspace's keeper can put that right: agentspace-operator network -Region us-east-2. {BY_ITSELF}"
              )
-         } else if let Some((name, why)) = self.note.as_ref().and_then(awaits_aws) {
-             if why == DiskWhy::NoMoreChanges {
+         } else if let Some(SetupCheck::Failed(SetupCause::DiskFull { free_mib })) = &self.note {
+             format!(
