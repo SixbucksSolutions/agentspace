@@ -41,6 +41,7 @@
 # Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped (no CA, for the pending,
 # ready and held-host cases).
 
+param([string]$Part = '*')
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
 . (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
@@ -270,6 +271,8 @@ function Test-ClHeld {
   }
 }
 
+# The requests share a home and a count of errors. Each held-host case has its own home.
+if ('requests' -like $Part) {
 $lab = $null
 $savedCwd = [Environment]::CurrentDirectory
 try {
@@ -651,7 +654,9 @@ try {
     Remove-ConformanceHome -ConformanceHome $lab
   }
 }
+}
 
+if ('held' -like $Part) {
 # ===== C3 and C15: a create on a windows/amd64 host that another live ready lease holds =====
 
 $smaller = Get-LpSmallerMessage 'clheld' '2xl' -Platform 'windows/amd64'
@@ -778,6 +783,7 @@ foreach ($c in @(
     @{ Type = 'r8a.8xlarge'; Class = 'r'; Size = '2xl'; Plant = '(plants cs3-class-not-stored, wr1-class-r-no-2xl, wr5-class-r-not-a-class)' })) {
   $asks = if ($c.Class) { "a lease of class $($c.Class) at $($c.Size)" } else { "a plain lease at $($c.Size)" }
   Test-ClHeld "$held`: A $($c.Type) that no lease holds answers $asks pending, never no_capacity, and starts one run $($c.Plant)" -HostType $c.Type -Class $c.Class -Size $c.Size -WantSize $c.Size -Want pending -Unheld
+}
 }
 
 Exit-ConformanceRun

@@ -27,10 +27,11 @@
 #
 # The script's folder is -ScriptDir (default: box/windows beside this folder), and -Only runs the cases whose
 # names match it.
-param([string]$ScriptDir = '', [string]$Only = '')
+param([string]$ScriptDir = '', [string]$Only = '', [string]$Part = '*')
 
 . (Join-Path $PSScriptRoot 'windows-test-common.ps1')
 $global:WtOnly = $Only
+$script:WtPart = $Part
 
 $resolvedDir = Resolve-WtScriptDir $ScriptDir
 $setupPath = Join-Path $resolvedDir 'setup.ps1'
@@ -1604,7 +1605,7 @@ try {
   $me = ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name -split '\\')[-1]
   $caseName = 'Guard (no plant: test-agentspace-guard.ps1 holds the guard): Without its seam, as this user, setup.ps1 exits 1 with its message under PowerShell 7'
   if ($me -ieq 'agent') {
-    if ([string]::IsNullOrEmpty($Only) -or $caseName -match $Only) { Write-ConformanceResult -Name $caseName -Status SKIPPED -Reason 'This user is agent, whom the guard lets through' }
+    if ($caseName -like $script:WtPart -and ([string]::IsNullOrEmpty($Only) -or $caseName -match $Only)) { Write-ConformanceResult -Name $caseName -Status SKIPPED -Reason 'This user is agent, whom the guard lets through' }
   } else {
     Test-WtCase $caseName {
       Assert-WtScriptExists -Path $setupPath
@@ -1617,7 +1618,7 @@ try {
     }
   }
 
-  Test-WtCase 'Seam: Nothing was written outside the throwaway home' { Assert-WtRealMarkUnchanged -Before $realBefore }
+  Test-WtCase 'Seam: Nothing was written outside the throwaway home' { Assert-WtRealMarkUnchanged -Before $realBefore } -CheckEachPart
 } finally {
   foreach ($c in $script:WtCases) { try { Stop-WtSetupCase -Case $c } catch { } }
   Remove-ConformanceHome -ConformanceHome $testHome

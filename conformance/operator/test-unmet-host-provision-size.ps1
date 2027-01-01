@@ -55,13 +55,19 @@
 #
 # Run as: pwsh -NoProfile -File conformance/operator/test-unmet-host-provision-size.ps1
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', 'stack', Justification = 'The windows/amd64 cases set it for the functions of gpu-setup-common.ps1, which read it')]
-param()
+param([string]$Part = '*')
 . (Join-Path $PSScriptRoot 'gpu-setup-common.ps1')
 # gpu-setup-common.ps1, which dot-sources host-provision-common.ps1, sets $stack to the windows/amd64 host's. This
 # file's own cases are linux/arm64's, and its windows/amd64 ones set it back in their own scope.
 $winStack = $stack
 
 $ErrorActionPreference = 'Stop'
+
+# The fleet selects a group before it makes any of the group's throwaway homes.
+function Invoke-SzHome([string]$Key, [string]$Name, [scriptblock]$Body) {
+  if ($Key -like $Part) { Invoke-HpInHome -Name $Name -Body $Body }
+}
+
 $stack = 'agentspace-host-agentspace'
 $oldTime = '2026-01-01T00:00:00Z'
 $ec2Error = 'An error occurred (UnauthorizedOperation) when calling the DescribeInstances operation: You are not authorized to perform this operation.'
@@ -183,7 +189,7 @@ function Get-SzDeployProblems($Calls, [string]$Kind, [string]$Want, $H) {
 # The run ends at its start step, which fails, so a `ready` host stays `ready` and a `creating` one is `failed`.
 function Test-SzType($C) {
   $kind = if ($C.Kind) { $C.Kind } else { 'exists' }
-  Invoke-HpInHome -Name "type: $($C.N)" -Body {
+  Invoke-SzHome 'types' -Name "type: $($C.N)" -Body {
     param($h, $s)
     $project = if ($kind -eq 'swimcoach') { 'swimcoach' } else { 'agentspace' }
     $stateDir = if ($C.StateSub) { Join-Path $h.UserProfile $C.StateSub } else { $h.StateDir }
@@ -255,7 +261,7 @@ function Test-SzType($C) {
 # message, without its prefix, as a regular expression with a path group p), KeepType (the record keeps its
 # instance_type), MinSeconds (the run is to take at least that long) and StateSub.
 function Test-SzEarly($C) {
-  Invoke-HpInHome -Name "$($C.Tag): $($C.N)" -Body {
+  Invoke-SzHome 'early' -Name "$($C.Tag): $($C.N)" -Body {
     param($h, $s)
     $stateDir = if ($C.StateSub) { Join-Path $h.UserProfile $C.StateSub } else { $h.StateDir }
     $target = Join-Path $stateDir $(if ($C.Target -eq 'lock') { 'leases.lock' } else { 'leases.json' })
@@ -452,7 +458,7 @@ Test-SzType @{
 # The record's instance_type was removed by step 4.2, and a deploy that fails leaves it so (operator.md, provision,
 # When step 4, 5, 6 or 7 fails; pin P30). The leases stay pending, the exit is 1, and the host stays ready.
 foreach ($fc in @(@{ N = 'with a type found'; Want = 'c9g.2xlarge'; Leases = { @((New-SzLease 1 -Size 'l')) } }, @{ N = 'with no type found'; Want = ''; Leases = $null })) {
-  Invoke-HpInHome -Name "failed: a failed cloudformation deploy, $($fc.N)" -Body {
+  Invoke-SzHome 'failed' -Name "failed: a failed cloudformation deploy, $($fc.N)" -Body {
     param($h, $s)
     Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @(New-SzSeedRecord 'ready'))
     if ($fc.Leases) { Set-SzLeasesAt $h $h.StateDir (& $fc.Leases) }
@@ -529,7 +535,7 @@ function New-SzEventsStep([object[]]$Events) {
 # describe-stack-events) or Step (the whole answer), Reason (the text of the `deploy aws` line, or $null for no such line) and Tag. A pending
 # 2xl lease makes the run pass c9g.8xlarge, and cloudformation deploy fails.
 function Test-SzReason($C) {
-  Invoke-HpInHome -Name "reason: $($C.N)" -Body {
+  Invoke-SzHome 'reason' -Name "reason: $($C.N)" -Body {
     param($h, $s)
     $new = $C.Kind -ceq 'new'
     $records = @(if (-not $new) { New-SzSeedRecord 'ready' })
@@ -622,7 +628,7 @@ Test-SzReason @{ N = 'events of the operation with no failure that has a reason 
 # leases named by no line) and Silent (the leases that MUST NOT be named by any line). A `Full` case adds the results of a run that
 # ran every step.
 function Test-SzPlace($C) {
-  Invoke-HpInHome -Name "place: $($C.N)" -Body {
+  Invoke-SzHome 'place' -Name "place: $($C.N)" -Body {
     param($h, $s)
     $stateDir = $h.StateDir
     Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @(New-SzSeedRecord 'ready'))
@@ -748,7 +754,7 @@ Test-SzPlace @{
 }
 
 # ---- A call that fails as a whole ---------------------------------------------------------------------------------
-Invoke-HpInHome -Name 'place: a place_pending that fails as a whole' -Body {
+Invoke-SzHome 'place-failed' -Name 'place: a place_pending that fails as a whole' -Body {
   param($h, $s)
   Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @(New-SzSeedRecord 'ready'))
   Set-SzLeasesAt $h $h.StateDir @((New-SzLease 1 -Size 'm'), (New-SzLease 2 -Size 'xl'))
@@ -910,7 +916,7 @@ function Stop-RzAtHook($H, $S, [string]$Hook) {
   $reached
 }
 
-Invoke-HpInHome -Name 'resize: the resizes of a ready linux/arm64 host' -Body {
+Invoke-SzHome 'resize-linux' -Name 'resize: the resizes of a ready linux/arm64 host' -Body {
   param($h, $s)
   $registry = Invoke-RzFirstRun $h $s
 
@@ -1158,7 +1164,7 @@ function Test-RzWinFull($H, $S, [string]$Registry, $C) {
   Write-HpProblems "resize: windows/amd64: $($C.Say) is no resize: quick skipped reason=$rzOtherGpu and a full run, $(if ($C.Asked) { 'with the GPU''s setup' } else { 'with no command of the GPU setup' }) (plant rz1-gpu-comes-quick)" $p
 }
 
-Invoke-HpInHome -Name 'resize: windows/amd64: a host with no GPU that changes its size' -Body {
+Invoke-SzHome 'resize-windows' -Name 'resize: windows/amd64: a host with no GPU that changes its size' -Body {
   param($h, $s)
   $stack = $winStack
   $registry = Invoke-RzWinFirstRun $h $s 'm8a.4xlarge'
@@ -1171,7 +1177,7 @@ Invoke-HpInHome -Name 'resize: windows/amd64: a host with no GPU that changes it
   }
 }
 
-Invoke-HpInHome -Name 'resize: windows/amd64: a host with a GPU that changes its size' -Body {
+Invoke-SzHome 'resize-windows-gpu' -Name 'resize: windows/amd64: a host with a GPU that changes its size' -Body {
   param($h, $s)
   $stack = $winStack
   $registry = Invoke-RzWinFirstRun $h $s 'g6.4xlarge'

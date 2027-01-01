@@ -478,7 +478,7 @@ if ARGS[:2] in (["lease", "get"], ["lease", "release"]):
         fail("lease " + ARGS[1])
     done(document)
 if ARGS[:2] == ["lease", "list"]:
-    project, states = value("--project"), value("--state")
+    project, states = value("--project"), value("--state") or "ready,pending"
     leases = locked(lambda: load("leases.json", []))
     done({"leases": [lease(one["number"], one["project"], one["state"], one) for one in leases
                      if project in (None, one["project"]) and (not states or one["state"] in states.split(","))]})
@@ -1257,6 +1257,15 @@ class Laptop(Lab):
             flags = [a for args in creates if f"{CARD}-win-{number}-tests" in args for a in args if a in options]
             self.assertEqual(flags, expected)
 
+    def test_adopt_remembers_nvme_on_wake(self):
+        fleet = self.path("fleet.json")
+        self.configure(cli="host", nvme="--fast-scratch")
+        code, said = self.laptop("adopt", "--fleet", fleet, "--card", CARD, "--hosts", "11-12", "--nvme-hosts", "12")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.laptop("wake", "--fleet", fleet, "--hosts", "11-12")[0], 0)
+        options = [row["args"] for row in self.agentspace_calls("lease", "create")]
+        self.assertEqual(sum("--fast-scratch" in row for row in options), 1)
+
     def test_nvme_must_name_a_host_in_the_request(self):
         code, said = self.laptop(
             "adopt", "--fleet", self.path("fleet.json"), "--card", CARD, "--hosts", "11", "--nvme-hosts", "12"
@@ -1266,11 +1275,13 @@ class Laptop(Lab):
 
     def test_sleep_releases_every_lease_that_is_not_released(self):
         fleet = self.fleet({11: "set up", 12: "set up"})
-        self.leases((11, "released"), (11, "ready"), (11, "pending"), (12, "ready"))
+        self.leases(
+            (11, "released"), (11, "ready"), (11, "pending"), (11, "expired"), (11, "unsatisfiable"), (12, "ready")
+        )
         code, said = self.laptop("sleep", "--fleet", fleet, "--hosts", "11")
         self.assertEqual(code, 0, said)
-        self.assertEqual([state for name, state in self.lease_states() if name == project(11)], ["released"] * 3)
-        self.assertEqual(len(self.agentspace_calls("lease", "release")), 2)
+        self.assertEqual([state for name, state in self.lease_states() if name == project(11)], ["released"] * 5)
+        self.assertEqual(len(self.agentspace_calls("lease", "release")), 4)
         self.assertIn((project(12), "ready"), self.lease_states(), "A host that was not asked for was put to sleep")
 
     def test_a_result_line_has_the_time_that_the_work_ended(self):

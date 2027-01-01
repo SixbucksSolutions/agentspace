@@ -58,9 +58,16 @@
 # here). A case starts one operator run and the stand-ins it starts, and touches no other process.
 #
 # Run as: pwsh -NoProfile -File conformance/operator/test-unmet-host-provision-success.ps1
+param([string]$Part = '*')
 . (Join-Path $PSScriptRoot 'host-provision-common.ps1')
 
 $ErrorActionPreference = 'Stop'
+
+# The fleet selects a group before it makes any of the group's throwaway homes.
+function Invoke-SuccessHome([string]$Key, [string]$Name, [scriptblock]$Body) {
+  if ($Key -like $Part) { Invoke-HpInHome -Name $Name -Body $Body }
+}
+
 $sec = 'operator.md#provision'
 $oldAttempt = '2026-01-01T00:00:00Z'
 $oldSuccess = '2026-01-01T00:05:00Z'
@@ -229,7 +236,7 @@ function Remove-SHold($Ctx) {
 # Id (the instance ID the record holds, or none). The run's first call to a stand-in fails, so that the run
 # ends at its first step and the file at the call is step 3's write alone.
 function Test-StepThree($C) {
-  Invoke-HpInHome -Name "${sec}: step 3: $($C.N)" -Body {
+  Invoke-SuccessHome 'record-step3' -Name "${sec}: step 3: $($C.N)" -Body {
     param($h, $s)
     $fail = New-HpStep '' 'A stand-in stopped the run here.' 255
     [string[]]$recs = @(if ($C.Record) { $C.Record })
@@ -267,7 +274,7 @@ Test-StepThree @{ N = 'a new record is added with last_attempt_at and no last_su
 # ---- 2. The write after a successful run -------------------------------------------------------------------
 # A gated run on a ready host with one pending lease: the write comes after `place done`, at the time the run
 # ended, and changes nothing else.
-Invoke-HpInHome -Name "${sec}: success: a gated run" -Body {
+Invoke-SuccessHome 'record-gated' -Name "${sec}: success: a gated run" -Body {
   param($h, $s)
   Initialize-SHome -H $h -S $s -Records @(New-SRec 'agentspace' 'ready' $script:HpHostId 'm9g.xlarge' $oldAttempt $oldSuccess) -Leases @((New-SLease $id1)) -Aws (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists) -Rules @($hookRule)
   $ctx = @{ HostsLock = $null }
@@ -339,7 +346,7 @@ Invoke-HpInHome -Name "${sec}: success: a gated run" -Body {
 # $C: N, Records, Leases, Exists, Shape (the log's lines), Rest (the log's lines after place done placed=<n>, as
 # `<outcome> lease=<id>` entries).
 function Test-PlainSuccess($C) {
-  Invoke-HpInHome -Name "${sec}: success: $($C.N)" -Body {
+  Invoke-SuccessHome 'record-plain' -Name "${sec}: success: $($C.N)" -Body {
     param($h, $s)
     $aws = if ($C.Exists) { Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists } else { Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId }
     Initialize-SHome -H $h -S $s -Records @($C.Records) -Leases (& $C.Leases) -Aws $aws
@@ -387,7 +394,7 @@ Test-PlainSuccess @{
 # ---- 3. A run that did not succeed -----------------------------------------------------------------------
 # Each ends exit 0 with its own place line and no last_success_at, the seeded one removed by step 3.
 function Test-NotSucceeded($C) {
-  Invoke-HpInHome -Name "${sec}: not succeeded: $($C.N)" -Body {
+  Invoke-SuccessHome 'fail-run' -Name "${sec}: not succeeded: $($C.N)" -Body {
     param($h, $s)
     Initialize-SHome -H $h -S $s -Records @((New-SRec 'agentspace' 'ready' $script:HpHostId 'm9g.xlarge' $oldAttempt $oldSuccess)) -Leases (& $C.Leases) -Aws (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists)
     if ($C.Foreign) { Write-HpFile -H $h -Path (Get-HpAliasFile $h (Get-SAlias $C.Foreign)) -Text "# a person's own file`nHost mine`n" }
@@ -422,7 +429,7 @@ Test-NotSucceeded @{
   Leases = { @((New-SLease $id1 'l')) }; Foreign = $null; Lease = $id1; Outcome = 'left'
   Shape = "$startSteps,place done placed=0,place left,run done"
 }
-Invoke-HpInHome -Name "${sec}: not succeeded: placing failed as a whole (the lease state lock held past its 30 seconds)" -Body {
+Invoke-SuccessHome 'fail-place' -Name "${sec}: not succeeded: placing failed as a whole (the lease state lock held past its 30 seconds)" -Body {
   param($h, $s)
   Initialize-SHome -H $h -S $s -Records @((New-SRec 'agentspace' 'ready' $script:HpHostId 'm9g.xlarge' $oldAttempt $oldSuccess)) -Leases @((New-SLease $id1)) -Aws (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists) -Rules @($hookRule)
   $job = Start-HpOperatorJob -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
@@ -456,7 +463,7 @@ Invoke-HpInHome -Name "${sec}: not succeeded: placing failed as a whole (the lea
 # ---- 4. A run that failed at step 4, 5, 6 or 7, or at step 8's write ----------------------------------------
 # $C: N, Seed (ready or failed), Aws (overrides), Rules, Shape, Final (the state the record ends in).
 function Test-FailedStepNoSuccess($C) {
-  Invoke-HpInHome -Name "${sec}: failed step: $($C.N)" -Body {
+  Invoke-SuccessHome 'fail-step' -Name "${sec}: failed step: $($C.N)" -Body {
     param($h, $s)
     $ready = $C.Seed -ceq 'ready'
     $aws = if ($ready) { Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists } else { Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId }
@@ -493,7 +500,7 @@ Test-FailedStepNoSuccess @{ N = 'step 7 of the set-up, the bootstrap, of a host 
 
 # The set-up is under way until the script's last line: held after its last step is done, the record holds neither
 # full_run_at nor a fingerprint, and it holds both once the run has ended.
-Invoke-HpInHome -Name "${sec}: set-up under way" -Body {
+Invoke-SuccessHome 'fail-setup' -Name "${sec}: set-up under way" -Body {
   param($h, $s)
   Initialize-SHome -H $h -S $s -Records @((New-SRec 'agentspace' 'ready' $script:HpHostId 'm9g.xlarge' $oldAttempt $oldSuccess)) -Aws (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists) -Rules @(@{ kind = 'ssh'; class = 'setup'; hookAfter = 11 })
   $job = Start-HpOperatorJob -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
@@ -526,7 +533,7 @@ Invoke-HpInHome -Name "${sec}: set-up under way" -Body {
 # seconds for a ready host.
 foreach ($c in @(@{ Seed = 'creating'; Final = 'creating'; How = 'readonly' }, @{ Seed = 'ready'; Final = 'ready'; How = 'lock' })) {
   $c2 = $c
-  Invoke-HpInHome -Name "${sec}: step 8: $($c2.How -ceq 'lock' ? 'hosts.lock held past its 30 seconds' : 'a registry write that fails'), a $($c2.Seed) host, ends with no last_success_at" -Body {
+  Invoke-SuccessHome 'write-step8' -Name "${sec}: step 8: $($c2.How -ceq 'lock' ? 'hosts.lock held past its 30 seconds' : 'a registry write that fails'), a $($c2.Seed) host, ends with no last_success_at" -Body {
     param($h, $s)
     $ready = $c2.Seed -ceq 'ready'
     $aws = if ($ready) { Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists } else { Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId }
@@ -566,7 +573,7 @@ foreach ($c in @(@{ Seed = 'creating'; Final = 'creating'; How = 'readonly' }, @
 # $C: N, Mode (lock, readonly, invalid or gone), Pattern (the reason's form, matched against the log line's rest) and
 # PathOf (which file the message names: hosts.lock or hosts.json, or none).
 function Test-SuccessWriteFails($C) {
-  Invoke-HpInHome -Name "${sec}: success write fails: $($C.N)" -Body {
+  Invoke-SuccessHome 'write-fails' -Name "${sec}: success write fails: $($C.N)" -Body {
     param($h, $s)
     Initialize-SHome -H $h -S $s -Records @((New-SRec 'agentspace' 'ready' $script:HpHostId 'm9g.xlarge' $oldAttempt $oldSuccess)) -Leases @((New-SLease $id1)) -Aws (Get-HpHostAws -Project 'agentspace' -Id $script:HpHostId -Exists) -Rules @($hookRule)
     $ctx = @{ HostsLock = $null; Probes = @(); Mode = $C.Mode }
