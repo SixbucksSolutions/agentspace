@@ -1,5 +1,5 @@
 //! #0743. The keeper alone runs this ignored test in one throwaway home
-//! made by new-host-times. RFC 2119 keywords apply. Its sole lease MUST
+//! made by new-host-times. RFC 2119 keywords apply. Every lease MUST
 //! already be released and its one 32 GiB disk seeded before this starts.
 //! The keeper compares file hashes after the return and retires the host.
 //! All child output goes to the keeper's capturing harness.
@@ -31,10 +31,11 @@ impl Say for Quiet {
 }
 
 /// Restrict even a mistaken end to the one source already checked. The
-/// test cannot remove a snapshot or an unrelated data volume.
+/// second round also permits pruning the one verified prior snapshot.
 struct OneDisk<'a> {
     runner: &'a Runner,
     source: &'a str,
+    prior: Option<&'a str>,
 }
 
 impl Aws for OneDisk<'_> {
@@ -48,6 +49,12 @@ impl Aws for OneDisk<'_> {
                         .windows(2)
                         .any(|p| p == ["--volume-id", self.source])
                 );
+            }
+            ("ec2", "delete-snapshot") => {
+                let prior = self
+                    .prior
+                    .expect("No snapshot deletion on the first return");
+                assert!(call.args == ["--snapshot-id", prior]);
             }
             _ => panic!("Unexpected operation during the live end"),
         }
@@ -75,8 +82,21 @@ fn target(project: &str) -> (HostKey, &'static str) {
 #[test]
 #[ignore = "The keeper runs this only on a seeded #0743 throwaway host"]
 fn a_real_end_and_return() {
+    round_trip(false);
+}
+
+#[test]
+#[ignore = "The keeper repeats the Windows proof with a refreshed manifest"]
+fn a_second_windows_return() {
+    round_trip(true);
+}
+
+fn round_trip(second: bool) {
     let project = std::env::var("AGENTSPACE_TEST_PROJECT").expect("Test project");
     let (key, name) = target(&project);
+    if second {
+        assert!(key.platform == "windows/amd64");
+    }
     let home = PathBuf::from(std::env::var_os("USERPROFILE").expect("Isolated home"));
     assert!(home.is_absolute() && home.ends_with(PathBuf::from("h").join(&project)));
     assert!(std::env::var_os("AGENTSPACE_STATE_DIR").is_none());
@@ -118,28 +138,51 @@ fn a_real_end_and_return() {
     let release = || {
         let _guard = agentspace_state::lock(&state).unwrap_or_else(|_| panic!("Lease lock"));
         let file = agentspace_state::read(&state).unwrap_or_else(|_| panic!("Lease file"));
-        let [lease] = file.leases.as_slice() else {
-            panic!("Expected one lease")
-        };
-        assert!(agentspace_hosts::lease_key(lease) == key && lease.state == "released");
-        let due = lease
-            .released_at
-            .as_deref()
-            .and_then(parse_time)
-            .expect("Release time");
+        assert!(if second {
+            file.leases.len() >= 2
+        } else {
+            file.leases.len() == 1
+        });
+        let due = file
+            .leases
+            .iter()
+            .map(|lease| {
+                assert!(agentspace_hosts::lease_key(lease) == key && lease.state == "released");
+                lease
+                    .released_at
+                    .as_deref()
+                    .and_then(parse_time)
+                    .expect("Release time")
+            })
+            .max()
+            .expect("At least one end");
         assert!(due <= now());
         due
     };
-    let source = {
+    let (source, prior, expected_end) = {
         let _lock = lock();
-        release();
+        let expected_end = release();
         let found = disks.read().unwrap_or_else(|_| panic!("Volume inventory"));
         let [disk] = found.as_slice() else {
             panic!("Expected one volume")
         };
         assert!(disk.name == name && disk.gib == 32 && disk.verified_tags);
-        assert!(kept::read(&runner, region, &key).is_ok_and(|v| v.is_empty()));
-        disk.id.clone()
+        let rows =
+            kept::read(&runner, region, &key).unwrap_or_else(|_| panic!("Snapshot inventory"));
+        let prior = match (second, rows.as_slice()) {
+            (false, []) => None,
+            (true, [old])
+                if old.state == "completed"
+                    && old.gib == disk.gib
+                    && old.name == name
+                    && old.volume != disk.id
+                    && old.end < expected_end =>
+            {
+                Some(old.id.clone())
+            }
+            _ => panic!("Unexpected previous generation"),
+        };
+        (disk.id.clone(), prior, expected_end)
     };
     let keep = BTreeSet::from([name.to_string()]);
     let start = Instant::now();
@@ -147,6 +190,7 @@ fn a_real_end_and_return() {
         {
             let _lock = lock();
             let due = release();
+            assert!(due == expected_end);
             let host = Host {
                 key: &key,
                 stack: &stack,
@@ -156,6 +200,7 @@ fn a_real_end_and_return() {
                 aws: &OneDisk {
                     runner: &runner,
                     source: &source,
+                    prior: prior.as_deref(),
                 },
                 region,
                 aws_time: &|_| None,
@@ -172,6 +217,7 @@ fn a_real_end_and_return() {
                 assert!(
                     one.state == "completed"
                         && one.gib == 32
+                        && one.launch.as_deref().is_some_and(|v| v != "gone")
                         && one.volume == source
                         && one.end == due
                         && one.name == name

@@ -177,6 +177,7 @@ pub struct Asked<'a> {
 /// sight of it is a failure, never grounds to start over.
 pub(crate) struct Restore {
     snapshot: String,
+    kept: bool,
     token: String,
     existing: Option<String>,
 }
@@ -188,6 +189,7 @@ impl Restore {
         Self {
             token: crate::fingerprint::sha256_hex(format!("kept:{snapshot}").as_bytes()),
             snapshot: snapshot.into(),
+            kept: true,
             existing: existing.map(|disk| disk.id.clone()),
         }
     }
@@ -853,6 +855,7 @@ impl HostDisks<'_> {
         let mut request = Restore {
             token: crate::fingerprint::sha256_hex(format!("{lease}:{name}:{snapshot}").as_bytes()),
             snapshot: snapshot.to_owned(),
+            kept: false,
             existing: None,
         };
         if self.marked_for(there, name)?.is_some() {
@@ -1243,6 +1246,10 @@ impl HostDisks<'_> {
             self.change("create-volume", &args)?;
             return Ok(None);
         };
+        // D265 H12.3 measured the first full read only for kept disks.
+        if request.kept {
+            args.extend(["--volume-initialization-rate", "300"]);
+        }
         args.extend([
             "--snapshot-id",
             &request.snapshot,

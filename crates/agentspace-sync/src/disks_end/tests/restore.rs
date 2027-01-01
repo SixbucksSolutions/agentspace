@@ -56,6 +56,7 @@ impl World {
         assert_eq!(arg(call, "--volume-type"), "gp3");
         assert_eq!(arg(call, "--iops"), "3000");
         assert_eq!(arg(call, "--throughput"), "125");
+        assert_eq!(arg(call, "--volume-initialization-rate"), "300");
         let snapshot = arg(call, "--snapshot-id");
         let snapshots = self.snapshots.borrow();
         assert!(snapshots.iter().any(|s| s["State"] == "completed"

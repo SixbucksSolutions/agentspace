@@ -188,7 +188,15 @@ fn advance(
     }
     let starting = mode == Mode::BeforeRun;
     let (machine, running) = machine::inspect(host, starting)?;
-    let plan = plan::read(host, machine.as_ref(), due, keep, disks, starting)?;
+    let plan = plan::read(host, machine.as_ref(), due, keep, disks)?;
+    // Recheck the machine after both inventories, including when
+    // the new run itself must stop it to discard an old volume.
+    if mode != Mode::DryRun && !plan.is_empty() {
+        let (fresh, now_running) = machine::inspect(host, starting)?;
+        if fresh != machine || now_running != running {
+            return Err(Pause::Held("The machine changed during the disk checks."));
+        }
+    }
     if starting {
         // A run uses the same complete plan as a dry run. Only a
         // verified discard warrants stopping a running machine (W5).
