@@ -259,6 +259,19 @@ class Trial(Group):
         require(doc["id"] == self.identity and self.lease(self.identity)["state"] == "released", "Release failed")
         if not idle:
             self.stopped(self.name)
+            row = self.lease(self.identity)
+            if row.get("disks_end"):
+                # A private home has no guard. The detached stop may have
+                # left a waiting report even for a host with no data disks.
+                report = self.state / "hosts" / item.target.key / "disks-end.json"
+
+                def finished() -> bool:
+                    self.pass_once("-End")
+                    result = json.loads(report.read_bytes())
+                    require(result["end"] == row["released_at"], "Wrong disk end")
+                    return result["state"] == "done"
+
+                disk.until(finished, "Disk end still waiting", 1200)
 
     def files(self, *, write: bool = False) -> str:
         self.verified()
@@ -376,7 +389,6 @@ class Trial(Group):
         self.release(retain=True)
 
         def ended() -> bool:
-            self.pass_once("-End")
             return all(v["State"] in GONE for v in self.inventory("volumes", "volume-id", ",".join(original.values())))
 
         disk.until(ended, "Data disks remain", 1200)
@@ -407,7 +419,6 @@ class Trial(Group):
         self.release()
 
         def ended() -> bool:
-            self.pass_once("-End")
             return not self.inventory("snapshots", "tag:agentspace-project", self.project) and all(
                 v["State"] in GONE for v in self._volumes()
             )
@@ -566,11 +577,14 @@ if ($seed -ne '-') {
     } finally { $stream.Dispose() }
 }
 $items = @(Get-ChildItem -LiteralPath $base -Force)
-if ($items.Count -ne 1 -or $items[0].Name -cne 'proof.bin' -or $items[0].Length -ne (1MB + 32)) { exit 1 }
+if ($items.Count -ne 1 -or $items[0].Name -cne 'proof.bin') { exit 1 }
+$items[0].Refresh()
+if ($items[0].Length -ne (1MB + 32)) { exit 1 }
 $public = @(Get-ChildItem -LiteralPath $keys -Force -Filter 'ssh_host_*_key.pub' | Sort-Object Name)
 if (-not $public.Count) { exit 1 }
 $program = Get-Item -LiteralPath (Join-Path $root 'Program Files/PowerShell/7/pwsh.exe')
 $rows = foreach ($file in ($items + $public + $program)) {
+    $file.Refresh()
     if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !$file.Length) { exit 1 }
     $acl = (Get-Acl -LiteralPath $file.FullName).GetSecurityDescriptorSddlForm('Owner,Group,Access')
     $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
@@ -679,11 +693,20 @@ def prove_preview(t: Trial) -> None:
     item = t.verified()
     path = t.state / "hosts" / item.target.key / "boot-disk.json"
     before = path.read_bytes() if path.exists() else None
+    machine = t.observe()
+    volume = t.volume(t.original)
+    require(
+        machine["State"]["Name"] == "stopped" and (root(machine) or {})["VolumeId"] == t.original,
+        "Wrong preview source",
+    )
     require(preview(*t.operator_call("-PutAway", dry=True)) == "Would save", "Wrong preview on private host")
+    after = t.observe()
     require(
         (path.read_bytes() if path.exists() else None) == before
         and not t.inventory("snapshots", "tag:agentspace-boot", item.target.key)
-        and (root(t.observe()) or {})["VolumeId"] == t.original,
+        and after["State"] == machine["State"]
+        and root(after) == root(machine)
+        and t.volume(t.original) == volume,
         "Preview changed the private host",
     )
 
@@ -750,6 +773,16 @@ def put_away(t: Trial) -> str:
 def returned(t: Trial, expected: str, source: str) -> float:
     if t.part == "manual":
         t.pass_once("-BringBack")
+        machine = t.observe()
+        mapping = root(machine) or {}
+        require(machine["State"]["Name"] == "stopped" and mapping, "Manual return did not attach the root")
+        volume = t.volume(mapping["VolumeId"])
+        valid_disk(volume, mapping, t.gib)
+        require(
+            mapping["VolumeId"] != t.original and volume["SnapshotId"] == t.snapshot_id,
+            "Manual return used the wrong volume",
+        )
+        source = mapping["VolumeId"]
     elapsed = t.request(large=t.part == "data", pending=t.part == "saving")
     mapping = root(t.observe()) or {}
     volume = t.volume(mapping["VolumeId"])

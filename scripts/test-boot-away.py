@@ -4,6 +4,7 @@
 # ///
 """Rehearse the boot disk check with isolated fixtures and stand-ins (#0758)."""
 
+import contextlib
 import json
 import os
 import re
@@ -216,6 +217,7 @@ class StandIn:
         self.type = "small"
         self.snap = ""
         self.flag = True
+        self.gib = 12
         self.gone = False
         self.round = 0
         self.disks: set[str] = set()
@@ -255,6 +257,11 @@ class StandIn:
     def volume(self, identity):
         return {
             "VolumeId": identity,
+            "Encrypted": True,
+            "Size": self.gib,
+            "VolumeType": "gp3",
+            "Iops": 3000,
+            "Throughput": 125,
             "Attachments": [],
             "SnapshotId": "older" if self.fault == "older" else self.snapshot_id,
             "Tags": [
@@ -310,7 +317,8 @@ class StandIn:
     def pass_once(self, action):
         self.calls.append(action)
         if action == "-BringBack":
-            self.mapping = self.new
+            if self.fault != "skipped":
+                self.mapping = self.new
         elif not self.snap:
             self.snap = "pending" if self.part == "saving" else "completed"
         elif self.mapping:
@@ -392,6 +400,7 @@ class LiveTests(unittest.TestCase):
                 self.assertFalse(StandIn(boot, part, "cleanup").run())
         for part, fault in [
             ("round", "plain"),
+            ("manual", "skipped"),
             ("round", "older"),
             ("data", "resize"),
             ("data", "missing"),
@@ -596,7 +605,12 @@ class LiveTests(unittest.TestCase):
         for part, fault, needle, weaker in [
             ("round", "plain", 't.files() == expected,\n        "Plain restart', 'True,\n        "Plain restart'),
             ("data", "resize", 't.observe()["InstanceType"] != before', "True"),
-            ("round", "older", 'volume["SnapshotId"] == t.snapshot_id', "True"),
+            (
+                "round",
+                "older",
+                'and volume["SnapshotId"] == t.snapshot_id\n            and source',
+                "and True\n            and source",
+            ),
             ("round", "files", 't.files() == expected, "Returned files', 'True, "Returned files'),
             ("detached", "wrong-source", 'mapping["VolumeId"] == t.original, "Lease failed', 'True, "Lease failed'),
             ("retire", "cleanup", "passed and not left", "passed"),
@@ -605,6 +619,249 @@ class LiveTests(unittest.TestCase):
                 self.assertEqual(SOURCE.count(needle), 1)
                 self.assertFalse(StandIn(boot, part, fault).run())
                 self.assertTrue(StandIn(program(SOURCE.replace(needle, weaker)), part, fault).run())
+
+    def test_private_stop_waits_for_this_disk_end(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            item = types.SimpleNamespace(target=types.SimpleNamespace(key="private"))
+            report = home / "hosts/private/disks-end.json"
+            report.parent.mkdir(parents=True)
+            events = []
+            lease = {"id": "held", "state": "released", "disks_end": True, "released_at": "current"}
+
+            def end(action):
+                events.append(action)
+                report.write_text(json.dumps({"state": "waiting" if len(events) == 2 else "done", "end": "current"}))
+
+            fixture = types.SimpleNamespace(
+                verified=lambda: item,
+                lease=lambda _: lease,
+                _lease=lambda _: item,
+                identity="held",
+                name="reserved",
+                bin=home,
+                home=home,
+                state=home,
+                env={},
+                stopped=events.append,
+                pass_once=end,
+            )
+
+            def wait(done, reason, seconds):
+                self.assertFalse(done())
+                self.assertTrue(done())
+
+            with (
+                patch.object(boot.new, "run", return_value=(0, json.dumps(lease), "")),
+                patch.object(boot.disk, "until", wait),
+            ):
+                boot.Trial.release(fixture)
+                self.assertEqual(events, ["reserved", "-End", "-End"])
+                lease["released_at"] = "different"
+                with self.assertRaisesRegex(boot.Failed, "Wrong disk end"):
+                    boot.Trial.release(fixture)
+
+    def test_keeps_only_the_requested_volume(self):
+        for fault in ("", "wrong-kept", "ending-still-there", "files", "second-returned"):
+            with self.subTest(fault=fault):
+                volumes = {"source-files": "first", "copied-files": "second"}
+                item = types.SimpleNamespace(volumes=volumes)
+                data = {
+                    "agentspace-kept": "source-files",
+                    "agentspace-platform": "linux/arm64",
+                    "agentspace-host": "private",
+                }
+                copy = {
+                    "State": "completed",
+                    "SnapshotId": "snapshot",
+                    "VolumeId": "second" if fault == "wrong-kept" else "first",
+                    "Tags": [{"Key": k, "Value": v} for k, v in data.items()],
+                }
+                retained = False
+
+                def release(*, retain=False):
+                    nonlocal retained
+                    retained = retain
+
+                def inventory(kind, *args):
+                    if kind == "snapshots":
+                        return [copy] if retained else []
+                    return [{"State": "available"}] if fault == "ending-still-there" else []
+
+                def files(name, *, write=False):
+                    item.volumes[name] = volumes[name] if write else "restored"
+                    return "changed" if not write and fault == "files" else name
+
+                fixture = types.SimpleNamespace(
+                    verified=lambda: item,
+                    first="source-files",
+                    second="copied-files",
+                    name="private",
+                    platform=boot.ARM,
+                    project="fixture",
+                    copies=set(),
+                    release=release,
+                    data_files=files,
+                    inventory=inventory,
+                    pass_once=lambda action: self.assertEqual(action, "-End"),
+                    _volumes=lambda: (
+                        [{"SnapshotId": "snapshot", "VolumeId": "restored"}] * (2 if fault == "second-returned" else 1)
+                        if retained
+                        else []
+                    ),
+                )
+
+                def test():
+                    outcome = boot.Trial.keep_one(fixture)
+                    self.assertTrue(retained)
+                    self.assertEqual(item.requests, {"source-files": ("source-files:32", 32, "snapshot")})
+                    boot.Trial.check_data(fixture, *outcome)
+                    self.assertFalse(retained)
+
+                with patch.object(boot.disk, "until", StandIn.until):
+                    if fault:
+                        with self.assertRaises((boot.Failed, RuntimeError, ValueError)):
+                            test()
+                    else:
+                        test()
+
+    def test_manual_cleanup_only_after_proven_retirement(self):
+        for part, fault in (
+            ("manual", ""),
+            ("manual", "foreign"),
+            ("manual", "retire"),
+            ("round", "left"),
+            ("retire", "left"),
+        ):
+            with self.subTest(part=part, fault=fault):
+                item = types.SimpleNamespace(target=types.SimpleNamespace(key="private"))
+                left = {"snapshot"}
+                order = []
+
+                def retire(_t, _host):
+                    if fault == "retire":
+                        raise RuntimeError("Unverified retirement")
+                    order.append("retire")
+
+                def inventory(kind, field, value):
+                    if field != "snapshot-id" or value not in left:
+                        return []
+                    return [
+                        {
+                            "SnapshotId": value,
+                            "State": "completed",
+                            "VolumeId": "source" if fault != "foreign" else "other",
+                            "Tags": [
+                                {"Key": "agentspace-boot", "Value": "private"},
+                                {"Key": "agentspace-boot-machine", "Value": "instance"},
+                                {"Key": "agentspace-boot-launch", "Value": "launch"},
+                            ],
+                        }
+                    ]
+
+                def delete(operation, flag, identity):
+                    self.assertEqual((operation, flag), ("delete-snapshot", "--snapshot-id"))
+                    left.remove(identity)
+                    order.append("delete")
+
+                fixture: Any = object.__new__(boot.Trial)
+                fixture.target = fixture.verified = lambda: item
+                fixture.name = "private"
+                fixture.part = part
+                fixture.original = "source"
+                fixture.warm = ""
+                fixture.launch = "launch"
+                fixture.project = "fixture"
+                fixture.instance = "instance"
+                fixture.copies = {"snapshot"}
+                fixture.snapshot_id = "snapshot"
+                fixture.disks = set()
+                fixture.ec2 = delete
+                fixture.inventory = inventory
+                with patch.object(boot.lab.Group, "retire", retire), patch.object(boot.disk, "until", StandIn.until):
+                    if fault:
+                        with self.assertRaises((boot.Failed, RuntimeError)):
+                            fixture.retire("private")
+                        self.assertNotIn("delete", order)
+                    else:
+                        fixture.retire("private")
+                        self.assertEqual(order, ["retire", "delete"])
+
+    def test_cut_requires_a_marker_and_a_live_handle(self):
+        for fault in ("", "early", "missed"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                group = types.SimpleNamespace(
+                    name="private", home=root, bin=root, env={}, verified=lambda: types.SimpleNamespace(where=())
+                )
+                handle = types.SimpleNamespace(returncode=None)
+                calls = []
+
+                def kill():
+                    calls.append("kill")
+                    handle.returncode = 1
+
+                def start(*args, **kwargs):
+                    if fault != "missed":
+                        (root / "attach-volume.seen").touch()
+                    if fault == "early":
+                        handle.returncode = 0
+                    handle.kill = kill
+                    handle.poll = lambda: handle.returncode
+                    handle.wait = lambda **kw: calls.append("wait")
+                    return contextlib.nullcontext(handle)
+
+                def until(test, reason, seconds, delay):
+                    StandIn.until(test, reason, seconds)
+
+                with (
+                    patch.object(boot.subprocess, "Popen", start),
+                    patch.object(boot.disk, "until", until),
+                    patch.object(boot.new, "say"),
+                ):
+                    if fault:
+                        with self.assertRaises((boot.Failed, RuntimeError)):
+                            boot.cut(group, "attach-volume")
+                    else:
+                        boot.cut(group, "attach-volume")
+                    self.assertEqual(calls, ["wait"] if fault == "early" else ["kill", "wait"])
+
+    def test_preview_does_not_write(self):
+        for fault in ("", "file", "snapshot", "words", "flag", "started", "tag"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "hosts/private/boot-disk.json"
+                path.parent.mkdir(parents=True)
+                host = StandIn(boot, "round", "")
+
+                host.state = "stopped"
+                tags = []
+
+                def command(action, *, dry):
+                    self.assertTrue(dry and action == "-PutAway")
+                    if fault == "started":
+                        host.state = "running"
+                    if fault == "flag":
+                        host.flag = False
+                    if fault == "tag":
+                        tags.append("agentspace-boot")
+                    if fault == "file":
+                        path.write_text("Changed")
+                    return 0, "", "Saving" if fault == "words" else "Would save the boot disk."
+
+                group = types.SimpleNamespace(
+                    state=Path(folder),
+                    verified=host.verified,
+                    original=host.original,
+                    observe=host.observe,
+                    volume=lambda identity: {"Tags": list(tags)},
+                    operator_call=command,
+                    inventory=lambda *a: [{}] if fault == "snapshot" else [],
+                )
+                if fault:
+                    with self.assertRaises(boot.Failed):
+                        boot.prove_preview(group)
+                else:
+                    boot.prove_preview(group)
 
 
 if __name__ == "__main__":
