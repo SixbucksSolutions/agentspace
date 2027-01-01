@@ -211,7 +211,9 @@ fn a_first_project_starts_the_list_dated_today_and_no_lease_file_is_touched() {
     // NOW is 2027-01-15T08:00:00Z.
     assert_eq!(
         list_text(&env),
-        list_of(r#"{"name":"demo","approved":"2027-01-15","repository":"Example/Demo"}"#)
+        list_of(
+            r#"{"name":"demo","approved":"2027-01-15","repository":"Example/Demo","disks_end":true}"#
+        )
     );
     let mut files: Vec<String> = fs::read_dir(env.state_dir())
         .unwrap()
@@ -232,7 +234,7 @@ fn a_second_project_leaves_every_other_entry_as_it_was_member_for_member() {
     assert!(printed(&out).contains(r#""created":true,"#));
     assert_eq!(
         list_text(&env),
-        "{\"projects\":[{\"repository\":\"Example/a\",\"platforms\":[{\"approved\":\"2026-11-26\",\"platform\":\"linux/amd64\"},{\"platform\":\"linux/arm64\",\"approved\":\"2026-11-20\"}],\"approved\":\"2026-11-20\",\"name\":\"a\"},{\"name\":\"b\",\"approved\":\"2026-11-21\"},{\"name\":\"demo\",\"approved\":\"2027-01-15\",\"repository\":\"Example/demo\"}],\"version\":0}\n"
+        "{\"projects\":[{\"repository\":\"Example/a\",\"platforms\":[{\"approved\":\"2026-11-26\",\"platform\":\"linux/amd64\"},{\"platform\":\"linux/arm64\",\"approved\":\"2026-11-20\"}],\"approved\":\"2026-11-20\",\"name\":\"a\"},{\"name\":\"b\",\"approved\":\"2026-11-21\"},{\"name\":\"demo\",\"approved\":\"2027-01-15\",\"repository\":\"Example/demo\",\"disks_end\":true}],\"version\":0}\n"
     );
 }
 
@@ -277,7 +279,7 @@ fn each_platform_is_written_as_given_once_each_and_linux_arm64_alone_is_left_out
             dated(want)
         };
         let entry = format!(
-            r#"{OLD},{{"name":"demo","approved":"2027-01-15",{member}"repository":"Example/demo"}}"#
+            r#"{OLD},{{"name":"demo","approved":"2027-01-15",{member}"repository":"Example/demo","disks_end":true}}"#
         );
         assert_eq!(list_text(&env), list_of(&entry), "{given:?}");
     }

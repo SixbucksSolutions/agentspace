@@ -1,0 +1,7 @@
+--- a/crates/agentspace-state/src/ends.rs
++++ b/crates/agentspace-state/src/ends.rs
+@@ -199,3 +199,3 @@
+         // finished before the resize. Only a later start proves otherwise.
+-        if open_since.is_some_and(|at| span.start > at) {
++        if open_since.is_some_and(|at| span.start >= at) {
+             open_since = None;

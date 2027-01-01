@@ -305,6 +305,7 @@ function Get-PcNewEntryProblems {
   if ($entries.Count -ne 1) { $p.Add("The list holds $($entries.Count) entries of $Name, not 1"); return , $p }
   $entry = $entries[0]
   if ($Dates -cnotcontains [string]$entry['approved']) { $p.Add("The entry's approved is '$($entry['approved'])', not today's date in UTC") }
+  if ($entry['disks_end'] -isnot [bool] -or -not $entry['disks_end']) { $p.Add('The new entry does not end data disks with the lease') }
   if ($entry['repository'] -cne $Repository) { $p.Add("The entry's repository is '$(Get-PcRedacted $entry['repository'])', not '$Repository'") }
   $got = @((Get-PcEntryPlatforms -Entry $entry) | Sort-Object)
   if (($got -join ', ') -cne (@($Platforms | Sort-Object) -join ', ')) { $p.Add("The entry approves [$($got -join ', ')], not [$(@($Platforms | Sort-Object) -join ', ')]") }

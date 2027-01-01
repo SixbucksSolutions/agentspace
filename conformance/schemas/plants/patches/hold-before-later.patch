@@ -1,0 +1,11 @@
+--- a/crates/agentspace-state/src/ends.rs
++++ b/crates/agentspace-state/src/ends.rs
+@@ -104,7 +104,7 @@
+         } else {
+             roots.push(r);
+         }
+-        if before_run && r.state == "pending" && r.continues.is_none() {
++        if before_run && false && r.state == "pending" && r.continues.is_none() {
+             let created = parse_time(&r.created_at)?;
+             pending = Some(pending.map_or(created, |earliest| earliest.min(created)));
+         } else {

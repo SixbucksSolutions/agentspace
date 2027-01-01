@@ -132,7 +132,7 @@ same way, `class` ([What a class lease adds](#what-a-class-lease-adds)).
 member in the same way, `label` ([What a label adds](#what-a-label-adds)). **From v1.20 (D248, #0664) one created with
 `create --for` keeps `for`** ([What `for` adds](#what-for-adds)).
 
-**A lease with fast scratch (v1.22, D257, #0710).** Only a lease created with `--fast-scratch` keeps
+**A lease with fast scratch (v1.22, D257, #0710).** Only a lease created with `--ephemeral-local-nvme` keeps
 [`fast_scratch`](#what-fast-scratch-adds), including one that could not be placed.
 
 **A lease with memory or disks (v1.16, D217, D219, #0606).** A lease created with `create --memory`, `create --disk` or,
@@ -808,6 +808,8 @@ differences:
   ([lease-api.md](lease-api.md#fields)), `c`, `m` or `r`, on the record of every lease created with
   `create --class`, in every state, and on no other (D206 G4c). Its rules are in
   [What a class lease adds](#what-a-class-lease-adds).
+- **`disks_end`, `retain`, `silent` and `continues`** record [when a hold ends](#when-a-hold-ends)
+  from v1.25. They MUST NOT reach any output.
 - **`fast_scratch`** is [what fast scratch adds](#what-fast-scratch-adds), from v1.22.
 - **`memory_gib`** and **`disks`**, from v1.16, are the lease document's members of those names
   ([lease-api.md](lease-api.md#fields)), on the record of every lease created with `create --memory` or `create --disk`,
@@ -898,7 +900,7 @@ point (2026-11-18):
 **How each command changes it:**
 - **`create`** appends one record. It writes `id`, `project`, from v1.23 `host`, then `state`, `platform`, `profile`,
   `size`, then, from v0.10, `sized_for` for a lease created with a plan, then, from v1.2,
-  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then, from v1.16, `memory_gib` for a lease created with `--memory` or with a plan that a size holds, and `disks` for one created with `--disk`, then `fast_scratch` for one created with `--fast-scratch`, then, from v1.20, `for` for a lease created with `--for`, then, from v1.15, `label` for a lease created with `--label`, then
+  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then, from v1.16, `memory_gib` for a lease created with `--memory` or with a plan that a size holds, and `disks` for one created with `--disk`, then `fast_scratch` for one created with `--ephemeral-local-nvme`, then, from v1.20, `for` for a lease created with `--for`, then, from v1.15, `label` for a lease created with `--label`, then
   `ttl_seconds` and
   `created_at`, then `expires_at` and `ssh` for a `ready` lease or `reasons` for an `unsatisfiable`
   one, then `driver`, then, from v0.10, `plan` for a lease created with a plan
@@ -960,8 +962,9 @@ point (2026-11-18):
   has not expired or a `pending` one, and changes nothing else (D153 F11, D156 T10). On any other
   record it writes nothing ([lease-api.md](lease-api.md#agentspace-lease-touch)).
 - **`release` of a stored `ready` or `pending` record** sets `state` to `released`, adds
-  `released_at`, and removes `ssh`, keeping `expires_at`. **`release` of a `released` record**
-  changes nothing in it, keeping its first `released_at`, though it removes the files a failed
+  `released_at`, and removes `ssh`, keeping `expires_at`. From v1.25 a release also records
+  [the disk terms](#when-a-hold-ends). Except for an explicit release after silence before expiry,
+  **`release` of a `released` record** changes nothing in it, keeping its first `released_at`, though it removes the files a failed
   release left, which the prototype does not
   ([Release, and what it leaves](#release-and-what-it-leaves)). **`release` of an
   `unsatisfiable` record** changes nothing. **Every `release` keeps `sized_for` and `plan` as they
@@ -1129,7 +1132,7 @@ from, and is on a lease created with `create --board --epic` and on no other:
   2026-11-24, for v0.10-T01, pin P17).
   `renew`, `release` and a provisioning run keep it exactly as they read it, and no writer adds it
   to a record, changes it or removes it.
-- **It MUST be written last in a record, after `plan`**, as v0.10 placed `sized_for` right after
+- **It MUST be written after `plan`, before any disk terms**, as v0.10 placed `sized_for` right after
   `size`, the order of [lease-api.md, Fields](lease-api.md#fields), and `plan` after `driver`, the
   last member then (the dev lead, 2026-11-25, for v0.11-T01; the sample
   [`leases.state.plan-source.json`](../schemas/state/samples/leases.state.plan-source.json) orders
@@ -1439,7 +1442,7 @@ lease](operator.md#a-lease-state-file-that-holds-a-gpu-lease)).
 
 ### What fast scratch adds
 
-**From v1.22 a lease made with `--fast-scratch` MUST keep `"fast_scratch":true` in every state** (D257 F2,
+**A lease for local NVMe (`--ephemeral-local-nvme` from v1.25) MUST keep `"fast_scratch":true` in every state** (D257 F2,
 D258 P4, #0710). The writer puts it after `disks` and before `for`, in the record and in every lease document.
 Without the flag it MUST omit the member, even on a host that has local NVMe. A reader MUST reject any other
 value, including `false` or `null`. A record without the member keeps its meaning and its bytes.
@@ -1450,6 +1453,59 @@ MUST NOT be installed while any such record remains**, including a released or u
 The run's extra entry for `fast-scratch` at 0 GiB is internal to [placement](driver.md#place_pending).
 It MUST NOT go in the record's `disks` or count against the four data disks. An older data disk of that name
 keeps its meaning on read.
+
+### When a hold ends
+
+RFC 2119 keywords apply. From v1.25 the lease file records a host's disk terms (D265 H1 to H4,
+D266 P1, P2, P5 and P6). They apply only to data disks. A writer MUST append these optional
+members in this order, after every other member. A lease document, a list and any other output
+MUST NOT include them. A reader MUST preserve their absence, so an older record keeps its bytes.
+
+| Member | Meaning |
+|---|---|
+| `disks_end` | The literal `true` when the project had the new terms as the lease was made. Absence means the old terms. A later project change leaves this lease alone. |
+| `retain` | An explicit release's nonempty list of distinct disk names in the order given. Each MUST have the form of a disk name on this platform, a capital letter D to G on Windows. Absence keeps no name from this release. |
+| `silent` | The literal `true` on a release for an hour without proof of life. A record with it MUST NOT hold `retain`. |
+| `continues` | The ID of the lease this one replaced. A resize MUST release the predecessor and append its replacement in the same write. |
+
+Only a `released` record MAY carry `retain` or `silent`. A writer MUST omit a false flag and
+an empty list. A reader MUST reject either if present, and MUST reject `null` for any of the four.
+Once either state file has a new member, no build before v1.25 MAY be installed (D265 H21).
+
+**One host means one project, platform and hostname**, including the default name when absent.
+Under the lease lock a caller MUST read the whole valid file and take one reading of the clock.
+The pure function `ends` uses these records and this time. It leaves the guard's lease end,
+the live count and the keeper's proof of life unchanged.
+
+- **A hold starts with a lease that became ready.** Its start is the lease's `created_at`.
+  A lease created at or before the latest end in the hold joins it when it becomes ready.
+  A later lease starts a new hold. A release without `expires_at` was never ready.
+- **The end is the latest disk end in the hold.** A ready lease ends at `expires_at`.
+  Renewal moves that time. A touch leaves it alone. An ordinary release ends its part at
+  the earlier of `released_at` and `expires_at`. Release after expiry and repeated release
+  MUST NOT move the end or add names. A release for silence leaves the disk end at expiry.
+  Before expiry an explicit release MAY replace it, recording its own time and kept names.
+- **A resize continues its predecessor's hold**, even before the replacement is ready.
+  From the first ready lease onward, any link on the old terms protects the whole hold.
+  If the project releases a pending replacement, its release time and names count.
+  If that replacement becomes unsatisfiable or falls silent with no expiry, the hold stays
+  open. Only a ready lease created strictly after the replacement's `created_at` for a refusal
+  or its `released_at` for silence closes it. A lease created in that same second could already
+  have ended. A chain that never had a ready lease starts no hold.
+- **A live lease vetoes deletion.** Only the first step of a provisioning run MAY use
+  `ends_before_run`. It leaves out an ordinary pending lease created strictly after the
+  last hold ended. A resize, a pending lease created at or before that end and a live ready
+  lease still veto deletion. The run MUST protect disks made for the arriving lease (D266 P5).
+
+| Answer | What it means |
+|---|---|
+| `Never` | No hold, an open hold without a known end, old terms in the latest hold or a record that cannot be understood. |
+| `Live` | A live lease protects the host's disks. |
+| `At(end)` | The end is known and still ahead. |
+| `Due { end, keep }` | The end has arrived. The set contains every name kept by a timely release in this hold. |
+
+A due hold stays due across repeated reads. A caller MUST check what has already been done and
+apply D265 H5's other checks before deleting anything. An unreadable time MUST NOT count as past.
 
 ## Live leases and the lease horizon
 
@@ -2350,6 +2406,7 @@ the schema disagree, both are wrong and MUST be fixed together.
 | `largest_size` | No | One of `xs`, `s`, `m`, `l`, `xl`, `2xl` or `4xl`. Absent means `2xl`. |
 | `gpus` | No | An array of distinct values from `l4` and `l40s`. An empty array allows neither. Absent means `["l4"]`. |
 | `most_disk_gib` | No | Total data disk GiB across hosts, an integer from 0 to 4294967295. Absent means 1024. |
+| `disks_end` | No | From v1.25, the literal `true` for a new project or after confirmation for an older one (D265 H19). When absent, new leases keep the old terms. A change MUST NOT alter any existing lease. |
 | `most_copies` | No | Copies kept across all regions, an integer from 0 to 4294967295. Absent means 10. |
 
 - **From v1.24 (D261 G7) only Terry sets the limits.** The keeper MUST use
@@ -2435,7 +2492,7 @@ limits of one existing entry. **`agentspace project create`**
   GitHub token is asked for.
 - **MUST add its entry last, and MUST NOT change any other**: each keeps its members, their order and
   their values. The entry holds `name`, `approved`, `platforms` unless it is `linux/arm64` alone, and
-  `repository`, each date the UTC day it runs.
+  `repository`, each date the UTC day it runs. From v1.25 it MUST append `"disks_end":true` to the new entry.
 - **MUST check the whole new content by this section's rules before it writes**, and writes it as
   compact JSON followed by one LF, UTF-8 with no byte order mark, replaced atomically through
   `projects.json.<hex>.tmp` in the same folder ([Replacing a file](#replacing-a-file)).
@@ -3258,7 +3315,8 @@ go before the lease folder, so that an alias never points at a key that is gone.
    it is never read as a missing alias file, and `release` fails with `internal` and deletes
    nothing, its message saying which folder is a file (architect, 2026-11-19, from
    E0.05-T02-S03).
-2. **Write the record as `released`**, unless it is already ([The lease state file](#the-lease-state-file)).
+2. **The writer MUST record the release** unless it is already recorded. An explicit release before
+   expiry MAY replace a silent release ([When a hold ends](#when-a-hold-ends)).
    **Then, from v1.0-T00, for a lease stored `ready` or `released` before the release, write the
    project's stable alias for the lease's host**, before step 3 ends any connection or deletes
    the alias file ([A project's stable alias](#a-projects-stable-alias); D118), so that it moves to

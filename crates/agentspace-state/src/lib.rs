@@ -16,6 +16,7 @@
 
 mod atomic;
 mod echo;
+mod ends;
 mod github;
 #[cfg(windows)]
 mod github_windows;
@@ -37,6 +38,7 @@ use std::fmt;
 
 pub use atomic::{WriteFailure, write_atomically, write_atomically_within};
 pub use echo::{EchoStays, StdinConsole, SystemConsole, Unseen, with_stdin_echo_off};
+pub use ends::{Ends, ends, ends_before_run};
 pub use github::{
     GithubToken, StateFailure, github_token, github_token_path, is_github_token,
     remove_github_token, store_github_token,
@@ -95,7 +97,7 @@ pub struct Record {
     /// adds; D74, D81). Stored last, after `driver`, and never in any output (pin P25).
     pub plan: Option<serde_json::Value>,
     /// Where a board lease's plan came from: the board, the ticket and the card's revision read
-    /// (docs/state.md; D86, D89). Stored last, after `plan` (pin P25), and never in any output.
+    /// (docs/state.md; D86, D89). Stored after `plan` (pin P25), and never in any output.
     pub plan_source: Option<PlanSource>,
     /// Whether the lease was created with `create --resident` (docs/state.md, What a resident lease
     /// adds; D138 R2). Stored, and printed in the lease document, as `"resident":true` right after
@@ -2600,6 +2602,84 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn storage_terms_are_private_and_do_not_change_the_guard_or_idle_clock() {
+        for before in [
+            plain(),
+            ready(plain()),
+            released(ready(planned())),
+            unsatisfiable(plain(), "no_capacity", "No room."),
+        ] {
+            let bytes = serialize(&one(before.clone())).unwrap();
+            let old = parse(&bytes).unwrap();
+            assert!(!old.leases[0].disks_end);
+            assert!(old.leases[0].retain.is_empty());
+            assert!(!old.leases[0].silent && old.leases[0].continues.is_none());
+            assert!(serialize(&old).unwrap() == bytes);
+            for silent in [false, true] {
+                let mut record = before.clone();
+                record.disks_end = true;
+                record.continues = Some(ID.replacen('3', "4", 1));
+                if record.state == "released" {
+                    record.silent = silent;
+                    if !silent {
+                        record.retain = vec!["maple-tree".into(), "apple-tree".into()];
+                    }
+                }
+                let new = one(record.clone());
+                let written = serialize(&new).unwrap();
+                assert!(parse(&written).unwrap() == new);
+                for now in [at(CREATED), at(RELEASED), at(EXPIRES)] {
+                    assert!(lease_document(&record, now) == lease_document(&before, now));
+                    assert!(
+                        list_document(&new, None, &[], now) == list_document(&old, None, &[], now)
+                    );
+                    assert_eq!(lease_end(&record, now), lease_end(&before, now));
+                    assert_eq!(is_live(&record, now), is_live(&before, now));
+                    assert_eq!(
+                        lease_horizon(&new.leases, &record.project, now, 0),
+                        lease_horizon(&old.leases, &record.project, now, 0)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn storage_terms_reject_bad_flags_names_and_states() {
+        let mut doc: Value =
+            serde_json::from_slice(&serialize(&one(released(ready(plain())))).unwrap()).unwrap();
+        for (key, bad) in [
+            ("disks_end", json!(false)),
+            ("silent", json!(false)),
+            ("continues", json!("unknown")),
+            ("retain", json!([])),
+            ("retain", json!(["a-tree", "a-tree"])),
+            ("retain", json!(["D"])),
+            ("retain", json!(["not-a-name\n"])),
+            ("retain", json!(null)),
+        ] {
+            doc["leases"][0][key] = bad;
+            assert!(parse(&serde_json::to_vec(&doc).unwrap()).is_err(), "{key}");
+            doc["leases"][0].as_object_mut().unwrap().remove(key);
+        }
+        let mut record = ready(plain());
+        record.silent = true;
+        assert!(serialize(&one(record.clone())).is_err());
+        record.silent = false;
+        record.retain = vec!["apple-tree".into()];
+        assert!(serialize(&one(record.clone())).is_err());
+        record = released(record);
+        record.silent = true;
+        assert!(serialize(&one(record.clone())).is_err());
+        record.silent = false;
+        record.platform = "windows/amd64".into();
+        assert!(serialize(&one(record.clone())).is_err());
+        record.retain = vec!["D".into(), "G".into()];
+        let file = one(record);
+        assert!(parse(&serialize(&file).unwrap()).unwrap() == file);
     }
 
     // A recorded touch (state.md, What a recorded touch adds; D153 F11, D156 T10).

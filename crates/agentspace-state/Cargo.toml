@@ -8,6 +8,7 @@ publish = false
 workspace = true
 
 [dependencies]
+agentspace-values = { path = "../agentspace-values" }
 # preserve_order keeps members in the order they are inserted, so a document's members appear in
 # the order lease-api.md lists them (Output).
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }

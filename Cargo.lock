@@ -405,6 +405,7 @@ name = "agentspace-state"
 version = "0.5.0"
 dependencies = [
  "agentspace-credential",
+ "agentspace-values",
  "jsonschema",
  "serde",
  "serde_json",
