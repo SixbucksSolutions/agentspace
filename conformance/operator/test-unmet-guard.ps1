@@ -428,7 +428,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
       else {
         $waits = Get-Content -LiteralPath $timer -Raw | ConvertFrom-Json -AsHashtable -DateKind String
         $at = $waits['swimcoach']
-        if ($waits.Count -ne 1 -or $at -cnotmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$' -or
+        if ($waits.Count -ne 1 -or $at -isnot [string] -or $at -cnotmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$' -or
             $at -clt (Format-GdTime $started.AddSeconds(-2)) -or $at -cgt (Format-GdTime $started.AddSeconds([double]$run.Elapsed + 2))) {
           'Expected one boot timer for swimcoach starting during this run'
         }
