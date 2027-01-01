@@ -452,7 +452,7 @@ class Trial(Group):
 
         def gone() -> bool:
             return (
-                not self.inventory("volumes", "tag:agentspace-boot", item.target.key)
+                all(row["State"] in GONE for row in self.inventory("volumes", "tag:agentspace-boot", item.target.key))
                 and not self.inventory("snapshots", "tag:agentspace-boot", item.target.key)
                 and not self.inventory("snapshots", "tag:trial-0754", self.project)
                 and not self.inventory("snapshots", "tag:agentspace-project", self.project)
@@ -754,7 +754,9 @@ def put_away(t: Trial) -> str:
     if t.part not in BACK:
         return "restored"
     cut(t, BACK[t.part])
-    (made,) = t.inventory("volumes", "tag:agentspace-boot", t.target().target.key)
+    # AWS can show the old disk as deleting for half an hour (D262 S19).
+    rows = t.inventory("volumes", "tag:agentspace-boot", t.target().target.key)
+    (made,) = [row for row in rows if row["State"] not in GONE]
     boot_tags(made, t.target().target.key, t.instance)
     require(made["SnapshotId"] == t.snapshot_id, "Cut on wrong return")
     t.disks.add(made["VolumeId"])
@@ -770,7 +772,7 @@ def put_away(t: Trial) -> str:
     return made["VolumeId"]
 
 
-def returned(t: Trial, expected: str, source: str) -> float:
+def returned(t: Trial, expected: str, source: str, *, pending: bool = False) -> float:
     if t.part == "manual":
         t.pass_once("-BringBack")
         machine = t.observe()
@@ -783,7 +785,7 @@ def returned(t: Trial, expected: str, source: str) -> float:
             "Manual return used the wrong volume",
         )
         source = mapping["VolumeId"]
-    elapsed = t.request(large=t.part == "data", pending=t.part == "saving")
+    elapsed = t.request(large=t.part == "data", pending=pending)
     mapping = root(t.observe()) or {}
     volume = t.volume(mapping["VolumeId"])
     if source == "original":
@@ -885,7 +887,7 @@ def run_part(t: Trial) -> None:
     source = put_away(t)
     if t.part == "retire":
         return  # The finally clause retires the machine with no root, then checks the AWS inventory.
-    elapsed = returned(t, expected, source)
+    elapsed = returned(t, expected, source, pending=t.part == "saving")
     if plain is not None:
         new.say(f"Ready {t.name} plain {plain:.1f} s, restored {elapsed:.1f} s. File digests match")
     if t.part == "saving":

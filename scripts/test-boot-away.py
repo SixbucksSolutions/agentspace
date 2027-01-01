@@ -221,6 +221,7 @@ class StandIn:
         self.gone = False
         self.round = 0
         self.disks: set[str] = set()
+        self.copies: set[str] = set()
         self.calls: list[str] = []
         self.closed = False
         self.project = "v0754-" + "c" * 18
@@ -257,6 +258,7 @@ class StandIn:
     def volume(self, identity) -> dict[str, Any]:
         return {
             "VolumeId": identity,
+            "State": "available",
             "Encrypted": True,
             "Size": self.gib,
             "VolumeType": "gp3",
@@ -273,7 +275,9 @@ class StandIn:
     def inventory(self, kind, field, value):
         if kind != "volumes" or field != "tag:agentspace-boot":
             raise AssertionError("Unexpected inventory")
-        return [self.volume(self.new)]
+        source = self.volume(self.original)
+        source["State"] = "available" if self.fault == "extra-volume" else "deleting"
+        return [source, self.volume(self.new)]
 
     def request(self, *, large=False, pending=False):
         self.round += 1
@@ -401,6 +405,7 @@ class LiveTests(unittest.TestCase):
         for part, fault in [
             ("round", "plain"),
             ("manual", "skipped"),
+            ("make", "extra-volume"),
             ("round", "older"),
             ("data", "resize"),
             ("data", "missing"),
@@ -619,6 +624,126 @@ class LiveTests(unittest.TestCase):
                 self.assertEqual(SOURCE.count(needle), 1)
                 self.assertFalse(StandIn(boot, part, fault).run())
                 self.assertTrue(StandIn(program(SOURCE.replace(needle, weaker)), part, fault).run())
+
+    def test_lease_is_pending_while_the_snapshot_is_pending(self):
+        for fault in ("", "too-late", "not-ready", "replaced"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as folder:
+                host = StandIn(boot, "saving", "")
+                item = host.target()
+                identity = "a" * 36
+                pending = {"id": identity, "state": "pending"}
+                result = (
+                    pending
+                    if fault == "not-ready"
+                    else {
+                        "state": "ready",
+                        "id": identity,
+                        "ssh": {"host_alias": f"agentspace-{host.project}-{identity[:8]}"},
+                    }
+                )
+                calls = []
+
+                def invoke(args, **kwargs):
+                    calls.append(args[2])
+                    if args[2] == "create":
+                        self.assertNotIn("--wait", args)
+                        return 0, json.dumps(pending), ""
+                    self.assertEqual(args[2:], ["get", identity, "--wait"])
+                    return 0, json.dumps(result), ""
+
+                fixture = types.SimpleNamespace(
+                    target=lambda: item,
+                    verified=lambda: item,
+                    instance=host.instance,
+                    platform=boot.ARM,
+                    _gpu=False,
+                    part="saving",
+                    bin=Path(folder),
+                    home=Path(folder),
+                    env={},
+                    name=host.name,
+                    project=host.project,
+                    _lease=lambda doc: item,
+                    saved=lambda: {"State": "completed" if fault == "too-late" else "pending"},
+                    cli=lambda *args: (0, json.dumps(pending), ""),
+                    lease=lambda _: {"state": "ready", "disks_end": True},
+                    machine=lambda _: (
+                        host.observe() | {"InstanceId": "different" if fault == "replaced" else host.instance}
+                    ),
+                    disks=set(),
+                    gib=host.gib,
+                    volume=host.volume,
+                )
+                with patch.object(boot.new, "run", invoke), patch.object(boot.new, "say"):
+                    if fault:
+                        with self.assertRaises(boot.Failed):
+                            boot.Trial.request(fixture, pending=True)
+                    else:
+                        boot.Trial.request(fixture, pending=True)
+                self.assertEqual(calls, ["create"] if fault == "too-late" else ["create", "get"])
+
+    def test_second_launch_cut_uses_the_new_complete_snapshot(self):
+        for fault in ("", "missing", "stale", "left", "wrong-lease"):
+            with self.subTest(fault=fault):
+                host = StandIn(boot, "saving", "")
+                host.launch = "earlier"
+                host.snapshot_id = "old"
+                rows = {}
+
+                def add(identity, launch):
+                    values = {
+                        "agentspace-boot": "private",
+                        "agentspace-boot-machine": host.instance,
+                        "agentspace-boot-launch": launch,
+                    }
+                    rows[identity] = {
+                        "SnapshotId": identity,
+                        "Tags": [{"Key": k, "Value": v} for k, v in values.items()],
+                        "State": "completed",
+                        "VolumeId": host.original,
+                        "VolumeSize": 12,
+                    }
+
+                if fault != "missing":
+                    add("old", "earlier")
+
+                def inventory(kind, field, value):
+                    self.assertEqual(kind, "snapshots")
+                    if field == "snapshot-id":
+                        return [rows[value]] if value in rows else []
+                    return list(rows.values())
+
+                def interrupt(t, step):
+                    self.assertEqual(step, "delete-snapshot")
+                    if fault != "left":
+                        del rows["old"]
+
+                def lease(*, large, pending):
+                    self.assertFalse(pending or large)
+                    if fault == "wrong-lease":
+                        host.mapping = host.new
+                    return 1.0
+
+                with (
+                    patch.object(host, "inventory", inventory),
+                    patch.object(host, "pass_once", lambda _: add("new", "earlier" if fault == "stale" else "launch")),
+                    patch.object(host, "request", lease),
+                    patch.object(host, "saved", lambda: boot.Trial.saved(host)),
+                    patch.object(boot, "cut", side_effect=interrupt) as stopped,
+                    patch.object(boot.new, "say") as said,
+                    patch.object(boot.disk, "until", StandIn.until),
+                ):
+                    if fault == "missing":
+                        boot.cut_old(host, "digest")
+                        self.assertIn("Not shown", said.call_args.args[0])
+                        stopped.assert_not_called()
+                    elif fault:
+                        with self.assertRaises((boot.Failed, RuntimeError)):
+                            boot.cut_old(host, "digest")
+                    else:
+                        boot.cut_old(host, "digest")
+                        self.assertEqual(host.snapshot_id, "new")
+                        stopped.assert_called_once()
 
     def test_private_stop_waits_for_this_disk_end(self):
         with tempfile.TemporaryDirectory() as folder:
