@@ -6,6 +6,9 @@
 //! Only AWS identifies the disk and its snapshot. The local observation
 //! starts the delay and records progress. It never selects a resource.
 
+mod stack;
+pub use stack::instance_id;
+
 use std::path::Path;
 
 use agentspace_hosts::HostKey;
@@ -53,7 +56,10 @@ pub enum State {
 const UNKNOWN: &str = "The boot disk could not be verified.";
 
 /// Takes at most one step. A manual request skips only the delay.
-pub fn put_away(_host: &Host<'_>, _by_hand: bool) -> Step {
+pub fn put_away(host: &Host<'_>, _by_hand: bool) -> Step {
+    if stack::complete(host).is_err() {
+        return Step::Held(UNKNOWN);
+    }
     Step::Held(UNKNOWN)
 }
 
