@@ -432,7 +432,9 @@ class Group:
                 if self._verify(item) is None and row["state"] == "ready":
                     raise RuntimeError("A ready lease has no verified host")
                 new.say(f"Releasing a lease on {item.label} because its use in the check has ended")
-        elif args != ("lease", "list", "--project", self.project):
+        elif args == ("lease", "list", "--project", self.project, "--all"):
+            args = (*args[:-1], *new.history(self.bin, self.env, self.home))
+        else:
             raise ValueError("Unexpected lease command")
         return new.run([self.bin / "agentspace.exe", *args], env=self.env, cwd=self.home, seconds=new.READY_SECONDS)
 

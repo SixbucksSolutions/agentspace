@@ -574,7 +574,7 @@ def requests(report: Report, a: Lease, b: Lease) -> None:
 def refusals(report: Report, a: Lease, b: Lease) -> None:
     group = a.host.group
     base = ("lease", "create", "--project", group.project, "--size", "m")
-    before = document(group.cli("lease", "list", "--project", group.project))
+    before = document(group.cli("lease", "list", "--project", group.project, "--all"))
     records = group.home / ".agentspace/leases.json"
     original = json.loads(records.read_bytes())
     for inventory in (original, before):
@@ -607,7 +607,7 @@ def refusals(report: Report, a: Lease, b: Lease) -> None:
         results.append(
             ok
             and original == json.loads(records.read_bytes())
-            and before == document(group.cli("lease", "list", "--project", group.project))
+            and before == document(group.cli("lease", "list", "--project", group.project, "--all"))
         )
     report.record(
         "Refusals",

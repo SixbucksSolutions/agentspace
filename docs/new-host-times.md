@@ -71,10 +71,10 @@ $N retire <host> ...
 
 ## Fast scratch
 
-From v1.22, `make` and `size` take `--fast-scratch`. The flag applies to that lease alone. A
+From v1.25, `make` and `size` take `--ephemeral-local-nvme`. The relay reads the help of each build under test and uses its spelling of the option. The flag applies to that lease alone. A
 `size` at the same size without it asks for a plain machine again. So do `restart` and `update`.
 A bare host has no lease and cannot take the flag. Once any lease has asked for it, the relay
-refuses a `sync` or `update` to programs whose help lacks the flag.
+refuses a `sync` or `update` to programs whose help lacks both spellings.
 
 For the fast scratch part of D258 L4 the keeper MUST run the updated relay, with room for seven
 hosts at once and two with GPUs. The architect runs the following on agentspace's EC2 host

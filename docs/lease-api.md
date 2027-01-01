@@ -4880,7 +4880,7 @@ lease's document holds `gpu` the same way, with no filter either (D206 G2), a cl
 whom its host is [for](#for) `for` (D248).
 From v1.22 each lease made with `--ephemeral-local-nvme` has `fast_scratch` (D257).
 
-**Exit codes:** 0, 1 and 2.
+**Exit codes:** 0, 1, 2 and 3.
 
 **Errors:**
 
@@ -4890,6 +4890,7 @@ From v1.22 each lease made with `--ephemeral-local-nvme` has `fast_scratch` (D25
 | `usage` | `project` or `state` | `--project` with no value, an empty value, or given twice; `--state` with no value or an empty value. |
 | `usage` | None | An unknown option, or any positional argument. |
 | `invalid_value` | `project`, then `state` | A project outside its accepted forms, or else a state name that is not one of the five. |
+| `not_allowed` | `project` | A caller on a host names another project. |
 | `internal` | None | The lease records could not be read. |
 
 **Help:**

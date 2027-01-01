@@ -295,6 +295,27 @@ def run(
         return code, texts[0], texts[1]
 
 
+NVME = "--ephemeral-local-nvme"
+
+
+def nvme_option(help_text: str) -> str:
+    """The lease CLI may be from before the rename, including on one side of a comparison."""
+    options = re.findall(r"^ +--(ephemeral-local-nvme|fast-scratch)(?=\s|$)", help_text, re.M)
+    if NVME[2:] in options:
+        return NVME
+    if options:
+        return "--" + options[0]
+    raise Refused("The requested programs cannot read this host's fast scratch leases")
+
+
+def history(folder: pathlib.Path, env: dict[str, str], home: pathlib.Path) -> list[str]:
+    """Older programs list every state by default and refuse --all."""
+    code, out, _ = run([folder / f"agentspace{END}", "lease", "list", "--help"], env=env, cwd=home)
+    if code != 0 or "--project" not in out:
+        raise Trouble("The help of lease list could not be read")
+    return ["--all"] if "--all" in out.split() else []
+
+
 def ended(code: int | None) -> str:
     return "no end in time" if code is None else f"exit {code}"
 
@@ -673,12 +694,14 @@ class Host:
         help_text = self.lease_help(folder)  # Before even an older host without optional lease fields is stopped.
         if (self.target.hostname or any("host" in x for x in leases)) and not fleet.named(help_text):
             raise Refused("The requested programs cannot read leases with a host name")
-        if any("fast_scratch" in x for x in leases) and "--fast-scratch" not in help_text:
-            raise Refused("The requested programs cannot read this host's fast scratch leases")
+        if any("fast_scratch" in x for x in leases):
+            nvme_option(help_text)
         return any("for" in x for x in leases) and "--for" not in self.whose(folder)
 
     def leases(self) -> list[Any]:
-        found: Any = self.lease_cli("lease", "list", "--project", self.name).get("leases")
+        found: Any = self.lease_cli(
+            "lease", "list", "--project", self.name, *history(self.bin, self.env, self.home)
+        ).get("leases")
         if not is_list(found):
             raise Trouble("lease list: The answer has no leases in it")
         return [x for x in found if self.target.matches(x)]
@@ -757,7 +780,7 @@ class Host:
         for disk in disks:
             args += ["--disk", disk]
         if fast:
-            args.append("--fast-scratch")
+            args.append(nvme_option(self.lease_help(self.bin)))
         said = self.whose(self.bin)
         if "--for" not in said:
             say(f"{clock()} {self.name}: {fleet.NOT_WHOLE}")
@@ -1920,10 +1943,12 @@ def main() -> int:
         "--bare", action="store_true", help="Windows: the first boot alone, with nothing of agentspace on it"
     )
     c.add_argument("--first-work", action="store_true", help="after ready: a clone of agentspace and its first build")
-    c.add_argument("--fast-scratch", action="store_true", help="Ask for the machine's own scratch disk")
+    c.add_argument(NVME, dest="fast_scratch", action="store_true", help="Ask for the machine's own scratch disk")
     c = command("size", "Stops hosts, changes their size and times the start", hosts=True)
     c.add_argument("--size", choices=SIZES, required=True)
-    c.add_argument("--fast-scratch", action="store_true", help="Ask for scratch again, or add it to this lease")
+    c.add_argument(
+        NVME, dest="fast_scratch", action="store_true", help="Ask for scratch again, or add it to this lease"
+    )
     command("restart", "Stops hosts and times the start", hosts=True)
     command("update", "Stops hosts and times their start with another commit's programs", hosts=True).add_argument(
         "--commit", required=True

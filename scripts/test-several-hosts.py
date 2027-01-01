@@ -153,6 +153,7 @@ class Group:
             if action == "create":
                 return self.create(list(args))
             if action == "list":
+                assert args == ("--project", self.project, "--all")
                 if self.lab.fault == "Empty inventory":
                     return 0, json.dumps({"leases": []}), ""
                 return 0, json.dumps({"leases": list(self.leases.values())}), ""

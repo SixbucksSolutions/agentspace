@@ -36,6 +36,9 @@ modern = os.environ.get("NAMED_HOSTS") == "yes"
 """
 LEASES = r"""
 def opt(n): return a[a.index(n) + 1]
+if a == ["lease", "list", "--help"]:
+    print("--project <p>" + (" --all" if modern else ""))
+    sys.exit()
 if "--help" in a:
     print("--project <p>\n  --for <x>\n  --label <y>" + ("\n  --host <name>" if modern else ""))
     sys.exit()
@@ -57,7 +60,9 @@ with open(H / "stand-in.lock", "a") as l:
         r.write_text(json.dumps(j))
         with open(H / "known_hosts", "ab") as k: k.write(f"agentspace-host.{key} ssh-ed25519 AAAA\r\n".encode())
         (H / f"state-{p}").write_text("running")
-    elif a[:2] == ["lease", "list"]: out = {"leases": [d[opt("--project")]] if opt("--project") in d else []}
+    elif a[:2] == ["lease", "list"]:
+        assert modern == ("--all" in a)
+        out = {"leases": [d[opt("--project")]] if opt("--project") in d else []}
     elif a[:2] == ["lease", "release"]:
         p = a[2][1:]
         d[p]["state"] = "released"

@@ -91,7 +91,7 @@ def score(calls: list[list[str]], identity: str) -> str:
     for word in args:
         if word in flags and word != "--disk":
             return "Repeated create option"
-        if word in ("--wait", "--yes", "--quiet", "--fast-scratch", "--force", "--resident", "-y", "-f", "-q"):
+        if word in ("--wait", "--yes", "--quiet", "--ephemeral-local-nvme", "--force", "--resident", "-y", "-f", "-q"):
             flags[word] = ""
         elif word in (
             "--host",

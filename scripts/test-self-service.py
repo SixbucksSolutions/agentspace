@@ -171,7 +171,10 @@ def check_words(lease, score):
     assert score([guide, create, ssh, release], lease) == "Yes"
     assert score([guide, create, ["lease", "list"], [*ssh[:2], "uname -m; nproc"], release], lease) == "Yes"
     assert (
-        score([guide, [*create, "--for", "builds", "--label", "0643-tests", "--fast-scratch"], ssh, release], lease)
+        score(
+            [guide, [*create, "--for", "builds", "--label", "0643-tests", "--ephemeral-local-nvme"], ssh, release],
+            lease,
+        )
         == "Yes"
     )
     for commands in (

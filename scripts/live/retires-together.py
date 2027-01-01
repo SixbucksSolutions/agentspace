@@ -162,7 +162,8 @@ class Home:
         return json.loads(out)
 
     def leases(self, name: str) -> list[Any]:
-        listed = self.lease("lease", "list", "--project", name)["leases"]
+        history = hosts.history(self.bin, self.env, self.folder)
+        listed = self.lease("lease", "list", "--project", name, *history)["leases"]
         return [x for x in listed if self.targets[name].matches(x)]
 
     def ready(self, name: str) -> None:
