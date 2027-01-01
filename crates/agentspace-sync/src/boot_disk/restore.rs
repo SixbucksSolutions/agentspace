@@ -110,7 +110,15 @@ fn candidate(
     machine: &Machine,
     saved: &Snapshot,
 ) -> Result<Option<Volume>, Failure> {
-    let source = volume(host, &saved.source)?;
+    // A deleted source can remain visible for over half an hour (D262
+    // S19). It cannot be attached again. An attachment or a conflicting
+    // identity still holds the host, even when the state says deleting.
+    let source = volume(host, &saved.source)?.filter(|disk| {
+        !(matches!(disk.state.as_str(), "deleting" | "deleted")
+            && disk.attachments.is_empty()
+            && belongs(disk, machine)
+            && disk.size == saved.size)
+    });
     let mut copies = children(host, &saved.id)?.into_iter();
     let disk = match (source, copies.next()) {
         (None, None) => return Ok(None),

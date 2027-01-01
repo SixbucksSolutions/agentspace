@@ -314,3 +314,36 @@ fn the_trial_start_without_a_root_leaves_the_launch_alone() {
     assert!(message.contains("InvalidParameterValue") && message.contains(w.device));
     assert!(w.launch == before);
 }
+
+#[test]
+fn a_source_that_still_reads_deleting_does_not_delay_the_lease() {
+    for state in ["deleting", "deleted"] {
+        let mut w = World::linux();
+        w.detach();
+        w.volumes.get_mut()[0]["State"] = json!(state);
+        assert_eq!(w.back().unwrap(), Back::Restored { gib: 12 });
+        w.ready();
+        assert!(w.root().unwrap()["VolumeId"] != VOLUME);
+        assert_eq!(w.count("create-volume"), 1);
+        assert_eq!(w.count("delete-volume"), 0);
+    }
+}
+
+#[test]
+fn a_deleting_source_with_an_attachment_or_a_different_owner_still_holds() {
+    for foreign in [false, true] {
+        let mut w = World::linux();
+        w.detach();
+        let source = &mut w.volumes.get_mut()[0];
+        if foreign {
+            retag(source, MACHINE, OTHER);
+        } else {
+            attach(source, "/dev/sdf", w.now, false);
+            source["Attachments"][0]["InstanceId"] = json!(OTHER);
+        }
+        source["State"] = json!("deleting");
+        let before = w.changes.get();
+        assert!(w.back().is_err());
+        assert_eq!(w.changes.get(), before);
+    }
+}
