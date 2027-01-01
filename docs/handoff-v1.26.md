@@ -65,6 +65,17 @@ RFC 2119 keywords; the capitals are load-bearing. Written at 7:53am on 2027-01-0
 - **Starts are made in more than one place:** by a run, and by an ssh through `agentspace-ssh-proxy`, the quick one. **Each way to start a host MUST know that its boot disk may be away,** or a host will not come up. Find them all first.
 - **The times of a start today:** `scripts/live/boot-timing.py` and `scripts/live/new-host-times.py` measure them. `scripts/live/disks-end.py` is the model of a live check.
 
+## What the reading for the design found (the architect, 2027-01-01)
+
+**Read, and not tried. The design waits for the trial's numbers.**
+- **Candidate 1 is the one to try.** Candidate 2 makes a new machine, and a new machine has a new ID: the first boot runs again, and the host's record, its alarm and its ssh identity hang on the old one. Candidate 3 alone still bills unused space.
+- **AWS's pages do not say how a volume becomes the boot disk of a stopped machine,** nor what the start of a machine without one answers. Its attach page names only the usual device, `/dev/sda1` or `/dev/xvda` on Linux and `/dev/sda1` on Windows. So this MUST be tried.
+- **The faster copying-in is billed at each return,** by the whole snapshot's size. A summary of AWS's price page gave $0.0036 a GB, against $0.08 a GB and month for a disk and $0.05 for a snapshot. **None of the three was checked for us-east-2.** If they hold, a return costs about what a boot disk saves in one day off, whatever its size. So the candidate rule is: a boot disk is put away only once its host has been off for about a day, and a start before that is as fast as today.
+- **Two places in the product start a machine:** `start_instance` in `crates/agentspace-box/src/wait.rs`, which runs, `up` and the ProxyCommand share, and the second try in `crates/agentspace-sync/src/machine_look.rs`.
+- **These readers fail or hold on a stopped machine with no boot disk:** `Described::of` in `crates/agentspace-operator/src/commands.rs` (`status` and `grow`), and `read_machine` in `crates/agentspace-sync/src/disks_end/machine.rs`, without which the host's data disks are not ended or kept either.
+- **A boot disk that is attached later may not go with its machine.** The template's `DeleteOnTermination` is for the disk it made. AWS's pages did not give the default for another, so a retire could leave one behind.
+- **agentspace's own boot disk was at 82% at 8:00am that day,** 8.5 of 11 GB, 4.0 of it the home folder and 2.1 the swap file.
+
 ## What this morning taught
 
 - **Snapshots of real disks went faster than the trial's:** 4 and 5 minutes for 64 GiB disks with 6 to 8 GiB in them, and 12 for 12 GiB. Two took more than 20. AWS gives no promise.
