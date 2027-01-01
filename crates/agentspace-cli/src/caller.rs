@@ -84,7 +84,7 @@ pub fn bind(
             check_project(key, id.get_or_insert_with(|| OsString::from(&key.project)))?;
         }
         Sub::Get | Sub::Touch | Sub::Renew | Sub::Release | Sub::Resize => {}
-        Sub::ProjectCreate | Sub::ProjectLimits => return Err(denied()),
+        Sub::ProjectCreate | Sub::ProjectLimits | Sub::ProjectDisks => return Err(denied()),
     }
     Ok(())
 }

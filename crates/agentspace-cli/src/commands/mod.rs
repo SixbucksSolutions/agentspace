@@ -29,6 +29,7 @@ mod host;
 mod known_project;
 mod plan;
 mod project;
+mod project_disks;
 mod project_limits;
 mod project_show;
 mod reach;
@@ -73,6 +74,7 @@ pub fn run(cmd: ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
         Sub::Touch => touch::touch(&cmd, world),
         Sub::ProjectCreate => project::create(&cmd, world),
         Sub::ProjectLimits => project_limits::limits(&cmd, world),
+        Sub::ProjectDisks => project_disks::disks(&cmd, world),
         Sub::ProjectShow => project_show::show(&cmd, world),
 
         Sub::CopyMake | Sub::CopyList | Sub::CopyDelete => {

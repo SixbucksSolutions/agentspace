@@ -1,5 +1,5 @@
 //! The last uninterrupted hold on a host's data disks (D265 H1 to H4, D266 P6).
-//! RFC 2119 keywords apply. Neither query reads the clock or a file.
+//! RFC 2119 keywords apply. No query reads the clock or a file.
 
 use crate::{Record, is_live, parse_time, times_are_real};
 use agentspace_values::{HostKey, is_disk_name_form};
@@ -25,14 +25,47 @@ pub enum Ends {
 /// The hold as of `now`, in Unix seconds. The caller MUST supply the whole,
 /// validated lease file. A due end stays due until the next hold.
 pub fn ends(leases: &[Record], host: &HostKey, now: i64) -> Ends {
-    history(leases, host, now, false).unwrap_or(Ends::Never)
+    decision(leases, host, now, false)
 }
 
 /// As [`ends`], for the first step of a provisioning run alone. An ordinary
 /// pending request made after the last end can wait for that end to be
 /// carried out. A resize or a request already there at that end cannot.
 pub fn ends_before_run(leases: &[Record], host: &HostKey, now: i64) -> Ends {
-    history(leases, host, now, true).unwrap_or(Ends::Never)
+    decision(leases, host, now, true)
+}
+
+/// Estimate for display only (D265 H18). A caller MUST NOT delete anything
+/// based on this estimate. It includes future deadlines of live leases.
+#[derive(Debug, Eq, PartialEq)]
+pub enum DisplayEnd {
+    Stays,
+    Unknown,
+    At { end: i64, keep: BTreeSet<String> },
+}
+
+/// Report the current hold assuming no further release, renewal or lease.
+/// A pending lease has no deadline yet. Only [`ends`] and [`ends_before_run`]
+/// check whether an end can be acted on.
+pub fn display_end(leases: &[Record], host: &HostKey, now: i64) -> DisplayEnd {
+    // Collect ordinary pending requests separately, as before a run.
+    let Some(history) = history(leases, host, now, true) else {
+        return DisplayEnd::Unknown;
+    };
+    let hold = latest(history.spans);
+    if hold.old {
+        return DisplayEnd::Stays;
+    }
+    if history.pending.is_some() || hold.open {
+        return DisplayEnd::Unknown;
+    }
+    match hold.end {
+        Some(end) => DisplayEnd::At {
+            end,
+            keep: hold.keep,
+        },
+        None => DisplayEnd::Stays,
+    }
 }
 
 fn understood(r: &Record, now: i64) -> bool {
@@ -83,7 +116,18 @@ struct Span<'a> {
     retain: &'a [String],
 }
 
-fn history(leases: &[Record], host: &HostKey, now: i64, before_run: bool) -> Option<Ends> {
+struct History<'a> {
+    spans: Vec<Span<'a>>,
+    live: bool,
+    pending: Option<i64>,
+}
+
+fn history<'a>(
+    leases: &'a [Record],
+    host: &HostKey,
+    now: i64,
+    before_run: bool,
+) -> Option<History<'a>> {
     if !host.is_valid() {
         return None;
     }
@@ -177,13 +221,21 @@ fn history(leases: &[Record], host: &HostKey, now: i64, before_run: bool) -> Opt
     if !next.is_empty() {
         return None;
     }
-    if live {
-        return Some(Ends::Live);
-    }
-    Some(latest(spans, pending, now))
+    Some(History {
+        spans,
+        live,
+        pending,
+    })
 }
 
-fn latest(mut spans: Vec<Span<'_>>, pending: Option<i64>, now: i64) -> Ends {
+struct Hold {
+    end: Option<i64>,
+    open: bool,
+    old: bool,
+    keep: BTreeSet<String>,
+}
+
+fn latest(mut spans: Vec<Span<'_>>) -> Hold {
     spans.sort_unstable_by_key(|s| (s.start, s.open));
     let mut end = None;
     let mut open_since = None;
@@ -207,15 +259,37 @@ fn latest(mut spans: Vec<Span<'_>>, pending: Option<i64>, now: i64) -> Ends {
         old |= span.old;
         keep.extend(span.retain.iter().cloned());
     }
-    if pending.is_some_and(|created| open_since.is_some() || end.is_none_or(|at| created <= at)) {
+    Hold {
+        end,
+        open: open_since.is_some(),
+        old,
+        keep,
+    }
+}
+
+fn decision(leases: &[Record], host: &HostKey, now: i64, before_run: bool) -> Ends {
+    let Some(history) = history(leases, host, now, before_run) else {
+        return Ends::Never;
+    };
+    if history.live {
         return Ends::Live;
     }
-    match end {
-        Some(at) if !old && open_since.is_none() => {
+    let hold = latest(history.spans);
+    if history
+        .pending
+        .is_some_and(|created| hold.open || hold.end.is_none_or(|at| created <= at))
+    {
+        return Ends::Live;
+    }
+    match hold.end {
+        Some(at) if !hold.old && !hold.open => {
             if now < at {
                 Ends::At(at)
             } else {
-                Ends::Due { end: at, keep }
+                Ends::Due {
+                    end: at,
+                    keep: hold.keep,
+                }
             }
         }
         _ => Ends::Never,

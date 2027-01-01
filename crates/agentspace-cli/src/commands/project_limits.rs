@@ -20,7 +20,7 @@ pub(super) fn name(cmd: &ParsedCommand) -> Result<String, LeaseError> {
     )
 }
 
-fn refusal(code: ErrorCode, field: &str, message: &str) -> LeaseError {
+pub(super) fn refusal(code: ErrorCode, field: &str, message: &str) -> LeaseError {
     LeaseError {
         code,
         message: message.to_owned(),
@@ -30,7 +30,7 @@ fn refusal(code: ErrorCode, field: &str, message: &str) -> LeaseError {
     }
 }
 
-fn unknown(project: &str) -> LeaseError {
+pub(super) fn unknown(project: &str) -> LeaseError {
     refusal(
         ErrorCode::UnknownProject,
         "project",
@@ -47,11 +47,11 @@ pub(super) fn current(
     project: &str,
     sub: Sub,
     hosts: Option<&Hosts>,
-) -> Result<ProjectLimits, LeaseError> {
+) -> Result<(ProjectLimits, bool), LeaseError> {
     let list = agentspace_hosts::read_projects(home)
         .map_err(|e| failed(sub, &format!("Cannot read the project list. {e}")))?;
     if let Some(entry) = list.projects.into_iter().find(|p| p.name == project) {
-        return Ok(entry.limits);
+        return Ok((entry.limits, entry.disks_end));
     }
     // A project with an older host can still lease it even if the list has no entry.
     let read;
@@ -63,7 +63,7 @@ pub(super) fn current(
         }
     };
     if hosts.hosts.iter().any(|h| h.project == project) {
-        Ok(ProjectLimits::defaults())
+        Ok((ProjectLimits::defaults(), false))
     } else {
         Err(unknown(project))
     }
@@ -127,13 +127,21 @@ fn changes(cmd: &ParsedCommand, project: &str) -> Result<Map<String, Value>, Lea
             "Give a limit to change with --confirm, or leave out --confirm to read the limits.",
         ));
     }
-    let confirm = flag(cmd, "confirm").ok_or_else(|| {
-        refusal(
-            ErrorCode::Usage,
-            "confirm",
-            "Changing a limit needs --confirm <project>. Nothing was changed.",
-        )
-    })?;
+    confirm_change(
+        cmd,
+        project,
+        "Changing a limit needs --confirm <project>. Nothing was changed.",
+    )?;
+    Ok(changes)
+}
+
+pub(super) fn confirm_change(
+    cmd: &ParsedCommand,
+    project: &str,
+    missing: &str,
+) -> Result<(), LeaseError> {
+    let confirm =
+        flag(cmd, "confirm").ok_or_else(|| refusal(ErrorCode::Usage, "confirm", missing))?;
     if confirm
         .to_str()
         .and_then(|v| agentspace_values::project(v).ok())
@@ -146,7 +154,7 @@ fn changes(cmd: &ParsedCommand, project: &str) -> Result<Map<String, Value>, Lea
             "Give the same project name after --confirm. Nothing was changed.",
         ));
     }
-    Ok(changes)
+    Ok(())
 }
 
 pub(super) fn limits(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
@@ -161,7 +169,7 @@ pub(super) fn limits(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, Le
             .map_err(|e| failed(LIMITS, &format!("Cannot update the project list. {e}")))?
             .ok_or_else(|| unknown(&project))?
     } else {
-        current(home, &project, LIMITS, None)?
+        current(home, &project, LIMITS, None)?.0
     };
     let doc = json!({"project": project, "limits": limits.json()});
     if !validate_output(OutputKind::ProjectLimits, &doc) {

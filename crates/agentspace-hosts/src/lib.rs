@@ -75,7 +75,7 @@ pub use paths::{
 };
 pub use projects::{
     ApprovedPlatform, NewProject, Project, ProjectLimits, Projects, add_project, is_approved,
-    is_listed, platform_place, read_projects, set_limits,
+    is_listed, platform_place, read_projects, set_disks_end, set_limits,
 };
 pub use registry::{
     CopiesLock, HostsLock, lock, lock_copies, read, remove_full_run_keyed,
