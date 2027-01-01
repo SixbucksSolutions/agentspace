@@ -13261,3 +13261,36 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's wo
 - **L8, not tested by it:** a real project's disk of more than about 30 GiB; a laptop that sleeps through an end; a machine with a GPU, whose new line is words alone; the loss of a zone; and whether every project marks what it wants to keep.
 - **L9, the versions** that `uv run scripts/versions.py` names on the day of the key go into T01-S05.
 - **When to reopen:** when H12's first question fails. S04 and all of T02 then wait, and the other six go on and MAY be installed without them.
+
+**Rulings during T01 and T02** (the architect's, the night of 2026-12-31; each was found by a dev lead, a reviewer or a real host and settled in the turn). Lead 3's rows of a hold (U1 to U4) and the clock's rules (U14, U16) fill in D265 H2 and H5.
+
+- **U1, the rows of a hold:**
+
+  | How a lease came or went | What it does to the hold |
+  |---|---|
+  | Made in the same second as the end | Joins |
+  | A resize's replacement that never became ready, released by the project | Ends the hold that it continues, with its names |
+  | One that became unsatisfiable, or a pending one released by silence | Leaves that hold open. A later ready lease joins it and ends it |
+  | A second ordinary release, or one after the end | Changes nothing. No name comes after an end |
+  | A release after a silent hour, before `expires_at` | Takes the silence's place, with its own time and names |
+- **U2, a run's first step asks `ends_before_run`,** which leaves out a pending lease that continues nothing and was made after the last end.
+- **U3, a project's record of old stays as it was:** the four members are absent, and a file without them is written back byte for byte.
+- **U4, a lease that AWS's sign-in gave up** in `create --wait` after it became ready is released as by silence: nobody meant it.
+- **U5, the kept disk's way back is asked at 300 MiB/s** (H12.3): a first read of 30 GiB took about 5 minutes with it and at least 39 without, on both systems. A project's own copy is made as before.
+- **U6, a snapshot stands for its volume only when the machine has not been started since.** It carries the launch time that EC2 gave in the pass that saw the machine stopped (`agentspace-kept-launch`, or `gone`). EC2's time of a stop is a second check where there is one: **a machine that shut itself down has the words "User initiated" and no time.** A copy that the tag makes stale is replaced, and pruned only once the new one is complete.
+- **U7, an inventory that AWS cut in two, a doubled tag, or a source claimed by two hosts** holds every disk of that host.
+- **U8, no TRIM on either system.** EBS offers the system no discard (`DISC-MAX` is 0), so what a project deleted stays billed in a snapshot that held it. Two snapshots of a disk before and after 20 of its 30 GiB were deleted had the same size.
+- **U9, `disk -End`'s exits:** 0 when done, nothing due or waiting; 1 for a doubt, with a line that begins "Nothing was ended: "; 1 for its usage, as every use of the operator.
+- **U10, `--retain-data-dir` is taken on the old terms too,** checked and recorded, and the command says that every disk stays. So a project can change its lines before its terms.
+- **U11, on a lease that never became ready** the release is made and the names are not recorded, since it held no disks. The line names an earlier hold that still has to end. A refusal would have left a live lease behind a script.
+- **U12, `created_at` and `released_at` are read under `leases.lock`,** in the write that records them, and an end is carried out 2 seconds after it at the earliest. So a lease made in the very second of an end is seen first.
+- **U13, a run stops the machine to end a disk only when one that is not kept would go.** Kept disks whose volume is still there are used as they are, with no stop and no wait for a snapshot. A doubt never keeps a lease waiting: the run goes on with the disks as they are, and the new hold takes them over.
+- **U14, EC2's clock is asked when any lease of the hold ended by the clock,** and not only the last.
+- **U15, a disk that a run makes after an end is tagged with that end** (`agentspace-made-after`), so that two clocks a minute apart cannot take it for an old one.
+- **U16, a clock that steps back** ends no command. The record written, and every live or later-stamped record of that host, lose the new terms in the same write, so that hold ends no disk, and a line says so.
+- **U17, a growth of a disk waits for the lease's place on the host,** as the other changes do.
+- **U18, the keeper's silent release, the guard and `down -Unleased` decide anew under both locks.** What an earlier read said only chooses whom to ask about.
+- **U19, `display_end` is for showing alone.** It is a type of its own, so no code can delete by it.
+- **U20, the NVMe disk on Windows test hosts is settled: no** ([the record](runs/v1.25-t01.md#what-the-faster-checks-gave-d263)).
+- **U21, a comparison of times reads each from the file itself.** A listing on Windows can hold a folder's older time, which read as a loss that was none.
+- **U22, H12's question 5 was not measured:** the other answers had settled the design.

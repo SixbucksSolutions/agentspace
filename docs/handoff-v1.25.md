@@ -2,6 +2,8 @@
 
 RFC 2119 keywords; the capitals are load-bearing. Written anew on 2026-12-31, for an architect who remembers nothing. It stands alone. Times are Eastern.
 
+**v1.25 was run that night, and this page is history.** The architect who goes on reads [handoff-v1.26.md](handoff-v1.26.md).
+
 ## Where it stands on 2026-12-31
 
 - **v1.24 (#0643), a project helps itself, is installed since 5:34am and in Completed since 10:06am,** with its ten stories. Its records are [runs/v1.24-t01.md](runs/v1.24-t01.md) and [runs/v1.24-t02.md](runs/v1.24-t02.md), and its rulings S1 to S19 are at the end of D262. No dev lead runs, no test host is left, and `milestones.json` holds none.

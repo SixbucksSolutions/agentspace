@@ -350,6 +350,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D265] H1 to H4 **Holds.** From v1.25 a data disk ends at the last end of its host's hold unless a release named it; silence ends none before `expires_at`; each lease carries its terms. **Before you** delete a disk or end a lease.
 - [D265] H5 to H7 **Holds.** A disk goes only when lease file, two clocks, machine, names and tags all agree; a wrong name to keep is refused, and nothing else is asked. **Before you** add a way to delete.
 - [D265] H8 to H13, H22, H23 **Holds.** A kept disk is a snapshot while its host is off, back at its old size at the next lease; one command, `disk -End`, does it all. **Before you** change how a disk is kept.
+- [D266] U1, U6, U7, U12 to U16 **Holds.** A hold's rows; a snapshot proved by the launch time; EC2's clock for any end by the clock; a clock that steps back ends no disk. **Before you** end or save a disk.
 
 ## Sign-ins, tokens and AWS rights
 
@@ -603,7 +604,8 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D262] S2 to S11 **Holds.** v1.24's exact start of a host's request and its exits 69 and 75, a port for one host for good, what a refusal tells, AWS asked before the locks, how disks count against a limit. **Before you** change any of them.
 - [D262] S13 to S19 **Holds.** A guide that comes through the laptop, how long an answer may take, and a host that ends itself and is answered first. **Before you** change how a lease's connection ends, or a bound of the live check.
 - [D263] G4, G7 **Holds.** Checks run on a second host from six leads on, and each layout names the slowest tests and what it cuts. **Before you** lay out a release.
-- [D266] P1 to P7, L1 to L9 **Holds.** v1.25's exact names, one owner a file, order, key, live check before the last merge, and install, while it is built. **Before you** edit its files.
+- [D266] P1 to P7, L1 to L9 **Done.** v1.25's exact names, one owner a file, order, key, live check before the last merge, and install.
+- [D266] U10 to U12 **Holds.** `--retain-data-dir` is taken on the old terms too; a lease never ready takes no names and is released; lease times are read under the lock. **Before you** change a release.
 
 ## Which release holds what, and their order
 
