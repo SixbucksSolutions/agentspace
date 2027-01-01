@@ -551,6 +551,7 @@ ON_WINDOWS = {
     "scripts/live/boot-timing.py",
     "scripts/live/compare-hosts.py",
     "scripts/live/first-setup-timing.py",
+    "scripts/live/boot-away-numbers.py",
     "scripts/live/kept-numbers.py",
     "scripts/live/disks-end.py",
     "scripts/live/disks_end_files.py",
