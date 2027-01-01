@@ -1336,10 +1336,10 @@ impl Rig {
         if !self.h.calls().is_empty() {
             p.push("A driver was asked".to_string());
         }
-        let list = self.lab.run(&["lease", "list"]);
+        let list = self.lab.run(&["lease", "list", "--all"]);
         match serde_json::from_slice::<Value>(list.stdout.trim_ascii_end()) {
             Ok(doc) if doc == json!({"leases": []}) => {}
-            _ => p.push("`lease list` shows a lease or fails".to_string()),
+            _ => p.push("`lease list --all` shows a lease or fails".to_string()),
         }
         p
     }
@@ -5466,7 +5466,7 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
         lab.run(&["lease", "renew", &id(&created), "--ttl", "1h"])
             .success(),
     );
-    let list = lab.run(&["lease", "list"]).success();
+    let list = lab.run(&["lease", "list", "--all"]).success();
     let by_state = lab
         .run(&["lease", "list", "--state", "unsatisfiable"])
         .success();

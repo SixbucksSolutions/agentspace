@@ -193,7 +193,7 @@ Use-PvLab -NoCa -Name "LP2 (lease-api.md#profile, pin P25): A stored unsatisfiab
   $get = Invoke-PvLease -Lab $lab -Arguments @('get', $id) -StandIn $standIn
   foreach ($x in (Get-ConformanceSuccessProblems -Run $get)) { $p.Add("Get: $x") }
   if ($get.Json -is [hashtable] -and (ConvertTo-CcCanonical $get.Json) -cne $want) { $p.Add('Get: the document is not the stored record, member for member') }
-  $list = Invoke-PvLease -Lab $lab -Arguments @('list') -StandIn $standIn
+  $list = Invoke-PvLease -Lab $lab -Arguments @('list', '--all') -StandIn $standIn
   foreach ($x in (Get-ConformanceSuccessProblems -Run $list -Schema 'lease-list.output.schema.json')) { $p.Add("List: $x") }
   if ($list.Json -is [hashtable]) {
     $items = @($list.Json['leases'])

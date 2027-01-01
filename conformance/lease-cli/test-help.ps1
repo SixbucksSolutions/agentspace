@@ -169,7 +169,7 @@ try {
         '                        See agentspace copy list --help.'
       ) -join "`n")
       (@(
-        '  --fast-scratch        Local NVMe for disposable builds and caches. Takes no'
+        '  --ephemeral-local-nvme Local NVMe for disposable builds and caches. Takes no'
         '                        value. Works on all platforms with plans, resident'
         '                        leases, data disks, memory and Windows GPU hosts.'
       ) -join "`n")

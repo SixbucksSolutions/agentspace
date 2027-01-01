@@ -382,7 +382,7 @@ fn recorded_change(outcome: &Outcome) -> Option<String> {
     (done != "released" || state == "released").then(|| {
         format!(
             "The lease was {done}, but its document could not be written. Run 'agentspace lease \
-             list' to see it."
+             list --all' to see it."
         )
     })
 }
@@ -587,7 +587,7 @@ mod tests {
         let made = |sub: &str, done: &str| {
             format!(
                 "agentspace lease {sub} failed: The lease was {done}, but its document could not \
-                 be written. Run 'agentspace lease list' to see it."
+                 be written. Run 'agentspace lease list --all' to see it."
             )
         };
         assert_eq!(

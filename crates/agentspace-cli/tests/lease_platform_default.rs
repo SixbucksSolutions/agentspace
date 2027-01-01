@@ -256,7 +256,7 @@ fn get_and_list_print_a_stored_windows_lease_with_the_profile_it_was_written_wit
     assert_eq!(got["profile"], "agent-linux");
     assert_eq!(got["state"], "unsatisfiable");
     assert_eq!(got, rec.doc(NOW));
-    let listed = lab.run(&["lease", "list"]).list_doc();
+    let listed = lab.run(&["lease", "list", "--all"]).list_doc();
     let item = listed["leases"]
         .as_array()
         .expect("list has leases")

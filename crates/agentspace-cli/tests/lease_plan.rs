@@ -687,7 +687,7 @@ fn sized_for_is_printed_as_create_set_it_in_every_state_by_every_command() {
     }
 
     // list: every lease, each with its own sized_for, in the order of the contract.
-    let listed = lab.run(&["lease", "list"]).list_doc();
+    let listed = lab.run(&["lease", "list", "--all"]).list_doc();
     let leases = listed["leases"].as_array().unwrap();
     assert_eq!(leases.len(), 6);
     for doc in [&a, &b, &c, &d, &e, &f_created] {
@@ -2900,7 +2900,7 @@ fn a_command_line_with_no_plan_prints_documents_that_validate_against_v0_and_v1(
         "lease.output.schema.json",
     ));
     let list = plain_doc(
-        &lab.run(&["lease", "list"]),
+        &lab.run(&["lease", "list", "--all"]),
         "lease-list.output.schema.json",
     );
     plain_doc(
@@ -3122,7 +3122,7 @@ fn v0s_schemas_refuse_what_v1_adds_and_v1s_accept_it() {
             "v0's schema accepts a plan lease: {doc}"
         );
     }
-    let list = lab.run(&["lease", "list"]).list_doc();
+    let list = lab.run(&["lease", "list", "--all"]).list_doc();
     assert!(!schema_problems("v0/lease-list.output.schema.json", &list).is_empty());
     let error = json!({
         "code": "usage",

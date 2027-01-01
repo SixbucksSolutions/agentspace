@@ -261,7 +261,7 @@ try {
   [void](Test-V3Line -Why 'a plan lease' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--plan', $okPlan, '--platform', 'linux/arm64') -Kind lease -State unsatisfiable -Plant $c2)
   [void](Test-V3Line -Why 'a plan no size holds' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--plan', $bigPlan, '--platform', 'linux/arm64') -Kind lease -State unsatisfiable -Plant $c2)
   if ($idp) { [void](Test-V3Line -Why 'a pending lease released' -Arguments @('lease', 'release', $idp) -Kind lease -State released -Plant $c2) }
-  [void](Test-V3Line -Why 'every lease' -Arguments @('lease', 'list') -Kind list -Plant $c2)
+  [void](Test-V3Line -Why 'every lease' -Arguments @('lease', 'list', '--all') -Kind list -Plant $c2)
   [void](Test-V3Line -Why 'two states' -Arguments @('lease', 'list', '--state', 'released,unsatisfiable') -Kind list -Plant $c2)
   [void](Test-V3Line -Why 'no lease matches' -Arguments @('lease', 'list', '--project', 'nobody-has-this') -Kind list -Plant '(no plant: an empty list holds no lease)')
   $noLease = '(no plant: an error document has no lease in it)'
@@ -321,8 +321,8 @@ try {
       [void](Test-V3Line -Why 'get of a plain lease while the state file holds resident leases' -Arguments @('lease', 'get', $idHold) -Kind lease -State ready -Plant $c2)
       [void](Test-V3Line -Why 'renew of a plain lease while the state file holds resident leases' -Arguments @('lease', 'renew', $idHold) -Kind lease -State ready -Plant $c2)
     }
-    [void](Test-V3Line -Why 'a list filtered to another project, while the state file holds resident leases' -Arguments @('lease', 'list', '--project', 'v3c-ready') -Kind list -Plant $c2)
-    [void](Test-V3Line -Resident -Why 'a list that holds the resident leases' -Arguments @('lease', 'list', '--project', 'v3c-res') -Kind list -Plant $c1)
+    [void](Test-V3Line -Why 'a list filtered to another project, while the state file holds resident leases' -Arguments @('lease', 'list', '--all', '--project', 'v3c-ready') -Kind list -Plant $c2)
+    [void](Test-V3Line -Resident -Why 'a list that holds the resident leases' -Arguments @('lease', 'list', '--all', '--project', 'v3c-res') -Kind list -Plant $c1)
     if ($ids.Ready) { [void](Test-V3Line -Resident -Why 'release of a resident lease' -Arguments @('lease', 'release', $ids.Ready) -Kind lease -State released -Plant $c1) }
     if ($idHold) { [void](Test-V3Line -Why 'release of a plain lease while the state file holds resident leases' -Arguments @('lease', 'release', $idHold) -Kind lease -State released -Plant $c2) }
   } else { Skip-V3NoCa "lease-api.md#versioning: a ready resident lease, and what each command prints of it, validate against v3's schema and fail v2's $c1" }
@@ -335,7 +335,7 @@ try {
   if ($win -isnot [hashtable] -or $win['size'] -cne 'xl') { $p.Add('The lease is not there at size xl') }
   Complete-V3Check -Name 'lease-api.md#size: That resident lease is at size xl, never l, the smallest size windows/amd64 takes (plant rd2-win-resident-l)' -Problems $p
   [void](Test-V3Line -Resident -Why 'create --resident with no capacity' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--resident', '--ttl', '2h', '--platform', 'linux/arm64', '--size', 'xs') -Kind lease -State unsatisfiable -Plant $c1)
-  [void](Test-V3Line -Resident -Why 'every lease, the resident ones among them' -Arguments @('lease', 'list') -Kind list -Plant $c1)
+  [void](Test-V3Line -Resident -Why 'every lease, the resident ones among them' -Arguments @('lease', 'list', '--all') -Kind list -Plant $c1)
 
   # ===== Controls: every error that names resident passes v3's error schema and fails v2's, v1's and v0's =====
   foreach ($c in @(

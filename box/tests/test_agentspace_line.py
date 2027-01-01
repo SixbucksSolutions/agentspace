@@ -30,7 +30,7 @@ NO_ANSWER = (
     b"It may be asleep, or have no connection to this host yet: try again in a minute.\n"
 )
 LOST = b"agentspace: The connection to the laptop was lost before the answer was whole. "
-CHECK_LEASES = LOST + b'What you asked for may have been done: run "agentspace lease list" first.\n'
+CHECK_LEASES = LOST + b'What you asked for may have been done: run "agentspace lease list --all" first.\n'
 CHECK_COMMAND = LOST + b"The command may have run, or may still run.\n"
 SSH = ["ssh", "builder", "cat"]
 LIST = ["lease", "list"]

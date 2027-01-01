@@ -788,7 +788,7 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
     let env2 = Env::new();
     env2.put(vec![expired(ID_A)]);
     outs.push(env2.run(&["lease", "get", ID_A], &[], &[]));
-    outs.push(env2.run(&["lease", "list"], &[], &[]));
+    outs.push(env2.run(&["lease", "list", "--all"], &[], &[]));
 
     let mut kinds = std::collections::BTreeMap::new();
     let mut states = std::collections::BTreeSet::new();
@@ -856,6 +856,7 @@ fn get_and_list_with_no_resident_lease_validate_against_v2s_schemas() {
     }
     for line in [
         &["lease", "list"][..],
+        &["lease", "list", "--all"][..],
         &["lease", "list", "--state", "expired"][..],
         &[
             "lease",
@@ -915,7 +916,7 @@ fn a_resident_lease_and_an_error_naming_resident_pass_v3s_schemas_and_fail_v2s()
         assert!(v3("lease").is_valid(d), "v3 refuses {d}");
         assert!(!v2("lease").is_valid(d), "v2 accepts {d}");
     }
-    let list = doc(&env.run(&["lease", "list"], &[], &[]));
+    let list = doc(&env.run(&["lease", "list", "--all"], &[], &[]));
     assert!(v3("list").is_valid(&list), "v3 refuses {list}");
     assert!(!v2("list").is_valid(&list), "v2 accepts {list}");
     for rest in [

@@ -305,14 +305,19 @@ HELP = {
              "  --label <text>        What the lease is for.\n  --ttl <duration>      How long.\n",
     "old": "Usage: agentspace lease create --project <name>\n\n  --ttl <duration>      How long.\n",
 }
-HELP["host"] = HELP["for"] + "  --host <name>         The required hostname.\n  --fast-scratch\n"
-modern = conf.get("help", {}).get(COMMIT[:1]) == "host"
+HELP["host"] = HELP["for"] + "  --host <name>         The required hostname.\n  --ephemeral-local-nvme\n"
+HELP["scratch"] = HELP["for"] + "  --fast-scratch\n"
+kind = conf.get("help", {}).get(COMMIT[:1], "for")
+modern = kind == "host"
+nvme = "--ephemeral-local-nvme" if modern else "--fast-scratch"
+if NAME == "agentspace" and ARGS == ["lease", "list", "--help"]:
+    print("  --project <name>" + ("\n  --all" if modern else ""))
+    sys.exit(0)
 if NAME == "agentspace" and ARGS == ["lease", "create", "--help"]:
     # Not in calls.jsonl, whose lease creates are the leases that were asked for.
     note("helps.jsonl", args=ARGS, commit=COMMIT, host=me)
     if me[-1] in conf.get("slow_help", []):
         pause(conf.get("help_seconds", 3))
-    kind = conf.get("help", {}).get(COMMIT[:1], "for")
     if kind == "fail":
         print("agentspace: made to fail by the test", file=sys.stderr)
         sys.exit(1)
@@ -332,7 +337,7 @@ def read(name, default):
 
 def held():
     leases = read("leases.json", {"leases": []})["leases"]
-    if any("for" in x for x in leases) and conf.get("help", {}).get(COMMIT[:1], "for") not in ("for", "host"):
+    if any("for" in x for x in leases) and kind not in ("for", "scratch", "host"):
         # As a program does that was built before #0664 (docs/state.md, What `for` adds), whatever it is asked to do.
         print(json.dumps({"code": "internal", "message": "The lease records could not be read: the state file is not valid."}),
               file=sys.stderr)
@@ -463,6 +468,7 @@ elif ARGS[:2] == ["project", "create"]:
     write("projects.json", [ARGS[2]])
     print("{}")
 elif ARGS[:2] == ["lease", "list"]:
+    assert modern == ("--all" in ARGS)
     print(json.dumps({"leases": held()}))
 elif ARGS[:2] == ["lease", "release"]:
     leases = held()
@@ -489,7 +495,7 @@ elif ARGS[:2] == ["lease", "create"]:
         print(json.dumps({"id": "0", "state": "unsatisfiable",
                           "reasons": [{"message": "No capacity. " + conf.get("said", "")}]}))
         sys.exit(0)
-    if "--fast-scratch" in ARGS and any(x["state"] == "ready" for x in held()):
+    if nvme in ARGS and any(x["state"] == "ready" for x in held()):
         print(json.dumps({"state":"unsatisfiable", "fast_scratch":True, "reasons":[{"code":conf.get("reason","no_capacity")}]}))
         sys.exit(0)
     record(platform)
@@ -498,7 +504,7 @@ elif ARGS[:2] == ["lease", "create"]:
     leases = held()
     leases.append({"id": str(len(leases)), "state": "pending" if conf.get("pending_first") else "ready",
                    "project": me, "platform": platform}
-                  | ({"fast_scratch":True} if "--fast-scratch" in ARGS and not conf.get("omit_fast") else {})
+                  | ({"fast_scratch":True} if nvme in ARGS and not conf.get("omit_fast") else {})
                   | ({"for": option("--for")} if "--for" in ARGS else {})
                   | ({"host": option("--host")} if modern else {}))
     write("leases.json", {"version": 0, "leases": leases})
@@ -1347,21 +1353,23 @@ class Rehearsal(Lab):
         self.assertTrue(self.retired(other))
 
     def test_fast_scratch_is_requested_per_lease_and_blocks_an_old_update(self):
+        self.conf(help={"a": "scratch"})
         self.relay()
-        self.make("--fast-scratch", "--disk", "scratch-proof:32")
+        self.make("--ephemeral-local-nvme", "--disk", "scratch-proof:32")
         for act in ("update", "sync"):
             self.assertEqual(self.ec2(act, ARM, "--commit", OLD)[0], 1)
         self.assertFalse(self.calls("lease", "release"))
-        for extra in ((), ("--fast-scratch",)):
+        for extra in ((), ("--ephemeral-local-nvme",)):
             self.assertEqual(self.ec2("size", ARM, "--size", "xl", *extra)[0], 0)
         calls = [c["args"] for c in self.calls("lease", "create")]
         self.assertEqual(["--fast-scratch" in args for args in calls], [True, False, True])
         self.assertTrue(all("scratch-proof:32" in args for args in calls))
         self.conf(omit_fast=True)
-        self.make("--fast-scratch", code=1)
-        self.make("--fast-scratch", "--bare", systems="win", code=2)
+        self.make("--ephemeral-local-nvme", code=1)
+        self.make("--ephemeral-local-nvme", "--bare", systems="win", code=2)
 
     def test_the_held_lease_and_connection_jobs_require_their_own_rehearsal(self):
+        self.conf(help={"a": "scratch"})
         self.relay()
         batch = "a" * 32
         for prefix, name in (("", ARM), ("scratch-", f"v{CARD}-arm-02a")):
@@ -1379,6 +1387,7 @@ class Rehearsal(Lab):
         self.assertEqual(self.job("retire", rehearsal=batch)[0], 0)
 
     def test_a_mixed_pair_waits_for_both_stops_then_asks_only_the_first_for_scratch(self):
+        self.conf(help={"a": "host"})
         self.relay()
         batch = "d" * 32
         for act in ("scratch-rehearse-make", "rehearse-make"):
@@ -1729,7 +1738,7 @@ class LeaseNames(Lab):
     def test_named_hosts_use_only_the_commit_home_even_on_restart_and_retire(self):
         self.conf(help={"a": "host"})
         self.relay()
-        self.make("--fast-scratch", "--disk", "scratch-proof:32")
+        self.make("--ephemeral-local-nvme", "--disk", "scratch-proof:32")
         name = ARM[1:] + "-tests"
         for action in ("update", "sync"):
             self.assertEqual(self.ec2(action, ARM, "--commit", OLD)[0], 1)
@@ -1802,7 +1811,7 @@ scratch.lease("Make", fast=True, make=True)
             self.assertEqual(args[args.index("--host") + 1], call["host"][1:] + "-tests")
             self.assertEqual(self.name_flags(args), {"--for": "agentspace", "--label": call["host"][1:]})
         self.assertTrue(creates[-1]["host"].startswith("v0640-"))
-        self.assertIn("--fast-scratch", creates[-1]["args"])
+        self.assertIn("--ephemeral-local-nvme", creates[-1]["args"])
 
     def test_name_two_hosts_of_one_job_each_get_their_own_letter(self):
         self.relay()

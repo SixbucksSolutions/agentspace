@@ -476,7 +476,7 @@ try {
   Set-PgScenario $lab @($scRec, (New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -10)), (New-PgHostRecord 'beta' 'creating' (Get-PgTime -10))) @('alpha') @($pReady, $pList, $pCreating, $released, $unsat, $readyRec)
   $snap = Get-PgSnapshot $lab
   $si = New-PgStandIn $lab
-  $l1 = Invoke-PgLease $lab @('list') $si.Cmd
+  $l1 = Invoke-PgLease $lab @('list', '--all') $si.Cmd
   $l2 = Invoke-PgLease $lab @('list', '--state', 'pending') $si.Cmd
   $starts = Wait-PgNoStart $si
   Test-Cc "C14 ($boundary): list, with every state of lease and three pending leases whose host would start a run, starts nothing and changes no file" {

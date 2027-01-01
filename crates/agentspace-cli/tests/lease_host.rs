@@ -192,7 +192,7 @@ fn the_reading_identifies_the_exact_host_before_fast_scratch_and_quiet_omits_bot
         ("build", "is there already."),
         ("0789-win-test-01", "is new, and is made for this lease."),
     ] {
-        let mut line = [CREATE, MACHINE, &["--host", host, "--fast-scratch"]].concat();
+        let mut line = [CREATE, MACHINE, &["--host", host, "--ephemeral-local-nvme"]].concat();
         let run = lab.run(&line);
         assert_eq!(run.code, 0);
         assert_eq!(
@@ -266,7 +266,7 @@ fn a_lease_names_its_host_in_every_document_and_record_and_an_old_one_never_gain
             assert!(legacy.get("host").is_none());
             assert!(lab.record_of(ID1).unwrap().get("host").is_none());
 
-            let run = lab.run(&["lease", "list", "--project", "demo"]);
+            let run = lab.run(&["lease", "list", "--all", "--project", "demo"]);
             assert_eq!(run.code, 0);
             let list: Value = serde_json::from_slice(&run.stdout).unwrap();
             assert!(schema_problems("lease-list.output.schema.json", &list).is_empty());

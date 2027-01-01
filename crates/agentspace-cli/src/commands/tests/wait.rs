@@ -1263,7 +1263,7 @@ fn polled_with(by: By, polls: &[Poll], ready_at: Option<u32>, names: &[&str]) ->
     if by == By::CreateWait {
         args.extend(disks.iter().flat_map(|disk| ["--disk", disk]));
         if fast_scratch {
-            args.push("--fast-scratch");
+            args.push("--ephemeral-local-nvme");
         }
     } else {
         let mut lease = record(ID_A, "pending", Some("fake"));

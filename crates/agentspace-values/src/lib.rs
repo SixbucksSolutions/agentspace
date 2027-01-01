@@ -396,7 +396,7 @@ pub fn disk(platform: &str, v: &str) -> Result<Disk, ValueError> {
     };
     if name.eq_ignore_ascii_case(FAST_SCRATCH) {
         return Err(refused(
-            "uses the name reserved for --fast-scratch. Give --fast-scratch without a size."
+            "uses the name reserved for --ephemeral-local-nvme. Give --ephemeral-local-nvme without a size."
                 .to_owned(),
         ));
     }

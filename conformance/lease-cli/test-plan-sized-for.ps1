@@ -504,7 +504,7 @@ Use-PlLab -Name 'lease-api.md#fields: sized_for names' -Body {
       $g = Invoke-PvLease -Lab $lab -Arguments @('get', $id) -StandIn $standIn
       foreach ($x in (Get-PlDocProblems -Run $g -Id $id -State 'unsatisfiable' -Size 'm' -Expect $c.Expect -SameAs $same)) { $p.Add("get: $x") }
       if ($c.NoPlanMember -and $g.Stdout -match '"plan"\s*:') { $p.Add('get printed a plan member in sized_for') }
-      $l = Invoke-PvLease -Lab $lab -Arguments @('list', '--project', $project) -StandIn $standIn
+      $l = Invoke-PvLease -Lab $lab -Arguments @('list', '--all', '--project', $project) -StandIn $standIn
       foreach ($x in (Get-PlListProblems -Run $l -Id $id -State 'unsatisfiable' -Size 'm' -Expect $c.Expect -SameAs $same)) { $p.Add("list: $x") }
     }
     $results["lease-api.md#fields: $($c.Key), in create, get and list$(Get-PspTag -Agents $c.Expect.Agents)"] = $p

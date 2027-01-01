@@ -126,10 +126,15 @@ fn the_line_says_the_machine_the_platform_and_the_gpu() {
         let env = with_plan();
         let out = env.run(&bare(&rest), &fake(&Log::default()), &[ID_A]);
         assert_eq!(out.exit_code, 0, "{rest:?}");
+        let hint = if line.ends_with("GPU: none") {
+            ""
+        } else {
+            " This GPU machine has its own NVMe disk at no extra cost. Add --ephemeral-local-nvme to use it."
+        };
         assert_eq!(
             env.talk.take(),
             format!(
-                "That request is parsed as {line}. Host architect of demo is new, and is made for this lease.\n"
+                "That request is parsed as {line}. Host architect of demo is new, and is made for this lease.{hint}\n"
             ),
             "{rest:?}"
         );
@@ -224,7 +229,7 @@ fn a_line_that_leaves_its_size_or_platform_out_makes_no_lease_where_nobody_can_a
         // A GPU, a class or a memory names no size.
         (
             [&WIN[..], &["--gpu", "l4"]].concat(),
-            "That request is parsed as CPU: 16, mem: 64 GiB, OS: windows, arch: amd64, GPU: l4. Host architect of demo is new, and is made for this lease.",
+            "That request is parsed as CPU: 16, mem: 64 GiB, OS: windows, arch: amd64, GPU: l4. Host architect of demo is new, and is made for this lease. This GPU machine has its own NVMe disk at no extra cost. Add --ephemeral-local-nvme to use it.",
             "no --size",
             "size",
         ),

@@ -485,7 +485,8 @@ fn get_list_renew_and_release_print_sized_for_as_create_did_and_keep_the_plan() 
         assert_eq!(d["sized_for"], want, "{d}");
         assert!(d.get("plan").is_none(), "{d}");
     }
-    let list = doc(&env.run(&["lease", "list"], &drivers, &[]));
+    let list = doc(&env.run(&["lease", "list", "--all"], &drivers, &[]));
+    assert_eq!(list["leases"].as_array().unwrap().len(), 2);
     for d in list["leases"].as_array().unwrap() {
         assert_eq!(d["sized_for"], want, "{d}");
         assert!(d.get("plan").is_none(), "{d}");
@@ -573,7 +574,8 @@ fn a_command_line_with_no_plan_prints_documents_v0s_schemas_accept() {
         without_host(d);
         assert!(lease.is_valid(d), "{d}");
     }
-    let mut all = doc(&env.run(&["lease", "list"], &drivers, &[]));
+    let mut all = doc(&env.run(&["lease", "list", "--all"], &drivers, &[]));
+    assert_eq!(all["leases"].as_array().unwrap().len(), 2);
     for d in all["leases"].as_array_mut().unwrap() {
         without_host(d);
     }

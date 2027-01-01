@@ -252,7 +252,7 @@ try {
     Add-CcRecord $lab $old
     $recBefore = ConvertTo-CcCanonical (Get-CcRecord $lab $oldId)
     $oldRun = Invoke-CcLease -Lab $lab -Arguments @('get', $oldId)
-    $oldList = Invoke-CcLease -Lab $lab -Arguments @('list')
+    $oldList = Invoke-CcLease -Lab $lab -Arguments @('list', '--all')
     $recAfter = ConvertTo-CcCanonical (Get-CcRecord $lab $oldId)
   }
   Test-Cc "$state`: An old record with no resident member validates against the state schema unchanged, and get reads it: exit 0, its own ID, no resident member in the document (plant rs20-old-record-refused)" {

@@ -380,8 +380,8 @@ try {
   Complete-VkCheck -Name $name -Problems $p
 
   # --- Lists ---
-  [void](Test-VkLine -Why 'every lease' -Arguments @('lease', 'list') -Kind list)
-  [void](Test-VkLine -Why 'one project, in upper case' -Arguments @('lease', 'list', '--project', 'V2C-READY') -Kind list)
+  [void](Test-VkLine -Why 'every lease' -Arguments @('lease', 'list', '--all') -Kind list)
+  [void](Test-VkLine -Why 'one project, in upper case' -Arguments @('lease', 'list', '--all', '--project', 'V2C-READY') -Kind list)
   [void](Test-VkLine -Why 'two states, in one flag, in other cases' -Arguments @('lease', 'list', '--STATE', 'Ready, Released') -Kind list)
   [void](Test-VkLine -Why 'two states, in two flags' -Arguments @('lease', 'list', '--state', 'pending', '--state=unsatisfiable') -Kind list)
   [void](Test-VkLine -Why 'no lease matches: an empty list' -Arguments @('lease', 'list', '--project', 'nobody-has-this') -Kind list)
@@ -469,7 +469,7 @@ try {
       [void](Test-VkLine -Plan -Why 'a released plan lease' -Arguments @('lease', 'get', $idr) -Kind lease -State released)
     } else { foreach ($n in 'get', 'renew', 'an expired lease', 'release') { Write-ConformanceResult -Name "lease-api.md#versioning: $n of a ready plan lease validates against v2's schema and v1's" -Status FAIL -Reason 'The create printed no ready plan lease that validates, so there was nothing to read back' } }
   } else { Skip-VkNoCa "lease-api.md#versioning: a ready plan lease and what a command does with it validate against v2's schema and v1's" }
-  [void](Test-VkLine -Plan -Why 'every plan lease, in a list' -Arguments @('lease', 'list', '--project', 'v2c-nocap') -Kind list)
+  [void](Test-VkLine -Plan -Why 'every plan lease, in a list' -Arguments @('lease', 'list', '--all', '--project', 'v2c-nocap') -Kind list)
   # Errors of a line with a plan: the field plan is v1's.
   [void](Test-VkLine -Plan -Why '--plan with --size' -Arguments @('lease', 'create', '--project', 'v2c-ready', '--plan', $okPlan, '--size', 'm') -Kind error -Code usage -Field plan)
   [void](Test-VkLine -Plan -Why '--size with --plan' -Arguments @('lease', 'create', '--project', 'v2c-ready', '--size', 'm', '--plan', $okPlan) -Kind error -Code usage -Field plan)
@@ -504,7 +504,7 @@ try {
     }
     if ($idb2) { [void](Test-VkLine -Plan -Why 'a ready lease made from a budget, released' -Arguments @('lease', 'release', $idb2) -Kind lease -State released) }
   } else { Skip-VkNoCa "lease-api.md#versioning: a ready lease made with --turn validates against v2's schema and v1's" }
-  [void](Test-VkLine -Plan -Why 'every lease, in a list, the ones made with --turn among them' -Arguments @('lease', 'list') -Kind list)
+  [void](Test-VkLine -Plan -Why 'every lease, in a list, the ones made with --turn among them' -Arguments @('lease', 'list', '--all') -Kind list)
 
   # ===== internal: no CA, and records that cannot be read =====
   if ($lab.CaReady) {

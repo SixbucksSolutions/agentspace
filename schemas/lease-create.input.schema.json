@@ -113,7 +113,7 @@
       "items": { "$ref": "#/$defs/disk_asked" }
     },
     "fast_scratch": {
-      "description": "True asks for the machine's own fast scratch disk, as --fast-scratch does (D257 F2). False, null or absent asks for none. It goes with every other member.",
+      "description": "True asks for the machine's own fast scratch disk, as --ephemeral-local-nvme does (D257 F2). False, null or absent asks for none. It goes with every other member.",
       "type": ["boolean", "null"]
     },
     "for": {
@@ -155,7 +155,7 @@
   },
   "$defs": {
     "disk_asked": {
-      "description": "A disk asked for, by its name and a size, a source copy or both. Its name is a letter, D to G, where the platform's OS part is windows, and is 32 to 16384 GiB there. On every other platform it is 3 to 40 letters, digits and single hyphens, no hyphen first or last, of at least two words, not all of which are words that say nothing (data, disk, disks, drive, drives, ebs, extra, mount, new, storage, vol, volume, volumes, ssd, a number or a single letter), and is 32 to 512 GiB. Either is taken in any case, with surrounding whitespace allowed. The name fast-scratch is reserved for --fast-scratch (D257 F2). A disk has no speed to ask for: one is made at 3,000 IOPS and 125 MiB/s, and one that is there keeps the speed it has (D230 X2, X3).",
+      "description": "A disk asked for, by its name and a size, a source copy or both. Its name is a letter, D to G, where the platform's OS part is windows, and is 32 to 16384 GiB there. On every other platform it is 3 to 40 letters, digits and single hyphens, no hyphen first or last, of at least two words, not all of which are words that say nothing (data, disk, disks, drive, drives, ebs, extra, mount, new, storage, vol, volume, volumes, ssd, a number or a single letter), and is 32 to 512 GiB. Either is taken in any case, with surrounding whitespace allowed. The name fast-scratch is reserved for --ephemeral-local-nvme (D257 F2). A disk has no speed to ask for: one is made at 3,000 IOPS and 125 MiB/s, and one that is there keeps the speed it has (D230 X2, X3).",
       "type": "object",
       "additionalProperties": false,
       "required": ["name"],

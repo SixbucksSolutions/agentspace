@@ -263,6 +263,7 @@ fn another_project_is_refused_even_before_missing_host_lists_its_hosts() {
     for tail in [
         &["create", "--PROJECT=demo", "--yes"][..],
         &["list", "--project", "demo"],
+        &["list", "--all", "--project", "demo"],
         &["create", "--host", "work", "--project", "demo", "--yes"],
     ] {
         let mut line = vec!["--asked-by", "other", "lease"];
@@ -321,7 +322,12 @@ fn list_is_scoped_to_the_project_across_hosts_and_platforms() {
     let laptop = success(&run(&env, &["lease", "list"], tracing(&log)));
     assert_eq!(laptop["leases"].as_array().unwrap().len(), 2);
     for caller in ["demo", "demo.linux-arm64.builder", "demo.windows-amd64"] {
-        for rest in [&[][..], &["--project", "demo"], &["--PROJECT=demo"]] {
+        for rest in [
+            &[][..],
+            &["--all"],
+            &["--project", "demo"],
+            &["--PROJECT=demo"],
+        ] {
             let mut line = vec!["--asked-by", caller, "lease", "list"];
             line.extend_from_slice(rest);
             let list = success(&run(&env, &line, tracing(&log)));
@@ -329,6 +335,23 @@ fn list_is_scoped_to_the_project_across_hosts_and_platforms() {
             assert!(list["leases"][0]["id"] == ID_A);
         }
     }
+    assert!(log.borrow().is_empty());
+}
+
+#[test]
+fn list_all_on_a_host_includes_only_its_projects_history() {
+    let own = record(ID_A, "released", Some("fake"));
+    let mut other = record(ID_B, "released", Some("fake"));
+    other.project = "other".into();
+    let env = home(vec![own, other]);
+    let log = Log::default();
+    let mut line = vec!["--asked-by", "demo", "lease", "list"];
+    let live = success(&run(&env, &line, tracing(&log)));
+    assert!(live["leases"].as_array().unwrap().is_empty());
+    line.push("--all");
+    let all = success(&run(&env, &line, tracing(&log)));
+    assert_eq!(all["leases"].as_array().unwrap().len(), 1);
+    assert!(all["leases"][0]["id"] == ID_A);
     assert!(log.borrow().is_empty());
 }
 
@@ -582,7 +605,7 @@ fn resize_replaces_the_lease_before_work_starts_and_keeps_its_host_and_term() {
             "l",
             "--memory",
             "32",
-            "--fast-scratch",
+            "--ephemeral-local-nvme",
         ];
         if caller == "demo.linux-arm64.builder" {
             line.push("--yes");
@@ -608,6 +631,21 @@ fn resize_replaces_the_lease_before_work_starts_and_keeps_its_host_and_term() {
         assert!(new.size == "l" && new.memory_gib == Some(32) && new.fast_scratch);
         assert!(new.disks.is_empty() && !new.resident && new.plan.is_none());
     }
+}
+
+#[test]
+fn resizing_with_the_old_nvme_switch_warns_once_and_requests_the_disk() {
+    let env = home(vec![ready()]);
+    let mut fake = tracing(&Log::default());
+    fake.placed = Placed::Pending;
+    let out = run(
+        &env,
+        &["lease", "resize", ID_A, "--size", "l", "--fast-scratch"],
+        fake,
+    );
+    assert!(success(&out)["fast_scratch"] == true);
+    assert!(env.records()[1].fast_scratch);
+    assert!(out.stderr == b"--fast-scratch is now called --ephemeral-local-nvme. The old word works for this release alone.\n");
 }
 
 #[test]

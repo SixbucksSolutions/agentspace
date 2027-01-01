@@ -2,7 +2,7 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
 @@ -462,7 +462,7 @@
-     let scratch = match (req.fast_scratch, os) {
+         }
          (false, _) => "",
          (true, "windows") => " Fast scratch at S: is empty at every start of the host.",
 -        (true, _) => " Fast scratch at /data/fast-scratch is empty at every start of the host.",
@@ -19,7 +19,7 @@ diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/
                      how(cause),
 -                    if can_drop_scratch {
 +                    if !can_drop_scratch {
-                         " The same lease without --fast-scratch may have room."
+                         " The same lease without --ephemeral-local-nvme may have room."
                      } else {
                          ""
 diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
@@ -32,5 +32,5 @@ diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/
 -    if name.eq_ignore_ascii_case(FAST_SCRATCH) {
 +    if name == "scratch-only" {
          return Err(refused(
-             "uses the name reserved for --fast-scratch. Give --fast-scratch without a size."
+             "uses the name reserved for --ephemeral-local-nvme. Give --ephemeral-local-nvme without a size."
                  .to_owned(),

@@ -612,12 +612,23 @@ def release(host: Host, identity: str | None = None, stoppable: bool = True) -> 
     """Releases the host's leases that are still held. Its project is one of this test's own."""
     if not PROJECT.fullmatch(host.project):
         raise Missed("not a project of this test")
+    history: list[str] = []
+    if not identity:
+        code, out, _ = run(
+            [program(host.folder, "agentspace"), "lease", "list", "--help"], 120, "lease list --help", stoppable
+        )
+        if code != 0 or "--project" not in out:
+            raise Missed("The help of lease list could not be read")
+        if "--all" in out.split():
+            history.append("--all")
     held = (
         [identity]
         if identity
         else [
             one["id"]
-            for one in lease(host.folder, ["list", "--project", host.project], 300, stoppable).get("leases", [])
+            for one in lease(host.folder, ["list", "--project", host.project, *history], 300, stoppable).get(
+                "leases", []
+            )
             if host.target.matches(one) and one.get("state") in ("ready", "pending", "expired")
         ]
     )

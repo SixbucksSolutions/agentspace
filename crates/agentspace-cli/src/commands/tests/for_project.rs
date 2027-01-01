@@ -174,13 +174,17 @@ fn get_and_list_show_whom_a_lease_is_for_and_no_member_for_another() {
         let d = doc(&env.run(&["lease", "get", id], &[], &[]));
         assert_eq!(d["state"], state);
         assert_eq!(d.get("for"), whom.map(Value::from).as_ref(), "{d}");
-        let list = doc(&env.run(&["lease", "list"], &[], &[]));
+        let list = doc(&env.run(&["lease", "list", "--all"], &[], &[]));
         let leases = list["leases"].as_array().unwrap();
         let item = leases.iter().find(|l| l["id"] == id).unwrap();
         assert_eq!(*item, d);
     }
     // The project a lease is listed by is its own.
-    let list = doc(&env.run(&["lease", "list", "--project", "agentspace"], &[], &[]));
+    let list = doc(&env.run(
+        &["lease", "list", "--all", "--project", "agentspace"],
+        &[],
+        &[],
+    ));
     assert_eq!(list["leases"], serde_json::json!([]));
 }
 

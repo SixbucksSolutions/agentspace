@@ -290,7 +290,7 @@ fn request(
         class,
         memory_gib,
         disks,
-        fast_scratch: flag(cmd, agentspace_values::FAST_SCRATCH).is_some(),
+        fast_scratch: crate::parse::requests_nvme(cmd),
         for_project,
         label,
         ttl_seconds,
@@ -480,6 +480,9 @@ fn reading(req: &Request, host: &str) -> String {
     let (os, arch) = req.platform.split_once('/').unwrap_or((&req.platform, ""));
     let gpu = req.gpu.as_deref().unwrap_or("none");
     let scratch = match (req.fast_scratch, os) {
+        (false, _) if req.gpu.is_some() => {
+            " This GPU machine has its own NVMe disk at no extra cost. Add --ephemeral-local-nvme to use it."
+        }
         (false, _) => "",
         (true, "windows") => " Fast scratch at S: is empty at every start of the host.",
         (true, _) => " Fast scratch at /data/fast-scratch is empty at every start of the host.",

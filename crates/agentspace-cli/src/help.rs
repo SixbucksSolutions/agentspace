@@ -36,7 +36,7 @@ On a host
   the first response. A caller SHOULD retry in a minute.
   Exit 75 means the reply was lost and the command may have run. Before
   repeating a change the caller MUST check what happened, for example with
-  agentspace lease list or agentspace copy list.
+  agentspace lease list --all or agentspace copy list.
 ";
 
 pub const LEASE: &str = r"Usage: agentspace lease <subcommand> [<args>] [--help]
@@ -46,7 +46,7 @@ Manage one agent's time on a named host. RFC 2119 keywords apply.
 Subcommands
   create      Request a lease, optionally waiting for the host
   get         Check the state and read any reason for a wait
-  list        Find leases by project or state
+  list        Find live leases or use --all for the full history
   renew       Give a ready lease a new expiry and certificate
   touch       Record proof of life without changing the expiry
   resize      Replace the only live lease on a host
@@ -82,7 +82,7 @@ Examples in Bash
     --platform linux/arm64 --size xl --memory 64 --disk demo-git-repo:32 \
     --disk demo-build-output:128 --label 0123 --ttl 12h --wait
   agentspace lease create --host nightly-build --platform linux/amd64 \
-    --plan plan.json --turn T01 --fast-scratch --wait
+    --plan plan.json --turn T01 --ephemeral-local-nvme --wait
   agentspace lease create --project demo --host windows-build \
     --platform windows/amd64 --size l --disk D:200 --wait
   agentspace lease create --project demo --host gpu-desktop \
@@ -296,7 +296,7 @@ Linux storage
     cargo build
 
 Fast scratch
-  --fast-scratch        Local NVMe for disposable builds and caches. Takes no
+  --ephemeral-local-nvme Local NVMe for disposable builds and caches. Takes no
                         value. Works on all platforms with plans, resident
                         leases, data disks, memory and Windows GPU hosts.
 
@@ -469,13 +469,13 @@ and the caller SHOULD repeat the command to finish cleanup. Exit 2 means
 invalid input or missing consent and 3 an unknown lease.
 ";
 
-pub const LIST: &str = r#"Usage: agentspace lease list [--project <name>] [--state <states>]...
+pub const LIST: &str = r#"Usage: agentspace lease list [--all] [--project <name>] [--state <states>]...
 
-Find leases, oldest first. This command changes nothing.
+List live leases (pending or ready), oldest first. This command changes nothing.
 
 Examples
   agentspace lease list
-  agentspace lease list --project demo --state pending,ready
+  agentspace lease list --all --project demo
   agentspace lease list --state expired --state released
 
 Exit 0 prints {"leases":[...]} as JSON. No match gives an empty list.
@@ -483,7 +483,9 @@ Exit 2 means invalid input and 3 a request outside the caller's project.
 
 Options
   --project <name>  All projects by default on the laptop, own only on a host.
-  --state <states>  Default all. Repeat or use commas for any of these.
+  --all             Include ended and unsatisfiable leases.
+  --state <states>  Show only these states, with or without --all.
+                    Repeat the option or separate states with commas.
                     Values are pending, ready, expired, released, unsatisfiable.
   -h, --help        Print this help and exit
 "#;
@@ -762,7 +764,8 @@ Connecting from the laptop
 ";
 
 pub const RESIZE: &str = r"Usage: agentspace lease resize <id> --size <size> [--memory <GiB>]
-                               [--gpu <model>] [--fast-scratch] [--wait] [--yes]
+                               [--gpu <model>] [--ephemeral-local-nvme]
+                               [--wait] [--yes]
 
 Replace the only live lease on a host. A restart can end every session and
 erase fast scratch. RFC 2119 keywords apply.
@@ -773,14 +776,15 @@ Arguments and options
                   Windows takes l and up. See lease create --help for GiB.
   --memory <GiB>  Minimum whole GiB, 1 to 65536, up to the machine's limit
   --gpu <model>   l4 or l40s on Windows at xl, 2xl or 4xl
-  --fast-scratch  Ask for local disposable storage
+  --ephemeral-local-nvme
+                  Ask for local disposable storage
   --wait          Poll as lease get does for up to 30 minutes
                   On the caller's own host, return after the first poll.
   --yes           Required when resizing the caller's own host
   -h, --help      Print this help and exit
 
 Examples
-  agentspace lease resize <id> --size xl --memory 64 --fast-scratch --wait
+  agentspace lease resize <id> --size xl --memory 64 --ephemeral-local-nvme
   agentspace lease resize <id> --size 2xl --gpu l4 --wait
   agentspace lease resize <id> --size m --yes
 

@@ -86,7 +86,7 @@ fn get_never_prints_the_drivers_name_and_needs_no_driver() {
         assert!(!ran.stdout_text().contains("secret-backend-name"));
         assert!(!ran.stderr_text().contains("secret-backend-name"));
     }
-    let ran = lab.run(&["lease", "list"]);
+    let ran = lab.run(&["lease", "list", "--all"]);
     ran.list_doc();
     assert!(!ran.stdout_text().contains("secret-backend-name"));
 }
@@ -261,7 +261,7 @@ fn get_and_list_with_a_folder_at_the_lock_still_work() {
 // ---- list --------------------------------------------------------------------------------------
 
 #[test]
-fn list_prints_every_kept_lease_oldest_first() {
+fn list_all_prints_every_kept_lease_oldest_first() {
     let lab = Lab::new();
     // The same created_at for three, so the id breaks the tie, by characters.
     let t = NOW - 500;
@@ -273,7 +273,10 @@ fn list_prints_every_kept_lease_oldest_first() {
         Rec::expired(&lab::uuid_n(9), "swim").created(t + 60),
     ];
     lab.seed(&recs);
-    let ran = lab.run(&["lease", "list"]);
+    let live = lab.run(&["lease", "list"]);
+    assert!(live.list_ids() == [ID4, ID2]);
+    assert_eq!(live.now_calls, 1);
+    let ran = lab.run(&["lease", "list", "--all"]);
     let doc = ran.list_doc();
     let want = [
         ID3.to_string(),
@@ -291,6 +294,28 @@ fn list_prints_every_kept_lease_oldest_first() {
         .collect();
     assert_eq!(doc, json!({ "leases": docs }));
     assert_eq!(ran.now_calls, 1);
+}
+
+#[test]
+fn list_with_one_live_lease_stays_under_one_kilobyte_despite_a_long_history() {
+    let mut lab = Lab::new();
+    let mut records: Vec<_> = (0..160)
+        .map(|n| Rec::released(&lab::uuid_n(n), "swim"))
+        .collect();
+    records.push(Rec::ready(ID1, "swim").expiring(NOW + 1));
+    records.push(Rec::ready(ID2, "swim").expiring(NOW));
+    lab.seed(&records);
+    let before = lab.state_bytes();
+
+    let live = lab.run(&["lease", "list"]);
+    assert!(live.list_ids() == [ID1]);
+    assert!(live.stdout.len() < 1000);
+    let all = lab.run(&["lease", "list", "--ALL"]);
+    assert_eq!(all.list_ids().len(), records.len());
+    assert!(all.stdout.len() > 34_000);
+    lab.set_now(NOW + 1);
+    assert!(lab.run(&["lease", "list"]).list_ids().is_empty());
+    assert!(before == lab.state_bytes());
 }
 
 #[test]
@@ -319,8 +344,12 @@ fn list_filters_by_project_and_state() {
         lab.run(&line).list_ids()
     };
     let u7 = lab::uuid_n(7);
-    assert_eq!(ids(&["--project", "swim"]), [ID1, ID2, ID3]);
-    assert_eq!(ids(&["--project", "  SWIM\n"]), [ID1, ID2, ID3]);
+    assert!(ids(&["--project", "swim"]) == [ID1, ID3]);
+    assert!(ids(&["--project", "  SWIM\n"]) == [ID1, ID3]);
+    assert!(ids(&["--project", "  SWIM\n", "--all"]) == [ID1, ID2, ID3]);
+    assert!(ids(&["--project", "other"]).is_empty());
+    assert!(ids(&["--state", "released"]) == [ID4]);
+    assert!(ids(&["--all", "--project", "other", "--state", "ready,released"]) == [ID4]);
     assert_eq!(ids(&["--project", "sw"]), Vec::<&str>::new());
     assert_eq!(
         ids(&["--state", "ready"]),
@@ -420,6 +449,15 @@ fn list_usage_and_value_errors() {
         Some("state"),
         Some(&msg_empty_value("state", "list")),
     );
+    run(&["--all", "--ALL"]).expect_error("usage", Some("all"), Some(&msg_twice("all")));
+    for value in ["--all=true", "--all="] {
+        run(&[value]).expect_error(
+            "usage",
+            Some("all"),
+            Some("Option --all takes no value. Run 'agentspace lease list --help'."),
+        );
+    }
+    run(&["--all", "extra"]).expect_error("usage", None, Some(&msg_unexpected("extra", "list")));
     run(&["--ttl", "8h"]).expect_error(
         "usage",
         None,

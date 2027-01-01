@@ -777,7 +777,7 @@ mod tests {
             (code, err.as_str()),
             (
                 1,
-                format!("agentspace: No lease has the alias {LEASE}; no connection was opened. Run 'agentspace lease list' to see your leases.\n").as_str()
+                format!("agentspace: No lease has the alias {LEASE}; no connection was opened. Run 'agentspace lease list --all' to see your leases.\n").as_str()
             )
         );
     }

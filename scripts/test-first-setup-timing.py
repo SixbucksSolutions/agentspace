@@ -244,6 +244,9 @@ def error(code):
 
 def agentspace():
     modern = folder in os.environ.get("NAMED_PROGRAMS", "").split(",")
+    if args == ["lease", "list", "--help"]:
+        print("  --project <name>" + ("\n  --all" if modern else ""))
+        return 0
     if args == ["lease", "create", "--help"]:
         if os.environ.get("BAD_HELP"):
             return error(1)
@@ -312,6 +315,7 @@ def agentspace():
         answer(args[2], lease["project"], "released")
         return 0
     if args[:2] == ["lease", "list"]:
+        assert modern == ("--all" in args)
         print(json.dumps({"leases": [v for v in leases.values() if v["project"] == flags["--project"]]}))
         return 0
     return error(2)

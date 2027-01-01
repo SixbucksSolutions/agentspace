@@ -140,11 +140,18 @@ try {
   $pick = { param([scriptblock]$Where) @($ordered | Where-Object $Where | ForEach-Object { $_.id }) }
   $stateHash = Get-ConformanceStateHash -ConformanceHome $h
 
-  # --- Every lease, in order ----------------------------------------------------------------------
-  Test-ListRun -ConformanceHome $h -Arguments @() -ExpectIds (& $pick { $true }) `
-    -Name 'lease-api.md#agentspace-lease-list: list prints every kept lease, oldest first by created_at and then id, and validates against lease-list.output.schema.json'
+  Test-ListRun -ConformanceHome $h -Arguments @() -ExpectIds (& $pick { $_.state -in 'ready', 'pending' }) `
+    -Name 'lease-api.md#agentspace-lease-list: The default list holds live leases only, oldest first'
+  Test-ListRun -ConformanceHome $h -Arguments @('--project', 'alpha') -ExpectIds (& $pick { $_.project -ceq 'alpha' -and $_.state -in 'ready', 'pending' }) `
+    -Name 'lease-api.md#agentspace-lease-list: A project alone selects only its live leases'
+  Test-ListRun -ConformanceHome $h -Arguments @('--all', '--state', 'released', '--project', 'beta') -ExpectIds (& $pick { $_.project -ceq 'beta' -and $_.state -ceq 'released' }) `
+    -Name 'lease-api.md#agentspace-lease-list: Both filters apply with --all too'
 
-  $all = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'list')
+  # --- Every lease, in order ----------------------------------------------------------------------
+  Test-ListRun -ConformanceHome $h -Arguments @('--all') -ExpectIds (& $pick { $true }) `
+    -Name 'lease-api.md#agentspace-lease-list: list --all prints every kept lease, oldest first by created_at and then id, and validates against lease-list.output.schema.json'
+
+  $all = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'list', '--all')
   $p = [System.Collections.Generic.List[string]]::new()
   $items = if ($all.Json -and $all.Json['leases']) { @($all.Json['leases']) } else { @() }
   if ($items.Count -lt $seeds.Count) { $p.Add("The list holds $($items.Count) leases, fewer than the $($seeds.Count) seeded") }
@@ -160,17 +167,17 @@ try {
     if ($null -eq $item) { $p.Add("$($seed.id.Substring(0, 8)) is missing") }
     elseif ($item['state'] -cne $seed.state) { $p.Add("$($seed.id.Substring(0, 8)) is $($item['state']), not $($seed.state)") }
   }
-  Complete-ConformanceCheck -Name 'lease-api.md#states: list shows each lease in the state get decides: ready, expired, pending, released and unsatisfiable' -Problems $p
+  Complete-ConformanceCheck -Name 'lease-api.md#states: list --all shows each lease in the state get decides: ready, expired, pending, released and unsatisfiable' -Problems $p
 
   # --- The project filter, matched on the normalized name -------------------------------------------
   foreach ($project in 'alpha', 'beta') {
-    Test-ListRun -ConformanceHome $h -Arguments @('--project', $project) -ExpectIds (& $pick ([scriptblock]::Create("`$_.project -ceq '$project'"))) `
-      -Name "lease-api.md#agentspace-lease-list: list --project $project prints only that project's leases, in order"
+    Test-ListRun -ConformanceHome $h -Arguments @('--all', '--project', $project) -ExpectIds (& $pick ([scriptblock]::Create("`$_.project -ceq '$project'"))) `
+      -Name "lease-api.md#agentspace-lease-list: list --all --project $project prints only that project's leases, in order"
   }
-  Test-ListRun -ConformanceHome $h -Arguments @('--project', ' ALPHA ') -ExpectIds (& $pick { $_.project -ceq 'alpha' }) `
-    -Name 'lease-api.md#agentspace-lease-list: list --project '' ALPHA '' matches the normalized name alpha'
-  Test-ListRun -ConformanceHome $h -Arguments @('--project=Beta') -ExpectIds (& $pick { $_.project -ceq 'beta' }) `
-    -Name 'lease-api.md#agentspace-lease-list: list --project=Beta matches the normalized name beta'
+  Test-ListRun -ConformanceHome $h -Arguments @('--all', '--project', ' ALPHA ') -ExpectIds (& $pick { $_.project -ceq 'alpha' }) `
+    -Name 'lease-api.md#agentspace-lease-list: list --all --project '' ALPHA '' matches the normalized name alpha'
+  Test-ListRun -ConformanceHome $h -Arguments @('--all', '--project=Beta') -ExpectIds (& $pick { $_.project -ceq 'beta' }) `
+    -Name 'lease-api.md#agentspace-lease-list: list --all --project=Beta matches the normalized name beta'
   Test-ListRun -ConformanceHome $h -Arguments @('--project', 'gamma') -ExpectIds @() `
     -Name 'lease-api.md#agentspace-lease-list: A project with no lease is not an error: {"leases":[]}, exit 0'
   Test-ListRun -ConformanceHome $h -Arguments @('--project', 'alph') -ExpectIds @() `

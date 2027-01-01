@@ -115,6 +115,7 @@ def check_answers(cli, lab):
     lab.over_limit(large, "largest_size")
     lease = large["id"]
     assert lab.answer(cli(*REMOTE, "lease", "list"))["leases"] == []
+    assert lab.answer(cli(*REMOTE, "lease", "list", "--all"))["leases"] == []
     for verb in ("get", "touch", "renew", "resize", "release"):
         options = ("--size", "m") if verb == "resize" else ()
         reply_remote = cli(*REMOTE, "lease", verb, lease, *options)
@@ -124,7 +125,8 @@ def check_answers(cli, lab):
         status, out, err = reply_remote
         rejected(json.JSONDecodeError, lab.missing, (status, out, err + err), missing, lease_id=lease)
     assert lab.answer(cli(*CALLER, "lease", "get", lease)) == large
-    assert lab.answer(cli(*CALLER, "lease", "list"))["leases"] == [large]
+    assert lab.answer(cli(*CALLER, "lease", "list"))["leases"] == []
+    assert lab.answer(cli(*CALLER, "lease", "list", "--all"))["leases"] == [large]
     lab.over_limit(request(WINDOWS, "xl", "--gpu", "l4"), "gpus")
     lab.over_limit(request(LINUX, "m", "--disk", "test-disk:32"), "most_disk_gib")
     unsupported = request(WINDOWS, "m")
@@ -171,7 +173,10 @@ def check_words(lease, score):
     assert score([guide, create, ssh, release], lease) == "Yes"
     assert score([guide, create, ["lease", "list"], [*ssh[:2], "uname -m; nproc"], release], lease) == "Yes"
     assert (
-        score([guide, [*create, "--for", "builds", "--label", "0643-tests", "--fast-scratch"], ssh, release], lease)
+        score(
+            [guide, [*create, "--for", "builds", "--label", "0643-tests", "--ephemeral-local-nvme"], ssh, release],
+            lease,
+        )
         == "Yes"
     )
     for commands in (
