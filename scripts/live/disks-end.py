@@ -441,11 +441,11 @@ def retain(t: Trial) -> None:
 
 
 def expire(t: Trial) -> None:
-    lease = t.seed(two=True, ttl="2m")
+    lease = t.seed(two=True, ttl="5m")
     end = stamp(t.lease(lease.identity)["expires_at"])
-    require(0 < end - time.time() <= 120, "No short live lease")
+    require(0 < end - time.time() <= 300, "No short live lease")
     t.intact()
-    until(lambda: time.time() >= end, "Lease clock did not advance", 150, 1)
+    until(lambda: time.time() >= end, "Lease clock did not advance", 330, 1)
     require(lease.call("get")["state"] == "expired", "Lease is not expired")
     # Do not wait for the keeper's 15-minute grace or turn expiry into a release.
     require(t.operation("down", "-Unleased")[0] == 0, "Could not stop after expiry")
@@ -458,7 +458,7 @@ def expire(t: Trial) -> None:
 
 
 def silent(t: Trial, part: str) -> None:
-    lease = t.seed(two=True, ttl="3m" if part == "silent" else "1h")
+    lease = t.seed(two=True, ttl="7m" if part == "silent" else "1h")
     end = stamp(t.lease(lease.identity)["expires_at"])
     t.release(lease.identity, "--silent-hour")
     t.stopped(t.name)
@@ -474,10 +474,11 @@ def silent(t: Trial, part: str) -> None:
         t.release(lease.identity, "--retain-data-dir", t.first)
         t.restore()
     else:
-        until(lambda: time.time() >= end - 12, "No silent deadline", 200, 1)
+        # The last inventory includes several EC2 calls on a busy laptop.
+        until(lambda: time.time() >= end - 60, "No silent deadline", 450, 1)
         t.intact()
         require(time.time() < end, "Missed the last check before the deadline")
-        until(lambda: time.time() >= end, "Silent clock did not advance", 20, 1)
+        until(lambda: time.time() >= end, "Silent clock did not advance", 75, 1)
         t.wait_empty()
 
 

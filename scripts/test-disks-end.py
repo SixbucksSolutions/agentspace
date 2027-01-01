@@ -360,6 +360,11 @@ class Checks(unittest.TestCase):
                         self.assertEqual(t.rehearse(platform, part), not bad or plant, t.lines)
                         if not bad and part in ("retain", "expire", "silent", "late-keep"):
                             self.assertIn("guard", t.seen)
+                        if not bad and part in ("expire", "silent"):
+                            first = next(iter(t.leases.values()))
+                            ttl = t.code.stamp(first["expires_at"]) - t.code.stamp(first["created_at"])
+                            self.assertEqual(ttl, 300 if part == "expire" else 420)
+                            self.assertGreaterEqual(t.time(), t.code.stamp(first["expires_at"]))
                         if not bad and part == "cuts":
                             self.assertEqual(t.cuts, ["create-snapshot", "detach-volume", "delete-volume"])
                             self.assertIn("read-36", t.seen)
