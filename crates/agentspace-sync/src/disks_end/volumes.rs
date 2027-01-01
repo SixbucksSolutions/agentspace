@@ -132,6 +132,7 @@ fn identity_of<'a>(host: &Host<'_>, row: &'a Value) -> Check<Option<(&'a str, Op
     // A detached boot disk can still be the only volume to bring back (D268 J9).
     if tags.contains_key("agentspace-boot")
         || tags.contains_key("agentspace-boot-machine")
+        || tags.contains_key("agentspace-boot-launch")
         || tags.contains_key("agentspace-new-name")
         || tags.contains_key("agentspace-copy")
         || tags.contains_key("agentspace-kept")

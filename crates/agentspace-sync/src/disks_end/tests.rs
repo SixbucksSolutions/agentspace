@@ -340,7 +340,11 @@ fn only_a_stopped_machine_can_have_its_boot_mapping_absent() {
 
 #[test]
 fn a_detached_boot_volume_with_data_tags_protects_every_disk() {
-    for tag in ["agentspace-boot", "agentspace-boot-machine"] {
+    for tag in [
+        "agentspace-boot",
+        "agentspace-boot-machine",
+        "agentspace-boot-launch",
+    ] {
         let mut w = World::linux();
         w.boot = None;
         w.volumes.get_mut()[1]["Tags"]

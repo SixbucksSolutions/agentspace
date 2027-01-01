@@ -640,6 +640,25 @@ fn delete_targets_the_saved_region_even_after_the_host_is_gone() {
 }
 
 #[test]
+fn delete_refuses_a_snapshot_with_both_copy_and_boot_tags() {
+    for key in [
+        "agentspace-boot",
+        "agentspace-boot-machine",
+        "agentspace-boot-launch",
+    ] {
+        let f = Fixture::new();
+        let mut row = snapshot("demo", ARM, "completed");
+        row["Tags"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"Key":key,"Value":""}));
+        f.copies(REGION, &[row]);
+        error(&f.delete(), 1, "internal", None);
+        f.unchanged();
+    }
+}
+
+#[test]
 fn delete_without_yes_refuses_before_mutation() {
     let f = Fixture::new();
     let run = f.run(&["copy", "delete", &copy_id(), "--project", "demo"]);

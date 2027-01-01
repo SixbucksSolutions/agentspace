@@ -268,6 +268,27 @@ fn retirement_waits_for_the_kept_disk_even_when_the_boot_disk_is_away() {
 }
 
 #[test]
+fn a_boot_snapshot_with_kept_tags_cannot_be_removed() {
+    let world = World::new("saved-boot", LINUX_ARM64, vec![]);
+    *world.ec2.instance_state.borrow_mut() = "stopped".into();
+    let mut row = generation(LINUX_ARM64, REPO, 1);
+    row["Tags"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"Key":"agentspace-boot","Value":PROJECT}));
+    let mut aws = Saved::new(&world, vec![row]);
+    aws.boot_away = true;
+    let confirm = format!("{PROJECT}:{REPO}");
+    assert!(
+        aws.disk(&["-Remove", REPO, "-Confirm", &confirm, "-DiscardWork"])
+            .result
+            .is_err()
+    );
+    assert!(aws.changed.get() == 0 && aws.rows.borrow().len() == 1);
+    assert!(!world.ec2.calls().iter().any(|c| is_change(c)));
+}
+
+#[test]
 fn a_bad_inventory_blocks_every_action_before_the_first_change() {
     let world = World::new(
         "bad-inventory",

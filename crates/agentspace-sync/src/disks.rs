@@ -448,6 +448,14 @@ fn read_disks(
         if matches!(state, "deleting" | "deleted") {
             continue;
         }
+        // A detached boot disk can look available. Its tags rule out
+        // treating it as data, even with all the data tags (D268 J14).
+        if tag(volume, "agentspace-boot").is_some()
+            || tag(volume, "agentspace-boot-machine").is_some()
+            || tag(volume, "agentspace-boot-launch").is_some()
+        {
+            return Err(missing("unambiguous data disk tags"));
+        }
         let id = text("VolumeId")
             .filter(|id| is_volume_id(id))
             .ok_or_else(|| missing("VolumeId"))?;

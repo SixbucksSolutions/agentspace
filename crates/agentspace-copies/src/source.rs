@@ -3,6 +3,7 @@
 //! mappings establish that this is an attached data disk, even on a stopped
 //! host and even if someone gave its boot disk the same tags.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use agentspace_hosts::{CopiesLock, Host, HostKey, host_for_keyed};
@@ -10,8 +11,8 @@ use agentspace_operator_api::{Aws, Call, Failure, Output};
 use serde_json::Value;
 
 use crate::{
-    COPY, HOST, PLATFORM, PROJECT, WINDOWS, data_disk, document, failure, owner, read_hosts,
-    resource_id, supported, tag, unreadable,
+    COPY, HOST, PLATFORM, PROJECT, WINDOWS, boot_tagged, data_disk, document, failure, owner,
+    read_hosts, resource_id, supported, tag, unreadable,
 };
 
 const LETTER: &str = "agentspace-letter";
@@ -222,8 +223,7 @@ fn volume_for(
         else {
             return Err(unsafe_source());
         };
-        if tag(item, "agentspace-boot")?.is_some()
-            || tag(item, "agentspace-boot-machine")?.is_some()
+        if boot_tagged(item)?
             || found.is_some()
             || item["State"] != "in-use"
             || attachment["InstanceId"] != id
@@ -267,11 +267,15 @@ fn check_mapping(answer: &Value, id: &str, volume: &str) -> Result<bool, Failure
         .ok_or_else(unsafe_source)?;
     let mut boot = None;
     let mut data = None;
+    let mut devices = BTreeSet::new();
     for mapping in mappings {
         let device = mapping["DeviceName"]
             .as_str()
             .filter(|s| !s.trim().is_empty())
             .ok_or_else(unsafe_source)?;
+        if !devices.insert(device) {
+            return Err(unsafe_source());
+        }
         let mapped = &mapping["Ebs"]["VolumeId"];
         if (device == root || mapped == volume)
             && mapping["Ebs"]
@@ -280,8 +284,8 @@ fn check_mapping(answer: &Value, id: &str, volume: &str) -> Result<bool, Failure
         {
             return Err(unsafe_source());
         }
-        if device == root && boot.replace(mapped).is_some() {
-            return Err(unsafe_source());
+        if device == root {
+            boot = Some(mapped);
         }
         if mapped == volume && data.replace(device).is_some() {
             return Err(unsafe_source());
@@ -346,6 +350,12 @@ mod tests {
             assert!(check_mapping(&answer, &id, &disk).is_err());
         }
         answer["Reservations"][0]["Instances"][0]["State"]["Name"] = json!("stopped");
+        let mut ambiguous = answer.clone();
+        ambiguous["Reservations"][0]["Instances"][0]["BlockDeviceMappings"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"DeviceName":"data","Ebs":{"VolumeId":format!("vol-{:017x}",3)}}));
+        assert!(check_mapping(&ambiguous, &id, &disk).is_err());
         for name in [Value::Null, json!("  ")] {
             answer["Reservations"][0]["Instances"][0]["RootDeviceName"] = name;
             assert!(check_mapping(&answer, &id, &disk).is_err());
