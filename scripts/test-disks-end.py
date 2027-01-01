@@ -106,7 +106,7 @@ class StandIn:
         t._verify = lambda item: {"state": "ready", "instance_id": "i-" + "c" * 17}
         t._registry = lambda: {name: t._verify(None)} if self.leases else {}
         t._aws = self.aws
-        t._volumes = lambda: list(self.volumes.values())
+        t._other = None
         t.machine = lambda host: {"InstanceType": self.instance}
         t.ready = self.ready
         t.stopped = lambda host: self.seen.append("stopped")
@@ -141,6 +141,11 @@ class StandIn:
             "Tags": self.tags(**{tag: name}),
         }
 
+        if self.fault == "duplicate":
+            self.volumes[name]["Tags"].insert(0, {"Key": "agentspace-host", "Value": "other"})
+        elif self.fault == "copy-tag":
+            self.volumes[name]["Tags"].append({"Key": "agentspace-copy", "Value": "other"})
+
     def save(self, pending=False):
         name = self.t.first
         source = self.volumes[name]
@@ -163,7 +168,11 @@ class StandIn:
     def aws(self, service, verb, *opts):
         if service == "ec2" and verb == "describe-snapshots":
             return 0, json.dumps({"Snapshots": self.copies}), ""
-        if service == "ec2" and verb == "describe-volumes" and opts[-1].startswith("Name=volume-id,"):
+        if (
+            service == "ec2"
+            and verb == "describe-volumes"
+            and opts[-1].startswith(("Name=volume-id,", "Name=tag:agentspace-project,"))
+        ):
             return 0, json.dumps({"Volumes": list(self.volumes.values())}), ""
         raise AssertionError("Unexpected AWS request")
 
@@ -238,18 +247,31 @@ class StandIn:
             return 0, "", ""
         if words[0] != "disk" or words[5:] != ["-End"]:
             raise AssertionError("Unexpected operator command")
+
+        def hold(reason):
+            path = self.t.state / "hosts" / self.t.target().target.key / "disks-end.json"
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_text(json.dumps({"state": "held", "why": reason}), encoding="utf-8")
+            return 1, "", "Nothing was ended: " + reason
+
         folder = Path(env["AGENTSPACE_STATE_DIR"])
         if folder != self.t.state:
             self.seen.append(folder.name)
             if (self.fault == "doubts" and folder.name == "missing") or self.fault == folder.name:
                 self.volumes[self.t.first]["State"] = "available"
-            return 1, "", ""
+            if self.fault == "other-" + folder.name:
+                return 1, "", "Unrelated"
+            if folder.name == "truncated":
+                if self.fault == "called-aws":
+                    (self.home / "outage.seen").touch()
+                return 1, "", "Nothing was ended: the lease file could not be read whole."
+            return hold("A name to keep has no disk or snapshot on this host.")
         if "AGENTSPACE_AWS_CMD" in env:
             (self.home / "outage.seen").touch()
             self.seen.append("outage")
             if self.fault == "outage":
                 self.volumes[self.t.first]["State"] = "available"
-            return 1, "", ""
+            return hold("Unrelated" if self.fault == "other-outage" else "The host's stack could not be verified.")
         last = list(self.leases.values())[-1]
         if not last["disks_end"]:
             if self.fault == "legacy":
@@ -354,6 +376,15 @@ class Checks(unittest.TestCase):
                     ):
                         t = StandIn(Path(root), program(weakened), fault)
                         self.assertEqual(t.rehearse(platform, "doubts"), bool(weakened), t.lines)
+
+    def test_rejects_unrelated_errors_and_ambiguous_disk_before_writing(self):
+        for fault in ("duplicate", "copy-tag", "other-truncated", "other-missing", "other-outage", "called-aws"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as root:
+                fake = StandIn(Path(root), program(), fault)
+                self.assertFalse(fake.rehearse(ARM, "doubts"))
+                if fault in ("duplicate", "copy-tag"):
+                    self.assertNotIn("write", fake.seen)
+                    self.assertTrue(all(row["state"] == "ready" for row in fake.leases.values()))
 
     def test_cleanup_checks_before_release(self):
         with tempfile.TemporaryDirectory() as root:

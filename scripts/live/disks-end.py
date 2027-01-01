@@ -121,6 +121,14 @@ class Trial(Group):
         require(self._verify(item), "No private host to check")
         return item
 
+    def _volumes(self) -> list[Doc]:
+        """Validate the original tags before the shared lab reduces them to a mapping."""
+        scoped(self.project)
+        rows = super()._volumes()
+        for row in rows:
+            tags(row, self.project, self.platform, self.name)
+        return rows
+
     def volumes(self) -> Inventory:
         result: Inventory = {}
         scoped(self.project)
@@ -553,11 +561,20 @@ def interrupted_release(t: Trial, *, keep: bool) -> None:
     t.intact()
 
 
+def held(t: Trial, status: int | None, err: str, reason: str) -> None:
+    require(status == 1 and err.strip().startswith("Nothing was ended: "), "Missing refusal")
+    path = t.state / "hosts" / t.target().target.key / "disks-end.json"
+    record = json.loads(path.read_bytes())
+    require(record["state"] == "held" and record["why"] == reason, "Wrong reason for preserving disk")
+
+
 def doubts(t: Trial) -> None:
     interrupted_release(t, keep=False)
     # The valid records in the private home stay intact. Only this invocation
     # of the operator can see the broken file or the forged retain request.
     original = (t.state / "leases.json").read_bytes()
+    outage = private_command(t.home / "outage.cmd", 'echo Called > "%~dp0outage.seen"\nexit /b 1\n')
+    marker = t.home / "outage.seen"
     wrong = json.loads(original)
     (row,) = wrong["leases"]
     row["retain"] = [t.second]
@@ -566,18 +583,29 @@ def doubts(t: Trial) -> None:
         folder.mkdir()
         (folder / "leases.json").write_bytes(data)
         item = t.verified()
-        status, _, _ = new.run(
+        env = t.env | {"AGENTSPACE_STATE_DIR": str(folder)}
+        if case == "truncated":
+            env["AGENTSPACE_AWS_CMD"] = str(outage)
+        status, _, err = new.run(
             [t.bin / "agentspace-operator.exe", "disk", *item.where, "-End"],
-            env=t.env | {"AGENTSPACE_STATE_DIR": str(folder)},
+            env=env,
             cwd=t.home,
             seconds=300,
         )
-        require(status in (0, 1), f"Unexpected exit {status} with {case} records")
+        if case == "truncated":
+            require(
+                status == 1
+                and err.strip() == "Nothing was ended: the lease file could not be read whole."
+                and not marker.exists(),
+                "Did not refuse the truncated lease file before AWS",
+            )
+        else:
+            held(t, status, err, "A name to keep has no disk or snapshot on this host.")
         t.intact()
         new.say(f"Preserved {t.name} with {case} records")
-    outage = private_command(t.home / "outage.cmd", 'echo Called > "%~dp0outage.seen"\nexit /b 1\n')
-    status, _, _ = t.operation("disk", "-End", seam=outage)
-    require(status in (0, 1) and (t.home / "outage.seen").exists(), "AWS failure was not exercised")
+    status, _, err = t.operation("disk", "-End", seam=outage)
+    require(marker.exists(), "AWS failure was not exercised")
+    held(t, status, err, "The host's stack could not be verified.")
     t.intact()
     # A positive control with exactly the same host, disk and real lease end.
     t.wait_empty(explicit=True)

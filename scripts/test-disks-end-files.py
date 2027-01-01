@@ -4,6 +4,7 @@
 # ///
 """Run the Linux inventory on disposable files and check the remote boundaries."""
 
+import importlib
 import os
 import subprocess
 import sys
@@ -14,8 +15,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).parent / "live"))
-import disks_end_files as files
-from self_service_lab import Failed
+files = importlib.import_module("disks_end_files")
+Failed = importlib.import_module("self_service_lab").Failed
 
 
 class FileTests(unittest.TestCase):

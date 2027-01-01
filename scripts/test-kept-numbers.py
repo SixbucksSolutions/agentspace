@@ -7,7 +7,9 @@
 import contextlib
 import io
 import runpy
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -75,6 +77,41 @@ class MeasurementTests(unittest.TestCase):
             self.disk.update(Attachments=[], State="available")
             self.arm.attached = []
         return {}
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux guest")
+    def test_reduced_linux_history_links_and_damaged_payload(self):
+        # Keep the actual guest inventory and fill. Cut out all device access,
+        # replace the mount by an empty directory and scale the thirty files.
+        source = program["LINUX"]
+        guest = source[: source.index("(dev,)")] + source[source.index("folder = root") :]
+        guest = guest[: guest.index("if mode == 'Copy'")] + guest[guest.index("known={}") :]
+        guest = guest[: guest.index("if mode == 'Trim'")] + guest[guest.index("start=time.monotonic()") :]
+        guest = guest.replace('pathlib.Path("/data/kept-files")', 'pathlib.Path("fixture").resolve()')
+        guest = guest.replace("range(128)", "range(1)").replace("8<<20", "8<<10").replace("os.sync()", "pass")
+        self.assertTrue(all(word not in guest for word in ("sudo", "mount", "/dev/", "unlink", "/data/")))
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / "fixture"
+            folder.mkdir()
+
+            def run(mode):
+                return subprocess.run(
+                    ["/usr/bin/python3", "-I", "-", mode, "fixture"],
+                    input=guest,
+                    text=True,
+                    capture_output=True,
+                    cwd=temp,
+                    env={"HOME": temp, "GIT_CONFIG_NOSYSTEM": "1", "PATH": "/usr/bin:/bin"},
+                    timeout=30,
+                    check=False,
+                )
+
+            self.assertEqual(run("Fill").returncode, 0)
+            proof = run("Compare")
+            self.assertEqual(proof.returncode, 0)
+            self.assertRegex(proof.stdout, r"^Verified [1-9][0-9]+ ")
+            payload = folder / "trial/part2"
+            payload.write_bytes(bytes(payload.stat().st_size))
+            self.assertEqual(run("Compare").returncode, 2)
 
     def test_cleanup_covers_restored_disks_snapshots_and_detached_originals(self):
         original = "vol-" + "d" * 17
