@@ -1,0 +1,10 @@
+diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
+--- a/crates/agentspace-sync/src/disks.rs
++++ b/crates/agentspace-sync/src/disks.rs
+@@ -40,5 +40,5 @@
+ pub const PAUSE: Duration = Duration::from_secs(5);
+ /// The longest a wait lasts, counted from its first read.
+-pub const DEADLINE: Duration = Duration::from_secs(5 * 60);
++pub const DEADLINE: Duration = Duration::from_secs(299);
+
+ /// The platform whose disks have letters.
