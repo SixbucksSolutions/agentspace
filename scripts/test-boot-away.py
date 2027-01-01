@@ -555,14 +555,20 @@ class LiveTests(unittest.TestCase):
         tree = "a" * 40
         lab = types.SimpleNamespace(builds=types.SimpleNamespace(bin=lambda _: Path(".")), commit="b" * 40)
         with tempfile.TemporaryDirectory() as folder:
-            for fault in ("", "tree", "skew", "missing", "part", "cleanup", "preview", "command"):
+            for fault in ("", "tree", "skew", "data-receipt", "missing", "part", "cleanup", "preview", "command"):
                 with self.subTest(fault=fault):
                     logs = []
                     evidence = Path(folder) / fault if fault else Path(folder) / "pass"
                     evidence.mkdir()
                     if fault != "missing":
                         (evidence / "skew.json").write_text(
-                            json.dumps({"tree": "0" * 40 if fault == "tree" else tree, "passed": fault != "skew"})
+                            json.dumps(
+                                {
+                                    "check": "disks_end_skew" if fault == "data-receipt" else "boot_disk_skew",
+                                    "tree": "0" * 40 if fault == "tree" else tree,
+                                    "passed": fault != "skew",
+                                }
+                            )
                         )
 
                     def job(work, system, part):
@@ -830,7 +836,11 @@ class LiveTests(unittest.TestCase):
                     inventory=inventory,
                     pass_once=lambda action: self.assertEqual(action, "-End"),
                     _volumes=lambda: (
-                        [{"SnapshotId": "snapshot", "VolumeId": "restored"}] * (2 if fault == "second-returned" else 1)
+                        [
+                            {"State": "in-use", "SnapshotId": "snapshot", "VolumeId": "restored"},
+                            {"State": "available" if fault == "second-returned" else "deleting", "VolumeId": "second"},
+                            {"State": "deleted", "VolumeId": "first"},
+                        ]
                         if retained
                         else []
                     ),

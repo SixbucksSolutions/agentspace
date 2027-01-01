@@ -411,7 +411,7 @@ class Trial(Group):
     def check_data(self, expected: str, snapshot: str) -> None:
         item = self.verified()
         require(self.data_files(self.first) == expected, "Kept files changed")
-        (volume,) = self._volumes()
+        (volume,) = [row for row in self._volumes() if row["State"] not in GONE]
         require(
             volume["SnapshotId"] == snapshot and item.volumes == {self.first: volume["VolumeId"]},
             "Unexpected disk after restore",
@@ -986,7 +986,18 @@ def check(work: lab.Lab, selected: list[tuple[str, str]], evidence: Path | None)
         new.say("Rehearsal passed" if passed and all(passed) else "Partial or failed rehearsal")
         return False
     tree = new.spool_of.git(new.HERE.parents[1], "rev-parse", work.commit + "^{tree}").strip()
-    passed.append(disk.one("One hour ahead", lambda: disk.receipt(evidence / "skew.json", tree)))
+
+    def clock() -> None:
+        receipt = json.loads((evidence / "skew.json").read_bytes())
+        require(
+            re.fullmatch("[a-f0-9]{40}", tree)
+            and receipt["check"] == "boot_disk_skew"
+            and receipt["tree"] == tree
+            and receipt["passed"] is True,
+            "Missing proof of a refused boot save an hour ahead on this tree",
+        )
+
+    passed.append(disk.one("One hour ahead", clock))
     if len(passed) != len(JOBS) + 1 or not all(passed):
         new.say("Real hosts skipped because an earlier check failed")
         return False
