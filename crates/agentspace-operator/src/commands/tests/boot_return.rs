@@ -238,9 +238,16 @@ impl Machine {
         } else {
             TYPE
         };
+        // A recently started machine still gets a probe. Stop there even
+        // when this command did not itself have to ask for a start.
+        let launch = if self.initial == "running" {
+            format_time(agentspace_state::now())
+        } else {
+            LAUNCH.to_owned()
+        };
         json!({"Reservations":[{"Instances":[{
             "InstanceId":ID,"InstanceType":size,"State":{"Name":state},
-            "RootDeviceType":"ebs","RootDeviceName":DEVICE,"LaunchTime":LAUNCH,
+            "RootDeviceType":"ebs","RootDeviceName":DEVICE,"LaunchTime":launch,
             "BlockDeviceMappings":mappings,"Placement":{"AvailabilityZone":"us-east-2a"}
         }]}]})
     }
