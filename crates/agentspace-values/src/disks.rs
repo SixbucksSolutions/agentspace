@@ -9,7 +9,7 @@ use std::fmt;
 /// The platform whose disks have letters.
 const WINDOWS_AMD64: &str = "windows/amd64";
 
-/// Reserved for the host's own disk, requested with `--fast-scratch` (D257 F2).
+/// Reserved for the host's own disk, requested with `--ephemeral-local-nvme` (D257 F2).
 pub const FAST_SCRATCH: &str = "fast-scratch";
 
 /// The smallest disk, which is agentspace's own limit (D234 P6).
@@ -55,7 +55,7 @@ impl fmt::Display for DiskNameError {
             DiskNameError::Form => {
                 "MUST be 3 to 40 lower-case letters, digits and single hyphens, of two words or more"
             }
-            DiskNameError::Reserved => "is reserved for --fast-scratch",
+            DiskNameError::Reserved => "is reserved for --ephemeral-local-nvme",
             DiskNameError::SaysNothing => {
                 "says nothing of what is on the disk, as a number, a single letter or a word such as data, disk or new does not"
             }

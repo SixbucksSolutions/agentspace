@@ -643,7 +643,8 @@ function ConvertFrom-ConformanceJson {
 # (lease-api.md, Output; D249 W5). A check that means the line byte for byte compares Reading or RawStderr itself.
 $script:ConformanceReadingForm = '\A(That request is parsed as CPU: (?:[0-9]+|unknown), mem: (?:[0-9]+ GiB|unknown), OS: [^,\r\n]*, arch: [^,\r\n]*, GPU: (?:none|l4|l40s)\.' +
   '(?: Host [a-z0-9-]{3,30} of [a-z0-9-]{1,32} is (?:there already|new, and is made for this lease)\.)?' +
-  '(?: Fast scratch at (?:S:|/data/fast-scratch) is empty at every start of the host\.)?)\n'
+  '(?: Fast scratch at (?:S:|/data/fast-scratch) is empty at every start of the host\.|' +
+  ' This GPU machine has its own NVMe disk at no extra cost\. Add --ephemeral-local-nvme to use it\.)?)\n'
 
 # Adds Reading and RawStderr to a run's result, and takes the reading line off Stderr and StderrBytes when $Create says
 # that the run was a `lease create` and stderr's first line is that line (see the header, "THE READING LINE").

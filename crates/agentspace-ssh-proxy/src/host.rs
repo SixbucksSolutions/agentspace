@@ -272,7 +272,7 @@ pub fn no_ready_host_refusal(alias: &str) -> Failure {
 /// lease state file being missing or holding none (operator.md, From the ProxyCommand; D128).
 pub fn no_lease_refusal(alias: &str) -> Failure {
     refusal(format!(
-        "agentspace: No lease has the alias {alias}; no connection was opened. Run 'agentspace lease list' to see your leases."
+        "agentspace: No lease has the alias {alias}; no connection was opened. Run 'agentspace lease list --all' to see your leases."
     ))
 }
 
@@ -928,7 +928,7 @@ mod tests {
         );
         assert_eq!(
             no_lease_refusal("agentspace-x-cccccccc").message,
-            "agentspace: No lease has the alias agentspace-x-cccccccc; no connection was opened. Run 'agentspace lease list' to see your leases."
+            "agentspace: No lease has the alias agentspace-x-cccccccc; no connection was opened. Run 'agentspace lease list --all' to see your leases."
         );
         assert_eq!(cap.text(), "");
         assert!(clock.pauses().is_empty());

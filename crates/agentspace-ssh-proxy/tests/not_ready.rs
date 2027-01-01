@@ -369,7 +369,7 @@ fn unreadable(alias: &str) -> String {
 /// The line for an alias that no lease has, or when the lease state file is missing (D128).
 fn no_lease(alias: &str) -> String {
     format!(
-        "agentspace: No lease has the alias {alias}; no connection was opened. Run 'agentspace lease list' to see your leases."
+        "agentspace: No lease has the alias {alias}; no connection was opened. Run 'agentspace lease list --all' to see your leases."
     )
 }
 

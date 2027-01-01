@@ -151,15 +151,15 @@ l.project == key.project && is_live(l, now)
     File = 'crates/agentspace-cli/src/parse.rs'
     Old = @'
         Sub::Release => &[YES],
-        Sub::Resize => &["size", MEMORY, GPU, FAST_SCRATCH, WAIT, YES],
+        Sub::Resize => &["size", MEMORY, GPU, NVME, OLD_NVME, WAIT, YES],
         Sub::Renew => &["ttl"],
-        Sub::List => &["project", "state"],
+        Sub::List => &["project", "state", "all"],
 '@
     New = @'
         Sub::Release => &[YES, WAIT],
-        Sub::Resize => &["size", MEMORY, GPU, FAST_SCRATCH, WAIT, YES],
+        Sub::Resize => &["size", MEMORY, GPU, NVME, OLD_NVME, WAIT, YES],
         Sub::Renew => &["ttl", WAIT],
-        Sub::List => &["project", "state", WAIT],
+        Sub::List => &["project", "state", "all", WAIT],
 '@
     Fault = '--wait is accepted, and ignored, by renew, release and list'
   }

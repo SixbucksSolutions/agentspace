@@ -260,7 +260,7 @@ try {
     }
     $lost = 'agentspace: The connection to the laptop was lost before the answer was whole. '
     if ($ssh) { Exit-LineError ($lost + 'The command may have run, or may still run.') 75 }
-    Exit-LineError ($lost + 'What you asked for may have been done: run "agentspace lease list" first.') 75
+    Exit-LineError ($lost + 'What you asked for may have been done: run "agentspace lease list --all" first.') 75
 }
 if ($result -lt 0 -or $result -gt 255) { exit 1 }
 exit $result

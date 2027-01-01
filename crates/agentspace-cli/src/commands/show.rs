@@ -29,7 +29,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use agentspace_driver_api::{DiskFault, DiskWhy, LeaseRef, PendingCheck, SetupCause, SetupCheck};
-use agentspace_state::{OutputKind, Record, lease_document, list_document, parse_time, read};
+use agentspace_state::{
+    OutputKind, Record, is_live, lease_document, list_document, parse_time, read,
+};
 use serde_json::Value;
 
 use super::sign_in;
@@ -286,7 +288,7 @@ impl Heard {
                     "the last try at setting it up {}. agentspace tries again every minute by itself, for as long as the lease lives, and agentspace lease get <id> --wait tries too. Another size or GPU may have room.{}",
                     how(cause),
                     if can_drop_scratch {
-                        " The same lease without --fast-scratch may have room."
+                        " The same lease without --ephemeral-local-nvme may have room."
                     } else {
                         ""
                     }
@@ -538,8 +540,8 @@ fn check_pending(world: &World<'_>, paths: &Paths, record: &Record) -> PendingCh
         .unwrap_or(PendingCheck::Nothing)
 }
 
-/// `list [--project <name>] [--state <state>]...`: the project, then the states, then the
-/// records, every state decided at one instant.
+/// `list` shows live leases unless the caller asks for all or names states.
+/// The default and explicit filters use the same instant as the printed states.
 pub fn list(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
     let project = flag(cmd, "project")
         .map(|v| check_value(v, "project", agentspace_values::project))
@@ -548,7 +550,10 @@ pub fn list(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError>
     let now = (world.now)();
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::List)?;
-    let file = read(dir).map_err(store_error)?;
+    let mut file = read(dir).map_err(store_error)?;
+    if states.is_empty() && flag(cmd, "all").is_none() {
+        file.leases.retain(|lease| is_live(lease, now));
+    }
     checked(
         list_document(&file, project.as_deref(), &states, now),
         OutputKind::LeaseList,

@@ -135,7 +135,7 @@ fn unsupported_fast_scratch(platform: &str, platforms: &[&str]) -> Option<Reason
     Some(Reason {
         code: "unsupported_fast_scratch",
         message: format!(
-            "Platform '{}' has no fast scratch disk. Ask for --fast-scratch on {}.",
+            "Platform '{}' has no fast scratch disk. Ask for --ephemeral-local-nvme on {}.",
             quote(platform),
             platforms.join(", ")
         ),
@@ -1071,7 +1071,7 @@ mod tests {
         assert_eq!(reason.code, "unsupported_fast_scratch");
         assert_eq!(
             reason.message,
-            "Platform 'linux/arm64' has no fast scratch disk. Ask for --fast-scratch on linux/amd64, windows/amd64."
+            "Platform 'linux/arm64' has no fast scratch disk. Ask for --ephemeral-local-nvme on linux/amd64, windows/amd64."
         );
         for platform in PLATFORMS {
             let req = PlaceRequest {

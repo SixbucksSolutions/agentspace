@@ -75,7 +75,7 @@ fn request(cmd: &ParsedCommand) -> Result<Request, LeaseError> {
         memory_gib: flag(cmd, "memory")
             .map(|v| check_value(v, "memory", agentspace_values::memory))
             .transpose()?,
-        fast_scratch: flag(cmd, agentspace_values::FAST_SCRATCH).is_some(),
+        fast_scratch: crate::parse::requests_nvme(cmd),
     })
 }
 

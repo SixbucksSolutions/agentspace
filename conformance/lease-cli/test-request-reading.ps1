@@ -53,6 +53,7 @@ function Get-RqLine {
   param([Parameter(Mandatory)][string]$Cpu, [Parameter(Mandatory)][string]$Memory, [string]$Os = 'linux', [string]$Arch = 'arm64', [string]$Gpu = 'none', [string]$Project = $script:RqProject)
   $line = "That request is parsed as CPU: $Cpu, mem: $Memory, OS: $Os, arch: $Arch, GPU: $Gpu."
   if ($script:RqNamesHost) { $line += " Host $(Get-ConformanceHostName "$Os/$Arch") of $Project is new, and is made for this lease." }
+  if ($Gpu -cne 'none') { $line += ' This GPU machine has its own NVMe disk at no extra cost. Add --ephemeral-local-nvme to use it.' }
   return $line
 }
 

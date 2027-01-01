@@ -62,7 +62,7 @@ fn create_with_a_plan_passes_fast_scratch_and_keeps_the_plans_size_and_memory() 
         &lab,
         "linux/amd64",
         &[
-            "--fast-scratch",
+            "--ephemeral-local-nvme",
             "--plan",
             "plan.json",
             "--memory",
@@ -112,14 +112,14 @@ fn create_with_resident_or_gpu_passes_fast_scratch_and_prints_the_platforms_path
     for (platform, options, member, value, words) in [
         (
             "linux/arm64",
-            ["--size", "m", "--resident", "--fast-scratch"].as_slice(),
+            ["--size", "m", "--resident", "--ephemeral-local-nvme"].as_slice(),
             "resident",
             json!(true),
             LINUX_WORDS,
         ),
         (
             "windows/amd64",
-            ["--size", "xl", "--gpu", "l4", "--fast-scratch"].as_slice(),
+            ["--size", "xl", "--gpu", "l4", "--ephemeral-local-nvme"].as_slice(),
             "gpu",
             json!("l4"),
             WINDOWS_WORDS,
@@ -164,22 +164,84 @@ fn a_plain_create_keeps_its_reading_and_omits_fast_scratch() {
 }
 
 #[test]
-fn the_flag_rejects_values_and_duplicates_before_asking_the_driver() {
-    for flags in [
-        ["--fast-scratch=true"].as_slice(),
-        ["--fast-scratch", "--fast-scratch"].as_slice(),
-    ] {
+fn the_old_switch_requests_the_same_disk_and_warns_once_unless_quiet() {
+    for quiet in [None, Some("-q"), Some("--quiet")] {
+        let (lab, _) = lab_with_pending_driver();
+        let mut options = vec!["--size", "xl", "--gpu", "l4", "--FAST-SCRATCH"];
+        options.extend(quiet);
+        let run = create(&lab, "windows/amd64", &options);
+        assert_eq!(read_lease(&run)["fast_scratch"], true);
+        if quiet.is_some() {
+            assert!(run.said.is_empty() && run.stderr.is_empty());
+        } else {
+            assert!(run.said.trim_end().ends_with(WINDOWS_WORDS));
+            assert!(!run.said.contains("no extra cost"));
+            assert_eq!(
+                run.stderr,
+                b"--fast-scratch is now called --ephemeral-local-nvme. The old word works for this release alone.\n"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_gpu_machine_offers_the_disk_without_asking_for_it() {
+    for quiet in [false, true] {
         let (lab, driver) = lab_with_pending_driver();
-        let options = [&["--size", "m"][..], flags].concat();
-        let run = create(&lab, "linux/amd64", &options);
-        assert_eq!(run.code, 2);
-        assert!(run.stdout.is_empty());
-        let doc: Value = serde_json::from_slice(&run.stderr).expect("Stderr holds an error");
-        assert!(schema_problems("error.output.schema.json", &doc).is_empty());
-        assert_eq!(doc["code"], "usage");
-        assert_eq!(doc["field"], "fast-scratch");
-        assert!(driver.calls().is_empty());
-        assert!(lab.state_bytes().is_none());
+        let mut options = vec!["--size", "xl", "--gpu", "l40s"];
+        if quiet {
+            options.push("-q");
+        }
+        let run = create(&lab, "windows/amd64", &options);
+        assert!(read_lease(&run).get("fast_scratch").is_none());
+        assert!(matches!(
+            driver.calls().as_slice(),
+            [Call::Place {
+                fast_scratch: false,
+                ..
+            }]
+        ));
+        assert_eq!(run.said.lines().count(), usize::from(!quiet));
+        assert_eq!(
+            run.said
+                .contains("NVMe disk at no extra cost. Add --ephemeral-local-nvme"),
+            !quiet
+        );
+        assert!(run.stderr.is_empty());
+    }
+}
+
+#[test]
+fn the_flag_rejects_values_duplicates_and_both_names_before_asking_the_driver() {
+    const NEW: &str = "--ephemeral-local-nvme";
+    const OLD: &str = "--fast-scratch";
+    for (flags, field) in [
+        (&["--ephemeral-local-nvme=true"][..], NEW),
+        (&[NEW, NEW], NEW),
+        (&["--fast-scratch="], OLD),
+        (&[OLD, OLD], OLD),
+        (&[OLD, NEW], NEW),
+        (&[NEW, "--Fast-Scratch"], NEW),
+    ] {
+        for resize in [false, true] {
+            let (lab, driver) = lab_with_pending_driver();
+            let run = if resize {
+                lab.run(&[&["lease", "resize", ID1, "--size", "m"][..], flags].concat())
+            } else {
+                create(&lab, "linux/amd64", &[&["--size", "m"][..], flags].concat())
+            };
+            assert_eq!(run.code, 2);
+            assert!(run.stdout.is_empty() && run.said.is_empty());
+            let mut doc: Value =
+                serde_json::from_slice(&run.stderr).expect("Stderr holds an error");
+            assert!(schema_problems("error.output.schema.json", &doc).is_empty());
+            assert_eq!(doc["code"], "usage");
+            assert_eq!(doc["field"], &field[2..]);
+            doc["code"] = json!("invalid_value");
+            assert!(!schema_problems("error.output.schema.json", &doc).is_empty());
+            assert!(driver.calls().is_empty());
+            assert!(lab.state_bytes().is_none());
+        }
     }
 }
 
@@ -216,7 +278,7 @@ fn disk_rejects_the_reserved_name_with_the_flag_to_use_instead() {
         assert_eq!(
             doc["message"],
             format!(
-                "Disk '{disk}' uses the name reserved for --fast-scratch. Give --fast-scratch without a size."
+                "Disk '{disk}' uses the name reserved for --ephemeral-local-nvme. Give --ephemeral-local-nvme without a size."
             )
         );
         assert!(driver.calls().is_empty());
@@ -302,7 +364,7 @@ fn no_capacity_advice_depends_on_what_the_waiting_lease_asked_for() {
             "AWS has no {instance_type} host free in us-east-2a"
         )));
         assert_eq!(
-            warning.contains("The same lease without --fast-scratch may have room."),
+            warning.contains("The same lease without --ephemeral-local-nvme may have room."),
             fast_scratch && gpu.is_none()
         );
     }

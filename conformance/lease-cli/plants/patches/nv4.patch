@@ -20,7 +20,7 @@ diff --git a/crates/agentspace-driver-ec2/src/reasons.rs b/crates/agentspace-dri
 -        code: "unsupported_fast_scratch",
 +        code: "unsupported_size",
          message: format!(
-             "Platform '{}' has no fast scratch disk. Ask for --fast-scratch on {}.",
+             "Platform '{}' has no fast scratch disk. Ask for --ephemeral-local-nvme on {}.",
              quote(platform),
 diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
 --- a/crates/agentspace-driver-ec2/src/host.rs

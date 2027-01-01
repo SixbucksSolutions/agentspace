@@ -213,7 +213,7 @@ fn with_a_state_folder_given_only_what_needs_the_home_fails_with_no_home() {
 
         // Commands that touch no file under the home still run.
         assert_eq!(lab.run(&["lease", "get", ID1]).lease_doc()["id"], ID1);
-        assert_eq!(lab.run(&["lease", "list"]).list_ids().len(), 5);
+        assert_eq!(lab.run(&["lease", "list", "--all"]).list_ids().len(), 5);
 
         // The records are read first, so these come before the no-home failure.
         lab.run(&["lease", "renew", ID5.replace('0', "1").as_str()])

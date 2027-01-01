@@ -553,7 +553,7 @@ passes them runs `disk`, after the home and the system folder; no other check be
    - **On a Linux platform, a text that is neither a letter nor in a name's form**, with
      `agentspace: <name> MUST be a disk's name, not '<arg>': it MUST be 3 to 40 lower-case letters, digits and single hyphens, of two words or more.`
    - **On Linux, `-Add fast-scratch` and `-Name fast-scratch`** fail with
-     `agentspace: <name> MUST be a disk's name, not 'fast-scratch': it is reserved for --fast-scratch.`
+     `agentspace: <name> MUST be a disk's name, not 'fast-scratch': it is reserved for --ephemeral-local-nvme.`
      An existing disk of that name can still be renamed, grown or removed (D219 N2, D257 F2).
    - **On a Linux platform, for `-Add` and `-Name` alone, a name whose every word says nothing**, with
      `agentspace: <name> MUST be a disk's name, not '<arg>': it says nothing of what is on the disk, as a number, a single letter or a word such as data, disk or new does not.`
@@ -2074,7 +2074,7 @@ which add its platform's image, and on a platform other than `linux/arm64` its i
    - **No record is the alias's, or there is no lease state file: the connection is refused**
      (D128), before the host registry is read, with exit 1, no tunnel, and one line on stderr, the
      last it prints: `agentspace: No lease has the alias <alias>; no connection was opened. Run
-     'agentspace lease list' to see your leases.`
+     'agentspace lease list --all' to see your leases.`
    - **The lease state file exists and cannot be read, or is not valid** by state.md's checks
      (architect, 2026-11-25, for v0.11-T01, pin P21): no record can be found, so the ProxyCommand
      refuses the argument, whatever its form (D128).
@@ -12746,7 +12746,7 @@ project by the forward it opened for that host. Only the keeper's connection car
 - **Exit 69 before the request starts** means nothing was done. The client waits up to ten seconds
   for the first reply. A successful connection to the host's sshd alone proves nothing about the laptop.
 - **Exit 75 on a broken connection** means the answer was incomplete. A caller MUST check
-  `agentspace lease list` before repeating a lease request. For ssh the remote command may still be running.
+  `agentspace lease list --all` before repeating a lease request. For ssh the remote command may still be running.
 
 **The protocol** (D262 P2). The host writes one line of UTF-8 JSON to `127.0.0.1:53148`, at most
 65536 bytes including LF. The object is `{"v":1,"args":[...]}` or
@@ -15696,7 +15696,7 @@ has no `--name`, no `check` and no `rename`**: it answers each with its usage li
 
 #### Fast scratch on a Linux host
 
-From v1.22, a lease with `--fast-scratch` asks for the machine's own NVMe disk (D257 F6 to F10, #0711).
+From v1.22, a lease with `--ephemeral-local-nvme` asks for the machine's own NVMe disk (D257 F6 to F10, #0711).
 A reboot keeps its files. **Stopping the host erases them**, even when a plain SSH connection starts the host
 again. A project MAY put build output there. It MUST keep its repositories on EBS. Agentspace puts no swap,
 sign-in or session record on the scratch disk.

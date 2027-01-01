@@ -2375,7 +2375,7 @@ fn a_lease_alias_is_matched_exactly_and_case_sensitively() {
 /// The line for an alias that no lease has (D128).
 fn no_lease_line(alias: &str) -> String {
     format!(
-        "agentspace: No lease has the alias {alias}; no connection was opened. Run 'agentspace lease list' to see your leases."
+        "agentspace: No lease has the alias {alias}; no connection was opened. Run 'agentspace lease list --all' to see your leases."
     )
 }
 

@@ -205,7 +205,7 @@ fn get_and_list_show_the_label_and_no_member_for_another_lease() {
         let d = doc(&env.run(&["lease", "get", id], &[], &[]));
         assert_eq!(d["state"], state);
         assert_eq!(d.get("label"), label.map(Value::from).as_ref(), "{d}");
-        let list = doc(&env.run(&["lease", "list"], &[], &[]));
+        let list = doc(&env.run(&["lease", "list", "--all"], &[], &[]));
         let leases = list["leases"].as_array().unwrap();
         let item = leases.iter().find(|l| l["id"] == id).unwrap();
         assert_eq!(*item, d);

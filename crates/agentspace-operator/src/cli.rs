@@ -3365,7 +3365,7 @@ mod tests {
                 ["-Rename", REPO, "-Name", "fast-scratch"],
             ] {
                 assert!(matches!(linux_disk(platform, &args), Parsed::Failure(m)
-                    if m.contains("reserved for --fast-scratch")));
+                    if m.contains("reserved for --ephemeral-local-nvme")));
             }
             assert!(matches!(
                 linux_disk(platform, &["-Rename", "fast-scratch", "-Name", REPO]),

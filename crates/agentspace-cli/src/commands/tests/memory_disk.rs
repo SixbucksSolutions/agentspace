@@ -189,7 +189,13 @@ fn a_plan_too_large_lease_keeps_the_memory_and_the_disks() {
         .insert("AGENTSPACE_PROXY_COMMAND".to_owned(), "proxy %h".into());
     std::fs::write(env.dir.path().join("plan.json"), too_large_plan()).unwrap();
     let log = Log::default();
-    let line = create(&[&["--plan", "plan.json", "--fast-scratch"], &ASKS[..]].concat());
+    let line = create(
+        &[
+            &["--plan", "plan.json", "--ephemeral-local-nvme"],
+            &ASKS[..],
+        ]
+        .concat(),
+    );
     let d = doc(&env.run(&line, &fake(&log), &[ID_A]));
     let codes: Vec<&Value> = d["reasons"]
         .as_array()
@@ -389,7 +395,7 @@ fn every_other_command_keeps_the_memory_and_the_disks_and_an_old_records_speed()
             for name in ["memory_gib", "disks"] {
                 assert_eq!(d.get(name).is_some(), at == 0, "{command} {id}");
             }
-            let list = doc(&env.run(&["lease", "list"], &[], &[]));
+            let list = doc(&env.run(&["lease", "list", "--all"], &[], &[]));
             let leases = list["leases"].as_array().unwrap();
             assert_eq!(leases.iter().find(|l| l["id"] == id), Some(&d), "{command}");
             let r = env.records().remove(at);

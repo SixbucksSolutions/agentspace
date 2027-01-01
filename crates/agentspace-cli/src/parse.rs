@@ -3,8 +3,6 @@
 
 use std::ffi::{OsStr, OsString};
 
-use agentspace_values::FAST_SCRATCH;
-
 use crate::help;
 use crate::osx::{from_units, units};
 use crate::quote::quote_os;
@@ -95,34 +93,15 @@ impl<'a> Arg<'a> {
 fn flags_of(sub: Sub) -> &'static [&'static str] {
     match sub {
         Sub::Create => &[
-            "project",
-            "host",
-            "platform",
-            "profile",
-            "plan",
-            "board",
-            "epic",
-            "turn",
-            "size",
-            GPU,
-            CLASS,
-            MEMORY,
-            DISK,
-            FAST_SCRATCH,
-            FOR,
-            LABEL,
-            "ttl",
-            SWITCH,
-            WAIT,
-            YES,
-            FORCE,
+            "project", "host", "platform", "profile", "plan", "board", "epic", "turn", "size", GPU,
+            CLASS, MEMORY, DISK, NVME, OLD_NVME, FOR, LABEL, "ttl", SWITCH, WAIT, YES, FORCE,
             QUIET,
         ],
         Sub::Get => &[WAIT],
         Sub::Release => &[YES],
-        Sub::Resize => &["size", MEMORY, GPU, FAST_SCRATCH, WAIT, YES],
+        Sub::Resize => &["size", MEMORY, GPU, NVME, OLD_NVME, WAIT, YES],
         Sub::Renew => &["ttl"],
-        Sub::List => &["project", "state"],
+        Sub::List => &["project", "state", "all"],
         Sub::Touch => &[],
         Sub::ProjectCreate => &["platform", "repository"],
         Sub::ProjectLimits => &[
@@ -163,6 +142,23 @@ const MEMORY: &str = "memory";
 /// [`PAIRS`].
 const DISK: &str = "disk";
 
+/// Both switches ask for the same disk. Its reserved name is independent of the CLI (D264).
+const NVME: &str = "ephemeral-local-nvme";
+const OLD_NVME: &str = "fast-scratch";
+
+/// The old spelling also raises a warning for this release (D265 H27).
+pub(crate) fn requests_nvme(cmd: &ParsedCommand) -> bool {
+    let has = |name: &str| cmd.flags.iter().any(|(n, _)| n == name);
+    let old = has(OLD_NVME);
+    if old && !has(QUIET) {
+        crate::run::warn(
+            "--fast-scratch is now called --ephemeral-local-nvme. The old word works for this release alone."
+                .to_owned(),
+        );
+    }
+    old || has(NVME)
+}
+
 /// The most disks one lease asks for (D217 K1, D219 N3).
 const MOST_DISKS: usize = 4;
 
@@ -193,7 +189,7 @@ const SHORT: [(&str, &str); 3] = [("-y", YES), ("-f", FORCE), ("-q", QUIET)];
 
 /// Whether a flag of a subcommand is a switch, which takes no value.
 fn is_switch(name: &str) -> bool {
-    [SWITCH, WAIT, YES, FORCE, QUIET, FAST_SCRATCH].contains(&name)
+    [SWITCH, WAIT, YES, FORCE, QUIET, NVME, OLD_NVME, "all"].contains(&name)
 }
 
 /// The `field` of an error about the flag `name`: the name itself, and none for `--yes`, `--force` and
@@ -284,12 +280,14 @@ fn unexpected_argument(arg: &Arg<'_>, sub: Sub) -> LeaseError {
     )
 }
 
-/// `create`'s pairs of flags that cannot be given together, each named in its message's order: the
+/// Pairs of flags that cannot be given together, each named in its message's order: the
 /// board-side flag, or `--plan`, first (lease-api.md, Command lines, "Which of create's pairs and
 /// partners is reported", rules 1 and 7; D75, D86), `--resident` first of its own six (D138
 /// R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P2 and P3), then `--class` first of its own
 /// (D206 G4c; `--memory` among them, D217 M5), and otherwise `--gpu` first of its own (D206 G1).
-const PAIRS: [(&str, &str); 19] = [
+/// The two names of the NVMe switch conflict on both `create` and `resize` (D265 H27).
+const PAIRS: [(&str, &str); 20] = [
+    (NVME, OLD_NVME),
     ("plan", "size"),
     ("board", "plan"),
     ("board", "size"),
@@ -375,12 +373,16 @@ fn pair_ended_by(name: &str, value: &OsString, earlier: &[(String, OsString)]) -
 /// A pair's usage error, with the `field` it carries before the whole line is read: `plan` for
 /// `--plan` with `--size`, `resident` for each pair of `--resident`'s (pins P2 and P3), `class` for each
 /// other pair of `--class`'s (D206 G4c), `gpu` for each other pair of `--gpu`'s (D206 G1), and otherwise
-/// the pair's board-side flag. A pair whose first name is `--epic` names `board` instead once `--board`
-/// is found anywhere on the line (rule 5), which [`parse`] settles at the end; `--gpu` or `--class` with
+/// the pair's board-side flag or the new NVMe switch. A pair whose first name is `--epic` names
+/// `board` instead once `--board` is found anywhere on the line (rule 5), which [`parse`] settles
+/// at the end. `--gpu` or `--class` with
 /// `--epic` names `gpu` or `class` whatever else is on the line.
 fn pair_error(pair: &Pair) -> LeaseError {
     let (a, b) = pair.names;
     let message = match (a, b) {
+        (NVME, OLD_NVME) => {
+            format!("Options --{a} and --{b} cannot be given together. Give --{a} alone.")
+        }
         (SWITCH, "size") => format!(
             "Option --resident takes size xs or m, not {}. Run 'agentspace lease create --help'.",
             quote_os(&pair.size.clone().unwrap_or_default())
@@ -632,7 +634,7 @@ pub fn parse(args: &[OsString], missing_host: impl FnOnce(&OsStr) -> String) -> 
                 });
                 continue;
             }
-            // A pair of `create`'s flags that cannot be given together, in either order, reported
+            // A pair of flags that cannot be given together, in either order, reported
             // where its later flag stands (lease-api.md, Command lines; D75, D86; pins P4, P6, P13
             // and P20). A later one with no value or an empty value was reported as that above.
             let value = from_units(&value);
@@ -2193,8 +2195,9 @@ mod tests {
                 let count = |name: &str| c.flags.iter().filter(|(n, _)| n == name).count();
                 assert_eq!(count("disk"), 1, "{rest:?}");
                 assert_eq!(count("memory"), asked.len() / 2 - 1, "{rest:?}");
-                let fast = command_of_line(&create(&[&rest[..], &["--FAST-SCRATCH"]].concat()));
-                assert_eq!(fast.flags.last().unwrap().0, "fast-scratch");
+                let fast =
+                    command_of_line(&create(&[&rest[..], &["--EPHEMERAL-LOCAL-NVME"]].concat()));
+                assert_eq!(fast.flags.last().unwrap().0, "ephemeral-local-nvme");
                 assert_eq!(&fast.flags[..c.flags.len()], &c.flags[..]);
             }
         }

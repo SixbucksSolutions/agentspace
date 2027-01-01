@@ -9,4 +9,4 @@ diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/
 +                    "the last try at setting it up {}. agentspace tries again every 5 minutes by itself, for as long as the lease lives, and agentspace lease get <id> --wait tries too. Another size or GPU may have room.{}",
                      how(cause),
                      if can_drop_scratch {
-                         " The same lease without --fast-scratch may have room."
+                         " The same lease without --ephemeral-local-nvme may have room."

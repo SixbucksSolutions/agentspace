@@ -304,8 +304,8 @@ try {
   Complete-VcCheck -Name $name -Problems $p
 
   # --- Lists ---
-  [void](Test-VcLine -Why 'every lease' -Arguments @('lease', 'list') -Kind list)
-  [void](Test-VcLine -Why 'one project, in upper case' -Arguments @('lease', 'list', '--project', 'VC-READY') -Kind list)
+  [void](Test-VcLine -Why 'every lease' -Arguments @('lease', 'list', '--all') -Kind list)
+  [void](Test-VcLine -Why 'one project, in upper case' -Arguments @('lease', 'list', '--all', '--project', 'VC-READY') -Kind list)
   [void](Test-VcLine -Why 'two states, in one flag, in other cases' -Arguments @('lease', 'list', '--STATE', 'Ready, Released') -Kind list)
   [void](Test-VcLine -Why 'two states, in two flags' -Arguments @('lease', 'list', '--state', 'pending', '--state=unsatisfiable') -Kind list)
   [void](Test-VcLine -Why 'no lease matches: an empty list' -Arguments @('lease', 'list', '--project', 'nobody-has-this') -Kind list)

@@ -358,7 +358,7 @@ fn get_and_list_show_the_class_asked_and_no_member_for_another_lease() {
         assert_eq!(d["state"], state);
         assert_eq!(d.get("class").and_then(Value::as_str), class, "{d}");
         assert_eq!(d.get("class").is_some(), class.is_some(), "{d}");
-        let list = doc(&env.run(&["lease", "list"], &[], &[]));
+        let list = doc(&env.run(&["lease", "list", "--all"], &[], &[]));
         let leases = list["leases"].as_array().unwrap();
         let item = leases.iter().find(|l| l["id"] == id).unwrap();
         assert_eq!(*item, d);
