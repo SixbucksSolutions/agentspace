@@ -109,6 +109,12 @@ The host and agentspace's keeper read Claude Code's transcripts under `~/.claude
 Codex's newest session lines under `~/.codex/sessions` and `~/.codex/archived_sessions`. A write to
 a nonempty `~/.codex/thread_history*.sqlite-wal` also counts. Leaving Codex idle proves nothing.
 
+**Even an active session can lose its checkout at lease expiry.** Under the
+[new disk terms](using-agentspace.md#the-contract), a session waiting for a reply MUST
+renew before `expires_at` or release with `--retain-data-dir <name>` for each disk it needs.
+After an hour without proof, a project can still release the idle lease with those names
+from the laptop before that deadline. A surviving Codex sign-in says nothing about the checkout.
+
 - A session MUST NOT move `CODEX_HOME`. Proof, rules and replies all depend on `~/.codex`.
 - The [quiet command rule](using-agentspace.md#proof-of-life) covers both agents. Ephemeral
   Codex writes no session file and MUST always run under `agentspace-touch --`.
@@ -128,9 +134,9 @@ outside the project's own commands. The routes differ by agent.
 
 - Claude Code uses `SendMessage` to the name from `ListAgents`, `Agentspace Inception keeper (laptop)`.
   It reaches the project's own keeper and other Claude Code sessions the same way.
-- Codex on Linux uses `agentspace-ask` for agentspace's keeper. The main session receives
-  its own reply. `agentspace-ask --help` covers sending, replies and when a retry is safe. Codex on the laptop
-  goes through a session on the host or through Terry.
+- Codex on Linux MUST run `agentspace-ask` from its main session for agentspace's keeper.
+  Replies return to the session that asked. `agentspace-ask --help` covers sending, replies
+  and when a retry is safe. Codex on the laptop goes through a session on the host or through Terry.
 - Codex reaches the project's *own* keeper on the laptop only through Terry. That keeper SHOULD
   choose a lease long enough for the work and renew it without waiting for a message. A host
   session can also renew the project's leases itself.

@@ -214,6 +214,55 @@ def unit_lint(root: pathlib.Path, files: list[str]) -> list[str]:
         return run_command(pathlib.Path(folder), f"systemd-analyze verify --recursive-errors=one {names}", [])
 
 
+NVME_GUIDE = "docs/using-agentspace.md"
+NVME_NOTE = (
+    "From the v1.25 install, `--ephemeral-local-nvme` replaces `--fast-scratch`. "
+    "Earlier installs accept only the old spelling, which also works throughout v1.25."
+)
+
+
+def nvme_option(root: pathlib.Path, files: list[str]) -> list[str]:
+    """D264 O1a. Check literal options in current pages and help sources, including the scripts on each host.
+
+    The CLI embeds the three guide pages. A spelling built at run time is outside this check.
+    """
+    said: list[str] = []
+    note_seen = False
+    for name in files:
+        # Decisions, runs, handoffs and the notice sent before the install record the words of their day.
+        if name.startswith(("docs/runs/", "docs/handoff-")) or name in {
+            "docs/decisions.md",
+            "docs/decisions-index.md",
+            "docs/v1.25-keeper-message.md",
+        }:
+            continue
+        product = name.startswith(("box/system/", "box/windows/")) or fnmatch.fnmatch(name, "crates/*/src/*.rs")
+        if not (name.endswith(".md") or (product and "/tests/" not in name)):
+            continue
+        for number, line in enumerate((root / name).read_text(encoding="utf-8-sig").splitlines(), 1):
+            if "--fast-scratch" not in line.lower():
+                continue
+            if name == NVME_GUIDE and line == NVME_NOTE and not note_seen:
+                note_seen = True
+                continue
+            # The v1.22 release record, and the stderr warning for the old switch (D265 H27), are not help.
+            if (
+                name == "AGENTS.md"
+                and line.startswith("  **`agentspace lease create --fast-scratch` gives a host an SSD of its own,**")
+                and "v1.22 is in Completed" in line
+                and line.lower().count("--fast-scratch") == 1
+            ):
+                continue
+            if name == "crates/agentspace-cli/src/parse.rs" and line.strip() == (
+                '"--fast-scratch is now called --ephemeral-local-nvme. The old word works for this release alone."'
+            ):
+                continue
+            said.append(f"{name}:{number}: Use --ephemeral-local-nvme for local NVMe")
+    if not note_seen:
+        said.append(f"{NVME_GUIDE}: Missing the v1.25 NVMe migration note")
+    return said
+
+
 def old_names(root: pathlib.Path, files: list[str]) -> list[str]:
     """The box's old name is nowhere outside history (D128, D144 C1).
 
@@ -587,6 +636,7 @@ CHECKS: tuple[Check, ...] = (
         "python -I scripts/test-aws-age-check.py --jobs 8 ListTests SourceTests PlantedSourceTests",
         whole=True,
     ),
+    Check("nvme option", "every", nvme_option, whole=True),
     Check("old names", "every", old_names, whole=True),
 )
 

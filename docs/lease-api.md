@@ -7,7 +7,7 @@ can be built and used without reading any of agentspace's code (decision D20).**
 exit code, and gives the `--help` text at every level word for word. The JSON schemas under
 [`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/`,
 `schemas/v1/` and `schemas/v2/`, which are contract v0's, v1's and v2's ([Schemas](#schemas)).
-Where this page and a schema disagree, both are wrong and MUST be fixed together. The v1.25 [NVMe option and lease list](#changes-in-v125-within-v3) keep the same lease document.
+Where this page and a schema disagree, both are wrong and MUST be fixed together. The v1.25 [disk terms, NVMe option and lease list](#changes-in-v125-within-v3) keep the same lease document.
 What agentspace's v1.24 release changes for limits is in [Project limits](#agentspace-project-limits) and
 [Project show](#agentspace-project-show). Its v1.23 changes are in
 [Changes in v1.23, within v3](#changes-in-v123-within-v3), what its v1.22 release changed in
@@ -112,6 +112,11 @@ of the change.
 
 ## Changes in v1.25, within v3
 
+- **A plain last release or expiry can permanently delete every data disk on that host.**
+  Under the [new terms](#when-data-disks-end), `lease release <id> --retain-data-dir <name>`
+  keeps one disk. A caller MUST repeat the option for each disk to keep. `--disk` on creation
+  does not keep one. [Project show](#agentspace-project-show) reports the terms and inventory.
+  The install alone leaves existing projects on the old terms (D265 H19).
 - **[Lease list](#agentspace-lease-list) shows live leases by default** (D265 H25).
   A caller looking for past leases MUST use `--all` or name the states with `--state`.
   The project filter applies in every form. The output document keeps its shape.
@@ -714,6 +719,9 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
 
 - **On success (exit 0), a command MUST write exactly one JSON document to stdout**, followed by one
   line feed. `--help` writes text instead. Stderr MUST stay empty except as set out below.
+  - **For leases on the new disk terms, `create`, `renew` and `touch` report the disk
+    deadline and how to keep disks on stderr** (D265 H16). [Release](#agentspace-lease-release)
+    reports what stays and what goes. These notices leave the lease document unchanged.
   - **A [`project show`](#agentspace-project-show) that finds an expired AWS sign-in MUST
     write the sign-in warning once to stderr.** Its JSON still gives the local facts.
   - **A [`copy make`](#agentspace-copy-make) that cannot flush a running host's cache MUST warn on stderr**
@@ -892,7 +900,7 @@ capacity](operator.md#no-capacity)). `<code>` is AWS's own code for why the mach
 - **Another size or GPU is another machine type**, which AWS can have free. Agentspace never takes one by itself
   (D252 A3): the caller releases the lease and asks for it.
 
-From v1.22 a lease made with `--ephemeral-local-nvme` also asks for the disk named `fast-scratch` on either system (D257 F6).
+From v1.22 a lease with local NVMe (requested from v1.25 with `--ephemeral-local-nvme`) also asks for the disk named `fast-scratch` on either system (D257 F6).
 
 `<disk>` is the disk's name, or its letter on Windows (#0609; [operator.md, A lease's
 disks](operator.md#a-leases-disks)). **A lease is told of the disks it asked for alone, and only of a try that ended after
@@ -1014,7 +1022,7 @@ covers form only:
   `touch` take one, the lease ID, anywhere on the line among their flags, and from v1.13 `project
   create` takes one, the project's name. An empty argument is a
   positional argument.
-- **From v1.13 `project` is a second command**, and `create` its one subcommand. Every rule of this
+- **From v1.13 `project` is a second command**, initially with `create` alone. [Project](#agentspace-project) lists the current subcommands. Every rule of this
   section holds for it as for `lease`, with `agentspace project` in place of `agentspace lease` in
   each message.
 
@@ -1085,9 +1093,8 @@ form, `-y`, `-f` and `-q`, which is the same switch, in any case. What each does
 - **A flag with an empty value:** `--ttl=` or `--ttl ""`. A value of only whitespace is not empty
   here: it reaches the value's own check, which refuses it with `invalid_value`.
 - **A flag given twice**, because the two values could disagree, whatever case each is spelled in.
-  `list --state` is the one lease flag that MAY be repeated, and from v1.13 `project create
-  --platform` MAY be too. From v1.16 `create --disk` MAY be given up to four times, as below. A repeated flag whose
-  later occurrence has
+  A caller MAY repeat `list --state`, `project create --platform`, `lease create --disk` (up to
+  four disks) and `lease release --retain-data-dir` (one per disk). A repeated flag whose later occurrence has
   no value or an empty value is reported as that, "needs a value" or "has an empty value", not as
   given twice.
 - **`--plan` with `--size`**, to `create`, in either order, because the plan picks the size (D75).
@@ -2024,6 +2031,9 @@ one call and `expired` in the next with nothing in between. An `expired` lease h
   copy, and `renew` replaces it. A copy of any certificate that leaked stays valid until its own
   expiry. That is `expires_at` for the current certificate, and for an older one it MAY be later
   than `expires_at`, when a `renew` shortened the lease. That is why the TTL has a maximum (D24).
+
+**Expiry can also end [data disks](#when-data-disks-end).** An open connection or a readable
+lease record gives no protection against that loss.
 
 **How long a lease is kept:** a `released`, `expired` or `unsatisfiable` lease MUST stay readable
 by `get` and `list --all` for at least 24 hours after it reached that state. After that it MAY be
@@ -3038,9 +3048,8 @@ to ask for** (#0625; D230 X2, X3).
 - **A disk that is there is used as it is, with what is on it.** One that is not is made, at 3,000 IOPS and 125 MiB/s,
   AWS's lowest for a `gp3` volume. One that is smaller than asked is raised, its GiB alone, and keeps the speed it has
   (D230 X2). **None is ever shrunk, slowed or formatted anew.**
-- **A disk outlives the lease** (D217 K4). It stays with the project's host, and is paid for while the host is stopped,
-  until a person has it removed (`agentspace-operator disk -Remove`), so a later lease that names it finds its files.
-  A lease that leaves it out changes nothing of it, and it is on the host all the same.
+- **Leaving a disk out of `create` does not remove it.** A [release or expiry](#when-data-disks-end)
+  can. Asking for the same name after deletion creates an empty disk unless the caller supplies a copy.
 - **Two leases that name one disk share it**, at the larger GiB that they ask for.
 - **A host has at most four data disks.** [Fast scratch](#fast-scratch) does not count toward the four. A lease that would add a fifth becomes `unsatisfiable`, with `unsupported_disk`
   ([Fields](#fields)), and nothing is made for it. A plan that no size holds is `plan_too_large` alone.
@@ -3076,6 +3085,46 @@ to ask for** (#0625; D230 X2, X3).
   `invalid_value` for `disk`, once every disk has passed its own checks.
 - **Default:** none, and the lease then has no `disks`.
 - **`--disk` goes with every other flag of `create`**, and changes nothing else that they give the lease.
+
+#### When data disks end
+
+RFC 2119 keywords apply. From the v1.25 install, [`project show`](#agentspace-project-show)
+reports `end_with_lease` for new leases. A project registered from that install starts with `true`.
+An existing project starts with `false`. Agentspace's keeper MUST wait until that project's keeper
+has updated its release commands and confirmed before switching it on. Each lease keeps the terms
+it had at creation (D265 H4, H19).
+
+**With `false`, disks stay until explicitly removed.** With `true`, the following rules apply to
+a host with one ready lease. Neither the boot disk nor a project [copy](#agentspace-copy) ends this way.
+[Local NVMe](#fast-scratch) loses its contents at every stop regardless of these terms.
+
+| Event | Result on the new terms |
+|---|---|
+| Explicit release before expiry | Agentspace MUST keep only the disks named with `--retain-data-dir` and delete all others. A plain release keeps none. |
+| Expiry | Agentspace MUST delete all data disks, even if a session is open or waiting for an answer. A late release saves nothing. |
+| Release after an hour without proof of life | The disks stay until the original `expires_at`. Before then the project MAY release that lease explicitly with names to keep, or take a new lease on the same host to continue work. |
+
+**Deletion is permanent.** There is no confirmation for disk loss, no check for unpushed work
+and no automatic backup. The holder MUST renew before expiry if work will continue past it.
+A touch leaves the deadline unchanged. The laptop can delay deletion while asleep or while a
+check is inconclusive. The project MUST NOT rely on such a delay. Agentspace MUST NOT delete
+when in doubt (D265 H5, H14).
+
+**Overlapping leases share one hold.** A lease that reaches `ready` joins if it was created
+at or before the latest end on that host. A resize continues the hold. A lease that never reached
+`ready` and continues nothing ends no disk. Once no live lease remains and the latest end has
+passed, any old terms in the hold protect every disk. Otherwise the names from **all** timely
+explicit releases in the hold survive. A later hold starts with no names saved. The
+[hold rules](state.md#when-a-hold-ends) cover ties and pending replacements.
+
+**A kept disk on the new terms returns automatically.** While stopped, agentspace puts it away
+as a snapshot. The volume stays until AWS confirms a complete snapshot of that stopped disk.
+A new lease during that work uses the existing volume without waiting. Otherwise the disk
+comes back block for block at its former name, location and size, or larger if requested.
+The full size counts against the project's data limit throughout. A snapshot can incur charges
+even for blocks whose files were deleted. It is absent from `copy list` and gives no recovery
+after deletion. In the v1.25 trial, the first snapshot of 30 GiB took about 30 minutes with
+the host off. The first full read after restoration took about five minutes.
 
 ### Fast scratch
 
@@ -3570,7 +3619,8 @@ console](operator.md#the-hosts-name-in-the-ec2-console) gives the name and the o
 - **From v1.12 the sign-in is checked again during the wait** ([The sign-in check](#the-sign-in-check)).
   When it has expired, `create` releases the lease it made and fails with `sign_in_expired`, where
   `get --wait` leaves its lease as it is. A check takes up to 20 seconds, so a wait MAY end that much
-  later still after its bound.
+  later still after its bound. From v1.25, if the lease reached `ready`, that automatic release
+  leaves data disks until `expires_at`, like an [idle release](#when-data-disks-end).
 - **The wait ends before its bound in two cases alone**, exactly as [`get --wait`](#agentspace-lease-get)
   does, with the lease printed `pending`, exit 0, and one warning line
   ([Why a lease stays pending](#why-a-lease-stays-pending)): from v1.13, when it finds that the last try at
@@ -4584,17 +4634,34 @@ agentspace lease --help.
 ### agentspace lease release
 
 ```
-agentspace lease release <id>
+agentspace lease release <id> [--retain-data-dir <name>]... [--yes]
 ```
 
-**Gives a lease back, and prints it.** What it does depends on the state:
+**Gives a lease back and prints it.** A caller MUST check [when data disks end](#when-data-disks-end)
+first. To keep two Linux disks the caller names each one separately.
+
+```sh
+agentspace lease release "$lease_id" --retain-data-dir survey-source --retain-data-dir survey-results
+```
+
+On Windows the name is the drive letter, for example `--retain-data-dir D`. The CLI also accepts
+`d` or `D:` and records `D`. A release with a name the host lacks is refused and lists the available
+disks. If AWS cannot be asked, the release still goes through with a warning. Agentspace MUST NOT
+delete any disk until every kept name is accounted for. The old terms accept and check the same names
+and keep all disks (D265 H6, H7).
+
+The keeper alone uses `--silent-hour` for an idle release. A caller on a host MUST NOT use it.
+An explicit release before expiry replaces such a release with its own time and names. This is the
+only exception to the ordinary repeat rule below.
+
+**Credential cleanup and state changes** depend on the state before the command.
 
 | State before | What `release` does | State after |
 |---|---|---|
 | `ready` | First ends the lease's connections on the caller's machine; then deletes the alias, ends any connection that came back through it meanwhile, and deletes the key and certificate; drops `ssh`, keeps `expires_at`, and sets `released_at` | `released` |
 | `expired` | The same | `released` |
 | `pending` | Gives up the request, and sets `released_at`; the lease has no `expires_at`. It ends no connection, since a `pending` lease has no alias to connect through | `released` |
-| `released` | Ends any connection of the lease that remains on the caller's machine, then deletes whatever is left of the lease's key, certificate and alias, looking for connections again once the alias is gone as for `ready`, and changes nothing else; prints the lease with its first `released_at` | `released` |
+| `released` | Ends any connection of the lease that remains on the caller's machine, then deletes whatever is left of the lease's key, certificate and alias, looking for connections again once the alias is gone as for `ready`, and ordinarily prints the lease unchanged. A timely explicit release after silence replaces `released_at` and records what to keep | `released` |
 | `unsatisfiable` | Nothing; prints the lease unchanged | `unsatisfiable` |
 
 **From v1.2, a resident lease's `resident` is kept in every row above**, in the record and the
@@ -4602,9 +4669,8 @@ document `release` prints (architect, 2026-12-05, for v1.2-T04, pin P7), **and s
 lease's `gpu`** (D206 G2), **a class lease's `class`** (D206 G4c) **and any lease's `label`** (D210 Y9), **from v1.16 its `memory_gib` and
 `disks`** (D217), **from v1.20 its `for`** (D248), **and from v1.22 its `fast_scratch`** (D257).
 
-**From v1.05 a release that gives back a project's last live lease on a platform also asks its
-host's stop** (D153 F3, D158 U1 to U3 and U6): after the release succeeded, when no `pending` or
-unexpired `ready` lease of the project on the lease's platform is left and the host's record is
+**The last live lease's release requests a stop for that host alone** (D153 F3, D259 H10).
+After the release succeeds, when no `pending` or unexpired `ready` lease remains on that host and its record is
 `ready`, the CLI starts the operator's `down -Host <project> -Unleased -Quiet`, with `-Platform
 <os/arch>` after the project for a host off `linux/arm64`, in the background and does not wait for
 it. **A caller sees nothing of it**: the document, the exit code, the
@@ -4671,10 +4737,11 @@ sees:
   connection that appeared after an earlier one is ended by the next. A `pending` lease's release
   ends nothing, as the table says.
 
-- **Release is idempotent:** releasing a lease again succeeds and prints the same lease, so a
-  caller MAY retry it freely.
+- **A caller MAY retry an ordinary release with the same arguments.** A repeat cannot add
+  names to keep. The CLI parses but ignores new names even before deletion. Only a timely explicit release
+  after silence changes a previous release.
   - **The help's "Releasing a released or unsatisfiable lease again keeps its record" means that
-    the record does not change** (architect, 2026-11-19, gap FB-03; reworded in v0.08-T01, since
+    an ordinary repeat does not change the record** (architect, 2026-11-19, gap FB-03; reworded in v0.08-T01, since
     a second `release` now ends connections too). The table above binds: a second `release` of a
     `released` lease still deletes what a failed one left, and ends a connection of its alias that
     remains.
@@ -4702,11 +4769,13 @@ sees:
 | Argument or flag | Type | Notes |
 |---|---|---|
 | `<id>` | [Lease ID](#lease-id) | Required. |
+| `--retain-data-dir <name>` | [Disk name](#disk) | Once per data disk to keep. No path, size or `from=`. |
+| `--yes` | Switch | Required from the host being released if it has no other unexpired ready lease. |
+| `--silent-hour` | Switch | Keeper only. MUST NOT be combined with `--retain-data-dir`. |
 | `-h`, `--help` | | Print the help below and exit 0. |
 
 **Request document** (never read by the v3 CLI; see [Schemas](#schemas)):
-[`lease-release.input.schema.json`](../schemas/lease-release.input.schema.json), with the member
-`id`.
+[`lease-release.input.schema.json`](../schemas/lease-release.input.schema.json), with `id` and the optional array `retain`.
 
 **Output:** the lease document. **Exit codes:** 0, 1, 2 and 3.
 
@@ -4715,7 +4784,12 @@ sees:
 | Code | Field or member | When |
 |---|---|---|
 | `usage` | `id` | No lease ID. |
-| `usage` | None | A second positional argument, or any option other than help. |
+| `usage` | None | A second positional argument, or an unknown option. |
+| `usage` | `retain-data-dir` | Missing or empty value, or combined with `--silent-hour`. |
+| `usage` | `yes` | The caller has to confirm stopping its own host. |
+| `usage` | `silent-hour` | The switch is repeated or given a value. |
+| `invalid_value` | `retain-data-dir` | Invalid name, a duplicate after normalization or a name missing from the host. |
+| `not_allowed` | None | A host tries to request an idle release. |
 | `invalid_value` | `id` | The ID is not a [lease ID](#lease-id). |
 | `not_found` | `lease_id` | No kept lease has that ID. |
 | `internal` | None | The credential or alias could not be deleted, or the lease records could not be read, written or locked. |
@@ -4926,7 +5000,7 @@ agentspace project [--help]
 agentspace project <subcommand> ...
 ```
 
-**The project commands, from v1.13** (D191 P1). From v1.24, `limits` and `show` join `create` (D261 G7, G8).
+**The project commands, from v1.13** (D191 P1). From v1.24, `limits` and `show` join `create` (D261 G7, G8). From v1.25, `disks` reads or changes disk terms on the laptop (D265 H19).
 
 | Flag | Meaning |
 |---|---|
@@ -5159,12 +5233,17 @@ This read returns one JSON document, with the same `project` and `limits` as
 [`project limits`](#agentspace-project-limits). A project with no entry and no host
 gets `unknown_project`, exit 3. A session on a host MAY omit its own project's name.
 
+- **`end_with_lease`** is the project's boolean setting for new leases. Existing leases keep
+  their [disk terms](#when-data-disks-end). On the laptop `project disks <project>` also shows
+  the terms of live leases.
 - **`hosts`** gives each hostname as `host`, its `platform`, observed `size`, `gpu`
   (null for none), machine `state` and `last_used`. Last use is `now` under a live ready
   lease, the latest end of a lease that reached ready in UTC, or `never`.
 - **`leases`** gives each live lease's `id`, `host`, `platform`, requested `size`,
   `state` and `expires_at` (null while pending).
-- **`disks`** gives each data disk's `host`, `platform`, `name` and `gib`.
+- **`disks`** gives each data disk's `host`, `platform`, `name`, `gib`, `storage` (`there`, `kept`
+  as a snapshot, or `unknown`) and `ends_at` (a UTC timestamp, `stays` or `unknown`).
+  Kept disks count at their full size in `used.disk_gib`. An `unknown` value promises no time.
 - **`copies`** gives each retained copy's `id`, `disk`, `host`, `platform`, `region`,
   `gib`, creation `time` and whether it is `complete`. A copy can outlive its source host.
 - **`used`** gives the count of `hosts`, their `largest_size` (null with no hosts),
@@ -5385,7 +5464,8 @@ Connecting from the laptop
 | 2 | `invalid_value` | A value outside its [accepted forms](#values), a plan that is not well formed among them ([Plan](#plan)), a board or epic that the board read refuses ([The board read](#the-board-read)), or a turn the plan does not have ([Turn](#turn)), or from v1.13 a `project create` whose platform or repository is not the one its project already has. |
 | 2 | `out_of_range` | A well-formed value outside its allowed range; in v3, only the TTL. |
 | 3 | `not_found` | No kept lease has the ID given. |
-| 3 | `unknown_project` | The project is unknown to [lease create](#the-project-check), `project show` or `project limits`. An update of limits requires a listed project. |
+| 3 | `unknown_project` | The project is unknown to [lease create](#the-project-check), `project show`, `project disks` or `project limits`. Updating limits or disk terms requires a listed project. |
+| 3 | `not_allowed` | A host requests a laptop-only operation such as `project disks` or an idle release. |
 | 3 | `over_limit` | A resize or copy would exceed a project limit. A lease create instead returns an `unsatisfiable` lease, exit 0. |
 | 4 | `invalid_state` | The lease's state does not allow the subcommand; in v3, `renew` and, from v1.05, `touch`. |
 
@@ -5456,15 +5536,15 @@ So `renew <id of an expired lease> --ttl 48h` is `out_of_range` (exit 2),
 |---|---|---|---|
 | `code` | String | Always | One of the error codes above. |
 | `message` | String | Always | One or more sentences for a person: what was wrong, and what to do. Never empty. |
-| `field` | String | `invalid_value`, `out_of_range` and `unknown_project`; `usage` in the thirty-two cases below | The flag or request member at fault, without leading dashes: `id`, `project`, `host`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident`, `wait`, `repository`, `gpu`, `class`, `memory`, `disk`, `fast-scratch`, `for` or `label`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)), `repository` in v1.13 ([Changes in v1.13, within v3](#changes-in-v113-within-v3)), `gpu`, `class` and `label` in v1.15 ([Changes in v1.15, within v3](#changes-in-v115-within-v3)), `memory` and `disk` in v1.16 ([Changes in v1.16, within v3](#changes-in-v116-within-v3)), `for` in v1.20 ([Changes in v1.20, within v3](#changes-in-v120-within-v3)), and `fast-scratch` in v1.22 ([Changes in v1.22, within v3](#changes-in-v122-within-v3)); `project` is also `project create`'s name; `resident`, `wait` and `fast-scratch` are named by `usage` alone. `out_of_range` names `ttl` alone, and `unknown_project`, from v1.13, `project` alone. |
+| `field` | String | `invalid_value`, `out_of_range` and `unknown_project`; `usage` in the cases below | The flag or request member at fault, without leading dashes: `id`, `project`, `host`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident`, `wait`, `repository`, `gpu`, `class`, `memory`, `disk`, `fast-scratch`, `ephemeral-local-nvme`, `all`, `yes`, `for`, `label`, `retain-data-dir`, `silent-hour`, `end-with-lease`, `confirm` or a project limit. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)), `repository` in v1.13 ([Changes in v1.13, within v3](#changes-in-v113-within-v3)), `gpu`, `class` and `label` in v1.15 ([Changes in v1.15, within v3](#changes-in-v115-within-v3)), `memory` and `disk` in v1.16 ([Changes in v1.16, within v3](#changes-in-v116-within-v3)), `for` in v1.20 ([Changes in v1.20, within v3](#changes-in-v120-within-v3)), and `fast-scratch` in v1.22 ([Changes in v1.22, within v3](#changes-in-v122-within-v3)); `project` is also `project create`'s name; `resident`, `wait` and `fast-scratch` are named by `usage` alone. `out_of_range` names `ttl` alone, and `unknown_project`, from v1.13, `project` alone. |
 | `lease_id` | String, lowercase UUIDv4 | `not_found` and `invalid_state` | The normalized ID asked for. |
 | `state` | String, [state](#states) | `invalid_state` | The state the lease is in. |
 
-**A `usage` error MUST carry `field` in exactly these thirty-two cases, and MUST NOT otherwise**
+**A `usage` error MUST carry `field` in the cases below and MUST NOT otherwise**
 (the first six as in v1; the next seven from v2, architect, 2026-11-25, for v0.11-T01, pin P4; the
 next three from v3, architect, 2026-12-05, for v1.2-T04, pins P1 to P3; the next from v1.05, D156
 T5; the next three from v1.13, D191 P1 and P4; the next four from v1.15, D206 G1 and G4c; the next two from
-v1.16, D217 M5 and K1; the next two from v1.20, D249 W6, the next from v1.22, D257 F2, the next from v1.23, D259 H2, and the last two from v1.25, D265 H25 and H27):
+v1.16, D217 M5 and K1; the next two from v1.20, D249 W6, the next from v1.22, D257 F2, the next from v1.23, D259 H2, and the rest from v1.25, D265):
 1. **A flag with no value**, naming that flag, `board`, `epic` and `turn` among them.
 2. **A flag with an empty value**, naming that flag.
 3. **A flag given twice**, naming that flag, but for `--yes`, `--force` and `--quiet`, which carry none.
@@ -5508,8 +5588,12 @@ v1.16, D217 M5 and K1; the next two from v1.20, D249 W6, the next from v1.22, D2
 30. **A missing `--host`** names `host`.
 31. **Both spellings of the NVMe option** name `ephemeral-local-nvme`, in either order.
 32. **`list --all` with a value** names `all`. A repeat is case 3.
+33. **`release --retain-data-dir` with `--silent-hour`** names `retain-data-dir`.
+34. **`project disks` with only one of `--end-with-lease` and `--confirm`** names `confirm`.
+35. **Missing confirmation to stop the calling host** names `yes` (D261).
+36. **`release --silent-hour` with a value** names `silent-hour`. A repeat is case 3.
 
-The error schema checks none of the thirty-two, so conformance does, each by its own case
+The error schema does not check when `usage` requires `field`. Conformance MUST check each case
 ([Schemas](#schemas)). It does check that only `usage` names `resident`, and from v1.05 that only
 `usage` names `wait`, from v1.22 `fast-scratch`, from v1.25 `ephemeral-local-nvme` and `all`, and from v1.15 that only `usage` and `invalid_value` name `gpu`,
 `class` or `label`, from v1.16 `memory` or `disk`, and from v1.20 `for` and from v1.23 `host`. **`--label` adds no case** (D210 Y9), **nor does
@@ -5657,7 +5741,7 @@ them differently where this page does not say MUST.
 | `not_found` | Any subcommand | `No lease has ID '<id>'.` The prototype's `renew` and `release` say `No lease has the ID '<id>'.` |
 | `invalid_state` | `renew` | `Lease '<id>' is <state>, and only a ready lease can be renewed. <advice>`, where `<advice>` is `Create a new lease.` for `expired`, `Wait for it to be ready.` for `pending`, and `The <state> state is final.` for `released` and `unsatisfiable` |
 | `invalid_state` | `touch`, from v1.05 | `Lease '<id>' is <state>, and only a ready or pending lease can be touched. <advice>`, where `<advice>` is `Create a new lease.` for `expired`, and `The <state> state is final.` for `released` and `unsatisfiable` |
-| `unknown_project` | `project limits` and `project show` | `Project '<project>' is not listed. Check the name or add the project first.` |
+| `unknown_project` | `project limits`, `project disks` and `project show` | `Project '<project>' is not listed. Check the name or add the project first.` |
 | `unknown_project` | `create`, from v1.13 | `Project '<project>' is not known to agentspace. No lease was made. Check the name, or create the project with 'agentspace project create <project>', then run this command again.` |
 | `sign_in_expired` | `create`, and `create --wait` before its lease is made | `agentspace lease create failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. No lease was made. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.` |
 | `sign_in_expired` | `create --wait`, once its lease is made and is released | `agentspace lease create failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. Lease <id> was released. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.` |
@@ -5788,7 +5872,8 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
 | `error.output.schema.json` | One error | Stderr of every command that fails |
 | `project-create.output.schema.json` | One project, from v1.13 | Output of `project create` |
 | `project-limits.output.schema.json` | Effective limits, from v1.24 | Output of `project limits` |
-| `project-show.output.schema.json` | Project inventory, from v1.24 | Output of `project show` |
+| `project-show.output.schema.json` | Project inventory, from v1.24, with disk terms from v1.25 | Output of `project show` |
+| `project-disks.output.schema.json` | Disk terms, from v1.25 | Output of `project disks` |
 | `lease-create.input.schema.json` | A `create` request | The flags of `create` |
 | `lease-get.input.schema.json` | A `get` request | The argument of `get` |
 | `lease-renew.input.schema.json` | A `renew` request | The argument and flag of `renew` |
@@ -5836,7 +5921,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
       is not valid all the same
       ([docs/state.md](state.md#what-a-leases-memory-and-disks-add)).
   - **The error schema does not check which `usage` errors carry `field`.** It allows `field` on
-    any `usage` error and requires it on none, because the thirty-two cases that MUST carry it
+    any `usage` error and requires it on none, because the cases that MUST carry it
     ([Exit codes and errors](#exit-codes-and-errors)) differ from the others only in what went
     wrong, which the document does not say in any member a schema can test. A conformance check
     MUST test that rule itself, case by case.
