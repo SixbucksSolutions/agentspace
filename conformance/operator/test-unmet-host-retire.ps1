@@ -85,6 +85,7 @@
 # the program AGENTSPACE_CMD names. This file names no AGENTSPACE_*_CMD variable that operator.md does not.
 #
 # Run as: pwsh -NoProfile -File conformance/operator/test-unmet-host-retire.ps1
+param([string]$Part = '*')
 . (Join-Path $PSScriptRoot 'host-commands-common.ps1')
 . (Join-Path $PSScriptRoot 'platform-common.ps1')
 # This file reads SystemRoot at load, below, before Invoke-HostFile, so the harness's check of whether it can run
@@ -745,6 +746,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
   $lf = [string][char]10
   $platforms = @('linux/arm64', 'linux/amd64', 'windows/amd64')
 
+  if ('X1-X3' -like $Part) {
   # ============ X1: the command line ============
   $x = "${rt}: X1"
   $c4 = $script:RtMsgNeedHost
@@ -900,7 +902,9 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
       if ($c.Before[$leasesRel] -cne (Get-RtMap)[$leasesRel]) { 'The lease state file was changed' }
       if (Test-Path -LiteralPath $c.W.AliasPath) { 'The host was not retired: its alias is still there' } }
   }
+  }
 
+  if ('X4-X8' -like $Part) {
   # ============ X4: a whole retire ============
   $x = "${rt}: X4"
   foreach ($plat in $platforms) {
@@ -1243,6 +1247,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     if ($null -eq $res) { throw "The run could not be made: $why" }
     if ($null -eq $res.Done) { $p.Add('retire gave no result'); return }
     foreach ($m in @(Get-RtRunProblems $res.Done 0 '' (Join-Lines @((Get-RtMsgDeleting $stackA), (Get-RtMsgDeleted $stackA), (Get-RtMsgRetired 'agentspace' $stackA))))) { $p.Add($m) }
+  }
   }
 }
 Exit-ConformanceRun

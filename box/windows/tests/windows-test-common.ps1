@@ -24,6 +24,7 @@
 #   went to the machine's own agentspace folder is told by the refusal watch (below), never by that folder's state.
 
 $script:WtTestsDir = $PSScriptRoot
+$script:WtPart = '*'
 $script:WtRepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 . (Join-Path $script:WtRepoRoot 'conformance\lease-cli\harness.ps1')
 
@@ -402,13 +403,16 @@ function Assert-WtScriptExists {
 # Runs one case: a PASS when the body returns without throwing, else a FAIL with the thrown message,
 # masked and then cut.
 function Test-WtCase {
-  param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][scriptblock]$Body)
+  param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][scriptblock]$Body, [switch]$CheckEachPart)
   # A test file's -Only (a regular expression on the case's name) runs the matching cases alone, so
   # that a plant proof runs the cases that show its plant, not the whole file.
   if (-not [string]::IsNullOrEmpty($global:WtOnly) -and $Name -notmatch $global:WtOnly) { return }
+  # Every part checks that its scripts stayed inside their seam. Only one counts the pass.
+  $selected = $Name -like $script:WtPart
+  if (-not $selected -and -not $CheckEachPart) { return }
   try {
     & $Body | Out-Null
-    Write-ConformanceResult -Name $Name -Status PASS
+    if ($selected) { Write-ConformanceResult -Name $Name -Status PASS }
   } catch {
     $reason = ConvertTo-ConformanceMasked ([string]$_.Exception.Message)
     if ($reason.Length -gt 700) { $reason = $reason.Substring(0, 700) + '...' }

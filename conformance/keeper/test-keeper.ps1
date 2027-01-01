@@ -55,7 +55,8 @@
 param(
   [switch]$SelfCheck,
   [string]$Case = '*',
-  [ValidateSet('None', 'Box', 'Both')][string]$Registry = 'Both'
+  [ValidateSet('None', 'Box', 'Both')][string]$Registry = 'Both',
+  [string]$Part = '*'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -142,7 +143,7 @@ Initialize-KeeperRun
 # program under test and everything it starts inherits it), the body, and a cleanup of every process
 # the case started, in a finally.
 function Invoke-Case([string]$Name, [string]$Spec, [scriptblock]$Body) {
-  if ($Name -notlike $Case) { return }
+  if ($Name -notlike $Case -or $Name -notlike $Part) { return }
   $null = New-CaseHome
   $script:caseFails = 0
   $script:caseChecks = 0
@@ -1224,12 +1225,16 @@ $farFuture = '2099-01-01T00:00:00Z'
 if (-not $SelfCheck) {
   $script:mut = $false
   $script:caseSpec = 'keeper.md#checking-the-keeper'
-  Write-Result ($leftBehind -eq 0) 'The run leaves no process behind' "$leftBehind process(es) of this run were still running after the cleanup."
+  # Every part checks its own run. Only the part that runs Idle counts the two passes.
+  $reportPass = 'Idle' -like $Part
+  if ($reportPass -or $leftBehind -ne 0) {
+    Write-Result ($leftBehind -eq 0) 'The run leaves no process behind' "$leftBehind process(es) of this run were still running after the cleanup."
+  }
 }
 if (-not $SelfCheck) {
   $lp = Get-LogLineProblems
   $script:caseSpec = 'keeper.md#log-lines'
-  if ($lp.Checked -gt 0) { Write-Result ($lp.Problems.Count -eq 0) "Every line of swimcoach's host's turn and its hold-offs ends in host=swimcoach, and no skipped line carries a host= field" ($lp.Problems -join ' ') }
+  if ($lp.Checked -gt 0 -and ($reportPass -or $lp.Problems.Count -gt 0)) { Write-Result ($lp.Problems.Count -eq 0) "Every line of swimcoach's host's turn and its hold-offs ends in host=swimcoach, and no skipped line carries a host= field" ($lp.Problems -join ' ') }
 }
 # The count line of D144 C11 (keeper-common.ps1, Write-CaseLeftoverCount), once, before the summary line.
 Write-CaseLeftoverCount

@@ -8,13 +8,13 @@ RFC 2119 keywords; the capitals are load-bearing. docs/windows-tests.md is the g
 
     uv run scripts/live/windows-fleet-run.py [--spool <dir>] [--runs <dir>] [--repo <dir>] <command> ...
 
-- It reaches no host by itself. It leaves a job in the spool, `feed` hands it to the relay on the laptop
+- For Windows it reaches no host by itself. It leaves a job in the spool, `feed` hands it to the relay on the laptop
   (windows-fleet.py), and the relay brings the masked answer back. A job is a script, a wake or a sleep, and nothing else.
 - What runs on a host is a pushed commit, which the host fetches from GitHub. Test files, the list and the parts' table are
   read from that commit, never from the checkout.
 - It writes every planned piece down before it queues one, so a piece that has no result is named and never left out.
 - A tag that was used is refused: no run writes over another's evidence.
-- It starts git, and for `here` the heavy gate. It reads no credential and no token.
+- It starts git, and for `here` the heavy gate, locally or over `agentspace ssh`. It reads no credential and no token.
 
 Exit 0: clean. 1: something is not clean, or a host failed, each named. 2: refused before anything ran. 3: not ended in time.
 """
@@ -550,6 +550,24 @@ def pieces_of(items: list[dict[str, Any]], table: dict[str, Any], times: int = 1
     return pieces
 
 
+def split_crates(pieces: list[Piece], folder: pathlib.Path, hosts: int) -> list[Piece]:
+    """Only a whole workspace is split. Prior times are hints, never a list of what to run."""
+    if hosts < 3:
+        return pieces
+    result: list[Piece] = []
+    for piece in pieces:
+        if piece["kind"] != "crates" or piece["packages"] or piece["test"]:
+            result.append(piece)
+            continue
+        times = folder.parent / "windows-fleet-rust.json"
+        if not times.is_file():
+            times = HERE / times.name
+        durations = json.loads(times.read_bytes())
+        for index in range(3):
+            result.append(piece | {"shard": [index, 3], "durations": durations, "seconds": piece["seconds"] / 3})
+    return result
+
+
 def spread(pieces: list[Piece], hosts: list[str], most: int) -> list[Piece]:
     """Gives each piece its host: crates first, since it takes a whole host, then the longest, each to the host that is
     free soonest. The order here is the order in each host's queue."""
@@ -573,7 +591,7 @@ def named(tag: str, placed: list[Piece], tree: str, run: str) -> list[Piece]:
         if piece.get("part"):
             what += "-" + re.sub(r"[^a-z0-9]+", "_", piece["part"].lower()).strip("_")
         piece["name"] = f"{tag}-{n:04d}-{what[:70]}" + (f"-r{piece['again'] + 1}" if piece["again"] else "")
-        keys = ("name", "kind", "slots", "limit", "file", "args", "packages", "test")
+        keys = ("name", "kind", "slots", "limit", "file", "args", "packages", "test", "shard", "durations")
         piece["entry"] = {k: piece[k] for k in keys if k in piece} | {"tree": tree, "run": run}
     return placed
 
@@ -623,6 +641,8 @@ def head(
             print(f"{host}: {line}")
         if result and result.get("exit") == 0 and result.get("hashes"):
             hashes[host] = result["hashes"]
+            if "build_disk" in result:
+                print(f"{host}: Build on {result['build_disk']} in {result['seconds']} s")
         else:
             print(
                 f"{host}: NO PROGRAMS of {tree}. " + (" | ".join(result["lines"][-5:]) if result else "No result came")
@@ -703,8 +723,15 @@ def wait_for(
 def is_clean(piece: Piece, result: Result | None) -> bool:
     if not result or result.get("ended") != "itself" or result.get("exit") != 0 or not result.get("summary"):
         return False
-    if piece["kind"] == "crates" and not (result.get("programs") and all(p.get("result") for p in result["programs"])):
-        return False
+    if piece["kind"] == "crates":
+        programs: list[Result] = result.get("programs") or []
+        if not programs or any(
+            not p.get("result") or p.get("late") or p.get("exit") != 0 or p.get("failed") != 0 for p in programs
+        ):
+            return False
+        for key in ("passed", "ignored"):
+            if key in result and sum(p.get(key, 0) for p in programs) != result[key]:
+                return False
     return result.get("passed", 0) > 0 and result.get("failed") == 0 and result.get("skipped", 0) == 0
 
 
@@ -731,6 +758,23 @@ def judge(
         total = sum(r.get(k, 0) for r in got for k in ("passed", "failed", "skipped"))
         if len(got) == len(pieces) and total != whole:
             sums.append((file, f"Does not add up: its parts give {total} results, the whole file {whole}", pieces))
+    shards: collections.defaultdict[int, list[Piece]] = collections.defaultdict(list)
+    for piece in plan["pieces"]:
+        if "shard" in piece:
+            shards[piece["again"]].append(piece)
+    for again, pieces in shards.items():
+        got = [results.get(p["name"]) or {} for p in pieces]
+        inventories: list[list[str]] = [r.get("inventory") or [] for r in got]
+        wanted = {name for inventory in inventories for name in inventory}
+        seen = collections.Counter(p["name"] for r in got for p in r.get("programs", []))
+        problems: list[str] = []
+        if not wanted or any(len(names) != len(wanted) or set(names) != wanted for names in inventories):
+            problems.append("Missing or inconsistent Cargo inventory")
+        for name in sorted(wanted | set(seen)):
+            if name not in wanted or seen[name] != 1:
+                problems.append(f"{name} ran {seen[name]} times" if name in wanted else f"Unexpected program {name}")
+        if problems:
+            sums.append((f"crates run {again + 1}", ", ".join(problems), pieces))
     return bad, missing, sums
 
 
@@ -887,6 +931,16 @@ def finish(spool: pathlib.Path, folder: pathlib.Path, minutes: float) -> int:
         "results": {name: result | {"host": host} for (host, name), result in found.items()},
     }
     put_json(folder / "results.json", saved, indent=1)
+    if any("shard" in p for p in plan["pieces"]) and not any(judge(plan, saved["results"])):
+        # A later run can use these times even when it tests a different commit.
+        durations = {
+            program["name"]: program["seconds"]
+            for piece in plan["pieces"]
+            if "shard" in piece
+            for program in saved["results"][piece["name"]]["programs"]
+            if "seconds" in program
+        }
+        put_json(folder.parent / "windows-fleet-rust.json", durations)
     if not plan.get("proves"):  # Before the logs, which take minutes when much is not clean.
         text, good = report(plan, saved)
         put(folder / "report.md", text)
@@ -970,7 +1024,8 @@ def check(a: argparse.Namespace, spool: pathlib.Path, proves: list[str] | None =
     if hashes is None:
         return 1
     tree = tree_name(sha, a.patch)
-    pieces = named(a.tag, spread(pieces_of(items, table, a.times), hosts, a.most), tree, run)
+    work = split_crates(pieces_of(items, table, a.times), folder, len(hosts))
+    pieces = named(a.tag, spread(work, hosts, a.most), tree, run)
     if shell:
         for piece in pieces:
             piece["entry"]["pwsh_pin"] = shell
@@ -1012,14 +1067,93 @@ def parts(a: argparse.Namespace) -> int:
     return 2 if wrong else 0
 
 
+# A fresh checkout for check.py (xtask anchors needs Git), or for the runner that makes its own git archive.
+# The second host has a clone already. Only the command goes over ssh. The host fetches the commit itself.
+LINUX_RUN = r"""
+set -eu
+root=/data/fast-scratch
+export PATH="$root/bin:$PATH"
+mountpoint -q "$root"
+cd "$root/agentspace"
+sha=$1 name=$2 kind=$3
+shift 3
+flock "$root/linux-fetch.lock" git fetch --quiet --prune --no-write-fetch-head origin
+git branch -r --contains "$sha" --format='%(refname)' | grep -q '^refs/remotes/origin/'
+out="$root/linux-runs"
+mkdir -p "$out"
+work=$(mktemp -d "$root/run.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+git clone --quiet --shared --no-checkout . "$work/tree"
+cd "$work/tree"
+git checkout --quiet --detach "$sha"
+export TMPDIR="$work"
+if [[ "$kind" == check ]]; then
+    export CARGO_TARGET_DIR="$work/target"
+    bash scripts/heavy-gate.sh --out "$out" --name "$name" --slots 2 -- uv run check.py
+    tail -n 1 "$out/$name.out"
+else
+    uv run scripts/live/windows-fleet-run.py here --at "$sha" --out "$out" --name "$name" "$@"
+fi
+"""
+
+
+def remote_linux(a: argparse.Namespace, sha: str, out: pathlib.Path) -> int:
+    """Only a count line may come back to the caller. Errors can include a profile, an alias or an address."""
+    if not re.fullmatch(r"(?=.{3,30}$)[a-z0-9]+(?:-[a-z0-9]+)*", a.host):
+        raise Refused("Give a Linux hostname as shown by project show")
+    args = [sha, a.name, "check" if a.check else "rust"]
+    if a.most is not None:
+        args += ["--most", str(a.most)]
+    for package in a.package:
+        args += ["-p", package]
+    command = shlex.join(["agentspace-touch", "--", "bash", "-c", LINUX_RUN, "fleet", *args])
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        result = (out / f"{a.name}.remote").open("x", encoding="utf-8")
+    except FileExistsError:
+        raise Refused("The run name was used already in that folder") from None
+    with result:
+        done = subprocess.run(
+            ["agentspace", "ssh", a.host, command], stdin=subprocess.DEVNULL, capture_output=True, check=False
+        )
+        pattern = (
+            r"[1-9][0-9]* passed, 0 failed, 0 could not run, [0-9]+ not run, in [0-9]+ seconds"
+            if a.check
+            else r"TOTAL [1-9][0-9]* programs in [0-9]+ s: [1-9][0-9]* passed, 0 failed, [0-9]+ ignored; not clean: 0"
+        )
+        lines = done.stdout.decode("utf-8", "replace").splitlines()
+        summaries = [line for line in lines if re.fullmatch(pattern, line)]
+        code = done.returncode
+        text = f"Commit {sha}, remote exit {code}."
+        if code == 75:
+            text += " The reply was lost. The command may have run."
+        elif not code and len(summaries) == 1:
+            text += "\n" + summaries[0]
+        else:
+            code = code or 1
+            text += " No clean result. Check the gate files under /data/fast-scratch/linux-runs on the second host."
+        print(text, file=result)
+        print(text)
+        return code
+
+
 def here(a: argparse.Namespace) -> int:
-    """Every crate's tests on this host, from an extraction of the commit, through the heavy gate."""
-    sha, out = commit(a.repo, a.at, pushed=False), pathlib.Path(a.out).resolve()
+    """The crates' tests or check.py on Linux, through that machine's heavy gate."""
+    if not re.fullmatch(r"[0-9]{3,4}-[A-Za-z0-9._-]+", a.name):
+        raise Refused("Give three or four digits, a dash, then letters, digits, dots, underscores or dashes")
+    if a.most is not None and a.most < 1:
+        raise Refused("--most is 1 or more")
+    if a.check and (not a.host or a.most is not None or a.package):
+        raise Refused("--check needs --host and takes neither --most nor -p")
+    out = pathlib.Path(a.out).resolve()
     source, target, said = out / f"{a.name}-src", out / f"{a.name}-target", out / f"{a.name}.json"
-    if not re.fullmatch(r"\d{3}-[A-Za-z0-9._-]+", a.name):
-        raise Refused("The name is nnn-what: three digits, then letters, digits, dots, underscores or dashes")
-    if any(p.exists() for p in (source, target, said)):
+    if any(p.exists() for p in (source, target, said, out / f"{a.name}.remote", out / f"{a.name}.start")):
         raise Refused(f"The name {a.name} was used already in that folder")
+    sha = commit(a.repo, a.at, pushed=False)
+    if a.host is not None:
+        return remote_linux(a, sha, out)
+    most = a.most or os.process_cpu_count() or 1
+    print(f"Running up to {most} test programs at a time")
     source.mkdir(parents=True)
     try:
         packed = subprocess.Popen(
@@ -1051,7 +1185,7 @@ def here(a: argparse.Namespace) -> int:
             "--out",
             str(said),
             "--most",
-            str(a.most),
+            str(most),
         ]
         for package in a.package:
             command += ["-p", package]
@@ -1125,10 +1259,12 @@ def main() -> int:
     c.add_argument("tag")
     c.add_argument("--out", metavar="FILE")
     command("parts", "Checks the parts' table alone", hosts=False).add_argument("--at", metavar="SHA")
-    c = command("here", "Runs the crates' tests on this host, through the heavy gate", hosts=False)
+    c = command("here", "Runs Linux checks through the heavy gate here or on a second host", hosts=False)
     for flag in ("--at", "--out", "--name"):
         c.add_argument(flag, required=True)
-    c.add_argument("--most", type=int, default=10)
+    c.add_argument("--most", type=int, help="Test programs at once (default one per available CPU on the test host)")
+    c.add_argument("--host", help="A second Linux host with fast scratch, reached through agentspace ssh")
+    c.add_argument("--check", action="store_true", help="Run check.py alone on the second host")
     c.add_argument("-p", "--package", action="append", default=[], metavar="CRATE")
     a = ap.parse_args()
     try:

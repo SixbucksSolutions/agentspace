@@ -85,6 +85,36 @@ Other commands on the EC2 host:
 | `head <hosts> --at <sha>` | Builds the head on each host and prints each program's SHA-256 |
 | `parts [--at <sha>]` | Checks the parts table against the files' text |
 | `here --at <sha> --out <dir> --name <nnn-what>` | The crates' tests on the EC2 host itself, through the heavy gate |
+| `here --host <name> --at <sha> --out <dir> --name <nnn-what>` | The same run on a second Linux host. Adding `--check` runs the repository checks alone |
+
+## Running Rust tests in parallel
+
+With at least three Windows hosts, a plain `crates` line, including the one in `whole`, uses three hosts.
+Each builds the workspace and gives the complete list of program names from Cargo. Each runs only
+its share, ten programs at a time. The report compares all three lists and checks every program
+ran exactly once in each repetition. A missing or repeated program makes the run NOT CLEAN.
+A filtered line (`-p` or `--test`) or a smaller fleet uses one host per line as before.
+
+The runner assigns the longest remaining program to the host with the fewest seconds assigned so
+far. A clean split saves the measured seconds in `windows-fleet-rust.json` beside the run folders.
+The first split uses the copy beside the runner, from a clean three-host run of 413 programs. A new program starts
+with an estimate of one second. A timing record never decides whether a program runs.
+
+On Linux, `here` runs one program per available CPU by default. A caller MAY set `--most N` to
+limit concurrency. A name starts with three or four digits and a dash. The numbers belong to the
+host where the gate runs, so a new run MUST have a new name there and in the local output folder.
+
+For a second Linux host the project MUST have a ready lease with fast scratch, a clone in
+`/data/fast-scratch/agentspace` and the build tools there. The runner puts `/data/fast-scratch/bin`
+first on PATH. It uses `agentspace ssh` to fetch the pushed commit on that host and run it from a
+fresh checkout. The gate files stay in `/data/fast-scratch/linux-runs` until the machine stops.
+The local `<name>.remote` holds the exit and the summary of a successful run. After a lost reply,
+the caller SHOULD check the gate files before trying again.
+
+```
+uv run scripts/live/windows-fleet-run.py here --host 0614-check-runs --at HEAD --out target/runs --name 1206-tests
+uv run scripts/live/windows-fleet-run.py here --host 0614-check-runs --at HEAD --out target/runs --name 1207-lint --check
+```
 
 ## Running a check on another PowerShell
 
@@ -117,6 +147,13 @@ is `0660-win-11-tests`. The numbers in `--hosts` and in the relay's requests sta
 **The keeper MUST have Terry's word each time** for the number of hosts, Microsoft's license and the retires
 ([D211](decisions.md#d211-windows-checks-run-on-ec2-test-hosts-and-the-laptop-keeps-what-they-cannot-show)
 R6, [D235](decisions.md#d235-a-big-test-fleet-made-ahead-asleep-until-there-is-work-is-how-a-release-is-tested)).
+
+For a comparison of local NVMe with ordinary storage the keeper MAY add `--nvme-hosts 11-12`
+to `make` or `adopt`. The numbers MUST be among `--hosts`. The fleet file records the choice so
+each new lease requests the disk again, using the option the installed CLI advertises. A ready
+lease without the requested disk fails the wake. The test user builds under `S:\t` on a machine
+with the fast scratch volume. The queue, source and results stay on C:. The build line says
+which drive held the Cargo target and how long the step took.
 
 The fleet asks for each new lease with `--for agentspace --label <card>-win-<nn>`
 ([D248](decisions.md#d248-a-throwaway-hosts-name-in-ec2-says-whom-it-is-for-and-what-it-is)).
@@ -213,7 +250,7 @@ It is read from the commit under test when that commit has it.
 - **When to cut:** a file that takes far longer than the others SHOULD be cut, since no number of
   hosts makes a run shorter than its longest piece
   ([D237](decisions.md#d237-a-test-fleet-may-go-into-the-hundreds-so-tests-go-wide-and-short) K3).
-- **How:** the file takes `-Case` (its `flag`), and its row under `cut` gives `parts`, one pattern
+- **How:** the file takes `-Case` or `-Part` (its `flag`), and its row under `cut` gives `parts`, one pattern
   each, and `whole`, the number of results of the whole file. Every case MUST be picked by exactly one
   part, and every part MUST pick one, or the run is refused. `on_request` names cases that no part
   picks on purpose. `seconds` MAY say how long each part takes, in the parts' order.
@@ -271,7 +308,6 @@ skips some cases when Git Bash is not in its usual folder; in the trial it skipp
 - A host with a GPU.
 - Windows 11 as a test host.
 - More than 14 pieces at a time on one host. A host runs eight by default.
-- More than three hosts in one check, and ten whole runs at once; D239's run times for them were worked out.
 - The on-request cases, such as `-Case deadline`, on the fleet. Such a piece has a limit of over 2 hours.
 - The empty-program run of [conformance.md](conformance.md#running-the-suite-against-a-builds-output-folder).
 - The process tools' own tests, `scripts/test-*`, which `whole` does not hold.

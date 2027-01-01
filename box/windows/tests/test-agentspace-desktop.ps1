@@ -21,10 +21,11 @@
 # itself before the first case (SetErrorMode), and every process it starts inherits that. The one case that starts a
 # file that is no program first shows that the command under the worker has the mode this process set, and stops when
 # it has not. So that case cannot show that the program holds the boxes back itself, and the two D-BOX cases do.
-param([string]$ScriptDir = '', [string]$Only = '')
+param([string]$ScriptDir = '', [string]$Only = '', [string]$Part = '*')
 
 . (Join-Path $PSScriptRoot 'windows-test-common.ps1')
 $global:WtOnly = $Only
+$script:WtPart = $Part
 
 $scriptPath = Join-Path (Resolve-WtScriptDir $ScriptDir) 'agentspace-desktop.ps1'
 $testHome = New-WtHome
@@ -624,7 +625,7 @@ try {
       Assert-WtEqual (@(Get-WtLines -Text $r.Stdout | Where-Object { $_ -match '^(MSYS2|AGENTSPACE)_' }) -join '|') 'MSYS2_ARG_CONV_EXCL=<none>|AGENTSPACE_DESKTOP_SHIM=<none>|AGENTSPACE_DESKTOP_SHELL=<none>' 'The shim''s own variables, which the caller had none of'
       Assert-WtEqual $r.ExitCode 6 'Exit code'
     }
-  } else {
+  } elseif ($shimName -like $script:WtPart) {
     Write-ConformanceResult -Name $shimName -Status SKIPPED -Reason 'Git Bash is not in its usual folder here, so the shim could not be run'
   }
   # Git Bash's own pipes are the ones that take overlapped writes, so these two need it.
@@ -656,7 +657,7 @@ try {
       try { Assert-Wt (Wait-WtGone $noted 10) 'The command and its child MUST end when the shim is killed' } finally { Stop-WtOwn $noted }
     }
   } else {
-    foreach ($name in $bashNames) { Write-ConformanceResult -Name $name -Status SKIPPED -Reason 'Git Bash is not in its usual folder here' }
+    foreach ($name in ($bashNames -like $script:WtPart)) { Write-ConformanceResult -Name $name -Status SKIPPED -Reason 'Git Bash is not in its usual folder here' }
   }
   Test-WtCase 'Request [D-LINE]: The arguments are on no command line of the worker''s and in no file' {
     $c = New-WtDesk
@@ -752,7 +753,7 @@ try {
         Assert-WtEqual $r.ExitCode $row[2] ("Exit code of '{0}'" -f $row[0])
       }
     }
-  } else {
+  } elseif ($sizeBashName -like $script:WtPart) {
     Write-ConformanceResult -Name $sizeBashName -Status SKIPPED -Reason 'Git Bash is not in its usual folder here, so the shim could not be run'
   }
 
@@ -889,7 +890,7 @@ try {
     Assert-WtEqual ([regex]::Matches((Read-WtText -Path $scriptPath), '(?m)^\s*\$startInfo\.CreateNoWindow = \$true\r?$').Count) 1 'Lines that ask for no window'
   }
 
-  Test-WtCase 'Seam: Nothing was written outside the throwaway home' { Assert-WtRealMarkUnchanged -Before $realBefore }
+  Test-WtCase 'Seam: Nothing was written outside the throwaway home' { Assert-WtRealMarkUnchanged -Before $realBefore } -CheckEachPart
 } finally {
   if ($myTurn) { $turn.ReleaseMutex() }
   if ($null -ne $turn) { $turn.Dispose() }

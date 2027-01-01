@@ -260,6 +260,10 @@ def fake_host(project, seen):
             if entry["kind"] == "crates":
                 result.update(passed=2, ignored=1, programs=[{"name": "tiny/tiny (lib)", "exit": 0, "passed": 2,
                                                               "failed": 0, "ignored": 1, "result": True}])
+                if "shard" in entry:
+                    index, count = entry["shard"]
+                    result["inventory"] = ["tiny/part%d" % n for n in range(count)]
+                    result["programs"][0].update(name=result["inventory"][index], seconds=1)
             if entry["kind"] == "tree":
                 own = settings.get("own_hashes") and project
                 result["cleared"] = settings.get("cleared") or []
@@ -372,6 +376,8 @@ def lease(number, project, state, row=None):
                 "created_at": "2026-01-01T00:00:00Z", "label": "windows-tests"}
     if row and row.get("host"):
         document.update(host=row["host"], platform=row["platform"])
+    if row and row.get("nvme"):
+        document.update(fast_scratch=True)
     if state == "ready":
         document.update(expires_at="2099-01-01T00:00:00Z",
                         ssh={"host_alias": "agentspace-%s-%08x" % (project, number), "user": "agent"})
@@ -404,6 +410,8 @@ if ARGS == ["lease", "create", "--help"]:
         print("agentspace: made to fail by the test", file=sys.stderr)
         sys.exit(1)
     sys.stdout.write(HELP[kind])
+    if settings.get("nvme"):
+        print("  " + settings["nvme"] + "  Local NVMe")
     sys.exit(0)
 if ARGS[:2] == ["project", "create"]:
     name = ARGS[2]
@@ -439,7 +447,8 @@ if ARGS[:2] == ["lease", "create"]:
         number = len(leases) + 1
         state = "pending" if settings.get("pending_gets") else "ready"
         leases.append({"number": number, "project": project, "state": state, "gets": 0,
-                       "host": value("--host"), "platform": value("--platform")})
+                       "host": value("--host"), "platform": value("--platform"),
+                       "nvme": "--ephemeral-local-nvme" in ARGS or "--fast-scratch" in ARGS})
         save("leases.json", leases)
         return lease(number, project, state, leases[-1])
 
@@ -469,7 +478,7 @@ if ARGS[:2] in (["lease", "get"], ["lease", "release"]):
         fail("lease " + ARGS[1])
     done(document)
 if ARGS[:2] == ["lease", "list"]:
-    project, states = value("--project"), value("--state")
+    project, states = value("--project"), value("--state") or "ready,pending"
     leases = locked(lambda: load("leases.json", []))
     done({"leases": [lease(one["number"], one["project"], one["state"], one) for one in leases
                      if project in (None, one["project"]) and (not states or one["state"] in states.split(","))]})
@@ -516,6 +525,137 @@ def project(number):
 
 def ssh_name(number):
     return "host-001.%s.project.agentspace" % project(number)
+
+
+class LinuxRuns(unittest.TestCase):
+    """Run the actual remote command against a second local clone. The tools it can start are a closed list."""
+
+    def setUp(self):
+        from pathlib import Path
+
+        self.root = Path(tempfile.mkdtemp(dir=test_base()))
+        self.addCleanup(shutil.rmtree, self.root)
+        self.source = self.root / "source"
+        self.bin = self.root / "bin"
+        self.source.mkdir()
+        self.bin.mkdir()
+        self.env = {
+            "PATH": str(self.bin),
+            "HOME": str(self.root),
+            "USERPROFILE": str(self.root),
+            "AWS_CONFIG_FILE": str(self.root / "nothing"),
+            "GIT_ALLOW_PROTOCOL": "file",
+            "TMPDIR": str(self.root),
+        }
+        for tool in ("python3", "bash", "tar", "mkdir", "mktemp", "grep", "rm", "tail", "git", "flock"):
+            (self.bin / tool).symlink_to("/usr/bin/" + tool)
+        self.stub("mountpoint", '[[ $1 == -q && $2 == "$HOME" ]]')
+        self.stub("agentspace-touch", '[[ $1 == -- ]] && shift && exec "$@"')
+        self.stub("uv", '[[ $1 == run ]] && shift && exec python3 "$@"')
+        self.stub(
+            "agentspace",
+            r"""
+[[ $# == 3 && $1 == ssh && $2 == second-host ]] || exit 99
+[[ $3 == *root=/data/fast-scratch* ]] || exit 98
+export PYTHON_CPU_COUNT=3
+exec bash -c "${3//\/data\/fast-scratch/$HOME}"
+""",
+        )
+        self.git("init", "-q")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "Test")
+        self.git("commit", "-q", "--allow-empty", "-m", "Base")
+        self.git("clone", "-q", ".", str(self.root / "agentspace"))
+        scripts = self.source / "scripts"
+        (scripts / "live").mkdir(parents=True)
+        (self.source / "Cargo.toml").touch()
+        (scripts / "heavy-gate.sh").write_text(
+            "set -eu\n[[ $1 == --out && $3 == --name && $5 == --slots && $6 == 2 && $7 == -- ]]\n"
+            'file=$2/$4.out\nshift 7\n"$@" >"$file"\n'
+        )
+        shutil.copy(os.path.join(LIVE, "windows-fleet-run.py"), scripts / "live")
+        (scripts / "live" / "windows-fleet-host.py").write_text(
+            "import sys, pathlib\n"
+            "args = sys.argv[1:]\n"
+            'assert args[0] == "crates" and pathlib.Path(args[2], "Cargo.toml").exists()\n'
+            'if args[args.index("--most")+1:] == ["3"]:\n'
+            '    print("TOTAL 2 programs in 4 s: 3 passed, 0 failed, 0 ignored; not clean: 0")\n'
+            'elif args[args.index("--most")+1:] == ["7", "-p", "abc; exit 10"]:\n'
+            '    print("TOTAL 1 programs in 4 s: 1 passed, 0 failed, 0 ignored; not clean: 0")\n'
+        )
+        (self.source / "check.py").write_text(
+            "import os, pathlib\n"
+            'assert pathlib.Path(".git").exists() and os.environ["PATH"].startswith(os.environ["HOME"] + "/bin:")\n'
+            'print("27 passed, 0 failed, 0 could not run, 0 not run, in 4 seconds")\n'
+        )
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "The commit to test")
+        self.at = self.git("rev-parse", "HEAD")
+        (self.source / "check.py").write_text("raise SystemExit(10)\n")
+        (scripts / "live" / "windows-fleet-run.py").write_text("raise SystemExit(10)\n")
+        self.git("commit", "-qa", "-m", "A later commit")
+
+    def git(self, *words):
+        return subprocess.run(
+            ["git", *words], cwd=self.source, env=self.env, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def stub(self, name, script):
+        path = self.bin / name
+        path.write_text("#!/usr/bin/bash\n" + script)
+        path.chmod(0o700)
+
+    def linux(self, name, *more):
+        command = [
+            PYTHON,
+            "-I",
+            os.path.join(LIVE, "windows-fleet-run.py"),
+            "--repo",
+            str(self.source),
+            "here",
+            "--host",
+            "second-host",
+            "--at",
+            self.at,
+            "--out",
+            str(self.root / "out"),
+            "--name",
+            name,
+            *more,
+        ]
+        return subprocess.run(command, env=self.env, capture_output=True, text=True, check=False, timeout=30)
+
+    def test_here_sizes_on_the_second_host_and_passes_overrides_literally(self):
+        automatic = self.linux("1000-wide")
+        self.assertEqual(automatic.returncode, 0)
+        self.assertIn("3 passed", automatic.stdout)
+        override = self.linux("123-small", "--most", "7", "-p", "abc; exit 10")
+        self.assertEqual(override.returncode, 0)
+        self.assertIn("1 passed", override.stdout)
+        self.assertFalse(list(self.root.glob("run.*")))
+
+    def test_check_needs_a_pushed_commit_and_keeps_its_result(self):
+        checked = self.linux("1001-check", "--check")
+        self.assertEqual(checked.returncode, 0)
+        self.assertIn("27 passed", checked.stdout)
+        self.assertEqual(self.linux("1001-check", "--check").returncode, 2)
+        self.assertTrue((self.root / "out/1001-check.remote").read_text() == checked.stdout)
+        self.at = self.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Unpushed")
+        self.assertNotEqual(self.linux("1002-unpushed", "--check").returncode, 0)
+
+    def test_untrusted_output_and_missing_summary_never_pass(self):
+        self.stub("agentspace", "echo private-text; echo private-text >&2")
+        missing = self.linux("1003-empty")
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertNotIn("private-text", missing.stdout + missing.stderr)
+        self.stub("agentspace", "echo private-text >&2; exit 75")
+        lost = self.linux("1004-lost")
+        self.assertEqual(lost.returncode, 75)
+        self.assertNotIn("private-text", lost.stdout + lost.stderr)
+        self.assertIn("may have run", lost.stdout)
+        self.assertEqual(self.linux("1005-zero", "--most", "0").returncode, 2)
+        self.assertEqual(self.linux("1006-check", "--check", "-p", "abc").returncode, 2)
+        self.assertEqual(self.linux("10000-many").returncode, 2)
 
 
 class Lab(unittest.TestCase):
@@ -1100,13 +1240,48 @@ class Laptop(Lab):
         )
         self.assertEqual(self.calls(), [])
 
+    def test_nvme_follows_only_the_chosen_host_across_an_upgrade(self):
+        fleet = self.path("fleet.json")
+        self.configure(cli="host", nvme="--fast-scratch", pending_gets=1)
+        code, said = self.laptop(
+            "make", "--fleet", fleet, "--card", CARD, "--hosts", "11-12", "--nvme-hosts", "12", "--license-accepted"
+        )
+        self.assertEqual(code, 0, said)
+        self.configure(nvme="--ephemeral-local-nvme")
+        code, said = self.laptop("wake", "--fleet", fleet, "--hosts", "11-12")
+        self.assertEqual(code, 0, said)
+        creates = [row["args"] for row in self.agentspace_calls("lease", "create")]
+        self.assertEqual(len(creates), 4)
+        options = ("--fast-scratch", "--ephemeral-local-nvme")
+        for number, expected in ((11, []), (12, list(options))):
+            flags = [a for args in creates if f"{CARD}-win-{number}-tests" in args for a in args if a in options]
+            self.assertEqual(flags, expected)
+
+    def test_adopt_remembers_nvme_on_wake(self):
+        fleet = self.path("fleet.json")
+        self.configure(cli="host", nvme="--fast-scratch")
+        code, said = self.laptop("adopt", "--fleet", fleet, "--card", CARD, "--hosts", "11-12", "--nvme-hosts", "12")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.laptop("wake", "--fleet", fleet, "--hosts", "11-12")[0], 0)
+        options = [row["args"] for row in self.agentspace_calls("lease", "create")]
+        self.assertEqual(sum("--fast-scratch" in row for row in options), 1)
+
+    def test_nvme_must_name_a_host_in_the_request(self):
+        code, said = self.laptop(
+            "adopt", "--fleet", self.path("fleet.json"), "--card", CARD, "--hosts", "11", "--nvme-hosts", "12"
+        )
+        self.assertEqual(code, 2, said)
+        self.assertEqual(self.calls(), [])
+
     def test_sleep_releases_every_lease_that_is_not_released(self):
         fleet = self.fleet({11: "set up", 12: "set up"})
-        self.leases((11, "released"), (11, "ready"), (11, "pending"), (12, "ready"))
+        self.leases(
+            (11, "released"), (11, "ready"), (11, "pending"), (11, "expired"), (11, "unsatisfiable"), (12, "ready")
+        )
         code, said = self.laptop("sleep", "--fleet", fleet, "--hosts", "11")
         self.assertEqual(code, 0, said)
-        self.assertEqual([state for name, state in self.lease_states() if name == project(11)], ["released"] * 3)
-        self.assertEqual(len(self.agentspace_calls("lease", "release")), 2)
+        self.assertEqual([state for name, state in self.lease_states() if name == project(11)], ["released"] * 5)
+        self.assertEqual(len(self.agentspace_calls("lease", "release")), 4)
         self.assertIn((project(12), "ready"), self.lease_states(), "A host that was not asked for was put to sleep")
 
     def test_a_result_line_has_the_time_that_the_work_ended(self):
@@ -2413,6 +2588,18 @@ class Crates(Lab):
         self.assertEqual(code, 0, said)
         self.assertEqual((document["passed"], document["failed"], document["summary"]), (2, 0, True), said)
 
+    def test_split_uses_the_same_times_on_all_hosts_and_keeps_new_programs(self):
+        tiny_package(self, "pkg", bad=False)
+        self.write("pkg/tests/new.rs", "#[test] fn new_test() {}")
+        seen = []
+        for index in range(3):
+            self.write("split.json", json.dumps({"shard": [index, 3], "durations": {"tiny/envs": 10}}))
+            code, said, doc = self.crates("--split", self.path("split.json"))
+            self.assertEqual(code, 0, said)
+            self.assertEqual(doc["inventory"], ["tiny/envs", "tiny/new", "tiny/tiny (lib)"])
+            seen.extend(p["name"] for p in doc["programs"])
+        self.assertEqual(seen, ["tiny/envs", "tiny/new", "tiny/tiny (lib)"])
+
     def test_plant_a_warning_stops_a_build_but_not_that_of_a_patched_tree(self):
         """With a real cargo and settings that deny warnings, by `tree` and then `crates`, as serve runs them."""
         root, plain, warns = self.path("root"), "a1b2c3d4" + "0" * 32, "a1b2c3d4" + "1" * 32
@@ -2679,6 +2866,31 @@ class Check(Repo):
         self.assertEqual(code, 0, said)
         self.assertIn("**Verdict: clean.**", self.read("again.md"))
         self.assertTrue(json.loads(self.read("spool/runs/clean-2/results.json"))["results"])
+
+    def test_whole_workspace_runs_once_per_round_and_reports_lost_or_duplicate_programs(self):
+        self.up({11: "set up", 12: "set up", 13: "set up"})
+        code, said = self.check(["crates"], hosts="11-13", more=("--times", "2"))
+        self.assertEqual(code, 0, said)
+        pieces = self.plan_of("t1")["pieces"]
+        self.assertEqual(len(pieces), 6)
+        for again in range(2):
+            round_pieces = [p for p in pieces if p["again"] == again]
+            self.assertEqual(len({p["host"] for p in round_pieces}), 3)
+            self.assertEqual([p["shard"][0] for p in round_pieces], [0, 1, 2])
+        results = "spool/runs/t1/results.json"
+        saved = json.loads(self.read(results))
+        for key, value in (("exit", 1), ("late", True), ("failed", 1), ("passed", 0), ("ignored", 0)):
+            changed = json.loads(json.dumps(saved))
+            changed["results"][pieces[0]["name"]]["programs"][0][key] = value
+            self.write(results, json.dumps(changed))
+            code, said = self.ec2("report", "t1")
+            self.assertEqual(code, 1, f"Contradictory {key} accepted: {said}")
+        saved["results"][pieces[0]["name"]]["programs"][0]["name"] = "tiny/part1"
+        self.write(results, json.dumps(saved))
+        code, said = self.ec2("report", "t1")
+        self.assertEqual(code, 1, said)
+        self.assertIn("tiny/part0 ran 0 times", said)
+        self.assertIn("tiny/part1 ran 2 times", said)
 
     def test_check_each_kind_of_bad_piece_makes_the_run_not_clean_and_is_named(self):
         self.up()
@@ -2972,6 +3184,23 @@ class CheckRefusals(Repo):
             sorted((one["file"], " ".join(one["args"])) for one in pieces),
             sorted([(PLAIN_FILES[1], ""), (PLAIN_FILES[2], ""), (CUT_FILE, "-Case g*")]),
         )
+
+    def test_box_parts_catch_a_new_case_starting_with_a_number(self):
+        table = "scripts/live/windows-fleet-parts.json"
+        with open(os.path.join(REPO, table), encoding="utf-8") as handle:
+            cuts = json.load(handle)["cut"]
+        for script in ("desktop", "setup"):
+            file = f"box/windows/tests/test-agentspace-{script}.ps1"
+            with open(os.path.join(REPO, file), encoding="utf-8") as handle:
+                files = {file: handle.read(), table: json.dumps({"cut": {file: cuts[file]}})}
+            sha = self.commit_files(files, message="The existing cases")
+            code, said = self.ec2("parts", "--at", sha, seconds=30)
+            self.assertEqual(code, 0, said)
+            files[file] += "\nTest-WtCase '2nd boot' { throw 'Unselected' }\n"
+            sha = self.commit_files(files, message="A case outside every part")
+            code, said = self.ec2("parts", "--at", sha, seconds=30)
+            self.assertEqual(code, 2, said)
+            self.assertIn("2nd boot", said)
 
     def test_refusal_a_parts_table_that_misses_a_case_or_picks_one_twice(self):
         wrong = {

@@ -398,12 +398,14 @@ def piece_command(
             "--tree",
             str(tree),
             "--target",
-            str(root / f"target-{tree.name}"),
+            str(build_target(root, tree.name)),
             "--out",
             str(root / "out" / f"{name}.programs"),
             "--most",
             str(int(entry.get("most") or 10)),
         ]
+        if "shard" in entry:
+            command += ["--split", str(root / "run" / f"{name}.json")]
         packages: list[Any] = entry.get("packages") or []
         for package in packages:
             command += ["-p", str(package)]
@@ -468,10 +470,13 @@ def result_of(
         try:
             said = json.loads((root / "out" / f"{name}.programs").read_text("utf-8"))
             result.update({k: said[k] for k in ("passed", "failed", "ignored", "summary", "programs")})
+            if "shard" in entry:
+                result["inventory"] = said["inventory"]
             lines = said["lines"]
         except OSError, ValueError, KeyError:
             result["programs"] = []
     if entry.get("kind") == "tree":
+        result["build_disk"] = next((x.removeprefix("Build disk: ") for x in text if x.startswith("Build disk: ")), "")
         result["cleared"] = [x for x in text if x.startswith("Cleared ")]
     if entry.get("kind") == "tree" and code == 0:
         try:
@@ -606,6 +611,18 @@ def take(root: pathlib.Path, live: dict[str, Piece]) -> None:
 # ---- tree -------------------------------------------------------------------------------------------------------------
 
 
+def build_target(root: pathlib.Path, name: str) -> pathlib.Path:
+    """Only Cargo output goes on the test host's ephemeral volume. The queue and evidence stay on C:."""
+    if sys.platform == "win32" and pathlib.Path("S:/").is_dir():
+        label = ctypes.create_unicode_buffer(256)
+        if not ctypes.windll.kernel32.GetVolumeInformationW("S:\\", label, len(label), None, None, None, None, 0):
+            raise Refused("The label of S: could not be checked")
+        if label.value != "fast-scratch":
+            raise Refused("S: is not the test host's fast scratch disk")
+        return pathlib.Path("S:/t") / f"target-{name}"
+    return root / f"target-{name}"
+
+
 def make_room(root: pathlib.Path, name: str) -> None:
     """Clears old build folders until C: has room for the tree of that name. The tree itself stays, and builds again."""
 
@@ -680,7 +697,8 @@ def tree(root: pathlib.Path, a: argparse.Namespace) -> int:
     )  # Two runs MAY ask for one commit at once. The second finds it built.
     if not lock:
         raise Refused("Another piece builds that tree and did not end")
-    target = root / f"target-{a.name}"
+    target = build_target(root, a.name)
+    print(f"Build disk: {target.drive or 'local'}", flush=True)
     touched(target)
     make_room(root, a.name)
     if a.powershell:
@@ -811,6 +829,8 @@ def test_programs(
         if part.lower() not in name.lower():
             continue
         env = cargo_gives(package, sysroot, scripts.get(m["package_id"]), search)
+        if name == "agentspace-cli/isolation_guard":
+            env["AGENTSPACE_CARGO_TEST_PACKAGES"] = ",".join(packages) or "--workspace"
         rows.append(
             {
                 "name": name,
@@ -913,6 +933,23 @@ def own_words(said: dict[str, Any], texts: list[str]) -> tuple[list[str], str]:
     return [head, *["  " + x for x in shown]], f"{head}\n{text[:40000]}"
 
 
+def share(rows: list[Program], entry: dict[str, Any]) -> list[Program]:
+    """All hosts use the same timing record and Cargo names, independent of each build's order and disk cache."""
+    index, count = entry["shard"]
+    seconds: dict[str, float] = entry["durations"]
+    if not 0 <= index < count <= len(rows):
+        raise Refused("There are too few programs for this split")
+    # Give the longest remaining program to the least loaded host. Small programs still cost a process start.
+    loads = [0.0] * count
+    selected: list[Program] = []
+    for row in sorted(rows, key=lambda r: (-seconds.get(r["name"], 1), r["name"])):
+        host = min(range(count), key=loads.__getitem__)
+        loads[host] += max(0.1, seconds.get(row["name"], 1))
+        if host == index:
+            selected.append(row)
+    return selected
+
+
 def crates(a: argparse.Namespace) -> int:
     tree_folder, target = pathlib.Path(a.tree).resolve(), pathlib.Path(a.target).resolve()
     if not (tree_folder / "Cargo.toml").is_file():
@@ -923,6 +960,9 @@ def crates(a: argparse.Namespace) -> int:
     os.environ.update(warnings_allowed(patch_of(tree_folder)))
     since = time.monotonic()
     rows, lines = test_programs(tree_folder, target, a.package, a.test)
+    inventory = sorted(row["name"] for row in rows or [])
+    if rows and a.split:
+        rows = share(rows, read_entry(pathlib.Path(a.split)))
     done: list[dict[str, Any]] = []  # Each as run_program says it, and written as JSON
     if rows:
         print(f"Built {len(rows)} test programs in {time.monotonic() - since:.0f} s", flush=True)
@@ -932,7 +972,8 @@ def crates(a: argparse.Namespace) -> int:
             known = json.loads(times.read_text("utf-8"))
         except OSError, ValueError:
             known = {}
-        rows.sort(key=lambda r: -known.get(r["name"], 1e9))  # One not known goes first: it MAY be the longest.
+        if not a.split:
+            rows.sort(key=lambda r: -known.get(r["name"], 1e9))  # A new one MAY be the longest.
         since = time.monotonic()
         with concurrent.futures.ThreadPoolExecutor(max(1, a.most)) as pool:
             for said, texts in pool.map(run_program, rows):
@@ -957,6 +998,7 @@ def crates(a: argparse.Namespace) -> int:
             "ignored": total["ignored"],
             "summary": summary,
             "programs": done,
+            "inventory": inventory,
             "lines": [cut(x) for x in lines],
         },
     )
@@ -1031,6 +1073,7 @@ def main() -> int:
     c = commands.add_parser("crates", help="builds and runs every crate's test programs")
     for flag in ("--tree", "--target", "--out"):
         c.add_argument(flag, required=True)
+    c.add_argument("--split", help="the queue entry with this host's share of the workspace")
     c.add_argument("--most", type=int, default=10, help="programs at a time (default 10)")
     c.add_argument(
         "-p", "--package", action="append", default=[], metavar="CRATE", help="a crate; with none, the whole workspace"
