@@ -82,7 +82,9 @@ pub(crate) fn run(parts: &Parts, request: &Request) -> Result<(), Failure> {
             } else {
                 boot_disk::put_away(&target, true)
             };
-            put_line(step, dry_run, &|at| parts.reach.clock_time(at))?
+            put_line(step, dry_run, &|at| {
+                status::saved_since(at, parts.reach.local_offset(at))
+            })?
         }
         BootDiskAction::BringBack { dry_run: true } => match boot_disk::read(&target) {
             State::Present => PRESENT.into(),

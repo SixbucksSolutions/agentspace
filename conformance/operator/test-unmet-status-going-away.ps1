@@ -140,7 +140,7 @@ Invoke-HostFile -FileName 'test-unmet-status-going-away.ps1' -Body {
       @{ Key = 'agentspace-boot-launch'; Value = '2020-01-01T00:00:00+00:00' })
   }
   $saved = ConvertTo-Json -Depth 8 -Compress -InputObject @{ Snapshots = @($snapshot) }
-  $since = ([DateTimeOffset]::FromUnixTimeSeconds(1577923200)).ToLocalTime().ToString('h:mmtt', [Globalization.CultureInfo]::InvariantCulture).ToLowerInvariant()
+  $since = ([DateTimeOffset]::FromUnixTimeSeconds(1577923200)).ToLocalTime().ToString('h:mmtt \o\n yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture).ToLowerInvariant()
   # Three hosts in the registry's order: swimcoach's, the host whose instance is going away, a normal host.
   $setHosts = {
     param([string]$GoneState, $GoneMappings)

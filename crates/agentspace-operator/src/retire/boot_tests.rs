@@ -166,8 +166,10 @@ fn doubtful_boot_inventory_keeps_both_the_resources_and_record() {
             _ => a.saves.borrow_mut().push(snapshot()),
         }
         let before = (a.disks.borrow().clone(), a.saves.borrow().clone());
-        let why = w.retire(&a, &TestClock::default(), false).0.unwrap_err();
+        let clock = TestClock::default();
+        let why = w.retire(&a, &clock, false).0.unwrap_err();
         if bad == 0 {
+            assert!(clock.now() >= Duration::from_secs(60));
             assert!(why.message.contains("still attached"));
         }
         assert!(w.record().is_some() && !a.stack.get());
@@ -186,5 +188,39 @@ fn a_snapshot_delete_that_never_finishes_keeps_the_record() {
     assert!(w.record().is_some() && !a.saves.borrow().is_empty());
     a.ignore_delete.set(false);
     w.retire(&a, &clock, false).0.unwrap();
+    assert!(w.record().is_none() && a.saves.borrow().is_empty());
+}
+
+#[test]
+fn a_deleted_root_can_be_listed_long_after_the_stack_is_gone() {
+    for state in ["deleting", "deleted"] {
+        let w = World::new("retire-boot-deleting", LINUX_ARM64);
+        let a = Account::new();
+        a.disks.borrow_mut()[0]["State"] = json!(state);
+        let clock = TestClock::default();
+        w.retire(&a, &clock, false).0.unwrap();
+        assert!(a.saves.borrow().is_empty() && w.record().is_none());
+        assert_eq!(
+            a.disks.borrow().len(),
+            1,
+            "A deleted volume was deleted twice"
+        );
+        assert!(clock.now() < Duration::from_secs(60));
+    }
+}
+
+#[test]
+fn the_terminated_machines_root_can_linger_for_a_few_seconds() {
+    let w = World::new("retire-boot-terminating", LINUX_ARM64);
+    let a = Account::new();
+    a.disks.borrow_mut()[0]["State"] = json!("in-use");
+    a.disks.borrow_mut()[0]["Attachments"] = json!([{"State":"attached"}]);
+    let clock = TestClock::hooked(|_| {
+        assert!(!a.stack.get());
+        assert!(a.saves.borrow().len() == 1 && w.record().is_some());
+        a.disks.borrow_mut().clear();
+    });
+    w.retire(&a, &clock, false).0.unwrap();
+    assert!(!clock.slept().is_empty());
     assert!(w.record().is_none() && a.saves.borrow().is_empty());
 }

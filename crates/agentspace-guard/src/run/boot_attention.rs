@@ -23,7 +23,8 @@ fn failed(_: io::Error) -> Failure {
 
 fn read(input: &Input) -> io::Result<Timers> {
     match fs::read(input.state_dir.join(FILE)) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::other),
+        // No disk action depends on a timer. Unreadable JSON starts a new wait.
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Timers::new()),
         Err(e) => Err(e),
     }
@@ -141,7 +142,12 @@ mod tests {
             let log = input.state_dir.join("attention.log");
             report(&input, &key, Step::Nothing("Too soon.")).unwrap();
             assert!(!input.state_dir.join(FILE).exists());
+            fs::write(input.state_dir.join(FILE), b"{").unwrap();
             report(&input, &key, first).unwrap();
+            assert_eq!(
+                read(&input).unwrap()[&key.host_name()],
+                format_time(input.now)
+            );
             input.now += 3599;
             report(&input, &key, first).unwrap();
             assert!(!log.exists());

@@ -28,7 +28,29 @@ fn attached(key: &HostKey) -> Failure {
 
 /// A source tagged before detach may exist without a snapshot by the time
 /// of a retry. List volumes independently of the snapshot inventory.
-fn volumes(parts: &Parts, key: &HostKey, record: &Host) -> Result<BTreeMap<String, bool>, Failure> {
+fn volumes(
+    parts: &Parts,
+    key: &HostKey,
+    record: &Host,
+    start: Duration,
+) -> Result<BTreeMap<String, bool>, Failure> {
+    loop {
+        if let Some(disks) = inventory(parts, key, record)? {
+            return Ok(disks);
+        }
+        // Stack deletion can finish while EC2 still reports a root attached.
+        if parts.clock.now().saturating_sub(start) >= Duration::from_secs(60) {
+            return Err(attached(key));
+        }
+        parts.clock.sleep(Duration::from_secs(2));
+    }
+}
+
+fn inventory(
+    parts: &Parts,
+    key: &HostKey,
+    record: &Host,
+) -> Result<Option<BTreeMap<String, bool>>, Failure> {
     let host = key.host_name();
     let answer = parts
         .aws
@@ -55,7 +77,7 @@ fn volumes(parts: &Parts, key: &HostKey, record: &Host) -> Result<BTreeMap<Strin
             .ok_or_else(|| uncertain(key))?
             .is_empty()
         {
-            return Err(attached(key));
+            return Ok(None);
         }
         let available = match row["State"].as_str() {
             Some("available") => true,
@@ -75,12 +97,15 @@ fn volumes(parts: &Parts, key: &HostKey, record: &Host) -> Result<BTreeMap<Strin
             return Err(uncertain(key));
         }
     }
-    Ok(ids)
+    // A deleted disk can remain listed as deleting for over half an hour (D262 S19).
+    ids.retain(|_, available| *available);
+    Ok(Some(ids))
 }
 
 pub(super) fn remove(parts: &Parts, key: &HostKey, record: &Host) -> Result<(), Failure> {
     let region = record.region();
-    let disks = volumes(parts, key, record)?;
+    let start = parts.clock.now();
+    let disks = volumes(parts, key, record, start)?;
     let snapshots = boot::read(parts.aws, region, key)?;
     if disks.is_empty() && snapshots.is_empty() {
         return Ok(());
@@ -97,18 +122,16 @@ pub(super) fn remove(parts: &Parts, key: &HostKey, record: &Host) -> Result<(), 
             })
             .map_err(Failure::from)
     };
-    for (id, available) in &disks {
-        if *available {
-            delete("delete-volume", "--volume-id", id)?;
-        }
+    for id in disks.keys() {
+        delete("delete-volume", "--volume-id", id)?;
     }
     for snapshot in &snapshots {
         delete("delete-snapshot", "--snapshot-id", &snapshot.id)?;
     }
     // A successful request is not proof that deletion has finished.
-    let start = parts.clock.now();
     loop {
-        if volumes(parts, key, record)?.is_empty() && boot::read(parts.aws, region, key)?.is_empty()
+        if volumes(parts, key, record, start)?.is_empty()
+            && boot::read(parts.aws, region, key)?.is_empty()
         {
             return Ok(());
         }

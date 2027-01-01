@@ -1063,7 +1063,7 @@ impl Reading {
         };
         self.away = Some(format!(
             "put away, {gib:.1} of {of} GiB, since {}",
-            parts.reach.clock_time(since)
+            status::saved_since(since, parts.reach.local_offset(since))
         ));
         Ok(())
     }

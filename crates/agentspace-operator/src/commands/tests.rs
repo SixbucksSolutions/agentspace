@@ -1244,7 +1244,10 @@ fn boot_snapshot(host: &str, machine: &str) -> Value {
 }
 
 fn saved_line() -> String {
-    let time = FakeReach::default().clock_time(1_577_923_200);
+    let time = status::saved_since(
+        1_577_923_200,
+        FakeReach::default().local_offset(1_577_923_200),
+    );
     format!("Disk      put away, 8.5 of 12 GiB, since {time}")
 }
 

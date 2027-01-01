@@ -29,6 +29,16 @@ pub(crate) struct LeaseView {
     now: i64,
 }
 
+/// A snapshot can be days old. Display the minute it started in,
+/// using the same local offset for the clock and for the day.
+pub(crate) fn saved_since(at: i64, offset: Option<i32>) -> String {
+    let seconds = offset.unwrap_or_default();
+    let clock = agentspace_zone::clock_time_at(at.div_euclid(60) * 60, seconds);
+    let local = agentspace_state::format_time(at + i64::from(seconds));
+    let zone = if offset.is_some() { "" } else { " UTC" };
+    format!("{clock} on {}{zone}", &local[..10])
+}
+
 /// A time as Unix seconds, truncated to the whole second.
 pub(crate) fn unix_seconds(time: SystemTime) -> i64 {
     match time.duration_since(UNIX_EPOCH) {
@@ -265,6 +275,14 @@ mod tests {
     use agentspace_zone::clock_time_at;
 
     use super::*;
+
+    #[test]
+    fn a_saved_disk_has_the_local_day_of_its_minute() {
+        let start = at("2020-01-02T00:00:59Z");
+        assert_eq!(saved_since(start, Some(-3600)), "11:00pm on 2020-01-01");
+        assert_eq!(saved_since(start, Some(3600)), "1:00am on 2020-01-02");
+        assert_eq!(saved_since(start, None), "12:00am on 2020-01-02 UTC");
+    }
 
     /// An arbitrary report time: 2026-11-22T20:34:10Z.
     const NOW: i64 = 1_795_379_650;
