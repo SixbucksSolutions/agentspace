@@ -396,3 +396,132 @@ fn a_failed_sign_in_during_create_wait_is_no_choice_to_discard_the_disks() {
         Ends::At(NOW + 3000)
     );
 }
+
+/// The clock returns a different second before the decisive lock. It never
+/// waits, so this also catches a read made immediately before acquiring it.
+#[test]
+fn creation_release_and_both_sides_of_resize_use_the_locked_clock() {
+    let env = home(vec![]);
+    terms(&env, true);
+    let dir = env.state_dir();
+    let clock = || {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join("leases.lock"))
+            .unwrap();
+        match file.try_lock() {
+            Ok(()) => NOW - 100,
+            Err(std::fs::TryLockError::WouldBlock) => NOW,
+            Err(std::fs::TryLockError::Error(_)) => panic!("Cannot check the lease lock"),
+        }
+    };
+    assert_eq!(clock(), NOW - 100);
+    {
+        let _guard = agentspace_state::lock(&dir).unwrap();
+        assert_eq!(clock(), NOW);
+    }
+    let run = |line: &[&str], id: &str, pending: bool| {
+        let mut fake = Fake::new("fake", &Log::default());
+        if pending {
+            fake.placed = Placed::Pending;
+        }
+        let args: Vec<_> = line.iter().map(OsString::from).collect();
+        let world = World {
+            var: &|name| env.vars.get(name).cloned(),
+            cwd: Some(env.dir.path()),
+            own_exe: &env.own_exe,
+            now: &clock,
+            sleep: &|_| {},
+            reach_bound: env.reach_bound,
+            new_id: &|| id.to_owned(),
+            drivers: &boxed(fake),
+            token: &crate::commands::NoTokenStep,
+            talk: &env.talk,
+        };
+        success(&execute_in(&args, &world))
+    };
+    let at = format_time(NOW);
+    assert!(run(&create(&[]), ID_A, false)["state"] == "ready");
+    assert_eq!(env.records()[0].created_at, at);
+    assert!(run(&["lease", "resize", ID_A, "--size", "l"], ID_B, true)["state"] == "pending");
+    let saved = env.records();
+    assert_eq!(saved[0].released_at.as_ref(), Some(&at));
+    assert_eq!(saved[1].created_at, at);
+    assert!(run(&["lease", "release", ID_B], ID_A, false)["state"] == "released");
+    assert_eq!(env.records()[1].released_at.as_ref(), Some(&at));
+}
+
+#[test]
+fn a_typo_on_either_set_of_terms_leaves_the_record_and_lists_only_this_host() {
+    use agentspace_hosts::{Host, HostKey, HostState, Hosts};
+    use serde_json::json;
+    for new in [false, true] {
+        let mut lease = ready(ID_A);
+        lease.driver = Some("ec2".into());
+        lease.disks_end = new;
+        let mut env = home(vec![lease]);
+        let root = env.dir.path();
+        let mut host = Host::new(&HostKey::linux_arm64("demo"), HostState::Ready);
+        host.instance_id = Some(format!("i-{:017x}", 1));
+        agentspace_hosts::write(
+            root,
+            &Hosts { hosts: vec![host] },
+            &agentspace_hosts::lock(root).unwrap(),
+        )
+        .unwrap();
+        let aws_dir = root.join("inventory");
+        let aws = aws_stand_in::AwsStandIn::works(&aws_dir);
+        env.vars.insert(AWS_VAR.to_owned(), aws.value());
+        let disk = |name: &str, gib: u64| {
+            json!({
+                "Size": gib, "State": "in-use", "Tags": [
+                    {"Key":"agentspace-project","Value":"demo"},
+                    {"Key":"agentspace-platform","Value":"linux/arm64"},
+                    {"Key":"agentspace-name","Value":name}
+                ]
+            })
+        };
+        let mut other = disk("other-files", 128);
+        other["Tags"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"Key":"agentspace-host","Value":"sibling"}));
+        let reply = json!({
+            "Volumes":[disk("build-files", 32), disk("maple-source", 64), other],
+            "Snapshots":[]
+        });
+        std::fs::write(aws_dir.join("inventory.json"), reply.to_string()).unwrap();
+        let log = Log::default();
+        let drivers = boxed(Fake::new("ec2", &log));
+        let ask = |name: &str| {
+            env.run(
+                &["lease", "release", ID_A, "--retain-data-dir", name],
+                &drivers,
+                &[],
+            )
+        };
+        let before = env.records();
+        let refused = ask("other-files");
+        assert_eq!(refused.exit_code, 2);
+        let problem = err(&refused);
+        assert!(problem["field"] == "retain-data-dir" && problem["code"] == "invalid_value");
+        let text = problem["message"].as_str().unwrap();
+        assert!(text.contains("maple-source") && text.contains("build-files"));
+        assert!(env.records() == before && log.borrow().is_empty());
+        assert!(env.talk.take().is_empty());
+        assert!(success(&ask("maple-source"))["state"] == "released");
+        assert_eq!(aws.starts(), 4);
+        assert!(env.records()[0].retain == ["maple-source"]);
+        let message = env.talk.take();
+        assert!(!message.contains("other-files"));
+        if new {
+            assert!(message.contains("Keep maple-source (64 GiB)"));
+            assert!(message.contains("Delete build-files (32 GiB)"));
+        } else {
+            assert!(message.contains("All data disks stay"));
+        }
+    }
+}

@@ -40,10 +40,12 @@ pub fn release(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErr
 pub fn release_id(id: &str, world: &World<'_>, cmd: &ParsedCommand) -> Result<Value, LeaseError> {
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Release)?;
-    let first = read(dir).map_err(store_error)?;
-    let initial = find_lease(&first.leases, id, cmd.asked_by.as_ref())?;
-    let seen = disks::observe(world, paths.home(), &first.leases[initial], cmd);
-    drop(first);
+    // Only the locked read below decides whether this lease exists and belongs
+    // to the caller. A concurrent writer may still be publishing the record.
+    let seen = read(dir).ok().and_then(|file| {
+        let index = find_lease(&file.leases, id, cmd.asked_by.as_ref()).ok()?;
+        disks::observe(world, paths.home(), &file.leases[index], cmd)
+    });
     let held = lock(dir).map_err(store_error)?;
     // The clock is read once the lock is held, never before a wait on it.
     let now = (world.now)();

@@ -92,7 +92,8 @@ Before sending
   The caller MUST substitute its own project and check the hostname, for
   example with agentspace project show demo. A typo creates a separate,
   empty host. An accidental lease SHOULD be released at once. The host's
-  disks still cost money until removal or retirement.
+  boot disk still costs money until retirement. A project whose data
+  disks end with its leases MUST name each disk to keep at release.
 
   --project <name>      Required on the laptop. A host knows its own project.
                         1 to 32 ASCII letters, digits or interior hyphens.
