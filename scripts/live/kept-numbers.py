@@ -6,7 +6,11 @@
 
 RFC 2119 keywords apply. The keeper MUST reserve these eight leases exclusively.
 The first run leaves each original detached. Only after Q1, --after names
-the first log. It formats a new, empty second disk on l1 for a timed copy.
+the first log. For a Windows mismatch the keeper MAY supply --probe only
+after the architect confirms by independent comparison that the files agree
+and only the directories' enumerated last-write times differ. The signed
+lines name exactly the Windows arms selected. The original log stays intact.
+The follow-up formats a new, empty second disk on l1 for a timed copy.
 On l3 and w3 only, it deletes the trial restore and second disk while stopped.
 After the last measurement and before retirement, the keeper MUST run
 --clean-up and check each result. This stops only the named trial machines
@@ -909,6 +913,22 @@ class Trial:
                 time.sleep(5)
 
 
+def clearance(arms: list[str], first: Path, probe: Path | None) -> None:
+    """Check every selected arm before any follow-up can change a disk."""
+    lines = first.read_text(encoding="utf-8-sig").splitlines()
+    if probe is not None:
+        signed = probe.read_text(encoding="utf-8-sig").splitlines()
+        require(all(arm in ("w1", "w2", "w3", "w4") for arm in arms))
+        require(sorted(signed) == sorted(f"Trial {arm} probe: files same, folders' written time alone" for arm in arms))
+    for arm in arms:
+        results = [line for line in lines if line.startswith(f"Trial {arm} ") and " Q1 " in line]
+        expected = "Q1 verified" if probe is None else "Q1 MISMATCH or guest exit 2. Hold for review."
+        require(
+            len(results) == 1
+            and re.fullmatch(rf"Trial {arm} [+][0-9]+[.][0-9]s {re.escape(expected)}", results[0]) is not None
+        )
+
+
 def main() -> int:
     """Only an explicit live invocation may contact a host."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -917,12 +937,17 @@ def main() -> int:
     phase = parser.add_mutually_exclusive_group()
     phase.add_argument("--clean-up", action="store_true", help="Remove trial storage before stack retirement")
     phase.add_argument("--after", type=Path, help="Run follow-up measurements on the successful arms of this first log")
+    parser.add_argument("--probe", type=Path, help="Architect's signed Windows comparison alongside --after")
     parser.add_argument("--arms", nargs="+", choices=ARMS, default=ARMS)
     args = parser.parse_args()
     require(len(set(args.arms)) == len(args.arms))
+    if args.probe is not None and args.after is None:
+        parser.error("--probe requires --after")
     if not args.dry_run:
         if args.out is None or sys.platform != "win32":
             parser.error("Live runs need Windows and a new --out file")
+        if args.after:
+            clearance(args.arms, args.after, args.probe)
         args.out.touch(exist_ok=False)
 
     def run(arm: str) -> bool:
@@ -931,11 +956,8 @@ def main() -> int:
             if args.clean_up:
                 trial.clean_up()
             elif args.after:
-                if not args.dry_run:
-                    lines = args.after.read_text(encoding="utf-8").splitlines()
-                    require(
-                        sum(bool(re.fullmatch(rf"Trial {arm} [+][0-9.]+s Q1 verified", line)) for line in lines) == 1
-                    )
+                if args.probe:
+                    trial.say("Windows follow-up by independent probe")
                 trial.follow()
             else:
                 trial.measure()

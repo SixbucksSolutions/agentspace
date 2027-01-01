@@ -113,6 +113,39 @@ class MeasurementTests(unittest.TestCase):
             payload.write_bytes(bytes(payload.stat().st_size))
             self.assertEqual(run("Compare").returncode, 2)
 
+    def test_windows_probe_clears_only_matching_mismatches(self):
+        clearance = program["clearance"]
+        with tempfile.TemporaryDirectory() as home:
+            first = Path(home) / "first"
+            probe = Path(home) / "receipt"
+            bad = "Trial w2 +7.1s Q1 MISMATCH or guest exit 2. Hold for review.\n"
+            good = "Trial w2 +7.1s Q1 verified\n"
+            approval = "Trial w2 probe: files same, folders' written time alone\n"
+            first.write_text(bad)
+            probe.write_text(approval, encoding="utf-8-sig")
+            clearance(["w2"], first, probe)
+            with self.assertRaises(RuntimeError):
+                clearance(["w2"], first, None)
+            for record, signed, arms in (
+                (bad, approval, ["w2", "w4"]),
+                (bad.replace("w2", "l2"), approval.replace("w2", "l2"), ["l2"]),
+                (bad, approval.replace("w2", "w4"), ["w2"]),
+                (bad, approval.replace("same", "different"), ["w2"]),
+                (bad, approval * 2, ["w2"]),
+                (bad + good, approval, ["w2"]),
+                (good, approval, ["w2"]),
+                ("", approval, ["w2"]),
+            ):
+                first.write_text(record)
+                probe.write_text(signed)
+                with self.assertRaises(RuntimeError):
+                    clearance(arms, first, probe)
+            first.write_text(good)
+            clearance(["w2"], first, None)
+            first.write_text(good + bad)
+            with self.assertRaises(RuntimeError):
+                clearance(["w2"], first, None)
+
     def test_guest_refreshes_each_enumerated_entry(self):
         # Exercise the real queue, metadata extraction, file stream and digest.
         # No Windows disk operations. The only stand-in field is the ACL.
