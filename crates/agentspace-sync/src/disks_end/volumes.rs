@@ -129,7 +129,11 @@ fn identity_of<'a>(host: &Host<'_>, row: &'a Value) -> Check<Option<(&'a str, Op
     if owner != host.key.record_host() {
         return Ok(None);
     }
-    if tags.contains_key("agentspace-new-name")
+    // A detached boot disk can still be the only volume to bring back (D268 J9).
+    if tags.contains_key("agentspace-boot")
+        || tags.contains_key("agentspace-boot-machine")
+        || tags.contains_key("agentspace-boot-launch")
+        || tags.contains_key("agentspace-new-name")
         || tags.contains_key("agentspace-copy")
         || tags.contains_key("agentspace-kept")
     {
@@ -159,7 +163,7 @@ fn identity_of<'a>(host: &Host<'_>, row: &'a Value) -> Check<Option<(&'a str, Op
 }
 
 fn attachment(row: &Value, id: &str, machine: Option<&Machine>) -> Check<bool> {
-    if machine.is_some_and(|m| m.root == id) {
+    if machine.and_then(|m| m.root.as_deref()) == Some(id) {
         return Err(ATTACHMENT);
     }
     let list = row["Attachments"].as_array().ok_or(ATTACHMENT)?;

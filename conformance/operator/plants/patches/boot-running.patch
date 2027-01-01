@@ -1,0 +1,9 @@
+diff --git a/crates/agentspace-sync/src/disks_end/machine.rs b/crates/agentspace-sync/src/disks_end/machine.rs
+--- a/crates/agentspace-sync/src/disks_end/machine.rs
++++ b/crates/agentspace-sync/src/disks_end/machine.rs
+@@ -158,5 +158,4 @@
+     match &root {
+         Some(volume) if devices.contains_key(volume) => return None,
+-        None if instance["State"]["Name"] != "stopped" => return None,
+         _ => (),
+     }

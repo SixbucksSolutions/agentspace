@@ -3,6 +3,7 @@
 //! mappings establish that this is an attached data disk, even on a stopped
 //! host and even if someone gave its boot disk the same tags.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use agentspace_hosts::{CopiesLock, Host, HostKey, host_for_keyed};
@@ -10,8 +11,8 @@ use agentspace_operator_api::{Aws, Call, Failure, Output};
 use serde_json::Value;
 
 use crate::{
-    COPY, HOST, PLATFORM, PROJECT, WINDOWS, data_disk, document, failure, owner, read_hosts,
-    resource_id, supported, tag, unreadable,
+    COPY, HOST, PLATFORM, PROJECT, WINDOWS, boot_tagged, data_disk, document, failure, owner,
+    read_hosts, resource_id, supported, tag, unreadable,
 };
 
 const LETTER: &str = "agentspace-letter";
@@ -119,14 +120,16 @@ impl Source {
 }
 
 fn snapshot_tags(key: &HostKey, disk: &str) -> String {
-    let host = key
+    let host_tag = key
         .record_host()
         .map(|name| format!("{{Key={HOST},Value={name}}},"))
         .unwrap_or_default();
     let name = name_tag(&key.platform);
     format!(
-        "ResourceType=snapshot,Tags=[{{Key={PROJECT},Value={}}},{{Key={PLATFORM},Value={}}},{host}{{Key={name},Value={disk}}},{{Key={COPY},Value={disk}}}]",
-        key.project, key.platform
+        "ResourceType=snapshot,Tags=[{{Key=Name,Value={}-{disk} (copy)}},{{Key={PROJECT},Value={}}},{{Key={PLATFORM},Value={}}},{host_tag}{{Key={name},Value={disk}}},{{Key={COPY},Value={disk}}}]",
+        key.host_name(),
+        key.project,
+        key.platform
     )
 }
 
@@ -220,7 +223,8 @@ fn volume_for(
         else {
             return Err(unsafe_source());
         };
-        if found.is_some()
+        if boot_tagged(item)?
+            || found.is_some()
             || item["State"] != "in-use"
             || attachment["InstanceId"] != id
             || attachment["State"] != "attached"
@@ -256,18 +260,22 @@ fn check_mapping(answer: &Value, id: &str, volume: &str) -> Result<bool, Failure
     }
     let root = instance["RootDeviceName"]
         .as_str()
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.trim().is_empty())
         .ok_or_else(unsafe_source)?;
     let mappings = instance["BlockDeviceMappings"]
         .as_array()
         .ok_or_else(unsafe_source)?;
     let mut boot = None;
     let mut data = None;
+    let mut devices = BTreeSet::new();
     for mapping in mappings {
         let device = mapping["DeviceName"]
             .as_str()
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.trim().is_empty())
             .ok_or_else(unsafe_source)?;
+        if !devices.insert(device) {
+            return Err(unsafe_source());
+        }
         let mapped = &mapping["Ebs"]["VolumeId"];
         if (device == root || mapped == volume)
             && mapping["Ebs"]
@@ -276,22 +284,29 @@ fn check_mapping(answer: &Value, id: &str, volume: &str) -> Result<bool, Failure
         {
             return Err(unsafe_source());
         }
-        if device == root && boot.replace(mapped).is_some() {
-            return Err(unsafe_source());
+        if device == root {
+            boot = Some(mapped);
         }
         if mapped == volume && data.replace(device).is_some() {
             return Err(unsafe_source());
         }
     }
-    let root_id = boot
-        .and_then(Value::as_str)
-        .filter(|v| resource_id(v, "vol-"))
-        .ok_or_else(unsafe_source)?;
-    if root_id == volume || data.is_none() {
+    // A missing mapping on a stopped machine is allowed (D268 J20).
+    // A mapping without a valid, distinct volume is still a doubt.
+    if let Some(mapped) = boot {
+        let root_id = mapped
+            .as_str()
+            .filter(|v| resource_id(v, "vol-"))
+            .ok_or_else(unsafe_source)?;
+        if root_id == volume {
+            return Err(unsafe_source());
+        }
+    }
+    if data.is_none() {
         return Err(unsafe_source());
     }
     match instance["State"]["Name"].as_str() {
-        Some("running") => Ok(true),
+        Some("running") if boot.is_some() => Ok(true),
         Some("stopped") => Ok(false),
         _ => Err(unsafe_source()),
     }
@@ -308,14 +323,43 @@ mod tests {
     fn snapshot_tags_preserve_named_and_default_hosts() {
         let default = HostKey::from_parts("demo", "linux/amd64", None);
         let tags = snapshot_tags(&default, "build-cache");
+        assert!(tags.contains("{Key=Name,Value=demo.linux-amd64-build-cache (copy)}"));
         assert!(!tags.contains("agentspace-host"));
         assert!(tags.contains("Key=agentspace-copy,Value=build-cache"));
         assert!(tags.contains("Key=agentspace-name,Value=build-cache"));
         let named = HostKey::from_parts("demo", "windows/amd64", Some("test-runner"));
         let tags = snapshot_tags(&named, "G");
+        assert!(tags.contains("{Key=Name,Value=demo.windows-amd64.test-runner-G (copy)}"));
         assert!(tags.contains("Key=agentspace-host,Value=test-runner"));
         assert!(tags.contains("Key=agentspace-letter,Value=G"));
         assert!(tags.contains("Key=agentspace-copy,Value=G"));
+    }
+
+    #[test]
+    fn a_missing_boot_mapping_is_allowed_only_when_stopped_with_a_known_root_name() {
+        let id = format!("i-{:017x}", 1);
+        let disk = format!("vol-{:017x}", 2);
+        let mut answer = json!({"Reservations":[{"Instances":[{
+            "InstanceId":id, "State":{"Name":"stopped"}, "RootDeviceName":"boot",
+            "BlockDeviceMappings":[{"DeviceName":"data","Ebs":{"VolumeId":disk}}]
+        }]}]});
+        assert!(!check_mapping(&answer, &id, &disk).unwrap());
+        assert!(check_mapping(&answer, &id, "other").is_err());
+        for state in ["running", "stopping", "pending"] {
+            answer["Reservations"][0]["Instances"][0]["State"]["Name"] = json!(state);
+            assert!(check_mapping(&answer, &id, &disk).is_err());
+        }
+        answer["Reservations"][0]["Instances"][0]["State"]["Name"] = json!("stopped");
+        let mut ambiguous = answer.clone();
+        ambiguous["Reservations"][0]["Instances"][0]["BlockDeviceMappings"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"DeviceName":"data","Ebs":{"VolumeId":format!("vol-{:017x}",3)}}));
+        assert!(check_mapping(&ambiguous, &id, &disk).is_err());
+        for name in [Value::Null, json!("  ")] {
+            answer["Reservations"][0]["Instances"][0]["RootDeviceName"] = name;
+            assert!(check_mapping(&answer, &id, &disk).is_err());
+        }
     }
 
     #[test]

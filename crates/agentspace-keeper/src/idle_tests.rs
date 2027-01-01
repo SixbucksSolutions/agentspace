@@ -1273,6 +1273,21 @@ fn t8_a_stopped_host_with_stale_records_is_released_with_no_ssh() {
     );
 }
 
+#[test]
+fn t8_no_boot_disk_does_not_hide_a_stopped_hosts_stale_lease() {
+    let p = place();
+    p.leases(&[lease(1)]);
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(
+        0,
+        "Host      demo (agentspace-host-demo), ready\nState     stopped\n\
+         Disk      no boot disk\nLeases    1 live\n",
+    );
+    check(&p, &w);
+    assert_eq!(w.script.kinds(), ["status-all", "release"]);
+    assert!(w.script.released() == [id(1)]);
+}
+
 /// T8: a host in another state (stopping) is left with one line.
 #[test]
 fn t8_a_host_in_another_state_is_left_with_one_line() {

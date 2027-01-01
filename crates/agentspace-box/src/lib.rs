@@ -118,7 +118,7 @@ pub use refused::{
 pub use region_read::{ById, instance_information_by_id, instances_by_id, volumes_by_id};
 pub use run_command::parameters as run_command_parameters;
 pub use run_command::parameters_within as run_command_parameters_within;
-pub use wait::{PATCH_COMMENT, start_and_wait_for, start_and_wait_for_on, would_start};
+pub use wait::{BootVolume, PATCH_COMMENT, start_and_wait_for, start_and_wait_for_on, would_start};
 
 use agentspace_operator_api::{Aws, Failure, HostPlatform, Say};
 

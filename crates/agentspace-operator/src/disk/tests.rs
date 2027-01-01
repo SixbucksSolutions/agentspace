@@ -236,6 +236,24 @@ fn a_host_with_no_disk_lists_none_and_a_project_with_no_host_lists_nothing() {
 }
 
 #[test]
+fn a_boot_volume_with_data_tags_cannot_be_removed() {
+    for key in [
+        "agentspace-boot",
+        "agentspace-boot-machine",
+        "agentspace-boot-launch",
+    ] {
+        let world = World::windows("disk-boot", vec![vol(VOLUME, "D", 64).tagged(key, "")]);
+        assert!(
+            world
+                .disk(REMOVE, 0)
+                .refusal()
+                .contains("unambiguous data disk tags")
+        );
+        assert!(!world.ec2.calls().iter().any(|c| is_change(c)));
+    }
+}
+
+#[test]
 fn an_answer_that_lacks_a_member_or_names_no_volume_fails_before_it_is_used() {
     let sound = json!({
         "VolumeId": VOLUME, "Size": 200, "State": "available", "AvailabilityZone": ZONE,

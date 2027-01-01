@@ -136,14 +136,19 @@ fn reported(record: &Record, n: u8, state: &str, ssm: &str) -> Vec<String> {
     ]);
     lines
 }
-/// Its report when it is going away and its root volume is gone.
+/// Its report when its root volume is gone.
 fn reported_with_no_disk(record: &Record, n: u8, state: &str) -> Vec<String> {
     let mut lines = reported(record, n, state, "-");
     let disk = lines
         .iter()
         .position(|l| l.starts_with("Disk      "))
         .unwrap();
-    lines[disk] = "Disk      -".to_string();
+    lines[disk] = if state == "stopped" {
+        "Disk      no boot disk"
+    } else {
+        "Disk      -"
+    }
+    .to_string();
     lines
 }
 /// Its report when its part failed.
@@ -325,6 +330,38 @@ fn a_region_with_no_running_host_is_read_in_two_calls() {
         .map(|(n, host)| reported(host, n, "stopped", "-"))
         .collect();
     ran.assert_report(parts, 0, "none running");
+}
+
+#[test]
+fn a_stopped_host_without_its_boot_disk_is_reported_but_omitted_from_the_volume_call() {
+    let hosts = [host(1), host(2), host(3)];
+    let mut away = element(2, "stopped");
+    away["BlockDeviceMappings"].as_array_mut().unwrap().pop();
+    let ran = status_all(
+        &hosts,
+        vec![
+            instances(vec![element(1, "running"), away, element(3, "stopped")]),
+            volumes(vec![volume_element(1), volume_element(3)]),
+            agents(vec![agent(1)]),
+        ],
+    );
+    assert_eq!(
+        ran.calls,
+        [
+            describe_instances(DEFAULT_REGION, &[1, 2, 3]),
+            describe_volumes(DEFAULT_REGION, &[1, 3]),
+            describe_agents(DEFAULT_REGION, &[1]),
+        ]
+    );
+    ran.assert_report(
+        vec![
+            reported(&hosts[0], 1, "running", "online"),
+            reported_with_no_disk(&hosts[1], 2, "stopped"),
+            reported(&hosts[2], 3, "stopped", "-"),
+        ],
+        0,
+        "one boot disk put away",
+    );
 }
 
 #[test]

@@ -60,6 +60,8 @@ struct World {
     aws_now: Cell<Option<i64>>,
     stack_state: &'static str,
     machine: &'static str,
+    root_name: Option<&'static str>,
+    boot: Option<Value>,
     transition: &'static str,
     launch: &'static str,
     volumes: RefCell<Vec<Value>>,
@@ -81,6 +83,11 @@ impl World {
             aws_now: Cell::new(Some(NOW)),
             stack_state: "CREATE_COMPLETE",
             machine: "stopped",
+            root_name: Some("/dev/sda1"),
+            boot: Some(json!({
+                "DeviceName":"/dev/sda1",
+                "Ebs":{"VolumeId":format!("vol-{:017x}", 99), "DeleteOnTermination":true}
+            })),
             launch: "2025-12-31T00:00:00+00:00",
             transition: "User initiated (2026-01-01 00:00:05 GMT)",
             volumes: RefCell::new(vec![
@@ -143,9 +150,7 @@ impl World {
     }
 
     fn instance(&self) -> Value {
-        let mut mappings = vec![json!({
-            "DeviceName":"/dev/sda1","Ebs":{"VolumeId":format!("vol-{:017x}", 99), "DeleteOnTermination":true}
-        })];
+        let mut mappings: Vec<_> = self.boot.iter().cloned().collect();
         for v in self.volumes.borrow().iter() {
             if v["Attachments"][0]["InstanceId"] == INSTANCE {
                 mappings.push(json!({"DeviceName":v["Attachments"][0]["Device"],
@@ -153,7 +158,7 @@ impl World {
             }
         }
         json!({"Reservations":[{"Instances":[{
-            "InstanceId":INSTANCE, "State":{"Name":self.machine}, "RootDeviceName":"/dev/sda1",
+            "InstanceId":INSTANCE, "State":{"Name":self.machine}, "RootDeviceName":self.root_name,
             "BlockDeviceMappings":mappings, "Placement":{"AvailabilityZone":ZONE},
             "LaunchTime":self.launch,
             "StateTransitionReason":self.transition
@@ -310,6 +315,44 @@ fn an_unstopped_machine_or_a_changing_stack_protects_even_detached_disks() {
     let mut w = World::linux();
     w.stack_state = "UPDATE_IN_PROGRESS";
     w.unchanged(End::Released(END), &[]);
+}
+
+#[test]
+fn only_a_stopped_machine_can_have_its_boot_mapping_absent() {
+    let mut w = World::linux();
+    w.machine = "running";
+    // A run inspects even a running machine before deciding whether to stop it.
+    let inspect = |w: &World| super::machine::inspect(&w.host(&|_| None), true);
+    assert!(matches!(inspect(&w), Ok((Some(_), true))));
+    w.boot = None;
+    assert!(inspect(&w).is_err());
+
+    w.machine = "stopped";
+    assert!(matches!(inspect(&w), Ok((Some(_), false))));
+    w.boot = Some(json!({"DeviceName":"/dev/sda1","Ebs":{}}));
+    w.unchanged(End::Released(END), &[]);
+    w.boot = None;
+    for name in [None, Some("  ")] {
+        w.root_name = name;
+        w.unchanged(End::Released(END), &[]);
+    }
+}
+
+#[test]
+fn a_detached_boot_volume_with_data_tags_protects_every_disk() {
+    for tag in [
+        "agentspace-boot",
+        "agentspace-boot-machine",
+        "agentspace-boot-launch",
+    ] {
+        let mut w = World::linux();
+        w.boot = None;
+        w.volumes.get_mut()[1]["Tags"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"Key":tag,"Value":w.key.host_name()}));
+        w.unchanged(End::Released(END), &[]);
+    }
 }
 
 #[test]

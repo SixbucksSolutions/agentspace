@@ -204,6 +204,57 @@ fn interrupt(f: impl FnOnce()) {
 }
 
 #[test]
+fn a_hold_keeps_one_data_disk_and_discards_the_other_with_or_without_a_boot_disk() {
+    for platform in [LINUX_ARM64, "windows/amd64"] {
+        for put_away in [false, true] {
+            let mut w = World::attached(platform);
+            if put_away {
+                w.boot = None;
+            }
+            w.finish();
+            // One snapshot, two detaches and two deletes. The launch still
+            // identifies the saved generation after every mapping is gone.
+            assert_eq!(w.changes.get(), 5);
+            assert!(has(
+                &w.snapshots.borrow()[0],
+                "agentspace-kept-launch",
+                w.launch
+            ));
+        }
+    }
+}
+
+#[test]
+fn an_end_never_prunes_a_boot_snapshot_with_kept_tags() {
+    for boot_tags in [false, true] {
+        let mut w = World::after_a_return(LINUX_ARM64);
+        w.volumes.get_mut().clear();
+        w.boot = None;
+        w.launch = "2025-12-25T12:00:00Z";
+        w.transition = "User initiated (2025-12-26 00:00:05 GMT)";
+        if boot_tags {
+            w.snapshots.get_mut()[0]["Tags"]
+                .as_array_mut()
+                .unwrap()
+                .extend([
+                    json!({"Key":"agentspace-boot","Value":w.key.host_name()}),
+                    json!({"Key":"agentspace-boot-machine","Value":INSTANCE}),
+                    json!({"Key":"agentspace-boot-launch","Value":w.launch}),
+                ]);
+        }
+        let report = w.run(End::Released(END), &[]);
+        if boot_tags {
+            assert!(report["state"] == "held");
+            assert_eq!(w.snapshots.borrow().len(), 1);
+            assert_eq!(w.changes.get(), 0);
+        } else {
+            assert!(report["state"] == "done");
+            assert!(w.snapshots.borrow().is_empty());
+        }
+    }
+}
+
+#[test]
 fn every_cut_of_an_end_leaves_a_whole_copy_and_the_repeat_finishes() {
     for platform in [LINUX_ARM64, "windows/amd64"] {
         let control = World::after_a_return(platform);

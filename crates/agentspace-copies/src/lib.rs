@@ -82,6 +82,14 @@ fn tag<'a>(item: &'a Value, key: &str) -> Result<Option<&'a str>, Failure> {
     first["Value"].as_str().map(Some).ok_or_else(unreadable)
 }
 
+// A boot snapshot or its source is never project data, even if a
+// second set of tags also identifies it as such (D268 J14).
+fn boot_tagged(item: &Value) -> Result<bool, Failure> {
+    Ok(tag(item, "agentspace-boot")?.is_some()
+        || tag(item, "agentspace-boot-machine")?.is_some()
+        || tag(item, "agentspace-boot-launch")?.is_some())
+}
+
 fn owner(item: &Value, project: &str) -> Option<HostKey> {
     if tag(item, PROJECT).ok()?? != project {
         return None;
@@ -181,6 +189,9 @@ pub fn copy_row(project: &str, region: &str, item: &Value) -> Result<Option<Valu
     let Some(disk) = tag(item, COPY)?.filter(|name| data_disk(&key.platform, name)) else {
         return Ok(None);
     };
+    if boot_tagged(item)? {
+        return Err(unreadable());
+    }
     document(item, &key, disk, region).map(Some)
 }
 

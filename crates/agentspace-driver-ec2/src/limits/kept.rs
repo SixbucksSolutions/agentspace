@@ -73,6 +73,9 @@ fn parse(row: &Value, project: &str) -> Option<(HostKey, Snapshot)> {
         || key.record_host() != host
         || *tags.get("agentspace-project")? != project
         || tags.contains_key("agentspace-copy")
+        || tags.contains_key("agentspace-boot")
+        || tags.contains_key("agentspace-boot-machine")
+        || tags.contains_key("agentspace-boot-launch")
     {
         return None;
     }

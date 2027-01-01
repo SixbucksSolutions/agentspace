@@ -38,6 +38,7 @@ fn released() -> Value {
 #[derive(Clone, Copy)]
 enum Scenario {
     Stopped,
+    BootAway,
     Stopping,
     ConflictingTag,
     Race,
@@ -192,12 +193,19 @@ impl Aws for Rig {
             }
             "describe-stacks" => json!({"Stacks":[{"StackStatus":"CREATE_COMPLETE",
                 "Outputs":[{"OutputKey":"InstanceId","OutputValue":machine}]}]}),
-            "describe-instances" => json!({"Reservations":[{"Instances":[{
-                "InstanceId":machine,"State":{"Name":state},"RootDeviceName":"/dev/sda1",
-                "LaunchTime":"2025-12-31T00:00:00Z",
-                "StateTransitionReason":"User initiated (2026-01-01 00:00:05 GMT)",
-                "BlockDeviceMappings":[{"DeviceName":"/dev/sda1","Ebs":{"VolumeId":format!("vol-{:017x}",3)}}]
-            }]}]}),
+            "describe-instances" => {
+                let mappings = if matches!(self.scenario, Scenario::BootAway) {
+                    json!([])
+                } else {
+                    json!([{"DeviceName":"/dev/sda1","Ebs":{"VolumeId":format!("vol-{:017x}",3)}}])
+                };
+                json!({"Reservations":[{"Instances":[{
+                    "InstanceId":machine,"State":{"Name":state},"RootDeviceName":"/dev/sda1",
+                    "LaunchTime":"2025-12-31T00:00:00Z",
+                    "StateTransitionReason":"User initiated (2026-01-01 00:00:05 GMT)",
+                    "BlockDeviceMappings":mappings
+                }]}]})
+            }
             "describe-snapshots" => json!({"Snapshots":[]}),
             "describe-volumes" if self.gone.load(Ordering::SeqCst) => json!({"Volumes":[]}),
             "describe-volumes" => {
@@ -230,6 +238,44 @@ impl Aws for Rig {
             _ => panic!("Unexpected AWS operation"),
         })
     }
+}
+
+#[test]
+fn releasing_a_pending_resize_ends_its_hold_even_without_a_boot_disk() {
+    let rig = Rig::new(Scenario::BootAway);
+    let first = released();
+    let mut resize = lease(2);
+    resize["created_at"] = first["released_at"].clone();
+    resize["continues"] = first["id"].clone();
+    rig.leases(&[first.clone(), resize.clone()]);
+    assert_eq!(rig.run(COMMAND).0, 0);
+    rig.no_calls();
+
+    resize["state"] = json!("released");
+    resize["released_at"] = json!(format_time(END + 30));
+    rig.leases(&[first, resize]);
+    assert_eq!(rig.run(COMMAND).0, 0);
+    let report: Value = serde_json::from_slice(&fs::read(rig.report()).unwrap()).unwrap();
+    assert!(report["state"] == "done" && report["end"] == format_time(END + 30));
+    assert!(rig.gone.load(Ordering::SeqCst));
+}
+
+#[test]
+fn a_released_pending_request_does_not_create_or_extend_a_hold_without_a_boot_disk() {
+    let rig = Rig::new(Scenario::BootAway);
+    let mut pending = lease(2);
+    pending["created_at"] = json!(format_time(END + 10));
+    pending["state"] = json!("released");
+    pending["released_at"] = json!(format_time(END + 30));
+    rig.leases(std::slice::from_ref(&pending));
+    assert_eq!(rig.run(COMMAND).0, 0);
+    rig.no_calls();
+
+    rig.leases(&[released(), pending]);
+    assert_eq!(rig.run(COMMAND).0, 0);
+    let report: Value = serde_json::from_slice(&fs::read(rig.report()).unwrap()).unwrap();
+    assert!(report["state"] == "done" && report["end"] == format_time(END));
+    assert!(rig.gone.load(Ordering::SeqCst));
 }
 
 #[test]

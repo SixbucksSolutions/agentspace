@@ -100,6 +100,9 @@ fn ambiguous_or_incomplete_inventory_never_authorizes_a_grow() {
     for (key, value) in [
         ("agentspace-project", "other"),
         ("agentspace-copy", "manual"),
+        ("agentspace-boot", PROJECT),
+        ("agentspace-boot-machine", ""),
+        ("agentspace-boot-launch", ""),
         ("agentspace-host", "!"),
         ("agentspace-kept", "other-name"),
     ] {
