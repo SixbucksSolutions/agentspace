@@ -1,8 +1,8 @@
-# The architect's handoff: v1.27 (#0338), agentspace without the laptop
+# The architect's handoff: v1.28 (#0338), agentspace without the laptop
 
 RFC 2119 keywords; the capitals are load-bearing. Written on 2027-01-01, for an architect who remembers nothing. It stands alone. Times are Eastern.
 
-**Since 2027-01-01 this is v1.27's, and v1.26 comes first: #0754, boot disks on a diet (D267).** Terry made it that morning. Where this page says v1.26, it means #0338. What it says of v1.25, of the turn and of what is left open holds for #0754 too, whose card has its scope.
+**Since 2027-01-01 this is v1.28's. Two releases come first, both made by Terry that morning: v1.26, #0754, boot disks on a diet (D267), and v1.27, #0762, consistent and coherent secrets (D270),** whose scope he has yet to say. Of it, a control plane in AWS SHOULD wait for what it says of secrets. Where this page says v1.26, it means #0338. What it says of v1.25, of the turn and of what is left open holds for #0754 too, whose card has its scope.
 
 ## Where it stands on the night of 2027-01-01
 

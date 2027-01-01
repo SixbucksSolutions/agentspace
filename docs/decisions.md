@@ -13438,3 +13438,10 @@ RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's wo
 - **L9, not tested by it:** a real project's Windows C: with Unreal on it, until L7 or the first weekend; a laptop that sleeps in the middle; a zone with no room for a volume; and a host that was away for weeks.
 - **L10, the versions** that `uv run scripts/versions.py` names on the day of the key go into T01-S03.
 - **When to reopen:** when T01-S01's table shows a state from which no whole copy can be told. T02 then waits.
+
+## D270: v1.27 is Consistent & Coherent Secrets, and the releases after it move up one
+
+RFC 2119 keywords; the capitals are load-bearing. **Terry, 2027-01-01:** "do me a favor and push all releases up a minor version and slot in a new 1.27 that is "Consistent & Coherent Secrets"", then "That is a mental reminder to me for scope; I'll expand what I mean when we pick that epic up".
+
+- **R1, #0762 is v1.27, and its name is all there is of it.** Its scope is Terry's to say when it is picked up. It MUST NOT be designed, guessed at or laid out before he has, and a card that looks as if it belonged there is brought to him and not folded in.
+- **R2, the numbers:** #0338 is v1.28, #0626 v1.29, #0645 v1.30, #0337 v1.31, #0642 v1.32, #0622 v1.33 and #0659 v1.34. #0754, v1.26, blocks #0762, which blocks #0338, and the others block each other as before. Every text of before this decision names them one lower. #0659 still does not wait its turn (D246 T4).

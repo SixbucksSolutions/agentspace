@@ -2,7 +2,7 @@
 
 RFC 2119 keywords; the capitals are load-bearing. Written anew on 2026-12-31, for an architect who remembers nothing. It stands alone. Times are Eastern.
 
-**v1.25 was run that night, and this page is history.** The architect who goes on reads [handoff-v1.27.md](handoff-v1.27.md).
+**v1.25 was run that night, and this page is history.** The architect who goes on reads [handoff-v1.28.md](handoff-v1.28.md).
 
 ## Where it stands on 2026-12-31
 

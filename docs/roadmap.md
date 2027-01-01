@@ -40,7 +40,7 @@ a lease. Where it stands is [handoff-mvp.md](handoff-mvp.md), and the contract i
 | Size limits | Size classes, v0.09, sized from a plan in v0.10 |
 | A second host and placement | A host per project, v0.07 |
 | A per-lease worktree | After 1.0 (#0005) |
-| Revocation | v1.27 (#0338), moved from v1.10 by D181 (#0010), renamed by D185, D186, D190, D201, D205 and D267 |
+| Revocation | v1.28 (#0338), moved from v1.10 by D181 (#0010), renamed by D185, D186, D190, D201, D205, D267 and D270 |
 | A hosted API | After 1.0 (#0011) |
 
 ## The road to 1.0
@@ -135,7 +135,7 @@ v1.1"); its plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json).
 epic is in Ready For Review. All four are installed: #0283, #0324 and #0326 ([runs/v1.1-t01.md](runs/v1.1-t01.md), The install);
 #0341 was installed at 9:00am Eastern on 2026-12-03 ([runs/v1.1-t02.md](runs/v1.1-t02.md), The install).
 
-## After v1.1: v1.2 to v1.32
+## After v1.1: v1.2 to v1.34
 
 **Terry, 2026-12-02: the Backlog is release epics, not loose cards** (D136). The architect
 triaged every card into eight releases, most pressing first. Each folds its cards in whole, and
@@ -212,14 +212,15 @@ make _actual_ long lived logins be 1.16 and push 1.16+ down"): #0337 is v1.17 an
 | **v1.23** | #0615 | **More than one host a project** (D225): a lease names its project, its hostname and its OS/arch, and nothing else is in it. **Laid out on 2026-12-30** (D259, D260), two turns of nine stories, #0720 to #0728 | Terry, 2026-12-27 |
 | **v1.24** | #0643 | **A project helps itself** (D242): an agent on a host makes, resizes and releases its own project's hosts, within limits Terry sets, with no keeper session in between; and it makes copies of its own data by one command, which agentspace never does for it (D243). **Laid out on 2026-12-31** (D261, D262), two turns, run and installed that night: ten stories, #0729 to #0738. A folder in S3 went to #0338 (v1.27) | One of the five features the architect recommended and Terry took, 2026-12-28 (D242) |
 | **v1.25** | #0614 | **Rightsize storage on lease grab/release** (D224, D241): storage costs as little as it can by default, above all while the host is stopped, and a project says what space it needs at every lease. An expired lease's disks go. Before that, our own checks end sooner (D263). The NVMe option becomes `--ephemeral-local-nvme` (D264). **Laid out on 2026-12-31** (D265, D266), run and installed that night: eleven stories, #0740 to #0750 | From Terry's notes, attached to #0614 |
-| **v1.26** | #0754 | **Boot disks on a diet** (D267): a host that is off costs what is on its disks, and nothing for unused space, its boot disk too. 196 GiB at nine hosts on 2027-01-01, 100 of it one Windows C:. Not laid out | Terry, 2027-01-01, on v1.25's first snapshots; #0752 and #0753 |
-| **v1.27** | #0338 | **agentspace without the laptop** (D232, D241): the laptop's message queue retired for AWS's own (#0537), a control plane in AWS (#0011), and a released lease's certificate revoked (#0010). Direction only, and it MAY be split | D8, D10, D181 |
-| **v1.28** | #0626 | **A fleet by one command, as cheap as it can be** (D236, D242): many hosts at once that end together by themselves, for any project; then Spot instances, work moved off Windows and less storage | One of the five features the architect recommended and Terry took, 2026-12-28 (D242), and "optimize for cost" |
-| **v1.29** | #0645 | **One page: what runs, who holds it and why, and what it costs** (D242): a cost for each project, with a limit if Terry sets one | One of the five features the architect recommended and Terry took, 2026-12-28 (D242) |
-| **v1.30** | #0337 | **Nobody gets in who shouldn't** (D202, D232, D241): no connection from the internet reaches a host, checked at every start and by a firewall on the host (#0535), and a host that needs no token gets none | Terry, 2026-12-25 |
-| **v1.31** | #0642 | **A GPU host's desktop that is private, and says what it does** (D241): one release for all that is shown on a real GPU host with a viewer | #0571, #0570, #0572, #0601, #0602, and two finds of v1.18; #0587 went ahead to v1.19 |
-| **v1.32** | #0622 | **Tech debt** (D231 to D233, D241): scripts in Python (#0616), and loose ends | Terry, 2026-12-28: "Tech debt is usually last of my priorities" |
-| **v1.33** | #0659 | **Windows Server 2028, as soon as EC2 has it** (D246): numbered last, and moved up when Amazon's image is there | Terry, 2026-12-29 |
+| **v1.26** | #0754 | **Boot disks on a diet** (D267): a host that is off costs what is on its disks, and nothing for unused space, its boot disk too. 196 GiB at nine hosts on 2027-01-01, 100 of it one Windows C:. **Laid out that day** (D268, D269), two turns, seven stories, #0755 to #0761 | Terry, 2027-01-01, on v1.25's first snapshots; #0752 and #0753 |
+| **v1.27** | #0762 | **Consistent & Coherent Secrets** (D270): the name alone, a reminder of Terry's. He says what is in it when it is picked up | Terry, 2027-01-01 |
+| **v1.28** | #0338 | **agentspace without the laptop** (D232, D241): the laptop's message queue retired for AWS's own (#0537), a control plane in AWS (#0011), and a released lease's certificate revoked (#0010). Direction only, and it MAY be split | D8, D10, D181 |
+| **v1.29** | #0626 | **A fleet by one command, as cheap as it can be** (D236, D242): many hosts at once that end together by themselves, for any project; then Spot instances, work moved off Windows and less storage | One of the five features the architect recommended and Terry took, 2026-12-28 (D242), and "optimize for cost" |
+| **v1.30** | #0645 | **One page: what runs, who holds it and why, and what it costs** (D242): a cost for each project, with a limit if Terry sets one | One of the five features the architect recommended and Terry took, 2026-12-28 (D242) |
+| **v1.31** | #0337 | **Nobody gets in who shouldn't** (D202, D232, D241): no connection from the internet reaches a host, checked at every start and by a firewall on the host (#0535), and a host that needs no token gets none | Terry, 2026-12-25 |
+| **v1.32** | #0642 | **A GPU host's desktop that is private, and says what it does** (D241): one release for all that is shown on a real GPU host with a viewer | #0571, #0570, #0572, #0601, #0602, and two finds of v1.18; #0587 went ahead to v1.19 |
+| **v1.33** | #0622 | **Tech debt** (D231 to D233, D241): scripts in Python (#0616), and loose ends | Terry, 2026-12-28: "Tech debt is usually last of my priorities" |
+| **v1.34** | #0659 | **Windows Server 2028, as soon as EC2 has it** (D246): numbered last, and moved up when Amazon's image is there | Terry, 2026-12-29 |
 
 ## Someday, maybe
 

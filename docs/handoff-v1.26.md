@@ -25,7 +25,7 @@ RFC 2119 keywords; the capitals are load-bearing. Written on 2027-01-01 to plan 
 - **The first real disk made the whole round trip:** ItineraryWatch's lease was `ready` in 60 seconds, with its checkout clean, `git fsck` silent and its 939 files there.
 - **19 old safety snapshots of 2026-12-27 are deleted,** on Terry's typed word to the keeper.
 - **What is still billed whole for a stopped host: its boot disk.** 196 GiB at nine hosts (the keeper, 7:29am): eight Linux hosts at 12 GiB, and Xpired's `gpu-desktop` with a C: of 100 GiB. **Half of it is that one disk.** Windows test hosts have the same C:, and a fleet sleeps between its lists.
-- **agentspace's own host** is on the old terms, so its 32 GiB data disk is billed whole until `/data/d` has a name. That ends the architect's session, and needs Terry's word (D265 H20; [handoff-v1.27.md](handoff-v1.27.md), "What v1.25 left open", 2).
+- **agentspace's own host** is on the old terms, so its 32 GiB data disk is billed whole until `/data/d` has a name. That ends the architect's session, and needs Terry's word (D265 H20; [handoff-v1.28.md](handoff-v1.28.md), "What v1.25 left open", 2).
 
 ## Start here
 
@@ -91,7 +91,7 @@ RFC 2119 keywords; the capitals are load-bearing. Written on 2027-01-01 to plan 
 
 ## For the run, once it has its key
 
-AGENTS.md's rules for staffing and for AWS hold: dev leads on Astra/high in Codex, fast, a host one size above its plan, and a fleet made ahead. [handoff-v1.27.md](handoff-v1.27.md), "How a turn runs now", has what v1.25 taught, and `/data/d/briefs/v1.25/` its tools. The laptop is what everything waits for.
+AGENTS.md's rules for staffing and for AWS hold: dev leads on Astra/high in Codex, fast, a host one size above its plan, and a fleet made ahead. [handoff-v1.28.md](handoff-v1.28.md), "How a turn runs now", has what v1.25 taught, and `/data/d/briefs/v1.25/` its tools. The laptop is what everything waits for.
 
 ## What only Terry can say
 
