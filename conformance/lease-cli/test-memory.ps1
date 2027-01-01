@@ -472,7 +472,7 @@ try {
     $p = [System.Collections.Generic.List[string]]::new()
     if (-not $madeId) { $p.Add('There was no lease') }
     else {
-      $line = if ($verb -ceq 'list') { @('list', '--project', 'mdheld') } else { @($verb, $madeId) }
+      $line = if ($verb -ceq 'list') { @('list', '--all', '--project', 'mdheld') } else { @($verb, $madeId) }
       $r = Invoke-MdLease -Arguments $line
       $schema = if ($verb -ceq 'list') { 'lease-list.output.schema.json' } else { 'lease.output.schema.json' }
       foreach ($x in (Get-ConformanceSuccessProblems -Run $r -Schema $schema)) { $p.Add($x) }
