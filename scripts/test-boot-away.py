@@ -254,7 +254,7 @@ class StandIn:
             "InstanceType": self.type,
         }
 
-    def volume(self, identity):
+    def volume(self, identity) -> dict[str, Any]:
         return {
             "VolumeId": identity,
             "Encrypted": True,
@@ -798,7 +798,7 @@ class LiveTests(unittest.TestCase):
                 calls = []
 
                 def kill():
-                    calls.append("kill")
+                    calls.append("ended by handle")
                     handle.returncode = 1
 
                 def start(*args, **kwargs):
@@ -824,7 +824,7 @@ class LiveTests(unittest.TestCase):
                             boot.cut(group, "attach-volume")
                     else:
                         boot.cut(group, "attach-volume")
-                    self.assertEqual(calls, ["wait"] if fault == "early" else ["kill", "wait"])
+                    self.assertEqual(calls, ["wait"] if fault == "early" else ["ended by handle", "wait"])
 
     def test_preview_does_not_write(self):
         for fault in ("", "file", "snapshot", "words", "flag", "started", "tag"):
