@@ -10,7 +10,7 @@ use agentspace_state::format_time;
 use serde_json::{Value, json};
 
 use super::machine::Machine;
-use super::plan::Disk;
+use super::plan::{Disk, same_launch};
 use super::volumes::Volume;
 use super::{Check, Host, Pause};
 
@@ -29,14 +29,21 @@ fn change(host: &Host<'_>, operation: &str, args: &[&str]) -> Check<()> {
 
 /// The tags go on in the same request that makes the snapshot. An answer
 /// lost after AWS accepts it leaves a snapshot the next call can recognize.
-fn save(host: &Host<'_>, due: i64, name: &str, volume: &Volume) -> Check<()> {
+fn save(
+    host: &Host<'_>,
+    machine: Option<&Machine>,
+    due: i64,
+    name: &str,
+    volume: &Volume,
+) -> Check<()> {
     let key = host.key;
     let owner = key
         .record_host()
         .map(|name| format!("{{Key=agentspace-host,Value={name}}},"))
         .unwrap_or_default();
+    let launch = machine.map_or("gone", |m| m.launch.as_str());
     let tags = format!(
-        "ResourceType=snapshot,Tags=[{{Key=agentspace-project,Value={}}},{{Key=agentspace-platform,Value={}}},{owner}{{Key=agentspace-kept,Value={name}}},{{Key=agentspace-kept-volume,Value={}}},{{Key=agentspace-kept-end,Value={}}}]",
+        "ResourceType=snapshot,Tags=[{{Key=agentspace-project,Value={}}},{{Key=agentspace-platform,Value={}}},{owner}{{Key=agentspace-kept-launch,Value={launch}}},{{Key=agentspace-kept,Value={name}}},{{Key=agentspace-kept-volume,Value={}}},{{Key=agentspace-kept-end,Value={}}}]",
         key.project,
         key.platform,
         volume.id,
@@ -83,20 +90,20 @@ pub(super) fn apply(
         }
         let mut winner = None;
         if retain && let Some(volume) = &disk.volume {
-            // The plan checked every current snapshot's source, size,
-            // tags and time against the stopped machine and its volume.
+            // A start between passes invalidates even a pending save.
+            // Keep the old copy until its replacement is whole.
             winner = disk
                 .copies
                 .iter()
-                .filter(|s| s.end == due && s.state == "completed")
+                .filter(|s| s.end == due && same_launch(s, machine) && s.state == "completed")
                 .max_by_key(|s| (s.started, &s.id));
             if winner.is_none() {
                 if !disk
                     .copies
                     .iter()
-                    .any(|s| s.end == due && s.state == "pending")
+                    .any(|s| s.end == due && same_launch(s, machine) && s.state == "pending")
                 {
-                    save(host, due, name, volume)?;
+                    save(host, machine, due, name, volume)?;
                 }
                 line["became"] = json!("saving");
                 waiting = Some("A kept snapshot is not complete yet.");

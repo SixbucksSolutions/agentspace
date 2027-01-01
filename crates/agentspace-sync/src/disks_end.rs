@@ -183,6 +183,11 @@ fn advance(
     let machine = machine::stopped(host)?;
     let plan = plan::read(host, machine.as_ref(), due, keep, disks)?;
     if mode == Mode::Real {
+        // Both inventories can take long enough for a start. The stack
+        // and the stopped launch are checked again before any change.
+        if !plan.is_empty() && machine::stopped(host)? != machine {
+            return Err(Pause::Held("The machine changed during the disk checks."));
+        }
         return actions::apply(host, machine.as_ref(), due, keep, &plan, disks);
     }
     for ((name, disk), line) in plan.iter().zip(disks) {
