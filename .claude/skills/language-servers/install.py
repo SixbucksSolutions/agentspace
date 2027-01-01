@@ -58,11 +58,11 @@ TOOLS: dict[str, tuple[str, str, dict[str, str]]] = {
         },
     ),
     "tombi": (
-        "1.12.9",
-        GITHUB.format("tombi-toml/tombi", "v1.12.9/tombi-cli-1.12.9-{machine}-unknown-linux-musl.tar.gz"),
+        "1.12.10",
+        GITHUB.format("tombi-toml/tombi", "v1.12.10/tombi-cli-1.12.10-{machine}-unknown-linux-musl.tar.gz"),
         {
-            "aarch64": "44b1be2f4dc0ba2292e145246328dab234632c2863f4ac06ab36c394656bd74b",
-            "x86_64": "5d79cca42574e36a856a8d84b927bdc62ecabbddc4264c2b1e0a905ae0d4023a",
+            "aarch64": "a168fd635fc52626bd634f7b254e5af51f7847f16a0e21485e572a2433bad4a0",
+            "x86_64": "632201daaf811923bce6a8104da1f4a62fdf2e0a443b840904dc07a73cf39a64",
         },
     ),
 }

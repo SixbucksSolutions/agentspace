@@ -4035,13 +4035,16 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 - **It is one line and one LF, `<time> <sentence>`**, `<time>` the UTC time it was written,
   `YYYY-MM-DDTHH:MM:SSZ`. **The sentence MUST be `AWS refused a command that sets this host up.` for the cause
   `refused`, and `This host's setup failed: <word>.` for every other**, `<word>` one of the fixed words below,
-  but for `no-network`, `start-failed`, `disks` and `no-capacity`, whose sentences say more. `no-capacity`'s (from v1.15; #0558, D206 W7) is
+  but for `no-network`, `start-failed`, `disk-full`, `disks` and `no-capacity`, whose sentences say more. `no-capacity`'s (from v1.15; #0558, D206 W7) is
   `This host's setup failed: no-capacity <type>[ <zone>[,<zone>]...].`, the type AWS had no host free of and the
   zones it had none in, in the order they were tried, with none when none is known. **The type MUST be lowercase letters, digits
   and `-` about one `.`, and a zone lowercase letters, digits and `-`**; any other text makes the note one
   that cannot be read. **A program from before v1.15 takes this note as one it cannot read**, and says nothing of it.
   **One from before v1.16 takes a `stack-refused` note so**, too, and a `disks` one, and **one from before v1.20 a
   `stack-stuck`, a `no-network` and a `start-failed` one.**
+  **From v1.25 the sentence for `disk-full` is `This host's setup failed: disk-full <free>.`** (D265 H24).
+  The free MiB for the login user MUST be an unsigned 64-bit integer in decimal without leading zeros
+  except for `0` itself. Earlier builds cannot read this note.
   **`no-network`, from v1.20 (#0679, D252 A4), names the region**: `This host's setup failed: no-network <region>.`, the
   region in lowercase letters, digits and `-`. **`start-failed`, from v1.20 too (D252 A6), holds AWS's code**:
   `This host's setup failed: start-failed <code>.`, such as `Client.InternalError`, words of letters and digits with one
@@ -4070,6 +4073,7 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 | `start-failed` | From v1.20: step 4, since AWS took the start of the host's machine while its stack waited for it, and the machine stopped again, or since AWS refused the one more start that the run asked for (D252 A6). It carries AWS's code. A shortage of machines is `no-capacity` |
 | `no-capacity` | From v1.15: step 4 or step 5, a quick start's included, since AWS has no host of the type free ([operator.md, No capacity](operator.md#no-capacity)), which wins over the step it ended |
 | `start` | Step 5 |
+| `disk-full` | From v1.25, the Linux set-up found no room for the login user on the boot disk (D265 H24) |
 | `sync` | Step 6 |
 | `bootstrap` | Step 7 |
 | `gpu` | From v1.15: step 7's [GPU setup](operator.md#the-gpu-setup), an expired sign-in during it included (D206 N3), and the check of the desktop's viewer after [Tailscale was touched](operator.md#joining-tailscale-by-a-key) (D208 S11). Nothing else of joining Tailscale fails a run |

@@ -12,7 +12,8 @@
 //! - **`--wait` ends before its bound in two cases alone** (D195 R4, D197 W3; #0532): at once when the
 //!   driver says that the last try at setting up the lease's host ended because a command, or from v1.16
 //!   the host's stack (D215 R2) or a change of a disk the lease asked for (D217 K6), was refused, or from
-//!   v1.20 because that stack is stuck or the region for new hosts has no network (D252 A4, A7)
+//!   v1.20 because that stack is stuck or the region for new hosts has no network (D252 A4, A7),
+//!   or from v1.25 because the boot disk is full (D265 H24)
 //!   (driver.md, check_setup), and when two polls in a row find the same one of a project that is not
 //!   listed, a project that is not approved for the platform, and records that cannot be read
 //!   (driver.md, check_pending). It then prints the lease as it stands, `pending`, exit 0.
@@ -195,7 +196,7 @@ impl Heard {
     /// Takes one read's answers, and says whether they end a `--wait` before its bound (D195 R4, D197
     /// W3). **Two cases alone do:** the last try, its stack (D215 R2) or a change of the lease's own disk
     /// that AWS will not make yet ([`awaits_aws`]), was refused, its stack is stuck or its region has no
-    /// network (D252 A4, A7); and this read and
+    /// network (D252 A4, A7), or its boot disk is full (D265 H24); and this read and
     /// the one before it found the same one of the three things only a person can put right
     /// ([`only_a_person_cures`]). One such read alone MUST NOT end a wait, and any other answer between
     /// two starts the count again. **A note that names one of the three MUST NOT end one either.**
@@ -224,6 +225,7 @@ impl Heard {
                         | SetupCause::StackRefused
                         | SetupCause::StackStuck
                         | SetupCause::NoNetwork { .. }
+                        | SetupCause::DiskFull { .. }
                 )
             )
     }
@@ -264,6 +266,10 @@ impl Heard {
         } else if let Some(SetupCheck::Failed(SetupCause::NoNetwork { region })) = &self.note {
             format!(
                 "the region for new hosts has no network. agentspace's keeper can put that right: agentspace-operator network -Region {region}. {BY_ITSELF}"
+            )
+        } else if let Some(SetupCheck::Failed(SetupCause::DiskFull { free_mib })) = &self.note {
+            format!(
+                "its boot disk is full ({free_mib} MiB free for the login user). Free space on the boot disk. Use agentspace lease touch <id> to keep the lease pending. Agentspace tries again every 5 minutes, and agentspace lease get <id> --wait tries too."
             )
         } else if let Some((name, why)) = self.note.as_ref().and_then(awaits_aws) {
             if why == DiskWhy::NoMoreChanges {
@@ -334,6 +340,7 @@ fn is_step(cause: &SetupCause) -> bool {
         | SetupCause::StackRefused
         | SetupCause::StackStuck
         | SetupCause::NoNetwork { .. }
+        | SetupCause::DiskFull { .. }
         | SetupCause::NotListed
         | SetupCause::NotApproved
         | SetupCause::Unreadable
@@ -410,6 +417,9 @@ fn how(cause: &SetupCause) -> String {
                 "found that AWS has no {instance_type} host free in {}",
                 in_zones(zones)
             );
+        }
+        SetupCause::DiskFull { free_mib } => {
+            return format!("found its boot disk full ({free_mib} MiB free for the login user)");
         }
         SetupCause::StartFailed { code } => {
             return format!("found that AWS could not start its machine, with the reason {code}");

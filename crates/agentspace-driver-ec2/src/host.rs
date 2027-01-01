@@ -542,6 +542,7 @@ fn boundary_cause(cause: SetupCause, at: i64) -> Cause {
         SetupCause::StackStuck => Cause::StackStuck,
         SetupCause::NoNetwork { region } => Cause::NoNetwork { region },
         SetupCause::StartFailed { code } => Cause::StartFailed { code },
+        SetupCause::DiskFull { free_mib } => Cause::DiskFull { free_mib },
         SetupCause::Start => Cause::Start,
         SetupCause::Sync => Cause::Sync,
         SetupCause::Bootstrap => Cause::Bootstrap,
@@ -1725,6 +1726,7 @@ mod tests {
         SetupCause::ALL.into_iter().chain([
             SetupCause::NoNetwork { region },
             SetupCause::StartFailed { code },
+            SetupCause::DiskFull { free_mib: 0 },
             SetupCause::Disks(vec![disk]),
         ])
     }

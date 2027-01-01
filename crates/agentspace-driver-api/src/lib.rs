@@ -191,7 +191,7 @@ pub enum ProjectCheck {
 /// Why a try at setting up a `pending` lease's host failed (driver.md, check_setup; D197 W1, W3;
 /// #0532). It is the boundary's own list, since this crate depends on nothing: a driver maps its own
 /// causes onto it. It names no backend, host or path, and [`SetupCause::NoNetwork`],
-/// [`SetupCause::StartFailed`], [`SetupCause::NoCapacity`] and [`SetupCause::Disks`] alone carry anything with them.
+/// [`SetupCause::StartFailed`], [`SetupCause::DiskFull`], [`SetupCause::NoCapacity`] and [`SetupCause::Disks`] alone carry anything with them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupCause {
     /// The driver's backend refused a command that sets the host up.
@@ -219,6 +219,8 @@ pub enum SetupCause {
     Start,
     /// The driver's backend could not start the host's machine, and gave `code` as its reason (D252 A6).
     StartFailed { code: String },
+    /// The boot disk lacked room for setup. The figure excludes blocks reserved for root (D265 H24).
+    DiskFull { free_mib: u64 },
     /// The sync step.
     Sync,
     /// The bootstrap step.
@@ -262,12 +264,12 @@ pub enum DiskWhy {
 
 /// What the last failed try at setting up a `pending` lease's host says (driver.md, check_setup;
 /// D195 R4, D197 W3). There is no failure, and no detail but [`SetupCause::NoNetwork`]'s,
-/// [`SetupCause::StartFailed`]'s, [`SetupCause::NoCapacity`]'s and [`SetupCause::Disks`]'s.
+/// [`SetupCause::StartFailed`]'s, [`SetupCause::DiskFull`]'s, [`SetupCause::NoCapacity`]'s and [`SetupCause::Disks`]'s.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupCheck {
     /// The last try failed, for this cause, and no later one has begun. The CLI says so in one warning
-    /// line, and a `--wait` ends on [`SetupCause::Refused`], [`SetupCause::StackRefused`] and a disk of the
-    /// lease's own that the backend will not change yet alone.
+    /// line, and a `--wait` ends on [`SetupCause::Refused`], [`SetupCause::StackRefused`], [`SetupCause::StackStuck`],
+    /// [`SetupCause::NoNetwork`], [`SetupCause::DiskFull`] and a disk of the lease's own that the backend will not change yet.
     Failed(SetupCause),
     /// An earlier try failed, for this cause, and a later one has begun since. The CLI says so in one
     /// warning line, and no `--wait` ends on it.

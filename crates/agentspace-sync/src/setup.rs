@@ -545,6 +545,19 @@ fn stopped(what: What, row: &HostSetup, steps: &[&str], why: &str) -> Stopped {
         _ => format!(" Its output is in {} on the host.", row.output),
     };
     let (name, at) = (what.name(), named(steps));
+    // Only Linux sends the boot disk reading. A truncated or malformed line stays a step failure.
+    if matches!(row.delivery, Delivery::Stdin)
+        && let Some(value) = why.strip_prefix("disk-full ")
+        && let Ok(free_mib) = value.parse::<u64>()
+        && free_mib.to_string() == value
+    {
+        return Stopped {
+            failure: step_failed(&format!(
+                "agentspace: The {name} of the host failed at its {at}: the boot disk is full ({free_mib} MiB free for the login user).{output}"
+            )),
+            cause: SetupCause::DiskFull { free_mib },
+        };
+    }
     Stopped {
         failure: step_failed(&format!(
             "agentspace: The {name} of the host failed at its {at}: {why}.{output}"
@@ -1382,6 +1395,36 @@ mod tests {
             (&["node", "patch"][..], SetupCause::Sync),
         ] {
             assert!(cause_at(&other, steps) == cause, "{steps:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_disk_full_report_with_a_reading_replaces_the_step_cause() {
+        let (linux, _) = rows();
+        for step in ["unpack", "install", "bootstrap", "rules"] {
+            let Some(Line::Failed { name, why }) = text(&format!("failed {step} 1 disk-full 0"))
+            else {
+                panic!("Expected a failure line");
+            };
+            assert_eq!(name.as_deref(), Some(step));
+            let stop = stopped(What::SetUp, &linux, &[step], &why);
+            assert_eq!(stop.cause, SetupCause::DiskFull { free_mib: 0 });
+            assert!(
+                stop.failure
+                    .message
+                    .contains("boot disk is full (0 MiB free")
+            );
+        }
+        for why in [
+            "disk-full",
+            "disk-full -1",
+            "disk-full +1",
+            "disk-full 0 trailing",
+        ] {
+            assert_eq!(
+                stopped(What::SetUp, &linux, &["bootstrap"], why).cause,
+                SetupCause::Bootstrap
+            );
         }
     }
 

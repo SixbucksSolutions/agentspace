@@ -100,7 +100,7 @@ pub struct HostSetup {
     /// How each connection's bytes get there.
     pub delivery: Delivery,
     /// The first connection's remote command, in the platform's remote form: it unpacks the archive into a
-    /// new folder of the login user's, checks it, and runs the set-up's script from it.
+    /// new folder (root's under /run on Linux), checks it, and runs the set-up's script from it.
     pub run_command: String,
     /// The second connection's remote command, in the same form: it takes the gzip'd localswim CLI and puts
     /// it in place, whole or not at all. It MUST exit 0 only when it is there, 3 when it came whole and could not be

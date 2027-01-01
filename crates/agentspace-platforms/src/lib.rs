@@ -162,42 +162,47 @@ const SETUP_OUTPUT: &str = "/run/agentspace-setup/output";
 /// The first connection's remote command (D244 B3, D245 P3; [`HostSetup`]): the archive on its stdin,
 /// unpacked, checked and handed to its own `setup.sh`.
 ///
-/// - The folder is `~/.agentspace-setup.<10 characters>`, 0700, made new, as the login user.
+/// - Root makes its own folder in /run, mode 0700, so neither the upload nor verification uses
+///   the login user's last blocks (D265 H24). The archive cannot give away ownership or permissions.
 /// - It refuses, with one line `agentspace-setup: failed unpack 0 <why>` and exit 1, an archive that does
 ///   not unpack to its end, a first line that is not the known format's, a manifest not in its form, a
 ///   file that is missing, one whose SHA-256 differs and one the manifest does not name. **The hashes
 ///   MUST be checked here, before anything of the archive runs.**
 /// - **It removes the folder on every refusal, and MUST NOT once `setup.sh` has it**: from there the
 ///   folder is `setup.sh`'s, whose unit may outlive this connection. So its last act is an `exec`.
-/// - `\x22` is the double quote, which FA-15 keeps out of the text. No path it expands holds a blank:
-///   the home is reached by a tilde alone, and the rest is relative to it.
+/// - `\x22` is the double quote, which FA-15 keeps out of the text. The outer shell
+///   passes the whole script to root as one single-quoted argument, escaping each inner quote.
 const SETUP_RUN: &str = "\
-umask 077; export LC_ALL=C; f=; m=manifest.json; \
+sudo -n true </dev/null || { echo agentspace-setup: failed unpack 0 sudo could not run a program as root; exit 1; }; \
+exec sudo -n bash -c '\
+umask 077; export LC_ALL=C; set -fo pipefail; f=; m=manifest.json; \
 no() { echo agentspace-setup: failed unpack 0 $*; exit 1; }; \
-trap 'case $f in .agentspace-setup.*) cd ~ && rm -rf -- $f;; esac' EXIT; \
-trap 'exit 1' HUP INT TERM PIPE; \
-cd ~ && f=$(mktemp -d .agentspace-setup.XXXXXXXXXX) && cd $f || no no folder could be made for the archive; \
-tar -xzmf - || no the archive could not be unpacked; \
+cleanup() { case $f in /run/.agentspace-setup.*) rm -rf -- $f;; esac; }; trap cleanup EXIT; \
+trap '\\''exit 1'\\'' HUP INT TERM PIPE; \
+f=$(mktemp -d /run/.agentspace-setup.XXXXXXXXXX) && cd $f || no no folder could be made for the archive; \
+tar --no-same-owner --no-same-permissions --no-overwrite-dir -xzmf - || no the archive could not be unpacked; \
 test -f $m && test ! -L $m || no the archive has no manifest; \
-sed -n '1{/^{\\x22format\\x22:1,\\x22entries\\x22:\\[$/q};q3' $m || no the format of the archive is not one this host knows; \
-sed -znE '\\#^\\{\\x22format\\x22:1,\\x22entries\\x22:\\[\\n(\\{\\x22path\\x22:\\x22[A-Za-z0-9_][A-Za-z0-9._/-]*\\x22,\\x22sha256\\x22:\\x22[0-9a-f]{64}\\x22\\},\\n)*\\{\\x22path\\x22:\\x22[A-Za-z0-9_][A-Za-z0-9._/-]*\\x22,\\x22sha256\\x22:\\x22[0-9a-f]{64}\\x22\\}\\n\\]\\}\\n$#!q3' $m || no a line of the manifest is not in its form; \
-b=$(sed -nE 's#^\\{\\x22path\\x22:\\x22([^\\x22]*)\\x22.*$#./\\1#p' $m | sort); \
-set -- $(sed -nE 's#^\\{\\x22path\\x22:\\x22([^\\x22]*)\\x22,\\x22sha256\\x22:\\x22([0-9a-f]*)\\x22.*$#\\2 \\1#p' $m); \
+sed -n '\\''1{/^{\\x22format\\x22:1,\\x22entries\\x22:\\[$/q};q3'\\'' $m || no the format of the archive is not one this host knows; \
+sed -znE '\\''\\#^\\{\\x22format\\x22:1,\\x22entries\\x22:\\[\\n(\\{\\x22path\\x22:\\x22[A-Za-z0-9_][A-Za-z0-9._/-]*\\x22,\\x22sha256\\x22:\\x22[0-9a-f]{64}\\x22\\},\\n)*\\{\\x22path\\x22:\\x22[A-Za-z0-9_][A-Za-z0-9._/-]*\\x22,\\x22sha256\\x22:\\x22[0-9a-f]{64}\\x22\\}\\n\\]\\}\\n$#!q3'\\'' $m || no a line of the manifest is not in its form; \
+b=$(sed -nE '\\''s#^\\{\\x22path\\x22:\\x22([^\\x22]*)\\x22.*$#./\\1#p'\\'' $m | sort) || no the archive could not be checked; \
+pairs=$(sed -nE '\\''s#^\\{\\x22path\\x22:\\x22([^\\x22]*)\\x22,\\x22sha256\\x22:\\x22([0-9a-f]*)\\x22.*$#\\2 \\1#p'\\'' $m) || no the archive could not be checked; \
+set -- $pairs; test $# -gt 0 || no the archive could not be checked; \
 while test $# -gt 0; do \
+case /$2/ in */../*) no a file of the manifest is outside the archive;; esac; \
 test -f $2 && test ! -L $2 || no the file $2 of the manifest is missing; \
 test x$(sha256sum <$2 | cut -c 1-64) = x$1 || no the SHA-256 of $2 is not the one in the manifest; \
 shift 2; done; \
-a=$(find . ! -type d ! -path ./$m | sort); \
+a=$(find . ! -type d ! -path ./$m | sort) || no the archive could not be checked; \
 case $a in $b) ;; *) no the archive holds a file that the manifest does not name;; esac; \
 test -f setup.sh || no the archive has no setup.sh; \
-sudo -n true </dev/null || no sudo could not run a program as root; \
-trap - EXIT; exec sudo -n bash ~/$f/setup.sh start ~/$f </dev/null";
+[[ $SUDO_USER =~ ^[a-z_][a-z0-9_-]*$ && $SUDO_USER != root ]] || no the login user is unknown; \
+trap - EXIT; exec bash $f/setup.sh start $f $SUDO_USER </dev/null'";
 
 /// The second connection's remote command: the localswim CLI, gzip'd, on its stdin, put at
 /// `/usr/local/lib/localswim/localswim`, whole or not at all.
 ///
 /// **Nothing is put in its place unless gzip read the stream to its end and exited 0.** The CLI is then
-/// installed beside its place under a name of its own, written to the disk, and renamed over it. Both
+/// unpacked by root in /run, installed beside its place, written to the disk, and renamed over it. Both
 /// temporary files are removed on every exit but a kill, and what an earlier kill left is removed first.
 ///
 /// **It exits 255, as a lost connection does, when its stream was cut or it was told to stop**, which is what
@@ -205,16 +210,17 @@ trap - EXIT; exec sudo -n bash ~/$f/setup.sh start ~/$f </dev/null";
 /// A copy that is there whole and cannot be put in place exits 3, which fails the run. It is not 1, which a shell that a
 /// restart of the host ends can give too.
 const SETUP_LOCALSWIM: &str = "\
+exec sudo -n bash -c '\
 umask 077; t=; n=; d=/usr/local/lib/localswim; \
-trap 'rm -f -- $t; case $n in ?*) sudo -n rm -f -- $n;; esac' EXIT; \
-trap 'exit 255' HUP INT TERM PIPE; \
-cd ~ && rm -f -- .agentspace-localswim.* && t=$(mktemp .agentspace-localswim.XXXXXXXXXX) || exit 3; \
+trap '\\''rm -f -- $t; case $n in ?*) rm -f -- $n;; esac'\\'' EXIT; \
+trap '\\''exit 255'\\'' HUP INT TERM PIPE; \
+cd /run && rm -f -- .agentspace-localswim.* && t=$(mktemp .agentspace-localswim.XXXXXXXXXX) || exit 3; \
 gzip -dc >$t && test -s $t || exit 255; \
-sudo -n install -d -o root -g root -m 0755 $d || exit 3; \
-sudo -n find $d -maxdepth 1 -name .agentspace-localswim.\\* -delete; \
+install -d -o root -g root -m 0755 $d || exit 3; \
+find $d -maxdepth 1 -name .agentspace-localswim.\\* -delete; \
 n=$d/$t; \
-sudo -n install -o root -g root -m 0755 $t $n && sudo -n sync -d $n \
-&& sudo -n mv -fT -- $n $d/localswim || exit 3; n=";
+install -o root -g root -m 0755 $t $n && sync -d $n \
+&& mv -fT -- $n $d/localswim || exit 3; n='";
 
 /// The patch question, run as root by `AWS-RunShellScript`. Today's `agentspace-box` `wait.rs`,
 /// `PATCH_QUESTION`, which `up`'s wait and `sync`'s patch wait both send (operator.md, What up

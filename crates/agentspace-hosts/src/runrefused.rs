@@ -7,7 +7,7 @@
 //!
 //! - **The note holds one sentence and the time it was written, and MUST NOT hold AWS's words or an
 //!   ID.** The sentence is fixed but for the type and zones of [`SetupCause::NoCapacity`], the region of
-//!   [`SetupCause::NoNetwork`], AWS's code of [`SetupCause::StartFailed`] and the disks of
+//!   [`SetupCause::NoNetwork`], the free MiB of [`SetupCause::DiskFull`], AWS's code of [`SetupCause::StartFailed`] and the disks of
 //!   [`SetupCause::Disks`]. Why the run
 //!   failed is in its `provision.log`, when it could open one.
 //! - **The sentence of [`SetupCause::Refused`] MUST stay the one v1.13 wrote, byte for byte**, and a
@@ -15,7 +15,8 @@
 //!   other note as one it cannot read (D197 W5). The file keeps its name, `run-refused`, for the same
 //!   reason. A build before v1.15 reads no [`SetupCause::NoCapacity`] note, and one before v1.16 no
 //!   [`SetupCause::StackRefused`] or [`SetupCause::Disks`] note, and one before v1.20 no
-//!   [`SetupCause::StackStuck`], [`SetupCause::NoNetwork`] or [`SetupCause::StartFailed`] note, for the same reason.
+//!   [`SetupCause::StackStuck`], [`SetupCause::NoNetwork`] or [`SetupCause::StartFailed`] note. A build before v1.25 reads no
+//!   [`SetupCause::DiskFull`] note either.
 //! - **Only a provisioning run writes or removes it, under its host's `provision.lock`** (one whose
 //!   lock cannot be opened writes it without): a run that fails writes it, over the one that is
 //!   there, and a run that ends with no failure removes it, as its last act (D197 W2). From v1.20 a run writes it too
@@ -64,6 +65,8 @@ pub enum SetupCause {
     /// AWS could not start the host's machine, and gave `code` as its state's reason (D252 A6). It MUST be
     /// one that [`is_reason_code`] takes, or the note cannot be read back.
     StartFailed { code: String },
+    /// The boot disk lacked room for setup. The figure excludes blocks reserved for root (D265 H24).
+    DiskFull { free_mib: u64 },
     /// The `sync` step.
     Sync,
     /// The `bootstrap` step.
@@ -137,7 +140,7 @@ fn is_disk(name: &str) -> bool {
 
 impl SetupCause {
     /// Every cause whose note is one fixed sentence, which is all but [`SetupCause::NoNetwork`],
-    /// [`SetupCause::StartFailed`], [`SetupCause::NoCapacity`] and [`SetupCause::Disks`], in the order a run can meet them, after `Refused`.
+    /// [`SetupCause::StartFailed`], [`SetupCause::DiskFull`], [`SetupCause::NoCapacity`] and [`SetupCause::Disks`], in the order a run can meet them, after `Refused`.
     pub const ALL: [SetupCause; 14] = [
         SetupCause::Refused,
         SetupCause::NotListed,
@@ -169,6 +172,7 @@ impl SetupCause {
             SetupCause::StackStuck => "stack-stuck",
             SetupCause::NoNetwork { .. } => "no-network",
             SetupCause::StartFailed { .. } => "start-failed",
+            SetupCause::DiskFull { .. } => "disk-full",
             SetupCause::Start => "start",
             SetupCause::Sync => "sync",
             SetupCause::Bootstrap => "bootstrap",
@@ -202,6 +206,7 @@ impl SetupCause {
             }
             SetupCause::NoNetwork { region } => format!("{NO_NETWORK}{region}."),
             SetupCause::StartFailed { code } => format!("{START_FAILED}{code}."),
+            SetupCause::DiskFull { free_mib } => format!("{DISK_FULL}{free_mib}."),
             other => format!("This host's setup failed: {}.", other.word()),
         }
     }
@@ -236,6 +241,11 @@ impl SetupCause {
                 code: code.to_string(),
             });
         }
+        if let Some(rest) = sentence.strip_prefix(DISK_FULL) {
+            let value = rest.strip_suffix('.')?;
+            let free_mib = value.parse::<u64>().ok()?;
+            return (free_mib.to_string() == value).then_some(SetupCause::DiskFull { free_mib });
+        }
         if let Some(rest) = sentence.strip_prefix(DISKS) {
             let faults: Vec<DiskFault> = rest
                 .strip_suffix('.')?
@@ -261,6 +271,9 @@ const NO_NETWORK: &str = "This host's setup failed: no-network ";
 
 /// What a [`SetupCause::StartFailed`] note's sentence starts with, before its code.
 const START_FAILED: &str = "This host's setup failed: start-failed ";
+
+/// The number that follows is whole MiB free for the login user.
+const DISK_FULL: &str = "This host's setup failed: disk-full ";
 
 /// What a [`SetupCause::Disks`] note's sentence starts with, before its first disk.
 const DISKS: &str = "This host's disks failed: ";
@@ -507,6 +520,32 @@ mod tests {
             let text = format!("2026-11-19T08:12:34Z This host's setup failed: no-network{rest}\n");
             std::fs::write(&path, &text).unwrap();
             assert_eq!(read_run_note(home.path(), &key), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_full_boot_disk_note_carries_only_whole_free_mib() {
+        let (home, key, path) = host();
+        for free_mib in [0, 17, u64::MAX] {
+            let cause = SetupCause::DiskFull { free_mib };
+            assert_eq!(cause.word(), "disk-full");
+            write_run_note(home.path(), &key, cause.clone(), T0).unwrap();
+            let line =
+                format!("2026-11-19T08:12:34Z This host's setup failed: disk-full {free_mib}.\n");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), line);
+            assert_eq!(
+                read_run_note(home.path(), &key),
+                Some(RunNote { at: T0, cause })
+            );
+            for end in 0..line.len() {
+                std::fs::write(&path, &line[..end]).unwrap();
+                assert_eq!(read_run_note(home.path(), &key), None, "Cut at {end}");
+            }
+        }
+        for bad in ["", "00", "+1", "-1", " 1", "0 MiB", "18446744073709551616"] {
+            let line = format!("2026-11-19T08:12:34Z This host's setup failed: disk-full {bad}.\n");
+            std::fs::write(&path, line).unwrap();
+            assert_eq!(read_run_note(home.path(), &key), None);
         }
     }
 

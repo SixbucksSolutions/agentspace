@@ -4106,8 +4106,9 @@ after. RFC 2119 keywords; the capitals are load-bearing.
    (`crates/agentspace-operator-api/src/platform.rs`). No token and no key is in it: the tokens go by the push.
 4. **The first connection runs the host's script:**
    - **On a Linux host**, one `ssh -o ClearAllForwardings=yes -o ConnectTimeout=120 <alias> <command>` with the archive on its
-     stdin. The command unpacks it into a new folder of the login user's that no one else can read, checks it, and runs
-     `setup.sh` from it.
+     stdin. From v1.25 root unpacks the archive in a new private folder under `/run`, checks every file and runs
+     `setup.sh` there (D265 H24). Only root can change the checked files. The login user that sudo identifies
+     runs the bootstrap with read access to its script and a separate writable runtime folder.
    - **On a Windows host**, one `scp -o ClearAllForwardings=yes -o ConnectTimeout=120 -q <local> <alias>:.agentspace-setup-<stamp>.tgz`,
      then one `ssh` as above with an empty stdin, its command in [the encoded form](#the-remote-command-on-windows), under
      Windows PowerShell 5.1 and at most 8,191 characters. `<stamp>` is 10 of `[a-z0-9]`, new for every connection. The
@@ -4118,7 +4119,7 @@ after. RFC 2119 keywords; the capitals are load-bearing.
    - **An archive with no `steps` entry, an empty one, a name twice or a name the script does not know** fails
      `unpack` before any step.
 5. **The second connection brings the localswim CLI**, gzip'd, and puts it in place whole or not at all: on a Linux host
-   on the ssh's stdin, at `/usr/local/lib/localswim/localswim`; on a Windows host by one `scp` to
+   on the ssh's stdin, unpacked by root under `/run` and installed at `/usr/local/lib/localswim/localswim`; on a Windows host by one `scp` to
    `.agentspace-localswim-<stamp>.gz` and then one ssh that unzips it, moves a running copy aside, since Windows refuses to
    replace a running program, and puts it at `C:\ProgramData\agentspace\localswim\localswim.exe`. The build and the copy run
    beside the first connection. **On Windows the install MUST wait until the first connection reports
@@ -4129,8 +4130,8 @@ after. RFC 2119 keywords; the capitals are load-bearing.
    - **Linux:** it runs in one systemd unit, `agentspace-setup.service`, and a connection that finds it running with the
      same archive follows it from its first line. With another archive, such as one with other steps, it says `waiting`
      once, waits for that run's end and then starts its own, so a `sync` never joins a provisioning run's set-up. The unit
-     removes its folder before its last line. A connection that starts a run removes the `.agentspace-setup.*` folders of
-     the home that are more than 2 hours old, and no younger one, since another connection may still unpack its archive
+     removes its folder before its last line. A connection that starts a run removes the `.agentspace-setup.*` folders under
+     `/run` that are more than 2 hours old, and no younger one, since another connection may still unpack its archive
      there or wait with it. systemd ends a unit that has run for 90 minutes. **A person who finds a step hanging sooner ends it with `sudo systemctl stop
      agentspace-setup.service` on the host.** A connected run then reads `lost` and connects again by itself.
    - **Windows:** a worker that `setup.ps1` starts does the work, with the same joining rules ([What setup.ps1
@@ -5066,6 +5067,7 @@ to succeed (lease-api.md, States), not that an agent can work there yet.
   ([No capacity](#no-capacity); D206 W7).
   **From v1.20 a run whose region has no network leaves `no-network`, with the region** ([Where a new host
   goes](#where-a-new-host-goes); D252 A4).
+  **From v1.25 a full Linux boot disk leaves `disk-full`** with the MiB free for the login user (D265 H24).
 
 **When step 3 or step 8 cannot change the registry** (its lock not taken, or a write that fails),
 the run logs `run failed` or `record failed` with the registry's message, prints that message,
@@ -11849,7 +11851,7 @@ E1.14-T01-S04 (#0525) adds it, and the journal's step as E1.15-T02-S10 (#0568) a
 | `~/.claude/CLAUDE.md` (login user's) | `sync` | A copy of the laptop's; MUST NOT be edited on the host |
 | `~/.codex/AGENTS.md` (login user's) | `agentspace-codex-rules`, which `sync` runs, unless a file without agentspace's mark is there | What Codex reads as the user's global rules: the preface, then `~/.claude/CLAUDE.md` whole (D197 R1). agentspace's own MUST NOT be edited on the host |
 | The system time zone | The token push | The laptop's zone (D32) |
-| `~/.agentspace-setup.<random>/` (login user's) | The set-up, briefly | The unpacked archive, in the login user's home (D181 H8); removed once its run ends |
+| `/run/.agentspace-setup.<random>/` (root's) | The set-up, briefly | The unpacked archive, removed once its run ends (D265 H24) |
 | A folder `mktemp -d` makes, holding `amazon-cloudwatch-agent.deb` | `sync`'s install, briefly | The agent's download, 70 to 78 MB; removed when the install exits, however the step ended |
 
 **The credential file is read by the wrapper as shell assignments**: it exports each line for one
@@ -12023,10 +12025,14 @@ Who else is told depends on how the host was started, and on how full it is:
 - **A quick start has no set-up, so it says nothing.**
 - **A full run with little room updates none of the tools that run** ([The bootstrap's rows](#bootstrap)), so it
   ends well.
-- **With no room at all, `sync` and a full run fail at their first step**, since the set-up's archive is unpacked in
-  the login user's home: `failed unpack 0 the archive could not be unpacked`, or `no folder could be made for the
-  archive`. These words on a Linux host mean a full disk until something else is shown. A lease that waits for that
-  full run stays `pending`. A login by the operator's alias works all the same, so the host can be mended.
+- **With no blocks free for the login user, the set-up stops before changing the installed tools** (D265 H24).
+  Root unpacks and checks the archive in memory under `/run`. The set-up checks space on `/` before starting,
+  before each step and on a step failure. Before opening an existing rules file for writing, it also checks
+  that the whole incoming file fits. The login user reserves those blocks before writing through the open file.
+  The reading excludes the reserve for root. A failed read alone
+  MUST NOT give the cause `disk-full`. A full disk gives `failed unpack 0 disk-full 0` at the first check,
+  or the step's name and elapsed seconds at a later one. The lease stays `pending` and its warning names the
+  boot disk and the free MiB. A login by the operator's alias still works while the reserve holds.
 
 To mend it:
 
