@@ -649,3 +649,32 @@ fn a_gone_machine_must_not_authorize_a_legacy_save_older_than_a_known_restart() 
         "Only the legacy save from before a known restart survived termination"
     );
 }
+
+#[test]
+fn a_user_initiated_guest_shutdown_can_keep_a_disk() {
+    let mut w = World::attached(LINUX_ARM64);
+    w.transition = "User initiated";
+    w.finish();
+    assert!(has(
+        &w.snapshots.borrow()[0],
+        "agentspace-kept-launch",
+        w.launch
+    ));
+}
+
+#[test]
+fn a_user_initiated_guest_shutdown_can_discard_the_disks() {
+    let mut w = World::attached(LINUX_ARM64);
+    w.transition = "User initiated";
+    assert!(w.run(End::Released(END), &[])["state"] == "waiting");
+    assert!(w.run(End::Released(END), &[])["state"] == "done");
+    assert!(w.volumes.borrow().iter().all(|v| v["State"] == "deleting"));
+}
+
+#[test]
+fn a_stop_before_launch_is_still_a_contradiction() {
+    let mut w = World::linux();
+    w.transition = "User initiated (2025-12-30 23:59:59 GMT)";
+    w.unchanged(End::Released(END), &[]);
+    w.unchanged(End::Released(END), &[SOURCE]);
+}
