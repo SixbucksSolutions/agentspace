@@ -8528,7 +8528,10 @@ or `would be deleted`, then a count or `Nothing would be deleted.`
 
 At the next lease, a volume still present takes precedence. Otherwise the return uses
 the latest complete generation in the host's current zone, at the saved size or the
-larger size requested. The host's restore step MUST NOT format it. A retry checks the
+larger size requested. For a kept disk alone the request MUST include
+`--volume-initialization-rate 300` (D265 H12.3). This sets the rate of the initial
+read from the snapshot. The disk still has 3,000 IOPS and 125 MiB/s.
+The host's restore step MUST NOT format it. A retry checks the
 snapshot and creation token on the new volume. The snapshot stays until a later
 generation is complete or the disk ends.
 
