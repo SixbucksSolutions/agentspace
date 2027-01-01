@@ -122,7 +122,10 @@ class StandIn:
             return {"state": "expired" if self.code.stamp(row["expires_at"]) <= self.clock else row["state"]}
 
         return types.SimpleNamespace(
-            identity=doc["id"], call=call, ssh=lambda *args, **kwargs: "Failed" if self.fault == "expire" else "Booted"
+            identity=doc["id"],
+            alias="fixture",
+            call=call,
+            ssh=lambda *args, **kwargs: "Failed" if self.fault == "expire" else "Booted",
         )
 
     def tags(self, **extra):
@@ -225,6 +228,7 @@ class StandIn:
                 row["retain"] = [words[-1]]
                 row.pop("silent", None)
             if "--silent-hour" in words:
+                self.seen.append("released silently")
                 row["silent"] = True
             row["state"] = "released"
         else:
@@ -232,7 +236,22 @@ class StandIn:
         (self.t.state / "leases.json").write_text(json.dumps({"leases": list(self.leases.values())}), encoding="utf-8")
         return 0, json.dumps(row), ""
 
-    def run(self, argv, *, env, cwd, seconds):
+    def run(self, argv, *, env, cwd, seconds, given=b""):
+        if argv[0] == self.code.new.fleet.SSH:
+            linux = self.t.platform == ARM
+            command = self.code.new.BASH if linux else self.code.new.fleet.BOOTSTRAP
+            action = b"sudo -n shutdown -h now" if linux else b"Stop-Computer -Force"
+            if (
+                cwd != self.home
+                or argv[-3:] != ["--", "fixture", command]
+                or not given.endswith(action + b"\n#fleet-end")
+                or b"VerifyGuest" not in given
+                or b"Stopping" not in given
+                or next(iter(self.leases.values()))["state"] != "ready"
+            ):
+                raise AssertionError("Unverified guest or wrong shutdown")
+            self.seen.append("guest stop")
+            return 255, "" if self.fault == "no-marker" else "Stopping", ""
         program, *words = argv
         if cwd != self.home or program.parent != self.home:
             raise AssertionError("Wrong private home")
@@ -331,7 +350,7 @@ class StandIn:
         code.probe = self.probe
         code.new.say = self.lines.append
         code.new.run = self.run
-        code.pair.guest_guard = lambda lease: ""
+        code.pair.guest_guard = lambda lease: "VerifyGuest\n"
         host = f"0614-{code.SYSTEMS[system]}-{part}"
 
         def init(t, *args):
@@ -360,11 +379,31 @@ class Checks(unittest.TestCase):
                         self.assertEqual(t.rehearse(platform, part), not bad or plant, t.lines)
                         if not bad and part in ("retain", "expire", "silent", "late-keep"):
                             self.assertIn("guard", t.seen)
+                        if not bad and part in ("silent", "late-keep", "takeover"):
+                            if part == "takeover":
+                                self.assertNotIn("guest stop", t.seen)
+                                self.assertLess(t.seen.index("released silently"), t.seen.index("stopped"))
+                            else:
+                                self.assertLess(t.seen.index("guest stop"), t.seen.index("stopped"))
+                                self.assertLess(t.seen.index("stopped"), t.seen.index("released silently"))
+                        if not bad and part in ("expire", "silent"):
+                            first = next(iter(t.leases.values()))
+                            ttl = t.code.stamp(first["expires_at"]) - t.code.stamp(first["created_at"])
+                            self.assertEqual(ttl, 300 if part == "expire" else 420)
+                            self.assertGreaterEqual(t.time(), t.code.stamp(first["expires_at"]))
                         if not bad and part == "cuts":
                             self.assertEqual(t.cuts, ["create-snapshot", "detach-volume", "delete-volume"])
                             self.assertIn("read-36", t.seen)
                         if not bad and part == "doubts":
                             self.assertEqual(t.seen[-3:], ["truncated", "missing", "outage"])
+
+    def test_broken_ssh_is_not_a_guest_shutdown(self):
+        for platform in (ARM, WIN):
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as root:
+                t = StandIn(Path(root), program(), "no-marker")
+                self.assertFalse(t.rehearse(platform, "silent"))
+                self.assertIn("guest stop", t.seen)
+                self.assertNotIn("released silently", t.seen)
 
     def test_preserves_every_doubt(self):
         for fault in ("truncated", "outage"):

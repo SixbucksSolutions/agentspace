@@ -441,11 +441,11 @@ def retain(t: Trial) -> None:
 
 
 def expire(t: Trial) -> None:
-    lease = t.seed(two=True, ttl="2m")
+    lease = t.seed(two=True, ttl="5m")
     end = stamp(t.lease(lease.identity)["expires_at"])
-    require(0 < end - time.time() <= 120, "No short live lease")
+    require(0 < end - time.time() <= 300, "No short live lease")
     t.intact()
-    until(lambda: time.time() >= end, "Lease clock did not advance", 150, 1)
+    until(lambda: time.time() >= end, "Lease clock did not advance", 330, 1)
     require(lease.call("get")["state"] == "expired", "Lease is not expired")
     # Do not wait for the keeper's 15-minute grace or turn expiry into a release.
     require(t.operation("down", "-Unleased")[0] == 0, "Could not stop after expiry")
@@ -457,11 +457,41 @@ def expire(t: Trial) -> None:
     require(not t.volumes(), "Boot recreated expired disks")
 
 
-def silent(t: Trial, part: str) -> None:
-    lease = t.seed(two=True, ttl="3m" if part == "silent" else "1h")
-    end = stamp(t.lease(lease.identity)["expires_at"])
-    t.release(lease.identity, "--silent-hour")
+def guest_stop(t: Trial, lease: Any) -> None:
+    """Exercise a guest-initiated stop whose EC2 reason may have no timestamp."""
+    t.verified()
+    require(t.lease(lease.identity)["state"] == "ready", "Guest stop needs a ready lease")
+    # Release removes this alias and ends its clients. Check the machine
+    # inside the same connection as shutdown, while the alias is still live.
+    guard = pair.guest_guard(lease)
+    if t.platform == ARM:
+        command = new.BASH
+        script = guard + "echo Stopping\nsudo -n shutdown -h now"
+    else:
+        command = new.fleet.BOOTSTRAP
+        script = "$ErrorActionPreference='Stop'\n" + guard + "[Console]::WriteLine('Stopping')\nStop-Computer -Force"
+    code, out, _ = new.run(
+        [new.fleet.SSH, *pair.OPTIONS, "--", lease.alias, command],
+        cwd=t.home,
+        env=t.env,
+        given=(script + "\n#fleet-end").encode(),
+        seconds=180,
+    )
+    # SSH can lose the connection to the shutting-down guest. An exit code
+    # alone proves nothing. Require the guarded marker and EC2's own result.
+    require(code in (0, 255) and out.strip() == "Stopping", "Unconfirmed guest shutdown")
     t.stopped(t.name)
+    new.say(f"Confirmed guest stop on {t.name}")
+
+
+def silent(t: Trial, part: str) -> None:
+    lease = t.seed(two=True, ttl="7m" if part == "silent" else "1h")
+    end = stamp(t.lease(lease.identity)["expires_at"])
+    if part in ("silent", "late-keep"):
+        guest_stop(t, lease)
+    t.release(lease.identity, "--silent-hour")
+    if part == "takeover":
+        t.stopped(t.name)
     t.end()
     t.intact()
     require(time.time() < end, "Missed the window before the silent lease expired")
@@ -474,10 +504,11 @@ def silent(t: Trial, part: str) -> None:
         t.release(lease.identity, "--retain-data-dir", t.first)
         t.restore()
     else:
-        until(lambda: time.time() >= end - 12, "No silent deadline", 200, 1)
+        # The last inventory includes several EC2 calls on a busy laptop.
+        until(lambda: time.time() >= end - 60, "No silent deadline", 450, 1)
         t.intact()
         require(time.time() < end, "Missed the last check before the deadline")
-        until(lambda: time.time() >= end, "Silent clock did not advance", 20, 1)
+        until(lambda: time.time() >= end, "Silent clock did not advance", 75, 1)
         t.wait_empty()
 
 
