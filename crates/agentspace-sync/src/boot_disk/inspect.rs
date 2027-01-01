@@ -44,7 +44,7 @@ pub(super) struct Volume {
     pub attachments: Vec<Attachment>,
 }
 
-pub(super) fn get(host: &Host<'_>, operation: &str, args: &[&str]) -> Result<Value, Failure> {
+pub(super) fn boot_read(host: &Host<'_>, operation: &str, args: &[&str]) -> Result<Value, Failure> {
     let answer = host
         .aws
         .call(&Call {
@@ -114,7 +114,7 @@ pub(super) fn inspect(host: &Host<'_>) -> Result<Machine, Failure> {
     {
         return Err(fail(UNKNOWN));
     }
-    let answer = get(
+    let answer = boot_read(
         host,
         "describe-instances",
         &["--instance-ids", host.instance],
@@ -169,7 +169,7 @@ fn parse(row: &Value, owner: &str) -> Option<Volume> {
 /// The filter gives an explicit empty array when the source is gone.
 /// A failed call is never treated as absence.
 pub(super) fn volume(host: &Host<'_>, id: &str) -> Result<Option<Volume>, Failure> {
-    let answer = get(
+    let answer = boot_read(
         host,
         "describe-volumes",
         &["--filters", &format!("Name=volume-id,Values={id}")],
@@ -185,7 +185,7 @@ pub(super) fn volume(host: &Host<'_>, id: &str) -> Result<Option<Volume>, Failur
 
 pub(super) fn children(host: &Host<'_>, snapshot: &str) -> Result<Vec<Volume>, Failure> {
     let name = host.key.host_name();
-    let answer = get(
+    let answer = boot_read(
         host,
         "describe-volumes",
         &[

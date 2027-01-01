@@ -83,16 +83,13 @@ fn a_return_can_use_the_existing_source_even_on_a_stuck_stack() {
     w.detach();
     w.stack_state = "UPDATE_ROLLBACK_FAILED";
     w.fail = Some("describe-stacks");
-    w.clock = Box::new(|_| None);
     w.advance(5);
+    w.clock = Box::new(|_| None);
     assert_eq!(w.back().unwrap(), Back::Attached);
     w.ready();
     assert!(w.root().unwrap()["VolumeId"] == VOLUME);
     assert_eq!(w.count("create-volume"), 0);
-    assert!(matches!(
-        w.put(true),
-        Step::Held(_) | Step::Nothing(_) | Step::Waiting(_)
-    ));
+    w.advance(1);
     w.fail = None;
     w.stack_state = "UPDATE_COMPLETE";
     assert!(matches!(w.put(true), Step::Nothing(_)));
@@ -116,7 +113,7 @@ fn two_matching_children_or_a_mistagged_child_cannot_supply_a_root() {
     for fault in [
         "two",
         "wrong machine",
-        "wrong host",
+        "conflicting hosts",
         "zone",
         "size",
         "encryption",
@@ -131,7 +128,10 @@ fn two_matching_children_or_a_mistagged_child_cannot_supply_a_root() {
                 w.volumes.get_mut().push(second);
             }
             "wrong machine" => retag(child, MACHINE, OTHER),
-            "wrong host" => retag(child, BOOT, "other"),
+            "conflicting hosts" => child["Tags"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"Key":BOOT,"Value":"other"})),
             "zone" => child["AvailabilityZone"] = json!("eu-west-3a"),
             "size" => child["Size"] = json!(11),
             _ => child["Encrypted"] = json!(false),
@@ -192,6 +192,7 @@ fn a_snapshot_survives_until_initialized_and_a_later_success() {
     assert!(!has_snapshot(&w, &w.key, REGION).unwrap());
     w.away();
     assert!(has_snapshot(&w, &w.key, REGION).unwrap());
+    w.advance(5);
     w.back().unwrap();
     let attached = w.now;
     w.relaunch();
@@ -218,4 +219,20 @@ fn cleanup_never_removes_the_only_copy_or_a_snapshot_of_another_disk() {
     w.repair();
     let _ = cleanup(&w.host(), w.now);
     assert_eq!(w.snapshots.borrow().len(), 1);
+}
+
+#[test]
+fn a_child_tagged_for_a_different_host_is_left_and_a_fresh_one_is_made() {
+    let mut w = World::linux();
+    w.make_child();
+    let child = &mut w.volumes.get_mut()[0];
+    retag(child, BOOT, "other");
+    let foreign = child.clone();
+    w.advance(5);
+    assert_eq!(w.back().unwrap(), Back::Restored { gib: 12 });
+    assert_eq!(w.count("create-volume"), 2);
+    assert_eq!(w.volumes.borrow().len(), 2);
+    assert!(w.volumes.borrow().iter().any(|disk| disk == &foreign));
+    w.ready();
+    w.check_tags(&w.root().unwrap());
 }

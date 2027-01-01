@@ -264,8 +264,10 @@ fn after_detach(host: &Host<'_>, m: &Machine, disk: &Volume) -> Check<()> {
 
 pub(super) fn usage(saved: &Snapshot) -> Check<f64> {
     let bytes = saved.bytes.ok_or(SNAP)?;
-    // The inventory limits bytes to the size of an EBS volume, below 2^53.
-    #[allow(clippy::cast_precision_loss)]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "The inventory bounds EBS volume sizes below 2^53 bytes"
+    )]
     Ok(bytes as f64 / 1_073_741_824.0)
 }
 

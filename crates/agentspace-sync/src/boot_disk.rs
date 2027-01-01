@@ -164,7 +164,7 @@ pub fn cleanup(host: &Host<'_>, last_success: i64) -> Result<bool, Failure> {
 }
 
 fn initialized(host: &Host<'_>, id: &str) -> Result<bool, Failure> {
-    let answer = inspect::get(host, "describe-volume-status", &["--volume-ids", id])?;
+    let answer = inspect::boot_read(host, "describe-volume-status", &["--volume-ids", id])?;
     let Some([one]) = answer["VolumeStatuses"].as_array().map(Vec::as_slice) else {
         return Err(fail(UNKNOWN));
     };

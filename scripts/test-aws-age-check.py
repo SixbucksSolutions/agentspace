@@ -272,7 +272,7 @@ def waiter_of(args_text, code, before):
 # service it asks, or None where the caller gives that too and PAIR reads both. Each is looked for in
 # every file, since its calls can be in another one than its Call. A Call that this does not cover is
 # no failure: the net still reads its operation, by its word.
-TAUGHT = {"change": "ec2", "call": "cloudformation", "ask": None}
+TAUGHT = {"boot_read": "ec2", "change": "ec2", "call": "cloudformation", "ask": None}
 
 SEPARATOR = (
     r"(?:\.(?:into|to_string|to_owned|as_ref)\(\))?"
@@ -445,7 +445,8 @@ BY_HAND = (
     cloudformation wait stack-delete-complete, ec2 attach-volume,
     ec2 create-snapshot, ec2 delete-snapshot,
     ec2 create-tags, ec2 create-volume, ec2 delete-tags, ec2 delete-volume, ec2 describe-availability-zones,
-    ec2 describe-instance-type-offerings, ec2 describe-instances, ec2 describe-snapshots, ec2 describe-volumes,
+    ec2 describe-instance-type-offerings, ec2 describe-instances, ec2 describe-snapshots, ec2 describe-volume-status,
+    ec2 describe-volumes,
     ec2 detach-volume, ec2 modify-instance-attribute, ec2 modify-volume, ec2 start-instances, ec2 stop-instances,
     ec2 wait instance-stopped, sns publish, sqs delete-message, sqs get-queue-url,
     sqs receive-message, ssm describe-instance-information, ssm get-command-invocation,
@@ -496,7 +497,7 @@ PINNED = {
 for _op in (  # noqa: SIM905  # A block of words is easier to read than a list of them
     "create-snapshot delete-snapshot "
     "attach-volume create-tags create-volume delete-tags delete-volume describe-availability-zones "
-    "describe-instance-type-offerings describe-instances describe-snapshots describe-volumes detach-volume "
+    "describe-instance-type-offerings describe-instances describe-snapshots describe-volume-status describe-volumes detach-volume "
     "describe-volumes-modifications modify-instance-attribute modify-volume start-instances stop-instances"
 ).split():
     PINNED["ec2 " + _op] = (SIGN_IN, 1)
@@ -727,6 +728,7 @@ SPECS = {
     "ec2 describe-availability-zones": spec("", "filters:+"),
     "ec2 describe-instance-type-offerings": spec("location-type:1 filters:+"),
     "ec2 describe-instances": spec("", "instance-ids:+ filters:+"),
+    "ec2 describe-volume-status": spec("volume-ids:+"),
     "ec2 describe-volumes": spec("", "volume-ids:+ filters:+"),
     "ec2 describe-volumes-modifications": spec("filters:+"),
     "ec2 create-tags": spec("resources:+ tags:+"),
@@ -1464,6 +1466,11 @@ class StandIn:
         if key not in self.here("volumes"):
             raise aws_error("InvalidVolume.NotFound", operation, "The volume does not exist.")
         return self.state["volumes"][key]
+
+    def do_ec2_describe_volume_status(self, region, one, options):
+        for key in options["volume-ids"]:
+            self.volume(key, "describe-volume-status")
+        return {"VolumeStatuses": [{"VolumeId": key} for key in options["volume-ids"]]}
 
     def do_ec2_describe_volumes(self, region, one, options):
         wanted = options.get("volume-ids")
@@ -3221,6 +3228,7 @@ class LeftBeforeTests(Base):
 
     LOOKS = (
         ("cloudformation describe-stacks", "Stacks"),
+        ("ec2 describe-volume-status", "VolumeStatuses"),
         ("ec2 describe-volumes", "Volumes"),
         ("iam list-roles", "Roles"),
     )

@@ -23,6 +23,8 @@ const BOOT: &str = "agentspace-boot";
 const MACHINE: &str = "agentspace-boot-machine";
 const LAUNCH: &str = "agentspace-boot-launch";
 
+type Clock = Box<dyn Fn(&str) -> Option<i64>>;
+
 pub(super) struct World {
     // Drop the file handle before the throwaway home on Windows.
     _lock: RunLock,
@@ -32,7 +34,7 @@ pub(super) struct World {
     stack_state: &'static str,
     stack_machine: &'static str,
     pub(super) now: i64,
-    clock: Box<dyn Fn(&str) -> Option<i64>>,
+    clock: Clock,
     pub(super) machine: String,
     pub(super) launch: String,
     device: &'static str,
