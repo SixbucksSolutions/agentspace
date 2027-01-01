@@ -436,9 +436,8 @@ fn execute_with_time(
             continue;
         }
         let described = match describe_hosts_with(aws, region, &ids, |index, row| {
-            if let Some(machine) =
-                agentspace_sync::boot_disk::Observation::from_row(row, ids[index])
-            {
+            let machine = agentspace_sync::boot_disk::Observation::from_row(row, ids[index]);
+            if machine.is_some() || row["State"]["Name"] == "stopped" {
                 observed.insert(decided[at[index]], machine);
             }
         }) {

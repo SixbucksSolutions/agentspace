@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use agentspace_hosts::HostKey;
-use agentspace_operator_api::{Aws, Call, CallerFailure, Failure, Output};
+use agentspace_operator_api::{Aws, AwsError, Call, CallerFailure, Failure, Output};
 use serde_json::Value;
 
 use super::kept::aws_instant;
@@ -85,6 +85,13 @@ fn parse(row: &Value, host: &str) -> Option<Snapshot> {
     })
 }
 
+fn inventory_failure(error: AwsError) -> Failure {
+    match error {
+        AwsError::SignIn => Failure::from(error),
+        _ => uncertain(),
+    }
+}
+
 fn uncertain() -> Failure {
     Failure {
         message: "agentspace: The boot snapshots could not be verified.".into(),
@@ -112,7 +119,7 @@ pub fn read(aws: &dyn Aws, region: &str, key: &HostKey) -> Result<Vec<Snapshot>,
             ],
             output: Output::Json,
         })
-        .map_err(|_| uncertain())?;
+        .map_err(inventory_failure)?;
     if !answer["NextToken"].is_null() {
         return Err(uncertain());
     }
@@ -154,7 +161,7 @@ pub fn regional(aws: &dyn Aws, region: &str) -> Result<Regional, Failure> {
             ],
             output: Output::Json,
         })
-        .map_err(Failure::from)?;
+        .map_err(inventory_failure)?;
     if !answer["NextToken"].is_null() {
         return Err(uncertain());
     }

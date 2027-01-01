@@ -140,20 +140,34 @@ impl Aws for HookAws<'_> {
                 _ => panic!("Unexpected boot inventory operation"),
             };
         }
-        self.answers
+        let mut answer = self
+            .answers
             .borrow_mut()
             .pop_front()
-            .unwrap_or_else(|| Err(AwsError::Failed("No answer was scripted.".to_string())))
+            .unwrap_or_else(|| Err(AwsError::Failed("No answer was scripted.".to_string())));
+        // The same script serves several platforms and host names.
+        if call.operation == "describe-stacks" {
+            match &mut answer {
+                Ok(doc) if doc["Stacks"][0]["StackName"] == "agentspace-host-demo" => {
+                    doc["Stacks"][0]["StackName"] = json!(call.args[1]);
+                }
+                Err(AwsError::Failed(text)) => {
+                    *text = text.replace("agentspace-host-demo", call.args[1]);
+                }
+                _ => {}
+            }
+        }
+        answer
     }
 }
 
 fn status(s: &str) -> Result<Value, AwsError> {
-    Ok(json!({"Stacks": [{"StackStatus": s}]}))
+    Ok(json!({"Stacks": [{"StackName":"agentspace-host-demo","StackStatus": s}]}))
 }
 
 fn gone() -> Result<Value, AwsError> {
     Err(AwsError::Failed(
-        "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id x does not exist".to_string(),
+        "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-host-demo does not exist".to_string(),
     ))
 }
 
@@ -1171,11 +1185,7 @@ fn lease_lock_is_free(state_dir: &Path) -> bool {
 
 #[test]
 fn a_stack_that_is_gone_is_not_deleted_and_its_record_and_files_are_removed() {
-    let upper = Err(AwsError::Failed("Stack DEMO DOES NOT EXIST".to_string()));
-    for (n, answer) in [gone(), status("DELETE_COMPLETE"), upper]
-        .into_iter()
-        .enumerate()
-    {
+    for (n, answer) in [gone(), status("DELETE_COMPLETE")].into_iter().enumerate() {
         let w = World::new(&format!("retire-gone-{n}"), LINUX_ARM64);
         w.make_laptop_files();
         let stack = w.key.stack_name();

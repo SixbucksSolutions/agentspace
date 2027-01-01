@@ -286,10 +286,15 @@ impl Ec2 {
                 return Ok(self.describe_instances(call.args.contains(&INSTANCE)));
             }
             "describe-stacks" if self.stack_deleted.get() => {
-                return Err(AwsError::Failed("Stack does not exist".to_string()));
+                return Err(AwsError::Failed(format!(
+                    "Stack with id {} does not exist",
+                    call.args[1]
+                )));
             }
             "describe-stacks" => {
-                return Ok(json!({"Stacks": [{"StackStatus": "CREATE_COMPLETE"}]}));
+                return Ok(
+                    json!({"Stacks": [{"StackName":call.args[1],"StackStatus": "CREATE_COMPLETE"}]}),
+                );
             }
             // The next read says that it is stopping, and the one after that it has stopped.
             "stop-instances" => {

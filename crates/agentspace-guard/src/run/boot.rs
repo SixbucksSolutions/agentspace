@@ -61,7 +61,7 @@ impl<'a> Pass<'a> {
         &self,
         registry: &Hosts,
         leases: &[Record],
-        observed: &BTreeMap<usize, Observation>,
+        observed: &BTreeMap<usize, Option<Observation>>,
         run: &mut Run<'_>,
     ) -> Result<(), Failure> {
         let input = self.input;
@@ -86,6 +86,15 @@ impl<'a> Pass<'a> {
             let live = leases
                 .iter()
                 .any(|r| lease_on_host(r, &key) && is_live(r, input.now));
+            let Some(machine) = machine else {
+                let step = if live {
+                    IDLE
+                } else {
+                    Step::Waiting("The stopped machine's boot disk could not be verified.")
+                };
+                boot_attention::report(input, &key, step)?;
+                continue;
+            };
             let put = machine.stopped() && !live;
             // A regional snapshot listing is only a filter for J15. A host
             // with no attached root cannot need cleanup, even when away.

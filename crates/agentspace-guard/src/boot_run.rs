@@ -482,3 +482,30 @@ fn a_new_launch_or_an_attempt_alone_starts_a_new_day() {
         assert!(s.machines.borrow()[0].saved.is_some());
     }
 }
+
+#[test]
+fn uncertain_root_during_save_is_reported() {
+    struct Partial(Sleeping);
+    impl Aws for Partial {
+        fn call(&self, call:&Call) -> Result<Value, AwsError> {
+            let mut value = self.0.call(call)?;
+            if call.operation == "describe-instances" {
+                value["Reservations"][0]["Instances"][0]["RootDeviceName"] = Value::Null;
+            }
+            Ok(value)
+        }
+    }
+    let s = Sleeping::new(1);
+    s.pass(NOW);
+    s.pass(NOW + DAY);
+    s.complete();
+    s.changes.set(0);
+    let aws = Partial(s);
+    for offset in [300, 3900, 4200] {
+        let input = Input {ctx: &aws.0.w.ctx, state_dir:&aws.0.w.state_dir(), now:NOW+DAY+offset};
+        let _ = execute_with_time(&input, &FakeSay::default(), &aws, &stand_in_pick, &FakeClock::default(), &|_|Some(input.now));
+    }
+    assert_eq!(aws.0.changes.get(), 0);
+    let text = std::fs::read_to_string(aws.0.w.state_dir().join("attention.log")).unwrap_or_default();
+    assert!(text.contains(" boot-disk begun "), "Stalled save received no notice");
+}

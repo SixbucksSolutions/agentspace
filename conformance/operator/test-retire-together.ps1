@@ -157,7 +157,7 @@ function New-TgAws {
     'echo {"Volumes":[]}',
     'exit /b 0',
     ':stack',
-    'echo An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id x does not exist 1>&2',
+    'echo An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id %~8 does not exist 1>&2',
     'exit /b 254')
 }
 

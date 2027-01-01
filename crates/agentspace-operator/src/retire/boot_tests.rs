@@ -224,3 +224,96 @@ fn the_terminated_machines_root_can_linger_for_a_few_seconds() {
     assert!(!clock.slept().is_empty());
     assert!(w.record().is_none() && a.saves.borrow().is_empty());
 }
+
+#[test]
+fn sign_in_failure_during_boot_snapshot_query_preserves_cause() {
+    struct Expired(Account);
+    impl Aws for Expired {
+        fn call(&self, call: &Call) -> Result<Value, AwsError> {
+            if call.operation == "describe-snapshots"
+                && call.args.contains(&"Name=tag:agentspace-boot,Values=demo")
+            {
+                return Err(AwsError::SignIn);
+            }
+            self.0.answer(call)
+        }
+    }
+    let w = World::new("retire-expired", LINUX_ARM64);
+    let a = Expired(Account::new());
+    let f = w.retire(&a, &TestClock::default(), false).0.unwrap_err();
+    assert!(!a.0.stack.get() && w.record().is_some() && a.0.saves.borrow().len() == 1);
+    assert!(
+        f.message == SIGN_IN_MESSAGE,
+        "Sign-in failure lost on snapshot inventory"
+    );
+}
+
+struct Ambiguous(usize, Account);
+impl Aws for Ambiguous {
+    fn call(&self, call: &Call) -> Result<Value, AwsError> {
+        match call.operation {
+            "describe-stacks" => match self.0 {
+                0 => Err(AwsError::Failed(
+                    "The role used for this operation does not exist".into(),
+                )),
+                1 => Err(AwsError::Failed(
+                    "Stack with id other does not exist".into(),
+                )),
+                2 => Ok(json!({"Stacks":[{"StackName":"other","StackStatus":"DELETE_COMPLETE"}]})),
+                3 => Err(AwsError::Failed("Stack DEMO DOES NOT EXIST".into())),
+                4 => Ok(
+                    json!({"Stacks":[{"StackName":call.args[1],"StackStatus":"DELETE_COMPLETE"}],"NextToken":"more"}),
+                ),
+                _ => Ok(
+                    json!({"Stacks":[{"StackName":call.args[1],"StackStatus":"DELETE_COMPLETE"},{"StackName":call.args[1],"StackStatus":"CREATE_COMPLETE"}]}),
+                ),
+            },
+            "delete-stack" => panic!("Should never delete stack without verification"),
+            _ => self.1.call(call),
+        }
+    }
+}
+
+#[test]
+fn unverified_stack_never_costs_sole_copy() {
+    for n in 0..6 {
+        let w = World::new("retire-boot-review", LINUX_ARM64);
+        let fake = Ambiguous(n, Account::new());
+        // The outer fake answers all stack calls. The inner fake only supplies the boot resources.
+        fake.1.stack.set(false);
+        fake.1.disks.borrow_mut().clear();
+        fake.1.saves.borrow_mut()[0]["Tags"][1]["Value"] = json!(INSTANCE);
+        let result = w.retire(&fake, &TestClock::default(), false).0;
+        assert!(
+            result.is_err() && w.record().is_some() && fake.1.saves.borrow().len() == 1,
+            "Case {n}"
+        );
+    }
+}
+
+#[test]
+fn retire_refuses_mixed_owners() {
+    for n in 0..4 {
+        let w = World::new("retire-boot-review-tags", LINUX_ARM64);
+        let a = Account::new();
+        match n {
+            0 => a.saves.borrow_mut()[0]["Tags"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"Key":"agentspace-copy","Value":"other"})),
+            1 => a.disks.borrow_mut()[0]["Tags"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"Key":"agentspace-boot","Value":"other"})),
+            2 => a.saves.borrow_mut()[0]["Tags"][0]["Value"] = json!("other"),
+            _ => a.disks.borrow_mut()[0]["Tags"][0]["Value"] = json!("other"),
+        };
+        let result = w.retire(&a, &TestClock::default(), false).0;
+        assert!(
+            result.is_err()
+                && w.record().is_some()
+                && !a.disks.borrow().is_empty()
+                && !a.saves.borrow().is_empty()
+        );
+    }
+}

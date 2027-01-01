@@ -419,11 +419,8 @@ enum Stack {
     Status(String),
 }
 
-/// One `cloudformation describe-stacks --stack-name <stack>` (JSON), read for
-/// `Stacks[0].StackStatus` alone: a failure whose error text holds `does not exist`, without regard
-/// to case, is the stack gone, as `deploy`'s existence check reads it, and so is
-/// `DELETE_COMPLETE`. Any other failure fails under AWS failures, and an answer with no string
-/// status with its own message (pins P7 and P15).
+/// Retirement can remove the only boot snapshot. Only this stack's exact
+/// absence or its single, complete DELETE_COMPLETE row permits cleanup.
 fn read_stack(aws: &dyn Aws, region: &str, stack: &str) -> Result<Stack, Failure> {
     let answer = match aws.call(&Call {
         region,
@@ -433,12 +430,21 @@ fn read_stack(aws: &dyn Aws, region: &str, stack: &str) -> Result<Stack, Failure
         output: Output::Json,
     }) {
         Ok(answer) => answer,
-        Err(AwsError::Failed(text)) if text.to_lowercase().contains("does not exist") => {
+        Err(AwsError::Failed(text))
+            if text
+                .trim_end()
+                .ends_with(&format!("Stack with id {stack} does not exist")) =>
+        {
             return Ok(Stack::Gone);
         }
         Err(e) => return Err(Failure::from(e)),
     };
     match answer.pointer("/Stacks/0/StackStatus").and_then(Value::as_str) {
+        Some(_) if !answer["NextToken"].is_null()
+            || answer["Stacks"].as_array().is_none_or(|rows| rows.len() != 1)
+            || answer["Stacks"][0]["StackName"] != stack => Err(fail(
+                "agentspace: The answer from cloudformation describe-stacks did not identify just the requested stack.".into(),
+            )),
         Some("DELETE_COMPLETE") => Ok(Stack::Gone),
         Some(status) => Ok(Stack::Status(status.to_string())),
         None => Err(fail(
