@@ -56,7 +56,7 @@ $ErrorActionPreference = 'Stop'
 # Copied from docs/operator.md, the Help block of each section, by key: the top level, then each command.
 $helpText = [ordered]@{
   'top' = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-DiscardWork] [-End [-DryRun]] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -138,10 +138,12 @@ Parameters:
   -Rename <disk>   For disk on a Linux host: the disk to give another name
   -Name <new name> For disk -Rename: the disk's new name
   -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
+  -End             For disk: apply the terms of the host's last lease hold
+  -DryRun          For disk -End: report what would happen without changes
   -Join            For desktop: let the host join Tailscale first
   -Check           For aws-roles: change nothing, and say what differs
   -Quiet           Print no progress or warnings; failures, status and
-                   disk's list still print
+                   disk's list and dry run still print
   -h, --help       Print this help, or a command's, and exit
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,

@@ -13,6 +13,7 @@ use crate::SIZES;
 use crate::text::failure;
 
 pub use agentspace_driver_api::DataDisk;
+pub mod kept;
 
 /// Capture before reading the fleet and compare at placement. A sibling's grow can
 /// finish and its lease can end while AWS is answering. Comparing only the live
@@ -48,7 +49,7 @@ pub(crate) fn disk_history(
     Ok(history)
 }
 
-/// Project-wide data volumes in the regions where the project has hosts.
+/// Project-wide data disks, including those put away, in the regions where the project has hosts.
 /// Tags are checked again locally. A partial or ambiguous answer cannot
 /// authorize a grow. A host cannot be retired while it has a data disk.
 pub fn data_disks(
@@ -77,6 +78,10 @@ pub fn data_disks(
                 output: Output::Json,
             })
             .map_err(|_| inventory_error())?;
+        if !answer["NextToken"].is_null() {
+            return Err(inventory_error());
+        }
+        let saved = kept::inventory(aws, region, project).map_err(|_| inventory_error())?;
         for volume in answer["Volumes"].as_array().ok_or_else(inventory_error)? {
             if let Some(disk) = volume_info(volume, project)? {
                 for name in std::iter::once(&disk.name).chain(disk.new_name.iter()) {
@@ -85,6 +90,26 @@ pub fn data_disks(
                     }
                 }
                 disks.push(disk);
+            }
+        }
+        // H22 charges for a disk once, even while both forms exist or
+        // a replacement snapshot is pending. A grow can only increase it.
+        for (key, saved) in saved {
+            let gib = u64::try_from(saved.gib).map_err(|_| inventory_error())?;
+            if let Some(existing) = disks.iter_mut().find(|d| {
+                d.platform == key.platform
+                    && d.host == key.host
+                    && (d.name == saved.name || d.new_name.as_ref() == Some(&saved.name))
+            }) {
+                existing.gib = existing.gib.max(gib);
+            } else {
+                disks.push(DataDisk {
+                    platform: key.platform,
+                    host: key.host,
+                    name: saved.name,
+                    new_name: None,
+                    gib,
+                });
             }
         }
     }

@@ -114,6 +114,14 @@ impl<'a> HookAws<'a> {
 
 impl Aws for HookAws<'_> {
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
+        // The volume-only scripts keep their call numbers. The operator's
+        // kept-disk tests script and count this additional inventory separately.
+        if call.service == "ec2"
+            && call.operation == "describe-snapshots"
+            && call.args.contains(&"Name=tag-key,Values=agentspace-kept")
+        {
+            return Ok(serde_json::json!({"Snapshots": []}));
+        }
         let mut line = format!("{} {}", call.service, call.operation);
         for arg in call.args {
             line.push(' ');

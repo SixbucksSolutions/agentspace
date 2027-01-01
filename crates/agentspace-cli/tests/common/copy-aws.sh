@@ -12,6 +12,12 @@ case $2 in
     fi
     ;;
   describe-snapshots)
+    for arg; do
+      if [ "$arg" = "Name=tag-key,Values=agentspace-kept" ]; then
+        echo '{"Snapshots":[]}'
+        exit 0
+      fi
+    done
     [ ! -f "$d/fail-read" ] || exit 1
     printf '%s\n' "$@" >"$d/lookup-$4"
     ;;

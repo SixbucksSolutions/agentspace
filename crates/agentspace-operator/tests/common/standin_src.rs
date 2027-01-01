@@ -60,9 +60,6 @@ fn main() {
         role.clone()
     };
 
-    let index = bump(&dir.join("seq"));
-    let n = bump(&dir.join(format!("count-{key}")));
-
     let secret = read_text(&dir.join("secret.txt")).unwrap_or_default();
     let secret = secret.trim_end_matches(['\r', '\n']).to_string();
     let mut leaked = false;
@@ -79,6 +76,34 @@ fn main() {
             leaked = true;
         }
     }
+    // Existing disk cases script only the volumes. An empty kept inventory
+    // has its own count, outside the sequence of the volume changes.
+    if key == "ec2-describe-snapshots"
+        && args
+            .iter()
+            .any(|arg| arg == "Name=tag-key,Values=agentspace-kept")
+        && !leaked
+        && fd_state == 0
+        && stdin.is_empty()
+        && !fs::read_dir(dir.join("resp"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("ec2-describe-snapshots.")
+            })
+    {
+        bump(&dir.join("count-kept"));
+        println!("{{\"Snapshots\":[]}}");
+        return;
+    }
+
+    let index = bump(&dir.join("seq"));
+    let n = bump(&dir.join(format!("count-{key}")));
+
     let nested = std::env::var_os("AGENTSPACE_NESTED")
         .map(|v| v.to_string_lossy().into_owned())
         .unwrap_or_else(|| "-".to_string());

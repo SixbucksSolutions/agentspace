@@ -416,6 +416,7 @@ function New-ConformanceAwsStandIn {
   $lines.Add('@echo off')
   $lines.Add('setlocal DisableDelayedExpansion')
   $lines.Add('if "%~1"=="ec2" if "%~2"=="describe-volumes" (echo {"Volumes":[]} & exit /b 0)')
+  $lines.Add('if "%~1"=="ec2" if "%~2"=="describe-snapshots" (echo {"Snapshots":[]} & exit /b 0)')
   # The observation has its own answer and leaves the sign-in and naming counters alone (D261 G11).
   $lines.Add('if "%~1 %~2"=="ec2 describe-instances" goto machine')
   $lines.Add(">>`"%~dp0aws-$Name-calls.txt`" echo(%*")

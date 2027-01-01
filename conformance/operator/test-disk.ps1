@@ -207,6 +207,7 @@ switch ($argv[1]) {
   }
   # The host's stack, with nothing under way: every form but the list asks before its first change (D252 A8).
   'describe-stacks' { $out = [ordered]@{ Stacks = @([ordered]@{ StackName = (Get-Option '--stack-name'); StackStatus = 'CREATE_COMPLETE' }) } }
+  'describe-snapshots' { $out = [ordered]@{ Snapshots = @() } }
   'describe-volumes' { $out = [ordered]@{ Volumes = @($state.volumes | ForEach-Object { ConvertTo-VolumeDoc $_ }) } }
   'create-volume' {
     $spec = Get-Option '--tag-specifications'
@@ -294,6 +295,9 @@ function Get-DkCallList([string]$Log) {
 # One AWS call as docs/operator.md gives it: the service, the operation, the region and the output, then the rest.
 function Get-DkAws([string]$Operation, [string[]]$Rest = @()) {
   return , @(@('ec2', $Operation, '--region', 'us-east-2', '--output', 'json') + @($Rest))
+}
+function Get-DkKept {
+  return , (Get-DkAws 'describe-snapshots' @('--owner-ids', 'self', '--filters', "Name=tag:agentspace-project,Values=$project", 'Name=tag-key,Values=agentspace-kept'))
 }
 function Get-DkRead([string]$Platform = 'windows/amd64') {
   return , (Get-DkAws 'describe-volumes' @('--filters', "Name=tag:agentspace-project,Values=$project", "Name=tag:agentspace-platform,Values=$Platform"))
@@ -489,11 +493,11 @@ try {
     $r = Get-DkDisk
     Add-DkRunProblems $p $r 0 @("D:        200 GiB gp3, 16000 IOPS, 1000 MiB/s ($volD), attached", "E:        64 GiB gp3, 3000 IOPS, 125 MiB/s ($volE), not attached") 'Two disks'
     Add-DkStdoutProblems $p $r @() 'Two disks'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @(, (Get-DkRead)) 'Two disks'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead), (Get-DkKept)) 'Two disks'
     Reset-Dk @()
     $r = Get-DkDisk
     Add-DkRunProblems $p $r 0 @('Disks     none') 'No disk'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @(, (Get-DkRead)) 'No disk'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead), (Get-DkKept)) 'No disk'
     # Two names and a letter. The disk that was renamed keeps its letter's tag beside its name's.
     $scratch = '9876-scratch-storage'
     Reset-Dk @((New-DkVolume $volE 'E' 200 -Name $diskName), (New-DkVolume $volF '' 64 -Free -Name $scratch -Iops 0 -Mbps 0), (New-DkVolume $volD 'D' 200)) -Linux
@@ -503,8 +507,8 @@ try {
       ('D:'.PadRight($wide) + "200 GiB gp3, 16000 IOPS, 1000 MiB/s ($volD), attached"),
       ($scratch.PadRight($wide) + "64 GiB gp3 ($volF), not attached"),
       ($diskName.PadRight($wide) + "200 GiB gp3, 16000 IOPS, 1000 MiB/s ($volE), attached")) 'Names and a letter'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @(, (Get-DkRead 'linux/arm64')) 'Names and a letter'
-    Write-DkResult "${sec}: DK1 disk lists each disk with its size and speed, letters before names, after one read, or says Disks none $noPlant" $p
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead 'linux/arm64'), (Get-DkKept)) 'Names and a letter'
+    Write-DkResult "${sec}: DK1 disk lists each disk with its size and speed, letters before names, after both reads, or says Disks none $noPlant" $p
 
     # ---- DK6: refusals with no AWS call ----
     Reset-Dk @((New-DkVolume $volD 'D' 200))
@@ -559,9 +563,9 @@ try {
     $p = [System.Collections.Generic.List[string]]::new()
     $r = Invoke-Dk @('retire', '-Host', $project, '-Platform', 'windows/amd64', '-Confirm', $hostName)
     Add-DkRunProblems $p $r 1 @("agentspace: Host '$hostName' still has disk D: (200 GiB), so it is not retired. Remove it first with 'agentspace-operator disk -Host $project -Platform windows/amd64 -Remove D -Confirm ${hostName}:D'.") 'retire'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @(, (Get-DkRead)) 'retire'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead), (Get-DkKept)) 'retire'
     if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($hostsFile)) -cne [Convert]::ToBase64String($utf8.GetBytes($hostsText))) { $p.Add('hosts.json changed') }
-    Write-DkResult "${sec}: DK7a retire of a windows/amd64 host with a disk is refused, naming it and the command, after one AWS call, with the registry unchanged $noPlant" $p
+    Write-DkResult "${sec}: DK7a retire of a windows/amd64 host with a disk is refused, naming it and the command, after two AWS calls, with the registry unchanged $noPlant" $p
 
     Reset-Dk @((New-DkVolume $volD 'D' 200))
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $awsFail), '1')
@@ -576,21 +580,21 @@ try {
     $p = [System.Collections.Generic.List[string]]::new()
     $r = Invoke-Dk @('retire', '-Host', $project, '-Confirm', $project)
     Add-DkRunProblems $p $r 1 @("agentspace: Host '$project' still has disk D: (200 GiB), so it is not retired. Remove it first with 'agentspace-operator disk -Host $project -Platform linux/arm64 -Remove D -Confirm ${project}:D'.") 'retire'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @(, (Get-DkRead 'linux/arm64')) 'retire'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead 'linux/arm64'), (Get-DkKept)) 'retire'
     if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($hostsFile)) -cne [Convert]::ToBase64String($utf8.GetBytes($linuxHostsText))) { $p.Add('hosts.json changed') }
-    Write-DkResult "${sec}: DK7c retire of a linux/arm64 host with a disk is refused, naming it and the command, after one AWS call, with the registry unchanged $noPlant" $p
+    Write-DkResult "${sec}: DK7c retire of a linux/arm64 host with a disk is refused, naming it and the command, after two AWS calls, with the registry unchanged $noPlant" $p
 
     # ---- DK11: -Remove from a stopped Linux host ----
     Reset-Dk @((New-DkVolume $volD 'D' 200)) -Linux -Running 'stopped'
     $p = [System.Collections.Generic.List[string]]::new()
     $r = Get-DkLinuxDisk @('-Remove', 'D', '-Confirm', "${project}:D")
     Add-DkRunProblems $p $r 1 @("agentspace: Host '$project' is not running, so nobody can look for work on disk D: and it was not removed. Take a lease, then run this again; or give -DiscardWork to delete it with no look.") 'Remove'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead 'linux/arm64'), (Get-DkInstanceCall)) 'Remove'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead 'linux/arm64'), (Get-DkKept), (Get-DkInstanceCall)) 'Remove'
     Reset-DkLogs
     $r = Get-DkLinuxDisk @('-Remove', 'D', '-Confirm', "${project}:D", '-DiscardWork')
     Add-DkRunProblems $p $r 0 @('Removing disk D: and everything on it...', "Disk D: of '$project' is gone.") 'Remove with -DiscardWork'
     Add-DkCallProblems $p (Get-DkCallList $awsLog) @(
-      (Get-DkRead 'linux/arm64'), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack),
+      (Get-DkRead 'linux/arm64'), (Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack),
       (Get-DkAws 'detach-volume' @('--volume-id', $volD)), (Get-DkRead 'linux/arm64'),
       (Get-DkAws 'delete-volume' @('--volume-id', $volD))) 'Remove with -DiscardWork'
     Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() 'Remove with -DiscardWork'
@@ -605,7 +609,7 @@ try {
     $p = [System.Collections.Generic.List[string]]::new()
     $r = Get-DkDisk @('-Add', 'D', '-GiB', '300')
     Add-DkRunProblems $p $r 1 @("Raising disk D: of '$hostName' from 200 to 300 GiB...", $fourLine) 'A fifth change'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall), (Get-DkRead), (Get-DkChangeRead), (Get-DkChange 300)) 'A fifth change'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall), (Get-DkKept), (Get-DkRead), (Get-DkChangeRead), (Get-DkChange 300)) 'A fifth change'
     Add-DkSshProblems $p (Get-DkCallList $sshLog) @() 'A fifth change'
     Write-DkResult "${sec}: DK14 disk -Add that AWS refuses as a fifth change in 24 hours says so, with no host's step (plant dk18-modify-sends-speed)" $p
 
@@ -614,7 +618,7 @@ try {
     $p = [System.Collections.Generic.List[string]]::new()
     $r = Get-DkDisk @('-Add', 'D', '-GiB', '300')
     Add-DkRunProblems $p $r 1 @($stillLine) 'A change under way'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall), (Get-DkRead), (Get-DkChangeRead)) 'A change under way'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall), (Get-DkKept), (Get-DkRead), (Get-DkChangeRead)) 'A change under way'
     Add-DkSshProblems $p (Get-DkCallList $sshLog) @() 'A change under way'
     Write-DkResult "${sec}: DK15a disk -Add while AWS still makes the last change says so, with no change and no host's step $noPlant" $p
 
@@ -632,13 +636,13 @@ try {
     $p = [System.Collections.Generic.List[string]]::new()
     $r = Get-DkLinuxDisk @('-Add', 'D', '-GiB', '200')
     Add-DkRunProblems $p $r 1 @("agentspace: Host '$project' has no disk D:, and a new disk of a Linux host MUST have a name, not a letter. $advice") 'Add'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64')) 'Add'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkKept), (Get-DkRead 'linux/arm64')) 'Add'
     Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() 'Add'
     Write-DkResult "${sec}: DK16 disk -Add of a letter that a Linux host has no disk of is refused, with no change in AWS and no ssh $noPlant" $p
 
     # ---- DK19: a rename refused after the two reads ----
     $p = [System.Collections.Generic.List[string]]::new()
-    $two = @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'))
+    $two = @((Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'))
     $rename = @('-Rename', 'D', '-Name', $diskName)
     $refused = @(
       @{ Label = 'A taken name'; Volumes = @((New-DkVolume $volD 'D' 200), (New-DkVolume $volE '' 200 -Name $diskName)); Args = $rename
@@ -667,7 +671,7 @@ try {
       Add-DkCallProblems $p (Get-DkCallList $awsLog) $two $label
       Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() $label
     }
-    Write-DkResult "${sec}: DK19 disk -Rename of a taken name, of no disk, of a disk not attached, onto another's mark or of a disk marked for a third name is refused after two reads, with no ssh and no change, and one done already says so $noPlant" $p
+    Write-DkResult "${sec}: DK19 disk -Rename of a taken name, of no disk, of a disk not attached, onto another's mark or of a disk marked for a third name is refused after the inventory reads, with no ssh and no change, and one done already says so $noPlant" $p
 
     # ---- DK21: the command line's refusals of a rename ----
     Reset-Dk @((New-DkVolume $volD 'D' 200)) -Linux
@@ -704,7 +708,7 @@ try {
     $p = [System.Collections.Generic.List[string]]::new()
     $r = Get-DkLinuxDisk $rename
     Add-DkRunProblems $p $r 1 @($tagsRefused) 'A mark refused'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkMark $diskName)) 'A mark refused'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkMark $diskName)) 'A mark refused'
     Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() 'A mark refused'
     Write-DkResult "${sec}: DK23 disk -Rename whose mark AWS refuses says why, and the host is not asked $noPlant" $p
 
@@ -715,11 +719,11 @@ try {
     $r = Get-DkLinuxDisk $rename
     Add-DkRunProblems $p $r 1 @('agentspace: An error occurred (UnauthorizedOperation) when calling the DeleteTags operation: planted',
       "agentspace: Disk D: of '$project' is $diskName now, but the rename's old tags are still on it in AWS. Run '$renameLine' to finish.") 'The letter tag refused'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkUntag)) 'The letter tag refused'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkUntag)) 'The letter tag refused'
     Reset-DkLogs
     $r = Get-DkLinuxDisk $rename
     Add-DkRunProblems $p $r 0 $renamed 'The same command'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkUntag)) 'The same command'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkUntag)) 'The same command'
     Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() 'The same command'
     # A name to a name, with the mark left: there is no letter's tag to take.
     $scratch = '9876-scratch-storage'
@@ -727,7 +731,7 @@ try {
     $r = Get-DkLinuxDisk @('-Rename', $scratch, '-Name', $diskName)
     Add-DkRunProblems $p $r 0 @("Disk $scratch of '$project' is $diskName now, at /data/$diskName.",
       "Change what still names /data/${scratch}: each checkout with linked worktrees ('git worktree repair <path of each>'), the folder of a saved connection, and scripts.") 'A mark left'
-    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkUntag -NoLetter)) 'A mark left'
+    Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkUntag -NoLetter)) 'A mark left'
     Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @() 'A mark left'
     Write-DkResult "${sec}: DK24 disk -Rename of a disk that AWS calls by the new name already takes the letter's tag and the mark away, with no ssh, and a refusal of that says how to finish $noPlant" $p
 
@@ -760,7 +764,7 @@ try {
       Add-DkStdoutProblems $p $r @($hostLine) 'Add'
       $tags = "ResourceType=volume,Tags=[{Key=Name,Value=$hostName-D},{Key=agentspace-project,Value=$project},{Key=agentspace-platform,Value=windows/amd64},{Key=agentspace-letter,Value=D}]"
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @(
-        (Get-DkInstanceCall), (Get-DkStackCall), (Get-DkRead),
+        (Get-DkInstanceCall), (Get-DkStackCall), (Get-DkKept), (Get-DkRead),
         (Get-DkAws 'create-volume' @('--availability-zone', $zone, '--volume-type', 'gp3', '--size', '200', '--iops', '3000', '--throughput', '125', '--encrypted', '--tag-specifications', $tags)),
         (Get-DkRead),
         (Get-DkAws 'attach-volume' @('--volume-id', $volD, '--instance-id', $instance, '--device', 'xvdf')),
@@ -777,7 +781,7 @@ try {
       Reset-DkLogs
       $r = Get-DkDisk @('-Add', 'D', '-GiB', '200')
       Add-DkRunProblems $p $r 0 @("Disk D: of '$hostName' already has 200 GiB, at least what was asked, so it was left as it is.", 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") 'The second add'
-      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall), (Get-DkRead)) 'The second add'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall), (Get-DkKept), (Get-DkRead)) 'The second add'
       Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D 200 $volD") 'The second add'
       Write-DkResult $signedNames[1] $p
 
@@ -796,11 +800,11 @@ try {
       $r = Get-DkDisk @('-Remove', 'D', '-Confirm', "${hostName}:D")
       Add-DkRunProblems $p $r 0 @('Removing disk D: and everything on it...', "Disk D: of '$hostName' is gone.") 'Remove'
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @(
-        (Get-DkRead), (Get-DkInstanceCall), (Get-DkStackCall),
+        (Get-DkRead), (Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall),
         (Get-DkAws 'detach-volume' @('--volume-id', $volD)), (Get-DkRead),
         (Get-DkAws 'delete-volume' @('--volume-id', $volD))) 'Remove'
       Add-DkSshProblems $p (Get-DkCallList $sshLog) @("release $volD") 'Remove'
-      if (((Get-DkOrder) -join ',') -cne 'aws describe-volumes,aws describe-instances,aws describe-stacks,ssh release,aws detach-volume,aws describe-volumes,aws delete-volume') { $p.Add('Remove: the release did not come between the read of the instance and the detach') }
+      if (((Get-DkOrder) -join ',') -cne 'aws describe-volumes,aws describe-snapshots,aws describe-instances,aws describe-stacks,ssh release,aws detach-volume,aws describe-volumes,aws delete-volume') { $p.Add('Remove: the release did not come between the read of the instance and the detach') }
       Write-DkResult $signedNames[3] $p
 
       Reset-Dk @((New-DkVolume $volD 'D' 200))
@@ -808,7 +812,7 @@ try {
       $p = [System.Collections.Generic.List[string]]::new()
       $r = Get-DkDisk @('-Remove', 'D', '-Confirm', "${hostName}:D")
       Add-DkRunProblems $p $r 1 @("The stand-in's host did not do it.", 'agentspace: The host did not let go of disk D:, so it was not removed. Stop the host with down, then run this again.') 'Remove, refused'
-      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead), (Get-DkInstanceCall), (Get-DkStackCall)) 'Remove, refused'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead), (Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall)) 'Remove, refused'
       Write-DkResult $signedNames[4] $p
 
       # ---- DK8: -Add of a name from nothing to a Linux host ----
@@ -820,13 +824,13 @@ try {
       Add-DkStdoutProblems $p $r @("/data/${diskName}: 196.7 GiB, 186.6 GiB free") 'Add'
       $tags = "ResourceType=volume,Tags=[{Key=Name,Value=$project-$diskName},{Key=agentspace-project,Value=$project},{Key=agentspace-platform,Value=linux/arm64},{Key=agentspace-name,Value=$diskName}]"
       Add-DkCallProblems $p (Get-DkCallList $awsLog) @(
-        (Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'),
+        (Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkKept), (Get-DkRead 'linux/arm64'),
         (Get-DkAws 'create-volume' @('--availability-zone', $zone, '--volume-type', 'gp3', '--size', '200', '--iops', '3000', '--throughput', '125', '--encrypted', '--tag-specifications', $tags)),
         (Get-DkRead 'linux/arm64'),
         (Get-DkAws 'attach-volume' @('--volume-id', $volD, '--instance-id', $instance, '--device', '/dev/sdh')),
         (Get-DkRead 'linux/arm64')) 'Add'
       Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("check --name $diskName", "set-up --volume $volD --name $diskName --gib 200") 'Add'
-      if (((Get-DkOrder) -join ',') -cne 'aws describe-instances,aws describe-stacks,aws describe-volumes,ssh check,aws create-volume,aws describe-volumes,aws attach-volume,aws describe-volumes,ssh setup') { $p.Add('Add: the check did not come between the read of the disks and the making of the volume') }
+      if (((Get-DkOrder) -join ',') -cne 'aws describe-instances,aws describe-stacks,aws describe-snapshots,aws describe-volumes,ssh check,aws create-volume,aws describe-volumes,aws attach-volume,aws describe-volumes,ssh setup') { $p.Add('Add: the check did not come between the read of the disks and the making of the volume') }
       Write-DkResult $signedNames[5] $p
 
       # ---- DK9a: a Linux release that fails ----
@@ -835,7 +839,7 @@ try {
       $p = [System.Collections.Generic.List[string]]::new()
       $r = Get-DkLinuxDisk @('-Remove', 'D', '-Confirm', "${project}:D")
       Add-DkRunProblems $p $r 1 @("The stand-in's host did not do it.", 'agentspace: The host did not let go of disk D:, so it was not removed. The lines above say why.') 'Remove, refused'
-      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead 'linux/arm64'), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack)) 'Remove, refused'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead 'linux/arm64'), (Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack)) 'Remove, refused'
       Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("release --volume $volD --letter D") 'Remove, refused'
       Write-DkResult $signedNames[6] $p
 
@@ -846,7 +850,7 @@ try {
       $r = Get-DkLinuxDisk @('-Remove', 'D', '-Confirm', "${project}:D")
       Add-DkRunProblems $p $r 1 @('Removing disk D: and everything on it...', 'agentspace: An error occurred (IncorrectState) when calling the DetachVolume operation: planted', "agentspace: The host found no work in git that is only on disk D: of '$project', and let go of it, but it is not deleted. Finish with 'agentspace-operator disk -Host $project -Platform linux/arm64 -Remove D -Confirm ${project}:D -DiscardWork'.") 'Remove, detach refused'
       Add-DkStdoutProblems $p $r @('/data/d is let go of.') 'Remove, detach refused'
-      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead 'linux/arm64'), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkAws 'detach-volume' @('--volume-id', $volD))) 'Remove, detach refused'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead 'linux/arm64'), (Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkAws 'detach-volume' @('--volume-id', $volD))) 'Remove, detach refused'
       Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("release --volume $volD --letter D") 'Remove, detach refused'
       Write-DkResult $signedNames[7] $p
 
@@ -856,7 +860,7 @@ try {
       $p = [System.Collections.Generic.List[string]]::new()
       $r = Get-DkLinuxDisk @('-Remove', $diskName, '-Confirm', "${project}:$diskName")
       Add-DkRunProblems $p $r 1 @("The stand-in's host did not do it.", "agentspace: The host did not let go of disk $diskName, so it was not removed. The lines above say why.") 'Remove, refused'
-      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead 'linux/arm64'), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack)) 'Remove, refused'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkRead 'linux/arm64'), (Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack)) 'Remove, refused'
       Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("release --volume $volD --name $diskName") 'Remove, refused'
       Write-DkResult $signedNames[8] $p
 
@@ -869,9 +873,9 @@ try {
         $r = Get-DkDisk @('-Add', 'D', '-GiB', '300')
         Add-DkRunProblems $p $r 0 @("Raising disk D: of '$hostName' from 200 to 300 GiB...", 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") $c.Label
         Add-DkStdoutProblems $p $r @($hostLine) $c.Label
-        Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall), (Get-DkRead), (Get-DkChangeRead), (Get-DkChange 300)) $c.Label
+        Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall), (Get-DkKept), (Get-DkRead), (Get-DkChangeRead), (Get-DkChange 300)) $c.Label
         Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D 300 $volD") $c.Label
-        if (((Get-DkOrder) -join ',') -cne 'aws describe-instances,aws describe-stacks,aws describe-volumes,aws describe-volumes-modifications,aws modify-volume,ssh setup') { $p.Add("$($c.Label): the host step did not come after the change") }
+        if (((Get-DkOrder) -join ',') -cne 'aws describe-instances,aws describe-stacks,aws describe-snapshots,aws describe-volumes,aws describe-volumes-modifications,aws modify-volume,ssh setup') { $p.Add("$($c.Label): the host step did not come after the change") }
       }
       Write-DkResult $signedNames[9] $p
 
@@ -884,7 +888,7 @@ try {
         Reset-Dk @((New-DkVolume $volD 'D' $c.Size -Iops $c.Iops -Mbps $c.Mbps))
         $r = Get-DkDisk @('-Add', 'D', '-GiB', '200')
         Add-DkRunProblems $p $r 0 @("Disk D: of '$hostName' already has $($c.Size) GiB, at least what was asked, so it was left as it is.", 'Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") $c.Label
-        Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall), (Get-DkRead)) $c.Label
+        Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall), (Get-DkKept), (Get-DkRead)) $c.Label
         Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D $($c.Size) $volD") $c.Label
       }
       # A change that AWS still makes is judged by the size it gives alone: at least the GiB asked is enough, and
@@ -893,11 +897,11 @@ try {
       Reset-Dk @((New-DkVolume $volD 'D' 200)) -Mods @($growing)
       $r = Get-DkDisk @('-Add', 'D', '-GiB', '300')
       Add-DkRunProblems $p $r 0 @('Setting disk D: up on the host...', "Disk D: is ready on '$hostName'.") 'A change that gives the size'
-      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall), (Get-DkRead), (Get-DkChangeRead)) 'A change that gives the size'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall), (Get-DkKept), (Get-DkRead), (Get-DkChangeRead)) 'A change that gives the size'
       Add-DkSshProblems $p (Get-DkCallList $sshLog) @("setup D 300 $volD") 'A change that gives the size'
       Write-DkResult $signedNames[10] $p
 
-      $renameCalls = @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkMark $diskName), (Get-DkNameTags $diskName), (Get-DkUntag))
+      $renameCalls = @((Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkMark $diskName), (Get-DkNameTags $diskName), (Get-DkUntag))
       $renameStep = @("rename --volume $volD --to $diskName")
       $hostRenamed = "/data/${diskName}: 196.7 GiB, 186.6 GiB free"
 
@@ -909,7 +913,7 @@ try {
       Add-DkStdoutProblems $p $r @($hostRenamed) 'Rename'
       Add-DkCallProblems $p (Get-DkCallList $awsLog) $renameCalls 'Rename'
       Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) $renameStep 'Rename'
-      if (((Get-DkOrder) -join ',') -cne 'aws describe-instances,aws describe-stacks,aws describe-volumes,aws create-tags,ssh rename,aws create-tags,aws delete-tags') { $p.Add('Rename: the mark, the host step and the tags did not come in their order') }
+      if (((Get-DkOrder) -join ',') -cne 'aws describe-snapshots,aws describe-instances,aws describe-stacks,aws describe-volumes,aws create-tags,ssh rename,aws create-tags,aws delete-tags') { $p.Add('Rename: the mark, the host step and the tags did not come in their order') }
       Write-DkResult $signedNames[11] $p
 
       # ---- DK18: a host that refuses ----
@@ -918,7 +922,7 @@ try {
       $p = [System.Collections.Generic.List[string]]::new()
       $r = Get-DkLinuxDisk $rename
       Add-DkRunProblems $p $r 1 @($renaming, "The stand-in's host did not do it.", 'agentspace: The host did not rename disk D:, so it is still called that. The lines above say why; running the same command again goes on from there.') 'Rename, refused'
-      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkMark $diskName)) 'Rename, refused'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkMark $diskName)) 'Rename, refused'
       Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) $renameStep 'Rename, refused'
       Write-DkResult $signedNames[12] $p
 
@@ -928,12 +932,12 @@ try {
       $p = [System.Collections.Generic.List[string]]::new()
       $r = Get-DkLinuxDisk $rename
       Add-DkRunProblems $p $r 1 @($renaming, $tagsRefused, $unfinished) 'The first rename'
-      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkMark $diskName), (Get-DkNameTags $diskName)) 'The first rename'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkMark $diskName), (Get-DkNameTags $diskName)) 'The first rename'
       Reset-DkLogs
       $r = Get-DkLinuxDisk $rename
       Add-DkRunProblems $p $r 0 (@($renaming) + $renamed) 'The second rename'
       # The volume has its mark already, so it is not marked again.
-      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkNameTags $diskName), (Get-DkUntag)) 'The second rename'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkKept), (Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkNameTags $diskName), (Get-DkUntag)) 'The second rename'
       Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) $renameStep 'The second rename'
       Write-DkResult $signedNames[13] $p
 
@@ -953,11 +957,11 @@ try {
         if ($r.ExitCode -ne 0) { $p.Add("${label}: exit $($r.ExitCode), not 0") }
         $said = Get-DkLines $r.Stderr
         if ($said.Count -lt 1 -or $said[0] -cne $asked) { $p.Add("${label}: does not say first that the disk being renamed is the one asked for") }
-        $calls = @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64'), (Get-DkNameTags $diskName), (Get-DkUntag))
-        $order = 'aws describe-instances,aws describe-stacks,aws describe-volumes,ssh check,ssh setup,aws create-tags,aws delete-tags,ssh setup'
+        $calls = @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkKept), (Get-DkRead 'linux/arm64'), (Get-DkNameTags $diskName), (Get-DkUntag))
+        $order = 'aws describe-instances,aws describe-stacks,aws describe-snapshots,aws describe-volumes,ssh check,ssh setup,aws create-tags,aws delete-tags,ssh setup'
         if ($gib -gt 200) {
           $calls += @((Get-DkChangeRead), (Get-DkChange $gib))
-          $order = 'aws describe-instances,aws describe-stacks,aws describe-volumes,ssh check,ssh setup,aws create-tags,aws delete-tags,aws describe-volumes-modifications,aws modify-volume,ssh setup'
+          $order = 'aws describe-instances,aws describe-stacks,aws describe-snapshots,aws describe-volumes,ssh check,ssh setup,aws create-tags,aws delete-tags,aws describe-volumes-modifications,aws modify-volume,ssh setup'
         }
         Add-DkCallProblems $p (Get-DkCallList $awsLog) $calls $label
         Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("check --name $diskName", "set-up --volume $volD --name $diskName --gib 200", "set-up --volume $volD --name $diskName --gib $gib") $label
@@ -974,7 +978,7 @@ try {
       $said = Get-DkLines $r.Stderr
       $refusal = "agentspace: The host did not take disk D: of '$project' as $diskName, so its rename is not finished and its size was not changed. The line above says why. Run '$renameLine' first."
       if ($said.Count -lt 3 -or $said[0] -cne $asked -or $said[-2] -cne "The stand-in's host did not do it." -or $said[-1] -cne $refusal) { $p.Add("The add: stderr is not the disk's line, the host's and the refusal") }
-      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkRead 'linux/arm64')) 'The add'
+      Add-DkCallProblems $p (Get-DkCallList $awsLog) @((Get-DkInstanceCall), (Get-DkStackCall $linuxStack), (Get-DkKept), (Get-DkRead 'linux/arm64')) 'The add'
       Add-DkLinuxSshProblems $p (Get-DkCallList $sshLog) @("check --name $diskName", "set-up --volume $volD --name $diskName --gib 200") 'The add'
       Write-DkResult $signedNames[15] $p
     }

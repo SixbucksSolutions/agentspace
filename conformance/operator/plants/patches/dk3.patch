@@ -1,9 +1,7 @@
 diff --git a/crates/agentspace-operator/src/disk.rs b/crates/agentspace-operator/src/disk.rs
-index bcb20c0..78b188f 100644
 --- a/crates/agentspace-operator/src/disk.rs
 +++ b/crates/agentspace-operator/src/disk.rs
-@@ -368,9 +368,9 @@ fn delete(disks: &HostDisks, disk: &Disk, then: &str) -> Result<(), Failure> {
-     }
+@@ -846,7 +846,7 @@
      if !disk.detached() {
          // By its ID, so that what is deleted is what was read as detached.
 -        disks.wait(&disk.name, ("detached", then), |now| {
@@ -12,5 +10,4 @@ index bcb20c0..78b188f 100644
 -        })?;
 +        });
      }
-     disks.change("delete-volume", &["--volume-id", &disk.id])?;
-     disks
+     // After a cut, a surviving volume still wins over every older snapshot.

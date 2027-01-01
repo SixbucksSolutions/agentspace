@@ -3158,7 +3158,7 @@ operator -h | --help
 **Help** (v1.19's change to it, `shared`, E1.19-T01-S01's text under D244 B1; v1.17's change to it, `-Iops` and `-Mbps` out, E1.17-T01-S02's text under D230 X3 and D234 P4; v1.16's change to it, `-Rename` and `-Name`, E1.16-T02-S04's text under D219 N5; v1.16's change to it, `aws-roles` and `-Check`, E1.16-T01-S04's text under D215 U1; v1.16's change to it, `<disk>` for `disk`'s `<letter>`, `-Iops` and `-Mbps`, E1.16-T01-S07's text under D217 K2 and D219 N1; v1.15's last change to it, `tailscale-client`, E1.15-T02-S08's text under D208 S11; v1.15's change to it, `disk`, `-Add`, `-Grow` and `-Remove <letter>`, E1.15-T01-S03's text under D206 E2; v1.15's change to it, `desktop` and `-Platform`'s text, E1.15-T01-S09's under D206 V4; v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
 
 ```
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-DiscardWork] [-Join] [-Check] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <disk>] [-Grow <disk>] [-Rename <disk>] [-Name <new name>] [-DiscardWork] [-End [-DryRun]] [-Join] [-Check] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -3240,10 +3240,12 @@ Parameters:
   -Rename <disk>   For disk on a Linux host: the disk to give another name
   -Name <new name> For disk -Rename: the disk's new name
   -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
+  -End             For disk: apply the terms of the host's last lease hold
+  -DryRun          For disk -End: report what would happen without changes
   -Join            For desktop: let the host join Tailscale first
   -Check           For aws-roles: change nothing, and say what differs
   -Quiet           Print no progress or warnings; failures, status and
-                   disk's list still print
+                   disk's list and dry run still print
   -h, --help       Print this help, or a command's, and exit
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
@@ -7555,7 +7557,7 @@ with no record having nothing to retire.
 
 **Every refusal D104 names comes before any call to AWS, and changes no file** (D104; pin P3): the
 confirmation, a `provision.lock` still held once step 3's wait is over, and a live lease. **From v1.15 there is one
-more, step 4a's, whose one `ec2 describe-volumes` is the only call to AWS before the first change**
+more, step 4a's, which reads volumes and, from v1.25, kept snapshots before the first change**
 (D206 E5, D209 X14): a host that still has a disk its project added, or whose disks cannot be read. It changes no file
 either. **The one exception is step 3's**:
 a refusal at step 4 or 4a MAY leave the host's folder and its `provision.lock`, which step 3 makes when
@@ -7628,7 +7630,7 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
    - **Step 4a, from v1.15, on every platform: refuses a host that still has a disk a project
      added** ([disk](#disk); D206 E5, D209 X14). Once step 4 has found no live lease, **it releases the lease
      state lock**, since no call to AWS is made under it, and reads the host's disks with [disk](#disk)'s
-     one `ec2 describe-volumes`, in the host's region. **Any disk refuses `retire`**, exit 1, with
+     `ec2 describe-volumes` and `ec2 describe-snapshots` in the host's region. **Any disk refuses `retire`**, exit 1, with
      `agentspace: Host '<host name>' still has disk <label> (<n> GiB), so it is not retired. Remove it first with 'agentspace-operator disk -Host <project> -Platform <platform> -Remove <disk> -Confirm <host name>:<disk>'.`
      With more than one it names each, in the order of [disk](#disk)'s list, as
      `still has disks D: (200 GiB) and E: (64 GiB)` or, of three, `disks D: (<n> GiB), E: (<n> GiB) and F: (<n> GiB)`,
@@ -7867,8 +7869,8 @@ by its holder (D104).
 - **It never signs a certificate, makes a key or writes an alias**, though it names a host:
   every other command given `-Host` does ([How the operator reaches a
   host](#how-the-operator-reaches-a-host)), and `retire` removes them. **It never reads the host's
-  instance ID**, makes no `ssm` call and no `ec2` call but step 4a's one read, and starts no `ssh` or
-  `scp`. **It never removes a disk a project added**, which `disk -Remove` alone does (D206 E5, D209 X14).
+  instance ID**, makes no `ssm` call and no `ec2` call but step 4a's two reads, and starts no `ssh` or
+  `scp`. **It never removes a disk a project added**, which `disk -Remove` or a hold's end can do (D206 E5, D209 X14, D265 H5).
 
 #### Its streams, exit codes and help
 
@@ -7920,9 +7922,9 @@ makes a new host.
 
 Refuses, before any AWS call, a host with a live lease,
 and a host that a provisioning run or a deploy is working
-on. It then reads the disks the project added to the host, the one AWS call
-before its first change, and refuses a host that still has one, or whose
-disks cannot be read; disk -Remove removes one. A host with no record has
+on. It then reads the host's volumes and kept snapshots before its first
+change. It refuses a host that still has a disk or whose disks cannot be
+read. Use disk -Remove to remove one. A host with no record has
 nothing to retire. Run it again to finish a retire that stopped part way.
 
 Exit codes: 0 retired, or nothing to retire; 1 failure.
@@ -8388,7 +8390,7 @@ host's Session Manager connection.
 ### disk
 
 ```
-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
+operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork] | -End [-DryRun]] [-Quiet]
 ```
 
 **Lists, adds, grows, renames or removes the disks a project adds to its host** (D206 E2 to E6, from
@@ -8402,9 +8404,9 @@ beside `C:`. **On Linux each MUST have a useful name**, and is mounted at `/data
 at `/data/<letter>`, the letter in lower case, and works, grows and is removed as before, until
 [`-Rename`](#-rename-a-disk-given-another-name) gives it a name. Each is
 an EBS volume of its own, no part of the host's stack, encrypted, `gp3`.
-**It stays when the host stops, resizes or is patched, and only `disk -Remove` deletes it.**
-`disk` is a person's command, or the keeper's for a project that asks: no agentspace program starts
-it.
+A stop, resize or patch by itself leaves the disk in place. A person can delete it with
+`disk -Remove`. Under the new lease terms, [the end of a hold](#-end-the-end-of-a-hold)
+also determines which data disks survive.
 
 **None of what v1.16 changed here has run on a real host, and it has changed nothing in AWS** (2026-12-27). **Its
 three reads were measured by hand that day**, in us-east-2, on agentspace's own `linux/arm64` host: `Iops` and
@@ -8416,15 +8418,14 @@ its old figures, and what AWS answers to a change that it refuses.
 **Help** (E1.15-T01-S03's text, under D206 E2, as E1.15-T02-S09 changed it, under D209 X7 and X13, E1.16-T01-S07, under D217 K2 and D219 N1, E1.16-T02-S04, under D219 N5, and E1.17-T01-S02, under D230 X3 and D234 P4):
 
 ```
-Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork]] [-Quiet]
+Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <disk> -GiB <n> | -Grow <disk> -GiB <n> | -Rename <disk> -Name <new name> | -Remove <disk> -Confirm <host name>:<disk> [-DiscardWork] | -End [-DryRun]] [-Quiet]
 
 Use -Host <project>.<hostname> for a named host. The project alone selects
 the original host on that platform.
 
 Lists, adds, grows, renames or removes the disks a project adds to its host,
-up to four. Each is an EBS volume of its own, encrypted, gp3, and stays when
-the host stops. A disk has a size alone, with no speed to ask for. With none
-of -Add, -Grow, -Rename and -Remove it lists the host's disks.
+up to four. Each has its own encrypted gp3 volume. A disk put away between
+leases is a snapshot. With no action this lists both kinds of disk.
 
 <disk> is a disk's name on Linux, where the disk is at /data/<name>, and its
 letter on Windows, D, E, F or G, which is the drive's. A name is 3 to 40
@@ -8452,7 +8453,10 @@ new one gets a letter.
   -Remove <disk>    Delete the disk and everything on it, for good. A Linux
                     host first looks for work in git that is only there, and
                     refuses when it finds any.
-  -DiscardWork      With -Remove on Linux: look for no work.
+  -DiscardWork      Skip the check for work on Linux. Required to remove
+                    a Linux disk with a kept snapshot.
+  -End              Apply the terms of the host's last lease hold.
+  -DryRun           With -End, report what would happen without changes.
   -GiB <n>          For -Add, the disk's size, 32 to 512 on Linux and 32 to
                     16384 on Windows; for -Grow, the GiB to add.
   -Confirm <host name>:<disk>
@@ -8460,11 +8464,12 @@ new one gets a letter.
                     such as orchard.linux-arm64.build:build-cache for a
                     named host or orchard.windows-amd64:D for the original
                     Windows host.
-  -Quiet            Print no progress; the list and failures still print.
+  -Quiet            Print no progress. The list, dry run and failures still print.
 
--Add, -Grow and -Rename need the host running: take a lease first. So does
--Remove on Linux without -DiscardWork. The list and every other -Remove do
-not. All but the list refuse a host that a provisioning run, a deploy or
+-Add, -Grow and -Rename of a volume need the host running. So does -Remove
+on Linux without -DiscardWork. To remove a disk with a kept snapshot, the
+host MUST be stopped or gone. To rename it, its volume MUST also be gone.
+All but the list refuse a host that a provisioning run, a deploy or
 another disk command is working on. AWS allows four changes of a disk in 24
 hours, each only once the one before is completed, which can take hours. A
 disk that holds anything is never formatted. retire refuses a host that still
@@ -8474,11 +8479,61 @@ Exit codes: 0 success, or no disk to remove; 1 failure.
 ```
 
 **Its command line** ([Command line](#command-line)): `disk` needs `-Host` and `-Platform`, and takes
-one of `-Add`, `-Grow`, `-Rename` and `-Remove`, or none for the list. Its seventeen checks and their messages are
+one of `-Add`, `-Grow`, `-Rename`, `-Remove` and `-End`, or none for the list. Only `-End` takes `-DryRun`. Its checks and their messages are
 the Command line's. `<host>` below is the host's name, such as `<project>` or
 `<project>.windows-amd64`, `<platform>` its platform, `<disk>` the disk's name, or its letter in upper
 case, and `<max>` the most GiB a disk can be, 512 on a Linux platform and 16384 on `windows/amd64`.
 **`<label>` is the disk as a message shows it**: a letter with a colon, `D:`, and a name as it is.
+
+#### `-End`: the end of a hold
+
+RFC 2119 keywords apply. These are D265 H5, H8, H13, H15 and H22, and D266 P4 and P5.
+In T01 the operator passes `Never` for every host. No disk is due by that command.
+The Rust caller supplies the end and the names to keep until T02 connects the lease reader.
+
+The caller MUST hold the host's `provision.lock` and establish the end from the whole
+lease file under its lock. A release supplies its own time. For expiry the operator MUST also
+read the unsigned HTTPS `Date` from the region's EC2 endpoint. Both clocks MUST have
+reached the end and agree within 300 seconds. A failed read gives no permission to delete.
+
+The engine reads the current stack, its machine, data volumes and kept snapshots. The machine
+MUST be stopped or gone. Every name to keep MUST identify a disk or a saved generation of
+that host. An uncertain tag, attachment, name or time holds the whole host. Only the original
+host on a platform has no host tag. The engine MUST NOT delete a volume made at or after
+the end it is applying. A boot volume is never a data disk.
+
+For a disk to keep, `ec2 create-snapshot` sets the project, platform and applicable host
+tags together with `agentspace-kept` (name or capital letter), `agentspace-kept-volume`
+(source volume) and `agentspace-kept-end` (UTC to the second). It MUST NOT set
+`agentspace-copy`. A later pass MUST see a completed snapshot of that volume and size,
+made for this end after the host stopped, before removing an older generation or the
+source. A failed snapshot cannot replace either. An unkept disk loses its snapshots and
+volume. Detachment and deletion are separate steps. A pass returns while a save or
+detach completes. Retrying reads AWS again, including after an interrupted call.
+
+Each real pass with an end appends a line to `release.log` and atomically writes
+`disks-end.json` beside `provision.json`. It records the end, observation time, state
+(`ahead`, `waiting`, `held` or `done`), reason and each observed disk's name, GiB and
+outcome. Later passes carry deleted entries forward for that same end only, after all
+decisions. A fresh observation at that name takes precedence. The file MUST NOT authorize a deletion. A dry run writes no file and changes
+nothing in AWS. It prints the host, platform, disk and GiB with `stays`, `would be kept`
+or `would be deleted`, then a count or `Nothing would be deleted.`
+
+At the next lease, a volume still present takes precedence. Otherwise the return uses
+the latest complete generation in the host's current zone, at the saved size or the
+larger size requested. The host's restore step MUST NOT format it. A retry checks the
+snapshot and creation token on the new volume. The snapshot stays until a later
+generation is complete or the disk ends.
+
+The list, `-Add`, `-Rename`, `-Remove`, `retire` and the project's limit also read
+`ec2 describe-snapshots --owner-ids self` filtered by project and the `agentspace-kept`
+tag. The list sorts saved disks together with volumes. A saved disk without a volume shows GiB and
+`put away`, `saving` or `snapshot failed`. A disk counts once at its largest observed
+size, including during a save or return. It blocks retirement and is absent from
+`copy list`. A new disk MUST NOT take its name. Removing a disk with a kept snapshot
+MUST wait for a stopped or absent machine. On Linux the caller MUST give `-DiscardWork`
+as well as the usual confirmation. To rename a saved Linux disk its volume MUST be gone. The command
+removes older generations before it changes the kept name on the completed one.
 
 #### A disk's size
 
@@ -8512,7 +8567,7 @@ rename or remove any such unowned volume.
 
 **A rename marks the volume first**, with `agentspace-new-name=<new name>`, and takes the mark away last. The mark
 never changes what the disk is called ([`-Rename`](#-rename-a-disk-given-another-name)).
-No file on the laptop says what disks a host has. **Every read of them is one call**, those of the
+The inventory comes from AWS. **Every read of volumes is one call**, those of the
 waits included: `ec2 describe-volumes` in the host's region, filtered on the `agentspace-project` and
 `agentspace-platform` tags. What the answer gives is held to this:
 - **A volume whose `State` is `deleting` or `deleted` is not there.**
@@ -8535,7 +8590,9 @@ waits included: `ec2 describe-volumes` in the host's region, filtered on the `ag
 **The host's record is found first, as for every command**, and a project with no record on
 the platform fails with the message every command gives ([From the command
 line](#from-the-command-line)).
-**Every form but the list then takes the host's `provision.lock`**, one try, held to the command's
+**A dry run MUST take an existing lock and MUST NOT create one.** A busy or unreadable lock
+refuses the dry run. With no lock and no hold to end, the dry run reports no deletion.
+**Every other form but the list then takes the host's `provision.lock`**, one try, held to the command's
 end, as [retire](#retire)'s step 3 takes it. A held one refuses with
 `agentspace: A provisioning run or deploy for '<host>' is already running; no disk was changed.`,
 before any AWS call.
@@ -8566,7 +8623,7 @@ line after it says how to finish ([`-Remove` on a Linux host](#-remove-on-a-linu
 
 #### The list
 
-**With none of `-Add`, `-Grow`, `-Rename` and `-Remove`**, it reads the disks once and prints, on stderr and
+**With no action**, it reads the volumes and kept snapshots. It prints the volumes first, on stderr and
 whatever `-Quiet` says, one line for each, the letters first and then the names, each in order:
 `D:        200 GiB gp3, 3000 IOPS, 125 MiB/s (<vol>), attached`. The label is padded to 10 characters,
 or to the longest label of the list and one space when that is more. **The speed is what the volume has**, which for a
@@ -8695,6 +8752,9 @@ the line before it.
 that is on it (D219 N5). `<old>` is the disk's letter or its name. Nothing on the disk is read, looked at for work or
 changed. A letter's disk that nobody renames stays as it is.
 
+**A put-away disk follows [the snapshot rules](#-end-the-end-of-a-hold).** The steps
+below apply when neither the old nor the new name has a kept snapshot.
+
 **The volume is marked, then the host goes, and then AWS.** So a volume that AWS calls by its new name is always one the
 host has renamed, and a disk that is asked for by its new name is found wherever a rename stopped. With AWS first, a run
 that stopped would leave a disk that nobody could set up, let go of or mount by the name AWS has for it. The steps:
@@ -8762,7 +8822,9 @@ and which the same command takes away. `-Grow` and `-Remove` know the disk by wh
 #### `-Remove`: a disk deleted for good
 
 **The disk and everything on it are gone for good**, with no snapshot kept, which is why `-Confirm`
-names the disk. **On a Linux host work that is only on the disk is looked for first** ([below](#-remove-on-a-linux-host)).
+names the disk. For a disk with a kept snapshot, [the snapshot rules](#-end-the-end-of-a-hold)
+apply. The command removes its snapshots before deleting its volume, if any.
+The steps below apply to a volume with no kept snapshot. **On a Linux host work that is only on the disk is looked for first** ([below](#-remove-on-a-linux-host)).
 On a Windows host nobody looks, and the host need not be running:
 1. **Reads the disks.** With no such disk it prints
    `Host '<host>' has no disk <label>; there is nothing to remove.` and exits 0.
@@ -16662,9 +16724,9 @@ name in the EC2 console](#the-hosts-name-in-the-ec2-console); #0585).
 | `grow` | `ec2 describe-instances --instance-ids <id>` (JSON); from v1.20 `cloudformation describe-stacks --stack-name <stack>` (JSON), and nothing more when it refuses; `ec2 describe-volumes --volume-ids <vol>` (JSON); `ec2 modify-volume --volume-id <vol> --size <new>` (JSON). None when `-GiB` is 0 or less, which is refused first, or from v1.20 when the host's `provision.lock` is held or cannot be taken ([grow](#grow)) |
 | `guard` | For each `ready` record with no instance ID, in the registry's order, `cloudformation describe-stacks --stack-name <stack>` (JSON); then, when any host has an instance ID, one `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON), the IDs in the registry's order joined by commas, `Name=instance-id,Values=...` one argument (architect, 2026-11-21, for v0.08-T01, S01 batch); then, for each due host whose provisioning lock is free, in the registry's order, `ec2 stop-instances --instance-ids <id>` (JSON); then, for each running host the run did not stop, in the registry's order, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace guard: lease horizon" --parameters commands=<command>` (JSON); then, from v1.13, for each command those sends named, `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON), in rounds a second apart until each has ended, for at most 20 seconds in all (D195 R4). One call never stops or sends to two instances ([guard](#guard)). **No call at all** when `guard.lock` is held or cannot be taken, when the host registry cannot be read or is not valid, or when the lease state file is missing, cannot be read or is not valid (steps 1 to 3; P18, architect, 2026-11-21, for v0.08-T01) |
 | `ca` | None |
-| `retire` (from v0.12-T06) | `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `Stacks[0].StackStatus`, and nothing more when the stack does not exist, is `DELETE_COMPLETE`, or is in another operation; then, unless it is `DELETE_IN_PROGRESS`, the role's two calls when the settings hold the stacks profile (from v1.16) and `cloudformation delete-stack --stack-name <stack>` (JSON); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read the same way, after each 10-second pause, until the stack is gone, is `DELETE_FAILED` or any status but `DELETE_IN_PROGRESS`, or 30 minutes have passed ([retire](#retire), steps 6 to 8; architect, 2026-11-28, for v0.12-T06, pins P4 and P15). No `ssm` call, no read of the instance ID, and, but for step 4a's, no `ec2` call. **From v1.15, first the read of the host's disks**, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), and nothing more when it fails or finds one (step 4a; D206 E5, D209 X14). **None at all** when the command line refuses it, the host has no record, its `provision.lock` is still held after 60 seconds or cannot be taken, the lease state lock is not taken, the lease state file cannot be read, a live lease of the project on the platform exists, or step 5's write fails |
+| `retire` (from v0.12-T06) | `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `Stacks[0].StackStatus`, and nothing more when the stack does not exist, is `DELETE_COMPLETE`, or is in another operation; then, unless it is `DELETE_IN_PROGRESS`, the role's two calls when the settings hold the stacks profile (from v1.16) and `cloudformation delete-stack --stack-name <stack>` (JSON); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read the same way, after each 10-second pause, until the stack is gone, is `DELETE_FAILED` or any status but `DELETE_IN_PROGRESS`, or 30 minutes have passed ([retire](#retire), steps 6 to 8; architect, 2026-11-28, for v0.12-T06, pins P4 and P15). No `ssm` call, no read of the instance ID, and, but for step 4a's, no `ec2` call. **From v1.15, first the read of the host's disks**, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), then the kept snapshots as in [the end of a hold](#-end-the-end-of-a-hold), and nothing more when a read fails or finds a disk (step 4a; D206 E5, D209 X14). **None at all** when the command line refuses it, the host has no record, its `provision.lock` is still held after 60 seconds or cannot be taken, the lease state lock is not taken, the lease state file cannot be read, a live lease of the project on the platform exists, or step 5's write fails |
 | `region` (from v1.11) | None |
-| `disk -Host <project> -Platform <platform>` (from v1.15) | The list: the read alone, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), each filter one argument. **`-Add`**: `ec2 describe-instances --instance-ids <id>` (JSON), and nothing more for a host that is not running; the read; with no such disk, `ec2 create-volume --availability-zone <zone> --volume-type gp3 --size <n> --iops 3000 --throughput 125 --encrypted --tag-specifications ResourceType=volume,Tags=[{Key=Name,Value=<host name>-<disk>},{Key=agentspace-project,Value=<project>},{Key=agentspace-platform,Value=<platform>},{Key=agentspace-letter,Value=<letter>}]`, with `{Key=agentspace-host,Value=<hostname>}` inserted after the platform for a host other than the original one (D259 H9), the last tag `{Key=agentspace-name,Value=<name>}` for a disk with a name, the specification one argument, then the read until it is `available`; from v1.16, for one that has fewer GiB than are asked, `ec2 describe-volumes-modifications --filters Name=volume-id,Values=<vol>` (JSON), then, unless that shows the change made already or one still under way, `ec2 modify-volume --volume-id <vol> --size <n>`; for one not attached yet, `ec2 attach-volume --volume-id <vol> --instance-id <id> --device <device>`, then the read until it is `attached`. **`-Grow`**: `ec2 describe-instances`, the read, then `ec2 modify-volume --volume-id <vol> --size <total>`. **`-Rename`** (from v1.16): `ec2 describe-instances`, the read, then `ec2 create-tags --resources <vol> --tags Key=agentspace-new-name,Value=<new>`, unless the volume has that tag; after the host's step `ec2 create-tags --resources <vol> --tags Key=Name,Value=<host name>-<new> Key=agentspace-name,Value=<new>`, then `ec2 delete-tags --resources <vol> --tags Key=agentspace-letter Key=agentspace-new-name`, without `Key=agentspace-letter` for a volume that has no such tag; each tag one argument. `-Add` of a disk that is marked for the name asked makes the last two once its host has set the disk up by that name, before any `ec2 modify-volume`. **`-Remove`**: the read; for an attached volume, `ec2 describe-instances --instance-ids <the attachment's instance>` (JSON), then `ec2 detach-volume --volume-id <vol>`; the read until it is detached; then `ec2 delete-volume --volume-id <vol>`. On a Linux platform the instances read are, for a disk attached to an instance that is not the host's own, that one, and then the host's own, and nothing more when the removal is refused; an unattached one without `-DiscardWork` is refused after the read, and with it the host's own instance is read before the delete: when that read answers `InvalidInstanceID.NotFound` or the state `terminated`, `cloudformation describe-stacks --stack-name <stack>` (JSON) follows, and `ec2 describe-instances` of the instance it names when that is another one. From v1.20, with `-DiscardWork` and a running host that no ssh reached twice, `ec2 stop-instances --instance-ids <id>`, then `ec2 describe-instances --instance-ids <id>` (JSON) until it is `stopped`, before the `ec2 detach-volume`. **From v1.20 each form but the list makes one `cloudformation describe-stacks --stack-name <stack>` (JSON) more, and nothing after it when it refuses:** right after the instance for `-Add`, `-Grow` and `-Rename`; for `-Remove`, after the read and every instance it reads, and before the host's step, the detach and the delete, and none when there is no such disk or the removal is refused before it. The one ssh of `-Add`, `-Grow`, `-Rename` and a running host's `-Remove`, asked a second time there, and from v1.16 the second of `-Add` for a disk with a name and the third for a marked one, makes its own nested `up`'s calls and a tunnel. **None at all** when the command line refuses it, the host has no record, or the host's `provision.lock` is held or cannot be taken ([disk](#disk)) |
+| `disk -Host <project> -Platform <platform>` (from v1.15) | The list, `-Add`, `-Rename` and `-Remove` also read kept snapshots as specified in [the end of a hold](#-end-the-end-of-a-hold), which covers `-End` too. The volume read is `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=<platform>` (JSON), each filter one argument. **`-Add`**: `ec2 describe-instances --instance-ids <id>` (JSON), and nothing more for a host that is not running; the read; with no such disk, `ec2 create-volume --availability-zone <zone> --volume-type gp3 --size <n> --iops 3000 --throughput 125 --encrypted --tag-specifications ResourceType=volume,Tags=[{Key=Name,Value=<host name>-<disk>},{Key=agentspace-project,Value=<project>},{Key=agentspace-platform,Value=<platform>},{Key=agentspace-letter,Value=<letter>}]`, with `{Key=agentspace-host,Value=<hostname>}` inserted after the platform for a host other than the original one (D259 H9), the last tag `{Key=agentspace-name,Value=<name>}` for a disk with a name, the specification one argument, then the read until it is `available`; from v1.16, for one that has fewer GiB than are asked, `ec2 describe-volumes-modifications --filters Name=volume-id,Values=<vol>` (JSON), then, unless that shows the change made already or one still under way, `ec2 modify-volume --volume-id <vol> --size <n>`; for one not attached yet, `ec2 attach-volume --volume-id <vol> --instance-id <id> --device <device>`, then the read until it is `attached`. **`-Grow`**: `ec2 describe-instances`, the read, then `ec2 modify-volume --volume-id <vol> --size <total>`. **`-Rename`** (from v1.16): `ec2 describe-instances`, the read, then `ec2 create-tags --resources <vol> --tags Key=agentspace-new-name,Value=<new>`, unless the volume has that tag; after the host's step `ec2 create-tags --resources <vol> --tags Key=Name,Value=<host name>-<new> Key=agentspace-name,Value=<new>`, then `ec2 delete-tags --resources <vol> --tags Key=agentspace-letter Key=agentspace-new-name`, without `Key=agentspace-letter` for a volume that has no such tag; each tag one argument. `-Add` of a disk that is marked for the name asked makes the last two once its host has set the disk up by that name, before any `ec2 modify-volume`. **`-Remove`**: the read; for an attached volume, `ec2 describe-instances --instance-ids <the attachment's instance>` (JSON), then `ec2 detach-volume --volume-id <vol>`; the read until it is detached; then `ec2 delete-volume --volume-id <vol>`. On a Linux platform the instances read are, for a disk attached to an instance that is not the host's own, that one, and then the host's own, and nothing more when the removal is refused; an unattached one without `-DiscardWork` is refused after the read, and with it the host's own instance is read before the delete: when that read answers `InvalidInstanceID.NotFound` or the state `terminated`, `cloudformation describe-stacks --stack-name <stack>` (JSON) follows, and `ec2 describe-instances` of the instance it names when that is another one. From v1.20, with `-DiscardWork` and a running host that no ssh reached twice, `ec2 stop-instances --instance-ids <id>`, then `ec2 describe-instances --instance-ids <id>` (JSON) until it is `stopped`, before the `ec2 detach-volume`. **From v1.20 each form but the list makes one `cloudformation describe-stacks --stack-name <stack>` (JSON) more, and nothing after it when it refuses:** right after the instance for `-Add`, `-Grow` and `-Rename`; for `-Remove`, after the read and every instance it reads, and before the host's step, the detach and the delete, and none when there is no such disk or the removal is refused before it. The one ssh of `-Add`, `-Grow`, `-Rename` and a running host's `-Remove`, asked a second time there, and from v1.16 the second of `-Add` for a disk with a name and the third for a marked one, makes its own nested `up`'s calls and a tunnel. **None at all** when the command line refuses it, the host has no record, or the host's `provision.lock` is held or cannot be taken ([disk](#disk)) |
 | `desktop` (from v1.15) | `ec2 describe-instances --instance-ids <id>` (JSON), read for `State.Name`, once, before any ssh, and nothing after it ([desktop](#desktop)) |
 | `network -Region <region>` (from v1.11) | `ec2 describe-availability-zones --filters Name=state,Values=available Name=zone-type,Values=availability-zone` (JSON), each filter one argument; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON), the existence check ([network](#network), step 3), and nothing more when its `StackStatus` fails it, when a create finds more than six zones, when an update's `Parameters` are not of their form, or when an update finds a new zone with no empty slot; then the role's two calls when the settings hold the stacks profile (from v1.16); then `cloudformation deploy --stack-name agentspace-network --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace-network.yaml --no-fail-on-empty-changeset --tags project=agentspace-network --parameter-overrides Zone1=<zone or empty> ... Zone6=<zone or empty>` (output passed through), all six slots in slot order, one argument each, `ZoneK=<zone>` for a slot that holds a zone and `ZoneK=` for an empty one; the slots are stable for the stack's life: a create fills them in the order of the zones' names, and an update keeps each zone the stack's `Parameters` hold in its slot, a zone no longer offered included, and puts each new zone in the lowest empty slot; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON). Each passes `--region <region>`. **None at all** when the regions file cannot be read, is not valid or already lists a network for `<region>`; nothing after the first when the region has no available zone; nothing after the existence check when it fails; and nothing after the deploy when it fails ([network](#network)) |
 | `shared -Region <region>` (from v1.19) | `cloudformation describe-stacks --stack-name agentspace-shared` (JSON), the existence check, and nothing more when it fails it; then the role's two calls when the settings hold the stacks profile; then `cloudformation deploy --stack-name agentspace-shared --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace-shared.yaml --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --tags project=agentspace-shared --parameter-overrides VpcId=<vpc>`; then the first call again, for the outputs. Each passes `--region <region>` ([shared](#shared)) |

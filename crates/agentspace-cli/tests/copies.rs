@@ -82,6 +82,7 @@ fn install_aws(home: &Path) {
 setlocal DisableDelayedExpansion
 if not "%~3"=="--region" exit /b 96
 >>"%~dp0calls-%~2-%~4" echo %~2 %~4
+if "%~2"=="describe-snapshots" for %%A in (%*) do if "%%~A"=="Name=tag-key,Values=agentspace-kept" (echo {"Snapshots":[]} & exit /b 0)
 if "%~2"=="describe-snapshots" >"%~dp0lookup-%~4" echo(%*
 if "%~2"=="describe-snapshots" if exist "%~dp0fail-read" exit /b 1
 if "%~2"=="get-caller-identity" if exist "%~dp0expired" (

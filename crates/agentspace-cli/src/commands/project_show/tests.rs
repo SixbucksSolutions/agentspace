@@ -74,6 +74,21 @@ impl Aws for Inventory {
                     ]}
                 ]}))
             }
+            "describe-snapshots"
+                if call.args.last() == Some(&"Name=tag-key,Values=agentspace-kept") =>
+            {
+                assert_eq!(
+                    call.args,
+                    &[
+                        "--owner-ids",
+                        "self",
+                        "--filters",
+                        "Name=tag:agentspace-project,Values=demo",
+                        "Name=tag-key,Values=agentspace-kept"
+                    ]
+                );
+                Ok(json!({"Snapshots":[]}))
+            }
             "describe-snapshots" => {
                 assert_eq!(
                     call.args,

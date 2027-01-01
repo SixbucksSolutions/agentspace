@@ -82,6 +82,9 @@ pub struct Disk {
     /// On Linux, whether it has a letter's tag, which one with a name too was left by a rename that was
     /// cut off.
     pub has_letter_tag: bool,
+    /// Both EC2 filter fields and the disk name were present and unambiguous.
+    /// A kept volume needs positive proof even outside a snapshot restore.
+    pub verified_tags: bool,
     /// On Linux, the name that a rename was giving it when it stopped, whether or not the host did it.
     pub new_name: Option<String>,
     pub gib: i64,
@@ -179,7 +182,17 @@ pub(crate) struct Restore {
 }
 
 impl Restore {
-    fn check(&self, disk: &Disk) -> Result<(), Failure> {
+    /// The snapshot identifies the return across retries, even after a lost
+    /// create response or a second lease. No lease identifier is needed.
+    pub(crate) fn kept(snapshot: &str, existing: Option<&Disk>) -> Self {
+        Self {
+            token: crate::fingerprint::sha256_hex(format!("kept:{snapshot}").as_bytes()),
+            snapshot: snapshot.into(),
+            existing: existing.map(|disk| disk.id.clone()),
+        }
+    }
+
+    pub(crate) fn check(&self, disk: &Disk) -> Result<(), Failure> {
         if disk.snapshot.as_ref() != Some(&self.snapshot)
             || disk.restore_token.as_ref() != Some(&self.token)
             || self.existing.as_ref().is_some_and(|id| id != &disk.id)
@@ -413,6 +426,9 @@ fn read_disks(
         args: &["--filters", &of_project, &of_platform],
         output: Output::Json,
     })?;
+    if !answer["NextToken"].is_null() {
+        return Err(unexpected(DESCRIBE_VOLUMES, "NextToken"));
+    }
     let volumes = answer
         .get("Volumes")
         .and_then(Value::as_array)
@@ -472,7 +488,15 @@ fn read_disks(
         {
             return Err(missing("unambiguous data disk tags and attachment"));
         }
+        let verified_tags = tag_values(volume, PROJECT_TAG).eq([key.project.as_str()])
+            && tag_values(volume, PLATFORM_TAG).eq([key.platform.as_str()])
+            && tag_values(volume, if linux { NAME_TAG } else { LETTER_TAG }).eq([name.as_str()])
+            && tag(volume, if linux { LETTER_TAG } else { NAME_TAG }).is_none()
+            && tag(volume, NEW_NAME_TAG).is_none()
+            && tag_values(volume, RESTORE_TAG).count() <= 1
+            && volume.pointer("/Attachments/1").is_none();
         disks.push(Disk {
+            verified_tags,
             id: id.to_string(),
             name,
             has_letter_tag: linux && tag(volume, LETTER_TAG).is_some(),
@@ -878,11 +902,33 @@ impl HostDisks<'_> {
         self.make_lease_disk(instance, asked, None)
     }
 
+    /// An add of a kept disk can use only the volume it already saw.
+    pub fn make_or_raise_existing(
+        &self,
+        instance: &mut Instance,
+        asked: &Asked<'_>,
+        original: &str,
+    ) -> Result<(), DiskFailure> {
+        self.make_disk(instance, asked, None, Some(original))
+    }
+
     pub(crate) fn make_lease_disk(
         &self,
         instance: &mut Instance,
         asked: &Asked<'_>,
         restore: Option<&Restore>,
+    ) -> Result<(), DiskFailure> {
+        self.make_disk(instance, asked, restore, None)
+    }
+
+    /// A save in progress still has its original volume. A later read
+    /// losing sight of that volume MUST NOT turn into a blank creation.
+    pub(crate) fn make_disk(
+        &self,
+        instance: &mut Instance,
+        asked: &Asked<'_>,
+        restore: Option<&Restore>,
+        original: Option<&str>,
     ) -> Result<(), DiskFailure> {
         let (host, name, label) = (self.host(), asked.name, label(asked.name));
         check_disk_gib(&self.key.platform, asked.gib)
@@ -897,13 +943,22 @@ impl HostDisks<'_> {
         let disks = self.read()?;
         let count = disks.len();
         let marked = self.marked_for(&disks, name);
-        if restore.is_some() && !matches!(&marked, Ok(None)) {
+        if (restore.is_some() || original.is_some()) && !matches!(&marked, Ok(None)) {
             return Err(refused(
                 "agentspace: Another disk is being renamed to the requested name.".to_string(),
             )
             .into());
         }
         let found = self.one_of(disks, name)?;
+        if let Some(id) = original
+            && !found
+                .as_ref()
+                .is_some_and(|d| d.id == id && d.verified_tags && d.new_name.is_none())
+        {
+            return Err(
+                not_reached("agentspace: The original disk is no longer visible.".into()).into(),
+            );
+        }
         if let Some(request) = restore {
             if let Some(disk) = &found {
                 request.check(disk)?;
@@ -955,7 +1010,26 @@ impl HostDisks<'_> {
         if let Some(request) = restore {
             request.check(&disk)?;
         }
-        if self.set_up(&disk, gib)? != 0 {
+        let status = if let Some(id) = original {
+            if disk.id != id || !disk.verified_tags || disk.new_name.is_some() {
+                return Err(not_reached(
+                    "agentspace: The original disk changed during its return.".into(),
+                )
+                .into());
+            }
+            // Even an original with no SnapshotId has data to protect.
+            self.on_the_host(
+                DiskStep::Restore {
+                    volume: id,
+                    name,
+                    gib,
+                },
+                None,
+            )?
+        } else {
+            self.set_up(&disk, gib)?
+        };
+        if status != 0 {
             return Err(not_reached(format!(
                 "agentspace: The host did not set disk {label} up; the volume is made and attached, and running the same command again goes on from there. The line above says why."
             ))
@@ -1050,6 +1124,7 @@ impl HostDisks<'_> {
         if before.id != after.id
             || before.snapshot != after.snapshot
             || before.restore_token != after.restore_token
+            || (before.verified_tags && !after.verified_tags)
         {
             return Err(not_reached(
                 "agentspace: The disk changed while waiting for AWS.".to_string(),

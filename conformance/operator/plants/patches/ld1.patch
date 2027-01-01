@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-sync/src/disks.rs b/crates/agentspace-sync/src/disks.rs
 --- a/crates/agentspace-sync/src/disks.rs
 +++ b/crates/agentspace-sync/src/disks.rs
-@@ -956,5 +956,5 @@
-             request.check(&disk)?;
-         }
--        if self.set_up(&disk, gib)? != 0 {
-+        if self.set_up(&disk, gib)? < 0 {
+@@ -1027,5 +1027,5 @@
+             self.set_up(&disk, gib)?
+         };
+-        if status != 0 {
++        if status < 0 {
              return Err(not_reached(format!(
                  "agentspace: The host did not set disk {label} up; the volume is made and attached, and running the same command again goes on from there. The line above says why."

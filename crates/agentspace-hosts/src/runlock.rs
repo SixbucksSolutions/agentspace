@@ -97,18 +97,34 @@ pub fn run_is_running(home: &Path, project: &str) -> Result<bool, HostsError> {
 /// Whether a run is running for the host `key`, as [`run_is_running`] says for a `linux/arm64`
 /// host. A key that is not valid is `BadProject`.
 pub fn run_is_running_keyed(home: &Path, key: &HostKey) -> Result<bool, HostsError> {
+    match sys::open_lock(&existing_lock_path(home, key)?, false) {
+        Err(OpenFailure::Held) => Ok(true),
+        Ok(_) | Err(OpenFailure::Missing) => Ok(false),
+        Err(OpenFailure::Other) => Err(HostsError::CannotLockRun(Failure::CannotOpenLock)),
+    }
+}
+
+/// Takes an existing provisioning lock for a read-only operation. A missing lock
+/// is `None`. A held lock, like an unreadable lock, is an error. No directory
+/// or file is created, even for a host that has never run.
+pub fn existing_run_lock_keyed(home: &Path, key: &HostKey) -> Result<Option<RunLock>, HostsError> {
+    match sys::open_lock(&existing_lock_path(home, key)?, false) {
+        Ok(file) => Ok(Some(RunLock { _file: file })),
+        Err(OpenFailure::Missing) => Ok(None),
+        Err(OpenFailure::Held | OpenFailure::Other) => {
+            Err(HostsError::CannotLockRun(Failure::CannotOpenLock))
+        }
+    }
+}
+
+fn existing_lock_path(home: &Path, key: &HostKey) -> Result<std::path::PathBuf, HostsError> {
     if !key.is_valid() {
         return Err(HostsError::BadProject);
     }
     if folder::is_blocked(&host_dir_keyed(home, key)) {
         return Err(HostsError::CannotLockRun(Failure::FolderIsAFile));
     }
-    match sys::open_lock(&host_run_lock_path_keyed(home, key), false) {
-        Ok(_free) => Ok(false),
-        Err(OpenFailure::Held) => Ok(true),
-        Err(OpenFailure::Missing) => Ok(false),
-        Err(OpenFailure::Other) => Err(HostsError::CannotLockRun(Failure::CannotOpenLock)),
-    }
+    Ok(host_run_lock_path_keyed(home, key))
 }
 
 #[cfg(test)]

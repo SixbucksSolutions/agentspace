@@ -1056,26 +1056,33 @@ fn no_test_calls_the_pinned_pair_but_the_rigs_guarded_two() {
 fn the_library_reads_no_environment_variable_but_path_and_the_ssh_folder() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut reads = Vec::new();
-    for entry in std::fs::read_dir(&src).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        // The tests' own modules, and the folder of this one's.
-        if name.ends_with("tests.rs") || name == "tests" {
-            continue;
-        }
-        let text = std::fs::read_to_string(&path).unwrap();
-        // A module's own tests come after the library's code.
-        let library = text.split("#[cfg(test)]\nmod tests {").next().unwrap();
-        for (n, line) in library.lines().enumerate() {
-            let code = line.trim_start();
-            if code.starts_with("//") {
+    fn collect(folder: &Path, reads: &mut Vec<String>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            // The tests' own modules, and the folder of this one's.
+            if name.ends_with("tests.rs") || name == "tests" {
                 continue;
             }
-            if line.contains("env::var") || line.contains("var_os(") {
-                reads.push(format!("{name}:{}: {}", n + 1, line.trim()));
+            if path.is_dir() {
+                collect(&path, reads);
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            // A module's own tests come after the library's code.
+            let library = text.split("#[cfg(test)]\nmod tests {").next().unwrap();
+            for (n, line) in library.lines().enumerate() {
+                let code = line.trim_start();
+                if code.starts_with("//") {
+                    continue;
+                }
+                if line.contains("env::var") || line.contains("var_os(") {
+                    reads.push(format!("{name}:{}: {}", n + 1, line.trim()));
+                }
             }
         }
     }
+    collect(&src, &mut reads);
     reads.sort();
     // The third is `provision`'s one look-up over the run's own environment, which the driver's
     // context is built from (operator.md, provision).

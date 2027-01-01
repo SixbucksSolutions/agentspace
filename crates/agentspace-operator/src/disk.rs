@@ -24,15 +24,18 @@
 //! - **A host is gone when AWS answers that its stack, or the instance its stack names, is not there.** A
 //!   read that failed MUST NOT be taken for that, and refuses the removal.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use agentspace_box::instance_id_from_stack;
+use agentspace_driver_ec2::limits::kept::{self, Snapshot};
 use agentspace_hosts::HostKey;
 use agentspace_operator_api::{CallerFailure, DiskStep, Failure};
 use agentspace_sync::disk_gate::may_change_disks;
 use agentspace_sync::disks::{
     AGAIN, Asked, Disk, HostDisks, Instance, PAUSE, Place, command_line, label, read, remove_line,
 };
+use agentspace_sync::disks_end::{self, End, Mode};
 use agentspace_values::{disk_letter, disk_max_gib};
 
 use crate::cli::{DiskAction, WINDOWS_AMD64};
@@ -74,6 +77,9 @@ fn add_line(key: &HostKey, disk: &Disk, gib: i64) -> String {
 
 /// `disk`, for the host whose record was found.
 pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<(), Failure> {
+    if let DiskAction::End { dry_run } = action {
+        return end(parts, host, dry_run);
+    }
     let disks = HostDisks {
         aws: parts.aws,
         region: &host.region,
@@ -91,13 +97,46 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
     }
     let _lock = take_run_lock(&parts.ctx.home, &host.key, "no disk was changed")?;
     match &action {
-        DiskAction::List => Ok(()),
-        DiskAction::Add { name, gib } => disks
-            .make_or_raise(
-                &mut running(parts, host, &disks)?,
-                &Asked { name, gib: *gib },
-            )
-            .map_err(|e| e.failure),
+        DiskAction::List | DiskAction::End { .. } => Ok(()),
+        DiskAction::Add { name, gib } => {
+            let mut instance = running(parts, host, &disks)?;
+            let saved = kept::read(parts.aws, &host.region, &host.key)?;
+            if !saved.is_empty() {
+                let volumes = disks.read()?;
+                let away = put_away(&volumes, &saved);
+                if away.contains_key(name.as_str()) {
+                    return Err(fail(format!(
+                        "agentspace: Disk {} is put away. Take a lease to bring it back before an add.",
+                        label(name)
+                    )));
+                }
+                if saved.iter().any(|s| s.name == *name) {
+                    let Some(disk) = disks.one_of(volumes, name)?.filter(|d| d.verified_tags)
+                    else {
+                        return Err(fail(format!(
+                            "agentspace: Cannot verify the volume of kept disk {}.",
+                            label(name)
+                        )));
+                    };
+                    return disks
+                        .make_or_raise_existing(&mut instance, &Asked { name, gib: *gib }, &disk.id)
+                        .map_err(|e| e.failure);
+                }
+                if volumes.len() + away.len() >= 4
+                    && !volumes
+                        .iter()
+                        .any(|d| d.name == *name || d.new_name.as_ref() == Some(name))
+                {
+                    return Err(fail(format!(
+                        "agentspace: Host '{}' already has four disks including those put away, so no disk was made.",
+                        host.host_name()
+                    )));
+                }
+            }
+            disks
+                .make_or_raise(&mut instance, &Asked { name, gib: *gib })
+                .map_err(|e| e.failure)
+        }
         DiskAction::Grow { name, gib } => grow(parts, host, &disks, name, i64::from(*gib)),
         DiskAction::Rename { name, to } => rename(parts, host, &disks, name, to),
         DiskAction::Remove { name, discard_work } => {
@@ -106,29 +145,135 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
     }
 }
 
+fn end_target<'a>(
+    parts: &'a Parts,
+    host: &'a HostRef,
+    state_dir: &'a std::path::Path,
+    aws_time: &'a dyn Fn(&str) -> Option<i64>,
+) -> disks_end::Host<'a> {
+    disks_end::Host {
+        aws: parts.aws,
+        key: &host.key,
+        region: &host.region,
+        stack: &host.stack,
+        home: &parts.ctx.home,
+        state_dir,
+        now: crate::status::unix_seconds(parts.clock.utc_now()),
+        aws_time,
+    }
+}
+
+/// D266 P1. Until the lease reader is wired in, no hold can authorize a deletion.
+/// An absent lock is harmless for a dry run with no hold. It MUST NOT create one.
+fn end(parts: &Parts, host: &HostRef, dry_run: bool) -> Result<(), Failure> {
+    let home = &parts.ctx.home;
+    let key = &host.key;
+    let _lock = if dry_run {
+        agentspace_hosts::existing_run_lock_keyed(home, key).map_err(|_| {
+            fail(format!(
+                "agentspace: Cannot check the disks of '{}'. Its provisioning lock is busy or unreadable.",
+                key.host_name()
+            ))
+        })?
+    } else {
+        Some(take_run_lock(home, key, "no disk was changed")?)
+    };
+    let state_dir = parts.reach.lease_state_dir(parts.ctx);
+    let clock = |region: &str| disks_end::ec2_time(region, &parts.ctx.system_root);
+    let target = end_target(parts, host, &state_dir, &clock);
+    let keep = Default::default();
+    let mode = if dry_run { Mode::DryRun } else { Mode::Real };
+    let report = disks_end::end(&target, End::Never, &keep, mode)?;
+    if dry_run {
+        for line in disks_end::dry_lines(&target, &report, &keep) {
+            parts.report.report(&line);
+        }
+    } else {
+        parts.say.progress("No disk is due to end.", None);
+    }
+    Ok(())
+}
+
+/// A volume takes precedence over a snapshot of the same name (D265 H8).
+/// List and retire show a disk only once, even during a change of generation.
+fn put_away<'a>(volumes: &[Disk], saved: &'a [Snapshot]) -> BTreeMap<&'a str, &'a Snapshot> {
+    let mut away = BTreeMap::<&str, &Snapshot>::new();
+    for snapshot in saved {
+        if volumes.iter().any(|disk| disk.name == snapshot.name) {
+            continue;
+        }
+        let row = away.entry(&snapshot.name).or_insert(snapshot);
+        if (snapshot.end, snapshot.started) > (row.end, row.started) {
+            *row = snapshot;
+        }
+    }
+    away
+}
+
+enum Listed<'a> {
+    Volume(&'a Disk),
+    Saved(&'a Snapshot),
+}
+
+impl Listed<'_> {
+    fn name(&self) -> &str {
+        match self {
+            Self::Volume(disk) => &disk.name,
+            Self::Saved(snapshot) => &snapshot.name,
+        }
+    }
+}
+
+fn inventory<'a>(disks: &'a [Disk], saved: &'a [Snapshot]) -> Vec<Listed<'a>> {
+    let mut rows: Vec<_> = disks
+        .iter()
+        .map(Listed::Volume)
+        .chain(put_away(disks, saved).into_values().map(Listed::Saved))
+        .collect();
+    // Letters D to G precede names, including a name that starts with a digit.
+    let order = |row: &Listed| disk_letter(row.name()).is_none();
+    rows.sort_by(|a, b| order(a).cmp(&order(b)).then_with(|| a.name().cmp(b.name())));
+    rows
+}
+
+fn saved_state(snapshot: &Snapshot) -> &'static str {
+    match snapshot.state.as_str() {
+        "completed" => "put away",
+        "pending" => "saving",
+        _ => "snapshot failed",
+    }
+}
+
 /// The host's disks on the report's channel, whatever `-Quiet` says, their labels in one column.
-fn list(parts: &Parts, disks: &HostDisks) -> Result<(), Failure> {
-    let disks = disks.read()?;
-    if disks.is_empty() {
+fn list(parts: &Parts, host: &HostDisks) -> Result<(), Failure> {
+    let disks = host.read()?;
+    let saved = kept::read(parts.aws, host.region, host.key)?;
+    let rows = inventory(&disks, &saved);
+    if rows.is_empty() {
         parts.report.report("Disks     none");
     }
-    let labels = disks.iter().map(|disk| disk.label().len() + 1);
+    let labels = rows.iter().map(|row| label(row.name()).len() + 1);
     let width = labels.max().unwrap_or(0).max(10);
-    for disk in &disks {
-        let state = match disk.state.as_str() {
-            "in-use" => "attached",
-            "available" => "not attached",
-            other => other,
+    for row in rows {
+        let details = match row {
+            Listed::Volume(disk) => {
+                let state = match disk.state.as_str() {
+                    "in-use" => "attached",
+                    "available" => "not attached",
+                    other => other,
+                };
+                let iops = disk.iops.map_or(String::new(), |n| format!(", {n} IOPS"));
+                let mbps = disk.mbps.map_or(String::new(), |n| format!(", {n} MiB/s"));
+                format!(
+                    "{} GiB {}{iops}{mbps} ({}), {state}",
+                    disk.gib, disk.kind, disk.id
+                )
+            }
+            Listed::Saved(snapshot) => format!("{} GiB, {}", snapshot.gib, saved_state(snapshot)),
         };
-        let iops = disk.iops.map_or(String::new(), |n| format!(", {n} IOPS"));
-        let mbps = disk.mbps.map_or(String::new(), |n| format!(", {n} MiB/s"));
-        parts.report.report(&format!(
-            "{:<width$}{} GiB {}{iops}{mbps} ({}), {state}",
-            disk.label(),
-            disk.gib,
-            disk.kind,
-            disk.id
-        ));
+        parts
+            .report
+            .report(&format!("{:<width$}{details}", label(row.name())));
     }
     Ok(())
 }
@@ -211,6 +356,10 @@ fn rename(
     old: &str,
     to: &str,
 ) -> Result<(), Failure> {
+    let saved = kept::read(parts.aws, &host.region, &host.key)?;
+    if saved.iter().any(|s| s.name == old || s.name == to) {
+        return rename_saved(parts, host, disks, old, to, saved);
+    }
     let (name, label) = (host.host_name(), label(old));
     let instance = running(parts, host, disks)?;
     let read = disks.read()?;
@@ -311,6 +460,105 @@ fn rename(
     Ok(())
 }
 
+/// A snapshot has no host step to release its files. A machine starting or
+/// running may already be bringing the disk back, so only a stopped or gone
+/// machine allows a change of a put-away disk.
+fn check_put_away(parts: &Parts, host: &HostRef, disk: Option<&Disk>) -> Result<(), Failure> {
+    let state_dir = parts.reach.lease_state_dir(parts.ctx);
+    disks_end::check_stopped(&end_target(parts, host, &state_dir, &|_| None), disk)
+}
+
+/// Oldest first. After a cut the latest generation is still the one that
+/// comes back, or no generation remains and the removal is finished.
+fn generations(mut saved: Vec<Snapshot>, which: &str) -> Vec<Snapshot> {
+    saved.retain(|s| s.name == which);
+    saved.sort_by_key(|s| (s.end, s.started));
+    saved
+}
+
+fn delete_saved(disks: &HostDisks, saved: &[Snapshot]) -> Result<(), Failure> {
+    for snapshot in saved {
+        disks.change("delete-snapshot", &["--snapshot-id", &snapshot.id])
+            .map_err(|_| fail(format!(
+                "agentspace: AWS did not confirm removal of a snapshot of disk {}. Run the same command again.",
+                label(&snapshot.name)
+            )))?;
+    }
+    Ok(())
+}
+
+/// Only one tag changes. A name on a volume as well as a snapshot would
+/// need two separate writes, leaving a different disk at each name on a cut.
+fn rename_saved(
+    parts: &Parts,
+    host: &HostRef,
+    disks: &HostDisks,
+    old: &str,
+    to: &str,
+    saved: Vec<Snapshot>,
+) -> Result<(), Failure> {
+    let volumes = disks.read()?;
+    let reserved = |name: &str| {
+        volumes
+            .iter()
+            .any(|d| d.name == name || d.new_name.as_deref() == Some(name))
+    };
+    let name = host.host_name();
+    let already = saved.iter().any(|s| s.name == to);
+    if reserved(to) || (already && (reserved(old) || saved.iter().any(|s| s.name == old))) {
+        return Err(fail(format!(
+            "agentspace: Host '{name}' already has a disk named or marked for {to}, so nothing was renamed."
+        )));
+    }
+    if reserved(old) {
+        return Err(fail(format!(
+            "agentspace: Disk {} of '{name}' still has a volume. Finish putting it away before renaming it.",
+            label(old)
+        )));
+    }
+    let from = generations(saved, old);
+    let Some((latest, older)) = from.split_last() else {
+        // The one retag may already have succeeded before a lost reply.
+        parts.say.progress(
+            &format!("Host '{name}' already has a disk {to}. There is nothing to rename."),
+            None,
+        );
+        return Ok(());
+    };
+    if latest.state != "completed"
+        || older
+            .iter()
+            .any(|s| s.state == "pending" || s.started >= latest.started)
+    {
+        return Err(fail(format!(
+            "agentspace: Disk {} of '{name}' has no certain latest completed snapshot, so nothing was renamed.",
+            label(old)
+        )));
+    }
+    check_put_away(parts, host, None)?;
+    delete_saved(disks, older)?;
+    disks
+        .change(
+            "create-tags",
+            &[
+                "--resources",
+                &latest.id,
+                "--tags",
+                &format!("Key=agentspace-kept,Value={to}"),
+            ],
+        )
+        .map_err(|_| {
+            fail(format!(
+                "agentspace: AWS did not confirm the new name {to}. Run the same command again."
+            ))
+        })?;
+    parts.say.progress(
+        &format!("Disk {} of '{name}' is put away as {to} now.", label(old)),
+        None,
+    );
+    Ok(())
+}
+
 fn remove(
     parts: &Parts,
     host: &HostRef,
@@ -319,7 +567,34 @@ fn remove(
     discard_work: bool,
 ) -> Result<(), Failure> {
     let (name, label) = (host.host_name(), label(which));
-    let Some(disk) = disks.find(which)? else {
+    let volumes = disks.read()?;
+    let saved = generations(kept::read(parts.aws, &host.region, &host.key)?, which);
+    if !saved.is_empty() {
+        if volumes
+            .iter()
+            .any(|d| d.name != which && d.new_name.as_deref() == Some(which))
+        {
+            return Err(fail(format!(
+                "agentspace: A disk is being renamed to {label}, so nothing was removed."
+            )));
+        }
+        if host.key.platform != WINDOWS_AMD64 && !discard_work {
+            return Err(fail(format!(
+                "agentspace: Disk {label} of '{name}' has a kept snapshot and cannot be checked for work. Give -DiscardWork to delete it with no look."
+            )));
+        }
+        let volume = disks.one_of(volumes, which)?;
+        check_put_away(parts, host, volume.as_ref())?;
+        if let Some(disk) = volume {
+            return delete(disks, &disk, &saved, AGAIN);
+        }
+        delete_saved(disks, &saved)?;
+        parts
+            .say
+            .progress(&format!("Disk {label} of '{name}' is gone."), None);
+        return Ok(());
+    }
+    let Some(disk) = disks.one_of(volumes, which)? else {
         parts.say.progress(
             &format!("Host '{name}' has no disk {label}; there is nothing to remove."),
             None,
@@ -329,11 +604,11 @@ fn remove(
     if host.key.platform != WINDOWS_AMD64 {
         let_go_on_linux(parts, host, disks, &disk, discard_work)?;
         if discard_work {
-            return delete(disks, &disk, AGAIN);
+            return delete(disks, &disk, &[], AGAIN);
         }
         // The host has looked, and has let go: what it looked at cannot be looked at again, so the same
         // command would be refused, and no line may say that it goes on.
-        return delete(disks, &disk, "").map_err(|cause| {
+        return delete(disks, &disk, &[], "").map_err(|cause| {
             parts.report.failure(&cause);
             Failure {
                 message: format!(
@@ -370,7 +645,7 @@ fn remove(
             });
         }
     }
-    delete(disks, &disk, AGAIN)
+    delete(disks, &disk, &[], AGAIN)
 }
 
 /// The refusal of a disk that another instance has, which runs or is about to.
@@ -549,7 +824,7 @@ fn stop_a_host_that_does_not_answer(
 
 /// Detaches the volume, waits until it is read as detached, and deletes it. `then` ends the wait's own
 /// failure, as [`HostDisks::wait`] says.
-fn delete(disks: &HostDisks, disk: &Disk, then: &str) -> Result<(), Failure> {
+fn delete(disks: &HostDisks, disk: &Disk, saved: &[Snapshot], then: &str) -> Result<(), Failure> {
     let (name, label) = (disks.key.host_name(), disk.label());
     disks.say.progress(
         &format!("Removing disk {label} and everything on it..."),
@@ -564,6 +839,8 @@ fn delete(disks: &HostDisks, disk: &Disk, then: &str) -> Result<(), Failure> {
             Ok(now.id == disk.id && now.detached())
         })?;
     }
+    // After a cut, a surviving volume still wins over every older snapshot.
+    delete_saved(disks, saved)?;
     disks.change("delete-volume", &["--volume-id", &disk.id])?;
     disks
         .say
@@ -579,11 +856,21 @@ pub(crate) fn refuse_a_host_with_disks(
     region: &str,
 ) -> Result<(), Failure> {
     let disks = read(parts.aws, region, key, parts.say)?;
-    let named: Vec<String> = disks
+    let saved = kept::read(parts.aws, region, key)?;
+    let rows = inventory(&disks, &saved);
+    let named: Vec<String> = rows
         .iter()
-        .map(|disk| format!("{} ({} GiB)", disk.label(), disk.gib))
+        .map(|row| match row {
+            Listed::Volume(disk) => format!("{} ({} GiB)", disk.label(), disk.gib),
+            Listed::Saved(disk) => format!(
+                "{} ({} GiB, {})",
+                label(&disk.name),
+                disk.gib,
+                saved_state(disk)
+            ),
+        })
         .collect();
-    let (Some(first), Some((last, rest))) = (disks.first(), named.split_last()) else {
+    let (Some(first), Some((last, rest))) = (rows.first(), named.split_last()) else {
         return Ok(());
     };
     let name = key.host_name();
@@ -594,7 +881,7 @@ pub(crate) fn refuse_a_host_with_disks(
     };
     Err(fail(format!(
         "agentspace: Host '{name}' still has {still}, so it is not retired. Remove it first with {}.",
-        remove_line(key, &first.name, false)
+        remove_line(key, first.name(), false)
     )))
 }
 
