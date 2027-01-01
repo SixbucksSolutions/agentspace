@@ -89,9 +89,7 @@ fn a_real_end_and_return() {
         system_root: std::env::var_os("SystemRoot").expect("System root").into(),
         nested: false,
     });
-    let registry = agentspace_hosts::read(&home)
-        .ok()
-        .expect("Throwaway registry");
+    let registry = agentspace_hosts::read(&home).unwrap_or_else(|_| panic!("Throwaway registry"));
     let [record] = registry.hosts.as_slice() else {
         panic!("Expected one throwaway host")
     };
@@ -118,8 +116,8 @@ fn a_real_end_and_return() {
             .expect("Host lock")
     };
     let release = || {
-        let _guard = agentspace_state::lock(&state).ok().expect("Lease lock");
-        let file = agentspace_state::read(&state).ok().expect("Lease file");
+        let _guard = agentspace_state::lock(&state).unwrap_or_else(|_| panic!("Lease lock"));
+        let file = agentspace_state::read(&state).unwrap_or_else(|_| panic!("Lease file"));
         let [lease] = file.leases.as_slice() else {
             panic!("Expected one lease")
         };
@@ -135,7 +133,7 @@ fn a_real_end_and_return() {
     let source = {
         let _lock = lock();
         release();
-        let found = disks.read().ok().expect("Volume inventory");
+        let found = disks.read().unwrap_or_else(|_| panic!("Volume inventory"));
         let [disk] = found.as_slice() else {
             panic!("Expected one volume")
         };
@@ -163,13 +161,11 @@ fn a_real_end_and_return() {
                 aws_time: &|_| None,
             };
             let report = end(&host, End::Released(due), &keep, Mode::Real)
-                .ok()
-                .expect("Disk end");
+                .unwrap_or_else(|_| panic!("Disk end"));
             if report["state"] == "done" {
                 assert!(disks.read().is_ok_and(|v| v.is_empty()));
                 let saved = kept::read(&runner, region, &key)
-                    .ok()
-                    .expect("Snapshot inventory");
+                    .unwrap_or_else(|_| panic!("Snapshot inventory"));
                 let [one] = saved.as_slice() else {
                     panic!("Expected one saved disk")
                 };
@@ -201,18 +197,16 @@ fn a_real_end_and_return() {
             &key.platform,
         ])
         .output()
-        .ok()
-        .expect("Start the throwaway machine");
+        .unwrap_or_else(|_| panic!("Start the throwaway machine"));
     assert!(up.status.success(), "Throwaway host did not start");
     let _lock = lock();
     release();
     let id = instance_id_from_stack(&runner, region, &stack)
-        .ok()
-        .expect("Stack instance");
-    let mut instance = disks.instance(&id).ok().expect("Instance read");
-    let returned = bring_back(&disks, &mut instance, &[])
-        .ok()
-        .expect("Disk return");
+        .unwrap_or_else(|_| panic!("Stack instance"));
+    let mut instance = disks
+        .instance(&id)
+        .unwrap_or_else(|_| panic!("Instance read"));
+    let returned = bring_back(&disks, &mut instance, &[]).unwrap_or_else(|_| panic!("Disk return"));
     let [disk] = returned.as_slice() else {
         panic!("Expected one returned volume")
     };
