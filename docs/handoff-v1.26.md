@@ -2,6 +2,8 @@
 
 RFC 2119 keywords; the capitals are load-bearing. Written on 2027-01-01 to plan v1.26, and brought up to date the same day, once it was laid out, for an architect who remembers nothing. It stands alone. Times are Eastern.
 
+**Done: v1.26 is merged and installed since 2027-01-01. This page is history; read [handoff-v1.27.md](handoff-v1.27.md).**
+
 ## Your work: run v1.26, both turns, to the laptop
 
 **Terry turned the key on 2027-01-01, before 9:45am,** in the keeper's session. Its whole text is `/data/d/briefs/v1.26/key.txt`: what he allowed, and what he decided. It starts both turns, and you bring him nothing but a blocker, and the end.
