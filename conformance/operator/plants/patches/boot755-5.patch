@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-sync/src/boot_disk/restore.rs b/crates/agentspace-sync/src/boot_disk/restore.rs
+--- a/crates/agentspace-sync/src/boot_disk/restore.rs
++++ b/crates/agentspace-sync/src/boot_disk/restore.rs
+@@ -309,6 +309,6 @@
+         if seen.attached != root.attached {
+             return Err(fail(CHANGED));
+         }
+-        Ok(seen.delete_on_termination.then_some(()))
++        Ok(Some(()))
+     })
+ }

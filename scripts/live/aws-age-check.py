@@ -586,6 +586,7 @@ STEPS = (
     Step("host_resources", "cloudformation list-stack-resources"),
     Step("rollback_asked", "cloudformation continue-update-rollback", None, (HOST,)),
     Step("instance", "ec2 describe-instances", None, ("a host",)),
+    Step("root_status", "ec2 describe-volume-status", None, ("a host's root disk",)),
     Step("root_disk", "ec2 describe-volumes", None, ("a host's root disk",)),
     Step("host_named", "ec2 create-tags", None, ("a host",)),
     Step("host_online", "ssm describe-instance-information", None, ("a host",)),
@@ -1366,6 +1367,12 @@ class Check:
         disks = items(found, "BlockDeviceMappings")
         root = [d for d in disks if dig(d, "DeviceName") == dig(found, "RootDeviceName")] or disks
         self.fact("a host's root disk", text_at(root, 0, "Ebs", "VolumeId"))
+
+    def root_status(self):
+        kind = "ec2 describe-volume-status"
+        answer = self.ask(kind, "--volume-ids", self.facts["a host's root disk"])
+        if answer.ok:
+            self.want(kind, items(answer.json, "VolumeStatuses") or None, "disk status")
 
     def root_disk(self):
         kind = "ec2 describe-volumes"
@@ -2547,6 +2554,7 @@ class DryRun(Check):
             "ec2 create-snapshot": self.snapshot,
             "ec2 describe-snapshots": {"Snapshots": [self.snapshot] if self.snapshot else []},
             "ec2 create-volume": self.disk,
+            "ec2 describe-volume-status": {"VolumeStatuses": [{"VolumeId": "<root disk>"}]},
             "ec2 describe-volumes": {"Volumes": [self.disk] if self.disk else []},
             "ec2 describe-volumes-modifications": {"VolumesModifications": [{"ModificationState": "completed"}]},
             "ssm describe-instance-information": {"InstanceInformationList": [{"PingStatus": "Online"}]},

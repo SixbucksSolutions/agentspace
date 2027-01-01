@@ -20,6 +20,7 @@
     {"kind": "ec2 describe-instance-type-offerings", "route": "sign-in", "cases": ["the zones that offer a type"]},
     {"kind": "ec2 describe-instances", "route": "sign-in", "cases": ["a host's instance"]},
     {"kind": "ec2 describe-snapshots", "route": "sign-in", "cases": ["a project's disk copies"]},
+    {"kind": "ec2 describe-volume-status", "route": "sign-in", "cases": ["a boot disk's initialization status"]},
     {"kind": "ec2 describe-volumes", "route": "sign-in", "cases": ["a host's disks"]},
     {"kind": "ec2 describe-volumes-modifications", "route": "sign-in", "cases": ["a disk's last change read"]},
     {"kind": "ec2 detach-volume", "route": "sign-in", "cases": ["a disk detached from a host"]},

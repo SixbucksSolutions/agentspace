@@ -42,11 +42,7 @@ fn stack_answer(aws: &dyn Aws, region: &str, stack: &str) -> Result<Option<Value
 
 fn instance(value: &Value) -> Result<String, Failure> {
     let id = value.as_str().ok_or_else(uncertain)?;
-    if !id.strip_prefix("i-").is_some_and(|s| {
-        matches!(s.len(), 8 | 17)
-            && s.bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-    }) {
+    if !agentspace_driver_ec2::limits::boot::valid_id(id, "i-") {
         return Err(uncertain());
     }
     Ok(id.into())
@@ -121,4 +117,58 @@ pub(super) fn complete(host: &Host<'_>) -> Result<(), Failure> {
         return Err(uncertain());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::disks::ec2_stand_in::{INSTANCE, REGION};
+
+    struct Stack {
+        describe: Result<Value, AwsError>,
+        resources: Value,
+    }
+
+    impl Aws for Stack {
+        fn call(&self, call: &Call<'_>) -> Result<Value, AwsError> {
+            assert!(
+                call.service == "cloudformation"
+                    && call.region == REGION
+                    && call.args == ["--stack-name", "test"]
+            );
+            match call.operation {
+                "describe-stacks" => self.describe.clone(),
+                "list-stack-resources" => Ok(self.resources.clone()),
+                _ => panic!("Unexpected stack call"),
+            }
+        }
+    }
+
+    #[test]
+    fn an_incomplete_stack_can_still_name_the_instance_to_restore() {
+        let entry = json!({"LogicalResourceId":"Instance","PhysicalResourceId":INSTANCE,"ResourceType":"AWS::EC2::Instance"});
+        let mut fake = Stack {
+            describe: Ok(
+                json!({"Stacks":[{"StackName":"test","StackStatus":"UPDATE_ROLLBACK_FAILED"}]}),
+            ),
+            resources: json!({"StackResourceSummaries":[entry]}),
+        };
+        let lookup = |s: &Stack| instance_id(s, REGION, "test");
+        assert!(lookup(&fake).unwrap().as_deref() == Some(INSTANCE));
+        fake.resources["NextToken"] = json!("more");
+        assert!(lookup(&fake).is_err());
+        fake.resources = json!({"StackResourceSummaries":[entry,entry]});
+        assert!(lookup(&fake).is_err());
+        let output = json!({"OutputKey":"InstanceId","OutputValue":INSTANCE});
+        fake.describe = Ok(json!({"Stacks":[{"StackName":"test","Outputs":[output]}]}));
+        assert!(lookup(&fake).unwrap().as_deref() == Some(INSTANCE));
+        fake.describe = Ok(json!({"Stacks":[{"StackName":"test","Outputs":[output,output]}]}));
+        assert!(lookup(&fake).is_err());
+        fake.describe = Err(AwsError::Failed("Stack with id test does not exist".into()));
+        assert!(lookup(&fake).unwrap().is_none());
+        fake.describe = Err(AwsError::SignIn);
+        assert!(lookup(&fake).is_err());
+    }
 }

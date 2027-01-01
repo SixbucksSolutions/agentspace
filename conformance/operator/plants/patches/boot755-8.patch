@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/boot_disk.rs b/crates/agentspace-sync/src/boot_disk.rs
+--- a/crates/agentspace-sync/src/boot_disk.rs
++++ b/crates/agentspace-sync/src/boot_disk.rs
+@@ -154,7 +154,7 @@
+         {
+             continue;
+         }
+-        let source = saved.source == disk.id;
++        let source = false;
+         let restored = saved.id == disk.snapshot
+             && disk.machine.as_ref() == Some(&machine.id)
+             && saved.started.0 < root.attached.0
