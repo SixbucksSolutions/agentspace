@@ -932,11 +932,38 @@ class LoginUser(Case):
         self.assertTrue(os.path.exists(os.path.join(self.ctl, "runtime-owner")))
         self.assertEqual(self.got("bootstrap-folders"), "700\n700\n")
         self.assertEqual(self.got("archive-modes"), "711\n644\n")
-        self.assertTrue(self.env_of("bootstrap-env")["XDG_RUNTIME_DIR"].startswith(self.run_dir + "/.agentspace-setup."))
+        self.assertTrue(
+            self.env_of("bootstrap-env")["XDG_RUNTIME_DIR"].startswith(self.run_dir + "/.agentspace-setup.")
+        )
         self.assertEqual(self.folders(), [])
         os.chmod(os.path.join(self.home, ".config"), 0o755)
         self.assertEqual(self.start()[0], 0)
         self.assertTrue(self.got("bootstrap-folders").endswith("755\n"), "One that is there is left as it is")
+
+    def test_an_existing_bootstrap_runtime_is_never_given_to_the_login(self):
+        for link in (False, True):
+            with self.subTest(link=link):
+                self.set("calls")
+                folder = self.folder()
+                runtime = os.path.join(folder, "runtime")
+                if link:
+                    os.symlink(self.home, runtime)
+                else:
+                    os.mkdir(runtime)
+                code, lines, err = self.start(folder)
+                self.assertEqual(
+                    (code, self.plain(lines)),
+                    (
+                        1,
+                        self.upto("bootstrap")
+                        + ["failed bootstrap S the bootstrap's runtime folder could not be prepared"],
+                    ),
+                    err,
+                )
+                self.assertFalse(os.path.exists(os.path.join(self.ctl, "runtime-owner")))
+                self.assertEqual(self.calls(), ["systemd-run", "install.sh --no-swap"])
+                self.assertTrue(os.path.isdir(self.home))
+                self.assertEqual(self.folders(), [])
 
     def test_a_host_that_sets_no_lang_gives_none(self):
         os.remove(os.path.join(self.root, "etc/default/locale"))
@@ -1655,6 +1682,17 @@ class LocalswimCommand(Case):
                 self.assertEqual(stat.S_IMODE(os.stat(self.place).st_mode), 0o755)
                 self.nothing_left()
                 data = os.urandom(1000)
+
+    def test_a_copy_leaves_the_login_home_alone(self):
+        old = os.path.join(self.home, ".agentspace-localswim.AAAAAAAAAA")
+        write(old, "Kept\n")
+        os.chmod(self.home, 0o500)
+        try:
+            self.assertEqual(self.send(gzip.compress(b"new")), 0)
+        finally:
+            os.chmod(self.home, 0o700)
+        self.assertEqual(read(self.program), "new")
+        self.assertEqual(read(old), "Kept\n")
 
     def test_a_stream_that_is_not_whole_leaves_the_one_there(self):
         # (plant ls01-gzip-status-ignored)

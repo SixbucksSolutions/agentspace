@@ -185,7 +185,8 @@ test -f $m && test ! -L $m || no the archive has no manifest; \
 sed -n '\\''1{/^{\\x22format\\x22:1,\\x22entries\\x22:\\[$/q};q3'\\'' $m || no the format of the archive is not one this host knows; \
 sed -znE '\\''\\#^\\{\\x22format\\x22:1,\\x22entries\\x22:\\[\\n(\\{\\x22path\\x22:\\x22[A-Za-z0-9_][A-Za-z0-9._/-]*\\x22,\\x22sha256\\x22:\\x22[0-9a-f]{64}\\x22\\},\\n)*\\{\\x22path\\x22:\\x22[A-Za-z0-9_][A-Za-z0-9._/-]*\\x22,\\x22sha256\\x22:\\x22[0-9a-f]{64}\\x22\\}\\n\\]\\}\\n$#!q3'\\'' $m || no a line of the manifest is not in its form; \
 b=$(sed -nE '\\''s#^\\{\\x22path\\x22:\\x22([^\\x22]*)\\x22.*$#./\\1#p'\\'' $m | sort) || no the archive could not be checked; \
-set -- $(sed -nE '\\''s#^\\{\\x22path\\x22:\\x22([^\\x22]*)\\x22,\\x22sha256\\x22:\\x22([0-9a-f]*)\\x22.*$#\\2 \\1#p'\\'' $m); \
+pairs=$(sed -nE '\\''s#^\\{\\x22path\\x22:\\x22([^\\x22]*)\\x22,\\x22sha256\\x22:\\x22([0-9a-f]*)\\x22.*$#\\2 \\1#p'\\'' $m) || no the archive could not be checked; \
+set -- $pairs; test $# -gt 0 || no the archive could not be checked; \
 while test $# -gt 0; do \
 case /$2/ in */../*) no a file of the manifest is outside the archive;; esac; \
 test -f $2 && test ! -L $2 || no the file $2 of the manifest is missing; \
