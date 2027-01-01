@@ -489,15 +489,21 @@ class Checks(unittest.TestCase):
                     )
                     calls.append(target)
                     if len(calls) == 2:
-                        return 0, f"{target} {WIN} D 32: stays\nNothing would be deleted.", ""
-                    return 0, reply, ""
+                        return 0, "", f"{target} {WIN} D 32: stays\nNothing would be deleted."
+                    return reply
 
                 code.new.run = run
+                safe = "Nothing would be deleted."
                 for reply, ok in [  # noqa: B007  # The stand-in reads this reply on each call.
-                    ("Nothing would be deleted.", True),
-                    ("1 disks would be deleted.", bool(plant)),
-                    ("Private text\nNothing would be deleted.", False),
-                    ("", False),
+                    ((0, safe, ""), True),
+                    ((0, "", safe), True),
+                    ((0, f"{PROJECT} {ARM} source-files 32: stays", safe), True),
+                    ((0, "", "1 disks would be deleted."), bool(plant)),
+                    ((0, "Private text", safe), False),
+                    ((0, safe, "Private text"), False),
+                    ((0, "", "Private text\n" + safe), False),
+                    ((0, "", ""), False),
+                    ((1, "", safe), False),
                 ]:
                     calls.clear()
                     self.assertEqual(code.one("Real", lambda: code.real(home)), ok, lines)

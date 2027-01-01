@@ -820,12 +820,12 @@ def real(programs: Path) -> None:
             cwd=home,
             seconds=300,
         )
-        lines = out.strip().splitlines()
+        # The operator sends reports to stderr. Neither stream can hide a warning.
+        lines = out.strip().splitlines() + err.strip().splitlines()
         # Even "would be kept" would mean the old records had triggered an
         # end. Z6 permits a line saying a disk stays on legacy terms.
         ok = (
             code == 0
-            and not err.strip()
             and lines[-1:] == ["Nothing would be deleted."]
             and all(
                 re.fullmatch(r"[a-z0-9.-]+ " + platform + r" [A-Za-z0-9-]+ [0-9]+: stays", line) for line in lines[:-1]
