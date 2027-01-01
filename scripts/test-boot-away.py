@@ -476,6 +476,39 @@ class LiveTests(unittest.TestCase):
         self.assertIn("volume view unavailable", messages[2])
         self.assertNotIn("hidden", " ".join(messages))
 
+    def test_a_read_is_asked_again_and_a_change_is_not(self):
+        answers = [(255, "", "Could not connect"), (0, "{}", "")]
+        asked = []
+
+        def call(_, *args):
+            asked.append(args)
+            return answers.pop(0)
+
+        trial = object.__new__(boot.Trial)
+        trial.name = "0754-arm-round"
+        with (
+            patch.object(boot.lab.Group, "_aws", call),
+            patch.object(boot.time, "sleep"),
+            contextlib.redirect_stdout(None),
+        ):
+            self.assertEqual(trial._aws("ec2", "describe-volumes"), (0, "{}", ""))
+            self.assertEqual(len(asked), 2)
+            for args, error in (
+                (("ec2", "delete-volume"), "Could not connect"),
+                (("cloudformation", "describe-stacks"), "Stack with id x does not exist"),
+            ):
+                asked.clear()
+                answers[:] = [(255, "", error)]
+                self.assertEqual(trial._aws(*args)[0], 255)
+                self.assertEqual(asked, [args])
+
+    def test_the_last_step_alone_makes_no_host(self):
+        work = types.SimpleNamespace(commit="a" * 40, builds=types.SimpleNamespace(bin=Path))
+        seen = []
+        with patch.object(boot, "real", seen.append), patch.object(boot, "trial", side_effect=AssertionError):
+            self.assertIs(boot.check(work, [("real", "real")], None), True)
+        self.assertEqual(seen, [Path("a" * 40)])
+
     def test_extra_read_times_only_the_filtered_call(self):
         machine = {"InstanceId": "expected"}
         one = {"Instances": [machine]}

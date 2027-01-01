@@ -12,6 +12,8 @@ Only the keeper MAY run the live check on the laptop, with the key for up to
 The keeper MUST reconcile any reported leftovers. The only command on real
 projects is boot-disk -PutAway -DryRun, last. A partial run (--part NAME),
 including control (plain starts only) or manual (return by hand), ends in No.
+--part real makes no host: it is the whole run's last step alone, for a check whose
+parts passed in several runs of one commit. The architect rules on such a check.
 
 The evidence directory holds skew.json from the same tree's ignored
 boot_disk_skew test, with AGENTSPACE_TEST_PROJECT a v0754- name,
@@ -150,6 +152,18 @@ class Trial(Group):
         machine = self.machine(self.name)
         require(machine["InstanceId"] == self.instance, "Unexpected machine")
         return machine
+
+    def _aws(self, *args: str) -> Any:
+        """A read is asked again. With 16 trials at once the laptop's own AWS CLI fails now and then, before it reaches AWS."""
+        code, out, err = super()._aws(*args)
+        for attempt in range(5):
+            known = "does not exist" in err or "NotFound" in err
+            if code == 0 or known or not args[1].startswith("describe-"):
+                break
+            new.say(new.mask(f"{self.name} {args[1]} asked again: {new.last_line(err, out)}"))
+            time.sleep(2 + 3 * attempt + secrets.randbelow(3))
+            code, out, err = super()._aws(*args)
+        return code, out, err
 
     def ec2(self, verb: str, *args: str) -> Doc:
         code, out, _ = self._aws("ec2", verb, *args)
@@ -1073,6 +1087,8 @@ def jobs(part: str | None, system: str | None) -> list[tuple[str, str]]:
 
 def check(work: lab.Lab, selected: list[tuple[str, str]], evidence: Path | None) -> bool:
     programs = work.builds.bin(work.commit)
+    if selected == [("real", "real")]:
+        return bool(disk.one("Real hosts", lambda: real(programs)))
     if not selected or any(part != "control" for _, part in selected):
         code, out, err = new.run([programs / "agentspace-operator.exe", "boot-disk", "--help"], seconds=30)
         require(
@@ -1114,15 +1130,15 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--commit")
     parser.add_argument("--confirm")
-    parser.add_argument("--part", choices=sorted({"manual", "control", *(p for _, p in JOBS)}))
+    parser.add_argument("--part", choices=sorted({"manual", "control", "real", *(p for _, p in JOBS)}))
     parser.add_argument("--system", choices=tuple(SYSTEMS))
     parser.add_argument("--evidence", type=Path)
     args = parser.parse_args()
-    selected = jobs(args.part, args.system)
+    selected = [("real", "real")] if args.part == "real" else jobs(args.part, args.system)
     if args.dry_run:
-        for system, part in selected:
+        for system, part in selected if args.part != "real" else []:
             new.say(f"Would make and retire a fresh v0754 project for {system} {part}")
-        if not args.system and not args.part:
+        if args.part == "real" or (not args.system and not args.part):
             new.say("Would check every real host by boot-disk -PutAway -DryRun last")
         new.say("Plan only. No live result.")
         return 0
