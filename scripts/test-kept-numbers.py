@@ -113,6 +113,54 @@ class MeasurementTests(unittest.TestCase):
             payload.write_bytes(bytes(payload.stat().st_size))
             self.assertEqual(run("Compare").returncode, 2)
 
+    def test_guest_refreshes_each_enumerated_entry(self):
+        # Exercise the real queue, metadata extraction, file stream and digest.
+        # No Windows disk operations. The only stand-in field is the ACL.
+        guest = program["WINDOWS"]
+        body = guest[guest.index("    $tree = ") : guest.index("    $links = ")]
+        body = (
+            body[: body.index("        $acl =")] + "        $sddl = 'Fixture'\n" + body[body.index("        $hash =") :]
+        )
+        self.assertNotIn("$known", guest)
+        for weakened in (False, True):
+            with self.subTest(weakened=weakened), tempfile.TemporaryDirectory() as home:
+                root = Path(home) / "tree"
+                root.mkdir()
+                (root / "payload").write_bytes(b"fixture")
+                # First force the cached value. Then update the on-disk time
+                # between enumeration and the first property used by the probe.
+                command = (
+                    """
+$ErrorActionPreference='Stop'
+$root=[IO.Path]::Combine([Environment]::CurrentDirectory,'tree')
+$expected=[DateTime]::UtcNow.AddDays(-7).Date
+"""
+                    + body.replace(
+                        "$entry = $queue.Dequeue()",
+                        """$entry = $queue.Dequeue()
+        if ($entry -is [IO.FileInfo]) {
+            $cached=$entry.LastWriteTimeUtc
+            [IO.File]::SetLastWriteTimeUtc($entry.FullName,$expected)
+        }""",
+                    )
+                    + """
+if ($records.Count -ne 2 -or $files -ne 1 -or $bytes -ne 7) {exit 3}
+$row=$records[1] -split '\\|'
+if ($row[1] -cne (Get-FileHash -LiteralPath (Join-Path $root 'payload')).Hash) {exit 4}
+if ([long]$row[4] -ne $expected.Ticks) {exit 5}
+"""
+                )
+                if weakened:
+                    command = command.replace("$entry.Refresh()", "")
+                run = subprocess.run(
+                    ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
+                    cwd=home,
+                    capture_output=True,
+                    timeout=30,
+                    check=False,
+                )
+                self.assertEqual(run.returncode, 5 if weakened else 0)
+
     def test_cleanup_covers_restored_disks_snapshots_and_detached_originals(self):
         original = "vol-" + "d" * 17
         snap = "snap-" + "f" * 17

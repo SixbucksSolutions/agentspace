@@ -179,7 +179,6 @@ $root = 'D:\numbers-0746'
 $manifest = 'C:\numbers-0746.json'
 $repo = "$root\source"
 $build = "$root\build"
-$known = @{}
 
 function Get-NumbersDisk {
     $found = @(Get-Disk | Where-Object { (([string]$_.SerialNumber -split '_', 2)[0]).Trim() -ieq $Serial })
@@ -210,6 +209,8 @@ function Get-NumbersManifest {
     $longest = 0
     while ($queue.Count) {
         $entry = $queue.Dequeue()
+        # Enumeration can return stale NTFS directory metadata, including write times.
+        $entry.Refresh()
         $name = $entry.FullName
         if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse' }
         $acl = [IO.FileSystemAclExtensions]::GetAccessControl($entry)
@@ -222,13 +223,9 @@ function Get-NumbersManifest {
             $files++
             $bytes += $entry.Length
             $longest = [Math]::Max($longest, $name.Length)
-            if ($known.ContainsKey($name)) {
-                $hash = $known[$name]
-            } else {
-                $stream = [IO.FileStream]::new($name, 'Open', 'Read', 'Read', 1MB, 'SequentialScan')
-                try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
-                finally { $stream.Dispose() }
-            }
+            $stream = [IO.FileStream]::new($name, 'Open', 'Read', 'Read', 1MB, 'SequentialScan')
+            try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
+            finally { $stream.Dispose() }
         }
         $records.Add(($name, $hash, $sddl, $entry.CreationTimeUtc.Ticks, $entry.LastWriteTimeUtc.Ticks, [int]$entry.Attributes -join '|'))
     }
@@ -294,17 +291,14 @@ try {
         $random = [Random]::new(746)
         foreach ($i in 1..30) {
             $name = "$build\output-$i.bin"
-            $sha = [Security.Cryptography.IncrementalHash]::CreateHash('SHA256')
             $out = [IO.File]::Open($name, 'CreateNew', 'Write', 'None')
             try {
                 for ($j = 0; $j -lt 256; $j++) {
                     $random.NextBytes($buffer)
                     $out.Write($buffer, 0, $buffer.Length)
-                    $sha.AppendData($buffer)
                 }
                 $out.Flush($true)
-                $known[$name] = [Convert]::ToHexString($sha.GetHashAndReset())
-            } finally { $out.Dispose(); $sha.Dispose() }
+            } finally { $out.Dispose() }
         }
     }
     if ($Mode -eq 'Trim') {
@@ -343,7 +337,8 @@ try {
             try { $writer.Write([Text.Encoding]::UTF8.GetBytes($json)); $writer.Flush($true) }
             finally { $writer.Dispose() }
         } elseif (-not [string]::Equals($json, [IO.File]::ReadAllText($manifest), [StringComparison]::Ordinal)) {
-            [Console]::WriteLine('Mismatch'); exit 2
+            [Console]::WriteLine("Mismatch scan_ms=$($timer.ElapsedMilliseconds)")
+            exit 2
         }
         [Console]::WriteLine("$Mode files=$($result.Files) bytes=$($result.Bytes) longest=$($result.Longest) scan_ms=$($timer.ElapsedMilliseconds) total_ms=$($clock.ElapsedMilliseconds)")
     }
@@ -515,6 +510,8 @@ class Trial:
         if not self.win and result.returncode:
             for line in re.findall(rb'File "<stdin>", line ([0-9]+)', result.stderr):
                 self.say("Guest failure at line " + line.decode())
+        if re.fullmatch(r"Mismatch scan_ms=\d+", value):
+            self.say(value)
         if value == "Mismatch" or (result.returncode == 2 and mode == "Compare"):
             self.say("Q1 MISMATCH or guest exit 2. Hold for review.")
         require(

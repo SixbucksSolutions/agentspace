@@ -84,6 +84,7 @@ $links = @(& 'C:\Windows\System32\fsutil.exe' hardlink list $one)
 if ($LASTEXITCODE -ne 0 -or $links.Count -ne 2 -or $links -cnotcontains '\one' -or $links -cnotcontains '\two') { throw 'Wrong links' }
 $rows = foreach ($path in $one,$two) {
     $file = [IO.FileInfo]::new($path)
+    $file.Refresh()
     if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -ne (32 + $size * 1MB)) { throw 'Unexpected file' }
     $acl = [IO.FileSystemAclExtensions]::GetAccessControl($file)
     if (-not $acl.AreAccessRulesProtected) { throw 'Wrong ACL' }
