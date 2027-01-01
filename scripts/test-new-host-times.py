@@ -337,7 +337,7 @@ def read(name, default):
 
 def held():
     leases = read("leases.json", {"leases": []})["leases"]
-    if any("for" in x for x in leases) and conf.get("help", {}).get(COMMIT[:1], "for") not in ("for", "host"):
+    if any("for" in x for x in leases) and kind not in ("for", "scratch", "host"):
         # As a program does that was built before #0664 (docs/state.md, What `for` adds), whatever it is asked to do.
         print(json.dumps({"code": "internal", "message": "The lease records could not be read: the state file is not valid."}),
               file=sys.stderr)
@@ -1369,6 +1369,7 @@ class Rehearsal(Lab):
         self.make("--ephemeral-local-nvme", "--bare", systems="win", code=2)
 
     def test_the_held_lease_and_connection_jobs_require_their_own_rehearsal(self):
+        self.conf(help={"a": "scratch"})
         self.relay()
         batch = "a" * 32
         for prefix, name in (("", ARM), ("scratch-", f"v{CARD}-arm-02a")):
@@ -1386,6 +1387,7 @@ class Rehearsal(Lab):
         self.assertEqual(self.job("retire", rehearsal=batch)[0], 0)
 
     def test_a_mixed_pair_waits_for_both_stops_then_asks_only_the_first_for_scratch(self):
+        self.conf(help={"a": "host"})
         self.relay()
         batch = "d" * 32
         for act in ("scratch-rehearse-make", "rehearse-make"):
