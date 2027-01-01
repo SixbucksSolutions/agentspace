@@ -22,7 +22,7 @@ pub(super) fn observe(
 ) -> Option<(HostKey, Vec<DataDisk>)> {
     if (!record.disks_end && flag(cmd, RETAIN).is_none())
         || record.state == "unsatisfiable"
-        || record.driver.as_deref().is_some_and(|name| name != "ec2")
+        || !agentspace_driver_ec2::is_ec2_lease(record)
         || cmd.sub == Sub::Create
     {
         return None;

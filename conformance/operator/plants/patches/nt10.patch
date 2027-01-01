@@ -12,6 +12,6 @@ index ab50fed..fd677d7 100644
          name_host(world, &paths, dir, record);
      }
 +    drop(held);
-     Ok((doc, checked))
+     Ok((doc, checked, disks_end))
  }
  

@@ -1,13 +1,10 @@
 diff --git a/crates/agentspace-cli/src/parse.rs b/crates/agentspace-cli/src/parse.rs
-index 8105e4a0..62bad77d 100644
 --- a/crates/agentspace-cli/src/parse.rs
 +++ b/crates/agentspace-cli/src/parse.rs
-@@ -406,7 +406,7 @@ fn takes_id(sub: Sub) -> bool {
- fn most_times(sub: Sub, name: &str) -> usize {
-     match (sub, name) {
-         (Sub::List, "state") | (Sub::ProjectCreate, "platform") => usize::MAX,
+@@ -525,5 +525,5 @@
+             usize::MAX
+         }
 -        (Sub::Create, DISK) => MOST_DISKS,
 +        (Sub::Create, DISK) => usize::MAX,
          _ => 1,
      }
- }

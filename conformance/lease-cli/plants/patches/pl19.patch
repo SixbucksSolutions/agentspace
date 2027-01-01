@@ -31,8 +31,8 @@ diff --git a/crates/agentspace-cli/src/commands/renew.rs b/crates/agentspace-cli
 +    if renewed.is_ok() {
 +        sign_in::check(world, &paths, Sub::Renew, "The lease was not renewed.")?;
 +    }
-     // After the stable alias, so that its warning is the first of two.
-     if renewed.is_ok() {
+     // The stable alias warning still comes before the reach warning and disk notice.
+     if let Ok(doc) = &renewed {
          super::reach::reach(Sub::Renew, &next.leases[index], world);
 diff --git a/crates/agentspace-cli/src/commands/touch.rs b/crates/agentspace-cli/src/commands/touch.rs
 --- a/crates/agentspace-cli/src/commands/touch.rs
@@ -51,5 +51,5 @@ diff --git a/crates/agentspace-cli/src/commands/touch.rs b/crates/agentspace-cli
      drop(held);
 +    sign_in::check(world, &paths, Sub::Touch, "The lease was not touched.")?;
      super::reach::reach(Sub::Touch, &next.leases[index], world);
+     super::disk_notice::notice(record.disks_end, &doc);
      Ok(doc)
- }
