@@ -17,8 +17,8 @@
 # `-`), no failure line and no volume call for it, and `SSM       -`; `Instance`, `State` and `Type`
 # print as for any instance. That holds for `status`, `status -Host` and `status -All`. Under `-All` that
 # host's `Leases` (and, where it applies, `Guard`) lines follow as for any host, and the host does not
-# count as failed. For any other state a missing root volume stays the failure it was, with the same
-# message.
+# count as failed. D269 P4 adds a stopped host with an empty root slot. It reads "no boot disk".
+# A root mapping without a volume ID is still malformed on a stopped host.
 #
 # What it does: it runs the operator in a throwaway home with stand-ins for `aws`, `ssh` and `scp` that
 # log every call and answer from files beside them (conformance/operator/host-commands-common.ps1), over
@@ -43,7 +43,7 @@
 #                      instance or its volume; the whole call list exactly, with the run's exit 0.
 #   Controls           A `running` instance with an empty BlockDeviceMappings still fails its part with the
 #                      message above, and `-All` goes on and exits 1 with `1 of 3 hosts failed.`; the same
-#                      for `pending`, `stopping` and `stopped`, and for `status -Host`.
+#                      for `pending`, `stopping`, a malformed stopped root and for `status -Host`.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and
 # removes every AWS credential. Before any program that can reach AWS starts, the check confirms under
@@ -192,7 +192,21 @@ Invoke-HostFile -FileName 'test-unmet-status-going-away.ps1' -Body {
       if (@(Get-AwsCalls | Where-Object { $_.Text -cmatch '^ssm ' -and $_.Text -match [regex]::Escape($digits) }).Count -gt 0) { 'A Session Manager call was made for the going-away host' }
     } } -Setup { & $setHosts 'terminated' @() }
 
-  # ============ Controls: any other state with no root volume stays the failure it was ============
+  # A stopped machine with a known root name and no mapping there still has a state and leases.
+  $stopped = @("Instance  $iGone", 'State     stopped', 'Type      m9g.xlarge', 'Disk      no boot disk', 'SSM       -')
+  Test-HostCase "${secS}: a stopped host with only a data disk keeps its state and lease count without a volume or SSM call" @('status', '-All') @{
+    Exit = 0; Calls = $callsAll
+    Stderr = (Join-Lines (Join-Parts @((Get-RunningPart 'swimcoach' $idBox), (@(Get-HostLineOf 'agentspace') + $stopped + @('Leases    1 live')), (Get-RunningPart 'zeta' $iNext)))) } -Setup {
+    & $setHosts 'stopped' @((New-VolumeMapping '/dev/sdf' $iGone))
+  }
+  Test-HostCase "${secP}: a stopped host with no mappings has no boot disk and needs only the instance read" @('status', '-Host', 'agentspace') @{
+    Exit = 0; Calls = @((Get-CallDescribe $iGone))
+    Stderr = (Join-Lines $stopped) } -Setup {
+    Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'ready' -InstanceId $iGone))
+    Set-AwsScenario @{ "ec2 describe-instances $iGone" = @(New-Step (New-DescribeDoc -Id $iGone -State 'stopped' -Mappings @())) }
+  }
+
+  # ============ Controls: a missing or malformed root still fails here ============
   $controlSetup = {
     param([string]$State, $Mappings)
     & $setHosts $State $Mappings
@@ -203,7 +217,7 @@ Invoke-HostFile -FileName 'test-unmet-status-going-away.ps1' -Body {
       @{ State = 'running'; Mappings = @((New-NoVolumeMapping '/dev/sda1')); What = 'a mapping at the root device whose Ebs has no VolumeId' },
       @{ State = 'pending'; Mappings = @(); What = 'an empty BlockDeviceMappings' },
       @{ State = 'stopping'; Mappings = @(); What = 'an empty BlockDeviceMappings' },
-      @{ State = 'stopped'; Mappings = @(); What = 'an empty BlockDeviceMappings' })) {
+      @{ State = 'stopped'; Mappings = @((New-NoVolumeMapping)); What = 'a root mapping with no VolumeId' })) {
     $cState = $c.State; $cMappings = $c.Mappings
     Test-HostCase "${secS}: [control] a $cState instance with $($c.What) still fails its part alone with the message about BlockDeviceMappings[].Ebs.VolumeId, no five lines for it, the other hosts are reported, and 1 of 3 hosts failed ends the report, exit 1" @('status', '-All') @{
       Exit = 1

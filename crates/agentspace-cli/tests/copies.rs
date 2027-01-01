@@ -528,6 +528,41 @@ fn make_on_a_stopped_host_uses_its_own_region_and_no_ssh() {
     f.mutation("create-snapshot", OTHER);
 }
 
+fn without_boot_disk() -> Value {
+    let mut answer = machine("stopped");
+    answer["Reservations"][0]["Instances"][0]["BlockDeviceMappings"]
+        .as_array_mut()
+        .unwrap()
+        .remove(0);
+    answer
+}
+
+#[test]
+fn make_copies_only_the_attached_data_disk_when_the_boot_disk_is_away() {
+    let f = Fixture::new();
+    f.reply("describe-instances", without_boot_disk());
+    f.copies(REGION, &[]);
+    let run = f.make();
+    assert!(success(&run, "copy-make") == expected(REGION, false));
+    assert!(run.stderr.is_empty() && f.ssh.starts() == 0);
+    let args = f.mutation("create-snapshot", REGION);
+    assert!(args.contains(&fake_id("vol", 2)) && !args.contains(&fake_id("vol", 1)));
+    assert!(args.contains("demo.linux-arm64.build-project-files (copy)"));
+}
+
+#[test]
+fn a_boot_tag_rules_out_a_copy_even_with_every_data_tag_and_no_root_mapping() {
+    let f = Fixture::new();
+    f.reply("describe-instances", without_boot_disk());
+    let mut disk = volume(SOURCE, "build");
+    disk["Tags"].as_array_mut().unwrap().push(json!({
+        "Key":"agentspace-boot", "Value":"demo.linux-arm64.build"
+    }));
+    f.reply("describe-volumes", json!({"Volumes":[disk]}));
+    error(&f.make(), 1, "internal", None);
+    f.unchanged();
+}
+
 #[test]
 fn make_refuses_a_boot_volume_even_with_every_data_tag() {
     let f = Fixture::new();

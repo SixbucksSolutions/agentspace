@@ -88,6 +88,7 @@ struct Saved<'a> {
     hide_on_second_volume_read: Cell<Option<bool>>,
     changed: Cell<usize>,
     lose_reply: Cell<bool>,
+    boot_away: bool,
 }
 
 impl<'a> Saved<'a> {
@@ -99,6 +100,7 @@ impl<'a> Saved<'a> {
             hide_on_second_volume_read: Cell::new(None),
             changed: Cell::new(0),
             lose_reply: Cell::new(false),
+            boot_away: false,
         }
     }
 
@@ -146,11 +148,16 @@ impl Aws for Saved<'_> {
             );
         }
         if call.operation == "describe-instances" {
+            let mappings = if self.boot_away {
+                json!([])
+            } else {
+                json!([{"DeviceName":"root","Ebs":{"VolumeId":format!("vol-{:08x}", 91)}}])
+            };
             return Ok(json!({"Reservations":[{"Instances":[{
                 "InstanceId":INSTANCE,"State":{"Name":*self.world.ec2.instance_state.borrow()},
                 "LaunchTime":"2026-09-01T01:02:00Z", "RootDeviceName":"root",
                 "Placement":{"AvailabilityZone":ZONE},
-                "BlockDeviceMappings":[{"DeviceName":"root","Ebs":{"VolumeId":format!("vol-{:08x}", 91)}}]
+                "BlockDeviceMappings":mappings
             }]}]}));
         }
         if call.operation == "describe-snapshots" {
@@ -236,6 +243,28 @@ fn list_and_retire_count_each_put_away_disk_once_and_ignore_a_sibling() {
         assert!(aws.reads.get() == 2 && aws.changed.get() == 0);
         assert!(!world.ec2.calls().iter().any(|c| is_change(c)));
     }
+}
+
+#[test]
+fn retirement_waits_for_the_kept_disk_even_when_the_boot_disk_is_away() {
+    let world = World::new("saved-no-boot", LINUX_ARM64, vec![]);
+    *world.ec2.instance_state.borrow_mut() = "stopped".into();
+    let mut aws = Saved::new(&world, vec![generation(LINUX_ARM64, REPO, 1)]);
+    aws.boot_away = true;
+    assert!(aws.retire().refusal().contains("put away"));
+    aws.disk(&["-Rename", REPO, "-Name", NEXT]).result.unwrap();
+    assert!(aws.retire().refusal().contains(NEXT));
+    let confirm = format!("{PROJECT}:{NEXT}");
+    aws.disk(&["-Remove", NEXT, "-Confirm", &confirm, "-DiscardWork"])
+        .result
+        .unwrap();
+    assert!(aws.rows.borrow().is_empty() && aws.changed.get() == 2);
+    assert!(!world.ec2.calls().iter().any(|c| is_change(c)));
+    // The ordinary retire stand-in handles stack deletion once the inventory is clear.
+    world
+        .run_line(&retire_line(LINUX_ARM64, PROJECT), 0)
+        .result
+        .unwrap();
 }
 
 #[test]

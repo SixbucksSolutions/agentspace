@@ -92,6 +92,7 @@ type DeployLine<'a> = dyn Fn(&str, Option<&str>, Option<&str>) + 'a;
 /// What a provisioning run's step 4 keeps from one deploy to the next, and tells of them with. A person's
 /// `deploy` has none, and so looks at no machine and goes on with no rollback.
 pub(crate) struct RunWatch<'a> {
+    host: String,
     log: &'a DeployLine<'a>,
     /// The cause of a host that AWS had no machine free for, with its line, or `None` when its type is not
     /// known.
@@ -112,6 +113,7 @@ pub(crate) struct RunWatch<'a> {
 
 impl<'a> RunWatch<'a> {
     pub(crate) fn new(
+        host: &str,
         log: &'a DeployLine<'a>,
         full: &'a dyn Fn() -> Option<SetupCause>,
         note: &'a dyn Fn(Option<SetupCause>),
@@ -124,6 +126,7 @@ impl<'a> RunWatch<'a> {
             )
         };
         RunWatch {
+            host: host.to_string(),
             log,
             full,
             note,
@@ -261,8 +264,10 @@ impl Look<'_> {
             return;
         };
         let last = self.seen.take();
-        let read = read_machine(self.aws, self.region, baseline.id);
-        let Some(mut failed) = read.and_then(|m| stopped(&m)) else {
+        let Some(machine) = read_machine(self.aws, self.region, baseline.id) else {
+            return;
+        };
+        let Some(mut failed) = stopped(&machine) else {
             return;
         };
         failed.reason = stack_refusal::without_ids(&failed.reason, self.stack);
@@ -306,6 +311,14 @@ impl Look<'_> {
         let now = (failed.launched.clone(), status);
         if last.as_ref() != Some(&now) {
             self.seen = Some(now);
+            return;
+        }
+        // Only the answer that would cause the retry can authorize it.
+        if let Err(failure) = agentspace_box::BootVolume::of(&machine).check_start(&self.watch.host)
+        {
+            self.is_over = true;
+            self.watch.log("not-started", None, Some(&failure.message));
+            self.say.warning(&failure.message);
             return;
         }
         self.start(baseline.id, &failed);

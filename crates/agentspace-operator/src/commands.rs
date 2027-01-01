@@ -14,7 +14,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use agentspace_box::{Clock, InstanceIdCache};
+use agentspace_box::{BootVolume, Clock, InstanceIdCache};
 use agentspace_ca::CaEnv;
 use agentspace_hosts::{Host as Record, HostKey, HostState, Hosts, host_for_keyed};
 use agentspace_operator_api::{
@@ -905,9 +905,8 @@ fn string_member<'v>(element: &'v Value, call: &str, member: Member) -> Result<&
 struct Described {
     state: String,
     instance_type: Option<String>,
-    /// The root volume's ID. `None` only for an instance that is going away (`shutting-down` or
-    /// `terminated`) whose answer holds no root volume ([`going_away`]); for any other state a
-    /// missing root volume fails the read.
+    /// The root volume's ID, absent only on a stopped machine without
+    /// a boot disk or an instance that is going away ([`going_away`]).
     volume_id: Option<String>,
     /// The `LaunchTime` text, as the answer holds it: read by `status -All` for a host that gets a
     /// `Guard` line, and by no other command line (operator.md, status -All).
@@ -921,11 +920,9 @@ fn going_away(state: &str) -> bool {
 }
 
 impl Described {
-    /// The members of one element of `Reservations[].Instances[]`. The state, the root device's name
-    /// and the root volume's ID are read by both commands, and the type only when `with_type`, in
-    /// that order: the first member that is missing fails. **A missing root volume does not fail the
-    /// read for an instance that is going away** ([`going_away`]): its `volume_id` is then `None`,
-    /// and each command decides (operator.md, status; pin T02-S03-P1 of v1.0-T02).
+    /// The first missing member fails the read. A stopped machine may have
+    /// no mapping at its root device (D269 P1). Only an instance going away
+    /// may also lack the list or a root entry's volume ID (#0278).
     fn of(element: &Value, with_type: bool) -> Result<Described, Failure> {
         let state = string_member(element, DESCRIBE_INSTANCES, STATE_NAME)?.to_string();
         let instance_type = if with_type {
@@ -933,21 +930,15 @@ impl Described {
         } else {
             None
         };
-        let root_device = string_member(element, DESCRIBE_INSTANCES, ROOT_DEVICE_NAME)?;
-        let volume_id = element
-            .get("BlockDeviceMappings")
-            .and_then(Value::as_array)
-            .and_then(|mappings| {
-                mappings
-                    .iter()
-                    .find(|m| m.get("DeviceName").and_then(Value::as_str) == Some(root_device))
-            })
-            .and_then(|m| m.pointer("/Ebs/VolumeId"))
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        if volume_id.is_none() && !going_away(&state) {
-            return Err(unexpected(DESCRIBE_INSTANCES, ROOT_VOLUME_ID));
-        }
+        let volume_id = match BootVolume::of(element) {
+            BootVolume::Attached(id) => Some(id.to_string()),
+            BootVolume::UnknownDevice => {
+                return Err(unexpected(DESCRIBE_INSTANCES, ROOT_DEVICE_NAME));
+            }
+            BootVolume::Absent if state == "stopped" => None,
+            _ if going_away(&state) => None,
+            _ => return Err(unexpected(DESCRIBE_INSTANCES, ROOT_VOLUME_ID)),
+        };
         let launch_time = element
             .pointer(LAUNCH_TIME.pointer)
             .and_then(Value::as_str)
@@ -1043,8 +1034,8 @@ struct Reading {
 fn read_host(parts: &Parts, host: &HostRef) -> Result<Reading, Failure> {
     let id = instance_id(parts, host)?;
     let instance = describe_instance(parts.aws, &host.region, &id, true)?;
-    // An instance going away whose root volume is already detached gets no `ec2 describe-volumes`
-    // call (operator.md, status; pin T02-S03-P1 of v1.0-T02).
+    // No volume call for a stopped machine without a boot disk or a detached
+    // root volume on an instance going away.
     let volume_size = match &instance.volume_id {
         Some(volume_id) => Some(volume_size(parts.aws, &host.region, volume_id)?),
         None => None,
@@ -1100,6 +1091,7 @@ fn report_status(
     let disk = match (&instance.volume_id, reading.volume_size) {
         // `gp3` is a constant (operator.md, status; Q16).
         (Some(volume_id), Some(size)) => format!("{size} GiB gp3 ({volume_id})"),
+        (None, _) if instance.state == "stopped" => "no boot disk".to_string(),
         _ => "-".to_string(),
     };
     let ssm = match reading.online {

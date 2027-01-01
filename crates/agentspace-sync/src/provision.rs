@@ -1918,7 +1918,7 @@ pub(crate) fn run_keyed(
     let full = || full_host(&at, "deploy", None);
     let note = |cause: Option<SetupCause>| settle_note(&home, key, cause, &log);
     // Of the whole run: its one start of the machine and its one continued rollback (D252 A6, A7).
-    let watch = RunWatch::new(&tell, &full, &note, last);
+    let watch = RunWatch::new(&key.host_name(), &tell, &full, &note, last);
 
     // Step 4, twice only when a resize's quick start failed: that run goes on in full from here (D162
     // Q6), with no resize left to try (D244 B4).
@@ -4382,7 +4382,7 @@ mod tests {
             };
             let again =
                 |_: Attempt, _: Option<(SystemTime, &str)>| panic!("An update is not made again");
-            let watch = RunWatch::new(&|_, _, _| {}, &|| None, &|_| {}, None);
+            let watch = RunWatch::new(&key.host_name(), &|_, _, _| {}, &|| None, &|_| {}, None);
             let found = Some("m9g.8xlarge");
             let (f, cause) =
                 end_deploy(&ctx, &no_env, &at, found, Err(failed), &again, &watch).unwrap_err();

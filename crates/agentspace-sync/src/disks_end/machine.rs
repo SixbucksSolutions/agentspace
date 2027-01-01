@@ -12,12 +12,12 @@ use super::{Check, Host, Pause};
 const STACK: Pause = Pause::Held("The host's stack could not be verified.");
 const INSTANCE: Pause = Pause::Held("The host's machine could not be verified.");
 
-/// The machine is either gone (None) or stopped, with the boot volume
-/// identified separately and the other mappings by volume.
+/// The machine's data mappings by volume. Only a stopped machine can
+/// have its boot volume put away (D268 J20).
 #[derive(PartialEq, Eq)]
 pub(super) struct Machine {
     pub id: String,
-    pub root: String,
+    pub root: Option<String>,
     pub devices: BTreeMap<String, String>,
     pub since: Option<i64>,
     pub launch: String,
@@ -129,12 +129,14 @@ pub(super) fn inspect(host: &Host<'_>, for_run: bool) -> Check<(Option<Machine>,
 fn read_machine(instance: &Value, id: &str) -> Option<Machine> {
     let root_name = instance["RootDeviceName"]
         .as_str()
-        .filter(|s| !s.is_empty())?;
+        .filter(|s| !s.trim().is_empty())?;
     let mut devices = BTreeMap::new();
     let mut root = None;
     let mut names = BTreeSet::new();
     for mapping in instance["BlockDeviceMappings"].as_array()? {
-        let device = mapping["DeviceName"].as_str()?;
+        let device = mapping["DeviceName"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())?;
         if !names.insert(device) {
             return None;
         }
@@ -153,9 +155,10 @@ fn read_machine(instance: &Value, id: &str) -> Option<Machine> {
             return None;
         }
     }
-    let root = root?;
-    if devices.contains_key(&root) {
-        return None;
+    match &root {
+        Some(volume) if devices.contains_key(volume) => return None,
+        None if instance["State"]["Name"] != "stopped" => return None,
+        _ => (),
     }
     // The tag preserves fractions exactly, even across starts in one second.
     let launch = instance["LaunchTime"].as_str().filter(|t| t.len() <= 64)?;

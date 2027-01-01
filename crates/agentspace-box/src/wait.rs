@@ -46,10 +46,75 @@ const DESCRIBE_INSTANCES: &str = "ec2 describe-instances";
 const DESCRIBE_INSTANCE_INFORMATION: &str = "ssm describe-instance-information";
 const SEND_COMMAND: &str = "ssm send-command";
 
+/// The entry at an instance's root device name (D269 P1). Only a readable list
+/// with no such entry proves absence. A start leaves an uncertain answer to EC2,
+/// while status and grow need the volume itself or proof that it is absent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BootVolume<'a> {
+    Attached(&'a str),
+    Absent,
+    UnknownDevice,
+    UnknownVolume,
+}
+
+impl<'a> BootVolume<'a> {
+    /// Reads one element of `Reservations[].Instances[]` from `describe-instances`.
+    pub fn of(machine: &'a Value) -> Self {
+        let Some(root) = machine["RootDeviceName"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+        else {
+            return Self::UnknownDevice;
+        };
+        let Some(mappings) = machine["BlockDeviceMappings"].as_array() else {
+            return Self::UnknownVolume;
+        };
+        let mut found = Self::Absent;
+        for mapping in mappings {
+            let Some(device) = mapping["DeviceName"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+            else {
+                return Self::UnknownVolume;
+            };
+            if device != root {
+                continue;
+            }
+            let Some(id) = mapping["Ebs"]["VolumeId"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+            else {
+                return Self::UnknownVolume;
+            };
+            if found != Self::Absent {
+                return Self::UnknownVolume;
+            }
+            found = Self::Attached(id);
+        }
+        found
+    }
+
+    /// Both start paths refuse only a known absence (D269 P4, C1). The
+    /// host's name is the one in the operator's report, without the alias prefix.
+    pub fn check_start(self, host: &str) -> Result<(), Failure> {
+        if self == Self::Absent {
+            return Err(Failure {
+                message: format!(
+                    "agentspace: The boot disk of '{host}' is put away, so its machine was not started. A lease brings it back."
+                ),
+                caller: CallerFailure::Same,
+            });
+        }
+        Ok(())
+    }
+}
+
 /// The start-and-wait step that `up`, `sync` and every nested `up` share, for `instance_id`
 /// (operator.md, Starting a host and waiting for it):
 ///
 /// 1. Reads the instance's state. `running` and `pending` start nothing, and ask `gate` nothing.
+///    Before either start path, a known absent boot disk ends the step without
+///    asking the gate or waiting (D268 J11). Otherwise,
 ///    `stopped` asks [`StartGate::before_start`], prints `Starting <id>...` and starts it.
 ///    `stopping` asks [`StartGate::before_wait`], prints `Waiting for <id> to finish stopping...`,
 ///    runs `ec2 wait instance-stopped` without checking how it ended, then asks
@@ -197,8 +262,16 @@ pub(crate) fn start_and_wait_with(
     known_ready: Option<&str>,
 ) -> Result<(), Failure> {
     let id = instance_id;
-    let state = describe_instance(aws, region, id, STATE_NAME)?;
-    match state.as_str() {
+    let answer = describe_instance(aws, region, id)?;
+    let state = answer::string(&answer, DESCRIBE_INSTANCES, STATE_NAME)?;
+    // The gate logs a start it allows. Check the disk first so a refusal
+    // leaves no such line. A stopping host still has its disk (D269 C2).
+    if matches!(state, "stopped" | "stopping") {
+        let machine = &answer["Reservations"][0]["Instances"][0];
+        let host = alias.strip_prefix("agentspace-host.").unwrap_or(alias);
+        BootVolume::of(machine).check_start(host)?;
+    }
+    match state {
         "running" | "pending" => {}
         "stopped" => {
             gate.before_start(id)?;
@@ -245,30 +318,25 @@ pub(crate) fn start_and_wait_with(
 /// Whether the shared step would start the instance: one `ec2 describe-instances`, and `true` for
 /// `stopped` and `stopping`, the two states the step starts it from. Every other state is `false`,
 /// left to the step, and a failed call or an answer with no state is the step's own failure
-/// (`describe_instance`'s). It starts nothing and takes no lock
+/// (FB-08). It starts nothing and takes no lock
 /// (operator.md, up, step 1a; D138, O1): it is what an `up` that finds its host's `provision.lock`
 /// held reads before it refuses, and **the shared step never calls it**.
 pub fn would_start(aws: &dyn Aws, region: &str, instance_id: &str) -> Result<bool, Failure> {
-    let state = describe_instance(aws, region, instance_id, STATE_NAME)?;
-    Ok(matches!(state.as_str(), "stopped" | "stopping"))
+    let answer = describe_instance(aws, region, instance_id)?;
+    let state = answer::string(&answer, DESCRIBE_INSTANCES, STATE_NAME)?;
+    Ok(matches!(state, "stopped" | "stopping"))
 }
 
-/// One `ec2 describe-instances --instance-ids <id>` (JSON), and the one member this step reads
-/// from it (FB-08).
-fn describe_instance(
-    aws: &dyn Aws,
-    region: &str,
-    id: &str,
-    member: answer::Member,
-) -> Result<String, Failure> {
-    let answer = aws.call(&Call {
+/// One `ec2 describe-instances --instance-ids <id>` (JSON).
+fn describe_instance(aws: &dyn Aws, region: &str, id: &str) -> Result<Value, Failure> {
+    aws.call(&Call {
         region,
         service: "ec2",
         operation: "describe-instances",
         args: &["--instance-ids", id],
         output: Output::Json,
-    })?;
-    answer::string(&answer, DESCRIBE_INSTANCES, member).map(str::to_string)
+    })
+    .map_err(Failure::from)
 }
 
 /// `ec2 start-instances --instance-ids <id>` (JSON), read no further than its exit code.
@@ -291,8 +359,9 @@ fn running_long_enough(
     clock: &dyn Clock,
     id: &str,
 ) -> Result<bool, Failure> {
-    let text = describe_instance(aws, region, id, LAUNCH_TIME)?;
-    let launched = launch_time::parse(&text)
+    let answer = describe_instance(aws, region, id)?;
+    let text = answer::string(&answer, DESCRIBE_INSTANCES, LAUNCH_TIME)?;
+    let launched = launch_time::parse(text)
         .ok_or_else(|| answer::unexpected(DESCRIBE_INSTANCES, LAUNCH_TIME))?;
     let now = launch_time::nanos_since_epoch(clock.utc_now());
     Ok(now - launched >= RUNNING_LONG_ENOUGH.as_nanos() as i128)

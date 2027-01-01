@@ -204,6 +204,27 @@ fn interrupt(f: impl FnOnce()) {
 }
 
 #[test]
+fn a_hold_keeps_one_data_disk_and_discards_the_other_with_or_without_a_boot_disk() {
+    for platform in [LINUX_ARM64, "windows/amd64"] {
+        for put_away in [false, true] {
+            let mut w = World::attached(platform);
+            if put_away {
+                w.boot = None;
+            }
+            w.finish();
+            // One snapshot, two detaches and two deletes. The launch still
+            // identifies the saved generation after every mapping is gone.
+            assert_eq!(w.changes.get(), 5);
+            assert!(has(
+                &w.snapshots.borrow()[0],
+                "agentspace-kept-launch",
+                w.launch
+            ));
+        }
+    }
+}
+
+#[test]
 fn every_cut_of_an_end_leaves_a_whole_copy_and_the_repeat_finishes() {
     for platform in [LINUX_ARM64, "windows/amd64"] {
         let control = World::after_a_return(platform);
