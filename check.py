@@ -228,6 +228,7 @@ def nvme_option(root: pathlib.Path, files: list[str]) -> list[str]:
     """
     said: list[str] = []
     note_seen = False
+    paragraphs: set[int] = set()
     for name in files:
         # Decisions, runs, handoffs and the notice sent before the install record the words of their day.
         if name.startswith(("docs/runs/", "docs/handoff-")) or name in {
@@ -239,10 +240,18 @@ def nvme_option(root: pathlib.Path, files: list[str]) -> list[str]:
         product = name.startswith(("box/system/", "box/windows/")) or fnmatch.fnmatch(name, "crates/*/src/*.rs")
         if not (name.endswith(".md") or (product and "/tests/" not in name)):
             continue
-        for number, line in enumerate((root / name).read_text(encoding="utf-8-sig").splitlines(), 1):
+        text = (root / name).read_text(encoding="utf-8-sig")
+        if name == NVME_GUIDE:
+            # A comment or a code fence can hide the right words. Only a paragraph in the guide counts.
+            paragraphs = {
+                block.map[0] + 1
+                for block in markdown_it.MarkdownIt("commonmark").parse(text)
+                if block.type == "inline" and block.level == 1 and block.content == NVME_NOTE and block.map
+            }
+        for number, line in enumerate(text.splitlines(), 1):
             if "--fast-scratch" not in line.lower():
                 continue
-            if name == NVME_GUIDE and line == NVME_NOTE and not note_seen:
+            if name == NVME_GUIDE and line == NVME_NOTE and number in paragraphs and not note_seen:
                 note_seen = True
                 continue
             # The v1.22 release record, and the stderr warning for the old switch (D265 H27), are not help.

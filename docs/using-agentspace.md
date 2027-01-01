@@ -4,13 +4,13 @@ RFC 2119 keywords state the rules.
 
 ## The contract
 
-**This contract binds every project even if nobody reads it.** Before requesting, changing or releasing a machine or copying or deleting its data, every agent MUST run `agentspace guide` and read it whole.
+**This contract binds every project.** Before requesting, changing or releasing a machine or copying or deleting its data, every agent MUST run `agentspace guide` and read it whole.
 
 **On the new terms, a lone ready lease's plain release or expiry permanently deletes every data disk on that host. That can include the checkout. There is no Git check, backup or undo.** Waiting for an answer never pauses expiry.
 
 - **Which terms apply?** `agentspace project show` reports `end_with_lease` for new leases, disk `storage` and deadlines (`ends_at`). Projects registered from v1.25 start with `true`. Existing projects keep `false` (disks stay until explicitly removed) until their keeper confirms updated release commands. From the v1.25 install both accept retention flags. Each lease keeps its original terms, visible on the laptop with `agentspace project disks <project>`.
 - **New terms.** To save data disks the holder MUST act before `expires_at`. It can renew a ready lease or release with `agentspace lease release <id> --retain-data-dir <name>`. It MUST repeat the option for each disk to keep on **every release**, using Linux names or Windows letters. Repeating an ordinary release cannot add names. Unknown names stop release. Without verification, release proceeds with a warning. Stderr reports the outcome, listing disks when due and readable. Stdout describes the lease. `create`, `renew` and `touch` report the deadline. Touching never extends it.
-- **An hour without proof of life** stops the host and releases ready leases. Under the new terms data disks stay until the lease's `expires_at`. Before then the project MAY explicitly release that lease with names to keep or take another lease on the same host to keep working. A sleeping laptop can delay deletion. Projects MUST NOT count on that delay.
+- **An hour without proof of life** stops the host and releases ready leases. Under the new terms data disks stay until the lease's `expires_at`. Before then the project MAY explicitly release that lease with names to keep or take another lease on the same host to keep working. Projects MUST NOT count on a sleeping laptop delaying deletion.
 - **Overlapping leases** on one host form a single hold. Each lease contributes its release time or expiry, whichever comes first. Silence counts through expiry. The hold ends at the latest of those times. Only leases that reached `ready` count, except that a resize continues the hold even while pending. One lease on old terms protects every disk. Otherwise, when the hold ends and no lease is live, agentspace MUST keep all disks named by any release before its lease expired and delete the rest. A later hold gets only the kept disks and needs new release instructions.
 
 | What | What agentspace provides | What the project does |
@@ -22,14 +22,14 @@ RFC 2119 keywords state the rules.
 | Resize | A resize replaces the sole live lease. Refusal leaves it unchanged. | The project MUST use the new ID. A resize or release that stops the calling host MUST include `--yes` and can end the session. Agents SHOULD request another host instead. |
 | Waiting | Agentspace checks pending leases every minute and retries when due. After an hour without its own touch, a pending lease is released regardless of host activity. | Waiting projects MUST run `agentspace lease touch <id>` before each hour ends. Neither `get` nor `--wait` counts. |
 | Running | The last release requests a stop of that host alone. Setup stops an unleased host when finished. Expiry can stop it too. Only a lease or a connection through a live lease restarts it. | The project MUST keep each working host alive. A stop ends every program. |
-| Data disks | Old terms keep all disks. New terms keep only those named before expiry. Agentspace MUST preserve all files written to kept disks, with bit-identical contents, ownership, permissions and times across releases, stops, starts, resizes and machine changes. For file transfers it MUST compare file sets and contents before discarding the source. It MUST NOT delete in doubt. | Projects MUST flush needed writes. A kept disk counts at full size against the limit even as a snapshot. |
+| Data disks | Old terms keep all disks. New terms keep only disks named with `--retain-data-dir` on release before expiry. Agentspace MUST preserve the exact file set written to kept disks, with bit-identical contents, ownership, permissions and times across releases, stops, starts, resizes and machine changes. For file transfers it MUST compare file sets and contents before discarding the source. It MUST NOT delete in doubt. | Projects check terms with `agentspace project show` and decide which writes reach disk before stopping. A kept disk counts at full size against the limit even as a snapshot. |
 | Fast scratch | `--ephemeral-local-nvme` provides local storage by `ready`, with no guaranteed size. GPU hosts include the hardware at no extra cost but require the option for managed scratch. **Every stop erases it.** | Projects MUST NOT keep repositories or irreplaceable files on `/data/fast-scratch` or `S:`. |
 | Copies | Agentspace copies data disks only on request, including writes already on disk. A completed copy can supply a new disk within the project, region and OS. It MUST NOT overwrite a disk. | Projects SHOULD pause writers until `copy make` answers and check for a flush warning. Copies outlive hosts and cost money until deleted. |
 | Data protection | **Agentspace MUST NOT back up data on its own or recover it.** | **Projects MUST push code and copy irreplaceable data off the host as they work.** They SHOULD test a restore. |
 | Managed service | Agentspace MUST keep what it manages working and patched and leave the project unrestricted root or administrator access. | The project MUST NOT change managed parts. It bears any resulting downtime or data loss. Agentspace owes no repair and MAY retire the host. |
 | Changes | Agentspace MUST update this contract and tell each project's keeper before a change takes effect. | Projects SHOULD use the installed CLI and report discrepancies to agentspace's keeper. Conflicting documents MUST be corrected together. |
 
-Under new terms AWS snapshots kept disks after stop. Agentspace MUST verify completion before removing volumes. The next lease reuses or restores each disk block for block at its old path and size, or larger if requested. For 30 GiB the first snapshot took about 30 minutes offline, the first full read after restore about five minutes. Boot disks and project copies are unaffected. Snapshots here never appear in `copy list`.
+Under the new terms agentspace snapshots kept disks after stopping the host. Agentspace MUST verify completion before removing volumes. The next lease reuses or restores each disk block for block at its old path and size, or larger if requested. For 30 GiB the first snapshot took about 30 minutes offline. The first full read after restore took five minutes. Boot disks and project copies are unaffected. Snapshots here never appear in `copy list`.
 
 From the v1.25 install, `--ephemeral-local-nvme` replaces `--fast-scratch`. Earlier installs accept only the old spelling, which also works throughout v1.25.
 
@@ -45,7 +45,7 @@ Agentspace writes no files of its own on data disks. Filesystem housekeeping suc
 
 - **Names.** A disk name MUST describe contents or ticket in at least two hyphenated words. It mounts at `/data/<name>`. Checkouts MUST use subfolders to avoid `lost+found`.
 - **Boot.** Projects **MUST NOT put managed disks in `/etc/fstab`**, even with `nofail`. A missing disk could block boot and SSH. Agentspace mounts after boot. Programs SHOULD check `mountpoint -q /data/<name>` before writing.
-- **Space.** Projects SHOULD keep checkouts and builds on data disks and MUST move large logs and temporary writes there. See `agentspace lease create --help`.
+- **Space.** Projects MUST move large logs and other large temporary writes to data disks. See `agentspace lease create --help`.
 - **Manual removal.** Projects SHOULD request removal of unused paid disks. They MUST keep a ready lease, move programs, sessions and shells off the disk and copy needed files elsewhere first. Manual removal checks for uncommitted, untracked, stashed and unpushed Git work. It can miss ignored files, edits hidden by clean filters, commits held only by tags and files outside repositories.
 
 ## What a project's session MUST NOT do
@@ -74,7 +74,7 @@ Terry or a laptop session MAY register a project once. Registration makes no mac
 agentspace project create maple --platform linux/arm64 --repository example/maple
 ```
 
-For a missing GitHub token the session MUST give Terry the storage command from stderr. Only Terry makes and enters the token.
+For a missing GitHub token the session MUST give Terry the storage command from stderr. Only Terry makes and enters it. Leasing needs no GitHub token.
 
 ```powershell
 agentspace project show maple
@@ -129,7 +129,7 @@ Back on the laptop, this release keeps the checkout disk by name.
 agentspace lease release $architectId --retain-data-dir maple-source
 ```
 
-The host remains available until retirement.
+Hosts remain until retirement.
 
 ## Where to find the details
 

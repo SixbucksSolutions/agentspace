@@ -4650,6 +4650,10 @@ disks. If AWS cannot be asked, the release still goes through with a warning. Ag
 delete any disk until every kept name is accounted for. The old terms accept and check the same names
 and keep all disks (D265 H6, H7).
 
+On the new terms stderr reports the result. When disks are due and the inventory is available,
+it lists what goes and what stays by name and size. Stdout describes the lease. On the old terms
+a release with retention names reports that all disks stay. Without names the old output is unchanged.
+
 The keeper alone uses `--silent-hour` for an idle release. A caller on a host MUST NOT use it.
 An explicit release before expiry replaces such a release with its own time and names. This is the
 only exception to the ordinary repeat rule below.
@@ -4761,8 +4765,9 @@ sees:
   [not a new contract version](#versioning).
 - **An ID that names no lease is `not_found` (exit 3)**, not a success: there is no lease document
   to print, and success would hide a mistyped ID.
-- **A caller retrying `release` MAY treat exit 3 as nothing left to release.** A lease is kept for at
-  least 24 hours after it is released, so a real retry finds it and stays idempotent.
+- **A caller MUST NOT take exit 3 as confirmation of release or retention.** A host cannot see
+  another project's lease, and `not_allowed` also exits 3. The caller SHOULD check the error code,
+  project and lease ID before retrying. A released record stays readable for at least 24 hours.
 - **A release that fails part way MUST NOT leave the lease `ready` or `expired` without its
   credential (#0041);** see [Concurrency and atomicity](#concurrency-and-atomicity).
 

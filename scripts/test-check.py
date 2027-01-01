@@ -164,6 +164,7 @@ PLANTS = {
         ({NVME_GUIDE: NVME_NOTE}, NVME_GUIDE, NVME_NOTE + "\n" + NVME_NOTE, f"{NVME_GUIDE}:2: Use"),
         ({NVME_GUIDE: NVME_NOTE}, NVME_GUIDE, NVME_NOTE + " Run --fast-scratch.", f"{NVME_GUIDE}:1: Use"),
         ({NVME_GUIDE: NVME_NOTE}, NVME_GUIDE, "A guide.\n", f"{NVME_GUIDE}: Missing"),
+        ({NVME_GUIDE: NVME_NOTE}, NVME_GUIDE, f"<!--\n{NVME_NOTE}\n-->", f"{NVME_GUIDE}: Missing"),
         ({NVME_GUIDE: NVME_NOTE}, "README.md", NVME_NOTE, "README.md:1: Use"),
     ],
     "markdown shown": [
