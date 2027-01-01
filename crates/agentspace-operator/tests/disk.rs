@@ -1570,6 +1570,7 @@ fn a_detach_never_read_as_finished_is_not_followed_by_a_delete() {
             let answer = match (call.service, call.operation) {
                 ("ec2", "describe-instances") => instance(INSTANCE, "stopped"),
                 ("cloudformation", "describe-stacks") => stack("CREATE_COMPLETE"),
+                ("ec2", "describe-snapshots") => return Ok(serde_json::json!({"Snapshots": []})),
                 ("ec2", "describe-volumes") if !self.detached_once.get() => {
                     volumes(&[Volume::attached(VOL_D, "D", 64)])
                 }
