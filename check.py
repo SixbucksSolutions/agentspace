@@ -493,6 +493,7 @@ ON_WINDOWS = {
     "scripts/live/boot-timing.py",
     "scripts/live/compare-hosts.py",
     "scripts/live/first-setup-timing.py",
+    "scripts/live/kept-numbers.py",
     "scripts/live/new-host-times.py",
     "scripts/live/secret-places.py",
     "scripts/live/self-service.py",
