@@ -825,6 +825,7 @@ agentspace lease <get or create>: warning: The lease's host is not ready: <why>
 | The last try at setting up the lease's host ended because AWS refused a command, and no later try has begun | `AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending, and agentspace tries again by itself once that is put right.` | At once |
 | From v1.16, the last try ended because AWS refused the host's stack, or because the role agentspace makes stacks with could not be taken, and no later try has begun | `AWS refused its stack, or the role agentspace makes stacks with could not be taken. agentspace's keeper can put that right: agentspace-operator aws-roles -Check first, then aws login --remote. The lease stays pending, and agentspace tries again by itself once that is put right.` | At once |
 | From v1.20, the last try was to make a new host, and `<region>`, the region agentspace makes new hosts in, has no network of agentspace's, and no later try has begun | `the region for new hosts has no network. agentspace's keeper can put that right: agentspace-operator network -Region <region>. The lease stays pending, and agentspace tries again by itself.` | At once |
+| From v1.25, the last try found the boot disk full, and no later try has begun | `its boot disk is full (<free> MiB free for the login user). Free space on the boot disk. Use agentspace lease touch <id> to keep the lease pending. Agentspace tries again every 5 minutes, and agentspace lease get <id> --wait tries too.` | At once |
 | From v1.20, the last try found the host's stack stuck in AWS and could not free it, and no later try has begun | `its stack is stuck in AWS, and agentspace could not free it. agentspace's keeper can say why. The lease stays pending, and agentspace tries again by itself.` | At once |
 | The command's last read found that the project has no host on the lease's platform and is not on the project list | `its project is not on agentspace's project list. agentspace's keeper can put that right. The lease stays pending, and agentspace tries again by itself once that is put right.` | When two polls in a row find it |
 | That read found the project on the list, with no host on the platform and no approval of it | `its project is not approved for the lease's platform. agentspace's keeper can put that right. The lease stays pending, and agentspace tries again by itself once that is put right.` | When two polls in a row find it |
@@ -839,6 +840,7 @@ agentspace lease <get or create>: warning: The lease's host is not ready: <why>
 | The last try found one of the three things above, and no later try has begun | `the last try at setting it up <found>. The lease stays pending.` | No |
 | An earlier try ended because AWS refused a command, and a new one has begun since | `AWS refused a command in an earlier try at setting it up, and a new try has begun since. The lease stays pending.` | No |
 | From v1.16, an earlier try ended because AWS refused the host's stack, or because that role could not be taken, and a new one has begun since | `AWS refused its stack in an earlier try at setting it up, or the role agentspace makes stacks with could not be taken, and a new try has begun since. The lease stays pending.` | No |
+| From v1.25, an earlier try found the boot disk full, and a new one has begun since | `an earlier try at setting it up found its boot disk full (<free> MiB free for the login user), and a new try has begun since. The lease stays pending.` | No |
 | From v1.20, an earlier try found that region with no network, and a new one has begun since | `an earlier try at setting it up found that the region for new hosts has no network, and a new try has begun since. The lease stays pending.` | No |
 | From v1.20, an earlier try found the host's stack stuck in AWS, and a new one has begun since | `an earlier try at setting it up found its stack stuck in AWS, and a new try has begun since. The lease stays pending.` | No |
 | From v1.20, an earlier try found that AWS could not start the host's machine, and a new one has begun since | `an earlier try at setting it up found that AWS could not start its machine, with the reason <code>, and a new try has begun since. The lease stays pending.` | No |
@@ -3557,7 +3559,7 @@ console](operator.md#the-hosts-name-in-the-ec2-console) gives the name and the o
   ([Why a lease stays pending](#why-a-lease-stays-pending)): from v1.13, when it finds that the last try at
   setting up the lease's host ended because AWS refused a command (D195 R4), or from v1.16 the host's stack
   (D215 R2) or, for now, a change of one of the lease's own disks (#0609), or from v1.20 because the region for
-  new hosts has no network or the host's stack is stuck (D252 A4, A7), and from v1.14, when two polls in
+  new hosts has no network or the host's stack is stuck (D252 A4, A7), from v1.25 when the boot disk is full (D265 H24), and from v1.14, when two polls in
   a row find the same one of the three things that only a person can put right (D197 W3). **The lease is
   not released**, and a later `get` still carries on placing it.
   **After such a try no new one starts until 5 minutes after it began**, so a `--wait` asked within them ends at
@@ -4192,7 +4194,7 @@ passed is printed as `expired`.
     try at setting up the lease's host ended because AWS refused a command, or from v1.16 the host's stack, the
     role agentspace makes stacks with not being taken included (D215 R2), or because AWS will not change one of the
     lease's own disks yet (#0609, D217 K6), or from v1.20 because the region for new hosts has no network or the
-    host's stack is stuck in AWS (#0679, D252 A4, A7), and no later try has begun. Waiting on
+    host's stack is stuck in AWS (#0679, D252 A4, A7), or from v1.25 because the boot disk is full (#0744, D265 H24), and no later try has begun. Waiting on
     would not help until a person has put it right. The wait then prints the lease as it stands, `pending`,
     exits 0 and writes one warning line ([Why a lease stays
     pending](#why-a-lease-stays-pending)); the lease is unchanged. **A refusal that comes

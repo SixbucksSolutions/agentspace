@@ -141,6 +141,14 @@ else
   exec /usr/bin/stat "$@"
 fi
 """,
+    "fallocate": """
+[ "$1" = --keep-size ] && [ "$4" = /proc/self/fd/3 ] || exit 95
+if [ -e "$ctl/refuse-reservation" ]; then
+  echo "0 4096" >"$ctl/blocks"
+  exit 1
+fi
+exec /usr/bin/fallocate "$@"
+""",
     # Root would otherwise honour the archive's uid and gid. A caller outside sudo has no SUDO_USER here.
     "tar": """
 [ "$AGENTSPACE_SETUP_ROOT" = "$root" ] && [ "${PWD%/*}" = "$root/run" ] || exit 95
@@ -1000,6 +1008,36 @@ class Rules(Case):
         self.assertEqual(self.start()[0], 0)
         self.assertTrue(os.path.islink(link))
         self.assertEqual(read(target), "# Made-up rules\n")
+
+    def test_too_little_room_for_the_rules_leaves_the_previous_file_whole(self):
+        target = os.path.join(self.home, "kept.md")
+        write(target, "Kept\n")
+        os.mkdir(os.path.join(self.home, ".claude"))
+        link = os.path.join(self.home, ".claude/CLAUDE.md")
+        os.symlink(target, link)
+        for blocks in (1, 256):
+            self.set("blocks", f"{blocks} 4096\n")
+            code, lines, err = self.start(claude=b"x" * (4096 * blocks + 1))
+            self.assertEqual((code, self.plain(lines)[-1]), (1, f"failed rules S disk-full {blocks // 256}"), err)
+            self.assertTrue(os.path.islink(link))
+            self.assertEqual(read(target), "Kept\n")
+
+    def test_the_disk_fills_before_the_rules_are_written(self):
+        self.set("environment", f'PATH="{self.path}"\n')
+        path = os.path.join(self.home, ".claude/CLAUDE.md")
+        write(path, "Kept\n")
+        self.set("refuse-reservation")
+        code, lines, err = self.start()
+        self.assertEqual((code, self.plain(lines)[-1]), (1, "failed rules S disk-full 0"), err)
+        self.assertEqual(read(path), "Kept\n")
+
+    def test_an_empty_rules_file_needs_no_reservation(self):
+        self.set("environment", f'PATH="{self.path}"\n')
+        path = os.path.join(self.home, ".claude/CLAUDE.md")
+        write(path, "Old rules\n")
+        self.set("refuse-reservation")
+        self.assertEqual(self.start(claude=b"")[0], 0)
+        self.assertEqual(read(path), "")
 
     def test_an_archive_with_none_leaves_the_one_there(self):
         path = os.path.join(self.home, ".claude/CLAUDE.md")

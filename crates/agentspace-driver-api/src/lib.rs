@@ -268,7 +268,7 @@ pub enum DiskWhy {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupCheck {
     /// The last try failed, for this cause, and no later one has begun. The CLI says so in one warning
-    /// line, and a `--wait` ends on [`SetupCause::Refused`], [`SetupCause::StackRefused`] [`SetupCause::StackStuck`],
+    /// line, and a `--wait` ends on [`SetupCause::Refused`], [`SetupCause::StackRefused`], [`SetupCause::StackStuck`],
     /// [`SetupCause::NoNetwork`], [`SetupCause::DiskFull`] and a disk of the lease's own that the backend will not change yet.
     Failed(SetupCause),
     /// An earlier try failed, for this cause, and a later one has begun since. The CLI says so in one

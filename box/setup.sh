@@ -454,11 +454,30 @@ step_swap() {
 }
 
 step_rules() {
-  local rc=0
+  local rc=0 bytes free available
   read_login || return 1
   if [ -f "$folder/CLAUDE.md" ]; then
-    # Written through a file or link that is there, never put in its place.
-    "${as_login[@]}" /bin/bash -c 'mkdir -p -- ~/.claude && cat >~/.claude/CLAUDE.md' \
+    # Check before opening a working file for truncation. The write MUST still follow an existing link.
+    if ! bytes=$(stat -c %s -- "$folder/CLAUDE.md") || [[ ! $bytes =~ ^[0-9]+$ ]]; then
+      why="the size of CLAUDE.md could not be read"
+      return 1
+    fi
+    free=$(stat -f -c '%a %S' "${root:-/}" 2>/dev/null) || free=""
+    if [[ $free =~ ^([0-9]+)\ ([1-9][0-9]*)$ ]]; then
+      available=$((BASH_REMATCH[1] * BASH_REMATCH[2]))
+      if ((available < bytes)); then
+        why="disk-full $((available / 1048576))"
+        return 1
+      fi
+    fi
+    # Reserve the blocks before writing, even if another writer filled the disk since the check.
+    # Opening once keeps a link's target and the reservation together. Trim the old tail only on success.
+    # shellcheck disable=SC2016  # The login shell expands its own argument.
+    "${as_login[@]}" /bin/bash -c '
+      mkdir -p -- ~/.claude && exec 3<>~/.claude/CLAUDE.md || exit 1
+      if [ "$1" -gt 0 ]; then fallocate --keep-size -l "$1" /proc/self/fd/3 || exit 1; fi
+      cat >&3 && truncate -s "$1" /proc/self/fd/3
+    ' agentspace-setup "$bytes" \
       <"$folder/CLAUDE.md" || rc=$?
     if [ "$rc" -ne 0 ]; then
       why="CLAUDE.md could not be copied to ~/.claude/CLAUDE.md (exit code $rc)"
