@@ -550,6 +550,24 @@ def pieces_of(items: list[dict[str, Any]], table: dict[str, Any], times: int = 1
     return pieces
 
 
+def split_crates(pieces: list[Piece], folder: pathlib.Path, hosts: int) -> list[Piece]:
+    """Only a whole workspace is split. Prior times are hints, never a list of what to run."""
+    if hosts < 3:
+        return pieces
+    result: list[Piece] = []
+    for piece in pieces:
+        if piece["kind"] != "crates" or piece["packages"] or piece["test"]:
+            result.append(piece)
+            continue
+        times = folder.parent / "windows-fleet-rust.json"
+        if not times.is_file():
+            times = HERE / times.name
+        durations = json.loads(times.read_bytes())
+        for index in range(3):
+            result.append(piece | {"shard": [index, 3], "durations": durations, "seconds": piece["seconds"] / 3})
+    return result
+
+
 def spread(pieces: list[Piece], hosts: list[str], most: int) -> list[Piece]:
     """Gives each piece its host: crates first, since it takes a whole host, then the longest, each to the host that is
     free soonest. The order here is the order in each host's queue."""
@@ -573,7 +591,7 @@ def named(tag: str, placed: list[Piece], tree: str, run: str) -> list[Piece]:
         if piece.get("part"):
             what += "-" + re.sub(r"[^a-z0-9]+", "_", piece["part"].lower()).strip("_")
         piece["name"] = f"{tag}-{n:04d}-{what[:70]}" + (f"-r{piece['again'] + 1}" if piece["again"] else "")
-        keys = ("name", "kind", "slots", "limit", "file", "args", "packages", "test")
+        keys = ("name", "kind", "slots", "limit", "file", "args", "packages", "test", "shard", "durations")
         piece["entry"] = {k: piece[k] for k in keys if k in piece} | {"tree": tree, "run": run}
     return placed
 
@@ -731,6 +749,23 @@ def judge(
         total = sum(r.get(k, 0) for r in got for k in ("passed", "failed", "skipped"))
         if len(got) == len(pieces) and total != whole:
             sums.append((file, f"Does not add up: its parts give {total} results, the whole file {whole}", pieces))
+    shards: collections.defaultdict[int, list[Piece]] = collections.defaultdict(list)
+    for piece in plan["pieces"]:
+        if "shard" in piece:
+            shards[piece["again"]].append(piece)
+    for again, pieces in shards.items():
+        got = [results.get(p["name"]) or {} for p in pieces]
+        inventories: list[list[str]] = [r.get("inventory") or [] for r in got]
+        wanted = {name for inventory in inventories for name in inventory}
+        seen = collections.Counter(p["name"] for r in got for p in r.get("programs", []))
+        problems: list[str] = []
+        if not wanted or any(len(names) != len(wanted) or set(names) != wanted for names in inventories):
+            problems.append("Missing or inconsistent Cargo inventory")
+        for name in sorted(wanted | set(seen)):
+            if name not in wanted or seen[name] != 1:
+                problems.append(f"{name} ran {seen[name]} times" if name in wanted else f"Unexpected program {name}")
+        if problems:
+            sums.append((f"crates run {again + 1}", ", ".join(problems), pieces))
     return bad, missing, sums
 
 
@@ -887,6 +922,16 @@ def finish(spool: pathlib.Path, folder: pathlib.Path, minutes: float) -> int:
         "results": {name: result | {"host": host} for (host, name), result in found.items()},
     }
     put_json(folder / "results.json", saved, indent=1)
+    if any("shard" in p for p in plan["pieces"]) and not any(judge(plan, saved["results"])):
+        # A later run can use these times even when it tests a different commit.
+        durations = {
+            program["name"]: program["seconds"]
+            for piece in plan["pieces"]
+            if "shard" in piece
+            for program in saved["results"][piece["name"]]["programs"]
+            if "seconds" in program
+        }
+        put_json(folder.parent / "windows-fleet-rust.json", durations)
     if not plan.get("proves"):  # Before the logs, which take minutes when much is not clean.
         text, good = report(plan, saved)
         put(folder / "report.md", text)
@@ -970,7 +1015,8 @@ def check(a: argparse.Namespace, spool: pathlib.Path, proves: list[str] | None =
     if hashes is None:
         return 1
     tree = tree_name(sha, a.patch)
-    pieces = named(a.tag, spread(pieces_of(items, table, a.times), hosts, a.most), tree, run)
+    work = split_crates(pieces_of(items, table, a.times), folder, len(hosts))
+    pieces = named(a.tag, spread(work, hosts, a.most), tree, run)
     if shell:
         for piece in pieces:
             piece["entry"]["pwsh_pin"] = shell

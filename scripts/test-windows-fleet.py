@@ -260,6 +260,10 @@ def fake_host(project, seen):
             if entry["kind"] == "crates":
                 result.update(passed=2, ignored=1, programs=[{"name": "tiny/tiny (lib)", "exit": 0, "passed": 2,
                                                               "failed": 0, "ignored": 1, "result": True}])
+                if "shard" in entry:
+                    index, count = entry["shard"]
+                    result["inventory"] = ["tiny/part%d" % n for n in range(count)]
+                    result["programs"][0].update(name=result["inventory"][index], seconds=1)
             if entry["kind"] == "tree":
                 own = settings.get("own_hashes") and project
                 result["cleared"] = settings.get("cleared") or []
@@ -2413,6 +2417,18 @@ class Crates(Lab):
         self.assertEqual(code, 0, said)
         self.assertEqual((document["passed"], document["failed"], document["summary"]), (2, 0, True), said)
 
+    def test_split_uses_the_same_times_on_all_hosts_and_keeps_new_programs(self):
+        tiny_package(self, "pkg", bad=False)
+        self.write("pkg/tests/new.rs", "#[test] fn new_test() {}")
+        seen = []
+        for index in range(3):
+            self.write("split.json", json.dumps({"shard": [index, 3], "durations": {"tiny/envs": 10}}))
+            code, said, doc = self.crates("--split", self.path("split.json"))
+            self.assertEqual(code, 0, said)
+            self.assertEqual(doc["inventory"], ["tiny/envs", "tiny/new", "tiny/tiny (lib)"])
+            seen.extend(p["name"] for p in doc["programs"])
+        self.assertEqual(seen, ["tiny/envs", "tiny/new", "tiny/tiny (lib)"])
+
     def test_plant_a_warning_stops_a_build_but_not_that_of_a_patched_tree(self):
         """With a real cargo and settings that deny warnings, by `tree` and then `crates`, as serve runs them."""
         root, plain, warns = self.path("root"), "a1b2c3d4" + "0" * 32, "a1b2c3d4" + "1" * 32
@@ -2679,6 +2695,25 @@ class Check(Repo):
         self.assertEqual(code, 0, said)
         self.assertIn("**Verdict: clean.**", self.read("again.md"))
         self.assertTrue(json.loads(self.read("spool/runs/clean-2/results.json"))["results"])
+
+    def test_whole_workspace_runs_once_per_round_and_reports_lost_or_duplicate_programs(self):
+        self.up({11: "set up", 12: "set up", 13: "set up"})
+        code, said = self.check(["crates"], hosts="11-13", more=("--times", "2"))
+        self.assertEqual(code, 0, said)
+        pieces = self.plan_of("t1")["pieces"]
+        self.assertEqual(len(pieces), 6)
+        for again in range(2):
+            round_pieces = [p for p in pieces if p["again"] == again]
+            self.assertEqual(len({p["host"] for p in round_pieces}), 3)
+            self.assertEqual([p["shard"][0] for p in round_pieces], [0, 1, 2])
+        results = "spool/runs/t1/results.json"
+        saved = json.loads(self.read(results))
+        saved["results"][pieces[0]["name"]]["programs"][0]["name"] = "tiny/part1"
+        self.write(results, json.dumps(saved))
+        code, said = self.ec2("report", "t1")
+        self.assertEqual(code, 1, said)
+        self.assertIn("tiny/part0 ran 0 times", said)
+        self.assertIn("tiny/part1 ran 2 times", said)
 
     def test_check_each_kind_of_bad_piece_makes_the_run_not_clean_and_is_named(self):
         self.up()
