@@ -97,7 +97,7 @@ A filtered line (`-p` or `--test`) or a smaller fleet uses one host per line as 
 
 The runner assigns the longest remaining program to the host with the fewest seconds assigned so
 far. A clean split saves the measured seconds in `windows-fleet-rust.json` beside the run folders.
-The first split uses the copy beside the runner, from the previous release. A new program starts
+The first split uses the copy beside the runner, from a clean three-host run of 413 programs. A new program starts
 with an estimate of one second. A timing record never decides whether a program runs.
 
 On Linux, `here` runs one program per available CPU by default. A caller MAY set `--most N` to
