@@ -1,0 +1,214 @@
+{
+ "name": "v1.26",
+ "turns": [
+  {
+   "name": "T01",
+   "budget_minutes": 150,
+   "stories": [
+    {
+     "name": "E1.26-T01-S01",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer",
+        "test-writer"
+       ]
+      },
+      {
+       "name": "second-reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.26-T01-S02",
+     "subagents": [
+      {
+       "name": "implementer-operator",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "implementer-disks",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer-operator",
+        "implementer-disks"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.26-T01-S03",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.26-T01-S04",
+     "subagents": [
+      {
+       "name": "implementer-linux",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "implementer-windows",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer-linux",
+        "implementer-windows"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "T02",
+   "budget_minutes": 150,
+   "stories": [
+    {
+     "name": "E1.26-T02-S01",
+     "subagents": [
+      {
+       "name": "implementer-run",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "implementer-operator",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer-run",
+        "implementer-operator",
+        "test-writer"
+       ]
+      },
+      {
+       "name": "second-reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer-run",
+        "implementer-operator",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.26-T02-S02",
+     "subagents": [
+      {
+       "name": "implementer-guard",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "implementer-operator",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "test-writer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer-guard",
+        "implementer-operator",
+        "test-writer"
+       ]
+      },
+      {
+       "name": "second-reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "implementer-guard",
+        "implementer-operator",
+        "test-writer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.26-T02-S03",
+     "subagents": [
+      {
+       "name": "writer",
+       "model": "Astra",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Astra",
+       "effort": "high",
+       "after": [
+        "writer"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

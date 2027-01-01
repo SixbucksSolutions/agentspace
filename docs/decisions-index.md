@@ -163,6 +163,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D248] V5 **Holds.** With no live `ready` lease on a host, the newest live `pending` one names it in EC2; one that waits never names a host in use. **Before you** change which lease names a host.
 - [D252] A1, A6, A8 **Holds.** From v1.20 the next try is 1 minute after no free host, else 5; a run starts a failed machine once; no disk change mid-deploy. **Before you** change retries.
 - [D257] F4, F6, F11, F12 **Holds.** From v1.22 a run asks the host for its fast scratch disk, clears an empty stack whoever left it, and waits out AWS's too many calls. **Before you** edit a run.
+- [D268] J10 to J12 **Holds.** From v1.26 a run brings the boot disk back before all else, needs no complete stack for it, and makes no new stack beside a boot snapshot. **Before you** start a machine or reorder a run.
 - [D261] G11, G12 **Holds.** From v1.24 each run reads the machine's own type, and changes the machine when it differs and no lease holds it. **Before you** record a type.
 - [D259] H1, H5, H10 **Holds.** From v1.23 a host is its project and hostname; a record with none is `architect`, `architect-amd64` or `gpu-desktop` by platform. **Before you** match a lease to a host.
 
@@ -190,6 +191,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D244] B6, B7 **Holds.** agentspace builds no image of its own and keeps no stopped hosts made ahead for projects; #0626's experiment decides on an image. **Before you** build an image or a pool of hosts.
 - [D245] R2, R3, R4, R14 **Holds.** A shared-role host reads its `project` tag from metadata; a trial of the shared stack takes a throwaway name. **Before you** edit it.
 - [D252] A7 **Changed by [D253].** From v1.20 a stack in `UPDATE_ROLLBACK_FAILED` gets one `ContinueUpdateRollback` a run, never `ResourcesToSkip`. **Before you** touch a stuck stack.
+- [D268] J2, J3 **Holds.** A put-away host keeps its machine and its ID; neither a new machine from a snapshot nor a smaller C: takes its place. **Before you** replace a machine to save storage.
 - [D252] A4 **Holds.** From v1.20 a lease in a region with no network has the cause `no-network`: `pending`, its line names the keeper, and a `--wait` ends at once. **Before you** change what an unmade network answers.
 - [D257] F11 **Holds.** From v1.22 a run removes a stack in `ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS` with nothing in it, by its ID; the zones found full come last. **Before you** delete a stack.
 - [D259] H7 **Holds.** From v1.23 a named host's stack is today's for its platform and project with `--<hostname>` behind it; no project has `--`. **Before you** name a stack.
@@ -322,7 +324,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 
 ## Disks
 
-- [D25] **Changed by [D91], [D224].** A stopped host's disk keeps the project's checkout, sign-ins and caches; [D224]'s deletes at a release are not built. **Before you** delete or recreate a host or its disk.
+- [D25] **Changed by [D91], [D224], [D268].** A stopped host's disk keeps the project's checkout, sign-ins and caches; [D224]'s deletes at a release are not built. **Before you** delete or recreate a host or its disk.
 - [D46] **Changed by [D132], [D209].** A new host's root size is the template's default, and grows host by host with `grow`. **Before you** change the boot disk's size.
 - [D132] P2 **Holds.** A stack update never passes `RootVolumeGiB`, since any value would replace the instance. **Before you** change a stack update or a boot disk's size.
 - [D206] E1 to E4 **Changed by [D209], [D217], [D227], [D230], [D259].** `disk -Add` makes D-G tagged volumes outside the stack; only one that reads as new is formatted. **Before you** format.
@@ -349,6 +351,9 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D261] G9, G10 **Holds.** From v1.24 a project copies a data disk by a snapshot it asks for, and a new disk takes it by `from=`; never the boot disk, none in S3. **Before you** touch a copy.
 - [D265] H1 to H4 **Holds.** From v1.25 a data disk ends at the last end of its host's hold unless a release named it; silence ends none before `expires_at`; each lease carries its terms. **Before you** delete a disk or end a lease.
 - [D265] H5 to H7 **Holds.** A disk goes only when lease file, two clocks, machine, names and tags all agree; a wrong name to keep is refused, and nothing else is asked. **Before you** add a way to delete.
+- [D268] J1 to J5, J21, J22 **Holds.** From v1.26 a boot disk is a snapshot once its host was off for a day, and is attached again to the same machine, at 300 MiB/s. **Before you** change when or how a boot disk goes.
+- [D268] J7 to J9, J13 to J15 **Holds.** From v1.26 a boot disk comes back only from the snapshot of this machine and this launch time; its tags are its own, never `agentspace-project`. **Before you** delete or attach one.
+- [D268] J19, J20 **Holds.** From v1.26 a retire deletes a boot disk's snapshots too, and data disks are handled with no boot disk there. **Before you** read a stopped machine's disks.
 - [D267] B2 **Holds.** Unused space is not paid for while a host is off; a running host may have plenty. **Before you** choose how or where something is stored.
 - [D265] H8 to H13, H22, H23 **Holds.** A kept disk is a snapshot while its host is off, back at its old size at the next lease; one command, `disk -End`, does it all. **Before you** change how a disk is kept.
 - [D266] U1, U6, U7, U12 to U16 **Holds.** A hold's rows; a snapshot proved by the launch time; EC2's clock for any end by the clock; a clock that steps back ends no disk. **Before you** end or save a disk.
@@ -415,7 +420,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D203] **Holds.** The laptop's webdis queue is to give way to FIFO SNS and SQS for board watchers (#0537, unbuilt); agents' talk is unchanged. **Before you** use it.
 - [D204] F2 to F5 **Holds.** A request's id is a UUIDv7, its group the project; the watch skips ids already in `requests.log`. **Before you** change the watch.
 - [D206] W6 to W6b **Holds.** On Windows two sessions share a port, so a SYSTEM task ends one shown dead by probes. **Before you** change board forwards there.
-- [D217] K5 **Changed by [D261].** Once a week the keeper sends Terry the disks on stopped hosts, with size, speed and age. **Before you** change the keeper's reports.
+- [D217] K5 **Changed by [D261], [D268].** Once a week the keeper sends Terry the disks on stopped hosts, with size, speed and age. **Before you** change the keeper's reports.
 - [D252] A1, A10, A19 **Changed by [D261], [D265].** From v1.20 the keeper program retries pending leases and writes `attention.log`; nothing MAY send Terry a push or mail. **Before you** alert.
 - [D265] H14, H17 **Holds.** From v1.25 `attention.log` says `ending` 2 hours before disks go, and `disks` when an end cannot be done; an end waits for the laptop. **Before you** alert on storage.
 - [D261] G2 **Holds.** From v1.24 the holder has a third forward, 53148, to a port of the laptop for that host alone, and the keeper program answers there. **Before you** change a holder.
@@ -456,6 +461,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D248] V6 **Holds.** Once a lease holds `--for` or a ticket with a word, no build before #0664's MAY be installed. **Before you** install an older build.
 - [D259] H15 **Holds.** No build before v1.23 is installed once a record holds `host`. **Before you** roll the programs back.
 - [D261] G18 **Holds.** No build before v1.24 is installed once a record holds a limit, a `from` or a holder's port. **Before you** roll the programs back.
+- [D268] **Holds.** No build before v1.26 is installed while a boot disk is away: `boot-disk -BringBack` first. **Before you** roll the programs back.
 - [D265] H21 **Holds.** No build before v1.25 is installed once a record holds `disks_end`, `retain`, `silent` or `continues`. **Before you** roll the programs back.
 
 ## The operator's commands
@@ -467,7 +473,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D61] **Holds.** `grow` refuses a `-GiB` of 0 or less as a usage error, exit 1, with no AWS call. **Before you** change `grow`'s checks.
 - [D67] **Holds.** A `deploy` not run by provisioning holds `provision.lock` and refuses while a run holds it. **Before you** change `deploy`.
 - [D91] **Changed by [D206], [D259].** Commands take `-Platform <os/arch>` beside `-Host <project>`; without it they mean `linux/arm64`, but `desktop` means `windows/amd64`. **Before you** add a command that acts on a host.
-- [D104] **Changed by [D128], [D206], [D209], [D252].** `retire` deletes stack, record and files on `-Confirm <host name>`; refuses a live lease; never run by itself. **Before you** change `retire`.
+- [D104] **Changed by [D128], [D206], [D209], [D252], [D268].** `retire` deletes stack, record and files on `-Confirm <host name>`; refuses a live lease; never run by itself. **Before you** change `retire`.
 - [D128] **Holds.** No command defaults to a host: what takes no `-Host` asks for `-Host` or `-All`. **Before you** add a default host to a command.
 - [D138] O2 **Changed by [D206].** `-InstanceType` refuses a type outside the platform's latest C, M or R families, before any AWS call. **Before you** change what `deploy -InstanceType` takes.
 - [D158] U4, U5 **Changed by [D175], [D252], [D253].** `down -Unleased` takes `-Host`, holds `provision.lock`, and stops nothing under a live lease. **Before you** change `down -Unleased`.
@@ -483,6 +489,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D234] P4, P5, P7, U2 **Holds.** `disk -Iops` and `-Mbps` fail in pinned words on any command; `grow`'s message and the list are pinned. **Before you** edit.
 - [D245] R4 **Holds.** After any change of `agentspace-shared.yaml` run `agentspace-operator shared -Region <r>` before a new host. **Before you** edit the template.
 - [D252] A9, A11 **Holds.** From v1.20 a run by hand ends with `down -Unleased`; `retire` waits 60 s for the lock and ends clean if the stack is gone. **Before you** edit them.
+- [D268] J16 to J18 **Holds.** From v1.26 the guard puts boot disks away, `boot-disk` does it by hand, `status` says where one is, and `attention.log` when it cannot be done. **Before you** change these.
 - [D259] H12, H13 **Holds.** From v1.23 `-Host <project>.<hostname>`, `<project>` alone being the older host; `status -All` says when each was last used. **Before you** change `-Host`.
 
 ## The sampler and measured load
@@ -606,6 +613,7 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 - [D262] S13 to S19 **Holds.** A guide that comes through the laptop, how long an answer may take, and a host that ends itself and is answered first. **Before you** change how a lease's connection ends, or a bound of the live check.
 - [D263] G4, G7 **Holds.** Checks run on a second host from six leads on, and each layout names the slowest tests and what it cuts. **Before you** lay out a release.
 - [D266] P1 to P7, L1 to L9 **Done.** v1.25's exact names, one owner a file, order, key, live check before the last merge, and install.
+- [D269] P1 to P5, L1 to L10 **Holds.** v1.26's exact names, one owner a file, order, key, live check, one real host by hand, and install, while it is built. **Before you** edit its files.
 - [D266] U10 to U12 **Holds.** `--retain-data-dir` is taken on the old terms too; a lease never ready takes no names and is released; lease times are read under the lock. **Before you** change a release.
 
 ## Which release holds what, and their order
@@ -1014,3 +1022,5 @@ holds. It is not the decision: the exact words, the numbers and the reasons are 
 [D265]: decisions.md#d265-v125s-design-a-data-disk-ends-with-its-last-lease-unless-its-project-keeps-it-and-a-kept-one-is-a-snapshot-while-the-host-is-off
 [D266]: decisions.md#d266-v125s-layout-seven-stories-at-once-then-four-and-the-live-check-before-the-last-merge
 [D267]: decisions.md#d267-v126-is-boot-disks-on-a-diet-and-the-releases-after-it-move-up-one
+[D268]: decisions.md#d268-v126s-design-a-boot-disk-is-put-away-as-a-snapshot-once-its-host-has-been-off-for-a-day-and-is-back-before-the-machine-starts
+[D269]: decisions.md#d269-v126s-layout-four-stories-at-once-then-three-and-one-real-host-by-hand-before-any-goes-by-itself

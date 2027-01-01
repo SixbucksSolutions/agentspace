@@ -1,10 +1,15 @@
 # The architect's handoff: v1.26 (#0754), boot disks on a diet
 
-RFC 2119 keywords; the capitals are load-bearing. Written at 7:53am on 2027-01-01, to plan v1.26, for an architect who remembers nothing. It stands alone. Times are Eastern.
+RFC 2119 keywords; the capitals are load-bearing. Written on 2027-01-01 to plan v1.26, and brought up to date the same day, once it was laid out, for an architect who remembers nothing. It stands alone. Times are Eastern.
 
 ## Your work
 
-**Plan v1.26, and lay it out by D214: design, stories by turn, staffing, AWS resources, cards, and push it.** Terry's paste that starts you is the word for that. **Nothing is built, and no machine is made, until he turns the key.** One thing of the plan may need a measurement first ("The trial", below): ask for its key apart from the release's.
+**v1.26 is laid out, and nothing is built.** The design is D268, the layout D269, the trial's numbers [runs/v1.26-boot-away.md](runs/v1.26-boot-away.md), the plan [plans/v1.26.json](plans/v1.26.json), the cards #0755 to #0761 under #0754. **Run it once Terry has turned the key, and not before.** Then, in this order:
+1. Read D268 and D269 whole, then the card of each story.
+2. `/data/d/briefs/v1.26/` has `cards.py`, `key.txt`, and `rootless.md`, a reviewer's table of what breaks on a machine with no boot disk. The leads' tools are in `/data/d/briefs/v1.25/`: copy them, and change the folder, the release and the hosts' names.
+3. Write `common.md` and the seven prompts, start T01's four leads in Codex, and ask T01-S01 for its table of states first. T02 starts by itself when T01 is merged.
+
+**"Start here", "What the design has to settle" and "The trial" below are done.** They stay for why it was so.
 
 ## What Terry wants
 

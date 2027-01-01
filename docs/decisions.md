@@ -13303,3 +13303,138 @@ RFC 2119 keywords; the capitals are load-bearing. **Terry, 2027-01-01,** on the 
 - **B2, the rule behind it is Terry's** (the same morning): "I don't mind projects having a bunch of free space when running. I _really_ don't want to pay for unused space when machines are off". A design that leaves a stopped host's storage billed at its full size MUST say so, and a project SHOULD NOT be talked into a smaller disk for its free space alone.
 - **B3, the numbers:** #0338 is v1.27, #0626 v1.28, #0645 v1.29, #0337 v1.30, #0642 v1.31, #0622 v1.32 and #0659 v1.33, each blocking the next as before, and #0614 blocks #0754, which blocks #0338. Every text of before this decision names them one lower. #0659 still does not wait its turn (D246 T4).
 - **B4, two cards that v1.25's first day found are folded into #0754,** since both are about the same disks: #0752, a dry run that says nothing of a wait or a doubt, and #0753, a kept disk's snapshot with no name in the EC2 console.
+
+## D268: v1.26's design: a boot disk is put away as a snapshot once its host has been off for a day, and is back before the machine starts
+
+RFC 2119 keywords; the capitals are load-bearing. The architect's, 2027-01-01, for #0754, whose goal is Terry's (D267). It was made by reading `main` at 2992e6ca0 and AWS's pages and prices, by a trial on three real hosts ([runs/v1.26-boot-away.md](runs/v1.26-boot-away.md)), and with two reviewers who attacked its first draft.
+
+**A, the way:**
+- **J1, the same machine gives up its boot disk and gets it back.** While the machine is stopped, its boot disk becomes a snapshot and is deleted. Before the machine is started again, a volume made from that snapshot is attached under the machine's own root device name. The machine, its ID, its stack, its role, its alarm and its ssh identity stay.
+- **J2, why not a new machine from the snapshot** (the card's candidate 2): a new ID runs the first boot again, which makes new ssh host keys, and leaves the host's record and its alarm naming a machine that is gone. It saves nothing more, since a stopped machine costs nothing.
+- **J3, why not a smaller C:** (candidate 3): unused space would still be billed, and with J1 the unused part of a disk that is away costs nothing.
+
+**B, when:**
+- **J4, a boot disk is put away once its host has been off for 24 hours with no live lease.** A start before that is exactly today's. AWS bills a fast return by the snapshot's GiB, $0.0036 each in us-east-2, where a disk is $0.08 a GiB and month and a snapshot $0.05. So a return costs about what a day away saves, at any size. Put away at once, a host that is used every day would start later and save nothing.
+- **J5, the 24 hours count from the first pass that saw the machine `stopped` with its present `LaunchTime`,** written down in `boot-disk.json` in the host's folder. Any start or try of one begins them anew. A file that is missing or cannot be read begins them anew too.
+- **J6, it is not asked of a project and has no terms,** since nothing may be lost by it. It holds for every host, agentspace's own too, from the install on. The contract says it first.
+
+**C, nothing is lost:**
+- **J7, one whole copy exists at every moment,** and each step is a pass of its own that reads AWS anew. A cut leaves a state from which the next pass or the next lease goes on. **The pair that identifies a state of the disk is the machine's ID and its `LaunchTime`,** read in the same answer that said `stopped`, and both are tags of the snapshot.
+- **J8, each step has conditions of its own, and a doubt leaves everything.** For all three: the host's `provision.lock` is held; the lease file was read whole under its lock and no lease of the host is live; the laptop's clock and AWS's are within 5 minutes (D265 H5); the stack is complete and names the machine; the machine reads `stopped`; J5's 24 hours are over; and no end of a data disk is due and not done.
+
+  | Step | What MUST hold beside them |
+  |---|---|
+  | The snapshot is asked | Exactly one volume at the root device name, and no snapshot yet with the pair |
+  | The disk is detached | Exactly one snapshot with the pair. It is `completed`, of that volume, of that volume's size, and started after that volume was attached. **Every older boot snapshot of the host is deleted first and reads as gone.** The volume has its tag (J14), so that a retire finds it from here on |
+  | The disk is deleted | The root device name is empty. The same one snapshot, as above. The volume is its source, `available` and attached to nothing |
+- **J9, the return uses what belongs to the present pair, and nothing else.** In this order: a disk at the root device name is there already; the snapshot's own source, when it still exists, is attached again; a volume made from that snapshot, when there is one; else one is made, in the machine's zone. Two that fit, or none, hold the host (J11). **Any other boot volume or snapshot of the host is never attached,** however it is tagged.
+- **J10, the return needs the machine's ID, and that it reads `stopped`: never a complete stack.** So a stack that is stuck does not keep a boot disk away. It is the first thing a run does once it has the host's lock: before the old hold is settled, which needs a machine with a boot disk, and before any change of the stack, which stops and starts the machine. `up`, `sync`, `bootstrap`, `deploy` and `grow` by hand do it too: each takes the lock for the return and lets go before its own gate.
+- **J11, no start is asked of a machine with no boot disk.** Both places that start a machine refuse it in words of ours. A run that cannot bring a disk back leaves its lease `pending` with the cause `boot-disk`, which the next try asks anew, and `attention.log` says so.
+- **J12, a run MUST NOT make a new stack for a host that has a boot snapshot of its own.** It stops with the same cause. Else a host whose stack was deleted by hand would come back empty and say nothing.
+- **J13, a disk that is attached by us is as the template made the first:** encrypted, 3,000 IOPS and 125 MiB/s, its old size, and `DeleteOnTermination` true, set after the attachment and read back before the start, also for one that is attached again.
+- **J14, tags of its own.** The snapshot and the volume carry `agentspace-boot` with the host's whole name and `agentspace-boot-machine` with the machine's ID, the snapshot also `agentspace-boot-launch`. They MUST NOT carry `agentspace-project` or `agentspace-kept`: the programs for data disks hold every disk of a project when they meet one of those on a thing that is no data disk.
+- **J15, the snapshot goes once the disk made from it is whole:** AWS says that its initialization is complete, it is the machine's boot disk, and a run of the host ended well after it was attached. Until then both are billed.
+
+**D, who does it and who sees it:**
+- **J16, the guard does it at its pass,** after the data disks' ends, one step a pass for each host, and one command does the same by hand: `agentspace-operator boot-disk -Host <host> -PutAway | -BringBack [-DryRun]`. It waits for the laptop (D265 H14).
+- **J17, `status` says where the boot disk is:** as today, or `put away, 5.6 of 12 GiB, since <time>`. A stopped machine with no boot disk and no snapshot of ours fails as today. So a host that nobody takes again is seen in `status -All`, beside when it was last used, and in the keeper's weekly line to Terry (D217 K5).
+- **J18, a step that cannot be done for an hour is a line `boot-disk` in `attention.log`,** with why. What was done is in `release.log`.
+- **J19, `retire` deletes the boot snapshots and boot volumes of the host too,** after the stack and before the record, so that a cut one is finished by the next. `grow` of a disk that is away brings it back first.
+- **J20, a data disk's programs take a stopped machine with no boot disk as it is:** the end of a hold, `disk -Remove`, `-Rename`, `retire`'s check and a copy. Today each of them holds or refuses.
+
+**E, what a start costs,** measured on 2027-01-01, in seconds from the request to an answer of ssh:
+
+| Start | `linux/arm64` | `windows/amd64` | Files read after it |
+|---|---|---|---|
+| Plain, today's | 25 to 26 | 32 to 57 | 44 and 151 seconds |
+| From a returned disk, with AWS's 300 MiB/s | **38,** 12 of them to make and attach the disk | **122,** 12 of them for the disk | 44 and 150 |
+| From one without it | 89 | 278 | 213 and 890 |
+
+- **J21, a return is asked at 300 MiB/s,** and at AWS's default when AWS refuses that, since a region takes 5,000 MiB/s at once. The second request has a client token of its own.
+- **So a host that was off for a day or more is `ready` about 12 seconds later on Linux, and about a minute and a half at the most on Windows.** A host that was off for less starts as today.
+- **What is saved:** a 12 GiB boot disk with 5.5 GiB in use became a snapshot of 8.5, which is 56% less at AWS, and a C: of 100 GiB with 27 in use one of 31, 81% less, each for the time that it is away.
+- **J22, J4's day is where the fee of a return and the saving meet:** after 1.7 days on that Linux host and after half a day on that Windows one. One day for both is simpler, and in between.
+
+**F, beside it:** #0752, a dry run of `disk -End` says what it waits for or doubts; #0753, a kept disk's snapshot, and a boot disk's, has a Name in the EC2 console. Snapshots that are there already get theirs at the next end of their disk, and none is changed for it alone.
+
+- **No build before v1.26 MAY be installed while a boot disk is away,** since it would start a machine that has none. Before a roll back, each is brought back by J16's command.
+- **When to reopen:** when a host did not come back, when a return takes more than twice what the trial measured, or when a project is off and on again in a rhythm of just over a day.
+
+## D269: v1.26's layout: four stories at once, then three, and one real host by hand before any goes by itself
+
+RFC 2119 keywords; the capitals are load-bearing. Laid out by D214 on Terry's words of 2027-01-01: "This is my word to plan and lay out all of v1.26 (#0754), boot disks on a diet, by yourself, and push it: design, cards, turns, staffing and AWS resources." D268 is the design.
+
+| Story | Card | Carries | Estimate | Dev lead |
+|---|---|---|---|---|
+| E1.26-T01-S01, a boot disk is put away and brought back | #0755 | J1, J5, J7 to J10, J13 to J15 | 1.5 h | 1 |
+| E1.26-T01-S02, every program takes a stopped machine with no boot disk as it is | #0756 | J11, J17, J20 | 1.5 h | 2 |
+| E1.26-T01-S03, a dry run says what it waits for, and a kept disk has a name in the console | #0757 | #0752, #0753 | 1 h | 3 |
+| E1.26-T01-S04, the live check of a boot disk that goes and comes back | #0758 | L4 | 1.5 h | 4 |
+| E1.26-T02-S01, a lease brings the boot disk back before anything else | #0759 | J10 to J12 | 1.5 h | 1 |
+| E1.26-T02-S02, the guard puts a boot disk away after a day, and a retire leaves nothing | #0760 | J4 to J6, J8, J15 to J19 | 1.5 h | 2 |
+| E1.26-T02-S03, the guide and the operator's page say it | #0761 | J4, J6, D243 S6 | 1 h | 3 |
+
+**The work graph.** T01's four share P1 to P4 alone, so none waits on another. T02's S01 and S02 call the engine that T01-S01 merges, and change files that T01-S02 and -S03 change. None of T02's three needs another.
+
+**The pins:**
+- **P1, a machine's boot disk** is the volume at its `RootDeviceName`. "No boot disk" means that the answer of `describe-instances` has the name and no mapping at it. An answer without the name, or one with two such mappings, is a doubt.
+- **P2, the engine's face,** in `agentspace-sync`: `boot_disk::put_away(host, by_hand) -> Step`, where `Step` is `Nothing(why)`, `Saving`, `Detaching`, `Away { gib, of, since }`, `Waiting(why)` or `Held(why)`; `boot_disk::bring_back(host) -> Result<Back, Failure>`, where `Back` is `WasThere`, `Attached` or `Restored { gib }`; and `boot_disk::read(host) -> State`, which changes nothing. `host` is a struct with what `disks_end::Host` has. The caller holds `provision.lock`.
+- **P3, the command:** `boot-disk -Host <host> [-Platform <os/arch>] -PutAway | -BringBack [-DryRun]`. Exit 0 when done, nothing to do or waiting, 1 for a doubt, with a line that begins "Nothing was changed: ".
+- **P4, the words:** the cause is `boot-disk`. In `status` the disk of a stopped machine reads `put away, <gib> of <size> GiB, since <time>`, and until T02-S02 `no boot disk` alone. A start refused: `agentspace: The boot disk of '<host>' is put away, so its machine was not started. A lease brings it back.` In `release.log`: `boot-disk saving|detached|away|back` with `gib=`. In `attention.log`: the word `boot-disk`.
+- **P5, one owner a file:**
+
+  | File | Who |
+  |---|---|
+  | A new `boot_disk.rs` and its folder in `-sync`, its stand-in, its line in `lib.rs`; the snapshots' inventory beside `limits/kept.rs` in `-driver-ec2`; docs/state.md's `boot-disk.json`; `scripts/live/aws-calls.json` | T01-S01 |
+  | `disks_end/machine.rs`, `disks_end/volumes.rs`, `wait.rs` of `-box`, `machine_look.rs`, `commands.rs` of the operator with `region_status.rs`, `source.rs` of `-copies`, the keeper's `idle.rs` | T01-S02 |
+  | `disks_end.rs`, `disks_end/actions.rs`, `disks_end/hold.rs`, docs/operator.md on the dry run, test-gpu-tailscale.ps1, the pins of versions | T01-S03 |
+  | A new `scripts/live/boot-away.py` and its test | T01-S04, in T02 too |
+  | `provision.rs`, `deploy.rs`, `syncing.rs`, `bootstrap.rs`, `quick.rs`, `up` and `grow` in the operator's `commands.rs`, the list of causes | T02-S01 |
+  | `-guard`, `retire.rs`, a new `boot_disk.rs` of the operator, `status.rs`, `cli.rs`, `help_text.rs`, the keeper's `attention.rs` | T02-S02 |
+  | docs/using-agentspace.md and its two pages, docs/operator.md's new section, docs/keeper.md, docs/driver.md, README.md | T02-S03. S01 and S02 send it their lines |
+
+**The staffing. At once at the most: 11 agents in T01, 4 of them leads, and 10 in T02, 3 of them leads.** Every one is Astra/high, in Codex on its fast tier (standing order, 2026-12-31). The architect stays Opus/high and reads each pull request.
+
+| Story | Agents beside its lead, each Astra/high | Why it is split so |
+|---|---|---|
+| T01-S01 | Implementer and test-writer side by side; reviewer and second-reviewer after both | The tests are written from D268 and not from the code: about 25 minutes of 2 hours |
+| T01-S02 | Implementer-operator and implementer-disks side by side; reviewer after both | Crates of their own: about 20 minutes of 1.75 hours |
+| T01-S03 | Implementer; reviewer after it | Too small to divide |
+| T01-S04 | Implementer-linux and implementer-windows side by side; reviewer after both | Two systems' probes: about 20 minutes of 1.75 hours |
+| T02-S01 | Implementer-run, implementer-operator and test-writer side by side; reviewer and second-reviewer after all | The run, and the commands by hand: about 30 minutes of 2 hours |
+| T02-S02 | Implementer-guard, implementer-operator and test-writer side by side; reviewer and second-reviewer after all | The guard, and the command with retire: about 30 minutes of 2 hours |
+| T02-S03 | Writer; reviewer after it | One text |
+
+**Each reviewer's brief says where a mistake hurts most: a boot disk that is lost or comes back old, and a host that a plain lease does not bring up.** The second reviewers get one of the two as their only task, and have not seen the first one's findings.
+
+**What sets the pace,** read from v1.25's runs, which took 2 hours 36 minutes from the key to the laptop with 11 stories:
+
+| What | Then | In this release |
+|---|---|---|
+| T02, the long side | 100 minutes, for the last mends of what reviewers found | Two reviewers attacked this design before its layout, and the table of states comes first in T01-S01 |
+| The live check | 15 minutes a run, and three runs | The script is written in T01 and tried on T01's stack by hand, so that its own faults are out before T02's stack |
+| The first snapshot of a disk | 29 to 31 minutes for 30 GiB | A snapshot of the running machine is asked as soon as a check's host is made. The next one holds only what changed: 53 to 81 seconds in the trial |
+| The whole Windows list | 6 minutes on 12 hosts, 316 to 327 seconds of it `viewer-broken` of test-gpu-tailscale.ps1 | That case is cut in T01-S03, whose lead has the smallest story, so that the list ends within 5 minutes |
+
+**What is asked of AWS:**
+
+| What | How much | What it buys |
+|---|---|---|
+| agentspace's own host | `4xl`, 128 GiB, with its NVMe disk, from the `m` of today, and back to it at the end | 11 agents that build. Six leads took 60 of 64 cores in v1.24, and a `2xl` has 32. Ten leads used 22 GiB at the most: 32 holds it, 64 is one step up, and a `4xl` has 128 without being asked |
+| Windows test hosts | 24, `xl`, `0754-win-NN-tests` of agentspace-tests, made at the key | Two whole runs at once of 12 hosts each, one for each of two stacks. v1.25 had 36 for seven leads |
+| Hosts for the live check | Up to 16 at one time, projects `v0754-...`: four of each Linux system, six Windows, two with a GPU | Each part has a host of its own, so the check is as long as its longest part |
+
+**That is about 700 vCPUs at the most,** of the 1,920 that the account may run. No second host for whole runs: D263 G4 wants one from six leads on, and here are four. **A fleet with nothing to run sleeps** (D234 U6).
+
+**The rest:**
+- **L1, from the key to the laptop: about 2 hours 15 minutes,** and between 1.5 and 3.5 with what real hosts turn up. 10 minutes to start, 45 for T01, 45 for T02, 25 for what is left of the checks, 10 for the install. The caps are 2.5 hours for each turn. The plan is [plans/v1.26.json](plans/v1.26.json). Sessions are `Agentspace Inception v1.26 <turn> dev lead <n> (EC2)`.
+- **L2, the key is one paste to the keeper,** as D266 L2 has it: the architect's host is grown, which ends this session's program, and Terry opens the session again and types `Start` when nothing has come 5 minutes later.
+- **L3, the hosts' life:** each is retired, with its disks and snapshots, when its last use is over, and by 6 hours after it was made.
+- **L4, the live check,** `uv run scripts/live/boot-away.py`, on the last stack's programs, whose last line is yes or no, with the parts that #0758 names. It ends with a dry run over Terry's real hosts, which MUST change nothing. Beside it the whole Windows list twice, every Rust test on Linux, and `check.py`.
+- **L5, before the install** the guide's contract has the change, and each project's keeper has the message at the key (D243 S6). It asks nothing of them.
+- **L6, the install,** on Terry's word given ahead: L4 says yes, `main` is the tree that it ran on, and no lease is `pending`. The keeper installs, restarts the keeper program and syncs every running host.
+- **L7, one real host by hand, before any goes by itself.** J5's 24 hours begin with the install, so nothing of Terry's is put away on that day. In it the keeper does one real host by command, the one that Terry names at the key: away, back by a lease, its files and its sign-ins looked at by the architect and its project. **When anything is odd, the programs of before go back on within the day,** and no other host was touched.
+- **L8, the day after,** the keeper reads `release.log` and `attention.log`, and the architect tells Terry what the nine boot disks cost then, in percent of before.
+- **L9, not tested by it:** a real project's Windows C: with Unreal on it, until L7 or the first weekend; a laptop that sleeps in the middle; a zone with no room for a volume; and a host that was away for weeks.
+- **L10, the versions** that `uv run scripts/versions.py` names on the day of the key go into T01-S03.
+- **When to reopen:** when T01-S01's table shows a state from which no whole copy can be told. T02 then waits.
