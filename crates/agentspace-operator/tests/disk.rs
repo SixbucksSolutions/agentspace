@@ -13,8 +13,8 @@
 //! that go on to the host's own step over ssh are in the `signed` module, which is `cfg(windows)`:
 //! a certificate authority can be made on Windows alone.
 //!
-//! **A volume that is never read as detached** takes its wait's 5 minutes
-//! (`a_detach_never_read_as_finished_is_not_followed_by_a_delete`); the other cases take seconds.
+//! **A volume that is never read as detached** runs through dispatch in process instead, with
+//! a clock that advances through the full five minutes and an AWS stand-in that counts the reads.
 //!
 //! Every ID here is made up in AWS's shapes, and no case prints an environment's values.
 #![allow(
@@ -1535,27 +1535,108 @@ fn a_remove_stopped_after_each_step_goes_on_with_the_same_command() {
 
 #[test]
 fn a_detach_never_read_as_finished_is_not_followed_by_a_delete() {
-    // The wait is 5 minutes long (contract: every wait polls for at most 5 minutes).
+    #[path = "common/mod.rs"]
+    mod common;
+    use std::cell::Cell;
+    use std::time::{Duration, SystemTime};
+
+    use agentspace_operator::{
+        Clock, Env, Parsed, Parts, SystemReach, context_from, dispatch, parse,
+    };
+    use agentspace_operator_api::{Aws, AwsError, Call};
+
+    // Only sleep advances the clock. A missing deadline fails at the first extra sleep.
+    #[derive(Default)]
+    struct Detaching {
+        elapsed: Cell<Duration>,
+        detached_once: Cell<bool>,
+        polls: Cell<u32>,
+    }
+    impl Clock for Detaching {
+        fn now(&self) -> Duration {
+            self.elapsed.get()
+        }
+        fn utc_now(&self) -> SystemTime {
+            SystemTime::UNIX_EPOCH + self.now()
+        }
+        fn sleep(&self, pause: Duration) {
+            assert_eq!(pause, Duration::from_secs(5));
+            self.elapsed.set(self.now() + pause);
+            assert!(self.now() <= Duration::from_secs(300));
+        }
+    }
+    impl Aws for Detaching {
+        fn call(&self, call: &Call) -> Result<serde_json::Value, AwsError> {
+            let answer = match (call.service, call.operation) {
+                ("ec2", "describe-instances") => instance(INSTANCE, "stopped"),
+                ("cloudformation", "describe-stacks") => stack("CREATE_COMPLETE"),
+                ("ec2", "describe-volumes") if !self.detached_once.get() => {
+                    volumes(&[Volume::attached(VOL_D, "D", 64)])
+                }
+                ("ec2", "detach-volume") => {
+                    assert!(call.args == ["--volume-id", VOL_D]);
+                    assert!(
+                        !self.detached_once.replace(true),
+                        "A second detach was asked"
+                    );
+                    return Ok(serde_json::Value::Null);
+                }
+                ("ec2", "describe-volumes") => {
+                    assert_eq!(self.now(), Duration::from_secs(5) * self.polls.get());
+                    self.polls.set(self.polls.get() + 1);
+                    volumes(&[Volume::detaching(VOL_D, "D", 64)])
+                }
+                ("ec2", "delete-volume") => panic!("A delete was asked"),
+                _ => panic!("Unexpected AWS call"),
+            };
+            Ok(serde_json::from_str(&answer).unwrap())
+        }
+    }
+
+    assert_eq!(agentspace_sync::disks::DEADLINE, Duration::from_secs(300));
     let laptop = Laptop::new();
-    laptop.instance("stopped");
-    laptop.changes_succeed();
-    laptop.reads(&[
-        &[Volume::attached(VOL_D, "D", 64)],
-        &[Volume::detaching(VOL_D, "D", 64)],
-    ]);
-    let started = std::time::Instant::now();
-    let run = laptop.disk(&REMOVE_D);
-    assert_eq!(run.code, Some(1), "{}", run.err());
-    let waited = started.elapsed().as_secs();
-    assert!((290..420).contains(&waited), "waited {waited} s");
-    let calls = laptop.calls();
-    assert!(!calls.contains(&delete_call(VOL_D)), "a delete was asked");
-    assert_eq!(
-        calls.iter().filter(|c| **c == detach_call(VOL_D)).count(),
-        1
+    let command = laptop.home.command(&line(&REMOVE_D));
+    let lookup = |name: &str| {
+        command
+            .get_envs()
+            .find(|(key, _)| *key == name)
+            .and_then(|(_, value)| value.map(ToOwned::to_owned))
+    };
+    let args: Vec<_> = command
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let Parsed::Run(request) = parse(&args) else {
+        panic!("Expected a disk command");
+    };
+    let ctx = context_from(&lookup).unwrap();
+    let env = Env::snapshot(&lookup);
+    let (say, stderr) = common::person(request.quiet);
+    let disk = Detaching::default();
+    let parts = Parts {
+        ctx: &ctx,
+        ca_env: &env.ca_env(),
+        say: &say,
+        report: &say,
+        aws: &disk,
+        remote: &agentspace_run::Runner::with_lookup(ctx.clone(), env.lookup()),
+        clock: &disk,
+        reach: &SystemReach::new(env),
+    };
+    let failure = dispatch(&request, &parts).expect_err("An unfinished detach must fail");
+    say.failure(&failure);
+    assert!(disk.detached_once.get(), "No detach was asked");
+    assert_eq!(disk.now(), Duration::from_secs(300));
+    assert_eq!(disk.polls.get(), 61);
+    let printed = stderr.text();
+    assert!(!printed.contains(GONE));
+    assert!(printed.lines().last() == Some(failure.message.as_str()));
+    assert!(
+        failure
+            .message
+            .starts_with("agentspace: Waited 5 minutes for disk D:")
     );
-    assert!(!lines(&run).contains(&GONE.to_string()));
-    failed_naming(&run, &["D"]);
+    assert!(failure.message.contains("to be detached"));
 }
 
 // ---------------------------------------------------------------------------------------------
