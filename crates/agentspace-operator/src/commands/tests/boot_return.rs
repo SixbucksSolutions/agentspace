@@ -34,6 +34,7 @@ struct Machine {
     events: RefCell<Vec<&'static str>>,
     stack: Cell<&'static str>,
     saved: Cell<bool>,
+    initial: &'static str,
     vanish: bool,
     probe: Cell<bool>,
 }
@@ -57,6 +58,7 @@ impl Machine {
             events: RefCell::default(),
             stack: Cell::new("UPDATE_COMPLETE"),
             saved: Cell::new(true),
+            initial: "stopped",
             vanish: false,
             probe: Cell::new(false),
         };
@@ -163,7 +165,7 @@ impl Machine {
             operator_dir: Some(ctx.home.join("bin")),
             find_git: &|| None,
             read_output: &|_| panic!("Unexpected program"),
-            operator_hash: &|| Ok("0".repeat(64)),
+            operator_hash: &|| Ok(agentspace_sync::TEST_OPERATOR_HASH.into()),
         };
         let result = match command {
             Command::Sync => agentspace_sync::sync_with_access(
@@ -229,7 +231,7 @@ impl Machine {
         let state = if self.saw("start") {
             "running"
         } else {
-            "stopped"
+            self.initial
         };
         let size = if self.saw("resize") {
             "c9g.2xlarge"
@@ -338,8 +340,18 @@ impl Aws for Machine {
                 "Outputs":[{"OutputKey":"InstanceId","OutputValue":ID}],
                 "Parameters":[{"ParameterKey":"InstanceType","ParameterValue":size}]
             }]}),
+            "describe-instances" if args.contains(&OTHER_ID) => {
+                // The sibling exists but does not belong to this stack.
+                let filter = format!(
+                    "Name=tag:aws:cloudformation:stack-name,Values={}",
+                    self.key.stack_name()
+                );
+                assert!(args.contains(&filter.as_str()), "Read a sibling machine");
+                self.record("stale");
+                json!({"Reservations":[]})
+            }
             "describe-instances" => {
-                assert!(args.contains(&ID), "Read a sibling machine");
+                assert!(args.contains(&ID), "Read a different machine");
                 if self.stack.get().is_empty() {
                     return Ok(json!({"Reservations":[]}));
                 }
@@ -405,7 +417,7 @@ impl Aws for Machine {
                 Value::Null
             }
             "describe-instance-information" => {
-                assert!(self.saw("start"));
+                assert!(self.saw("start") || self.initial == "running");
                 if self.probe.get() {
                     return Err(AwsError::CannotRun(AFTER_START.into()));
                 }
@@ -450,7 +462,10 @@ fn the_one_continued_rollback_follows_the_return_even_on_a_stuck_stack() {
 fn missing_stack_beside_a_boot_snapshot_keeps_the_lease_pending() {
     let host = Machine::new();
     host.stack.set("");
-    assert!(host.command(Command::Provision).is_err());
+    assert!(
+        host.command(Command::Provision)
+            .is_err_and(|e| e.message.contains("has a boot snapshot"))
+    );
     host.still_pending();
     assert!(host.events.borrow().is_empty());
 }
@@ -470,8 +485,16 @@ fn a_held_return_is_pending_until_a_fresh_look_finds_the_disk() {
 #[test]
 fn up_returns_only_the_named_hosts_boot_disk() {
     let host = Machine::new();
+    let home = host.home.ctx().home;
+    crate::cache::set_instance_id(&home, &host.key, Some(OTHER_ID)).unwrap();
     assert!(host.command(Command::Up).is_ok());
-    assert_eq!(*host.events.borrow(), ["restore", "attach", "start"]);
+    assert_eq!(
+        *host.events.borrow(),
+        ["stale", "restore", "attach", "start"]
+    );
+    let registry = agentspace_hosts::read(&home).unwrap();
+    assert!(registry.hosts[0].instance_id.as_deref() == Some(OTHER_ID));
+    assert!(registry.hosts[1].instance_id.as_deref() == Some(ID));
 }
 
 #[test]
@@ -522,4 +545,41 @@ fn bootstrap_brings_back_the_disk_before_start() {
 #[test]
 fn sync_brings_back_the_disk_before_start() {
     Machine::new().until_started(Command::Sync);
+}
+
+#[test]
+fn a_busy_lock_leaves_sync_and_bootstrap_to_the_normal_start_gate() {
+    for command in [Command::Sync, Command::Bootstrap] {
+        let mut host = Machine::new();
+        let _held = agentspace_hosts::try_run_lock_keyed(&host.home.ctx().home, &host.key)
+            .unwrap()
+            .unwrap();
+        assert!(
+            host.command(command)
+                .is_err_and(|e| e.message.contains("was not started"))
+        );
+        host.initial = "running";
+        host.disk.set(Disk::Verified);
+        assert!(
+            host.command(command)
+                .is_err_and(|e| e.message == AFTER_START)
+        );
+        assert!(host.events.borrow().is_empty());
+    }
+}
+
+#[test]
+fn a_terminated_machine_cannot_start_or_take_its_saved_boot_disk() {
+    // Like the old start gate, refuse an ended machine. The run now
+    // stops before any attempt to restore or deploy to it.
+    for state in ["terminated", "shutting-down"] {
+        let mut host = Machine::new();
+        host.initial = state;
+        assert!(
+            host.command(Command::Provision)
+                .is_err_and(|e| e.message.contains("not stopped"))
+        );
+        host.still_pending();
+        assert!(host.events.borrow().is_empty());
+    }
 }

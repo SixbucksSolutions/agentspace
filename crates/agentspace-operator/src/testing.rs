@@ -554,8 +554,9 @@ impl Reach for FakeReach {
     }
 }
 
-#[path = "../../agentspace-sync/tests/common/boot_lookup.rs"]
-mod boot_lookup;
+mod boot_lookup {
+    include!("../../agentspace-sync/tests/common/boot_lookup.rs");
+}
 
 pub(crate) fn boot_read(call: &Call<'_>) -> Option<Result<Value, AwsError>> {
     boot_lookup::boot_lookup(call.service, call.operation, call.args).map(|answer| {
