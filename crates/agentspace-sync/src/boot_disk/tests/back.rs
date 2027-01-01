@@ -209,6 +209,37 @@ fn a_snapshot_survives_until_initialized_and_a_later_success() {
 }
 
 #[test]
+fn cleanup_waits_for_success_after_both_attachment_times() {
+    struct LaterVolume<'a>(&'a World);
+    impl Aws for LaterVolume<'_> {
+        fn call(&self, call: &Call) -> Result<Value, AwsError> {
+            let mut answer = self.0.call(call)?;
+            if call.operation == "describe-volumes" {
+                answer["Volumes"][0]["Attachments"][0]["AttachTime"] =
+                    json!(format_time(self.0.now - 1));
+            }
+            Ok(answer)
+        }
+    }
+
+    let mut w = World::linux();
+    w.away();
+    w.advance(10);
+    w.back().unwrap();
+    w.relaunch();
+    let host = Host {
+        aws: &LaterVolume(&w),
+        ..w.host()
+    };
+    // A disagreement can also fail verification. Neither outcome allows deletion.
+    for success in [w.now - 2, w.now - 1] {
+        assert!(!matches!(cleanup(&host, success), Ok(true)));
+        assert_eq!(w.count("delete-snapshot"), 0);
+    }
+    assert!(cleanup(&w.host(), w.now).unwrap());
+}
+
+#[test]
 fn cleanup_never_removes_the_only_copy_or_a_snapshot_of_another_disk() {
     let mut w = World::linux();
     w.away();

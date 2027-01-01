@@ -189,6 +189,10 @@ pub fn cleanup(host: &Host<'_>, last_success: i64) -> Result<bool, Failure> {
         return Ok(false);
     }
     let disk = put::attached(host, &machine, root).map_err(fail)?;
+    // EC2's volume and instance views can report different attachment times.
+    if last_success <= disk.attachments[0].attached.0 {
+        return Ok(false);
+    }
     let items = inventory(host)?;
     let launch = agentspace_driver_ec2::limits::kept::aws_instant(&machine.launch)
         .ok_or_else(|| fail(UNKNOWN))?;
