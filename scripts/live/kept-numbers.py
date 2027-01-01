@@ -444,9 +444,7 @@ class Trial:
             self.device = "<data-device>"
             return "<source>"
         (row,) = result["Volumes"]
-        t = tags(row)
-        require(self.labels.items() <= t.items() and row["Size"] == 64)
-        require(t["agentspace-letter" if self.win else "agentspace-name"] == ("D" if self.win else "kept-files"))
+        self.original(row)
         (a,) = row["Attachments"]
         require(
             a["InstanceId"] == self.machine
@@ -554,7 +552,7 @@ class Trial:
                 s["SnapshotId"] == snap
                 and s["VolumeId"] == source
                 and s["VolumeSize"] == 64
-                and self.mark(role).items() <= tags(s).items()
+                and self.mark(role) == tags(s)
             )
             require(s["State"] in ("pending", "completed"))
             if s["State"] == "completed":
@@ -590,24 +588,15 @@ class Trial:
         (source,) = disks["Volumes"]
         (snapshot,) = originals["Snapshots"]
         (disk,) = current["Volumes"]
+        self.original(source)
+        self.validate_disk(disk, "return")
+        require(source["State"] == "available" and not source["Attachments"])
         require(
-            self.labels.items() <= tags(source).items()
-            and tags(source)["agentspace-letter" if self.win else "agentspace-name"]
-            == ("D" if self.win else "kept-files")
-            and source["Size"] == 64
-            and source["State"] == "available"
-            and not source["Attachments"]
-        )
-        require(
-            self.mark("full").items() <= tags(snapshot).items()
+            self.mark("full") == tags(snapshot)
             and snapshot["VolumeId"] == source["VolumeId"]
             and snapshot["State"] == "completed"
         )
-        require(
-            self.mark("return").items() <= tags(disk).items()
-            and disk["SnapshotId"] == snapshot["SnapshotId"]
-            and disk["Size"] == 64
-        )
+        require(disk["SnapshotId"] == snapshot["SnapshotId"] and snapshot["VolumeSize"] == 64)
         (attachment,) = disk["Attachments"]
         require(
             attachment["InstanceId"] == self.machine
@@ -728,7 +717,7 @@ class Trial:
             role = tags(row)["trial-role"]
             require(role in ("full", "ten") and role not in owned)
             require(
-                self.mark(role).items() <= tags(row).items()
+                self.mark(role) == tags(row)
                 and row["State"] == "completed"
                 and row["VolumeSize"] == 64
                 and re.fullmatch("snap-[a-f0-9]{17}", row["SnapshotId"]) is not None
@@ -754,7 +743,7 @@ class Trial:
             self.labels.items() <= label.items()
             and row["Size"] == 64
             and label["agentspace-letter" if self.win else "agentspace-name"] == ("D" if self.win else "kept-files")
-            and not any(k in label for k in ("trial-role", "agentspace-kept", "agentspace-copy"))
+            and label.keys() <= {*self.labels, "Name", "agentspace-letter" if self.win else "agentspace-name"}
             and re.fullmatch("vol-[0-9a-f]{17}", row["VolumeId"]) is not None
         )
 
@@ -766,8 +755,7 @@ class Trial:
             role in ("return", "second")
             and re.fullmatch("vol-[0-9a-f]{17}", row["VolumeId"]) is not None
             and row["Size"] == (64 if role == "return" else 32)
-            and self.mark(role).items() <= tags(row).items()
-            and not any(k.startswith("agentspace-") for k in tags(row))
+            and self.mark(role) == tags(row)
         )
 
     def clean_up(self) -> None:
@@ -898,7 +886,7 @@ class Trial:
                 v["VolumeId"] == restored
                 and v["Size"] == 64
                 and v["SnapshotId"] == snap
-                and self.mark("return").items() <= tags(v).items()
+                and self.mark("return") == tags(v)
             )
             return v["State"]
 

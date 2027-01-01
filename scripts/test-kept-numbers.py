@@ -15,6 +15,7 @@ from unittest.mock import Mock, patch
 program = runpy.run_path(str(Path(__file__).parent / "live" / "kept-numbers.py"))
 Trial = program["Trial"]
 RETURNED = "vol-" + "b" * 17
+ORIGINAL = "vol-" + "d" * 17
 
 
 def labels(tags):
@@ -42,12 +43,13 @@ class MeasurementTests(unittest.TestCase):
         }
         self.snapshot = {
             "SnapshotId": "copy",
-            "VolumeId": "source",
+            "VolumeId": ORIGINAL,
+            "VolumeSize": 64,
             "State": "completed",
             "Tags": labels(self.arm.mark("full")),
         }
         self.source = {
-            "VolumeId": "source",
+            "VolumeId": ORIGINAL,
             "Size": 64,
             "State": "available",
             "Attachments": [],
@@ -113,6 +115,8 @@ class MeasurementTests(unittest.TestCase):
             (self.disk, "Tags", labels(self.arm.mark("return") | {"project": "other"})),
             (self.source, "Attachments", [self.attachment]),
             (self.snapshot, "State", "pending"),
+            (self.snapshot, "Tags", labels(self.arm.mark("full") | {"agentspace-project": "other"})),
+            (self.source, "Tags", labels(self.arm.labels | {"agentspace-name": "kept-files", "project": "other"})),
             (self.snapshot, "VolumeId", "different"),
         ):
             old = row[field]
@@ -149,6 +153,8 @@ class MeasurementTests(unittest.TestCase):
             (self.disk, "SnapshotId", "different"),
             (self.snapshot, "VolumeId", "other"),
             (self.snapshot, "State", "pending"),
+            (self.snapshot, "Tags", labels(self.arm.mark("full") | {"agentspace-project": "other"})),
+            (self.source, "Tags", labels(self.arm.labels | {"agentspace-name": "kept-files", "project": "other"})),
             (self.source, "Attachments", [{}]),
             (self.disk, "Tags", labels(self.arm.mark("second"))),
             (self.source, "Tags", self.source["Tags"] * 2),
